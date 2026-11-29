@@ -1,0 +1,29 @@
+# Simulação permitida temporariamente (F13.5). Formato:
+#   arquivo | padrão | quantas vezes | motivo | fase que remove
+# O teste `cargo test -p zylos-exemplos --test regras` falha se aparecer um caso novo
+# OU se uma linha daqui sobrar (a fase removeu o caso e esqueceu de apagar a linha).
+# Cada fase do docs/PLANO-100.md apaga as suas linhas. A meta é este arquivo vazio.
+# Código de verdade que precisa da palavra pode marcar a linha com `// SIMULADO: motivo, issue #N`.
+apps/zylos-cockpit/src/components/auth_login.rs | In production | 1 | sincronização CRDT da sessão não envia o estado corrigido | F23
+apps/zylos-cockpit/src/components/soar_dashboard.rs | fn sample_ | 3 | painel SOAR mostra eventos e playbooks inventados | F21
+apps/zylos-daemon/src/main.rs | In production | 1 | rotas SOAR do daemon com resposta fixa | F20
+crates/zylos-brief/src/generator.rs | TODO | 2 | calendário e metas do resumo diário não ligados | F24
+crates/zylos-browser/src/fingerprint.rs | simulat | 1 | hash de canvas simulado do navegador "headless" de mentira | F24
+crates/zylos-browser/src/headless.rs | simulat | 9 | navegador headless simulado (o real é cdp.rs) | F24
+crates/zylos-integrations/src/executor.rs | In production | 1 | checagem de egress local em vez do sentinela | F14
+crates/zylos-memory-system/src/memory_kind.rs | placeholder implementation | 1 | classificação de memória provisória | F22
+crates/zylos-router/src/channels/wechat.rs | In production | 1 | parâmetros do WeChat fixos | F25
+crates/zylos-sandbox/src/browser_antidetect.rs | In production | 1 | pool de perfis anti-detecção sem dono | F24
+crates/zylos-sandbox/src/screen_share.rs | In production | 1 | VNC roda echo no lugar do servidor | F24
+crates/zylos-sandbox/src/secure_input.rs | In production | 3 | injeção de credencial não envia ao navegador/contêiner | F24
+crates/zylos-sandbox/src/secure_input.rs | simulat | 1 | digitação de credencial simulada | F24
+crates/zylos-search-mcp/src/provider.rs | simulat | 1 | provedor de busca de teste fora de cfg(test) | F24
+crates/zylos-skills/src/scheduler.rs | fn sample_ | 1 | rotina de exemplo fora de cfg(test) | F24
+crates/zylos-soar/src/orchestrator.rs | In production | 1 | trilha de auditoria por execução | F21
+crates/zylos-soar/src/orchestrator.rs | b"placeholder" | 1 | auditoria assinada com chave literal | F21
+crates/zylos-soar/src/playbook.rs | TODO | 1 | condições das transições não avaliadas | F21
+crates/zylos-soar/src/webhook.rs | TODO | 1 | incidente do webhook descartado | F21
+crates/zylos-task-durability/src/lib.rs | simulat | 1 | skip-locked emulado no SQLite (comentário técnico; crate será fundido) | F24
+crates/zylos-task-durability/src/outcome.rs | In production | 1 | limpeza de cache sem carimbo de tempo | F24
+crates/zylos-triage/src/lib.rs | In production | 1 | envio ao SOAR não feito | F24
+crates/zylos-verification/src/guardrail.rs | TODO | 1 | não é pendência: o detector procura a palavra TODO em respostas | permanente
