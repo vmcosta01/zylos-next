@@ -6,14 +6,17 @@
 //! # Quick Start
 //!
 //! ```bash
-//! zylos status
-//! zylos agent list
-//! zylos task submit spec.yaml
-//! zylos config show
-//! zylos logs --tail 50
+//! zylos-cli status
+//! zylos-cli bot executar meu-bot "Resuma as notícias de hoje"
+//! zylos-cli task status <execucao_id>
+//! zylos-cli logs --tail 50
 //! ```
+//!
+//! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`.
 
 mod avaliar;
+mod executar;
+mod http;
 mod mobile;
 mod rastrear;
 
@@ -38,6 +41,10 @@ struct Cli {
     /// Output format: json or table
     #[arg(long, global = true, default_value = "table")]
     format: String,
+
+    /// Token do gateway (o access_token de /api/v1/auth/login), quando ele tem ZYLOS_AUTH_SECRET
+    #[arg(long, global = true, env = "ZYLOS_TOKEN", hide_env_values = true)]
+    token: Option<String>,
 
     #[command(subcommand)]
     command: Commands,
@@ -99,9 +106,9 @@ enum Commands {
         #[command(subcommand)]
         action: avaliar::RastrosAcao,
     },
-    /// Stream or tail logs
+    /// Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
     Logs {
-        /// Number of lines to display
+        /// Para depois de N eventos (0 = até Ctrl+C)
         #[arg(long, default_value = "20")]
         tail: usize,
     },
@@ -109,23 +116,19 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum AgentAction {
-    /// List all registered agents
+    /// Lista os agentes registrados no orquestrador
     List,
-    /// Start an agent by ID
-    Start { id: String },
-    /// Stop an agent gracefully
-    Stop { id: String },
-    /// Inspect agent details
+    /// Mostra um agente do orquestrador pelo id
     Inspect { id: String },
 }
 
 #[derive(Subcommand)]
 enum TaskAction {
-    /// Submit a new task from a YAML/JSON spec file
+    /// Envia um DAG (YAML/JSON) para /api/v1/orchestrate
     Submit { spec_path: String },
-    /// Query task status by ID
+    /// Estado de uma execução do agente (id de `bot executar`)
     Status { id: String },
-    /// Cancel a pending or running task
+    /// Cancela uma execução do agente
     Cancel { id: String },
 }
 
@@ -139,8 +142,28 @@ enum SoarAction {
 
 #[derive(Subcommand)]
 enum BotAction {
-    /// Faz uma pergunta ao bot e imprime a resposta
+    /// Faz uma pergunta ao bot e imprime a resposta (sem ferramentas)
     Perguntar { nome: String, pergunta: String },
+    /// Dá uma tarefa ao bot: ele usa as ferramentas, e a CLI acompanha e pergunta quando ele
+    /// pedir aprovação ou fizer uma pergunta
+    Executar {
+        nome: String,
+        tarefa: String,
+        /// Só inicia e imprime o id, sem acompanhar
+        #[arg(long)]
+        sem_esperar: bool,
+    },
+    /// Aprova ou recusa o que uma execução está esperando
+    Decidir {
+        execucao: String,
+        /// Recusa em vez de aprovar
+        #[arg(long)]
+        recusar: bool,
+        #[arg(long)]
+        motivo: Option<String>,
+    },
+    /// Responde a pergunta que uma execução fez (humano.perguntar)
+    Responder { execucao: String, resposta: String },
 }
 
 #[derive(Subcommand)]
@@ -172,16 +195,13 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?;
+    http::definir_token(cli.token.clone());
+    let client = http::cliente(std::time::Duration::from_secs(30))?;
 
     match cli.command {
         Commands::Status => cmd_status(&client, &cli.gateway_url).await?,
         Commands::Agent { action } => match action {
             AgentAction::List => cmd_agent_list(&client, &cli.gateway_url).await?,
-            AgentAction::Start { id } => cmd_agent_start(&client, &cli.gateway_url, &id).await?,
-            AgentAction::Stop { id } => cmd_agent_stop(&client, &cli.gateway_url, &id).await?,
             AgentAction::Inspect { id } => {
                 cmd_agent_inspect(&client, &cli.gateway_url, &id).await?
             }
@@ -206,6 +226,28 @@ async fn main() -> Result<()> {
         Commands::Bot { action } => match action {
             BotAction::Perguntar { nome, pergunta } => {
                 cmd_bot_perguntar(&cli.gateway_url, &nome, &pergunta).await?
+            }
+            BotAction::Executar {
+                nome,
+                tarefa,
+                sem_esperar,
+            } => {
+                executar::executar(
+                    &cli.gateway_url,
+                    &nome,
+                    &tarefa,
+                    sem_esperar,
+                    cli.format == "json",
+                )
+                .await?
+            }
+            BotAction::Decidir {
+                execucao,
+                recusar,
+                motivo,
+            } => executar::decidir(&cli.gateway_url, &execucao, !recusar, motivo).await?,
+            BotAction::Responder { execucao, resposta } => {
+                executar::responder(&cli.gateway_url, &execucao, &resposta).await?
             }
         },
         Commands::Provedores { action } => {
@@ -235,7 +277,7 @@ async fn main() -> Result<()> {
 }
 
 async fn cmd_provedores(base: &str, caminho: &str, formatar: fn(&Value) -> String) -> Result<()> {
-    let client = reqwest::Client::builder().timeout(TEMPO_BOT).build()?;
+    let client = http::cliente(TEMPO_BOT)?;
     let url = format!("{}/api/v1/{}", base.trim_end_matches('/'), caminho);
     let resp = client
         .get(&url)
@@ -291,7 +333,7 @@ fn texto_dos_modelos(v: &Value) -> String {
 }
 
 async fn cmd_bot_perguntar(base: &str, nome: &str, pergunta: &str) -> Result<()> {
-    let client = reqwest::Client::builder().timeout(TEMPO_BOT).build()?;
+    let client = http::cliente(TEMPO_BOT)?;
     let url = format!(
         "{}/api/v1/bots/{}/perguntar",
         base.trim_end_matches('/'),
@@ -371,54 +413,47 @@ async fn cmd_status(client: &reqwest::Client, base: &str) -> Result<()> {
 
 async fn cmd_agent_list(client: &reqwest::Client, base: &str) -> Result<()> {
     let resp = client
-        .get(format!("{base}/api/v1/agents/count"))
+        .get(format!("{base}/api/v1/agents"))
         .send()
         .await
-        .context("Failed to fetch agent count")?;
-
+        .context("não deu para falar com o gateway")?;
     if resp.status().is_success() {
         let body: Value = resp.json().await?;
         print_json_or_table(&body, "agents");
+        Ok(())
     } else {
-        println!("Agent listing unavailable: HTTP {}", resp.status());
+        anyhow::bail!("lista de agentes indisponível: HTTP {}", resp.status())
     }
-    Ok(())
-}
-
-async fn cmd_agent_start(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
-    let resp = client
-        .post(format!("{base}/api/v1/agents/{id}/start"))
-        .send()
-        .await
-        .context("Failed to start agent")?;
-
-    handle_response(resp, "agent started").await
-}
-
-async fn cmd_agent_stop(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
-    let resp = client
-        .post(format!("{base}/api/v1/agents/{id}/stop"))
-        .send()
-        .await
-        .context("Failed to stop agent")?;
-
-    handle_response(resp, "agent stopped").await
 }
 
 async fn cmd_agent_inspect(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
     let resp = client
-        .get(format!("{base}/api/v1/agents/{id}"))
+        .get(format!("{base}/api/v1/agents"))
         .send()
         .await
-        .context("Failed to inspect agent")?;
-
-    if resp.status().is_success() {
-        let body: Value = resp.json().await?;
-        print_json_or_table(&body, "agent_detail");
-    } else {
-        println!("Agent not found or error: HTTP {}", resp.status());
+        .context("não deu para falar com o gateway")?;
+    if !resp.status().is_success() {
+        anyhow::bail!("lista de agentes indisponível: HTTP {}", resp.status());
     }
-    Ok(())
+    let body: Value = resp.json().await?;
+    match agente_por_id(&body, id) {
+        Some(a) => {
+            print_json_or_table(a, "agent_detail");
+            Ok(())
+        }
+        None => anyhow::bail!("nenhum agente com id {id}"),
+    }
+}
+
+/// Acha o agente na resposta de `GET /agents` (lista pura ou `{agents: [...]}`).
+fn agente_por_id<'a>(body: &'a Value, id: &str) -> Option<&'a Value> {
+    let lista = body
+        .as_array()
+        .or_else(|| body["agents"].as_array())
+        .or_else(|| body["agentes"].as_array())?;
+    lista
+        .iter()
+        .find(|a| a["id"].as_str() == Some(id) || a["name"].as_str() == Some(id))
 }
 
 async fn cmd_task_submit(client: &reqwest::Client, base: &str, spec_path: &str) -> Result<()> {
@@ -530,28 +565,26 @@ fn com_parte_valida(payload: &Value) -> Value {
 
 async fn cmd_task_status(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
     let resp = client
-        .get(format!("{base}/api/v1/tasks/{id}"))
+        .get(format!("{base}/api/v1/execucoes/{id}"))
         .send()
         .await
-        .context("Failed to query task")?;
-
+        .context("não deu para falar com o gateway")?;
     if resp.status().is_success() {
         let body: Value = resp.json().await?;
-        print_json_or_table(&body, "task_status");
+        print_json_or_table(&executar::resumo_da_execucao(&body), "task_status");
+        Ok(())
     } else {
-        println!("Task not found: HTTP {}", resp.status());
+        anyhow::bail!("execução {id} não encontrada: HTTP {}", resp.status())
     }
-    Ok(())
 }
 
 async fn cmd_task_cancel(client: &reqwest::Client, base: &str, id: &str) -> Result<()> {
     let resp = client
-        .post(format!("{base}/api/v1/tasks/{id}/cancel"))
+        .post(format!("{base}/api/v1/execucoes/{id}/cancelar"))
         .send()
         .await
-        .context("Failed to cancel task")?;
-
-    handle_response(resp, "task cancelled").await
+        .context("não deu para falar com o gateway")?;
+    handle_response(resp, "execução cancelada").await
 }
 
 async fn cmd_config_show(client: &reqwest::Client, base: &str) -> Result<()> {
@@ -633,18 +666,36 @@ async fn cmd_soar_submit_event(
     handle_response(resp, "soar event submitted").await
 }
 
-async fn cmd_logs(client: &reqwest::Client, base: &str, tail: usize) -> Result<()> {
-    let resp = client
-        .get(format!("{base}/api/v1/logs?tail={tail}"))
+async fn cmd_logs(_client: &reqwest::Client, base: &str, tail: usize) -> Result<()> {
+    // Sem tempo-limite: o fluxo fica aberto enquanto houver eventos.
+    let client = http::cliente(std::time::Duration::from_secs(60 * 60 * 24))?;
+    let mut resp = client
+        .get(format!("{base}/api/v1/events"))
+        .header("accept", "text/event-stream")
         .send()
         .await
-        .context("Failed to fetch logs")?;
-
-    if resp.status().is_success() {
-        let text = resp.text().await?;
-        print!("{text}");
-    } else {
-        println!("Log endpoint returned HTTP {}", resp.status());
+        .context("não deu para falar com o gateway")?;
+    if !resp.status().is_success() {
+        anyhow::bail!("fluxo de eventos indisponível: HTTP {}", resp.status());
+    }
+    let mut leitor = executar::LeitorSse::default();
+    let mut vistos = 0usize;
+    loop {
+        let pedaco = match resp.chunk().await {
+            Ok(Some(p)) => p,
+            Ok(None) => break,
+            Err(e) => {
+                eprintln!("o fluxo de eventos caiu: {e}");
+                break;
+            }
+        };
+        for dado in leitor.empurrar(&pedaco) {
+            println!("{dado}");
+            vistos += 1;
+            if tail > 0 && vistos >= tail {
+                return Ok(());
+            }
+        }
     }
     Ok(())
 }
@@ -850,6 +901,66 @@ mod tests {
         } else {
             panic!("wrong variant");
         }
+    }
+
+    #[test]
+    fn cli_parses_bot_executar_decidir_responder_e_token() {
+        let cli = Cli::try_parse_from([
+            "zylos",
+            "--token",
+            "t1",
+            "bot",
+            "executar",
+            "calc",
+            "conta",
+            "--sem-esperar",
+        ])
+        .unwrap();
+        assert_eq!(cli.token.as_deref(), Some("t1"));
+        assert!(matches!(
+            cli.command,
+            Commands::Bot {
+                action: BotAction::Executar {
+                    sem_esperar: true,
+                    ..
+                }
+            }
+        ));
+        let cli = Cli::try_parse_from([
+            "zylos",
+            "bot",
+            "decidir",
+            "e1",
+            "--recusar",
+            "--motivo",
+            "não",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Bot {
+                action: BotAction::Decidir { recusar: true, .. }
+            }
+        ));
+        let cli = Cli::try_parse_from(["zylos", "bot", "responder", "e1", "azul"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Bot {
+                action: BotAction::Responder { .. }
+            }
+        ));
+        // Comandos sem rota no gateway saíram.
+        assert!(Cli::try_parse_from(["zylos", "agent", "start", "x"]).is_err());
+    }
+
+    #[test]
+    fn agente_por_id_acha_em_lista_ou_objeto() {
+        let lista = serde_json::json!([{"id": "a1", "name": "x"}, {"id": "a2"}]);
+        assert_eq!(agente_por_id(&lista, "a2").unwrap()["id"], "a2");
+        assert_eq!(agente_por_id(&lista, "x").unwrap()["id"], "a1");
+        let obj = serde_json::json!({"agents": [{"id": "b"}]});
+        assert!(agente_por_id(&obj, "b").is_some());
+        assert!(agente_por_id(&obj, "c").is_none());
     }
 
     #[test]

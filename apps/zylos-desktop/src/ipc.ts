@@ -45,8 +45,67 @@ export async function getStatus(): Promise<GatewayStatus> {
   return invoke("get_status");
 }
 
-export async function sendPrompt(message: string, threadId?: string): Promise<{ run_id: string }> {
-  return invoke("send_prompt", { message, threadId });
+export interface BotInfo {
+  nome: string;
+  nome_exibicao: string | null;
+  provedor: string | null;
+  modelo: string | null;
+  problema: string | null;
+  estado: "ocioso" | "trabalhando";
+}
+
+export type RunState =
+  | "pendente"
+  | "rodando"
+  | "aguardando_aprovacao"
+  | "aguardando_resposta"
+  | "concluida"
+  | "falhou"
+  | "cancelada";
+
+export interface PendingCall {
+  ferramenta: string;
+  argumentos: unknown;
+  pergunta: string | null;
+  opcoes: string[] | null;
+}
+
+export interface RunSummary {
+  id: string;
+  estado: RunState;
+  resposta: string | null;
+  erro: string | null;
+  pendentes: PendingCall[];
+  passos: string[];
+}
+
+export async function listBots(): Promise<BotInfo[]> {
+  return invoke("list_bots");
+}
+
+/** Dá a tarefa ao bot (POST /api/v1/bots/:bot/executar). threadId vira a conversa. */
+export async function sendPrompt(
+  message: string,
+  bot: string,
+  threadId?: string,
+): Promise<{ run_id: string }> {
+  return invoke("send_prompt", { message, bot, threadId });
+}
+
+export async function getRun(runId: string): Promise<RunSummary> {
+  return invoke("get_run", { runId });
+}
+
+export async function decideRun(runId: string, approve: boolean, reason?: string): Promise<void> {
+  return invoke("decide_run", { runId, approve, reason });
+}
+
+export async function answerRun(runId: string, answer: string): Promise<void> {
+  return invoke("answer_run", { runId, answer });
+}
+
+export async function cancelRun(runId: string): Promise<void> {
+  return invoke("cancel_run", { runId });
 }
 
 export async function listSkills(): Promise<SkillSummary[]> {

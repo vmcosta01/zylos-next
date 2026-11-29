@@ -155,6 +155,31 @@ impl Indice {
         origem: &str,
         texto: &str,
     ) -> Result<DocumentoInfo, String> {
+        self.adicionar_com(colecao, nome, origem, texto, true).await
+    }
+
+    /// Como [`Indice::adicionar`], mas o vetor sai só do texto, sem o nome do documento na
+    /// frente. Para quando o nome é um id sem significado (a memória usa o id do nó): um id
+    /// aleatório no vetor é ruído e muda o resultado da busca de uma vez para outra.
+    pub async fn adicionar_sem_titulo(
+        &self,
+        colecao: &str,
+        nome: &str,
+        origem: &str,
+        texto: &str,
+    ) -> Result<DocumentoInfo, String> {
+        self.adicionar_com(colecao, nome, origem, texto, false)
+            .await
+    }
+
+    async fn adicionar_com(
+        &self,
+        colecao: &str,
+        nome: &str,
+        origem: &str,
+        texto: &str,
+        com_titulo: bool,
+    ) -> Result<DocumentoInfo, String> {
         nome_ok(nome)?;
         self.conferir_colecao(colecao)?;
         let sha = format!("{:x}", Sha256::digest(texto.as_bytes()));
@@ -183,7 +208,9 @@ impl Indice {
         let entradas: Vec<String> = ps
             .iter()
             .map(|p| {
-                if p.secao.is_empty() || p.texto.starts_with('#') {
+                if !com_titulo {
+                    p.texto.clone()
+                } else if p.secao.is_empty() || p.texto.starts_with('#') {
                     format!("{nome}\n{}", p.texto)
                 } else {
                     format!("{nome} — {}\n{}", p.secao, p.texto)

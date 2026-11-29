@@ -34,10 +34,16 @@ pub enum ErroProvedor {
     RespostaEstranha { motivo: String },
 }
 
+/// Chaves menores que isto não são trocadas no texto: não são segredo de verdade (o guia de
+/// modelo local manda usar `OLLAMA_KEY=x`) e trocá-las estragaria palavras comuns. Com
+/// `OLLAMA_KEY=x`, todo "x" da resposta virava `***`, inclusive nos argumentos das
+/// ferramentas (`expressao` chegava como `e***pressao` e a chamada falhava).
+pub(crate) const MIN_CHAVE_MASCARADA: usize = 8;
+
 /// Tira a chave de qualquer texto que vá sair (erro, log, resposta).
 pub(crate) fn sem_chave(texto: &str, chave: &Segredo) -> String {
     let v = chave.expor();
-    if v.is_empty() {
+    if v.chars().count() < MIN_CHAVE_MASCARADA {
         texto.to_string()
     } else {
         texto.replace(v, "***")
@@ -470,10 +476,16 @@ mod testes {
 
     #[test]
     fn trecho_corta_e_tira_a_chave() {
-        let chave = crate::chaves::tests_segredo("sk-abc");
+        let chave = crate::chaves::tests_segredo("sk-abc123456");
         assert_eq!(
-            sem_chave("chave sk-abc invalida", &chave),
+            sem_chave("chave sk-abc123456 invalida", &chave),
             "chave *** invalida"
+        );
+        // Chave curta (modelo local) não estraga o texto nem os argumentos.
+        let curta = crate::chaves::tests_segredo("x");
+        assert_eq!(
+            sem_chave(r#"{"expressao": "17 * 23"}"#, &curta),
+            r#"{"expressao": "17 * 23"}"#
         );
         let longo = "x".repeat(400);
         assert_eq!(cortar(&longo).chars().count(), TRECHO_MAX + 1);

@@ -11,11 +11,15 @@ antes de expor o gateway.
 - **Aprovação humana.** Ferramenta com efeito `escrita externa` ou `irreversível` (enviar
   código, abrir PR, mandar mensagem) para e espera uma pessoa. A decisão fica no rastro com
   quem aprovou. Veja o efeito de cada ferramenta em [ferramentas.md](ferramentas.md).
+  Sem `ZYLOS_AUTH_SECRET`, só quem conecta pelo loopback desta máquina (cockpit ou
+  `zylos-cli` aqui mesmo) pode decidir, e a autoria fica `local:<nome>`; pedidos de outra
+  máquina recebem 503. `ZYLOS_APROVACAO_LOCAL=0` fecha as decisões até configurar o login.
 - **Espaço de trabalho preso.** `arquivos.*`, `git.*` e afins resolvem caminhos dentro da
   pasta da execução e recusam `..`, caminhos absolutos e links simbólicos para fora. Uma pasta
   real do seu disco só entra se estiver em `ZYLOS_PASTAS_APROVADAS`.
 - **Sandbox.** `codigo.executar` roda em Docker sem rede, sem root, com sistema de arquivos só
-  leitura fora de `/work` e limite de processos; sem Docker, cai para WASM.
+  leitura fora de `/work` e limite de processos. Sem o Docker ligado (no Windows, o Docker
+  Desktop), a ferramenta responde com erro explicando que precisa dele.
 - **Rede.** `web.ler` e o rastreador bloqueiam IP privado, loopback, link-local e metadados de
   nuvem depois de resolver o DNS. `ZYLOS_WEB_PERMITIR_PRIVADOS=1` desliga isso: use só em teste.
 - **Conteúdo não confiável.** O que vem da web, de arquivos e de MCP volta ao modelo marcado
