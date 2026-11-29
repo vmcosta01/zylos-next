@@ -182,7 +182,7 @@ async fn atalho_sistema_acao_funciona() {
 const DISPATCH_OK: &str = r#"{
     "task_id": "kanban-42",
     "nodes": [
-        {"subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":[]}
+        {"subsystem":"skills","action":"list","payload":{},"depends_on":[]}
     ]
 }"#;
 
@@ -212,7 +212,7 @@ async fn dispatch_task_com_dependencia_executa_dois_nos() {
     let body = r#"{
         "task_id": "dag-dep",
         "nodes": [
-            {"subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":[]},
+            {"subsystem":"skills","action":"list","payload":{},"depends_on":[]},
             {"subsystem":"live-comm","action":"cockpit_status","payload":{},"depends_on":["dag-dep-0"]}
         ]
     }"#;
@@ -233,7 +233,7 @@ async fn dispatch_task_com_dependencia_executa_dois_nos() {
 
 #[tokio::test]
 async fn dispatch_task_sem_task_id_retorna_422() {
-    let body = r#"{"task_id":"","nodes":[{"subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":[]}]}"#;
+    let body = r#"{"task_id":"","nodes":[{"subsystem":"skills","action":"list","payload":{},"depends_on":[]}]}"#;
     let (app, _) = app(Some(TOKEN)).await;
     let r = app
         .oneshot(post(
@@ -386,7 +386,7 @@ async fn sistema_desconhecido_retorna_404() {
 
 #[tokio::test]
 async fn dispatch_task_forma_simplificada_um_no() {
-    let body = r#"{"task_id":"t-simple","subsystem":"sandbox","action":"wasm_check"}"#;
+    let body = r#"{"task_id":"t-simple","subsystem":"skills","action":"list"}"#;
     let (app, _) = app(Some(TOKEN)).await;
     let r = app
         .oneshot(post(
@@ -412,7 +412,7 @@ async fn dispatch_task_ids_customos_com_dependencia() {
     let body = r#"{
         "task_id":"dag-custom",
         "nodes":[
-            {"id":"a","subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":[]},
+            {"id":"a","subsystem":"skills","action":"list","payload":{},"depends_on":[]},
             {"id":"b","subsystem":"live-comm","action":"cockpit_status","payload":{},"depends_on":["a"]}
         ]
     }"#;
@@ -436,7 +436,7 @@ async fn dispatch_task_depends_on_inexistente_retorna_422() {
     let body = r#"{
         "task_id":"dag-bad-dep",
         "nodes":[
-            {"id":"a","subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":["fantasma"]}
+            {"id":"a","subsystem":"skills","action":"list","payload":{},"depends_on":["fantasma"]}
         ]
     }"#;
     let (app, _) = app(Some(TOKEN)).await;
@@ -458,8 +458,8 @@ async fn dispatch_task_ciclo_entre_nos_retorna_422() {
     let body = r#"{
         "task_id":"dag-cycle",
         "nodes":[
-            {"id":"a","subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":["b"]},
-            {"id":"b","subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":["a"]}
+            {"id":"a","subsystem":"skills","action":"list","payload":{},"depends_on":["b"]},
+            {"id":"b","subsystem":"skills","action":"list","payload":{},"depends_on":["a"]}
         ]
     }"#;
     let (app, _) = app(Some(TOKEN)).await;
@@ -522,7 +522,7 @@ async fn spawn_crew_json_malformado_retorna_422_problem() {
 #[tokio::test]
 async fn dispatch_task_sem_campo_task_id_retorna_422() {
     // task_id completamente ausente (não apenas vazio) na forma simplificada.
-    let body = r#"{"subsystem":"sandbox","action":"wasm_check"}"#;
+    let body = r#"{"subsystem":"skills","action":"list"}"#;
     let (app, _) = app(Some(TOKEN)).await;
     let r = app
         .oneshot(post(
@@ -779,7 +779,7 @@ async fn dispatch_task_resposta_inclui_resumo_por_no() {
     let body = r#"{
         "task_id":"evt-summary-resp",
         "nodes":[
-            {"subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":[]},
+            {"subsystem":"skills","action":"list","payload":{},"depends_on":[]},
             {"subsystem":"live-comm","action":"cockpit_status","payload":{},"depends_on":["evt-summary-resp-0"]}
         ]
     }"#;
@@ -878,7 +878,7 @@ async fn dispatch_task_nos_fora_de_ordem_executam_na_ordem_das_dependencias() {
         "nodes":[
             {"id":"b","subsystem":"live-comm","action":"cockpit_status","payload":{},"depends_on":["a"]},
             {"id":"c","subsystem":"live-comm","action":"cockpit_status","payload":{},"depends_on":["b"]},
-            {"id":"a","subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":[]}
+            {"id":"a","subsystem":"skills","action":"list","payload":{},"depends_on":[]}
         ]
     }"#;
     let (app, _) = app(Some(TOKEN)).await;
@@ -903,7 +903,7 @@ async fn dispatch_task_pedido_ja_em_ordem_nao_muda_de_ordem() {
     let body = r#"{
         "task_id":"em-ordem",
         "nodes":[
-            {"id":"a","subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":[]},
+            {"id":"a","subsystem":"skills","action":"list","payload":{},"depends_on":[]},
             {"id":"b","subsystem":"live-comm","action":"cockpit_status","payload":{},"depends_on":["a"]},
             {"id":"c","subsystem":"live-comm","action":"cockpit_status","payload":{},"depends_on":[]}
         ]

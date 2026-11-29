@@ -5,7 +5,7 @@
 - **Real e funcionando:** chamada a LLM de uma resposta (`zylos-pensar`), conversas em SQLite, aprovação, egress, livro de evidências, sentinel, SOAR, integrações e cofre, relay VNC e entrada remota, cockpit.
 - **Ainda não existe:** agente com ferramentas (laço pensar → ferramenta → observar). Em construção no F1.
 - **Simulado (feature `simulado`):** `HeadlessBrowser` (`zylos-browser`) e `MockProvider`/`FailingProvider` (`zylos-search-mcp`). Substituídos por versões reais no F2.
-- **Desligado até o F6:** despachos de demonstração do `/api/v1/orchestrate` respondem 501.
+- **Demonstração até o F6:** parte dos despachos do `/api/v1/orchestrate` responde com `"simulado": true`.
 - **Histórico:** relatórios, handoffs e auditorias das fases antigas estão em `docs/historico/`. Os relatórios de engenharia reversa de concorrentes comparavam com o CÓRTEX, não com o zylos-next: use só a descrição de cada concorrente.
 - **CI:** verde no master; `RUSTFLAGS=-Dwarnings` ligado.
 

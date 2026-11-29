@@ -23,3 +23,7 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+
+[features]
+# HeadlessBrowser simulado (não navega de verdade).
+simulado = []

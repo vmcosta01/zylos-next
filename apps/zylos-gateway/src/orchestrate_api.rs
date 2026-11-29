@@ -76,6 +76,9 @@ pub struct OrchestrateResponse {
 
 // ---------------------------------------------------------------------------
 // Subsystem dispatchers (lightweight integration shims)
+//
+// ATENÇÃO: parte destes despachos é demonstração e responde com `"simulado": true`.
+// O orquestrador é reescrito sobre o motor de agente na fase F6 (docs/PLANO.md).
 // ---------------------------------------------------------------------------
 
 async fn dispatch_memory(
@@ -98,6 +101,8 @@ async fn dispatch_memory(
                 "memories_decayed": report.memories_decayed,
                 "memories_merged": report.memories_merged,
                 "duration_ms": report.duration_ms,
+                "simulado": true,
+                "nota": "roda sobre um grafo vazio criado nesta chamada; consolidação real sobre o banco do tenant na fase F10 (docs/PLANO.md)",
             }))
         }
         "contradiction_detect" => {
@@ -144,6 +149,8 @@ async fn dispatch_skills(
             Ok(serde_json::json!({
                 "flywheel_available": true,
                 "status": "ready",
+                "simulado": true,
+                "nota": "resposta fixa; avaliação real na fase F5 (docs/PLANO.md)",
             }))
         }
         _ => Err(format!("unknown skills action: {}", action)),
@@ -209,6 +216,8 @@ async fn dispatch_verification(
                 "valid": true,
                 "claim": proof.claim,
                 "ground": format!("{:?}", proof.ground),
+                "simulado": true,
+                "nota": "não verifica nada: monta a prova com ground fixo; verificação real na fase F6 (docs/PLANO.md)",
             }))
         }
         _ => Err(format!("unknown verification action: {}", action)),
@@ -225,6 +234,8 @@ async fn dispatch_sandbox(
             Ok(serde_json::json!({
                 "sandbox_available": true,
                 "isolation": "wasm-memory-boundary",
+                "simulado": true,
+                "nota": "resposta fixa, a sandbox não é consultada; ferramenta real na fase F2 (docs/PLANO.md)",
             }))
         }
         _ => Err(format!("unknown sandbox action: {}", action)),

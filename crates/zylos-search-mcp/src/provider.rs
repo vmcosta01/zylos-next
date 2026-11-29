@@ -46,12 +46,16 @@ pub trait SearchProvider: Send + Sync {
 }
 
 /// A mock provider for testing that returns deterministic results.
+///
+/// SIMULADO: só existe em testes ou com a feature `simulado`. Não faz busca nenhuma.
+#[cfg(any(test, feature = "simulado"))]
 pub struct MockProvider {
     name: String,
     results: Vec<SearchResult>,
     delay_ms: u64,
 }
 
+#[cfg(any(test, feature = "simulado"))]
 impl MockProvider {
     /// Create a mock provider that returns the given results with an optional delay.
     pub fn new(name: impl Into<String>, results: Vec<SearchResult>, delay_ms: u64) -> Self {
@@ -63,6 +67,7 @@ impl MockProvider {
     }
 }
 
+#[cfg(any(test, feature = "simulado"))]
 #[async_trait]
 impl SearchProvider for MockProvider {
     fn name(&self) -> &str {
@@ -78,10 +83,14 @@ impl SearchProvider for MockProvider {
 }
 
 /// A failing provider for testing error handling.
+///
+/// SIMULADO: só existe em testes ou com a feature `simulado`.
+#[cfg(any(test, feature = "simulado"))]
 pub struct FailingProvider {
     name: String,
 }
 
+#[cfg(any(test, feature = "simulado"))]
 impl FailingProvider {
     /// Create a provider that always returns an error, useful for testing failure paths.
     pub fn new(name: impl Into<String>) -> Self {
@@ -89,6 +98,7 @@ impl FailingProvider {
     }
 }
 
+#[cfg(any(test, feature = "simulado"))]
 #[async_trait]
 impl SearchProvider for FailingProvider {
     fn name(&self) -> &str {

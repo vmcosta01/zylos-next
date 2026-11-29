@@ -9,4 +9,6 @@ pub mod provider;
 
 pub use engine::{SearchEngine, SearchEngineConfig, SearchResponse};
 pub use error::{Result, SearchError};
-pub use provider::{FailingProvider, MockProvider, SearchMeta, SearchProvider, SearchResult};
+#[cfg(any(test, feature = "simulado"))]
+pub use provider::{FailingProvider, MockProvider};
+pub use provider::{SearchMeta, SearchProvider, SearchResult};

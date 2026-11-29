@@ -19,7 +19,7 @@ Plataforma de agentes em Rust: gateway HTTP (Axum), cockpit web (Leptos), daemon
 | Agente com ferramentas | **Em construção** (fase F1 do plano) | `crates/zylos-agente` |
 | Navegador headless | **Simulado** (feature `simulado`); navegador real na fase F2 | `crates/zylos-browser` |
 | Busca web | **Só provedor falso** (feature `simulado`); provedores reais na fase F2 | `crates/zylos-search-mcp` |
-| `/api/v1/orchestrate` | Despachos de demonstração desligados (`501`) até a fase F6 | `apps/zylos-gateway/src/orchestrate_api.rs` |
+| `/api/v1/orchestrate` | Parte dos despachos é demonstração e responde com `"simulado": true`; reescrito na fase F6 | `apps/zylos-gateway/src/orchestrate_api.rs` |
 
 ## Começar
 
