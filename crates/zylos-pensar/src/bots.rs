@@ -67,18 +67,29 @@ pub struct ConfigAgente {
     pub aprovacao: SecaoAprovacao,
 }
 
-/// `nome` casa com `padrao`? `padrao` é um nome exato ou termina em `.*` / é `*`.
+/// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
+/// (`integracoes.*.enviar`) e, no fim, um ou mais (`arquivos.*`). `*` sozinho casa tudo.
 pub fn casa_padrao(padrao: &str, nome: &str) -> bool {
     let p = padrao.trim();
     if p == "*" {
         return true;
     }
-    match p.strip_suffix(".*") {
-        Some(prefixo) => nome
-            .strip_prefix(prefixo)
-            .is_some_and(|resto| resto.starts_with('.')),
-        None => p == nome,
+    let ps: Vec<&str> = p.split('.').collect();
+    let ns: Vec<&str> = nome.split('.').collect();
+    for (i, seg) in ps.iter().enumerate() {
+        let ultimo = i + 1 == ps.len();
+        if *seg == "*" {
+            if ultimo {
+                return ns.len() > i;
+            }
+            if i >= ns.len() {
+                return false;
+            }
+        } else if ns.get(i) != Some(seg) {
+            return false;
+        }
     }
+    ps.len() == ns.len()
 }
 
 impl SecaoFerramentas {
@@ -394,6 +405,15 @@ mod testes_agente {
         assert!(!casa_padrao("arquivos.*", "arquivos"));
         assert!(!casa_padrao("arquivos.*", "arquivosx.ler"));
         assert!(casa_padrao("*", "qualquer.coisa"));
+        assert!(casa_padrao(
+            "integracoes.*.enviar",
+            "integracoes.slack.enviar"
+        ));
+        assert!(!casa_padrao(
+            "integracoes.*.enviar",
+            "integracoes.slack.ler"
+        ));
+        assert!(!casa_padrao("integracoes.*.enviar", "integracoes.enviar"));
         let s = SecaoFerramentas {
             permitidas: vec!["integracoes.*".into()],
             negadas: vec!["integracoes.slack.enviar".into()],

@@ -35,6 +35,7 @@ members = [
     "crates/zylos-evidence-ledger",
     "crates/zylos-pensar",
     "crates/zylos-ferramentas",
+    "crates/zylos-agente",
     "tests/zylos-e2e", "crates/zylos-independent-verifier", "crates/zylos-approval", "crates/zylos-egress", "crates/zylos-audit-log", "crates/zylos-brief", "crates/zylos-model-config", "crates/zylos-computer-view", "crates/zylos-spaces",
     "crates/zylos-channels",
     "crates/zylos-auth",
@@ -117,6 +118,7 @@ zylos-browser-takeover = { path = "crates/zylos-browser-takeover" }
 zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
 zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
+zylos-agente = { path = "crates/zylos-agente" }
 async-stream = "0.3"
 serde_urlencoded = "0.7"
 

@@ -1,0 +1,235 @@
+//! O laço inteiro contra um provedor falso via HTTP (língua OpenAI e Anthropic).
+
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::post;
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+use zylos_agente::*;
+use zylos_ferramentas::Registro;
+use zylos_pensar::bots::SecaoAprovacao;
+use zylos_pensar::chaves::ler_chave;
+use zylos_pensar::provedores::{Lingua, Provedor};
+use zylos_pensar::BotPronto;
+
+const CHAVE: &str = "sk-teste-segredo-1234567890";
+
+#[derive(Clone, Default)]
+struct Estado {
+    vez: Arc<AtomicUsize>,
+    corpos: Arc<Mutex<Vec<Value>>>,
+}
+
+async fn openai(
+    State(s): State<Estado>,
+    cab: HeaderMap,
+    Json(corpo): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    assert_eq!(
+        cab.get("authorization").unwrap().to_str().unwrap(),
+        format!("Bearer {CHAVE}")
+    );
+    s.corpos.lock().unwrap().push(corpo);
+    match s.vez.fetch_add(1, Ordering::SeqCst) {
+        0 => (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"error": "devagar"})),
+        ),
+        1 => (
+            StatusCode::OK,
+            Json(json!({
+                "choices": [{
+                    "message": {
+                        "role": "assistant",
+                        "content": null,
+                        "tool_calls": [{
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {
+                                "name": "matematica__calcular",
+                                "arguments": "{\"expressao\":\"(17*23)+sqrt(144)\"}"
+                            }
+                        }]
+                    },
+                    "finish_reason": "tool_calls"
+                }],
+                "usage": {"prompt_tokens": 50, "completion_tokens": 10}
+            })),
+        ),
+        _ => (
+            StatusCode::OK,
+            Json(json!({
+                "choices": [{
+                    "message": {"role": "assistant", "content": "Dá 403."},
+                    "finish_reason": "stop"
+                }],
+                "usage": {"prompt_tokens": 80, "completion_tokens": 5}
+            })),
+        ),
+    }
+}
+
+async fn anthropic(
+    State(s): State<Estado>,
+    cab: HeaderMap,
+    Json(corpo): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    assert_eq!(cab.get("x-api-key").unwrap().to_str().unwrap(), CHAVE);
+    s.corpos.lock().unwrap().push(corpo);
+    match s.vez.fetch_add(1, Ordering::SeqCst) {
+        0 => (
+            StatusCode::OK,
+            Json(json!({
+                "content": [
+                    {"type": "text", "text": "Vou calcular."},
+                    {"type": "tool_use", "id": "toolu_1", "name": "matematica__calcular",
+                     "input": {"expressao": "(17*23)+sqrt(144)"}}
+                ],
+                "stop_reason": "tool_use",
+                "usage": {"input_tokens": 50, "output_tokens": 10}
+            })),
+        ),
+        _ => (
+            StatusCode::OK,
+            Json(json!({
+                "content": [{"type": "text", "text": "Dá 403."}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 80, "output_tokens": 5}
+            })),
+        ),
+    }
+}
+
+async fn recusa_ecoando_chave(cab: HeaderMap) -> (StatusCode, String) {
+    let k = cab
+        .get("authorization")
+        .map(|v| v.to_str().unwrap().to_string())
+        .unwrap_or_default();
+    (StatusCode::UNAUTHORIZED, format!("chave inválida: {k}"))
+}
+
+async fn subir(app: Router) -> String {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://{}/v1", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    end
+}
+
+fn bot(endereco: String, lingua: Lingua) -> BotPronto {
+    let chave = ler_chave(Path::new("/nao/existe/.env"), "K", &|_| {
+        Some(CHAVE.to_string())
+    })
+    .unwrap();
+    let provedor = Provedor {
+        nome: "falso".into(),
+        lingua,
+        endereco,
+        nome_chave: "K".into(),
+        modelo_padrao: None,
+    };
+    BotPronto {
+        bot: zylos_pensar::bots::Bot {
+            nome: "calc".into(),
+            provedor: "falso".into(),
+            modelo: Some("m".into()),
+            nome_exibicao: None,
+            alma: "Você calcula.".into(),
+            agente: Default::default(),
+        },
+        provedor,
+        modelo: "m".into(),
+        chave,
+        tempo_limite: Duration::from_secs(5),
+    }
+}
+
+fn pedido() -> PedidoExecucao {
+    PedidoExecucao {
+        bot: "calc".into(),
+        sistema: "Você calcula.".into(),
+        tarefa: "Quanto é (17*23)+sqrt(144)?".into(),
+        historico: vec![],
+        limites: Limites::default(),
+        aprovacao: SecaoAprovacao::default(),
+        conversa_id: None,
+    }
+}
+
+fn rapido() -> Repeticao {
+    Repeticao {
+        tentativas: 3,
+        espera_inicial: Duration::from_millis(10),
+    }
+}
+
+#[tokio::test]
+async fn openai_com_429_e_ferramenta() {
+    let s = Estado::default();
+    let end = subir(
+        Router::new()
+            .route("/v1/chat/completions", post(openai))
+            .with_state(s.clone()),
+    )
+    .await;
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::OpenaiChat))
+        .com_repeticao(rapido());
+    let a = Agente::novo(Arc::new(c), Registro::com_embutidas());
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Dá 403."));
+    assert_eq!(e.gasto.tokens_entrada, 130);
+    let corpos = s.corpos.lock().unwrap();
+    assert_eq!(corpos.len(), 3, "429 + duas voltas");
+    // Ferramentas foram oferecidas com o nome do fio.
+    let nomes: Vec<&str> = corpos[1]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap())
+        .collect();
+    assert!(nomes.contains(&"matematica__calcular"));
+    // A terceira chamada leva o resultado da ferramenta.
+    let ultima = corpos[2]["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(ultima["role"], "tool");
+    assert_eq!(ultima["tool_call_id"], "call_1");
+    assert_eq!(ultima["content"], "403");
+}
+
+#[tokio::test]
+async fn anthropic_com_ferramenta() {
+    let s = Estado::default();
+    let end = subir(
+        Router::new()
+            .route("/v1/messages", post(anthropic))
+            .with_state(s.clone()),
+    )
+    .await;
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::AnthropicMessages));
+    let a = Agente::novo(Arc::new(c), Registro::com_embutidas());
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let corpos = s.corpos.lock().unwrap();
+    let ultima = corpos[1]["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(ultima["role"], "user");
+    assert_eq!(ultima["content"][0]["type"], "tool_result");
+    assert_eq!(ultima["content"][0]["tool_use_id"], "toolu_1");
+}
+
+#[tokio::test]
+async fn chave_nunca_aparece_no_erro() {
+    let end = subir(Router::new().route("/v1/chat/completions", post(recusa_ecoando_chave))).await;
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::OpenaiChat))
+        .com_repeticao(rapido());
+    let a = Agente::novo(Arc::new(c), Registro::com_embutidas());
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::ErroProvedor));
+    let tudo = serde_json::to_string(&e).unwrap();
+    assert!(!tudo.contains(CHAVE), "a chave vazou: {tudo}");
+    assert!(e.erro.unwrap().contains("401"));
+}
