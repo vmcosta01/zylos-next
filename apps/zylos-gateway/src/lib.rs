@@ -10,6 +10,7 @@ pub mod avaliacao_api;
 pub mod axiom_logging;
 pub mod bots_api;
 pub mod caixa_aprovacoes;
+pub mod canais_api;
 pub mod channels_api;
 pub mod computer_view_api;
 pub mod config;
@@ -299,6 +300,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         fluxos_api::agendar(estado_execucoes.clone());
         // F9: cargos com pulso acordam sozinhos.
         empresas_api::agendar(estado_execucoes.clone());
+        // F11: bots respondendo no Telegram.
+        canais_api::ligar(&estado_execucoes);
     }
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 

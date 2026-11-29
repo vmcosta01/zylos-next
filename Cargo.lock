@@ -15024,7 +15024,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-a2m"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "hex",
@@ -15056,7 +15056,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-ag-ui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-stream",
  "axum 0.7.9",
@@ -15088,7 +15088,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-agente"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum 0.7.9",
@@ -15112,7 +15112,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-analytics"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -15153,7 +15153,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-auth"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum 0.7.9",
  "base64 0.22.1",
@@ -15175,7 +15175,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-bot-system"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "blake3",
@@ -15216,7 +15216,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-browser"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "futures",
@@ -15265,7 +15265,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-cerebelo"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -15277,7 +15277,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-channels"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -15290,7 +15290,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -15344,7 +15344,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -15353,7 +15353,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-daemon"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "axum 0.7.9",
@@ -15369,7 +15369,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-desktop"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "dirs 5.0.1",
@@ -15406,7 +15406,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-docker"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bollard",
  "chrono",
@@ -15425,6 +15425,7 @@ name = "zylos-e2e"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum 0.7.9",
  "chrono",
  "futures",
  "reqwest 0.12.28",
@@ -15432,6 +15433,10 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "zylos-ferramentas",
+ "zylos-gateway",
+ "zylos-pensar",
+ "zylos-rag",
 ]
 
 [[package]]
@@ -15445,7 +15450,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-empresa"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -15474,7 +15479,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-ferramentas"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum 0.7.9",
@@ -15487,6 +15492,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "serde_yaml",
  "tempfile",
  "texting_robots",
  "thiserror 2.0.21",
@@ -15506,7 +15512,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-fluxos"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -15516,7 +15522,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-gateway"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -15580,7 +15586,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-goals"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "cron",
@@ -15595,7 +15601,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-hermes-adapter"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "tempfile",
@@ -15605,7 +15611,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-hitl"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "hex",
@@ -15623,7 +15629,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-independent-verifier"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -15664,7 +15670,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-learn"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -15675,7 +15681,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-live-comm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum 0.7.9",
  "blake3",
@@ -15720,7 +15726,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-memory-system"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -15749,7 +15755,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-mobile"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-stream",
  "chrono",
@@ -15784,14 +15790,14 @@ dependencies = [
 
 [[package]]
 name = "zylos-panel"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "zylos-pensar"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum 0.7.9",
  "reqwest 0.12.28",
@@ -15822,7 +15828,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-proof"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -15832,7 +15838,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-rag"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum 0.7.9",
@@ -15849,7 +15855,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-rastreador"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum 0.7.9",
@@ -15873,7 +15879,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-resolver"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -15885,7 +15891,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-router"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes",
  "async-trait",
@@ -15907,7 +15913,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-sandbox"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bollard",
  "chrono",
@@ -15931,7 +15937,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-search-mcp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum 0.7.9",
@@ -15949,7 +15955,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-sentinel"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "hex",
@@ -15964,7 +15970,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-skills"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "hex",
@@ -15986,7 +15992,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-soar"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum 0.7.9",
  "chrono",
@@ -16038,7 +16044,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-task-durability"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "chrono",
@@ -16054,7 +16060,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-templates"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "hex",
@@ -16069,7 +16075,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-triage"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -16081,7 +16087,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-vault"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -16099,7 +16105,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-verification"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "criterion",
@@ -16119,7 +16125,7 @@ dependencies = [
 
 [[package]]
 name = "zylos-vlm-ocr"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "reqwest 0.12.28",
  "serde",

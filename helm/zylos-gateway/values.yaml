@@ -1,7 +1,7 @@
 replicaCount: 1
 
 image:
-  repository: vmcosta/zylos-gateway
+  repository: ghcr.io/vmcosta01/zylos-next/zylos-gateway
   pullPolicy: IfNotPresent
   tag: ""
 

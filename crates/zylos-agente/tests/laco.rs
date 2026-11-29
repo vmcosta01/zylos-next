@@ -951,3 +951,32 @@ async fn sem_delegador_ou_fundo_demais_nao_delega() {
     assert!(r[0].2 && r[0].1.contains("níveis"), "{r:?}");
     assert!(d.pedidos.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn grafico_vira_evento_de_interface() {
+    struct Telas(Mutex<Vec<Value>>);
+    #[async_trait]
+    impl Observador for Telas {
+        async fn evento(&self, ev: &EventoAgente, _: &Execucao) {
+            if let EventoAgente::Interface { componente, .. } = ev {
+                self.0.lock().unwrap().push(componente.clone());
+            }
+        }
+    }
+    let o = Arc::new(Telas(Mutex::new(Vec::new())));
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "g",
+            "grafico.criar",
+            json!({"tipo": "barra", "x": "mes", "y": "v", "dados": [{"mes": "jan", "v": 1}, {"mes": "fev", "v": 2}]}),
+        )]),
+        texto("Aí está."),
+    ]);
+    let a = Agente::novo(c, Registro::com_nativas()).com_observador(o.clone());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let telas = o.0.lock().unwrap().clone();
+    assert_eq!(telas.len(), 1);
+    assert_eq!(telas[0]["tipo"], "grafico");
+    assert_eq!(telas[0]["vega_lite"]["mark"]["type"], "bar");
+}

@@ -1,0 +1,192 @@
+//! `mobile.*` e os fluxos YAML contra um `adb` falso: um script que imita um app com tela de
+//! login e tela inicial.
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use serde_json::json;
+use zylos_ferramentas::mobile::{rodar_fluxo, Dispositivo, Fluxo};
+use zylos_ferramentas::{Cancelamento, Contexto, Registro};
+
+const LOGIN: &str = r#"<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" class="android.widget.FrameLayout" bounds="[0,0][1080,1920]"><node index="0" text="E-mail" resource-id="com.exemplo.app:id/email" class="android.widget.EditText" clickable="true" bounds="[100,400][980,500]" /><node index="1" text="Entrar" resource-id="com.exemplo.app:id/entrar" class="android.widget.Button" clickable="true" bounds="[400,1000][680,1100]" /></node></hierarchy>"#;
+const INICIO: &str = r#"<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="Bem-vindo, ana" class="android.widget.TextView" bounds="[100,200][980,300]" /><node index="1" text="Sair" class="android.widget.Button" clickable="true" bounds="[400,1700][680,1800]" /></hierarchy>"#;
+
+/// O `adb` falso: guarda a tela atual em `atual` e anota cada chamada em `log`.
+const ADB: &str = r#"#!/bin/sh
+D=$(dirname "$0")
+echo "$*" >> "$D/log"
+if [ "$1" = "-s" ]; then shift 2; fi
+case "$1 $2" in
+  "devices ")
+    printf 'List of devices attached\nemulator-5554\tdevice\n' ;;
+  "exec-out uiautomator")
+    cat "$D/tela-$(cat "$D/atual").xml"
+    echo "UI hierchary dumped to: /dev/tty" ;;
+  "exec-out screencap")
+    printf '\211PNG\r\n\032\nfalso' ;;
+  "shell monkey")
+    echo login > "$D/atual" ;;
+  "shell pm"|"shell am")
+    echo Success ;;
+  "shell wm")
+    echo "Physical size: 1080x1920" ;;
+  "shell input")
+    if [ "$3" = "text" ]; then echo "$4" > "$D/digitado"; fi
+    if [ "$3" = "tap" ] && [ "$(cat "$D/atual")" = "login" ] \
+       && [ "$4" -ge 400 ] && [ "$4" -le 680 ] && [ "$5" -ge 1000 ] && [ "$5" -le 1100 ] \
+       && [ -f "$D/digitado" ]; then
+      echo inicio > "$D/atual"
+    fi ;;
+  *)
+    echo "comando desconhecido: $*" >&2; exit 1 ;;
+esac
+"#;
+
+fn adb_falso(d: &Path) -> Dispositivo {
+    std::fs::write(d.join("tela-login.xml"), LOGIN).unwrap();
+    std::fs::write(d.join("tela-inicio.xml"), INICIO).unwrap();
+    std::fs::write(d.join("atual"), "nada\n").unwrap();
+    std::fs::write(
+        d.join("tela-nada.xml"),
+        "<hierarchy rotation=\"0\"></hierarchy>",
+    )
+    .unwrap();
+    let p = d.join("adb");
+    std::fs::write(&p, ADB).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut dv = Dispositivo::novo(p).com_serial(Some("emulator-5554".into()));
+    dv.intervalo = std::time::Duration::from_millis(20);
+    dv
+}
+
+#[tokio::test]
+async fn fluxo_de_login_passa_e_falha_mostrando_a_tela() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    let fluxo = Fluxo::de_yaml(
+        "nome: login\napp: com.exemplo.app\npassos:\n  - abrir\n  - digitar: {em: E-mail, texto: ana@exemplo.com}\n  - tocar: Entrar\n  - esperar: Bem-vindo\n  - nao_ver: Entrar\n  - captura: depois-do-login\n",
+    )
+    .unwrap();
+    let saida = d.path().join("capturas");
+    let r = rodar_fluxo(&dv, &fluxo, Some(&saida), &Cancelamento::new()).await;
+    assert!(r.ok, "{}", r.texto());
+    assert_eq!(r.passos.len(), 6);
+    assert_eq!(r.capturas, vec!["depois-do-login.png"]);
+    assert!(saida.join("depois-do-login.png").exists());
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("digitado"))
+            .unwrap()
+            .trim(),
+        "ana@exemplo.com"
+    );
+    let log = std::fs::read_to_string(d.path().join("log")).unwrap();
+    assert!(
+        log.contains("-s emulator-5554 shell input tap 540 450"),
+        "tocou no e-mail: {log}"
+    );
+    assert!(log.contains("shell input tap 540 1050"), "{log}");
+
+    // Agora na tela inicial: procurar o que não existe falha com o que há na tela.
+    let f = Fluxo::de_yaml("- ver: {texto: Carrinho, segundos: 0.1}\n- tocar: Sair\n").unwrap();
+    let r = rodar_fluxo(&dv, &f, Some(&saida), &Cancelamento::new()).await;
+    assert!(!r.ok);
+    assert_eq!(r.passos.len(), 1, "para no primeiro erro");
+    let e = r.passos[0].erro.as_deref().unwrap();
+    assert!(
+        e.contains("Carrinho") && e.contains("Bem-vindo, ana"),
+        "{e}"
+    );
+    assert_eq!(r.capturas, vec!["falha-1.png"]);
+    assert!(r.texto().starts_with("FALHOU"));
+}
+
+#[tokio::test]
+async fn o_agente_ve_a_tela_e_toca() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    std::fs::write(d.path().join("atual"), "login").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.path().join("espaco")),
+        bot: None,
+    };
+    let texto = |s: &zylos_ferramentas::Saida| match &s.partes[0] {
+        zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
+        _ => String::new(),
+    };
+    let s = reg
+        .chamar("mobile.dispositivos", json!({}), &ctx)
+        .await
+        .unwrap();
+    assert!(texto(&s).contains("emulator-5554 (device)"));
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    let t = texto(&s);
+    assert!(
+        t.contains("[2] Button \"Entrar\" id=entrar (540,1050) clicável"),
+        "{t}"
+    );
+    assert!(
+        !t.contains("FrameLayout"),
+        "contêiner sem texto fica de fora: {t}"
+    );
+    reg.chamar(
+        "mobile.digitar",
+        json!({"id": "email", "valor": "ana silva"}),
+        &ctx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("digitado"))
+            .unwrap()
+            .trim(),
+        "ana%ssilva"
+    );
+    reg.chamar("mobile.tocar", json!({"elemento": 2}), &ctx)
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("atual"))
+            .unwrap()
+            .trim(),
+        "inicio"
+    );
+    let s = reg.chamar("mobile.captura", json!({}), &ctx).await.unwrap();
+    assert!(
+        matches!(&s.partes[0], zylos_pensar::conversa::Parte::Imagem { mime, .. } if mime == "image/png")
+    );
+    let e = reg
+        .chamar(
+            "mobile.tocar",
+            json!({"texto": "Carrinho", "esperar": 0.1}),
+            &ctx,
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("Sair"), "{e}");
+
+    // O fluxo pelo arquivo no espaço grava as capturas ao lado dele.
+    let esp = d.path().join("espaco").join("testes");
+    std::fs::create_dir_all(&esp).unwrap();
+    std::fs::write(
+        esp.join("sair.yaml"),
+        "- ver: Bem-vindo\n- captura: inicio\n",
+    )
+    .unwrap();
+    let s = reg
+        .chamar("mobile.fluxo", json!({"caminho": "testes/sair.yaml"}), &ctx)
+        .await
+        .unwrap();
+    assert!(texto(&s).starts_with("PASSOU"), "{}", texto(&s));
+    assert_eq!(
+        s.dados.unwrap()["capturas"][0],
+        "testes/capturas/inicio.png"
+    );
+    assert!(esp.join("capturas").join("inicio.png").exists());
+}

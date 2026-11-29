@@ -14,3 +14,8 @@ chrono = { workspace = true }
 anyhow = { workspace = true }
 tempfile = { workspace = true }
 futures = { workspace = true }
+zylos-gateway = { path = "../../apps/zylos-gateway" }
+zylos-ferramentas = { workspace = true, features = ["memoria"] }
+zylos-pensar = { workspace = true }
+zylos-rag = { workspace = true }
+axum = { workspace = true }

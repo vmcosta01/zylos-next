@@ -197,6 +197,18 @@ curl -X POST localhost:3000/api/v1/execucoes/$ID/responder -d '{"resposta": "Rec
 
 `POST /decidir` com `{"aprovar": false, "motivo": "..."}` encerra a espera sem resposta; o modelo recebe o motivo e segue. Outras chamadas da mesma volta rodam depois da resposta, menos as que pediriam aprovação (o modelo é avisado para pedir de novo).
 
+### Formulários, tabelas e gráficos no chat
+
+Com `campos`, `humano.perguntar` vira um formulário no cockpit (tipos `texto`, `longo`,
+`numero`, `escolha`, `booleano` e `data`, com `obrigatorio`), e a resposta chega ao modelo como
+JSON `{nome: valor}`. Pela API, mande esse JSON como texto em `resposta`.
+
+`grafico.criar {tipo, x, y, serie?, titulo?}` com `dados` (lista de objetos), `csv` ou
+`arquivo` (CSV ou JSON do espaço de trabalho) monta um gráfico Vega-Lite (barra, linha, área,
+dispersão ou pizza). `interface.tabela` mostra linhas como tabela. As duas chegam ao cockpit
+como `CUSTOM zylos.interface` no fluxo AG-UI e aparecem no chat; o cockpit desenha o gráfico
+em SVG, sem biblioteca externa. Qualquer cliente AG-UI pode usar o mesmo `vega_lite`.
+
 ## Skills
 
 Uma skill é uma pasta com `SKILL.md` (cabeçalho com `name:` e `description:`) ou com `skill.json`. O bot vê o catálogo com `skills.listar`, lê as instruções com `skills.ler` e, quando a skill tem código, copia a pasta para o espaço de trabalho com `skills.copiar` e roda com `codigo.executar`. As pastas procuradas são `ZYLOS_SKILLS_DIR` (várias, separadas como no PATH) ou `~/.zylos/skills` e `./skills`. Skill nova aparece sem reiniciar.

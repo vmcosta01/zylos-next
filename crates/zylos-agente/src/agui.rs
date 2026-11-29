@@ -8,7 +8,8 @@
 //! | `ChamadaFerramenta` | `TOOL_CALL_START` / `_ARGS` / `_END` |
 //! | `ResultadoFerramenta` | `TOOL_CALL_RESULT` |
 //! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` |
-//! | `AguardandoResposta` | `CUSTOM zylos.pergunta` |
+//! | `AguardandoResposta` | `CUSTOM zylos.pergunta` (com `campos` quando é formulário) |
+//! | `Interface` | `CUSTOM zylos.interface` (tabela ou gráfico Vega-Lite para desenhar) |
 //! | `Decidido`, `Compactou` | `CUSTOM zylos.decidido`, `zylos.compactou` |
 //! | `Gasto` | `STATE_DELTA` (JSON Patch em `/gasto`) |
 //! | `Terminou` | `RUN_FINISHED` ou `RUN_ERROR` |
@@ -143,15 +144,28 @@ impl Tradutor {
                     "decidir": format!("/api/v1/execucoes/{run}/decidir"),
                 },
             })],
-            EventoAgente::AguardandoResposta { pergunta, opcoes } => vec![json!({
+            EventoAgente::AguardandoResposta {
+                pergunta,
+                opcoes,
+                campos,
+            } => vec![json!({
                 "type": "CUSTOM",
                 "name": "zylos.pergunta",
                 "value": {
                     "execucaoId": run,
                     "pergunta": pergunta,
                     "opcoes": opcoes,
+                    "campos": campos,
                     "responder": format!("/api/v1/execucoes/{run}/responder"),
                 },
+            })],
+            EventoAgente::Interface {
+                id_chamada,
+                componente,
+            } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.interface",
+                "value": {"toolCallId": id_chamada, "componente": componente},
             })],
             EventoAgente::Decidido { aprovado } => vec![json!({
                 "type": "CUSTOM",

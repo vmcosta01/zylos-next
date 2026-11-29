@@ -295,6 +295,14 @@ pub enum EventoAgente {
     AguardandoResposta {
         pergunta: String,
         opcoes: Vec<String>,
+        /// Campos de formulário (`humano.perguntar` com `campos`); vazio = resposta livre.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        campos: Vec<serde_json::Value>,
+    },
+    /// Uma ferramenta devolveu um componente para a tela desenhar (tabela, gráfico).
+    Interface {
+        id_chamada: String,
+        componente: serde_json::Value,
     },
     Decidido {
         aprovado: bool,

@@ -135,6 +135,8 @@ pub struct ExecucoesState {
     pub empresas: Arc<crate::empresas_api::Empresas>,
     /// Documentos indexados para RAG (F10).
     pub documentos: Arc<crate::documentos_api::Documentos>,
+    /// Conversas dos canais (Telegram, webhook) (F11).
+    pub canais: Arc<crate::canais_api::Canais>,
 }
 
 impl ExecucoesState {
@@ -155,6 +157,7 @@ impl ExecucoesState {
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
+            canais: Default::default(),
             fluxos: Arc::new(crate::fluxos_api::Fluxos::novo(
                 crate::fluxos_api::pasta_do_ambiente(),
             )),
@@ -518,6 +521,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::fluxos_api::rotas())
         .merge(crate::empresas_api::rotas())
         .merge(crate::documentos_api::rotas())
+        .merge(crate::canais_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/execucoes/:id", get(get_execucao))

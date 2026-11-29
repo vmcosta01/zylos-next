@@ -14,9 +14,11 @@ pub mod embutidas;
 pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
 #[cfg(feature = "memoria")]
 pub mod documentos;
+pub mod interface;
 pub mod mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;
+pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod programador;
@@ -292,6 +294,9 @@ impl Registro {
         for f in arquivos::todas() {
             r.registrar_arc(f).expect("nativas são válidas");
         }
+        for f in interface::todas() {
+            r.registrar_arc(f).expect("interface é válida");
+        }
         r
     }
 
@@ -303,6 +308,9 @@ impl Registro {
         }
         for f in programador::todas() {
             r.registrar_arc(f).expect("programador é válida");
+        }
+        for f in mobile::ferramentas(mobile::Dispositivo::do_ambiente(ambiente)) {
+            r.registrar_arc(f).expect("mobile é válida");
         }
         for f in repositorio::locais()
             .into_iter()
@@ -493,6 +501,80 @@ pub fn pasta_documentos(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
         .filter(|v| !v.trim().is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("documentos"))
+}
+
+/// A referência das ferramentas em Markdown, agrupada por família (gera `docs/ferramentas.md`).
+pub fn referencia_markdown(reg: &Registro) -> String {
+    let mut familias: BTreeMap<String, Vec<&Perfil>> = BTreeMap::new();
+    for n in reg.nomes() {
+        if let Some(p) = reg.perfil(n) {
+            let f = n.split('.').next().unwrap_or(n).to_string();
+            familias.entry(f).or_default().push(p);
+        }
+    }
+    let efeito = |e: Efeito| match e {
+        Efeito::Leitura => "leitura",
+        Efeito::Rede => "rede",
+        Efeito::EscritaLocal => "escrita local",
+        Efeito::EscritaExterna => "escrita externa",
+        Efeito::Irreversivel => "irreversível",
+    };
+    let celula = |s: &str| s.replace('|', "\\|").replace('\n', " ");
+    let mut s = String::from(
+        "# Referência das ferramentas\n\n\
+         Gerada a partir do registro (`cargo test -p zylos-gateway --test referencia_ferramentas`; \
+         com `ZYLOS_ATUALIZAR_DOCS=1` o teste reescreve este arquivo). Ative famílias no \
+         `[ferramentas] permitidas` do bot, por exemplo `[\"web.*\", \"arquivos.*\"]`.\n\n\
+         O efeito decide a aprovação: **escrita externa** e **irreversível** pedem aprovação \
+         humana por padrão; `[aprovacao] sempre` e `nunca` no `bot.toml` mudam isso por ferramenta. \
+         Ferramentas de **rede** devolvem conteúdo marcado como não confiável.\n\n\
+         Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não aparecem aqui.\n",
+    );
+    s.push_str("\n| Família | Ferramentas |\n| --- | --- |\n");
+    for (f, ps) in &familias {
+        s.push_str(&format!("| [`{f}`](#{f}) | {} |\n", ps.len()));
+    }
+    for (f, ps) in &familias {
+        s.push_str(&format!("\n## {f}\n\n| Ferramenta | Efeito | Argumentos | O que faz |\n| --- | --- | --- | --- |\n"));
+        for p in ps {
+            let obrig: Vec<&str> = p.esquema["required"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            // Em ordem alfabética: a ordem das chaves do serde_json muda com a feature
+            // `preserve_order`, que outro crate do workspace pode ligar.
+            let args: Vec<String> = p.esquema["properties"]
+                .as_object()
+                .map(|m| {
+                    let mut chaves: Vec<&String> = m.keys().collect();
+                    chaves.sort();
+                    chaves
+                        .into_iter()
+                        .map(|k| {
+                            if obrig.contains(&k.as_str()) {
+                                format!("`{k}`*")
+                            } else {
+                                format!("`{k}`")
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            s.push_str(&format!(
+                "| `{}` | {} | {} | {} |\n",
+                p.nome,
+                efeito(p.efeito),
+                if args.is_empty() {
+                    "—".to_string()
+                } else {
+                    args.join(", ")
+                },
+                celula(&p.descricao)
+            ));
+        }
+    }
+    s.push_str("\n`*` obrigatório.\n");
+    s
 }
 
 #[cfg(test)]

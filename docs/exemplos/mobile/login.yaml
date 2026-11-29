@@ -1,0 +1,14 @@
+nome: login
+app: com.exemplo.app
+passos:
+  - limpar                    # apaga os dados do app
+  - abrir
+  - digitar: {em: E-mail, texto: ana@exemplo.com}
+  - digitar: {em: {id: senha}, texto: segredo123}
+  - tocar: Entrar
+  - esperar: {texto: Bem-vindo, segundos: 15}
+  - nao_ver: Senha incorreta
+  - captura: depois-do-login
+  - deslizar_ate: {texto: Sair, direcao: cima, vezes: 5}
+  - tocar: Sair
+  - ver: Entrar

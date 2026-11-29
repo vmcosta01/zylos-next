@@ -29,6 +29,8 @@ pub enum Fim {
 pub struct Pergunta {
     pub texto: String,
     pub opcoes: Vec<String>,
+    /// Campos de formulário; vazio = resposta livre.
+    pub campos: Vec<Value>,
 }
 
 /// Tudo o que a tela mostra de uma execução.
@@ -47,6 +49,8 @@ pub struct AoVivo {
     pub plano: Vec<(String, String)>,
     /// Subagentes criados: (perfil, id da execução filha).
     pub subagentes: Vec<(String, String)>,
+    /// Tabelas e gráficos que o agente mandou desenhar (`zylos.interface`).
+    pub componentes: Vec<Value>,
     /// Quantos eventos já chegaram (para não aplicar duas vezes depois de reconectar).
     pub vistos: usize,
 }
@@ -153,7 +157,13 @@ impl AoVivo {
                                 .flatten()
                                 .filter_map(|o| o.as_str().map(str::to_string))
                                 .collect(),
+                            campos: v["campos"].as_array().cloned().unwrap_or_default(),
                         })
+                    }
+                    "zylos.interface" => {
+                        if v["componente"].is_object() {
+                            self.componentes.push(v["componente"].clone());
+                        }
                     }
                     "zylos.delegou" => self.subagentes.push((s(v, "perfil"), s(v, "execucaoId"))),
                     "zylos.decidido" => {
@@ -335,7 +345,23 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 </div>
             }
         });
+        let componentes = e
+            .componentes
+            .iter()
+            .cloned()
+            .map(|c| view! { <crate::components::interface_gerada::ComponenteGerado componente=c /> })
+            .collect_view();
         let pergunta = e.pergunta.clone().map(|p| {
+            if !p.campos.is_empty() {
+                let enviar = Callback::new(move |r: String| mandar("responder", serde_json::json!({"resposta": r})));
+                return view! {
+                    <div class="approval-card" role="alert">
+                        <p><strong>"O agente pede: "</strong>{p.texto}</p>
+                        <crate::components::interface_gerada::FormularioGerado campos=p.campos ao_enviar=enviar />
+                    </div>
+                }
+                .into_any();
+            }
             let opcoes = p
                 .opcoes
                 .into_iter()
@@ -361,6 +387,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                     </div>
                 </div>
             }
+            .into_any()
         });
         let plano = (!e.plano.is_empty()).then(|| {
             let itens = e
@@ -403,6 +430,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 {plano}
                 {subagentes}
                 {cartoes}
+                {componentes}
                 {aprovacao}
                 {pergunta}
                 {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}

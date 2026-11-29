@@ -25,7 +25,24 @@ impl Default for Perguntar {
                     "type": "object",
                     "properties": {
                         "pergunta": {"type": "string", "minLength": 1, "maxLength": 2000},
-                        "opcoes": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 6}
+                        "opcoes": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 6},
+                        "campos": {
+                            "type": "array",
+                            "maxItems": 20,
+                            "description": "Para pedir vários dados de uma vez: a tela mostra um formulário e a resposta chega como JSON {nome: valor}.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "nome": {"type": "string", "pattern": "^[a-z_][a-z0-9_]{0,40}$"},
+                                    "rotulo": {"type": "string", "maxLength": 200},
+                                    "tipo": {"type": "string", "enum": ["texto", "numero", "escolha", "booleano", "data", "longo"]},
+                                    "opcoes": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 30},
+                                    "obrigatorio": {"type": "boolean"}
+                                },
+                                "required": ["nome"],
+                                "additionalProperties": false
+                            }
+                        }
                     },
                     "required": ["pergunta"],
                     "additionalProperties": false
