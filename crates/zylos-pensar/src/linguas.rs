@@ -66,16 +66,47 @@ pub(crate) fn valor_sensivel(v: &str) -> Result<HeaderValue, ErroProvedor> {
     Ok(h)
 }
 
+/// O cliente certo para a ficha (rede interna: nome conferido e preso no IP; ver
+/// [`crate::provedores::cliente_para`]).
+pub(crate) async fn cliente_da_ficha(
+    base: &reqwest::Client,
+    p: &Provedor,
+) -> Result<reqwest::Client, ErroProvedor> {
+    crate::provedores::cliente_para(base, p)
+        .await
+        .map_err(|motivo| ErroProvedor::Rede { motivo })
+}
+
+/// Põe a chave no cabeçalho da língua. Sem chave (provedor local), não põe nada.
+pub(crate) fn por_chave(
+    cab: &mut HeaderMap,
+    lingua: Lingua,
+    chave: &Segredo,
+) -> Result<(), ErroProvedor> {
+    if chave.vazio() {
+        return Ok(());
+    }
+    match lingua {
+        Lingua::OpenaiChat => {
+            cab.insert(
+                AUTHORIZATION,
+                valor_sensivel(&format!("Bearer {}", chave.expor()))?,
+            );
+        }
+        Lingua::AnthropicMessages => {
+            cab.insert("x-api-key", valor_sensivel(chave.expor())?);
+        }
+    }
+    Ok(())
+}
+
 /// Monta caminho, cabeçalhos e corpo de cada língua (separado para os testes).
 pub fn montar(p: &Pedido<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor> {
     let mut cab = HeaderMap::new();
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    por_chave(&mut cab, p.provedor.lingua, p.chave)?;
     match p.provedor.lingua {
         Lingua::OpenaiChat => {
-            cab.insert(
-                AUTHORIZATION,
-                valor_sensivel(&format!("Bearer {}", p.chave.expor()))?,
-            );
             let mut mensagens = Vec::new();
             if !p.alma.trim().is_empty() {
                 mensagens.push(json!({"role": "system", "content": p.alma}));
@@ -89,7 +120,6 @@ pub fn montar(p: &Pedido<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor
             ))
         }
         Lingua::AnthropicMessages => {
-            cab.insert("x-api-key", valor_sensivel(p.chave.expor())?);
             cab.insert(
                 "anthropic-version",
                 HeaderValue::from_static(VERSAO_ANTHROPIC),
@@ -174,6 +204,7 @@ pub async fn perguntar(
     p: Pedido<'_>,
 ) -> Result<(String, Option<u64>, Option<Uso>), ErroProvedor> {
     let (url, cab, corpo) = montar(&p)?;
+    let cliente = cliente_da_ficha(cliente, p.provedor).await?;
     let resp = cliente
         .post(&url)
         .headers(cab)
@@ -227,16 +258,10 @@ pub fn montar_listagem(
     chave: &Segredo,
 ) -> Result<(String, HeaderMap), ErroProvedor> {
     let mut cab = HeaderMap::new();
+    por_chave(&mut cab, provedor.lingua, chave)?;
     match provedor.lingua {
-        Lingua::OpenaiChat => {
-            cab.insert(
-                AUTHORIZATION,
-                valor_sensivel(&format!("Bearer {}", chave.expor()))?,
-            );
-            Ok((format!("{}/models", provedor.endereco), cab))
-        }
+        Lingua::OpenaiChat => Ok((format!("{}/models", provedor.endereco), cab)),
         Lingua::AnthropicMessages => {
-            cab.insert("x-api-key", valor_sensivel(chave.expor())?);
             cab.insert(
                 "anthropic-version",
                 HeaderValue::from_static(VERSAO_ANTHROPIC),
@@ -272,6 +297,7 @@ pub async fn listar_modelos(
     tempo_limite: Duration,
 ) -> Result<Vec<String>, ErroProvedor> {
     let (url, cab) = montar_listagem(provedor, chave)?;
+    let cliente = cliente_da_ficha(cliente, provedor).await?;
     let resp = cliente
         .get(&url)
         .headers(cab)

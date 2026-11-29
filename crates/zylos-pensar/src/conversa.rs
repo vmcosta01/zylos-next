@@ -10,14 +10,14 @@
 
 use std::time::Duration;
 
-use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
+use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::chaves::Segredo;
 use crate::linguas::{
-    cortar, erro_de_rede_com, sem_chave, valor_sensivel, ErroProvedor, MAX_TOKENS_ANTHROPIC,
-    VERSAO_ANTHROPIC,
+    cliente_da_ficha, cortar, erro_de_rede_com, por_chave, sem_chave, ErroProvedor,
+    MAX_TOKENS_ANTHROPIC, VERSAO_ANTHROPIC,
 };
 use crate::provedores::{Lingua, Provedor};
 
@@ -394,20 +394,14 @@ fn corpo_anthropic(p: &PedidoConversa<'_>) -> Value {
 pub fn montar_conversa(p: &PedidoConversa<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor> {
     let mut cab = HeaderMap::new();
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    por_chave(&mut cab, p.provedor.lingua, p.chave)?;
     match p.provedor.lingua {
-        Lingua::OpenaiChat => {
-            cab.insert(
-                AUTHORIZATION,
-                valor_sensivel(&format!("Bearer {}", p.chave.expor()))?,
-            );
-            Ok((
-                format!("{}/chat/completions", p.provedor.endereco),
-                cab,
-                corpo_openai(p),
-            ))
-        }
+        Lingua::OpenaiChat => Ok((
+            format!("{}/chat/completions", p.provedor.endereco),
+            cab,
+            corpo_openai(p),
+        )),
         Lingua::AnthropicMessages => {
-            cab.insert("x-api-key", valor_sensivel(p.chave.expor())?);
             cab.insert(
                 "anthropic-version",
                 HeaderValue::from_static(VERSAO_ANTHROPIC),
@@ -556,6 +550,7 @@ pub async fn conversar(
     p: PedidoConversa<'_>,
 ) -> Result<RespostaConversa, ErroProvedor> {
     let (url, cab, corpo) = montar_conversa(&p)?;
+    let cliente = cliente_da_ficha(cliente, p.provedor).await?;
     let resp = cliente
         .post(&url)
         .headers(cab)
@@ -588,13 +583,7 @@ mod tests {
     use crate::chaves::tests_segredo;
 
     fn prov(lingua: Lingua) -> Provedor {
-        Provedor {
-            nome: "x".into(),
-            lingua,
-            endereco: "https://exemplo.invalid/v1".into(),
-            nome_chave: "K".into(),
-            modelo_padrao: None,
-        }
+        Provedor::novo("x", lingua, "https://exemplo.invalid/v1", Some("K"))
     }
 
     fn conversa() -> Vec<Mensagem> {

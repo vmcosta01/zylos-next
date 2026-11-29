@@ -64,7 +64,7 @@ async fn roteador_completo(
     let end = subir_falso().await;
     let d = tempfile::tempdir().unwrap();
     let ficha = |nome: &str, caminho: &str, chave: &str| {
-        format!("[[provedor]]\nnome = \"{nome}\"\nlingua = \"openai_chat\"\nendereco = \"{end}/{caminho}\"\nnome_chave = \"{chave}\"\n")
+        format!("[[provedor]]\nnome = \"{nome}\"\nlingua = \"openai_chat\"\nendereco = \"{end}/{caminho}\"\nnome_chave = \"{chave}\"\nsuporta_ferramentas = true\n")
     };
     std::fs::write(
         d.path().join("provedores.toml"),
@@ -497,4 +497,82 @@ async fn modelo_fora_da_tabela_nao_tem_custo() {
         .find(|b| b["bot_id"] == "vigia")
         .unwrap();
     assert_eq!(vigia["total_tokens"], 15);
+}
+
+async fn postar(app: &Router, uri: &str, corpo: Value) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(corpo.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let st = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (st, serde_json::from_slice(&bytes).unwrap_or(json!(null)))
+}
+
+/// F28.1, 28.2, 28.5: o assistente grava uma ficha da rede interna sem chave, a lista mostra o
+/// aviso de tráfego sem criptografia, ficha sem `rede_interna` é recusada e a chave em si
+/// nunca entra (campo desconhecido).
+#[tokio::test]
+async fn assistente_grava_ficha_local_sem_chave() {
+    let (d, app) = roteador().await;
+    let (st, v) = postar(
+        &app,
+        "/api/v1/provedores",
+        json!({"nome": "ollama-sala", "lingua": "openai_chat",
+               "endereco": "http://192.168.0.10:11434/v1", "rede_interna": true,
+               "modelo_padrao": "llama3.2"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{v}");
+    assert!(v["aviso"].as_str().unwrap().contains("sem criptografia"));
+    let txt = std::fs::read_to_string(d.path().join("provedores.toml")).unwrap();
+    assert!(
+        txt.contains("ollama-sala") && txt.contains("nome = \"falso\""),
+        "{txt}"
+    );
+
+    let (_, v) = pegar(&app, "/api/v1/provedores").await;
+    let lista = v["provedores"].as_array().unwrap();
+    let sala = lista.iter().find(|p| p["nome"] == "ollama-sala").unwrap();
+    assert_eq!(sala["chave_pronta"], true);
+    assert_eq!(sala["nome_chave"], Value::Null);
+    assert_eq!(sala["rede_interna"], true);
+    assert_eq!(sala["suporta_ferramentas"], "auto");
+    let ollama = lista.iter().find(|p| p["nome"] == "ollama").unwrap();
+    assert_eq!(ollama["endereco"], "http://localhost:11434/v1");
+    assert_eq!(ollama["aviso"], Value::Null);
+
+    let (st, v) = postar(
+        &app,
+        "/api/v1/provedores",
+        json!({"nome": "sem-opt-in", "lingua": "openai_chat",
+               "endereco": "http://192.168.0.11:11434/v1"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(v["detail"].as_str().unwrap().contains("rede_interna"));
+    let (st, _) = postar(
+        &app,
+        "/api/v1/provedores",
+        json!({"nome": "x", "lingua": "openai_chat", "endereco": "https://a", "chave": "sk-1"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    let (st, _) = postar(
+        &app,
+        "/api/v1/provedores",
+        json!({"nome": "ollama-sala", "lingua": "openai_chat", "endereco": "https://a"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "nome repetido");
+
+    let (st, v) = pegar(&app, "/api/v1/provedores/descobrir").await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["rede"], false);
+    assert!(v["achados"].is_array());
 }

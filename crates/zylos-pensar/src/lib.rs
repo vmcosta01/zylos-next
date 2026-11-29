@@ -3,11 +3,12 @@
 //! Um bot é uma pasta com `bot.toml` (provedor + modelo) e `ALMA.md`
 //! (personalidade). Na hora de pensar, o zylos acha a ficha do provedor, lê a
 //! chave no arquivo de chaves do Hermes e fala a língua do provedor.
-//! Nada de memória, ferramentas ou rotinas nesta fatia.
+//! Provedor local (Ollama, LM Studio...) pode vir sem chave.
 
 pub mod bots;
 pub mod chaves;
 pub mod conversa;
+pub mod descoberta;
 pub mod linguas;
 pub mod provedores;
 pub mod texto;
@@ -155,14 +156,18 @@ fn carregar_catalogo(cfg: &Config) -> Result<Catalogo, ErroPensar> {
     Catalogo::carregar(extra.as_deref()).map_err(ErroPensar::Catalogo)
 }
 
-/// A chave do provedor, pronta para uso (ou o motivo de não poder ser usada).
+/// A chave do provedor, pronta para uso (ou o motivo de não poder ser usada). Ficha sem
+/// `nome_chave` (servidor local) → [`chaves::Segredo::nenhum`], e o pedido vai sem cabeçalho.
 fn chave_do_provedor(
     cfg: &Config,
     provedor: &Provedor,
     ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> Result<chaves::Segredo, ErroPensar> {
-    let chave = chaves::ler_chave(&cfg.arquivo_chaves, &provedor.nome_chave, &|n| ambiente(n))
-        .map_err(|e| match e {
+    let Some(nome_chave) = provedor.nome_chave.as_deref() else {
+        return Ok(chaves::Segredo::nenhum());
+    };
+    let chave = chaves::ler_chave(&cfg.arquivo_chaves, nome_chave, &|n| ambiente(n)).map_err(
+        |e| match e {
             ErroChave::Faltando { nome } => ErroPensar::ChaveFaltando {
                 nome,
                 arquivo: cfg.arquivo_chaves.display().to_string(),
@@ -172,13 +177,14 @@ fn chave_do_provedor(
                 motivo: "o valor usa ${...}, e o zylos não expande variáveis".into(),
             },
             ErroChave::ArquivoIlegivel { motivo } => ErroPensar::ChaveInvalida {
-                nome: provedor.nome_chave.clone(),
+                nome: nome_chave.to_string(),
                 motivo: format!("arquivo de chaves ilegível: {motivo}"),
             },
-        })?;
+        },
+    )?;
     if provedor.lingua == Lingua::AnthropicMessages && chave.expor().starts_with("sk-ant-oat") {
         return Err(ErroPensar::ChaveInvalida {
-            nome: provedor.nome_chave.clone(),
+            nome: nome_chave.to_string(),
             motivo: "é um token de assinatura do Claude, não uma chave de API; assinatura fica para outra fatia".into(),
         });
     }
@@ -192,11 +198,19 @@ pub struct InfoProvedor {
     pub nome: String,
     pub lingua: Lingua,
     pub endereco: String,
-    pub nome_chave: String,
+    /// `None` = provedor sem chave (servidor local).
+    pub nome_chave: Option<String>,
     pub modelo_padrao: Option<String>,
     pub chave_pronta: bool,
     /// Por que a chave não está pronta (sem o valor), quando não está.
     pub problema_da_chave: Option<String>,
+    pub rede_interna: bool,
+    /// "tráfego sem criptografia na sua rede", quando o endereço é `http://` fora desta máquina.
+    pub aviso: Option<String>,
+    pub suporta_ferramentas: provedores::SuporteFerramentas,
+    pub suporta_visao: Option<bool>,
+    pub suporta_streaming: Option<bool>,
+    pub janela_contexto: Option<u32>,
 }
 
 /// Todos os provedores, com o estado da chave de cada um. Não chama ninguém na rede.
@@ -219,9 +233,39 @@ pub fn listar_provedores(
                 modelo_padrao: p.modelo_padrao.clone(),
                 chave_pronta: estado.is_ok(),
                 problema_da_chave: estado.err().map(|e| e.to_string()),
+                rede_interna: p.rede_interna,
+                aviso: p.aviso(),
+                suporta_ferramentas: p.suporta_ferramentas,
+                suporta_visao: p.suporta_visao,
+                suporta_streaming: p.suporta_streaming,
+                janela_contexto: p.janela_contexto,
             }
         })
         .collect())
+}
+
+/// Grava mais uma ficha no `provedores.toml` (o assistente de provedores locais). Valida o
+/// arquivo inteiro antes de gravar; grava num temporário e troca, para não deixar o arquivo
+/// pela metade.
+pub fn adicionar_ficha(cfg: &Config, ficha: &Provedor) -> Result<(), ErroPensar> {
+    let caminho = cfg
+        .provedores_extra
+        .clone()
+        .ok_or_else(|| ErroPensar::Catalogo("sem caminho para o provedores.toml".into()))?;
+    let atual = match texto::ler(&caminho, Some(256 * 1024)) {
+        Ok(t) => Some(t),
+        Err(texto::ErroTexto::Inexistente) => None,
+        Err(e) => return Err(ErroPensar::Catalogo(format!("provedores.toml: {e}"))),
+    };
+    let novo = provedores::com_ficha_nova(atual.as_deref(), ficha).map_err(ErroPensar::Catalogo)?;
+    if let Some(pai) = caminho.parent() {
+        std::fs::create_dir_all(pai)
+            .map_err(|e| ErroPensar::Catalogo(format!("pasta do provedores.toml: {e}")))?;
+    }
+    let tmp = caminho.with_extension("toml.novo");
+    std::fs::write(&tmp, novo)
+        .and_then(|_| std::fs::rename(&tmp, &caminho))
+        .map_err(|e| ErroPensar::Catalogo(format!("gravar provedores.toml: {e}")))
 }
 
 /// Modelos que o provedor `nome_provedor` oferece, perguntando a ele.
