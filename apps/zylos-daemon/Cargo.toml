@@ -19,3 +19,6 @@ anyhow = { workspace = true }
 clap = { version = "4", features = ["derive", "env"] }
 axum = "0.7"
 toml = "0.8"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

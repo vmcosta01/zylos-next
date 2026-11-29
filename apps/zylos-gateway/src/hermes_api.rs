@@ -872,7 +872,7 @@ mod tests {
         let json = r#"{
             "task_id": "kanban-42",
             "nodes": [
-                {"subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":[]}
+                {"subsystem":"skills","action":"list","payload":{},"depends_on":[]}
             ]
         }"#;
         let req: DispatchTaskRequest = serde_json::from_str(json)
@@ -881,8 +881,8 @@ mod tests {
             DispatchTaskRequest::Batch { task_id, nodes, .. } => {
                 assert_eq!(task_id.as_deref(), Some("kanban-42"));
                 assert_eq!(nodes.len(), 1);
-                assert_eq!(nodes[0].subsystem, "sandbox");
-                assert_eq!(nodes[0].action, "wasm_check");
+                assert_eq!(nodes[0].subsystem, "skills");
+                assert_eq!(nodes[0].action, "list");
             }
             DispatchTaskRequest::Single { .. } => {
                 panic!("JSON com campo 'nodes' foi desserializado como Single em vez de Batch");
@@ -892,7 +892,7 @@ mod tests {
 
     #[test]
     fn deserialize_single_without_nodes_chooses_single_variant() {
-        let json = r#"{"task_id":"t1","subsystem":"sandbox","action":"wasm_check"}"#;
+        let json = r#"{"task_id":"t1","subsystem":"skills","action":"list"}"#;
         let req: DispatchTaskRequest =
             serde_json::from_str(json).expect("JSON sem nodes deve desserializar como Single");
         match req {
@@ -903,8 +903,8 @@ mod tests {
                 ..
             } => {
                 assert_eq!(task_id.as_deref(), Some("t1"));
-                assert_eq!(subsystem.as_deref(), Some("sandbox"));
-                assert_eq!(action.as_deref(), Some("wasm_check"));
+                assert_eq!(subsystem.as_deref(), Some("skills"));
+                assert_eq!(action.as_deref(), Some("list"));
             }
             DispatchTaskRequest::Batch { .. } => {
                 panic!("JSON sem campo 'nodes' foi desserializado como Batch em vez de Single");
@@ -917,7 +917,7 @@ mod tests {
         let json = r#"{
             "task_id": "dag-custom",
             "nodes": [
-                {"id":"a","subsystem":"sandbox","action":"wasm_check","payload":{},"depends_on":[]},
+                {"id":"a","subsystem":"skills","action":"list","payload":{},"depends_on":[]},
                 {"id":"b","subsystem":"live-comm","action":"cockpit_status","payload":{},"depends_on":["a"]}
             ]
         }"#;

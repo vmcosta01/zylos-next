@@ -1,20 +1,13 @@
 # Memory — Zylos-Next v6.0
 
-## Estado Atual (2026-11-10 — Pós-Sessão Skills + Manifesto v3.1)
-- **Fase:** 7 (END_TO_END_INTEGRATION) — Fases 0-7C ✅ COMPLETAS | Dupla Auditoria ✅ APPROVED | HANDOFF_7.md criado
-- **Manifesto:** v3.1 com 10 camadas obrigatórias, copiado para `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` (independente do CÓRTEX)
-- **Skills Hermes:** 28 skills nativas criadas e indexadas (16 canônicas + 6 operacionais + 3 estruturais + 3 orquestração avançada)
-- **Auto-Invocação:** AGENTS.md atualizado com tabela de gatilhos — agentes carregam skills automaticamente sem solicitação do usuário
-- **Clippy:** `cargo clippy --workspace --all-targets -- -D warnings` → ✅ CLEAN (verificado antes do cargo clean)
-- **Fases 7B/7C:** Todas as 18 funções confirmadas IMPLEMENTADAS; GAP_ANALYSIS atualizado — 0 gaps restantes
-- **Correções de clippy:** ~50+ fixes aplicados em todo o workspace
-- **Auditorias:** Fase 7B (adversarial + isolada ✅) + Fase 7C (adversarial + isolada ✅)
-- **Testes:** 1.087 testes passando (1.037 core + 50 dos 3 crates: swarm-orchestrator 10, goals 20, personalities 20)
-- **Runbooks dos 3 crates:** zylos-swarm-orchestrator.md, zylos-goals.md, zylos-personalities.md criados com estrutura 3-tier
-- **Documentação operacional:** 7 documentos (3 SOPs + 4 POPs) + índice atualizado em playbooks/README.md
-- **Desktop app:** Notificações nativas OS, gateway auto-start, system tray implementados
-- **Stubs substituídos:** chrono_now_stub → timestamp real, DockerBackend/WasmBackend → execução real, ApprovalWorkflow → auto-approve
-- **⚠️ BLOCKER TEMPORÁRIO:** `cargo clean` corrompeu cache do registry; `STATUS_STACK_BUFFER_OVERRUN` ao recompilar. Requer reinício do sistema para restaurar ambiente de compilação. Código e testes estavam 100% funcionais antes do clean.
+## Estado Atual (2026-11-29)
+- **Plano em vigor:** [docs/PLANO.md](docs/PLANO.md) (fases F0 a F12). Caminho crítico: F0 → F4.
+- **Real e funcionando:** chamada a LLM de uma resposta (`zylos-pensar`), conversas em SQLite, aprovação, egress, livro de evidências, sentinel, SOAR, integrações e cofre, relay VNC e entrada remota, cockpit.
+- **Ainda não existe:** agente com ferramentas (laço pensar → ferramenta → observar). Em construção no F1.
+- **Simulado (feature `simulado`):** `HeadlessBrowser` (`zylos-browser`) e `MockProvider`/`FailingProvider` (`zylos-search-mcp`). Substituídos por versões reais no F2.
+- **Demonstração até o F6:** parte dos despachos do `/api/v1/orchestrate` responde com `"simulado": true`.
+- **Histórico:** relatórios, handoffs e auditorias das fases antigas estão em `docs/historico/`. Os relatórios de engenharia reversa de concorrentes comparavam com o CÓRTEX, não com o zylos-next: use só a descrição de cada concorrente.
+- **CI:** verde no master; `RUSTFLAGS=-Dwarnings` ligado.
 
 ## Decisões Tomadas
 | Data | Decisão | Racional | ADR |
