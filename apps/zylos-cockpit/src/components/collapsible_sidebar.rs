@@ -337,7 +337,7 @@ fn ViewsRail(active_tab: ReadSignal<Tab>, set_active_tab: WriteSignal<Tab>) -> i
 }
 
 /// Ícone Phosphor por aba (nome sem o prefixo `ph-`). Novos nomes entram em
-/// `scripts/build-icons.py`, que gera o subconjunto da fonte servido em `fonts/`.
+/// `icones/lista.txt`; `cargo xtask icones` gera o subconjunto da fonte servido em `fonts/`.
 fn tab_icon(tab: Tab) -> &'static str {
     match tab {
         Tab::Agents => "robot",

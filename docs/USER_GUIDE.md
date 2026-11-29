@@ -830,12 +830,12 @@ Para operar de verdade, suba o gateway local (`cargo run -p zylos-gateway`, escu
 
 ## 9. Sobre os Screenshots
 
-- **Origem:** preview Cloudflare Pages `https://fix-ci-trigger-master.zylos-cockpit-preview.pages.dev` (deploy do workflow `.github/workflows/deploy-preview.yml`), capturado em 2026-11-17 com Chrome headless 1280×800 via `playwright-core`.
-- **Script reprodutível:** `docs/assets/screenshots/capture-cockpit-screenshots.js` (`npm i playwright-core@1 && node capture-cockpit-screenshots.js <dir-saida>`; ajuste `CHROME` para o caminho do seu Chrome).
+- **Origem:** preview Cloudflare Pages `https://fix-ci-trigger-master.zylos-cockpit-preview.pages.dev` (deploy do workflow `.github/workflows/deploy-preview.yml`), capturado em 2026-11-17 com Chrome headless 1280×800 (na época via `playwright-core`; hoje o comando é em Rust).
+- **Comando reprodutível:** `cargo xtask capturas --url <cockpit> --saida docs/assets/screenshots` (`xtask/src/capturas.rs`, CDP pelo cliente do `zylos-browser`, sem Node). `--saude-falsa` repete a interceptação descrita abaixo; sem ela, as telas usam o gateway de verdade em `--api` (padrão `http://localhost:3000`). `--navegador` aponta o Chrome/Chromium se ele não for achado sozinho.
 - **`00-offline-gateway.png`**: estado 100% real, sem nenhuma interceptação.
 - **`01..31-*.png`**: para que as tabs renderizem, o script intercepta **apenas** `GET http://localhost:3000/api/v1/health` e responde `{"status":"ok","active_streams":0,"version":"preview-mock"}` (por isso o header mostra `vpreview-mock`). Todas as outras chamadas a `localhost:3000` são recusadas — por isso muitos painéis mostram erro de fetch. Os painéis que aparecem populados usam dados de demonstração embutidos no próprio componente, não dados de produção.
 - **Problemas visíveis nos screenshots (registrados para correção):** 6 tabs exibem a chave i18n crua (`tab.goals`, `tab.personalities`, `tab.swarm_dag`, `tab.sentinel`, `tab.evidence_ledger`, `tab.hitl_approval`) porque faltam entradas em `apps/zylos-cockpit/src/i18n.rs`; erros de fetch exibem o stack trace WASM inteiro ao usuário.
-- **Atualizar:** quando o gateway de produção estiver no ar, re-execute o script sem a interceptação de health e substitua os PNGs.
+- **Atualizar:** com o gateway no ar, rode `cargo xtask capturas` sem `--saude-falsa` e substitua os PNGs.
 
 ---
 

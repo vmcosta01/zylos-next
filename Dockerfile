@@ -32,6 +32,8 @@ COPY crates/ crates/
 COPY apps/ apps/
 # tests/zylos-e2e é membro do workspace; sem ele o cargo não carrega o Cargo.toml.
 COPY tests/ tests/
+# xtask (ferramentas de desenvolvimento) também é membro do workspace.
+COPY xtask/ xtask/
 
 # Build gateway binary (release)
 RUN cargo build --release --bin zylos-gateway
