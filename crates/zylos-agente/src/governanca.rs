@@ -350,7 +350,12 @@ impl Governanca for GovernancaEgress {
         ctx: &CtxGov<'_>,
     ) -> Option<Result<Evidencia, String>> {
         let livro = self.livro.as_ref()?;
-        let tipos: BTreeSet<&str> = feito.decisao.achados.iter().map(|a| a.tipo.nome()).collect();
+        let tipos: BTreeSet<&str> = feito
+            .decisao
+            .achados
+            .iter()
+            .map(|a| a.tipo.nome())
+            .collect();
         let r = RegistroChamada {
             execucao_id: ctx.execucao_id.to_string(),
             bot: ctx.bot.to_string(),
@@ -458,8 +463,11 @@ mod tests {
 
     #[test]
     fn hash_canonico_ignora_ordem_e_espacos() {
-        let a = serde_json::from_str::<serde_json::Value>(r#"{"b": 1, "a": [1, {"y": 2, "x": "é"}]}"#).unwrap();
-        let b = serde_json::from_str::<serde_json::Value>(r#"{"a":[1,{"x":"é","y":2}],"b":1}"#).unwrap();
+        let a =
+            serde_json::from_str::<serde_json::Value>(r#"{"b": 1, "a": [1, {"y": 2, "x": "é"}]}"#)
+                .unwrap();
+        let b = serde_json::from_str::<serde_json::Value>(r#"{"a":[1,{"x":"é","y":2}],"b":1}"#)
+            .unwrap();
         assert_eq!(hash_canonico(&a), hash_canonico(&b));
         assert_ne!(hash_canonico(&a), hash_canonico(&json!({"b": 2})));
         assert_eq!(hash_canonico(&a).len(), 64);

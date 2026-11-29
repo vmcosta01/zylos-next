@@ -179,6 +179,19 @@ impl Agente {
 
     /// O veredito da governança para uma chamada (Liberar se a ferramenta não existe:
     /// a chamada falha adiante com "ferramenta desconhecida").
+    /// Se a chamada roda porque uma pessoa aprovou: o último passo de aprovação e quem.
+    fn aprovacao_de(&self, e: &Execucao, c: &ChamadaFerramenta) -> Option<(u32, Option<String>)> {
+        let p = self.ferramentas.perfil(&c.nome)?;
+        if !e.aprovadas.contains(&p.assinatura(&c.argumentos)) {
+            return None;
+        }
+        e.passos
+            .iter()
+            .rev()
+            .find(|p| p.tipo == TipoPasso::Aprovacao && p.detalhe["decisao"] == "aprovada")
+            .map(|p| (p.numero, p.detalhe["quem"].as_str().map(str::to_string)))
+    }
+
     async fn governar(&self, e: &Execucao, c: &ChamadaFerramenta) -> governanca::Decisao {
         match self.ferramentas.perfil(&c.nome) {
             Some(p) => {
@@ -885,17 +898,39 @@ impl Agente {
                 "erro": erro,
                 "duracao_s": duracao,
             });
-            if let Some(d) = decisoes
+            let decisao = decisoes
                 .remove(&c.id)
-                .filter(|d| d.veredito != governanca::Veredito::Liberar || !d.achados.is_empty())
-            {
-                if matches!(d.veredito, governanca::Veredito::Bloquear { .. }) {
+                .unwrap_or_else(governanca::Decisao::liberar);
+            if decisao.veredito != governanca::Veredito::Liberar || !decisao.achados.is_empty() {
+                if matches!(decisao.veredito, governanca::Veredito::Bloquear { .. }) {
                     // O rastro vai para a tela e para o OTLP: o segredo não vai junto.
-                    detalhe["argumentos"] = governanca::redigir(&c.argumentos, &d.achados);
+                    detalhe["argumentos"] = governanca::redigir(&c.argumentos, &decisao.achados);
                 }
-                detalhe["egress"] = serde_json::to_value(&d).unwrap_or(Value::Null);
+                detalhe["egress"] = serde_json::to_value(&decisao).unwrap_or(Value::Null);
             }
+            // Bloqueada não foi liberada por ninguém, mesmo que a pessoa tenha aprovado.
+            let aprovacao = (!matches!(decisao.veredito, governanca::Veredito::Bloquear { .. }))
+                .then(|| self.aprovacao_de(e, &c))
+                .flatten();
             let i = e.novo_passo(TipoPasso::Ferramenta, detalhe);
+            let numero = e.passos[i].numero;
+            let feito = governanca::Feito {
+                passo: numero,
+                partes: &partes,
+                erro,
+                decisao: &decisao,
+                aprovacao: aprovacao.as_ref().map(|(p, q)| (*p, q.as_deref())),
+            };
+            let ctx_gov = governanca::CtxGov {
+                execucao_id: &e.id,
+                bot: &e.bot,
+            };
+            if let Some(r) = self.governanca.depois(&c, &feito, &ctx_gov).await {
+                e.passos[i].detalhe["evidencia"] = match r {
+                    Ok(ev) => serde_json::to_value(&ev).unwrap_or(Value::Null),
+                    Err(m) => json!({ "erro": m }),
+                };
+            }
             if let Some(cf) = custo_filho {
                 // O custo do subagente entra no pai (no passo e no total).
                 e.passos[i].custo_usd = Some(cf);

@@ -1128,3 +1128,108 @@ async fn egress_limpo_com_nunca_roda_direto() {
     assert_eq!(feitas.lock().unwrap().len(), 1);
     assert!(e.passos.iter().all(|p| p.detalhe.get("egress").is_none()));
 }
+
+// ---- F14: livro de evidências ----
+
+#[derive(Default)]
+struct LivroMemoria(Mutex<Vec<governanca::RegistroChamada>>);
+
+#[async_trait]
+impl governanca::Livro for LivroMemoria {
+    async fn registrar(
+        &self,
+        r: governanca::RegistroChamada,
+    ) -> Result<governanca::Evidencia, String> {
+        let mut v = self.0.lock().unwrap();
+        v.push(r);
+        Ok(governanca::Evidencia {
+            id: format!("ev-{}", v.len()),
+            hash: format!("h{}", v.len()),
+        })
+    }
+}
+
+#[tokio::test]
+async fn cada_chamada_vira_evidencia_com_quem_aprovou() {
+    let c = Roteiro::com(vec![
+        chamadas(&[
+            (
+                "n1",
+                "notas.anotar",
+                json!({"texto": "cliente 529.982.247-25"}),
+            ),
+            (
+                "n2",
+                "notas.anotar",
+                json!({"texto": "chave-do-cofre-0123456789"}),
+            ),
+        ]),
+        texto("feito"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let livro = Arc::new(LivroMemoria::default());
+    let gov = governanca::GovernancaEgress::novo(
+        &zylos_pensar::bots::SecaoEgress::default(),
+        Arc::new({
+            let mut s = zylos_egress::varredura::Segredos::novo();
+            s.acrescentar("chave-do-cofre-0123456789");
+            s
+        }),
+    )
+    .com_livro(livro.clone());
+    let a = Agente::novo(c, r).com_governanca(Arc::new(gov));
+    let mut e = a
+        .executar(nunca_aprovar(pedido("anota")), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: Some("ana".into()),
+            resposta: None,
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(feitas.lock().unwrap().len(), 1);
+
+    let regs = livro.0.lock().unwrap();
+    let ferramentas: Vec<_> = e
+        .passos
+        .iter()
+        .filter(|p| p.tipo == TipoPasso::Ferramenta)
+        .collect();
+    assert_eq!(
+        regs.len(),
+        ferramentas.len(),
+        "uma evidência por passo de ferramenta"
+    );
+    for (p, r) in ferramentas.iter().zip(regs.iter()) {
+        assert_eq!(p.numero, r.passo);
+        assert!(p.detalhe["evidencia"]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("ev-"));
+        assert_eq!(r.execucao_id, e.id);
+        assert_eq!(r.hash_argumentos.len(), 64);
+    }
+    let cpf = regs.iter().find(|r| r.id_chamada == "n1").unwrap();
+    assert_eq!(cpf.veredito_egress, "exigir_aprovacao");
+    assert_eq!(cpf.achados, vec!["cpf".to_string()]);
+    assert_eq!(cpf.aprovado_por.as_deref(), Some("ana"));
+    assert!(cpf.aprovacao_passo.is_some());
+    let seg = regs.iter().find(|r| r.id_chamada == "n2").unwrap();
+    assert_eq!(seg.veredito_egress, "bloquear");
+    assert!(seg.erro);
+    assert!(
+        seg.aprovado_por.is_none(),
+        "bloqueada não foi liberada por ninguém"
+    );
+    // O registro não carrega o segredo, só hashes.
+    let json = serde_json::to_string(&*regs).unwrap();
+    assert!(!json.contains("0123456789"));
+}
