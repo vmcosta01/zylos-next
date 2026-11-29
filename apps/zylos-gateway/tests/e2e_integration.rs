@@ -576,37 +576,52 @@ fn orchestrate_request(nodes: serde_json::Value) -> serde_json::Value {
     })
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn e2e_21_orchestrate_memory_consolidation() {
+/// Envia um DAG ao `/api/v1/orchestrate` e devolve o corpo da resposta.
+async fn orquestrar(nodes: serde_json::Value) -> serde_json::Value {
     let state = e2e_state().await;
     let handles = e2e_api_handles().await;
     let app = zylos_gateway::build_router(state, handles);
-
-    let payload = orchestrate_request(serde_json::json!([
-        {
-            "id": "mem-consolidate",
-            "subsystem": "memory",
-            "action": "consolidate",
-            "payload": {}
-        }
-    ]));
-
     let req = Request::builder()
         .method("POST")
         .uri("/api/v1/orchestrate")
         .header("content-type", "application/json")
-        .body(Body::from(serde_json::to_string(&payload).unwrap()))
+        .body(Body::from(
+            serde_json::to_string(&orchestrate_request(nodes)).unwrap(),
+        ))
         .unwrap();
-
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
 
-    let body = axum::body::to_bytes(resp.into_body(), 8192).await.unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(json["total_nodes"], 1);
-    assert_eq!(json["succeeded"], 1);
-    assert_eq!(json["results"][0]["subsystem"], "memory");
-    assert_eq!(json["results"][0]["success"], true);
+fn resultado<'a>(json: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
+    json["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["node_id"] == id)
+        .unwrap_or_else(|| panic!("sem resultado para {id}: {json}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn e2e_21_orchestrate_ferramenta_e_condicao_com_saida_anterior() {
+    // F6: nó `ferramenta` chama a ferramenta de verdade; a condição lê a saída dele.
+    let json = orquestrar(serde_json::json!([
+        {"id": "conta", "subsystem": "ferramenta", "action": "matematica.calcular",
+         "payload": {"expressao": "6*7"}},
+        {"id": "grande", "subsystem": "condicao", "action": "se",
+         "payload": {"valor": "{{conta.texto}}", "maior": 40}, "depends_on": ["conta"]},
+        {"id": "dobro", "subsystem": "ferramenta", "action": "matematica.calcular",
+         "payload": {"expressao": "{{conta.texto}} * 2"}, "depends_on": ["grande"]}
+    ]))
+    .await;
+    assert_eq!(json["succeeded"], 3, "{json}");
+    assert_eq!(resultado(&json, "conta")["output"]["texto"], "42");
+    assert_eq!(resultado(&json, "grande")["output"]["resultado"], true);
+    assert_eq!(resultado(&json, "dobro")["output"]["texto"], "84");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -654,9 +669,9 @@ async fn e2e_23_orchestrate_dag_execution_multi_node() {
         },
         {
             "id": "step-2",
-            "subsystem": "sandbox",
-            "action": "wasm_check",
-            "payload": {},
+            "subsystem": "condicao",
+            "action": "se",
+            "payload": {"valor": "{{step-1.streaming}}"},
             "depends_on": ["step-1"]
         },
         {
@@ -753,8 +768,8 @@ async fn e2e_25_orchestrate_recovery_after_dependency_failure() {
         "nodes": [
             {
                 "id": "independent-ok",
-                "subsystem": "sandbox",
-                "action": "wasm_check",
+                "subsystem": "live-comm",
+                "action": "cockpit_status",
                 "payload": {}
             },
             {
@@ -796,37 +811,25 @@ async fn e2e_25_orchestrate_recovery_after_dependency_failure() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn e2e_26_orchestrate_proof_validation() {
-    let state = e2e_state().await;
-    let handles = e2e_api_handles().await;
-    let app = zylos_gateway::build_router(state, handles);
-
-    let payload = orchestrate_request(serde_json::json!([
-        {
-            "id": "proof-val",
-            "subsystem": "verification",
-            "action": "proof_validate",
-            "payload": { "claim": "gateway-integration-verified" }
-        }
-    ]));
-
-    let req = Request::builder()
-        .method("POST")
-        .uri("/api/v1/orchestrate")
-        .header("content-type", "application/json")
-        .body(Body::from(serde_json::to_string(&payload).unwrap()))
-        .unwrap();
-
-    let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-
-    let body = axum::body::to_bytes(resp.into_body(), 8192).await.unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(json["results"][0]["output"]["valid"], true);
-    assert_eq!(
-        json["results"][0]["output"]["claim"],
-        "gateway-integration-verified"
-    );
+async fn e2e_26_orchestrate_condicao_falsa_pula_o_ramo_e_roda_o_senao() {
+    let json = orquestrar(serde_json::json!([
+        {"id": "se", "subsystem": "condicao", "action": "se",
+         "payload": {"valor": "nublado", "contem": "sol"}},
+        {"id": "entao", "subsystem": "live-comm", "action": "cockpit_status",
+         "depends_on": ["se"]},
+        {"id": "depois-do-entao", "subsystem": "live-comm", "action": "cockpit_status",
+         "depends_on": ["entao"]},
+        {"id": "senao", "subsystem": "live-comm", "action": "cockpit_status",
+         "depends_on": ["se"], "ramo": false}
+    ]))
+    .await;
+    assert_eq!(json["succeeded"], 2, "{json}");
+    assert_eq!(json["skipped"], 2, "{json}");
+    assert_eq!(json["failed"], 0, "{json}");
+    assert_eq!(resultado(&json, "se")["output"]["resultado"], false);
+    assert_eq!(resultado(&json, "entao")["skipped"], true);
+    assert_eq!(resultado(&json, "depois-do-entao")["skipped"], true);
+    assert_eq!(resultado(&json, "senao")["success"], true);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -866,37 +869,18 @@ async fn e2e_27_orchestrate_panel_deliberation() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn e2e_28_orchestrate_wasm_isolation_check() {
-    let state = e2e_state().await;
-    let handles = e2e_api_handles().await;
-    let app = zylos_gateway::build_router(state, handles);
-
-    let payload = orchestrate_request(serde_json::json!([
-        {
-            "id": "wasm-iso",
-            "subsystem": "sandbox",
-            "action": "wasm_check",
-            "payload": {}
-        }
-    ]));
-
-    let req = Request::builder()
-        .method("POST")
-        .uri("/api/v1/orchestrate")
-        .header("content-type", "application/json")
-        .body(Body::from(serde_json::to_string(&payload).unwrap()))
-        .unwrap();
-
-    let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-
-    let body = axum::body::to_bytes(resp.into_body(), 8192).await.unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(json["results"][0]["output"]["sandbox_available"], true);
-    assert_eq!(
-        json["results"][0]["output"]["isolation"],
-        "wasm-memory-boundary"
-    );
+async fn e2e_28_orchestrate_ferramenta_interna_ou_desconhecida_e_recusada() {
+    let json = orquestrar(serde_json::json!([
+        {"id": "interna", "subsystem": "ferramenta", "action": "plano.escrever",
+         "payload": {"itens": []}},
+        {"id": "nada", "subsystem": "ferramenta", "action": "nao.existe", "payload": {}}
+    ]))
+    .await;
+    assert_eq!(json["failed"], 2, "{json}");
+    let e = resultado(&json, "interna")["error"].as_str().unwrap();
+    assert!(e.contains("nó agente"), "{e}");
+    let e = resultado(&json, "nada")["error"].as_str().unwrap();
+    assert!(e.contains("desconhecida"), "{e}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -931,33 +915,18 @@ async fn e2e_29_orchestrate_skill_registry_discovery() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn e2e_30_orchestrate_eval_flywheel_status() {
-    let state = e2e_state().await;
-    let handles = e2e_api_handles().await;
-    let app = zylos_gateway::build_router(state, handles);
-
-    let payload = orchestrate_request(serde_json::json!([
-        {
-            "id": "eval-fw",
-            "subsystem": "skills",
-            "action": "eval_status",
-            "payload": {}
-        }
-    ]));
-
-    let req = Request::builder()
-        .method("POST")
-        .uri("/api/v1/orchestrate")
-        .header("content-type", "application/json")
-        .body(Body::from(serde_json::to_string(&payload).unwrap()))
-        .unwrap();
-
-    let resp = app.oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-
-    let body = axum::body::to_bytes(resp.into_body(), 8192).await.unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(json["results"][0]["output"]["flywheel_available"], true);
+async fn e2e_30_orchestrate_agente_sem_bot_falha_com_motivo() {
+    let json = orquestrar(serde_json::json!([
+        {"id": "sem-tarefa", "subsystem": "agente", "action": "qualquer", "payload": {}},
+        {"id": "sem-bot", "subsystem": "agente", "action": "bot-que-nao-existe-e2e",
+         "payload": {"tarefa": "oi"}}
+    ]))
+    .await;
+    assert_eq!(json["failed"], 2, "{json}");
+    let e = resultado(&json, "sem-tarefa")["error"].as_str().unwrap();
+    assert!(e.contains("tarefa"), "{e}");
+    let e = resultado(&json, "sem-bot")["error"].as_str().unwrap();
+    assert!(e.contains("não começou"), "{e}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1010,8 +979,8 @@ async fn e2e_32_orchestrate_lazy_roster_performance() {
         },
         {
             "id": "lazy-perf-2",
-            "subsystem": "sandbox",
-            "action": "wasm_check",
+            "subsystem": "skills",
+            "action": "list",
             "payload": {},
             "depends_on": ["lazy-perf-1"]
         }
@@ -1106,7 +1075,7 @@ async fn e2e_34_orchestrate_nos_fora_de_ordem_executam_na_ordem_das_dependencias
     let (json, ordem) = orchestrate(serde_json::json!([
         {"id": "b", "subsystem": "live-comm", "action": "cockpit_status", "depends_on": ["a"]},
         {"id": "c", "subsystem": "live-comm", "action": "cockpit_status", "depends_on": ["b"]},
-        {"id": "a", "subsystem": "sandbox", "action": "wasm_check", "depends_on": []}
+        {"id": "a", "subsystem": "live-comm", "action": "cockpit_status", "depends_on": []}
     ]))
     .await;
     assert_eq!(
@@ -1120,7 +1089,7 @@ async fn e2e_34_orchestrate_nos_fora_de_ordem_executam_na_ordem_das_dependencias
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn e2e_35_orchestrate_pedido_em_ordem_nao_muda_de_ordem() {
     let (json, ordem) = orchestrate(serde_json::json!([
-        {"id": "a", "subsystem": "sandbox", "action": "wasm_check"},
+        {"id": "a", "subsystem": "live-comm", "action": "cockpit_status"},
         {"id": "b", "subsystem": "live-comm", "action": "cockpit_status", "depends_on": ["a"]},
         {"id": "c", "subsystem": "live-comm", "action": "cockpit_status"}
     ]))
@@ -1162,7 +1131,7 @@ fn ids(v: &serde_json::Value) -> Vec<String> {
 fn dag_com_etapa_invalida() -> serde_json::Value {
     serde_json::json!([
         {"id": "b", "subsystem": "live-comm", "action": "cockpit_status", "depends_on": ["a"]},
-        {"id": "a", "subsystem": "sandbox", "action": "wasm_check"},
+        {"id": "a", "subsystem": "live-comm", "action": "cockpit_status"},
         {"id": "x", "subsystem": "live-comm", "action": "cockpit_status", "depends_on": ["nao-existe"]}
     ])
 }
@@ -1229,7 +1198,7 @@ async fn e2e_38_orchestrate_id_repetido_e_ciclo_ficam_fora_com_o_que_depende_del
         {"id": "e", "subsystem": "live-comm", "action": "cockpit_status", "depends_on": ["d"]},
         {"id": "p", "subsystem": "live-comm", "action": "cockpit_status", "depends_on": ["q"]},
         {"id": "q", "subsystem": "live-comm", "action": "cockpit_status", "depends_on": ["p"]},
-        {"id": "ok", "subsystem": "sandbox", "action": "wasm_check"}
+        {"id": "ok", "subsystem": "live-comm", "action": "cockpit_status"}
     ]}))
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);

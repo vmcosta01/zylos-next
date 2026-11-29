@@ -862,3 +862,54 @@ async fn delega_para_um_subagente_de_verdade() {
         .iter()
         .any(|(_, e)| e["type"] == "STATE_DELTA" && e["delta"][0]["path"] == "/plano"));
 }
+
+#[tokio::test]
+async fn fluxo_com_agentes_em_paralelo_condicao_e_ferramenta() {
+    let d = pasta().await;
+    let st = estado(d.path());
+    let nos: Vec<zylos_gateway::orchestrate_api::DagNode> = serde_json::from_value(json!([
+        {"id": "um", "subsystem": "agente", "action": "calc", "payload": {"tarefa": "conta"}},
+        {"id": "dois", "subsystem": "agente", "action": "calc", "payload": {"tarefa": "outra conta"}},
+        {"id": "deu", "subsystem": "condicao", "action": "se",
+         "payload": {"valor": "{{um.resposta}}", "contem": "403"}, "depends_on": ["um", "dois"]},
+        {"id": "soma", "subsystem": "ferramenta", "action": "matematica.calcular",
+         "payload": {"expressao": "{{um.passos}} + {{dois.passos}}"}, "depends_on": ["deu"]},
+        {"id": "senao", "subsystem": "ferramenta", "action": "matematica.calcular",
+         "payload": {"expressao": "0"}, "depends_on": ["deu"], "ramo": false}
+    ]))
+    .unwrap();
+    let r = zylos_gateway::orchestrate_api::executar_fluxo(&st, &nos, false)
+        .await
+        .unwrap();
+    let v = serde_json::to_value(&r).unwrap();
+    assert_eq!(r.succeeded, 4, "{v}");
+    assert_eq!(r.skipped, 1, "{v}");
+    let ids: Vec<&str> = r.results.iter().map(|x| x.node_id.as_str()).collect();
+    assert_eq!(ids, ["um", "dois", "deu", "soma", "senao"]);
+    let um = &r.results[0].output;
+    assert_eq!(um["estado"], "concluida");
+    assert!(um["resposta"].as_str().unwrap().contains("403"), "{um}");
+    assert!(um["custo_usd"].as_f64().unwrap() > 0.0);
+    // Cada nó agente é uma execução de verdade, com id próprio.
+    assert_ne!(
+        r.results[0].output["execucao_id"],
+        r.results[1].output["execucao_id"]
+    );
+    let passos = um["passos"].as_u64().unwrap();
+    assert_eq!(
+        r.results[3].output["texto"],
+        (passos * 2).to_string(),
+        "{v}"
+    );
+    assert!(r.results[4].skipped);
+
+    // DAG inválido não roda nada.
+    let ruim: Vec<zylos_gateway::orchestrate_api::DagNode> = serde_json::from_value(
+        json!([{"id": "a", "subsystem": "condicao", "action": "se", "depends_on": ["x"]}]),
+    )
+    .unwrap();
+    let fora = zylos_gateway::orchestrate_api::executar_fluxo(&st, &ruim, false)
+        .await
+        .unwrap_err();
+    assert_eq!(fora[0].node_id, "a");
+}

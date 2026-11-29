@@ -1,13 +1,31 @@
-//! Global Crate Orchestrator API — Task E.1
+//! Orquestrador de DAG: `POST /api/v1/orchestrate`.
 //!
-//! Endpoint `/api/v1/orchestrate` that accepts DAG task definitions and
-//! dispatches them across memory, skills, soar, verification, sandbox,
-//! and live-comm subsystems.
+//! Cada nó tem um `subsystem`. Os do motor de agente (F6, docs/PLANO.md):
+//!
+//! - `agente`: `action` é o nome do bot e `payload.tarefa` o pedido. Roda uma execução
+//!   de verdade (com ferramentas, aprovações e rastro) e devolve a resposta.
+//! - `ferramenta`: `action` é o nome da ferramenta e `payload` os argumentos. Só
+//!   ferramentas que não pedem aprovação; as outras vão num nó `agente`.
+//! - `condicao`: compara `payload.valor` (`igual`, `diferente`, `contem`, `maior`,
+//!   `menor`, `existe`). Quem depende de uma condição falsa é pulado, a não ser que
+//!   tenha `"ramo": false` (o "senão").
+//!
+//! Strings do `payload` aceitam `{{no.campo}}`, trocado pela saída de um nó anterior.
+//! Nós sem dependência entre si rodam em paralelo. Continuam os subsistemas `memory`,
+//! `skills`, `verification`, `soar` e `live-comm`, sem os despachos de demonstração.
 
 use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::post, Json, Router};
 use serde::{Deserialize, Serialize};
 use tracing::{error, info};
 
+use std::collections::HashMap;
+use std::time::Duration;
+
+use axum::Extension;
+use serde_json::{json, Value};
+use zylos_agente::{EstadoExecucao, LimitesPedidos};
+
+use crate::execucoes_api::{esperar_fim, iniciar, ExecucoesState, Inicio};
 use crate::AppState;
 
 // ---------------------------------------------------------------------------
@@ -29,6 +47,10 @@ pub struct DagNode {
     /// IDs of nodes that must complete before this one starts.
     #[serde(default)]
     pub depends_on: Vec<String>,
+    /// Para quem depende de `condicao`: `true` (padrão) roda quando as condições
+    /// deram verdadeiro; `false` roda quando deram falso.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramo: Option<bool>,
 }
 
 /// Top-level orchestration request.
@@ -61,6 +83,9 @@ pub struct NodeResult {
     pub output: serde_json::Value,
     pub error: Option<String>,
     pub duration_ms: u64,
+    /// Não rodou porque a condição de que depende levou para o outro ramo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
 }
 
 /// Top-level orchestration response.
@@ -70,15 +95,14 @@ pub struct OrchestrateResponse {
     pub total_nodes: usize,
     pub succeeded: usize,
     pub failed: usize,
+    /// Nós pulados por condição (não contam como sucesso nem falha).
+    pub skipped: usize,
     pub rolled_back: bool,
     pub results: Vec<NodeResult>,
 }
 
 // ---------------------------------------------------------------------------
-// Subsystem dispatchers (lightweight integration shims)
-//
-// ATENÇÃO: parte destes despachos é demonstração e responde com `"simulado": true`.
-// O orquestrador é reescrito sobre o motor de agente na fase F6 (docs/PLANO.md).
+// Subsistemas legados (chamadas diretas aos crates)
 // ---------------------------------------------------------------------------
 
 async fn dispatch_memory(
@@ -86,25 +110,6 @@ async fn dispatch_memory(
     payload: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     match action {
-        "consolidate" => {
-            // Exercise MemoryAgent consolidation path via in-memory graph
-            use zylos_memory_system::{ContextGraph, MemoryAgent, MemoryAgentConfig};
-            let graph = ContextGraph::in_memory().map_err(|e| e.to_string())?;
-            let config = MemoryAgentConfig::default();
-            let agent = MemoryAgent::new(std::sync::Arc::new(graph), config);
-            let report = agent
-                .run_consolidation_cycle()
-                .await
-                .map_err(|e| e.to_string())?;
-            Ok(serde_json::json!({
-                "contradictions_found": report.contradictions_found,
-                "memories_decayed": report.memories_decayed,
-                "memories_merged": report.memories_merged,
-                "duration_ms": report.duration_ms,
-                "simulado": true,
-                "nota": "roda sobre um grafo vazio criado nesta chamada; consolidação real sobre o banco do tenant na fase F10 (docs/PLANO.md)",
-            }))
-        }
         "contradiction_detect" => {
             use zylos_memory_system::{ContextNode, ContradictionDetector};
             let nodes_val = payload.get("nodes").and_then(|v| v.as_array());
@@ -143,15 +148,6 @@ async fn dispatch_skills(
             let registry = state.skills_state.registry.read().await;
             let skills: Vec<String> = registry.list_all().iter().map(|e| e.name.clone()).collect();
             Ok(serde_json::json!({ "skills": skills, "total": skills.len() }))
-        }
-        "eval_status" => {
-            // EvalFlywheel uses SQLite internally; return availability status
-            Ok(serde_json::json!({
-                "flywheel_available": true,
-                "status": "ready",
-                "simulado": true,
-                "nota": "resposta fixa; avaliação real na fase F5 (docs/PLANO.md)",
-            }))
         }
         _ => Err(format!("unknown skills action: {}", action)),
     }
@@ -205,40 +201,7 @@ async fn dispatch_verification(
                 "valid_count": result.valid_count,
             }))
         }
-        "proof_validate" => {
-            use zylos_verification::{Ground, Proof};
-            let claim = payload
-                .get("claim")
-                .and_then(|c| c.as_str())
-                .unwrap_or("test-claim");
-            let proof = Proof::new(claim, Ground::Confirmado);
-            Ok(serde_json::json!({
-                "valid": true,
-                "claim": proof.claim,
-                "ground": format!("{:?}", proof.ground),
-                "simulado": true,
-                "nota": "não verifica nada: monta a prova com ground fixo; verificação real na fase F6 (docs/PLANO.md)",
-            }))
-        }
         _ => Err(format!("unknown verification action: {}", action)),
-    }
-}
-
-async fn dispatch_sandbox(
-    action: &str,
-    _payload: &serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    match action {
-        "wasm_check" => {
-            // Verify WASM sandbox type availability without executing untrusted code
-            Ok(serde_json::json!({
-                "sandbox_available": true,
-                "isolation": "wasm-memory-boundary",
-                "simulado": true,
-                "nota": "resposta fixa, a sandbox não é consultada; ferramenta real na fase F2 (docs/PLANO.md)",
-            }))
-        }
-        _ => Err(format!("unknown sandbox action: {}", action)),
     }
 }
 
@@ -394,14 +357,15 @@ pub fn ordem_de_execucao(nodes: &[DagNode]) -> Option<Vec<usize>> {
 
 pub async fn execute_dag(
     state: &AppState,
+    motor: Option<&ExecucoesState>,
     nodes: &[DagNode],
     rollback_on_failure: bool,
 ) -> OrchestrateResponse {
     // O pedido pode listar os nós fora de ordem: executa na ordem das dependências.
     // DAG que não dá para ordenar (id repetido, dependência inexistente, ciclo)
-    // segue na ordem recebida, e o nó sem dependência cumprida falha como antes.
+    // segue na ordem recebida, e o nó sem dependência cumprida falha.
     let ordem: Vec<usize> = ordem_de_execucao(nodes).unwrap_or_else(|| (0..nodes.len()).collect());
-    executar(state, nodes, &ordem, &[], rollback_on_failure).await
+    executar(Some(state), motor, nodes, &ordem, &[], rollback_on_failure).await
 }
 
 /// Executa só a parte válida de um DAG já diagnosticado: as etapas de
@@ -409,109 +373,474 @@ pub async fn execute_dag(
 /// "não executado", sem rodar.
 pub async fn execute_dag_parcial(
     state: &AppState,
+    motor: Option<&ExecucoesState>,
     nodes: &[DagNode],
     diag: &Diagnostico,
     rollback_on_failure: bool,
 ) -> OrchestrateResponse {
-    executar(state, nodes, &diag.ordem, &diag.fora, rollback_on_failure).await
+    executar(
+        Some(state),
+        motor,
+        nodes,
+        &diag.ordem,
+        &diag.fora,
+        rollback_on_failure,
+    )
+    .await
+}
+
+/// Como terminou cada nó, para decidir o que vem depois.
+#[derive(Clone, Copy, PartialEq)]
+enum Fim {
+    Ok,
+    Falhou,
+    Pulado,
+}
+
+/// Troca `{{no.campo.sub}}` pelas saídas dos nós anteriores. Uma string que é só o
+/// marcador vira o valor JSON inteiro; no meio de um texto, vira texto.
+pub fn preencher(v: &Value, saidas: &HashMap<String, Value>) -> Value {
+    match v {
+        Value::String(s) => preencher_texto(s, saidas),
+        Value::Array(a) => Value::Array(a.iter().map(|x| preencher(x, saidas)).collect()),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, x)| (k.clone(), preencher(x, saidas)))
+                .collect(),
+        ),
+        outro => outro.clone(),
+    }
+}
+
+fn buscar(caminho: &str, saidas: &HashMap<String, Value>) -> Option<Value> {
+    let mut partes = caminho.trim().split('.');
+    let no = partes.next()?;
+    let mut atual = saidas.get(no)?;
+    for p in partes {
+        atual = match atual {
+            Value::Object(o) => o.get(p)?,
+            Value::Array(a) => a.get(p.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(atual.clone())
+}
+
+fn preencher_texto(s: &str, saidas: &HashMap<String, Value>) -> Value {
+    let t = s.trim();
+    if t.starts_with("{{") && t.ends_with("}}") && t[2..].find("{{").is_none() {
+        if let Some(v) = buscar(&t[2..t.len() - 2], saidas) {
+            return v;
+        }
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut resto = s;
+    while let Some(i) = resto.find("{{") {
+        let Some(j) = resto[i..].find("}}") else {
+            break;
+        };
+        out.push_str(&resto[..i]);
+        let chave = &resto[i + 2..i + j];
+        match buscar(chave, saidas) {
+            Some(Value::String(x)) => out.push_str(&x),
+            Some(Value::Null) | None => {}
+            Some(x) => out.push_str(&x.to_string()),
+        }
+        resto = &resto[i + j + 2..];
+    }
+    out.push_str(resto);
+    Value::String(out)
+}
+
+fn como_numero(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+fn verdadeiro(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
+        Value::String(s) => !s.trim().is_empty() && s.trim() != "false",
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+/// Nó `condicao`, com o payload já preenchido.
+pub fn avaliar_condicao(p: &Value) -> Result<Value, String> {
+    let valor = p.get("valor").cloned().unwrap_or(Value::Null);
+    let texto = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        outro => outro.to_string(),
+    };
+    let resultado = if let Some(x) = p.get("igual") {
+        valor == *x || texto(&valor) == texto(x)
+    } else if let Some(x) = p.get("diferente") {
+        !(valor == *x || texto(&valor) == texto(x))
+    } else if let Some(x) = p.get("contem") {
+        let agulha = texto(x).to_lowercase();
+        match &valor {
+            Value::Array(a) => a.iter().any(|i| texto(i).to_lowercase() == agulha),
+            v => texto(v).to_lowercase().contains(&agulha),
+        }
+    } else if let Some(x) = p.get("maior") {
+        match (como_numero(&valor), como_numero(x)) {
+            (Some(a), Some(b)) => a > b,
+            _ => return Err("\"maior\" compara números".into()),
+        }
+    } else if let Some(x) = p.get("menor") {
+        match (como_numero(&valor), como_numero(x)) {
+            (Some(a), Some(b)) => a < b,
+            _ => return Err("\"menor\" compara números".into()),
+        }
+    } else if let Some(x) = p.get("existe") {
+        !valor.is_null() == verdadeiro(x)
+    } else {
+        verdadeiro(&valor)
+    };
+    Ok(json!({ "resultado": resultado, "valor": valor }))
+}
+
+/// Nó `agente`: uma execução do bot `action` com `payload.tarefa`.
+async fn rodar_agente(
+    motor: &ExecucoesState,
+    bot: &str,
+    p: &Value,
+) -> Result<Value, (String, Value)> {
+    let tarefa = p
+        .get("tarefa")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if tarefa.trim().is_empty() {
+        return Err(("payload.tarefa é obrigatório".into(), Value::Null));
+    }
+    let limites: LimitesPedidos = match p.get("limites") {
+        Some(l) => serde_json::from_value(l.clone())
+            .map_err(|e| (format!("payload.limites: {e}"), Value::Null))?,
+        None => LimitesPedidos::default(),
+    };
+    let espera = Duration::from_secs(
+        p.get("espera_segundos")
+            .and_then(Value::as_u64)
+            .or(limites.max_segundos)
+            .unwrap_or(600)
+            .saturating_add(30),
+    );
+    let inicio = Inicio {
+        tarefa,
+        historico: Vec::new(),
+        conversa_id: None,
+        limites,
+        id: None,
+        pai: None,
+    };
+    let (id, entrada) = iniciar(motor, bot, inicio).await.map_err(|r| {
+        (
+            format!("a execução não começou (HTTP {})", r.status()),
+            Value::Null,
+        )
+    })?;
+    // Uma pausa pedindo aprovação espera: ela aparece na caixa do cockpit.
+    let e = esperar_fim(&entrada, espera, false).await;
+    let estado = serde_json::to_value(e.estado).unwrap_or(Value::Null);
+    let saida = json!({
+        "execucao_id": id,
+        "estado": estado,
+        "resposta": e.resposta,
+        "custo_usd": e.gasto.custo_usd,
+        "passos": e.passos.len(),
+    });
+    match e.estado {
+        EstadoExecucao::Concluida => Ok(saida),
+        EstadoExecucao::Falhou => Err((
+            e.erro.clone().unwrap_or_else(|| "a execução falhou".into()),
+            saida,
+        )),
+        EstadoExecucao::Cancelada => Err(("a execução foi cancelada".into(), saida)),
+        _ => Err((
+            format!("não terminou no tempo; continua em /api/v1/execucoes/{id}"),
+            saida,
+        )),
+    }
+}
+
+/// Nó `ferramenta`: chamada direta, só para ferramenta que não pede aprovação.
+async fn rodar_ferramenta(
+    motor: &ExecucoesState,
+    nome: &str,
+    args: Value,
+    rotulo: &str,
+) -> Result<Value, String> {
+    if zylos_ferramentas::interna(nome) {
+        return Err(format!("{nome} só existe dentro de um nó agente"));
+    }
+    let registro = motor
+        .ferramentas
+        .read()
+        .map_err(|_| "registro de ferramentas indisponível".to_string())?
+        .clone();
+    let perfil = registro
+        .perfil(nome)
+        .ok_or_else(|| format!("ferramenta desconhecida: {nome}"))?;
+    if perfil.efeito.pede_aprovacao_por_padrao() {
+        return Err(format!(
+            "{nome} pede aprovação humana; use um nó agente com um bot que tenha a ferramenta"
+        ));
+    }
+    let pasta: String = rotulo
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(64)
+        .collect();
+    let ctx = zylos_ferramentas::Contexto {
+        id_execucao: format!("fluxo-{pasta}"),
+        pasta_trabalho: Some(motor.espacos.join("fluxos").join(pasta)),
+        ..Default::default()
+    };
+    let s = registro
+        .chamar(nome, args, &ctx)
+        .await
+        .map_err(|e| e.to_string())?;
+    let texto: Vec<String> = s
+        .partes
+        .iter()
+        .filter_map(|p| match p {
+            zylos_pensar::conversa::Parte::Texto { texto } => Some(texto.clone()),
+            _ => None,
+        })
+        .collect();
+    let texto = texto.join("\n");
+    if s.dados
+        .as_ref()
+        .and_then(|d| d.get("falhou"))
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        return Err(texto);
+    }
+    Ok(json!({ "texto": texto, "dados": s.dados }))
+}
+
+async fn rodar_no(
+    state: Option<&AppState>,
+    motor: Option<&ExecucoesState>,
+    node: &DagNode,
+    payload: Value,
+    rotulo: &str,
+) -> Result<Value, (String, Value)> {
+    let sem_motor = || {
+        (
+            "o motor de agente não está ligado neste gateway".to_string(),
+            Value::Null,
+        )
+    };
+    let simples = |r: Result<Value, String>| r.map_err(|e| (e, Value::Null));
+    let legado = || {
+        (
+            format!(
+                "subsistema {} só existe em /api/v1/orchestrate",
+                node.subsystem
+            ),
+            Value::Null,
+        )
+    };
+    match node.subsystem.as_str() {
+        "agente" => rodar_agente(motor.ok_or_else(sem_motor)?, &node.action, &payload).await,
+        "ferramenta" => simples(
+            rodar_ferramenta(motor.ok_or_else(sem_motor)?, &node.action, payload, rotulo).await,
+        ),
+        "condicao" => simples(avaliar_condicao(&payload)),
+        "memory" => simples(dispatch_memory(&node.action, &payload).await),
+        "skills" => {
+            simples(dispatch_skills(&node.action, &payload, state.ok_or_else(legado)?).await)
+        }
+        "verification" => simples(dispatch_verification(&node.action, &payload).await),
+        "soar" => simples(dispatch_soar(&node.action, &payload, state.ok_or_else(legado)?).await),
+        "live-comm" => simples(dispatch_live_comm(&node.action, state.ok_or_else(legado)?).await),
+        other => simples(Err(format!("unknown subsystem: {other}"))),
+    }
+}
+
+/// Roda um fluxo só com o motor de agente (nós `agente`, `ferramenta`, `condicao`
+/// e os subsistemas que não dependem do estado do gateway). Base do editor de fluxos.
+pub async fn executar_fluxo(
+    motor: &ExecucoesState,
+    nodes: &[DagNode],
+    rollback_on_failure: bool,
+) -> Result<OrchestrateResponse, Vec<EtapaFora>> {
+    let diag = diagnosticar(nodes);
+    if !diag.fora.is_empty() {
+        return Err(diag
+            .fora
+            .iter()
+            .map(|(i, m)| EtapaFora {
+                node_id: nodes[*i].id.clone(),
+                motivo: m.clone(),
+            })
+            .collect());
+    }
+    Ok(executar(
+        None,
+        Some(motor),
+        nodes,
+        &diag.ordem,
+        &[],
+        rollback_on_failure,
+    )
+    .await)
 }
 
 async fn executar(
-    state: &AppState,
+    state: Option<&AppState>,
+    motor: Option<&ExecucoesState>,
     nodes: &[DagNode],
     ordem: &[usize],
     fora: &[(usize, String)],
     rollback_on_failure: bool,
 ) -> OrchestrateResponse {
-    let mut results: Vec<NodeResult> = Vec::with_capacity(nodes.len());
-    let mut completed_ids: Vec<String> = Vec::new();
+    let rotulo = nodes.first().map(|n| n.id.as_str()).unwrap_or("dag");
+    // Por índice do nó; no fim saem na ordem de execução, mesmo com ondas paralelas.
+    let mut por_no: Vec<Option<NodeResult>> = vec![None; nodes.len()];
+    let mut fim: HashMap<String, Fim> = HashMap::new();
+    let mut saidas: HashMap<String, Value> = HashMap::new();
+    let mut condicao: HashMap<String, bool> = HashMap::new();
+    let mut pendentes: Vec<usize> = ordem.to_vec();
     let mut any_failed = false;
+    let resultado = |node: &DagNode, success, output, error, ms, skipped| NodeResult {
+        node_id: node.id.clone(),
+        subsystem: node.subsystem.clone(),
+        success,
+        output,
+        error,
+        duration_ms: ms,
+        skipped,
+    };
 
-    for node in ordem.iter().map(|&i| &nodes[i]) {
-        // Check dependencies satisfied
-        let deps_met = node
-            .depends_on
+    while !pendentes.is_empty() {
+        // A onda: todo nó cujas dependências já terminaram (de qualquer jeito).
+        let (onda, resto): (Vec<usize>, Vec<usize>) = pendentes
             .iter()
-            .all(|dep| completed_ids.contains(dep));
-        if !deps_met {
-            let nr = NodeResult {
-                node_id: node.id.clone(),
-                subsystem: node.subsystem.clone(),
-                success: false,
-                output: serde_json::Value::Null,
-                error: Some(format!("unmet dependencies: {:?}", node.depends_on)),
-                duration_ms: 0,
-            };
-            results.push(nr);
+            .partition(|&&i| nodes[i].depends_on.iter().all(|d| fim.contains_key(d)));
+        pendentes = resto;
+        if onda.is_empty() {
+            for &i in &pendentes {
+                let n = &nodes[i];
+                por_no[i] = Some(resultado(
+                    n,
+                    false,
+                    Value::Null,
+                    Some(format!("unmet dependencies: {:?}", n.depends_on)),
+                    0,
+                    false,
+                ));
+            }
             any_failed = true;
-            if rollback_on_failure {
-                break;
-            }
-            continue;
+            break;
         }
-
-        let start = std::time::Instant::now();
-        let dispatch_result = match node.subsystem.as_str() {
-            "memory" => dispatch_memory(&node.action, &node.payload).await,
-            "skills" => dispatch_skills(&node.action, &node.payload, state).await,
-            "verification" => dispatch_verification(&node.action, &node.payload).await,
-            "sandbox" => dispatch_sandbox(&node.action, &node.payload).await,
-            "soar" => dispatch_soar(&node.action, &node.payload, state).await,
-            "live-comm" => dispatch_live_comm(&node.action, state).await,
-            other => Err(format!("unknown subsystem: {}", other)),
-        };
-        let elapsed = start.elapsed().as_millis() as u64;
-
-        match dispatch_result {
-            Ok(output) => {
-                completed_ids.push(node.id.clone());
-                results.push(NodeResult {
-                    node_id: node.id.clone(),
-                    subsystem: node.subsystem.clone(),
-                    success: true,
-                    output,
-                    error: None,
-                    duration_ms: elapsed,
-                });
-            }
-            Err(err) => {
+        let mut rodar: Vec<usize> = Vec::new();
+        for i in onda {
+            let n = &nodes[i];
+            if n.depends_on.iter().any(|d| fim[d] == Fim::Falhou) {
+                por_no[i] = Some(resultado(
+                    n,
+                    false,
+                    Value::Null,
+                    Some(format!("unmet dependencies: {:?}", n.depends_on)),
+                    0,
+                    false,
+                ));
+                fim.insert(n.id.clone(), Fim::Falhou);
                 any_failed = true;
-                results.push(NodeResult {
-                    node_id: node.id.clone(),
-                    subsystem: node.subsystem.clone(),
-                    success: false,
-                    output: serde_json::Value::Null,
-                    error: Some(err),
-                    duration_ms: elapsed,
-                });
-                if rollback_on_failure {
-                    break;
+                continue;
+            }
+            let ramo = n.ramo.unwrap_or(true);
+            let pulado = n.depends_on.iter().any(|d| fim[d] == Fim::Pulado)
+                || n.depends_on
+                    .iter()
+                    .filter_map(|d| condicao.get(d))
+                    .any(|&c| c != ramo);
+            if pulado {
+                por_no[i] = Some(resultado(n, false, Value::Null, None, 0, true));
+                fim.insert(n.id.clone(), Fim::Pulado);
+                continue;
+            }
+            rodar.push(i);
+        }
+        let feitos = futures_util::future::join_all(rodar.iter().map(|&i| {
+            let n = &nodes[i];
+            let payload = preencher(&n.payload, &saidas);
+            async move {
+                let t = std::time::Instant::now();
+                let r = rodar_no(state, motor, n, payload, rotulo).await;
+                (i, r, t.elapsed().as_millis() as u64)
+            }
+        }))
+        .await;
+        let mut parar = false;
+        for (i, r, ms) in feitos {
+            let n = &nodes[i];
+            match r {
+                Ok(output) => {
+                    if n.subsystem == "condicao" {
+                        let c = output
+                            .get("resultado")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        condicao.insert(n.id.clone(), c);
+                    }
+                    saidas.insert(n.id.clone(), output.clone());
+                    fim.insert(n.id.clone(), Fim::Ok);
+                    por_no[i] = Some(resultado(n, true, output, None, ms, false));
+                }
+                Err((err, output)) => {
+                    any_failed = true;
+                    parar |= rollback_on_failure;
+                    fim.insert(n.id.clone(), Fim::Falhou);
+                    por_no[i] = Some(resultado(n, false, output, Some(err), ms, false));
                 }
             }
         }
+        if parar {
+            break;
+        }
     }
 
+    let mut results: Vec<NodeResult> = ordem.iter().filter_map(|&i| por_no[i].take()).collect();
     // Etapas de fora entram como falha, mas não contam para `rolled_back`: elas
     // não rodaram, e a parte válida já executada não foi desfeita.
     for (i, motivo) in fora {
-        results.push(NodeResult {
-            node_id: nodes[*i].id.clone(),
-            subsystem: nodes[*i].subsystem.clone(),
-            success: false,
-            output: serde_json::Value::Null,
-            error: Some(format!("não executado: {motivo}")),
-            duration_ms: 0,
-        });
+        results.push(resultado(
+            &nodes[*i],
+            false,
+            Value::Null,
+            Some(format!("não executado: {motivo}")),
+            0,
+            false,
+        ));
     }
 
     let succeeded = results.iter().filter(|r| r.success).count();
-    let failed = results.iter().filter(|r| !r.success).count();
+    let skipped = results.iter().filter(|r| r.skipped).count();
+    let failed = results.len() - succeeded - skipped;
 
     OrchestrateResponse {
         dag_label: String::new(), // filled by handler
         total_nodes: nodes.len(),
         succeeded,
         failed,
+        skipped,
         rolled_back: rollback_on_failure && any_failed,
         results,
     }
@@ -524,6 +853,7 @@ async fn executar(
 /// POST /api/v1/orchestrate — Execute a cross-subsystem DAG.
 async fn post_orchestrate(
     State(state): State<AppState>,
+    motor: Option<Extension<ExecucoesState>>,
     Json(request): Json<OrchestrateRequest>,
 ) -> axum::response::Response {
     info!(label = %request.label, nodes = request.nodes.len(), "Orchestration DAG received");
@@ -565,10 +895,18 @@ async fn post_orchestrate(
             .into_response();
     }
 
+    let motor = motor.as_ref().map(|Extension(m)| m);
     let mut response = if diag.fora.is_empty() {
-        execute_dag(&state, &request.nodes, request.rollback_on_failure).await
+        execute_dag(&state, motor, &request.nodes, request.rollback_on_failure).await
     } else {
-        execute_dag_parcial(&state, &request.nodes, &diag, request.rollback_on_failure).await
+        execute_dag_parcial(
+            &state,
+            motor,
+            &request.nodes,
+            &diag,
+            request.rollback_on_failure,
+        )
+        .await
     };
     response.dag_label = request.label;
 
@@ -597,6 +935,7 @@ mod tests {
             action: "cockpit_status".into(),
             payload: serde_json::Value::Null,
             depends_on: deps.iter().map(|d| d.to_string()).collect(),
+            ramo: None,
         }
     }
 
@@ -671,5 +1010,39 @@ mod tests {
             None,
             "id repetido"
         );
+    }
+
+    #[test]
+    fn preenche_marcadores_com_saidas_anteriores() {
+        let mut saidas = HashMap::new();
+        saidas.insert(
+            "a".to_string(),
+            json!({"texto": "42", "lista": [1, {"x": true}]}),
+        );
+        let v = preencher(
+            &json!({"inteiro": "{{a.lista}}", "meio": "valor {{a.texto}}!", "fundo": "{{a.lista.1.x}}", "nada": "<{{b.c}}>"}),
+            &saidas,
+        );
+        assert_eq!(v["inteiro"], json!([1, {"x": true}]));
+        assert_eq!(v["meio"], "valor 42!");
+        assert_eq!(v["fundo"], true);
+        assert_eq!(v["nada"], "<>");
+    }
+
+    #[test]
+    fn condicoes() {
+        let r = |p: Value| avaliar_condicao(&p).unwrap()["resultado"].clone();
+        assert_eq!(
+            r(json!({"valor": "Sim, aprovado", "contem": "aprovado"})),
+            true
+        );
+        assert_eq!(r(json!({"valor": ["a", "b"], "contem": "B"})), true);
+        assert_eq!(r(json!({"valor": "10", "maior": 9})), true);
+        assert_eq!(r(json!({"valor": 3, "menor": 2})), false);
+        assert_eq!(r(json!({"valor": 1, "igual": "1"})), true);
+        assert_eq!(r(json!({"valor": "x", "diferente": "x"})), false);
+        assert_eq!(r(json!({"valor": null, "existe": true})), false);
+        assert_eq!(r(json!({"valor": ""})), false);
+        assert!(avaliar_condicao(&json!({"valor": "abc", "maior": 1})).is_err());
     }
 }

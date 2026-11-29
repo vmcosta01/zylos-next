@@ -276,3 +276,23 @@ permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
 - Uma filha que falha não derruba o pai: o resultado volta como erro e o pai decide. Filhas podem delegar de novo, até dois níveis.
 - A pasta da filha fica dentro da pasta do pai (`<pai>/subagentes/<filha>`), então o pai lê o que os filhos escreveram.
 - Cada filha é uma execução normal: aparece na aba Execuções, tem rastro, e uma aprovação pedida por ela vai para a caixa. O pai espera.
+
+## Fluxos no orquestrador (`POST /api/v1/orchestrate`)
+
+O DAG declarativo roda no mesmo motor das execuções. Tipos de nó novos:
+
+| `subsystem` | `action` | `payload` | Saída |
+|---|---|---|---|
+| `agente` | nome do bot | `tarefa`, `limites?`, `espera_segundos?` | `execucao_id`, `estado`, `resposta`, `custo_usd`, `passos` |
+| `ferramenta` | nome da ferramenta | os argumentos | `texto`, `dados` |
+| `condicao` | qualquer (`se`) | `valor` e um de `igual`, `diferente`, `contem`, `maior`, `menor`, `existe` | `resultado`, `valor` |
+
+- Strings do `payload` aceitam `{{no.campo}}` (ex.: `{{pesquisa.resposta}}`, `{{conta.dados.x}}`).
+  Se a string é só o marcador, entra o valor JSON inteiro.
+- Nós sem dependência entre si rodam em paralelo; o resultado sai na ordem das dependências.
+- Quem depende de uma `condicao` falsa é pulado (`"skipped": true`, conta em `skipped`), e o
+  que depende dele também. Um nó com `"ramo": false` roda só quando a condição deu falso.
+- `ferramenta` só chama ferramenta que não pede aprovação. Para as outras use um nó `agente`:
+  a pausa aparece na caixa de aprovações e o fluxo espera.
+- Os despachos de demonstração (`memory.consolidate`, `skills.eval_status`,
+  `verification.proof_validate`, `sandbox.wasm_check`) saíram.
