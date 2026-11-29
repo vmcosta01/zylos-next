@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use zylos_egress::varredura::{self, Achado, Segredos, Tipo};
 use zylos_ferramentas::Perfil;
 use zylos_pensar::bots::SecaoEgress;
-use zylos_pensar::conversa::ChamadaFerramenta;
+use zylos_pensar::conversa::{ChamadaFerramenta, Parte};
 
 /// O que a governança decidiu sobre uma chamada.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +69,93 @@ impl Decisao {
     }
 }
 
+/// Uma chamada que aconteceu (ou foi barrada), para o livro de evidências.
+pub struct Feito<'a> {
+    /// Número do passo da ferramenta no rastro.
+    pub passo: u32,
+    /// O que voltou para o modelo.
+    pub partes: &'a [Parte],
+    pub erro: bool,
+    pub decisao: &'a Decisao,
+    /// O passo de aprovação que liberou esta chamada e quem aprovou.
+    pub aprovacao: Option<(u32, Option<&'a str>)>,
+}
+
+/// Onde a evidência ficou: o id da entrada e o hash dela.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Evidencia {
+    pub id: String,
+    pub hash: String,
+}
+
+/// O que vai para o livro sobre cada chamada (F14.5). Sem argumentos nem resultado em
+/// texto puro (podem ter dados pessoais): só os hashes do JSON canônico.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RegistroChamada {
+    pub execucao_id: String,
+    pub bot: String,
+    pub passo: u32,
+    pub ferramenta: String,
+    pub id_chamada: String,
+    pub hash_argumentos: String,
+    pub hash_resultado: String,
+    pub erro: bool,
+    pub veredito_egress: String,
+    /// Tipos achados pelo egress (sem o texto).
+    pub achados: Vec<String>,
+    pub aprovacao_passo: Option<u32>,
+    pub aprovado_por: Option<String>,
+    pub tenant: Option<String>,
+    pub dono: Option<String>,
+    pub instante: chrono::DateTime<chrono::Utc>,
+}
+
+/// Quem guarda as evidências (o gateway liga o `zylos-evidence-ledger`).
+#[async_trait]
+pub trait Livro: Send + Sync {
+    async fn registrar(&self, r: RegistroChamada) -> Result<Evidencia, String>;
+}
+
+/// SHA-256 do JSON canônico (chaves em ordem, sem espaços), em hexadecimal.
+pub fn hash_canonico(v: &serde_json::Value) -> String {
+    use sha2::{Digest, Sha256};
+    fn canonico(v: &serde_json::Value, s: &mut String) {
+        match v {
+            serde_json::Value::Object(m) => {
+                let mut chaves: Vec<&String> = m.keys().collect();
+                chaves.sort();
+                s.push('{');
+                for (i, k) in chaves.into_iter().enumerate() {
+                    if i > 0 {
+                        s.push(',');
+                    }
+                    s.push_str(&serde_json::Value::String(k.clone()).to_string());
+                    s.push(':');
+                    canonico(&m[k], s);
+                }
+                s.push('}');
+            }
+            serde_json::Value::Array(l) => {
+                s.push('[');
+                for (i, x) in l.iter().enumerate() {
+                    if i > 0 {
+                        s.push(',');
+                    }
+                    canonico(x, s);
+                }
+                s.push(']');
+            }
+            outro => s.push_str(&outro.to_string()),
+        }
+    }
+    let mut s = String::new();
+    canonico(v, &mut s);
+    Sha256::digest(s.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 #[async_trait]
 pub trait Governanca: Send + Sync {
     /// Chamado depois da validação do esquema e antes da aprovação humana.
@@ -78,6 +165,16 @@ pub trait Governanca: Send + Sync {
         perfil: &Perfil,
         ctx: &CtxGov<'_>,
     ) -> Decisao;
+
+    /// Chamado logo depois da ferramenta (ou do bloqueio): grava a evidência.
+    async fn depois(
+        &self,
+        _chamada: &ChamadaFerramenta,
+        _feito: &Feito<'_>,
+        _ctx: &CtxGov<'_>,
+    ) -> Option<Result<Evidencia, String>> {
+        None
+    }
 }
 
 /// Troca, nos argumentos, cada valor onde houve achado de segredo ou chave de API por
@@ -133,12 +230,14 @@ impl Governanca for SemGovernanca {
     }
 }
 
-/// Egress: varre os argumentos do que sai da máquina.
+/// Egress: varre os argumentos do que sai da máquina. Com [`GovernancaEgress::com_livro`],
+/// também grava uma evidência assinada por chamada.
 pub struct GovernancaEgress {
     bloquear: BTreeSet<Tipo>,
     aprovar: BTreeSet<Tipo>,
     permitir_dominios: Vec<String>,
     segredos: Arc<Segredos>,
+    livro: Option<Arc<dyn Livro>>,
 }
 
 impl Default for GovernancaEgress {
@@ -161,7 +260,14 @@ impl GovernancaEgress {
                 .filter(|d| !d.is_empty())
                 .collect(),
             segredos,
+            livro: None,
         }
+    }
+
+    /// Grava cada chamada neste livro.
+    pub fn com_livro(mut self, l: Arc<dyn Livro>) -> Self {
+        self.livro = Some(l);
+        self
     }
 
     fn dominio_permitido(&self, host: &str) -> bool {
@@ -235,6 +341,34 @@ impl GovernancaEgress {
 impl Governanca for GovernancaEgress {
     async fn antes(&self, chamada: &ChamadaFerramenta, perfil: &Perfil, _: &CtxGov<'_>) -> Decisao {
         self.decidir(chamada, perfil)
+    }
+
+    async fn depois(
+        &self,
+        chamada: &ChamadaFerramenta,
+        feito: &Feito<'_>,
+        ctx: &CtxGov<'_>,
+    ) -> Option<Result<Evidencia, String>> {
+        let livro = self.livro.as_ref()?;
+        let tipos: BTreeSet<&str> = feito.decisao.achados.iter().map(|a| a.tipo.nome()).collect();
+        let r = RegistroChamada {
+            execucao_id: ctx.execucao_id.to_string(),
+            bot: ctx.bot.to_string(),
+            passo: feito.passo,
+            ferramenta: chamada.nome.clone(),
+            id_chamada: chamada.id.clone(),
+            hash_argumentos: hash_canonico(&chamada.argumentos),
+            hash_resultado: hash_canonico(&serde_json::to_value(feito.partes).unwrap_or_default()),
+            erro: feito.erro,
+            veredito_egress: feito.decisao.veredito.nome().to_string(),
+            achados: tipos.into_iter().map(str::to_string).collect(),
+            aprovacao_passo: feito.aprovacao.map(|(p, _)| p),
+            aprovado_por: feito.aprovacao.and_then(|(_, q)| q.map(str::to_string)),
+            tenant: None,
+            dono: None,
+            instante: chrono::Utc::now(),
+        };
+        Some(livro.registrar(r).await)
     }
 }
 
@@ -320,6 +454,15 @@ mod tests {
             &p,
         );
         assert!(matches!(d.veredito, Veredito::Bloquear { .. }));
+    }
+
+    #[test]
+    fn hash_canonico_ignora_ordem_e_espacos() {
+        let a = serde_json::from_str::<serde_json::Value>(r#"{"b": 1, "a": [1, {"y": 2, "x": "é"}]}"#).unwrap();
+        let b = serde_json::from_str::<serde_json::Value>(r#"{"a":[1,{"x":"é","y":2}],"b":1}"#).unwrap();
+        assert_eq!(hash_canonico(&a), hash_canonico(&b));
+        assert_ne!(hash_canonico(&a), hash_canonico(&json!({"b": 2})));
+        assert_eq!(hash_canonico(&a).len(), 64);
     }
 
     #[test]

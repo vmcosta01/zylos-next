@@ -23,6 +23,7 @@ reqwest = { version = "0.12", features = ["json"] }
 tracing = { workspace = true }
 rusqlite = { workspace = true }
 regex = "1"
+sha2 = { workspace = true }
 jsonschema = { workspace = true }
 
 [dev-dependencies]
