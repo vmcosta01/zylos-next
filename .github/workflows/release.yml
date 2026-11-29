@@ -128,6 +128,8 @@ jobs:
         id: img
         run: echo "nome=ghcr.io/${GITHUB_REPOSITORY,,}/zylos-gateway" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
         with:
           context: .
           push: true
@@ -160,9 +162,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
+      # Só os artefatos do release: o build-push-action também sobe um registro
+      # `.dockerbuild` que não é zip e quebra o download de tudo.
       - uses: actions/download-artifact@v4
         with:
+          pattern: binarios-*
           path: pacotes
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador-windows
+          path: pacotes/instalador-windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: helm
+          path: pacotes/helm
       - name: Notas
         run: |
           if [ -f "docs/release-notes/${TAG}.md" ]; then cp "docs/release-notes/${TAG}.md" notas.md; else echo "Zylos ${TAG}" > notas.md; fi
