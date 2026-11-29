@@ -442,3 +442,91 @@ fn config_do_ambiente() {
         zylos_pensar::TEMPO_LIMITE_PADRAO
     );
 }
+
+/// F28.1: ficha sem `nome_chave` (servidor local) fala sem `Authorization` e sem precisar de
+/// nenhuma chave no `.env` (acabou a gambiarra `OLLAMA_KEY=x`).
+#[tokio::test]
+async fn ficha_sem_chave_vai_sem_authorization() {
+    let end = subir().await;
+    let dir = tempfile::tempdir().unwrap();
+    let bots = dir.path().join("bots");
+    std::fs::create_dir_all(&bots).unwrap();
+    std::fs::write(
+        dir.path().join("provedores.toml"),
+        format!(
+            "[[provedor]]\nnome = \"local\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\n"
+        ),
+    )
+    .unwrap();
+    bot(
+        &bots,
+        "caseiro",
+        "local",
+        Some("llama3.2"),
+        "Você é caseiro.",
+    );
+    let cfg = Config {
+        pasta_bots: bots,
+        arquivo_chaves: dir.path().join(".env-que-nao-existe"),
+        provedores_extra: Some(dir.path().join("provedores.toml")),
+        tempo_limite: Duration::from_secs(5),
+    };
+    let sem_ambiente = |_: &str| None;
+    let r = perguntar(
+        &cfg,
+        &reqwest::Client::new(),
+        &sem_ambiente,
+        "caseiro",
+        "oi",
+    )
+    .await
+    .unwrap();
+    assert!(r.resposta.starts_with("auth=|"), "{}", r.resposta);
+    let lista = listar_provedores(&cfg, &sem_ambiente).unwrap();
+    let local = lista.iter().find(|p| p.nome == "local").unwrap();
+    assert!(local.chave_pronta && local.nome_chave.is_none());
+    let ollama = lista.iter().find(|p| p.nome == "ollama").unwrap();
+    assert!(ollama.chave_pronta, "ollama de fábrica não pede chave");
+}
+
+/// F28.5: a descoberta acha um "Ollama" nesta máquina e outro "na rede" (127.0.0.2, que o
+/// Linux entrega ao mesmo servidor) e devolve as fichas prontas, a da rede com
+/// `rede_interna = true`.
+#[tokio::test]
+async fn descoberta_acha_servidor_local_e_da_rede() {
+    use zylos_pensar::descoberta::{descobrir, Opcoes};
+    let app = Router::new().route(
+        "/v1/models",
+        axum::routing::get(|| async {
+            Json(json!({"data": [{"id": "llama3.2"}, {"id": "qwen3"}]}))
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+    let porta = l.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let op = Opcoes {
+        rede: true,
+        portas: vec![("ollama".into(), porta)],
+        hosts_rede: vec!["127.0.0.2".parse().unwrap(), "8.8.8.8".parse().unwrap()],
+        ..Opcoes::default()
+    };
+    let achados = descobrir(&op).await;
+    assert_eq!(achados.len(), 2, "{achados:#?}");
+    let local = &achados[0];
+    assert!(local.local);
+    assert_eq!(local.endereco, format!("http://localhost:{porta}/v1"));
+    assert_eq!(local.modelos, vec!["llama3.2", "qwen3"]);
+    assert_eq!(local.ficha.nome, "ollama");
+    assert!(local.ficha.nome_chave.is_none());
+    let rede = &achados[1];
+    assert!(!rede.local && rede.ficha.rede_interna);
+    assert_eq!(rede.ficha.nome, "ollama-127-0-0-2");
+    assert_eq!(rede.ficha.modelo_padrao.as_deref(), Some("llama3.2"));
+    // Sem `rede`, só esta máquina.
+    let so_local = descobrir(&Opcoes {
+        rede: false,
+        ..op.clone()
+    })
+    .await;
+    assert_eq!(so_local.len(), 1);
+}

@@ -30,6 +30,10 @@ struct BotToml {
     espaco: SecaoEspaco,
     #[serde(default)]
     modelos: SecaoModelos,
+    /// Vence o `suporta_ferramentas` da ficha do provedor para este bot (o mesmo provedor
+    /// pode servir um modelo com e outro sem chamada de ferramentas).
+    #[serde(default)]
+    suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
 }
 
 /// `[modelos]` do `bot.toml`: outros modelos além do principal.
@@ -111,6 +115,8 @@ pub struct ConfigAgente {
     pub aprovacao: SecaoAprovacao,
     pub espaco: SecaoEspaco,
     pub modelos: SecaoModelos,
+    /// `suporta_ferramentas` do `bot.toml`; `None` = vale o da ficha do provedor.
+    pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -225,6 +231,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             aprovacao: cfg.aprovacao,
             espaco: cfg.espaco,
             modelos: cfg.modelos,
+            suporta_ferramentas: cfg.suporta_ferramentas,
         },
     })
 }

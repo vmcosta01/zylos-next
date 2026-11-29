@@ -172,6 +172,16 @@ enum ProvedoresAction {
     Listar,
     /// Lista os modelos que o provedor oferece (pergunta a ele)
     Modelos { nome: String },
+    /// Procura Ollama, LM Studio, vLLM, llama.cpp, LocalAI e Jan nesta máquina (e na rede local
+    /// com --rede) e, com --adicionar, grava no provedores.toml as fichas que ainda não existem
+    Descobrir {
+        /// Varrer também a rede local (o /24 desta máquina)
+        #[arg(long)]
+        rede: bool,
+        /// Gravar as fichas achadas que ainda não estão cadastradas
+        #[arg(long)]
+        adicionar: bool,
+    },
 }
 
 /// O gateway espera o provedor por até 120 s; a CLI espera um pouco mais, para
@@ -256,6 +266,9 @@ async fn main() -> Result<()> {
                 ProvedoresAction::Modelos { nome } => {
                     (format!("provedores/{nome}/modelos"), texto_dos_modelos)
                 }
+                ProvedoresAction::Descobrir { rede, adicionar } => {
+                    return cmd_descobrir(&cli.gateway_url, rede, adicionar).await;
+                }
             };
             cmd_provedores(&cli.gateway_url, &caminho, formatar).await?
         }
@@ -296,11 +309,98 @@ async fn cmd_provedores(base: &str, caminho: &str, formatar: fn(&Value) -> Strin
     Ok(())
 }
 
+/// O assistente de provedores locais: procura, mostra e (com `adicionar`) grava as fichas.
+async fn cmd_descobrir(base: &str, rede: bool, adicionar: bool) -> Result<()> {
+    let client = http::cliente(TEMPO_BOT)?;
+    let base = base.trim_end_matches('/');
+    let resp = client
+        .get(format!("{base}/api/v1/provedores/descobrir?rede={rede}"))
+        .send()
+        .await
+        .context("não deu para falar com o gateway")?;
+    let ok = resp.status().is_success();
+    let txt = resp.text().await.context("resposta do gateway ilegível")?;
+    let v: Value = match serde_json::from_str(&txt) {
+        Ok(v) if ok => v,
+        _ => {
+            eprintln!("{}", texto_do_bot(false, &txt).unwrap_err());
+            std::process::exit(1);
+        }
+    };
+    println!("{}", texto_dos_achados(&v));
+    if !adicionar {
+        return Ok(());
+    }
+    for a in v["achados"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+        if a["ja_cadastrado"] == true {
+            continue;
+        }
+        let r = client
+            .post(format!("{base}/api/v1/provedores"))
+            .json(&a["ficha"])
+            .send()
+            .await
+            .context("não deu para falar com o gateway")?;
+        let nome = a["ficha"]["nome"].as_str().unwrap_or("?");
+        if r.status().is_success() {
+            println!("ficha {nome} gravada no provedores.toml");
+        } else {
+            let t = r.text().await.unwrap_or_default();
+            eprintln!(
+                "ficha {nome} não gravada: {}",
+                texto_do_bot(false, &t).unwrap_err()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Uma linha por servidor achado: tipo, endereço, modelos e se já está cadastrado.
+fn texto_dos_achados(v: &Value) -> String {
+    let achados = v["achados"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if achados.is_empty() {
+        return if v["rede"] == true {
+            "nenhum servidor de modelo achado nesta máquina nem na rede local".into()
+        } else {
+            "nenhum servidor de modelo achado nesta máquina (use --rede para procurar na rede local)".into()
+        };
+    }
+    let mut linhas = Vec::new();
+    for a in achados {
+        let modelos: Vec<&str> = a["modelos"]
+            .as_array()
+            .map(|m| m.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let estado = if a["ja_cadastrado"] == true {
+            "já cadastrado".to_string()
+        } else {
+            format!(
+                "ficha sugerida: {}",
+                a["ficha"]["nome"].as_str().unwrap_or("?")
+            )
+        };
+        linhas.push(format!(
+            "{:<9} {:<34} {} modelo(s): {}  [{}]",
+            a["tipo"].as_str().unwrap_or("?"),
+            a["endereco"].as_str().unwrap_or("?"),
+            modelos.len(),
+            modelos.join(", "),
+            estado
+        ));
+        if let Some(aviso) = a["aviso"].as_str() {
+            linhas.push(format!("          aviso: {aviso}"));
+        }
+    }
+    linhas.join("\n")
+}
+
 /// Uma linha por provedor: nome, língua, chave pronta ou o problema.
 fn texto_dos_provedores(v: &Value) -> String {
     let mut linhas = Vec::new();
     for p in v["provedores"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
-        let estado = if p["chave_pronta"] == true {
+        let estado = if p["chave_pronta"] == true && p.get("nome_chave") == Some(&Value::Null) {
+            "sem chave (local)".to_string()
+        } else if p["chave_pronta"] == true {
             "chave pronta".to_string()
         } else {
             format!(
@@ -314,6 +414,9 @@ fn texto_dos_provedores(v: &Value) -> String {
             p["lingua"].as_str().unwrap_or("?"),
             estado
         ));
+        if let Some(aviso) = p["aviso"].as_str() {
+            linhas.push(format!("             aviso: {aviso}"));
+        }
     }
     linhas.join("\n")
 }
@@ -849,6 +952,44 @@ mod tests {
         let m =
             texto_dos_modelos(&serde_json::json!({"provedor": "nvidia", "modelos": ["a", "b"]}));
         assert_eq!(m, "a\nb\n(2 modelos em nvidia)");
+    }
+
+    #[test]
+    fn texto_de_provedor_local_e_achados() {
+        let v = serde_json::json!({"provedores": [
+            {"nome": "sala", "lingua": "openai_chat", "chave_pronta": true, "nome_chave": null,
+             "aviso": "tráfego sem criptografia na sua rede"}
+        ]});
+        let t = texto_dos_provedores(&v);
+        assert!(
+            t.contains("sem chave (local)") && t.contains("aviso: tráfego"),
+            "{t}"
+        );
+        let a = serde_json::json!({"rede": true, "achados": [
+            {"tipo": "ollama", "endereco": "http://192.168.0.10:11434/v1", "modelos": ["llama3.2"],
+             "ja_cadastrado": false, "ficha": {"nome": "ollama-192-168-0-10"}, "aviso": "sem criptografia"}
+        ]});
+        let t = texto_dos_achados(&a);
+        assert!(
+            t.contains("ollama-192-168-0-10") && t.contains("llama3.2") && t.contains("aviso"),
+            "{t}"
+        );
+        assert!(
+            texto_dos_achados(&serde_json::json!({"rede": false, "achados": []}))
+                .contains("--rede")
+        );
+        let cli =
+            Cli::try_parse_from(["zylos", "provedores", "descobrir", "--rede", "--adicionar"])
+                .unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Provedores {
+                action: ProvedoresAction::Descobrir {
+                    rede: true,
+                    adicionar: true
+                }
+            }
+        ));
     }
 
     #[test]

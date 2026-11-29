@@ -221,7 +221,8 @@ pub fn create_bots_router_with_precos(
         .route("/bots", get(get_bots))
         .route("/fleet/metrics", get(get_fleet_metrics))
         .route("/bots/:nome/perguntar", post(post_perguntar))
-        .route("/provedores", get(get_provedores))
+        .route("/provedores", get(get_provedores).post(post_provedor))
+        .route("/provedores/descobrir", get(get_descobrir))
         .route("/provedores/:nome/modelos", get(get_modelos))
         .with_state(BotsState {
             cfg: Arc::new(cfg),
@@ -466,11 +467,118 @@ async fn get_fleet_metrics(State(st): State<BotsState>) -> Response {
     Json(serde_json::json!({ "since": st.desde.to_rfc3339(), "bots": lista })).into_response()
 }
 
-/// `GET /api/v1/provedores` — fichas + se a chave de cada uma está pronta (nunca o valor).
+/// `GET /api/v1/provedores` — fichas + se a chave de cada uma está pronta (nunca o valor),
+/// o aviso de tráfego sem criptografia e, por modelo, o resultado das sondagens de chamada de
+/// ferramentas já feitas neste processo (`"ferramentas": "nativo" | "texto"`).
 async fn get_provedores(State(st): State<BotsState>) -> Response {
     match zylos_pensar::listar_provedores(&st.cfg, &ambiente) {
-        Ok(l) => Json(serde_json::json!({ "provedores": l })).into_response(),
+        Ok(l) => {
+            let sondagens = zylos_agente::cerebro::sondagens_feitas();
+            let lista: Vec<serde_json::Value> = l
+                .into_iter()
+                .map(|p| {
+                    let modelos: Vec<serde_json::Value> = sondagens
+                        .iter()
+                        .filter(|(e, _, _)| *e == p.endereco)
+                        .map(|(_, m, nativo)| {
+                            serde_json::json!({
+                                "modelo": m,
+                                "ferramentas": if *nativo { "nativo" } else { "texto" },
+                            })
+                        })
+                        .collect();
+                    let mut v = serde_json::to_value(&p).unwrap_or_default();
+                    v["sondagens"] = serde_json::Value::Array(modelos);
+                    v
+                })
+                .collect();
+            Json(serde_json::json!({ "provedores": lista })).into_response()
+        }
         Err(e) => problema(&e, "/api/v1/provedores".into()),
+    }
+}
+
+#[derive(Deserialize)]
+struct PedidoDescobrir {
+    /// `true` = varrer também a rede local (o /24 desta máquina). Só com a permissão do usuário.
+    #[serde(default)]
+    rede: bool,
+}
+
+/// `GET /api/v1/provedores/descobrir?rede=true` — procura Ollama, LM Studio, vLLM, llama.cpp,
+/// LocalAI e Jan nesta máquina (e na rede local, se `rede=true`) e devolve cada um com os
+/// modelos e a ficha pronta. `ja_cadastrado` diz se alguma ficha já aponta para o endereço.
+async fn get_descobrir(
+    State(st): State<BotsState>,
+    axum::extract::Query(q): axum::extract::Query<PedidoDescobrir>,
+) -> Response {
+    let op = zylos_pensar::descoberta::Opcoes {
+        rede: q.rede,
+        ..Default::default()
+    };
+    let achados = zylos_pensar::descoberta::descobrir(&op).await;
+    let cadastrados: Vec<String> = zylos_pensar::listar_provedores(&st.cfg, &ambiente)
+        .map(|l| l.into_iter().map(|p| p.endereco).collect())
+        .unwrap_or_default();
+    let lista: Vec<serde_json::Value> = achados
+        .into_iter()
+        .map(|a| {
+            let mut v = serde_json::to_value(&a).unwrap_or_default();
+            v["ja_cadastrado"] = serde_json::json!(
+                cadastrados.contains(&a.endereco)
+                    || (a.local
+                        && cadastrados.contains(&a.endereco.replace("localhost", "127.0.0.1")))
+            );
+            v["aviso"] = serde_json::json!(a.ficha.aviso());
+            v
+        })
+        .collect();
+    Json(serde_json::json!({ "rede": q.rede, "achados": lista })).into_response()
+}
+
+/// `POST /api/v1/provedores` — grava uma ficha nova no `provedores.toml` (o corpo é a ficha:
+/// `nome`, `lingua`, `endereco`, `nome_chave` opcional, `rede_interna`...). Nunca recebe o
+/// valor de uma chave: campo desconhecido é recusado.
+async fn post_provedor(
+    State(st): State<BotsState>,
+    corpo: Result<
+        Json<zylos_pensar::provedores::Provedor>,
+        axum::extract::rejection::JsonRejection,
+    >,
+) -> Response {
+    let instancia = "/api/v1/provedores".to_string();
+    let Json(ficha) = match corpo {
+        Ok(f) => f,
+        Err(e) => {
+            return crate::execucoes_api::problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "ficha-invalida",
+                "Ficha de provedor inválida",
+                e.body_text(),
+            )
+        }
+    };
+    let cfg = st.cfg.clone();
+    let f2 = ficha.clone();
+    match tokio::task::spawn_blocking(move || zylos_pensar::adicionar_ficha(&cfg, &f2)).await {
+        Ok(Ok(())) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({ "provedor": ficha.nome, "aviso": ficha.aviso() })),
+        )
+            .into_response(),
+        Ok(Err(ErroPensar::Catalogo(m))) => crate::execucoes_api::problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ficha-invalida",
+            "Ficha de provedor inválida",
+            m,
+        ),
+        Ok(Err(e)) => problema(&e, instancia),
+        Err(_) => crate::execucoes_api::problema_simples(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "erro-interno",
+            "Erro interno",
+            "falha ao gravar a ficha".into(),
+        ),
     }
 }
 

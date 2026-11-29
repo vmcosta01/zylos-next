@@ -18,6 +18,16 @@ impl Segredo {
     pub fn expor(&self) -> &str {
         &self.0
     }
+
+    /// Sem chave: provedor local que não pede autenticação. O pedido vai sem cabeçalho.
+    pub fn nenhum() -> Self {
+        Segredo(String::new())
+    }
+
+    /// `true` para [`Segredo::nenhum`].
+    pub fn vazio(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 impl std::fmt::Debug for Segredo {

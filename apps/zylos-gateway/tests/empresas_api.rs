@@ -57,7 +57,7 @@ async fn montar() -> (tempfile::TempDir, ExecucoesState, Router) {
     let d = tempfile::tempdir().unwrap();
     std::fs::write(
         d.path().join("provedores.toml"),
-        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\n"),
+        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"),
     )
     .unwrap();
     std::fs::write(d.path().join(".env"), "FALSA_KEY=sk-falsa\n").unwrap();
