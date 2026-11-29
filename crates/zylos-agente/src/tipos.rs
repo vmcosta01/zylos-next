@@ -251,6 +251,21 @@ pub struct Execucao {
     /// Preenchido quando a execução foi bifurcada de outra.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origem: Option<Origem>,
+    /// Execução que delegou esta (subagente).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pai_id: Option<String>,
+    /// O plano que o agente escreveu com `plano.escrever`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plano: Vec<ItemPlano>,
+}
+
+/// Um passo do plano da execução.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemPlano {
+    pub id: String,
+    pub descricao: String,
+    /// `pendente`, `fazendo`, `feito` ou `cancelado`.
+    pub estado: String,
 }
 
 /// Eventos para quem observa (cockpit, rastro, logs).
@@ -286,6 +301,16 @@ pub enum EventoAgente {
     },
     Compactou {
         removidos: usize,
+    },
+    /// O plano mudou.
+    Plano {
+        itens: Vec<ItemPlano>,
+    },
+    /// Um subagente começou (`execucao_id` é a filha).
+    Delegou {
+        id_chamada: String,
+        execucao_id: String,
+        perfil: String,
     },
     Gasto {
         gasto: Gasto,

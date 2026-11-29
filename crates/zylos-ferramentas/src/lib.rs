@@ -11,7 +11,7 @@ pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod embutidas;
-pub use embutidas::PERGUNTA;
+pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
 pub mod mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;

@@ -1,12 +1,14 @@
 //! Ferramentas que não dependem de nada externo.
 
 mod humano;
+mod internas;
 mod matematica;
 mod relogio;
 
 use std::sync::Arc;
 
 pub use humano::{Perguntar, PERGUNTA};
+pub use internas::{interna, Interna, DELEGAR, PLANO_ATUALIZAR, PLANO_ESCREVER};
 pub use matematica::{avaliar, Calculadora};
 pub use relogio::Relogio;
 
@@ -18,5 +20,8 @@ pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Relogio::default()),
         Arc::new(Calculadora::default()),
         Arc::new(Perguntar::default()),
+        Arc::new(Interna::plano_escrever()),
+        Arc::new(Interna::plano_atualizar()),
+        Arc::new(Interna::delegar()),
     ]
 }

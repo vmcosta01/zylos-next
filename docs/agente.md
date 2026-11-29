@@ -260,3 +260,19 @@ zylos rastros listar --bot a
 zylos rastros ver <execucao>
 zylos rastros exportar <execucao> > rastro.json
 ```
+
+## Plano e subagentes
+
+Tarefas longas ficam melhores com um plano e ajuda. Libere no bot:
+
+```toml
+[ferramentas]
+permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
+```
+
+- `plano.escrever {itens: [{descricao, id?, estado?}]}` e `plano.atualizar {id, estado}` mantêm a lista de passos da execução (`pendente`, `fazendo`, `feito`, `cancelado`). O plano vai no estado AG-UI (`STATE_DELTA /plano`), e o chat do cockpit mostra a lista mudando.
+- `agente.delegar {tarefa, perfil?, max_passos?}` cria um subagente: uma execução filha (`pai_id`) com a conversa limpa, que devolve só o resultado. `perfil` é o nome de outro bot (pesquisador, revisor...); sem ele, o próprio bot. Várias delegações na mesma resposta rodam em paralelo.
+- Orçamento: cada filha recebe o que sobra do custo do pai dividido pelas delegações daquela volta, e o custo dela entra no pai. Pai mais filhos nunca passam do `max_custo_usd` do pai.
+- Uma filha que falha não derruba o pai: o resultado volta como erro e o pai decide. Filhas podem delegar de novo, até dois níveis.
+- A pasta da filha fica dentro da pasta do pai (`<pai>/subagentes/<filha>`), então o pai lê o que os filhos escreveram.
+- Cada filha é uma execução normal: aparece na aba Execuções, tem rastro, e uma aprovação pedida por ela vai para a caixa. O pai espera.

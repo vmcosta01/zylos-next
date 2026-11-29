@@ -46,6 +46,27 @@ async fn subir_falso() -> String {
             ),
         )
         .route(
+            "/chefe/chat/completions",
+            post(|Json(c): Json<Value>| async move {
+                let msgs = c["messages"].as_array().unwrap();
+                let ultima = msgs.last().unwrap().clone();
+                if ultima["role"] == "tool" {
+                    let t = ultima["content"].as_str().unwrap_or_default().to_string();
+                    return Json(json!({
+                        "choices": [{"message": {"content": format!("Relatório: {t}")}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 50, "completion_tokens": 5}
+                    }));
+                }
+                Json(json!({
+                    "choices": [{"message": {"content": null, "tool_calls": [
+                        {"id": "p1", "type": "function", "function": {"name": "plano__escrever", "arguments": "{\"itens\":[{\"descricao\":\"delegar a conta\"}]}"}},
+                        {"id": "d1", "type": "function", "function": {"name": "agente__delegar", "arguments": "{\"tarefa\":\"(17*23)+sqrt(144)\",\"perfil\":\"calc\"}"}}
+                    ]}, "finish_reason": "tool_calls"}],
+                    "usage": {"prompt_tokens": 50, "completion_tokens": 5}
+                }))
+            }),
+        )
+        .route(
             "/lento/chat/completions",
             post(|| async {
                 tokio::time::sleep(Duration::from_secs(30)).await;
@@ -75,6 +96,7 @@ async fn pasta() -> tempfile::TempDir {
         d.path().join("provedores.toml"),
         format!(
             "[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\n\n\
+             [[provedor]]\nnome = \"chefe\"\nlingua = \"openai_chat\"\nendereco = \"{end}/chefe\"\nnome_chave = \"FALSA_KEY\"\n\n\
              [[provedor]]\nnome = \"lento\"\nlingua = \"openai_chat\"\nendereco = \"{end}/lento\"\nnome_chave = \"FALSA_KEY\"\n"
         ),
     )
@@ -90,6 +112,10 @@ async fn pasta() -> tempfile::TempDir {
             "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"*\"]\n\n[aprovacao]\nsempre = [\"matematica.calcular\"]\n",
         ),
         ("mudo", "provedor = \"falso\"\nmodelo = \"m\"\n"),
+        (
+            "chefe",
+            "provedor = \"chefe\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"plano.*\", \"agente.delegar\"]\n",
+        ),
         (
             "lerdo",
             "provedor = \"lento\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"*\"]\n",
@@ -797,4 +823,42 @@ async fn dataset_e_experimento_ab() {
     )
     .await;
     assert_eq!(s, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn delega_para_um_subagente_de_verdade() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "chefe", "faça a conta com ajuda").await;
+    let v = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    assert_eq!(v["estado"], "concluida", "{v}");
+    let r = v["resposta"].as_str().unwrap();
+    assert!(r.contains("Subagente calc") && r.contains("Dá 403."), "{r}");
+    assert_eq!(v["plano"][0]["descricao"], "delegar a conta");
+
+    // A filha é uma execução normal, com pai e na lista.
+    let (_, l) = pedir(&app, Method::GET, "/api/v1/execucoes?bot=calc", None).await;
+    let filha = l["execucoes"][0]["id"].as_str().unwrap().to_string();
+    let (_, f) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{filha}"),
+        None,
+    )
+    .await;
+    assert_eq!(f["pai_id"], id.as_str());
+    assert_eq!(f["estado"], "concluida");
+    // O custo da filha entrou no pai.
+    let custo_filha = f["gasto"]["custo_usd"].as_f64().unwrap();
+    assert!(v["gasto"]["custo_usd"].as_f64().unwrap() > custo_filha);
+
+    // O evento de delegação aparece no fluxo AG-UI do pai.
+    let req = Request::builder()
+        .uri(format!("/api/v1/execucoes/{id}/eventos"))
+        .body(Body::empty())
+        .unwrap();
+    let evs = ler_sse(&app, req).await;
+    assert!(evs.iter().any(|(_, e)| e["name"] == "zylos.delegou"));
+    assert!(evs
+        .iter()
+        .any(|(_, e)| e["type"] == "STATE_DELTA" && e["delta"][0]["path"] == "/plano"));
 }

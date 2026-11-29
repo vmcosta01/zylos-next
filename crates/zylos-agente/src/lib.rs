@@ -14,7 +14,9 @@ pub mod agui;
 pub mod avaliacao;
 pub mod cerebro;
 pub mod duravel;
+mod plano;
 pub mod rastro;
+pub mod subagentes;
 pub mod tipos;
 
 use std::sync::Arc;
@@ -26,7 +28,7 @@ use futures::stream::{self, StreamExt};
 use serde_json::{json, Value};
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
-use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro};
+use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
 use zylos_pensar::bots::{casa_padrao, SecaoAprovacao};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
 
@@ -92,6 +94,8 @@ impl Execucao {
             repeticoes: 0,
             aprovadas: Vec::new(),
             origem: None,
+            pai_id: None,
+            plano: Vec::new(),
         }
     }
 
@@ -124,6 +128,10 @@ pub struct Agente {
     observadores: Vec<Arc<dyn Observador>>,
     /// Pasta raiz dos espaços de trabalho; cada execução ganha `<raiz>/<id>`.
     espacos: Option<std::path::PathBuf>,
+    /// Quem cria subagentes para `agente.delegar`.
+    delegador: Option<Arc<dyn subagentes::Delegador>>,
+    /// 0 no agente principal; 1 numa filha.
+    profundidade: u32,
 }
 
 enum Fim {
@@ -139,7 +147,16 @@ impl Agente {
             precificador: None,
             observadores: Vec::new(),
             espacos: None,
+            delegador: None,
+            profundidade: 0,
         }
+    }
+
+    /// Liga `agente.delegar`. `profundidade` é a deste agente (0 no principal).
+    pub fn com_delegador(mut self, d: Arc<dyn subagentes::Delegador>, profundidade: u32) -> Self {
+        self.delegador = Some(d);
+        self.profundidade = profundidade;
+        self
     }
 
     /// Dá a cada execução uma pasta própria em `raiz/<id>` (ferramentas `arquivos.*`, sandbox).
@@ -151,6 +168,18 @@ impl Agente {
     /// A pasta de trabalho de uma execução, se o agente tem espaços.
     pub fn pasta_de(&self, id_execucao: &str) -> Option<std::path::PathBuf> {
         self.espacos.as_ref().map(|r| r.join(id_execucao))
+    }
+
+    /// A pasta da execução: a de um subagente fica dentro da do pai
+    /// (`<pai>/subagentes/<id>`), e assim o pai lê o que os filhos escreveram.
+    pub fn pasta_da(&self, e: &Execucao) -> Option<std::path::PathBuf> {
+        match &e.pai_id {
+            Some(pai) => self
+                .espacos
+                .as_ref()
+                .map(|r| r.join(pai).join("subagentes").join(&e.id)),
+            None => self.pasta_de(&e.id),
+        }
     }
 
     pub fn com_precificador(mut self, p: Arc<dyn Precificador>) -> Self {
@@ -351,6 +380,13 @@ impl Agente {
         }
         self.continuar(e, &cancelar).await;
         Ok(())
+    }
+
+    /// Avisa os observadores com uma cópia (de dentro de chamadas em paralelo).
+    async fn avisar(&self, ev: &EventoAgente, e: &Execucao) {
+        for o in &self.observadores {
+            o.evento(ev, e).await;
+        }
     }
 
     async fn emitir(&self, ev: &EventoAgente, e: &mut Execucao) {
@@ -610,9 +646,42 @@ impl Agente {
         let ctx = Contexto {
             id_execucao: e.id.clone(),
             cancelar: cancelar.clone(),
-            pasta_trabalho: self.pasta_de(&e.id),
+            pasta_trabalho: self.pasta_da(e),
             bot: Some(e.bot.clone()),
         };
+        // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
+        let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
+            std::collections::HashMap::new();
+        let mut plano_mudou = false;
+        for c in &chamadas {
+            if c.nome == zylos_ferramentas::PLANO_ESCREVER
+                || c.nome == zylos_ferramentas::PLANO_ATUALIZAR
+            {
+                let r = match self.ferramentas.validar(&c.nome, &c.argumentos) {
+                    Err(err) => Err(err),
+                    Ok(()) => plano::aplicar(&mut e.plano, &c.nome, &c.argumentos)
+                        .map(Saida::texto)
+                        .map_err(ErroFerramenta::falhou),
+                };
+                plano_mudou |= r.is_ok();
+                prontos.insert(c.id.clone(), r);
+            }
+        }
+        if plano_mudou {
+            let itens = e.plano.clone();
+            self.emitir(&EventoAgente::Plano { itens }, e).await;
+        }
+        // Orçamento de cada subagente: o que sobra no pai, dividido entre os desta volta.
+        let delegacoes = chamadas
+            .iter()
+            .filter(|c| c.nome == zylos_ferramentas::DELEGAR)
+            .count()
+            .max(1);
+        let orcamento = subagentes_orcamento(e, delegacoes, base + inicio.elapsed().as_secs_f64());
+        let foto = e.clone();
+        let foto_ref = &foto;
+        let orcamento_ref = &orcamento;
+        let prontos_ref = &std::sync::Mutex::new(prontos);
         let so_leitura = chamadas.len() > 1
             && chamadas.iter().all(|c| {
                 self.ferramentas
@@ -629,9 +698,20 @@ impl Agente {
         let resultados: Vec<(ChamadaFerramenta, Result<_, ErroFerramenta>, f64)> =
             stream::iter(chamadas.into_iter().map(|c| async move {
                 let t = Instant::now();
-                let r = registro
-                    .chamar(&c.nome, c.argumentos.clone(), ctx_ref)
-                    .await;
+                let pronto = prontos_ref.lock().ok().and_then(|mut m| m.remove(&c.id));
+                let r = match pronto {
+                    Some(r) => r,
+                    None if c.nome == zylos_ferramentas::DELEGAR
+                        && registro.perfil(&c.nome).is_some() =>
+                    {
+                        self.delegar(&c, foto_ref, orcamento_ref, ctx_ref).await
+                    }
+                    None => {
+                        registro
+                            .chamar(&c.nome, c.argumentos.clone(), ctx_ref)
+                            .await
+                    }
+                };
                 (c, r, t.elapsed().as_secs_f64())
             }))
             .buffered(paralelas)
@@ -642,8 +722,21 @@ impl Agente {
         for ((c, r, duracao), vezes) in resultados.into_iter().zip(avisos) {
             e.gasto.chamadas_ferramenta += 1;
             let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
+            let mut custo_filho = None;
             let (mut partes, erro) = match r {
-                Ok(s) => (s.partes, false),
+                Ok(s) => {
+                    custo_filho = s
+                        .dados
+                        .as_ref()
+                        .and_then(|d| d["custo_usd"].as_f64())
+                        .filter(|_| c.nome == zylos_ferramentas::DELEGAR);
+                    let erro = s
+                        .dados
+                        .as_ref()
+                        .and_then(|d| d["falhou"].as_bool())
+                        .unwrap_or(false);
+                    (s.partes, erro)
+                }
                 Err(ErroFerramenta::Cancelada) => {
                     cancelada = true;
                     (vec![Parte::texto("cancelada")], true)
@@ -685,6 +778,11 @@ impl Agente {
                     "duracao_s": duracao,
                 }),
             );
+            if let Some(cf) = custo_filho {
+                // O custo do subagente entra no pai (no passo e no total).
+                e.passos[i].custo_usd = Some(cf);
+                e.gasto.somar_custo(cf);
+            }
             e.fechar_passo(i);
             e.mensagens.push(Mensagem::ResultadoFerramenta {
                 id_chamada: c.id.clone(),
@@ -709,6 +807,72 @@ impl Agente {
             return Fim::Para;
         }
         Fim::Continua
+    }
+
+    /// `agente.delegar`: cria a filha, avisa (para o cockpit desenhar a árvore) e espera.
+    async fn delegar(
+        &self,
+        c: &ChamadaFerramenta,
+        pai: &Execucao,
+        orcamento: &LimitesPedidos,
+        ctx: &Contexto,
+    ) -> Result<Saida, ErroFerramenta> {
+        let Some(d) = self.delegador.clone() else {
+            return Err(ErroFerramenta::falhou(
+                "este agente não pode criar subagentes",
+            ));
+        };
+        if self.profundidade >= subagentes::MAX_PROFUNDIDADE {
+            return Err(ErroFerramenta::falhou(format!(
+                "subagentes só vão até {} níveis; faça esta parte você mesmo",
+                subagentes::MAX_PROFUNDIDADE
+            )));
+        }
+        self.ferramentas.validar(&c.nome, &c.argumentos)?;
+        if orcamento.max_custo_usd.is_some_and(|m| m <= 0.0) {
+            return Err(ErroFerramenta::falhou(
+                "não sobrou orçamento para um subagente",
+            ));
+        }
+        let perfil = c.argumentos["perfil"]
+            .as_str()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(str::to_string);
+        let mut limites = orcamento.clone();
+        if let Some(n) = c.argumentos["max_passos"].as_u64() {
+            limites.max_passos = Some(limites.max_passos.map_or(n as u32, |m| m.min(n as u32)));
+        }
+        let pedido = subagentes::PedidoDelegacao {
+            pai_id: pai.id.clone(),
+            bot_pai: pai.bot.clone(),
+            perfil: perfil.clone(),
+            tarefa: c.argumentos["tarefa"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            limites,
+            profundidade: self.profundidade + 1,
+        };
+        let id = d.iniciar(pedido).await.map_err(ErroFerramenta::falhou)?;
+        let nome = perfil.unwrap_or_else(|| pai.bot.clone());
+        self.avisar(
+            &EventoAgente::Delegou {
+                id_chamada: c.id.clone(),
+                execucao_id: id.clone(),
+                perfil: nome.clone(),
+            },
+            pai,
+        )
+        .await;
+        let fim = d.esperar(&id, ctx.cancelar.clone()).await;
+        let (texto, falhou) = subagentes::resultado_para_o_pai(&nome, &fim);
+        Ok(Saida::texto(texto).com_dados(json!({
+            "execucao_id": fim.execucao_id,
+            "estado": fim.estado,
+            "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
+            "falhou": falhou,
+        })))
     }
 
     /// Ao passar de 80% do contexto, troca os resultados de ferramenta mais antigos por um aviso.
@@ -752,6 +916,19 @@ fn caracteres_partes(partes: &[Parte]) -> usize {
             Parte::Imagem { .. } => 4_000,
         })
         .sum()
+}
+
+/// O que sobra no pai para cada um dos `n` subagentes desta volta.
+fn subagentes_orcamento(e: &Execucao, n: usize, segundos: f64) -> LimitesPedidos {
+    let gasto = e.gasto.custo_usd.unwrap_or(0.0);
+    LimitesPedidos {
+        max_passos: Some(e.limites.max_passos),
+        max_segundos: Some((e.limites.max_segundos as f64 - segundos).max(1.0).floor() as u64),
+        max_custo_usd: e
+            .limites
+            .max_custo_usd
+            .map(|m| ((m - gasto) / n as f64).max(0.0)),
+    }
 }
 
 /// Estimativa simples: 4 caracteres por token.
