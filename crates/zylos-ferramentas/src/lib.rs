@@ -18,6 +18,7 @@ pub mod interface;
 pub mod mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;
+pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod programador;
@@ -307,6 +308,9 @@ impl Registro {
         }
         for f in programador::todas() {
             r.registrar_arc(f).expect("programador é válida");
+        }
+        for f in mobile::ferramentas(mobile::Dispositivo::do_ambiente(ambiente)) {
+            r.registrar_arc(f).expect("mobile é válida");
         }
         for f in repositorio::locais()
             .into_iter()

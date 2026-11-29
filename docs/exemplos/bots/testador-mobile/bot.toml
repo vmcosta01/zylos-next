@@ -1,0 +1,11 @@
+# Copie para ~/.zylos/bots/testador-mobile/ e ajuste provedor e modelo.
+# Precisa do adb (Android platform-tools) e de um emulador ou celular ligado.
+provedor = "anthropic"
+modelo = "escolha-um-modelo-com-visao"
+nome_exibicao = "Testador de app"
+
+[ferramentas]
+permitidas = ["mobile.*", "arquivos.*", "plano.*"]
+
+[limites]
+max_passos = 80

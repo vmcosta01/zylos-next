@@ -14,6 +14,7 @@
 //! ```
 
 mod avaliar;
+mod mobile;
 mod rastrear;
 
 use anyhow::{Context, Result};
@@ -83,6 +84,8 @@ enum Commands {
     },
     /// Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
     Crawl(rastrear::ArgsCrawl),
+    /// Roda fluxos de teste YAML num Android pelo adb (sem modelo)
+    Mobile(mobile::ArgsMobile),
     /// Quanto as execuções do agente gastaram
     Custo {
         /// Janela, em dias (7d, 30d)
@@ -218,6 +221,7 @@ async fn main() -> Result<()> {
             avaliar::eval(&cli.gateway_url, cli.format == "json", action).await?
         }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
+        Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
         Commands::Custo { desde, bot } => {
             avaliar::custo(&cli.gateway_url, cli.format == "json", &desde, bot).await?
         }
