@@ -126,13 +126,8 @@ fn bot(endereco: String, lingua: Lingua) -> BotPronto {
         Some(CHAVE.to_string())
     })
     .unwrap();
-    let provedor = Provedor {
-        nome: "falso".into(),
-        lingua,
-        endereco,
-        nome_chave: "K".into(),
-        modelo_padrao: None,
-    };
+    let mut provedor = Provedor::novo("falso", lingua, &endereco, Some("K"));
+    provedor.suporta_ferramentas = zylos_pensar::provedores::SuporteFerramentas::Sim;
     BotPronto {
         bot: zylos_pensar::bots::Bot {
             nome: "calc".into(),

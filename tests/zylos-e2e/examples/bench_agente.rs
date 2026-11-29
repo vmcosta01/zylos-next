@@ -96,7 +96,7 @@ async fn main() {
     let p = d.path();
     std::fs::write(
         p.join("provedores.toml"),
-        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{provedor}\"\nnome_chave = \"FALSA_KEY\"\n"),
+        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{provedor}\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"),
     )
     .unwrap();
     std::fs::write(p.join(".env"), "FALSA_KEY=sk-falsa\n").unwrap();

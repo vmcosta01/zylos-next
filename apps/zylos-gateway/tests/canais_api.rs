@@ -47,7 +47,7 @@ async fn subir_modelo() -> String {
 fn estado(d: &std::path::Path, end: &str) -> ExecucoesState {
     std::fs::write(
         d.join("provedores.toml"),
-        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\n"),
+        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"),
     )
     .unwrap();
     std::fs::write(d.join(".env"), "FALSA_KEY=sk-falsa\n").unwrap();

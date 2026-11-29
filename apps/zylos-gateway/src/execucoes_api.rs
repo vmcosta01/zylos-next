@@ -796,9 +796,13 @@ pub(crate) async fn iniciar(
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
     let m = montar(st, nome, profundidade).await?;
-    let limites = Limites::default()
+    let mut limites = Limites::default()
         .com_bot(&m.pronto.bot.agente.limites)
         .apertar(&pedido.limites);
+    // Modelo com janela pequena (comum nos locais): compacta antes de passar dela.
+    if let Some(j) = m.pronto.provedor.janela_contexto {
+        limites.max_tokens_contexto = limites.max_tokens_contexto.min(j);
+    }
     let mut execucao = Execucao::nova(PedidoExecucao {
         bot: nome.to_string(),
         sistema: m.pronto.bot.alma.clone(),
