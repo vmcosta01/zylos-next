@@ -13,6 +13,14 @@ on:
       tag:
         description: 'Tag já existente para reconstruir os pacotes'
         required: true
+      ref:
+        description: 'Commit ou branch de onde montar a imagem Docker (vazio: a própria tag)'
+        required: false
+        default: ''
+      somente_docker:
+        description: 'Refazer só a imagem Docker, sem binários, instalador, chart e release'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,6 +32,7 @@ env:
 jobs:
   binarios:
     name: Binários (${{ matrix.alvo }})
+    if: github.event.inputs.somente_docker != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -108,7 +117,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.event.inputs.ref || env.TAG }}
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -130,6 +139,7 @@ jobs:
 
   helm:
     name: Chart Helm
+    if: github.event.inputs.somente_docker != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

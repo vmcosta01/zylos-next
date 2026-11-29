@@ -7,7 +7,9 @@
 # ---------------------------------------------------------------------------
 # Stage 1: Rust toolchain + build dependencies
 # ---------------------------------------------------------------------------
-FROM rust:latest AS builder
+# Mesma base Debian (bookworm) do runtime: um binário compilado numa glibc mais nova
+# não roda numa mais velha.
+FROM rust:1-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
@@ -28,6 +30,8 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY apps/ apps/
+# tests/zylos-e2e é membro do workspace; sem ele o cargo não carrega o Cargo.toml.
+COPY tests/ tests/
 
 # Build gateway binary (release)
 RUN cargo build --release --bin zylos-gateway
