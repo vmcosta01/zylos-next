@@ -5,6 +5,8 @@
 //! - `POST   /api/v1/mcp/servidores` → acrescenta um servidor ao `mcp.toml` e conecta
 //! - `DELETE /api/v1/mcp/servidores/:nome` → tira do arquivo e desconecta
 //! - `POST   /api/v1/mcp/recarregar` → lê o arquivo de novo e reconecta todos
+//! - `GET    /api/v1/sistema/executores` → executores de código (Docker, Podman, WSL, WASM),
+//!   se cada um está disponível, por quê, e o que fazer para ligar (F17.8)
 //!
 //! Valores de `env` e `cabecalhos` nunca saem (podem ser chaves).
 
@@ -47,6 +49,13 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/mcp/servidores", get(get_servidores).post(post_servidor))
         .route("/mcp/servidores/:nome", delete(delete_servidor))
         .route("/mcp/recarregar", post(post_recarregar))
+        .route("/sistema/executores", get(get_executores))
+}
+
+/// `GET /api/v1/sistema/executores` — o mesmo diagnóstico do `zylos-cli doutor`.
+async fn get_executores() -> Json<Value> {
+    let op = zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|n| std::env::var(n).ok());
+    Json(zylos_ferramentas::codigo::diagnostico(&op).await)
 }
 
 fn origem(nome: &str) -> &'static str {
