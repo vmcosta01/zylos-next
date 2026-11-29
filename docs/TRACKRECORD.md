@@ -64,7 +64,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Fase | Tarefas | ✅ | Status | PRs |
 |---|---|---|---|---|
 | F13 Fundação contínua | 11 | 0 | 🔵 | #58 |
-| F14 Governança no laço do agente | 10 | 0 | ⬜ | — |
+| F14 Governança no laço do agente | 10 | 0 | 🔵 | PR1, PR2 |
 | F15 Aprovação única | 9 | 0 | ⬜ | — |
 | F16 Identidade e isolamento por tenant | 9 | 0 | ⬜ | — |
 | F17 Executar código sem Docker | 9 | 8 | 🔵 | #60 |
@@ -112,22 +112,22 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 14.1 | Trait de governança no agente | ⬜ | — | — | — |
-| 14.2 | Perfil da ferramenta diz o que sai | ⬜ | — | — | — |
-| 14.3 | Egress de verdade | ⬜ | — | — | — |
-| 14.4 | Livro de evidências persistente | ⬜ | — | — | — |
-| 14.5 | Uma entrada por chamada | ⬜ | — | — | — |
-| 14.6 | Rastro liga evidência | ⬜ | — | — | — |
-| 14.7 | Detector de injeção no resultado | ⬜ | — | — | — |
-| 14.8 | API e cockpit do livro | ⬜ | — | — | — |
-| 14.9 | CLI | ⬜ | — | — | — |
-| 14.10 | Verificador independente | ⬜ | — | — | — |
+| 14.1 | Trait de governança no agente | 🟡 | PR1 | `crates/zylos-agente/src/governanca.rs`: `trait Governanca { antes, depois }`, `Veredito {Liberar, ExigirAprovacao, Bloquear}`, `SemGovernanca`; o laço chama `antes` antes de cada ferramenta e `depois` logo após o passo | laço: 4 testes de egress + 1 de evidência. `ExigirAprovacao` vale mesmo com `[aprovacao] nunca`; bloqueio vale mesmo depois de aprovar. Rust: ok |
+| 14.2 | Perfil da ferramenta diz o que sai | 🟡 | PR1 | `Perfil.envia_para_fora` (padrão: todo efeito fora de Leitura/EscritaLocal) e `campos_sensiveis`; MCP e `mobile.*` marcados; `docs/ferramentas.md` mostra "sai (egress)" | `referencia_ferramentas::catalogo_de_envio_para_fora`: nenhuma ferramenta de efeito externo sem a marca (≥40 classificadas). Rust: ok |
+| 14.3 | Egress de verdade | 🟡 | PR1 | `crates/zylos-egress/src/varredura.rs`: percorre o JSON e devolve o caminho de cada achado (nunca o texto); chaves de API (Anthropic, OpenAI, GitHub, AWS, Slack, Stripe, Google, chave privada), segredos do operador por hash (ambiente, `.env` do Hermes e cofre), CPF/CNPJ com dígito, cartão com Luhn, e-mail, telefone BR, IBAN. `[egress]` no `bot.toml` (`bloquear`, `aprovar`, `permitir_dominios`) | 9 testes do detector; caos no binário real: token do operador bloqueado e redigido no rastro; CPF pede aprovação e o motivo sobrevive a `kill -9`. Rust: ok |
+| 14.4 | Livro de evidências persistente | 🟡 | PR2 | `apps/zylos-gateway/src/livro.rs`: `~/.zylos/evidencias.db` (ou `ZYLOS_EVIDENCIAS_DB`); chave Ed25519 no `zylos-vault` (`~/.zylos/cofre.db`), senha em `ZYLOS_COFRE_SENHA` ou `~/.zylos/cofre.senha` (0600); appends em série; rotação de chave assinada pela anterior | testes: reinício com a mesma chave, 20 appends concorrentes, rotação verificável, adulteração. Caos: kill -9 no meio, a chave volta do cofre. Rust: ok |
+| 14.5 | Uma entrada por chamada | 🟡 | PR2 | `RegistroChamada`: execução, passo, ferramenta, `hash_argumentos`/`hash_resultado` (SHA-256 do JSON canônico), veredito, tipos achados, injeção, passo de aprovação e quem aprovou; sem texto puro | laço: nº de evidências = nº de passos de ferramenta; bloqueada não registra aprovador (bug achado pelo teste e corrigido). Caos: igualdade no binário real, sem o CPF no livro. E2E: as 11 jornadas conferem nº de passos de ferramenta = nº de evidências e a cadeia inteira (`auditar_livro`); 9 delas geram evidência. Rust: ok |
+| 14.6 | Rastro liga evidência | 🟡 | PR2 | `rastro.rs`: `zylos.hash_evidencia`, `zylos.evidencia_id`, `zylos.egress.veredito`, `zylos.egress.achados`, `zylos.injecao.suspeita`/`pontos` | teste de span. Rust: ok |
+| 14.7 | Detector de injeção no resultado | 🟡 | PR2 | `crates/zylos-egress/src/injecao.rs`: 6 sinais com pontos (ignorar instruções pt/en/es, papel embutido, pedido de segredo, URL de exfiltração, texto invisível, ordens ao agente), limiar 3. Suspeito vai em `<dados_nao_confiaveis origem=...>` com aviso; selo no passo | 5 testes do detector (ataques e textos comuns); laço: página com injeção chega embrulhada ao modelo falso, passo marcado, livro e rastro com a marca. Desvio: o plano dizia reaproveitar o `zylos-agent-shield`, que não tem detector de injeção e puxa sqlx; ficou no `zylos-egress`. Rust: ok |
+| 14.8 | API e cockpit do livro | 🟡 | PR2 | API: `stats` (com chave), `entries?execucao=`, `entries/:id/prova`, `verificar`, `exportar`, `chave`; saiu o `unsafe impl Send/Sync`. Cockpit: painel com filtro por execução, "Verificar cadeia", exportar, selos; linha do tempo com selo de egress, injeção e hash da evidência | API: teste de rotas. A lista de entradas vinha vazia (offset e limit trocados no `list_entries`); corrigido. Cockpit: 3 testes puros e build WASM. Pendente: conferência visual no navegador (sem `trunk` no ambiente). Rust: ok |
+| 14.9 | CLI | 🟡 | PR2 | `zylos-cli evidencias listar [--execucao]`, `verificar [--chave]` (confere a cadeia na própria máquina), `exportar --saida` | teste contra gateway falso; smoke com os binários reais (gateway, CLI, verificador). Rust: ok |
+| 14.10 | Verificador independente | 🟡 | PR2 | binário `zylos-verificar` em `crates/zylos-independent-verifier`: JSONL + chave pública, sem gateway; saída 0/1/2 e `--json` | 5 testes com o binário: íntegro, adulterado (aponta a entrada), entrada apagada (elo e sequência), outra chave, uso errado. Rust: ok |
 
 **Aceite da fase F14** (auditoria com build, testes e execução real):
 
 - [ ] Laço usa egress de verdade; catálogo com todas as ferramentas classificadas
-- [ ] Nenhuma chamada de ferramenta sem entrada no livro (11 jornadas E2E)
-- [ ] Livro sobrevive a reinício e kill -9
+- [ ] Nenhuma chamada de ferramenta sem entrada no livro (11 jornadas E2E) — local ok, aguarda CI
+- [ ] Livro sobrevive a reinício e kill -9 — local ok (caos), aguarda CI
 - [ ] Aba Livro de Evidências mostra entradas após uma execução
 
 ### F15 — Aprovação única

@@ -15430,6 +15430,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-gateway",
  "zylos-pensar",
