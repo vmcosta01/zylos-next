@@ -35,6 +35,7 @@ zylos-goals = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-rastreador = { workspace = true }
 zylos-fluxos = { workspace = true }
+zylos-empresa = { workspace = true }
 zylos-agente = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
 async-trait = "0.1"

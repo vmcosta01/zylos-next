@@ -2147,3 +2147,15 @@ body {
 .fluxo-campo { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; }
 .input.mono { font-family: ui-monospace, monospace; font-size: 0.8rem; }
 @media (max-width: 1100px) { .fluxos-panel { grid-template-columns: 1fr; } }
+
+/* Empresa de agentes (F9) */
+.kanban { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.5rem; margin-top: 0.75rem; }
+.kanban-coluna { background: var(--surface-2, #15171c); border-radius: 8px; padding: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.kanban-coluna h4 { margin: 0; font-size: 0.85rem; color: var(--muted, #8b8fa3); }
+.kanban-cartao { border: 1px solid var(--border, #333); border-radius: 6px; padding: 0.4rem; display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; }
+.kanban-cartao pre { max-height: 14rem; overflow: auto; white-space: pre-wrap; }
+.error-text { color: #f7768e; font-size: 0.8rem; }
+.orcamento { height: 8px; border-radius: 4px; background: var(--surface-2, #15171c); overflow: hidden; }
+.orcamento-barra { height: 100%; background: var(--accent, #7aa2f7); }
+.org-arvore, .org-arvore ul { list-style: none; padding-left: 1rem; border-left: 1px solid var(--border, #333); }
+.org-cargo { display: inline-block; padding: 0.15rem 0.4rem; }

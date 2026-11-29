@@ -520,7 +520,7 @@ pub fn avaliar_condicao(p: &Value) -> Result<Value, String> {
 }
 
 /// Nó `agente`: uma execução do bot `action` com `payload.tarefa`.
-async fn rodar_agente(
+pub(crate) async fn rodar_agente(
     motor: &ExecucoesState,
     bot: &str,
     p: &Value,
@@ -553,12 +553,25 @@ async fn rodar_agente(
         id: None,
         pai: None,
     };
-    let (id, entrada) = iniciar(motor, bot, inicio).await.map_err(|r| {
-        (
-            format!("a execução não começou (HTTP {})", r.status()),
-            Value::Null,
-        )
-    })?;
+    let (id, entrada) = match iniciar(motor, bot, inicio).await {
+        Ok(x) => x,
+        Err(r) => {
+            let status = r.status();
+            let corpo = axum::body::to_bytes(r.into_body(), 64 * 1024)
+                .await
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+            let detalhe = corpo
+                .as_ref()
+                .and_then(|v| v["detail"].as_str().or(v["title"].as_str()))
+                .map(|d| format!(": {d}"))
+                .unwrap_or_default();
+            return Err((
+                format!("a execução do bot {bot} não começou (HTTP {status}){detalhe}"),
+                Value::Null,
+            ));
+        }
+    };
     // Uma pausa pedindo aprovação espera: ela aparece na caixa do cockpit.
     let e = esperar_fim(&entrada, espera, false).await;
     let estado = serde_json::to_value(e.estado).unwrap_or(Value::Null);

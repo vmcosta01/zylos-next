@@ -131,6 +131,8 @@ pub struct ExecucoesState {
     pub rastreios: Arc<crate::crawl_api::Rastreios>,
     /// Fluxos visuais (F8).
     pub fluxos: Arc<crate::fluxos_api::Fluxos>,
+    /// Empresas de agentes (F9).
+    pub empresas: Arc<crate::empresas_api::Empresas>,
 }
 
 impl ExecucoesState {
@@ -149,6 +151,7 @@ impl ExecucoesState {
         ));
         ExecucoesState {
             rastreios,
+            empresas: crate::empresas_api::padrao(),
             fluxos: Arc::new(crate::fluxos_api::Fluxos::novo(
                 crate::fluxos_api::pasta_do_ambiente(),
             )),
@@ -234,6 +237,12 @@ impl ExecucoesState {
     /// Outra pasta de fluxos (testes).
     pub fn com_fluxos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.fluxos = Arc::new(crate::fluxos_api::Fluxos::novo(raiz));
+        self
+    }
+
+    /// Outra pasta de empresas (testes).
+    pub fn com_empresas(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.empresas = Arc::new(crate::empresas_api::Empresas::nova(raiz));
         self
     }
 
@@ -495,6 +504,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::avaliacao_api::rotas())
         .merge(crate::crawl_api::rotas())
         .merge(crate::fluxos_api::rotas())
+        .merge(crate::empresas_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/execucoes/:id", get(get_execucao))

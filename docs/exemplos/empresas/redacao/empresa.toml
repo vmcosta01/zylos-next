@@ -1,0 +1,36 @@
+# Copie para ~/.zylos/empresas/redacao/empresa.toml (ou mande o texto em POST /api/v1/empresas {"toml": ...}).
+# Crie os bots de cada cargo antes (o catálogo de personas instala: POST /api/v1/personas/<id>/instalar).
+nome = "redacao"
+missao = "Publicar um post técnico por semana"
+orcamento_mensal_usd = 20.0
+
+[[cargos]]
+id = "editor"
+titulo = "Editor-chefe"
+bot = "ceo"
+descricao = "Quebra as metas em tarefas e decide o que publicar"
+
+[[cargos]]
+id = "pesquisador"
+titulo = "Pesquisador"
+bot = "pesquisador"
+chefe = "editor"
+descricao = "Levanta fontes e dados com links"
+pulso = "0 9 * * 1-5"
+
+[[cargos]]
+id = "redator"
+titulo = "Redator"
+bot = "redator"
+chefe = "editor"
+descricao = "Escreve o rascunho a partir da pesquisa"
+pulso = "0 11 * * 1-5"
+orcamento_mensal_usd = 8.0
+
+[[cargos]]
+id = "revisor"
+titulo = "Revisor"
+bot = "revisor-texto"
+chefe = "editor"
+descricao = "Revisa e prepara a publicação (pede aprovação antes de publicar)"
+pulso = "0 15 * * 1-5"

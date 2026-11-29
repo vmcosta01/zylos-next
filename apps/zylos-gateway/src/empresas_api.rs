@@ -1,0 +1,857 @@
+//! Empresa de agentes (F9): organograma, metas que o chefe quebra em tarefas, quadro,
+//! orçamento por mês, pulso dos cargos, catálogo de personas e enxame.
+//!
+//! - `GET/POST /api/v1/empresas`, `GET/PUT/DELETE /api/v1/empresas/:nome`.
+//! - `GET /api/v1/empresas/:nome/quadro`: metas, tarefas, gastos do mês e organograma.
+//! - `POST /api/v1/empresas/:nome/metas` `{texto}`: o chefe planeja as tarefas.
+//! - `POST /api/v1/empresas/:nome/tarefas`, `.../tarefas/:id/trabalhar`, `.../decidir`.
+//! - `POST /api/v1/empresas/:nome/pulso` `{ate_acabar}`: cada cargo pega a próxima tarefa.
+//! - `GET /api/v1/personas[/:id]`, `POST /api/v1/personas/:id/instalar`.
+//! - `POST /api/v1/enxame/votacao`, `POST /api/v1/enxame/debate`.
+//!
+//! As empresas ficam em `ZYLOS_EMPRESAS_DIR` (padrão `~/.zylos/empresas`).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use dashmap::DashMap;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use zylos_empresa::{
+    enxame, personas, Empresa, Gastos, Loja, Quadro, Situacao, Tarefa, TarefaNova,
+};
+use zylos_fluxos::agenda::Cron;
+
+use crate::execucoes_api::{problema_simples, ExecucoesState};
+use crate::orchestrate_api::rodar_agente;
+
+/// O máximo de rodadas de `pulso` com `ate_acabar`.
+const MAX_RODADAS: usize = 50;
+
+pub struct Empresas {
+    pub loja: Loja,
+    /// Serializa leitura e gravação do quadro e dos gastos.
+    trava: tokio::sync::Mutex<()>,
+    /// Último minuto em que o pulso de cada `empresa/cargo` disparou.
+    pulsos: DashMap<String, String>,
+}
+
+impl Empresas {
+    pub fn nova(raiz: impl Into<PathBuf>) -> Self {
+        Empresas {
+            loja: Loja::nova(raiz),
+            trava: tokio::sync::Mutex::new(()),
+            pulsos: DashMap::new(),
+        }
+    }
+}
+
+/// Pasta das empresas: `ZYLOS_EMPRESAS_DIR`, senão `~/.zylos/empresas`.
+pub fn pasta_do_ambiente() -> PathBuf {
+    crate::bots_api::ambiente("ZYLOS_EMPRESAS_DIR")
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("empresas"))
+}
+
+fn mes() -> String {
+    zylos_empresa::mes_de(chrono::Utc::now())
+}
+
+type Erro = (StatusCode, String, String);
+
+fn erro(s: StatusCode, tipo: &str, m: impl Into<String>) -> Erro {
+    (s, tipo.to_string(), m.into())
+}
+
+fn resposta_erro((s, tipo, m): Erro) -> Response {
+    problema_simples(s, &tipo, "Não deu", m)
+}
+
+fn nao_achou(nome: &str) -> Erro {
+    erro(
+        StatusCode::NOT_FOUND,
+        "empresa-inexistente",
+        format!("não há a empresa {nome}"),
+    )
+}
+
+/// Faz uma tarefa: confere orçamento e dependências, roda o bot do cargo e anota o
+/// resultado, o custo e a nova situação.
+pub async fn trabalhar(st: &ExecucoesState, nome: &str, id: u64) -> Result<Tarefa, Erro> {
+    let em = &st.empresas;
+    let (e, bot, pedido, resta) = {
+        let _g = em.trava.lock().await;
+        let e = em.loja.ler(nome).ok_or_else(|| nao_achou(nome))?;
+        let mut q = em.loja.quadro(nome);
+        let g = em.loja.gastos(nome);
+        let t = q.tarefa(id).cloned().ok_or_else(|| {
+            erro(
+                StatusCode::NOT_FOUND,
+                "tarefa-inexistente",
+                format!("não há a tarefa {id}"),
+            )
+        })?;
+        if !matches!(t.situacao, Situacao::Aberta | Situacao::Falhou) {
+            return Err(erro(
+                StatusCode::CONFLICT,
+                "tarefa-nao-esta-aberta",
+                format!("a tarefa {id} está {:?}", t.situacao).to_lowercase(),
+            ));
+        }
+        if !q.pronta(&t) {
+            return Err(erro(
+                StatusCode::CONFLICT,
+                "tarefa-esperando",
+                format!("a tarefa {id} espera outras terminarem"),
+            ));
+        }
+        let resta = match e.pode_gastar(&g, &t.cargo, &mes()) {
+            Ok(r) => r,
+            Err(m) => {
+                if let Some(x) = q.tarefa_mut(id) {
+                    x.erro = Some(m.clone());
+                }
+                let _ = em.loja.gravar_quadro(nome, &q);
+                return Err(erro(StatusCode::PAYMENT_REQUIRED, "orcamento-esgotado", m));
+            }
+        };
+        let bot = e.cargo(&t.cargo).map(|c| c.bot.clone()).unwrap_or_default();
+        let pedido = zylos_empresa::pedido_de_trabalho(&e, &q, &t);
+        q.mudar(id, Situacao::Fazendo);
+        if let Some(x) = q.tarefa_mut(id) {
+            x.erro = None;
+        }
+        em.loja
+            .gravar_quadro(nome, &q)
+            .map_err(|m| erro(StatusCode::INTERNAL_SERVER_ERROR, "gravacao", m))?;
+        (e, bot, pedido, resta)
+    };
+    let mut p = json!({"tarefa": pedido});
+    if let Some(r) = resta {
+        p["limites"] = json!({"max_custo_usd": r});
+    }
+    let r = rodar_agente(st, &bot, &p).await;
+    let _g = em.trava.lock().await;
+    let mut q = em.loja.quadro(nome);
+    let mut g = em.loja.gastos(nome);
+    let (saida, falha) = match r {
+        Ok(s) => (s, None),
+        Err((m, s)) => (s, Some(m)),
+    };
+    let custo = saida["custo_usd"].as_f64().unwrap_or(0.0);
+    let cargo = q.tarefa(id).map(|t| t.cargo.clone()).unwrap_or_default();
+    g.lancar(&mes(), &cargo, custo, Some(id));
+    let precisa = q.tarefa(id).is_some_and(|t| t.precisa_aprovacao);
+    let nova = match &falha {
+        Some(_) => Situacao::Falhou,
+        None if precisa => Situacao::Aguardando,
+        None => Situacao::Feita,
+    };
+    q.mudar(id, nova);
+    if let Some(t) = q.tarefa_mut(id) {
+        t.custo_usd += custo;
+        t.execucao_id = saida["execucao_id"].as_str().map(str::to_string);
+        t.resultado = saida["resposta"].as_str().map(str::to_string);
+        t.erro = falha;
+    }
+    em.loja
+        .gravar_quadro(nome, &q)
+        .and_then(|_| em.loja.gravar_gastos(nome, &g))
+        .map_err(|m| erro(StatusCode::INTERNAL_SERVER_ERROR, "gravacao", m))?;
+    drop(e);
+    q.tarefa(id)
+        .cloned()
+        .ok_or_else(|| erro(StatusCode::NOT_FOUND, "tarefa-inexistente", "sumiu"))
+}
+
+/// Uma rodada: cada cargo com tarefa pronta trabalha nela (os cargos em paralelo).
+/// Devolve as tarefas feitas nesta rodada.
+pub async fn pulso(
+    st: &ExecucoesState,
+    nome: &str,
+    so_cargo: Option<&str>,
+) -> Result<Vec<Tarefa>, Erro> {
+    let e = st.empresas.loja.ler(nome).ok_or_else(|| nao_achou(nome))?;
+    let q = st.empresas.loja.quadro(nome);
+    let ids: Vec<u64> = e
+        .cargos
+        .iter()
+        .filter(|c| so_cargo.is_none_or(|s| s == c.id))
+        .filter_map(|c| q.proxima(&c.id))
+        .collect();
+    let feitas =
+        futures_util::future::join_all(ids.iter().map(|id| trabalhar(st, nome, *id))).await;
+    Ok(feitas.into_iter().filter_map(Result::ok).collect())
+}
+
+/// O chefe quebra a meta em tarefas. Devolve (id da meta, ids das tarefas).
+pub async fn planejar(
+    st: &ExecucoesState,
+    nome: &str,
+    texto: &str,
+) -> Result<(u64, Vec<u64>, Value), Erro> {
+    let em = &st.empresas;
+    let e = em.loja.ler(nome).ok_or_else(|| nao_achou(nome))?;
+    let chefe = e.chefe_geral().cloned().ok_or_else(|| {
+        erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "sem-chefe",
+            "a empresa não tem um cargo no topo",
+        )
+    })?;
+    {
+        let g = em.loja.gastos(nome);
+        if let Err(m) = e.pode_gastar(&g, &chefe.id, &mes()) {
+            return Err(erro(StatusCode::PAYMENT_REQUIRED, "orcamento-esgotado", m));
+        }
+    }
+    let p = json!({"tarefa": zylos_empresa::pedido_de_plano(&e, texto)});
+    let r = rodar_agente(st, &chefe.bot, &p).await;
+    let (saida, falha) = match r {
+        Ok(s) => (s, None),
+        Err((m, s)) => (s, Some(m)),
+    };
+    let _g = em.trava.lock().await;
+    let mut gastos = em.loja.gastos(nome);
+    gastos.lancar(
+        &mes(),
+        &chefe.id,
+        saida["custo_usd"].as_f64().unwrap_or(0.0),
+        None,
+    );
+    let _ = em.loja.gravar_gastos(nome, &gastos);
+    if let Some(m) = falha {
+        return Err(erro(StatusCode::BAD_GATEWAY, "chefe-falhou", m));
+    }
+    let resposta = saida["resposta"].as_str().unwrap_or_default().to_string();
+    let plano = zylos_empresa::ler_plano(&e, &resposta).map_err(|m| {
+        erro(
+            StatusCode::BAD_GATEWAY,
+            "plano-invalido",
+            format!("{m}. Resposta: {resposta}"),
+        )
+    })?;
+    let mut q = em.loja.quadro(nome);
+    let meta = q.nova_meta(texto);
+    let ids = q
+        .adicionar_plano(&e, plano, Some(meta))
+        .map_err(|m| erro(StatusCode::BAD_GATEWAY, "plano-invalido", m))?;
+    if let Some(m) = q.metas.iter_mut().find(|m| m.id == meta) {
+        m.plano = Some(resposta);
+    }
+    em.loja
+        .gravar_quadro(nome, &q)
+        .map_err(|m| erro(StatusCode::INTERNAL_SERVER_ERROR, "gravacao", m))?;
+    Ok((meta, ids, saida))
+}
+
+/// O pulso agendado: a cada 20 s, cargos com `pulso` que casa com o minuto pegam a
+/// próxima tarefa (uma vez por minuto).
+pub fn agendar(st: ExecucoesState) {
+    if tokio::runtime::Handle::try_current().is_err() {
+        return;
+    }
+    tokio::spawn(async move {
+        let mut t = tokio::time::interval(std::time::Duration::from_secs(20));
+        loop {
+            t.tick().await;
+            disparar_pulsos(&st, chrono::Local::now());
+        }
+    });
+}
+
+/// Dispara os pulsos que casam com `t`. Devolve `empresa/cargo` de cada um.
+pub fn disparar_pulsos<T: chrono::Datelike + chrono::Timelike>(
+    st: &ExecucoesState,
+    t: T,
+) -> Vec<String> {
+    let minuto = format!(
+        "{:04}{:02}{:02}{:02}{:02}",
+        t.year(),
+        t.month(),
+        t.day(),
+        t.hour(),
+        t.minute()
+    );
+    let mut out = vec![];
+    for e in st.empresas.loja.listar() {
+        for c in &e.cargos {
+            let Some(Ok(cron)) = c.pulso.as_deref().map(Cron::ler) else {
+                continue;
+            };
+            let chave = format!("{}/{}", e.nome, c.id);
+            if !cron.casa(&t) || st.empresas.pulsos.get(&chave).is_some_and(|m| *m == minuto) {
+                continue;
+            }
+            st.empresas.pulsos.insert(chave.clone(), minuto.clone());
+            let (st2, nome, cargo) = (st.clone(), e.nome.clone(), c.id.clone());
+            tokio::spawn(async move {
+                if let Err((_, _, m)) = pulso(&st2, &nome, Some(&cargo)).await {
+                    tracing::warn!(empresa = %nome, cargo = %cargo, erro = %m, "pulso falhou");
+                }
+            });
+            out.push(chave);
+        }
+    }
+    out
+}
+
+pub fn rotas() -> Router<ExecucoesState> {
+    Router::new()
+        .route("/empresas", get(get_lista).post(post_empresa))
+        .route(
+            "/empresas/:nome",
+            get(get_empresa).put(put_empresa).delete(delete_empresa),
+        )
+        .route("/empresas/:nome/quadro", get(get_quadro))
+        .route("/empresas/:nome/metas", post(post_meta))
+        .route("/empresas/:nome/tarefas", post(post_tarefa))
+        .route(
+            "/empresas/:nome/tarefas/:id/trabalhar",
+            post(post_trabalhar),
+        )
+        .route("/empresas/:nome/tarefas/:id/decidir", post(post_decidir))
+        .route("/empresas/:nome/pulso", post(post_pulso))
+        .route("/personas", get(get_personas))
+        .route("/personas/:id", get(get_persona))
+        .route("/personas/:id/instalar", post(post_instalar))
+        .route("/enxame/votacao", post(post_votacao))
+        .route("/enxame/debate", post(post_debate))
+}
+
+/// Bots do organograma que ainda não existem (aviso, não erro: dá para criar depois).
+fn bots_faltando(st: &ExecucoesState, e: &Empresa) -> Vec<String> {
+    let mut v: Vec<String> = e
+        .cargos
+        .iter()
+        .filter(|c| !st.cfg.pasta_bots.join(&c.bot).join("bot.toml").exists())
+        .map(|c| c.bot.clone())
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+fn ler_empresa(corpo: Value) -> Result<Empresa, Box<Response>> {
+    let r = match corpo.get("toml").and_then(Value::as_str) {
+        Some(t) => toml::from_str::<Empresa>(t).map_err(|e| e.to_string()),
+        None => serde_json::from_value::<Empresa>(corpo).map_err(|e| e.to_string()),
+    };
+    r.map_err(|m| {
+        Box::new(resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "empresa-invalida",
+            m,
+        )))
+    })
+}
+
+fn invalida(p: Vec<String>) -> Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({
+            "type": "https://zylos.dev/problemas/empresa-invalida",
+            "title": "Empresa inválida",
+            "status": 422,
+            "problemas": p,
+        })),
+    )
+        .into_response()
+}
+
+fn resumo(st: &ExecucoesState, e: &Empresa) -> Value {
+    let q = st.empresas.loja.quadro(&e.nome);
+    let g = st.empresas.loja.gastos(&e.nome);
+    json!({
+        "nome": e.nome, "missao": e.missao, "cargos": e.cargos.len(),
+        "orcamento_mensal_usd": e.orcamento_mensal_usd,
+        "gasto_no_mes": g.total(&mes(), None),
+        "tarefas": q.contagem(),
+    })
+}
+
+async fn get_lista(State(st): State<ExecucoesState>) -> Response {
+    let v: Vec<Value> = st
+        .empresas
+        .loja
+        .listar()
+        .iter()
+        .map(|e| resumo(&st, e))
+        .collect();
+    Json(json!({"empresas": v})).into_response()
+}
+
+async fn gravar_empresa(st: &ExecucoesState, e: Empresa, criar: bool) -> Response {
+    let p = e.validar();
+    if !p.is_empty() {
+        return invalida(p);
+    }
+    let existe = st.empresas.loja.existe(&e.nome);
+    if criar && existe {
+        return resposta_erro(erro(
+            StatusCode::CONFLICT,
+            "empresa-existe",
+            format!("já existe a empresa {}", e.nome),
+        ));
+    }
+    if !criar && !existe {
+        return resposta_erro(nao_achou(&e.nome));
+    }
+    if let Err(m) = st.empresas.loja.gravar(&e) {
+        return resposta_erro(erro(StatusCode::INTERNAL_SERVER_ERROR, "gravacao", m));
+    }
+    let mut v = serde_json::to_value(&e).unwrap_or_default();
+    v["bots_faltando"] = json!(bots_faltando(st, &e));
+    let s = if criar {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    (s, Json(v)).into_response()
+}
+
+async fn post_empresa(State(st): State<ExecucoesState>, Json(corpo): Json<Value>) -> Response {
+    match ler_empresa(corpo) {
+        Ok(e) => gravar_empresa(&st, e, true).await,
+        Err(r) => *r,
+    }
+}
+
+async fn put_empresa(
+    State(st): State<ExecucoesState>,
+    Path(nome): Path<String>,
+    Json(corpo): Json<Value>,
+) -> Response {
+    match ler_empresa(corpo) {
+        Ok(e) if e.nome != nome => invalida(vec!["o nome do corpo não é o do caminho".into()]),
+        Ok(e) => gravar_empresa(&st, e, false).await,
+        Err(r) => *r,
+    }
+}
+
+async fn get_empresa(State(st): State<ExecucoesState>, Path(nome): Path<String>) -> Response {
+    match st.empresas.loja.ler(&nome) {
+        Some(e) => {
+            let mut v = serde_json::to_value(&e).unwrap_or_default();
+            v["bots_faltando"] = json!(bots_faltando(&st, &e));
+            v["toml"] = json!(toml::to_string_pretty(&e).unwrap_or_default());
+            Json(v).into_response()
+        }
+        None => resposta_erro(nao_achou(&nome)),
+    }
+}
+
+async fn delete_empresa(State(st): State<ExecucoesState>, Path(nome): Path<String>) -> Response {
+    if st.empresas.loja.apagar(&nome) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        resposta_erro(nao_achou(&nome))
+    }
+}
+
+async fn get_quadro(State(st): State<ExecucoesState>, Path(nome): Path<String>) -> Response {
+    let Some(e) = st.empresas.loja.ler(&nome) else {
+        return resposta_erro(nao_achou(&nome));
+    };
+    let q: Quadro = st.empresas.loja.quadro(&nome);
+    let g: Gastos = st.empresas.loja.gastos(&nome);
+    let m = mes();
+    let cargos: Vec<Value> = e
+        .cargos
+        .iter()
+        .map(|c| {
+            json!({
+                "id": c.id, "titulo": c.titulo, "bot": c.bot, "chefe": c.chefe,
+                "orcamento_mensal_usd": c.orcamento_mensal_usd,
+                "gasto_no_mes": g.total(&m, Some(&c.id)),
+                "proxima": q.proxima(&c.id),
+            })
+        })
+        .collect();
+    Json(json!({
+        "empresa": e.nome,
+        "organograma": e.arvore(),
+        "cargos": cargos,
+        "metas": q.metas,
+        "tarefas": q.tarefas,
+        "contagem": q.contagem(),
+        "gastos": g.resumo(&m),
+        "orcamento_mensal_usd": e.orcamento_mensal_usd,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct PedidoMeta {
+    texto: String,
+}
+
+async fn post_meta(
+    State(st): State<ExecucoesState>,
+    Path(nome): Path<String>,
+    Json(p): Json<PedidoMeta>,
+) -> Response {
+    if p.texto.trim().is_empty() {
+        return resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "meta-vazia",
+            "diga a meta",
+        ));
+    }
+    match planejar(&st, &nome, &p.texto).await {
+        Ok((meta, ids, saida)) => {
+            let q = st.empresas.loja.quadro(&nome);
+            let tarefas: Vec<&Tarefa> = ids.iter().filter_map(|i| q.tarefa(*i)).collect();
+            (
+                StatusCode::CREATED,
+                Json(json!({
+                    "meta": meta, "tarefas": tarefas,
+                    "execucao_id": saida["execucao_id"], "custo_usd": saida["custo_usd"],
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => resposta_erro(e),
+    }
+}
+
+async fn post_tarefa(
+    State(st): State<ExecucoesState>,
+    Path(nome): Path<String>,
+    Json(t): Json<TarefaNova>,
+) -> Response {
+    let Some(e) = st.empresas.loja.ler(&nome) else {
+        return resposta_erro(nao_achou(&nome));
+    };
+    let _g = st.empresas.trava.lock().await;
+    let mut q = st.empresas.loja.quadro(&nome);
+    match q.adicionar(&e, t, None) {
+        Ok(id) => match st.empresas.loja.gravar_quadro(&nome, &q) {
+            Ok(()) => (StatusCode::CREATED, Json(json!(q.tarefa(id)))).into_response(),
+            Err(m) => resposta_erro(erro(StatusCode::INTERNAL_SERVER_ERROR, "gravacao", m)),
+        },
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "tarefa-invalida", m)),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct Esperar {
+    #[serde(default = "sim")]
+    esperar: bool,
+}
+
+fn sim() -> bool {
+    true
+}
+
+async fn post_trabalhar(
+    State(st): State<ExecucoesState>,
+    Path((nome, id)): Path<(String, u64)>,
+    corpo: Option<Json<Esperar>>,
+) -> Response {
+    let esperar = corpo.map(|c| c.0.esperar).unwrap_or(true);
+    if !esperar {
+        let st2 = st.clone();
+        let nome2 = nome.clone();
+        tokio::spawn(async move {
+            let _ = trabalhar(&st2, &nome2, id).await;
+        });
+        return (StatusCode::ACCEPTED, Json(json!({"trabalhando": id}))).into_response();
+    }
+    match trabalhar(&st, &nome, id).await {
+        Ok(t) => Json(json!(t)).into_response(),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct Decisao {
+    aprovar: bool,
+    #[serde(default)]
+    motivo: Option<String>,
+}
+
+async fn post_decidir(
+    State(st): State<ExecucoesState>,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(d): Json<Decisao>,
+) -> Response {
+    if st.empresas.loja.ler(&nome).is_none() {
+        return resposta_erro(nao_achou(&nome));
+    }
+    let _g = st.empresas.trava.lock().await;
+    let mut q = st.empresas.loja.quadro(&nome);
+    match q.tarefa(id).map(|t| t.situacao) {
+        None => resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "tarefa-inexistente",
+            format!("não há a tarefa {id}"),
+        )),
+        Some(Situacao::Aguardando) => {
+            q.mudar(
+                id,
+                if d.aprovar {
+                    Situacao::Feita
+                } else {
+                    Situacao::Recusada
+                },
+            );
+            if let (false, Some(t)) = (d.aprovar, q.tarefa_mut(id)) {
+                t.erro = Some(d.motivo.unwrap_or_else(|| "recusada".into()));
+            }
+            match st.empresas.loja.gravar_quadro(&nome, &q) {
+                Ok(()) => Json(json!(q.tarefa(id))).into_response(),
+                Err(m) => resposta_erro(erro(StatusCode::INTERNAL_SERVER_ERROR, "gravacao", m)),
+            }
+        }
+        Some(_) => resposta_erro(erro(
+            StatusCode::CONFLICT,
+            "nada-a-decidir",
+            format!("a tarefa {id} não espera aprovação"),
+        )),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct PedidoPulso {
+    /// Continua rodando enquanto houver tarefa pronta (até 50 rodadas).
+    #[serde(default)]
+    ate_acabar: bool,
+    #[serde(default)]
+    cargo: Option<String>,
+}
+
+async fn post_pulso(
+    State(st): State<ExecucoesState>,
+    Path(nome): Path<String>,
+    corpo: Option<Json<PedidoPulso>>,
+) -> Response {
+    let p = corpo.map(|c| c.0).unwrap_or_default();
+    let mut feitas: Vec<Tarefa> = Vec::new();
+    for _ in 0..MAX_RODADAS {
+        match pulso(&st, &nome, p.cargo.as_deref()).await {
+            Ok(v) if v.is_empty() => break,
+            Ok(v) => {
+                let parar = !p.ate_acabar || v.iter().all(|t| t.situacao != Situacao::Feita);
+                feitas.extend(v);
+                if parar {
+                    break;
+                }
+            }
+            Err(e) => return resposta_erro(e),
+        }
+    }
+    let q = st.empresas.loja.quadro(&nome);
+    Json(json!({"trabalhadas": feitas, "contagem": q.contagem()})).into_response()
+}
+
+async fn get_personas() -> Response {
+    let v: Vec<Value> = personas::PERSONAS.iter().map(|p| p.resumo_json()).collect();
+    Json(json!({"personas": v})).into_response()
+}
+
+fn persona_inexistente(id: &str) -> Response {
+    problema_simples(
+        StatusCode::NOT_FOUND,
+        "persona-inexistente",
+        "Persona não encontrada",
+        format!("não há a persona {id}"),
+    )
+}
+
+async fn get_persona(Path(id): Path<String>) -> Response {
+    match personas::buscar(&id) {
+        Some(p) => Json(p.json()).into_response(),
+        None => persona_inexistente(&id),
+    }
+}
+
+#[derive(Deserialize)]
+struct PedidoInstalar {
+    #[serde(default)]
+    nome: Option<String>,
+    provedor: String,
+    modelo: String,
+}
+
+async fn post_instalar(
+    State(st): State<ExecucoesState>,
+    Path(id): Path<String>,
+    Json(p): Json<PedidoInstalar>,
+) -> Response {
+    let Some(persona) = personas::buscar(&id) else {
+        return persona_inexistente(&id);
+    };
+    let nome = p.nome.unwrap_or_else(|| id.clone());
+    match personas::instalar(persona, &st.cfg.pasta_bots, &nome, &p.provedor, &p.modelo) {
+        Ok(_) => (
+            StatusCode::CREATED,
+            Json(json!({"bot": nome, "persona": id, "dataset": persona.dataset()})),
+        )
+            .into_response(),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "instalacao", m)),
+    }
+}
+
+#[derive(Deserialize)]
+struct PedidoVotacao {
+    bots: Vec<String>,
+    pergunta: String,
+    #[serde(default)]
+    juiz: Option<String>,
+}
+
+fn texto_ou_erro(r: &Result<Value, (String, Value)>) -> (String, f64, Option<String>) {
+    match r {
+        Ok(s) => (
+            s["resposta"].as_str().unwrap_or_default().to_string(),
+            s["custo_usd"].as_f64().unwrap_or(0.0),
+            None,
+        ),
+        Err((m, s)) => (
+            String::new(),
+            s["custo_usd"].as_f64().unwrap_or(0.0),
+            Some(m.clone()),
+        ),
+    }
+}
+
+async fn post_votacao(State(st): State<ExecucoesState>, Json(p): Json<PedidoVotacao>) -> Response {
+    if p.bots.is_empty() || p.bots.len() > 9 || p.pergunta.trim().is_empty() {
+        return resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "votacao-invalida",
+            "diga a pergunta e de 1 a 9 bots",
+        ));
+    }
+    let carga = json!({"tarefa": p.pergunta});
+    let rs =
+        futures_util::future::join_all(p.bots.iter().map(|b| rodar_agente(&st, b, &carga))).await;
+    let mut custo = 0.0;
+    let mut respostas = Vec::new();
+    let mut validas: Vec<(usize, String, String)> = Vec::new();
+    for (i, (b, r)) in p.bots.iter().zip(&rs).enumerate() {
+        let (texto, c, e) = texto_ou_erro(r);
+        custo += c;
+        if e.is_none() && !texto.trim().is_empty() {
+            validas.push((i, b.clone(), texto.clone()));
+        }
+        respostas.push(json!({"bot": b, "resposta": texto, "custo_usd": c, "erro": e}));
+    }
+    if validas.is_empty() {
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({"respostas": respostas, "erro": "nenhum bot respondeu"})),
+        )
+            .into_response();
+    }
+    let (metodo, i, extra) = match &p.juiz {
+        Some(j) => {
+            let lista: Vec<(String, String)> =
+                validas.iter().map(|v| (v.1.clone(), v.2.clone())).collect();
+            let r = rodar_agente(
+                &st,
+                j,
+                &json!({"tarefa": enxame::pedido_juiz(&p.pergunta, &lista)}),
+            )
+            .await;
+            let (t, c, e) = texto_ou_erro(&r);
+            custo += c;
+            match enxame::ler_veredito(&t, validas.len()) {
+                Some((k, motivo)) => ("juiz", validas[k].0, json!({"motivo": motivo})),
+                None => {
+                    let msg =
+                        e.unwrap_or_else(|| format!("o juiz não deu um veredito válido: {t}"));
+                    return (
+                        StatusCode::BAD_GATEWAY,
+                        Json(json!({"respostas": respostas, "erro": msg})),
+                    )
+                        .into_response();
+                }
+            }
+        }
+        None => {
+            let textos: Vec<String> = validas.iter().map(|v| v.2.clone()).collect();
+            let (k, votos) = enxame::maioria(&textos).unwrap_or((0, 1));
+            ("maioria", validas[k].0, json!({"votos": votos}))
+        }
+    };
+    let mut vencedora =
+        json!({"indice": i, "bot": p.bots[i], "resposta": respostas[i]["resposta"]});
+    if let (Some(o), Some(x)) = (vencedora.as_object_mut(), extra.as_object()) {
+        o.extend(x.clone());
+    }
+    Json(json!({"metodo": metodo, "vencedora": vencedora, "respostas": respostas, "custo_usd": custo}))
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct Lado {
+    bot: String,
+    lado: String,
+}
+
+#[derive(Deserialize)]
+struct PedidoDebate {
+    tema: String,
+    a: Lado,
+    b: Lado,
+    juiz: String,
+    #[serde(default)]
+    rodadas: Option<usize>,
+}
+
+async fn post_debate(State(st): State<ExecucoesState>, Json(p): Json<PedidoDebate>) -> Response {
+    let rodadas = p.rodadas.unwrap_or(2).clamp(1, 4);
+    let mut historico: Vec<(String, String)> = Vec::new();
+    let mut custo = 0.0;
+    for _ in 0..rodadas {
+        for l in [&p.a, &p.b] {
+            let pedido = enxame::pedido_debate(&p.tema, &l.lado, &historico);
+            let r = rodar_agente(&st, &l.bot, &json!({"tarefa": pedido})).await;
+            let (t, c, e) = texto_ou_erro(&r);
+            custo += c;
+            if let Some(m) = e {
+                return (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({"historico": historico, "erro": format!("{}: {m}", l.bot)})),
+                )
+                    .into_response();
+            }
+            historico.push((format!("{} ({})", l.bot, l.lado), t));
+        }
+    }
+    let r = rodar_agente(
+        &st,
+        &p.juiz,
+        &json!({"tarefa": enxame::pedido_conclusao(&p.tema, &historico)}),
+    )
+    .await;
+    let (conclusao, c, e) = texto_ou_erro(&r);
+    custo += c;
+    let falas: Vec<Value> = historico
+        .iter()
+        .map(|(q, f)| json!({"quem": q, "fala": f}))
+        .collect();
+    let s = if e.is_some() {
+        StatusCode::BAD_GATEWAY
+    } else {
+        StatusCode::OK
+    };
+    (
+        s,
+        Json(json!({"falas": falas, "conclusao": conclusao, "erro": e, "custo_usd": custo})),
+    )
+        .into_response()
+}
+
+/// Para o `ExecucoesState`.
+pub fn padrao() -> Arc<Empresas> {
+    Arc::new(Empresas::nova(pasta_do_ambiente()))
+}

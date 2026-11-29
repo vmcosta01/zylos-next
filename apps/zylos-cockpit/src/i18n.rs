@@ -42,6 +42,7 @@ fn pt_br_bundle() -> Bundle {
     m.insert("tab.avaliacoes", "Avaliações");
     m.insert("tab.rastreios", "Rastreamentos");
     m.insert("tab.fluxos", "Fluxos");
+    m.insert("tab.empresas", "Empresas");
     m.insert("tab.hitl_approval", "Aprovações HITL");
     m.insert("tab.logs", "Logs");
     m.insert("tab.soar", "SOAR");
@@ -100,6 +101,7 @@ fn en_us_bundle() -> Bundle {
     m.insert("tab.avaliacoes", "Evaluations");
     m.insert("tab.rastreios", "Crawls");
     m.insert("tab.fluxos", "Flows");
+    m.insert("tab.empresas", "Companies");
     m.insert("tab.hitl_approval", "HITL Approvals");
     m.insert("tab.logs", "Logs");
     m.insert("tab.soar", "SOAR");

@@ -15444,6 +15444,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-empresa"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 0.8.23",
+ "zylos-fluxos",
+]
+
+[[package]]
 name = "zylos-evidence-ledger"
 version = "0.1.0"
 dependencies = [
@@ -15544,6 +15556,7 @@ dependencies = [
  "zylos-browser-takeover",
  "zylos-channels",
  "zylos-computer-view",
+ "zylos-empresa",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-fluxos",
