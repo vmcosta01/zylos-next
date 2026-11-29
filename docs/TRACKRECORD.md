@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 0 de 187 tarefas auditadas
+**Status geral:** 🟡 EM ANDAMENTO — 6 de 187 tarefas auditadas
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -52,7 +52,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Frente | Fases | Thread | Estado |
 |---|---|---|---|
 | Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo |
-| Provedores e integrações | F28A agora; F28B depois do F14 | pedida ao coordenador | aguardando |
+| Provedores e integrações | F28A agora; F28B depois do F14 | Ligar provedores de IA local sem restrições | F28A no PR #57; F28B aguarda F14 |
 | Execução sem Docker | F17 | pedida ao coordenador | aguardando |
 | Memória semântica | F22 | pedida ao coordenador | aguardando |
 | Desktop | F19 (Blocos A, B, C, E primeiro; o que depende de F15/F17/F18 liga quando chegar) | pedida ao coordenador | aguardando |
@@ -77,7 +77,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F25 Superioridade sobre os concorrentes | 16 | 0 | ⬜ | — |
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 19 | 0 | ⬜ | — |
-| F28 Provedores locais e integrações abertas | 10 | 0 | ⬜ | — |
+| F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
 | **Total** | **187** | **0** | | |
 
 ---
@@ -425,12 +425,12 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 28.1 | Chave opcional | ⬜ | — | — | — |
-| 28.2 | `http://` na rede interna | ⬜ | — | — | — |
-| 28.3 | Capacidades do modelo | ⬜ | — | — | — |
-| 28.4 | Modo sem ferramentas nativas | ⬜ | — | — | — |
-| 28.5 | Descoberta automática | ⬜ | — | — | — |
-| 28.6 | Mais línguas compatíveis | ⬜ | — | — | — |
+| 28.1 | Chave opcional | ✅ | #57 | `provedores.rs` (`nome_chave: Option`), `chaves.rs` (`Segredo::nenhum`), `linguas.rs` (`por_chave`); teste `ficha_sem_chave_vai_sem_authorization`; e2e: nenhum pedido ao servidor local levou `Authorization` | build + clippy -D warnings + 544 testes ok + execução real gateway/CLI (2026-11-29) |
+| 28.2 | `http://` na rede interna | ✅ | #57 | `conferir_endereco`, `ip_interno`, `cliente_para` (DNS conferido e preso, sem proxy); testes `rede_interna_so_com_opt_in`, `nome_interno_que_resolve_para_fora_e_recusado`; e2e: `fora.lan`→8.8.8.8 recusado, 192.168.0.10 sem opt-in = 422, aviso na API e no CLI | build + clippy -D warnings + 544 testes ok + execução real gateway/CLI (2026-11-29) |
+| 28.3 | Capacidades do modelo | ✅ | #57 | campos na ficha e `suporta_ferramentas` no `bot.toml`; sondagem `eco` guardada por endereço/modelo (`cerebro.rs`); `janela_contexto` limita a compactação; e2e: `sondagens` = `texto` em `GET /provedores` | build + clippy -D warnings + 544 testes ok + execução real gateway/CLI (2026-11-29) |
+| 28.4 | Modo sem ferramentas nativas | ✅ | #57 | `zylos-agente/src/ferramentas_texto.rs` (validação pelo esquema, 1 conserto); teste `modelo_sem_tool_calling_usa_matematica_por_texto`; e2e: bot `calc` respondeu 403 por texto. Benchmark 8/10 com modelo real pendente (registro do Ollama bloqueado na nuvem) | build + clippy -D warnings + 544 testes ok + execução real gateway/CLI (2026-11-29) |
+| 28.5 | Descoberta automática | ✅ | #57 | `descoberta.rs`, `GET /provedores/descobrir`, `POST /provedores`, `zylos-cli provedores descobrir --rede --adicionar`; teste `descoberta_acha_servidor_local_e_da_rede`; e2e: achou o servidor local. Sem mDNS (decisão registrada no módulo) | build + clippy -D warnings + 544 testes ok + execução real gateway/CLI (2026-11-29) |
+| 28.6 | Mais línguas compatíveis | ✅ | #57 | fichas de fábrica vllm, llamacpp, jan, localai, groq, together, mistral, gemini, openrouter; `docs/provedores-locais.md`; teste `de_fabrica_com_enderecos_completos` | build + clippy -D warnings + 544 testes ok + execução real gateway/CLI (2026-11-29) |
 | 28.7 | `http.requisitar` | ⬜ | — | — | — |
 | 28.8 | Importar OpenAPI | ⬜ | — | — | — |
 | 28.9 | Ligar o Composio | ⬜ | — | — | — |
@@ -438,8 +438,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 **Aceite da fase F28** (auditoria com build, testes e execução real):
 
-- [ ] Ollama em outro PC da rede sem chave, pelo assistente
-- [ ] Modelo sem tool calling usa matematica.* em 8/10
+- [ ] Ollama em outro PC da rede sem chave, pelo assistente (fluxo auditado na nuvem com servidor que imita o Ollama; falta confirmar com um Ollama real no PC do Victor)
+- [ ] Modelo sem tool calling usa matematica.* em 8/10 (modo por texto entregue no #57; benchmark com modelo real pendente)
 - [ ] API sem MCP vira ferramenta via OpenAPI sem código
 
 ---
@@ -449,3 +449,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 ### 2026-11-29 — Início
 
 - Trackrecord criado a partir de `docs/PLANO-100.md`. CI do `master` (`caf7c22`, PR #55) em andamento no momento da criação.
+
+### 2026-11-29 — F28A (PR #57)
+
+- 28.1 a 28.6 entregues e auditadas: clippy `-D warnings` limpo nos 5 pacotes tocados; `cargo test` de zylos-pensar, zylos-agente, zylos-gateway, zylos-cli e zylos-e2e: 544 testes, 0 falhas.
+- Execução real: gateway + CLI contra servidor que imita o Ollama sem ferramentas (400 "does not support tools"); descoberta, gravação da ficha `ollama-sala.lan` com `rede_interna`, bot respondendo 403 por ferramentas por texto, recusa de `fora.lan`→8.8.8.8 e 422 sem opt-in.
+- Pendências: benchmark 8/10 com modelo pequeno real e Ollama real em outro PC (registro do Ollama e Hugging Face bloqueados no ambiente de nuvem). Status geral da fase segue 🔵 até F28B.
