@@ -20,6 +20,73 @@ struct BotToml {
     /// Como o bot aparece na tela (o `nome` da pasta continua sendo o identificador).
     #[serde(default)]
     nome_exibicao: Option<String>,
+    #[serde(default)]
+    ferramentas: SecaoFerramentas,
+    #[serde(default)]
+    limites: SecaoLimites,
+    #[serde(default)]
+    aprovacao: SecaoAprovacao,
+}
+
+/// `[ferramentas]` do `bot.toml`: quais o bot pode usar. Aceita curinga no fim (`arquivos.*`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoFerramentas {
+    /// Vazio = nenhuma ferramenta (o bot só conversa).
+    #[serde(default)]
+    pub permitidas: Vec<String>,
+    /// Vence `permitidas`.
+    #[serde(default)]
+    pub negadas: Vec<String>,
+}
+
+/// `[limites]` do `bot.toml`. Ausente = padrão do agente.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoLimites {
+    pub max_passos: Option<u32>,
+    pub max_segundos: Option<u64>,
+    pub max_custo_usd: Option<f64>,
+}
+
+/// `[aprovacao]` do `bot.toml`: ferramentas que sempre ou nunca pedem aprovação humana.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoAprovacao {
+    #[serde(default)]
+    pub sempre: Vec<String>,
+    #[serde(default)]
+    pub nunca: Vec<String>,
+}
+
+/// O que o laço de agente precisa saber do bot.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ConfigAgente {
+    pub ferramentas: SecaoFerramentas,
+    pub limites: SecaoLimites,
+    pub aprovacao: SecaoAprovacao,
+}
+
+/// `nome` casa com `padrao`? `padrao` é um nome exato ou termina em `.*` / é `*`.
+pub fn casa_padrao(padrao: &str, nome: &str) -> bool {
+    let p = padrao.trim();
+    if p == "*" {
+        return true;
+    }
+    match p.strip_suffix(".*") {
+        Some(prefixo) => nome
+            .strip_prefix(prefixo)
+            .is_some_and(|resto| resto.starts_with('.')),
+        None => p == nome,
+    }
+}
+
+impl SecaoFerramentas {
+    /// O bot pode usar a ferramenta `nome`?
+    pub fn permite(&self, nome: &str) -> bool {
+        self.permitidas.iter().any(|p| casa_padrao(p, nome))
+            && !self.negadas.iter().any(|p| casa_padrao(p, nome))
+    }
 }
 
 /// Mais caracteres que isto no nome de exibição: o resto é cortado.
@@ -37,13 +104,14 @@ fn limpar_nome_exibicao(bruto: &str) -> Option<String> {
 }
 
 /// Um bot lido do disco.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Bot {
     pub nome: String,
     pub provedor: String,
     pub modelo: Option<String>,
     pub nome_exibicao: Option<String>,
     pub alma: String,
+    pub agente: ConfigAgente,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +162,11 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
         modelo,
         nome_exibicao: cfg.nome_exibicao.as_deref().and_then(limpar_nome_exibicao),
         alma,
+        agente: ConfigAgente {
+            ferramentas: cfg.ferramentas,
+            limites: cfg.limites,
+            aprovacao: cfg.aprovacao,
+        },
     })
 }
 
@@ -305,5 +378,58 @@ mod testes {
         assert!(
             matches!(carregar(t.path(), "utf16"), Err(ErroBot::MalFeito(m)) if m.contains("UTF-16"))
         );
+    }
+}
+
+#[cfg(test)]
+mod testes_agente {
+    use super::*;
+
+    #[test]
+    fn padroes_de_ferramenta() {
+        assert!(casa_padrao("web.ler", "web.ler"));
+        assert!(!casa_padrao("web.ler", "web.lerx"));
+        assert!(casa_padrao("arquivos.*", "arquivos.ler"));
+        assert!(casa_padrao("arquivos.*", "arquivos.sub.ler"));
+        assert!(!casa_padrao("arquivos.*", "arquivos"));
+        assert!(!casa_padrao("arquivos.*", "arquivosx.ler"));
+        assert!(casa_padrao("*", "qualquer.coisa"));
+        let s = SecaoFerramentas {
+            permitidas: vec!["integracoes.*".into()],
+            negadas: vec!["integracoes.slack.enviar".into()],
+        };
+        assert!(s.permite("integracoes.notion.ler"));
+        assert!(!s.permite("integracoes.slack.enviar"));
+        assert!(!SecaoFerramentas::default().permite("web.ler"));
+    }
+
+    #[test]
+    fn bot_toml_com_secoes_de_agente() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("ag");
+        std::fs::create_dir(&p).unwrap();
+        std::fs::write(
+            p.join("bot.toml"),
+            "provedor = \"anthropic\"\n[ferramentas]\npermitidas = [\"web.*\"]\n[limites]\nmax_passos = 7\nmax_custo_usd = 0.5\n[aprovacao]\nsempre = [\"codigo.executar\"]\n",
+        )
+        .unwrap();
+        std::fs::write(p.join("ALMA.md"), "oi").unwrap();
+        let b = carregar(d.path(), "ag").unwrap();
+        assert!(b.agente.ferramentas.permite("web.ler"));
+        assert_eq!(b.agente.limites.max_passos, Some(7));
+        assert_eq!(b.agente.limites.max_custo_usd, Some(0.5));
+        assert_eq!(
+            b.agente.aprovacao.sempre,
+            vec!["codigo.executar".to_string()]
+        );
+        std::fs::write(
+            p.join("bot.toml"),
+            "provedor = \"x\"\n[limites]\nmax_passo = 1\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            carregar(d.path(), "ag"),
+            Err(ErroBot::MalFeito(_))
+        ));
     }
 }

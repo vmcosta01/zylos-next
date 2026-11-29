@@ -35,7 +35,7 @@ pub enum ErroProvedor {
 }
 
 /// Tira a chave de qualquer texto que vá sair (erro, log, resposta).
-fn sem_chave(texto: &str, chave: &Segredo) -> String {
+pub(crate) fn sem_chave(texto: &str, chave: &Segredo) -> String {
     let v = chave.expor();
     if v.is_empty() {
         texto.to_string()
@@ -44,7 +44,7 @@ fn sem_chave(texto: &str, chave: &Segredo) -> String {
     }
 }
 
-fn cortar(texto: &str) -> String {
+pub(crate) fn cortar(texto: &str) -> String {
     let mut s: String = texto.chars().take(TRECHO_MAX).collect();
     if texto.chars().count() > TRECHO_MAX {
         s.push('…');
@@ -52,7 +52,7 @@ fn cortar(texto: &str) -> String {
     s
 }
 
-fn valor_sensivel(v: &str) -> Result<HeaderValue, ErroProvedor> {
+pub(crate) fn valor_sensivel(v: &str) -> Result<HeaderValue, ErroProvedor> {
     let mut h = HeaderValue::from_str(v).map_err(|_| ErroProvedor::Rede {
         motivo: "a chave tem caracteres que não cabem num cabeçalho HTTP".into(),
     })?;
@@ -196,7 +196,11 @@ fn erro_de_rede(e: reqwest::Error, p: &Pedido<'_>) -> ErroProvedor {
     erro_de_rede_com(e, p.chave, p.tempo_limite)
 }
 
-fn erro_de_rede_com(e: reqwest::Error, chave: &Segredo, tempo_limite: Duration) -> ErroProvedor {
+pub(crate) fn erro_de_rede_com(
+    e: reqwest::Error,
+    chave: &Segredo,
+    tempo_limite: Duration,
+) -> ErroProvedor {
     if e.is_timeout() {
         ErroProvedor::TempoEsgotado {
             segundos: tempo_limite.as_secs(),
