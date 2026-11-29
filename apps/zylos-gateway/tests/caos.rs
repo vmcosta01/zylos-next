@@ -151,12 +151,23 @@ async fn subir_falsos(f: Arc<Falsos>) -> String {
     url
 }
 
+/// Uma porta que nenhum outro gateway deste processo recebeu. Sem o registro, dois
+/// testes em paralelo podiam receber a mesma porta: o segundo gateway não conseguia
+/// escutar e morria, e o teste conversava com o gateway do outro cenário.
 fn porta_livre() -> u16 {
-    StdListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static DADAS: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+    let mut dadas = DADAS.lock().unwrap();
+    loop {
+        let p = StdListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        if !dadas.contains(&p) {
+            dadas.push(p);
+            return p;
+        }
+    }
 }
 
 /// O gateway como processo de verdade, numa pasta só dele.
@@ -245,6 +256,15 @@ impl Gateway {
         self.processo = Some(filho);
         let inicio = Instant::now();
         loop {
+            // Se o nosso processo morreu (porta tomada, por exemplo), quem responde na
+            // porta não é ele: falha aqui em vez de conversar com outro gateway.
+            if let Some(st) = self
+                .processo
+                .as_mut()
+                .and_then(|c| c.try_wait().ok().flatten())
+            {
+                panic!("o gateway saiu na subida ({st}): {}", self.log());
+            }
             if let Ok(r) = self.http.get(self.url("/health")).send().await {
                 if r.status().is_success() && self.mcp_pronto().await {
                     return;
