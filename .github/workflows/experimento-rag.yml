@@ -15,26 +15,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - nome: e5-base
-            emb: Xenova/multilingual-e5-base
-            dim: 768
-            reord: ""
-          - nome: e5-small + mmarco-mMiniLMv2
-            emb: Xenova/multilingual-e5-small
-            dim: 384
-            reord: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
-          - nome: e5-small + jina-reranker-v2
+          - nome: e5-small + jina-reranker-v2 (256)
             emb: Xenova/multilingual-e5-small
             dim: 384
             reord: jinaai/jina-reranker-v2-base-multilingual
-          - nome: e5-small + bge-reranker-v2-m3
-            emb: Xenova/multilingual-e5-small
-            dim: 384
-            reord: onnx-community/bge-reranker-v2-m3-ONNX
-          - nome: e5-large
+          - nome: e5-large + jina-reranker-v2 (256)
             emb: Xenova/multilingual-e5-large
             dim: 1024
-            reord: ""
+            reord: jinaai/jina-reranker-v2-base-multilingual
+          - nome: e5-small + mmarco-mMiniLMv2 (256)
+            emb: Xenova/multilingual-e5-small
+            dim: 384
+            reord: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
+          - nome: e5-large + mmarco-mMiniLMv2 (256)
+            emb: Xenova/multilingual-e5-large
+            dim: 1024
+            reord: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
     env:
       CARGO_INCREMENTAL: "0"
     steps:
@@ -67,9 +63,10 @@ jobs:
           ls -la m/*
       - run: cargo build --release -p zylos-rag --example experimento_modelos
       - name: Medir
+        timeout-minutes: 170
         run: |
           if [ -n "${{ matrix.reord }}" ]; then
-            ./target/release/examples/experimento_modelos m/emb model.onnx ${{ matrix.dim }} m/reord model.onnx
+            ./target/release/examples/experimento_modelos m/emb model.onnx ${{ matrix.dim }} m/reord model.onnx 256
           else
             ./target/release/examples/experimento_modelos m/emb model.onnx ${{ matrix.dim }}
           fi

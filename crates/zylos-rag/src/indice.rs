@@ -153,6 +153,13 @@ fn entrada(nome: &str, secao: &str, texto: &str, com_titulo: bool) -> String {
     }
 }
 
+impl Achado {
+    /// O texto que o reordenador recebe para este achado (nome, seção e trecho).
+    pub fn texto_para_reordenar(&self) -> String {
+        entrada(&self.documento, &self.secao, &self.texto, true)
+    }
+}
+
 /// As raízes que a FTS5 guarda (o mesmo [`raizes`] da consulta).
 fn termos(nome: &str, secao: &str, texto: &str) -> String {
     raizes(&format!("{nome} {secao} {texto}")).join(" ")
@@ -833,10 +840,7 @@ impl Indice {
         let mut out = self.fundir(colecao, consulta, &q_vet, quantos, op)?;
         if let Some(r) = reordenar {
             let n = out.len().min(REORDENAR);
-            let textos: Vec<String> = out[..n]
-                .iter()
-                .map(|a| entrada(&a.documento, &a.secao, &a.texto, true))
-                .collect();
+            let textos: Vec<String> = out[..n].iter().map(Achado::texto_para_reordenar).collect();
             let notas = r.notas(consulta, &textos).await?;
             for (a, nt) in out.iter_mut().zip(notas) {
                 a.nota_reordenador = Some(nt);
