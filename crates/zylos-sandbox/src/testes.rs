@@ -11,10 +11,16 @@ pub fn docker_obrigatorio() -> bool {
     std::env::var("ZYLOS_EXIGIR_DOCKER").as_deref() == Ok("1")
 }
 
-/// O daemon do Docker responde a um ping?
+/// O daemon do Docker responde e roda contêineres Linux? (No Windows o Docker pode estar
+/// em modo Windows: responde ao ping, mas não baixa as imagens Linux dos testes.)
 pub async fn docker_responde() -> bool {
     match DockerSandbox::new(DockerConfig::default()) {
-        Ok(s) => s.ping().await.is_ok(),
+        Ok(s) => {
+            s.ping().await.is_ok()
+                && s.sistema_dos_conteineres()
+                    .await
+                    .is_ok_and(|so| so.eq_ignore_ascii_case("linux"))
+        }
         Err(_) => false,
     }
 }
@@ -26,9 +32,9 @@ pub async fn pode_usar_docker(teste: &str) -> bool {
         return true;
     }
     if docker_obrigatorio() {
-        panic!("{teste}: ZYLOS_EXIGIR_DOCKER=1, mas o Docker não responde");
+        panic!("{teste}: ZYLOS_EXIGIR_DOCKER=1, mas o Docker não responde com contêineres Linux");
     }
-    eprintln!("pulando {teste}: Docker indisponível");
+    eprintln!("pulando {teste}: Docker indisponível ou sem contêineres Linux");
     false
 }
 

@@ -263,6 +263,16 @@ impl DockerSandbox {
             .map_err(|e| DockerError::DaemonUnavailable(e.to_string()))
     }
 
+    /// Sistema dos contêineres do daemon (`linux` ou `windows`). As imagens do Zylos são Linux:
+    /// um Docker em modo Windows responde ao ping, mas não roda nenhuma delas.
+    pub async fn sistema_dos_conteineres(&self) -> Result<String, DockerError> {
+        self.client
+            .info()
+            .await
+            .map(|i| i.os_type.unwrap_or_default())
+            .map_err(|e| DockerError::DaemonUnavailable(e.to_string()))
+    }
+
     async fn ensure_image(&self) -> Result<(), DockerError> {
         match self.config.pull_policy {
             ImagePullPolicy::Never => self
