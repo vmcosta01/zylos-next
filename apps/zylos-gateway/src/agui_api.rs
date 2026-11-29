@@ -1,0 +1,234 @@
+//! O agente ao vivo (fase F3 de `docs/PLANO.md`), no protocolo AG-UI.
+//!
+//! - `GET  /api/v1/execucoes/:id/eventos` (SSE): manda os eventos já emitidos e depois os
+//!   novos. Cada evento tem `id:`; reconectar com `Last-Event-ID` (ou `?desde=N`) continua do
+//!   ponto sem repetir nem perder.
+//! - `POST /api/v1/agui/run` e `/api/v1/agui/:bot/run`: compatível com o `HttpAgent` do AG-UI
+//!   (CopilotKit). Recebe `{threadId, runId, messages, forwardedProps}` e responde em SSE.
+//!   Sem o bot no caminho, vem de `forwardedProps.bot`.
+//!
+//! O fluxo acaba em `RUN_FINISHED` ou `RUN_ERROR`. Enquanto a execução espera aprovação ou
+//! resposta, o fluxo fica aberto (com `zylos.aprovacao_pendente` ou `zylos.pergunta`).
+
+use std::convert::Infallible;
+use std::sync::Arc;
+
+use axum::{
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
+    routing::{get, post},
+    Json, Router,
+};
+use futures_util::stream::Stream;
+use serde::Deserialize;
+use serde_json::Value;
+use zylos_agente::LimitesPedidos;
+use zylos_pensar::conversa::{Mensagem, Parte};
+
+use crate::execucoes_api::{iniciar, problema_simples, Entrada, ExecucoesState, Inicio};
+
+pub fn rotas() -> Router<ExecucoesState> {
+    Router::new()
+        .route("/execucoes/:id/eventos", get(get_eventos))
+        .route("/agui/run", post(post_run))
+        .route("/agui/:bot/run", post(post_run_bot))
+}
+
+/// Eventos a partir da posição `desde` (0 = do começo), até o fim da execução.
+fn fluxo(entrada: Arc<Entrada>, desde: usize) -> impl Stream<Item = Result<Event, Infallible>> {
+    let rx = entrada.aviso.subscribe();
+    futures_util::stream::unfold(
+        (entrada, desde, rx, false),
+        |(ent, cur, mut rx, acabou)| async move {
+            if acabou {
+                return None;
+            }
+            loop {
+                let prox = ent.eventos.lock().ok().and_then(|v| v.get(cur).cloned());
+                if let Some(ev) = prox {
+                    let fim = zylos_agente::agui::e_fim(&ev);
+                    let sse = Event::default()
+                        .id((cur + 1).to_string())
+                        .data(ev.to_string());
+                    return Some((Ok(sse), (ent, cur + 1, rx, fim)));
+                }
+                // Nada novo: se já terminou (e o fim já foi), encerra.
+                let terminou = ent
+                    .execucao
+                    .lock()
+                    .map(|e| e.estado.terminou())
+                    .unwrap_or(true);
+                let total = ent.eventos.lock().map(|v| v.len()).unwrap_or(0);
+                if terminou && cur >= total {
+                    return None;
+                }
+                if rx.changed().await.is_err() {
+                    return None;
+                }
+            }
+        },
+    )
+}
+
+fn sse(entrada: Arc<Entrada>, desde: usize) -> Response {
+    Sse::new(fluxo(entrada, desde))
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct Desde {
+    desde: Option<usize>,
+}
+
+async fn get_eventos(
+    State(st): State<ExecucoesState>,
+    Path(id): Path<String>,
+    Query(q): Query<Desde>,
+    cab: HeaderMap,
+) -> Response {
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return problema_simples(
+            StatusCode::NOT_FOUND,
+            "execucao-inexistente",
+            "Execução não existe",
+            format!("nenhuma execução com id {id}"),
+        );
+    };
+    let ultimo = cab
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<usize>().ok());
+    sse(entrada, ultimo.or(q.desde).unwrap_or(0))
+}
+
+/// `RunAgentInput` do AG-UI (só o que o zylos usa; o resto é ignorado).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EntradaRun {
+    #[serde(default)]
+    thread_id: Option<String>,
+    #[serde(default)]
+    run_id: Option<String>,
+    #[serde(default)]
+    messages: Vec<Value>,
+    #[serde(default)]
+    forwarded_props: Value,
+}
+
+/// Texto de `content`, que pode ser string ou lista de partes `{type: "text", text}`.
+fn conteudo(m: &Value) -> String {
+    match &m["content"] {
+        Value::String(s) => s.clone(),
+        Value::Array(l) => l
+            .iter()
+            .filter(|p| p["type"] == "text")
+            .filter_map(|p| p["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+fn id_valido(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 100
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+fn invalido(detalhe: impl Into<String>) -> Response {
+    problema_simples(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "pedido-invalido",
+        "Pedido inválido",
+        detalhe.into(),
+    )
+}
+
+async fn rodar(st: ExecucoesState, bot: String, e: EntradaRun) -> Response {
+    let Some(ultima) = e.messages.iter().rposition(|m| m["role"] == "user") else {
+        return invalido("messages precisa ter ao menos uma mensagem com role user");
+    };
+    let tarefa = conteudo(&e.messages[ultima]);
+    let historico: Vec<Mensagem> = e.messages[..ultima]
+        .iter()
+        .filter_map(|m| {
+            let t = conteudo(m);
+            if t.trim().is_empty() {
+                return None;
+            }
+            match m["role"].as_str() {
+                Some("user") => Some(Mensagem::usuario(t)),
+                Some("assistant") => Some(Mensagem::Assistente {
+                    partes: vec![Parte::texto(t)],
+                    chamadas: vec![],
+                }),
+                _ => None,
+            }
+        })
+        .collect();
+    let limites: LimitesPedidos = match e.forwarded_props.get("limites") {
+        Some(v) => match serde_json::from_value(v.clone()) {
+            Ok(l) => l,
+            Err(err) => return invalido(format!("forwardedProps.limites: {err}")),
+        },
+        None => LimitesPedidos::default(),
+    };
+    let id = e.run_id.filter(|r| id_valido(r));
+    let conversa_id = e.thread_id.filter(|t| id_valido(t));
+    match iniciar(
+        &st,
+        &bot,
+        Inicio {
+            tarefa,
+            historico,
+            conversa_id,
+            limites,
+            id,
+        },
+    )
+    .await
+    {
+        Ok((_, entrada)) => sse(entrada, 0),
+        Err(r) => *r,
+    }
+}
+
+async fn post_run(State(st): State<ExecucoesState>, Json(e): Json<EntradaRun>) -> Response {
+    let Some(bot) = e.forwarded_props["bot"].as_str().map(str::to_string) else {
+        return invalido("diga o bot em forwardedProps.bot ou use /agui/:bot/run");
+    };
+    rodar(st, bot, e).await
+}
+
+async fn post_run_bot(
+    State(st): State<ExecucoesState>,
+    Path(bot): Path<String>,
+    Json(e): Json<EntradaRun>,
+) -> Response {
+    rodar(st, bot, e).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn conteudo_aceita_string_e_partes() {
+        assert_eq!(conteudo(&json!({"content": "oi"})), "oi");
+        assert_eq!(
+            conteudo(
+                &json!({"content": [{"type": "text", "text": "a"}, {"type": "image"}, {"type": "text", "text": "b"}]})
+            ),
+            "a\nb"
+        );
+        assert!(id_valido("run-1_a.b"));
+        assert!(!id_valido("../x"));
+    }
+}

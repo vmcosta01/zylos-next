@@ -167,3 +167,42 @@ Com o token no ambiente, cada integração vira três ferramentas:
 | `LINEAR_TOKEN` | `integracoes.linear.enviar` (comentário na issue), `.listar_conversas`, `.listar_usuarios` |
 
 `enviar` é escrita externa e pede aprovação; aprovada uma vez, vale para outras mensagens ao mesmo destino na mesma execução. Para dar todas a um bot: `permitidas = ["integracoes.*"]` em `[ferramentas]`.
+
+## Memória
+
+`memoria.lembrar {texto, etiquetas?}` guarda um fato; `memoria.buscar {consulta, etiqueta?, limite?}` procura por palavras (sem acento, por começo de palavra); `memoria.esquecer {id}` apaga. Cada bot tem a sua memória, e um bot não vê nem apaga a de outro. Fica em `~/.zylos/memoria/memoria.db` (ou em `ZYLOS_MEMORIA_DIR`) e sobrevive a reinícios. A busca por significado (embeddings) vem na fase F10.
+
+## Perguntar à pessoa
+
+Com `humano.perguntar` liberado no bot, o modelo pode fazer uma pergunta (com opções, se quiser). A execução para em `aguardando_resposta` até alguém responder:
+
+```bash
+curl -X POST localhost:3000/api/v1/execucoes/$ID/responder -d '{"resposta": "Recife", "quem": "ana"}' -H 'content-type: application/json'
+```
+
+`POST /decidir` com `{"aprovar": false, "motivo": "..."}` encerra a espera sem resposta; o modelo recebe o motivo e segue. Outras chamadas da mesma volta rodam depois da resposta, menos as que pediriam aprovação (o modelo é avisado para pedir de novo).
+
+## Skills
+
+Uma skill é uma pasta com `SKILL.md` (cabeçalho com `name:` e `description:`) ou com `skill.json`. O bot vê o catálogo com `skills.listar`, lê as instruções com `skills.ler` e, quando a skill tem código, copia a pasta para o espaço de trabalho com `skills.copiar` e roda com `codigo.executar`. As pastas procuradas são `ZYLOS_SKILLS_DIR` (várias, separadas como no PATH) ou `~/.zylos/skills` e `./skills`. Skill nova aparece sem reiniciar.
+
+## Navegador
+
+Quando `web.ler` não basta (página que depende de JavaScript, login, formulário), o bot usa um navegador de verdade: `navegador.abrir {url}`, `navegador.ler`, `navegador.clicar {seletor | texto_visivel}`, `navegador.digitar {seletor | texto_visivel, texto, enter?}`, `navegador.tecla`, `navegador.captura` e `navegador.fechar`. O zylos usa o Chrome, o Edge ou o Chromium já instalados, sem janela; cada execução tem a sua aba (até 4 abertas ao mesmo tempo).
+
+- `digitar` pede aprovação; aprovada uma vez, vale para o mesmo campo na mesma execução.
+- Endereços internos são bloqueados na URL pedida e na URL final, como em `web.ler`. Um redirecionamento no meio do caminho para a rede interna ainda é carregado pelo navegador antes da checagem; quem precisa de isolamento total deve rodar o gateway numa máquina sem acesso à rede interna.
+- `ZYLOS_CHROME` aponta o executável; `ZYLOS_NAVEGADOR_PERFIL` guarda logins e cookies numa pasta; `ZYLOS_NAVEGADOR_JANELA=1` mostra a janela; `ZYLOS_CHROME_SEM_SANDBOX=1` desliga o sandbox do Chrome (já desligado como root e em CI).
+
+## Ao vivo (AG-UI)
+
+`GET /api/v1/execucoes/:id/eventos` é um fluxo SSE no protocolo [AG-UI](https://docs.ag-ui.com): `RUN_STARTED`, `STEP_STARTED`, `TEXT_MESSAGE_*`, `TOOL_CALL_*`, `TOOL_CALL_RESULT`, `STATE_SNAPSHOT`/`STATE_DELTA` (gasto) e, no fim, `RUN_FINISHED` ou `RUN_ERROR`. Pedidos de aprovação e perguntas chegam como `CUSTOM` (`zylos.aprovacao_pendente`, `zylos.pergunta`) com a rota para decidir ou responder. O fluxo manda primeiro o que já aconteceu; cada evento tem `id:`, e reconectar com `Last-Event-ID` (ou `?desde=N`) continua do ponto.
+
+`POST /api/v1/agui/:bot/run` (ou `/api/v1/agui/run` com `forwardedProps.bot`) aceita o `RunAgentInput` do `HttpAgent` do AG-UI e responde no mesmo fluxo. Um front-end CopilotKit aponta para essa URL e conversa com o bot. `threadId` vira a conversa, `runId` vira o id da execução, e `forwardedProps.limites` aperta os limites.
+
+```bash
+curl -N localhost:3000/api/v1/agui/calc/run -H 'content-type: application/json' \
+  -d '{"threadId":"t1","runId":"r1","messages":[{"id":"1","role":"user","content":"Quanto é 2+2?"}]}'
+```
+
+Por enquanto o texto do modelo chega inteiro em um `TEXT_MESSAGE_CONTENT` por volta (o streaming pedaço a pedaço do provedor vem depois).

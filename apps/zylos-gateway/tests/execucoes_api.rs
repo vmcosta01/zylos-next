@@ -286,3 +286,158 @@ async fn cada_execucao_tem_seu_espaco() {
         .is_some());
     assert_eq!(st.espacos, d.path().join("espacos"));
 }
+
+/// Lê um SSE inteiro (até o servidor fechar) e devolve (id, evento) de cada `data:`.
+async fn ler_sse(app: &Router, req: Request<Body>) -> Vec<(usize, Value)> {
+    let r = tokio::time::timeout(Duration::from_secs(20), app.clone().oneshot(req))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(r.headers()[header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .starts_with("text/event-stream"));
+    let bytes = tokio::time::timeout(
+        Duration::from_secs(20),
+        axum::body::to_bytes(r.into_body(), 1 << 22),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let texto = String::from_utf8(bytes.to_vec()).unwrap();
+    let mut v = Vec::new();
+    let mut id = 0;
+    for linha in texto.lines() {
+        if let Some(i) = linha.strip_prefix("id:") {
+            id = i.trim().parse().unwrap();
+        } else if let Some(d) = linha.strip_prefix("data:") {
+            v.push((id, serde_json::from_str(d.trim()).unwrap()));
+        }
+    }
+    v
+}
+
+fn tipos(v: &[(usize, Value)]) -> Vec<String> {
+    v.iter()
+        .map(|(_, e)| e["type"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn eventos_ao_vivo_com_replay() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    let get = |extra: Option<&str>| {
+        let mut b = Request::builder().uri(format!("/api/v1/execucoes/{id}/eventos"));
+        if let Some(u) = extra {
+            b = b.header("last-event-id", u);
+        }
+        b.body(Body::empty()).unwrap()
+    };
+    let todos = ler_sse(&app, get(None)).await;
+    let t = tipos(&todos);
+    assert_eq!(t.first().unwrap(), "RUN_STARTED");
+    assert_eq!(t.last().unwrap(), "RUN_FINISHED");
+    for k in [
+        "TOOL_CALL_START",
+        "TOOL_CALL_ARGS",
+        "TOOL_CALL_RESULT",
+        "TEXT_MESSAGE_CONTENT",
+        "STATE_DELTA",
+    ] {
+        assert!(t.iter().any(|x| x == k), "falta {k} em {t:?}");
+    }
+    // ids em sequência, começando em 1.
+    assert!(todos.iter().enumerate().all(|(i, (n, _))| *n == i + 1));
+    let fim = &todos.last().unwrap().1;
+    assert_eq!(fim["runId"], id.as_str());
+    assert_eq!(fim["result"]["resposta"], "Dá 403.");
+
+    // Reconectar continua do ponto, sem repetir.
+    let resto = ler_sse(&app, get(Some("3"))).await;
+    assert_eq!(resto.len(), todos.len() - 3);
+    assert_eq!(resto[0], todos[3]);
+    let tudo = format!("{todos:?}");
+    assert!(!tudo.contains("SEGREDO-DA-ALMA") && !tudo.contains(CHAVE));
+}
+
+#[tokio::test]
+async fn agui_run_compativel_com_http_agent() {
+    let (_d, app) = roteador().await;
+    let corpo = json!({
+        "threadId": "conversa-1",
+        "runId": "run-abc",
+        "state": {},
+        "tools": [],
+        "context": [],
+        "messages": [
+            {"id": "1", "role": "user", "content": "oi"},
+            {"id": "2", "role": "assistant", "content": "olá"},
+            {"id": "3", "role": "user", "content": [{"type": "text", "text": "Quanto é (17*23)+sqrt(144)?"}]}
+        ],
+        "forwardedProps": {"bot": "calc"}
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/agui/run")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(corpo.to_string()))
+        .unwrap();
+    let ev = ler_sse(&app, req).await;
+    assert_eq!(ev[0].1["type"], "RUN_STARTED");
+    assert_eq!(ev[0].1["threadId"], "conversa-1");
+    assert_eq!(ev[0].1["runId"], "run-abc");
+    assert_eq!(ev.last().unwrap().1["type"], "RUN_FINISHED");
+    // A execução fica consultável pelo mesmo id.
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/execucoes/run-abc", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["conversa_id"], "conversa-1");
+    assert!(v["mensagens"].as_array().unwrap().len() >= 3);
+
+    // Mesmo runId de novo: conflito. Sem bot: 422.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/agui/calc/run")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(corpo.to_string()))
+        .unwrap();
+    let r = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/agui/run",
+        Some(json!({"messages": [{"role": "user", "content": "x"}]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn eventos_param_aprovacao_e_cancelamento() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "cuidadoso", "Quanto é 2+2?").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/cancelar"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let req = Request::builder()
+        .uri(format!("/api/v1/execucoes/{id}/eventos"))
+        .body(Body::empty())
+        .unwrap();
+    let ev = ler_sse(&app, req).await;
+    let t = tipos(&ev);
+    assert!(
+        ev.iter()
+            .any(|(_, e)| e["name"] == "zylos.aprovacao_pendente"),
+        "{t:?}"
+    );
+    assert_eq!(ev.last().unwrap().1["type"], "RUN_ERROR");
+    assert_eq!(ev.last().unwrap().1["code"], "cancelada");
+}

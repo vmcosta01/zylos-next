@@ -11,7 +11,13 @@ pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod embutidas;
+pub use embutidas::PERGUNTA;
 pub mod mcp;
+#[cfg(feature = "memoria")]
+pub mod memoria;
+#[cfg(feature = "navegador")]
+pub mod navegador;
+pub mod skills;
 pub mod web;
 
 use std::collections::BTreeMap;
@@ -149,6 +155,8 @@ pub struct Contexto {
     pub cancelar: CancellationToken,
     /// Pasta de trabalho da execução, quando houver.
     pub pasta_trabalho: Option<PathBuf>,
+    /// Nome do bot que chama (a memória é por bot).
+    pub bot: Option<String>,
 }
 
 /// O que a ferramenta devolve ao modelo.
@@ -294,6 +302,30 @@ impl Registro {
             ambiente,
         )))
         .expect("codigo é válida");
+        #[cfg(feature = "navegador")]
+        for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
+            r.registrar_arc(f).expect("navegador é válida");
+        }
+        for f in skills::ferramentas(skills::raizes_do_ambiente(ambiente)) {
+            r.registrar_arc(f).expect("skills é válida");
+        }
+        #[cfg(feature = "memoria")]
+        {
+            let pasta = ambiente("ZYLOS_MEMORIA_DIR")
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("memoria"));
+            match memoria::do_arquivo(&pasta) {
+                Ok(fs) => {
+                    for f in fs {
+                        r.registrar_arc(f).expect("memoria é válida");
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(pasta = %pasta.display(), erro = %e, "memória indisponível")
+                }
+            }
+        }
         r
     }
 

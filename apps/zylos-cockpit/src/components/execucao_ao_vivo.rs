@@ -1,0 +1,433 @@
+//! Execução do agente ao vivo no chat (fase F3): texto, cartões de ferramenta, aprovação,
+//! pergunta, gasto e botão parar.
+//!
+//! Lê o fluxo AG-UI de `GET /api/v1/execucoes/:id/eventos` (EventSource, que reconecta
+//! sozinho com `Last-Event-ID`). [`AoVivo::aplicar`] é a parte pura (testada fora do
+//! navegador); [`acompanhar`] liga o EventSource; [`PainelAoVivo`] desenha.
+
+use leptos::prelude::*;
+use serde_json::Value;
+
+/// Uma chamada de ferramenta como aparece no cartão.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Cartao {
+    pub id: String,
+    pub nome: String,
+    /// JSON dos argumentos (acumulado de `TOOL_CALL_ARGS`).
+    pub argumentos: String,
+    pub resultado: Option<String>,
+    pub erro: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fim {
+    Resposta(Option<String>),
+    Erro { codigo: String, mensagem: String },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pergunta {
+    pub texto: String,
+    pub opcoes: Vec<String>,
+}
+
+/// Tudo o que a tela mostra de uma execução.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AoVivo {
+    pub execucao_id: String,
+    pub texto: String,
+    pub ferramentas: Vec<Cartao>,
+    /// Chamadas à espera de aprovação (nome e argumentos).
+    pub aprovacao: Option<Vec<(String, String)>>,
+    pub pergunta: Option<Pergunta>,
+    pub passo: Option<String>,
+    pub custo_usd: Option<f64>,
+    pub fim: Option<Fim>,
+    /// Quantos eventos já chegaram (para não aplicar duas vezes depois de reconectar).
+    pub vistos: usize,
+}
+
+fn s(v: &Value, k: &str) -> String {
+    v[k].as_str().unwrap_or_default().to_string()
+}
+
+impl AoVivo {
+    pub fn novo(execucao_id: impl Into<String>) -> Self {
+        AoVivo {
+            execucao_id: execucao_id.into(),
+            ..Default::default()
+        }
+    }
+
+    /// Aplica um evento AG-UI. `id` é o `id:` do SSE; evento repetido é ignorado.
+    pub fn aplicar(&mut self, id: Option<usize>, ev: &Value) {
+        if let Some(n) = id {
+            if n <= self.vistos {
+                return;
+            }
+            self.vistos = n;
+        }
+        match ev["type"].as_str().unwrap_or_default() {
+            "TEXT_MESSAGE_START" => {
+                if !self.texto.is_empty() {
+                    self.texto.push_str("\n\n");
+                }
+            }
+            "TEXT_MESSAGE_CONTENT" => self
+                .texto
+                .push_str(ev["delta"].as_str().unwrap_or_default()),
+            "TOOL_CALL_START" => self.ferramentas.push(Cartao {
+                id: s(ev, "toolCallId"),
+                nome: s(ev, "toolCallName"),
+                ..Default::default()
+            }),
+            "TOOL_CALL_ARGS" => {
+                let id = s(ev, "toolCallId");
+                if let Some(c) = self.ferramentas.iter_mut().find(|c| c.id == id) {
+                    c.argumentos
+                        .push_str(ev["delta"].as_str().unwrap_or_default());
+                }
+            }
+            "TOOL_CALL_RESULT" => {
+                let id = s(ev, "toolCallId");
+                if let Some(c) = self.ferramentas.iter_mut().find(|c| c.id == id) {
+                    c.resultado = Some(s(ev, "content"));
+                }
+            }
+            "STEP_STARTED" => self.passo = Some(s(ev, "stepName")),
+            "STATE_SNAPSHOT" => {
+                self.custo_usd = ev["snapshot"]["gasto"]["custo_usd"]
+                    .as_f64()
+                    .or(self.custo_usd)
+            }
+            "STATE_DELTA" => {
+                for op in ev["delta"].as_array().into_iter().flatten() {
+                    if op["path"] == "/gasto" {
+                        self.custo_usd = op["value"]["custo_usd"].as_f64().or(self.custo_usd);
+                    }
+                }
+            }
+            "CUSTOM" => {
+                let v = &ev["value"];
+                match ev["name"].as_str().unwrap_or_default() {
+                    "zylos.resultado_ferramenta" => {
+                        let id = s(v, "toolCallId");
+                        if let Some(c) = self.ferramentas.iter_mut().find(|c| c.id == id) {
+                            c.erro = v["erro"].as_bool().unwrap_or(false);
+                        }
+                    }
+                    "zylos.aprovacao_pendente" => {
+                        self.aprovacao = Some(
+                            v["chamadas"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .map(|c| (s(c, "nome"), c["argumentos"].to_string()))
+                                .collect(),
+                        )
+                    }
+                    "zylos.pergunta" => {
+                        self.pergunta = Some(Pergunta {
+                            texto: s(v, "pergunta"),
+                            opcoes: v["opcoes"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|o| o.as_str().map(str::to_string))
+                                .collect(),
+                        })
+                    }
+                    "zylos.decidido" => {
+                        self.aprovacao = None;
+                        self.pergunta = None;
+                    }
+                    _ => {}
+                }
+            }
+            "RUN_FINISHED" => {
+                self.aprovacao = None;
+                self.pergunta = None;
+                self.fim = Some(Fim::Resposta(
+                    ev["result"]["resposta"].as_str().map(str::to_string),
+                ));
+            }
+            "RUN_ERROR" => {
+                self.aprovacao = None;
+                self.pergunta = None;
+                self.fim = Some(Fim::Erro {
+                    codigo: s(ev, "code"),
+                    mensagem: s(ev, "message"),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// O texto final para guardar na conversa.
+    pub fn texto_final(&self) -> String {
+        match &self.fim {
+            Some(Fim::Resposta(Some(r))) if !r.trim().is_empty() => r.clone(),
+            Some(Fim::Erro { mensagem, codigo }) => {
+                if codigo == "cancelada" {
+                    "Execução parada.".to_string()
+                } else {
+                    format!("A execução falhou: {mensagem}")
+                }
+            }
+            _ => self.texto.clone(),
+        }
+    }
+}
+
+/// JSON compacto em várias linhas, para ler no cartão.
+pub fn bonito(json: &str) -> String {
+    serde_json::from_str::<Value>(json)
+        .ok()
+        .and_then(|v| serde_json::to_string_pretty(&v).ok())
+        .unwrap_or_else(|| json.to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+mod navegador {
+    use super::*;
+    use wasm_bindgen::prelude::*;
+    use wasm_bindgen::JsCast;
+
+    /// Abre o EventSource da execução e aplica cada evento em `estado`. Fecha no fim e chama
+    /// `ao_terminar` uma vez.
+    pub fn acompanhar(
+        estado: RwSignal<Option<AoVivo>>,
+        ao_terminar: impl Fn(AoVivo) + 'static,
+    ) -> Result<(), String> {
+        let id = estado
+            .get_untracked()
+            .map(|e| e.execucao_id)
+            .ok_or("sem execução")?;
+        let base = crate::gateway_config::gateway_base().ok_or("gateway não configurado")?;
+        let url = crate::auth::authed_url(&crate::gateway_config::join_url(
+            &base,
+            &format!("/api/v1/execucoes/{}/eventos", crate::auth::url_encode(&id)),
+        ));
+        let es = web_sys::EventSource::new(&url).map_err(|e| format!("{e:?}"))?;
+        let es2 = es.clone();
+        let terminou = std::rc::Rc::new(std::cell::Cell::new(false));
+        let on_message = Closure::wrap(Box::new(move |ev: web_sys::MessageEvent| {
+            let Some(dados) = ev.data().as_string() else {
+                return;
+            };
+            let Ok(v) = serde_json::from_str::<Value>(&dados) else {
+                return;
+            };
+            let n = ev.last_event_id().parse::<usize>().ok();
+            estado.update(|e| {
+                if let Some(e) = e.as_mut() {
+                    e.aplicar(n, &v);
+                }
+            });
+            let atual = estado.get_untracked();
+            if let Some(e) = atual.filter(|e| e.fim.is_some()) {
+                if !terminou.replace(true) {
+                    es2.close();
+                    ao_terminar(e);
+                }
+            }
+        }) as Box<dyn FnMut(web_sys::MessageEvent)>);
+        es.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+        on_message.forget();
+        Ok(())
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub use navegador::acompanhar;
+
+/// Sem navegador (testes nativos): não faz nada.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn acompanhar(
+    _estado: RwSignal<Option<AoVivo>>,
+    _ao_terminar: impl Fn(AoVivo) + 'static,
+) -> Result<(), String> {
+    Err("só no navegador".into())
+}
+
+async fn acao(id: &str, acao: &str, corpo: Value) -> Result<(), String> {
+    let caminho = format!("/api/v1/execucoes/{}/{acao}", crate::auth::url_encode(id));
+    crate::gateway_http::post_json::<Value, Value>(&caminho, &corpo)
+        .await
+        .map(|_| ())
+}
+
+/// Barra, cartões, aprovação e pergunta da execução em andamento.
+#[component]
+pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
+    let resposta = RwSignal::new(String::new());
+    let falha = RwSignal::new(None::<String>);
+    let mandar = move |nome: &'static str, corpo: Value| {
+        let Some(id) = estado.get_untracked().map(|e| e.execucao_id) else {
+            return;
+        };
+        falha.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(e) = acao(&id, nome, corpo).await {
+                falha.set(Some(e));
+            }
+        });
+    };
+    move || {
+        let Some(e) = estado.get() else {
+            return ().into_any();
+        };
+        let cartoes = e
+            .ferramentas
+            .iter()
+            .map(|c| {
+                let status = match (&c.resultado, c.erro) {
+                    (None, _) => "rodando",
+                    (Some(_), true) => "erro",
+                    (Some(_), false) => "ok",
+                };
+                let args = bonito(&c.argumentos);
+                let resultado = c.resultado.clone();
+                view! {
+                    <details class={format!("tool-card tool-{status}")}>
+                        <summary>
+                            <i class="ph ph-wrench" aria-hidden="true"></i>
+                            " " <code>{c.nome.clone()}</code> " · " {status}
+                        </summary>
+                        <pre class="tool-args">{args}</pre>
+                        {resultado.map(|r| view! { <pre class="tool-result">{r}</pre> })}
+                    </details>
+                }
+            })
+            .collect_view();
+        let aprovacao = e.aprovacao.clone().map(|chamadas| {
+            let lista = chamadas
+                .into_iter()
+                .map(|(nome, args)| view! { <li><code>{nome}</code><pre>{bonito(&args)}</pre></li> })
+                .collect_view();
+            view! {
+                <div class="approval-card" role="alert">
+                    <p><strong>"O agente quer fazer isto:"</strong></p>
+                    <ul>{lista}</ul>
+                    <div class="approval-actions">
+                        <button class="btn btn-primary" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": true}))>"Aprovar"</button>
+                        <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "recusado no cockpit"}))>"Recusar"</button>
+                    </div>
+                </div>
+            }
+        });
+        let pergunta = e.pergunta.clone().map(|p| {
+            let opcoes = p
+                .opcoes
+                .into_iter()
+                .map(|o| {
+                    let o2 = o.clone();
+                    view! { <button class="btn" on:click=move |_| mandar("responder", serde_json::json!({"resposta": o2.clone()}))>{o}</button> }
+                })
+                .collect_view();
+            view! {
+                <div class="approval-card" role="alert">
+                    <p><strong>"O agente pergunta: "</strong>{p.texto}</p>
+                    <div class="approval-actions">{opcoes}</div>
+                    <div class="chat-input-wrapper">
+                        <input class="input" aria-label="Sua resposta" prop:value=move || resposta.get()
+                            on:input=move |ev| resposta.set(event_target_value(&ev)) />
+                        <button class="btn btn-primary" on:click=move |_| {
+                            let r = resposta.get_untracked();
+                            if !r.trim().is_empty() {
+                                resposta.set(String::new());
+                                mandar("responder", serde_json::json!({"resposta": r}));
+                            }
+                        }>"Responder"</button>
+                    </div>
+                </div>
+            }
+        });
+        let custo = e
+            .custo_usd
+            .map(|c| format!(" · US$ {c:.4}"))
+            .unwrap_or_default();
+        let rodando = e.fim.is_none();
+        view! {
+            <div class="live-run">
+                <div class="live-run-bar">
+                    <span>{e.passo.clone().unwrap_or_else(|| "começando".into())}{custo}</span>
+                    {rodando.then(|| view! {
+                        <button class="btn btn-sm" on:click=move |_| mandar("cancelar", serde_json::json!({}))>"Parar"</button>
+                    })}
+                </div>
+                {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}
+                {cartoes}
+                {aprovacao}
+                {pergunta}
+                {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
+            </div>
+        }
+        .into_any()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn aplica_o_fluxo() {
+        let mut e = AoVivo::novo("x");
+        let evs = [
+            json!({"type": "RUN_STARTED", "runId": "x"}),
+            json!({"type": "STEP_STARTED", "stepName": "passo 1"}),
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m1"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "vou ver"}),
+            json!({"type": "TOOL_CALL_START", "toolCallId": "c1", "toolCallName": "web.ler"}),
+            json!({"type": "TOOL_CALL_ARGS", "toolCallId": "c1", "delta": "{\"url\":\"https://a\"}"}),
+            json!({"type": "TOOL_CALL_RESULT", "toolCallId": "c1", "content": "página"}),
+            json!({"type": "CUSTOM", "name": "zylos.resultado_ferramenta", "value": {"toolCallId": "c1", "erro": true}}),
+            json!({"type": "STATE_DELTA", "delta": [{"op": "replace", "path": "/gasto", "value": {"custo_usd": 0.01}}]}),
+            json!({"type": "CUSTOM", "name": "zylos.aprovacao_pendente", "value": {"chamadas": [{"nome": "integracoes.slack.enviar", "argumentos": {"destino": "C1"}}]}}),
+        ];
+        for (i, v) in evs.iter().enumerate() {
+            e.aplicar(Some(i + 1), v);
+        }
+        // Repetido depois de reconectar: ignorado.
+        e.aplicar(Some(4), &evs[3]);
+        assert_eq!(e.texto, "vou ver");
+        assert_eq!(e.passo.as_deref(), Some("passo 1"));
+        assert_eq!(e.ferramentas[0].nome, "web.ler");
+        assert!(e.ferramentas[0].erro);
+        assert_eq!(e.ferramentas[0].resultado.as_deref(), Some("página"));
+        assert_eq!(e.custo_usd, Some(0.01));
+        assert_eq!(
+            e.aprovacao.as_ref().unwrap()[0].0,
+            "integracoes.slack.enviar"
+        );
+        e.aplicar(
+            Some(11),
+            &json!({"type": "CUSTOM", "name": "zylos.decidido", "value": {"aprovado": true}}),
+        );
+        assert!(e.aprovacao.is_none());
+        e.aplicar(
+            Some(12),
+            &json!({"type": "RUN_FINISHED", "result": {"resposta": "pronto"}}),
+        );
+        assert_eq!(e.texto_final(), "pronto");
+    }
+
+    #[test]
+    fn erro_e_cancelamento() {
+        let mut e = AoVivo::novo("x");
+        e.aplicar(
+            None,
+            &json!({"type": "RUN_ERROR", "code": "cancelada", "message": "Cancelada"}),
+        );
+        assert_eq!(e.texto_final(), "Execução parada.");
+        let mut e = AoVivo::novo("x");
+        e.aplicar(
+            None,
+            &json!({"type": "RUN_ERROR", "code": "limite_passos", "message": "chegou ao limite"}),
+        );
+        assert_eq!(e.texto_final(), "A execução falhou: chegou ao limite");
+        assert_eq!(bonito("{\"a\":1}"), "{\n  \"a\": 1\n}");
+    }
+}

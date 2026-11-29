@@ -98,6 +98,7 @@ async fn post_mcp(
             let ferramentas: Vec<Value> = match st.ferramentas.read() {
                 Ok(r) => r
                     .nomes()
+                    .filter(|n| *n != zylos_ferramentas::PERGUNTA)
                     .filter_map(|n| r.perfil(n))
                     .map(|p| {
                         json!({

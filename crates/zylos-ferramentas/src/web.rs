@@ -103,7 +103,10 @@ fn falhou(m: impl Into<String>) -> ErroFerramenta {
     ErroFerramenta::falhou(m)
 }
 
-async fn resolver_seguro(url: &Url, op: &OpcoesWeb) -> Result<SocketAddr, ErroFerramenta> {
+pub(crate) async fn resolver_seguro(
+    url: &Url,
+    op: &OpcoesWeb,
+) -> Result<SocketAddr, ErroFerramenta> {
     let host = url
         .host_str()
         .ok_or_else(|| ErroFerramenta::ArgumentosInvalidos("URL sem host".into()))?;

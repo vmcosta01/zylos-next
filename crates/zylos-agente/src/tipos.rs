@@ -82,12 +82,22 @@ pub enum EstadoExecucao {
     Pendente,
     Rodando,
     AguardandoAprovacao,
+    /// O modelo chamou `humano.perguntar` e espera a resposta.
+    AguardandoResposta,
     Concluida,
     Falhou,
     Cancelada,
 }
 
 impl EstadoExecucao {
+    /// Parada à espera de uma pessoa (aprovação ou resposta).
+    pub fn aguardando(self) -> bool {
+        matches!(
+            self,
+            EstadoExecucao::AguardandoAprovacao | EstadoExecucao::AguardandoResposta
+        )
+    }
+
     pub fn terminou(self) -> bool {
         matches!(
             self,
@@ -172,6 +182,9 @@ pub struct Decisao {
     pub motivo: Option<String>,
     #[serde(default)]
     pub quem: Option<String>,
+    /// Resposta a `humano.perguntar` (com `aprovar: true`).
+    #[serde(default)]
+    pub resposta: Option<String>,
 }
 
 /// O que pedir ao agente.
@@ -252,6 +265,10 @@ pub enum EventoAgente {
     },
     AguardandoAprovacao {
         chamadas: Vec<ChamadaFerramenta>,
+    },
+    AguardandoResposta {
+        pergunta: String,
+        opcoes: Vec<String>,
     },
     Decidido {
         aprovado: bool,

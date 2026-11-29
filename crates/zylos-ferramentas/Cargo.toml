@@ -25,11 +25,16 @@ htmd = "0.6"
 texting_robots = "0.2"
 url = "2"
 toml = "0.8"
+tracing = { workspace = true }
 zylos-sandbox = { workspace = true, optional = true }
+zylos-memory-system = { workspace = true, optional = true }
+zylos-browser = { workspace = true, optional = true }
 
 [features]
 # codigo.executar (Docker). Puxa o zylos-sandbox (wasmtime, bollard).
 codigo = ["dep:zylos-sandbox"]
+memoria = ["dep:zylos-memory-system"]
+navegador = ["dep:zylos-browser"]
 
 [dev-dependencies]
 tokio = { workspace = true }
