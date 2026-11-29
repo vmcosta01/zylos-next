@@ -1,0 +1,24 @@
+[package]
+name = "zylos-ferramentas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Ferramentas que o agente do zylos pode usar: contrato, perfil de efeito, registro com curingas e validação de argumentos."
+
+[dependencies]
+zylos-pensar = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+jsonschema = { workspace = true }
+chrono = { workspace = true }
+async-trait = "0.1"
+tokio = { workspace = true }
+tokio-util = "0.7"
+
+[dev-dependencies]
+tokio = { workspace = true }
+
+[lints]
+workspace = true

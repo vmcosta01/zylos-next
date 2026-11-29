@@ -1,0 +1,489 @@
+//! Ferramentas que o agente do zylos pode usar.
+//!
+//! - [`Ferramenta`]: o contrato (perfil + `executar`).
+//! - [`Perfil`] e [`Efeito`]: o que a ferramenta faz no mundo, base da política de aprovação.
+//! - [`Registro`]: guarda as ferramentas, filtra por curingas (`web.*`), valida argumentos
+//!   contra o esquema JSON e aplica tempo-limite e cancelamento em cada chamada.
+//! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
+//!   `matematica.calcular`).
+
+pub mod embutidas;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use jsonschema::{Draft, JSONSchema};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thiserror::Error;
+use tokio_util::sync::CancellationToken;
+use zylos_pensar::conversa::{nome_ferramenta_valido, DefinicaoFerramenta, Parte};
+
+pub use tokio_util::sync::CancellationToken as Cancelamento;
+
+/// O que a ferramenta faz no mundo. Decide se pede aprovação por padrão.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Efeito {
+    /// Só lê, sem rede (relógio, calculadora, leitura de arquivo do espaço de trabalho).
+    Leitura,
+    /// Lê da rede (busca, buscar página). Passa pelo egress.
+    Rede,
+    /// Muda algo (escreve arquivo, manda mensagem, cria tarefa).
+    Escrita,
+    /// Executa código (sandbox, shell).
+    Execucao,
+}
+
+impl Efeito {
+    /// Por padrão, só leitura e rede dispensam aprovação humana.
+    pub fn pede_aprovacao_por_padrao(self) -> bool {
+        matches!(self, Efeito::Escrita | Efeito::Execucao)
+    }
+}
+
+/// Descrição de uma ferramenta.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Perfil {
+    /// Nome interno, com pontos (`web.buscar`).
+    pub nome: String,
+    pub descricao: String,
+    /// Esquema JSON dos argumentos.
+    pub esquema: Value,
+    pub efeito: Efeito,
+    /// Tempo máximo de uma chamada.
+    #[serde(with = "segundos")]
+    pub tempo_limite: Duration,
+}
+
+impl Perfil {
+    pub fn novo(
+        nome: impl Into<String>,
+        descricao: impl Into<String>,
+        esquema: Value,
+        efeito: Efeito,
+    ) -> Self {
+        Perfil {
+            nome: nome.into(),
+            descricao: descricao.into(),
+            esquema,
+            efeito,
+            tempo_limite: Duration::from_secs(30),
+        }
+    }
+
+    pub fn com_tempo_limite(mut self, t: Duration) -> Self {
+        self.tempo_limite = t;
+        self
+    }
+
+    pub fn definicao(&self) -> DefinicaoFerramenta {
+        DefinicaoFerramenta {
+            nome: self.nome.clone(),
+            descricao: self.descricao.clone(),
+            esquema: self.esquema.clone(),
+        }
+    }
+}
+
+mod segundos {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::time::Duration;
+    pub fn serialize<S: Serializer>(d: &Duration, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_f64(d.as_secs_f64())
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
+        let v = f64::deserialize(d)?;
+        if !v.is_finite() || v < 0.0 {
+            return Err(serde::de::Error::custom("tempo inválido"));
+        }
+        Ok(Duration::from_secs_f64(v))
+    }
+}
+
+/// O que uma chamada recebe além dos argumentos.
+#[derive(Debug, Clone, Default)]
+pub struct Contexto {
+    pub id_execucao: String,
+    /// Disparado quando a execução é cancelada.
+    pub cancelar: CancellationToken,
+    /// Pasta de trabalho da execução, quando houver.
+    pub pasta_trabalho: Option<PathBuf>,
+}
+
+/// O que a ferramenta devolve ao modelo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Saida {
+    pub partes: Vec<Parte>,
+    /// Dados estruturados para o rastro e a interface (não vão ao modelo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dados: Option<Value>,
+}
+
+impl Saida {
+    pub fn texto(t: impl Into<String>) -> Self {
+        Saida {
+            partes: vec![Parte::texto(t)],
+            dados: None,
+        }
+    }
+
+    pub fn com_dados(mut self, d: Value) -> Self {
+        self.dados = Some(d);
+        self
+    }
+}
+
+/// Erros de uma chamada. Todos viram texto para o modelo, que pode corrigir e tentar de novo.
+#[derive(Debug, Clone, PartialEq, Error, Serialize, Deserialize)]
+#[serde(tag = "tipo", content = "detalhe", rename_all = "snake_case")]
+pub enum ErroFerramenta {
+    #[error("ferramenta desconhecida: {0}")]
+    Desconhecida(String),
+    #[error("argumentos inválidos: {0}")]
+    ArgumentosInvalidos(String),
+    #[error("negada: {0}")]
+    Negada(String),
+    #[error("tempo esgotado depois de {0:.1} s")]
+    TempoEsgotado(f64),
+    #[error("cancelada")]
+    Cancelada,
+    #[error("{mensagem}")]
+    Falhou {
+        mensagem: String,
+        /// Vale a pena repetir a mesma chamada (erro passageiro).
+        repetivel: bool,
+    },
+}
+
+impl ErroFerramenta {
+    pub fn falhou(m: impl Into<String>) -> Self {
+        ErroFerramenta::Falhou {
+            mensagem: m.into(),
+            repetivel: false,
+        }
+    }
+
+    pub fn passageiro(m: impl Into<String>) -> Self {
+        ErroFerramenta::Falhou {
+            mensagem: m.into(),
+            repetivel: true,
+        }
+    }
+}
+
+/// O contrato de uma ferramenta.
+#[async_trait]
+pub trait Ferramenta: Send + Sync {
+    fn perfil(&self) -> &Perfil;
+    async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta>;
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ErroRegistro {
+    #[error("nome de ferramenta inválido: {0}")]
+    NomeInvalido(String),
+    #[error("ferramenta repetida: {0}")]
+    Repetida(String),
+    #[error("esquema inválido em {nome}: {motivo}")]
+    EsquemaInvalido { nome: String, motivo: String },
+}
+
+struct Entrada {
+    ferramenta: Arc<dyn Ferramenta>,
+    validador: Arc<JSONSchema>,
+}
+
+impl Clone for Entrada {
+    fn clone(&self) -> Self {
+        Entrada {
+            ferramenta: self.ferramenta.clone(),
+            validador: self.validador.clone(),
+        }
+    }
+}
+
+/// Coleção de ferramentas disponíveis para uma execução.
+#[derive(Clone, Default)]
+pub struct Registro {
+    entradas: BTreeMap<String, Entrada>,
+}
+
+impl std::fmt::Debug for Registro {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.entradas.keys()).finish()
+    }
+}
+
+/// `web.*` casa `web.buscar`; `*` casa tudo; o resto é nome exato.
+pub fn casa_padrao(padrao: &str, nome: &str) -> bool {
+    zylos_pensar::bots::casa_padrao(padrao, nome)
+}
+
+impl Registro {
+    pub fn novo() -> Self {
+        Self::default()
+    }
+
+    /// Registro com as ferramentas embutidas.
+    pub fn com_embutidas() -> Self {
+        let mut r = Self::novo();
+        for f in embutidas::todas() {
+            r.registrar_arc(f).expect("embutidas são válidas");
+        }
+        r
+    }
+
+    pub fn registrar(&mut self, f: impl Ferramenta + 'static) -> Result<(), ErroRegistro> {
+        self.registrar_arc(Arc::new(f))
+    }
+
+    pub fn registrar_arc(&mut self, f: Arc<dyn Ferramenta>) -> Result<(), ErroRegistro> {
+        let perfil = f.perfil();
+        let nome = perfil.nome.clone();
+        if !nome_ferramenta_valido(&nome) {
+            return Err(ErroRegistro::NomeInvalido(nome));
+        }
+        if self.entradas.contains_key(&nome) {
+            return Err(ErroRegistro::Repetida(nome));
+        }
+        let validador = JSONSchema::options()
+            .with_draft(Draft::Draft7)
+            .compile(&perfil.esquema)
+            .map_err(|e| ErroRegistro::EsquemaInvalido {
+                nome: nome.clone(),
+                motivo: e.to_string(),
+            })?;
+        self.entradas.insert(
+            nome,
+            Entrada {
+                ferramenta: f,
+                validador: Arc::new(validador),
+            },
+        );
+        Ok(())
+    }
+
+    pub fn nomes(&self) -> impl Iterator<Item = &str> {
+        self.entradas.keys().map(String::as_str)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entradas.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entradas.is_empty()
+    }
+
+    pub fn perfil(&self, nome: &str) -> Option<&Perfil> {
+        self.entradas.get(nome).map(|e| e.ferramenta.perfil())
+    }
+
+    /// Só as ferramentas que `permite` aceita.
+    pub fn filtrar(&self, permite: impl Fn(&str) -> bool) -> Registro {
+        Registro {
+            entradas: self
+                .entradas
+                .iter()
+                .filter(|(n, _)| permite(n))
+                .map(|(n, e)| (n.clone(), e.clone()))
+                .collect(),
+        }
+    }
+
+    /// Filtra pela seção `[ferramentas]` do bot.
+    pub fn para_bot(&self, cfg: &zylos_pensar::bots::SecaoFerramentas) -> Registro {
+        self.filtrar(|n| cfg.permite(n))
+    }
+
+    pub fn definicoes(&self) -> Vec<DefinicaoFerramenta> {
+        self.entradas
+            .values()
+            .map(|e| e.ferramenta.perfil().definicao())
+            .collect()
+    }
+
+    /// Valida os argumentos sem executar.
+    pub fn validar(&self, nome: &str, argumentos: &Value) -> Result<(), ErroFerramenta> {
+        let e = self
+            .entradas
+            .get(nome)
+            .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
+        validar_com(&e.validador, argumentos)
+    }
+
+    /// Valida, executa com tempo-limite e respeita o cancelamento.
+    pub async fn chamar(
+        &self,
+        nome: &str,
+        argumentos: Value,
+        ctx: &Contexto,
+    ) -> Result<Saida, ErroFerramenta> {
+        let e = self
+            .entradas
+            .get(nome)
+            .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
+        validar_com(&e.validador, &argumentos)?;
+        if ctx.cancelar.is_cancelled() {
+            return Err(ErroFerramenta::Cancelada);
+        }
+        let limite = e.ferramenta.perfil().tempo_limite;
+        tokio::select! {
+            biased;
+            _ = ctx.cancelar.cancelled() => Err(ErroFerramenta::Cancelada),
+            r = tokio::time::timeout(limite, e.ferramenta.executar(argumentos, ctx)) => match r {
+                Ok(r) => r,
+                Err(_) => Err(ErroFerramenta::TempoEsgotado(limite.as_secs_f64())),
+            },
+        }
+    }
+}
+
+fn validar_com(v: &JSONSchema, argumentos: &Value) -> Result<(), ErroFerramenta> {
+    if let Err(erros) = v.validate(argumentos) {
+        let msgs: Vec<String> = erros
+            .take(5)
+            .map(|e| {
+                let caminho = e.instance_path.to_string();
+                if caminho.is_empty() {
+                    e.to_string()
+                } else {
+                    format!("{caminho}: {e}")
+                }
+            })
+            .collect();
+        return Err(ErroFerramenta::ArgumentosInvalidos(msgs.join("; ")));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    struct Lenta;
+    #[async_trait]
+    impl Ferramenta for Lenta {
+        fn perfil(&self) -> &Perfil {
+            static P: std::sync::OnceLock<Perfil> = std::sync::OnceLock::new();
+            P.get_or_init(|| {
+                Perfil::novo(
+                    "teste.lenta",
+                    "dorme",
+                    json!({"type":"object"}),
+                    Efeito::Leitura,
+                )
+                .com_tempo_limite(Duration::from_millis(50))
+            })
+        }
+        async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            Ok(Saida::texto("acordei"))
+        }
+    }
+
+    #[test]
+    fn embutidas_registram() {
+        let r = Registro::com_embutidas();
+        let nomes: Vec<_> = r.nomes().collect();
+        assert!(nomes.contains(&"relogio.agora"));
+        assert!(nomes.contains(&"matematica.calcular"));
+        assert_eq!(r.definicoes().len(), r.len());
+    }
+
+    #[test]
+    fn repetida_e_recusada() {
+        let mut r = Registro::com_embutidas();
+        let e = r.registrar(embutidas::Relogio::default()).unwrap_err();
+        assert_eq!(e, ErroRegistro::Repetida("relogio.agora".into()));
+    }
+
+    #[test]
+    fn filtro_por_curinga() {
+        let r = Registro::com_embutidas();
+        let so = r.filtrar(|n| casa_padrao("matematica.*", n));
+        assert_eq!(so.nomes().collect::<Vec<_>>(), vec!["matematica.calcular"]);
+    }
+
+    #[tokio::test]
+    async fn argumentos_invalidos_viram_erro() {
+        let r = Registro::com_embutidas();
+        let e = r
+            .chamar(
+                "matematica.calcular",
+                json!({"expressao": 3}),
+                &Contexto::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)), "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn desconhecida() {
+        let r = Registro::novo();
+        let e = r
+            .chamar("nada.disso", json!({}), &Contexto::default())
+            .await
+            .unwrap_err();
+        assert_eq!(e, ErroFerramenta::Desconhecida("nada.disso".into()));
+    }
+
+    #[tokio::test]
+    async fn tempo_limite() {
+        let mut r = Registro::novo();
+        r.registrar(Lenta).unwrap();
+        let e = r
+            .chamar("teste.lenta", json!({}), &Contexto::default())
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ErroFerramenta::TempoEsgotado(_)));
+    }
+
+    #[tokio::test]
+    async fn cancelamento() {
+        let mut r = Registro::novo();
+        r.registrar(Lenta.perfil_clone_com(Duration::from_secs(10)))
+            .unwrap();
+        let ctx = Contexto::default();
+        let c = ctx.cancelar.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            c.cancel();
+        });
+        let e = r.chamar("teste.lenta2", json!({}), &ctx).await.unwrap_err();
+        assert_eq!(e, ErroFerramenta::Cancelada);
+    }
+
+    struct LentaLonga(Perfil);
+    #[async_trait]
+    impl Ferramenta for LentaLonga {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, c: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Lenta.executar(a, c).await
+        }
+    }
+
+    impl Lenta {
+        fn perfil_clone_com(&self, t: Duration) -> LentaLonga {
+            let mut p = self.perfil().clone().com_tempo_limite(t);
+            p.nome = "teste.lenta2".into();
+            LentaLonga(p)
+        }
+    }
+
+    #[test]
+    fn efeito_padrao() {
+        assert!(!Efeito::Leitura.pede_aprovacao_por_padrao());
+        assert!(!Efeito::Rede.pede_aprovacao_por_padrao());
+        assert!(Efeito::Escrita.pede_aprovacao_por_padrao());
+        assert!(Efeito::Execucao.pede_aprovacao_por_padrao());
+    }
+}
