@@ -24,11 +24,23 @@ use zylos_live_comm::{CustomEvent, EventBus, ZylosEvent};
 pub struct ApprovalsState {
     store: Arc<ApprovalStore>,
     bus: Option<EventBus>,
+    /// Pedidos abertos por execuções do agente: decidir aqui destrava a execução.
+    ponte: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
 }
 
 impl ApprovalsState {
     pub fn new(store: Arc<ApprovalStore>) -> Self {
-        Self { store, bus: None }
+        Self {
+            store,
+            bus: None,
+            ponte: None,
+        }
+    }
+
+    /// Liga a caixa às execuções do agente (`/api/v1/execucoes`).
+    pub fn with_ponte(mut self, p: Arc<crate::caixa_aprovacoes::Ponte>) -> Self {
+        self.ponte = Some(p);
+        self
     }
 
     /// Liga o barramento de eventos: o cockpit recebe aprovações em tempo real pelo SSE.
@@ -341,10 +353,13 @@ async fn resolve_approval(
 
     match state
         .store
-        .decide(&body.approval_id, decision, body.refuse_reason)
+        .decide(&body.approval_id, decision, body.refuse_reason.clone())
         .await
     {
         Ok(decided_at) => {
+            if let Some(p) = &state.ponte {
+                p.decidido_na_caixa(&body.approval_id, decision, body.refuse_reason);
+            }
             let status = match decision {
                 ApprovalDecision::Refuse => "refused",
                 _ => "approved",

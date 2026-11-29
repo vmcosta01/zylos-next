@@ -3,6 +3,7 @@
 pub mod agent_awareness_panel;
 pub mod agent_card;
 pub mod agents_panel;
+pub mod avaliacoes_panel;
 pub mod chat_panel;
 pub mod employee_governance_panel;
 pub mod evidence_ledger_panel;
@@ -12,6 +13,7 @@ pub mod goals_panel;
 pub mod hitl_approval_panel;
 pub mod inbox_panel;
 pub mod inline_computer;
+pub mod linha_do_tempo;
 pub mod spaces_rail;
 pub use agents_panel::AgentsPanel;
 pub mod lazy_roster;

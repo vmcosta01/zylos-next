@@ -1,0 +1,215 @@
+//! Rastro e custo das execuções do agente (fase F5).
+//!
+//! - `GET /api/v1/execucoes/:id/rastro` → spans da execução (convenções GenAI do OpenTelemetry)
+//! - `GET /api/v1/execucoes/:id/rastro/otlp` → o mesmo rastro no formato OTLP/HTTP JSON
+//! - `GET /api/v1/custos?dias=7&bot=x` → custo e tokens por bot, dia, modelo e ferramenta
+
+use std::collections::BTreeMap;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use chrono::{DateTime, Duration, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use zylos_agente::{rastro, Execucao, TipoPasso};
+
+use crate::execucoes_api::{problema_simples, ExecucoesState};
+
+pub fn rotas() -> Router<ExecucoesState> {
+    Router::new()
+        .route("/execucoes/:id/rastro", get(get_rastro))
+        .route("/execucoes/:id/rastro/otlp", get(get_rastro_otlp))
+        .route("/custos", get(get_custos))
+}
+
+fn copia(st: &ExecucoesState, id: &str) -> Option<Execucao> {
+    let entrada = st.execucoes.get(id)?.value().clone();
+    let e = entrada.execucao.lock().ok()?.clone();
+    Some(e)
+}
+
+fn nao_achou(id: &str) -> Response {
+    problema_simples(
+        StatusCode::NOT_FOUND,
+        "execucao-inexistente",
+        "Execução não existe",
+        format!("nenhuma execução com id {id}"),
+    )
+}
+
+async fn get_rastro(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
+    let Some(e) = copia(&st, &id) else {
+        return nao_achou(&id);
+    };
+    let spans = rastro::spans(&e);
+    Json(json!({
+        "execucao_id": e.id,
+        "trace_id": rastro::trace_id(&e.id),
+        "spans": spans,
+    }))
+    .into_response()
+}
+
+async fn get_rastro_otlp(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
+    let Some(e) = copia(&st, &id) else {
+        return nao_achou(&id);
+    };
+    Json(rastro::otlp_json(&e, "zylos")).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct FiltroCustos {
+    dias: Option<i64>,
+    bot: Option<String>,
+}
+
+#[derive(Default)]
+struct Soma {
+    custo: f64,
+    execucoes: u64,
+    chamadas: u64,
+    erros: u64,
+    entrada: u64,
+    saida: u64,
+    segundos: f64,
+}
+
+fn tabela(m: BTreeMap<String, Soma>, chave: &str, por_custo: bool) -> Vec<Value> {
+    let mut v: Vec<(String, Soma)> = m.into_iter().collect();
+    if por_custo {
+        v.sort_by(|a, b| b.1.custo.total_cmp(&a.1.custo).then(a.0.cmp(&b.0)));
+    }
+    v.into_iter()
+        .map(|(k, s)| {
+            json!({
+                chave: k,
+                "custo_usd": s.custo,
+                "execucoes": s.execucoes,
+                "chamadas": s.chamadas,
+                "erros": s.erros,
+                "tokens_entrada": s.entrada,
+                "tokens_saida": s.saida,
+                "segundos": s.segundos,
+            })
+        })
+        .collect()
+}
+
+/// Soma o gasto das execuções criadas desde `desde` (puro, para testar).
+pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
+    let mut por_bot: BTreeMap<String, Soma> = BTreeMap::new();
+    let mut por_dia: BTreeMap<String, Soma> = BTreeMap::new();
+    let mut por_modelo: BTreeMap<String, Soma> = BTreeMap::new();
+    let mut por_ferramenta: BTreeMap<String, Soma> = BTreeMap::new();
+    let mut total = Soma::default();
+    for e in execucoes.iter().filter(|e| e.criada_em >= desde) {
+        let c = e.gasto.custo_usd.unwrap_or(0.0);
+        for s in [
+            &mut total,
+            por_bot.entry(e.bot.clone()).or_default(),
+            por_dia
+                .entry(e.criada_em.format("%Y-%m-%d").to_string())
+                .or_default(),
+        ] {
+            s.custo += c;
+            s.execucoes += 1;
+            s.chamadas += u64::from(e.gasto.chamadas_modelo);
+            s.entrada += e.gasto.tokens_entrada;
+            s.saida += e.gasto.tokens_saida;
+            s.segundos += e.gasto.segundos_ativos;
+        }
+        for p in &e.passos {
+            match p.tipo {
+                TipoPasso::Pensamento => {
+                    let modelo = p.detalhe["modelo"].as_str().unwrap_or("desconhecido");
+                    let s = por_modelo.entry(modelo.to_string()).or_default();
+                    s.custo += p.custo_usd.unwrap_or(0.0);
+                    s.chamadas += 1;
+                    if let Some(u) = &p.uso {
+                        s.entrada += u.entrada;
+                        s.saida += u.saida;
+                    }
+                }
+                TipoPasso::Ferramenta => {
+                    let nome = p.detalhe["nome"].as_str().unwrap_or("desconhecida");
+                    let s = por_ferramenta.entry(nome.to_string()).or_default();
+                    s.chamadas += 1;
+                    if p.detalhe["erro"].as_bool().unwrap_or(false) {
+                        s.erros += 1;
+                    }
+                    s.segundos += p.detalhe["duracao_s"].as_f64().unwrap_or(0.0);
+                }
+                _ => {}
+            }
+        }
+    }
+    json!({
+        "desde": desde,
+        "total_usd": total.custo,
+        "execucoes": total.execucoes,
+        "tokens_entrada": total.entrada,
+        "tokens_saida": total.saida,
+        "por_bot": tabela(por_bot, "bot", true),
+        "por_dia": tabela(por_dia, "dia", false),
+        "por_modelo": tabela(por_modelo, "modelo", true),
+        "por_ferramenta": tabela(por_ferramenta, "ferramenta", false),
+    })
+}
+
+async fn get_custos(State(st): State<ExecucoesState>, Query(f): Query<FiltroCustos>) -> Response {
+    let dias = f.dias.unwrap_or(7).clamp(1, 3650);
+    let desde = Utc::now() - Duration::days(dias);
+    let lista: Vec<Execucao> = st
+        .execucoes
+        .iter()
+        .filter_map(|kv| kv.value().execucao.lock().ok().map(|e| e.clone()))
+        .filter(|e| f.bot.as_deref().is_none_or(|b| b == e.bot))
+        .collect();
+    let mut v = custos(&lista, desde);
+    v["dias"] = json!(dias);
+    Json(v).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zylos_agente::PedidoExecucao;
+
+    fn exec(bot: &str, custo: f64, quando: DateTime<Utc>) -> Execucao {
+        let mut e = Execucao::nova(PedidoExecucao {
+            bot: bot.into(),
+            sistema: String::new(),
+            tarefa: "t".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+        });
+        e.criada_em = quando;
+        e.gasto.custo_usd = Some(custo);
+        e.gasto.chamadas_modelo = 1;
+        e
+    }
+
+    #[test]
+    fn soma_por_bot_e_dia() {
+        let agora = Utc::now();
+        let v = custos(
+            &[
+                exec("a", 0.5, agora),
+                exec("b", 1.5, agora),
+                exec("a", 0.25, agora),
+                exec("velho", 9.0, agora - Duration::days(30)),
+            ],
+            agora - Duration::days(7),
+        );
+        assert_eq!(v["execucoes"], 3);
+        assert!((v["total_usd"].as_f64().unwrap() - 2.25).abs() < 1e-9);
+        assert_eq!(v["por_bot"][0]["bot"], "b");
+        assert_eq!(v["por_bot"][1]["execucoes"], 2);
+        assert_eq!(v["por_dia"].as_array().unwrap().len(), 1);
+    }
+}

@@ -1,0 +1,347 @@
+//! Liga as pausas do agente à caixa de aprovações do cockpit (`/api/v1/approvals`).
+//!
+//! Quando uma execução para em `aguardando_aprovacao`, a [`Ponte`] cria um pedido no
+//! `zylos-approval`, e ele aparece na Inbox e no painel HITL como qualquer outro. Quem
+//! decide lá destrava a execução; quem decide pela execução (`/execucoes/:id/decidir`)
+//! fecha o pedido na caixa. Regra "sempre permitir" do mesmo bot e ferramenta aprova sozinha.
+
+use std::sync::{Arc, Mutex};
+
+use dashmap::DashMap;
+use serde_json::json;
+use tokio::sync::mpsc;
+use zylos_agente::Execucao;
+use zylos_approval::{ApprovalDecision, ApprovalStore, CreateApprovalRequest};
+use zylos_ferramentas::Efeito;
+use zylos_pensar::conversa::ChamadaFerramenta;
+
+/// Uma decisão tomada na caixa que precisa chegar à execução.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecisaoDaCaixa {
+    pub execucao_id: String,
+    pub aprovar: bool,
+    pub motivo: Option<String>,
+}
+
+/// O que aconteceu ao abrir o pedido.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Aberto {
+    /// Ficou na caixa esperando alguém.
+    Pendente(String),
+    /// Uma regra "sempre permitir" já aprovou.
+    AprovadoPorRegra(String),
+}
+
+pub struct Ponte {
+    pub store: Arc<ApprovalStore>,
+    /// pedido na caixa → execução
+    pedidos: DashMap<String, String>,
+    /// execução → pedido na caixa
+    por_execucao: DashMap<String, String>,
+    tx: mpsc::UnboundedSender<DecisaoDaCaixa>,
+    rx: Mutex<Option<mpsc::UnboundedReceiver<DecisaoDaCaixa>>>,
+}
+
+/// Categoria do `zylos-approval` para um efeito de ferramenta.
+pub fn categoria(efeito: Efeito) -> &'static str {
+    match efeito {
+        Efeito::Leitura => "read_sensitive",
+        Efeito::Rede | Efeito::EscritaLocal => "low_risk",
+        Efeito::EscritaExterna => "send_message",
+        Efeito::Irreversivel => "delete_resource",
+    }
+}
+
+fn risco(c: &str) -> u8 {
+    match c {
+        "delete_resource" => 4,
+        "send_message" => 3,
+        "read_sensitive" => 2,
+        _ => 1,
+    }
+}
+
+fn resumo_args(c: &ChamadaFerramenta) -> String {
+    let s = c.argumentos.to_string();
+    if s.chars().count() > 160 {
+        format!("{}…", s.chars().take(160).collect::<String>())
+    } else {
+        s
+    }
+}
+
+impl Ponte {
+    pub fn nova(store: Arc<ApprovalStore>) -> Arc<Ponte> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        Arc::new(Ponte {
+            store,
+            pedidos: DashMap::new(),
+            por_execucao: DashMap::new(),
+            tx,
+            rx: Mutex::new(Some(rx)),
+        })
+    }
+
+    /// Entrega (uma vez) o canal das decisões tomadas na caixa.
+    pub fn receber(&self) -> Option<mpsc::UnboundedReceiver<DecisaoDaCaixa>> {
+        self.rx.lock().ok().and_then(|mut r| r.take())
+    }
+
+    /// O pedido aberto na caixa para esta execução, se houver.
+    pub fn pedido_de(&self, execucao_id: &str) -> Option<String> {
+        self.por_execucao.get(execucao_id).map(|v| v.clone())
+    }
+
+    /// Cria o pedido na caixa para as chamadas pendentes da execução.
+    /// `efeito` diz o efeito de cada ferramenta (as desconhecidas contam como irreversíveis).
+    pub async fn abrir(
+        &self,
+        e: &Execucao,
+        chamadas: &[ChamadaFerramenta],
+        efeito: impl Fn(&str) -> Option<Efeito>,
+    ) -> Result<Aberto, String> {
+        if chamadas.is_empty() {
+            return Err("nenhuma chamada pendente".into());
+        }
+        let cat = chamadas
+            .iter()
+            .map(|c| categoria(efeito(&c.nome).unwrap_or(Efeito::Irreversivel)))
+            .max_by_key(|c| risco(c))
+            .unwrap_or("low_risk");
+        let nomes: Vec<&str> = chamadas.iter().map(|c| c.nome.as_str()).collect();
+        let ferramenta = if nomes.len() == 1 {
+            nomes[0].to_string()
+        } else {
+            nomes.join(", ")
+        };
+        let mut resumo = format!("O bot {} quer usar ", e.bot);
+        let partes: Vec<String> = chamadas
+            .iter()
+            .map(|c| format!("{} {}", c.nome, resumo_args(c)))
+            .collect();
+        resumo.push_str(&partes.join("; "));
+        let args = json!({
+            "execucao_id": e.id,
+            "tarefa": e.tarefa,
+            "chamadas": chamadas,
+        });
+        let id = self
+            .store
+            .create(CreateApprovalRequest {
+                bot_id: e.bot.clone(),
+                tool_name: ferramenta.clone(),
+                action_category: cat.to_string(),
+                summary: resumo,
+                arguments_json: args.to_string(),
+                expires_in_seconds: None,
+            })
+            .await
+            .map_err(|err| err.to_string())?;
+        if nomes.len() == 1 {
+            if let Ok(Some(regra)) = self
+                .store
+                .find_allow_always_rule(&e.bot, &ferramenta, cat)
+                .await
+            {
+                if self.store.auto_resolve(&id, &regra.id).await.is_ok() {
+                    return Ok(Aberto::AprovadoPorRegra(id));
+                }
+            }
+        }
+        // Um pedido antigo da mesma execução (não deveria haver) sai da frente.
+        if let Some((_, velho)) = self.por_execucao.remove(&e.id) {
+            self.pedidos.remove(&velho);
+        }
+        self.pedidos.insert(id.clone(), e.id.clone());
+        self.por_execucao.insert(e.id.clone(), id.clone());
+        Ok(Aberto::Pendente(id))
+    }
+
+    /// Depois de reiniciar: acha na caixa o pedido ainda aberto desta execução e liga de
+    /// novo. Devolve `false` se não havia nenhum.
+    pub async fn religar(&self, execucao_id: &str) -> bool {
+        let Ok(lista) = self.store.list_pending().await else {
+            return false;
+        };
+        for r in lista {
+            let dono = serde_json::from_str::<serde_json::Value>(&r.arguments_json)
+                .ok()
+                .and_then(|v| v["execucao_id"].as_str().map(str::to_string));
+            if dono.as_deref() == Some(execucao_id) {
+                self.pedidos.insert(r.id.clone(), execucao_id.to_string());
+                self.por_execucao.insert(execucao_id.to_string(), r.id);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// A caixa decidiu `pedido`. Se ele é de uma execução, avisa a execução.
+    pub fn decidido_na_caixa(
+        &self,
+        pedido: &str,
+        decisao: ApprovalDecision,
+        motivo: Option<String>,
+    ) {
+        let Some((_, execucao_id)) = self.pedidos.remove(pedido) else {
+            return;
+        };
+        self.por_execucao.remove(&execucao_id);
+        let _ = self.tx.send(DecisaoDaCaixa {
+            execucao_id,
+            aprovar: decisao != ApprovalDecision::Refuse,
+            motivo,
+        });
+    }
+
+    /// A execução foi decidida por outro caminho: fecha o pedido na caixa.
+    pub async fn decidido_na_execucao(
+        &self,
+        execucao_id: &str,
+        aprovar: bool,
+        motivo: Option<String>,
+    ) {
+        let Some((_, pedido)) = self.por_execucao.remove(execucao_id) else {
+            return;
+        };
+        self.pedidos.remove(&pedido);
+        let d = if aprovar {
+            ApprovalDecision::AllowOnce
+        } else {
+            ApprovalDecision::Refuse
+        };
+        if let Err(err) = self.store.decide(&pedido, d, motivo).await {
+            tracing::debug!(erro = %err, pedido, "pedido da caixa já estava fechado");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn store() -> Arc<ApprovalStore> {
+        let s = ApprovalStore::connect("sqlite::memory:").await.unwrap();
+        s.run_migrations().await.unwrap();
+        Arc::new(s)
+    }
+
+    fn execucao() -> Execucao {
+        let mut e = Execucao::nova(zylos_agente::PedidoExecucao {
+            bot: "calc".into(),
+            sistema: "s".into(),
+            tarefa: "manda o e-mail".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+        });
+        e.id = "ex-1".into();
+        e
+    }
+
+    fn chamada(nome: &str) -> ChamadaFerramenta {
+        ChamadaFerramenta {
+            id: "c1".into(),
+            nome: nome.into(),
+            argumentos: json!({"para": "a@b.c"}),
+        }
+    }
+
+    #[test]
+    fn categorias() {
+        assert_eq!(categoria(Efeito::Irreversivel), "delete_resource");
+        assert_eq!(categoria(Efeito::EscritaExterna), "send_message");
+        assert_eq!(categoria(Efeito::Leitura), "read_sensitive");
+    }
+
+    #[tokio::test]
+    async fn pedido_vai_e_volta() {
+        let p = Ponte::nova(store().await);
+        let mut rx = p.receber().unwrap();
+        assert!(p.receber().is_none());
+        let e = execucao();
+        let id = match p
+            .abrir(&e, &[chamada("email.enviar")], |_| {
+                Some(Efeito::EscritaExterna)
+            })
+            .await
+            .unwrap()
+        {
+            Aberto::Pendente(id) => id,
+            outro => panic!("{outro:?}"),
+        };
+        let lista = p.store.list_pending().await.unwrap();
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].action_category, "send_message");
+        assert!(lista[0].summary.contains("email.enviar"));
+
+        p.store
+            .decide(&id, ApprovalDecision::Refuse, Some("não".into()))
+            .await
+            .unwrap();
+        p.decidido_na_caixa(&id, ApprovalDecision::Refuse, Some("não".into()));
+        let d = rx.recv().await.unwrap();
+        assert_eq!(d.execucao_id, "ex-1");
+        assert!(!d.aprovar);
+        assert!(p.pedido_de("ex-1").is_none());
+    }
+
+    #[tokio::test]
+    async fn decidir_pela_execucao_fecha_a_caixa() {
+        let p = Ponte::nova(store().await);
+        let e = execucao();
+        p.abrir(&e, &[chamada("email.enviar")], |_| None)
+            .await
+            .unwrap();
+        assert_eq!(
+            p.store.list_pending().await.unwrap()[0].action_category,
+            "delete_resource"
+        );
+        p.decidido_na_execucao("ex-1", true, None).await;
+        assert!(p.store.list_pending().await.unwrap().is_empty());
+        // Um pedido que não é de execução nenhuma é ignorado.
+        p.decidido_na_caixa("outro", ApprovalDecision::AllowOnce, None);
+    }
+
+    #[tokio::test]
+    async fn religa_depois_de_reiniciar() {
+        let st = store().await;
+        let p = Ponte::nova(st.clone());
+        let e = execucao();
+        p.abrir(&e, &[chamada("email.enviar")], |_| None)
+            .await
+            .unwrap();
+        let p2 = Ponte::nova(st);
+        assert!(p2.religar("ex-1").await);
+        assert!(p2.pedido_de("ex-1").is_some());
+        assert!(!p2.religar("ex-2").await);
+    }
+
+    #[tokio::test]
+    async fn regra_sempre_permitir_aprova_sozinha() {
+        let p = Ponte::nova(store().await);
+        let e = execucao();
+        let Aberto::Pendente(id) = p
+            .abrir(&e, &[chamada("email.enviar")], |_| {
+                Some(Efeito::EscritaExterna)
+            })
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
+        p.store
+            .decide(&id, ApprovalDecision::AllowAlways, None)
+            .await
+            .unwrap();
+        p.decidido_na_caixa(&id, ApprovalDecision::AllowAlways, None);
+        let r = p
+            .abrir(&e, &[chamada("email.enviar")], |_| {
+                Some(Efeito::EscritaExterna)
+            })
+            .await
+            .unwrap();
+        assert!(matches!(r, Aberto::AprovadoPorRegra(_)), "{r:?}");
+    }
+}

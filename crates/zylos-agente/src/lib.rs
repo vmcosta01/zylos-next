@@ -11,7 +11,10 @@
 //! O cérebro é um trait ([`Cerebro`]) para que os testes usem roteiros fixos.
 
 pub mod agui;
+pub mod avaliacao;
 pub mod cerebro;
+pub mod duravel;
+pub mod rastro;
 pub mod tipos;
 
 use std::sync::Arc;
@@ -88,6 +91,7 @@ impl Execucao {
             ultima_assinatura: None,
             repeticoes: 0,
             aprovadas: Vec::new(),
+            origem: None,
         }
     }
 
@@ -176,6 +180,29 @@ impl Agente {
     pub async fn executar_existente(&self, e: &mut Execucao, cancelar: CancellationToken) {
         self.emitir(&EventoAgente::Iniciou, e).await;
         self.continuar(e, &cancelar).await;
+    }
+
+    /// Continua uma execução que estava rodando quando o processo caiu (ver [`duravel`]).
+    /// Leituras sem resultado rodam de novo; chamada com efeito sem resultado para em
+    /// `aguardando_aprovacao` para uma pessoa confirmar.
+    pub async fn recuperar(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        match duravel::preparar_retomada(e, &self.ferramentas) {
+            duravel::Retomada::Continuar => self.continuar(e, &cancelar).await,
+            duravel::Retomada::RepetirLeituras(v) => {
+                e.estado = EstadoExecucao::Rodando;
+                let inicio = Instant::now();
+                let base = e.gasto.segundos_ativos;
+                if let Fim::Para = self.executar_chamadas(e, v, &cancelar, inicio, base).await {
+                    return;
+                }
+                self.continuar(e, &cancelar).await;
+            }
+            duravel::Retomada::Confirmar => {
+                let chamadas = e.pendentes.clone();
+                self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
+                    .await;
+            }
+        }
     }
 
     /// Continua uma execução que aguardava aprovação.
@@ -456,6 +483,8 @@ impl Agente {
                 p.detalhe = json!({
                     "motivo_parada": resposta.motivo_parada,
                     "chamadas": resposta.chamadas.len(),
+                    "provedor": self.cerebro.provedor(),
+                    "modelo": self.cerebro.modelo(),
                 });
             }
             let texto = resposta.texto();

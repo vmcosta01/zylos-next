@@ -10,8 +10,9 @@ use axum::http::{header, Method, Request, StatusCode};
 use axum::{routing::post, Json, Router};
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use zylos_agente::duravel::Banco;
 use zylos_ferramentas::Registro;
-use zylos_gateway::execucoes_api::{create_execucoes_router, ExecucoesState};
+use zylos_gateway::execucoes_api::{create_execucoes_router, restaurar, ExecucoesState};
 use zylos_gateway::precos::Precos;
 use zylos_pensar::Config;
 
@@ -59,6 +60,15 @@ async fn subir_falso() -> String {
 }
 
 async fn roteador() -> (tempfile::TempDir, Router) {
+    let d = pasta().await;
+    let st = estado(d.path());
+    (
+        d,
+        Router::new().nest("/api/v1", create_execucoes_router(st)),
+    )
+}
+
+async fn pasta() -> tempfile::TempDir {
     let end = subir_falso().await;
     let d = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -91,22 +101,21 @@ async fn roteador() -> (tempfile::TempDir, Router) {
         std::fs::write(b.join("bot.toml"), toml).unwrap();
         std::fs::write(b.join("ALMA.md"), "SEGREDO-DA-ALMA").unwrap();
     }
+    d
+}
+
+fn estado(d: &std::path::Path) -> ExecucoesState {
     let cfg = Config {
-        pasta_bots: d.path().join("bots"),
-        arquivo_chaves: d.path().join(".env"),
-        provedores_extra: Some(d.path().join("provedores.toml")),
+        pasta_bots: d.join("bots"),
+        arquivo_chaves: d.join(".env"),
+        provedores_extra: Some(d.join("provedores.toml")),
         tempo_limite: Duration::from_secs(60),
     };
     let precos = Precos::de_json(
         r#"{"modelos": {"m": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0}}}"#,
     )
     .unwrap();
-    let st = ExecucoesState::novo(cfg, precos, Registro::com_nativas())
-        .com_espacos(d.path().join("espacos"));
-    (
-        d,
-        Router::new().nest("/api/v1", create_execucoes_router(st)),
-    )
+    ExecucoesState::novo(cfg, precos, Registro::com_nativas()).com_espacos(d.join("espacos"))
 }
 
 async fn pedir(
@@ -440,4 +449,352 @@ async fn eventos_param_aprovacao_e_cancelamento() {
     );
     assert_eq!(ev.last().unwrap().1["type"], "RUN_ERROR");
     assert_eq!(ev.last().unwrap().1["code"], "cancelada");
+}
+
+fn com_banco(d: &std::path::Path) -> ExecucoesState {
+    let b = Banco::abrir(&d.join("execucoes.db")).unwrap();
+    estado(d).com_banco(Arc::new(b))
+}
+
+#[tokio::test]
+async fn execucao_sobrevive_a_reiniciar_o_gateway() {
+    let d = pasta().await;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(com_banco(d.path())));
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let terminada = executar(&app, "calc", "conta").await;
+    esperar(&app, &terminada, |e| e == "concluida").await;
+    drop(app);
+
+    // "Reinicia": estado novo, mesmo arquivo de banco.
+    let st = com_banco(d.path());
+    assert!(restaurar(&st).await >= 2);
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let v = esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    assert_eq!(v["pendentes"][0]["nome"], "matematica.calcular");
+    let v = esperar(&app, &terminada, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+
+    // Os eventos de antes continuam lá para quem reconectar.
+    let req = Request::builder()
+        .uri(format!("/api/v1/execucoes/{id}/eventos"))
+        .body(Body::empty())
+        .unwrap();
+    let antes: Vec<(usize, Value)> = tokio::time::timeout(Duration::from_secs(5), async {
+        let r = app.clone().oneshot(req).await.unwrap();
+        let mut corpo = r.into_body().into_data_stream();
+        use futures_util::StreamExt;
+        let mut txt = String::new();
+        while let Some(Ok(b)) = corpo.next().await {
+            txt.push_str(&String::from_utf8_lossy(&b));
+            if txt.contains("aprovacao_pendente") {
+                break;
+            }
+        }
+        txt.lines()
+            .filter_map(|l| l.strip_prefix("data: "))
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .enumerate()
+            .collect()
+    })
+    .await
+    .unwrap();
+    assert_eq!(antes[0].1["type"], "RUN_STARTED");
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true, "quem": "victor"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let v = esperar(&app, &id, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+}
+
+#[tokio::test]
+async fn bifurcar_de_um_passo() {
+    let d = pasta().await;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(com_banco(d.path())));
+    let id = executar(&app, "calc", "conta").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/bifurcar"),
+        Some(json!({"passo": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let novo = v["execucao_id"].as_str().unwrap().to_string();
+    assert_ne!(novo, id);
+    let v = esperar(&app, &novo, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+    assert_eq!(v["origem"]["execucao_id"], id.as_str());
+
+    // Passo que não existe.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/execucoes/nao-existe/bifurcar",
+        Some(json!({"passo": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+async fn com_caixa() -> (tempfile::TempDir, Router) {
+    use zylos_gateway::approvals_api::{create_approvals_router, ApprovalsState};
+    use zylos_gateway::caixa_aprovacoes::Ponte;
+    let d = pasta().await;
+    let store = zylos_approval::ApprovalStore::connect("sqlite::memory:")
+        .await
+        .unwrap();
+    store.run_migrations().await.unwrap();
+    let store = Arc::new(store);
+    let ponte = Ponte::nova(store.clone());
+    let st = estado(d.path()).com_caixa(ponte.clone());
+    let app = Router::new().nest(
+        "/api/v1",
+        create_execucoes_router(st).merge(create_approvals_router(
+            ApprovalsState::new(store).with_ponte(ponte),
+        )),
+    );
+    (d, app)
+}
+
+async fn pendentes_na_caixa(app: &Router) -> Vec<Value> {
+    let (_, v) = pedir(app, Method::GET, "/api/v1/approvals", None).await;
+    v["approvals"].as_array().cloned().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn pausa_aparece_na_caixa_e_decidir_la_destrava() {
+    let (_d, app) = com_caixa().await;
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let mut lista = Vec::new();
+    for _ in 0..100 {
+        lista = pendentes_na_caixa(&app).await;
+        if !lista.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(lista.len(), 1, "{lista:?}");
+    assert_eq!(lista[0]["tool_name"], "matematica.calcular");
+    assert_eq!(lista[0]["bot_id"], "cuidadoso");
+
+    // "Sempre permitir" na caixa: esta execução segue...
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/approvals/resolve",
+        Some(json!({"approval_id": lista[0]["id"], "decision": "allow_always"})),
+    )
+    .await;
+    assert!(s.is_success(), "{s} {v}");
+    let v = esperar(&app, &id, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+
+    // ...e a próxima do mesmo bot e ferramenta nem para.
+    let id2 = executar(&app, "cuidadoso", "conta de novo").await;
+    let v = esperar(&app, &id2, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+    assert!(pendentes_na_caixa(&app).await.is_empty());
+}
+
+#[tokio::test]
+async fn decidir_pela_execucao_limpa_a_caixa() {
+    let (_d, app) = com_caixa().await;
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    for _ in 0..100 {
+        if !pendentes_na_caixa(&app).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": false, "motivo": "não"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    esperar(&app, &id, |e| e != "aguardando_aprovacao" && e != "rodando").await;
+    for _ in 0..100 {
+        if pendentes_na_caixa(&app).await.is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("o pedido continuou aberto na caixa");
+}
+
+#[tokio::test]
+async fn rastro_custos_e_otlp() {
+    // Coletor OTLP falso: guarda o que recebe.
+    let recebidos: Arc<std::sync::Mutex<Vec<Value>>> = Default::default();
+    let r2 = recebidos.clone();
+    let coletor = Router::new()
+        .route(
+            "/v1/traces",
+            post(
+                |State(r): State<Arc<std::sync::Mutex<Vec<Value>>>>, Json(v): Json<Value>| async move {
+                    r.lock().unwrap().push(v);
+                    Json(json!({}))
+                },
+            ),
+        )
+        .with_state(r2);
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, coletor).await.unwrap() });
+
+    let d = pasta().await;
+    let st = estado(d.path()).com_otlp(zylos_agente::rastro::ExportadorOtlp::novo(&end));
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let id = executar(&app, "calc", "conta").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+
+    let (s, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/rastro"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let spans = v["spans"].as_array().unwrap();
+    assert_eq!(spans[0]["tipo"], "execucao");
+    let chat = spans.iter().find(|s| s["tipo"] == "pensamento").unwrap();
+    assert_eq!(chat["atributos"]["gen_ai.request.model"], "m");
+    assert_eq!(chat["atributos"]["gen_ai.system"], "falso");
+    let tool = spans.iter().find(|s| s["tipo"] == "ferramenta").unwrap();
+    assert_eq!(tool["atributos"]["gen_ai.tool.name"], "matematica.calcular");
+    let soma: f64 = spans[1..]
+        .iter()
+        .filter_map(|s| s["atributos"]["zylos.custo_usd"].as_f64())
+        .sum();
+    let total = spans[0]["atributos"]["zylos.custo_usd"].as_f64().unwrap();
+    assert!((soma - total).abs() < 1e-12, "{soma} != {total}");
+
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/custos?dias=1", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["por_bot"][0]["bot"], "calc");
+    assert_eq!(v["por_modelo"][0]["modelo"], "m");
+    assert_eq!(v["por_ferramenta"][0]["ferramenta"], "matematica.calcular");
+    assert!((v["total_usd"].as_f64().unwrap() - total).abs() < 1e-12);
+
+    for _ in 0..100 {
+        if !recebidos.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let r = recebidos.lock().unwrap();
+    assert_eq!(r.len(), 1, "o coletor devia ter recebido um rastro");
+    let spans = r[0]["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        .as_array()
+        .unwrap();
+    assert!(spans.iter().any(|s| s["name"] == "chat m"));
+}
+
+#[tokio::test]
+async fn dataset_e_experimento_ab() {
+    let d = pasta().await;
+    let st = estado(d.path()).com_avaliacoes(d.path().join("avaliacoes"));
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/datasets",
+        Some(json!({
+            "nome": "contas",
+            "casos": [
+                {"entrada": "quanto é (17*23)+sqrt(144)?", "criterios": [{"tipo": "contem", "valor": "403"}]},
+                {"entrada": "quanto é 1+1?", "esperado": "2"},
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let ds = v["id"].as_str().unwrap().to_string();
+
+    // Critério ruim é recusado.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/datasets/{ds}/casos"),
+        Some(json!({"entrada": "x", "criterios": [{"tipo": "regex", "padrao": "("}]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Uma execução vira caso.
+    let id = executar(&app, "calc", "conta da execução").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/datasets/{ds}/casos"),
+        Some(json!({"execucao_id": id})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["entrada"], "conta da execução");
+    assert_eq!(v["esperado"], "Dá 403.");
+
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/datasets", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["datasets"][0]["casos"], 3);
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/experimentos",
+        Some(json!({"dataset": ds, "lados": [{"bot": "calc", "rotulo": "A"}, {"bot": "calc", "rotulo": "B"}]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let ex = v["experimento_id"].as_str().unwrap().to_string();
+    let mut v = Value::Null;
+    for _ in 0..300 {
+        v = pedir(
+            &app,
+            Method::GET,
+            &format!("/api/v1/experimentos/{ex}"),
+            None,
+        )
+        .await
+        .1;
+        if v["estado"] == "concluido" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(v["estado"], "concluido", "{v}");
+    assert_eq!(v["rodadas"].as_array().unwrap().len(), 6);
+    for lado in v["resumo"].as_array().unwrap() {
+        // O falso sempre responde "Dá 403.": acerta 2 de 3.
+        let n = lado["nota_media"].as_f64().unwrap();
+        assert!((n - 2.0 / 3.0).abs() < 1e-9, "{lado}");
+        assert!(lado["custo_usd"].as_f64().unwrap() > 0.0);
+        assert_eq!(lado["falhas"], 0);
+    }
+    // Cada rodada é uma execução normal, com rastro.
+    let eid = v["rodadas"][0]["execucao_id"].as_str().unwrap();
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{eid}/rastro"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
 }

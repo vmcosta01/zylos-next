@@ -52,6 +52,8 @@ impl SidebarGroup {
                 Tab::Sentinel,
                 Tab::Soar,
                 Tab::Subagents,
+                Tab::Execucoes,
+                Tab::Avaliacoes,
                 Tab::TaskTriage,
             ],
             Self::Seguranca => &[
@@ -370,5 +372,7 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::Integrations => "plugs-connected",
         Tab::Inbox => "tray",
         Tab::Activity => "pulse",
+        Tab::Execucoes => "git-branch",
+        Tab::Avaliacoes => "chart-line-up",
     }
 }

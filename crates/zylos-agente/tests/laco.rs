@@ -679,3 +679,60 @@ async fn pergunta_sem_resposta_segue_com_erro() {
             if matches!(&partes[0], Parte::Texto { texto } if texto.contains("sem tempo"))
     )));
 }
+
+#[tokio::test]
+async fn recuperar_nao_repete_efeito_sem_confirmar() {
+    let c = Roteiro::com(vec![texto("fim")]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r);
+    // Estado de quando o processo caiu: o modelo pediu a escrita, sem resultado gravado.
+    let mut e = Execucao::nova(pedido("anota"));
+    e.estado = EstadoExecucao::Rodando;
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: "n1".into(),
+            nome: "notas.anotar".into(),
+            argumentos: json!({"texto": "pão"}),
+        }],
+    });
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(
+        feitas.lock().unwrap().is_empty(),
+        "repetiu o efeito sozinho"
+    );
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: None,
+            resposta: None,
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(feitas.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn recuperar_repete_leitura() {
+    let c = Roteiro::com(vec![texto("deu 2")]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut e = Execucao::nova(pedido("conta"));
+    e.estado = EstadoExecucao::Rodando;
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: "m1".into(),
+            nome: "matematica.calcular".into(),
+            argumentos: json!({"expressao": "1+1"}),
+        }],
+    });
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.resposta.as_deref(), Some("deu 2"));
+}

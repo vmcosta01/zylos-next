@@ -13,6 +13,8 @@
 //! zylos logs --tail 50
 //! ```
 
+mod avaliar;
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use serde_json::Value;
@@ -72,6 +74,24 @@ enum Commands {
     Provedores {
         #[command(subcommand)]
         action: ProvedoresAction,
+    },
+    /// Datasets e experimentos A/B de bots
+    Eval {
+        #[command(subcommand)]
+        action: avaliar::EvalAcao,
+    },
+    /// Quanto as execuções do agente gastaram
+    Custo {
+        /// Janela, em dias (7d, 30d)
+        #[arg(long, default_value = "7d")]
+        desde: String,
+        #[arg(long)]
+        bot: Option<String>,
+    },
+    /// Rastros das execuções do agente
+    Rastros {
+        #[command(subcommand)]
+        action: avaliar::RastrosAcao,
     },
     /// Stream or tail logs
     Logs {
@@ -188,6 +208,15 @@ async fn main() -> Result<()> {
                 }
             };
             cmd_provedores(&cli.gateway_url, &caminho, formatar).await?
+        }
+        Commands::Eval { action } => {
+            avaliar::eval(&cli.gateway_url, cli.format == "json", action).await?
+        }
+        Commands::Custo { desde, bot } => {
+            avaliar::custo(&cli.gateway_url, cli.format == "json", &desde, bot).await?
+        }
+        Commands::Rastros { action } => {
+            avaliar::rastros(&cli.gateway_url, cli.format == "json", action).await?
         }
         Commands::Logs { tail } => cmd_logs(&client, &cli.gateway_url, tail).await?,
     }

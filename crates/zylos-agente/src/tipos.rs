@@ -205,6 +205,14 @@ pub struct PedidoExecucao {
     pub conversa_id: Option<String>,
 }
 
+/// De onde veio uma execução bifurcada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origem {
+    pub execucao_id: String,
+    /// Quantos passos da original foram copiados.
+    pub passo: u32,
+}
+
 /// Uma execução do agente, do pedido ao fim.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Execucao {
@@ -240,6 +248,9 @@ pub struct Execucao {
     /// Assinaturas de chamadas já aprovadas nesta execução (ver `Perfil::assinatura`).
     #[serde(default)]
     pub aprovadas: Vec<String>,
+    /// Preenchido quando a execução foi bifurcada de outra.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origem: Option<Origem>,
 }
 
 /// Eventos para quem observa (cockpit, rastro, logs).

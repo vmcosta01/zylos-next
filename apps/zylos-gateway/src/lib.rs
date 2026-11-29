@@ -6,8 +6,10 @@ pub mod analytics_api;
 pub mod api_auth;
 pub mod approvals_api;
 pub mod auth_api;
+pub mod avaliacao_api;
 pub mod axiom_logging;
 pub mod bots_api;
+pub mod caixa_aprovacoes;
 pub mod channels_api;
 pub mod computer_view_api;
 pub mod config;
@@ -35,6 +37,7 @@ pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
 pub mod precos;
+pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
 pub mod relay_api;
@@ -151,9 +154,12 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
             .await
         })
     }));
+    // Pausas do agente aparecem na caixa de aprovações (e decidir lá destrava a execução).
+    let ponte_aprovacoes = caixa_aprovacoes::Ponte::nova(approval_sqlite_store.clone());
     let approvals = approvals_api::create_approvals_router(
         approvals_api::ApprovalsState::new(approval_sqlite_store)
-            .with_event_bus(state.event_bus.clone()),
+            .with_event_bus(state.event_bus.clone())
+            .with_ponte(ponte_aprovacoes.clone()),
     );
     // Spaces: grupos de agentes que filtram Inbox e chat no cockpit (banco próprio, `ZYLOS_SPACES_DB`).
     let spaces_store = tokio::task::block_in_place(|| {
@@ -243,6 +249,23 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         precos::Precos::do_ambiente(),
         registro,
     );
+    let estado_execucoes = estado_execucoes.com_caixa(ponte_aprovacoes);
+    // F4: execuções duráveis (sobrevivem a reiniciar o gateway).
+    let estado_execucoes = match execucoes_api::banco_do_ambiente() {
+        Some(b) => estado_execucoes.com_banco(b),
+        None => estado_execucoes,
+    };
+    if estado_execucoes.banco.is_some() {
+        if let Ok(h) = tokio::runtime::Handle::try_current() {
+            let e = estado_execucoes.clone();
+            h.spawn(async move {
+                let n = execucoes_api::restaurar(&e).await;
+                if n > 0 {
+                    tracing::info!(execucoes = n, "execuções restauradas do banco");
+                }
+            });
+        }
+    }
     // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano.
     if let Ok(h) = tokio::runtime::Handle::try_current() {
         let e = estado_execucoes.clone();

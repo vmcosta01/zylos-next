@@ -1,0 +1,350 @@
+//! Execuções do agente e a linha do tempo de cada uma (fase F4).
+//!
+//! Lista `GET /api/v1/execucoes`; escolhida uma, mostra os passos de
+//! `GET /api/v1/execucoes/:id` e deixa bifurcar a partir de qualquer passo
+//! (`POST /api/v1/execucoes/:id/bifurcar`). [`linhas`] e [`resumos`] são puras e testadas
+//! fora do navegador.
+
+use leptos::prelude::*;
+use serde_json::{json, Value};
+
+/// Uma linha da lista de execuções.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Resumo {
+    pub id: String,
+    pub bot: String,
+    pub estado: String,
+    pub tarefa: String,
+    pub custo_usd: f64,
+}
+
+/// Um passo na linha do tempo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Linha {
+    /// Posição (1, 2, ...): é o `passo` que `bifurcar` recebe.
+    pub posicao: u32,
+    pub tipo: String,
+    pub titulo: String,
+    pub detalhe: Option<String>,
+    pub custo_usd: Option<f64>,
+}
+
+fn txt(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+pub fn resumos(v: &Value) -> Vec<Resumo> {
+    v["execucoes"]
+        .as_array()
+        .map(|l| {
+            l.iter()
+                .map(|e| Resumo {
+                    id: txt(&e["id"]),
+                    bot: txt(&e["bot"]),
+                    estado: txt(&e["estado"]),
+                    tarefa: txt(&e["tarefa"]),
+                    custo_usd: e["gasto"]["custo_usd"].as_f64().unwrap_or(0.0),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Os passos de uma execução (`GET /execucoes/:id`) em ordem.
+pub fn linhas(e: &Value) -> Vec<Linha> {
+    let Some(passos) = e["passos"].as_array() else {
+        return Vec::new();
+    };
+    passos
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let d = &p["detalhe"];
+            let tipo = txt(&p["tipo"]);
+            let (titulo, detalhe) = match tipo.as_str() {
+                "ferramenta" => {
+                    let erro = if d["erro"].as_bool().unwrap_or(false) {
+                        " (erro)"
+                    } else {
+                        ""
+                    };
+                    (
+                        format!("Ferramenta {}{erro}", txt(&d["nome"])),
+                        Some(d["argumentos"].to_string()),
+                    )
+                }
+                "aprovacao" => {
+                    let quem = d["quem"].as_str().map(|q| format!(" por {q}"));
+                    (
+                        format!(
+                            "Aprovação {}{}",
+                            txt(&d["decisao"]),
+                            quem.unwrap_or_default()
+                        ),
+                        d["motivo"].as_str().map(str::to_string),
+                    )
+                }
+                "compactacao" => (
+                    format!(
+                        "Conversa compactada ({} mensagens)",
+                        d["removidos"].as_u64().unwrap_or(0)
+                    ),
+                    None,
+                ),
+                _ => {
+                    let n = d["chamadas"].as_u64().unwrap_or(0);
+                    let t = if n > 0 {
+                        format!("Modelo pensou e pediu {n} ferramenta(s)")
+                    } else {
+                        "Modelo respondeu".to_string()
+                    };
+                    (t, None)
+                }
+            };
+            Linha {
+                posicao: i as u32 + 1,
+                tipo,
+                titulo,
+                detalhe,
+                custo_usd: p["custo_usd"].as_f64(),
+            }
+        })
+        .collect()
+}
+
+fn enc(s: &str) -> String {
+    crate::auth::url_encode(s)
+}
+
+#[component]
+pub fn PainelExecucoes() -> impl IntoView {
+    let lista = RwSignal::new(Vec::<Resumo>::new());
+    let escolhida = RwSignal::new(None::<String>);
+    let detalhe = RwSignal::new(None::<Value>);
+    let falha = RwSignal::new(None::<String>);
+    let mensagem = RwSignal::new(String::new());
+    let custos = RwSignal::new(None::<Value>);
+    let datasets = RwSignal::new(Vec::<Value>::new());
+    let aviso = RwSignal::new(None::<String>);
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Ok(v) = crate::gateway_http::get_json::<Value>("/api/v1/custos?dias=7").await {
+            custos.set(Some(v));
+        }
+        if let Ok(v) = crate::gateway_http::get_json::<Value>("/api/v1/datasets").await {
+            datasets.set(v["datasets"].as_array().cloned().unwrap_or_default());
+        }
+    });
+    let ao_dataset = move |ds: String| {
+        let Some(id) = escolhida.get_untracked() else {
+            return;
+        };
+        if ds.is_empty() {
+            return;
+        }
+        wasm_bindgen_futures::spawn_local(async move {
+            let caminho = format!("/api/v1/datasets/{}/casos", enc(&ds));
+            let corpo = json!({ "execucao_id": id });
+            match crate::gateway_http::post_json::<Value, Value>(&caminho, &corpo).await {
+                Ok(_) => aviso.set(Some("Virou um caso do dataset.".into())),
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    };
+
+    let carregar_lista = move || {
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::get_json::<Value>("/api/v1/execucoes?limite=100").await {
+                Ok(v) => lista.set(resumos(&v)),
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    };
+    carregar_lista();
+
+    Effect::new(move |_| {
+        let Some(id) = escolhida.get() else {
+            detalhe.set(None);
+            return;
+        };
+        wasm_bindgen_futures::spawn_local(async move {
+            let caminho = format!("/api/v1/execucoes/{}", enc(&id));
+            match crate::gateway_http::get_json::<Value>(&caminho).await {
+                Ok(v) => detalhe.set(Some(v)),
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    });
+
+    let bifurcar = move |passo: u32| {
+        let Some(id) = escolhida.get_untracked() else {
+            return;
+        };
+        let msg = mensagem.get_untracked();
+        let corpo = if msg.trim().is_empty() {
+            json!({ "passo": passo })
+        } else {
+            json!({ "passo": passo, "mensagem": msg })
+        };
+        falha.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            let caminho = format!("/api/v1/execucoes/{}/bifurcar", enc(&id));
+            match crate::gateway_http::post_json::<Value, Value>(&caminho, &corpo).await {
+                Ok(v) => {
+                    mensagem.set(String::new());
+                    carregar_lista();
+                    if let Some(novo) = v["execucao_id"].as_str() {
+                        escolhida.set(Some(novo.to_string()));
+                    }
+                }
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    };
+
+    view! {
+        <div class="runs-panel">
+            <div class="runs-list">
+                <div class="runs-head">
+                    <h2>"Execuções"</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar_lista()>"Atualizar"</button>
+                </div>
+                {move || custos.get().map(|c| {
+                    let bots = c["por_bot"].as_array().cloned().unwrap_or_default().into_iter().take(5).map(|b| view! {
+                        <li>{txt(&b["bot"])} " · " {format!("US$ {:.4}", b["custo_usd"].as_f64().unwrap_or(0.0))}</li>
+                    }).collect_view();
+                    view! {
+                        <div class="run-costs">
+                            <strong>{format!("US$ {:.4}", c["total_usd"].as_f64().unwrap_or(0.0))}</strong>
+                            <span class="muted">{format!(" em 7 dias, {} execuções", c["execucoes"])}</span>
+                            <ul class="muted">{bots}</ul>
+                        </div>
+                    }
+                })}
+                {move || {
+                    let l = lista.get();
+                    if l.is_empty() {
+                        return view! { <p class="muted">"Nenhuma execução ainda."</p> }.into_any();
+                    }
+                    l.into_iter()
+                        .map(|r| {
+                            let id = r.id.clone();
+                            let ativa = move || escolhida.get().as_deref() == Some(id.as_str());
+                            let id2 = r.id.clone();
+                            view! {
+                                <button class="run-item" class:active=ativa
+                                    on:click=move |_| escolhida.set(Some(id2.clone()))>
+                                    <span class={format!("run-state run-{}", r.estado)}>{r.estado.clone()}</span>
+                                    " " <strong>{r.bot.clone()}</strong>
+                                    <span class="run-task">{r.tarefa.clone()}</span>
+                                    <span class="muted">{format!("US$ {:.4}", r.custo_usd)}</span>
+                                </button>
+                            }
+                        })
+                        .collect_view()
+                        .into_any()
+                }}
+            </div>
+            <div class="runs-timeline">
+                {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
+                {move || detalhe.get().map(|e| {
+                    let origem = e["origem"]["execucao_id"].as_str().map(|o| {
+                        let o = o.to_string();
+                        let o2 = o.clone();
+                        let passo = e["origem"]["passo"].as_u64().unwrap_or(0);
+                        view! {
+                            <p class="muted">"Bifurcada de "
+                                <a href="#" on:click=move |ev| { ev.prevent_default(); escolhida.set(Some(o2.clone())); }>{o}</a>
+                                {format!(" no passo {passo}")}
+                            </p>
+                        }
+                    });
+                    let resposta = e["resposta"].as_str().map(|r| view! { <div class="message agent"><div class="message-bubble">{r.to_string()}</div></div> });
+                    let erro = e["erro"].as_str().map(|r| view! { <p class="error-banner">{r.to_string()}</p> });
+                    let passos = linhas(&e)
+                        .into_iter()
+                        .map(|l| {
+                            let p = l.posicao;
+                            view! {
+                                <li class={format!("timeline-step step-{}", l.tipo)}>
+                                    <div class="timeline-row">
+                                        <span class="timeline-n">{p}</span>
+                                        <span>{l.titulo}</span>
+                                        {l.custo_usd.map(|c| view! { <span class="muted">{format!(" · US$ {c:.4}")}</span> })}
+                                        <button class="btn btn-sm" title="Criar uma execução nova a partir deste passo"
+                                            on:click=move |_| bifurcar(p)>"Bifurcar daqui"</button>
+                                    </div>
+                                    {l.detalhe.map(|d| view! { <pre class="tool-args">{d}</pre> })}
+                                </li>
+                            }
+                        })
+                        .collect_view();
+                    view! {
+                        <div>
+                            <h3>{txt(&e["tarefa"])}</h3>
+                            <p class="muted">{format!("{} · {}", txt(&e["bot"]), txt(&e["estado"]))}</p>
+                            {origem}
+                            <ol class="timeline">{passos}</ol>
+                            {resposta}
+                            {erro}
+                            <div class="timeline-row">
+                                <select class="input" aria-label="Adicionar ao dataset"
+                                    on:change=move |ev| ao_dataset(event_target_value(&ev))>
+                                    <option value="">"Adicionar ao dataset..."</option>
+                                    {datasets.get().into_iter().map(|d| view! {
+                                        <option value={txt(&d["id"])}>{txt(&d["nome"])}</option>
+                                    }).collect_view()}
+                                </select>
+                                {move || aviso.get().map(|a| view! { <span class="muted">{a}</span> })}
+                            </div>
+                            <label class="muted">"Mensagem nova ao bifurcar (opcional)"
+                                <input class="input" prop:value=move || mensagem.get()
+                                    on:input=move |ev| mensagem.set(event_target_value(&ev)) />
+                            </label>
+                        </div>
+                    }
+                })}
+                {move || (escolhida.get().is_none()).then(|| view! { <p class="muted">"Escolha uma execução para ver os passos."</p> })}
+            </div>
+        </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn monta_a_linha_do_tempo() {
+        let e = json!({
+            "passos": [
+                {"tipo": "pensamento", "detalhe": {"chamadas": 1}, "custo_usd": 0.002},
+                {"tipo": "ferramenta", "detalhe": {"nome": "web.ler", "argumentos": {"url": "https://a"}, "erro": true}},
+                {"tipo": "aprovacao", "detalhe": {"decisao": "aprovada", "quem": "victor"}},
+                {"tipo": "compactacao", "detalhe": {"removidos": 4}},
+                {"tipo": "pensamento", "detalhe": {"chamadas": 0}},
+            ]
+        });
+        let l = linhas(&e);
+        assert_eq!(l.len(), 5);
+        assert_eq!(l[0].titulo, "Modelo pensou e pediu 1 ferramenta(s)");
+        assert_eq!(l[0].custo_usd, Some(0.002));
+        assert_eq!(l[1].titulo, "Ferramenta web.ler (erro)");
+        assert_eq!(l[1].detalhe.as_deref(), Some(r#"{"url":"https://a"}"#));
+        assert_eq!(l[2].titulo, "Aprovação aprovada por victor");
+        assert_eq!(l[3].titulo, "Conversa compactada (4 mensagens)");
+        assert_eq!(l[4].titulo, "Modelo respondeu");
+        assert_eq!(l[4].posicao, 5);
+        assert!(linhas(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn le_a_lista() {
+        let v = json!({"execucoes": [
+            {"id": "a", "bot": "calc", "estado": "concluida", "tarefa": "conta", "gasto": {"custo_usd": 0.01}}
+        ]});
+        let r = resumos(&v);
+        assert_eq!(r[0].bot, "calc");
+        assert_eq!(r[0].custo_usd, 0.01);
+        assert!(resumos(&json!({})).is_empty());
+    }
+}
