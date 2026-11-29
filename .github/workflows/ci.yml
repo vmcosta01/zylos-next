@@ -92,7 +92,7 @@ jobs:
       - name: Testes dos executores (12 casos no WASM)
         run: cargo test -p zylos-sandbox --test executores --lib -- --nocapture
       - name: Ferramentas codigo.* (média com Python, executar_wasm, diagnóstico)
-        run: cargo test -p zylos-ferramentas --features codigo --lib codigo:: -- --nocapture
+        run: cargo test -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
       - name: zylos-cli doutor
         run: cargo run -q -p zylos-cli -- doutor
 
