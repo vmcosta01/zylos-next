@@ -83,6 +83,8 @@ EOF
 USER zylos
 # ~/.zylos (bots, memória, documentos, execuções) fica no volume de dados.
 ENV HOME=/var/lib/zylos
+# Caminhos relativos do gateway (data/memory.db etc.) caem no volume, e não em / (só leitura para zylos).
+WORKDIR /var/lib/zylos
 VOLUME ["/var/lib/zylos"]
 # O gateway lê ZYLOS_LISTEN (padrão do binário: 127.0.0.1:3000, inacessível de fora do container)
 ENV ZYLOS_LISTEN=0.0.0.0:8080

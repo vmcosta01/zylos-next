@@ -55,7 +55,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Dependências do Linux
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libsqlite3-dev protobuf-compiler libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev libsqlite3-dev protobuf-compiler libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libwayland-dev
       - name: Compilar
         run: cargo build --release --locked -p zylos-gateway -p zylos-cli
       - name: Empacotar
