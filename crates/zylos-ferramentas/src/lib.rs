@@ -541,10 +541,15 @@ pub fn referencia_markdown(reg: &Registro) -> String {
                 .as_array()
                 .map(|a| a.iter().filter_map(Value::as_str).collect())
                 .unwrap_or_default();
+            // Em ordem alfabética: a ordem das chaves do serde_json muda com a feature
+            // `preserve_order`, que outro crate do workspace pode ligar.
             let args: Vec<String> = p.esquema["properties"]
                 .as_object()
                 .map(|m| {
-                    m.keys()
+                    let mut chaves: Vec<&String> = m.keys().collect();
+                    chaves.sort();
+                    chaves
+                        .into_iter()
                         .map(|k| {
                             if obrig.contains(&k.as_str()) {
                                 format!("`{k}`*")
