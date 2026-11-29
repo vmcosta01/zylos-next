@@ -381,6 +381,7 @@ async fn aprovacao_pausa_e_retoma() {
             aprovar: true,
             motivo: None,
             quem: Some("victor".into()),
+            resposta: None,
         },
         CancellationToken::new(),
     )
@@ -406,6 +407,7 @@ async fn aprovacao_negada_vira_erro_para_o_modelo() {
             aprovar: false,
             motivo: Some("não agora".into()),
             quem: None,
+            resposta: None,
         },
         CancellationToken::new(),
     )
@@ -422,7 +424,8 @@ async fn aprovacao_negada_vira_erro_para_o_modelo() {
             Decisao {
                 aprovar: true,
                 motivo: None,
-                quem: None
+                quem: None,
+                resposta: None,
             },
             CancellationToken::new()
         )
@@ -580,6 +583,7 @@ async fn aprovacao_vale_para_chamada_equivalente() {
         aprovar: true,
         motivo: None,
         quem: None,
+        resposta: None,
     };
     a.retomar(&mut e, sim.clone(), CancellationToken::new())
         .await
@@ -592,4 +596,86 @@ async fn aprovacao_vale_para_chamada_equivalente() {
         .await
         .unwrap();
     assert_eq!(e.estado, EstadoExecucao::Concluida);
+}
+
+#[tokio::test]
+async fn pergunta_ao_humano_pausa_e_usa_a_resposta() {
+    let c = Roteiro::com(vec![
+        chamadas(&[
+            (
+                "p1",
+                "humano.perguntar",
+                json!({"pergunta": "Qual cidade?", "opcoes": ["Recife", "Natal"]}),
+            ),
+            ("m1", "matematica.calcular", json!({"expressao": "1+1"})),
+        ]),
+        texto("Recife, então."),
+    ]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let mut e = a
+        .executar(pedido("pergunte"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoResposta);
+    assert_eq!(e.pendentes.len(), 2);
+    // Decisão de aprovação comum não vale: precisa de resposta.
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: Some("ana".into()),
+            resposta: Some("Recife".into()),
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let resultados: Vec<String> = e
+        .mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::ResultadoFerramenta { partes, .. } => match &partes[0] {
+                Parte::Texto { texto } => Some(texto.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert!(
+        resultados.iter().any(|t| t == "Resposta de ana: Recife"),
+        "{resultados:?}"
+    );
+    assert!(resultados.iter().any(|t| t == "2"), "{resultados:?}");
+}
+
+#[tokio::test]
+async fn pergunta_sem_resposta_segue_com_erro() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("p1", "humano.perguntar", json!({"pergunta": "Posso?"}))]),
+        texto("Ok, sigo sem."),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut e = a
+        .executar(pedido("pergunte"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoResposta);
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: false,
+            motivo: Some("sem tempo".into()),
+            quem: None,
+            resposta: None,
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(e.mensagens.iter().any(|m| matches!(
+        m,
+        Mensagem::ResultadoFerramenta { erro: true, partes, .. }
+            if matches!(&partes[0], Parte::Texto { texto } if texto.contains("sem tempo"))
+    )));
 }

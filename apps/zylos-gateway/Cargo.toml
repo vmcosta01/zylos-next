@@ -34,7 +34,7 @@ zylos-browser-takeover = { workspace = true }
 zylos-goals = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-agente = { workspace = true }
-zylos-ferramentas = { workspace = true, features = ["codigo"] }
+zylos-ferramentas = { workspace = true, features = ["codigo", "memoria"] }
 async-trait = "0.1"
 reqwest = { version = "0.12", features = ["json"] }
 tokio = { workspace = true }

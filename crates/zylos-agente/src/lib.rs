@@ -184,8 +184,11 @@ impl Agente {
         decisao: Decisao,
         cancelar: CancellationToken,
     ) -> Result<(), ErroAgente> {
-        if e.estado != EstadoExecucao::AguardandoAprovacao {
+        if !e.estado.aguardando() {
             return Err(ErroAgente::EstadoInvalido(e.estado));
+        }
+        if e.estado == EstadoExecucao::AguardandoResposta {
+            return self.responder(e, decisao, cancelar).await;
         }
         let pendentes = std::mem::take(&mut e.pendentes);
         let i = e.novo_passo(
@@ -236,6 +239,86 @@ impl Agente {
                     ))],
                     erro: true,
                 });
+            }
+        }
+        self.continuar(e, &cancelar).await;
+        Ok(())
+    }
+
+    /// Continua depois de `humano.perguntar`: a resposta vira o resultado da pergunta; as
+    /// outras chamadas da mesma volta rodam, menos as que pediriam aprovação.
+    async fn responder(
+        &self,
+        e: &mut Execucao,
+        decisao: Decisao,
+        cancelar: CancellationToken,
+    ) -> Result<(), ErroAgente> {
+        let pendentes = std::mem::take(&mut e.pendentes);
+        let respondeu = decisao.aprovar
+            && decisao
+                .resposta
+                .as_deref()
+                .is_some_and(|r| !r.trim().is_empty());
+        let i = e.novo_passo(
+            TipoPasso::Aprovacao,
+            json!({
+                "decisao": if respondeu { "respondida" } else { "sem_resposta" },
+                "resposta": decisao.resposta,
+                "motivo": decisao.motivo,
+                "quem": decisao.quem,
+            }),
+        );
+        e.fechar_passo(i);
+        e.estado = EstadoExecucao::Rodando;
+        self.emitir(
+            &EventoAgente::Decidido {
+                aprovado: respondeu,
+            },
+            e,
+        )
+        .await;
+        let mut outras = Vec::new();
+        for c in pendentes {
+            let texto = if c.nome == zylos_ferramentas::PERGUNTA {
+                if respondeu {
+                    let quem = decisao.quem.as_deref().unwrap_or("a pessoa");
+                    format!(
+                        "Resposta de {quem}: {}",
+                        decisao.resposta.as_deref().unwrap_or_default().trim()
+                    )
+                } else {
+                    format!(
+                        "A pessoa não respondeu ({}). Siga com o que tem ou termine dizendo o que falta.",
+                        decisao.motivo.as_deref().unwrap_or("sem motivo informado")
+                    )
+                }
+            } else if self.ferramentas.perfil(&c.nome).is_some_and(|p| {
+                precisa_aprovacao(p, &e.aprovacao)
+                    && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
+            }) {
+                format!(
+                    "Não executada ({}): pede aprovação e veio junto com uma pergunta. Chame de novo se ainda fizer sentido.",
+                    c.nome
+                )
+            } else {
+                outras.push(c);
+                continue;
+            };
+            let erro = !texto.starts_with("Resposta de");
+            e.mensagens.push(Mensagem::ResultadoFerramenta {
+                id_chamada: c.id.clone(),
+                partes: vec![Parte::texto(texto)],
+                erro,
+            });
+        }
+        if !outras.is_empty() {
+            let inicio = Instant::now();
+            let base = e.gasto.segundos_ativos;
+            if let Fim::Para = self
+                .executar_chamadas(e, outras, &cancelar, inicio, base)
+                .await
+            {
+                return Ok(());
             }
         }
         self.continuar(e, &cancelar).await;
@@ -406,6 +489,35 @@ impl Agente {
                     .await;
             }
 
+            if let Some(p) = resposta
+                .chamadas
+                .iter()
+                .find(|c| c.nome == zylos_ferramentas::PERGUNTA)
+                .filter(|_| {
+                    self.ferramentas
+                        .perfil(zylos_ferramentas::PERGUNTA)
+                        .is_some()
+                })
+            {
+                let pergunta = p.argumentos["pergunta"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                let opcoes = p.argumentos["opcoes"]
+                    .as_array()
+                    .map(|l| {
+                        l.iter()
+                            .filter_map(|o| o.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                e.pendentes = resposta.chamadas.clone();
+                e.estado = EstadoExecucao::AguardandoResposta;
+                return self
+                    .emitir(&EventoAgente::AguardandoResposta { pergunta, opcoes }, e)
+                    .await;
+            }
+
             let pedem: Vec<&ChamadaFerramenta> = resposta
                 .chamadas
                 .iter()
@@ -469,6 +581,7 @@ impl Agente {
             id_execucao: e.id.clone(),
             cancelar: cancelar.clone(),
             pasta_trabalho: self.pasta_de(&e.id),
+            bot: Some(e.bot.clone()),
         };
         let so_leitura = chamadas.len() > 1
             && chamadas.iter().all(|c| {

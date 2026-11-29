@@ -145,6 +145,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id", get(get_execucao))
         .route("/execucoes/:id/cancelar", post(post_cancelar))
         .route("/execucoes/:id/decidir", post(post_decidir))
+        .route("/execucoes/:id/responder", post(post_responder))
         .with_state(st)
 }
 
@@ -345,7 +346,7 @@ async fn post_cancelar(State(st): State<ExecucoesState>, Path(id): Path<String>)
             "A execução já terminou",
             format!("a execução está em {s:?}"),
         ),
-        Some(EstadoExecucao::AguardandoAprovacao) => {
+        Some(s) if s.aguardando() => {
             // Nada rodando: marca direto.
             entrada.cancelar.cancel();
             if let Ok(mut e) = entrada.execucao.lock() {
@@ -363,6 +364,33 @@ async fn post_cancelar(State(st): State<ExecucoesState>, Path(id): Path<String>)
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Resposta {
+    resposta: String,
+    #[serde(default)]
+    quem: Option<String>,
+}
+
+/// Atalho para responder a `humano.perguntar`.
+async fn post_responder(
+    st: State<ExecucoesState>,
+    id: Path<String>,
+    Json(r): Json<Resposta>,
+) -> Response {
+    post_decidir(
+        st,
+        id,
+        Json(Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: r.quem,
+            resposta: Some(r.resposta),
+        }),
+    )
+    .await
+}
+
 async fn post_decidir(
     State(st): State<ExecucoesState>,
     Path(id): Path<String>,
@@ -372,7 +400,7 @@ async fn post_decidir(
         return nao_encontrada(&id);
     };
     let copia = match entrada.execucao.lock() {
-        Ok(e) if e.estado == EstadoExecucao::AguardandoAprovacao => {
+        Ok(e) if e.estado.aguardando() => {
             let c = e.clone();
             drop(e);
             c
@@ -381,7 +409,7 @@ async fn post_decidir(
             return problema_simples(
                 StatusCode::CONFLICT,
                 "sem-aprovacao-pendente",
-                "Nada aguardando aprovação",
+                "Nada aguardando aprovação ou resposta",
                 format!("a execução está em {:?}", e.estado),
             )
         }
