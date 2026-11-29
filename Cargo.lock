@@ -15478,6 +15478,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-exemplos"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "axum 0.7.9",
+ "reqwest 0.12.28",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "toml 0.8.23",
+ "zylos-agente",
+ "zylos-ferramentas",
+ "zylos-fluxos",
+ "zylos-gateway",
+ "zylos-pensar",
+ "zylos-rag",
+]
+
+[[package]]
 name = "zylos-ferramentas"
 version = "1.0.0"
 dependencies = [
