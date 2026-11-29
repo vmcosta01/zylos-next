@@ -207,6 +207,33 @@ async fn main() -> anyhow::Result<()> {
         shutdown_clone.cancel();
     });
 
+    // F22: sem modelo de embeddings local, baixa em segundo plano (hash fixo) para a
+    // próxima subida usar busca por significado de verdade. `ZYLOS_MODELOS_BAIXAR=0` desliga.
+    {
+        let amb = |k: &str| std::env::var(k).ok();
+        let sem_escolha = amb("ZYLOS_EMBEDDINGS")
+            .is_none_or(|v| v.trim().is_empty() || v == "auto")
+            && amb("ZYLOS_EMBEDDINGS_URL").is_none();
+        let local = zylos_rag::embeddings_onnx::Local::novo(
+            &zylos_rag::embeddings_onnx::pasta_modelos(&amb),
+            false,
+            None,
+        );
+        if sem_escolha && !local.presente() && amb("ZYLOS_MODELOS_BAIXAR").as_deref() != Some("0") {
+            tokio::spawn(async move {
+                let amb = |k: &str| std::env::var(k).ok();
+                match zylos_rag::baixar_modelo_local(&amb).await {
+                    Ok(p) => {
+                        info!(pasta = %p.display(), "modelo de embeddings baixado; vale a partir da próxima subida")
+                    }
+                    Err(e) => {
+                        tracing::warn!(erro = %e, "não deu para baixar o modelo de embeddings; a busca segue por hashing")
+                    }
+                }
+            });
+        }
+    }
+
     let listener = TcpListener::bind(&cfg.server.listen_addr).await?;
     info!("zylos-gateway listening on {}", cfg.server.listen_addr);
 

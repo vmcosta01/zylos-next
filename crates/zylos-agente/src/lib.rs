@@ -759,6 +759,7 @@ impl Agente {
             let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
             let mut custo_filho = None;
             let mut interface = None;
+            let mut fontes = Vec::new();
             let (mut partes, erro) = match r {
                 Ok(s) => {
                     interface = s
@@ -766,6 +767,11 @@ impl Agente {
                         .as_ref()
                         .map(|d| d["interface"].clone())
                         .filter(Value::is_object);
+                    fontes = s
+                        .dados
+                        .as_ref()
+                        .and_then(|d| d["fontes"].as_array().cloned())
+                        .unwrap_or_default();
                     custo_filho = s
                         .dados
                         .as_ref()
@@ -840,6 +846,16 @@ impl Agente {
                 e,
             )
             .await;
+            if !fontes.is_empty() {
+                self.emitir(
+                    &EventoAgente::Fontes {
+                        id_chamada: c.id.clone(),
+                        fontes,
+                    },
+                    e,
+                )
+                .await;
+            }
             if let Some(componente) = interface {
                 self.emitir(
                     &EventoAgente::Interface {

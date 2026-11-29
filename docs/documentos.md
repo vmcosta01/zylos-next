@@ -11,33 +11,60 @@ Cada busca roda duas listas e junta as duas:
 ## Formatos
 
 Markdown, texto, reStructuredText, HTML, DOCX e PDF. O PDF precisa do comando `pdftotext`
-(pacote `poppler-utils`). Os documentos são partidos em pedaços de cerca de 900 caracteres
-com 150 de sobreposição, respeitando os títulos: cada pedaço sabe a seção de onde veio.
+(pacote `poppler-utils`). Os documentos são partidos em pedaços de até 800 caracteres
+(~200 tokens) com 120 de sobreposição, seguindo a estrutura: títulos de Markdown (um
+`# comentário` dentro de bloco de código não conta), parágrafos e páginas de PDF. Cada
+pedaço sabe a seção (`Instalação > Docker`) e a página de onde veio, para a citação.
+
+A busca por palavras usa as raízes (stemmer Snowball do português): "cancelamento",
+"cancelar" e "cancelado" casam entre si.
 
 ## Embeddings
 
+O padrão é um **modelo local de verdade**, que entende significado em português e em
+inglês: `multilingual-e5-small` (int8, 384 dimensões, ~135 MB, licença MIT). Roda na CPU,
+em Rust puro (tract + tokenizers), sem DLL do ONNX Runtime e sem rede depois de baixado.
+Os vetores ficam no próprio SQLite do índice, na extensão `sqlite-vec`.
+
+```bash
+zylos modelos baixar   # baixa para ~/.zylos/modelos, conferindo o SHA-256 de cada arquivo
+zylos modelos estado   # mostra se está instalado e qual embedding o gateway vai usar
+```
+
+O gateway também baixa o modelo em segundo plano na primeira subida (desligue com
+`ZYLOS_MODELOS_BAIXAR=0`); ele passa a valer na subida seguinte. Até lá, e em máquinas sem
+o modelo, vale o *hashing* local.
+
 | Variável | O que faz |
 | --- | --- |
+| `ZYLOS_EMBEDDINGS` | `local` (o modelo, baixando no primeiro uso), `hash` (sem modelo) ou `auto` (padrão: o modelo se já estiver baixado, senão hash). |
+| `ZYLOS_MODELOS_DIR` | Pasta dos modelos (padrão `~/.zylos/modelos`). |
+| `ZYLOS_MODELOS_URL` | Espelho para baixar o modelo, no lugar do Hugging Face (mesmos nomes de arquivo; o SHA-256 é conferido do mesmo jeito). |
+| `ZYLOS_MODELOS_BAIXAR` | `0` impede o gateway de baixar o modelo sozinho. |
 | `ZYLOS_EMBEDDINGS_URL` | Base de um serviço no formato OpenAI (`.../v1`), como OpenAI, Ollama, LM Studio ou vLLM. |
 | `ZYLOS_EMBEDDINGS_MODELO` | O modelo, por exemplo `text-embedding-3-small` ou `nomic-embed-text`. |
 | `ZYLOS_EMBEDDINGS_CHAVE` | A chave, quando o serviço pede. |
 | `ZYLOS_DOCUMENTOS_DIR` | Onde fica o índice (padrão `~/.zylos/documentos`). |
-| `ZYLOS_MEMORIA_SIMILARIDADE` | Similaridade mínima para a memória achar por significado (padrão 0.45). |
+| `ZYLOS_MEMORIA_SIMILARIDADE` | Similaridade mínima para a memória achar por significado (padrão: a do modelo, 0,80 no e5 e 0,45 no hashing). |
 
-Sem `URL` e `MODELO`, o Zylos usa embeddings locais por *hashing* de palavras e trigramas:
-funcionam sem rede e sem chave, acham variações da mesma palavra ("contrato", "contratual"),
-mas não sinônimos de verdade. Para sinônimos, aponte para um modelo de embeddings.
+Com `URL` e `MODELO`, os vetores vêm do serviço remoto. O *hashing* (`ZYLOS_EMBEDDINGS=hash`)
+funciona sem rede e sem modelo, acha variações da mesma palavra ("contrato", "contratual"),
+mas não sinônimos.
 
-Cada coleção guarda o modelo com que foi indexada. Se você trocar o modelo, adicionar
-documentos falha com um pedido para reindexar; a busca por palavras continua funcionando.
-`POST .../reindexar` refaz os vetores com o modelo atual.
+Cada coleção guarda o modelo com que foi indexada. Se o modelo mudar (por exemplo, depois
+de baixar o local), a coleção é reindexada sozinha no próximo documento adicionado;
+`POST .../reindexar` faz isso na hora. Mudar um documento só recalcula os pedaços cujo
+texto mudou. Um índice antigo (antes do `sqlite-vec`) é migrado ao abrir, sem recalcular
+os vetores.
 
 ## Para os bots
 
 Ative a família `memoria` no `[ferramentas]` do bot:
 
 - `documentos.importar {caminho, colecao}`: indexa um arquivo ou uma pasta do espaço de trabalho.
-- `documentos.buscar {consulta, colecao, limite}`: devolve os trechos, com documento e seção.
+- `documentos.buscar {consulta, colecao, limite}`: devolve os trechos, com documento, seção e
+  página. No chat do cockpit, a resposta mostra essas **fontes** (abrem o trecho) e a
+  conversa guarda a lista `Fontes: [1] manual.pdf › Garantia · p. 3`.
 - `memoria.buscar` passa a achar também por significado o que o bot guardou com `memoria.lembrar`.
 
 ## API
@@ -66,5 +93,12 @@ importar um rastreamento, reindexar e buscar.
 
 ## Qualidade
 
-`crates/zylos-rag/tests/busca.rs` indexa toda a pasta `docs/` e faz perguntas com resposta
-conhecida. O teste exige acerto em 5 de pelo menos 80% com os embeddings locais.
+`evals/rag/` tem 200 perguntas escritas à mão sobre 25 documentos do próprio zylos
+(congelados em `evals/rag/corpus/`), quase todas com outras palavras que não as do texto,
+cada uma com o trecho exato que responde. Acerto = o trecho está num dos 5 primeiros
+pedaços. `cargo test --release -p zylos-rag --test avaliacao` mede acerto@1, acerto@5, MRR@10
+e o tempo por consulta; o resultado está em [`evals/rag/RESULTADO.md`](../evals/rag/RESULTADO.md).
+O job `rag-modelo` do CI baixa o modelo (com cache) e roda a avaliação a cada PR.
+
+`crates/zylos-rag/tests/busca.rs` cobre o resto: migração do índice antigo, reindexação
+parcial, página no PDF e a busca na pasta `docs/`.

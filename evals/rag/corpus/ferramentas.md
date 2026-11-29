@@ -1,0 +1,169 @@
+# Referência das ferramentas
+
+Gerada a partir do registro (`cargo test -p zylos-gateway --test referencia_ferramentas`; com `ZYLOS_ATUALIZAR_DOCS=1` o teste reescreve este arquivo). Ative famílias no `[ferramentas] permitidas` do bot, por exemplo `["web.*", "arquivos.*"]`.
+
+O efeito decide a aprovação: **escrita externa** e **irreversível** pedem aprovação humana por padrão; `[aprovacao] sempre` e `nunca` no `bot.toml` mudam isso por ferramenta. Ferramentas de **rede** devolvem conteúdo marcado como não confiável.
+
+Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não aparecem aqui.
+
+| Família | Ferramentas |
+| --- | --- |
+| [`agente`](#agente) | 1 |
+| [`arquivos`](#arquivos) | 6 |
+| [`codigo`](#codigo) | 2 |
+| [`documentos`](#documentos) | 2 |
+| [`git`](#git) | 5 |
+| [`github`](#github) | 1 |
+| [`grafico`](#grafico) | 1 |
+| [`humano`](#humano) | 1 |
+| [`interface`](#interface) | 1 |
+| [`matematica`](#matematica) | 1 |
+| [`memoria`](#memoria) | 3 |
+| [`mobile`](#mobile) | 9 |
+| [`navegador`](#navegador) | 7 |
+| [`plano`](#plano) | 2 |
+| [`relogio`](#relogio) | 1 |
+| [`skills`](#skills) | 3 |
+| [`testes`](#testes) | 1 |
+| [`web`](#web) | 2 |
+
+## agente
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `agente.delegar` | leitura | `max_passos`, `perfil`, `tarefa`* | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. |
+
+## arquivos
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `arquivos.editar` | escrita local | `antigo`*, `caminho`*, `novo`*, `todas` | Troca um trecho exato de um arquivo por outro. O trecho precisa aparecer uma vez só, a não ser que todas = true. |
+| `arquivos.editar_varios` | escrita local | `edicoes`* | Várias edições em um ou mais arquivos, tudo ou nada: se uma falhar, nenhum arquivo muda. Cada edição troca um trecho exato ('antigo' por 'novo') ou cria o arquivo com 'conteudo'. |
+| `arquivos.escrever` | escrita local | `caminho`*, `conteudo`* | Cria ou substitui um arquivo de texto no espaço de trabalho (cria as pastas que faltarem). |
+| `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho. Use inicio_linha e max_linhas para arquivos grandes. |
+| `arquivos.listar` | leitura | `caminho`, `recursivo` | Lista arquivos e pastas do espaço de trabalho. |
+| `arquivos.procurar` | leitura | `caminho`, `padrao`*, `regex` | Procura um texto (ou expressão regular) nos arquivos do espaço de trabalho e devolve caminho:linha: conteúdo. |
+
+## codigo
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `codigo.executar` | escrita local | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa código Python, Node.js ou Bash num contêiner isolado, sem rede. A pasta atual é o espaço de trabalho (/work): leia e grave arquivos ali. Devolve a saída, o código de saída e os arquivos criados. |
+| `codigo.mapa` | leitura | `caminho`, `consulta`, `max` | Mapa do código: funções, tipos e classes de cada arquivo, com a linha. Use antes de ler arquivos para achar onde mexer. 'consulta' filtra pelo nome do símbolo. |
+
+## documentos
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `documentos.buscar` | leitura | `colecao`, `consulta`*, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. |
+| `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
+
+## git
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `git.commit` | escrita local | `arquivos`, `caminho`, `mensagem`* | Faz um commit no repositório git do espaço (cria o repositório se não existir). Sem 'arquivos', inclui todas as mudanças. |
+| `git.diff` | leitura | `arquivos`, `caminho`, `preparado` | Mostra as mudanças (diff) do repositório git no espaço: as não preparadas, ou as preparadas para o commit com preparado=true. |
+| `git.enviar` | escrita externa | `caminho`, `remoto` | Envia (git push) o ramo atual para o remoto e o deixa como upstream. Nunca força. |
+| `git.ramo` | escrita local | `caminho`, `nome`* | Cria o ramo (a partir do atual) ou troca para ele, se já existe. |
+| `git.status` | leitura | `caminho` | Mostra o ramo e os arquivos mudados do repositório git no espaço de trabalho. |
+
+## github
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `github.abrir_pr` | escrita externa | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
+
+## grafico
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `grafico.criar` | leitura | `arquivo`, `csv`, `dados`, `serie`, `tipo`*, `titulo`, `x`*, `y`* | Cria um gráfico (barra, linha, area, dispersao ou pizza) que aparece no chat. Os dados vêm de 'dados' (lista de objetos), 'csv' (texto) ou 'arquivo' (CSV ou JSON do espaço de trabalho). 'x' e 'y' são nomes de coluna; 'y' deve ser numérica. |
+
+## humano
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `humano.perguntar` | leitura | `campos`, `opcoes`, `pergunta`* | Faz uma pergunta à pessoa que acompanha a execução e espera a resposta. Use só quando faltar uma informação ou decisão que você não consegue obter sozinho. |
+
+## interface
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `interface.tabela` | leitura | `arquivo`, `colunas`, `csv`, `dados`, `titulo` | Mostra linhas como uma tabela no chat. Use 'dados' (lista de objetos), 'csv' ou 'arquivo'; 'colunas' escolhe e ordena as colunas. |
+
+## matematica
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `matematica.calcular` | leitura | `expressao`* | Calcula uma expressão numérica exata. Aceita + - * / % ^, parênteses, pi, e, e as funções sqrt, abs, ln, log10, exp, sin, cos, tan, floor, ceil, round, min, max. Use sempre que precisar de uma conta. |
+
+## memoria
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `memoria.buscar` | leitura | `consulta`*, `etiqueta`, `limite` | Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. |
+| `memoria.esquecer` | escrita local | `id`* | Apaga um fato guardado, pelo id que memoria.buscar mostra. |
+| `memoria.lembrar` | escrita local | `etiquetas`, `texto`* | Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. |
+
+## mobile
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `mobile.abrir` | escrita local | `app`, `limpar`, `reiniciar`, `url` | Abre um app pelo pacote (com.exemplo.app) ou uma URL / deep link. |
+| `mobile.captura` | leitura | — | Tira uma foto da tela do celular. |
+| `mobile.deslizar` | escrita local | `direcao`* | Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. |
+| `mobile.digitar` | escrita local | `elemento`, `enter`, `id`, `texto`, `valor`*, `x`, `y` | Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. |
+| `mobile.dispositivos` | leitura | — | Lista os Android ligados (emulador ou USB). |
+| `mobile.fluxo` | escrita local | `caminho`, `fluxo` | Roda um fluxo de teste em YAML (tocar, digitar, esperar, ver...) sem pensar entre os passos e devolve o relatório. |
+| `mobile.tecla` | escrita local | `tecla`* | Aperta uma tecla do sistema: voltar, inicio, enter, apagar, tab, menu, recentes ou KEYCODE_*. |
+| `mobile.tela` | leitura | `contendo` | Mostra a tela do celular: cada elemento com número, tipo, texto, id e centro. Use antes de tocar. |
+| `mobile.tocar` | escrita local | `elemento`, `esperar`, `id`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela) ou em x e y. |
+
+## navegador
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `navegador.abrir` | rede | `url`* | Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples. |
+| `navegador.captura` | leitura | — | Tira uma captura de tela da página aberta. |
+| `navegador.clicar` | rede | `seletor`, `texto_visivel` | Clica num elemento da página aberta, por seletor CSS ou pelo texto visível. |
+| `navegador.digitar` | escrita externa | `enter`, `limpar`, `seletor`, `texto`*, `texto_visivel` | Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim. |
+| `navegador.fechar` | leitura | — | Fecha a página aberta desta execução. |
+| `navegador.ler` | rede | — | Lê de novo a página aberta (depois de clicar ou digitar). |
+| `navegador.tecla` | rede | `tecla`* | Aperta uma tecla na página aberta. |
+
+## plano
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `plano.atualizar` | leitura | `descricao`, `estado`*, `id`* | Muda o estado de um item do plano (pendente, fazendo, feito, cancelado) e, se quiser, a descrição. |
+| `plano.escrever` | leitura | `itens`* | Escreve (ou reescreve) o plano da tarefa: uma lista curta de passos. Use no começo de tarefas com várias etapas e mantenha atualizado com plano.atualizar. |
+
+## relogio
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `relogio.agora` | leitura | `deslocamento_horas` | Data e hora atuais. Use antes de responder qualquer coisa que dependa de hoje. |
+
+## skills
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `skills.copiar` | escrita local | `nome`* | Copia os arquivos de uma skill para skills/<nome>/ no espaço de trabalho, para rodar com codigo.executar. |
+| `skills.ler` | leitura | `nome`* | Lê as instruções completas de uma skill e a lista dos seus arquivos. |
+| `skills.listar` | leitura | `consulta` | Lista as skills disponíveis (procedimentos prontos), com nome e descrição. Filtre por palavras com consulta. |
+
+## testes
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `testes.rodar` | escrita externa | `caminho`, `corredor`, `filtro`, `tempo_limite_s` | Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, descoberto pelos arquivos). Devolve se passaram e o fim da saída. |
+
+## web
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `web.buscar` | rede | `consulta`*, `max_resultados` | Busca na web e devolve título, URL e trecho de cada resultado. Depois use web.ler nas URLs mais promissoras e cite as fontes. |
+| `web.ler` | rede | `url`* | Baixa uma página da web e devolve o conteúdo principal em Markdown, com os links numerados no fim. Use para ler uma URL que você já tem. |
+
+`*` obrigatório.

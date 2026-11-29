@@ -1,0 +1,146 @@
+# Fluxos visuais (F8)
+
+Um fluxo é um desenho de blocos ligados por setas. O gateway grava cada fluxo com
+versões, valida, executa pelo orquestrador e mostra o estado de cada bloco ao vivo.
+Ele também pode rodar por agenda (cron) ou por webhook. No cockpit, a aba **Fluxos**
+é o editor.
+
+## Blocos
+
+| Tipo | O que faz | Config principal |
+|---|---|---|
+| `entrada` | Entrega os valores da execução (`{{entrada.x}}`). | `padrao` |
+| `agente` | Um bot faz uma tarefa com as ferramentas dele. | `bot`, `tarefa`, `limites` |
+| `ferramenta` | Chama direto uma ferramenta que não pede aprovação. | `ferramenta`, `argumentos` |
+| `condicao` | Escolhe o ramo `verdadeiro` ou `falso`. | `valor` + `igual`, `diferente`, `contem`, `maior`, `menor` ou `existe` |
+| `laco` | Repete um bloco para cada item de uma lista (até 200, até 8 em paralelo). | `lista`, `fazer {tipo, config}`, `paralelo` |
+| `juntar` | Junta as saídas anteriores ou preenche um modelo de texto. | `modelo` |
+| `humano` | Abre um pedido na caixa de aprovações e espera a decisão. | `mensagem`, `espera_segundos` |
+| `saida` | O resultado do fluxo. | `valor` |
+
+Nos textos, `{{bloco.campo}}` lê a saída de outro bloco, `{{entrada.x}}` lê as entradas
+e, dentro de um laço, `{{item}}` e `{{indice}}` leem o item atual. Os ids `entrada`,
+`item` e `indice` são reservados.
+
+## Formato
+
+Os fluxos são texto: JSON pela API e TOML para revisar em PR (`GET .../exportar`).
+
+```toml
+id = "resumo-diario"
+nome = "Resumo diário"
+agenda = "0 8 * * 1-5"          # minuto hora dia mês dia-da-semana, no fuso do servidor
+webhook = true
+
+[entradas_agenda]
+sites = ["https://exemplo.com/blog"]
+
+[[nos]]
+id = "inicio"
+tipo = "entrada"
+
+[[nos]]
+id = "ler"
+tipo = "laco"
+[nos.config]
+lista = "{{entrada.sites}}"
+[nos.config.fazer]
+tipo = "ferramenta"
+[nos.config.fazer.config]
+ferramenta = "web.rastrear"
+[nos.config.fazer.config.argumentos]
+url = "{{item}}"
+max_paginas = 5
+
+[[nos]]
+id = "resumir"
+tipo = "agente"
+[nos.config]
+bot = "redator"
+tarefa = "Resuma em 5 tópicos: {{ler.resultados}}"
+
+[[nos]]
+id = "fim"
+tipo = "saida"
+[nos.config]
+valor = "{{resumir.resposta}}"
+
+[[arestas]]
+de = "inicio"
+para = "ler"
+
+[[arestas]]
+de = "ler"
+para = "resumir"
+
+[[arestas]]
+de = "resumir"
+para = "fim"
+```
+
+Saindo de uma condição, a aresta leva `porta = "verdadeiro"` ou `porta = "falso"`.
+Os blocos do ramo que não foi escolhido ficam como `pulado`.
+
+## API
+
+Tudo fica em `ZYLOS_FLUXOS_DIR` (padrão `~/.zylos/fluxos`). Cada gravação cria
+`<id>/vN.json`. Apagar move a pasta para `.apagados/`.
+
+| Método e caminho | O que faz |
+|---|---|
+| `GET /api/v1/fluxos` | Lista os fluxos (última versão de cada um). |
+| `POST /api/v1/fluxos` | Cria (versão 1). `409` se o id já existe; `422` com `problemas` se for inválido. |
+| `GET /api/v1/fluxos/:id[?versao=N]` | Lê o fluxo. Traz `webhook_caminho` quando o webhook está ligado. |
+| `PUT /api/v1/fluxos/:id` | Grava uma nova versão. |
+| `DELETE /api/v1/fluxos/:id` | Tira da lista. |
+| `GET /api/v1/fluxos/:id/versoes` | As versões guardadas. |
+| `POST /api/v1/fluxos/validar` | `{valido, problemas, dag}` sem gravar. |
+| `GET /api/v1/fluxos/esquemas` | JSON Schema da config de cada bloco. |
+| `POST /api/v1/fluxos/:id/executar` | `{entradas, esperar, versao}`. Responde `202 {execucao_id}`, ou `200` com o registro se `esperar`. |
+| `GET /api/v1/fluxos/:id/execucoes[/:eid]` | Histórico (as 200 mais novas ficam) e o registro de uma execução. |
+| `GET /api/v1/fluxos/:id/execucoes/:eid/eventos` | SSE: `estado`, `inicio`, `no` (`{no, estado, ms, saida, erro}`) e `fim`. |
+| `POST /api/v1/fluxos/:id/execucoes/:eid/cancelar` | Cancela a execução. |
+| `GET /api/v1/fluxos/:id/exportar?formato=toml\|json` | Exporta. |
+| `POST /api/v1/fluxos/importar` | `{conteudo, formato?, id?, gravar?}`. Aceita TOML, JSON do zylos ou um fluxo do langflow. |
+| `POST /api/v1/fluxos/:id/gatilho/:segredo[?esperar=true]` | Webhook: o corpo vira as entradas. |
+
+O registro de uma execução traz `situacao` (`rodando`, `ok`, `falhou` ou `cancelado`),
+`origem` (`manual`, `agenda` ou `webhook`), `nos` (o estado final de cada bloco),
+`saidas` (os blocos `saida` que rodaram) e `resultados` (a saída de cada bloco).
+
+## Agenda e webhook
+
+- **Agenda.** O gateway olha os fluxos a cada 20 segundos e dispara uma vez por minuto
+  os que têm `agenda` casando com a hora local. As entradas vêm de `entradas_agenda`.
+- **Webhook.** Com `webhook = true`, o gateway cria um segredo na primeira gravação
+  (`<id>/segredo`). O endereço completo aparece em `webhook_caminho`. Um segredo errado
+  recebe `404`.
+
+## Importar do langflow
+
+`POST /api/v1/fluxos/importar` com o JSON exportado do langflow converte o que tem
+equivalente:
+
+- `ChatInput` e `TextInput` viram `entrada`.
+- `ChatOutput` e `TextOutput` viram `saida`.
+- `Prompt` vira `juntar`, e `{var}` passa a ser `{{entrada.var}}`.
+- `URL` vira a ferramenta `web.ler`.
+- `Agent` e os blocos de modelo viram `agente`, com o bot `defina-um-bot` para você
+  escolher.
+
+O resto sai do fluxo com um aviso em `avisos`. Com `gravar: false`, a resposta só mostra
+a conversão. É assim que o editor faz: abre o resultado para você revisar e salvar.
+
+## Editor no cockpit
+
+- **Paleta.** Cada botão `+ Tipo` adiciona um bloco.
+- **Mover e ligar.** Arraste o bloco para mover. Para ligar, clique na bolinha da direita
+  e depois no bloco de destino. A condição tem duas bolinhas, `verdadeiro` e `falso`. `Esc`
+  cancela. O editor recusa ciclos, ligações repetidas e setas que entram num bloco de
+  entrada.
+- **Propriedades.** O painel da direita edita o rótulo, os campos principais e a config
+  em JSON.
+- **Executar.** Rode com as entradas em JSON. Os blocos mudam de cor ao vivo: amarelo
+  tracejado está rodando, verde terminou bem, vermelho falhou e apagado foi pulado.
+- **Histórico.** Clique numa execução do histórico para ver o estado final dela, e numa
+  versão para abrir aquele desenho.

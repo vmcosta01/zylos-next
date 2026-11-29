@@ -1,0 +1,104 @@
+//! O modelo local de verdade (F22.1). Precisa dos arquivos em `ZYLOS_MODELOS_DIR`
+//! (`zylos modelos baixar` ou o job `rag-modelo` do CI, que guarda o modelo em cache).
+//! Sem o modelo, os testes avisam e passam — a não ser que `ZYLOS_EXIGIR_MODELO=1`
+//! (o CI liga), e aí falham.
+#![cfg(feature = "local")]
+
+use std::sync::Arc;
+
+use zylos_rag::embeddings_onnx::{pasta_modelos, Local, E5_SMALL};
+use zylos_rag::{cosseno, Embeddings, Indice};
+
+fn modelo() -> Option<Local> {
+    let amb = |k: &str| std::env::var(k).ok();
+    let l = Local::novo(&pasta_modelos(&amb), false, None);
+    if l.presente() {
+        return Some(l);
+    }
+    if std::env::var("ZYLOS_EXIGIR_MODELO").as_deref() == Ok("1") {
+        panic!(
+            "ZYLOS_EXIGIR_MODELO=1 e o modelo não está em {}",
+            l.pasta().display()
+        );
+    }
+    eprintln!(
+        "modelo local ausente em {}; teste pulado (rode `zylos modelos baixar`)",
+        l.pasta().display()
+    );
+    None
+}
+
+#[tokio::test]
+async fn entende_significado_em_portugues() {
+    let Some(l) = modelo() else { return };
+    assert_eq!(l.nome(), "multilingual-e5-small-q8");
+    let q = l
+        .vetores_consulta(&["como cancelar um contrato de aluguel?".into()])
+        .await
+        .unwrap()
+        .remove(0);
+    let t = l
+        .vetores(&[
+            "A rescisão da locação pode ser pedida pelo inquilino com aviso prévio de 30 dias."
+                .into(),
+            "Receita de bolo de chocolate com cobertura de brigadeiro.".into(),
+            "Tenancy termination: the tenant may end the lease with 30 days notice.".into(),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(q.len(), E5_SMALL.dimensao);
+    let (locacao, bolo, ingles) = (cosseno(&q, &t[0]), cosseno(&q, &t[1]), cosseno(&q, &t[2]));
+    // Sem nenhuma palavra em comum ("cancelar"/"rescisão", "aluguel"/"locação"), o
+    // trecho certo ganha; o mesmo em inglês também.
+    assert!(locacao > bolo + 0.03, "locação {locacao} x bolo {bolo}");
+    assert!(ingles > bolo, "inglês {ingles} x bolo {bolo}");
+    assert!(locacao > E5_SMALL.limiar, "{locacao}");
+}
+
+#[tokio::test]
+async fn lote_e_um_a_um_dao_o_mesmo_vetor() {
+    let Some(l) = modelo() else { return };
+    let textos: Vec<String> = (0..70)
+        .map(|i| {
+            format!(
+                "Texto número {i} sobre {}",
+                "assuntos variados ".repeat(i % 7)
+            )
+        })
+        .collect();
+    let juntos = l.vetores(&textos).await.unwrap();
+    assert_eq!(juntos.len(), 70);
+    for i in [0, 33, 69] {
+        let so = l.vetores(&[textos[i].clone()]).await.unwrap().remove(0);
+        let c = cosseno(&so, &juntos[i]);
+        // A quantização dinâmica (int8) calcula a escala sobre o lote inteiro, então
+        // o enchimento muda um pouco o vetor; a máscara garante que é só isso.
+        assert!(c > 0.99, "texto {i}: {c}");
+    }
+}
+
+#[tokio::test]
+async fn indice_acha_por_significado_sem_palavra_em_comum() {
+    let Some(l) = modelo() else { return };
+    let i = Indice::em_memoria(Arc::new(l)).unwrap();
+    for (nome, texto) in [
+        (
+            "ferias",
+            "O funcionário tem direito a trinta dias de descanso remunerado por ano trabalhado.",
+        ),
+        (
+            "bolo",
+            "Misture farinha, ovos e chocolate e leve ao forno por quarenta minutos.",
+        ),
+        (
+            "carro",
+            "Troque o óleo do motor a cada dez mil quilômetros rodados.",
+        ),
+    ] {
+        i.adicionar("c", nome, "teste", texto).await.unwrap();
+    }
+    let r = i.buscar("c", "quantas férias eu ganho?", 3).await.unwrap();
+    assert_eq!(r[0].documento, "ferias", "{r:#?}");
+    let r = i.buscar("c", "manutenção do veículo", 3).await.unwrap();
+    assert_eq!(r[0].documento, "carro", "{r:#?}");
+}

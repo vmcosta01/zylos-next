@@ -153,21 +153,140 @@ async fn embeddings_remotos_acham_sinonimos_e_o_modelo_fica_na_colecao() {
     assert_eq!(a[0].por_significado, Some(1));
     assert_eq!(a[0].por_palavras, None, "a palavra não aparece no texto");
 
-    // Outro modelo não mistura vetores na mesma coleção.
+    // Outro modelo não mistura vetores na mesma coleção: a coleção é refeita com o
+    // modelo novo no primeiro uso (F22) e passa a ser dele.
     let d = tempfile::tempdir().unwrap();
     let caminho = d.path().join("i.db");
     {
         let i = Indice::abrir(&caminho, remoto).unwrap();
         i.adicionar("c", "a.md", "x", "carro").await.unwrap();
+        assert_eq!(i.colecoes().unwrap()[0].modelo, "falso-3d");
     }
     let i = Indice::abrir(&caminho, Arc::new(Hash::default())).unwrap();
-    let e = i.adicionar("c", "b.md", "x", "bolo").await.unwrap_err();
-    assert!(e.contains("reindexe"), "{e}");
-    // A busca ainda funciona por palavras; reindexar troca o modelo.
+    let info = i.adicionar("c", "b.md", "x", "bolo").await.unwrap();
+    assert_eq!(info.calculados, 1);
+    assert_eq!(i.colecoes().unwrap()[0].modelo, "hash-512");
+    let r = i.buscar("c", "carro", 5).await.unwrap();
+    assert_eq!(r[0].documento, "a.md");
+    assert_eq!(r[0].por_significado, Some(1), "{r:#?}");
+    assert_eq!(i.reindexar("c").await.unwrap(), 2);
+}
+
+/// Hash que conta quantos textos passaram por ele.
+struct Contador(std::sync::atomic::AtomicUsize, Hash);
+
+#[async_trait::async_trait]
+impl Embeddings for Contador {
+    fn nome(&self) -> String {
+        self.1.nome()
+    }
+    async fn vetores(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        self.0
+            .fetch_add(textos.len(), std::sync::atomic::Ordering::SeqCst);
+        self.1.vetores(textos).await
+    }
+}
+
+#[tokio::test]
+async fn documento_alterado_so_recalcula_as_fatias_que_mudaram() {
+    let c = Arc::new(Contador(Default::default(), Hash::default()));
+    let i = Indice::em_memoria(c.clone()).unwrap();
+    let secoes: Vec<String> = (0..6)
+        .map(|n| {
+            format!(
+                "# Seção {n}\n\n{}",
+                format!("Conteúdo da seção {n}. ").repeat(30)
+            )
+        })
+        .collect();
+    let v1 = secoes.join("\n\n");
+    let a = i.adicionar("c", "doc.md", "x", &v1).await.unwrap();
+    assert_eq!(a.calculados, a.pedacos);
+    assert!(a.pedacos >= 6);
+    let antes = c.0.load(std::sync::atomic::Ordering::SeqCst);
+    // Muda só a seção 3.
+    let mut s2 = secoes.clone();
+    s2[3] = "# Seção 3\n\nTexto completamente novo sobre jabuticabas.".into();
+    let b = i
+        .adicionar("c", "doc.md", "x", &s2.join("\n\n"))
+        .await
+        .unwrap();
+    assert!(b.novo);
+    assert_eq!(b.calculados, 1, "{b:?}");
     assert_eq!(
-        i.buscar("c", "carro", 5).await.unwrap()[0].documento,
-        "a.md"
+        c.0.load(std::sync::atomic::Ordering::SeqCst) - antes,
+        1,
+        "só a fatia alterada passa pelo modelo"
     );
-    assert_eq!(i.reindexar("c").await.unwrap(), 1);
-    i.adicionar("c", "b.md", "x", "bolo").await.unwrap();
+    let r = i.buscar("c", "jabuticabas", 3).await.unwrap();
+    assert_eq!(r[0].secao, "Seção 3");
+    assert_eq!(r[0].por_palavras, Some(1));
+    // Texto igual: nada é recalculado.
+    let d = i
+        .adicionar("c", "doc.md", "x", &s2.join("\n\n"))
+        .await
+        .unwrap();
+    assert!(!d.novo);
+    assert_eq!(d.calculados, 0);
+    // Remover tira das buscas por palavra e por vetor.
+    assert!(i.remover("c", "doc.md").unwrap());
+    assert!(i.buscar("c", "jabuticabas", 3).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn pdf_guarda_a_pagina_para_a_citacao() {
+    let i = Indice::em_memoria(Arc::new(Hash::default())).unwrap();
+    let texto = "Capa do manual.\x0cIntrodução geral.\x0cA garantia cobre defeitos de fabricação por doze meses.";
+    i.adicionar("c", "manual.pdf", "upload", texto)
+        .await
+        .unwrap();
+    let r = i.buscar("c", "garantia de fabricação", 1).await.unwrap();
+    assert_eq!(r[0].pagina, Some(3), "{r:#?}");
+    let j = serde_json::to_value(&r[0]).unwrap();
+    assert_eq!(j["pagina"], 3);
+}
+
+#[tokio::test]
+async fn indice_da_versao_anterior_e_migrado() {
+    let d = tempfile::tempdir().unwrap();
+    let caminho = d.path().join("velho.db");
+    {
+        // O esquema do F10 (sem FTS5, sem sqlite-vec, sem página).
+        let db = rusqlite::Connection::open(&caminho).unwrap();
+        db.execute_batch(
+            "CREATE TABLE colecoes (nome TEXT PRIMARY KEY, modelo TEXT NOT NULL, criada_em TEXT NOT NULL);
+             CREATE TABLE documentos (id INTEGER PRIMARY KEY, colecao TEXT NOT NULL, nome TEXT NOT NULL, origem TEXT NOT NULL,
+                sha TEXT NOT NULL, criado_em TEXT NOT NULL, UNIQUE(colecao, nome));
+             CREATE TABLE pedacos (id INTEGER PRIMARY KEY, documento INTEGER NOT NULL, colecao TEXT NOT NULL,
+                posicao INTEGER NOT NULL, secao TEXT NOT NULL, texto TEXT NOT NULL, vetor BLOB NOT NULL);",
+        )
+        .unwrap();
+        let h = Hash::default();
+        let v: Vec<u8> = h
+            .vetor("velho.md\nO cachorro late no quintal.")
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        db.execute("INSERT INTO colecoes VALUES ('c', 'hash-512', 'x')", [])
+            .unwrap();
+        db.execute(
+            "INSERT INTO documentos VALUES (1, 'c', 'velho.md', 'x', 'abc', 'x')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO pedacos VALUES (1, 1, 'c', 0, '', 'O cachorro late no quintal.', ?1)",
+            [v],
+        )
+        .unwrap();
+    }
+    let i = Indice::abrir(&caminho, Arc::new(Hash::default())).unwrap();
+    let r = i.buscar("c", "cachorro", 3).await.unwrap();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].por_palavras, Some(1));
+    assert_eq!(r[0].por_significado, Some(1));
+    // Abrir de novo não duplica nada.
+    drop(i);
+    let i = Indice::abrir(&caminho, Arc::new(Hash::default())).unwrap();
+    assert_eq!(i.buscar("c", "cachorro", 3).await.unwrap().len(), 1);
 }

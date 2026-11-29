@@ -304,6 +304,12 @@ pub enum EventoAgente {
         id_chamada: String,
         componente: serde_json::Value,
     },
+    /// Trechos de documento que uma ferramenta achou (`documentos.buscar`), para o chat
+    /// mostrar as fontes da resposta (F22.7): documento, seção, página e trecho.
+    Fontes {
+        id_chamada: String,
+        fontes: Vec<serde_json::Value>,
+    },
     Decidido {
         aprovado: bool,
     },

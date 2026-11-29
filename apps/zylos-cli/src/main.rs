@@ -106,12 +106,26 @@ enum Commands {
         #[command(subcommand)]
         action: avaliar::RastrosAcao,
     },
+    /// Modelos locais (embeddings da busca por significado)
+    Modelos {
+        #[command(subcommand)]
+        action: ModelosAcao,
+    },
     /// Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
     Logs {
         /// Para depois de N eventos (0 = até Ctrl+C)
         #[arg(long, default_value = "20")]
         tail: usize,
     },
+}
+
+#[derive(Subcommand)]
+enum ModelosAcao {
+    /// Baixa o multilingual-e5-small (~135 MB) para ~/.zylos/modelos (ou ZYLOS_MODELOS_DIR),
+    /// conferindo o SHA-256 de cada arquivo
+    Baixar,
+    /// Mostra se o modelo local está instalado e qual embedder o gateway vai usar
+    Estado,
 }
 
 #[derive(Subcommand)]
@@ -264,6 +278,47 @@ async fn main() -> Result<()> {
         }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
+        Commands::Modelos { action } => {
+            let amb = |k: &str| std::env::var(k).ok();
+            match action {
+                ModelosAcao::Baixar => {
+                    let p = zylos_rag::baixar_modelo_local(&amb)
+                        .await
+                        .map_err(anyhow::Error::msg)?;
+                    println!("Modelo pronto em {}", p.display());
+                    println!("O gateway passa a usá-lo na próxima vez que subir (coleções antigas são refeitas sozinhas).");
+                }
+                ModelosAcao::Estado => {
+                    let l = zylos_rag::embeddings_onnx::Local::novo(
+                        &zylos_rag::embeddings_onnx::pasta_modelos(&amb),
+                        false,
+                        None,
+                    );
+                    let emb = zylos_rag::do_ambiente(&amb);
+                    let v = serde_json::json!({
+                        "modelo_local": l.especificacao().nome,
+                        "pasta": l.pasta(),
+                        "instalado": l.presente(),
+                        "em_uso": emb.nome(),
+                    });
+                    if cli.format == "json" {
+                        println!("{v:#}");
+                    } else {
+                        println!(
+                            "Modelo local {}: {} ({})\nEmbeddings em uso: {}",
+                            l.especificacao().nome,
+                            if l.presente() {
+                                "instalado"
+                            } else {
+                                "não instalado — rode `zylos-cli modelos baixar`"
+                            },
+                            l.pasta().display(),
+                            emb.nome()
+                        );
+                    }
+                }
+            }
+        }
         Commands::Custo { desde, bot } => {
             avaliar::custo(&cli.gateway_url, cli.format == "json", &desde, bot).await?
         }

@@ -51,6 +51,8 @@ pub struct AoVivo {
     pub subagentes: Vec<(String, String)>,
     /// Tabelas e gráficos que o agente mandou desenhar (`zylos.interface`).
     pub componentes: Vec<Value>,
+    /// Trechos de documento que a resposta usou (`zylos.fontes`, F22.7), sem repetição.
+    pub fontes: Vec<Value>,
     /// Quantos eventos já chegaram (para não aplicar duas vezes depois de reconectar).
     pub vistos: usize,
 }
@@ -165,6 +167,18 @@ impl AoVivo {
                             self.componentes.push(v["componente"].clone());
                         }
                     }
+                    "zylos.fontes" => {
+                        for f in v["fontes"].as_array().into_iter().flatten() {
+                            let mesma = |g: &Value| {
+                                ["documento", "secao", "pagina", "trecho"]
+                                    .iter()
+                                    .all(|k| g[*k] == f[*k])
+                            };
+                            if f.is_object() && !self.fontes.iter().any(mesma) {
+                                self.fontes.push(f.clone());
+                            }
+                        }
+                    }
                     "zylos.delegou" => self.subagentes.push((s(v, "perfil"), s(v, "execucaoId"))),
                     "zylos.decidido" => {
                         self.aprovacao = None;
@@ -194,7 +208,7 @@ impl AoVivo {
 
     /// O texto final para guardar na conversa.
     pub fn texto_final(&self) -> String {
-        match &self.fim {
+        let t = match &self.fim {
             Some(Fim::Resposta(Some(r))) if !r.trim().is_empty() => r.clone(),
             Some(Fim::Erro { mensagem, codigo }) => {
                 if codigo == "cancelada" {
@@ -204,7 +218,18 @@ impl AoVivo {
                 }
             }
             _ => self.texto.clone(),
+        };
+        if self.fontes.is_empty() || matches!(self.fim, Some(Fim::Erro { .. })) {
+            return t;
         }
+        // As fontes ficam na conversa guardada, depois que o painel ao vivo some.
+        let lista: Vec<String> = self
+            .fontes
+            .iter()
+            .enumerate()
+            .map(|(i, f)| format!("[{}] {}", i + 1, super::documentos_panel::citacao(f)))
+            .collect();
+        format!("{t}\n\nFontes:\n{}", lista.join("\n"))
     }
 }
 
@@ -413,6 +438,31 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 .collect_view();
             view! { <ul class="agent-subagents" aria-label="Subagentes">{l}</ul> }
         });
+        let fontes = (!e.fontes.is_empty()).then(|| {
+            let itens = e
+                .fontes
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    let onde = super::documentos_panel::citacao(f);
+                    let trecho = f["trecho"].as_str().unwrap_or_default().to_string();
+                    view! {
+                        <li>
+                            <details class="source-item">
+                                <summary>{format!("[{}] ", i + 1)}<i class="ph ph-file-text" aria-hidden="true"></i> " " {onde}</summary>
+                                <blockquote class="source-excerpt">{trecho}</blockquote>
+                            </details>
+                        </li>
+                    }
+                })
+                .collect_view();
+            view! {
+                <div class="agent-sources" aria-label="Fontes da resposta">
+                    <p><strong>"Fontes"</strong></p>
+                    <ol>{itens}</ol>
+                </div>
+            }
+        });
         let custo = e
             .custo_usd
             .map(|c| format!(" · US$ {c:.4}"))
@@ -427,6 +477,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                     })}
                 </div>
                 {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}
+                {fontes}
                 {plano}
                 {subagentes}
                 {cartoes}
@@ -515,5 +566,27 @@ mod tests {
         );
         assert_eq!(e.texto_final(), "A execução falhou: chegou ao limite");
         assert_eq!(bonito("{\"a\":1}"), "{\n  \"a\": 1\n}");
+    }
+
+    #[test]
+    fn fontes_aparecem_sem_repetir_e_ficam_na_resposta() {
+        let mut e = AoVivo::novo("x");
+        let f = json!({"documento": "manual.pdf", "secao": "Garantia", "pagina": 3, "trecho": "Dois anos."});
+        for _ in 0..2 {
+            e.aplicar(None, &json!({"type": "CUSTOM", "name": "zylos.fontes", "value": {"toolCallId": "c1", "fontes": [f.clone()]}}));
+        }
+        e.aplicar(None, &json!({"type": "RUN_FINISHED", "result": {"resposta": "A garantia é de dois anos [1]."}}));
+        assert_eq!(e.fontes.len(), 1);
+        assert_eq!(
+            e.texto_final(),
+            "A garantia é de dois anos [1].\n\nFontes:\n[1] manual.pdf › Garantia · p. 3"
+        );
+        // Falha não ganha lista de fontes.
+        let mut e2 = e.clone();
+        e2.fim = Some(Fim::Erro {
+            codigo: "x".into(),
+            mensagem: "caiu".into(),
+        });
+        assert_eq!(e2.texto_final(), "A execução falhou: caiu");
     }
 }
