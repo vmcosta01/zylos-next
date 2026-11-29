@@ -15425,6 +15425,7 @@ name = "zylos-e2e"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum 0.7.9",
  "chrono",
  "futures",
  "reqwest 0.12.28",
@@ -15432,6 +15433,10 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "zylos-ferramentas",
+ "zylos-gateway",
+ "zylos-pensar",
+ "zylos-rag",
 ]
 
 [[package]]

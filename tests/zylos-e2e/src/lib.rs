@@ -94,6 +94,11 @@ mod sentinel_health;
 #[cfg(test)]
 mod full_pipeline;
 
+/// F12 — Jornadas pela API HTTP: ferramenta, aprovação ao vivo, recusa, cancelamento,
+/// reserva, rastreio + documentos, gráfico, delegação, avaliação, fluxo e canal
+#[cfg(test)]
+mod jornadas;
+
 // ---------------------------------------------------------------------------
 // E.4 — Benchmark Final
 // ---------------------------------------------------------------------------
