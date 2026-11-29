@@ -2113,3 +2113,10 @@ body {
 .agent-plan, .agent-subagents { list-style: none; padding: .4rem .6rem; margin: .4rem 0; border-left: 3px solid var(--accent, #6b8afd); }
 .agent-plan .plan-feito { opacity: .6; text-decoration: line-through; }
 .agent-plan .plan-fazendo { font-weight: 600; }
+
+/* Rastreamentos (F7) */
+.input.input-sm { max-width: 6rem; }
+.link-like { background: none; border: 0; color: inherit; text-align: left; cursor: pointer; width: 100%; padding: 0; }
+.link-like:hover strong { text-decoration: underline; }
+.crawl-page { margin-top: 1rem; border-top: 1px solid var(--border, #333); padding-top: 0.75rem; }
+.crawl-page pre { max-height: 28rem; overflow: auto; white-space: pre-wrap; }

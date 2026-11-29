@@ -13,6 +13,7 @@ pub mod caixa_aprovacoes;
 pub mod channels_api;
 pub mod computer_view_api;
 pub mod config;
+pub mod crawl_api;
 pub mod crdt_sync;
 pub mod evidence_api;
 pub mod execucoes_api;
@@ -239,6 +240,11 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     );
     // F1: o agente com ferramentas (POST /bots/:nome/executar, /execucoes).
     let mut registro = zylos_ferramentas::Registro::padrao_do_ambiente(&bots_api::ambiente);
+    if let Err(e) = registro.registrar(zylos_rastreador::Rastrear::novo(
+        zylos_ferramentas::web::OpcoesWeb::do_ambiente(&bots_api::ambiente),
+    )) {
+        tracing::warn!(erro = %e, "web.rastrear recusada");
+    }
     for f in ferramentas_integracoes::do_ambiente(&bots_api::ambiente) {
         if let Err(e) = registro.registrar_arc(f) {
             tracing::warn!(erro = %e, "ferramenta de integração recusada");
@@ -280,6 +286,13 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // F6: o orquestrador de DAG roda nós `agente` e `ferramenta` no mesmo motor.
     let orchestrate = orchestrate.layer(axum::Extension(estado_execucoes.clone()));
     let hermes = hermes.layer(axum::Extension(estado_execucoes.clone()));
+    // F7: rastreamentos que pararam no meio continuam.
+    if tokio::runtime::Handle::try_current().is_ok() {
+        let n = crawl_api::retomar(&estado_execucoes);
+        if n > 0 {
+            tracing::info!(rastreamentos = n, "rastreamentos retomados");
+        }
+    }
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles

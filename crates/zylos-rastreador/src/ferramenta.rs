@@ -1,0 +1,181 @@
+//! `web.rastrear`: o agente rastreia um site e recebe os textos no espaço de trabalho.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use zylos_ferramentas::web::OpcoesWeb;
+use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+
+use crate::rastrear::{Pedido, Rastreador};
+
+/// Limites da ferramenta (o serviço por API aceita rastreamentos maiores).
+pub const MAX_PAGINAS_FERRAMENTA: usize = 50;
+const MAX_RESPOSTA: usize = 12_000;
+
+pub struct Rastrear {
+    perfil: Perfil,
+    op: OpcoesWeb,
+}
+
+impl Rastrear {
+    pub fn novo(op: OpcoesWeb) -> Self {
+        Rastrear {
+            perfil: Perfil::novo(
+                "web.rastrear",
+                "Rastreia um site a partir de uma URL, seguindo os links do mesmo domínio, e \
+                 grava cada página em Markdown no espaço de trabalho (pasta rastreio/). Com \
+                 'consulta', prioriza as páginas sobre o assunto e devolve só os trechos \
+                 relevantes. Use para ler documentação ou um site inteiro; para uma página só, \
+                 use web.ler.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "url": {"type": "string", "format": "uri"},
+                        "consulta": {"type": "string"},
+                        "modo": {"type": "string", "enum": ["bfs", "dfs", "melhor"]},
+                        "profundidade": {"type": "integer", "minimum": 0, "maximum": 3},
+                        "max_paginas": {"type": "integer", "minimum": 1, "maximum": MAX_PAGINAS_FERRAMENTA},
+                        "incluir": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+                        "excluir": {"type": "array", "items": {"type": "string"}, "maxItems": 20}
+                    },
+                    "required": ["url"],
+                    "additionalProperties": false
+                }),
+                Efeito::EscritaLocal,
+            )
+            .com_tempo_limite(Duration::from_secs(600)),
+            op,
+        }
+    }
+}
+
+/// Nome de arquivo `NNN-caminho.md` de uma página.
+pub fn nome_arquivo(n: usize, url: &str) -> String {
+    let caminho = url::Url::parse(url)
+        .map(|u| u.path().trim_matches('/').to_string())
+        .unwrap_or_default();
+    let slug: String = caminho
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect::<String>()
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .chars()
+        .take(60)
+        .collect();
+    let slug = if slug.is_empty() {
+        "inicio".into()
+    } else {
+        slug
+    };
+    format!("{n:03}-{slug}.md")
+}
+
+#[async_trait]
+impl Ferramenta for Rastrear {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let raiz = zylos_ferramentas::arquivos::raiz(ctx)?;
+        let mut pedido = Pedido::novo(a["url"].as_str().unwrap_or_default());
+        pedido.consulta = a["consulta"].as_str().map(str::to_string);
+        pedido.modo = match a["modo"].as_str() {
+            Some("dfs") => crate::Modo::Dfs,
+            Some("melhor") => crate::Modo::Melhor,
+            Some("bfs") => crate::Modo::Bfs,
+            _ if pedido.consulta.is_some() => crate::Modo::Melhor,
+            _ => crate::Modo::Bfs,
+        };
+        pedido.profundidade = a["profundidade"].as_u64().unwrap_or(2).min(3) as u32;
+        pedido.max_paginas =
+            (a["max_paginas"].as_u64().unwrap_or(20) as usize).clamp(1, MAX_PAGINAS_FERRAMENTA);
+        let lista = |k: &str| -> Vec<String> {
+            a[k].as_array()
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        pedido.incluir = lista("incluir");
+        pedido.excluir = lista("excluir");
+        let r = Rastreador::novo(raiz.join(".zylos").join("rastreios"), self.op.clone());
+        let e = r
+            .criar(pedido)
+            .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+        let e = r
+            .rodar(&e.id, ctx.cancelar.clone(), None)
+            .await
+            .map_err(ErroFerramenta::falhou)?;
+        let paginas = r.paginas(&e.id, 1, MAX_PAGINAS_FERRAMENTA);
+        if paginas.is_empty() {
+            let motivo = e
+                .erros
+                .first()
+                .map(|x| format!("{}: {}", x.url, x.erro))
+                .unwrap_or_else(|| "nenhuma página lida".into());
+            return Err(ErroFerramenta::falhou(motivo));
+        }
+        let host = url::Url::parse(&e.pedido.url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_else(|| "site".into());
+        let pasta_rel = format!("rastreio/{host}");
+        let pasta = raiz.join(&pasta_rel);
+        std::fs::create_dir_all(&pasta).map_err(|x| ErroFerramenta::falhou(x.to_string()))?;
+        let mut indice = format!("# Rastreio de {}\n\n", e.pedido.url);
+        let mut resposta = format!(
+            "{} página(s) de {} gravadas em {pasta_rel}/ ({}).\n\n",
+            paginas.len(),
+            e.pedido.url,
+            e.motivo.clone().unwrap_or_default()
+        );
+        let mut arquivos = Vec::new();
+        for p in &paginas {
+            let nome = nome_arquivo(p.n, &p.url);
+            let conteudo = format!(
+                "# {}\n\nFonte: {}\n\n{}\n",
+                p.documento.titulo, p.url, p.documento.markdown
+            );
+            std::fs::write(pasta.join(&nome), conteudo)
+                .map_err(|x| ErroFerramenta::falhou(x.to_string()))?;
+            indice.push_str(&format!("- [{}]({nome}) {}\n", p.documento.titulo, p.url));
+            arquivos.push(format!("{pasta_rel}/{nome}"));
+            let linha = match &p.ajustado {
+                Some(t) if !t.is_empty() => {
+                    format!("## {} ({})\n{}\n\n", p.documento.titulo, p.url, t)
+                }
+                Some(_) => String::new(),
+                None => format!(
+                    "- {} ({}) → {pasta_rel}/{nome}\n",
+                    p.documento.titulo, p.url
+                ),
+            };
+            if resposta.len() + linha.len() <= MAX_RESPOSTA {
+                resposta.push_str(&linha);
+            }
+        }
+        std::fs::write(pasta.join("INDICE.md"), indice)
+            .map_err(|x| ErroFerramenta::falhou(x.to_string()))?;
+        if !e.erros.is_empty() {
+            resposta.push_str(&format!("\n{} página(s) com erro.\n", e.erros.len()));
+        }
+        Ok(Saida::texto(resposta).com_dados(json!({
+            "paginas": paginas.len(),
+            "arquivos": arquivos,
+            "erros": e.erros.len(),
+        })))
+    }
+}

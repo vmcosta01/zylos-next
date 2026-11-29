@@ -40,6 +40,7 @@ fn pt_br_bundle() -> Bundle {
     m.insert("tab.evidence_ledger", "Livro de Evidências");
     m.insert("tab.execucoes", "Execuções");
     m.insert("tab.avaliacoes", "Avaliações");
+    m.insert("tab.rastreios", "Rastreamentos");
     m.insert("tab.hitl_approval", "Aprovações HITL");
     m.insert("tab.logs", "Logs");
     m.insert("tab.soar", "SOAR");
@@ -96,6 +97,7 @@ fn en_us_bundle() -> Bundle {
     m.insert("tab.evidence_ledger", "Evidence Ledger");
     m.insert("tab.execucoes", "Agent runs");
     m.insert("tab.avaliacoes", "Evaluations");
+    m.insert("tab.rastreios", "Crawls");
     m.insert("tab.hitl_approval", "HITL Approvals");
     m.insert("tab.logs", "Logs");
     m.insert("tab.soar", "SOAR");

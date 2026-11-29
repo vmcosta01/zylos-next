@@ -130,6 +130,22 @@ impl Sessoes {
         Ok(u)
     }
 
+    /// Abre `url` numa aba própria do rastreador e devolve o HTML já desenhado pelo
+    /// JavaScript (para o crawler, quando a página precisa de JS).
+    pub async fn html_renderizado(&self, url: &str) -> Result<String, ErroFerramenta> {
+        let u = self.checar_url(url).await?;
+        let aba = self.aba("rastreador").await?;
+        aba.navegar(u.as_str()).await.map_err(falha)?;
+        let final_ = aba.url().await.map_err(falha)?;
+        if final_.starts_with("http") {
+            if let Err(e) = self.checar_url(&final_).await {
+                let _ = aba.navegar("about:blank").await;
+                return Err(e);
+            }
+        }
+        aba.html().await.map_err(falha)
+    }
+
     /// Título e Markdown da página atual, conferindo a URL final.
     async fn ler(&self, aba: &Aba) -> Result<Saida, ErroFerramenta> {
         let url = aba.url().await.map_err(falha)?;

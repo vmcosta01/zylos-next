@@ -11,6 +11,7 @@ use wasm_bindgen_futures::spawn_local;
 use crate::benchmarks::BenchmarkPanel;
 use crate::components::avaliacoes_panel::PainelAvaliacoes;
 use crate::components::linha_do_tempo::PainelExecucoes;
+use crate::components::rastreios_panel::PainelRastreios;
 use crate::components::{
     provide_chat, provide_theme, provide_toast_store, ActivityPanel, AgentsPanel, ChatPanel,
     CollapsibleSidebar, CommandPalette, ExtraHost, GatewayStatus, HitlApprovalPanel, InboxPanel,
@@ -323,6 +324,12 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Avaliacoes => view! {
             <div class="tab-panel tab-panel-avaliacoes">
                 <PainelAvaliacoes />
+            </div>
+        }
+        .into_any(),
+        Tab::Rastreios => view! {
+            <div class="tab-panel tab-panel-rastreios">
+                <PainelRastreios />
             </div>
         }
         .into_any(),

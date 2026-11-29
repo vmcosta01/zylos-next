@@ -14,6 +14,7 @@ pub mod hitl_approval_panel;
 pub mod inbox_panel;
 pub mod inline_computer;
 pub mod linha_do_tempo;
+pub mod rastreios_panel;
 pub mod spaces_rail;
 pub use agents_panel::AgentsPanel;
 pub mod lazy_roster;

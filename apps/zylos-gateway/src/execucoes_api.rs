@@ -127,16 +127,28 @@ pub struct ExecucoesState {
     pub otlp: Option<Arc<zylos_agente::rastro::ExportadorOtlp>>,
     /// Datasets e experimentos (`ZYLOS_AVALIACOES_DIR`, senão `~/.zylos/avaliacoes`).
     pub avaliacoes: std::path::PathBuf,
+    /// Rastreamentos de sites (F7).
+    pub rastreios: Arc<crate::crawl_api::Rastreios>,
 }
 
 impl ExecucoesState {
     pub fn novo(cfg: Config, precos: crate::precos::Precos, ferramentas: Registro) -> Self {
+        let cfg = Arc::new(cfg);
+        let cliente = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        let rastreios = Arc::new(crate::crawl_api::Rastreios::novo(
+            crate::crawl_api::rastreador(
+                crate::crawl_api::pasta_do_ambiente(),
+                cfg.clone(),
+                cliente.clone(),
+            ),
+        ));
         ExecucoesState {
-            cfg: Arc::new(cfg),
-            cliente: reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .unwrap_or_else(|_| reqwest::Client::new()),
+            rastreios,
+            cfg,
+            cliente,
             precos: Arc::new(precos),
             ferramentas: Arc::new(std::sync::RwLock::new(ferramentas)),
             mcp: Default::default(),
@@ -202,6 +214,15 @@ impl ExecucoesState {
     /// Exporta o rastro de cada execução para este coletor OTLP.
     pub fn com_otlp(mut self, x: zylos_agente::rastro::ExportadorOtlp) -> Self {
         self.otlp = Some(Arc::new(x));
+        self
+    }
+
+    /// Outra pasta de rastreamentos (testes); a rede local fica liberada só se `privados`.
+    pub fn com_rastreios(mut self, raiz: impl Into<std::path::PathBuf>, privados: bool) -> Self {
+        let mut r =
+            crate::crawl_api::rastreador(raiz.into(), self.cfg.clone(), self.cliente.clone());
+        r.op.permitir_privados = privados;
+        self.rastreios = Arc::new(crate::crawl_api::Rastreios::novo(r));
         self
     }
 
@@ -461,6 +482,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::agui_api::rotas())
         .merge(crate::rastro_api::rotas())
         .merge(crate::avaliacao_api::rotas())
+        .merge(crate::crawl_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/execucoes/:id", get(get_execucao))

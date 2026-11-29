@@ -97,6 +97,9 @@ pub struct Pagina {
     pub status: u16,
     pub tipo: String,
     pub corpo: Vec<u8>,
+    /// `ETag` e `Last-Modified` da resposta, para a próxima busca condicional.
+    pub etag: Option<String>,
+    pub modificado: Option<String>,
 }
 
 fn falhou(m: impl Into<String>) -> ErroFerramenta {
@@ -130,6 +133,18 @@ pub(crate) async fn resolver_seguro(
 
 /// GET com proteção contra SSRF, limite de tamanho e redirecionamentos verificados um a um.
 pub async fn baixar(url: &str, op: &OpcoesWeb, max_bytes: usize) -> Result<Pagina, ErroFerramenta> {
+    baixar_condicional(url, op, max_bytes, None, None).await
+}
+
+/// Como [`baixar`], mas com `If-None-Match` / `If-Modified-Since`: se nada mudou, volta
+/// status 304 e corpo vazio.
+pub async fn baixar_condicional(
+    url: &str,
+    op: &OpcoesWeb,
+    max_bytes: usize,
+    etag: Option<&str>,
+    modificado: Option<&str>,
+) -> Result<Pagina, ErroFerramenta> {
     let mut atual = Url::parse(url)
         .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("URL inválida: {e}")))?;
     for _ in 0..=op.max_redirecionamentos {
@@ -153,17 +168,22 @@ pub async fn baixar(url: &str, op: &OpcoesWeb, max_bytes: usize) -> Result<Pagin
             .user_agent(&op.agente_usuario)
             .build()
             .map_err(|e| falhou(e.to_string()))?;
-        let mut r = cliente
-            .get(atual.clone())
-            .header(
-                "Accept",
-                "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
-            )
+        let mut pedido = cliente.get(atual.clone()).header(
+            "Accept",
+            "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+        );
+        if let Some(e) = etag {
+            pedido = pedido.header(reqwest::header::IF_NONE_MATCH, e);
+        }
+        if let Some(m) = modificado {
+            pedido = pedido.header(reqwest::header::IF_MODIFIED_SINCE, m);
+        }
+        let mut r = pedido
             .send()
             .await
             .map_err(|e| ErroFerramenta::passageiro(format!("falha ao baixar {atual}: {e}")))?;
         let status = r.status();
-        if status.is_redirection() {
+        if status.is_redirection() && status != reqwest::StatusCode::NOT_MODIFIED {
             let destino = r
                 .headers()
                 .get(reqwest::header::LOCATION)
@@ -179,6 +199,14 @@ pub async fn baixar(url: &str, op: &OpcoesWeb, max_bytes: usize) -> Result<Pagin
                 "a página passa do limite de {max_bytes} bytes"
             )));
         }
+        let cabecalho = |n: reqwest::header::HeaderName| {
+            r.headers()
+                .get(n)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+        };
+        let etag = cabecalho(reqwest::header::ETAG);
+        let modificado = cabecalho(reqwest::header::LAST_MODIFIED);
         let tipo = r
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -203,6 +231,8 @@ pub async fn baixar(url: &str, op: &OpcoesWeb, max_bytes: usize) -> Result<Pagin
             status: status.as_u16(),
             tipo,
             corpo,
+            etag,
+            modificado,
         });
     }
     Err(falhou(format!(
@@ -211,7 +241,7 @@ pub async fn baixar(url: &str, op: &OpcoesWeb, max_bytes: usize) -> Result<Pagin
     )))
 }
 
-async fn robots_permite(url: &Url, op: &OpcoesWeb) -> bool {
+pub async fn robots_permite(url: &Url, op: &OpcoesWeb) -> bool {
     let Ok(robots) = url.join("/robots.txt") else {
         return true;
     };
