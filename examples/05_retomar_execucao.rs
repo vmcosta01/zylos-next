@@ -6,11 +6,11 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use zylos_agente::duravel::Banco;
 use zylos_agente::{Agente, Decisao, EstadoExecucao, PedidoExecucao};
-use zylos_exemplos::{cerebro, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
+use zylos_exemplos::{agente, limites, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
 use zylos_ferramentas::Registro;
 use zylos_pensar::bots::SecaoAprovacao;
 
-fn agente() -> Agente {
+fn montar() -> Agente {
     let roteiro = CerebroRoteiro::novo(|msgs| match ultimo_resultado(msgs) {
         None => Volta::Ferramenta {
             nome: "matematica.calcular".into(),
@@ -18,7 +18,7 @@ fn agente() -> Agente {
         },
         Some(r) => Volta::Texto(format!("São {r}.")),
     });
-    Agente::novo(cerebro(roteiro), Registro::com_embutidas())
+    agente(roteiro, Registro::com_embutidas())
 }
 
 #[tokio::main]
@@ -29,14 +29,14 @@ async fn main() {
     // Primeiro "processo": roda até parar esperando aprovação e grava.
     let id = {
         let banco = Banco::abrir(&caminho).unwrap();
-        let e = agente()
+        let e = montar()
             .executar(
                 PedidoExecucao {
                     bot: "duravel".into(),
                     sistema: "Faça contas.".into(),
                     tarefa: "Quanto é 2 elevado a 10?".into(),
                     historico: vec![],
-                    limites: Default::default(),
+                    limites: limites(),
                     aprovacao: SecaoAprovacao {
                         sempre: vec!["matematica.calcular".into()],
                         nunca: vec![],
@@ -66,7 +66,7 @@ async fn main() {
         .find(|e| e.id == id)
         .expect("a execução está no banco");
     println!("recarregada {} em {:?}", e.id, e.estado);
-    agente()
+    montar()
         .retomar(
             &mut e,
             Decisao {

@@ -5,8 +5,8 @@
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
-use zylos_agente::{Agente, EstadoExecucao, PedidoExecucao};
-use zylos_exemplos::{cerebro, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
+use zylos_agente::{EstadoExecucao, PedidoExecucao};
+use zylos_exemplos::{agente, limites, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Registro, Saida};
 
 /// Consulta o estoque de um produto (aqui, uma tabela fixa).
@@ -63,7 +63,7 @@ async fn main() {
         },
         Some(r) => Volta::Texto(format!("Temos {r}.")),
     });
-    let agente = Agente::novo(cerebro(roteiro), registro);
+    let agente = agente(roteiro, registro);
     let e = agente
         .executar(
             PedidoExecucao {
@@ -71,7 +71,7 @@ async fn main() {
                 sistema: "Você atende a loja.".into(),
                 tarefa: "Quantos cadernos temos?".into(),
                 historico: vec![],
-                limites: Default::default(),
+                limites: limites(),
                 aprovacao: Default::default(),
                 conversa_id: None,
             },

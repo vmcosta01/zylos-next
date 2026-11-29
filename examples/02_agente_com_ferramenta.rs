@@ -4,8 +4,8 @@
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use zylos_agente::{Agente, EstadoExecucao, PedidoExecucao, TipoPasso};
-use zylos_exemplos::{cerebro, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
+use zylos_agente::{EstadoExecucao, PedidoExecucao, TipoPasso};
+use zylos_exemplos::{agente, limites, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
 use zylos_ferramentas::Registro;
 
 #[tokio::main]
@@ -18,7 +18,7 @@ async fn main() {
         Some(r) => Volta::Texto(format!("Dá {r}.")),
     });
     // As embutidas não tocam disco nem rede: relógio, matemática, texto, JSON...
-    let agente = Agente::novo(cerebro(roteiro), Registro::com_embutidas());
+    let agente = agente(roteiro, Registro::com_embutidas());
 
     let e = agente
         .executar(
@@ -27,7 +27,7 @@ async fn main() {
                 sistema: "Use as ferramentas para contas.".into(),
                 tarefa: "Quanto é 17 * 23?".into(),
                 historico: vec![],
-                limites: Default::default(),
+                limites: limites(),
                 aprovacao: Default::default(),
                 conversa_id: None,
             },

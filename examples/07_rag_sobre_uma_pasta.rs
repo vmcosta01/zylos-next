@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use zylos_agente::{Agente, EstadoExecucao, PedidoExecucao};
-use zylos_exemplos::{cerebro, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
+use zylos_agente::{EstadoExecucao, PedidoExecucao};
+use zylos_exemplos::{agente, limites, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
 use zylos_ferramentas::Registro;
 
 #[tokio::main]
@@ -64,7 +64,7 @@ async fn main() {
         },
         Some(r) => Volta::Texto(format!("Segundo os documentos: {r}")),
     });
-    let agente = Agente::novo(cerebro(roteiro), registro);
+    let agente = agente(roteiro, registro);
     let e = agente
         .executar(
             PedidoExecucao {
@@ -72,7 +72,7 @@ async fn main() {
                 sistema: "Responda só com o que está nos documentos.".into(),
                 tarefa: "Quanto tempo de garantia tem o aparelho?".into(),
                 historico: vec![],
-                limites: Default::default(),
+                limites: limites(),
                 aprovacao: Default::default(),
                 conversa_id: None,
             },

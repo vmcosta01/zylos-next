@@ -134,3 +134,57 @@ pub fn cerebro(roteiro: Arc<CerebroRoteiro>) -> Arc<dyn Cerebro> {
 pub fn modelo_real() -> bool {
     std::env::var("ZYLOS_BOT").is_ok_and(|n| !n.trim().is_empty())
 }
+
+/// Preço pessimista, em USD por milhão de tokens, para o teto de custo com modelo real.
+/// `ZYLOS_TESTE_PRECO_ENTRADA` e `ZYLOS_TESTE_PRECO_SAIDA` trocam os padrões (15 e 75):
+/// sem saber o preço do modelo, o teto vale como se ele fosse caro.
+struct PrecoPessimista {
+    entrada: f64,
+    saida: f64,
+}
+
+impl zylos_agente::Precificador for PrecoPessimista {
+    fn custo_usd(
+        &self,
+        _: &str,
+        _: &str,
+        uso: &zylos_pensar::conversa::UsoConversa,
+    ) -> Option<f64> {
+        Some((uso.entrada as f64 * self.entrada + uso.saida as f64 * self.saida) / 1_000_000.0)
+    }
+}
+
+fn numero(nome: &str, padrao: f64) -> f64 {
+    std::env::var(nome)
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(padrao)
+}
+
+/// O agente do exemplo: com o roteiro, ou com o modelo real e um preço pessimista para o teto.
+pub fn agente(
+    roteiro: Arc<CerebroRoteiro>,
+    registro: zylos_ferramentas::Registro,
+) -> zylos_agente::Agente {
+    let a = zylos_agente::Agente::novo(cerebro(roteiro), registro);
+    if modelo_real() {
+        a.com_precificador(Arc::new(PrecoPessimista {
+            entrada: numero("ZYLOS_TESTE_PRECO_ENTRADA", 15.0),
+            saida: numero("ZYLOS_TESTE_PRECO_SAIDA", 75.0),
+        }))
+    } else {
+        a
+    }
+}
+
+/// Limites do exemplo. Com modelo real: no máximo 8 voltas, 120 s e
+/// `ZYLOS_TETO_CUSTO_USD` (padrão 0,10) por execução.
+pub fn limites() -> zylos_agente::Limites {
+    let mut l = zylos_agente::Limites::default();
+    if modelo_real() {
+        l.max_passos = 8;
+        l.max_segundos = 120;
+        l.max_custo_usd = Some(numero("ZYLOS_TETO_CUSTO_USD", 0.10));
+    }
+    l
+}

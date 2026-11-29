@@ -4,8 +4,8 @@
 
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
-use zylos_agente::{Agente, Decisao, EstadoExecucao, PedidoExecucao};
-use zylos_exemplos::{cerebro, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
+use zylos_agente::{Decisao, EstadoExecucao, PedidoExecucao};
+use zylos_exemplos::{agente, limites, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
 use zylos_ferramentas::Registro;
 use zylos_pensar::bots::SecaoAprovacao;
 
@@ -18,7 +18,7 @@ async fn main() {
         },
         Some(r) => Volta::Texto(format!("O desconto é {r}.")),
     });
-    let agente = Agente::novo(cerebro(roteiro), Registro::com_embutidas());
+    let agente = agente(roteiro, Registro::com_embutidas());
 
     // `sempre`: estas ferramentas pedem aprovação mesmo sendo só leitura.
     let mut e = agente
@@ -28,7 +28,7 @@ async fn main() {
                 sistema: "Calcule descontos.".into(),
                 tarefa: "Qual é 15% de 1200?".into(),
                 historico: vec![],
-                limites: Default::default(),
+                limites: limites(),
                 aprovacao: SecaoAprovacao {
                     sempre: vec!["matematica.calcular".into()],
                     nunca: vec![],

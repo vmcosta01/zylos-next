@@ -195,16 +195,14 @@ jobs:
           fail_ci_if_error: false
 
   security-audit:
-    name: Security Audit
+    name: Licenças e vulnerabilidades (cargo deny)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install cargo-audit
-        uses: taiki-e/install-action@cargo-audit
-      - name: Run security audit (non-blocking)
-        run: cargo audit || echo "::warning::cargo audit found advisories — review manually"
+      - uses: taiki-e/install-action@cargo-deny
+      # Bloqueia. Exceções só em deny.toml, com motivo e tarefa no TRACKRECORD.
+      - run: cargo deny check licenses advisories bans sources
 
   msrv:
     name: MSRV Check (Rust 1.82)

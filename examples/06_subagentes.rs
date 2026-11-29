@@ -13,8 +13,8 @@ use serde_json::json;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use zylos_agente::subagentes::{Delegado, Delegador, PedidoDelegacao};
-use zylos_agente::{Agente, EstadoExecucao, PedidoExecucao};
-use zylos_exemplos::{cerebro, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
+use zylos_agente::{EstadoExecucao, PedidoExecucao};
+use zylos_exemplos::{agente, limites, modelo_real, ultimo_resultado, CerebroRoteiro, Volta};
 use zylos_ferramentas::Registro;
 
 /// Roda cada filha como um agente com a calculadora.
@@ -33,13 +33,13 @@ impl Delegador for DelegadorLocal {
             },
             Some(r) => Volta::Texto(format!("Um ano tem {r} horas.")),
         });
-        let filha = Agente::novo(cerebro(roteiro), Registro::com_embutidas());
+        let filha = agente(roteiro, Registro::com_embutidas());
         let pedido = PedidoExecucao {
             bot: p.perfil.unwrap_or(p.bot_pai),
             sistema: "Você é um subagente que faz contas.".into(),
             tarefa: p.tarefa,
             historico: vec![],
-            limites: Default::default(),
+            limites: limites(),
             aprovacao: Default::default(),
             conversa_id: None,
         };
@@ -74,7 +74,7 @@ async fn main() {
         },
         Some(r) => Volta::Texto(format!("Resumo do subagente: {r}")),
     });
-    let chefe = Agente::novo(cerebro(roteiro), Registro::com_embutidas())
+    let chefe = agente(roteiro, Registro::com_embutidas())
         .com_delegador(Arc::new(DelegadorLocal::default()), 0);
     let e = chefe
         .executar(
@@ -83,7 +83,7 @@ async fn main() {
                 sistema: "Delegue contas a um subagente.".into(),
                 tarefa: "Descubra quantas horas tem um ano.".into(),
                 historico: vec![],
-                limites: Default::default(),
+                limites: limites(),
                 aprovacao: Default::default(),
                 conversa_id: None,
             },

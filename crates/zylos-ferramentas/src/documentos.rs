@@ -35,10 +35,8 @@ impl Ferramenta for Importar {
     }
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let raiz = ctx
-            .pasta_trabalho
-            .clone()
-            .ok_or_else(|| ErroFerramenta::falhou("esta execução não tem pasta de trabalho"))?;
+        // Raiz canônica: no Windows a pasta temporária pode vir com nome curto (RUNNER~1).
+        let raiz = crate::arquivos::raiz(ctx)?;
         let caminho = a["caminho"].as_str().unwrap_or_default();
         let alvo = crate::arquivos::resolver(&raiz, caminho)?;
         let meta = std::fs::metadata(&alvo)

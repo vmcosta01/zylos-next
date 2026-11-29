@@ -4,14 +4,14 @@
 //! (com `ZYLOS_BOT=meu-bot` usa um modelo de verdade)
 
 use tokio_util::sync::CancellationToken;
-use zylos_agente::{Agente, EstadoExecucao, PedidoExecucao};
-use zylos_exemplos::{cerebro, modelo_real, CerebroRoteiro, Volta};
+use zylos_agente::{EstadoExecucao, PedidoExecucao};
+use zylos_exemplos::{agente, limites, modelo_real, CerebroRoteiro, Volta};
 use zylos_ferramentas::Registro;
 
 #[tokio::main]
 async fn main() {
     let roteiro = CerebroRoteiro::novo(|_| Volta::Texto("A capital do Brasil é Brasília.".into()));
-    let agente = Agente::novo(cerebro(roteiro), Registro::novo());
+    let agente = agente(roteiro, Registro::novo());
 
     let execucao = agente
         .executar(
@@ -20,7 +20,7 @@ async fn main() {
                 sistema: "Você responde em uma frase.".into(),
                 tarefa: "Qual é a capital do Brasil?".into(),
                 historico: vec![],
-                limites: Default::default(),
+                limites: limites(),
                 aprovacao: Default::default(),
                 conversa_id: None,
             },
