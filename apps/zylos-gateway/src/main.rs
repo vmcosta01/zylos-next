@@ -219,6 +219,9 @@ async fn main() -> anyhow::Result<()> {
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
+    // Sem Nagle: cada evento do SSE sai na hora (com Nagle, o segundo evento esperava o ACK
+    // atrasado do cliente, cerca de 40 ms por evento).
+    .tcp_nodelay(true)
     .with_graceful_shutdown(async move {
         shutdown_token.cancelled().await;
         info!("Graceful shutdown initiated, draining requests...");
