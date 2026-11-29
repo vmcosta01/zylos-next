@@ -10,7 +10,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- |
 | [`agente`](#agente) | 1 |
 | [`arquivos`](#arquivos) | 6 |
-| [`codigo`](#codigo) | 3 |
+| [`codigo`](#codigo) | 4 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 1 |
@@ -50,6 +50,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `codigo.executar` | escrita local | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho (/work): leia e grave arquivos ali. Usa Docker ou Podman quando existem; senão roda em WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. |
 | `codigo.executar_wasm` | escrita local | `argumentos`, `argv`, `funcao`, `modulo`*, `tempo_limite_s` | Roda um módulo WebAssembly (.wasm) do espaço de trabalho, isolado e sem rede. Sem `funcao`, roda como programa WASI (argv opcional; o espaço é /work). Com `funcao`, chama a função exportada com argumentos numéricos e devolve o retorno. |
+| `codigo.executar_wsl` | escrita externa | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
 | `codigo.mapa` | leitura | `caminho`, `consulta`, `max` | Mapa do código: funções, tipos e classes de cada arquivo, com a linha. Use antes de ler arquivos para achar onde mexer. 'consulta' filtra pelo nome do símbolo. |
 
 ## documentos

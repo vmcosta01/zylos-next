@@ -1,0 +1,98 @@
+name: Noturno (modelo real)
+
+# Roda os exemplos de examples/ contra um provedor de verdade, todo dia às 03:00 de Brasília.
+# Segredos opcionais: ZYLOS_TESTE_OPENAI_KEY, ZYLOS_TESTE_ANTHROPIC_KEY.
+# Variáveis do repositório: ZYLOS_TESTE_OPENAI_MODELO, ZYLOS_TESTE_ANTHROPIC_MODELO.
+# Sem segredo ou sem modelo, o job avisa e termina verde.
+# Teto: ZYLOS_TETO_CUSTO_USD por execução, com preço pessimista (15/75 USD por milhão de tokens).
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  CARGO_TERM_COLOR: always
+  ZYLOS_TETO_CUSTO_USD: "0.10"
+
+jobs:
+  ao-vivo:
+    name: Ao vivo (${{ matrix.provedor }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - provedor: openai-api
+            variavel_chave: OPENAI_API_KEY
+          - provedor: anthropic
+            variavel_chave: ANTHROPIC_API_KEY
+    env:
+      CHAVE: ${{ matrix.provedor == 'anthropic' && secrets.ZYLOS_TESTE_ANTHROPIC_KEY || secrets.ZYLOS_TESTE_OPENAI_KEY }}
+      MODELO: ${{ matrix.provedor == 'anthropic' && vars.ZYLOS_TESTE_ANTHROPIC_MODELO || vars.ZYLOS_TESTE_OPENAI_MODELO }}
+    steps:
+      - name: Tem chave e modelo?
+        id: pronto
+        run: |
+          if [ -z "$CHAVE" ] || [ -z "$MODELO" ]; then
+            echo "::warning::${{ matrix.provedor }}: sem segredo ou sem variável de modelo; teste ao vivo pulado."
+            echo "rodar=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "rodar=sim" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.pronto.outputs.rodar == 'sim'
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.pronto.outputs.rodar == 'sim'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.pronto.outputs.rodar == 'sim'
+      - name: Bot de teste
+        if: steps.pronto.outputs.rodar == 'sim'
+        run: |
+          mkdir -p "$HOME/.zylos/bots/noturno"
+          printf 'provedor = "%s"\nmodelo = "%s"\n' "${{ matrix.provedor }}" "$MODELO" > "$HOME/.zylos/bots/noturno/bot.toml"
+          echo "Você responde em português, curto, e usa as ferramentas quando elas existem." > "$HOME/.zylos/bots/noturno/ALMA.md"
+          echo "${{ matrix.variavel_chave }}=$CHAVE" >> "$GITHUB_ENV"
+      - name: Exemplos com o modelo real
+        if: steps.pronto.outputs.rodar == 'sim'
+        env:
+          ZYLOS_BOT: noturno
+        run: |
+          set -o pipefail
+          cargo build -q -p zylos-exemplos --examples
+          falhas=0
+          for e in $(sed -n 's/^name = "\(0[0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
+            echo "## $e" | tee -a noturno.log
+            if timeout 180 cargo run -q -p zylos-exemplos --example "$e" 2>&1 | tee -a noturno.log; then
+              echo "ok $e" >> resumo.txt
+            else
+              echo "FALHOU $e" >> resumo.txt
+              falhas=$((falhas + 1))
+            fi
+          done
+          cat resumo.txt
+          [ "$falhas" -eq 0 ]
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.pronto.outputs.rodar == 'sim'
+        with:
+          name: noturno-${{ matrix.provedor }}
+          path: |
+            noturno.log
+            resumo.txt
+      - name: Issue "Saúde noturna"
+        if: always() && steps.pronto.outputs.rodar == 'sim'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          corpo="$(printf '%s · %s · %s\n\n' "$(date -u +%F)" "${{ matrix.provedor }}/$MODELO" "${{ job.status }}"; cat resumo.txt 2>/dev/null; printf '\n%s\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
+          n="$(gh issue list --state open --search 'in:title "Saúde noturna"' --json number --jq '.[0].number')"
+          if [ -z "$n" ]; then
+            gh issue create --title "Saúde noturna" --body "Resultado diário dos testes com modelo real (workflow noturno)."
+            n="$(gh issue list --state open --search 'in:title "Saúde noturna"' --json number --jq '.[0].number')"
+          fi
+          gh issue comment "$n" --body "$corpo"

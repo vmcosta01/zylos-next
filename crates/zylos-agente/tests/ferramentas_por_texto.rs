@@ -169,3 +169,57 @@ async fn bot_toml_forca_modo_texto_sem_sondar() {
         "sem sondagem"
     );
 }
+
+/// Provedor com tool calling que, na sondagem, chama outra ferramenta em vez da `eco`.
+async fn nativo_desobediente(Json(corpo): Json<Value>) -> (StatusCode, Json<Value>) {
+    if corpo.get("tools").is_none() {
+        return texto("veio sem ferramentas");
+    }
+    let tem_resultado = corpo["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["role"] == "tool");
+    if tem_resultado {
+        return texto("pronto");
+    }
+    (
+        StatusCode::OK,
+        Json(json!({
+            "choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{
+                "id": "c1", "type": "function",
+                "function": {"name": "matematica.calcular", "arguments": "{\"expressao\":\"1+1\"}"}
+            }]}, "finish_reason": "tool_calls"}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5}
+        })),
+    )
+}
+
+#[tokio::test]
+async fn sondagem_aceita_chamada_nativa_de_outra_ferramenta() {
+    // Achado pelos testes de caos (F13.8 + F28A): só aceitar a `eco` mandava para o modo
+    // texto um provedor que chama ferramentas nativamente.
+    let app = Router::new().route("/v1/chat/completions", post(nativo_desobediente));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://{}/v1", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let c = Arc::new(CerebroProvedor::novo(reqwest::Client::new(), &bot(&end)));
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a
+        .executar(
+            PedidoExecucao {
+                bot: "calc".into(),
+                sistema: "Você calcula.".into(),
+                tarefa: "1+1?".into(),
+                historico: vec![],
+                limites: Limites::default(),
+                aprovacao: SecaoAprovacao::default(),
+                conversa_id: None,
+            },
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("pronto"));
+    assert_eq!(c.modo_ferramentas(), "nativo");
+}

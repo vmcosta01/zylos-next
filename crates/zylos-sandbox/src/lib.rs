@@ -17,6 +17,7 @@ pub mod executor_wasm;
 pub mod executor_wsl;
 pub mod screen_share;
 pub mod secure_input;
+pub mod testes;
 pub mod wasm_sandbox;
 
 pub use wasm_sandbox::{
