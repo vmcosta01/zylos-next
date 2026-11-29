@@ -1,0 +1,460 @@
+//! Navegador real como ferramentas: `navegador.abrir`, `.ler`, `.clicar`, `.digitar`,
+//! `.tecla`, `.captura` e `.fechar`.
+//!
+//! Um Chrome (ou Edge, ou Chromium) sem janela é aberto na primeira chamada e reaproveitado;
+//! cada execução tem a sua aba. Use quando `web.ler` não basta: página que depende de
+//! JavaScript, login ou formulário.
+//!
+//! - Endereços internos são bloqueados (proteção contra SSRF), como em `web.ler`, na URL
+//!   pedida e na URL final depois de carregar.
+//! - `digitar` é escrita externa e pede aprovação (equivalência pelo seletor).
+//! - `clicar` e `tecla` contam como rede: podem enviar formulário já preenchido, mas o
+//!   preenchimento já passou por aprovação.
+//! - Perfil persistente (logins guardados): `ZYLOS_NAVEGADOR_PERFIL`. Executável:
+//!   `ZYLOS_CHROME`. Com janela: `ZYLOS_NAVEGADOR_JANELA=1`.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use tokio::sync::Mutex;
+use url::Url;
+use zylos_browser::cdp::{Aba, ErroCdp, Navegador, OpcoesNavegador};
+use zylos_pensar::conversa::Parte;
+
+use crate::web::{html_para_markdown, resolver_seguro, OpcoesWeb};
+use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+
+/// Abas abertas ao mesmo tempo; a mais antiga fecha quando passa disto.
+const MAX_ABAS: usize = 4;
+const MAX_TEXTO: usize = 30_000;
+
+fn falha(e: ErroCdp) -> ErroFerramenta {
+    match e {
+        ErroCdp::SemNavegador | ErroCdp::NaoAbriu(_) | ErroCdp::Caiu => {
+            ErroFerramenta::falhou(e.to_string())
+        }
+        ErroCdp::TempoEsgotado(m) => {
+            ErroFerramenta::falhou(format!("o navegador demorou demais ({m})"))
+        }
+        ErroCdp::Protocolo(m) => ErroFerramenta::falhou(m),
+    }
+}
+
+/// O navegador compartilhado e as abas por execução.
+pub struct Sessoes {
+    opcoes: OpcoesNavegador,
+    web: OpcoesWeb,
+    navegador: Mutex<Option<Navegador>>,
+    abas: Mutex<HashMap<String, (Arc<Aba>, Instant)>>,
+}
+
+impl Sessoes {
+    pub fn nova(opcoes: OpcoesNavegador, web: OpcoesWeb) -> Arc<Self> {
+        Arc::new(Sessoes {
+            opcoes,
+            web,
+            navegador: Mutex::new(None),
+            abas: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<Self> {
+        let v = |n: &str| ambiente(n).filter(|s| !s.trim().is_empty());
+        Self::nova(
+            OpcoesNavegador {
+                executavel: v("ZYLOS_CHROME").map(Into::into),
+                perfil: v("ZYLOS_NAVEGADOR_PERFIL").map(Into::into),
+                sem_janela: v("ZYLOS_NAVEGADOR_JANELA").as_deref() != Some("1"),
+                ..Default::default()
+            },
+            OpcoesWeb::do_ambiente(ambiente),
+        )
+    }
+
+    async fn aba(&self, id: &str) -> Result<Arc<Aba>, ErroFerramenta> {
+        let mut abas = self.abas.lock().await;
+        if let Some((a, uso)) = abas.get_mut(id) {
+            *uso = Instant::now();
+            return Ok(a.clone());
+        }
+        let mut nav = self.navegador.lock().await;
+        // Navegador que caiu (ou foi fechado) é aberto de novo.
+        let vivo = match nav.as_ref() {
+            Some(n) => n.versao().await.is_ok(),
+            None => false,
+        };
+        if !vivo {
+            abas.clear();
+            *nav = Some(Navegador::abrir(&self.opcoes).await.map_err(falha)?);
+        }
+        let n = nav.as_ref().expect("acabou de abrir");
+        if abas.len() >= MAX_ABAS {
+            if let Some(velha) = abas
+                .iter()
+                .min_by_key(|(_, (_, uso))| *uso)
+                .map(|(k, _)| k.clone())
+            {
+                if let Some((a, _)) = abas.remove(&velha) {
+                    let _ = a.fechar().await;
+                }
+            }
+        }
+        let a = Arc::new(n.nova_aba().await.map_err(falha)?);
+        abas.insert(id.to_string(), (a.clone(), Instant::now()));
+        Ok(a)
+    }
+
+    async fn aba_existente(&self, id: &str) -> Result<Arc<Aba>, ErroFerramenta> {
+        self.abas
+            .lock()
+            .await
+            .get(id)
+            .map(|(a, _)| a.clone())
+            .ok_or_else(|| {
+                ErroFerramenta::falhou("nenhuma página aberta; use navegador.abrir antes")
+            })
+    }
+
+    async fn checar_url(&self, texto: &str) -> Result<Url, ErroFerramenta> {
+        let u = Url::parse(texto)
+            .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("URL inválida: {e}")))?;
+        if !matches!(u.scheme(), "http" | "https") {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "só http e https".into(),
+            ));
+        }
+        resolver_seguro(&u, &self.web).await?;
+        Ok(u)
+    }
+
+    /// Título e Markdown da página atual, conferindo a URL final.
+    async fn ler(&self, aba: &Aba) -> Result<Saida, ErroFerramenta> {
+        let url = aba.url().await.map_err(falha)?;
+        if url.starts_with("http") {
+            if let Err(e) = self.checar_url(&url).await {
+                let _ = aba.navegar("about:blank").await;
+                return Err(e);
+            }
+        }
+        let html = aba.html().await.map_err(falha)?;
+        let titulo_dom = aba.titulo().await.unwrap_or_default();
+        let (titulo, mut md) = html_para_markdown(&html, &url);
+        let titulo = if titulo.is_empty() {
+            titulo_dom
+        } else {
+            titulo
+        };
+        if md.len() > MAX_TEXTO {
+            let mut c = MAX_TEXTO;
+            while !md.is_char_boundary(c) {
+                c -= 1;
+            }
+            md.truncate(c);
+            md.push_str("\n\n[página cortada]");
+        }
+        Ok(Saida::texto(format!("# {titulo}\n{url}\n\n{md}"))
+            .com_dados(json!({"url": url, "titulo": titulo})))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Acao {
+    Abrir,
+    Ler,
+    Clicar,
+    Digitar,
+    Tecla,
+    Captura,
+    Fechar,
+}
+
+struct FerramentaNavegador {
+    perfil: Perfil,
+    sessoes: Arc<Sessoes>,
+    acao: Acao,
+}
+
+fn alvo(a: &Value) -> (Option<&str>, Option<&str>) {
+    (
+        a.get("seletor").and_then(Value::as_str),
+        a.get("texto_visivel").and_then(Value::as_str),
+    )
+}
+
+#[async_trait]
+impl Ferramenta for FerramentaNavegador {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let s = &self.sessoes;
+        let id = if ctx.id_execucao.is_empty() {
+            "sem-execucao"
+        } else {
+            ctx.id_execucao.as_str()
+        };
+        match self.acao {
+            Acao::Abrir => {
+                let u = s.checar_url(a["url"].as_str().unwrap_or_default()).await?;
+                let aba = s.aba(id).await?;
+                aba.navegar(u.as_str()).await.map_err(falha)?;
+                s.ler(&aba).await
+            }
+            Acao::Ler => {
+                let aba = s.aba_existente(id).await?;
+                s.ler(&aba).await
+            }
+            Acao::Clicar => {
+                let aba = s.aba_existente(id).await?;
+                let (sel, txt) = alvo(&a);
+                let el = aba.localizar(sel, txt).await.map_err(falha)?;
+                aba.clicar(&el).await.map_err(falha)?;
+                let url = aba.url().await.map_err(falha)?;
+                Ok(Saida::texto(format!(
+                    "Cliquei em {}. Agora em {url}. Use navegador.ler para ver a página.",
+                    el.descricao
+                )))
+            }
+            Acao::Digitar => {
+                let aba = s.aba_existente(id).await?;
+                let (sel, txt) = alvo(&a);
+                let el = aba.localizar(sel, txt).await.map_err(falha)?;
+                let texto = a["texto"].as_str().unwrap_or_default();
+                let limpar = a.get("limpar").and_then(Value::as_bool).unwrap_or(true);
+                aba.digitar(&el, texto, limpar).await.map_err(falha)?;
+                if a.get("enter").and_then(Value::as_bool).unwrap_or(false) {
+                    aba.tecla("Enter").await.map_err(falha)?;
+                }
+                Ok(Saida::texto(format!(
+                    "Digitei {} caracteres em {}.",
+                    texto.chars().count(),
+                    el.descricao
+                )))
+            }
+            Acao::Tecla => {
+                let aba = s.aba_existente(id).await?;
+                aba.tecla(a["tecla"].as_str().unwrap_or_default())
+                    .await
+                    .map_err(falha)?;
+                Ok(Saida::texto("Feito."))
+            }
+            Acao::Captura => {
+                let aba = s.aba_existente(id).await?;
+                let png = aba.captura().await.map_err(falha)?;
+                Ok(Saida {
+                    partes: vec![Parte::Imagem {
+                        mime: "image/png".into(),
+                        base64: png,
+                    }],
+                    dados: None,
+                })
+            }
+            Acao::Fechar => {
+                if let Some((aba, _)) = s.abas.lock().await.remove(id) {
+                    let _ = aba.fechar().await;
+                }
+                Ok(Saida::texto("Página fechada."))
+            }
+        }
+    }
+}
+
+fn esquema_alvo(extra: Value, obrigatorios: &[&str]) -> Value {
+    let mut props = json!({
+        "seletor": {"type": "string", "maxLength": 500, "description": "seletor CSS"},
+        "texto_visivel": {"type": "string", "maxLength": 200, "description": "texto do botão, link ou rótulo, quando não souber o seletor"}
+    });
+    if let (Some(p), Some(e)) = (props.as_object_mut(), extra.as_object()) {
+        p.extend(e.clone());
+    }
+    json!({
+        "type": "object",
+        "properties": props,
+        "required": obrigatorios,
+        "anyOf": [{"required": ["seletor"]}, {"required": ["texto_visivel"]}],
+        "additionalProperties": false
+    })
+}
+
+/// As ferramentas do navegador sobre um conjunto de sessões.
+pub fn ferramentas(sessoes: Arc<Sessoes>) -> Vec<Arc<dyn Ferramenta>> {
+    let vazio = json!({"type": "object", "additionalProperties": false});
+    let f = |nome: &str,
+             desc: &str,
+             esquema: Value,
+             efeito: Efeito,
+             acao: Acao|
+     -> Arc<dyn Ferramenta> {
+        let mut perfil = Perfil::novo(nome, desc, esquema, efeito);
+        perfil.tempo_limite = std::time::Duration::from_secs(60);
+        Arc::new(FerramentaNavegador {
+            perfil,
+            sessoes: sessoes.clone(),
+            acao,
+        })
+    };
+    vec![
+        f(
+            "navegador.abrir",
+            "Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples.",
+            json!({
+                "type": "object",
+                "properties": {"url": {"type": "string", "minLength": 1, "maxLength": 4000}},
+                "required": ["url"],
+                "additionalProperties": false
+            }),
+            Efeito::Rede,
+            Acao::Abrir,
+        ),
+        f(
+            "navegador.ler",
+            "Lê de novo a página aberta (depois de clicar ou digitar).",
+            vazio.clone(),
+            Efeito::Rede,
+            Acao::Ler,
+        ),
+        f(
+            "navegador.clicar",
+            "Clica num elemento da página aberta, por seletor CSS ou pelo texto visível.",
+            esquema_alvo(json!({}), &[]),
+            Efeito::Rede,
+            Acao::Clicar,
+        ),
+        {
+            let mut p = Perfil::novo(
+                "navegador.digitar",
+                "Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim.",
+                esquema_alvo(
+                    json!({
+                        "texto": {"type": "string", "maxLength": 5000},
+                        "limpar": {"type": "boolean"},
+                        "enter": {"type": "boolean"}
+                    }),
+                    &["texto"],
+                ),
+                Efeito::EscritaExterna,
+            )
+            .com_equivalencia(&["seletor", "texto_visivel"]);
+            p.tempo_limite = std::time::Duration::from_secs(60);
+            Arc::new(FerramentaNavegador {
+                perfil: p,
+                sessoes: sessoes.clone(),
+                acao: Acao::Digitar,
+            })
+        },
+        f(
+            "navegador.tecla",
+            "Aperta uma tecla na página aberta.",
+            json!({
+                "type": "object",
+                "properties": {"tecla": {"enum": ["Enter", "Tab", "Escape", "Backspace"]}},
+                "required": ["tecla"],
+                "additionalProperties": false
+            }),
+            Efeito::Rede,
+            Acao::Tecla,
+        ),
+        f(
+            "navegador.captura",
+            "Tira uma captura de tela da página aberta.",
+            vazio.clone(),
+            Efeito::Leitura,
+            Acao::Captura,
+        ),
+        f(
+            "navegador.fechar",
+            "Fecha a página aberta desta execução.",
+            vazio,
+            Efeito::Leitura,
+            Acao::Fechar,
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texto(s: &Saida) -> String {
+        match &s.partes[0] {
+            Parte::Texto { texto } => texto.clone(),
+            _ => String::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn bloqueia_endereco_interno() {
+        let fs = ferramentas(Sessoes::nova(Default::default(), OpcoesWeb::default()));
+        let r = fs[0]
+            .executar(json!({"url": "http://127.0.0.1:9/"}), &Contexto::default())
+            .await;
+        assert!(matches!(r, Err(ErroFerramenta::Negada(_))), "{r:?}");
+        let r = fs[0]
+            .executar(json!({"url": "file:///etc/passwd"}), &Contexto::default())
+            .await;
+        assert!(matches!(r, Err(ErroFerramenta::ArgumentosInvalidos(_))));
+        // Sem página aberta.
+        assert!(fs[1]
+            .executar(json!({}), &Contexto::default())
+            .await
+            .is_err());
+    }
+
+    /// Navegador de verdade contra um servidor local. Pula sem Chrome.
+    #[tokio::test]
+    async fn abre_preenche_e_le() {
+        if zylos_browser::cdp::achar_executavel().is_none() {
+            eprintln!("sem navegador; pulando");
+            return;
+        }
+        use axum::routing::get;
+        let app = axum::Router::new()
+            .route(
+                "/",
+                get(|| async {
+                    axum::response::Html(
+                        r#"<html><head><title>Busca</title></head><body><main>
+<p>Escreva e envie.</p>
+<input id="q" placeholder="Pesquisar">
+<button onclick="document.getElementById('r').innerText = 'Resultado para ' + document.getElementById('q').value">Ir</button>
+<p id="r"></p>
+<script>document.querySelector('main').insertAdjacentHTML('beforeend', '<p>feito por JavaScript</p>')</script>
+</main></body></html>"#,
+                    )
+                }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let end = format!("http://{}/", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+
+        let web = OpcoesWeb {
+            permitir_privados: true,
+            ..Default::default()
+        };
+        let fs = ferramentas(Sessoes::nova(Default::default(), web));
+        let ctx = Contexto {
+            id_execucao: "e1".into(),
+            ..Default::default()
+        };
+        let s = fs[0].executar(json!({"url": end}), &ctx).await.unwrap();
+        assert!(texto(&s).contains("feito por JavaScript"), "{}", texto(&s));
+        fs[3]
+            .executar(json!({"seletor": "#q", "texto": "tokio"}), &ctx)
+            .await
+            .unwrap();
+        fs[2]
+            .executar(json!({"texto_visivel": "Ir"}), &ctx)
+            .await
+            .unwrap();
+        let s = fs[1].executar(json!({}), &ctx).await.unwrap();
+        assert!(texto(&s).contains("Resultado para tokio"), "{}", texto(&s));
+        let s = fs[5].executar(json!({}), &ctx).await.unwrap();
+        assert!(matches!(&s.partes[0], Parte::Imagem { mime, .. } if mime == "image/png"));
+        fs[6].executar(json!({}), &ctx).await.unwrap();
+        assert!(fs[1].executar(json!({}), &ctx).await.is_err());
+    }
+}

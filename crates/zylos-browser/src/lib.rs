@@ -3,6 +3,7 @@
 //! Provides per-agent browser isolation with deterministic fingerprinting,
 //! persistent permission inbox, and WebMCP spec-compliant tool registration.
 
+pub mod cdp;
 pub mod context;
 pub mod error;
 pub mod fingerprint;

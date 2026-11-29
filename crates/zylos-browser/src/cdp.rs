@@ -1,0 +1,595 @@
+//! Navegador real pelo Chrome DevTools Protocol (CDP).
+//!
+//! Abre o Chrome, o Chromium ou o Edge já instalados (sem baixar nada), conversa por
+//! WebSocket e controla abas: navegar, ler o HTML, avaliar JavaScript, clicar, digitar e
+//! tirar captura. Cliente próprio e pequeno, para não arrastar o protocolo inteiro gerado.
+//!
+//! Executável: `ZYLOS_CHROME`, ou o primeiro que existir entre os caminhos de costume.
+//! Perfil: pasta temporária apagada ao fechar, ou a pasta pedida (perfil persistente).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio_tungstenite::tungstenite::Message;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ErroCdp {
+    #[error("não achei Chrome, Chromium nem Edge; defina ZYLOS_CHROME")]
+    SemNavegador,
+    #[error("o navegador não abriu: {0}")]
+    NaoAbriu(String),
+    #[error("conexão com o navegador caiu")]
+    Caiu,
+    #[error("o navegador demorou demais ({0})")]
+    TempoEsgotado(String),
+    #[error("{0}")]
+    Protocolo(String),
+}
+
+pub type Resultado<T> = std::result::Result<T, ErroCdp>;
+
+/// Como abrir o navegador.
+#[derive(Debug, Clone)]
+pub struct OpcoesNavegador {
+    pub executavel: Option<PathBuf>,
+    /// Pasta de perfil para manter login e cookies. `None` = perfil temporário.
+    pub perfil: Option<PathBuf>,
+    pub sem_janela: bool,
+    pub largura: u32,
+    pub altura: u32,
+    pub tempo_limite: Duration,
+}
+
+impl Default for OpcoesNavegador {
+    fn default() -> Self {
+        OpcoesNavegador {
+            executavel: None,
+            perfil: None,
+            sem_janela: true,
+            largura: 1280,
+            altura: 900,
+            tempo_limite: Duration::from_secs(30),
+        }
+    }
+}
+
+/// Caminhos de costume, na ordem em que são tentados.
+pub fn candidatos() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = Vec::new();
+    if let Some(p) = std::env::var_os("ZYLOS_CHROME") {
+        v.push(p.into());
+    }
+    if cfg!(windows) {
+        for base in ["ProgramFiles", "ProgramFiles(x86)", "LocalAppData"] {
+            if let Some(b) = std::env::var_os(base) {
+                let b = PathBuf::from(b);
+                v.push(b.join(r"Google\Chrome\Application\chrome.exe"));
+                v.push(b.join(r"Microsoft\Edge\Application\msedge.exe"));
+                v.push(b.join(r"Chromium\Application\chrome.exe"));
+            }
+        }
+    } else if cfg!(target_os = "macos") {
+        v.push("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".into());
+        v.push("/Applications/Chromium.app/Contents/MacOS/Chromium".into());
+        v.push("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge".into());
+    } else {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        for nome in [
+            "google-chrome",
+            "google-chrome-stable",
+            "chromium",
+            "chromium-browser",
+            "microsoft-edge",
+        ] {
+            for d in std::env::split_paths(&path) {
+                v.push(d.join(nome));
+            }
+        }
+    }
+    v
+}
+
+pub fn achar_executavel() -> Option<PathBuf> {
+    candidatos().into_iter().find(|p| p.is_file())
+}
+
+type Pendentes = Arc<Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, String>>>>>;
+
+/// Evento do navegador: (sessão, método, parâmetros).
+pub type Evento = (Option<String>, String, Value);
+
+struct Conexao {
+    envio: mpsc::UnboundedSender<String>,
+    pendentes: Pendentes,
+    proximo: AtomicU64,
+    eventos: broadcast::Sender<Evento>,
+    tempo_limite: Duration,
+}
+
+impl Conexao {
+    async fn comando(&self, sessao: Option<&str>, metodo: &str, params: Value) -> Resultado<Value> {
+        let id = self.proximo.fetch_add(1, Ordering::Relaxed);
+        let mut msg = json!({"id": id, "method": metodo, "params": params});
+        if let Some(s) = sessao {
+            msg["sessionId"] = json!(s);
+        }
+        let (tx, rx) = oneshot::channel();
+        self.pendentes
+            .lock()
+            .map_err(|_| ErroCdp::Caiu)?
+            .insert(id, tx);
+        self.envio
+            .send(msg.to_string())
+            .map_err(|_| ErroCdp::Caiu)?;
+        match tokio::time::timeout(self.tempo_limite, rx).await {
+            Ok(Ok(Ok(v))) => Ok(v),
+            Ok(Ok(Err(e))) => Err(ErroCdp::Protocolo(format!("{metodo}: {e}"))),
+            Ok(Err(_)) => Err(ErroCdp::Caiu),
+            Err(_) => {
+                if let Ok(mut p) = self.pendentes.lock() {
+                    p.remove(&id);
+                }
+                Err(ErroCdp::TempoEsgotado(metodo.to_string()))
+            }
+        }
+    }
+}
+
+/// Um navegador aberto (ou conectado). Fecha o processo ao sair.
+pub struct Navegador {
+    conexao: Arc<Conexao>,
+    processo: Option<tokio::process::Child>,
+    perfil_temporario: Option<PathBuf>,
+}
+
+impl Drop for Navegador {
+    fn drop(&mut self) {
+        if let Some(p) = self.processo.as_mut() {
+            let _ = p.start_kill();
+        }
+        if let Some(d) = self.perfil_temporario.take() {
+            // O Chrome pode demorar a soltar os arquivos; tenta e segue.
+            std::thread::spawn(move || {
+                for _ in 0..20 {
+                    if std::fs::remove_dir_all(&d).is_ok() || !d.exists() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            });
+        }
+    }
+}
+
+fn roda_como_root() -> bool {
+    #[cfg(unix)]
+    {
+        std::env::var("USER").map(|u| u == "root").unwrap_or(false)
+            || std::fs::metadata("/proc/self")
+                .map(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0)
+                .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
+async fn ler_porta(perfil: &Path, limite: Duration) -> Resultado<String> {
+    let arq = perfil.join("DevToolsActivePort");
+    let inicio = std::time::Instant::now();
+    loop {
+        if let Ok(t) = tokio::fs::read_to_string(&arq).await {
+            let mut l = t.lines();
+            if let (Some(porta), Some(caminho)) = (l.next(), l.next()) {
+                return Ok(format!("ws://127.0.0.1:{}{}", porta.trim(), caminho.trim()));
+            }
+        }
+        if inicio.elapsed() > limite {
+            return Err(ErroCdp::NaoAbriu(
+                "não publicou a porta de depuração".into(),
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+impl Navegador {
+    /// Abre um navegador novo.
+    pub async fn abrir(op: &OpcoesNavegador) -> Resultado<Navegador> {
+        let exe = op
+            .executavel
+            .clone()
+            .or_else(achar_executavel)
+            .ok_or(ErroCdp::SemNavegador)?;
+        let (perfil, temporario) = match &op.perfil {
+            Some(p) => (p.clone(), None),
+            None => {
+                let p = std::env::temp_dir().join(format!("zylos-chrome-{}", uuid::Uuid::new_v4()));
+                (p.clone(), Some(p))
+            }
+        };
+        std::fs::create_dir_all(&perfil).map_err(|e| ErroCdp::NaoAbriu(e.to_string()))?;
+        // Um arquivo velho de outra sessão confundiria a leitura da porta.
+        let _ = std::fs::remove_file(perfil.join("DevToolsActivePort"));
+        let mut cmd = tokio::process::Command::new(&exe);
+        cmd.arg("--remote-debugging-port=0")
+            .arg(format!("--user-data-dir={}", perfil.display()))
+            .arg(format!("--window-size={},{}", op.largura, op.altura))
+            .args([
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-background-networking",
+                "--disable-sync",
+                "--disable-extensions",
+                "--disable-popup-blocking",
+                "--password-store=basic",
+                "--use-mock-keychain",
+                "about:blank",
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        if op.sem_janela {
+            cmd.args([
+                "--headless=new",
+                "--disable-gpu",
+                "--hide-scrollbars",
+                "--mute-audio",
+            ]);
+        }
+        // Como root o Chrome exige; em CI (contêiner, AppArmor) costuma ser preciso também.
+        let pedido = |n: &str| std::env::var(n).is_ok_and(|v| v == "1" || v == "true");
+        if roda_como_root() || pedido("ZYLOS_CHROME_SEM_SANDBOX") || pedido("CI") {
+            cmd.arg("--no-sandbox");
+        }
+        let processo = cmd
+            .spawn()
+            .map_err(|e| ErroCdp::NaoAbriu(format!("{}: {e}", exe.display())))?;
+        let mut nav_parcial = Navegador {
+            conexao: Arc::new(Conexao {
+                envio: mpsc::unbounded_channel().0,
+                pendentes: Default::default(),
+                proximo: AtomicU64::new(1),
+                eventos: broadcast::channel(16).0,
+                tempo_limite: op.tempo_limite,
+            }),
+            processo: Some(processo),
+            perfil_temporario: temporario,
+        };
+        let ws = ler_porta(&perfil, Duration::from_secs(20)).await?;
+        nav_parcial.conexao = Self::ligar(&ws, op.tempo_limite).await?;
+        Ok(nav_parcial)
+    }
+
+    /// Conecta num navegador já aberto com `--remote-debugging-port` (URL `ws://...`).
+    pub async fn conectar(ws: &str, tempo_limite: Duration) -> Resultado<Navegador> {
+        Ok(Navegador {
+            conexao: Self::ligar(ws, tempo_limite).await?,
+            processo: None,
+            perfil_temporario: None,
+        })
+    }
+
+    async fn ligar(ws: &str, tempo_limite: Duration) -> Resultado<Arc<Conexao>> {
+        let (sock, _) = tokio_tungstenite::connect_async(ws)
+            .await
+            .map_err(|e| ErroCdp::NaoAbriu(format!("websocket: {e}")))?;
+        let (mut escrita, mut leitura) = sock.split();
+        let (envio, mut fila) = mpsc::unbounded_channel::<String>();
+        let pendentes: Pendentes = Default::default();
+        let (eventos, _) = broadcast::channel(512);
+        tokio::spawn(async move {
+            while let Some(m) = fila.recv().await {
+                if escrita.send(Message::Text(m)).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let p = pendentes.clone();
+        let ev = eventos.clone();
+        tokio::spawn(async move {
+            while let Some(Ok(m)) = leitura.next().await {
+                let Message::Text(t) = m else { continue };
+                let Ok(v) = serde_json::from_str::<Value>(&t) else {
+                    continue;
+                };
+                if let Some(id) = v.get("id").and_then(Value::as_u64) {
+                    let r = match v.get("error") {
+                        Some(e) => Err(e["message"].as_str().unwrap_or("erro").to_string()),
+                        None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+                    };
+                    if let Some(tx) = p.lock().ok().and_then(|mut p| p.remove(&id)) {
+                        let _ = tx.send(r);
+                    }
+                } else if let Some(metodo) = v.get("method").and_then(Value::as_str) {
+                    let sessao = v
+                        .get("sessionId")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    let _ = ev.send((sessao, metodo.to_string(), v["params"].clone()));
+                }
+            }
+            // Caiu: acorda quem espera.
+            if let Ok(mut p) = p.lock() {
+                p.clear();
+            }
+        });
+        Ok(Arc::new(Conexao {
+            envio,
+            pendentes,
+            proximo: AtomicU64::new(1),
+            eventos,
+            tempo_limite,
+        }))
+    }
+
+    /// Versão do navegador (`Browser.getVersion`).
+    pub async fn versao(&self) -> Resultado<String> {
+        let v = self
+            .conexao
+            .comando(None, "Browser.getVersion", json!({}))
+            .await?;
+        Ok(v["product"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// Abre uma aba nova e se conecta a ela.
+    pub async fn nova_aba(&self) -> Resultado<Aba> {
+        let c = &self.conexao;
+        let alvo = c
+            .comando(None, "Target.createTarget", json!({"url": "about:blank"}))
+            .await?["targetId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let sessao = c
+            .comando(
+                None,
+                "Target.attachToTarget",
+                json!({"targetId": alvo, "flatten": true}),
+            )
+            .await?["sessionId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let aba = Aba {
+            conexao: c.clone(),
+            alvo,
+            sessao,
+        };
+        aba.cmd("Page.enable", json!({})).await?;
+        aba.cmd("Runtime.enable", json!({})).await?;
+        Ok(aba)
+    }
+}
+
+/// Uma aba controlada.
+pub struct Aba {
+    conexao: Arc<Conexao>,
+    alvo: String,
+    sessao: String,
+}
+
+/// O que sabemos de um elemento antes de clicar ou digitar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Elemento {
+    pub x: f64,
+    pub y: f64,
+    pub descricao: String,
+}
+
+fn js_texto(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
+}
+
+impl Aba {
+    async fn cmd(&self, metodo: &str, params: Value) -> Resultado<Value> {
+        self.conexao
+            .comando(Some(&self.sessao), metodo, params)
+            .await
+    }
+
+    /// Vai para a URL e espera o `load` (ou o tempo-limite). Devolve a URL final.
+    pub async fn navegar(&self, url: &str) -> Resultado<String> {
+        let mut ev = self.conexao.eventos.subscribe();
+        let r = self.cmd("Page.navigate", json!({"url": url})).await?;
+        if let Some(e) = r.get("errorText").and_then(Value::as_str) {
+            return Err(ErroCdp::Protocolo(format!("não abriu {url}: {e}")));
+        }
+        let sessao = self.sessao.clone();
+        let esperar = async {
+            loop {
+                match ev.recv().await {
+                    Ok((Some(s), m, _)) if s == sessao && m == "Page.loadEventFired" => break,
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => break,
+                }
+            }
+        };
+        // Página que nunca termina de carregar ainda pode ser lida.
+        let _ = tokio::time::timeout(self.conexao.tempo_limite, esperar).await;
+        self.url().await
+    }
+
+    /// Avalia uma expressão JavaScript e devolve o valor (promessas são aguardadas).
+    pub async fn avaliar(&self, expressao: &str) -> Resultado<Value> {
+        let r = self
+            .cmd(
+                "Runtime.evaluate",
+                json!({"expression": expressao, "returnByValue": true, "awaitPromise": true}),
+            )
+            .await?;
+        if let Some(e) = r.get("exceptionDetails") {
+            let msg = e["exception"]["description"]
+                .as_str()
+                .or_else(|| e["text"].as_str())
+                .unwrap_or("erro no JavaScript");
+            return Err(ErroCdp::Protocolo(msg.to_string()));
+        }
+        Ok(r["result"]["value"].clone())
+    }
+
+    pub async fn url(&self) -> Resultado<String> {
+        Ok(self
+            .avaliar("location.href")
+            .await?
+            .as_str()
+            .unwrap_or_default()
+            .to_string())
+    }
+
+    pub async fn titulo(&self) -> Resultado<String> {
+        Ok(self
+            .avaliar("document.title")
+            .await?
+            .as_str()
+            .unwrap_or_default()
+            .to_string())
+    }
+
+    pub async fn html(&self) -> Resultado<String> {
+        Ok(self
+            .avaliar("document.documentElement ? document.documentElement.outerHTML : ''")
+            .await?
+            .as_str()
+            .unwrap_or_default()
+            .to_string())
+    }
+
+    /// Acha um elemento por seletor CSS ou, sem seletor, pelo texto visível (botão, link,
+    /// rótulo). Rola até ele e devolve o centro.
+    pub async fn localizar(
+        &self,
+        seletor: Option<&str>,
+        texto: Option<&str>,
+    ) -> Resultado<Elemento> {
+        let js = format!(
+            r#"(() => {{
+  const sel = {sel}, txt = {txt};
+  let el = null;
+  if (sel) el = document.querySelector(sel);
+  else if (txt) {{
+    const alvo = txt.trim().toLowerCase();
+    const cands = [...document.querySelectorAll('a,button,input,textarea,select,label,[role=button],[role=link],summary,[onclick]')];
+    el = cands.find(e => (e.innerText || e.value || e.getAttribute('aria-label') || e.placeholder || '').trim().toLowerCase() === alvo)
+      || cands.find(e => (e.innerText || e.value || e.getAttribute('aria-label') || e.placeholder || '').trim().toLowerCase().includes(alvo));
+    if (el && el.tagName === 'LABEL' && el.control) el = el.control;
+  }}
+  if (!el) return null;
+  el.scrollIntoView({{block: 'center', inline: 'center'}});
+  const r = el.getBoundingClientRect();
+  const d = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + ' ' + (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 80);
+  return {{x: r.left + r.width / 2, y: r.top + r.height / 2, d, w: r.width, h: r.height}};
+}})()"#,
+            sel = seletor.map(js_texto).unwrap_or_else(|| "null".into()),
+            txt = texto.map(js_texto).unwrap_or_else(|| "null".into()),
+        );
+        let v = self.avaliar(&js).await?;
+        if v.is_null() {
+            return Err(ErroCdp::Protocolo(format!(
+                "não achei o elemento ({})",
+                seletor.or(texto).unwrap_or("?")
+            )));
+        }
+        if v["w"].as_f64() == Some(0.0) && v["h"].as_f64() == Some(0.0) {
+            return Err(ErroCdp::Protocolo("o elemento está invisível".into()));
+        }
+        Ok(Elemento {
+            x: v["x"].as_f64().unwrap_or(0.0),
+            y: v["y"].as_f64().unwrap_or(0.0),
+            descricao: v["d"].as_str().unwrap_or_default().trim().to_string(),
+        })
+    }
+
+    /// Clique de mouse de verdade no centro do elemento.
+    pub async fn clicar(&self, el: &Elemento) -> Resultado<()> {
+        for tipo in ["mouseMoved", "mousePressed", "mouseReleased"] {
+            self.cmd(
+                "Input.dispatchMouseEvent",
+                json!({"type": tipo, "x": el.x, "y": el.y, "button": "left", "clickCount": 1}),
+            )
+            .await?;
+        }
+        // Dá tempo para navegação ou script reagirem.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        Ok(())
+    }
+
+    /// Clica no elemento e digita o texto (como teclado). `limpar` apaga o que havia.
+    pub async fn digitar(&self, el: &Elemento, texto: &str, limpar: bool) -> Resultado<()> {
+        self.clicar(el).await?;
+        if limpar {
+            self.avaliar(
+                "(() => { const e = document.activeElement; if (e && 'value' in e) { e.value = ''; e.dispatchEvent(new Event('input', {bubbles: true})); } })()",
+            )
+            .await?;
+        }
+        self.cmd("Input.insertText", json!({"text": texto})).await?;
+        Ok(())
+    }
+
+    /// Aperta uma tecla especial (`Enter`, `Tab`, `Escape`).
+    pub async fn tecla(&self, tecla: &str) -> Resultado<()> {
+        let (codigo, texto) = match tecla {
+            "Enter" => (13, "\r"),
+            "Tab" => (9, "\t"),
+            "Escape" => (27, ""),
+            "Backspace" => (8, ""),
+            outra => return Err(ErroCdp::Protocolo(format!("tecla não suportada: {outra}"))),
+        };
+        let mut baixo = json!({"type": "keyDown", "key": tecla, "code": tecla, "windowsVirtualKeyCode": codigo});
+        if !texto.is_empty() {
+            baixo["text"] = json!(texto);
+        }
+        self.cmd("Input.dispatchKeyEvent", baixo).await?;
+        self.cmd(
+            "Input.dispatchKeyEvent",
+            json!({"type": "keyUp", "key": tecla, "code": tecla, "windowsVirtualKeyCode": codigo}),
+        )
+        .await?;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        Ok(())
+    }
+
+    /// Captura da parte visível, em PNG (base64).
+    pub async fn captura(&self) -> Resultado<String> {
+        let r = self
+            .cmd("Page.captureScreenshot", json!({"format": "png"}))
+            .await?;
+        r["data"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| ErroCdp::Protocolo("captura vazia".into()))
+    }
+
+    pub async fn fechar(&self) -> Resultado<()> {
+        self.conexao
+            .comando(None, "Target.closeTarget", json!({"targetId": self.alvo}))
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn texto_para_js_escapa() {
+        assert_eq!(js_texto("a\"b"), r#""a\"b""#);
+        assert_eq!(js_texto("</script>"), r#""</script>""#);
+    }
+
+    #[test]
+    fn candidatos_respeitam_variavel() {
+        // Só confere que a lista não está vazia nesta plataforma.
+        assert!(!candidatos().is_empty());
+    }
+}

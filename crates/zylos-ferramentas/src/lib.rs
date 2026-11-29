@@ -15,6 +15,8 @@ pub use embutidas::PERGUNTA;
 pub mod mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;
+#[cfg(feature = "navegador")]
+pub mod navegador;
 pub mod skills;
 pub mod web;
 
@@ -300,6 +302,10 @@ impl Registro {
             ambiente,
         )))
         .expect("codigo é válida");
+        #[cfg(feature = "navegador")]
+        for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
+            r.registrar_arc(f).expect("navegador é válida");
+        }
         for f in skills::ferramentas(skills::raizes_do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("skills é válida");
         }

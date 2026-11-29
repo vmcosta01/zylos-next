@@ -15215,6 +15215,7 @@ name = "zylos-browser"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "futures",
  "hex",
  "rand 0.8.8",
  "serde",
@@ -15223,6 +15224,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "uuid",
 ]
@@ -15473,6 +15475,7 @@ dependencies = [
  "tracing",
  "url",
  "walkdir",
+ "zylos-browser",
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-sandbox",
