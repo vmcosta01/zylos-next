@@ -16,6 +16,8 @@
 //!   +-- shutdown_coord   # SIGTERM/SIGINT handling
 //! ```
 
+mod local_guard;
+
 use anyhow::{Context, Result};
 use axum::{extract::State, response::Json};
 use clap::Parser;
@@ -211,16 +213,28 @@ async fn health_monitor_loop(state: SharedState, interval_secs: u64, max_restart
     }
 }
 
-async fn run_health_server(addr: &str, state: SharedState) -> Result<()> {
+/// As rotas do servidor de saúde, SEM a trava. Rota nova entra aqui: `app()` embrulha
+/// tudo isto na trava, então nenhuma rota acrescentada escapa dela.
+fn rotas(state: SharedState) -> axum::Router {
     use axum::routing::{get, post};
     use axum::Router;
 
-    let app = Router::new()
+    Router::new()
         .route("/health", get(health_handler))
         .route("/agents", get(agents_handler))
         .route("/soar/playbooks", get(soar_list_playbooks))
         .route("/soar/events", post(soar_submit_event))
-        .with_state(state);
+        .with_state(state)
+}
+
+/// O roteador que roda em produção: `rotas()` dentro da trava "só desta máquina".
+/// Os testes usam esta mesma função.
+fn app(state: SharedState) -> axum::Router {
+    rotas(state).layer(axum::middleware::from_fn(local_guard::so_desta_maquina))
+}
+
+async fn run_health_server(addr: &str, state: SharedState) -> Result<()> {
+    let app = app(state);
 
     let listener = tokio::net::TcpListener::bind(addr)
         .await
@@ -351,5 +365,175 @@ mod tests {
     fn parse_cli_health_override() {
         let args = Args::try_parse_from(["zylos-daemon", "--health-addr", "0.0.0.0:8080"]).unwrap();
         assert_eq!(args.health_addr.as_deref(), Some("0.0.0.0:8080"));
+    }
+
+    // --- trava "só desta máquina": o servidor de saúde recebe pedidos de navegador ---
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    /// Manda um pedido ao roteador real e devolve só o status.
+    async fn status(metodo: &str, caminho: &str, cabecalhos: &[(&str, &str)]) -> StatusCode {
+        let state: SharedState = Arc::new(RwLock::new(HashMap::new()));
+        let mut req = Request::builder().method(metodo).uri(caminho);
+        for (k, v) in cabecalhos {
+            req = req.header(*k, *v);
+        }
+        let corpo = if metodo == "POST" {
+            Body::from(r#"{"tipo":"teste"}"#)
+        } else {
+            Body::empty()
+        };
+        app(state)
+            .oneshot(req.body(corpo).unwrap())
+            .await
+            .unwrap()
+            .status()
+    }
+
+    const JSON: (&str, &str) = ("content-type", "application/json");
+
+    #[tokio::test]
+    async fn post_de_site_de_fora_e_recusado() {
+        let s = status(
+            "POST",
+            "/soar/events",
+            &[
+                ("host", "127.0.0.1:9090"),
+                ("origin", "https://evil.example"),
+                JSON,
+            ],
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn post_com_origin_null_e_recusado() {
+        let s = status(
+            "POST",
+            "/soar/events",
+            &[("host", "127.0.0.1:9090"), ("origin", "null"), JSON],
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn dns_rebinding_e_recusado_em_post_e_em_get() {
+        let post = status(
+            "POST",
+            "/soar/events",
+            &[("host", "evil.example:9090"), JSON],
+        )
+        .await;
+        assert_eq!(post, StatusCode::FORBIDDEN);
+        let get = status("GET", "/agents", &[("host", "evil.example:9090")]).await;
+        assert_eq!(get, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn toda_rota_atual_recusa_host_de_fora() {
+        // Rota nova entra em `rotas()` e `app()` a embrulha, então não escapa; este
+        // laço confere as rotas de hoje, inclusive o 404 de rota que não existe.
+        for (metodo, caminho) in [
+            ("GET", "/health"),
+            ("GET", "/agents"),
+            ("GET", "/soar/playbooks"),
+            ("POST", "/soar/events"),
+            ("GET", "/nao-existe"),
+        ] {
+            let s = status(metodo, caminho, &[("host", "evil.example"), JSON]).await;
+            assert_eq!(s, StatusCode::FORBIDDEN, "{metodo} {caminho} passou");
+        }
+    }
+
+    #[tokio::test]
+    async fn uri_absoluta_de_fora_sem_host_e_recusada() {
+        // sem cabeçalho Host, a autoridade da URI decide
+        let state: SharedState = Arc::new(RwLock::new(HashMap::new()));
+        let req = Request::builder()
+            .method("GET")
+            .uri("http://evil.example:9090/agents")
+            .body(Body::empty())
+            .unwrap();
+        let s = app(state).oneshot(req).await.unwrap().status();
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn cabecalho_que_nao_e_texto_e_recusado() {
+        // bytes fora do ASCII visível: `to_str()` falha e a guarda tem de recusar, não deixar passar
+        use axum::http::HeaderValue;
+        for (nome, valor) in [
+            ("host", &b"localhost\xff"[..]),
+            ("origin", &b"http://localhost\xff"[..]),
+        ] {
+            let state: SharedState = Arc::new(RwLock::new(HashMap::new()));
+            let mut req = Request::builder().method("GET").uri("/agents");
+            if nome == "origin" {
+                req = req.header("host", "127.0.0.1:9090");
+            }
+            let req = req
+                .header(nome, HeaderValue::from_bytes(valor).unwrap())
+                .body(Body::empty())
+                .unwrap();
+            let s = app(state).oneshot(req).await.unwrap().status();
+            assert_eq!(s, StatusCode::FORBIDDEN, "{nome} não-UTF8 passou");
+        }
+    }
+
+    #[tokio::test]
+    async fn sem_host_nem_autoridade_nao_e_navegador_e_passa() {
+        // HTTP/1.0 sem Host e URI só com caminho: navegador não faz isso; a guarda deixa passar.
+        let state: SharedState = Arc::new(RwLock::new(HashMap::new()));
+        let req = Request::builder()
+            .method("GET")
+            .uri("/health")
+            .body(Body::empty())
+            .unwrap();
+        let s = app(state).oneshot(req).await.unwrap().status();
+        assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn get_com_origin_de_fora_e_recusado() {
+        let s = status(
+            "GET",
+            "/agents",
+            &[
+                ("host", "127.0.0.1:9090"),
+                ("origin", "https://evil.example"),
+            ],
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn cliente_local_sem_origin_continua_passando() {
+        // curl, zylos-cli, healthcheck de systemd/Docker: sem Origin, Host local.
+        let h = status("GET", "/health", &[("host", "127.0.0.1:9090")]).await;
+        assert_eq!(h, StatusCode::OK);
+        let p = status("POST", "/soar/events", &[("host", "localhost:9090"), JSON]).await;
+        assert_eq!(p, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn origem_local_passa() {
+        // testa o predicado da trava; hoje nenhum navegador consegue um POST JSON local
+        // até o daemon (sem CORS, o preflight falha), então não é um cliente real.
+        let s = status(
+            "POST",
+            "/soar/events",
+            &[
+                ("host", "127.0.0.1:9090"),
+                ("origin", "http://localhost:3001"),
+                JSON,
+            ],
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
     }
 }
