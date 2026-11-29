@@ -25,15 +25,17 @@ O Zylos procura a chave no ambiente ou no `.env` da pasta do Hermes (`HERMES_HOM
 export ANTHROPIC_API_KEY=...     # ou OPENAI_API_KEY, NVIDIA_API_KEY
 ```
 
-Para um modelo local, crie `~/.zylos/provedores.toml`:
+Para um modelo local não precisa de chave nem de arquivo: as fichas `ollama`
+(`http://localhost:11434/v1`), `lmstudio`, `vllm`, `llamacpp`, `jan` e `localai` já vêm de
+fábrica, sem chave. Use `provedor = "ollama"` no bot. Para um Ollama em outro computador da
+casa, deixe o assistente achar e gravar a ficha:
 
-```toml
-[[provedor]]
-nome = "local"
-lingua = "openai_chat"
-endereco = "http://127.0.0.1:11434/v1"   # Ollama
-nome_chave = "OLLAMA_KEY"                # qualquer valor serve; defina OLLAMA_KEY=x
+```bash
+zylos-cli provedores descobrir --rede --adicionar
 ```
+
+Detalhes (rede interna, modelos sem chamada de ferramentas, fichas de nuvem) em
+[provedores-locais.md](provedores-locais.md).
 
 ## 3. Criar o bot (1 minuto)
 

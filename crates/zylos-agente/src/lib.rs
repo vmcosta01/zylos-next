@@ -14,6 +14,7 @@ pub mod agui;
 pub mod avaliacao;
 pub mod cerebro;
 pub mod duravel;
+pub mod ferramentas_texto;
 mod plano;
 pub mod rastro;
 pub mod subagentes;
