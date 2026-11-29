@@ -174,6 +174,7 @@ fn veio_do_loopback(req: &Request) -> bool {
 
 /// Grava a autoria no corpo JSON da decisão. Com `autor`, ele substitui o que veio; sem
 /// (modo local), vira `local:<o que veio>` ou `local:operador`.
+#[allow(clippy::result_large_err)] // o Err já é a resposta pronta, devolvida uma vez
 async fn com_autoria(
     req: Request,
     campo: &'static str,

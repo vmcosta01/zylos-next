@@ -120,7 +120,7 @@ impl Ferramenta for Lembrar {
         if let Some(v) = &self.vetores {
             if let Err(e) = v
                 .indice
-                .adicionar(&colecao(&self::dono(ctx)), &id.as_str(), "memoria", &texto)
+                .adicionar_sem_titulo(&colecao(&self::dono(ctx)), &id.as_str(), "memoria", &texto)
                 .await
             {
                 tracing::warn!(erro = %e, "memória sem vetor");
