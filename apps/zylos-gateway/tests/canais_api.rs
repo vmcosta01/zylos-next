@@ -164,7 +164,10 @@ async fn responde_no_telegram_usando_ferramenta_e_aprova_pelo_botao() {
     let v = esperar_envio(&falso, 1).await;
     assert_eq!(v[0]["chat_id"], 42);
     assert_eq!(v[0]["text"], "Dá 403.");
-    assert!(v.iter().all(|m| m["chat_id"] != 99), "chat não liberado não recebe nada");
+    assert!(
+        v.iter().all(|m| m["chat_id"] != 99),
+        "chat não liberado não recebe nada"
+    );
 
     // Outro bot (outro token, outro servidor), que pede aprovação: os botões chegam e o
     // clique decide.
