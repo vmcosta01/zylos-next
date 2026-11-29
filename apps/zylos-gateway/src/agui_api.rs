@@ -190,6 +190,7 @@ async fn rodar(st: ExecucoesState, bot: String, e: EntradaRun) -> Response {
             conversa_id,
             limites,
             id,
+            pai: None,
         },
     )
     .await

@@ -2110,3 +2110,6 @@ body {
 .eval-table th, .eval-table td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--border, #3333); }
 .eval-table tr.best td { font-weight: 600; }
 .runs-panel textarea.input { width: 100%; font-family: inherit; }
+.agent-plan, .agent-subagents { list-style: none; padding: .4rem .6rem; margin: .4rem 0; border-left: 3px solid var(--accent, #6b8afd); }
+.agent-plan .plan-feito { opacity: .6; text-decoration: line-through; }
+.agent-plan .plan-fazendo { font-weight: 600; }

@@ -11,7 +11,7 @@
 
 use std::path::{Path as Caminho, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -424,29 +424,6 @@ async fn criar_experimento(
         .into_response()
 }
 
-async fn esperar_fim(
-    entrada: &Arc<crate::execucoes_api::Entrada>,
-    limite: Duration,
-) -> zylos_agente::Execucao {
-    let mut rx = entrada.aviso.subscribe();
-    let ate = Instant::now() + limite;
-    loop {
-        if let Ok(e) = entrada.execucao.lock() {
-            if e.estado.terminou() || e.estado.aguardando() {
-                return e.clone();
-            }
-        }
-        let falta = ate.saturating_duration_since(Instant::now());
-        if falta.is_zero() {
-            if let Ok(e) = entrada.execucao.lock() {
-                return e.clone();
-            }
-        }
-        // O aviso muda a cada evento; o tempo cobre a corrida entre ler o estado e esperar.
-        let _ = tokio::time::timeout(falta.min(Duration::from_millis(500)), rx.changed()).await;
-    }
-}
-
 async fn rodar_um(
     st: &ExecucoesState,
     lado: usize,
@@ -461,6 +438,7 @@ async fn rodar_um(
         conversa_id: None,
         limites: limites.clone(),
         id: None,
+        pai: None,
     };
     let mut r = Rodada {
         caso_id: caso.id.clone(),
@@ -483,7 +461,7 @@ async fn rodar_um(
     };
     r.execucao_id = Some(id.clone());
     let limite = Duration::from_secs(limites.max_segundos.unwrap_or(600).saturating_add(30));
-    let e = esperar_fim(&entrada, limite).await;
+    let e = crate::execucoes_api::esperar_fim(&entrada, limite, true).await;
     if !e.estado.terminou() {
         let _ = cancelar(st, &id);
         r.erro = Some(if e.estado.aguardando() {

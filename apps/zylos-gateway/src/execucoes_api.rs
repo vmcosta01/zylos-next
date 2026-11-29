@@ -288,6 +288,121 @@ impl Observador for PeloOtlp {
     }
 }
 
+/// Espera a execução terminar (ou, com `para_em_espera`, parar pedindo alguém) até `limite`.
+pub(crate) async fn esperar_fim(
+    entrada: &Arc<Entrada>,
+    limite: std::time::Duration,
+    para_em_espera: bool,
+) -> zylos_agente::Execucao {
+    let mut rx = entrada.aviso.subscribe();
+    let ate = std::time::Instant::now() + limite;
+    loop {
+        if let Ok(e) = entrada.execucao.lock() {
+            if e.estado.terminou() || (para_em_espera && e.estado.aguardando()) {
+                return e.clone();
+            }
+        }
+        let falta = ate.saturating_duration_since(std::time::Instant::now());
+        if falta.is_zero() {
+            if let Ok(e) = entrada.execucao.lock() {
+                return e.clone();
+            }
+        }
+        // O aviso muda a cada evento; o tempo cobre a corrida entre ler o estado e esperar.
+        let _ = tokio::time::timeout(
+            falta.min(std::time::Duration::from_millis(500)),
+            rx.changed(),
+        )
+        .await;
+    }
+}
+
+/// Quantos ancestrais a execução tem (0 no principal).
+fn profundidade(st: &ExecucoesState, e: &Execucao) -> u32 {
+    let mut n = 0;
+    let mut pai = e.pai_id.clone();
+    while let Some(p) = pai {
+        n += 1;
+        if n > 8 {
+            break;
+        }
+        pai = st.execucoes.get(&p).and_then(|x| {
+            x.value()
+                .execucao
+                .lock()
+                .ok()
+                .and_then(|g| g.pai_id.clone())
+        });
+    }
+    n
+}
+
+/// Cria subagentes como execuções normais do gateway (com rastro, caixa e cockpit).
+struct DelegadorGateway(ExecucoesState);
+
+#[async_trait]
+impl zylos_agente::subagentes::Delegador for DelegadorGateway {
+    async fn iniciar(
+        &self,
+        p: zylos_agente::subagentes::PedidoDelegacao,
+    ) -> Result<String, String> {
+        let bot = p.perfil.clone().unwrap_or_else(|| p.bot_pai.clone());
+        let inicio = Inicio {
+            tarefa: p.tarefa,
+            historico: Vec::new(),
+            conversa_id: None,
+            limites: p.limites,
+            id: None,
+            pai: Some((p.pai_id, p.profundidade)),
+        };
+        match iniciar(&self.0, &bot, inicio).await {
+            Ok((id, _)) => Ok(id),
+            Err(r) => Err(format!(
+                "o subagente {bot} não começou (HTTP {}); confira se o bot existe",
+                r.status()
+            )),
+        }
+    }
+
+    async fn esperar(
+        &self,
+        id: &str,
+        cancelar_pai: CancellationToken,
+    ) -> zylos_agente::subagentes::Delegado {
+        let entrada = self.0.execucoes.get(id).map(|x| x.value().clone());
+        let fim = match entrada {
+            None => None,
+            Some(entrada) => {
+                // Uma filha pode esperar aprovação por horas; o pai espera junto.
+                let limite = std::time::Duration::from_secs(24 * 3600);
+                tokio::select! {
+                    e = esperar_fim(&entrada, limite, false) => Some(e),
+                    _ = cancelar_pai.cancelled() => {
+                        let _ = cancelar(&self.0, id);
+                        entrada.execucao.lock().ok().map(|g| g.clone())
+                    }
+                }
+            }
+        };
+        match fim {
+            Some(e) => zylos_agente::subagentes::Delegado {
+                execucao_id: e.id.clone(),
+                estado: e.estado,
+                resposta: e.resposta.clone(),
+                erro: e.erro.clone(),
+                gasto: e.gasto.clone(),
+            },
+            None => zylos_agente::subagentes::Delegado {
+                execucao_id: id.to_string(),
+                estado: EstadoExecucao::Falhou,
+                resposta: None,
+                erro: Some("a execução do subagente sumiu".into()),
+                gasto: Default::default(),
+            },
+        }
+    }
+}
+
 /// Abre o pedido na caixa de aprovações quando a execução pausa.
 struct ParaCaixa(ExecucoesState);
 
@@ -393,6 +508,8 @@ pub(crate) struct Inicio {
     pub(crate) limites: LimitesPedidos,
     /// Id pedido por quem chama (o `runId` do AG-UI); senão um novo.
     pub(crate) id: Option<String>,
+    /// Subagente: (execução pai, profundidade).
+    pub(crate) pai: Option<(String, u32)>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -402,8 +519,49 @@ struct Montado {
     pronto: zylos_pensar::BotPronto,
 }
 
+/// Pastas que um bot pode usar como espaço fixo: `ZYLOS_PASTAS_APROVADAS`, separadas
+/// como no `PATH` (`:` no Linux e macOS, `;` no Windows).
+pub fn aprovadas_do_ambiente() -> Vec<std::path::PathBuf> {
+    crate::bots_api::ambiente("ZYLOS_PASTAS_APROVADAS")
+        .map(|v| {
+            std::env::split_paths(&v)
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A pasta (canônica) se ela existe e fica dentro de uma das aprovadas.
+pub fn pasta_aprovada(
+    pasta: &std::path::Path,
+    aprovadas: &[std::path::PathBuf],
+) -> Result<std::path::PathBuf, String> {
+    let p = pasta
+        .canonicalize()
+        .map_err(|e| format!("a pasta do espaço {} não abre: {e}", pasta.display()))?;
+    if !p.is_dir() {
+        return Err(format!("{} não é uma pasta", pasta.display()));
+    }
+    let ok = aprovadas
+        .iter()
+        .filter_map(|a| a.canonicalize().ok())
+        .any(|a| p.starts_with(&a));
+    if ok {
+        Ok(p)
+    } else {
+        Err(format!(
+            "{} não está em ZYLOS_PASTAS_APROVADAS; aprove a pasta antes de usá-la como espaço",
+            pasta.display()
+        ))
+    }
+}
+
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
-async fn montar(st: &ExecucoesState, nome: &str) -> Result<Montado, Box<Response>> {
+async fn montar(
+    st: &ExecucoesState,
+    nome: &str,
+    profundidade: u32,
+) -> Result<Montado, Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
     let n = nome.to_string();
@@ -427,6 +585,20 @@ async fn montar(st: &ExecucoesState, nome: &str) -> Result<Montado, Box<Response
         Ok(r) => r.para_bot(&pronto.bot.agente.ferramentas),
         Err(_) => Registro::novo(),
     };
+    let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
+        None => None,
+        Some(p) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
+            Ok(p) => Some(p),
+            Err(m) => {
+                return Err(Box::new(problema_simples(
+                    StatusCode::FORBIDDEN,
+                    "pasta-nao-aprovada",
+                    "Pasta do espaço não aprovada",
+                    m,
+                )))
+            }
+        },
+    };
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let mut agente = Agente::novo(
         CerebroProvedor::novo(st.cliente.clone(), &pronto).em_arc(),
@@ -441,6 +613,10 @@ async fn montar(st: &ExecucoesState, nome: &str) -> Result<Montado, Box<Response
     if st.caixa.is_some() {
         agente = agente.com_observador(Arc::new(ParaCaixa(st.clone())));
     }
+    if let Some(p) = pasta_fixa {
+        agente = agente.com_pasta_fixa(p);
+    }
+    agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
     if let Some(x) = &st.otlp {
         agente = agente.com_observador(Arc::new(PeloOtlp(x.clone())));
     }
@@ -531,7 +707,8 @@ pub(crate) async fn iniciar(
             )));
         }
     }
-    let m = montar(st, nome).await?;
+    let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
+    let m = montar(st, nome, profundidade).await?;
     let limites = Limites::default()
         .com_bot(&m.pronto.bot.agente.limites)
         .apertar(&pedido.limites);
@@ -547,6 +724,7 @@ pub(crate) async fn iniciar(
     if let Some(id) = pedido.id {
         execucao.id = id;
     }
+    execucao.pai_id = pedido.pai.map(|p| p.0);
     let id = execucao.id.clone();
     let entrada = lancar(
         st,
@@ -615,7 +793,8 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             st.guardar(entrada.id.clone(), entrada);
             continue;
         }
-        match montar(st, &e.bot.clone()).await {
+        let prof = profundidade(st, &e);
+        match montar(st, &e.bot.clone(), prof).await {
             Ok(m) if interrompida => {
                 lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
@@ -696,7 +875,8 @@ async fn post_bifurcar(
             )
         }
     };
-    let m = match montar(&st, &base.bot).await {
+    let prof = profundidade(&st, &base);
+    let m = match montar(&st, &base.bot, prof).await {
         Ok(m) => m,
         Err(r) => return *r,
     };
@@ -748,6 +928,7 @@ async fn post_executar(
         conversa_id: pedido.conversa_id,
         limites: pedido.limites,
         id: None,
+        pai: None,
     };
     match iniciar(&st, &nome, inicio).await {
         Ok((id, _)) => (

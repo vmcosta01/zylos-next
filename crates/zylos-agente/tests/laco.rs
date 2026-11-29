@@ -736,3 +736,171 @@ async fn recuperar_repete_leitura() {
     assert_eq!(e.estado, EstadoExecucao::Concluida);
     assert_eq!(e.resposta.as_deref(), Some("deu 2"));
 }
+
+#[tokio::test]
+async fn plano_muda_e_vira_evento() {
+    struct Planos(Mutex<Vec<usize>>);
+    #[async_trait]
+    impl Observador for Planos {
+        async fn evento(&self, ev: &EventoAgente, _: &Execucao) {
+            if let EventoAgente::Plano { itens } = ev {
+                self.0.lock().unwrap().push(itens.len());
+            }
+        }
+    }
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "p1",
+            "plano.escrever",
+            json!({"itens": [{"descricao": "pesquisar"}, {"descricao": "escrever"}]}),
+        )]),
+        chamadas(&[(
+            "p2",
+            "plano.atualizar",
+            json!({"id": "1", "estado": "feito"}),
+        )]),
+        texto("pronto"),
+    ]);
+    let obs = Arc::new(Planos(Mutex::new(vec![])));
+    let a = Agente::novo(c, Registro::com_embutidas()).com_observador(obs.clone());
+    let e = a
+        .executar(pedido("relatório"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.plano.len(), 2);
+    assert_eq!(e.plano[0].estado, "feito");
+    assert_eq!(*obs.0.lock().unwrap(), vec![2, 2]);
+    let r = resultados(&e);
+    assert!(r[0].1.contains("[ ] 1 pesquisar"), "{r:?}");
+    assert!(!r[0].2);
+}
+
+/// Delegador de teste: a filha "custa" 0,4 e responde o que recebeu.
+struct DelegadorFalso {
+    pedidos: Mutex<Vec<subagentes::PedidoDelegacao>>,
+    ativos: std::sync::atomic::AtomicUsize,
+    pico: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait]
+impl subagentes::Delegador for DelegadorFalso {
+    async fn iniciar(&self, p: subagentes::PedidoDelegacao) -> Result<String, String> {
+        if p.tarefa.contains("quebra") {
+            return Err("perfil não existe".into());
+        }
+        let mut l = self.pedidos.lock().unwrap();
+        l.push(p);
+        Ok(format!("filha-{}", l.len()))
+    }
+    async fn esperar(&self, id: &str, _c: CancellationToken) -> subagentes::Delegado {
+        use std::sync::atomic::Ordering;
+        let n = self.ativos.fetch_add(1, Ordering::SeqCst) + 1;
+        self.pico.fetch_max(n, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        self.ativos.fetch_sub(1, Ordering::SeqCst);
+        let falha = id.ends_with('3');
+        subagentes::Delegado {
+            execucao_id: id.into(),
+            estado: if falha {
+                EstadoExecucao::Falhou
+            } else {
+                EstadoExecucao::Concluida
+            },
+            resposta: (!falha).then(|| format!("resultado de {id}")),
+            erro: falha.then(|| "deu ruim".to_string()),
+            gasto: Gasto {
+                custo_usd: Some(0.4),
+                ..Default::default()
+            },
+        }
+    }
+}
+
+#[tokio::test]
+async fn delega_em_paralelo_dentro_do_orcamento() {
+    let c = Roteiro::com(vec![
+        chamadas(&[
+            (
+                "d1",
+                "agente.delegar",
+                json!({"tarefa": "pesquise A", "perfil": "pesquisador"}),
+            ),
+            ("d2", "agente.delegar", json!({"tarefa": "pesquise B"})),
+            (
+                "d3",
+                "agente.delegar",
+                json!({"tarefa": "pesquise C", "max_passos": 3}),
+            ),
+            ("d4", "agente.delegar", json!({"tarefa": "quebra"})),
+        ]),
+        texto("relatório"),
+    ]);
+    let d = Arc::new(DelegadorFalso {
+        pedidos: Mutex::new(vec![]),
+        ativos: Default::default(),
+        pico: Default::default(),
+    });
+    let a = Agente::novo(c, Registro::com_embutidas()).com_delegador(d.clone(), 0);
+    let mut p = pedido("compare A, B e C");
+    p.limites.max_custo_usd = Some(10.0);
+    let t = Instant::now();
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    // Rodaram juntas (4 de 100 ms cada levariam 300+ ms em fila).
+    assert!(d.pico.load(std::sync::atomic::Ordering::SeqCst) >= 3);
+    assert!(t.elapsed() < Duration::from_millis(350));
+    let pedidos = d.pedidos.lock().unwrap();
+    assert_eq!(pedidos.len(), 3);
+    assert_eq!(pedidos[0].perfil.as_deref(), Some("pesquisador"));
+    assert_eq!(pedidos[0].profundidade, 1);
+    // Cada filha recebeu um quarto do que sobrava.
+    assert!(pedidos
+        .iter()
+        .all(|p| p.limites.max_custo_usd.unwrap() <= 2.5));
+    assert_eq!(pedidos[2].limites.max_passos, Some(3));
+    let r = resultados(&e);
+    assert!(r[0].1.contains("resultado de filha-1") && !r[0].2);
+    assert!(
+        r[2].1.contains("deu ruim") && r[2].2,
+        "a filha que falha volta como erro"
+    );
+    assert!(r[3].1.contains("perfil não existe") && r[3].2);
+    // O custo das filhas entrou no pai, no passo e no total.
+    let filhos: f64 = e
+        .passos
+        .iter()
+        .filter(|p| p.tipo == TipoPasso::Ferramenta)
+        .filter_map(|p| p.custo_usd)
+        .sum();
+    assert!((filhos - 1.2).abs() < 1e-9);
+    assert!(e.gasto.custo_usd.unwrap() >= 1.2);
+}
+
+#[tokio::test]
+async fn sem_delegador_ou_fundo_demais_nao_delega() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("d1", "agente.delegar", json!({"tarefa": "x"}))]),
+        texto("ok"),
+    ]);
+    let e = Agente::novo(c, Registro::com_embutidas())
+        .executar(pedido("t"), CancellationToken::new())
+        .await;
+    assert!(resultados(&e)[0].2);
+
+    let c = Roteiro::com(vec![
+        chamadas(&[("d1", "agente.delegar", json!({"tarefa": "x"}))]),
+        texto("ok"),
+    ]);
+    let d = Arc::new(DelegadorFalso {
+        pedidos: Mutex::new(vec![]),
+        ativos: Default::default(),
+        pico: Default::default(),
+    });
+    let e = Agente::novo(c, Registro::com_embutidas())
+        .com_delegador(d.clone(), subagentes::MAX_PROFUNDIDADE)
+        .executar(pedido("t"), CancellationToken::new())
+        .await;
+    let r = resultados(&e);
+    assert!(r[0].2 && r[0].1.contains("níveis"), "{r:?}");
+    assert!(d.pedidos.lock().unwrap().is_empty());
+}

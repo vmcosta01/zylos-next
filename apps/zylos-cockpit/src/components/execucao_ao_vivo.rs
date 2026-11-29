@@ -43,8 +43,20 @@ pub struct AoVivo {
     pub passo: Option<String>,
     pub custo_usd: Option<f64>,
     pub fim: Option<Fim>,
+    /// Plano do agente: (descrição, estado).
+    pub plano: Vec<(String, String)>,
+    /// Subagentes criados: (perfil, id da execução filha).
+    pub subagentes: Vec<(String, String)>,
     /// Quantos eventos já chegaram (para não aplicar duas vezes depois de reconectar).
     pub vistos: usize,
+}
+
+fn plano_de(v: &Value) -> Vec<(String, String)> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|i| (s(i, "descricao"), s(i, "estado")))
+        .collect()
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -98,12 +110,18 @@ impl AoVivo {
             "STATE_SNAPSHOT" => {
                 self.custo_usd = ev["snapshot"]["gasto"]["custo_usd"]
                     .as_f64()
-                    .or(self.custo_usd)
+                    .or(self.custo_usd);
+                if ev["snapshot"]["plano"].is_array() {
+                    self.plano = plano_de(&ev["snapshot"]["plano"]);
+                }
             }
             "STATE_DELTA" => {
                 for op in ev["delta"].as_array().into_iter().flatten() {
                     if op["path"] == "/gasto" {
                         self.custo_usd = op["value"]["custo_usd"].as_f64().or(self.custo_usd);
+                    }
+                    if op["path"] == "/plano" {
+                        self.plano = plano_de(&op["value"]);
                     }
                 }
             }
@@ -137,6 +155,7 @@ impl AoVivo {
                                 .collect(),
                         })
                     }
+                    "zylos.delegou" => self.subagentes.push((s(v, "perfil"), s(v, "execucaoId"))),
                     "zylos.decidido" => {
                         self.aprovacao = None;
                         self.pergunta = None;
@@ -343,6 +362,30 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 </div>
             }
         });
+        let plano = (!e.plano.is_empty()).then(|| {
+            let itens = e
+                .plano
+                .iter()
+                .map(|(d, est)| {
+                    let marca = match est.as_str() {
+                        "feito" => "ph ph-check-square",
+                        "fazendo" => "ph ph-arrow-right",
+                        "cancelado" => "ph ph-x",
+                        _ => "ph ph-square",
+                    };
+                    view! { <li class={format!("plan-{est}")}><i class=marca aria-hidden="true"></i> " " {d.clone()}</li> }
+                })
+                .collect_view();
+            view! { <ul class="agent-plan" aria-label="Plano do agente">{itens}</ul> }
+        });
+        let subagentes = (!e.subagentes.is_empty()).then(|| {
+            let l = e
+                .subagentes
+                .iter()
+                .map(|(p, id)| view! { <li><i class="ph ph-tree-structure" aria-hidden="true"></i> " " <strong>{p.clone()}</strong> " " <code>{id.chars().take(8).collect::<String>()}</code></li> })
+                .collect_view();
+            view! { <ul class="agent-subagents" aria-label="Subagentes">{l}</ul> }
+        });
         let custo = e
             .custo_usd
             .map(|c| format!(" · US$ {c:.4}"))
@@ -357,6 +400,8 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                     })}
                 </div>
                 {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}
+                {plano}
+                {subagentes}
                 {cartoes}
                 {aprovacao}
                 {pergunta}
@@ -406,6 +451,19 @@ mod tests {
             Some(11),
             &json!({"type": "CUSTOM", "name": "zylos.decidido", "value": {"aprovado": true}}),
         );
+        e.aplicar(
+            None,
+            &json!({"type": "STATE_DELTA", "delta": [{"op": "replace", "path": "/plano", "value": [{"id": "1", "descricao": "pesquisar", "estado": "fazendo"}]}]}),
+        );
+        e.aplicar(
+            None,
+            &json!({"type": "CUSTOM", "name": "zylos.delegou", "value": {"perfil": "pesquisador", "execucaoId": "f1"}}),
+        );
+        assert_eq!(
+            e.plano,
+            vec![("pesquisar".to_string(), "fazendo".to_string())]
+        );
+        assert_eq!(e.subagentes[0].0, "pesquisador");
         assert!(e.aprovacao.is_none());
         e.aplicar(
             Some(12),

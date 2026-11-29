@@ -1,0 +1,663 @@
+//! Modo programador: `git.status`, `git.diff`, `git.commit` e `testes.rodar`.
+//!
+//! Tudo roda dentro do espaço de trabalho da execução (que pode apontar para um
+//! repositório local aprovado). O `git` não sobe para um repositório acima do espaço
+//! (`GIT_CEILING_DIRECTORIES`), não roda hooks, fsmonitor nem diff externo, e nunca
+//! pergunta senha. `testes.rodar` executa o código do repositório nesta máquina, fora
+//! de sandbox, por isso pede aprovação.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use tokio::process::Command;
+
+use crate::arquivos::{raiz, resolver};
+use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+
+const MAX_SAIDA: usize = 20_000;
+
+/// As ferramentas do modo programador.
+pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
+    vec![
+        Arc::new(Status::default()),
+        Arc::new(Diff::default()),
+        Arc::new(Commit::default()),
+        Arc::new(Testes::default()),
+    ]
+}
+
+/// Saída de um comando.
+struct Rodou {
+    codigo: Option<i32>,
+    saida: String,
+    erro: String,
+}
+
+fn cortar_inicio(t: &str) -> String {
+    let n = t.chars().count();
+    if n <= MAX_SAIDA {
+        return t.to_string();
+    }
+    let mut s: String = t.chars().take(MAX_SAIDA).collect();
+    s.push_str(&format!("\n[cortado: {n} caracteres]"));
+    s
+}
+
+/// Guarda o fim (onde ficam as falhas dos testes).
+fn cortar_fim(t: &str) -> String {
+    let n = t.chars().count();
+    if n <= MAX_SAIDA {
+        return t.to_string();
+    }
+    let s: String = t.chars().skip(n - MAX_SAIDA).collect();
+    format!("[cortado: {n} caracteres; este é o fim]\n{s}")
+}
+
+async fn rodar(mut c: Command, ctx: &Contexto, limite: Duration) -> Result<Rodou, ErroFerramenta> {
+    c.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let filho = c
+        .spawn()
+        .map_err(|e| ErroFerramenta::falhou(format!("não deu para rodar o comando: {e}")))?;
+    let espera = filho.wait_with_output();
+    tokio::select! {
+        r = tokio::time::timeout(limite, espera) => match r {
+            Ok(Ok(o)) => Ok(Rodou {
+                codigo: o.status.code(),
+                saida: String::from_utf8_lossy(&o.stdout).into_owned(),
+                erro: String::from_utf8_lossy(&o.stderr).into_owned(),
+            }),
+            Ok(Err(e)) => Err(ErroFerramenta::falhou(e.to_string())),
+            Err(_) => Err(ErroFerramenta::falhou(format!(
+                "passou do tempo-limite de {} s",
+                limite.as_secs()
+            ))),
+        },
+        _ = ctx.cancelar.cancelled() => Err(ErroFerramenta::falhou("execução cancelada")),
+    }
+}
+
+fn git(pasta: &Path, raiz: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new("git");
+    let sem_hooks = raiz.join(".zylos").join("sem-hooks");
+    c.current_dir(pasta)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C")
+        .arg("--no-pager")
+        .arg("-c")
+        .arg(format!("core.hooksPath={}", sem_hooks.display()))
+        .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"]);
+    if let Some(acima) = raiz.parent() {
+        c.env("GIT_CEILING_DIRECTORIES", acima);
+    }
+    c.args(args);
+    c
+}
+
+async fn git_ok(
+    pasta: &Path,
+    raiz: &Path,
+    args: &[&str],
+    ctx: &Contexto,
+) -> Result<String, ErroFerramenta> {
+    let r = rodar(git(pasta, raiz, args), ctx, Duration::from_secs(60)).await?;
+    if r.codigo == Some(0) {
+        Ok(r.saida)
+    } else {
+        Err(ErroFerramenta::falhou(format!(
+            "git {} falhou: {}",
+            args.first().copied().unwrap_or(""),
+            r.erro.trim()
+        )))
+    }
+}
+
+/// Raiz do repositório que contém `pasta`, se houver (sem sair do espaço).
+async fn repositorio(pasta: &Path, raiz: &Path, ctx: &Contexto) -> Option<PathBuf> {
+    let r = rodar(
+        git(pasta, raiz, &["rev-parse", "--show-toplevel"]),
+        ctx,
+        Duration::from_secs(30),
+    )
+    .await
+    .ok()?;
+    (r.codigo == Some(0)).then(|| PathBuf::from(r.saida.trim()))
+}
+
+fn pasta_arg(a: &Value, ctx: &Contexto) -> Result<(PathBuf, PathBuf), ErroFerramenta> {
+    let r = raiz(ctx)?;
+    let p = resolver(&r, a.get("caminho").and_then(Value::as_str).unwrap_or("."))?;
+    if !p.is_dir() {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "caminho deve ser uma pasta do espaço".into(),
+        ));
+    }
+    Ok((r, p))
+}
+
+/// Caminhos de arquivo pedidos, já conferidos dentro do espaço, relativos à pasta.
+fn arquivos_arg(a: &Value, raiz: &Path, pasta: &Path) -> Result<Vec<String>, ErroFerramenta> {
+    let mut out = Vec::new();
+    if let Some(l) = a.get("arquivos").and_then(Value::as_array) {
+        for v in l {
+            let rel = v.as_str().unwrap_or("");
+            let base = pasta.strip_prefix(raiz).unwrap_or(Path::new(""));
+            let completo = base.join(rel);
+            resolver(raiz, &completo.to_string_lossy())?;
+            if rel.starts_with('-') {
+                return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                    "{rel:?} não é um caminho"
+                )));
+            }
+            out.push(rel.to_string());
+        }
+    }
+    Ok(out)
+}
+
+macro_rules! ferramenta {
+    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr) => {
+        pub struct $tipo {
+            perfil: Perfil,
+        }
+        impl Default for $tipo {
+            fn default() -> Self {
+                $tipo {
+                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito),
+                }
+            }
+        }
+    };
+}
+
+ferramenta!(
+    Status,
+    "git.status",
+    "Mostra o ramo e os arquivos mudados do repositório git no espaço de trabalho.",
+    json!({
+        "type": "object",
+        "properties": {
+            "caminho": {"type": "string", "description": "Pasta do repositório, relativa ao espaço. Padrão: raiz."}
+        },
+        "additionalProperties": false
+    }),
+    Efeito::Leitura
+);
+
+#[async_trait]
+impl Ferramenta for Status {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let (raiz, pasta) = pasta_arg(&a, ctx)?;
+        if repositorio(&pasta, &raiz, ctx).await.is_none() {
+            return Ok(Saida::texto(
+                "Esta pasta não é um repositório git. git.commit cria um no primeiro commit.",
+            )
+            .com_dados(json!({"repositorio": false})));
+        }
+        let s = git_ok(
+            &pasta,
+            &raiz,
+            &[
+                "status",
+                "--porcelain=v1",
+                "--branch",
+                "--untracked-files=all",
+            ],
+            ctx,
+        )
+        .await?;
+        let mut ramo = None;
+        let mut arquivos = Vec::new();
+        for l in s.lines() {
+            if let Some(r) = l.strip_prefix("## ") {
+                ramo = Some(r.split("...").next().unwrap_or(r).to_string());
+            } else if l.len() > 3 {
+                arquivos.push(json!({"estado": l[..2].trim(), "caminho": &l[3..]}));
+            }
+        }
+        let log = git_ok(&pasta, &raiz, &["log", "-5", "--oneline"], ctx)
+            .await
+            .unwrap_or_default();
+        let mut texto = format!(
+            "Ramo: {}\n",
+            ramo.clone().unwrap_or_else(|| "(nenhum)".into())
+        );
+        if arquivos.is_empty() {
+            texto.push_str("Nada mudou desde o último commit.\n");
+        } else {
+            texto.push_str(&format!("{} arquivo(s) mudado(s):\n", arquivos.len()));
+            for l in s.lines().filter(|l| !l.starts_with("## ")) {
+                texto.push_str(l);
+                texto.push('\n');
+            }
+        }
+        if !log.trim().is_empty() {
+            texto.push_str("Últimos commits:\n");
+            texto.push_str(&log);
+        }
+        Ok(Saida::texto(cortar_inicio(&texto)).com_dados(json!({
+            "repositorio": true,
+            "ramo": ramo,
+            "arquivos": arquivos,
+        })))
+    }
+}
+
+ferramenta!(
+    Diff,
+    "git.diff",
+    "Mostra as mudanças (diff) do repositório git no espaço: as não preparadas, ou as \
+     preparadas para o commit com preparado=true.",
+    json!({
+        "type": "object",
+        "properties": {
+            "caminho": {"type": "string", "description": "Pasta do repositório. Padrão: raiz."},
+            "arquivos": {"type": "array", "items": {"type": "string"}, "maxItems": 100},
+            "preparado": {"type": "boolean"}
+        },
+        "additionalProperties": false
+    }),
+    Efeito::Leitura
+);
+
+#[async_trait]
+impl Ferramenta for Diff {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let (raiz, pasta) = pasta_arg(&a, ctx)?;
+        if repositorio(&pasta, &raiz, ctx).await.is_none() {
+            return Err(ErroFerramenta::falhou(
+                "esta pasta não é um repositório git",
+            ));
+        }
+        let arquivos = arquivos_arg(&a, &raiz, &pasta)?;
+        let mut args = vec!["diff", "--no-ext-diff", "--no-color"];
+        if a.get("preparado").and_then(Value::as_bool) == Some(true) {
+            args.push("--cached");
+        }
+        args.push("--");
+        args.extend(arquivos.iter().map(String::as_str));
+        let d = git_ok(&pasta, &raiz, &args, ctx).await?;
+        let linhas = d.lines().count();
+        let texto = if d.trim().is_empty() {
+            "Sem mudanças.".to_string()
+        } else {
+            cortar_inicio(&d)
+        };
+        Ok(Saida::texto(texto).com_dados(json!({"linhas": linhas})))
+    }
+}
+
+ferramenta!(
+    Commit,
+    "git.commit",
+    "Faz um commit no repositório git do espaço (cria o repositório se não existir). \
+     Sem 'arquivos', inclui todas as mudanças.",
+    json!({
+        "type": "object",
+        "properties": {
+            "caminho": {"type": "string", "description": "Pasta do repositório. Padrão: raiz."},
+            "mensagem": {"type": "string", "minLength": 1, "maxLength": 5000},
+            "arquivos": {"type": "array", "items": {"type": "string"}, "maxItems": 500}
+        },
+        "required": ["mensagem"],
+        "additionalProperties": false
+    }),
+    Efeito::EscritaLocal
+);
+
+#[async_trait]
+impl Ferramenta for Commit {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let (raiz, pasta) = pasta_arg(&a, ctx)?;
+        let mensagem = a
+            .get("mensagem")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if mensagem.is_empty() {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "falta a mensagem".into(),
+            ));
+        }
+        let arquivos = arquivos_arg(&a, &raiz, &pasta)?;
+        let criou = if repositorio(&pasta, &raiz, ctx).await.is_none() {
+            git_ok(&pasta, &raiz, &["init", "-q"], ctx).await?;
+            true
+        } else {
+            false
+        };
+        let mut add = vec!["add", "-A", "--"];
+        if arquivos.is_empty() {
+            add.push(".");
+        } else {
+            add.extend(arquivos.iter().map(String::as_str));
+        }
+        git_ok(&pasta, &raiz, &add, ctx).await?;
+        let preparado = rodar(
+            git(&pasta, &raiz, &["diff", "--cached", "--quiet"]),
+            ctx,
+            Duration::from_secs(60),
+        )
+        .await?;
+        if preparado.codigo == Some(0) {
+            return Ok(Saida::texto("Nada para commitar.").com_dados(json!({"commit": null})));
+        }
+        // Usa a identidade do repositório; sem ela, uma genérica do agente.
+        let tem_email = git_ok(&pasta, &raiz, &["config", "user.email"], ctx)
+            .await
+            .map(|e| !e.trim().is_empty())
+            .unwrap_or(false);
+        let mut args: Vec<&str> = Vec::new();
+        if !tem_email {
+            args.extend([
+                "-c",
+                "user.name=Agente Zylos",
+                "-c",
+                "user.email=agente@zylos.local",
+            ]);
+        }
+        args.extend(["commit", "-q", "--no-verify", "-m", mensagem.as_str()]);
+        git_ok(&pasta, &raiz, &args, ctx).await?;
+        let hash = git_ok(&pasta, &raiz, &["rev-parse", "--short", "HEAD"], ctx).await?;
+        let hash = hash.trim().to_string();
+        let resumo = git_ok(&pasta, &raiz, &["show", "--stat", "--format=", "HEAD"], ctx)
+            .await
+            .unwrap_or_default();
+        Ok(Saida::texto(format!(
+            "Commit {hash}{}.\n{}",
+            if criou { " (repositório criado)" } else { "" },
+            cortar_inicio(resumo.trim())
+        ))
+        .com_dados(json!({"commit": hash, "repositorio_criado": criou})))
+    }
+}
+
+/// Como rodar os testes de um projeto.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Corredor {
+    pub nome: &'static str,
+    pub programa: &'static str,
+    pub args: Vec<&'static str>,
+}
+
+/// Descobre o corredor pelos arquivos da pasta, ou pelo nome pedido.
+pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
+    let c = |nome, programa, args: &[&'static str]| Corredor {
+        nome,
+        programa,
+        args: args.to_vec(),
+    };
+    let tem = |f: &str| pasta.join(f).exists();
+    let escolhido = match pedido.filter(|p| *p != "auto") {
+        Some(p) => p,
+        None if tem("Cargo.toml") => "cargo",
+        None if tem("package.json") => "npm",
+        None if tem("pyproject.toml") || tem("pytest.ini") || tem("setup.py") => "pytest",
+        None if tem("go.mod") => "go",
+        None if tem("Makefile") => "make",
+        None => return None,
+    };
+    Some(match escolhido {
+        "cargo" => c("cargo", "cargo", &["test"]),
+        "npm" => c("npm", "npm", &["test", "--"]),
+        "pytest" => c("pytest", "python3", &["-m", "pytest", "-q"]),
+        "go" => c("go", "go", &["test", "./..."]),
+        "make" => c("make", "make", &["test"]),
+        _ => return None,
+    })
+}
+
+fn filtro_ok(f: &str) -> bool {
+    !f.is_empty()
+        && f.len() <= 200
+        && !f.starts_with('-')
+        && f.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '.' | '/' | '-' | '[' | ']'))
+}
+
+ferramenta!(
+    Testes,
+    "testes.rodar",
+    "Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, \
+     descoberto pelos arquivos). Devolve se passaram e o fim da saída.",
+    json!({
+        "type": "object",
+        "properties": {
+            "caminho": {"type": "string", "description": "Pasta do projeto. Padrão: raiz."},
+            "corredor": {"type": "string", "enum": ["auto", "cargo", "npm", "pytest", "go", "make"]},
+            "filtro": {"type": "string", "description": "Nome (ou parte) dos testes a rodar."},
+            "tempo_limite_s": {"type": "integer", "minimum": 10, "maximum": 1800}
+        },
+        "additionalProperties": false
+    }),
+    Efeito::EscritaExterna
+);
+
+#[async_trait]
+impl Ferramenta for Testes {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let (_, pasta) = pasta_arg(&a, ctx)?;
+        let pedido = a.get("corredor").and_then(Value::as_str);
+        let Some(cr) = corredor(&pasta, pedido) else {
+            return Err(ErroFerramenta::falhou(
+                "não achei como rodar os testes aqui (Cargo.toml, package.json, pyproject.toml, go.mod ou Makefile)",
+            ));
+        };
+        let mut c = Command::new(cr.programa);
+        c.current_dir(&pasta).args(&cr.args);
+        if let Some(f) = a.get("filtro").and_then(Value::as_str) {
+            if !filtro_ok(f) {
+                return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                    "filtro {f:?} inválido"
+                )));
+            }
+            match cr.nome {
+                "go" => {
+                    c.args(["-run", f]);
+                }
+                "pytest" => {
+                    c.args(["-k", f]);
+                }
+                "make" => {}
+                _ => {
+                    c.arg(f);
+                }
+            }
+        }
+        let limite = a
+            .get("tempo_limite_s")
+            .and_then(Value::as_u64)
+            .unwrap_or(600)
+            .clamp(10, 1800);
+        let inicio = std::time::Instant::now();
+        let r = rodar(c, ctx, Duration::from_secs(limite)).await?;
+        let passou = r.codigo == Some(0);
+        let tudo = format!("{}{}", r.saida, r.erro);
+        let texto = format!(
+            "{} ({} {}): {} em {:.1} s, código {}.\n{}",
+            if passou { "Passou" } else { "Falhou" },
+            cr.programa,
+            cr.args.join(" "),
+            if passou { "ok" } else { "com falhas" },
+            inicio.elapsed().as_secs_f64(),
+            r.codigo
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "?".into()),
+            cortar_fim(tudo.trim())
+        );
+        Ok(Saida::texto(texto).com_dados(json!({
+            "passou": passou,
+            "codigo": r.codigo,
+            "corredor": cr.nome,
+            "segundos": inicio.elapsed().as_secs_f64(),
+        })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ctx(d: &Path) -> Contexto {
+        Contexto {
+            id_execucao: "t".into(),
+            pasta_trabalho: Some(d.to_path_buf()),
+            ..Default::default()
+        }
+    }
+
+    fn texto(s: &Saida) -> String {
+        s.partes
+            .iter()
+            .filter_map(|p| match p {
+                zylos_pensar::conversa::Parte::Texto { texto } => Some(texto.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn tem_git() -> bool {
+        std::process::Command::new("git")
+            .arg("--version")
+            .output()
+            .is_ok()
+    }
+
+    #[tokio::test]
+    async fn status_commit_e_diff_no_espaco() {
+        if !tem_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let espaco = d.path().join("exec");
+        let c = ctx(&espaco);
+        let s = Status::default().executar(json!({}), &c).await.unwrap();
+        assert_eq!(s.dados.unwrap()["repositorio"], false);
+
+        std::fs::create_dir_all(&espaco).unwrap();
+        std::fs::write(espaco.join("a.txt"), "um\n").unwrap();
+        let s = Commit::default()
+            .executar(json!({"mensagem": "primeiro"}), &c)
+            .await
+            .unwrap();
+        let dados = s.dados.clone().unwrap();
+        assert_eq!(dados["repositorio_criado"], true, "{}", texto(&s));
+        assert!(dados["commit"].as_str().unwrap().len() >= 7);
+
+        std::fs::write(espaco.join("a.txt"), "um\ndois\n").unwrap();
+        std::fs::write(espaco.join("b.txt"), "novo\n").unwrap();
+        let s = Status::default().executar(json!({}), &c).await.unwrap();
+        let dados = s.dados.unwrap();
+        assert_eq!(dados["arquivos"].as_array().unwrap().len(), 2, "{dados}");
+        let s = Diff::default().executar(json!({}), &c).await.unwrap();
+        assert!(texto(&s).contains("+dois"), "{}", texto(&s));
+
+        // Só um arquivo entra no commit.
+        let s = Commit::default()
+            .executar(json!({"mensagem": "só a", "arquivos": ["a.txt"]}), &c)
+            .await
+            .unwrap();
+        assert!(s.dados.unwrap()["commit"].is_string());
+        let s = Status::default().executar(json!({}), &c).await.unwrap();
+        let arq = s.dados.unwrap()["arquivos"].clone();
+        assert_eq!(arq.as_array().unwrap().len(), 1);
+        assert_eq!(arq[0]["caminho"], "b.txt");
+
+        // Caminho que foge do espaço é recusado.
+        assert!(Diff::default()
+            .executar(json!({"arquivos": ["../../etc/passwd"]}), &c)
+            .await
+            .is_err());
+        assert!(Commit::default()
+            .executar(json!({"mensagem": "x", "arquivos": ["--all"]}), &c)
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn nao_usa_repositorio_acima_do_espaco() {
+        if !tem_git() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(d.path())
+            .output()
+            .unwrap();
+        let espaco = d.path().join("espacos").join("exec");
+        std::fs::create_dir_all(&espaco).unwrap();
+        let s = Status::default()
+            .executar(json!({}), &ctx(&espaco))
+            .await
+            .unwrap();
+        assert_eq!(s.dados.unwrap()["repositorio"], false);
+    }
+
+    #[test]
+    fn descobre_o_corredor() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(corredor(d.path(), None), None);
+        std::fs::write(d.path().join("go.mod"), "module x").unwrap();
+        assert_eq!(corredor(d.path(), None).unwrap().nome, "go");
+        std::fs::write(d.path().join("Cargo.toml"), "").unwrap();
+        assert_eq!(corredor(d.path(), None).unwrap().nome, "cargo");
+        assert_eq!(
+            corredor(d.path(), Some("pytest")).unwrap().programa,
+            "python3"
+        );
+        assert_eq!(corredor(d.path(), Some("rm")), None);
+        assert!(filtro_ok("modulo::teste_x"));
+        assert!(!filtro_ok("--exec=rm"));
+        assert!(!filtro_ok("a;b"));
+    }
+
+    #[tokio::test]
+    async fn roda_testes_com_make() {
+        let tem_make = std::process::Command::new("make")
+            .arg("--version")
+            .output()
+            .is_ok();
+        if !tem_make {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("Makefile"), "test:\n\t@echo tudo certo\n").unwrap();
+        let s = Testes::default()
+            .executar(json!({}), &ctx(d.path()))
+            .await
+            .unwrap();
+        assert_eq!(s.dados.clone().unwrap()["passou"], true);
+        assert!(texto(&s).contains("tudo certo"));
+        std::fs::write(
+            d.path().join("Makefile"),
+            "test:\n\t@echo quebrou; exit 3\n",
+        )
+        .unwrap();
+        let s = Testes::default()
+            .executar(json!({}), &ctx(d.path()))
+            .await
+            .unwrap();
+        assert_eq!(s.dados.unwrap()["passou"], false);
+    }
+}

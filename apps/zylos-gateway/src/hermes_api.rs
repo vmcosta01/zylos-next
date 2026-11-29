@@ -279,6 +279,7 @@ fn normalize_dispatch_request(
                 action,
                 payload,
                 depends_on: Vec::new(),
+                ramo: None,
             };
             Ok((
                 task_id.clone(),
@@ -387,6 +388,7 @@ fn normalize_dispatch_request(
                         action: n.action,
                         payload: n.payload,
                         depends_on: n.depends_on,
+                        ramo: None,
                     }
                 })
                 .collect();
@@ -402,6 +404,7 @@ fn normalize_dispatch_request(
 
 async fn post_dispatch_task(
     State(state): State<AppState>,
+    motor: Option<axum::Extension<crate::execucoes_api::ExecucoesState>>,
     body: Result<Json<DispatchTaskRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let instance = "/api/v1/hermes/bot/dispatch-task";
@@ -425,8 +428,13 @@ async fn post_dispatch_task(
         }
     };
 
-    let mut resp =
-        crate::orchestrate_api::execute_dag(&state, &dag_nodes, rollback_on_failure).await;
+    let mut resp = crate::orchestrate_api::execute_dag(
+        &state,
+        motor.as_ref().map(|axum::Extension(m)| m),
+        &dag_nodes,
+        rollback_on_failure,
+    )
+    .await;
     resp.dag_label = label.clone();
 
     // Publica evento no EventBus com resumo por nó (defeito #7).

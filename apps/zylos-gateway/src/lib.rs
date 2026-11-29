@@ -277,6 +277,9 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
             }
         });
     }
+    // F6: o orquestrador de DAG roda nós `agente` e `ferramenta` no mesmo motor.
+    let orchestrate = orchestrate.layer(axum::Extension(estado_execucoes.clone()));
+    let hermes = hermes.layer(axum::Extension(estado_execucoes.clone()));
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles

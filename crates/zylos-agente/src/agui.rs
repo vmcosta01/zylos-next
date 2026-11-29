@@ -48,6 +48,8 @@ pub fn estado_publico(e: &Execucao) -> Value {
         "passo": e.passos.last().map(|p| p.numero),
         "gasto": e.gasto,
         "pendentes": e.pendentes,
+        "plano": e.plano,
+        "pai_id": e.pai_id,
     })
 }
 
@@ -160,6 +162,24 @@ impl Tradutor {
                 "type": "CUSTOM",
                 "name": "zylos.compactou",
                 "value": {"removidos": removidos},
+            })],
+            EventoAgente::Plano { itens } => vec![json!({
+                "type": "STATE_DELTA",
+                "delta": [{"op": "replace", "path": "/plano", "value": itens}],
+            })],
+            EventoAgente::Delegou {
+                id_chamada,
+                execucao_id,
+                perfil,
+            } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.delegou",
+                "value": {
+                    "toolCallId": id_chamada,
+                    "execucaoId": execucao_id,
+                    "perfil": perfil,
+                    "eventos": format!("/api/v1/execucoes/{execucao_id}/eventos"),
+                },
             })],
             EventoAgente::Gasto { gasto } => vec![json!({
                 "type": "STATE_DELTA",
