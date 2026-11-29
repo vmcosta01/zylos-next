@@ -1,6 +1,6 @@
 //! Busca por significado (fase F10 do `docs/PLANO.md`).
 //!
-//! - [`Embeddings`]: transforma textos em vetores. [`Hash`] roda local, sem rede e sem
+//! - [`Embeddings`]: transforma textos em vetores. [`struct@Hash`] roda local, sem rede e sem
 //!   modelo; [`Remoto`] chama `/embeddings` de qualquer serviço compatível com OpenAI
 //!   (OpenAI, Ollama, LM Studio, vLLM...). [`do_ambiente`] escolhe pelo ambiente.
 //! - [`pedacos`]: corta documentos em pedaços com sobreposição, guardando o título da seção.
@@ -18,7 +18,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-/// Transforma textos em vetores (um por texto, todos com [`Embeddings::dimensao`]).
+/// Transforma textos em vetores (um por texto, todos do mesmo tamanho).
 #[async_trait]
 pub trait Embeddings: Send + Sync {
     /// Nome do modelo: o índice guarda e recusa misturar vetores de modelos diferentes.
@@ -212,7 +212,7 @@ impl Embeddings for Remoto {
 /// O embedder do ambiente:
 /// - `ZYLOS_EMBEDDINGS_URL` + `ZYLOS_EMBEDDINGS_MODELO` (e `ZYLOS_EMBEDDINGS_CHAVE` se o
 ///   serviço pedir) → [`Remoto`];
-/// - senão → [`Hash`] (local).
+/// - senão → [`struct@Hash`] (local).
 pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<dyn Embeddings> {
     let v = |k: &str| ambiente(k).filter(|s| !s.trim().is_empty());
     match (v("ZYLOS_EMBEDDINGS_URL"), v("ZYLOS_EMBEDDINGS_MODELO")) {

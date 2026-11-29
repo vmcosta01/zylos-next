@@ -20,6 +20,7 @@ pub mod memoria;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod programador;
+pub mod repositorio;
 pub mod skills;
 pub mod web;
 
@@ -302,6 +303,14 @@ impl Registro {
         }
         for f in programador::todas() {
             r.registrar_arc(f).expect("programador é válida");
+        }
+        for f in repositorio::locais()
+            .into_iter()
+            .chain(repositorio::remotas(
+                repositorio::OpcoesGithub::do_ambiente(ambiente),
+            ))
+        {
+            r.registrar_arc(f).expect("repositorio é válida");
         }
         #[cfg(feature = "codigo")]
         r.registrar(codigo::Executar::novo(codigo::OpcoesCodigo::do_ambiente(

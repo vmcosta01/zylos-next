@@ -18,6 +18,7 @@ tokio = { workspace = true }
 tokio-util = "0.7"
 walkdir = "2.5"
 regex = "1"
+base64 = "0.22"
 zylos-search-mcp = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 dom_smoothie = "0.12"

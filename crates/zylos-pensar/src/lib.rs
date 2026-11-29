@@ -371,3 +371,36 @@ pub fn preparar(
         tempo_limite: cfg.tempo_limite,
     })
 }
+
+/// O mesmo bot com outro provedor e modelo (`"provedor"` ou `"provedor/modelo"`), para a
+/// reserva e o modelo de resumo de `[modelos]`.
+pub fn preparar_alvo(
+    cfg: &Config,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+    base: &BotPronto,
+    alvo: &str,
+) -> Result<BotPronto, ErroPensar> {
+    let (nome, modelo) = bots::separar_alvo(alvo).ok_or_else(|| ErroPensar::BotMalFeito {
+        bot: base.bot.nome.clone(),
+        motivo: format!("alvo de modelo vazio: {alvo:?}"),
+    })?;
+    let catalogo = carregar_catalogo(cfg)?;
+    let provedor = catalogo
+        .achar(&nome)
+        .ok_or_else(|| ErroPensar::ProvedorDesconhecido {
+            provedor: nome.clone(),
+            existentes: catalogo.nomes().join(", "),
+        })?
+        .clone();
+    let modelo = modelo
+        .or_else(|| provedor.modelo_padrao.clone())
+        .ok_or_else(|| ErroPensar::SemModelo(provedor.nome.clone()))?;
+    let chave = chave_do_provedor(cfg, &provedor, ambiente)?;
+    Ok(BotPronto {
+        bot: base.bot.clone(),
+        provedor,
+        modelo,
+        chave,
+        tempo_limite: base.tempo_limite,
+    })
+}

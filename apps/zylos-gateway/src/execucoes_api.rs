@@ -657,13 +657,11 @@ async fn montar(
         },
     };
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let mut agente = Agente::novo(
-        CerebroProvedor::novo(st.cliente.clone(), &pronto).em_arc(),
-        ferramentas,
-    )
-    .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
-    .com_espacos(st.espacos.clone())
-    .com_observador(Arc::new(Espelho(vaga.clone())));
+    let (cerebro, resumidor) = cerebros_do_bot(st, &pronto);
+    let mut agente = Agente::novo(cerebro, ferramentas)
+        .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
+        .com_espacos(st.espacos.clone())
+        .com_observador(Arc::new(Espelho(vaga.clone())));
     if let Some(b) = &st.banco {
         agente = agente.com_observador(Arc::new(Gravador(b.clone())));
     }
@@ -672,6 +670,9 @@ async fn montar(
     }
     if let Some(p) = pasta_fixa {
         agente = agente.com_pasta_fixa(p);
+    }
+    if let Some(r) = resumidor {
+        agente = agente.com_resumidor(r);
     }
     agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
     if let Some(x) = &st.otlp {
@@ -733,7 +734,32 @@ pub(crate) async fn cerebro_do_bot(
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    Ok(CerebroProvedor::novo(st.cliente.clone(), &pronto).em_arc())
+    Ok(cerebros_do_bot(st, &pronto).0)
+}
+
+/// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
+/// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
+/// fora com um aviso no log: a execução não deve parar por causa da reserva.
+pub(crate) fn cerebros_do_bot(
+    st: &ExecucoesState,
+    pronto: &zylos_pensar::BotPronto,
+) -> (
+    Arc<dyn zylos_agente::Cerebro>,
+    Option<Arc<dyn zylos_agente::Cerebro>>,
+) {
+    let amb = &crate::bots_api::ambiente;
+    let um = |alvo: &str| match zylos_pensar::preparar_alvo(&st.cfg, amb, pronto, alvo) {
+        Ok(p) => Some(CerebroProvedor::novo(st.cliente.clone(), &p).em_arc()),
+        Err(e) => {
+            tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "modelo de [modelos] ignorado");
+            None
+        }
+    };
+    let modelos = &pronto.bot.agente.modelos;
+    let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto).em_arc()];
+    todos.extend(modelos.reserva.iter().filter_map(|a| um(a)));
+    let resumidor = modelos.resumo.as_deref().and_then(um);
+    (zylos_agente::CerebroComReserva::ou_unico(todos), resumidor)
 }
 
 pub(crate) async fn iniciar(

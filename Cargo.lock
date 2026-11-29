@@ -15478,6 +15478,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum 0.7.9",
+ "base64 0.22.1",
  "chrono",
  "dom_smoothie",
  "htmd",

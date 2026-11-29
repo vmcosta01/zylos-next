@@ -4,7 +4,11 @@ modelo = "escolha-um-modelo-forte"
 nome_exibicao = "Programador"
 
 [ferramentas]
-permitidas = ["arquivos.*", "codigo.executar", "git.*", "testes.rodar", "plano.*", "agente.delegar"]
+permitidas = ["arquivos.*", "codigo.*", "git.*", "github.abrir_pr", "testes.rodar", "plano.*", "agente.delegar"]
+
+[aprovacao]
+# git.enviar e github.abrir_pr mexem fora da máquina: pedem aprovação por padrão.
+sempre = ["git.enviar", "github.abrir_pr"]
 
 [limites]
 max_passos = 60
