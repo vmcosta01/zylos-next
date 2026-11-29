@@ -1,0 +1,214 @@
+//! Documentos para RAG (fase F10): coleções, envio de arquivos, busca híbrida e
+//! importação das páginas de um rastreamento.
+//!
+//! Fala com `/api/v1/documentos`. [`como_veio`] é pura e testada fora do navegador.
+
+use leptos::prelude::*;
+use serde_json::{json, Value};
+
+/// Como um trecho foi achado: por palavras, por significado ou pelos dois.
+pub fn como_veio(item: &Value) -> &'static str {
+    match (
+        item["por_palavras"].is_u64(),
+        item["por_significado"].is_u64(),
+    ) {
+        (true, true) => "palavras e significado",
+        (true, false) => "palavras",
+        (false, true) => "significado",
+        _ => "",
+    }
+}
+
+fn txt(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+fn base(col: &str) -> String {
+    format!(
+        "/api/v1/documentos/colecoes/{}",
+        crate::auth::url_encode(col)
+    )
+}
+
+#[component]
+pub fn PainelDocumentos() -> impl IntoView {
+    let colecoes = RwSignal::new(Vec::<Value>::new());
+    let modelo = RwSignal::new(String::new());
+    let aberta = RwSignal::new("documentos".to_string());
+    let documentos = RwSignal::new(Vec::<Value>::new());
+    let consulta = RwSignal::new(String::new());
+    let achados = RwSignal::new(Vec::<Value>::new());
+    let nome = RwSignal::new(String::new());
+    let texto = RwSignal::new(String::new());
+    let crawl = RwSignal::new(String::new());
+    let falha = RwSignal::new(None::<String>);
+    let aviso = RwSignal::new(None::<String>);
+
+    let msg = |e: String| crate::ui_error::user_message(&e);
+
+    let carregar = move || {
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::get_json::<Value>("/api/v1/documentos/colecoes").await {
+                Ok(v) => {
+                    colecoes.set(v["colecoes"].as_array().cloned().unwrap_or_default());
+                    modelo.set(txt(&v["modelo"]));
+                }
+                Err(e) => falha.set(Some(msg(e))),
+            }
+            let c = aberta.get_untracked();
+            match crate::gateway_http::get_json::<Value>(&base(&c)).await {
+                Ok(v) => documentos.set(v["documentos"].as_array().cloned().unwrap_or_default()),
+                Err(_) => documentos.set(Vec::new()),
+            }
+        });
+    };
+    carregar();
+
+    let postar = move |caminho: String, corpo: Value, ok: &'static str| {
+        falha.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::post_json::<Value, Value>(&caminho, &corpo).await {
+                Ok(v) => {
+                    let extra = if v["indexadas"].is_u64() {
+                        format!(
+                            " {} páginas novas, {} sem mudança.",
+                            v["indexadas"], v["sem_mudanca"]
+                        )
+                    } else {
+                        String::new()
+                    };
+                    aviso.set(Some(format!("{ok}{extra}")));
+                }
+                Err(e) => falha.set(Some(msg(e))),
+            }
+            carregar();
+        });
+    };
+
+    let enviar = move |_| {
+        let (n, t) = (nome.get_untracked(), texto.get_untracked());
+        if n.trim().is_empty() || t.trim().is_empty() {
+            falha.set(Some("Dê um nome (como manual.md) e cole o texto.".into()));
+            return;
+        }
+        postar(
+            format!("{}/documentos", base(&aberta.get_untracked())),
+            json!({"nome": n.trim(), "texto": t}),
+            "Documento indexado.",
+        );
+    };
+
+    let buscar = move |_| {
+        let q = consulta.get_untracked();
+        if q.trim().is_empty() {
+            return;
+        }
+        let c = aberta.get_untracked();
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::post_json::<Value, Value>(
+                &format!("{}/buscar", base(&c)),
+                &json!({"consulta": q, "limite": 8}),
+            )
+            .await
+            {
+                Ok(v) => {
+                    falha.set(None);
+                    achados.set(v["itens"].as_array().cloned().unwrap_or_default());
+                }
+                Err(e) => falha.set(Some(msg(e))),
+            }
+        });
+    };
+
+    view! {
+        <div class="runs-panel">
+            <div class="runs-list">
+                <div class="runs-head">
+                    <h2>"Documentos"</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                </div>
+                <p class="muted">{move || format!("Embeddings: {}", modelo.get())}</p>
+                {move || colecoes.get().into_iter().map(|c| {
+                    let n = txt(&c["nome"]);
+                    let n2 = n.clone();
+                    view! {
+                        <button class="run-item" class:ativo=move || aberta.get() == n2
+                            on:click=move |_| { aberta.set(n.clone()); achados.set(Vec::new()); carregar(); }>
+                            <strong>{txt(&c["nome"])}</strong>
+                            <span class="muted">{format!("{} documentos · {} pedaços", c["documentos"], c["pedacos"])}</span>
+                        </button>
+                    }
+                }).collect_view()}
+                <label class="muted">"Coleção"
+                    <input class="input" aria-label="Coleção" prop:value=move || aberta.get()
+                        on:change=move |ev| { aberta.set(event_target_value(&ev)); carregar(); } />
+                </label>
+                <details>
+                    <summary>"Adicionar documento"</summary>
+                    <input class="input" placeholder="manual.md" aria-label="Nome do documento"
+                        prop:value=move || nome.get() on:input=move |ev| nome.set(event_target_value(&ev)) />
+                    <textarea class="input" rows="8" aria-label="Texto do documento" placeholder="Markdown, texto ou HTML"
+                        prop:value=move || texto.get() on:input=move |ev| texto.set(event_target_value(&ev)) />
+                    <button class="btn btn-sm btn-primary" on:click=enviar>"Indexar"</button>
+                </details>
+                <details>
+                    <summary>"Importar um rastreamento"</summary>
+                    <input class="input" placeholder="id do rastreamento" aria-label="Id do rastreamento"
+                        prop:value=move || crawl.get() on:input=move |ev| crawl.set(event_target_value(&ev)) />
+                    <button class="btn btn-sm" on:click=move |_| postar(
+                        format!("{}/importar-rastreio", base(&aberta.get_untracked())),
+                        json!({"crawl_id": crawl.get_untracked().trim()}),
+                        "Rastreamento importado.",
+                    )>"Importar"</button>
+                </details>
+                <button class="btn btn-sm" title="Refaz os vetores com o modelo de embeddings atual"
+                    on:click=move |_| postar(format!("{}/reindexar", base(&aberta.get_untracked())), json!({}), "Coleção reindexada.")>
+                    "Reindexar"
+                </button>
+            </div>
+            <div class="runs-detail">
+                {move || falha.get().map(|f| view! { <div class="alert alert-error" role="alert">{f}</div> })}
+                {move || aviso.get().map(|a| view! { <div class="alert" role="status">{a}</div> })}
+                <div class="timeline-row">
+                    <input class="input" placeholder="Pergunte aos documentos" aria-label="Busca"
+                        prop:value=move || consulta.get() on:input=move |ev| consulta.set(event_target_value(&ev))
+                        on:keydown=move |ev| if ev.key() == "Enter" { buscar(()) } />
+                    <button class="btn btn-primary" on:click=move |_| buscar(())>"Buscar"</button>
+                </div>
+                <ol class="doc-achados">
+                    {move || achados.get().into_iter().map(|a| {
+                        let onde = if txt(&a["secao"]).is_empty() { txt(&a["documento"]) } else { format!("{} › {}", txt(&a["documento"]), txt(&a["secao"])) };
+                        view! {
+                            <li>
+                                <div><strong>{onde}</strong> " " <span class="muted">{como_veio(&a)}</span></div>
+                                <p class="doc-trecho">{txt(&a["texto"])}</p>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ol>
+                <h3>{move || format!("Documentos em {}", aberta.get())}</h3>
+                <ul>
+                    {move || documentos.get().into_iter().map(|d| view! {
+                        <li>{txt(&d["nome"])} " " <span class="muted">{format!("{} pedaços · {}", d["pedacos"], txt(&d["origem"]))}</span></li>
+                    }).collect_view()}
+                </ul>
+            </div>
+        </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diz_como_o_trecho_foi_achado() {
+        assert_eq!(
+            como_veio(&json!({"por_palavras": 1, "por_significado": 3})),
+            "palavras e significado"
+        );
+        assert_eq!(como_veio(&json!({"por_significado": 2})), "significado");
+        assert_eq!(como_veio(&json!({"por_palavras": 2})), "palavras");
+        assert_eq!(como_veio(&json!({})), "");
+    }
+}

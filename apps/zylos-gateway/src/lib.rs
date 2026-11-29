@@ -15,6 +15,7 @@ pub mod computer_view_api;
 pub mod config;
 pub mod crawl_api;
 pub mod crdt_sync;
+pub mod documentos_api;
 pub mod empresas_api;
 pub mod evidence_api;
 pub mod execucoes_api;

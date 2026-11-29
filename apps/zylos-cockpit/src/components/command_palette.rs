@@ -228,6 +228,7 @@ fn build_static_index() -> Vec<PaletteItem> {
             Tab::Rastreios => "Rastreamento de sites (crawler)",
             Tab::Fluxos => "Editor visual de fluxos",
             Tab::Empresas => "Empresa de agentes: organograma, quadro e orçamento",
+            Tab::Documentos => "Documentos e busca por significado (RAG)",
         };
         items.push(PaletteItem {
             id: format!("page-{}", tab.css_class()),

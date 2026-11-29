@@ -1,0 +1,25 @@
+[package]
+name = "zylos-rag"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Busca por significado do zylos: embeddings (locais ou por API compatível com OpenAI), pedaços com sobreposição, índice SQLite com busca híbrida (BM25 + vetor, fusão RRF) e leitura de Markdown, texto, HTML, DOCX e PDF."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+rusqlite = { workspace = true }
+reqwest = { version = "0.12", features = ["json"] }
+async-trait = "0.1"
+tokio = { workspace = true }
+sha2 = { workspace = true }
+flate2 = "1"
+chrono = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+axum = { workspace = true }
+
+[lints]
+workspace = true

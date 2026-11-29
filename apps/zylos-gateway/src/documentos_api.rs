@@ -1,0 +1,367 @@
+//! Documentos indexados para busca por palavras e significado (F10, RAG).
+//!
+//! - `GET /api/v1/documentos/colecoes`: coleções, com o modelo de embeddings e os totais.
+//! - `GET /api/v1/documentos/colecoes/:col`: documentos da coleção.
+//! - `DELETE /api/v1/documentos/colecoes/:col`: apaga a coleção.
+//! - `POST /api/v1/documentos/colecoes/:col/documentos` `{nome, texto | base64}`: indexa
+//!   (Markdown, texto, HTML, DOCX ou PDF, pelo nome do arquivo).
+//! - `DELETE /api/v1/documentos/colecoes/:col/documentos?nome=...`: tira um documento.
+//! - `POST /api/v1/documentos/colecoes/:col/buscar` `{consulta, limite}`.
+//! - `POST /api/v1/documentos/colecoes/:col/reindexar`: refaz os vetores com o modelo atual.
+//! - `POST /api/v1/documentos/colecoes/:col/importar-rastreio` `{crawl_id}`: indexa as
+//!   páginas de um rastreamento (F7), uma por URL.
+//!
+//! O índice fica em `ZYLOS_DOCUMENTOS_DIR/indice.db` (padrão `~/.zylos/documentos`), o
+//! mesmo arquivo que as ferramentas `documentos.*` dos bots usam.
+
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use base64::Engine;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use zylos_rag::Indice;
+
+use crate::execucoes_api::{problema_simples, ExecucoesState};
+
+/// O maior documento aceito pela API (depois de decodificar).
+const MAX_DOCUMENTO: usize = 30 * 1024 * 1024;
+/// Quantas páginas de um rastreamento entram de uma vez.
+const MAX_PAGINAS: usize = 5000;
+
+/// O índice, aberto no primeiro uso.
+pub struct Documentos {
+    pasta: PathBuf,
+    emb: Arc<dyn zylos_rag::Embeddings>,
+    indice: OnceLock<Result<Arc<Indice>, String>>,
+}
+
+impl Documentos {
+    pub fn novo(pasta: impl Into<PathBuf>, emb: Arc<dyn zylos_rag::Embeddings>) -> Self {
+        Documentos {
+            pasta: pasta.into(),
+            emb,
+            indice: OnceLock::new(),
+        }
+    }
+
+    pub fn indice(&self) -> Result<Arc<Indice>, String> {
+        self.indice
+            .get_or_init(|| {
+                std::fs::create_dir_all(&self.pasta).map_err(|e| e.to_string())?;
+                Indice::abrir(&self.pasta.join("indice.db"), self.emb.clone()).map(Arc::new)
+            })
+            .clone()
+    }
+}
+
+/// Os documentos do ambiente: a pasta de `ZYLOS_DOCUMENTOS_DIR` e o modelo de
+/// `ZYLOS_EMBEDDINGS_*` (sem eles, embeddings locais por hashing).
+pub fn padrao() -> Arc<Documentos> {
+    let amb = &crate::bots_api::ambiente;
+    Arc::new(Documentos::novo(
+        zylos_ferramentas::pasta_documentos(amb),
+        zylos_rag::do_ambiente(amb),
+    ))
+}
+
+pub fn rotas() -> Router<ExecucoesState> {
+    Router::new()
+        .route("/documentos/colecoes", get(get_colecoes))
+        .route(
+            "/documentos/colecoes/:col",
+            get(get_colecao).delete(delete_colecao),
+        )
+        .route(
+            "/documentos/colecoes/:col/documentos",
+            post(post_documento).delete(delete_documento),
+        )
+        .route("/documentos/colecoes/:col/buscar", post(post_buscar))
+        .route("/documentos/colecoes/:col/reindexar", post(post_reindexar))
+        .route(
+            "/documentos/colecoes/:col/importar-rastreio",
+            post(post_importar_rastreio),
+        )
+}
+
+fn invalido(m: impl Into<String>) -> Response {
+    problema_simples(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "pedido-invalido",
+        "Pedido inválido",
+        m.into(),
+    )
+}
+
+fn indisponivel(m: String) -> Response {
+    problema_simples(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "indice-indisponivel",
+        "Índice de documentos indisponível",
+        m,
+    )
+}
+
+/// Erros do índice: nomes ruins e troca de modelo são do pedido; o resto é do servidor.
+fn do_indice(m: String) -> Response {
+    if m.contains("reindexe") {
+        problema_simples(
+            StatusCode::CONFLICT,
+            "modelo-diferente",
+            "Modelo diferente",
+            m,
+        )
+    } else if m.contains("nome") {
+        invalido(m)
+    } else {
+        problema_simples(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "erro-indice",
+            "Não deu",
+            m,
+        )
+    }
+}
+
+fn nao_achou(col: &str) -> Response {
+    problema_simples(
+        StatusCode::NOT_FOUND,
+        "colecao-inexistente",
+        "Coleção não encontrada",
+        format!("não há a coleção {col}"),
+    )
+}
+
+macro_rules! indice {
+    ($st:expr) => {
+        match $st.documentos.indice() {
+            Ok(i) => i,
+            Err(e) => return indisponivel(e),
+        }
+    };
+}
+
+async fn get_colecoes(State(st): State<ExecucoesState>) -> Response {
+    let i = indice!(st);
+    match i.colecoes() {
+        Ok(c) => Json(json!({"colecoes": c, "modelo": i.modelo()})).into_response(),
+        Err(e) => do_indice(e),
+    }
+}
+
+fn existe(i: &Indice, col: &str) -> Result<bool, String> {
+    Ok(i.colecoes()?.iter().any(|c| c.nome == col))
+}
+
+async fn get_colecao(State(st): State<ExecucoesState>, Path(col): Path<String>) -> Response {
+    let i = indice!(st);
+    match existe(&i, &col) {
+        Ok(false) => return nao_achou(&col),
+        Err(e) => return do_indice(e),
+        Ok(true) => {}
+    }
+    match i.documentos(&col) {
+        Ok(d) => Json(json!({"colecao": col, "documentos": d})).into_response(),
+        Err(e) => do_indice(e),
+    }
+}
+
+async fn delete_colecao(State(st): State<ExecucoesState>, Path(col): Path<String>) -> Response {
+    let i = indice!(st);
+    match i.apagar_colecao(&col) {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => nao_achou(&col),
+        Err(e) => do_indice(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct NovoDocumento {
+    nome: String,
+    #[serde(default)]
+    texto: Option<String>,
+    #[serde(default)]
+    base64: Option<String>,
+    #[serde(default)]
+    origem: Option<String>,
+}
+
+async fn post_documento(
+    State(st): State<ExecucoesState>,
+    Path(col): Path<String>,
+    corpo: Json<Value>,
+) -> Response {
+    let d: NovoDocumento = match serde_json::from_value(corpo.0) {
+        Ok(d) => d,
+        Err(e) => return invalido(e.to_string()),
+    };
+    let bytes = match (&d.texto, &d.base64) {
+        (Some(t), None) => t.clone().into_bytes(),
+        (None, Some(b)) => match base64::engine::general_purpose::STANDARD.decode(b.trim()) {
+            Ok(b) => b,
+            Err(e) => return invalido(format!("base64 inválido: {e}")),
+        },
+        _ => return invalido("mande `texto` ou `base64` (um dos dois)"),
+    };
+    if bytes.len() > MAX_DOCUMENTO {
+        return problema_simples(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "documento-grande",
+            "Documento grande demais",
+            format!("o limite é {} MB", MAX_DOCUMENTO / 1024 / 1024),
+        );
+    }
+    let texto = match zylos_rag::formatos::ler(&d.nome, &bytes) {
+        Ok(t) => t,
+        Err(e) => return invalido(e),
+    };
+    let i = indice!(st);
+    let origem = d.origem.as_deref().unwrap_or("api");
+    match i.adicionar(&col, &d.nome, origem, &texto).await {
+        Ok(info) => {
+            let s = if info.novo {
+                StatusCode::CREATED
+            } else {
+                StatusCode::OK
+            };
+            (s, Json(json!(info))).into_response()
+        }
+        Err(e) => do_indice(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct QualDocumento {
+    nome: String,
+}
+
+async fn delete_documento(
+    State(st): State<ExecucoesState>,
+    Path(col): Path<String>,
+    Query(q): Query<QualDocumento>,
+) -> Response {
+    let i = indice!(st);
+    match i.remover(&col, &q.nome) {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => problema_simples(
+            StatusCode::NOT_FOUND,
+            "documento-inexistente",
+            "Documento não encontrado",
+            format!("não há o documento {} em {col}", q.nome),
+        ),
+        Err(e) => do_indice(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct Busca {
+    consulta: String,
+    #[serde(default)]
+    limite: Option<usize>,
+}
+
+async fn post_buscar(
+    State(st): State<ExecucoesState>,
+    Path(col): Path<String>,
+    corpo: Json<Value>,
+) -> Response {
+    let b: Busca = match serde_json::from_value(corpo.0) {
+        Ok(b) => b,
+        Err(e) => return invalido(e.to_string()),
+    };
+    if b.consulta.trim().is_empty() {
+        return invalido("consulta vazia");
+    }
+    let i = indice!(st);
+    match existe(&i, &col) {
+        Ok(false) => return nao_achou(&col),
+        Err(e) => return do_indice(e),
+        Ok(true) => {}
+    }
+    match i
+        .buscar(&col, &b.consulta, b.limite.unwrap_or(5).clamp(1, 50))
+        .await
+    {
+        Ok(a) => Json(json!({"colecao": col, "itens": a})).into_response(),
+        Err(e) => do_indice(e),
+    }
+}
+
+async fn post_reindexar(State(st): State<ExecucoesState>, Path(col): Path<String>) -> Response {
+    let i = indice!(st);
+    match existe(&i, &col) {
+        Ok(false) => return nao_achou(&col),
+        Err(e) => return do_indice(e),
+        Ok(true) => {}
+    }
+    match i.reindexar(&col).await {
+        Ok(n) => {
+            Json(json!({"colecao": col, "documentos": n, "modelo": i.modelo()})).into_response()
+        }
+        Err(e) => do_indice(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct DoRastreio {
+    crawl_id: String,
+}
+
+async fn post_importar_rastreio(
+    State(st): State<ExecucoesState>,
+    Path(col): Path<String>,
+    corpo: Json<Value>,
+) -> Response {
+    let p: DoRastreio = match serde_json::from_value(corpo.0) {
+        Ok(p) => p,
+        Err(e) => return invalido(e.to_string()),
+    };
+    let r = &st.rastreios.rastreador;
+    if r.estado(&p.crawl_id).is_none() {
+        return problema_simples(
+            StatusCode::NOT_FOUND,
+            "rastreamento-inexistente",
+            "Rastreamento não encontrado",
+            format!("não há rastreamento {}", p.crawl_id),
+        );
+    }
+    let i = indice!(st);
+    let mut feitos = 0usize;
+    let mut iguais = 0usize;
+    let mut erros: Vec<String> = Vec::new();
+    for pg in r.paginas(&p.crawl_id, 1, MAX_PAGINAS) {
+        let md = pg.documento.markdown.trim();
+        if md.is_empty() {
+            continue;
+        }
+        let texto = if pg.documento.titulo.trim().is_empty() || md.starts_with('#') {
+            md.to_string()
+        } else {
+            format!("# {}\n\n{md}", pg.documento.titulo.trim())
+        };
+        match i.adicionar(&col, &pg.url, "rastreio", &texto).await {
+            Ok(d) if d.novo => feitos += 1,
+            Ok(_) => iguais += 1,
+            Err(e) => {
+                if erros.len() < 20 {
+                    erros.push(format!("{}: {e}", pg.url));
+                }
+                if e.contains("reindexe") {
+                    return do_indice(e);
+                }
+            }
+        }
+    }
+    Json(json!({
+        "colecao": col,
+        "indexadas": feitos,
+        "sem_mudanca": iguais,
+        "erros": erros,
+    }))
+    .into_response()
+}

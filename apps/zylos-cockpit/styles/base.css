@@ -2159,3 +2159,8 @@ body {
 .orcamento-barra { height: 100%; background: var(--accent, #7aa2f7); }
 .org-arvore, .org-arvore ul { list-style: none; padding-left: 1rem; border-left: 1px solid var(--border, #333); }
 .org-cargo { display: inline-block; padding: 0.15rem 0.4rem; }
+
+/* F10: documentos (RAG) */
+.doc-achados { padding-left: 1.2rem; display: grid; gap: .6rem; }
+.doc-trecho { white-space: pre-wrap; margin: .25rem 0 0; font-size: .9em; max-height: 12em; overflow: auto; }
+.run-item.ativo { outline: 2px solid var(--accent, #4b7bec); }

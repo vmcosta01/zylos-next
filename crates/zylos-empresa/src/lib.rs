@@ -110,11 +110,16 @@ impl Empresa {
                     p.push(format!("cargo {}: pulso: {m}", c.id));
                 }
             }
-            if c.orcamento_mensal_usd.is_some_and(|v| v.is_nan() || v < 0.0) {
+            if c.orcamento_mensal_usd
+                .is_some_and(|v| v.is_nan() || v < 0.0)
+            {
                 p.push(format!("cargo {}: orçamento negativo", c.id));
             }
         }
-        if self.orcamento_mensal_usd.is_some_and(|v| v.is_nan() || v < 0.0) {
+        if self
+            .orcamento_mensal_usd
+            .is_some_and(|v| v.is_nan() || v < 0.0)
+        {
             p.push("orçamento negativo".into());
         }
         let topos = self.cargos.iter().filter(|c| c.chefe.is_none()).count();

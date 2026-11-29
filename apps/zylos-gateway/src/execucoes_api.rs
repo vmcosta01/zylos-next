@@ -133,6 +133,8 @@ pub struct ExecucoesState {
     pub fluxos: Arc<crate::fluxos_api::Fluxos>,
     /// Empresas de agentes (F9).
     pub empresas: Arc<crate::empresas_api::Empresas>,
+    /// Documentos indexados para RAG (F10).
+    pub documentos: Arc<crate::documentos_api::Documentos>,
 }
 
 impl ExecucoesState {
@@ -152,6 +154,7 @@ impl ExecucoesState {
         ExecucoesState {
             rastreios,
             empresas: crate::empresas_api::padrao(),
+            documentos: crate::documentos_api::padrao(),
             fluxos: Arc::new(crate::fluxos_api::Fluxos::novo(
                 crate::fluxos_api::pasta_do_ambiente(),
             )),
@@ -243,6 +246,15 @@ impl ExecucoesState {
     /// Outra pasta de empresas (testes).
     pub fn com_empresas(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.empresas = Arc::new(crate::empresas_api::Empresas::nova(raiz));
+        self
+    }
+
+    /// Outra pasta de documentos, com embeddings locais (testes).
+    pub fn com_documentos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.documentos = Arc::new(crate::documentos_api::Documentos::novo(
+            raiz,
+            Arc::new(zylos_rag::Hash::default()),
+        ));
         self
     }
 
@@ -505,6 +517,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::crawl_api::rotas())
         .merge(crate::fluxos_api::rotas())
         .merge(crate::empresas_api::rotas())
+        .merge(crate::documentos_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/execucoes/:id", get(get_execucao))

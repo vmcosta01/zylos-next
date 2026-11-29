@@ -12,6 +12,8 @@ pub mod arquivos;
 pub mod codigo;
 pub mod embutidas;
 pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
+#[cfg(feature = "memoria")]
+pub mod documentos;
 pub mod mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;
@@ -319,7 +321,9 @@ impl Registro {
                 .filter(|v| !v.trim().is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("memoria"));
-            match memoria::do_arquivo(&pasta) {
+            let emb = zylos_rag::do_ambiente(ambiente);
+            let minimo = ambiente("ZYLOS_MEMORIA_SIMILARIDADE").and_then(|v| v.trim().parse().ok());
+            match memoria::do_arquivo_com(&pasta, Some(emb.clone()), minimo) {
                 Ok(fs) => {
                     for f in fs {
                         r.registrar_arc(f).expect("memoria é válida");
@@ -328,6 +332,16 @@ impl Registro {
                 Err(e) => {
                     tracing::warn!(pasta = %pasta.display(), erro = %e, "memória indisponível")
                 }
+            }
+            // F10: documentos indexados (o gateway abre o mesmo arquivo).
+            let caminho = pasta_documentos(ambiente).join("indice.db");
+            match zylos_rag::Indice::abrir(&caminho, emb) {
+                Ok(i) => {
+                    for f in documentos::ferramentas(Arc::new(i)) {
+                        r.registrar_arc(f).expect("documentos é válida");
+                    }
+                }
+                Err(e) => tracing::warn!(erro = %e, "documentos indisponíveis"),
             }
         }
         r
@@ -462,6 +476,14 @@ fn validar_com(v: &JSONSchema, argumentos: &Value) -> Result<(), ErroFerramenta>
         return Err(ErroFerramenta::ArgumentosInvalidos(msgs.join("; ")));
     }
     Ok(())
+}
+
+/// Pasta do índice de documentos: `ZYLOS_DOCUMENTOS_DIR`, senão `~/.zylos/documentos`.
+pub fn pasta_documentos(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    ambiente("ZYLOS_DOCUMENTOS_DIR")
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("documentos"))
 }
 
 #[cfg(test)]
