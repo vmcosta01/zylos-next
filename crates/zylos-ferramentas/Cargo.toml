@@ -16,9 +16,12 @@ chrono = { workspace = true }
 async-trait = "0.1"
 tokio = { workspace = true }
 tokio-util = "0.7"
+walkdir = "2.5"
+regex = "1"
 
 [dev-dependencies]
 tokio = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

@@ -26,6 +26,15 @@ pub const TEMPO_LIMITE_PADRAO: Duration = Duration::from_secs(120);
 /// Tamanho máximo de uma pergunta.
 pub const LIMITE_PERGUNTA: usize = 32 * 1024;
 
+/// `%USERPROFILE%\.zylos` (ou `$HOME/.zylos`; sem nenhum dos dois, `.zylos`).
+pub fn casa_zylos(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    ambiente("USERPROFILE")
+        .or_else(|| ambiente("HOME"))
+        .filter(|s| !s.trim().is_empty())
+        .map(|c| PathBuf::from(c).join(".zylos"))
+        .unwrap_or_else(|| PathBuf::from(".zylos"))
+}
+
 /// Onde ficam as coisas.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -45,10 +54,7 @@ impl Config {
     /// - chaves: `<pasta do Hermes>\.env`;
     /// - tempo-limite: `ZYLOS_PENSAR_TEMPO_LIMITE_S` (1..=600), senão 120 s.
     pub fn de(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
-        let casa_zylos = ambiente("USERPROFILE")
-            .or_else(|| ambiente("HOME"))
-            .map(|c| PathBuf::from(c).join(".zylos"))
-            .unwrap_or_else(|| PathBuf::from(".zylos"));
+        let casa_zylos = casa_zylos(ambiente);
         let pasta_bots = ambiente("ZYLOS_BOTS_DIR")
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)

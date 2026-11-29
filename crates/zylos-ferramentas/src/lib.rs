@@ -7,6 +7,7 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
+pub mod arquivos;
 pub mod embutidas;
 
 use std::collections::BTreeMap;
@@ -28,20 +29,27 @@ pub use tokio_util::sync::CancellationToken as Cancelamento;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Efeito {
-    /// Só lê, sem rede (relógio, calculadora, leitura de arquivo do espaço de trabalho).
+    /// Só lê, sem rede (relógio, calculadora, leitura do espaço de trabalho).
     Leitura,
-    /// Lê da rede (busca, buscar página). Passa pelo egress.
+    /// Lê da rede (busca, página). O resultado é marcado como não confiável.
     Rede,
-    /// Muda algo (escreve arquivo, manda mensagem, cria tarefa).
-    Escrita,
-    /// Executa código (sandbox, shell).
-    Execucao,
+    /// Escreve só dentro do espaço de trabalho da execução (arquivos, sandbox sem rede).
+    EscritaLocal,
+    /// Muda algo fora da máquina (manda mensagem, cria tarefa, sandbox com rede).
+    EscritaExterna,
+    /// Não dá para desfazer (apagar dados, pagar, publicar).
+    Irreversivel,
 }
 
 impl Efeito {
-    /// Por padrão, só leitura e rede dispensam aprovação humana.
+    /// Por padrão, só o que sai da máquina ou não tem volta pede aprovação humana.
     pub fn pede_aprovacao_por_padrao(self) -> bool {
-        matches!(self, Efeito::Escrita | Efeito::Execucao)
+        matches!(self, Efeito::EscritaExterna | Efeito::Irreversivel)
+    }
+
+    /// Pode rodar em paralelo com outras chamadas da mesma volta.
+    pub fn so_le(self) -> bool {
+        matches!(self, Efeito::Leitura | Efeito::Rede)
     }
 }
 
@@ -233,6 +241,15 @@ impl Registro {
         let mut r = Self::novo();
         for f in embutidas::todas() {
             r.registrar_arc(f).expect("embutidas são válidas");
+        }
+        r
+    }
+
+    /// Todas as nativas sem rede: embutidas e `arquivos.*`.
+    pub fn com_nativas() -> Self {
+        let mut r = Self::com_embutidas();
+        for f in arquivos::todas() {
+            r.registrar_arc(f).expect("nativas são válidas");
         }
         r
     }
@@ -483,7 +500,8 @@ mod tests {
     fn efeito_padrao() {
         assert!(!Efeito::Leitura.pede_aprovacao_por_padrao());
         assert!(!Efeito::Rede.pede_aprovacao_por_padrao());
-        assert!(Efeito::Escrita.pede_aprovacao_por_padrao());
-        assert!(Efeito::Execucao.pede_aprovacao_por_padrao());
+        assert!(!Efeito::EscritaLocal.pede_aprovacao_por_padrao());
+        assert!(Efeito::EscritaExterna.pede_aprovacao_por_padrao());
+        assert!(Efeito::Irreversivel.pede_aprovacao_por_padrao());
     }
 }

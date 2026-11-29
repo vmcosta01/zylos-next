@@ -354,7 +354,7 @@ fn com_anotar() -> (Registro, Arc<Mutex<Vec<String>>>) {
             "notas.anotar",
             "anota",
             json!({"type":"object","properties":{"texto":{"type":"string"}},"required":["texto"]}),
-            Efeito::Escrita,
+            Efeito::EscritaExterna,
         ),
         feitas: feitas.clone(),
     })

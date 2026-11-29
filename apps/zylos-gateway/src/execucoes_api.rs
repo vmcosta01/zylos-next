@@ -47,6 +47,8 @@ pub struct ExecucoesState {
     pub precos: Arc<crate::precos::Precos>,
     /// Todas as ferramentas que o gateway conhece; cada bot vê só as do seu `[ferramentas]`.
     pub ferramentas: Registro,
+    /// Raiz dos espaços de trabalho (`ZYLOS_ESPACOS_DIR`, senão `~/.zylos/espacos`).
+    pub espacos: std::path::PathBuf,
     execucoes: Arc<DashMap<String, Arc<Entrada>>>,
 }
 
@@ -60,8 +62,20 @@ impl ExecucoesState {
                 .unwrap_or_else(|_| reqwest::Client::new()),
             precos: Arc::new(precos),
             ferramentas,
+            espacos: std::env::var("ZYLOS_ESPACOS_DIR")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| {
+                    zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("espacos")
+                }),
             execucoes: Arc::new(DashMap::new()),
         }
+    }
+
+    pub fn com_espacos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.espacos = raiz.into();
+        self
     }
 
     fn guardar(&self, id: String, e: Arc<Entrada>) {
@@ -198,6 +212,7 @@ async fn post_executar(
             ferramentas,
         )
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
+        .com_espacos(st.espacos.clone())
         .com_observador(Arc::new(Espelho(vaga.clone()))),
     );
     let entrada = Arc::new(Entrada {

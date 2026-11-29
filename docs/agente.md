@@ -26,7 +26,7 @@ nunca = ["web.ler"]                 # nunca pede (sempre vence nunca)
 
 Os padrões usam pontos como separador: `*` casa um segmento (`integracoes.*.enviar`), no fim casa um ou mais (`arquivos.*`) e sozinho casa tudo.
 
-Sem regra em `[aprovacao]`, decide o efeito da ferramenta: leitura e rede não pedem aprovação; escrita e execução pedem.
+Sem regra em `[aprovacao]`, decide o efeito da ferramenta: leitura, rede e escrita dentro do espaço de trabalho não pedem aprovação; o que muda algo fora da máquina (`escrita_externa`) ou não tem volta (`irreversivel`) pede.
 
 ## Usar pela API
 
@@ -96,3 +96,7 @@ Registre com `Registro::registrar`. O nome precisa ter só letras minúsculas, n
 - As execuções ficam em memória (até 500) e somem quando o gateway reinicia. A fase F4 grava checkpoints no SQLite.
 - A aprovação é decidida por `POST /execucoes/:id/decidir`. A ligação com a fila de aprovações (`zylos-approval`, ADR-014) vem na F4.
 - Sem streaming por enquanto; os eventos ao vivo para o cockpit vêm na F3.
+
+## Espaço de trabalho
+
+Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`). As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.

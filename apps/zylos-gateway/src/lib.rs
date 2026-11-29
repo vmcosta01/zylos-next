@@ -231,7 +231,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     let execucoes = execucoes_api::create_execucoes_router(execucoes_api::ExecucoesState::novo(
         zylos_pensar::Config::do_ambiente(),
         precos::Precos::do_ambiente(),
-        zylos_ferramentas::Registro::com_embutidas(),
+        zylos_ferramentas::Registro::com_nativas(),
     ));
 
     // Dedicated API routers with Send+Sync handles

@@ -116,6 +116,8 @@ pub struct Agente {
     ferramentas: Registro,
     precificador: Option<Arc<dyn Precificador>>,
     observadores: Vec<Arc<dyn Observador>>,
+    /// Pasta raiz dos espaços de trabalho; cada execução ganha `<raiz>/<id>`.
+    espacos: Option<std::path::PathBuf>,
 }
 
 enum Fim {
@@ -130,7 +132,19 @@ impl Agente {
             ferramentas,
             precificador: None,
             observadores: Vec::new(),
+            espacos: None,
         }
+    }
+
+    /// Dá a cada execução uma pasta própria em `raiz/<id>` (ferramentas `arquivos.*`, sandbox).
+    pub fn com_espacos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.espacos = Some(raiz.into());
+        self
+    }
+
+    /// A pasta de trabalho de uma execução, se o agente tem espaços.
+    pub fn pasta_de(&self, id_execucao: &str) -> Option<std::path::PathBuf> {
+        self.espacos.as_ref().map(|r| r.join(id_execucao))
     }
 
     pub fn com_precificador(mut self, p: Arc<dyn Precificador>) -> Self {
@@ -444,13 +458,13 @@ impl Agente {
         let ctx = Contexto {
             id_execucao: e.id.clone(),
             cancelar: cancelar.clone(),
-            pasta_trabalho: None,
+            pasta_trabalho: self.pasta_de(&e.id),
         };
         let so_leitura = chamadas.len() > 1
             && chamadas.iter().all(|c| {
                 self.ferramentas
                     .perfil(&c.nome)
-                    .is_some_and(|p| matches!(p.efeito, Efeito::Leitura | Efeito::Rede))
+                    .is_some_and(|p| p.efeito.so_le())
             });
         let paralelas = if so_leitura {
             usize::from(e.limites.max_chamadas_paralelas.max(1))

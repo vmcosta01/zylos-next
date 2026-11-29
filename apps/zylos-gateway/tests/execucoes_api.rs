@@ -101,7 +101,8 @@ async fn roteador() -> (tempfile::TempDir, Router) {
         r#"{"modelos": {"m": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0}}}"#,
     )
     .unwrap();
-    let st = ExecucoesState::novo(cfg, precos, Registro::com_embutidas());
+    let st = ExecucoesState::novo(cfg, precos, Registro::com_nativas())
+        .com_espacos(d.path().join("espacos"));
     (
         d,
         Router::new().nest("/api/v1", create_execucoes_router(st)),
@@ -261,4 +262,22 @@ async fn limites_do_pedido_so_apertam() {
     let v = esperar(&app, id, |e| e == "falhou").await;
     assert_eq!(v["motivo_fim"], "limite_passos");
     assert_eq!(v["limites"]["max_passos"], 1);
+}
+
+#[tokio::test]
+async fn cada_execucao_tem_seu_espaco() {
+    let (d, _app) = roteador().await;
+    let st = ExecucoesState::novo(
+        Config {
+            pasta_bots: d.path().join("bots"),
+            arquivo_chaves: d.path().join(".env"),
+            provedores_extra: Some(d.path().join("provedores.toml")),
+            tempo_limite: Duration::from_secs(5),
+        },
+        Precos::default(),
+        Registro::com_nativas(),
+    )
+    .com_espacos(d.path().join("espacos"));
+    assert!(st.ferramentas.perfil("arquivos.escrever").is_some());
+    assert_eq!(st.espacos, d.path().join("espacos"));
 }
