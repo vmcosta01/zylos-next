@@ -18,10 +18,17 @@ tokio = { workspace = true }
 tokio-util = "0.7"
 walkdir = "2.5"
 regex = "1"
+zylos-search-mcp = { workspace = true }
+reqwest = { version = "0.12", features = ["json"] }
+dom_smoothie = "0.12"
+htmd = "0.6"
+texting_robots = "0.2"
+url = "2"
 
 [dev-dependencies]
 tokio = { workspace = true }
 tempfile = { workspace = true }
+axum = { workspace = true }
 
 [lints]
 workspace = true

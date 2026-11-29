@@ -100,3 +100,15 @@ Registre com `Registro::registrar`. O nome precisa ter só letras minúsculas, n
 ## Espaço de trabalho
 
 Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`). As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.
+
+## Web
+
+- `web.buscar` usa os provedores escolhidos por `ZYLOS_BUSCA_PROVEDORES` (padrão: SearXNG mais os que tiverem chave). SearXNG em `ZYLOS_SEARXNG_URL` (padrão `http://127.0.0.1:8888`, com `json` em `search.formats`); Brave, Tavily e Exa por `BRAVE_API_KEY`, `TAVILY_API_KEY` e `EXA_API_KEY`. Os resultados de vários provedores são juntados e deduplicados.
+- `web.ler` devolve o conteúdo principal da página em Markdown, com links numerados. Só http/https, até 5 MB e 5 redirecionamentos, respeita `robots.txt` e bloqueia endereços internos (loopback, rede privada, 169.254.169.254 e afins) em cada salto. `ZYLOS_WEB_PERMITIR_PRIVADOS=1` libera a rede interna.
+
+Para subir um SearXNG local:
+
+```bash
+docker run -d -p 8888:8080 -e SEARXNG_SETTINGS_PATH=/etc/searxng/settings.yml searxng/searxng
+# depois habilite json em search.formats no settings.yml do contêiner
+```

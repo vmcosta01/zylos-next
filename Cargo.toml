@@ -119,6 +119,7 @@ zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
 zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-agente = { path = "crates/zylos-agente" }
+zylos-search-mcp = { path = "crates/zylos-search-mcp" }
 async-stream = "0.3"
 serde_urlencoded = "0.7"
 

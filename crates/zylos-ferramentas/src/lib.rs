@@ -9,6 +9,7 @@
 
 pub mod arquivos;
 pub mod embutidas;
+pub mod web;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -250,6 +251,15 @@ impl Registro {
         let mut r = Self::com_embutidas();
         for f in arquivos::todas() {
             r.registrar_arc(f).expect("nativas são válidas");
+        }
+        r
+    }
+
+    /// Nativas e mais `web.ler` / `web.buscar`, configuradas pelo ambiente.
+    pub fn padrao_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
+        let mut r = Self::com_nativas();
+        for f in web::todas_do_ambiente(ambiente) {
+            r.registrar_arc(f).expect("web é válida");
         }
         r
     }
