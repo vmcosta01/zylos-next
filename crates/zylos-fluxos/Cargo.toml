@@ -1,0 +1,13 @@
+[package]
+name = "zylos-fluxos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Fluxos do editor visual do zylos: formato (JSON/TOML), validação, conversão para o DAG do orquestrador, agenda cron e importação do langflow."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = "0.8"
+chrono = { workspace = true }

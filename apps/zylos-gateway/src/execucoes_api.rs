@@ -129,6 +129,8 @@ pub struct ExecucoesState {
     pub avaliacoes: std::path::PathBuf,
     /// Rastreamentos de sites (F7).
     pub rastreios: Arc<crate::crawl_api::Rastreios>,
+    /// Fluxos visuais (F8).
+    pub fluxos: Arc<crate::fluxos_api::Fluxos>,
 }
 
 impl ExecucoesState {
@@ -147,6 +149,9 @@ impl ExecucoesState {
         ));
         ExecucoesState {
             rastreios,
+            fluxos: Arc::new(crate::fluxos_api::Fluxos::novo(
+                crate::fluxos_api::pasta_do_ambiente(),
+            )),
             cfg,
             cliente,
             precos: Arc::new(precos),
@@ -223,6 +228,12 @@ impl ExecucoesState {
             crate::crawl_api::rastreador(raiz.into(), self.cfg.clone(), self.cliente.clone());
         r.op.permitir_privados = privados;
         self.rastreios = Arc::new(crate::crawl_api::Rastreios::novo(r));
+        self
+    }
+
+    /// Outra pasta de fluxos (testes).
+    pub fn com_fluxos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.fluxos = Arc::new(crate::fluxos_api::Fluxos::novo(raiz));
         self
     }
 
@@ -483,6 +494,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::rastro_api::rotas())
         .merge(crate::avaliacao_api::rotas())
         .merge(crate::crawl_api::rotas())
+        .merge(crate::fluxos_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/execucoes/:id", get(get_execucao))

@@ -1,0 +1,293 @@
+//! `/api/v1/fluxos`: gravar com versões, executar, webhook, agenda, importar e exportar.
+
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use axum::Router;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use zylos_ferramentas::Registro;
+use zylos_gateway::execucoes_api::{create_execucoes_router, ExecucoesState};
+use zylos_gateway::precos::Precos;
+use zylos_pensar::Config;
+
+fn estado(d: &std::path::Path) -> ExecucoesState {
+    let cfg = Config {
+        pasta_bots: d.join("bots"),
+        arquivo_chaves: d.join(".env"),
+        provedores_extra: None,
+        tempo_limite: Duration::from_secs(5),
+    };
+    ExecucoesState::novo(
+        cfg,
+        Precos::de_json("{\"modelos\":{}}").unwrap(),
+        Registro::novo(),
+    )
+    .com_espacos(d.join("espacos"))
+    .com_fluxos(d.join("fluxos"))
+}
+
+fn app(st: ExecucoesState) -> Router {
+    Router::new().nest("/api/v1", create_execucoes_router(st))
+}
+
+async fn bruto(app: &Router, m: Method, uri: &str, corpo: Option<Value>) -> (StatusCode, String) {
+    let mut b = Request::builder().method(m).uri(uri);
+    let body = match corpo {
+        Some(c) => {
+            b = b.header("content-type", "application/json");
+            Body::from(c.to_string())
+        }
+        None => Body::empty(),
+    };
+    let r = app.clone().oneshot(b.body(body).unwrap()).await.unwrap();
+    let s = r.status();
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    (s, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+async fn pedir(app: &Router, m: Method, uri: &str, corpo: Option<Value>) -> (StatusCode, Value) {
+    let (s, t) = bruto(app, m, uri, corpo).await;
+    (s, serde_json::from_str(&t).unwrap_or(Value::Null))
+}
+
+fn saudacao() -> Value {
+    json!({
+        "id": "saudacao", "nome": "Saudação",
+        "nos": [
+            {"id": "inicio", "tipo": "entrada"},
+            {"id": "frase", "tipo": "juntar", "config": {"modelo": "Olá, {{entrada.nome}}!"}},
+            {"id": "itens", "tipo": "laco", "config": {
+                "lista": "{{entrada.lista}}",
+                "fazer": {"tipo": "juntar", "config": {"modelo": "{{indice}}:{{item}}"}}
+            }},
+            {"id": "e_ana", "tipo": "condicao", "config": {"valor": "{{entrada.nome}}", "igual": "Ana"}},
+            {"id": "sim", "tipo": "saida", "config": {"valor": "{{frase.texto}}"}},
+            {"id": "nao", "tipo": "saida", "config": {"valor": "não é a Ana"}}
+        ],
+        "arestas": [
+            {"de": "inicio", "para": "frase"},
+            {"de": "inicio", "para": "itens"},
+            {"de": "frase", "para": "e_ana"},
+            {"de": "itens", "para": "e_ana"},
+            {"de": "e_ana", "para": "sim", "porta": "verdadeiro"},
+            {"de": "e_ana", "para": "nao", "porta": "falso"}
+        ]
+    })
+}
+
+#[tokio::test]
+async fn grava_versoes_executa_e_exporta() {
+    let d = tempfile::tempdir().unwrap();
+    let app = app(estado(d.path()));
+
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(saudacao())).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["versao"], 1);
+    let (s, _) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(saudacao())).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // Fluxo com ciclo não grava.
+    let mut ruim = saudacao();
+    ruim["arestas"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"de": "e_ana", "para": "frase"}));
+    let (s, v) = pedir(&app, Method::PUT, "/api/v1/fluxos/saudacao", Some(ruim)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(!v["problemas"].as_array().unwrap().is_empty(), "{v}");
+
+    let mut novo = saudacao();
+    novo["nome"] = json!("Saudação 2");
+    let (s, v) = pedir(&app, Method::PUT, "/api/v1/fluxos/saudacao", Some(novo)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["versao"], 2);
+    let (_, v) = pedir(&app, Method::GET, "/api/v1/fluxos/saudacao/versoes", None).await;
+    assert_eq!(v["versoes"].as_array().unwrap().len(), 2);
+    let (_, v) = pedir(&app, Method::GET, "/api/v1/fluxos/saudacao?versao=1", None).await;
+    assert_eq!(v["nome"], "Saudação");
+    let (_, v) = pedir(&app, Method::GET, "/api/v1/fluxos", None).await;
+    assert_eq!(v["fluxos"][0]["nome"], "Saudação 2");
+
+    // Executa e espera.
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/saudacao/executar",
+        Some(json!({"entradas": {"nome": "Ana", "lista": ["a", "b"]}, "esperar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["situacao"], "ok", "{r}");
+    assert_eq!(r["saidas"]["sim"], "Olá, Ana!", "{r}");
+    assert!(r["saidas"].get("nao").is_none(), "{r}");
+    assert_eq!(r["nos"]["nao"]["estado"], "pulado", "{r}");
+    assert_eq!(r["nos"]["frase"]["estado"], "ok", "{r}");
+    let itens = r["resultados"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["node_id"] == "itens")
+        .unwrap();
+    assert!(itens["output"].to_string().contains("0:a"), "{itens}");
+    assert!(itens["output"].to_string().contains("1:b"), "{itens}");
+
+    // Outro ramo, em segundo plano.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/saudacao/executar",
+        Some(json!({"entradas": {"nome": "Bia", "lista": []}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let eid = v["execucao_id"].as_str().unwrap().to_string();
+    let mut fim = Value::Null;
+    for _ in 0..100 {
+        let (_, e) = pedir(
+            &app,
+            Method::GET,
+            &format!("/api/v1/fluxos/saudacao/execucoes/{eid}"),
+            None,
+        )
+        .await;
+        if e["situacao"] != "rodando" {
+            fim = e;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(fim["saidas"]["nao"], "não é a Ana", "{fim}");
+    let (_, l) = pedir(&app, Method::GET, "/api/v1/fluxos/saudacao/execucoes", None).await;
+    assert_eq!(l["execucoes"].as_array().unwrap().len(), 2);
+    assert_eq!(l["execucoes"][0]["id"], eid.as_str());
+
+    // SSE de uma execução terminada manda o estado e fecha.
+    let (s, t) = bruto(
+        &app,
+        Method::GET,
+        &format!("/api/v1/fluxos/saudacao/execucoes/{eid}/eventos"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(t.contains("event: estado"), "{t}");
+
+    // Exporta em TOML e importa de volta com outro id.
+    let (s, toml) = bruto(&app, Method::GET, "/api/v1/fluxos/saudacao/exportar", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(toml.contains("[[nos]]"), "{toml}");
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/importar",
+        Some(json!({"formato": "toml", "conteudo": toml, "id": "copia"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["fluxo"]["versao"], 1);
+    assert_eq!(v["fluxo"]["nos"].as_array().unwrap().len(), 6);
+
+    let (s, _) = pedir(&app, Method::DELETE, "/api/v1/fluxos/copia", None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = pedir(&app, Method::GET, "/api/v1/fluxos/copia", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn webhook_agenda_langflow_e_esquemas() {
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path());
+    let app = app(st.clone());
+
+    let mut f = saudacao();
+    f["webhook"] = json!(true);
+    f["agenda"] = json!("30 9 * * 1");
+    f["entradas_agenda"] = json!({"nome": "Ana", "lista": ["x"]});
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/fluxos", Some(f)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let caminho = v["webhook_caminho"].as_str().unwrap().to_string();
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/saudacao/gatilho/errado",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        &format!("{caminho}?esperar=true"),
+        Some(json!({"nome": "Ana", "lista": []})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["origem"], "webhook");
+    assert_eq!(r["saidas"]["sim"], "Olá, Ana!");
+
+    // Segunda, 9h30: dispara uma vez só no mesmo minuto; 9h31 não.
+    use chrono::TimeZone;
+    let t = chrono::Utc
+        .with_ymd_and_hms(2026, 11, 30, 9, 30, 5)
+        .unwrap();
+    assert_eq!(
+        zylos_gateway::fluxos_api::disparar_agenda(&st, t),
+        ["saudacao"]
+    );
+    let t2 = chrono::Utc
+        .with_ymd_and_hms(2026, 11, 30, 9, 30, 40)
+        .unwrap();
+    assert!(zylos_gateway::fluxos_api::disparar_agenda(&st, t2).is_empty());
+    let t3 = chrono::Utc
+        .with_ymd_and_hms(2026, 11, 30, 9, 31, 0)
+        .unwrap();
+    assert!(zylos_gateway::fluxos_api::disparar_agenda(&st, t3).is_empty());
+    let mut origens = vec![];
+    for _ in 0..100 {
+        let (_, l) = pedir(&app, Method::GET, "/api/v1/fluxos/saudacao/execucoes", None).await;
+        origens = l["execucoes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["origem"].as_str().unwrap_or("").to_string())
+            .collect();
+        if origens.contains(&"agenda".to_string()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(origens.contains(&"agenda".to_string()), "{origens:?}");
+
+    // Langflow: só converte (gravar=false) e avisa o que ficou de fora.
+    let lf = json!({"data": {"nodes": [
+        {"id": "ChatInput-1", "data": {"type": "ChatInput", "node": {"display_name": "Chat Input"}}},
+        {"id": "Esquisito-2", "data": {"type": "Esquisito", "node": {"display_name": "?"}}},
+        {"id": "ChatOutput-3", "data": {"type": "ChatOutput", "node": {"display_name": "Chat Output"}}}
+    ], "edges": [
+        {"source": "ChatInput-1", "target": "ChatOutput-3"}
+    ]}, "name": "Do Langflow"});
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/importar",
+        Some(json!({"conteudo": lf, "id": "lf", "gravar": false})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["gravado"], false);
+    assert!(!v["avisos"].as_array().unwrap().is_empty(), "{v}");
+
+    let (_, e) = pedir(&app, Method::GET, "/api/v1/fluxos/esquemas", None).await;
+    assert!(e.get("laco").is_some());
+    let (_, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/fluxos/validar",
+        Some(json!({"id": "x", "nome": "x", "nos": [{"id": "a", "tipo": "agente"}]})),
+    )
+    .await;
+    assert_eq!(v["valido"], false, "{v}");
+}

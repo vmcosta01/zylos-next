@@ -226,6 +226,7 @@ fn build_static_index() -> Vec<PaletteItem> {
             Tab::Execucoes => "Execuções do agente",
             Tab::Avaliacoes => "Avaliações (datasets e experimentos)",
             Tab::Rastreios => "Rastreamento de sites (crawler)",
+            Tab::Fluxos => "Editor visual de fluxos",
         };
         items.push(PaletteItem {
             id: format!("page-{}", tab.css_class()),

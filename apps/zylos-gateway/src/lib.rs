@@ -22,6 +22,7 @@ pub mod federation_api;
 pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
+pub mod fluxos_api;
 pub mod goals_api;
 pub mod hermes_api;
 pub mod hermes_desktop_api;
@@ -292,6 +293,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         if n > 0 {
             tracing::info!(rastreamentos = n, "rastreamentos retomados");
         }
+        // F8: fluxos com agenda (cron) disparam sozinhos.
+        fluxos_api::agendar(estado_execucoes.clone());
     }
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 

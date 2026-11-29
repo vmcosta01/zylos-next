@@ -10,6 +10,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::benchmarks::BenchmarkPanel;
 use crate::components::avaliacoes_panel::PainelAvaliacoes;
+use crate::components::fluxos_panel::PainelFluxos;
 use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::rastreios_panel::PainelRastreios;
 use crate::components::{
@@ -330,6 +331,12 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Rastreios => view! {
             <div class="tab-panel tab-panel-rastreios">
                 <PainelRastreios />
+            </div>
+        }
+        .into_any(),
+        Tab::Fluxos => view! {
+            <div class="tab-panel tab-panel-fluxos">
+                <PainelFluxos />
             </div>
         }
         .into_any(),
