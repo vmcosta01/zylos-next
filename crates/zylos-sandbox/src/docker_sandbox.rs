@@ -122,6 +122,19 @@ pub struct DockerConfig {
     pub pull_policy: ImagePullPolicy,
     pub health_check: Option<HealthCheckConfig>,
     pub stop_timeout_secs: u64,
+    /// Comando principal do contêiner (ex.: `["sleep", "infinity"]` para usar só `exec`).
+    /// `None` = o padrão da imagem.
+    #[serde(default)]
+    pub command: Option<Vec<String>>,
+    /// Pasta de trabalho dentro do contêiner.
+    #[serde(default)]
+    pub working_dir: Option<String>,
+    /// Usuário dentro do contêiner (ex.: `"1000:1000"`). `None` = o da imagem.
+    #[serde(default)]
+    pub user: Option<String>,
+    /// Limite de processos (proteção contra fork bomb).
+    #[serde(default)]
+    pub pids_limit: Option<i64>,
 }
 
 impl Default for DockerConfig {
@@ -139,6 +152,10 @@ impl Default for DockerConfig {
             pull_policy: ImagePullPolicy::IfNotPresent,
             health_check: None,
             stop_timeout_secs: 10,
+            command: None,
+            working_dir: None,
+            user: None,
+            pids_limit: None,
         }
     }
 }
@@ -393,6 +410,7 @@ impl DockerSandbox {
             binds: if binds.is_empty() { None } else { Some(binds) },
             network_mode: Some(network_mode_str),
             auto_remove: Some(self.config.auto_remove),
+            pids_limit: self.config.pids_limit,
             ..Default::default()
         };
         let env: Vec<String> = self
@@ -404,6 +422,9 @@ impl DockerSandbox {
         let container_config = ContainerConfig {
             image: Some(self.config.image.clone()),
             env: if env.is_empty() { None } else { Some(env) },
+            cmd: self.config.command.clone(),
+            working_dir: self.config.working_dir.clone(),
+            user: self.config.user.clone(),
             host_config: Some(host_config),
             ..Default::default()
         };

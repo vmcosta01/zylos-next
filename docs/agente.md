@@ -112,3 +112,7 @@ Para subir um SearXNG local:
 docker run -d -p 8888:8080 -e SEARXNG_SETTINGS_PATH=/etc/searxng/settings.yml searxng/searxng
 # depois habilite json em search.formats no settings.yml do contêiner
 ```
+
+## Executar código
+
+`codigo.executar` roda Python (`python:3.12-slim`), Node (`node:22-slim`) ou Bash num contêiner Docker descartável: rede desligada, 1 CPU, 512 MB, 256 processos, tempo-limite de 60 s (máximo 300) e no máximo 2 execuções ao mesmo tempo. O espaço de trabalho é montado em `/work`, e o que o código grava lá aparece como artefato. Sem Docker, a ferramenta responde que o Docker não está disponível. As imagens podem ser trocadas com `ZYLOS_CODIGO_IMAGEM_PYTHON`, `_NODE` e `_BASH`.

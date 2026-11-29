@@ -8,6 +8,8 @@
 //!   `matematica.calcular`).
 
 pub mod arquivos;
+#[cfg(feature = "codigo")]
+pub mod codigo;
 pub mod embutidas;
 pub mod web;
 
@@ -261,6 +263,11 @@ impl Registro {
         for f in web::todas_do_ambiente(ambiente) {
             r.registrar_arc(f).expect("web é válida");
         }
+        #[cfg(feature = "codigo")]
+        r.registrar(codigo::Executar::novo(codigo::OpcoesCodigo::do_ambiente(
+            ambiente,
+        )))
+        .expect("codigo é válida");
         r
     }
 

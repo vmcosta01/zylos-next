@@ -15472,6 +15472,7 @@ dependencies = [
  "url",
  "walkdir",
  "zylos-pensar",
+ "zylos-sandbox",
  "zylos-search-mcp",
 ]
 
