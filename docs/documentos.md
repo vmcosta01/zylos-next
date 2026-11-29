@@ -56,9 +56,9 @@ Ative a família `memoria` no `[ferramentas]` do bot:
 Exemplo: rastrear a documentação de um produto e perguntar a ela.
 
 ```bash
-curl -X POST localhost:8080/api/v1/crawl -d '{"url": "https://docs.exemplo.com/", "profundidade": 3}'
-curl -X POST localhost:8080/api/v1/documentos/colecoes/produto/importar-rastreio -d '{"crawl_id": "..."}'
-curl -X POST localhost:8080/api/v1/documentos/colecoes/produto/buscar -d '{"consulta": "como cancelar a assinatura"}'
+curl -X POST localhost:3000/api/v1/crawl -d '{"url": "https://docs.exemplo.com/", "profundidade": 3}'
+curl -X POST localhost:3000/api/v1/documentos/colecoes/produto/importar-rastreio -d '{"crawl_id": "..."}'
+curl -X POST localhost:3000/api/v1/documentos/colecoes/produto/buscar -d '{"consulta": "como cancelar a assinatura"}'
 ```
 
 No cockpit, a aba **Documentos** faz o mesmo: escolher a coleção, colar um documento,

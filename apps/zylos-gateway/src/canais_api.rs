@@ -1,0 +1,519 @@
+//! Canais de conversa (F11): o bot responde no Telegram, ou em qualquer serviço ligado por
+//! webhook, usando o mesmo motor do agente (ferramentas, limites e aprovação humana).
+//!
+//! - **Telegram** (`ZYLOS_TELEGRAM_TOKEN` + `ZYLOS_TELEGRAM_BOT`): o gateway busca as
+//!   mensagens por *long polling* (não precisa de endereço público). Só conversa com os chats
+//!   de `ZYLOS_TELEGRAM_CHATS` (ids separados por vírgula, ou `*` para todos). Pedido de
+//!   aprovação chega com os botões Aprovar e Recusar; pergunta do agente chega com as opções.
+//! - **Webhook** `POST /api/v1/canais/webhook/:bot` `{conversa, texto, quem?}` com o
+//!   cabeçalho `x-zylos-segredo: $ZYLOS_CANAIS_SEGREDO`: devolve as respostas na hora. Serve
+//!   de ponte para WhatsApp, Discord, Feishu e afins.
+//!
+//! Cada conversa guarda as últimas trocas como histórico do agente. Enquanto uma execução
+//! espera aprovação, a próxima mensagem ("sim" ou "não") decide; enquanto espera resposta,
+//! a próxima mensagem é a resposta.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::{Json, Router};
+use dashmap::DashMap;
+use serde_json::{json, Value};
+use zylos_agente::{Decisao, EstadoExecucao};
+use zylos_pensar::conversa::{Mensagem, Parte};
+
+use crate::execucoes_api::{
+    decidir, esperar_fim, iniciar, problema_simples, ExecucoesState, Inicio,
+};
+
+/// Quantas mensagens do histórico de cada conversa vão para o agente.
+const MAX_HISTORICO: usize = 20;
+/// Quanto esperar a execução antes de responder "ainda trabalhando".
+const ESPERA: Duration = Duration::from_secs(600);
+
+/// O que fica pendente numa conversa.
+#[derive(Debug, Clone, PartialEq)]
+enum Pendente {
+    Aprovacao(String),
+    Pergunta(String),
+}
+
+#[derive(Default)]
+struct Conversa {
+    historico: Vec<Mensagem>,
+    pendente: Option<Pendente>,
+}
+
+/// O estado dos canais: uma conversa por `canal:id`, com uma trava para as mensagens da
+/// mesma conversa entrarem em ordem.
+#[derive(Default)]
+pub struct Canais {
+    conversas: DashMap<String, Arc<tokio::sync::Mutex<Conversa>>>,
+}
+
+/// Uma resposta para mandar de volta.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum Resposta {
+    Texto {
+        texto: String,
+    },
+    /// Pede aprovação: quem recebe mostra "Aprovar" e "Recusar".
+    Aprovacao {
+        texto: String,
+        execucao_id: String,
+    },
+    /// Pergunta do agente, com as opções (se houver).
+    Pergunta {
+        texto: String,
+        opcoes: Vec<String>,
+    },
+}
+
+fn texto(t: impl Into<String>) -> Resposta {
+    Resposta::Texto { texto: t.into() }
+}
+
+fn sim(t: &str) -> Option<bool> {
+    let t = t.trim().trim_start_matches('/').to_lowercase();
+    match t.as_str() {
+        "sim" | "s" | "aprovar" | "aprovo" | "ok" | "pode" | "yes" | "y" | "👍" => Some(true),
+        "não" | "nao" | "n" | "recusar" | "recuso" | "no" | "👎" => Some(false),
+        _ => None,
+    }
+}
+
+fn resumo_chamadas(e: &zylos_agente::Execucao) -> String {
+    e.pendentes
+        .iter()
+        .map(|c| {
+            let a = c.argumentos.to_string();
+            let a: String = a.chars().take(300).collect();
+            format!("• {} {a}", c.nome)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Trata uma mensagem que chegou de um canal e devolve o que responder.
+pub async fn receber(
+    st: &ExecucoesState,
+    canal: &str,
+    conversa: &str,
+    bot: &str,
+    quem: &str,
+    msg: &str,
+) -> Vec<Resposta> {
+    let msg = msg.trim();
+    if msg.is_empty() {
+        return Vec::new();
+    }
+    let chave = format!("{canal}:{conversa}");
+    let trava = st
+        .canais
+        .conversas
+        .entry(chave.clone())
+        .or_default()
+        .clone();
+    let mut c = trava.lock().await;
+    if msg == "/start" {
+        return vec![texto("Olá! Mande sua pergunta ou tarefa.")];
+    }
+    if msg == "/esquecer" {
+        *c = Conversa::default();
+        return vec![texto("Pronto, esqueci esta conversa.")];
+    }
+    let entrada = match c.pendente.clone() {
+        Some(Pendente::Aprovacao(id)) => {
+            let Some(aprovar) = sim(msg) else {
+                return vec![texto(
+                    "Responda \"sim\" para aprovar ou \"não\" para recusar.",
+                )];
+            };
+            let d = Decisao {
+                aprovar,
+                motivo: (!aprovar).then(|| format!("recusado no {canal}")),
+                quem: Some(format!("{canal}:{quem}")),
+                resposta: None,
+            };
+            c.pendente = None;
+            if decidir(st, &id, d).await.is_err() {
+                return vec![texto("Essa aprovação já não estava mais pendente.")];
+            }
+            st.execucoes.get(&id).map(|e| e.value().clone())
+        }
+        Some(Pendente::Pergunta(id)) => {
+            let d = Decisao {
+                aprovar: true,
+                motivo: None,
+                quem: Some(format!("{canal}:{quem}")),
+                resposta: Some(msg.to_string()),
+            };
+            c.pendente = None;
+            if decidir(st, &id, d).await.is_err() {
+                return vec![texto("Essa pergunta já não estava mais pendente.")];
+            }
+            st.execucoes.get(&id).map(|e| e.value().clone())
+        }
+        None => {
+            let inicio = Inicio {
+                tarefa: msg.to_string(),
+                historico: c.historico.clone(),
+                conversa_id: Some(chave.clone()),
+                limites: Default::default(),
+                id: None,
+                pai: None,
+            };
+            match iniciar(st, bot, inicio).await {
+                Ok((_, e)) => {
+                    c.historico.push(Mensagem::Usuario {
+                        partes: vec![Parte::texto(msg)],
+                    });
+                    Some(e)
+                }
+                Err(r) => {
+                    let corpo = axum::body::to_bytes(r.into_body(), 64 * 1024)
+                        .await
+                        .ok()
+                        .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+                    let d = corpo
+                        .as_ref()
+                        .and_then(|v| v["detail"].as_str())
+                        .unwrap_or("erro ao começar");
+                    return vec![texto(format!("Não consegui começar: {d}"))];
+                }
+            }
+        }
+    };
+    let Some(entrada) = entrada else {
+        return vec![texto("Não achei a execução desta conversa.")];
+    };
+    // Dá tempo de a retomada sair de "aguardando" antes de esperar de novo.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let e = esperar_fim(&entrada, ESPERA, true).await;
+    match e.estado {
+        EstadoExecucao::Concluida => {
+            let r = e.resposta.clone().unwrap_or_default();
+            c.historico.push(Mensagem::Assistente {
+                partes: vec![Parte::texto(r.clone())],
+                chamadas: vec![],
+            });
+            let n = c.historico.len();
+            if n > MAX_HISTORICO {
+                c.historico.drain(..n - MAX_HISTORICO);
+            }
+            vec![texto(if r.trim().is_empty() {
+                "(sem resposta)".into()
+            } else {
+                r
+            })]
+        }
+        EstadoExecucao::AguardandoAprovacao => {
+            c.pendente = Some(Pendente::Aprovacao(e.id.clone()));
+            vec![Resposta::Aprovacao {
+                texto: format!("Posso fazer isto?\n{}", resumo_chamadas(&e)),
+                execucao_id: e.id.clone(),
+            }]
+        }
+        EstadoExecucao::AguardandoResposta => {
+            let p = e
+                .pendentes
+                .iter()
+                .find(|c| c.nome == zylos_ferramentas::PERGUNTA);
+            let pergunta = p
+                .and_then(|c| c.argumentos["pergunta"].as_str())
+                .unwrap_or("Preciso de uma resposta.")
+                .to_string();
+            let opcoes = p
+                .and_then(|c| c.argumentos["opcoes"].as_array())
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|o| o.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            c.pendente = Some(Pendente::Pergunta(e.id.clone()));
+            vec![Resposta::Pergunta {
+                texto: pergunta,
+                opcoes,
+            }]
+        }
+        EstadoExecucao::Falhou | EstadoExecucao::Cancelada => vec![texto(format!(
+            "Não deu: {}",
+            e.erro
+                .clone()
+                .unwrap_or_else(|| format!("{:?}", e.motivo_fim))
+        ))],
+        EstadoExecucao::Rodando | EstadoExecucao::Pendente => vec![texto(
+            "Ainda estou trabalhando nisso; acompanhe pelo cockpit.",
+        )],
+    }
+}
+
+pub fn rotas() -> Router<ExecucoesState> {
+    Router::new().route("/canais/webhook/:bot", post(post_webhook))
+}
+
+async fn post_webhook(
+    State(st): State<ExecucoesState>,
+    Path(bot): Path<String>,
+    cab: HeaderMap,
+    Json(v): Json<Value>,
+) -> Response {
+    let Some(segredo) = crate::bots_api::ambiente("ZYLOS_CANAIS_SEGREDO").filter(|s| s.len() >= 16)
+    else {
+        return problema_simples(
+            StatusCode::NOT_FOUND,
+            "canal-desligado",
+            "Webhook de canais desligado",
+            "defina ZYLOS_CANAIS_SEGREDO (16 caracteres ou mais) para ligar".into(),
+        );
+    };
+    let veio = cab
+        .get("x-zylos-segredo")
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
+    if !iguais(veio.as_bytes(), segredo.as_bytes()) {
+        return problema_simples(
+            StatusCode::UNAUTHORIZED,
+            "segredo-errado",
+            "Segredo errado",
+            "cabeçalho x-zylos-segredo ausente ou errado".into(),
+        );
+    }
+    let (Some(conversa), Some(msg)) = (v["conversa"].as_str(), v["texto"].as_str()) else {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "pedido-invalido",
+            "Pedido inválido",
+            "mande {conversa, texto}".into(),
+        );
+    };
+    let quem = v["quem"].as_str().unwrap_or(conversa);
+    let canal = v["canal"].as_str().unwrap_or("webhook");
+    let r = receber(&st, canal, conversa, &bot, quem, msg).await;
+    Json(json!({"respostas": r})).into_response()
+}
+
+/// Comparação em tempo constante.
+fn iguais(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |x, (p, q)| x | (p ^ q)) == 0
+}
+
+/// Configuração do Telegram.
+#[derive(Clone)]
+pub struct Telegram {
+    pub token: String,
+    pub bot: String,
+    /// `None` = todos os chats.
+    pub chats: Option<Vec<i64>>,
+    pub api: String,
+}
+
+impl std::fmt::Debug for Telegram {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Telegram")
+            .field("bot", &self.bot)
+            .field("chats", &self.chats)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Telegram {
+    /// Do ambiente. Sem `ZYLOS_TELEGRAM_CHATS` não liga: um bot aberto a qualquer pessoa
+    /// precisa de `*` explícito.
+    pub fn do_ambiente() -> Option<Self> {
+        let v = |k: &str| {
+            crate::bots_api::ambiente(k)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        };
+        let token = v("ZYLOS_TELEGRAM_TOKEN")?;
+        let bot = v("ZYLOS_TELEGRAM_BOT")?;
+        let chats = match v("ZYLOS_TELEGRAM_CHATS") {
+            None => {
+                tracing::warn!(
+                    "ZYLOS_TELEGRAM_CHATS vazio: o Telegram fica desligado (use * para todos)"
+                );
+                return None;
+            }
+            Some(s) if s == "*" => None,
+            Some(s) => Some(s.split(',').filter_map(|x| x.trim().parse().ok()).collect()),
+        };
+        Some(Telegram {
+            token,
+            bot,
+            chats,
+            api: v("ZYLOS_TELEGRAM_API").unwrap_or_else(|| "https://api.telegram.org".into()),
+        })
+    }
+
+    fn url(&self, metodo: &str) -> String {
+        format!(
+            "{}/bot{}/{metodo}",
+            self.api.trim_end_matches('/'),
+            self.token
+        )
+    }
+}
+
+/// Partes de até 4000 caracteres (o Telegram aceita 4096).
+fn partir(t: &str) -> Vec<String> {
+    let cs: Vec<char> = t.chars().collect();
+    cs.chunks(4000).map(|c| c.iter().collect()).collect()
+}
+
+async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
+    let (t, teclado) = match r {
+        Resposta::Texto { texto } => (texto.clone(), None),
+        Resposta::Aprovacao { texto, execucao_id } => (
+            texto.clone(),
+            Some(json!({"inline_keyboard": [[
+                {"text": "Aprovar", "callback_data": format!("sim:{}", &execucao_id[..execucao_id.len().min(40)])},
+                {"text": "Recusar", "callback_data": format!("nao:{}", &execucao_id[..execucao_id.len().min(40)])}
+            ]]})),
+        ),
+        Resposta::Pergunta { texto, opcoes } => (
+            texto.clone(),
+            (!opcoes.is_empty()).then(|| {
+                json!({"keyboard": opcoes.iter().map(|o| vec![json!({"text": o})]).collect::<Vec<_>>(),
+                       "one_time_keyboard": true, "resize_keyboard": true})
+            }),
+        ),
+    };
+    let partes = partir(&t);
+    let n = partes.len();
+    for (i, p) in partes.into_iter().enumerate() {
+        let mut corpo = json!({"chat_id": chat, "text": p});
+        if i + 1 == n {
+            if let Some(k) = &teclado {
+                corpo["reply_markup"] = k.clone();
+            }
+        }
+        if let Err(e) = cli.post(tg.url("sendMessage")).json(&corpo).send().await {
+            tracing::warn!(erro = %e.without_url(), "telegram: sendMessage falhou");
+        }
+    }
+}
+
+/// Liga o Telegram por long polling. Roda até o processo acabar.
+pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let cli = reqwest::Client::builder()
+            .timeout(Duration::from_secs(60))
+            .build()
+            .unwrap_or_default();
+        let mut offset: i64 = 0;
+        tracing::info!(bot = %tg.bot, "telegram ligado");
+        loop {
+            let r = cli
+                .get(tg.url("getUpdates"))
+                .query(&[("timeout", "30"), ("offset", &offset.to_string())])
+                .send()
+                .await;
+            let v: Value = match r {
+                Ok(r) => r.json().await.unwrap_or(Value::Null),
+                Err(e) => {
+                    tracing::warn!(erro = %e.without_url(), "telegram: getUpdates falhou");
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    continue;
+                }
+            };
+            let lista = v["result"].as_array().cloned().unwrap_or_default();
+            if lista.is_empty() && v["ok"] != true {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+            for u in lista {
+                offset = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
+                let (chat, quem, texto) = if let Some(cb) = u.get("callback_query") {
+                    let dado = cb["data"].as_str().unwrap_or("");
+                    let _ = cli
+                        .post(tg.url("answerCallbackQuery"))
+                        .json(&json!({"callback_query_id": cb["id"]}))
+                        .send()
+                        .await;
+                    (
+                        cb["message"]["chat"]["id"].as_i64(),
+                        cb["from"]["id"].to_string(),
+                        if dado.starts_with("sim:") {
+                            "sim"
+                        } else {
+                            "não"
+                        }
+                        .to_string(),
+                    )
+                } else {
+                    let m = &u["message"];
+                    (
+                        m["chat"]["id"].as_i64(),
+                        m["from"]["id"].to_string(),
+                        m["text"].as_str().unwrap_or("").to_string(),
+                    )
+                };
+                let Some(chat) = chat else { continue };
+                if let Some(ok) = &tg.chats {
+                    if !ok.contains(&chat) {
+                        tracing::info!(chat, "telegram: chat fora de ZYLOS_TELEGRAM_CHATS");
+                        continue;
+                    }
+                }
+                let (st, tg, cli) = (st.clone(), tg.clone(), cli.clone());
+                tokio::spawn(async move {
+                    let _ = cli
+                        .post(tg.url("sendChatAction"))
+                        .json(&json!({"chat_id": chat, "action": "typing"}))
+                        .send()
+                        .await;
+                    for r in
+                        receber(&st, "telegram", &chat.to_string(), &tg.bot, &quem, &texto).await
+                    {
+                        enviar(&cli, &tg, chat, &r).await;
+                    }
+                });
+            }
+        }
+    })
+}
+
+/// Liga os canais configurados no ambiente.
+pub fn ligar(st: &ExecucoesState) {
+    if let Some(tg) = Telegram::do_ambiente() {
+        telegram(st.clone(), tg);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entende_sim_e_nao() {
+        assert_eq!(sim("Sim"), Some(true));
+        assert_eq!(sim("/aprovar"), Some(true));
+        assert_eq!(sim(" não "), Some(false));
+        assert_eq!(sim("talvez"), None);
+    }
+
+    #[test]
+    fn parte_mensagens_longas() {
+        let t = "a".repeat(9000);
+        let p = partir(&t);
+        assert_eq!(p.len(), 3);
+        assert_eq!(p[2].len(), 1000);
+    }
+
+    #[test]
+    fn token_nao_aparece_no_debug() {
+        let t = Telegram {
+            token: "123:segredo".into(),
+            bot: "b".into(),
+            chats: None,
+            api: "x".into(),
+        };
+        assert!(!format!("{t:?}").contains("segredo"));
+    }
+}
