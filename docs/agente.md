@@ -59,6 +59,7 @@ Estados: `pendente`, `rodando`, `aguardando_aprovacao`, `concluida`, `falhou`, `
 - **Provedor instável**: 429, 5xx e erro de rede são repetidos até 3 vezes com espera crescente.
 - **Cancelamento** interrompe a volta do modelo ou a ferramenta em andamento.
 - **A chave do provedor** nunca aparece em erro, log ou resposta.
+- **Aprovação por equivalência**: ferramentas que declaram campos de equivalência (as de envio usam `destino`) não pedem aprovação de novo para a mesma chamada na mesma execução, mesmo com conteúdo diferente.
 
 ## Escrever uma ferramenta
 
@@ -112,3 +113,57 @@ Para subir um SearXNG local:
 docker run -d -p 8888:8080 -e SEARXNG_SETTINGS_PATH=/etc/searxng/settings.yml searxng/searxng
 # depois habilite json em search.formats no settings.yml do contêiner
 ```
+
+## Executar código
+
+`codigo.executar` roda Python (`python:3.12-slim`), Node (`node:22-slim`) ou Bash num contêiner Docker descartável: rede desligada, 1 CPU, 512 MB, 256 processos, tempo-limite de 60 s (máximo 300) e no máximo 2 execuções ao mesmo tempo. O espaço de trabalho é montado em `/work`, e o que o código grava lá aparece como artefato. Sem Docker, a ferramenta responde que o Docker não está disponível. As imagens podem ser trocadas com `ZYLOS_CODIGO_IMAGEM_PYTHON`, `_NODE` e `_BASH`.
+
+## Servidores MCP (o zylos como cliente)
+
+Ferramentas de qualquer servidor MCP entram no catálogo como `mcp.<servidor>.<ferramenta>`. A configuração fica em `~/.zylos/mcp.toml` (ou no arquivo de `ZYLOS_MCP_FILE`):
+
+```toml
+[[servidor]]
+nome = "arquivos"
+comando = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+efeito = "escrita_local"          # efeito padrão das ferramentas deste servidor
+
+[[servidor]]
+nome = "remoto"
+url = "https://exemplo.com/mcp"   # HTTP "streamable" (JSON ou SSE)
+cabecalhos = { Authorization = "Bearer ..." }
+efeitos = { apagar_tudo = "irreversivel" }   # efeito por ferramenta
+```
+
+Sem `efeito`, as ferramentas do servidor contam como escrita externa e pedem aprovação. O servidor que não conecta aparece com a falha em `GET /api/v1/mcp/servidores` e não derruba os outros.
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/v1/ferramentas` | Catálogo: nome, descrição, efeito, origem (nativa, mcp, integração) e esquema |
+| `GET /api/v1/mcp/servidores` | Servidores do arquivo e o estado de cada um (valores de `env` e `cabecalhos` nunca saem) |
+| `POST /api/v1/mcp/servidores` | Acrescenta um servidor ao arquivo e conecta |
+| `DELETE /api/v1/mcp/servidores/:nome` | Tira do arquivo e desconecta |
+| `POST /api/v1/mcp/recarregar` | Lê o arquivo de novo e reconecta |
+
+## O zylos como servidor MCP
+
+`POST /api/v1/mcp` fala MCP (HTTP "streamable", respostas JSON). Claude Code, Cursor e outros clientes usam as ferramentas do zylos por ali:
+
+```bash
+claude mcp add --transport http zylos http://127.0.0.1:3000/api/v1/mcp
+```
+
+Só as ferramentas que não pedem aprovação podem ser chamadas direto; as outras respondem com erro explicando que precisam de um bot. Cada sessão MCP ganha o próprio espaço de trabalho (`mcp-<sessão>`). Com `ZYLOS_MCP_TOKEN` definido, o cliente precisa mandar `Authorization: Bearer <token>`.
+
+## Integrações como ferramentas
+
+Com o token no ambiente, cada integração vira três ferramentas:
+
+| Variável | Ferramentas |
+|---|---|
+| `SLACK_BOT_TOKEN` | `integracoes.slack.enviar`, `.listar_conversas`, `.listar_usuarios` |
+| `NOTION_TOKEN` | `integracoes.notion.enviar` (comentário na página), `.listar_conversas`, `.listar_usuarios` |
+| `LINEAR_TOKEN` | `integracoes.linear.enviar` (comentário na issue), `.listar_conversas`, `.listar_usuarios` |
+
+`enviar` é escrita externa e pede aprovação; aprovada uma vez, vale para outras mensagens ao mesmo destino na mesma execução. Para dar todas a um bot: `permitidas = ["integracoes.*"]` em `[ferramentas]`.

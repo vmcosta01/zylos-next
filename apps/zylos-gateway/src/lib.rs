@@ -15,6 +15,8 @@ pub mod evidence_api;
 pub mod execucoes_api;
 pub mod failures_api;
 pub mod federation_api;
+pub mod ferramentas_api;
+pub mod ferramentas_integracoes;
 pub mod files_api;
 pub mod goals_api;
 pub mod hermes_api;
@@ -24,6 +26,7 @@ pub mod hermes_security_api;
 pub mod hermes_skill_evolution_api;
 pub mod integrations_api;
 pub mod local_guard;
+pub mod mcp_servidor_api;
 pub mod memory_api;
 pub mod notification_router;
 pub mod orchestrate_api;
@@ -228,11 +231,29 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         precos::Precos::do_ambiente(),
     );
     // F1: o agente com ferramentas (POST /bots/:nome/executar, /execucoes).
-    let execucoes = execucoes_api::create_execucoes_router(execucoes_api::ExecucoesState::novo(
+    let mut registro = zylos_ferramentas::Registro::padrao_do_ambiente(&bots_api::ambiente);
+    for f in ferramentas_integracoes::do_ambiente(&bots_api::ambiente) {
+        if let Err(e) = registro.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta de integração recusada");
+        }
+    }
+    let estado_execucoes = execucoes_api::ExecucoesState::novo(
         zylos_pensar::Config::do_ambiente(),
         precos::Precos::do_ambiente(),
-        zylos_ferramentas::Registro::padrao_do_ambiente(&bots_api::ambiente),
-    ));
+        registro,
+    );
+    // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano.
+    if let Ok(h) = tokio::runtime::Handle::try_current() {
+        let e = estado_execucoes.clone();
+        h.spawn(async move {
+            match ferramentas_api::recarregar(&e).await {
+                Ok(s) if !s.is_empty() => tracing::info!(servidores = s.len(), "MCP conectado"),
+                Ok(_) => {}
+                Err(err) => tracing::warn!(erro = %err, "mcp.toml com problema"),
+            }
+        });
+    }
+    let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
     let goals = goals_api::create_goals_router(handles.goals);

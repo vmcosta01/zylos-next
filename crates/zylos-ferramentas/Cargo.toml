@@ -24,6 +24,12 @@ dom_smoothie = "0.12"
 htmd = "0.6"
 texting_robots = "0.2"
 url = "2"
+toml = "0.8"
+zylos-sandbox = { workspace = true, optional = true }
+
+[features]
+# codigo.executar (Docker). Puxa o zylos-sandbox (wasmtime, bollard).
+codigo = ["dep:zylos-sandbox"]
 
 [dev-dependencies]
 tokio = { workspace = true }
