@@ -472,7 +472,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     let api_auth_state = api_auth::ApiAuth::new(auth_state.token_service());
     if !api_auth_state.enforced() {
         tracing::warn!(
-            "ZYLOS_AUTH_SECRET ausente: /api/v1 sem login (só local); aprovações bloqueadas"
+            "ZYLOS_AUTH_SECRET ausente: /api/v1 sem login (só local); aprovações só por quem está nesta máquina"
         );
     }
     let auth = auth_api::create_auth_router_with(auth_state.clone());

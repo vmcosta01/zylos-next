@@ -7,15 +7,21 @@
 //!   WebSocket/EventSource (`/ws`, `/events`, `/crdt/sync/:doc`) o navegador
 //!   não manda cabeçalho, então o token também é aceito como `?access_token=`.
 //! - **Segredo ausente** (modo local, já protegido por `local_guard`): as rotas
-//!   comuns continuam abertas, mas as rotas de decisão humana ([`rota_admin`])
-//!   ficam fechadas (503) — ninguém aprova sem identidade.
+//!   comuns continuam abertas. As rotas de decisão humana ([`rota_admin`]) só
+//!   aceitam quem conecta pelo loopback (127.0.0.1 / ::1, conferido no endereço
+//!   do socket, não em cabeçalho): é a pessoa sentada nesta máquina, pelo cockpit
+//!   ou pela CLI. A autoria vira `local:<nome>` (o nome do corpo, ou `operador`).
+//!   Conexão de fora (gateway exposto sem segredo) continua recebendo 503.
+//!   `ZYLOS_APROVACAO_LOCAL=0` fecha as decisões no modo local, como antes.
 //! - Rotas de decisão sempre exigem papel `admin`. O campo de autoria do corpo
 //!   (`resolved_by` / `approver`) é sobrescrito com o `sub` do token, para que
 //!   ninguém registre a aprovação em nome de outra pessoa.
 
+use std::net::SocketAddr;
+
 use axum::{
     body::Body,
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -31,11 +37,28 @@ const MAX_DECISION_BODY: usize = 64 * 1024;
 #[derive(Clone)]
 pub struct ApiAuth {
     svc: Option<TokenService>,
+    /// Modo local: quem conecta pelo loopback pode decidir aprovações.
+    aprovacao_local: bool,
 }
 
 impl ApiAuth {
     pub fn new(svc: Option<TokenService>) -> Self {
-        Self { svc }
+        let aprovacao_local = !matches!(
+            std::env::var("ZYLOS_APROVACAO_LOCAL")
+                .as_deref()
+                .map(str::trim),
+            Ok("0" | "false" | "nao" | "não" | "desligado")
+        );
+        Self {
+            svc,
+            aprovacao_local,
+        }
+    }
+
+    /// Liga ou desliga as decisões pelo loopback no modo local.
+    pub fn com_aprovacao_local(mut self, ligada: bool) -> Self {
+        self.aprovacao_local = ligada;
+        self
     }
 
     /// `true` quando há segredo e a autenticação é obrigatória.
@@ -142,6 +165,47 @@ pub(crate) fn eh_admin(c: &Claims) -> bool {
     c.roles.iter().any(|r| r.eq_ignore_ascii_case("admin"))
 }
 
+/// O socket do pedido vem do loopback. Sem `ConnectInfo` (servidor montado sem ele) é `false`.
+fn veio_do_loopback(req: &Request) -> bool {
+    req.extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|ConnectInfo(a)| a.ip().is_loopback())
+}
+
+/// Grava a autoria no corpo JSON da decisão. Com `autor`, ele substitui o que veio; sem
+/// (modo local), vira `local:<o que veio>` ou `local:operador`.
+async fn com_autoria(
+    req: Request,
+    campo: &'static str,
+    autor: Option<String>,
+) -> Result<Request, Response> {
+    let (mut partes, corpo) = req.into_parts();
+    let bytes = axum::body::to_bytes(corpo, MAX_DECISION_BODY)
+        .await
+        .map_err(|_| negar(StatusCode::PAYLOAD_TOO_LARGE, "corpo grande demais"))?;
+    let novo = match serde_json::from_slice::<serde_json::Value>(&bytes) {
+        Ok(serde_json::Value::Object(mut m)) => {
+            let autor = autor.unwrap_or_else(|| {
+                let dado = m
+                    .get(campo)
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty() && !v.starts_with("local:"))
+                    .unwrap_or("operador")
+                    .chars()
+                    .take(64)
+                    .collect::<String>();
+                format!("local:{dado}")
+            });
+            m.insert(campo.into(), serde_json::Value::String(autor));
+            serde_json::to_vec(&m).unwrap_or_else(|_| bytes.to_vec())
+        }
+        _ => return Err(negar(StatusCode::BAD_REQUEST, "corpo JSON inválido")),
+    };
+    partes.headers.remove(axum::http::header::CONTENT_LENGTH);
+    Ok(Request::from_parts(partes, Body::from(novo)))
+}
+
 /// Middleware aplicado no roteador completo (vê o caminho com `/api/v1`).
 pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
@@ -151,13 +215,20 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     let campo_autoria = rota_admin(req.method(), &path);
 
     let Some(svc) = st.svc.as_ref() else {
-        if campo_autoria.is_some() {
+        let Some(campo) = campo_autoria else {
+            return next.run(req).await; // modo local sem segredo
+        };
+        if !st.aprovacao_local || !veio_do_loopback(&req) {
             return negar(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "aprovação exige login de administrador; configure ZYLOS_AUTH_SECRET",
+                "sem ZYLOS_AUTH_SECRET, só quem está nesta máquina (127.0.0.1) decide; \
+                 para decidir de outro lugar configure ZYLOS_AUTH_SECRET e faça login",
             );
         }
-        return next.run(req).await; // modo local sem segredo
+        return match com_autoria(req, campo, None).await {
+            Ok(req) => next.run(req).await,
+            Err(r) => r,
+        };
     };
 
     let Some(token) = token_do_pedido(&req) else {
@@ -182,21 +253,10 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
         } else {
             claims.sub.clone()
         };
-        let (partes, corpo) = req.into_parts();
-        let bytes = match axum::body::to_bytes(corpo, MAX_DECISION_BODY).await {
-            Ok(b) => b,
-            Err(_) => return negar(StatusCode::PAYLOAD_TOO_LARGE, "corpo grande demais"),
+        req = match com_autoria(req, campo, Some(autor)).await {
+            Ok(r) => r,
+            Err(r) => return r,
         };
-        let novo = match serde_json::from_slice::<serde_json::Value>(&bytes) {
-            Ok(serde_json::Value::Object(mut m)) => {
-                m.insert(campo.into(), serde_json::Value::String(autor));
-                serde_json::to_vec(&m).unwrap_or_else(|_| bytes.to_vec())
-            }
-            _ => return negar(StatusCode::BAD_REQUEST, "corpo JSON inválido"),
-        };
-        let mut partes = partes;
-        partes.headers.remove(axum::http::header::CONTENT_LENGTH);
-        req = Request::from_parts(partes, Body::from(novo));
     }
 
     req.extensions_mut().insert(AuthContext { claims });
@@ -353,19 +413,69 @@ mod tests {
         assert!(eco.contains("\"approver\":\"alice\""));
     }
 
+    fn de(req: Request<Body>, ip: &str) -> Request<Body> {
+        let mut req = req;
+        let ip: std::net::IpAddr = ip.parse().unwrap();
+        let addr = SocketAddr::new(ip, 50000);
+        req.extensions_mut().insert(ConnectInfo(addr));
+        req
+    }
+
     #[tokio::test]
-    async fn sem_segredo_rotas_comuns_abertas_e_aprovacao_fechada() {
-        let a = app(ApiAuth::new(None));
+    async fn sem_segredo_rotas_comuns_abertas_e_aprovacao_so_do_loopback() {
+        let a = app(ApiAuth::new(None).com_aprovacao_local(true));
         assert_eq!(
             call(a.clone(), get("/api/v1/agents", None)).await.0,
             StatusCode::OK
         );
+        // Sem endereço do socket: não dá para saber de onde veio.
         assert_eq!(
-            call(a, post_json("/api/v1/approval/resolve", None, "{}"))
+            call(a.clone(), post_json("/api/v1/approval/resolve", None, "{}"))
                 .await
                 .0,
             StatusCode::SERVICE_UNAVAILABLE
         );
+        // De fora (gateway exposto sem segredo): fechado.
+        let r = de(
+            post_json("/api/v1/approval/resolve", None, "{}"),
+            "192.168.0.7",
+        );
+        assert_eq!(call(a.clone(), r).await.0, StatusCode::SERVICE_UNAVAILABLE);
+        // Desta máquina: passa, e a autoria fica marcada como local.
+        let r = de(
+            post_json(
+                "/api/v1/approval/resolve",
+                None,
+                r#"{"resolved_by":"victor","id":"a1"}"#,
+            ),
+            "127.0.0.1",
+        );
+        let (s, corpo) = call(a.clone(), r).await;
+        assert_eq!(s, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_str(&corpo).unwrap();
+        assert_eq!(v["resolved_by"], "local:victor");
+        assert_eq!(v["id"], "a1");
+        // Sem nome e pelo IPv6: operador.
+        let r = de(post_json("/api/v1/approval/resolve", None, "{}"), "::1");
+        let (s, corpo) = call(a.clone(), r).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(corpo.contains("local:operador"), "{corpo}");
+        // Corpo que não é objeto JSON.
+        let r = de(
+            post_json("/api/v1/approval/resolve", None, "[1]"),
+            "127.0.0.1",
+        );
+        assert_eq!(call(a, r).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn aprovacao_local_desligada_fecha_ate_o_loopback() {
+        let a = app(ApiAuth::new(None).com_aprovacao_local(false));
+        let r = de(
+            post_json("/api/v1/approval/resolve", None, "{}"),
+            "127.0.0.1",
+        );
+        assert_eq!(call(a, r).await.0, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[test]
