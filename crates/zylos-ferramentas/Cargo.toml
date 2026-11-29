@@ -18,6 +18,7 @@ tokio = { workspace = true }
 tokio-util = "0.7"
 walkdir = "2.5"
 regex = "1"
+base64 = "0.22"
 zylos-search-mcp = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 dom_smoothie = "0.12"
@@ -28,12 +29,13 @@ toml = "0.8"
 tracing = { workspace = true }
 zylos-sandbox = { workspace = true, optional = true }
 zylos-memory-system = { workspace = true, optional = true }
+zylos-rag = { workspace = true, optional = true }
 zylos-browser = { workspace = true, optional = true }
 
 [features]
 # codigo.executar (Docker). Puxa o zylos-sandbox (wasmtime, bollard).
 codigo = ["dep:zylos-sandbox"]
-memoria = ["dep:zylos-memory-system"]
+memoria = ["dep:zylos-memory-system", "dep:zylos-rag"]
 navegador = ["dep:zylos-browser"]
 
 [dev-dependencies]

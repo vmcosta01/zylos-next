@@ -31,10 +31,10 @@ pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
 }
 
 /// Saída de um comando.
-struct Rodou {
-    codigo: Option<i32>,
-    saida: String,
-    erro: String,
+pub(crate) struct Rodou {
+    pub(crate) codigo: Option<i32>,
+    pub(crate) saida: String,
+    pub(crate) erro: String,
 }
 
 fn cortar_inicio(t: &str) -> String {
@@ -57,7 +57,11 @@ fn cortar_fim(t: &str) -> String {
     format!("[cortado: {n} caracteres; este é o fim]\n{s}")
 }
 
-async fn rodar(mut c: Command, ctx: &Contexto, limite: Duration) -> Result<Rodou, ErroFerramenta> {
+pub(crate) async fn rodar(
+    mut c: Command,
+    ctx: &Contexto,
+    limite: Duration,
+) -> Result<Rodou, ErroFerramenta> {
     c.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -83,7 +87,7 @@ async fn rodar(mut c: Command, ctx: &Contexto, limite: Duration) -> Result<Rodou
     }
 }
 
-fn git(pasta: &Path, raiz: &Path, args: &[&str]) -> Command {
+pub(crate) fn git(pasta: &Path, raiz: &Path, args: &[&str]) -> Command {
     let mut c = Command::new("git");
     let sem_hooks = raiz.join(".zylos").join("sem-hooks");
     c.current_dir(pasta)
@@ -101,7 +105,7 @@ fn git(pasta: &Path, raiz: &Path, args: &[&str]) -> Command {
     c
 }
 
-async fn git_ok(
+pub(crate) async fn git_ok(
     pasta: &Path,
     raiz: &Path,
     args: &[&str],
@@ -120,7 +124,7 @@ async fn git_ok(
 }
 
 /// Raiz do repositório que contém `pasta`, se houver (sem sair do espaço).
-async fn repositorio(pasta: &Path, raiz: &Path, ctx: &Contexto) -> Option<PathBuf> {
+pub(crate) async fn repositorio(pasta: &Path, raiz: &Path, ctx: &Contexto) -> Option<PathBuf> {
     let r = rodar(
         git(pasta, raiz, &["rev-parse", "--show-toplevel"]),
         ctx,
@@ -131,7 +135,7 @@ async fn repositorio(pasta: &Path, raiz: &Path, ctx: &Contexto) -> Option<PathBu
     (r.codigo == Some(0)).then(|| PathBuf::from(r.saida.trim()))
 }
 
-fn pasta_arg(a: &Value, ctx: &Contexto) -> Result<(PathBuf, PathBuf), ErroFerramenta> {
+pub(crate) fn pasta_arg(a: &Value, ctx: &Contexto) -> Result<(PathBuf, PathBuf), ErroFerramenta> {
     let r = raiz(ctx)?;
     let p = resolver(&r, a.get("caminho").and_then(Value::as_str).unwrap_or("."))?;
     if !p.is_dir() {

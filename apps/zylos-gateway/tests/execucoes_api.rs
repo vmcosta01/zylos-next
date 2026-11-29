@@ -67,6 +67,15 @@ async fn subir_falso() -> String {
             }),
         )
         .route(
+            "/fora/chat/completions",
+            post(|| async {
+                (
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({"error": {"message": "fora do ar"}})),
+                )
+            }),
+        )
+        .route(
             "/lento/chat/completions",
             post(|| async {
                 tokio::time::sleep(Duration::from_secs(30)).await;
@@ -97,6 +106,7 @@ async fn pasta() -> tempfile::TempDir {
         format!(
             "[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\n\n\
              [[provedor]]\nnome = \"chefe\"\nlingua = \"openai_chat\"\nendereco = \"{end}/chefe\"\nnome_chave = \"FALSA_KEY\"\n\n\
+             [[provedor]]\nnome = \"fora\"\nlingua = \"openai_chat\"\nendereco = \"{end}/fora\"\nnome_chave = \"FALSA_KEY\"\n\n\
              [[provedor]]\nnome = \"lento\"\nlingua = \"openai_chat\"\nendereco = \"{end}/lento\"\nnome_chave = \"FALSA_KEY\"\n"
         ),
     )
@@ -112,6 +122,10 @@ async fn pasta() -> tempfile::TempDir {
             "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"*\"]\n\n[aprovacao]\nsempre = [\"matematica.calcular\"]\n",
         ),
         ("mudo", "provedor = \"falso\"\nmodelo = \"m\"\n"),
+        (
+            "resiliente",
+            "provedor = \"fora\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\"]\n\n[modelos]\nreserva = [\"inexistente/x\", \"falso/m\"]\n",
+        ),
         (
             "chefe",
             "provedor = \"chefe\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"plano.*\", \"agente.delegar\"]\n",
@@ -207,6 +221,23 @@ async fn executa_com_ferramenta_ate_o_fim() {
     assert_eq!(lista["execucoes"][0]["id"], id.as_str());
     let (_, vazia) = pedir(&app, Method::GET, "/api/v1/execucoes?bot=outro", None).await;
     assert_eq!(vazia["execucoes"], json!([]));
+}
+
+#[tokio::test]
+async fn provedor_fora_do_ar_cai_para_a_reserva() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "resiliente", "Quanto é (17*23)+sqrt(144)?").await;
+    let v = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    assert_eq!(v["estado"], "concluida", "{v}");
+    assert_eq!(v["resposta"], "Dá 403.");
+    let pensou = v["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["tipo"] == "pensamento")
+        .unwrap()
+        .clone();
+    assert_eq!(pensou["detalhe"]["provedor"], "falso", "{pensou}");
 }
 
 #[tokio::test]

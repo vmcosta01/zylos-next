@@ -2,18 +2,26 @@
 //!
 //! Cada bot tem a sua (escopo `Agent` do `zylos-memory-system`, dono = nome do bot). A busca é
 //! por palavras (sem acento e sem diferença de maiúsculas), ordenada por quantas palavras da
-//! consulta aparecem e, no empate, pela mais recente. A busca por significado vem com os
-//! embeddings (fase F10).
+//! consulta aparecem e, no empate, pela mais recente. Com um índice de vetores (F10), a
+//! busca também acha por significado: as duas listas são fundidas por posição recíproca.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use zylos_memory_system::{ContextGraph, ContextNode, ContextQuery, MemoryScope, NodeId};
+use zylos_rag::Indice;
 
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 const MAX_TEXTO: usize = 4000;
+
+/// Similaridade mínima para uma memória entrar pela busca por significado.
+const SIMILARIDADE_PADRAO: f32 = 0.45;
+
+fn colecao(dono: &str) -> String {
+    format!("memoria:{dono}")
+}
 
 fn dono(ctx: &Contexto) -> String {
     ctx.bot.clone().unwrap_or_else(|| "geral".to_string())
@@ -55,9 +63,17 @@ fn falha(e: impl std::fmt::Display) -> ErroFerramenta {
     ErroFerramenta::falhou(format!("memória: {e}"))
 }
 
+/// O índice de vetores da memória e a similaridade mínima.
+#[derive(Clone)]
+pub struct Vetores {
+    pub indice: Arc<Indice>,
+    pub minimo: f32,
+}
+
 struct Lembrar {
     perfil: Perfil,
     grafo: Arc<ContextGraph>,
+    vetores: Option<Vetores>,
 }
 
 #[async_trait]
@@ -101,6 +117,15 @@ impl Ferramenta for Lembrar {
         );
         no.tags = etiquetas;
         let id = self.grafo.add_node(no).await.map_err(falha)?;
+        if let Some(v) = &self.vetores {
+            if let Err(e) = v
+                .indice
+                .adicionar(&colecao(&self::dono(ctx)), &id.as_str(), "memoria", &texto)
+                .await
+            {
+                tracing::warn!(erro = %e, "memória sem vetor");
+            }
+        }
         Ok(Saida::texto(format!("Guardado (id {id})."))
             .com_dados(json!({"id": id.as_str(), "novo": true})))
     }
@@ -109,6 +134,7 @@ impl Ferramenta for Lembrar {
 struct Buscar {
     perfil: Perfil,
     grafo: Arc<ContextGraph>,
+    vetores: Option<Vetores>,
 }
 
 #[async_trait]
@@ -134,19 +160,57 @@ impl Ferramenta for Buscar {
             })
             .await
             .map_err(falha)?;
-        let mut achados: Vec<(usize, &ContextNode)> = todos
+        let mut por_palavras: Vec<(usize, usize)> = todos
             .iter()
-            .filter_map(|n| {
+            .enumerate()
+            .filter_map(|(i, n)| {
                 let p = palavras(texto_de(n));
                 let pontos = consulta
                     .iter()
                     .filter(|q| p.iter().any(|w| w.starts_with(q.as_str())))
                     .count();
-                (consulta.is_empty() || pontos > 0).then_some((pontos, n))
+                (consulta.is_empty() || pontos > 0).then_some((pontos, i))
             })
             .collect();
-        achados.sort_by(|(pa, a), (pb, b)| pb.cmp(pa).then(b.created_at.cmp(&a.created_at)));
-        achados.truncate(limite);
+        por_palavras.sort_by(|(pa, a), (pb, b)| {
+            pb.cmp(pa)
+                .then(todos[*b].created_at.cmp(&todos[*a].created_at))
+        });
+        let lista_palavras: Vec<usize> = por_palavras.iter().map(|x| x.1).collect();
+        // Por significado: só quando há consulta e índice.
+        let texto_consulta = a["consulta"].as_str().unwrap_or_default();
+        let mut lista_vetor: Vec<usize> = Vec::new();
+        if let (Some(v), false) = (&self.vetores, texto_consulta.trim().is_empty()) {
+            match v
+                .indice
+                .buscar_com_minimo(&colecao(&dono(ctx)), texto_consulta, 20, v.minimo)
+                .await
+            {
+                Ok(achados) => {
+                    for ach in achados.iter().filter(|x| x.por_significado.is_some()) {
+                        if let Some(i) = todos.iter().position(|n| n.id.as_str() == ach.documento) {
+                            if !lista_vetor.contains(&i) {
+                                lista_vetor.push(i);
+                            }
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!(erro = %e, "busca por significado falhou"),
+            }
+        }
+        let ordem: Vec<usize> = if lista_vetor.is_empty() {
+            lista_palavras
+        } else {
+            zylos_rag::rrf(&[lista_palavras, lista_vetor], 60.0)
+                .into_iter()
+                .map(|x| x.0)
+                .collect()
+        };
+        let achados: Vec<(usize, &ContextNode)> = ordem
+            .into_iter()
+            .take(limite)
+            .map(|i| (i, &todos[i]))
+            .collect();
         if achados.is_empty() {
             return Ok(Saida::texto("Nada guardado sobre isso.").com_dados(json!({"itens": []})));
         }
@@ -172,6 +236,7 @@ impl Ferramenta for Buscar {
 struct Esquecer {
     perfil: Perfil,
     grafo: Arc<ContextGraph>,
+    vetores: Option<Vetores>,
 }
 
 #[async_trait]
@@ -190,6 +255,9 @@ impl Ferramenta for Esquecer {
         match no {
             Some(n) if n.scope == MemoryScope::Agent && n.owner_id == dono(ctx) => {
                 self.grafo.remove_node(id).await.map_err(falha)?;
+                if let Some(v) = &self.vetores {
+                    let _ = v.indice.remover(&colecao(&dono(ctx)), id_txt);
+                }
                 Ok(Saida::texto("Esquecido."))
             }
             _ => Err(ErroFerramenta::falhou(format!("não há memória {id_txt}"))),
@@ -197,8 +265,16 @@ impl Ferramenta for Esquecer {
     }
 }
 
-/// As três ferramentas sobre um grafo já aberto.
+/// As três ferramentas sobre um grafo já aberto (busca só por palavras).
 pub fn ferramentas(grafo: Arc<ContextGraph>) -> Vec<Arc<dyn Ferramenta>> {
+    ferramentas_com(grafo, None)
+}
+
+/// As três ferramentas, com busca por significado quando há `vetores`.
+pub fn ferramentas_com(
+    grafo: Arc<ContextGraph>,
+    vetores: Option<Vetores>,
+) -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(Lembrar {
             perfil: Perfil::novo(
@@ -216,11 +292,12 @@ pub fn ferramentas(grafo: Arc<ContextGraph>) -> Vec<Arc<dyn Ferramenta>> {
                 Efeito::EscritaLocal,
             ),
             grafo: grafo.clone(),
+            vetores: vetores.clone(),
         }),
         Arc::new(Buscar {
             perfil: Perfil::novo(
                 "memoria.buscar",
-                "Procura nos fatos guardados com memoria.lembrar, por palavras. Consulta vazia lista os mais relevantes.",
+                "Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -234,6 +311,7 @@ pub fn ferramentas(grafo: Arc<ContextGraph>) -> Vec<Arc<dyn Ferramenta>> {
                 Efeito::Leitura,
             ),
             grafo: grafo.clone(),
+            vetores: vetores.clone(),
         }),
         Arc::new(Esquecer {
             perfil: Perfil::novo(
@@ -248,15 +326,33 @@ pub fn ferramentas(grafo: Arc<ContextGraph>) -> Vec<Arc<dyn Ferramenta>> {
                 Efeito::EscritaLocal,
             ),
             grafo,
+            vetores,
         }),
     ]
 }
 
-/// Abre (ou cria) `memoria.db` em `pasta` e devolve as ferramentas.
-pub fn do_arquivo(pasta: &std::path::Path) -> Result<Vec<Arc<dyn Ferramenta>>, String> {
+/// Abre (ou cria) `memoria.db` e `vetores.db` em `pasta` e devolve as ferramentas.
+/// `emb` escolhe os embeddings (veja `zylos_rag::do_ambiente`); `None` = só palavras.
+pub fn do_arquivo_com(
+    pasta: &std::path::Path,
+    emb: Option<Arc<dyn zylos_rag::Embeddings>>,
+    minimo: Option<f32>,
+) -> Result<Vec<Arc<dyn Ferramenta>>, String> {
     std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
     let g = ContextGraph::open(pasta.join("memoria.db")).map_err(|e| e.to_string())?;
-    Ok(ferramentas(Arc::new(g)))
+    let vetores = match emb {
+        Some(e) => Some(Vetores {
+            indice: Arc::new(Indice::abrir(&pasta.join("vetores.db"), e)?),
+            minimo: minimo.unwrap_or(SIMILARIDADE_PADRAO),
+        }),
+        None => None,
+    };
+    Ok(ferramentas_com(Arc::new(g), vetores))
+}
+
+/// Como [`do_arquivo_com`] com os embeddings locais.
+pub fn do_arquivo(pasta: &std::path::Path) -> Result<Vec<Arc<dyn Ferramenta>>, String> {
+    do_arquivo_com(pasta, Some(Arc::new(zylos_rag::Hash::default())), None)
 }
 
 #[cfg(test)]
@@ -348,5 +444,46 @@ mod tests {
             .await
             .unwrap();
         assert!(texto(&s).contains("Nada"));
+    }
+
+    #[tokio::test]
+    async fn busca_por_significado_acha_palavra_parecida() {
+        let d = tempfile::tempdir().unwrap();
+        let fs = do_arquivo_com(
+            d.path(),
+            Some(Arc::new(zylos_rag::Hash::default())),
+            Some(0.1),
+        )
+        .unwrap();
+        let a = ctx("ana");
+        fs[0]
+            .executar(
+                json!({"texto": "Assinamos o contrato de aluguel do escritório"}),
+                &a,
+            )
+            .await
+            .unwrap();
+        fs[0]
+            .executar(json!({"texto": "O time joga futebol na quinta"}), &a)
+            .await
+            .unwrap();
+        // "contratual" não começa com nenhuma palavra guardada: só o vetor acha.
+        let s = fs[1]
+            .executar(json!({"consulta": "contratual"}), &a)
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("aluguel"), "{}", texto(&s));
+        assert!(!texto(&s).contains("futebol"), "{}", texto(&s));
+        // Esquecer tira do índice também.
+        let id = s.dados.as_ref().unwrap()["itens"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        fs[2].executar(json!({"id": id}), &a).await.unwrap();
+        let s = fs[1]
+            .executar(json!({"consulta": "contratual"}), &a)
+            .await
+            .unwrap();
+        assert!(!texto(&s).contains("aluguel"), "{}", texto(&s));
     }
 }

@@ -28,6 +28,39 @@ struct BotToml {
     aprovacao: SecaoAprovacao,
     #[serde(default)]
     espaco: SecaoEspaco,
+    #[serde(default)]
+    modelos: SecaoModelos,
+}
+
+/// `[modelos]` do `bot.toml`: outros modelos além do principal.
+///
+/// Cada alvo é `"provedor"` (com o modelo padrão dele) ou `"provedor/modelo"`.
+///
+/// ```toml
+/// [modelos]
+/// reserva = ["openrouter/anthropic/claude-sonnet", "ollama/llama3.1"]
+/// resumo = "openai/gpt-4o-mini"
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoModelos {
+    /// Tentados em ordem quando o principal cai (fora do ar, sem cota, chave recusada).
+    #[serde(default)]
+    pub reserva: Vec<String>,
+    /// Modelo barato para resumir o que sai do contexto.
+    #[serde(default)]
+    pub resumo: Option<String>,
+}
+
+/// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
+/// O modelo pode ter barras (`openrouter/meta-llama/llama-3`): só a primeira separa.
+pub fn separar_alvo(alvo: &str) -> Option<(String, Option<String>)> {
+    let a = alvo.trim();
+    let (p, m) = match a.split_once('/') {
+        Some((p, m)) => (p.trim(), Some(m.trim()).filter(|m| !m.is_empty())),
+        None => (a, None),
+    };
+    (!p.is_empty()).then(|| (p.to_string(), m.map(str::to_string)))
 }
 
 /// `[espaco]` do `bot.toml`: trabalhar numa pasta fixa (um repositório local) em vez de
@@ -77,6 +110,7 @@ pub struct ConfigAgente {
     pub limites: SecaoLimites,
     pub aprovacao: SecaoAprovacao,
     pub espaco: SecaoEspaco,
+    pub modelos: SecaoModelos,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -190,6 +224,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             limites: cfg.limites,
             aprovacao: cfg.aprovacao,
             espaco: cfg.espaco,
+            modelos: cfg.modelos,
         },
     })
 }
@@ -408,6 +443,18 @@ mod testes {
 #[cfg(test)]
 mod testes_agente {
     use super::*;
+
+    #[test]
+    fn separa_provedor_e_modelo() {
+        assert_eq!(separar_alvo("openai"), Some(("openai".into(), None)));
+        assert_eq!(
+            separar_alvo(" openrouter/meta-llama/llama-3 "),
+            Some(("openrouter".into(), Some("meta-llama/llama-3".into())))
+        );
+        assert_eq!(separar_alvo("ollama/"), Some(("ollama".into(), None)));
+        assert_eq!(separar_alvo("/x"), None);
+        assert_eq!(separar_alvo(""), None);
+    }
 
     #[test]
     fn padroes_de_ferramenta() {

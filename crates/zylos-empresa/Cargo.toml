@@ -1,0 +1,17 @@
+[package]
+name = "zylos-empresa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Empresa de agentes do zylos: organograma com cargos e chefes, quadro de tarefas, orçamento por mês, plano do chefe, catálogo de personas e enxame (votação e debate)."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = "0.8"
+chrono = { workspace = true }
+zylos-fluxos = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

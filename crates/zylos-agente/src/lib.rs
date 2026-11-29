@@ -32,7 +32,7 @@ use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Said
 use zylos_pensar::bots::{casa_padrao, SecaoAprovacao};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
 
-pub use cerebro::{Cerebro, CerebroProvedor, Repeticao};
+pub use cerebro::{Cerebro, CerebroComReserva, CerebroProvedor, Repeticao};
 pub use tipos::*;
 
 /// Calcula o custo de uma volta do modelo.
@@ -134,6 +134,8 @@ pub struct Agente {
     delegador: Option<Arc<dyn subagentes::Delegador>>,
     /// 0 no agente principal; 1 numa filha.
     profundidade: u32,
+    /// Modelo barato que resume os resultados antigos na compactação (`[modelos] resumo`).
+    resumidor: Option<Arc<dyn Cerebro>>,
 }
 
 enum Fim {
@@ -142,6 +144,12 @@ enum Fim {
 }
 
 impl Agente {
+    /// Resume os resultados antigos com este modelo em vez de só apagá-los.
+    pub fn com_resumidor(mut self, c: Arc<dyn Cerebro>) -> Self {
+        self.resumidor = Some(c);
+        self
+    }
+
     pub fn novo(cerebro: Arc<dyn Cerebro>, ferramentas: Registro) -> Self {
         Agente {
             cerebro,
@@ -152,6 +160,7 @@ impl Agente {
             pasta_fixa: None,
             delegador: None,
             profundidade: 0,
+            resumidor: None,
         }
     }
 
@@ -899,21 +908,51 @@ impl Agente {
         let alvo = max * 6 / 10;
         let preservar = e.mensagens.len().saturating_sub(4);
         let mut removidos = 0;
+        let mut textos: Vec<String> = Vec::new();
+        let mut primeiro: Option<usize> = None;
         for i in 0..preservar {
             if tokens_estimados(e) <= alvo {
                 break;
             }
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
-                let ja =
-                    matches!(partes.as_slice(), [Parte::Texto { texto }] if texto == COMPACTADO);
+                let ja = matches!(partes.as_slice(), [Parte::Texto { texto }]
+                    if texto == COMPACTADO || texto.starts_with(RESUMIDO));
                 if !ja {
+                    for p in partes.iter() {
+                        if let Parte::Texto { texto } = p {
+                            textos.push(texto.chars().take(4_000).collect());
+                        }
+                    }
                     *partes = vec![Parte::texto(COMPACTADO)];
+                    primeiro.get_or_insert(i);
                     removidos += 1;
                 }
             }
         }
+        let mut resumiu = false;
+        if let (Some(r), Some(i), false) = (&self.resumidor, primeiro, textos.is_empty()) {
+            if let Some((resumo, uso)) = resumir(r.as_ref(), &textos).await {
+                if let Some(u) = &uso {
+                    e.gasto.somar_uso(u);
+                    if let Some(c) = self
+                        .precificador
+                        .as_ref()
+                        .and_then(|p| p.custo_usd(r.provedor(), r.modelo(), u))
+                    {
+                        e.gasto.somar_custo(c);
+                    }
+                }
+                if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
+                    *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}"))];
+                    resumiu = true;
+                }
+            }
+        }
         if removidos > 0 {
-            let i = e.novo_passo(TipoPasso::Compactacao, json!({ "removidos": removidos }));
+            let i = e.novo_passo(
+                TipoPasso::Compactacao,
+                json!({ "removidos": removidos, "resumiu": resumiu }),
+            );
             e.fechar_passo(i);
             self.emitir(&EventoAgente::Compactou { removidos }, e).await;
         }
@@ -921,6 +960,37 @@ impl Agente {
 }
 
 const COMPACTADO: &str = "[resultado antigo removido para caber no contexto]";
+const RESUMIDO: &str = "[resumo dos resultados antigos]";
+
+/// Pede ao modelo barato um resumo curto dos resultados que saem do contexto. Falha ou
+/// demora (mais de 60 s) = sem resumo; a compactação segue só apagando.
+async fn resumir(
+    c: &dyn Cerebro,
+    textos: &[String],
+) -> Option<(String, Option<zylos_pensar::conversa::UsoConversa>)> {
+    let mut corpo = String::new();
+    for (n, t) in textos.iter().enumerate() {
+        if corpo.len() > 24_000 {
+            break;
+        }
+        corpo.push_str(&format!("--- resultado {} ---\n{t}\n", n + 1));
+    }
+    let msgs = [Mensagem::Usuario {
+        partes: vec![Parte::texto(format!(
+            "Resuma em até 200 palavras os fatos úteis destes resultados de ferramentas \
+             (números, nomes, caminhos, decisões). Não invente nada.\n\n{corpo}"
+        ))],
+    }];
+    let r = tokio::time::timeout(
+        Duration::from_secs(60),
+        c.pensar("Você resume resultados de ferramentas.", &msgs, &[]),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let t = r.texto();
+    (!t.trim().is_empty()).then(|| (t.trim().chars().take(2_000).collect(), r.uso))
+}
 
 fn caracteres_partes(partes: &[Parte]) -> usize {
     partes

@@ -56,6 +56,8 @@ impl SidebarGroup {
                 Tab::Avaliacoes,
                 Tab::Rastreios,
                 Tab::Fluxos,
+                Tab::Empresas,
+                Tab::Documentos,
                 Tab::TaskTriage,
             ],
             Self::Seguranca => &[
@@ -378,5 +380,7 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::Avaliacoes => "chart-line-up",
         Tab::Rastreios => "file-text",
         Tab::Fluxos => "git-branch",
+        Tab::Empresas => "users",
+        Tab::Documentos => "books",
     }
 }

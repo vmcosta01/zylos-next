@@ -568,6 +568,53 @@ async fn compacta_resultados_antigos() {
 }
 
 #[tokio::test]
+async fn compacta_resumindo_com_o_modelo_barato() {
+    struct Enorme(Perfil);
+    #[async_trait]
+    impl Ferramenta for Enorme {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto(format!("{}{}", a["i"], "b".repeat(8_000))))
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Enorme(Perfil::novo(
+        "dados.ler",
+        "",
+        json!({"type":"object"}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    let rs = (0..6)
+        .map(|i| chamadas(&[("d", "dados.ler", json!({"i": i}))]))
+        .chain([texto("fim")])
+        .collect();
+    let resumidor = Roteiro::com(
+        (0..6)
+            .map(|_| texto("o arquivo tem 8000 letras b"))
+            .collect(),
+    );
+    let a = Agente::novo(Roteiro::com(rs), r).com_resumidor(resumidor);
+    let mut p = pedido("x");
+    p.limites.max_tokens_contexto = 5_000;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let passo = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Compactacao)
+        .unwrap();
+    assert_eq!(passo.detalhe["resumiu"], true);
+    assert!(
+        resultados(&e)[0].1.contains("8000 letras"),
+        "{:?}",
+        resultados(&e)[0]
+    );
+}
+
+#[tokio::test]
 async fn aprovacao_vale_para_chamada_equivalente() {
     let c = Roteiro::com(vec![
         chamadas(&[("n1", "notas.anotar", json!({"texto": "pão"}))]),

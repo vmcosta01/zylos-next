@@ -37,6 +37,8 @@ members = [
     "crates/zylos-ferramentas",
     "crates/zylos-rastreador",
     "crates/zylos-fluxos",
+    "crates/zylos-empresa",
+    "crates/zylos-rag",
     "crates/zylos-agente",
     "tests/zylos-e2e", "crates/zylos-independent-verifier", "crates/zylos-approval", "crates/zylos-egress", "crates/zylos-audit-log", "crates/zylos-brief", "crates/zylos-model-config", "crates/zylos-computer-view", "crates/zylos-spaces",
     "crates/zylos-channels",
@@ -123,6 +125,8 @@ zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
+zylos-empresa = { path = "crates/zylos-empresa" }
+zylos-rag = { path = "crates/zylos-rag" }
 zylos-agente = { path = "crates/zylos-agente" }
 zylos-search-mcp = { path = "crates/zylos-search-mcp" }
 async-stream = "0.3"

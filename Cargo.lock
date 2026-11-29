@@ -15444,6 +15444,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-empresa"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 0.8.23",
+ "zylos-fluxos",
+]
+
+[[package]]
 name = "zylos-evidence-ledger"
 version = "0.1.0"
 dependencies = [
@@ -15466,6 +15478,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum 0.7.9",
+ "base64 0.22.1",
  "chrono",
  "dom_smoothie",
  "htmd",
@@ -15486,6 +15499,7 @@ dependencies = [
  "zylos-browser",
  "zylos-memory-system",
  "zylos-pensar",
+ "zylos-rag",
  "zylos-sandbox",
  "zylos-search-mcp",
 ]
@@ -15544,6 +15558,7 @@ dependencies = [
  "zylos-browser-takeover",
  "zylos-channels",
  "zylos-computer-view",
+ "zylos-empresa",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-fluxos",
@@ -15554,6 +15569,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-personalities",
+ "zylos-rag",
  "zylos-rastreador",
  "zylos-sentinel",
  "zylos-skills",
@@ -15812,6 +15828,23 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "zylos-rag"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum 0.7.9",
+ "chrono",
+ "flate2",
+ "reqwest 0.12.28",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

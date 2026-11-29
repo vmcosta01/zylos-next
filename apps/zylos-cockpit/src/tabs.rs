@@ -47,11 +47,13 @@ pub enum Tab {
     Avaliacoes,
     Rastreios,
     Fluxos,
+    Empresas,
+    Documentos,
 }
 
 impl Tab {
     /// Todas as abas, na ordem exibida na barra de navegação.
-    pub const ALL: [Tab; 40] = [
+    pub const ALL: [Tab; 42] = [
         Tab::Agents,
         Tab::Tasks,
         Tab::Memory,
@@ -92,6 +94,8 @@ impl Tab {
         Tab::Avaliacoes,
         Tab::Rastreios,
         Tab::Fluxos,
+        Tab::Empresas,
+        Tab::Documentos,
     ];
 
     pub fn css_class(&self) -> &'static str {
@@ -136,6 +140,8 @@ impl Tab {
             Tab::Avaliacoes => "tab-avaliacoes",
             Tab::Rastreios => "tab-rastreios",
             Tab::Fluxos => "tab-fluxos",
+            Tab::Empresas => "tab-empresas",
+            Tab::Documentos => "tab-documentos",
         }
     }
 
@@ -181,6 +187,8 @@ impl Tab {
             Tab::Avaliacoes => "tab.avaliacoes",
             Tab::Rastreios => "tab.rastreios",
             Tab::Fluxos => "tab.fluxos",
+            Tab::Empresas => "tab.empresas",
+            Tab::Documentos => "tab.documentos",
         }
     }
 }

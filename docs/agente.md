@@ -22,7 +22,22 @@ max_custo_usd = 0.50   # só vale com ZYLOS_PRECOS_FILE
 [aprovacao]
 sempre = ["integracoes.*.enviar"]   # sempre pede aprovação humana
 nunca = ["web.ler"]                 # nunca pede (sempre vence nunca)
+
+[modelos]
+reserva = ["openrouter/anthropic/claude-sonnet", "ollama/llama3.1"]  # se o principal cair
+resumo = "openai/gpt-4o-mini"                                         # barato, para compactar
 ```
+
+Em `[modelos]`, cada alvo é `"provedor"` (com o modelo padrão dele) ou `"provedor/modelo"`.
+Quando o principal cai (fora do ar, sem cota, chave recusada, modelo inexistente ou tempo
+esgotado), a mesma volta vai para a próxima reserva, e a execução segue nela. Um pedido
+recusado como malformado (400, 413, 422) não troca, porque outro provedor recusaria igual.
+Cada passo do rastro diz quem respondeu, e o custo usa o preço desse modelo. Uma reserva
+mal configurada fica de fora com um aviso no log.
+
+Com `resumo`, a compactação do contexto não só apaga os resultados antigos de ferramentas:
+pede ao modelo barato um resumo dos fatos úteis e guarda o resumo no lugar. O custo do
+resumo entra no gasto da execução.
 
 Os padrões usam pontos como separador: `*` casa um segmento (`integracoes.*.enviar`), no fim casa um ou mais (`arquivos.*`) e sozinho casa tudo.
 
@@ -308,6 +323,25 @@ Ferramentas novas no gateway:
 - `testes.rodar`: descobre o corredor (`cargo test`, `npm test`, `pytest`, `go test`, `make test`)
   e aceita `filtro`. Roda o código do repositório nesta máquina, fora de sandbox, então pede
   aprovação (efeito `escrita_externa`). O resultado traz `passou` e o fim da saída.
+
+Para o agente de código ir do bug ao pull request:
+
+- `codigo.mapa`: funções, tipos e classes de cada arquivo, com a linha (Rust, Python,
+  JavaScript/TypeScript, Go, Java/Kotlin/C# e Ruby). Ignora `target`, `node_modules`, `.git`
+  e afins; `consulta` filtra pelo nome. O agente acha onde mexer sem ler o repositório todo.
+- `arquivos.editar_varios`: várias trocas em vários arquivos numa chamada, tudo ou nada.
+  Se uma edição não casar, nenhum arquivo muda e o erro diz qual edição falhou.
+- `git.ramo`: cria ou troca de ramo.
+- `git.enviar`: `git push -u` do ramo atual, nunca com força. Com `ZYLOS_GITHUB_TOKEN`, a
+  autenticação vai por variável de ambiente do git, nunca pela linha de comando, e a chave é
+  apagada de qualquer saída.
+- `github.abrir_pr`: abre o pull request do ramo atual no repositório do `origin`, como
+  rascunho por padrão. `ZYLOS_GITHUB_API` troca o endereço da API (GitHub Enterprise).
+
+`git.enviar` e `github.abrir_pr` têm efeito `escrita_externa` e pedem aprovação. O teste
+`crates/zylos-agente/tests/programador.rs` mostra o caminho inteiro: num repositório com um
+bug semeado, o agente roda os testes (falham), corrige, roda de novo (passam), cria o ramo,
+faz commit, envia e abre o PR.
 
 Um bot pode trabalhar num repositório local com `[espaco] pasta = "..."` no `bot.toml`. A pasta
 precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); senão a execução é

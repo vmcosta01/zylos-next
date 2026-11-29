@@ -139,3 +139,157 @@ impl Cerebro for CerebroProvedor {
         }
     }
 }
+
+/// Vale trocar de modelo? Só não troca quando o pedido em si está errado (400, 413, 422):
+/// outro provedor recusaria igual. Fora do ar, sem cota, chave recusada, modelo inexistente,
+/// tempo esgotado e resposta estranha trocam.
+pub fn vale_trocar(e: &ErroProvedor) -> bool {
+    !matches!(e, ErroProvedor::Recusou { status, .. } if matches!(*status, 400 | 413 | 422))
+}
+
+/// O principal e as reservas de `[modelos] reserva`, em ordem. Quando um cai, o próximo
+/// responde a mesma volta e continua respondendo as seguintes (não volta ao que caiu na
+/// mesma execução). `provedor()` e `modelo()` dizem quem respondeu por último, para o
+/// preço e o rastro saírem certos.
+pub struct CerebroComReserva {
+    cerebros: Vec<Arc<dyn Cerebro>>,
+    atual: std::sync::atomic::AtomicUsize,
+    trocas: std::sync::atomic::AtomicU32,
+}
+
+impl CerebroComReserva {
+    /// `cerebros[0]` é o principal. Precisa de pelo menos um.
+    pub fn novo(cerebros: Vec<Arc<dyn Cerebro>>) -> Self {
+        assert!(!cerebros.is_empty(), "CerebroComReserva sem cérebro");
+        CerebroComReserva {
+            cerebros,
+            atual: Default::default(),
+            trocas: Default::default(),
+        }
+    }
+
+    /// Um só cérebro dispensa o envelope.
+    pub fn ou_unico(mut cerebros: Vec<Arc<dyn Cerebro>>) -> Arc<dyn Cerebro> {
+        if cerebros.len() == 1 {
+            cerebros.remove(0)
+        } else {
+            Arc::new(Self::novo(cerebros))
+        }
+    }
+
+    /// Quantas vezes trocou de modelo.
+    pub fn trocas(&self) -> u32 {
+        self.trocas.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn agora(&self) -> &Arc<dyn Cerebro> {
+        let i = self.atual.load(std::sync::atomic::Ordering::Relaxed);
+        &self.cerebros[i.min(self.cerebros.len() - 1)]
+    }
+}
+
+#[async_trait]
+impl Cerebro for CerebroComReserva {
+    fn provedor(&self) -> &str {
+        self.agora().provedor()
+    }
+
+    fn modelo(&self) -> &str {
+        self.agora().modelo()
+    }
+
+    async fn pensar(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        use std::sync::atomic::Ordering;
+        let mut i = self.atual.load(Ordering::Relaxed);
+        loop {
+            let c = &self.cerebros[i];
+            match c.pensar(sistema, mensagens, ferramentas).await {
+                Ok(r) => return Ok(r),
+                Err(e) if vale_trocar(&e) && i + 1 < self.cerebros.len() => {
+                    tracing::warn!(
+                        de = %format!("{}/{}", c.provedor(), c.modelo()),
+                        para = %format!("{}/{}", self.cerebros[i + 1].provedor(), self.cerebros[i + 1].modelo()),
+                        erro = ?e,
+                        "modelo caiu; usando a reserva"
+                    );
+                    i += 1;
+                    self.atual.store(i, Ordering::Relaxed);
+                    self.trocas.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zylos_pensar::conversa::{MotivoParada, Parte};
+
+    struct Falso {
+        nome: &'static str,
+        erro: Option<u16>,
+    }
+
+    #[async_trait]
+    impl Cerebro for Falso {
+        fn provedor(&self) -> &str {
+            self.nome
+        }
+        fn modelo(&self) -> &str {
+            "m"
+        }
+        async fn pensar(
+            &self,
+            _: &str,
+            _: &[Mensagem],
+            _: &[DefinicaoFerramenta],
+        ) -> Result<RespostaConversa, ErroProvedor> {
+            match self.erro {
+                Some(status) => Err(ErroProvedor::Recusou {
+                    status,
+                    trecho: "x".into(),
+                }),
+                None => Ok(RespostaConversa {
+                    partes: vec![Parte::texto(self.nome)],
+                    chamadas: vec![],
+                    motivo_parada: MotivoParada::Fim,
+                    uso: None,
+                }),
+            }
+        }
+    }
+
+    fn f(nome: &'static str, erro: Option<u16>) -> Arc<dyn Cerebro> {
+        Arc::new(Falso { nome, erro })
+    }
+
+    #[tokio::test]
+    async fn cai_para_a_reserva_e_fica_nela() {
+        let c = CerebroComReserva::novo(vec![f("a", Some(503)), f("b", Some(401)), f("c", None)]);
+        let r = c.pensar("", &[], &[]).await.unwrap();
+        assert_eq!(r.texto(), "c");
+        assert_eq!(c.provedor(), "c");
+        assert_eq!(c.trocas(), 2);
+        c.pensar("", &[], &[]).await.unwrap();
+        assert_eq!(c.trocas(), 2, "não volta ao que caiu");
+    }
+
+    #[tokio::test]
+    async fn pedido_ruim_nao_troca() {
+        let c = CerebroComReserva::novo(vec![f("a", Some(400)), f("b", None)]);
+        assert!(c.pensar("", &[], &[]).await.is_err());
+        assert_eq!(c.provedor(), "a");
+        let c = CerebroComReserva::novo(vec![f("a", Some(503)), f("b", Some(503))]);
+        assert!(
+            c.pensar("", &[], &[]).await.is_err(),
+            "acabaram as reservas"
+        );
+    }
+}

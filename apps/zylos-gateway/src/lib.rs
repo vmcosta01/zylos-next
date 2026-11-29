@@ -15,6 +15,8 @@ pub mod computer_view_api;
 pub mod config;
 pub mod crawl_api;
 pub mod crdt_sync;
+pub mod documentos_api;
+pub mod empresas_api;
 pub mod evidence_api;
 pub mod execucoes_api;
 pub mod failures_api;
@@ -295,6 +297,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         }
         // F8: fluxos com agenda (cron) disparam sozinhos.
         fluxos_api::agendar(estado_execucoes.clone());
+        // F9: cargos com pulso acordam sozinhos.
+        empresas_api::agendar(estado_execucoes.clone());
     }
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
