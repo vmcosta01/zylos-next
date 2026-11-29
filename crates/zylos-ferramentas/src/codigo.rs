@@ -1,107 +1,214 @@
-//! `codigo.executar`: roda Python, Node ou Bash num contêiner Docker descartável.
+//! Execução de código pelo agente (F17 do `docs/PLANO-100.md`).
 //!
-//! - Rede desligada, CPU, memória e número de processos limitados, tempo-limite com `KILL`.
-//! - O espaço de trabalho da execução é montado em `/work`; o que o código criar lá aparece
-//!   como artefato e fica disponível para `arquivos.*`.
-//! - No Linux e no macOS o contêiner roda com o mesmo usuário dono do espaço (os arquivos
-//!   criados não ficam com dono root).
-//! - O contêiner é destruído mesmo se a execução for cancelada no meio.
+//! - `codigo.executar`: Python, JavaScript (Node) ou Bash no primeiro executor disponível da
+//!   escada `ZYLOS_CODIGO_EXECUTORES` (padrão `docker,podman,wasm`). Num Windows sem Docker
+//!   o WASM roda Python e JavaScript sem instalar nada.
+//! - `codigo.executar_wsl` (só no Windows): o mesmo na distro WSL `zylos-sandbox`, com
+//!   pacotes nativos; isolamento mais fraco, por isso pede aprovação por padrão.
+//! - `codigo.executar_wasm`: roda um módulo `.wasm` do espaço de trabalho (programa WASI ou
+//!   função exportada), sem rede.
+//!
+//! Em todos: rede desligada, tempo e memória limitados, o espaço de trabalho é `/work` e o
+//! que o código criar lá volta como artefato (17.9).
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
-use zylos_sandbox::docker_sandbox::{DockerConfig, DockerSandbox, NetworkMode, VolumeMount};
+use zylos_sandbox::executor::{
+    Disponibilidade, ErroExecucao, Escada, Executor, ItemDiagnostico, Linguagem, PedidoExecucao,
+    ResultadoExecucao,
+};
+use zylos_sandbox::executor_conteiner::{ExecutorDocker, ExecutorPodman, Imagens};
+use zylos_sandbox::executor_wasm::{self, Entrada, ExecutorWasm, OpcoesWasm};
+use zylos_sandbox::executor_wsl::ExecutorWsl;
 
 use crate::{arquivos, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
-const MAX_SAIDA: usize = 20_000;
+/// Executores conhecidos, na ordem padrão. `wsl` só entra se pedido (pede aprovação).
+pub const EXECUTORES_PADRAO: &[&str] = &["docker", "podman", "wasm"];
+pub const EXECUTORES_CONHECIDOS: &[&str] = &["docker", "podman", "wsl", "wasm"];
 
 #[derive(Debug, Clone)]
 pub struct OpcoesCodigo {
-    pub imagem_python: String,
-    pub imagem_node: String,
-    pub imagem_bash: String,
+    pub imagens: Imagens,
     pub memoria_bytes: u64,
-    pub cpus: f64,
-    pub max_processos: i64,
     pub max_simultaneos: usize,
     pub tempo_padrao_s: u64,
     pub tempo_maximo_s: u64,
+    /// Ordem da escada (`ZYLOS_CODIGO_EXECUTORES`).
+    pub executores: Vec<String>,
+    pub wasm: OpcoesWasm,
+    /// Pasta de dados do zylos (disco da distro WSL).
+    pub casa: PathBuf,
+    /// Tamanho máximo de um artefato devolvido na lista (o arquivo fica no espaço de qualquer
+    /// jeito; acima disto ele só aparece marcado como grande).
+    pub max_artefato_bytes: u64,
 }
 
 impl Default for OpcoesCodigo {
     fn default() -> Self {
+        let casa = PathBuf::from(".zylos");
         OpcoesCodigo {
-            imagem_python: "python:3.12-slim".into(),
-            imagem_node: "node:22-slim".into(),
-            imagem_bash: "python:3.12-slim".into(),
+            imagens: Imagens::default(),
             memoria_bytes: 512 * 1024 * 1024,
-            cpus: 1.0,
-            max_processos: 256,
             max_simultaneos: 2,
             tempo_padrao_s: 60,
             tempo_maximo_s: 300,
+            executores: EXECUTORES_PADRAO.iter().map(|s| s.to_string()).collect(),
+            wasm: OpcoesWasm::em(casa.join("runtimes")),
+            casa,
+            max_artefato_bytes: 50 * 1024 * 1024,
         }
     }
 }
 
 impl OpcoesCodigo {
-    /// `ZYLOS_CODIGO_IMAGEM_PYTHON`, `_NODE`, `_BASH` trocam as imagens.
+    /// Lê do ambiente:
+    /// - `ZYLOS_CODIGO_EXECUTORES` (`docker,podman,wasm`; acrescente `wsl` para usá-lo sem aprovação)
+    /// - `ZYLOS_CODIGO_IMAGEM_PYTHON`, `_NODE`, `_BASH`
+    /// - `ZYLOS_CODIGO_MEMORIA_MB`, `ZYLOS_CODIGO_MAX_ARTEFATO_MB`
+    /// - `ZYLOS_RUNTIMES_DIR` (padrão `~/.zylos/runtimes`), `ZYLOS_RUNTIMES_DOWNLOAD=0`,
+    ///   `ZYLOS_RUNTIME_PYTHON_URL`, `ZYLOS_RUNTIME_JS_URL` (espelhos; o hash não muda)
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
         let mut o = Self::default();
         let var = |n: &str| ambiente(n).filter(|v| !v.trim().is_empty());
         if let Some(i) = var("ZYLOS_CODIGO_IMAGEM_PYTHON") {
-            o.imagem_python = i;
+            o.imagens.python = i;
         }
         if let Some(i) = var("ZYLOS_CODIGO_IMAGEM_NODE") {
-            o.imagem_node = i;
+            o.imagens.node = i;
         }
         if let Some(i) = var("ZYLOS_CODIGO_IMAGEM_BASH") {
-            o.imagem_bash = i;
+            o.imagens.bash = i;
         }
+        if let Some(mb) = var("ZYLOS_CODIGO_MEMORIA_MB").and_then(|v| v.trim().parse::<u64>().ok())
+        {
+            o.memoria_bytes = mb.max(16) * 1024 * 1024;
+        }
+        if let Some(mb) =
+            var("ZYLOS_CODIGO_MAX_ARTEFATO_MB").and_then(|v| v.trim().parse::<u64>().ok())
+        {
+            o.max_artefato_bytes = mb * 1024 * 1024;
+        }
+        if let Some(lista) = var("ZYLOS_CODIGO_EXECUTORES") {
+            let v: Vec<String> = lista
+                .split([',', ' ', ';'])
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| EXECUTORES_CONHECIDOS.contains(&s.as_str()))
+                .collect();
+            if !v.is_empty() {
+                o.executores = v;
+            } else {
+                tracing::warn!("ZYLOS_CODIGO_EXECUTORES={lista:?} não tem nenhum executor conhecido; usando o padrão");
+            }
+        }
+        o.casa = zylos_pensar::casa_zylos(ambiente);
+        o.wasm = OpcoesWasm::em(
+            var("ZYLOS_RUNTIMES_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| o.casa.join("runtimes")),
+        );
+        o.wasm.permitir_download = !matches!(
+            var("ZYLOS_RUNTIMES_DOWNLOAD").as_deref().map(str::trim),
+            Some("0" | "false" | "nao" | "não" | "off")
+        );
+        o.wasm.url_python = var("ZYLOS_RUNTIME_PYTHON_URL");
+        o.wasm.url_quickjs = var("ZYLOS_RUNTIME_JS_URL");
         o
     }
-}
 
-pub struct Executar {
-    perfil: Perfil,
-    op: OpcoesCodigo,
-    vagas: Arc<Semaphore>,
-}
+    pub fn executor(&self, nome: &str) -> Option<Arc<dyn Executor>> {
+        Some(match nome {
+            "docker" => Arc::new(ExecutorDocker {
+                imagens: self.imagens.clone(),
+            }),
+            "podman" => Arc::new(ExecutorPodman {
+                imagens: self.imagens.clone(),
+            }),
+            "wsl" => Arc::new(ExecutorWsl::novo(self.casa.clone())),
+            "wasm" => Arc::new(ExecutorWasm::novo(self.wasm.clone())),
+            _ => return None,
+        })
+    }
 
-impl Executar {
-    pub fn novo(op: OpcoesCodigo) -> Self {
-        Executar {
-            perfil: Perfil::novo(
-                "codigo.executar",
-                "Executa código Python, Node.js ou Bash num contêiner isolado, sem rede. \
-                 A pasta atual é o espaço de trabalho (/work): leia e grave arquivos ali. \
-                 Devolve a saída, o código de saída e os arquivos criados.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "linguagem": {"type": "string", "enum": ["python", "node", "bash"]},
-                        "codigo": {"type": "string", "minLength": 1, "maxLength": 200000},
-                        "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300}
-                    },
-                    "required": ["linguagem", "codigo"],
-                    "additionalProperties": false
-                }),
-                Efeito::EscritaLocal,
-            )
-            .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 240)),
-            vagas: Arc::new(Semaphore::new(op.max_simultaneos.max(1))),
-            op,
-        }
+    pub fn escada(&self) -> Escada {
+        Escada::nova(
+            self.executores
+                .iter()
+                .filter_map(|n| self.executor(n))
+                .collect(),
+        )
     }
 }
 
-fn retrato(raiz: &Path) -> BTreeMap<String, (u64, SystemTime)> {
+/// Diagnóstico de todos os executores conhecidos (`zylos-cli doutor`, `GET /sistema/executores`).
+pub async fn diagnostico(op: &OpcoesCodigo) -> Value {
+    let mut itens: Vec<ItemDiagnostico> = Vec::new();
+    for nome in EXECUTORES_CONHECIDOS {
+        let Some(e) = op.executor(nome) else { continue };
+        let ordem = op.executores.iter().position(|n| n == nome);
+        let mut disp = e.verificar().await;
+        if *nome == "wsl" && ordem.is_none() && disp.disponivel {
+            disp.detalhe
+                .push_str("; usado pela ferramenta codigo.executar_wsl, que pede aprovação");
+        }
+        itens.push(ItemDiagnostico {
+            nome: nome.to_string(),
+            ordem,
+            disponibilidade: disp,
+            capacidades: e.capacidades(),
+        });
+    }
+    let na_escada = |l: Linguagem| {
+        let mut v: Vec<&ItemDiagnostico> = itens
+            .iter()
+            .filter(|i| i.ordem.is_some())
+            .filter(|i| i.disponibilidade.disponivel && i.capacidades.linguagens.contains(&l))
+            .collect();
+        v.sort_by_key(|i| i.ordem);
+        v.first().map(|i| i.nome.clone())
+    };
+    let escolhidos = json!({
+        "python": na_escada(Linguagem::Python),
+        "javascript": na_escada(Linguagem::Javascript),
+        "bash": na_escada(Linguagem::Bash),
+    });
+    let tem_nativo = itens.iter().any(|i| {
+        i.disponibilidade.disponivel && i.capacidades.pacotes_nativos && i.ordem.is_some()
+    });
+    let recomendacao = if tem_nativo {
+        "Tudo certo: há um executor com pacotes nativos (numpy, pandas) na escada.".to_string()
+    } else {
+        format!(
+            "Só o modo leve (WASM) está ativo: Python com a biblioteca padrão e JavaScript. \
+             Para pacotes nativos e Bash, {}.",
+            executor_wasm::DICA_MAIS_QUE_WASM
+        )
+    };
+    json!({
+        "escada": op.executores,
+        "executores": itens,
+        "escolhido_por_linguagem": escolhidos,
+        "runtimes_wasm": {
+            "pasta": op.wasm.pasta_runtimes,
+            "download_permitido": op.wasm.permitir_download,
+            "python": executor_wasm::PYTHON,
+            "javascript": executor_wasm::QUICKJS,
+        },
+        "recomendacao": recomendacao,
+    })
+}
+
+// ------------------------------------------------------------ artefatos (17.9)
+
+type Retrato = BTreeMap<String, (u64, SystemTime)>;
+
+fn retrato(raiz: &Path) -> Retrato {
     walkdir::WalkDir::new(raiz)
         .follow_links(false)
         .into_iter()
@@ -123,29 +230,122 @@ fn retrato(raiz: &Path) -> BTreeMap<String, (u64, SystemTime)> {
         .collect()
 }
 
-fn ler_cortado(p: &Path) -> String {
-    let b = std::fs::read(p).unwrap_or_default();
-    let t = String::from_utf8_lossy(&b);
-    let n = t.chars().count();
-    if n > MAX_SAIDA {
-        let mut s: String = t.chars().take(MAX_SAIDA).collect();
-        s.push_str(&format!("\n[cortado: {n} caracteres]"));
-        s
-    } else {
-        t.into_owned()
+fn artefatos(antes: &Retrato, depois: &Retrato, max: u64) -> Vec<Value> {
+    depois
+        .iter()
+        .filter(|(k, v)| antes.get(*k) != Some(v))
+        .map(|(k, (bytes, _))| {
+            let mut a = json!({"caminho": k, "bytes": bytes});
+            if *bytes > max {
+                a["grande_demais"] = json!(true);
+            }
+            a
+        })
+        .collect()
+}
+
+fn texto_resultado(r: &ResultadoExecucao, artefatos: &[Value]) -> String {
+    let mut texto = format!(
+        "executor: {}\ncódigo de saída: {}",
+        r.executor, r.codigo_saida
+    );
+    if r.morto {
+        texto.push_str(&format!(
+            " (morto: {})",
+            r.motivo_morte.as_deref().unwrap_or("passou do limite")
+        ));
     }
+    if !r.saida.is_empty() {
+        texto.push_str(&format!("\n--- saída ---\n{}", r.saida));
+    }
+    if !r.erros.is_empty() {
+        texto.push_str(&format!("\n--- erros ---\n{}", r.erros));
+    }
+    if !artefatos.is_empty() {
+        texto.push_str("\n--- arquivos criados ou alterados ---\n");
+        for a in artefatos {
+            texto.push_str(&format!(
+                "{} ({} bytes){}\n",
+                a["caminho"].as_str().unwrap_or(""),
+                a["bytes"],
+                if a.get("grande_demais").is_some() {
+                    " [maior que o limite de artefato]"
+                } else {
+                    ""
+                }
+            ));
+        }
+    }
+    texto
 }
 
-#[cfg(unix)]
-fn usuario_do(p: &Path) -> Option<String> {
-    use std::os::unix::fs::MetadataExt;
-    let md = std::fs::metadata(p).ok()?;
-    Some(format!("{}:{}", md.uid(), md.gid()))
+fn erro_ferramenta(e: ErroExecucao) -> ErroFerramenta {
+    ErroFerramenta::falhou(e.to_string())
 }
 
-#[cfg(not(unix))]
-fn usuario_do(_: &Path) -> Option<String> {
-    None
+// ------------------------------------------------------------ codigo.executar / _wsl
+
+pub struct Executar {
+    perfil: Perfil,
+    op: OpcoesCodigo,
+    escada: Escada,
+    vagas: Arc<Semaphore>,
+}
+
+fn esquema_codigo() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "linguagem": {"type": "string", "enum": ["python", "node", "javascript", "bash"]},
+            "codigo": {"type": "string", "minLength": 1, "maxLength": 200000},
+            "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300}
+        },
+        "required": ["linguagem", "codigo"],
+        "additionalProperties": false
+    })
+}
+
+impl Executar {
+    pub fn novo(op: OpcoesCodigo) -> Self {
+        let escada = op.escada();
+        let perfil = Perfil::novo(
+            "codigo.executar",
+            "Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual \
+             é o espaço de trabalho (/work): leia e grave arquivos ali. Usa Docker ou Podman \
+             quando existem; senão roda em WebAssembly (Python só com a biblioteca padrão, \
+             JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, \
+             o código de saída e os arquivos criados.",
+            esquema_codigo(),
+            Efeito::EscritaLocal,
+        )
+        .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 240));
+        Self::com(perfil, op, escada)
+    }
+
+    /// `codigo.executar_wsl`: só a distro WSL, com aprovação humana por padrão.
+    pub fn wsl(op: OpcoesCodigo) -> Self {
+        let escada = Escada::nova(op.executor("wsl").into_iter().collect());
+        let perfil = Perfil::novo(
+            "codigo.executar_wsl",
+            "Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos \
+             (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do \
+             espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. \
+             Pede aprovação: o isolamento é mais fraco que o de um contêiner.",
+            esquema_codigo(),
+            Efeito::EscritaExterna,
+        )
+        .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 120));
+        Self::com(perfil, op, escada)
+    }
+
+    fn com(perfil: Perfil, op: OpcoesCodigo, escada: Escada) -> Self {
+        Executar {
+            perfil,
+            vagas: Arc::new(Semaphore::new(op.max_simultaneos.max(1))),
+            escada,
+            op,
+        }
+    }
 }
 
 #[async_trait]
@@ -156,201 +356,352 @@ impl Ferramenta for Executar {
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let raiz = arquivos::raiz(ctx)?;
-        let linguagem = a["linguagem"].as_str().unwrap_or("python").to_string();
+        let nome_ling = a["linguagem"].as_str().unwrap_or("python");
+        let linguagem = Linguagem::de_nome(nome_ling).ok_or_else(|| {
+            ErroFerramenta::ArgumentosInvalidos(format!("linguagem desconhecida: {nome_ling}"))
+        })?;
         let codigo = a["codigo"].as_str().unwrap_or_default().to_string();
         let tempo = a
             .get("tempo_limite_s")
             .and_then(Value::as_u64)
             .unwrap_or(self.op.tempo_padrao_s)
-            .min(self.op.tempo_maximo_s);
-        let (imagem, ext, interpretador) = match linguagem.as_str() {
-            "python" => (&self.op.imagem_python, "py", "python3"),
-            "node" => (&self.op.imagem_node, "js", "node"),
-            _ => (&self.op.imagem_bash, "sh", "bash"),
-        };
-
-        let id = uuid_curto();
-        let pasta_int = raiz.join(".zylos");
-        std::fs::create_dir_all(&pasta_int).map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
-        let arquivo = format!("run-{id}.{ext}");
-        std::fs::write(pasta_int.join(&arquivo), &codigo)
-            .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
-        let antes = retrato(&raiz);
-
-        let cfg = DockerConfig {
-            image: imagem.clone(),
-            cpu_limit: self.op.cpus,
-            memory_limit: self.op.memoria_bytes,
-            network_mode: NetworkMode::None,
-            auto_remove: false,
-            volumes: vec![VolumeMount {
-                host: raiz.to_string_lossy().into_owned(),
-                container: "/work".into(),
-                read_only: false,
-            }],
-            command: Some(vec!["sleep".into(), "infinity".into()]),
-            working_dir: Some("/work".into()),
-            user: usuario_do(&raiz),
-            pids_limit: Some(self.op.max_processos),
-            env_vars: [("HOME".to_string(), "/tmp".to_string())].into(),
-            ..Default::default()
-        };
-        let sandbox = DockerSandbox::new(cfg)
-            .map_err(|e| ErroFerramenta::falhou(format!("Docker não está disponível: {e}")))?;
-        sandbox.ping().await.map_err(|e| {
-            ErroFerramenta::falhou(format!(
-                "Docker não está disponível ({e}). Instale ou ligue o Docker Desktop para executar código."
-            ))
-        })?;
-
+            .clamp(1, self.op.tempo_maximo_s);
+        let executor = self
+            .escada
+            .escolher(linguagem)
+            .await
+            .map_err(erro_ferramenta)?;
         let _vaga = self
             .vagas
             .clone()
             .acquire_owned()
             .await
             .map_err(|_| ErroFerramenta::falhou("fila de execução fechada"))?;
-        let comando = format!(
-            "timeout -s KILL {tempo} {interpretador} /work/.zylos/{arquivo} \
-             > /work/.zylos/out-{id} 2> /work/.zylos/err-{id}"
-        );
-        // Roda numa tarefa própria: se a chamada for cancelada, o contêiner é destruído mesmo assim.
-        let tarefa = tokio::spawn(async move {
-            let r = async {
-                sandbox.start().await?;
-                sandbox.exec(&["sh", "-c", &comando]).await
-            }
-            .await;
-            let _ = sandbox.destroy().await;
-            r
-        });
-        let r = tarefa
-            .await
-            .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
-            .map_err(|e| ErroFerramenta::falhou(format!("falha no contêiner: {e}")))?;
-
-        let saida = ler_cortado(&pasta_int.join(format!("out-{id}")));
-        let erros = ler_cortado(&pasta_int.join(format!("err-{id}")));
-        for f in [format!("out-{id}"), format!("err-{id}"), arquivo] {
-            let _ = std::fs::remove_file(pasta_int.join(f));
-        }
-        let depois = retrato(&raiz);
-        let artefatos: Vec<Value> = depois
-            .iter()
-            .filter(|(k, v)| antes.get(*k) != Some(v))
-            .map(|(k, (bytes, _))| json!({"caminho": k, "bytes": bytes}))
-            .collect();
-        let estourou = r.exit_code == 137;
-        let mut texto = format!("código de saída: {}", r.exit_code);
-        if estourou {
-            texto.push_str(&format!(" (morto: passou de {tempo} s ou da memória)"));
-        }
-        if !saida.is_empty() {
-            texto.push_str(&format!("\n--- saída ---\n{saida}"));
-        }
-        if !erros.is_empty() {
-            texto.push_str(&format!("\n--- erros ---\n{erros}"));
-        }
-        if !artefatos.is_empty() {
-            texto.push_str("\n--- arquivos criados ou alterados ---\n");
-            for a in &artefatos {
-                texto.push_str(&format!(
-                    "{} ({} bytes)\n",
-                    a["caminho"].as_str().unwrap_or(""),
-                    a["bytes"]
-                ));
-            }
-        }
-        Ok(Saida::texto(texto).com_dados(json!({
-            "codigo_saida": r.exit_code,
-            "linguagem": linguagem,
-            "artefatos": artefatos,
-            "morto": estourou,
+        let antes = retrato(&raiz);
+        let pedido = PedidoExecucao {
+            linguagem,
+            codigo,
+            pasta_trabalho: raiz.clone(),
+            tempo_limite: Duration::from_secs(tempo),
+            memoria_bytes: self.op.memoria_bytes,
+        };
+        let r = executor.executar(&pedido).await.map_err(erro_ferramenta)?;
+        let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
+        Ok(Saida::texto(texto_resultado(&r, &arts)).com_dados(json!({
+            "executor": r.executor,
+            "codigo_saida": r.codigo_saida,
+            "linguagem": linguagem.nome(),
+            "artefatos": arts,
+            "morto": r.morto,
         })))
     }
 }
 
-fn uuid_curto() -> String {
-    let n = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("{:x}", n & 0xffff_ffff_ffff)
+// ------------------------------------------------------------ codigo.executar_wasm (17.5)
+
+pub struct ExecutarWasm {
+    perfil: Perfil,
+    op: OpcoesCodigo,
 }
 
-/// Docker responde? Útil para decidir se a ferramenta entra no registro.
-pub async fn docker_disponivel() -> bool {
-    match DockerSandbox::new(DockerConfig::default()) {
-        Ok(s) => s.ping().await.is_ok(),
-        Err(_) => false,
+impl ExecutarWasm {
+    pub fn novo(op: OpcoesCodigo) -> Self {
+        ExecutarWasm {
+            perfil: Perfil::novo(
+                "codigo.executar_wasm",
+                "Roda um módulo WebAssembly (.wasm) do espaço de trabalho, isolado e sem rede. \
+                 Sem `funcao`, roda como programa WASI (argv opcional; o espaço é /work). Com \
+                 `funcao`, chama a função exportada com argumentos numéricos e devolve o retorno.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "modulo": {"type": "string", "minLength": 1, "description": "caminho do .wasm relativo ao espaço"},
+                        "funcao": {"type": "string", "minLength": 1},
+                        "argumentos": {"type": "array", "items": {"type": "number"}, "maxItems": 32},
+                        "argv": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
+                        "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300}
+                    },
+                    "required": ["modulo"],
+                    "additionalProperties": false
+                }),
+                Efeito::EscritaLocal,
+            )
+            .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 60)),
+            op,
+        }
     }
+}
+
+#[async_trait]
+impl Ferramenta for ExecutarWasm {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let raiz = arquivos::raiz(ctx)?;
+        let rel = a["modulo"].as_str().unwrap_or_default();
+        let caminho = arquivos::resolver(&raiz, rel)?;
+        let bytes = tokio::fs::read(&caminho)
+            .await
+            .map_err(|e| ErroFerramenta::falhou(format!("não li {rel}: {e}")))?;
+        let tempo = a
+            .get("tempo_limite_s")
+            .and_then(Value::as_u64)
+            .unwrap_or(self.op.tempo_padrao_s)
+            .clamp(1, self.op.tempo_maximo_s);
+        let entrada = match a.get("funcao").and_then(Value::as_str) {
+            Some(f) => Entrada::Funcao {
+                nome: f.to_string(),
+                argumentos: a
+                    .get("argumentos")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+            },
+            None => {
+                let mut argv = vec![rel.to_string()];
+                if let Some(v) = a.get("argv").and_then(Value::as_array) {
+                    argv.extend(v.iter().filter_map(Value::as_str).map(String::from));
+                }
+                Entrada::Programa { argv }
+            }
+        };
+        let antes = retrato(&raiz);
+        let s = executor_wasm::executar_bytes(
+            bytes,
+            entrada,
+            raiz.clone(),
+            Duration::from_secs(tempo),
+            self.op.memoria_bytes,
+        )
+        .await
+        .map_err(erro_ferramenta)?;
+        let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
+        let r = ResultadoExecucao {
+            executor: "wasm".into(),
+            codigo_saida: s.codigo_saida,
+            saida: s.saida,
+            erros: s.erros,
+            morto: s.morto,
+            motivo_morte: s.motivo_morte,
+        };
+        let mut texto = texto_resultado(&r, &arts);
+        if !s.retorno.is_empty() {
+            texto.push_str(&format!(
+                "\n--- retorno ---\n{}",
+                Value::from(s.retorno.clone())
+            ));
+        }
+        Ok(Saida::texto(texto).com_dados(json!({
+            "executor": "wasm",
+            "codigo_saida": r.codigo_saida,
+            "retorno": s.retorno,
+            "artefatos": arts,
+            "morto": r.morto,
+            "duracao_ms": s.duracao.as_millis() as u64,
+        })))
+    }
+}
+
+/// As ferramentas de código para registrar: `codigo.executar`, `codigo.executar_wasm` e, no
+/// Windows, `codigo.executar_wsl` (quando `wsl` não está já na escada principal).
+pub fn ferramentas(op: OpcoesCodigo) -> Vec<Arc<dyn Ferramenta>> {
+    let mut v: Vec<Arc<dyn Ferramenta>> = vec![
+        Arc::new(Executar::novo(op.clone())),
+        Arc::new(ExecutarWasm::novo(op.clone())),
+    ];
+    if cfg!(windows) && !op.executores.iter().any(|n| n == "wsl") {
+        v.push(Arc::new(Executar::wsl(op)));
+    }
+    v
+}
+
+/// Docker responde? (compatibilidade com quem só quer saber do Docker.)
+pub async fn docker_disponivel() -> bool {
+    ExecutorDocker::default().disponivel().await
+}
+
+/// Disponibilidade de um executor pelo nome.
+pub async fn verificar(op: &OpcoesCodigo, nome: &str) -> Option<Disponibilidade> {
+    Some(op.executor(nome)?.verificar().await)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    async fn rodar(d: &tempfile::TempDir, a: Value) -> Option<String> {
-        if !docker_disponivel().await {
-            eprintln!("Docker indisponível: teste pulado");
-            return None;
+    fn op_wasm(d: &Path) -> OpcoesCodigo {
+        let pasta = std::env::var_os("ZYLOS_RUNTIMES_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/zylos-runtimes")
+            });
+        OpcoesCodigo {
+            executores: vec!["wasm".into()],
+            wasm: OpcoesWasm::em(pasta),
+            casa: d.join("casa"),
+            tempo_maximo_s: 30,
+            ..Default::default()
         }
+    }
+
+    fn texto(s: &Saida) -> String {
+        match &s.partes[0] {
+            crate::Parte::Texto { texto } => texto.clone(),
+            _ => String::new(),
+        }
+    }
+
+    #[test]
+    fn escada_do_ambiente() {
+        let amb = |n: &str| match n {
+            "ZYLOS_CODIGO_EXECUTORES" => Some("wasm, docker,foo".to_string()),
+            "ZYLOS_RUNTIMES_DOWNLOAD" => Some("0".to_string()),
+            "HOME" => Some("/casa/v".to_string()),
+            _ => None,
+        };
+        let o = OpcoesCodigo::do_ambiente(&amb);
+        assert_eq!(o.executores, vec!["wasm", "docker"]);
+        assert!(!o.wasm.permitir_download);
+        assert_eq!(
+            o.wasm.pasta_runtimes,
+            PathBuf::from("/casa/v/.zylos/runtimes")
+        );
+        let padrao = OpcoesCodigo::do_ambiente(&|_| None);
+        assert_eq!(padrao.executores, EXECUTORES_PADRAO);
+        assert!(padrao.wasm.permitir_download);
+    }
+
+    #[test]
+    fn ferramentas_registradas_e_efeitos() {
+        let fs = ferramentas(OpcoesCodigo::default());
+        let nomes: Vec<_> = fs.iter().map(|f| f.perfil().nome.clone()).collect();
+        assert!(nomes.contains(&"codigo.executar".to_string()));
+        assert!(nomes.contains(&"codigo.executar_wasm".to_string()));
+        assert_eq!(
+            nomes.contains(&"codigo.executar_wsl".to_string()),
+            cfg!(windows)
+        );
+        let wsl = Executar::wsl(OpcoesCodigo::default());
+        assert!(wsl.perfil().efeito.pede_aprovacao_por_padrao());
+        assert!(!Executar::novo(OpcoesCodigo::default())
+            .perfil()
+            .efeito
+            .pede_aprovacao_por_padrao());
+    }
+
+    /// Ponta a ponta pela ferramenta, só com WASM: "média com Python" e o arquivo criado.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn media_com_python_sem_docker() {
+        let d = tempfile::tempdir().unwrap();
         let ctx = Contexto {
             pasta_trabalho: Some(d.path().join("e")),
             ..Default::default()
         };
-        let s = Executar::novo(OpcoesCodigo {
-            tempo_maximo_s: 20,
-            ..Default::default()
-        })
-        .executar(a, &ctx)
-        .await
-        .unwrap();
-        match &s.partes[0] {
-            crate::Parte::Texto { texto } => Some(texto.clone()),
-            _ => None,
-        }
-    }
-
-    #[tokio::test]
-    async fn python_escreve_arquivo_no_espaco() {
-        let d = tempfile::tempdir().unwrap();
-        let Some(t) = rodar(
-            &d,
-            json!({"linguagem": "python", "codigo": "open('r.txt','w').write('oi')\nprint(17*23)"}),
-        )
-        .await
-        else {
-            return;
-        };
+        let f = Executar::novo(op_wasm(d.path()));
+        let s = f
+            .executar(
+                json!({"linguagem": "python", "codigo": "import statistics\nv=[4,8,15,16,23,42]\nm=statistics.mean(v)\nopen('media.txt','w').write(str(m))\nprint('média', m)"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let t = texto(&s);
+        assert!(t.contains("executor: wasm"), "{t}");
         assert!(t.contains("código de saída: 0"), "{t}");
-        assert!(t.contains("391"), "{t}");
-        assert!(t.contains("r.txt (2 bytes)"), "{t}");
+        assert!(t.contains("média 18"), "{t}");
+        assert!(t.contains("media.txt (2 bytes)"), "{t}");
         assert_eq!(
-            std::fs::read_to_string(d.path().join("e/r.txt")).unwrap(),
-            "oi"
+            std::fs::read_to_string(d.path().join("e/media.txt")).unwrap(),
+            "18"
         );
+        let s = f
+            .executar(
+                json!({"linguagem": "node", "codigo": "console.log(6*7)"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("42"), "{}", texto(&s));
+        // Bash só com WASM: erro que diz o que fazer.
+        let e = f
+            .executar(json!({"linguagem": "bash", "codigo": "echo 1"}), &ctx)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("nenhum executor"), "{e}");
+        assert!(e.contains("wasm: não roda bash"), "{e}");
+    }
+
+    /// Um módulo .wasm (em texto WAT) chamado por função e como programa WASI.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn executar_wasm_funcao_e_programa() {
+        let d = tempfile::tempdir().unwrap();
+        let e = d.path().join("e");
+        std::fs::create_dir_all(&e).unwrap();
+        std::fs::write(
+            e.join("soma.wat"),
+            r#"(module (func (export "soma") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add))"#,
+        )
+        .unwrap();
+        std::fs::write(
+            e.join("ola.wat"),
+            r#"(module
+                (import "wasi_snapshot_preview1" "fd_write" (func $w (param i32 i32 i32 i32) (result i32)))
+                (memory (export "memory") 1)
+                (data (i32.const 8) "ola wasm\n")
+                (func (export "_start")
+                  (i32.store (i32.const 0) (i32.const 8))
+                  (i32.store (i32.const 4) (i32.const 9))
+                  (drop (call $w (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 20)))))"#,
+        )
+        .unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(e.clone()),
+            ..Default::default()
+        };
+        let f = ExecutarWasm::novo(op_wasm(d.path()));
+        let s = f
+            .executar(
+                json!({"modulo": "soma.wat", "funcao": "soma", "argumentos": [2, 40]}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        assert_eq!(s.dados.as_ref().unwrap()["retorno"], json!([42]));
+        let s = f
+            .executar(json!({"modulo": "ola.wat"}), &ctx)
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("ola wasm"), "{}", texto(&s));
+        let err = f
+            .executar(json!({"modulo": "../fora.wasm"}), &ctx)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("sai do espaço"), "{err}");
     }
 
     #[tokio::test]
-    async fn sem_rede_e_com_tempo_limite() {
+    async fn diagnostico_lista_todos_e_explica() {
         let d = tempfile::tempdir().unwrap();
-        let Some(t) = rodar(
-            &d,
-            json!({"linguagem": "python", "codigo": "import urllib.request\nurllib.request.urlopen('http://1.1.1.1', timeout=3)"}),
-        )
-        .await
-        else {
-            return;
-        };
-        assert!(!t.contains("código de saída: 0"), "{t}");
-        let Some(t) = rodar(
-            &d,
-            json!({"linguagem": "bash", "codigo": "while true; do :; done", "tempo_limite_s": 2}),
-        )
-        .await
-        else {
-            return;
-        };
-        assert!(t.contains("137"), "{t}");
+        let v = diagnostico(&op_wasm(d.path())).await;
+        let nomes: Vec<_> = v["executores"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["nome"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(nomes, EXECUTORES_CONHECIDOS);
+        assert_eq!(v["escolhido_por_linguagem"]["python"], "wasm");
+        assert!(v["escolhido_por_linguagem"]["bash"].is_null());
+        for i in v["executores"].as_array().unwrap() {
+            assert!(!i["detalhe"].as_str().unwrap().is_empty());
+            if i["disponivel"] == false {
+                assert!(i["como_resolver"].is_string(), "{i}");
+            }
+        }
+        assert!(v["recomendacao"].as_str().unwrap().contains("modo leve"));
     }
 }

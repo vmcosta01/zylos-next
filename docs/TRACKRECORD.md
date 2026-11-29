@@ -53,7 +53,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 |---|---|---|---|
 | Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo |
 | Provedores e integrações | F28A agora; F28B depois do F14 | pedida ao coordenador | aguardando |
-| Execução sem Docker | F17 | pedida ao coordenador | aguardando |
+| Execução sem Docker | F17 | Executar código sem Docker no Windows | ativo |
 | Memória semântica | F22 | pedida ao coordenador | aguardando |
 | Desktop | F19 (Blocos A, B, C, E primeiro; o que depende de F15/F17/F18 liga quando chegar) | pedida ao coordenador | aguardando |
 | Próximas (abrir quando as dependências fecharem) | F27A (após F16), F20 (após F18), F21 (após F15), F23 (após F18), F24, F25, F27B/C | — | — |
@@ -66,7 +66,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F14 Governança no laço do agente | 10 | 0 | ⬜ | — |
 | F15 Aprovação única | 9 | 0 | ⬜ | — |
 | F16 Identidade e isolamento por tenant | 9 | 0 | ⬜ | — |
-| F17 Executar código sem Docker | 9 | 0 | ⬜ | — |
+| F17 Executar código sem Docker | 9 | 8 | 🔵 | #PR |
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 0 | ⬜ | — |
 | F19 App desktop completo | 42 | 0 | ⬜ | — |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
@@ -171,20 +171,20 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 17.1 | Trait `Executor` | ⬜ | — | — | — |
-| 17.2 | Docker e Podman | ⬜ | — | — | — |
-| 17.3 | Executor WASM com Python | ⬜ | — | — | — |
-| 17.4 | Executor WASM com JavaScript | ⬜ | — | — | — |
-| 17.5 | Ferramenta `codigo.executar_wasm` | ⬜ | — | — | — |
-| 17.6 | Executor WSL2 | ⬜ | — | — | — |
-| 17.7 | Escolha e aviso | ⬜ | — | — | — |
-| 17.8 | Diagnóstico | ⬜ | — | — | — |
-| 17.9 | Arquivos de entrada e saída | ⬜ | — | — | — |
+| 17.1 | Trait `Executor` | ✅ | #PR | `crates/zylos-sandbox/src/executor.rs`: `Executor`, `Capacidades`, `Isolamento`, `Escada` | teste `escolhe_o_primeiro_disponivel_que_entende_a_linguagem`; escada real usada por `codigo.executar`. local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.2 | Docker e Podman | ✅ | #PR | `executor_conteiner.rs`: Docker (bollard, rootfs só leitura, `/tmp` tmpfs, `cap_drop ALL`, `no-new-privileges`, recusa modo de contêineres Windows) e Podman (CLI, mesmos limites) | `tests/executores.rs`: **12 casos ok no Docker e 12 no Podman** (dockerd e podman reais no contêiner da sessão). local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.3 | Executor WASM com Python | ✅ | #PR | `executor_wasm.rs`: CPython 3.12 WASI (VMware Wasm Labs, SHA-256 `e5dc5a39…`), download sob demanda para `~/.zylos/runtimes`, cache `.cwasm`, `/work` pré-aberto, memória por `StoreLimits`, tempo por epoch | **12 casos ok no WASM**; hash errado recusado (`hash_errado_e_recusado`); 1ª execução 74 s (debug, compila), seguintes 8 s com cache. local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.4 | Executor WASM com JavaScript | ✅ | #PR | QuickJS-ng 0.10.1 WASI (MIT, SHA-256 `7612b78d…`), `qjs --std` | casos 10 e 11 (console.log, loop cortado) ok no WASM. local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.5 | Ferramenta `codigo.executar_wasm` | ✅ | #PR | `codigo.executar_wasm`: programa WASI (`_start`, argv) ou função exportada com tipos lidos do módulo; caminho resolvido dentro do espaço | teste `executar_wasm_funcao_e_programa` (soma 2+40=42, fd_write, fuga `../` recusada). local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.6 | Executor WSL2 | 🟡 | #PR | `executor_wsl.rs` + `zylos-cli sandbox preparar-wsl` (Alpine 3.20.3, `wsl.conf` sem automount e sem interop, `unshare --mount --net`, `setpriv`, `prlimit`); ferramenta própria `codigo.executar_wsl` com efeito escrita externa (pede aprovação) | testes de unidade (lista UTF-16, script, preparo); **falta auditar num Windows com WSL** (o contêiner da sessão é Linux). Rust: ok |
+| 17.7 | Escolha e aviso | ✅ | #PR | resultado diz `executor: …`; `import numpy` só com WASM → erro claro com o que fazer; `ModuleNotFoundError` ganha dica; Bash sem executor → motivo de cada um | `wasm_explica_o_que_nao_roda`, `media_com_python_sem_docker`. local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.8 | Diagnóstico | ✅ | #PR | `zylos-cli doutor` (texto e `--format json`), `GET /api/v1/sistema/executores` | rodados de verdade: doutor listou docker/podman/wsl/wasm com motivo e como ligar; rota respondeu no gateway em 127.0.0.1:18080. local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.9 | Arquivos de entrada e saída | ✅ | #PR | artefatos iguais para todos os executores (`retrato` antes/depois), `ZYLOS_CODIGO_MAX_ARTEFATO_MB`, nada sobra em `.zylos/` | caso 3 dos 12 em cada executor e verificação de sobras; `media.txt` volta como artefato. local (Linux): build + `cargo test` + execução real. Rust: ok |
 
 **Aceite da fase F17** (auditoria com build, testes e execução real):
 
-- [ ] Windows sem Docker: "média com Python" funciona de ponta a ponta
-- [ ] `zylos-cli doutor` explica cada executor
+- [ ] Windows sem Docker: "média com Python" funciona de ponta a ponta — gateway real só com WASM (`ZYLOS_CODIGO_EXECUTORES=wasm`) + bot com provedor falso: "calcule a média…" → `executor: wasm`, `media = 18`, runtime baixado na hora; no Windows, o job `executores-windows` roda os casos sem Docker. **Falta no desktop** (depende do F19)
+- [x] `zylos-cli doutor` explica cada executor — rodado: motivo e "como ligar" para cada um (#PR)
 
 ### F18 — Estado persistente e gateway servindo o cockpit
 
@@ -449,3 +449,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 ### 2026-11-29 — Início
 
 - Trackrecord criado a partir de `docs/PLANO-100.md`. CI do `master` (`caf7c22`, PR #55) em andamento no momento da criação.
+
+### 2026-11-29 — F17 (execução de código sem Docker)
+
+- Escada de executores (`docker`, `podman`, `wasm`; `wsl` como ferramenta com aprovação). Os mesmos 12 casos passaram no WASM, no Docker e no Podman reais; gateway real só com WASM respondeu "média = 18" a um bot. 17.6 (WSL) entregue, auditoria pendente num Windows com WSL. Decisão: WSL fora da escada padrão por ter isolamento fraco; vira `codigo.executar_wsl` (pede aprovação), ou entra na escada se o usuário puser `wsl` em `ZYLOS_CODIGO_EXECUTORES`. Rust: ok (Python e JS em WASM são código convidado). PR #PR.

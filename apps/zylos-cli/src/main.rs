@@ -15,6 +15,7 @@
 //! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`.
 
 mod avaliar;
+mod doutor;
 mod executar;
 mod http;
 mod mobile;
@@ -105,6 +106,13 @@ enum Commands {
     Rastros {
         #[command(subcommand)]
         action: avaliar::RastrosAcao,
+    },
+    /// Diagnóstico desta máquina: quais executores de código existem e o que falta
+    Doutor,
+    /// Prepara executores de código (runtimes WASM, distro WSL)
+    Sandbox {
+        #[command(subcommand)]
+        action: doutor::SandboxAcao,
     },
     /// Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
     Logs {
@@ -270,6 +278,8 @@ async fn main() -> Result<()> {
         Commands::Rastros { action } => {
             avaliar::rastros(&cli.gateway_url, cli.format == "json", action).await?
         }
+        Commands::Doutor => doutor::doutor(cli.format == "json").await?,
+        Commands::Sandbox { action } => doutor::sandbox(action).await?,
         Commands::Logs { tail } => cmd_logs(&client, &cli.gateway_url, tail).await?,
     }
 
