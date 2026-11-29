@@ -15598,6 +15598,7 @@ dependencies = [
  "zylos-skills",
  "zylos-soar",
  "zylos-swarm-orchestrator",
+ "zylos-vault",
  "zylos-verification",
 ]
 

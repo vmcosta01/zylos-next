@@ -113,6 +113,12 @@ impl Segredos {
         true
     }
 
+    /// Junta os segredos de `outro` (o cofre, por exemplo).
+    pub fn juntar(&mut self, outro: &Segredos) {
+        self.hashes.extend(outro.hashes.iter().copied());
+        self.tamanhos.extend(outro.tamanhos.iter().copied());
+    }
+
     pub fn len(&self) -> usize {
         self.hashes.len()
     }

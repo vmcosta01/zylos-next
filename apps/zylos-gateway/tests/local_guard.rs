@@ -13,9 +13,8 @@ use tower::ServiceExt;
 
 use zylos_agent_shield::{AgentShield, ShieldConfig};
 use zylos_browser_takeover::TakeoverStore;
-use zylos_evidence_ledger::EvidenceLedger;
 use zylos_gateway::{
-    evidence_api::EvidenceHandleInner, goals_api::GoalsHandleInner, memory_api::MemoryHandleInner,
+    goals_api::GoalsHandleInner, memory_api::MemoryHandleInner,
     personalities_api::PersonalitiesHandleInner, sentinel_api::SentinelHandleInner, ApiHandles,
     AppState,
 };
@@ -72,9 +71,6 @@ async fn app() -> axum::Router {
         .expect("shield in-memory");
     let takeover_store =
         TakeoverStore::open(std::path::Path::new(":memory:")).expect("takeover in-memory");
-    let evidence_ledger = EvidenceLedger::open(":memory:")
-        .await
-        .expect("evidence in-memory");
     let handles = ApiHandles {
         goals: Arc::new(GoalsHandleInner { store: goals_store }),
         memory: Arc::new(MemoryHandleInner {
@@ -87,9 +83,7 @@ async fn app() -> axum::Router {
             shield,
             takeover: takeover_store,
         }),
-        evidence: Arc::new(EvidenceHandleInner {
-            ledger: evidence_ledger,
-        }),
+        evidence: Arc::new(zylos_gateway::livro::LivroGateway::em_memoria().await),
     };
     zylos_gateway::build_router(state, handles)
 }

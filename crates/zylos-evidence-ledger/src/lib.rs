@@ -779,7 +779,7 @@ pub fn verificar_cadeia(entradas: &[LedgerEntry], chave_atual: &str) -> Vec<Veri
         );
         checar(
             "trusted_signer",
-            confiaveis.iter().any(|c| *c == e.signer_public_key),
+            confiaveis.contains(&e.signer_public_key),
             "assinada por uma chave que não é a do livro",
         );
         saida.push(VerificationResult {

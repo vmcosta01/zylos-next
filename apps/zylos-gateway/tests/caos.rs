@@ -347,6 +347,17 @@ impl Gateway {
             .to_string()
     }
 
+    async fn json(&self, rota: &str) -> Value {
+        self.http
+            .get(self.url(rota))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+
     async fn execucao(&self, id: &str) -> Value {
         self.http
             .get(self.url(&format!("/execucoes/{id}")))
@@ -603,4 +614,75 @@ async fn egress_cpf_pede_aprovacao_e_o_motivo_sobrevive_ao_kill() {
     let v = gw.esperar(&id, &["concluida", "falhou"]).await;
     assert_eq!(v["estado"], "concluida", "{v}\n{}", gw.log());
     assert_eq!(f.efeitos.load(Ordering::SeqCst), 1);
+}
+
+// ---- F14: livro de evidências no binário real ----
+
+fn passos_de_ferramenta(v: &Value) -> Vec<Value> {
+    v["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["tipo"] == "ferramenta")
+        .cloned()
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn evidencias_sobrevivem_ao_kill_e_adulteracao_aparece() {
+    let (f, mut gw, d) = cenario(false).await;
+    *f.argumentos.lock().unwrap() = Some(json!({"chave": "cliente 529.982.247-25"}));
+    let chave = gw.json("/evidence/chave").await["chave_publica"].clone();
+    let id = gw.executar().await;
+    gw.esperar(&id, &["aguardando_aprovacao"]).await;
+    gw.matar();
+    gw.subir().await;
+    assert_eq!(
+        gw.json("/evidence/chave").await["chave_publica"],
+        chave,
+        "a chave do livro tem de voltar do cofre"
+    );
+    gw.esperar(&id, &["aguardando_aprovacao"]).await;
+    gw.decidir(&id, true).await;
+    let v = gw.esperar(&id, &["concluida", "falhou"]).await;
+    assert_eq!(v["estado"], "concluida", "{v}\n{}", gw.log());
+
+    // Uma evidência por passo de ferramenta, com quem aprovou.
+    let ferramentas = passos_de_ferramenta(&v);
+    let ev = gw.json(&format!("/evidence/entries?execucao={id}")).await;
+    let entradas = ev["entries"].as_array().unwrap();
+    assert_eq!(entradas.len(), ferramentas.len(), "{ev}\n{v}");
+    assert!(!entradas.is_empty());
+    for (p, e) in ferramentas.iter().zip(entradas) {
+        assert_eq!(p["detalhe"]["evidencia"]["id"], e["id"], "{p}\n{e}");
+        assert_eq!(e["payload"]["passo"], p["numero"]);
+    }
+    let ultima = entradas.last().unwrap();
+    assert_eq!(ultima["payload"]["veredito_egress"], "exigir_aprovacao");
+    assert!(ultima["payload"]["achados"].to_string().contains("cpf"));
+    assert!(ultima["payload"]["aprovado_por"].is_string(), "{ultima}");
+    // O livro não guarda o CPF, só hashes.
+    assert!(!ev.to_string().contains("529.982.247-25"));
+    let ver = gw.json("/evidence/verificar").await;
+    assert_eq!(ver["valida"], true, "{ver}");
+
+    // Com o gateway parado, alguém mexe no banco: a verificação acusa.
+    gw.matar();
+    let banco = d.path().join(".zylos").join("evidencias.db");
+    let c = rusqlite::Connection::open(&banco).unwrap();
+    let n = c
+        .execute(
+            "UPDATE ledger_entries SET payload = replace(payload, 'exigir_aprovacao', 'liberar')",
+            [],
+        )
+        .unwrap();
+    assert!(n > 0);
+    drop(c);
+    gw.subir().await;
+    let ver = gw.json("/evidence/verificar").await;
+    assert_eq!(ver["valida"], false, "{ver}");
+    assert!(
+        ver["invalidas"].to_string().contains("payload_hash"),
+        "{ver}"
+    );
 }

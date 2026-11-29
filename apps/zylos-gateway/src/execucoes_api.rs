@@ -139,6 +139,8 @@ pub struct ExecucoesState {
     pub canais: Arc<crate::canais_api::Canais>,
     /// Chaves e tokens do operador que o egress nunca deixa sair (só hash) (F14).
     pub segredos: Arc<zylos_egress::varredura::Segredos>,
+    /// Livro de evidências: cada chamada de ferramenta vira entrada assinada (F14.4).
+    pub livro: Option<Arc<crate::livro::LivroGateway>>,
 }
 
 impl ExecucoesState {
@@ -158,6 +160,7 @@ impl ExecucoesState {
         let segredos = Arc::new(crate::segredos_operador::do_processo(&cfg));
         ExecucoesState {
             segredos,
+            livro: None,
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -194,6 +197,15 @@ impl ExecucoesState {
 
     /// Manda as pausas para a caixa de aprovações e escuta as decisões tomadas lá.
     /// Precisa de um runtime do tokio ativo.
+    /// Liga o livro de evidências; os valores do cofre passam a ser barrados pelo egress.
+    pub fn com_livro(mut self, livro: Arc<crate::livro::LivroGateway>) -> Self {
+        let mut s = (*self.segredos).clone();
+        s.juntar(&livro.segredos_do_cofre);
+        self.segredos = Arc::new(s);
+        self.livro = Some(livro);
+        self
+    }
+
     pub fn com_caixa(mut self, p: Arc<crate::caixa_aprovacoes::Ponte>) -> Self {
         self.caixa = Some(p.clone());
         if let (Some(mut rx), Ok(h)) = (p.receber(), tokio::runtime::Handle::try_current()) {
@@ -666,10 +678,13 @@ async fn montar(
     };
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let (cerebro, resumidor) = cerebros_do_bot(st, &pronto);
-    let governanca = zylos_agente::governanca::GovernancaEgress::novo(
+    let mut governanca = zylos_agente::governanca::GovernancaEgress::novo(
         &pronto.bot.agente.egress,
         st.segredos.clone(),
     );
+    if let Some(l) = &st.livro {
+        governanca = governanca.com_livro(l.clone());
+    }
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))

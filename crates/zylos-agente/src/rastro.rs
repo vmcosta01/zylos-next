@@ -154,6 +154,20 @@ pub fn spans(e: &Execucao) -> Vec<Span> {
                     "zylos.argumentos".into(),
                     json!(d["argumentos"].to_string()),
                 );
+                // F14.6: o rastro aponta para a evidência e diz o que o egress decidiu.
+                if let Some(h) = d["evidencia"]["hash"].as_str() {
+                    atr.insert("zylos.hash_evidencia".into(), json!(h));
+                }
+                if let Some(id) = d["evidencia"]["id"].as_str() {
+                    atr.insert("zylos.evidencia_id".into(), json!(id));
+                }
+                let veredito = d["egress"]["veredito"].as_str().unwrap_or("liberar");
+                atr.insert("zylos.egress.veredito".into(), json!(veredito));
+                if let Some(a) = d["egress"]["achados"].as_array().filter(|a| !a.is_empty()) {
+                    let tipos: std::collections::BTreeSet<&str> =
+                        a.iter().filter_map(|x| x["tipo"].as_str()).collect();
+                    atr.insert("zylos.egress.achados".into(), json!(tipos));
+                }
                 format!("execute_tool {n}")
             }
             TipoPasso::Aprovacao => {
@@ -416,6 +430,30 @@ mod tests {
         // Ids estáveis.
         assert_eq!(spans(&e)[2].span_id, s[2].span_id);
         assert_eq!(trace_id("nao-uuid").len(), 32);
+    }
+
+    #[test]
+    fn span_de_ferramenta_aponta_a_evidencia_e_o_egress() {
+        let mut e = execucao();
+        let i = e
+            .passos
+            .iter()
+            .position(|p| p.tipo == TipoPasso::Ferramenta)
+            .unwrap();
+        let s = spans(&e);
+        assert_eq!(s[i + 1].atributos["zylos.egress.veredito"], "liberar");
+        assert!(s[i + 1].atributos.get("zylos.hash_evidencia").is_none());
+        e.passos[i].detalhe["evidencia"] = json!({"id": "ev-1", "hash": "abc"});
+        e.passos[i].detalhe["egress"] = json!({
+            "veredito": "exigir_aprovacao",
+            "achados": [{"tipo": "cpf", "caminho": "$.a"}, {"tipo": "cpf", "caminho": "$.b"}]
+        });
+        let s = spans(&e);
+        let a = &s[i + 1].atributos;
+        assert_eq!(a["zylos.hash_evidencia"], "abc");
+        assert_eq!(a["zylos.evidencia_id"], "ev-1");
+        assert_eq!(a["zylos.egress.veredito"], "exigir_aprovacao");
+        assert_eq!(a["zylos.egress.achados"], json!(["cpf"]));
     }
 
     #[test]
