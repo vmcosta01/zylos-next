@@ -47,6 +47,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsqlite3-0 \
     tini \
     curl \
+    git \
+    poppler-utils \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -r -s /bin/false zylos
 
@@ -75,6 +77,9 @@ format = "json"
 EOF
 
 USER zylos
+# ~/.zylos (bots, memória, documentos, execuções) fica no volume de dados.
+ENV HOME=/var/lib/zylos
+VOLUME ["/var/lib/zylos"]
 # O gateway lê ZYLOS_LISTEN (padrão do binário: 127.0.0.1:3000, inacessível de fora do container)
 ENV ZYLOS_LISTEN=0.0.0.0:8080
 EXPOSE 8080

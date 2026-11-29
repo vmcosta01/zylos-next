@@ -3,21 +3,19 @@
 Fonte de verdade: [docs/PLANO.md](docs/PLANO.md). Atualize este quadro ao fim de cada PR.
 
 ## Em andamento
-- **F0 Higiene e fundação**: README verdadeiro, histórico arquivado, simulados marcados, aprovação única, CI estrito.
+- Publicar a tag `v1.0.0` (o workflow `release.yml` gera binários, instalador do Windows,
+  imagem Docker e pacote Helm a partir dela).
 
-## Próximas (ordem do caminho crítico)
-- **F1** Laço de agente com chamada de ferramentas (`zylos-pensar` conversa + `zylos-agente` + `/api/v1/execucoes`)
-- **F2** Ferramentas reais (`zylos-ferramentas`: web, busca, arquivos, código, MCP, integrações)
-- **F3** Agente ao vivo no cockpit (AG-UI)
-- **F4** Execução durável (checkpoint, pausa, retomada)
-- **F5** Rastro, custo e avaliação
+## Próximas (fora da 1.0, ver "Ficou para depois" no [CHANGELOG](CHANGELOG.md))
+- Renderização no servidor (SSR) do cockpit.
+- iOS nos testes de app móvel.
+- Clientes nativos de Discord, WhatsApp e Feishu (hoje pelo webhook genérico).
+- Otimizador de prompt e minerador de skills sobre os rastros.
+- Sessões com login no rastreador de sites.
+- E2E noturno contra provedores reais (hoje as jornadas usam um provedor roteirizado).
+- Encurtar o prompt de sistema e os esquemas de ferramenta (o Zylos manda mais tokens que o
+  LangGraph por tarefa, ver [docs/benchmarks](docs/benchmarks/README.md)).
 
-## Depois do F4 (podem correr em paralelo)
-- F6 Planejador e subagentes · F7 Crawler · F8 Editor de fluxos · F9 Empresa de agentes · F10 Memória com embeddings · F11 Extensões · F12 Release v1.0
-
-## Pendências antigas, encaixadas no plano
-- E2E, benchmark, release notes e tag v1.0.0 → F12 (a tag só depois do F4)
-- Sprint 6.2 do cockpit: streaming → F3; SSR, PWA e i18n → F12
-
-## Concluídas (histórico)
+## Concluídas
+- **F0 a F12** do [plano](docs/PLANO.md): ver o [CHANGELOG](CHANGELOG.md), versão 1.0.0.
 - Fases 0 a 7C da numeração antiga: ver `docs/historico/`.
