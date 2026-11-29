@@ -62,6 +62,10 @@ fn aceita_token_na_query(path: &str) -> bool {
         || path == "/api/v1/events"
         || path.starts_with("/api/v1/crdt/sync/")
         || path.starts_with("/api/v1/ws/computer-view/")
+        || path
+            .strip_prefix("/api/v1/execucoes/")
+            .and_then(|r| r.strip_suffix("/eventos"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
 }
 
 /// Rotas de decisão humana: exigem papel admin. Retorna o campo de autoria do corpo.
@@ -85,6 +89,14 @@ pub fn rota_admin(method: &Method, path: &str) -> Option<&'static str> {
     }
     if path == "/api/v1/approvals/rules/revoke" {
         return Some("revoked_by");
+    }
+    // Aprovar, recusar ou responder pelo agente: quem decide é o dono do token.
+    if let Some(resto) = path.strip_prefix("/api/v1/execucoes/") {
+        if let Some((id, acao)) = resto.split_once('/') {
+            if !id.is_empty() && (acao == "decidir" || acao == "responder") {
+                return Some("quem");
+            }
+        }
     }
     if let Some(resto) = path.strip_prefix("/api/v1/sentinel/remediations/") {
         let mut partes = resto.split('/');
@@ -380,6 +392,20 @@ mod tests {
         // O stream do computador do agente (WebSocket) também autentica por ?access_token=.
         assert!(aceita_token_na_query("/api/v1/ws/computer-view/abc"));
         assert!(!aceita_token_na_query("/api/v1/computer-view/sessions"));
+        assert!(aceita_token_na_query("/api/v1/execucoes/abc/eventos"));
+        assert!(!aceita_token_na_query("/api/v1/execucoes/abc"));
+        assert_eq!(
+            rota_admin(&Method::POST, "/api/v1/execucoes/abc/decidir"),
+            Some("quem")
+        );
+        assert_eq!(
+            rota_admin(&Method::POST, "/api/v1/execucoes/abc/responder"),
+            Some("quem")
+        );
+        assert_eq!(
+            rota_admin(&Method::POST, "/api/v1/execucoes/abc/cancelar"),
+            None
+        );
         // O screenshot NÃO aceita token na URL (iria para log e histórico): o cockpit baixa com Authorization.
         assert!(!aceita_token_na_query(
             "/api/v1/computer-view/sessions/abc/screenshot"

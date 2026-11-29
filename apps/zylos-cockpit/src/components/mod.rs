@@ -6,6 +6,7 @@ pub mod agents_panel;
 pub mod chat_panel;
 pub mod employee_governance_panel;
 pub mod evidence_ledger_panel;
+pub mod execucao_ao_vivo;
 pub mod extra_host;
 pub mod goals_panel;
 pub mod hitl_approval_panel;

@@ -6,9 +6,10 @@
 //! - Input na parte inferior com envio via Enter ou botão
 //! - Estados: Loading, Empty, Success, Error, Disabled
 //!
-//! Consome: `POST /api/v1/bots/:nome/perguntar` (base do gateway via `gateway_config`)
-//! Request:  `{ "pergunta": "..." }`
-//! Response: `{ "resposta": "...", "modelo": "...", "tokens": N }` ou erro RFC 9457
+//! Consome: `POST /api/v1/bots/:nome/executar` e o fluxo AG-UI de
+//! `/api/v1/execucoes/:id/eventos` (fase F3): o texto, as ferramentas, as aprovações e as
+//! perguntas do agente aparecem enquanto acontecem. Gateway antigo (sem `executar`) cai para
+//! `POST /api/v1/bots/:nome/perguntar`.
 
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -209,6 +210,35 @@ async fn send_question(bot_name: &str, question: &str) -> Result<String, String>
         .ok_or_else(|| "Resposta sem campo 'resposta'".into())
 }
 
+/// Começa uma execução do agente; `Ok(None)` = gateway sem `executar` (use `perguntar`).
+async fn start_run(bot_name: &str, task: &str) -> Result<Option<String>, String> {
+    let url = crate::gateway_http::api_url(&format!(
+        "/api/v1/bots/{}/executar",
+        crate::auth::url_encode(bot_name)
+    ))?;
+    let body = serde_json::json!({ "tarefa": task });
+    let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
+        .header("Content-Type", "application/json")
+        .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("request error: {e}"))?
+        .send()
+        .await
+        .map_err(|e| format!("fetch error: {e}"))?;
+    if resp.status() == 404 || resp.status() == 405 {
+        return Ok(None);
+    }
+    if !resp.ok() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("HTTP {status}: {text}"));
+    }
+    let json: serde_json::Value = resp.json().await.map_err(|e| format!("json parse: {e}"))?;
+    json["execucao_id"]
+        .as_str()
+        .map(|s| Some(s.to_string()))
+        .ok_or_else(|| "resposta sem execucao_id".into())
+}
+
 /// Mensagem guardada no gateway → mensagem do chat (`system` e desconhecidos viram Sistema).
 fn to_chat(m: crate::chat_store::StoredMessage) -> ChatMessage {
     let role = match m.role.as_str() {
@@ -304,6 +334,8 @@ pub fn ChatPanel() -> impl IntoView {
     // Conversa guardada no gateway: uma por (Space, bot).
     let thread_id = RwSignal::new(None::<String>);
     let save_warning = RwSignal::new(false);
+    // Execução do agente em andamento (texto, ferramentas, aprovação).
+    let live = RwSignal::new(None::<super::execucao_ao_vivo::AoVivo>);
     let spaces = crate::spaces::use_spaces();
     let active_space = move || {
         spaces
@@ -379,12 +411,57 @@ pub fn ChatPanel() -> impl IntoView {
             .unwrap_or_else(|| bot_name.clone());
         spawn_local(async move {
             // Mesma seleção de quando enviou? Senão a resposta só é guardada, não mostrada.
-            let ainda_atual = || {
-                selected_bot.get_untracked().as_deref() == Some(bot_name.as_str())
-                    && active_space() == space
+            let ainda_atual = {
+                let bot_name = bot_name.clone();
+                let space = space.clone();
+                std::rc::Rc::new(move || {
+                    selected_bot.get_untracked().as_deref() == Some(bot_name.as_str())
+                        && active_space() == space
+                })
             };
             let tid = ensure_thread(thread_id, &space, &bot_name, &display).await;
             persist(tid.as_deref(), "user", &text, save_warning).await;
+            match start_run(&bot_name, &text).await {
+                Ok(Some(run_id)) => {
+                    live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
+                    let ainda = ainda_atual.clone();
+                    let iniciou = super::execucao_ao_vivo::acompanhar(live, move |fim| {
+                        let answer = fim.texto_final();
+                        let tid = tid.clone();
+                        let mostrar = ainda();
+                        let guardar = answer.clone();
+                        wasm_bindgen_futures::spawn_local(async move {
+                            persist(tid.as_deref(), "assistant", &guardar, save_warning).await;
+                        });
+                        live.set(None);
+                        if mostrar {
+                            messages.update(|m| {
+                                m.push(ChatMessage {
+                                    role: MessageRole::Bot,
+                                    content: answer,
+                                    timestamp_ms: now_ms(),
+                                    model: None,
+                                })
+                            });
+                            state.set(ChatState::Active);
+                        }
+                    });
+                    if let Err(e) = iniciou {
+                        live.set(None);
+                        error_msg.set(Some(e.clone()));
+                        state.set(ChatState::Error(e));
+                    }
+                    return;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    if ainda_atual() {
+                        error_msg.set(Some(e.clone()));
+                        state.set(ChatState::Error(e));
+                    }
+                    return;
+                }
+            }
             match send_question(&bot_name, &text).await {
                 Ok(answer) => {
                     persist(tid.as_deref(), "assistant", &answer, save_warning).await;
@@ -552,9 +629,11 @@ pub fn ChatPanel() -> impl IntoView {
                         }
                     }}
 
+                    <super::execucao_ao_vivo::PainelAoVivo estado=live />
+
                     // Typing indicator (design-system: .typing-indicator)
                     {move || {
-                        if matches!(state.get(), ChatState::Loading) {
+                        if matches!(state.get(), ChatState::Loading) && live.with(|l| l.as_ref().is_none_or(|l| l.texto.is_empty() && l.ferramentas.is_empty())) {
                             view! {
                                 <div class="typing-indicator">
                                     <div class="typing-dots">
