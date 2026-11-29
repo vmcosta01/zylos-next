@@ -1,0 +1,420 @@
+//! Varredura dos argumentos de uma chamada de ferramenta antes de sair da máquina.
+//!
+//! Percorre o JSON inteiro (ou só os campos pedidos) e devolve, para cada achado, o
+//! **tipo** e o **caminho JSON** onde está. Nunca devolve o texto achado: o resultado vai
+//! para o rastro e para a tela, e não pode virar ele mesmo um vazamento.
+//!
+//! Segredos conhecidos (chaves de provedor, tokens do operador, valores do cofre) entram
+//! só como hash SHA-256 com o tamanho ([`Segredos`]): o detector nunca guarda o texto puro.
+
+use std::collections::{BTreeSet, HashSet};
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::checker::{luhn_check, validate_cnpj, validate_cpf};
+
+/// O que foi achado. Os nomes (`segredo`, `chave_api`, ...) são os do `[egress]` do bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tipo {
+    /// Um valor conhecido (chave de provedor, token do operador, valor do cofre).
+    Segredo,
+    /// Formato de chave de API conhecido (OpenAI, Anthropic, GitHub, AWS, Slack, Stripe, Google).
+    ChaveApi,
+    Cpf,
+    Cnpj,
+    /// Número de cartão que passa no Luhn.
+    Cartao,
+    Email,
+    /// Telefone brasileiro.
+    Telefone,
+    /// IBAN com dígito verificador (mod 97).
+    Iban,
+}
+
+impl Tipo {
+    pub const TODOS: [Tipo; 8] = [
+        Tipo::Segredo,
+        Tipo::ChaveApi,
+        Tipo::Cpf,
+        Tipo::Cnpj,
+        Tipo::Cartao,
+        Tipo::Email,
+        Tipo::Telefone,
+        Tipo::Iban,
+    ];
+
+    pub fn nome(self) -> &'static str {
+        match self {
+            Tipo::Segredo => "segredo",
+            Tipo::ChaveApi => "chave_api",
+            Tipo::Cpf => "cpf",
+            Tipo::Cnpj => "cnpj",
+            Tipo::Cartao => "cartao",
+            Tipo::Email => "email",
+            Tipo::Telefone => "telefone",
+            Tipo::Iban => "iban",
+        }
+    }
+
+    pub fn de_nome(n: &str) -> Option<Tipo> {
+        Tipo::TODOS.into_iter().find(|t| t.nome() == n.trim())
+    }
+
+    /// Como aparece para uma pessoa ("contém CPF").
+    pub fn rotulo(self) -> &'static str {
+        match self {
+            Tipo::Segredo => "um segredo do operador",
+            Tipo::ChaveApi => "uma chave de API",
+            Tipo::Cpf => "CPF",
+            Tipo::Cnpj => "CNPJ",
+            Tipo::Cartao => "número de cartão",
+            Tipo::Email => "e-mail",
+            Tipo::Telefone => "telefone",
+            Tipo::Iban => "IBAN",
+        }
+    }
+}
+
+/// Um achado: o tipo e onde (`$.texto`, `$.anexos[0].nome`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Achado {
+    pub tipo: Tipo,
+    pub caminho: String,
+}
+
+/// Valores que nunca podem sair, guardados como (tamanho, SHA-256).
+#[derive(Debug, Clone, Default)]
+pub struct Segredos {
+    hashes: HashSet<(usize, [u8; 32])>,
+    tamanhos: BTreeSet<usize>,
+}
+
+impl Segredos {
+    /// Menor segredo aceito: abaixo disso daria falso positivo em texto comum.
+    pub const MINIMO: usize = 8;
+
+    pub fn novo() -> Self {
+        Self::default()
+    }
+
+    /// Acrescenta um valor. Valores curtos demais são ignorados (e o retorno diz `false`).
+    pub fn acrescentar(&mut self, valor: &str) -> bool {
+        let v = valor.trim();
+        if v.len() < Self::MINIMO {
+            return false;
+        }
+        self.hashes.insert((v.len(), hash(v.as_bytes())));
+        self.tamanhos.insert(v.len());
+        true
+    }
+
+    pub fn len(&self) -> usize {
+        self.hashes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.hashes.is_empty()
+    }
+
+    /// Algum trecho de `texto` é um dos segredos?
+    pub fn contido_em(&self, texto: &str) -> bool {
+        let b = texto.as_bytes();
+        self.tamanhos
+            .iter()
+            .any(|&n| n <= b.len() && b.windows(n).any(|w| self.hashes.contains(&(n, hash(w)))))
+    }
+}
+
+fn hash(b: &[u8]) -> [u8; 32] {
+    Sha256::digest(b).into()
+}
+
+static CHAVES_API: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    [
+        r"sk-ant-[A-Za-z0-9_\-]{20,}",                // Anthropic
+        r"sk-(?:proj-|svcacct-)?[A-Za-z0-9_\-]{20,}", // OpenAI
+        r"gh[pousr]_[A-Za-z0-9]{36,}",                // GitHub
+        r"github_pat_[A-Za-z0-9_]{22,}",              // GitHub (fino)
+        r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",             // AWS
+        r"xox[abposr]-[A-Za-z0-9\-]{10,}",            // Slack
+        r"\b[rs]k_live_[A-Za-z0-9]{16,}",             // Stripe
+        r"AIza[A-Za-z0-9_\-]{35}",                    // Google
+        r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+    ]
+    .iter()
+    .map(|p| Regex::new(p).expect("padrão de chave"))
+    .collect()
+});
+static EMAIL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}").unwrap());
+static CPF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b").unwrap());
+static CNPJ: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b").unwrap());
+static CARTAO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:\d[ \-]?){12,18}\d\b").unwrap());
+static TELEFONE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:\+55[\s\-]?)?\(?\b[1-9]{2}\)?[\s\-]?9?\d{4}[\s\-]?\d{4}\b").unwrap()
+});
+static IBAN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?\b").unwrap()
+});
+
+fn iban_ok(s: &str) -> bool {
+    let c: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    if !(15..=34).contains(&c.len()) {
+        return false;
+    }
+    let (ini, resto) = c.split_at(4);
+    let mut r: u32 = 0;
+    for ch in resto.chars().chain(ini.chars()) {
+        let v = match ch.to_digit(36) {
+            Some(v) => v,
+            None => return false,
+        };
+        r = if v < 10 {
+            (r * 10 + v) % 97
+        } else {
+            (r * 100 + v) % 97
+        };
+    }
+    r == 1
+}
+
+fn digitos(s: &str) -> String {
+    s.chars().filter(char::is_ascii_digit).collect()
+}
+
+/// O que um texto contém.
+pub fn tipos_no_texto(texto: &str, segredos: &Segredos) -> BTreeSet<Tipo> {
+    let mut t = BTreeSet::new();
+    if segredos.contido_em(texto) {
+        t.insert(Tipo::Segredo);
+    }
+    if CHAVES_API.iter().any(|r| r.is_match(texto)) {
+        t.insert(Tipo::ChaveApi);
+    }
+    if EMAIL.is_match(texto) {
+        t.insert(Tipo::Email);
+    }
+    if CPF.find_iter(texto).any(|m| validate_cpf(m.as_str())) {
+        t.insert(Tipo::Cpf);
+    }
+    if CNPJ.find_iter(texto).any(|m| validate_cnpj(m.as_str())) {
+        t.insert(Tipo::Cnpj);
+    }
+    if CARTAO.find_iter(texto).any(|m| {
+        let d = digitos(m.as_str());
+        // CPF e CNPJ sem pontuação têm 11 e 14 dígitos e às vezes passam no Luhn.
+        (13..=19).contains(&d.len()) && luhn_check(&d) && !(d.len() == 14 && validate_cnpj(&d))
+    }) {
+        t.insert(Tipo::Cartao);
+    }
+    if TELEFONE.find_iter(texto).any(|m| {
+        let d = digitos(m.as_str());
+        let d = d.strip_prefix("55").filter(|r| r.len() >= 10).unwrap_or(&d);
+        (10..=11).contains(&d.len()) && !validate_cpf(d)
+    }) {
+        t.insert(Tipo::Telefone);
+    }
+    if IBAN.find_iter(texto).any(|m| iban_ok(m.as_str())) {
+        t.insert(Tipo::Iban);
+    }
+    t
+}
+
+/// Varre os argumentos. `campos` limita aos campos de primeiro nível com esses nomes
+/// (vazio = tudo). As chaves dos objetos também são varridas.
+pub fn varrer(argumentos: &Value, campos: &[String], segredos: &Segredos) -> Vec<Achado> {
+    let mut achados = BTreeSet::new();
+    match argumentos {
+        Value::Object(m) if !campos.is_empty() => {
+            for (k, v) in m.iter().filter(|(k, _)| campos.iter().any(|c| c == *k)) {
+                andar(v, &format!("$.{k}"), segredos, &mut achados);
+            }
+        }
+        v => andar(v, "$", segredos, &mut achados),
+    }
+    achados.into_iter().collect()
+}
+
+fn andar(v: &Value, caminho: &str, segredos: &Segredos, saida: &mut BTreeSet<Achado>) {
+    match v {
+        Value::String(s) => {
+            for tipo in tipos_no_texto(s, segredos) {
+                saida.insert(Achado {
+                    tipo,
+                    caminho: caminho.to_string(),
+                });
+            }
+        }
+        Value::Number(n) => {
+            // Cartão ou CPF mandado como número.
+            for tipo in tipos_no_texto(&n.to_string(), segredos) {
+                saida.insert(Achado {
+                    tipo,
+                    caminho: caminho.to_string(),
+                });
+            }
+        }
+        Value::Array(l) => {
+            for (i, x) in l.iter().enumerate() {
+                andar(x, &format!("{caminho}[{i}]"), segredos, saida);
+            }
+        }
+        Value::Object(m) => {
+            for (k, x) in m {
+                let c = format!("{caminho}.{k}");
+                for tipo in tipos_no_texto(k, segredos) {
+                    saida.insert(Achado {
+                        tipo,
+                        caminho: c.clone(),
+                    });
+                }
+                andar(x, &c, segredos, saida);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Hosts das URLs que aparecem nos argumentos (para `permitir_dominios`).
+pub fn hosts(argumentos: &Value) -> Vec<String> {
+    static URL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\bhttps?://([A-Za-z0-9.\-]+)").unwrap());
+    let mut v = Vec::new();
+    fn juntar(x: &Value, v: &mut Vec<String>) {
+        match x {
+            Value::String(s) => {
+                for c in URL.captures_iter(s) {
+                    v.push(c[1].to_ascii_lowercase());
+                }
+            }
+            Value::Array(l) => l.iter().for_each(|y| juntar(y, v)),
+            Value::Object(m) => m.values().for_each(|y| juntar(y, v)),
+            _ => {}
+        }
+    }
+    juntar(argumentos, &mut v);
+    v.sort();
+    v.dedup();
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn tipos(s: &str) -> Vec<&'static str> {
+        tipos_no_texto(s, &Segredos::novo())
+            .into_iter()
+            .map(Tipo::nome)
+            .collect()
+    }
+
+    #[test]
+    fn cpf_valido_e_invalido() {
+        assert_eq!(tipos("cpf 529.982.247-25"), ["cpf"]);
+        assert_eq!(tipos("cpf 52998224725"), ["cpf"]);
+        assert!(tipos("cpf 529.982.247-26").is_empty());
+        assert!(tipos("111.111.111-11").is_empty());
+    }
+
+    #[test]
+    fn cnpj_valido_e_invalido() {
+        assert_eq!(tipos("11.222.333/0001-81"), ["cnpj"]);
+        assert!(tipos("11.222.333/0001-82").is_empty());
+    }
+
+    #[test]
+    fn cartao_com_luhn() {
+        assert_eq!(tipos("cartão 4111 1111 1111 1111"), ["cartao"]);
+        assert_eq!(tipos("4111-1111-1111-1111"), ["cartao"]);
+        assert!(tipos("pedido 4111 1111 1111 1112").is_empty());
+    }
+
+    #[test]
+    fn chaves_de_api_por_formato() {
+        assert_eq!(
+            tipos("use sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345"),
+            ["chave_api"]
+        );
+        assert_eq!(
+            tipos("OPENAI=sk-proj-abcdefghijklmnopqrstuvwx"),
+            ["chave_api"]
+        );
+        assert_eq!(
+            tipos("ghp_abcdefghijklmnopqrstuvwxyz0123456789"),
+            ["chave_api"]
+        );
+        assert_eq!(tipos("AKIAIOSFODNN7EXAMPLE"), ["chave_api"]);
+        assert_eq!(tipos("xoxb-123456789012-abcdefghij"), ["chave_api"]);
+        assert_eq!(tipos("sk_live_abcdefghijklmnop1234"), ["chave_api"]);
+        // Parecido, mas não é chave.
+        assert!(tipos("a tarefa sk-1 está pronta").is_empty());
+        assert!(tipos("ghp_curto").is_empty());
+    }
+
+    #[test]
+    fn email_telefone_iban() {
+        assert_eq!(tipos("fale com ana@exemplo.com.br"), ["email"]);
+        assert_eq!(tipos("ligue (11) 98765-4321"), ["telefone"]);
+        assert_eq!(tipos("+55 21 3456-7890"), ["telefone"]);
+        assert_eq!(tipos("IBAN GB82 WEST 1234 5698 7654 32"), ["iban"]);
+        assert!(tipos("IBAN GB82 WEST 1234 5698 7654 33").is_empty());
+        assert!(tipos("são 12 maçãs e 3 peras").is_empty());
+    }
+
+    #[test]
+    fn segredo_conhecido_so_por_hash() {
+        let mut s = Segredos::novo();
+        assert!(!s.acrescentar("curto"));
+        assert!(s.acrescentar("minha-chave-secreta-123"));
+        let v = json!({"texto": "olá, a chave é minha-chave-secreta-123, guarde", "n": 1});
+        let a = varrer(&v, &[], &s);
+        assert_eq!(
+            a,
+            [Achado {
+                tipo: Tipo::Segredo,
+                caminho: "$.texto".into()
+            }]
+        );
+        assert!(varrer(&json!({"texto": "minha-chave-secreta-12"}), &[], &s).is_empty());
+    }
+
+    #[test]
+    fn caminhos_e_campos() {
+        let v = json!({
+            "destino": "#geral",
+            "texto": "cpf 529.982.247-25",
+            "anexos": [{"nome": "ok"}, {"nome": "4111111111111111"}],
+        });
+        let todos = varrer(&v, &[], &Segredos::novo());
+        let c: Vec<_> = todos
+            .iter()
+            .map(|a| (a.tipo.nome(), a.caminho.as_str()))
+            .collect();
+        assert_eq!(c, [("cpf", "$.texto"), ("cartao", "$.anexos[1].nome")]);
+        let so_texto = varrer(&v, &["texto".into()], &Segredos::novo());
+        assert_eq!(so_texto.len(), 1);
+    }
+
+    #[test]
+    fn hosts_das_urls() {
+        let v = json!({"url": "https://API.exemplo.com/x", "l": ["http://a.b/c"]});
+        assert_eq!(hosts(&v), ["a.b", "api.exemplo.com"]);
+    }
+
+    #[test]
+    fn achado_nao_carrega_o_texto() {
+        let v = json!({"t": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345"});
+        let j = serde_json::to_string(&varrer(&v, &[], &Segredos::novo())).unwrap();
+        assert!(!j.contains("abcdefghij"), "{j}");
+    }
+}

@@ -48,6 +48,7 @@ pub mod reactions_api;
 pub mod relay_api;
 pub mod remote_input;
 pub mod security_headers;
+pub mod segredos_operador;
 pub mod sentinel_api;
 pub mod sentinel_runtime;
 pub mod skills_api;

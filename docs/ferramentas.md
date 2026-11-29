@@ -2,7 +2,7 @@
 
 Gerada a partir do registro (`cargo test -p zylos-gateway --test referencia_ferramentas`; com `ZYLOS_ATUALIZAR_DOCS=1` o teste reescreve este arquivo). Ative famílias no `[ferramentas] permitidas` do bot, por exemplo `["web.*", "arquivos.*"]`.
 
-O efeito decide a aprovação: **escrita externa** e **irreversível** pedem aprovação humana por padrão; `[aprovacao] sempre` e `nunca` no `bot.toml` mudam isso por ferramenta. Ferramentas de **rede** devolvem conteúdo marcado como não confiável.
+O efeito decide a aprovação: **escrita externa** e **irreversível** pedem aprovação humana por padrão; `[aprovacao] sempre` e `nunca` no `bot.toml` mudam isso por ferramenta. Ferramentas de **rede** devolvem conteúdo marcado como não confiável. As marcadas com **sai (egress)** mandam os argumentos para fora: antes de rodar, o egress procura segredos, chaves de API e dados pessoais neles e bloqueia ou pede aprovação conforme o `[egress]` do bot.
 
 Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não aparecem aqui.
 
@@ -66,7 +66,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `git.commit` | escrita local | `arquivos`, `caminho`, `mensagem`* | Faz um commit no repositório git do espaço (cria o repositório se não existir). Sem 'arquivos', inclui todas as mudanças. |
 | `git.diff` | leitura | `arquivos`, `caminho`, `preparado` | Mostra as mudanças (diff) do repositório git no espaço: as não preparadas, ou as preparadas para o commit com preparado=true. |
-| `git.enviar` | escrita externa | `caminho`, `remoto` | Envia (git push) o ramo atual para o remoto e o deixa como upstream. Nunca força. |
+| `git.enviar` | escrita externa, sai (egress) | `caminho`, `remoto` | Envia (git push) o ramo atual para o remoto e o deixa como upstream. Nunca força. |
 | `git.ramo` | escrita local | `caminho`, `nome`* | Cria o ramo (a partir do atual) ou troca para ele, se já existe. |
 | `git.status` | leitura | `caminho` | Mostra o ramo e os arquivos mudados do repositório git no espaço de trabalho. |
 
@@ -74,7 +74,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `github.abrir_pr` | escrita externa | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
+| `github.abrir_pr` | escrita externa, sai (egress) | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
 
 ## grafico
 
@@ -115,9 +115,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `mobile.abrir` | escrita local | `app`, `limpar`, `reiniciar`, `url` | Abre um app pelo pacote (com.exemplo.app) ou uma URL / deep link. |
 | `mobile.captura` | leitura | — | Tira uma foto da tela do celular. |
 | `mobile.deslizar` | escrita local | `direcao`* | Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. |
-| `mobile.digitar` | escrita local | `elemento`, `enter`, `id`, `texto`, `valor`*, `x`, `y` | Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. |
+| `mobile.digitar` | escrita local, sai (egress) | `elemento`, `enter`, `id`, `texto`, `valor`*, `x`, `y` | Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. |
 | `mobile.dispositivos` | leitura | — | Lista os Android ligados (emulador ou USB). |
-| `mobile.fluxo` | escrita local | `caminho`, `fluxo` | Roda um fluxo de teste em YAML (tocar, digitar, esperar, ver...) sem pensar entre os passos e devolve o relatório. |
+| `mobile.fluxo` | escrita local, sai (egress) | `caminho`, `fluxo` | Roda um fluxo de teste em YAML (tocar, digitar, esperar, ver...) sem pensar entre os passos e devolve o relatório. |
 | `mobile.tecla` | escrita local | `tecla`* | Aperta uma tecla do sistema: voltar, inicio, enter, apagar, tab, menu, recentes ou KEYCODE_*. |
 | `mobile.tela` | leitura | `contendo` | Mostra a tela do celular: cada elemento com número, tipo, texto, id e centro. Use antes de tocar. |
 | `mobile.tocar` | escrita local | `elemento`, `esperar`, `id`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela) ou em x e y. |
@@ -126,13 +126,13 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `navegador.abrir` | rede | `url`* | Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples. |
+| `navegador.abrir` | rede, sai (egress) | `url`* | Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples. |
 | `navegador.captura` | leitura | — | Tira uma captura de tela da página aberta. |
-| `navegador.clicar` | rede | `seletor`, `texto_visivel` | Clica num elemento da página aberta, por seletor CSS ou pelo texto visível. |
-| `navegador.digitar` | escrita externa | `enter`, `limpar`, `seletor`, `texto`*, `texto_visivel` | Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim. |
+| `navegador.clicar` | rede, sai (egress) | `seletor`, `texto_visivel` | Clica num elemento da página aberta, por seletor CSS ou pelo texto visível. |
+| `navegador.digitar` | escrita externa, sai (egress) | `enter`, `limpar`, `seletor`, `texto`*, `texto_visivel` | Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim. |
 | `navegador.fechar` | leitura | — | Fecha a página aberta desta execução. |
-| `navegador.ler` | rede | — | Lê de novo a página aberta (depois de clicar ou digitar). |
-| `navegador.tecla` | rede | `tecla`* | Aperta uma tecla na página aberta. |
+| `navegador.ler` | rede, sai (egress) | — | Lê de novo a página aberta (depois de clicar ou digitar). |
+| `navegador.tecla` | rede, sai (egress) | `tecla`* | Aperta uma tecla na página aberta. |
 
 ## plano
 
@@ -159,13 +159,13 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `testes.rodar` | escrita externa | `caminho`, `corredor`, `filtro`, `tempo_limite_s` | Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, descoberto pelos arquivos). Devolve se passaram e o fim da saída. |
+| `testes.rodar` | escrita externa, sai (egress) | `caminho`, `corredor`, `filtro`, `tempo_limite_s` | Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, descoberto pelos arquivos). Devolve se passaram e o fim da saída. |
 
 ## web
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `web.buscar` | rede | `consulta`*, `max_resultados` | Busca na web e devolve título, URL e trecho de cada resultado. Depois use web.ler nas URLs mais promissoras e cite as fontes. |
-| `web.ler` | rede | `url`* | Baixa uma página da web e devolve o conteúdo principal em Markdown, com os links numerados no fim. Use para ler uma URL que você já tem. |
+| `web.buscar` | rede, sai (egress) | `consulta`*, `max_resultados` | Busca na web e devolve título, URL e trecho de cada resultado. Depois use web.ler nas URLs mais promissoras e cite as fontes. |
+| `web.ler` | rede, sai (egress) | `url`* | Baixa uma página da web e devolve o conteúdo principal em Markdown, com os links numerados no fim. Use para ler uma URL que você já tem. |
 
 `*` obrigatório.

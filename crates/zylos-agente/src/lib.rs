@@ -15,6 +15,7 @@ pub mod avaliacao;
 pub mod cerebro;
 pub mod duravel;
 pub mod ferramentas_texto;
+pub mod governanca;
 mod plano;
 pub mod rastro;
 pub mod subagentes;
@@ -97,6 +98,7 @@ impl Execucao {
             origem: None,
             pai_id: None,
             plano: Vec::new(),
+            motivos_aprovacao: Default::default(),
         }
     }
 
@@ -137,6 +139,8 @@ pub struct Agente {
     profundidade: u32,
     /// Modelo barato que resume os resultados antigos na compactação (`[modelos] resumo`).
     resumidor: Option<Arc<dyn Cerebro>>,
+    /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
+    governanca: Arc<dyn governanca::Governanca>,
 }
 
 enum Fim {
@@ -162,6 +166,29 @@ impl Agente {
             delegador: None,
             profundidade: 0,
             resumidor: None,
+            governanca: Arc::new(governanca::GovernancaEgress::default()),
+        }
+    }
+
+    /// Troca a governança. O padrão é o egress com o `[egress]` padrão e sem segredos
+    /// conhecidos; o gateway passa o `[egress]` do bot e os segredos do operador.
+    pub fn com_governanca(mut self, g: Arc<dyn governanca::Governanca>) -> Self {
+        self.governanca = g;
+        self
+    }
+
+    /// O veredito da governança para uma chamada (Liberar se a ferramenta não existe:
+    /// a chamada falha adiante com "ferramenta desconhecida").
+    async fn governar(&self, e: &Execucao, c: &ChamadaFerramenta) -> governanca::Decisao {
+        match self.ferramentas.perfil(&c.nome) {
+            Some(p) => {
+                let ctx = governanca::CtxGov {
+                    execucao_id: &e.id,
+                    bot: &e.bot,
+                };
+                self.governanca.antes(c, p, &ctx).await
+            }
+            None => governanca::Decisao::liberar(),
         }
     }
 
@@ -273,6 +300,7 @@ impl Agente {
             return self.responder(e, decisao, cancelar).await;
         }
         let pendentes = std::mem::take(&mut e.pendentes);
+        let avisos = std::mem::take(&mut e.motivos_aprovacao);
         let i = e.novo_passo(
             TipoPasso::Aprovacao,
             json!({
@@ -280,6 +308,7 @@ impl Agente {
                 "motivo": decisao.motivo,
                 "quem": decisao.quem,
                 "chamadas": pendentes.iter().map(|c| &c.nome).collect::<Vec<_>>(),
+                "avisos": avisos,
             }),
         );
         e.fechar_passo(i);
@@ -620,17 +649,29 @@ impl Agente {
                     .await;
             }
 
+            // Governança antes da aprovação: o egress pode exigir aprovação mesmo com
+            // `[aprovacao] nunca` (o bloqueio fica para `executar_chamadas`, que vale em
+            // todos os caminhos, inclusive depois de uma aprovação).
+            let mut motivos = std::collections::BTreeMap::new();
+            for c in &resposta.chamadas {
+                if let governanca::Veredito::ExigirAprovacao { motivos: m } =
+                    self.governar(e, c).await.veredito
+                {
+                    motivos.insert(c.id.clone(), m);
+                }
+            }
             let pedem: Vec<&ChamadaFerramenta> = resposta
                 .chamadas
                 .iter()
                 .filter(|c| {
                     self.ferramentas.perfil(&c.nome).is_some_and(|p| {
-                        precisa_aprovacao(p, &e.aprovacao)
+                        (precisa_aprovacao(p, &e.aprovacao) || motivos.contains_key(&c.id))
                             && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
                     })
                 })
                 .collect();
             if !pedem.is_empty() {
+                e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
                 let chamadas = e.pendentes.clone();
@@ -688,6 +729,33 @@ impl Agente {
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
             std::collections::HashMap::new();
+        // Governança: bloqueio não roda nunca; aprovação exigida e não dada também não.
+        let mut decisoes = std::collections::HashMap::new();
+        for c in &chamadas {
+            let d = self.governar(e, c).await;
+            let negar = match &d.veredito {
+                governanca::Veredito::Liberar => None,
+                governanca::Veredito::Bloquear { motivo } => {
+                    Some(format!("Bloqueada pelo egress: {motivo}. Não envie isto."))
+                }
+                governanca::Veredito::ExigirAprovacao { motivos } => {
+                    let aprovada = self
+                        .ferramentas
+                        .perfil(&c.nome)
+                        .is_some_and(|p| e.aprovadas.contains(&p.assinatura(&c.argumentos)));
+                    (!aprovada).then(|| {
+                        format!(
+                            "Não executada: precisa de aprovação humana ({}). Chame de novo para pedir.",
+                            motivos.join("; ")
+                        )
+                    })
+                }
+            };
+            if let Some(m) = negar {
+                prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
+            }
+            decisoes.insert(c.id.clone(), d);
+        }
         let mut plano_mudou = false;
         for c in &chamadas {
             if c.nome == zylos_ferramentas::PLANO_ESCREVER
@@ -810,16 +878,24 @@ impl Agente {
                 )));
             }
             let resumo = resumo(&partes);
-            let i = e.novo_passo(
-                TipoPasso::Ferramenta,
-                json!({
-                    "id_chamada": c.id,
-                    "nome": c.nome,
-                    "argumentos": c.argumentos,
-                    "erro": erro,
-                    "duracao_s": duracao,
-                }),
-            );
+            let mut detalhe = json!({
+                "id_chamada": c.id,
+                "nome": c.nome,
+                "argumentos": c.argumentos,
+                "erro": erro,
+                "duracao_s": duracao,
+            });
+            if let Some(d) = decisoes
+                .remove(&c.id)
+                .filter(|d| d.veredito != governanca::Veredito::Liberar || !d.achados.is_empty())
+            {
+                if matches!(d.veredito, governanca::Veredito::Bloquear { .. }) {
+                    // O rastro vai para a tela e para o OTLP: o segredo não vai junto.
+                    detalhe["argumentos"] = governanca::redigir(&c.argumentos, &d.achados);
+                }
+                detalhe["egress"] = serde_json::to_value(&d).unwrap_or(Value::Null);
+            }
+            let i = e.novo_passo(TipoPasso::Ferramenta, detalhe);
             if let Some(cf) = custo_filho {
                 // O custo do subagente entra no pai (no passo e no total).
                 e.passos[i].custo_usd = Some(cf);

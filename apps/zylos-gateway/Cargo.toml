@@ -38,6 +38,7 @@ zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-empresa = { workspace = true }
 zylos-agente = { workspace = true }
+zylos-egress = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
 async-trait = "0.1"
 reqwest = { version = "0.12", features = ["json"] }

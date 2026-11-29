@@ -980,3 +980,151 @@ async fn grafico_vira_evento_de_interface() {
     assert_eq!(telas[0]["tipo"], "grafico");
     assert_eq!(telas[0]["vega_lite"]["mark"]["type"], "bar");
 }
+
+// ---- F14: governança (egress) no laço ----
+
+fn com_egress(segredo: &str) -> Arc<governanca::GovernancaEgress> {
+    let mut s = zylos_egress::varredura::Segredos::novo();
+    s.acrescentar(segredo);
+    Arc::new(governanca::GovernancaEgress::novo(
+        &zylos_pensar::bots::SecaoEgress::default(),
+        Arc::new(s),
+    ))
+}
+
+fn nunca_aprovar(mut p: PedidoExecucao) -> PedidoExecucao {
+    p.aprovacao = SecaoAprovacao {
+        sempre: vec![],
+        nunca: vec!["notas.anotar".into()],
+    };
+    p
+}
+
+#[tokio::test]
+async fn egress_bloqueia_segredo_do_operador_sem_chamar_a_ferramenta() {
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "n1",
+            "notas.anotar",
+            json!({"texto": "a chave é chave-do-cofre-0123456789"}),
+        )]),
+        texto("não consegui mandar"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r).com_governanca(com_egress("chave-do-cofre-0123456789"));
+    let e = a
+        .executar(nunca_aprovar(pedido("manda")), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(feitas.lock().unwrap().is_empty(), "a ferramenta rodou");
+    let r = resultados(&e);
+    assert!(r[0].2 && r[0].1.contains("Bloqueada pelo egress"), "{r:?}");
+    assert!(
+        !r[0].1.contains("0123456789"),
+        "o motivo repetiu o segredo: {r:?}"
+    );
+    let passo = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Ferramenta)
+        .unwrap();
+    assert_eq!(passo.detalhe["egress"]["veredito"], "bloquear");
+    assert_eq!(passo.detalhe["egress"]["achados"][0]["tipo"], "segredo");
+    assert_eq!(
+        passo.detalhe["argumentos"]["texto"],
+        "[removido pelo egress]"
+    );
+}
+
+#[tokio::test]
+async fn egress_bloqueio_vale_mesmo_depois_de_aprovar() {
+    // Com aprovação pedida pela regra do bot, a pessoa aprova; o segredo continua barrado.
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "n1",
+            "notas.anotar",
+            json!({"texto": "ghp_abcdefghijklmnopqrstuvwxyz0123456789"}),
+        )]),
+        texto("ok"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r);
+    let mut e = a.executar(pedido("manda"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: Some("ana".into()),
+            resposta: None,
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(feitas.lock().unwrap().is_empty());
+    assert!(resultados(&e)[0].1.contains("chave de API"));
+}
+
+#[tokio::test]
+async fn egress_cpf_exige_aprovacao_mesmo_com_nunca() {
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "n1",
+            "notas.anotar",
+            json!({"texto": "cliente 529.982.247-25"}),
+        )]),
+        texto("anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r);
+    let mut e = a
+        .executar(nunca_aprovar(pedido("anota")), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(feitas.lock().unwrap().is_empty());
+    let m = &e.motivos_aprovacao["n1"];
+    assert!(m[0].contains("CPF") && m[0].contains("$.texto"), "{m:?}");
+
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: Some("ana".into()),
+            resposta: None,
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(feitas.lock().unwrap().len(), 1);
+    assert!(e.motivos_aprovacao.is_empty());
+    let aprov = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Aprovacao)
+        .unwrap();
+    assert!(aprov.detalhe["avisos"]["n1"][0]
+        .as_str()
+        .unwrap()
+        .contains("CPF"));
+}
+
+#[tokio::test]
+async fn egress_limpo_com_nunca_roda_direto() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("n1", "notas.anotar", json!({"texto": "comprar pão"}))]),
+        texto("anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r);
+    let e = a
+        .executar(nunca_aprovar(pedido("anota")), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(feitas.lock().unwrap().len(), 1);
+    assert!(e.passos.iter().all(|p| p.detalhe.get("egress").is_none()));
+}

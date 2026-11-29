@@ -129,6 +129,7 @@ zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
 zylos-agente = { path = "crates/zylos-agente" }
+zylos-egress = { path = "crates/zylos-egress" }
 zylos-search-mcp = { path = "crates/zylos-search-mcp" }
 async-stream = "0.3"
 serde_urlencoded = "0.7"

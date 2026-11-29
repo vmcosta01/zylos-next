@@ -137,6 +137,8 @@ pub struct ExecucoesState {
     pub documentos: Arc<crate::documentos_api::Documentos>,
     /// Conversas dos canais (Telegram, webhook) (F11).
     pub canais: Arc<crate::canais_api::Canais>,
+    /// Chaves e tokens do operador que o egress nunca deixa sair (só hash) (F14).
+    pub segredos: Arc<zylos_egress::varredura::Segredos>,
 }
 
 impl ExecucoesState {
@@ -153,7 +155,9 @@ impl ExecucoesState {
                 cliente.clone(),
             ),
         ));
+        let segredos = Arc::new(crate::segredos_operador::do_processo(&cfg));
         ExecucoesState {
+            segredos,
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -662,7 +666,12 @@ async fn montar(
     };
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let (cerebro, resumidor) = cerebros_do_bot(st, &pronto);
+    let governanca = zylos_agente::governanca::GovernancaEgress::novo(
+        &pronto.bot.agente.egress,
+        st.segredos.clone(),
+    );
     let mut agente = Agente::novo(cerebro, ferramentas)
+        .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_espacos(st.espacos.clone())
         .com_observador(Arc::new(Espelho(vaga.clone())));

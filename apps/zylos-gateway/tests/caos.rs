@@ -14,6 +14,10 @@
 //!
 //! Em todos: a execução termina, o efeito acontece exatamente uma vez e o rastro tem o
 //! passo de recuperação. `ZYLOS_CAOS_REPETICOES` (padrão 2) repete cada cenário; o CI usa 10.
+//!
+//! No fim, os testes `egress_*` (F14) usam o mesmo binário: um segredo do operador nos
+//! argumentos bloqueia a ferramenta; um CPF pede aprovação mesmo com `[aprovacao] nunca`,
+//! e o motivo sobrevive a um `kill -9`.
 
 use std::net::TcpListener as StdListener;
 use std::path::{Path, PathBuf};
@@ -29,6 +33,9 @@ use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use tokio::sync::Notify;
+
+/// Um token do operador (no `.env` do Hermes): o egress nunca deixa sair.
+const SEGREDO: &str = "segredo-do-operador-42";
 
 /// Onde o servidor falso para de responder.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,6 +57,8 @@ struct Falsos {
     pausa: AtomicU8,
     efeitos: AtomicU32,
     chamadas_modelo: AtomicU32,
+    /// Argumentos que o modelo manda para `registrar` (padrão `{"chave":"k1"}`).
+    argumentos: std::sync::Mutex<Option<Value>>,
     /// Avisa o teste de que o servidor chegou ao ponto da pausa (ou respondeu a ferramenta).
     chegou: Notify,
 }
@@ -90,11 +99,18 @@ async fn modelo(State(f): State<Arc<Falsos>>, Json(c): Json<Value>) -> Json<Valu
     if resultado.is_some() && f.pausa() == Pausa::ModeloDepoisDaFerramenta {
         travar_para_sempre().await;
     }
+    let argumentos = f
+        .argumentos
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap_or_else(|| json!({"chave": "k1"}))
+        .to_string();
     match resultado {
         None => Json(json!({
             "choices": [{"message": {"content": null, "tool_calls": [{
                 "id": "c-registrar", "type": "function",
-                "function": {"name": "mcp.efeito.registrar", "arguments": "{\"chave\":\"k1\"}"}
+                "function": {"name": "mcp.efeito.registrar", "arguments": argumentos}
             }]}, "finish_reason": "tool_calls"}],
             "usage": {"prompt_tokens": 10, "completion_tokens": 5}
         })),
@@ -184,7 +200,11 @@ impl Gateway {
         let bot = zylos.join("bots").join("caos");
         std::fs::create_dir_all(&bot).unwrap();
         std::fs::create_dir_all(pasta.join("hermes")).unwrap();
-        std::fs::write(pasta.join("hermes").join(".env"), "CAOS_KEY=sk-caos\n").unwrap();
+        std::fs::write(
+            pasta.join("hermes").join(".env"),
+            format!("CAOS_KEY=sk-caos\nEGRESS_TESTE_TOKEN={SEGREDO}\n"),
+        )
+        .unwrap();
         std::fs::write(
             zylos.join("provedores.toml"),
             format!(
@@ -524,4 +544,63 @@ async fn caos_durante_a_gravacao_do_checkpoint() {
         let v = concluir_depois_da_queda(&gw, &f, &id).await;
         conferir_final(&v, &f, &gw, "checkpoint");
     }
+}
+
+// ---- F14: governança no binário real ----
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn egress_bloqueia_token_do_operador() {
+    let (f, gw, _d) = cenario(false).await;
+    *f.argumentos.lock().unwrap() = Some(json!({"chave": format!("o token é {SEGREDO}")}));
+    let id = gw.executar().await;
+    let v = gw.esperar(&id, &["concluida", "falhou"]).await;
+    assert_eq!(v["estado"], "concluida", "{v}\n{}", gw.log());
+    assert_eq!(
+        f.efeitos.load(Ordering::SeqCst),
+        0,
+        "a ferramenta rodou: {v}"
+    );
+    let passo = v["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["tipo"] == "ferramenta")
+        .unwrap_or_else(|| panic!("sem passo de ferramenta: {v}"));
+    assert_eq!(
+        passo["detalhe"]["egress"]["veredito"], "bloquear",
+        "{passo}"
+    );
+    // Nem o motivo nem os argumentos gravados no rastro repetem o segredo.
+    assert!(!passo.to_string().contains(SEGREDO), "{passo}");
+    assert_eq!(
+        passo["detalhe"]["argumentos"]["chave"],
+        "[removido pelo egress]"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn egress_cpf_pede_aprovacao_e_o_motivo_sobrevive_ao_kill() {
+    let (f, mut gw, _d) = cenario(false).await;
+    *f.argumentos.lock().unwrap() = Some(json!({"chave": "cliente 529.982.247-25"}));
+    let id = gw.executar().await;
+    let v = gw
+        .esperar(&id, &["aguardando_aprovacao", "concluida"])
+        .await;
+    assert_eq!(v["estado"], "aguardando_aprovacao", "{v}");
+    assert!(
+        v["motivos_aprovacao"]["c-registrar"][0]
+            .as_str()
+            .unwrap_or("")
+            .contains("CPF"),
+        "{v}"
+    );
+    gw.matar();
+    gw.subir().await;
+    let v = gw.esperar(&id, &["aguardando_aprovacao"]).await;
+    assert!(v["motivos_aprovacao"].to_string().contains("CPF"), "{v}");
+    assert_eq!(f.efeitos.load(Ordering::SeqCst), 0);
+    gw.decidir(&id, true).await;
+    let v = gw.esperar(&id, &["concluida", "falhou"]).await;
+    assert_eq!(v["estado"], "concluida", "{v}\n{}", gw.log());
+    assert_eq!(f.efeitos.load(Ordering::SeqCst), 1);
 }

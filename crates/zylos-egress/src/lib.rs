@@ -11,6 +11,7 @@
 //! ## Arquitetura
 //! - `schema`: tipos de dados (SensitiveCategory, SensitiveFinding, EgressCheckResult, EgressRule)
 //! - `checker`: engine de detecção com patterns built-in + regras customizáveis
+//! - `varredura`: varre os argumentos JSON de uma chamada de ferramenta (usado pelo laço do agente)
 //!
 //! ## API Endpoints
 //! | Method | Path | Description |
@@ -28,6 +29,7 @@
 
 pub mod checker;
 pub mod schema;
+pub mod varredura;
 
 pub use checker::EgressChecker;
 pub use schema::*;
