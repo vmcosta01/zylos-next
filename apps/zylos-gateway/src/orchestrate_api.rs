@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 use tracing::{error, info};
 
 use std::collections::HashMap;
+use std::sync::Arc;
+
+use futures_util::StreamExt;
 use std::time::Duration;
 
 use axum::Extension;
@@ -365,7 +368,16 @@ pub async fn execute_dag(
     // DAG que não dá para ordenar (id repetido, dependência inexistente, ciclo)
     // segue na ordem recebida, e o nó sem dependência cumprida falha.
     let ordem: Vec<usize> = ordem_de_execucao(nodes).unwrap_or_else(|| (0..nodes.len()).collect());
-    executar(Some(state), motor, nodes, &ordem, &[], rollback_on_failure).await
+    executar(
+        Some(state),
+        motor,
+        nodes,
+        &ordem,
+        &[],
+        rollback_on_failure,
+        &Contexto::default(),
+    )
+    .await
 }
 
 /// Executa só a parte válida de um DAG já diagnosticado: as etapas de
@@ -385,6 +397,7 @@ pub async fn execute_dag_parcial(
         &diag.ordem,
         &diag.fora,
         rollback_on_failure,
+        &Contexto::default(),
     )
     .await
 }
@@ -633,13 +646,176 @@ async fn rodar_ferramenta(
     Ok(json!({ "texto": texto, "dados": s.dados }))
 }
 
+/// O que um fluxo leva para a execução: as entradas, quem acompanha cada nó e o
+/// cancelamento.
+#[derive(Clone, Default)]
+pub struct Contexto {
+    /// Valores de entrada do fluxo: `{{entrada.x}}` nos payloads e saída dos nós `entrada`.
+    pub entradas: Value,
+    /// Recebe `{"no", "estado": "rodando"|"ok"|"falhou"|"pulado", "ms"?, "erro"?}`.
+    pub avisar: Option<Arc<dyn Fn(Value) + Send + Sync>>,
+    pub cancelar: Option<tokio_util::sync::CancellationToken>,
+    /// Nome usado na pasta de trabalho dos nós `ferramenta`.
+    pub rotulo: Option<String>,
+}
+
+impl Contexto {
+    fn avisar(&self, v: Value) {
+        if let Some(f) = &self.avisar {
+            f(v);
+        }
+    }
+}
+
+/// Máximo de itens num nó `laco`.
+pub const MAX_ITENS_LACO: usize = 200;
+
+/// Nó `humano`: abre um pedido na caixa de aprovações e espera alguém decidir.
+async fn rodar_humano(motor: &ExecucoesState, rotulo: &str, p: &Value) -> Result<Value, String> {
+    let ponte = motor
+        .caixa
+        .as_ref()
+        .ok_or("a caixa de aprovações não está ligada neste gateway")?;
+    let mensagem = p
+        .get("mensagem")
+        .and_then(Value::as_str)
+        .unwrap_or("O fluxo pede aprovação para continuar.")
+        .to_string();
+    let espera = p
+        .get("espera_segundos")
+        .and_then(Value::as_u64)
+        .unwrap_or(24 * 3600);
+    let id = ponte
+        .store
+        .create(zylos_approval::CreateApprovalRequest {
+            bot_id: format!("fluxo:{rotulo}"),
+            tool_name: "fluxo.humano".into(),
+            action_category: "send_message".into(),
+            summary: mensagem.clone(),
+            arguments_json: json!({"fluxo": rotulo, "mensagem": mensagem, "dados": p.get("dados")})
+                .to_string(),
+            expires_in_seconds: Some(espera),
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    let ate = std::time::Instant::now() + Duration::from_secs(espera);
+    loop {
+        let r = ponte.store.get(&id).await.map_err(|e| e.to_string())?;
+        if r.status != "pending" {
+            let aprovado = r.decision.as_deref().is_some_and(|d| d != "refuse");
+            if !aprovado {
+                return Err(format!(
+                    "recusado na caixa de aprovações{}",
+                    r.refuse_reason
+                        .map(|m| format!(": {m}"))
+                        .unwrap_or_default()
+                ));
+            }
+            return Ok(json!({"aprovado": true, "pedido_id": id, "decisao": r.decision}));
+        }
+        if std::time::Instant::now() >= ate {
+            return Err(format!("ninguém decidiu o pedido {id} a tempo"));
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+/// Nó `laco`: roda `payload.fazer` (um nó sem id) para cada item de `payload.lista`, com
+/// `{{item}}` e `{{indice}}` disponíveis. Os payloads de dentro são preenchidos aqui.
+async fn rodar_laco(
+    state: Option<&AppState>,
+    motor: Option<&ExecucoesState>,
+    node: &DagNode,
+    payload: &Value,
+    saidas: &HashMap<String, Value>,
+    ctx: &Contexto,
+) -> Result<Value, (String, Value)> {
+    let lista = match payload.get("lista") {
+        Some(Value::Array(a)) => a.clone(),
+        Some(Value::String(t)) => t
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| json!(l))
+            .collect(),
+        _ => return Err(("payload.lista precisa ser uma lista".into(), Value::Null)),
+    };
+    if lista.len() > MAX_ITENS_LACO {
+        return Err((
+            format!(
+                "lista com {} itens; o máximo é {MAX_ITENS_LACO}",
+                lista.len()
+            ),
+            Value::Null,
+        ));
+    }
+    let fazer = payload
+        .get("fazer")
+        .ok_or_else(|| ("payload.fazer é obrigatório".to_string(), Value::Null))?;
+    let sub = fazer
+        .get("subsystem")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if matches!(sub.as_str(), "laco" | "humano" | "entrada" | "saida") || sub.is_empty() {
+        return Err((
+            format!("dentro de um laço vale agente, ferramenta, condicao ou juntar, não {sub:?}"),
+            Value::Null,
+        ));
+    }
+    let paralelo = payload
+        .get("paralelo")
+        .and_then(Value::as_u64)
+        .unwrap_or(3)
+        .clamp(1, 8) as usize;
+    let resultados: Vec<Value> = futures_util::stream::iter(lista.into_iter().enumerate())
+        .map(|(i, item)| {
+            let mut s = saidas.clone();
+            s.insert("item".into(), item.clone());
+            s.insert("indice".into(), json!(i));
+            let interno = DagNode {
+                id: format!("{}[{i}]", node.id),
+                subsystem: sub.clone(),
+                action: fazer
+                    .get("action")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                payload: preencher(fazer.get("payload").unwrap_or(&Value::Null), &s),
+                depends_on: Vec::new(),
+                ramo: None,
+            };
+            async move {
+                let p = interno.payload.clone();
+                let r = Box::pin(rodar_no(state, motor, &interno, p, Value::Null, &s, ctx)).await;
+                match r {
+                    Ok(v) => json!({"item": item, "ok": true, "saida": v}),
+                    Err((e, v)) => json!({"item": item, "ok": false, "erro": e, "saida": v}),
+                }
+            }
+        })
+        .buffered(paralelo)
+        .collect()
+        .await;
+    let falhas = resultados.iter().filter(|r| r["ok"] == false).count();
+    let saida = json!({"resultados": resultados, "falhas": falhas});
+    if falhas > 0 && payload.get("parar_em_erro").and_then(Value::as_bool) == Some(true) {
+        return Err((format!("{falhas} item(ns) falharam"), saida));
+    }
+    Ok(saida)
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn rodar_no(
     state: Option<&AppState>,
     motor: Option<&ExecucoesState>,
     node: &DagNode,
     payload: Value,
-    rotulo: &str,
+    deps: Value,
+    saidas: &HashMap<String, Value>,
+    ctx: &Contexto,
 ) -> Result<Value, (String, Value)> {
+    let rotulo = ctx.rotulo.as_deref().unwrap_or("dag");
     let sem_motor = || {
         (
             "o motor de agente não está ligado neste gateway".to_string(),
@@ -662,6 +838,19 @@ async fn rodar_no(
             rodar_ferramenta(motor.ok_or_else(sem_motor)?, &node.action, payload, rotulo).await,
         ),
         "condicao" => simples(avaliar_condicao(&payload)),
+        "entrada" => Ok(ctx
+            .entradas
+            .get(&node.id)
+            .or_else(|| payload.get("padrao"))
+            .cloned()
+            .unwrap_or_else(|| ctx.entradas.clone())),
+        "saida" => Ok(payload.get("valor").cloned().unwrap_or(deps)),
+        "juntar" => Ok(match payload.get("modelo") {
+            Some(Value::String(t)) => json!({"texto": t, "partes": deps}),
+            _ => deps,
+        }),
+        "laco" => rodar_laco(state, motor, node, &payload, saidas, ctx).await,
+        "humano" => simples(rodar_humano(motor.ok_or_else(sem_motor)?, rotulo, &payload).await),
         "memory" => simples(dispatch_memory(&node.action, &payload).await),
         "skills" => {
             simples(dispatch_skills(&node.action, &payload, state.ok_or_else(legado)?).await)
@@ -679,6 +868,16 @@ pub async fn executar_fluxo(
     motor: &ExecucoesState,
     nodes: &[DagNode],
     rollback_on_failure: bool,
+) -> Result<OrchestrateResponse, Vec<EtapaFora>> {
+    executar_fluxo_com(motor, nodes, rollback_on_failure, &Contexto::default()).await
+}
+
+/// Como [`executar_fluxo`], com entradas, avisos por nó e cancelamento.
+pub async fn executar_fluxo_com(
+    motor: &ExecucoesState,
+    nodes: &[DagNode],
+    rollback_on_failure: bool,
+    ctx: &Contexto,
 ) -> Result<OrchestrateResponse, Vec<EtapaFora>> {
     let diag = diagnosticar(nodes);
     if !diag.fora.is_empty() {
@@ -698,6 +897,7 @@ pub async fn executar_fluxo(
         &diag.ordem,
         &[],
         rollback_on_failure,
+        ctx,
     )
     .await)
 }
@@ -709,12 +909,25 @@ async fn executar(
     ordem: &[usize],
     fora: &[(usize, String)],
     rollback_on_failure: bool,
+    ctx: &Contexto,
 ) -> OrchestrateResponse {
-    let rotulo = nodes.first().map(|n| n.id.as_str()).unwrap_or("dag");
+    let mut ctx = ctx.clone();
+    if ctx.rotulo.is_none() {
+        ctx.rotulo = Some(
+            nodes
+                .first()
+                .map(|n| n.id.clone())
+                .unwrap_or_else(|| "dag".into()),
+        );
+    }
+    let ctx = &ctx;
     // Por índice do nó; no fim saem na ordem de execução, mesmo com ondas paralelas.
     let mut por_no: Vec<Option<NodeResult>> = vec![None; nodes.len()];
     let mut fim: HashMap<String, Fim> = HashMap::new();
     let mut saidas: HashMap<String, Value> = HashMap::new();
+    if !ctx.entradas.is_null() {
+        saidas.insert("entrada".into(), ctx.entradas.clone());
+    }
     let mut condicao: HashMap<String, bool> = HashMap::new();
     let mut pendentes: Vec<usize> = ordem.to_vec();
     let mut any_failed = false;
@@ -729,6 +942,20 @@ async fn executar(
     };
 
     while !pendentes.is_empty() {
+        if ctx.cancelar.as_ref().is_some_and(|c| c.is_cancelled()) {
+            for &i in &pendentes {
+                por_no[i] = Some(resultado(
+                    &nodes[i],
+                    false,
+                    Value::Null,
+                    Some("cancelado".into()),
+                    0,
+                    false,
+                ));
+            }
+            any_failed = true;
+            break;
+        }
         // A onda: todo nó cujas dependências já terminaram (de qualquer jeito).
         let (onda, resto): (Vec<usize>, Vec<usize>) = pendentes
             .iter()
@@ -762,6 +989,7 @@ async fn executar(
                     false,
                 ));
                 fim.insert(n.id.clone(), Fim::Falhou);
+                ctx.avisar(json!({"no": n.id, "estado": "falhou", "erro": "dependência falhou"}));
                 any_failed = true;
                 continue;
             }
@@ -774,16 +1002,41 @@ async fn executar(
             if pulado {
                 por_no[i] = Some(resultado(n, false, Value::Null, None, 0, true));
                 fim.insert(n.id.clone(), Fim::Pulado);
+                ctx.avisar(json!({"no": n.id, "estado": "pulado"}));
                 continue;
             }
             rodar.push(i);
         }
+        let saidas_agora = &saidas;
         let feitos = futures_util::future::join_all(rodar.iter().map(|&i| {
             let n = &nodes[i];
-            let payload = preencher(&n.payload, &saidas);
+            // No laço, `fazer` é preenchido item a item (com `{{item}}`).
+            let payload = if n.subsystem == "laco" {
+                let mut p = n.payload.clone();
+                if let Some(l) = n.payload.get("lista") {
+                    p["lista"] = preencher(l, saidas_agora);
+                }
+                p
+            } else {
+                preencher(&n.payload, saidas_agora)
+            };
+            let deps: serde_json::Map<String, Value> = n
+                .depends_on
+                .iter()
+                .filter_map(|d| saidas_agora.get(d).map(|v| (d.clone(), v.clone())))
+                .collect();
+            ctx.avisar(json!({"no": n.id, "estado": "rodando"}));
             async move {
                 let t = std::time::Instant::now();
-                let r = rodar_no(state, motor, n, payload, rotulo).await;
+                let r = tokio::select! {
+                    r = rodar_no(state, motor, n, payload, Value::Object(deps), saidas_agora, ctx) => r,
+                    _ = async {
+                        match &ctx.cancelar {
+                            Some(c) => c.cancelled().await,
+                            None => std::future::pending().await,
+                        }
+                    } => Err(("cancelado".to_string(), Value::Null)),
+                };
                 (i, r, t.elapsed().as_millis() as u64)
             }
         }))
@@ -800,11 +1053,13 @@ async fn executar(
                             .unwrap_or(false);
                         condicao.insert(n.id.clone(), c);
                     }
+                    ctx.avisar(json!({"no": n.id, "estado": "ok", "ms": ms, "saida": output}));
                     saidas.insert(n.id.clone(), output.clone());
                     fim.insert(n.id.clone(), Fim::Ok);
                     por_no[i] = Some(resultado(n, true, output, None, ms, false));
                 }
                 Err((err, output)) => {
+                    ctx.avisar(json!({"no": n.id, "estado": "falhou", "ms": ms, "erro": err}));
                     any_failed = true;
                     parar |= rollback_on_failure;
                     fim.insert(n.id.clone(), Fim::Falhou);

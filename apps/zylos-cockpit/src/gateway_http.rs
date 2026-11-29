@@ -64,6 +64,26 @@ pub async fn post_json<B: Serialize, T: DeserializeOwned>(
     send_json(Request::post(&api_url(path)?), body).await
 }
 
+/// `PUT path` com corpo JSON → JSON.
+pub async fn put_json<B: Serialize, T: DeserializeOwned>(
+    path: &str,
+    body: &B,
+) -> Result<T, String> {
+    send_json(Request::put(&api_url(path)?), body).await
+}
+
+/// `GET path` → texto (ex.: o TOML de um fluxo exportado).
+pub async fn get_text(path: &str) -> Result<String, String> {
+    let resp = crate::auth::authed(Request::get(&api_url(path)?))
+        .send()
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    resp.text().await.map_err(|e| format!("{e:?}"))
+}
+
 /// `DELETE path` com corpo JSON → JSON.
 pub async fn delete_json<B: Serialize, T: DeserializeOwned>(
     path: &str,

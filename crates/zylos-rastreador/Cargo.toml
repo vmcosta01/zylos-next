@@ -1,0 +1,29 @@
+[package]
+name = "zylos-rastreador"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Rastreador de sites do zylos: BFS, DFS e por relevância, Markdown limpo, extração estruturada, cache condicional e retomada."
+
+[dependencies]
+zylos-ferramentas = { workspace = true }
+zylos-pensar = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-util = "0.7"
+async-trait = "0.1"
+url = "2"
+regex = "1"
+dom_query = "0.22"
+texting_robots = "0.2"
+jsonschema = { workspace = true }
+sha2 = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+futures = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+axum = { workspace = true }

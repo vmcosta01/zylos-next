@@ -15299,8 +15299,11 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "tokio",
+ "tokio-util",
  "toml 0.8.23",
  "tracing-subscriber",
+ "zylos-ferramentas",
+ "zylos-rastreador",
 ]
 
 [[package]]
@@ -15488,10 +15491,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-fluxos"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "zylos-gateway"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-stream",
  "async-trait",
  "axum 0.7.9",
  "base64 0.22.1",
@@ -15532,6 +15546,7 @@ dependencies = [
  "zylos-computer-view",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
+ "zylos-fluxos",
  "zylos-goals",
  "zylos-integrations",
  "zylos-live-comm",
@@ -15539,6 +15554,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-personalities",
+ "zylos-rastreador",
  "zylos-sentinel",
  "zylos-skills",
  "zylos-soar",
@@ -15796,6 +15812,30 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "zylos-rastreador"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum 0.7.9",
+ "chrono",
+ "dom_query 0.22.0",
+ "futures",
+ "jsonschema",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "texting_robots",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "zylos-ferramentas",
+ "zylos-pensar",
 ]
 
 [[package]]

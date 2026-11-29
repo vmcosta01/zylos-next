@@ -14,6 +14,7 @@
 //! ```
 
 mod avaliar;
+mod rastrear;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -80,6 +81,8 @@ enum Commands {
         #[command(subcommand)]
         action: avaliar::EvalAcao,
     },
+    /// Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
+    Crawl(rastrear::ArgsCrawl),
     /// Quanto as execuções do agente gastaram
     Custo {
         /// Janela, em dias (7d, 30d)
@@ -160,7 +163,9 @@ enum ConfigAction {
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn,html5ever=error".into()),
+        )
         .init();
 
     let cli = Cli::parse();
@@ -212,6 +217,7 @@ async fn main() -> Result<()> {
         Commands::Eval { action } => {
             avaliar::eval(&cli.gateway_url, cli.format == "json", action).await?
         }
+        Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Custo { desde, bot } => {
             avaliar::custo(&cli.gateway_url, cli.format == "json", &desde, bot).await?
         }

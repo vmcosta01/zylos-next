@@ -1,0 +1,20 @@
+//! Rastreador de sites do zylos (fase F7 do `docs/PLANO.md`).
+//!
+//! - [`extrair`]: Markdown limpo, links, imagens, tabelas, OpenGraph, JSON-LD e extração
+//!   por seletores CSS.
+//! - [`ajuste`]: BM25 para o Markdown "ajustado" à consulta e para o modo melhor primeiro.
+//! - [`rastrear`]: a fila, os filtros, `robots.txt`, `sitemap.xml`, o limite por domínio, o
+//!   cache condicional e o checkpoint que permite retomar.
+//! - [`ferramenta`]: `web.rastrear` para o agente.
+
+pub mod ajuste;
+pub mod extrair;
+pub mod ferramenta;
+pub mod rastrear;
+
+pub use extrair::{analisar, Documento, EsquemaSeletores};
+pub use ferramenta::Rastrear;
+pub use rastrear::{
+    Estado, Extracao, ExtratorLlm, Modo, Pedido, Rastreador, Renderizador, ResultadoPagina,
+    Situacao,
+};
