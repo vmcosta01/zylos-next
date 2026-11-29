@@ -49,9 +49,7 @@ fn url(base: &str, caminho: &str) -> String {
 }
 
 fn cliente() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
-        .build()?)
+    crate::http::cliente(std::time::Duration::from_secs(60))
 }
 
 async fn ler(r: reqwest::Response) -> Result<Value> {
