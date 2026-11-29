@@ -894,7 +894,7 @@ impl Indice {
                 .map_err(erro)?;
             let mut v: Vec<(i64, f32)> = st
                 .query_map(
-                    params![para_bytes(&q_vet), CANDIDATOS as i64, colecao],
+                    params![para_bytes(q_vet), CANDIDATOS as i64, colecao],
                     |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)),
                 )
                 .map_err(erro)?

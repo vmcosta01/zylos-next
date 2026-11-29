@@ -448,7 +448,8 @@ impl Local {
         pode_baixar: bool,
         url_base: Option<String>,
     ) -> Arc<Local> {
-        static TODOS: OnceLock<Mutex<Vec<(PathBuf, Arc<Local>)>>> = OnceLock::new();
+        type Todos = Mutex<Vec<(PathBuf, Arc<Local>)>>;
+        static TODOS: OnceLock<Todos> = OnceLock::new();
         let mut v = TODOS
             .get_or_init(Default::default)
             .lock()
