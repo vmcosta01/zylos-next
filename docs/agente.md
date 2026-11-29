@@ -206,3 +206,21 @@ curl -N localhost:3000/api/v1/agui/calc/run -H 'content-type: application/json' 
 ```
 
 Por enquanto o texto do modelo chega inteiro em um `TEXT_MESSAGE_CONTENT` por volta (o streaming pedaço a pedaço do provedor vem depois).
+
+## Execução durável
+
+O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.
+
+Quando o gateway reinicia:
+
+- as que esperavam aprovação ou resposta voltam esperando, e `/decidir` ou `/responder` continuam valendo;
+- as que estavam rodando seguem do último checkpoint. Chamadas de leitura que ficaram sem resultado rodam de novo; chamadas com efeito (escrever, enviar, apagar) **não** são repetidas sozinhas: a execução para em `aguardando_aprovacao` com o aviso de que talvez já tenham rodado, e uma pessoa decide;
+- o fluxo `/eventos` manda de novo tudo o que já tinha acontecido.
+
+`POST /api/v1/execucoes/:id/bifurcar` com `{"passo": N, "mensagem": "..."}` cria uma execução nova a partir do checkpoint do passo `N` (a `mensagem`, opcional, entra como nova fala do usuário). A nova guarda `origem: {execucao_id, passo}`. Serve para testar outro caminho sem refazer o começo.
+
+### Caixa de aprovações e linha do tempo
+
+Cada pausa por aprovação também vira um pedido em `/api/v1/approvals`, então aparece na Inbox e no painel de Aprovações HITL do cockpit, com a categoria tirada do efeito da ferramenta (`send_message`, `delete_resource`...). Decidir ali destrava a execução; decidir pela execução fecha o pedido na caixa. "Sempre permitir" cria a regra de sempre: da próxima vez, o mesmo bot com a mesma ferramenta segue sem parar. Depois de reiniciar, a execução se liga de novo ao pedido que já estava aberto.
+
+A aba **Execuções** do cockpit lista as execuções, mostra os passos de cada uma (pensamento, ferramenta, aprovação, compactação, com custo) e tem "Bifurcar daqui" em cada passo, com uma mensagem nova opcional.

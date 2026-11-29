@@ -14,6 +14,7 @@ use crate::components::{
     CollapsibleSidebar, CommandPalette, ExtraHost, GatewayStatus, HitlApprovalPanel, InboxPanel,
     SpaceScopedHost, ToastContainer, TranslucentHeader,
 };
+use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::i18n::{provide_i18n, use_i18n, Locale};
 use crate::streaming::{provide_stream, LiveEventFeed, StreamConfig};
 
@@ -309,6 +310,12 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Activity => view! {
             <div class="tab-panel tab-panel-activity">
                 <ActivityPanel />
+            </div>
+        }
+        .into_any(),
+        Tab::Execucoes => view! {
+            <div class="tab-panel tab-panel-execucoes">
+                <PainelExecucoes />
             </div>
         }
         .into_any(),

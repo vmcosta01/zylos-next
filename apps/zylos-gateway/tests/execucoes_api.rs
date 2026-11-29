@@ -10,8 +10,9 @@ use axum::http::{header, Method, Request, StatusCode};
 use axum::{routing::post, Json, Router};
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use zylos_agente::duravel::Banco;
 use zylos_ferramentas::Registro;
-use zylos_gateway::execucoes_api::{create_execucoes_router, ExecucoesState};
+use zylos_gateway::execucoes_api::{create_execucoes_router, restaurar, ExecucoesState};
 use zylos_gateway::precos::Precos;
 use zylos_pensar::Config;
 
@@ -59,6 +60,15 @@ async fn subir_falso() -> String {
 }
 
 async fn roteador() -> (tempfile::TempDir, Router) {
+    let d = pasta().await;
+    let st = estado(d.path());
+    (
+        d,
+        Router::new().nest("/api/v1", create_execucoes_router(st)),
+    )
+}
+
+async fn pasta() -> tempfile::TempDir {
     let end = subir_falso().await;
     let d = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -91,22 +101,21 @@ async fn roteador() -> (tempfile::TempDir, Router) {
         std::fs::write(b.join("bot.toml"), toml).unwrap();
         std::fs::write(b.join("ALMA.md"), "SEGREDO-DA-ALMA").unwrap();
     }
+    d
+}
+
+fn estado(d: &std::path::Path) -> ExecucoesState {
     let cfg = Config {
-        pasta_bots: d.path().join("bots"),
-        arquivo_chaves: d.path().join(".env"),
-        provedores_extra: Some(d.path().join("provedores.toml")),
+        pasta_bots: d.join("bots"),
+        arquivo_chaves: d.join(".env"),
+        provedores_extra: Some(d.join("provedores.toml")),
         tempo_limite: Duration::from_secs(60),
     };
     let precos = Precos::de_json(
         r#"{"modelos": {"m": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0}}}"#,
     )
     .unwrap();
-    let st = ExecucoesState::novo(cfg, precos, Registro::com_nativas())
-        .com_espacos(d.path().join("espacos"));
-    (
-        d,
-        Router::new().nest("/api/v1", create_execucoes_router(st)),
-    )
+    ExecucoesState::novo(cfg, precos, Registro::com_nativas()).com_espacos(d.join("espacos"))
 }
 
 async fn pedir(
@@ -440,4 +449,188 @@ async fn eventos_param_aprovacao_e_cancelamento() {
     );
     assert_eq!(ev.last().unwrap().1["type"], "RUN_ERROR");
     assert_eq!(ev.last().unwrap().1["code"], "cancelada");
+}
+
+fn com_banco(d: &std::path::Path) -> ExecucoesState {
+    let b = Banco::abrir(&d.join("execucoes.db")).unwrap();
+    estado(d).com_banco(Arc::new(b))
+}
+
+#[tokio::test]
+async fn execucao_sobrevive_a_reiniciar_o_gateway() {
+    let d = pasta().await;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(com_banco(d.path())));
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let terminada = executar(&app, "calc", "conta").await;
+    esperar(&app, &terminada, |e| e == "concluida").await;
+    drop(app);
+
+    // "Reinicia": estado novo, mesmo arquivo de banco.
+    let st = com_banco(d.path());
+    assert!(restaurar(&st).await >= 2);
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let v = esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    assert_eq!(v["pendentes"][0]["nome"], "matematica.calcular");
+    let v = esperar(&app, &terminada, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+
+    // Os eventos de antes continuam lá para quem reconectar.
+    let req = Request::builder()
+        .uri(format!("/api/v1/execucoes/{id}/eventos"))
+        .body(Body::empty())
+        .unwrap();
+    let antes: Vec<(usize, Value)> = tokio::time::timeout(Duration::from_secs(5), async {
+        let r = app.clone().oneshot(req).await.unwrap();
+        let mut corpo = r.into_body().into_data_stream();
+        use futures_util::StreamExt;
+        let mut txt = String::new();
+        while let Some(Ok(b)) = corpo.next().await {
+            txt.push_str(&String::from_utf8_lossy(&b));
+            if txt.contains("aprovacao_pendente") {
+                break;
+            }
+        }
+        txt.lines()
+            .filter_map(|l| l.strip_prefix("data: "))
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .enumerate()
+            .collect()
+    })
+    .await
+    .unwrap();
+    assert_eq!(antes[0].1["type"], "RUN_STARTED");
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true, "quem": "victor"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let v = esperar(&app, &id, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+}
+
+#[tokio::test]
+async fn bifurcar_de_um_passo() {
+    let d = pasta().await;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(com_banco(d.path())));
+    let id = executar(&app, "calc", "conta").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/bifurcar"),
+        Some(json!({"passo": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let novo = v["execucao_id"].as_str().unwrap().to_string();
+    assert_ne!(novo, id);
+    let v = esperar(&app, &novo, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+    assert_eq!(v["origem"]["execucao_id"], id.as_str());
+
+    // Passo que não existe.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/execucoes/nao-existe/bifurcar",
+        Some(json!({"passo": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+async fn com_caixa() -> (tempfile::TempDir, Router) {
+    use zylos_gateway::approvals_api::{create_approvals_router, ApprovalsState};
+    use zylos_gateway::caixa_aprovacoes::Ponte;
+    let d = pasta().await;
+    let store = zylos_approval::ApprovalStore::connect("sqlite::memory:")
+        .await
+        .unwrap();
+    store.run_migrations().await.unwrap();
+    let store = Arc::new(store);
+    let ponte = Ponte::nova(store.clone());
+    let st = estado(d.path()).com_caixa(ponte.clone());
+    let app = Router::new().nest(
+        "/api/v1",
+        create_execucoes_router(st).merge(create_approvals_router(
+            ApprovalsState::new(store).with_ponte(ponte),
+        )),
+    );
+    (d, app)
+}
+
+async fn pendentes_na_caixa(app: &Router) -> Vec<Value> {
+    let (_, v) = pedir(app, Method::GET, "/api/v1/approvals", None).await;
+    v["approvals"].as_array().cloned().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn pausa_aparece_na_caixa_e_decidir_la_destrava() {
+    let (_d, app) = com_caixa().await;
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let mut lista = Vec::new();
+    for _ in 0..100 {
+        lista = pendentes_na_caixa(&app).await;
+        if !lista.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(lista.len(), 1, "{lista:?}");
+    assert_eq!(lista[0]["tool_name"], "matematica.calcular");
+    assert_eq!(lista[0]["bot_id"], "cuidadoso");
+
+    // "Sempre permitir" na caixa: esta execução segue...
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/approvals/resolve",
+        Some(json!({"approval_id": lista[0]["id"], "decision": "allow_always"})),
+    )
+    .await;
+    assert!(s.is_success(), "{s} {v}");
+    let v = esperar(&app, &id, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+
+    // ...e a próxima do mesmo bot e ferramenta nem para.
+    let id2 = executar(&app, "cuidadoso", "conta de novo").await;
+    let v = esperar(&app, &id2, |e| e == "concluida").await;
+    assert_eq!(v["resposta"], "Dá 403.");
+    assert!(pendentes_na_caixa(&app).await.is_empty());
+}
+
+#[tokio::test]
+async fn decidir_pela_execucao_limpa_a_caixa() {
+    let (_d, app) = com_caixa().await;
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    for _ in 0..100 {
+        if !pendentes_na_caixa(&app).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": false, "motivo": "não"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    esperar(&app, &id, |e| e != "aguardando_aprovacao" && e != "rodando").await;
+    for _ in 0..100 {
+        if pendentes_na_caixa(&app).await.is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("o pedido continuou aberto na caixa");
 }

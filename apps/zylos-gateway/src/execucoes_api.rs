@@ -24,6 +24,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 use zylos_agente::agui::Tradutor;
+use zylos_agente::duravel::{Banco, Gravador};
 use zylos_agente::{
     Agente, CerebroProvedor, Decisao, EstadoExecucao, EventoAgente, Execucao, Limites,
     LimitesPedidos, Observador, PedidoExecucao, Precificador,
@@ -40,40 +41,68 @@ pub const MAX_GUARDADAS: usize = 500;
 pub const MAX_EVENTOS: usize = 10_000;
 
 pub(crate) struct Entrada {
+    id: String,
     pub(crate) execucao: Mutex<Execucao>,
     cancelar: CancellationToken,
-    agente: Arc<Agente>,
+    /// `None` em execução restaurada cujo bot não carrega mais (só leitura).
+    agente: Option<Arc<Agente>>,
+    banco: Option<Arc<Banco>>,
     /// Eventos AG-UI já emitidos; o `id:` do SSE é a posição + 1.
     pub(crate) eventos: Mutex<Vec<Value>>,
     tradutor: Mutex<Tradutor>,
     /// Avisa quem está no SSE que chegou evento.
     pub(crate) aviso: tokio::sync::watch::Sender<usize>,
+    /// Só uma tarefa mexe no agente desta execução por vez (a que rodava termina antes
+    /// de a decisão retomar).
+    vez: tokio::sync::Mutex<()>,
 }
 
 impl Entrada {
-    fn nova(execucao: Execucao, agente: Arc<Agente>) -> Self {
+    fn nova(
+        execucao: Execucao,
+        agente: Option<Arc<Agente>>,
+        banco: Option<Arc<Banco>>,
+        eventos: Vec<Value>,
+    ) -> Self {
+        let n = eventos.len();
         Entrada {
+            id: execucao.id.clone(),
             execucao: Mutex::new(execucao),
             cancelar: CancellationToken::new(),
             agente,
-            eventos: Mutex::new(Vec::new()),
-            tradutor: Mutex::new(Tradutor::default()),
-            aviso: tokio::sync::watch::channel(0).0,
+            banco,
+            tradutor: Mutex::new(Tradutor::retomado(&eventos)),
+            eventos: Mutex::new(eventos),
+            aviso: tokio::sync::watch::channel(n).0,
+            vez: tokio::sync::Mutex::new(()),
         }
     }
 
     pub(crate) fn registrar(&self, novos: Vec<Value>) {
-        let n = match self.eventos.lock() {
+        let (desde, aceitos, n) = match self.eventos.lock() {
             Ok(mut v) => {
+                let desde = v.len();
+                let mut aceitos = Vec::new();
                 for ev in novos {
                     if v.len() < MAX_EVENTOS || zylos_agente::agui::e_fim(&ev) {
+                        aceitos.push(ev.clone());
                         v.push(ev);
                     }
                 }
-                v.len()
+                (desde, aceitos, v.len())
             }
             Err(_) => return,
         };
+        if let (Some(b), false) = (self.banco.clone(), aceitos.is_empty()) {
+            let id = self.id.clone();
+            if let Ok(h) = tokio::runtime::Handle::try_current() {
+                h.spawn_blocking(move || {
+                    if let Err(e) = b.salvar_eventos(&id, desde, &aceitos) {
+                        tracing::warn!(erro = %e, "não gravou os eventos");
+                    }
+                });
+            }
+        }
         self.aviso.send_replace(n);
     }
 }
@@ -90,6 +119,10 @@ pub struct ExecucoesState {
     /// Raiz dos espaços de trabalho (`ZYLOS_ESPACOS_DIR`, senão `~/.zylos/espacos`).
     pub espacos: std::path::PathBuf,
     pub(crate) execucoes: Arc<DashMap<String, Arc<Entrada>>>,
+    /// Onde as execuções sobrevivem a reinício (F4). `None` = só em memória.
+    pub banco: Option<Arc<Banco>>,
+    /// Caixa de aprovações do cockpit; `None` = só `/execucoes/:id/decidir`.
+    pub caixa: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
 }
 
 impl ExecucoesState {
@@ -111,7 +144,38 @@ impl ExecucoesState {
                     zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("espacos")
                 }),
             execucoes: Arc::new(DashMap::new()),
+            banco: None,
+            caixa: None,
         }
+    }
+
+    /// Manda as pausas para a caixa de aprovações e escuta as decisões tomadas lá.
+    /// Precisa de um runtime do tokio ativo.
+    pub fn com_caixa(mut self, p: Arc<crate::caixa_aprovacoes::Ponte>) -> Self {
+        self.caixa = Some(p.clone());
+        if let (Some(mut rx), Ok(h)) = (p.receber(), tokio::runtime::Handle::try_current()) {
+            let st = self.clone();
+            h.spawn(async move {
+                while let Some(d) = rx.recv().await {
+                    let decisao = Decisao {
+                        aprovar: d.aprovar,
+                        motivo: d.motivo,
+                        quem: Some("caixa de aprovações".into()),
+                        resposta: None,
+                    };
+                    if decidir(&st, &d.execucao_id, decisao).await.is_err() {
+                        tracing::warn!(execucao = %d.execucao_id, "decisão da caixa não serviu");
+                    }
+                }
+            });
+        }
+        self
+    }
+
+    /// Grava as execuções neste banco (e permite restaurar com [`restaurar`]).
+    pub fn com_banco(mut self, b: Arc<Banco>) -> Self {
+        self.banco = Some(b);
+        self
     }
 
     /// Usa este `mcp.toml` em vez do do ambiente.
@@ -181,6 +245,57 @@ impl Observador for Espelho {
     }
 }
 
+/// Abre o pedido na caixa de aprovações quando a execução pausa.
+struct ParaCaixa(ExecucoesState);
+
+#[async_trait]
+impl Observador for ParaCaixa {
+    async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
+        let EventoAgente::AguardandoAprovacao { chamadas } = ev else {
+            return;
+        };
+        let Some(p) = self.0.caixa.clone() else {
+            return;
+        };
+        abrir_na_caixa(&self.0, &p, e, chamadas).await;
+    }
+}
+
+async fn abrir_na_caixa(
+    st: &ExecucoesState,
+    p: &crate::caixa_aprovacoes::Ponte,
+    e: &Execucao,
+    chamadas: &[zylos_pensar::conversa::ChamadaFerramenta],
+) {
+    let efeitos: std::collections::HashMap<String, zylos_ferramentas::Efeito> = st
+        .ferramentas
+        .read()
+        .map(|r| {
+            chamadas
+                .iter()
+                .filter_map(|c| r.perfil(&c.nome).map(|pf| (c.nome.clone(), pf.efeito)))
+                .collect()
+        })
+        .unwrap_or_default();
+    match p.abrir(e, chamadas, |n| efeitos.get(n).copied()).await {
+        Ok(crate::caixa_aprovacoes::Aberto::AprovadoPorRegra(_)) => {
+            let st = st.clone();
+            let id = e.id.clone();
+            tokio::spawn(async move {
+                let decisao = Decisao {
+                    aprovar: true,
+                    motivo: Some("regra \"sempre permitir\" da caixa".into()),
+                    quem: Some("regra da caixa".into()),
+                    resposta: None,
+                };
+                let _ = decidir(&st, &id, decisao).await;
+            });
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!(erro = %err, execucao = %e.id, "não abriu o pedido na caixa"),
+    }
+}
+
 pub fn create_execucoes_router(st: ExecucoesState) -> Router {
     Router::new()
         .merge(crate::ferramentas_api::rotas())
@@ -192,6 +307,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/cancelar", post(post_cancelar))
         .route("/execucoes/:id/decidir", post(post_decidir))
         .route("/execucoes/:id/responder", post(post_responder))
+        .route("/execucoes/:id/bifurcar", post(post_bifurcar))
         .with_state(st)
 }
 
@@ -234,6 +350,94 @@ pub(crate) struct Inicio {
     pub(crate) id: Option<String>,
 }
 
+/// O bot carregado e o agente pronto para uma execução.
+struct Montado {
+    agente: Arc<Agente>,
+    vaga: Arc<Mutex<Option<Arc<Entrada>>>>,
+    pronto: zylos_pensar::BotPronto,
+}
+
+/// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
+async fn montar(st: &ExecucoesState, nome: &str) -> Result<Montado, Box<Response>> {
+    let instancia = format!("/api/v1/bots/{nome}/executar");
+    let cfg = st.cfg.clone();
+    let n = nome.to_string();
+    let pronto = match tokio::task::spawn_blocking(move || {
+        zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &n)
+    })
+    .await
+    {
+        Ok(Ok(p)) => p,
+        Ok(Err(e)) => return Err(Box::new(crate::bots_api::problema(&e, instancia))),
+        Err(_) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "erro-interno",
+                "Erro interno",
+                "falha ao carregar o bot".into(),
+            )))
+        }
+    };
+    let ferramentas = match st.ferramentas.read() {
+        Ok(r) => r.para_bot(&pronto.bot.agente.ferramentas),
+        Err(_) => Registro::novo(),
+    };
+    let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
+    let mut agente = Agente::novo(
+        CerebroProvedor::novo(st.cliente.clone(), &pronto).em_arc(),
+        ferramentas,
+    )
+    .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
+    .com_espacos(st.espacos.clone())
+    .com_observador(Arc::new(Espelho(vaga.clone())));
+    if let Some(b) = &st.banco {
+        agente = agente.com_observador(Arc::new(Gravador(b.clone())));
+    }
+    if st.caixa.is_some() {
+        agente = agente.com_observador(Arc::new(ParaCaixa(st.clone())));
+    }
+    Ok(Montado {
+        agente: Arc::new(agente),
+        vaga,
+        pronto,
+    })
+}
+
+/// Põe a execução no mapa com o agente e roda `tarefa` em segundo plano.
+fn lancar<F, Fut>(
+    st: &ExecucoesState,
+    m: Montado,
+    execucao: Execucao,
+    eventos: Vec<Value>,
+    tarefa: F,
+) -> Arc<Entrada>
+where
+    F: FnOnce(Arc<Agente>, Execucao, CancellationToken) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Execucao> + Send + 'static,
+{
+    let entrada = Arc::new(Entrada::nova(
+        execucao.clone(),
+        Some(m.agente.clone()),
+        st.banco.clone(),
+        eventos,
+    ));
+    if let Ok(mut v) = m.vaga.lock() {
+        *v = Some(entrada.clone());
+    }
+    st.guardar(entrada.id.clone(), entrada.clone());
+    let cancelar = entrada.cancelar.clone();
+    let e2 = entrada.clone();
+    let agente = m.agente;
+    tokio::spawn(async move {
+        let _vez = e2.vez.lock().await;
+        let fim = tarefa(agente, execucao, cancelar).await;
+        if let Ok(mut g) = e2.execucao.lock() {
+            *g = fim;
+        }
+    });
+    entrada
+}
+
 /// Carrega o bot, monta o agente e começa a execução em segundo plano.
 pub(crate) async fn iniciar(
     st: &ExecucoesState,
@@ -253,43 +457,8 @@ pub(crate) async fn iniciar(
             instancia,
         )));
     }
-    let cfg = st.cfg.clone();
-    let n = nome.to_string();
-    let pronto = match tokio::task::spawn_blocking(move || {
-        zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &n)
-    })
-    .await
-    {
-        Ok(Ok(p)) => p,
-        Ok(Err(e)) => return Err(Box::new(crate::bots_api::problema(&e, instancia))),
-        Err(_) => {
-            return Err(Box::new(problema_simples(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "erro-interno",
-                "Erro interno",
-                "falha ao carregar o bot".into(),
-            )))
-        }
-    };
-
-    let ferramentas = match st.ferramentas.read() {
-        Ok(r) => r.para_bot(&pronto.bot.agente.ferramentas),
-        Err(_) => Registro::novo(),
-    };
-    let limites = Limites::default()
-        .com_bot(&pronto.bot.agente.limites)
-        .apertar(&pedido.limites);
-    let mut execucao = Execucao::nova(PedidoExecucao {
-        bot: nome.to_string(),
-        sistema: pronto.bot.alma.clone(),
-        tarefa: pedido.tarefa,
-        historico: pedido.historico,
-        limites,
-        aprovacao: pronto.bot.agente.aprovacao.clone(),
-        conversa_id: pedido.conversa_id,
-    });
-    if let Some(id) = pedido.id {
-        if st.execucoes.contains_key(&id) {
+    if let Some(id) = &pedido.id {
+        if st.execucoes.contains_key(id) {
             return Err(Box::new(problema_simples(
                 StatusCode::CONFLICT,
                 "execucao-repetida",
@@ -297,35 +466,211 @@ pub(crate) async fn iniciar(
                 format!("a execução {id} já existe"),
             )));
         }
+    }
+    let m = montar(st, nome).await?;
+    let limites = Limites::default()
+        .com_bot(&m.pronto.bot.agente.limites)
+        .apertar(&pedido.limites);
+    let mut execucao = Execucao::nova(PedidoExecucao {
+        bot: nome.to_string(),
+        sistema: m.pronto.bot.alma.clone(),
+        tarefa: pedido.tarefa,
+        historico: pedido.historico,
+        limites,
+        aprovacao: m.pronto.bot.agente.aprovacao.clone(),
+        conversa_id: pedido.conversa_id,
+    });
+    if let Some(id) = pedido.id {
         execucao.id = id;
     }
     let id = execucao.id.clone();
-
-    let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let agente = Arc::new(
-        Agente::novo(
-            CerebroProvedor::novo(st.cliente.clone(), &pronto).em_arc(),
-            ferramentas,
-        )
-        .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
-        .com_espacos(st.espacos.clone())
-        .com_observador(Arc::new(Espelho(vaga.clone()))),
+    let entrada = lancar(
+        st,
+        m,
+        execucao,
+        Vec::new(),
+        |agente, mut e, cancelar| async move {
+            agente.executar_existente(&mut e, cancelar).await;
+            e
+        },
     );
-    let entrada = Arc::new(Entrada::nova(execucao.clone(), agente.clone()));
-    if let Ok(mut v) = vaga.lock() {
-        *v = Some(entrada.clone());
-    }
-    st.guardar(id.clone(), entrada.clone());
-
-    let cancelar = entrada.cancelar.clone();
-    let e2 = entrada.clone();
-    tokio::spawn(async move {
-        agente.executar_existente(&mut execucao, cancelar).await;
-        if let Ok(mut g) = e2.execucao.lock() {
-            *g = execucao;
-        }
-    });
     Ok((id, entrada))
+}
+
+/// Traz de volta as execuções gravadas: as terminadas e as que esperam uma pessoa ficam
+/// consultáveis; as que estavam rodando continuam (sem repetir efeito, ver
+/// `zylos_agente::duravel`). Devolve quantas voltaram a rodar.
+/// Abre o banco de execuções: `ZYLOS_EXECUCOES_DB` (vazio ou `desligado`
+/// desliga), senão `~/.zylos/execucoes.db`. Apaga o que terminou há mais
+/// de 30 dias.
+pub fn banco_do_ambiente() -> Option<Arc<Banco>> {
+    let caminho = match std::env::var("ZYLOS_EXECUCOES_DB") {
+        Ok(v) if v.trim().is_empty() || v.trim() == "desligado" => return None,
+        Ok(v) => std::path::PathBuf::from(v),
+        Err(_) => zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("execucoes.db"),
+    };
+    match Banco::abrir(&caminho) {
+        Ok(b) => {
+            if let Err(e) = b.limpar(30) {
+                tracing::warn!(erro = %e, "não deu para limpar execuções antigas");
+            }
+            Some(Arc::new(b))
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, caminho = %caminho.display(), "banco de execuções indisponível");
+            None
+        }
+    }
+}
+
+/// Põe de volta na memória as execuções gravadas no banco e devolve quantas
+/// voltaram. As que estavam rodando seguem sozinhas; as que esperavam uma pessoa
+/// continuam esperando.
+pub async fn restaurar(st: &ExecucoesState) -> usize {
+    let Some(b) = st.banco.clone() else {
+        return 0;
+    };
+    let gravadas = match tokio::task::spawn_blocking(move || b.carregar(MAX_GUARDADAS)).await {
+        Ok(Ok(g)) => g,
+        Ok(Err(e)) => {
+            tracing::warn!(erro = %e, "não leu as execuções gravadas");
+            return 0;
+        }
+        Err(_) => return 0,
+    };
+    let mut retomadas = 0;
+    for g in gravadas {
+        let mut e = g.execucao;
+        if st.execucoes.contains_key(&e.id) {
+            continue;
+        }
+        retomadas += 1;
+        let interrompida = matches!(e.estado, EstadoExecucao::Rodando | EstadoExecucao::Pendente);
+        if e.estado.terminou() {
+            let entrada = Arc::new(Entrada::nova(e, None, st.banco.clone(), g.eventos));
+            st.guardar(entrada.id.clone(), entrada);
+            continue;
+        }
+        match montar(st, &e.bot.clone()).await {
+            Ok(m) if interrompida => {
+                lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
+                    agente.recuperar(&mut e, cancelar).await;
+                    e
+                });
+            }
+            Ok(m) => {
+                // Esperando aprovação ou resposta: fica parada até alguém decidir.
+                if let (Some(p), EstadoExecucao::AguardandoAprovacao) = (st.caixa.clone(), e.estado)
+                {
+                    if !p.religar(&e.id).await {
+                        let chamadas = e.pendentes.clone();
+                        abrir_na_caixa(st, &p, &e, &chamadas).await;
+                    }
+                }
+                let entrada = Arc::new(Entrada::nova(
+                    e,
+                    Some(m.agente.clone()),
+                    st.banco.clone(),
+                    g.eventos,
+                ));
+                if let Ok(mut v) = m.vaga.lock() {
+                    *v = Some(entrada.clone());
+                }
+                st.guardar(entrada.id.clone(), entrada);
+            }
+            Err(_) => {
+                e.estado = EstadoExecucao::Falhou;
+                e.erro = Some(format!(
+                    "o bot {} não carregou quando o zylos reiniciou",
+                    e.bot
+                ));
+                if let Some(b) = &st.banco {
+                    let _ = b.salvar(&e);
+                }
+                let entrada = Arc::new(Entrada::nova(e, None, st.banco.clone(), g.eventos));
+                st.guardar(entrada.id.clone(), entrada);
+            }
+        }
+    }
+    retomadas
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PedidoBifurcar {
+    /// Quantos passos da original copiar.
+    passo: u32,
+    /// Mensagem nova da pessoa a partir dali.
+    #[serde(default)]
+    mensagem: Option<String>,
+}
+
+/// Cria uma execução nova a partir de um checkpoint de outra ("viagem no tempo").
+async fn post_bifurcar(
+    State(st): State<ExecucoesState>,
+    Path(id): Path<String>,
+    Json(p): Json<PedidoBifurcar>,
+) -> Response {
+    let Some(b) = st.banco.clone() else {
+        return problema_simples(
+            StatusCode::CONFLICT,
+            "sem-banco",
+            "Bifurcar precisa do banco de execuções",
+            "o gateway está sem banco de execuções".into(),
+        );
+    };
+    let i = id.clone();
+    let base = match tokio::task::spawn_blocking(move || b.checkpoint(&i, p.passo)).await {
+        Ok(Ok(Some(e))) => e,
+        Ok(Ok(None)) => return nao_encontrada(&id),
+        _ => {
+            return problema_simples(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "erro-interno",
+                "Erro interno",
+                "não leu o checkpoint".into(),
+            )
+        }
+    };
+    let m = match montar(&st, &base.bot).await {
+        Ok(m) => m,
+        Err(r) => return *r,
+    };
+    let mut e = base;
+    let passos = e.passos.len() as u32;
+    e.origem = Some(zylos_agente::Origem {
+        execucao_id: id,
+        passo: passos,
+    });
+    e.id = uuid::Uuid::new_v4().to_string();
+    e.estado = EstadoExecucao::Pendente;
+    e.motivo_fim = None;
+    e.resposta = None;
+    e.erro = None;
+    e.pendentes.clear();
+    e.criada_em = chrono::Utc::now();
+    e.atualizada_em = e.criada_em;
+    if let Some(msg) = p.mensagem.filter(|m| !m.trim().is_empty()) {
+        e.mensagens
+            .push(zylos_pensar::conversa::Mensagem::usuario(msg.clone()));
+        e.tarefa = msg;
+    }
+    let novo = e.id.clone();
+    lancar(
+        &st,
+        m,
+        e,
+        Vec::new(),
+        |agente, mut e, cancelar| async move {
+            agente.recuperar(&mut e, cancelar).await;
+            e
+        },
+    );
+    (
+        StatusCode::ACCEPTED,
+        Json(json!({"execucao_id": novo, "origem": {"passo": passos}})),
+    )
+        .into_response()
 }
 
 async fn post_executar(
@@ -385,7 +730,7 @@ fn nao_encontrada(id: &str) -> Response {
         StatusCode::NOT_FOUND,
         "execucao-inexistente",
         "Execução não existe",
-        format!("nenhuma execução com id {id} (as execuções ficam em memória até a fase F4)"),
+        format!("nenhuma execução com id {id}"),
     )
 }
 
@@ -461,6 +806,16 @@ async fn post_cancelar(State(st): State<ExecucoesState>, Path(id): Path<String>)
                     .map(|mut t| t.traduzir(&fim, &e))
                     .unwrap_or_default();
                 entrada.registrar(novos);
+                if let Some(b) = st.banco.clone() {
+                    tokio::task::spawn_blocking(move || b.salvar(&e));
+                }
+            }
+            if let Some(p) = st.caixa.clone() {
+                let i = id.clone();
+                tokio::spawn(async move {
+                    p.decidido_na_execucao(&i, false, Some("execução cancelada".into()))
+                        .await
+                });
             }
             Json(json!({"estado": EstadoExecucao::Cancelada})).into_response()
         }
@@ -503,33 +858,61 @@ async fn post_decidir(
     Path(id): Path<String>,
     Json(decisao): Json<Decisao>,
 ) -> Response {
-    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
-        return nao_encontrada(&id);
+    let aprovado = decisao.aprovar;
+    match decidir(&st, &id, decisao).await {
+        Ok(()) => (
+            StatusCode::ACCEPTED,
+            Json(json!({"aprovado": aprovado, "estado": EstadoExecucao::Rodando})),
+        )
+            .into_response(),
+        Err(r) => *r,
+    }
+}
+
+/// Aplica a decisão humana e retoma a execução em segundo plano.
+pub(crate) async fn decidir(
+    st: &ExecucoesState,
+    id: &str,
+    decisao: Decisao,
+) -> Result<(), Box<Response>> {
+    let Some(entrada) = st.execucoes.get(id).map(|e| e.value().clone()) else {
+        return Err(Box::new(nao_encontrada(id)));
     };
     let copia = match entrada.execucao.lock() {
-        Ok(e) if e.estado.aguardando() => {
+        Ok(mut e) if e.estado.aguardando() => {
             let c = e.clone();
-            drop(e);
+            // Marca como rodando já, para uma segunda decisão não passar.
+            e.estado = EstadoExecucao::Rodando;
             c
         }
         Ok(e) => {
-            return problema_simples(
+            return Err(Box::new(problema_simples(
                 StatusCode::CONFLICT,
                 "sem-aprovacao-pendente",
                 "Nada aguardando aprovação ou resposta",
                 format!("a execução está em {:?}", e.estado),
-            )
+            )))
         }
-        Err(_) => return nao_encontrada(&id),
+        Err(_) => return Err(Box::new(nao_encontrada(id))),
     };
-    // Marca como rodando já, para uma segunda decisão não passar.
-    if let Ok(mut e) = entrada.execucao.lock() {
-        e.estado = EstadoExecucao::Rodando;
+    if let Some(p) = st.caixa.clone() {
+        let (i, a, m) = (id.to_string(), decisao.aprovar, decisao.motivo.clone());
+        tokio::spawn(async move { p.decidido_na_execucao(&i, a, m).await });
     }
-    let aprovado = decisao.aprovar;
     tokio::spawn(async move {
-        let mut e = copia;
-        let agente = entrada.agente.clone();
+        let Some(agente) = entrada.agente.clone() else {
+            return;
+        };
+        // Espera a tarefa que pausou terminar de gravar o estado.
+        let _vez = entrada.vez.lock().await;
+        let mut e = match entrada.execucao.lock() {
+            Ok(mut g) if g.estado.aguardando() => {
+                let c = g.clone();
+                g.estado = EstadoExecucao::Rodando;
+                c
+            }
+            _ => copia,
+        };
         let _ = agente
             .retomar(&mut e, decisao, entrada.cancelar.clone())
             .await;
@@ -537,11 +920,7 @@ async fn post_decidir(
             *g = e;
         }
     });
-    (
-        StatusCode::ACCEPTED,
-        Json(json!({"aprovado": aprovado, "estado": EstadoExecucao::Rodando})),
-    )
-        .into_response()
+    Ok(())
 }
 
 #[cfg(test)]

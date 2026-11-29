@@ -20,9 +20,11 @@ tokio-util = "0.7"
 async-trait = "0.1"
 reqwest = { version = "0.12", features = ["json"] }
 tracing = { workspace = true }
+rusqlite = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
+tempfile = "3"
 
 [lints]
 workspace = true

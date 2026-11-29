@@ -52,6 +52,26 @@ pub fn estado_publico(e: &Execucao) -> Value {
 }
 
 impl Tradutor {
+    /// Reconstrói o tradutor a partir dos eventos já emitidos, para que uma
+    /// execução retomada continue a numeração de mensagens e passos.
+    pub fn retomado(eventos: &[Value]) -> Tradutor {
+        let mut t = Tradutor::default();
+        for ev in eventos {
+            match ev["type"].as_str() {
+                Some("TEXT_MESSAGE_START") => t.textos += 1,
+                Some("STEP_STARTED") => {
+                    t.passo = ev["stepName"]
+                        .as_str()
+                        .and_then(|s| s.strip_prefix("passo "))
+                        .and_then(|n| n.parse().ok());
+                }
+                Some("STEP_FINISHED") => t.passo = None,
+                _ => {}
+            }
+        }
+        t
+    }
+
     pub fn traduzir(&mut self, ev: &EventoAgente, e: &Execucao) -> Vec<Value> {
         let run = &e.id;
         let v = match ev {
