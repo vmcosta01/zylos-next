@@ -3,7 +3,7 @@
 //! No desktop, o Tauri injeta `window.__ZYLOS__ = { gateway, token, desktop: true, versao }`
 //! antes do cockpit carregar e expõe `window.__TAURI__.core.invoke` para os comandos do app
 //! (`apps/zylos-desktop/src-tauri/src/comandos.rs`). No navegador nada disso existe e tudo
-//! aqui cai para o comportamento normal: [`injetado`] devolve `None` e [`PartidaDesktop`]
+//! aqui cai para o comportamento normal: `injetado` devolve `None` e `PartidaDesktop`
 //! só mostra o cockpit.
 
 use leptos::prelude::*;
