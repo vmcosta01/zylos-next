@@ -14,6 +14,7 @@ pub mod embutidas;
 pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
 #[cfg(feature = "memoria")]
 pub mod documentos;
+pub mod interface;
 pub mod mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;
@@ -291,6 +292,9 @@ impl Registro {
         let mut r = Self::com_embutidas();
         for f in arquivos::todas() {
             r.registrar_arc(f).expect("nativas são válidas");
+        }
+        for f in interface::todas() {
+            r.registrar_arc(f).expect("interface é válida");
         }
         r
     }

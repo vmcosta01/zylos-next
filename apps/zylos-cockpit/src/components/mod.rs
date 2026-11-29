@@ -16,6 +16,7 @@ pub mod goals_panel;
 pub mod hitl_approval_panel;
 pub mod inbox_panel;
 pub mod inline_computer;
+pub mod interface_gerada;
 pub mod linha_do_tempo;
 pub mod rastreios_panel;
 pub mod spaces_rail;

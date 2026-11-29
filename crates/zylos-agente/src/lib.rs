@@ -601,10 +601,21 @@ impl Agente {
                             .collect()
                     })
                     .unwrap_or_default();
+                let campos = p.argumentos["campos"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoResposta;
                 return self
-                    .emitir(&EventoAgente::AguardandoResposta { pergunta, opcoes }, e)
+                    .emitir(
+                        &EventoAgente::AguardandoResposta {
+                            pergunta,
+                            opcoes,
+                            campos,
+                        },
+                        e,
+                    )
                     .await;
             }
 
@@ -747,8 +758,14 @@ impl Agente {
             e.gasto.chamadas_ferramenta += 1;
             let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
             let mut custo_filho = None;
+            let mut interface = None;
             let (mut partes, erro) = match r {
                 Ok(s) => {
+                    interface = s
+                        .dados
+                        .as_ref()
+                        .map(|d| d["interface"].clone())
+                        .filter(Value::is_object);
                     custo_filho = s
                         .dados
                         .as_ref()
@@ -815,7 +832,7 @@ impl Agente {
             });
             self.emitir(
                 &EventoAgente::ResultadoFerramenta {
-                    id_chamada: c.id,
+                    id_chamada: c.id.clone(),
                     nome: c.nome,
                     erro,
                     resumo,
@@ -823,6 +840,16 @@ impl Agente {
                 e,
             )
             .await;
+            if let Some(componente) = interface {
+                self.emitir(
+                    &EventoAgente::Interface {
+                        id_chamada: c.id,
+                        componente,
+                    },
+                    e,
+                )
+                .await;
+            }
         }
         e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
         if cancelada || cancelar.is_cancelled() {
