@@ -311,7 +311,7 @@ pub fn status_e_tipo(e: &ErroPensar) -> (StatusCode, &'static str, &'static str)
     }
 }
 
-fn problema(e: &ErroPensar, instancia: String) -> Response {
+pub(crate) fn problema(e: &ErroPensar, instancia: String) -> Response {
     let (status, tipo, titulo) = status_e_tipo(e);
     let corpo = serde_json::json!({
         "type": format!("https://zylos.dev/errors/{tipo}"),
@@ -328,7 +328,7 @@ fn problema(e: &ErroPensar, instancia: String) -> Response {
         .into_response()
 }
 
-fn ambiente(n: &str) -> Option<String> {
+pub(crate) fn ambiente(n: &str) -> Option<String> {
     std::env::var(n).ok()
 }
 

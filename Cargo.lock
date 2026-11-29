@@ -15087,6 +15087,7 @@ name = "zylos-gateway"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "axum 0.7.9",
  "base64 0.22.1",
  "chrono",
@@ -15117,6 +15118,7 @@ dependencies = [
  "yrs",
  "zylos-adapters",
  "zylos-agent-shield",
+ "zylos-agente",
  "zylos-analytics",
  "zylos-approval",
  "zylos-auth",
@@ -15124,6 +15126,7 @@ dependencies = [
  "zylos-channels",
  "zylos-computer-view",
  "zylos-evidence-ledger",
+ "zylos-ferramentas",
  "zylos-goals",
  "zylos-integrations",
  "zylos-live-comm",
