@@ -587,7 +587,8 @@ pub fn dono_repo(url: &str, qualquer_servidor: bool) -> Option<(String, String)>
         r
     } else if qualquer_servidor {
         let sem = u.split_once("://").map(|x| x.1).unwrap_or(u);
-        let partes: Vec<&str> = sem.split('/').collect();
+        // No Windows o caminho de um remoto local usa `\`.
+        let partes: Vec<&str> = sem.split(['/', '\\']).collect();
         if partes.len() < 3 {
             return None;
         }
@@ -969,6 +970,10 @@ mod tests {
         assert_eq!(d("https://github.com/ana"), None);
         assert_eq!(
             dono_repo("http://127.0.0.1:9/git/ana/app.git", true),
+            Some(("ana".into(), "app".into()))
+        );
+        assert_eq!(
+            dono_repo(r"C:\Temp\.tmpX\ana/app.git", true),
             Some(("ana".into(), "app".into()))
         );
     }
