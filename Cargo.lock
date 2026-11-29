@@ -15286,15 +15286,18 @@ name = "zylos-cli"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "axum 0.7.9",
  "chrono",
  "clap",
  "reqwest 0.12.28",
  "serde_json",
  "serde_yaml",
+ "tempfile",
  "tokio",
  "tokio-util",
  "toml 0.8.23",
  "tracing-subscriber",
+ "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-rastreador",
  "zylos-sandbox",
