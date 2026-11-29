@@ -87,9 +87,12 @@ jobs:
           ref: ${{ env.TAG }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
+      - name: Alvo WASM, trunk e tauri-cli (sem Node no build)
+        shell: bash
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install trunk --version 0.22.2 --locked
+          cargo install tauri-cli --version "^2" --locked
       - uses: actions/download-artifact@v4
         with:
           name: gateway-windows
@@ -97,13 +100,14 @@ jobs:
       - name: Nome de sidecar do Tauri
         shell: bash
         run: mv apps/zylos-desktop/src-tauri/binaries/zylos-gateway.exe apps/zylos-desktop/src-tauri/binaries/zylos-gateway-x86_64-pc-windows-msvc.exe
-      - name: Construir o instalador
-        working-directory: apps/zylos-desktop
+      - name: Construir o instalador (o cockpit é compilado pelo beforeBuildCommand)
+        working-directory: apps/zylos-desktop/src-tauri
         shell: bash
+        env:
+          CARGO_INCREMENTAL: 0
         run: |
-          npm ci
           versao="${TAG#v}"
-          npx tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\",\"msi\"]}}"
+          cargo tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\",\"msi\"]}}"
       - uses: actions/upload-artifact@v4
         with:
           name: instalador-windows

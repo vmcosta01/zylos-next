@@ -45,6 +45,9 @@ pub mod crdt_client;
 /// Resolução da URL base do gateway.
 pub mod gateway_config;
 
+/// Ponte com o app desktop (Tauri): `window.__ZYLOS__`, comandos nativos e tela de partida.
+pub mod nativo;
+
 /// HTTP autenticado ao gateway (GET/POST/DELETE JSON).
 pub mod gateway_http;
 

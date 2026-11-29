@@ -1,0 +1,300 @@
+//! Ponte entre o cockpit e o app desktop (F19).
+//!
+//! No desktop, o Tauri injeta `window.__ZYLOS__ = { gateway, token, desktop: true, versao }`
+//! antes do cockpit carregar e expõe `window.__TAURI__.core.invoke` para os comandos do app
+//! (`apps/zylos-desktop/src-tauri/src/comandos.rs`). No navegador nada disso existe e tudo
+//! aqui cai para o comportamento normal: [`injetado`] devolve `None` e [`PartidaDesktop`]
+//! só mostra o cockpit.
+
+use leptos::prelude::*;
+use serde::de::DeserializeOwned;
+use serde::Deserialize;
+
+/// O que o desktop injeta em `window.__ZYLOS__`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Injetado {
+    pub gateway: Option<String>,
+    pub token: Option<String>,
+    #[serde(default)]
+    pub desktop: bool,
+    pub versao: Option<String>,
+}
+
+/// `window.__ZYLOS__`, se o cockpit está dentro do desktop.
+#[cfg(target_arch = "wasm32")]
+pub fn injetado() -> Option<Injetado> {
+    let w = web_sys::window()?;
+    let v = js_sys::Reflect::get(&w, &"__ZYLOS__".into()).ok()?;
+    if v.is_undefined() || v.is_null() {
+        return None;
+    }
+    let txt = js_sys::JSON::stringify(&v).ok()?.as_string()?;
+    serde_json::from_str(&txt).ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn injetado() -> Option<Injetado> {
+    None
+}
+
+/// `true` quando o cockpit roda dentro do app desktop.
+pub fn no_desktop() -> bool {
+    injetado().is_some_and(|i| i.desktop)
+}
+
+/// Chama um comando do desktop (`#[tauri::command]`) e lê a resposta como JSON.
+#[cfg(target_arch = "wasm32")]
+pub async fn invocar<T: DeserializeOwned>(
+    comando: &str,
+    argumentos: serde_json::Value,
+) -> Result<T, String> {
+    use wasm_bindgen::JsCast;
+    let w = web_sys::window().ok_or("sem janela")?;
+    let core = js_sys::Reflect::get(&w, &"__TAURI__".into())
+        .and_then(|t| js_sys::Reflect::get(&t, &"core".into()))
+        .map_err(|_| "fora do desktop".to_string())?;
+    let invoke: js_sys::Function = js_sys::Reflect::get(&core, &"invoke".into())
+        .ok()
+        .and_then(|f| f.dyn_into().ok())
+        .ok_or("fora do desktop")?;
+    let args = js_sys::JSON::parse(&argumentos.to_string()).map_err(|_| "argumentos inválidos")?;
+    let promessa: js_sys::Promise = invoke
+        .call2(&core, &comando.into(), &args)
+        .map_err(texto_do_erro)?
+        .dyn_into()
+        .map_err(|_| "o desktop não devolveu uma promessa".to_string())?;
+    let r = wasm_bindgen_futures::JsFuture::from(promessa)
+        .await
+        .map_err(texto_do_erro)?;
+    let txt = if r.is_undefined() {
+        "null".to_string()
+    } else {
+        js_sys::JSON::stringify(&r)
+            .ok()
+            .and_then(|s| s.as_string())
+            .unwrap_or_else(|| "null".into())
+    };
+    serde_json::from_str(&txt).map_err(|e| format!("resposta do desktop ilegível: {e}"))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn texto_do_erro(e: wasm_bindgen::JsValue) -> String {
+    e.as_string()
+        .or_else(|| js_sys::JSON::stringify(&e).ok().and_then(|s| s.as_string()))
+        .unwrap_or_else(|| "erro do desktop".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn invocar<T: DeserializeOwned>(
+    _comando: &str,
+    _argumentos: serde_json::Value,
+) -> Result<T, String> {
+    Err("fora do desktop".into())
+}
+
+/// `estado_gateway` do desktop (campos de `gateway::Situacao` + log).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Partida {
+    pub fase: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub embutido: bool,
+    pub mensagem: Option<String>,
+    #[serde(default)]
+    pub quedas_seguidas: u32,
+    #[serde(default)]
+    pub log_final: Vec<String>,
+    #[serde(default)]
+    pub pasta_logs: String,
+}
+
+/// O que a tela mostra enquanto o desktop sobe o gateway.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tela {
+    Iniciando(Option<String>),
+    Cockpit,
+    Erro(Partida),
+}
+
+/// Decide a tela a partir do estado do gateway. Depois que o cockpit abriu uma vez, ele fica
+/// (uma queda depois disso aparece no próprio cockpit como "desconectado" e o desktop reinicia).
+pub fn tela(atual: &Tela, p: &Partida) -> Tela {
+    if *atual == Tela::Cockpit {
+        return Tela::Cockpit;
+    }
+    match p.fase.as_str() {
+        "pronto" => Tela::Cockpit,
+        "falhou" => Tela::Erro(p.clone()),
+        "reiniciando" => Tela::Iniciando(p.mensagem.clone()),
+        _ => Tela::Iniciando(None),
+    }
+}
+
+/// Atalhos do desktop que o cockpit trata: `Ctrl+Q` (ou `Cmd+Q`) sai de verdade.
+pub fn atalho_sair(ctrl_ou_cmd: bool, tecla: &str) -> bool {
+    ctrl_ou_cmd && tecla.eq_ignore_ascii_case("q")
+}
+
+fn tirar_splash() {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("app-splash"))
+    {
+        el.remove();
+    }
+}
+
+/// Envolve o cockpit: no navegador mostra direto; no desktop espera o gateway ficar pronto,
+/// mostrando "iniciando" ou a tela de erro de partida (F19.A7) com a causa, o fim do log e
+/// os botões "Tentar de novo" e "Abrir pasta de logs".
+#[component]
+pub fn PartidaDesktop(children: ChildrenFn) -> impl IntoView {
+    if !no_desktop() {
+        return children().into_any();
+    }
+
+    let estado = RwSignal::new(Tela::Iniciando(None));
+    let ocupado = RwSignal::new(false);
+
+    let _atalhos = window_event_listener(leptos::ev::keydown, move |ev| {
+        if atalho_sair(ev.ctrl_key() || ev.meta_key(), &ev.key()) {
+            ev.prevent_default();
+            leptos::task::spawn_local(async {
+                let _: Result<(), String> = invocar("sair", serde_json::json!({})).await;
+            });
+        }
+    });
+
+    leptos::task::spawn_local(async move {
+        loop {
+            if let Ok(p) = invocar::<Partida>("estado_gateway", serde_json::json!({})).await {
+                let nova = tela(&estado.get_untracked(), &p);
+                if nova != estado.get_untracked() {
+                    estado.set(nova);
+                }
+            }
+            if estado.get_untracked() == Tela::Cockpit {
+                break;
+            }
+            gloo_timers::future::sleep(std::time::Duration::from_millis(400)).await;
+        }
+    });
+
+    let tentar = move |_| {
+        ocupado.set(true);
+        estado.set(Tela::Iniciando(Some("tentando de novo…".into())));
+        leptos::task::spawn_local(async move {
+            let _: Result<(), String> = invocar("reiniciar_gateway", serde_json::json!({})).await;
+            ocupado.set(false);
+        });
+    };
+    let abrir_logs = move |_| {
+        leptos::task::spawn_local(async {
+            let _: Result<(), String> = invocar("abrir_pasta_logs", serde_json::json!({})).await;
+        });
+    };
+
+    view! {
+        {move || match estado.get() {
+            Tela::Cockpit => children().into_any(),
+            Tela::Iniciando(msg) => {
+                tirar_splash();
+                view! {
+                    <main class="partida-desktop" role="status" aria-live="polite"
+                        style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--paper);color:var(--ink);font-family:'Geist',system-ui,sans-serif">
+                        <h1 style="font-size:22px;font-weight:600">"Iniciando o Zylos…"</h1>
+                        <p style="color:var(--ink-2)">"Subindo o gateway neste computador."</p>
+                        {msg.map(|m| view! { <p style="color:var(--ink-2);font-size:14px">{m}</p> })}
+                    </main>
+                }
+                .into_any()
+            }
+            Tela::Erro(p) => {
+                tirar_splash();
+                let log = p.log_final.join("\n");
+                view! {
+                    <main class="partida-desktop erro-partida" role="alert"
+                        style="min-height:100vh;max-width:900px;margin:0 auto;padding:32px 24px;display:flex;flex-direction:column;gap:16px;background:var(--paper);color:var(--ink);font-family:'Geist',system-ui,sans-serif">
+                        <h1 style="font-size:22px;font-weight:600;color:var(--err)">"O gateway do Zylos não subiu"</h1>
+                        <p data-teste="causa">{p.mensagem.clone().unwrap_or_else(|| "causa desconhecida".into())}</p>
+                        <p style="color:var(--ink-2);font-size:14px">
+                            "Causas comuns: outra cópia usando a porta, antivírus bloqueando o gateway, banco de dados corrompido. Os logs ficam em "
+                            <code>{p.pasta_logs.clone()}</code>"."
+                        </p>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap">
+                            <button class="cta-retry" data-teste="tentar" on:click=tentar disabled=move || ocupado.get()
+                                style="border:1px solid var(--ink);border-radius:6px;padding:10px 20px;background:var(--ink);color:var(--paper);cursor:pointer">
+                                "Tentar de novo"
+                            </button>
+                            <button data-teste="logs" on:click=abrir_logs
+                                style="border:1px solid var(--border);border-radius:6px;padding:10px 20px;background:var(--surface);color:var(--ink);cursor:pointer">
+                                "Abrir pasta de logs"
+                            </button>
+                        </div>
+                        <details open>
+                            <summary>"Fim do log do gateway"</summary>
+                            <pre data-teste="log" style="white-space:pre-wrap;font-family:'Geist Mono',monospace;font-size:12px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;max-height:50vh;overflow:auto">{log}</pre>
+                        </details>
+                    </main>
+                }
+                .into_any()
+            }
+        }}
+    }
+    .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(fase: &str) -> Partida {
+        Partida {
+            fase: fase.into(),
+            mensagem: Some("m".into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn telas_da_partida() {
+        let ini = Tela::Iniciando(None);
+        assert_eq!(tela(&ini, &p("iniciando")), Tela::Iniciando(None));
+        assert_eq!(
+            tela(&ini, &p("reiniciando")),
+            Tela::Iniciando(Some("m".into()))
+        );
+        assert_eq!(tela(&ini, &p("pronto")), Tela::Cockpit);
+        assert!(matches!(tela(&ini, &p("falhou")), Tela::Erro(_)));
+        // Depois de abrir, o cockpit fica mesmo que o gateway caia.
+        assert_eq!(tela(&Tela::Cockpit, &p("falhou")), Tela::Cockpit);
+        // Da tela de erro, "tentar de novo" volta para o cockpit quando fica pronto.
+        assert_eq!(tela(&Tela::Erro(p("falhou")), &p("pronto")), Tela::Cockpit);
+    }
+
+    #[test]
+    fn le_o_json_do_desktop() {
+        let j = r#"{"fase":"falhou","url":"http://127.0.0.1:3917","embutido":true,"pid":null,
+            "mensagem":"o gateway fechou logo ao iniciar","quedas_seguidas":0,"pronto_desde":null,
+            "log_final":["a","b"],"pasta_logs":"/x/logs"}"#;
+        let p: Partida = serde_json::from_str(j).unwrap();
+        assert_eq!(p.fase, "falhou");
+        assert_eq!(p.log_final, vec!["a", "b"]);
+        let i: Injetado = serde_json::from_str(
+            r#"{"gateway":"http://127.0.0.1:3917","token":null,"desktop":true,"versao":"1.0.0"}"#,
+        )
+        .unwrap();
+        assert!(i.desktop);
+        assert_eq!(i.token, None);
+    }
+
+    #[test]
+    fn ctrl_q_sai() {
+        assert!(atalho_sair(true, "q"));
+        assert!(atalho_sair(true, "Q"));
+        assert!(!atalho_sair(false, "q"));
+        assert!(!atalho_sair(true, "w"));
+    }
+}

@@ -1,36 +1,31 @@
 {
-  "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-config-schema/schema.json",
-  "productName": "Zylos Gateway",
-  "version": "0.1.0",
-  "identifier": "com.zylos.desktop",
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Zylos",
+  "mainBinaryName": "zylos-desktop",
+  "identifier": "dev.zylos.desktop",
   "build": {
-    "frontendDist": "../dist",
-    "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "frontendDist": "../../zylos-cockpit/dist",
+    "devUrl": "http://localhost:8080",
+    "beforeDevCommand": {
+      "script": "trunk serve --port 8080",
+      "cwd": "../../zylos-cockpit",
+      "wait": false
+    },
+    "beforeBuildCommand": {
+      "script": "trunk build --release",
+      "cwd": "../../zylos-cockpit"
+    }
   },
   "app": {
-    "windows": [
-      {
-        "title": "Zylos Gateway",
-        "width": 1280,
-        "height": 860,
-        "resizable": true,
-        "fullscreen": false,
-        "center": true
-      }
-    ],
+    "withGlobalTauri": true,
+    "windows": [],
     "security": {
       "csp": null
-    },
-    "trayIcon": {
-      "iconPath": "icons/icon.png",
-      "iconAsTemplate": true
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi", "dmg", "appimage", "deb", "rpm"],
+    "targets": ["nsis", "msi", "deb", "appimage"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -42,46 +37,27 @@
       "nsis": {
         "installMode": "currentUser",
         "displayLanguageSelector": true,
-        "languages": ["English", "PortugueseBR"]
+        "languages": ["PortugueseBR", "English"]
       },
       "wix": {
-        "upgradeCode": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        "upgradeCode": "c388fbd8-ff8a-4e12-8a0b-f599e2f11cdb",
+        "language": ["pt-BR", "en-US"]
       }
     },
     "linux": {
       "deb": {
         "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"]
-      },
-      "appimage": {
-        "bundleMediaFramework": true
-      },
-      "rpm": {
-        "epoch": 0
       }
     },
     "macOS": {
-      "minimumSystemVersion": "10.15",
-      "entitlements": null,
-      "exceptionDomain": null
+      "minimumSystemVersion": "10.15"
     },
-    "shortDescription": "AI Agent Orchestration Platform",
-    "longDescription": "Zylos Gateway is a local-first AI agent orchestration platform with embedded gateway, multi-provider support, and desktop cockpit UI.",
-    "homepage": "https://github.com/zylos/zylos-next",
+    "publisher": "Zylos",
+    "shortDescription": "Agentes de IA com governança, no seu computador",
+    "longDescription": "Zylos roda o gateway de agentes no seu computador, mostra o cockpit completo, fica na bandeja e avisa quando um agente precisa de aprovação.",
+    "homepage": "https://github.com/vmcosta01/zylos-next",
     "licenseFile": "../../../LICENSE",
-    "copyright": "Copyright © 2026 Zylos Project",
+    "copyright": "Copyright © 2026 Zylos",
     "category": "DeveloperTool"
-  },
-  "plugins": {
-    "deep-link": {
-      "desktop": {
-        "schemes": ["zylos"]
-      }
-    },
-    "updater": {
-      "endpoints": [
-        "https://github.com/zylos/zylos-next/releases/latest/download/latest.json"
-      ],
-      "pubkey": ""
-    }
   }
 }
