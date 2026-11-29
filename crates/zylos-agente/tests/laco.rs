@@ -1,0 +1,565 @@
+//! Testes do laço com um cérebro de roteiro fixo.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+use zylos_agente::*;
+use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Registro, Saida};
+use zylos_pensar::bots::SecaoAprovacao;
+use zylos_pensar::conversa::{
+    ChamadaFerramenta, DefinicaoFerramenta, Mensagem, MotivoParada, Parte, RespostaConversa,
+    UsoConversa,
+};
+use zylos_pensar::linguas::ErroProvedor;
+
+#[derive(Default)]
+struct Roteiro {
+    respostas: Mutex<VecDeque<Result<RespostaConversa, ErroProvedor>>>,
+    vistos: Mutex<Vec<Vec<Mensagem>>>,
+    demora: Option<Duration>,
+}
+
+impl Roteiro {
+    fn com(respostas: Vec<RespostaConversa>) -> Arc<Self> {
+        Arc::new(Roteiro {
+            respostas: Mutex::new(respostas.into_iter().map(Ok).collect()),
+            ..Default::default()
+        })
+    }
+}
+
+#[async_trait]
+impl Cerebro for Roteiro {
+    fn provedor(&self) -> &str {
+        "falso"
+    }
+    fn modelo(&self) -> &str {
+        "modelo-falso"
+    }
+    async fn pensar(
+        &self,
+        _sistema: &str,
+        mensagens: &[Mensagem],
+        _ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        self.vistos.lock().unwrap().push(mensagens.to_vec());
+        if let Some(d) = self.demora {
+            tokio::time::sleep(d).await;
+        }
+        self.respostas
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| Ok(texto("fim do roteiro")))
+    }
+}
+
+fn uso() -> Option<UsoConversa> {
+    Some(UsoConversa {
+        entrada: 1000,
+        saida: 100,
+        ..Default::default()
+    })
+}
+
+fn texto(t: &str) -> RespostaConversa {
+    RespostaConversa {
+        partes: vec![Parte::texto(t)],
+        chamadas: vec![],
+        motivo_parada: MotivoParada::Fim,
+        uso: uso(),
+    }
+}
+
+fn chamadas(cs: &[(&str, &str, Value)]) -> RespostaConversa {
+    RespostaConversa {
+        partes: vec![],
+        chamadas: cs
+            .iter()
+            .map(|(id, nome, a)| ChamadaFerramenta {
+                id: id.to_string(),
+                nome: nome.to_string(),
+                argumentos: a.clone(),
+            })
+            .collect(),
+        motivo_parada: MotivoParada::Ferramenta,
+        uso: uso(),
+    }
+}
+
+fn pedido(tarefa: &str) -> PedidoExecucao {
+    PedidoExecucao {
+        bot: "teste".into(),
+        sistema: "Você é um teste.".into(),
+        tarefa: tarefa.into(),
+        historico: vec![],
+        limites: Limites::default(),
+        aprovacao: SecaoAprovacao::default(),
+        conversa_id: None,
+    }
+}
+
+fn resultados(e: &Execucao) -> Vec<(String, String, bool)> {
+    e.mensagens
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::ResultadoFerramenta {
+                id_chamada,
+                partes,
+                erro,
+            } => Some((
+                id_chamada.clone(),
+                partes
+                    .iter()
+                    .filter_map(|p| match p {
+                        Parte::Texto { texto } => Some(texto.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                *erro,
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn so_texto_conclui() {
+    let c = Roteiro::com(vec![texto("Olá!")]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("oi"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Resposta));
+    assert_eq!(e.resposta.as_deref(), Some("Olá!"));
+    assert_eq!(e.gasto.chamadas_modelo, 1);
+    assert_eq!(e.gasto.tokens_entrada, 1000);
+}
+
+#[tokio::test]
+async fn usa_calculadora_e_responde() {
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "c1",
+            "matematica.calcular",
+            json!({"expressao": "(17*23)+sqrt(144)"}),
+        )]),
+        texto("O resultado é 403."),
+    ]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a
+        .executar(pedido("(17*23)+sqrt(144)?"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let r = resultados(&e);
+    assert_eq!(r, vec![("c1".into(), "403".into(), false)]);
+    // A segunda volta viu o resultado.
+    let vistos = c.vistos.lock().unwrap();
+    assert_eq!(vistos.len(), 2);
+    assert!(matches!(
+        vistos[1].last(),
+        Some(Mensagem::ResultadoFerramenta { .. })
+    ));
+    assert_eq!(e.gasto.chamadas_ferramenta, 1);
+}
+
+#[tokio::test]
+async fn duas_chamadas_na_mesma_volta() {
+    let c = Roteiro::com(vec![
+        chamadas(&[
+            ("a", "relogio.agora", json!({})),
+            ("b", "matematica.calcular", json!({"expressao": "2^10"})),
+        ]),
+        texto("pronto"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    let r = resultados(&e);
+    assert_eq!(r.len(), 2);
+    assert_eq!(r[0].0, "a");
+    assert_eq!(r[1], ("b".into(), "1024".into(), false));
+}
+
+#[tokio::test]
+async fn argumento_invalido_vira_erro_e_modelo_corrige() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("1", "matematica.calcular", json!({"expr": "1+1"}))]),
+        chamadas(&[("2", "matematica.calcular", json!({"expressao": "1+1"}))]),
+        texto("2"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("1+1"), CancellationToken::new()).await;
+    let r = resultados(&e);
+    assert!(r[0].2, "primeira chamada deveria ser erro: {r:?}");
+    assert!(r[0].1.contains("argumentos inválidos"));
+    assert_eq!(r[1], ("2".into(), "2".into(), false));
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+}
+
+#[tokio::test]
+async fn ferramenta_desconhecida_lista_as_disponiveis() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("1", "web.buscar", json!({"q": "x"}))]),
+        texto("ok"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    let r = resultados(&e);
+    assert!(r[0].2);
+    assert!(r[0].1.contains("matematica.calcular"), "{}", r[0].1);
+}
+
+#[tokio::test]
+async fn limite_de_passos() {
+    let mut rs = Vec::new();
+    for i in 0..10 {
+        rs.push(chamadas(&[(
+            "x",
+            "matematica.calcular",
+            json!({"expressao": format!("{i}+1")}),
+        )]));
+    }
+    let c = Roteiro::com(rs);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut p = pedido("conta");
+    p.limites.max_passos = 3;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::LimitePassos));
+    assert_eq!(e.gasto.chamadas_modelo, 3);
+}
+
+struct PrecoFixo;
+impl Precificador for PrecoFixo {
+    fn custo_usd(&self, provedor: &str, modelo: &str, u: &UsoConversa) -> Option<f64> {
+        assert_eq!((provedor, modelo), ("falso", "modelo-falso"));
+        // US$ 3 / milhão de entrada, US$ 15 / milhão de saída.
+        Some((u.entrada as f64 * 3.0 + u.saida as f64 * 15.0) / 1e6)
+    }
+}
+
+#[tokio::test]
+async fn orcamento_para_a_execucao() {
+    let mut rs = Vec::new();
+    for i in 0..10 {
+        rs.push(chamadas(&[(
+            "x",
+            "matematica.calcular",
+            json!({"expressao": format!("{i}")}),
+        )]));
+    }
+    let c = Roteiro::com(rs);
+    let a = Agente::novo(c, Registro::com_embutidas()).com_precificador(Arc::new(PrecoFixo));
+    let mut p = pedido("gasta");
+    // Cada volta custa 0,0045; o limite cai na primeira.
+    p.limites.max_custo_usd = Some(0.001);
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Orcamento));
+    let custo = e.gasto.custo_usd.unwrap();
+    assert!((custo - 0.0045).abs() < 1e-12, "{custo}");
+    assert_eq!(e.passos[0].custo_usd, Some(0.0045));
+}
+
+#[tokio::test]
+async fn repeticao_avisa_e_para() {
+    let rs = (0..10)
+        .map(|_| chamadas(&[("r", "matematica.calcular", json!({"expressao": "1+1"}))]))
+        .collect();
+    let c = Roteiro::com(rs);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Repeticao));
+    let r = resultados(&e);
+    assert_eq!(r.len(), 4);
+    assert!(!r[1].1.contains("Aviso"));
+    assert!(r[2].1.contains("Aviso"), "{}", r[2].1);
+}
+
+#[tokio::test]
+async fn cancelar_no_meio_termina_rapido() {
+    let c = Arc::new(Roteiro {
+        demora: Some(Duration::from_secs(30)),
+        ..Default::default()
+    });
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let cancelar = CancellationToken::new();
+    let c2 = cancelar.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        c2.cancel();
+    });
+    let t = Instant::now();
+    let e = a.executar(pedido("x"), cancelar).await;
+    assert!(t.elapsed() < Duration::from_secs(2));
+    assert_eq!(e.estado, EstadoExecucao::Cancelada);
+}
+
+#[tokio::test]
+async fn limite_de_tempo() {
+    let c = Arc::new(Roteiro {
+        demora: Some(Duration::from_secs(30)),
+        ..Default::default()
+    });
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut p = pedido("x");
+    p.limites.max_segundos = 1;
+    let t = Instant::now();
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert!(t.elapsed() < Duration::from_secs(3));
+    assert_eq!(e.motivo_fim, Some(MotivoFim::LimiteTempo));
+}
+
+#[tokio::test]
+async fn erro_do_provedor_falha_com_mensagem() {
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(VecDeque::from([Err(ErroProvedor::Recusou {
+            status: 401,
+            trecho: "chave errada".into(),
+        })])),
+        ..Default::default()
+    });
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::ErroProvedor));
+    assert!(e.erro.unwrap().contains("401"));
+}
+
+/// Ferramenta de escrita: pede aprovação por padrão.
+struct Anotar {
+    perfil: Perfil,
+    feitas: Arc<Mutex<Vec<String>>>,
+}
+
+#[async_trait]
+impl Ferramenta for Anotar {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let t = a["texto"].as_str().unwrap_or_default().to_string();
+        self.feitas.lock().unwrap().push(t);
+        Ok(Saida::texto("anotado"))
+    }
+}
+
+fn com_anotar() -> (Registro, Arc<Mutex<Vec<String>>>) {
+    let feitas = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::com_embutidas();
+    r.registrar(Anotar {
+        perfil: Perfil::novo(
+            "notas.anotar",
+            "anota",
+            json!({"type":"object","properties":{"texto":{"type":"string"}},"required":["texto"]}),
+            Efeito::EscritaExterna,
+        ),
+        feitas: feitas.clone(),
+    })
+    .unwrap();
+    (r, feitas)
+}
+
+#[tokio::test]
+async fn aprovacao_pausa_e_retoma() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("n1", "notas.anotar", json!({"texto": "comprar pão"}))]),
+        texto("anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r);
+    let mut e = a.executar(pedido("anota"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(e.pendentes.len(), 1);
+    assert!(feitas.lock().unwrap().is_empty());
+
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: Some("victor".into()),
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(*feitas.lock().unwrap(), vec!["comprar pão".to_string()]);
+    assert!(e.passos.iter().any(|p| p.tipo == TipoPasso::Aprovacao));
+}
+
+#[tokio::test]
+async fn aprovacao_negada_vira_erro_para_o_modelo() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("n1", "notas.anotar", json!({"texto": "x"}))]),
+        texto("tudo bem, não anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r);
+    let mut e = a.executar(pedido("anota"), CancellationToken::new()).await;
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: false,
+            motivo: Some("não agora".into()),
+            quem: None,
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(feitas.lock().unwrap().is_empty());
+    let r = resultados(&e);
+    assert!(r[0].2 && r[0].1.contains("não agora"));
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    // Retomar de novo não vale.
+    assert_eq!(
+        a.retomar(
+            &mut e,
+            Decisao {
+                aprovar: true,
+                motivo: None,
+                quem: None
+            },
+            CancellationToken::new()
+        )
+        .await,
+        Err(ErroAgente::EstadoInvalido(EstadoExecucao::Concluida))
+    );
+}
+
+#[tokio::test]
+async fn regra_nunca_dispensa_aprovacao() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("n1", "notas.anotar", json!({"texto": "x"}))]),
+        texto("ok"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r);
+    let mut p = pedido("anota");
+    p.aprovacao.nunca = vec!["notas.*".into()];
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(feitas.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn regra_sempre_vence_nunca() {
+    let c = Roteiro::com(vec![chamadas(&[(
+        "c",
+        "matematica.calcular",
+        json!({"expressao": "1"}),
+    )])]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut p = pedido("x");
+    p.aprovacao.sempre = vec!["matematica.*".into()];
+    p.aprovacao.nunca = vec!["*".into()];
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+}
+
+#[tokio::test]
+async fn resultado_grande_e_cortado() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("g", "notas.anotar", json!({"texto": "x"}))]),
+        texto("ok"),
+    ]);
+    struct Grande(Perfil);
+    #[async_trait]
+    impl Ferramenta for Grande {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto("a".repeat(50_000)))
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Grande(Perfil::novo(
+        "notas.anotar",
+        "",
+        json!({"type":"object"}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    let a = Agente::novo(c, r);
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    let r = resultados(&e);
+    assert!(r[0].1.len() < 21_000);
+    assert!(r[0].1.contains("cortado: mostrando 20000 de 50000"));
+}
+
+#[tokio::test]
+async fn observador_ve_os_eventos_em_ordem() {
+    #[derive(Default)]
+    struct Anota(Mutex<Vec<String>>);
+    #[async_trait]
+    impl Observador for Anota {
+        async fn evento(&self, ev: &EventoAgente, _: &Execucao) {
+            let v = serde_json::to_value(ev).unwrap();
+            self.0
+                .lock()
+                .unwrap()
+                .push(v["tipo"].as_str().unwrap().to_string());
+        }
+    }
+    let o = Arc::new(Anota::default());
+    let c = Roteiro::com(vec![
+        chamadas(&[("c", "matematica.calcular", json!({"expressao": "1"}))]),
+        texto("1"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas()).com_observador(o.clone());
+    a.executar(pedido("x"), CancellationToken::new()).await;
+    let tipos = o.0.lock().unwrap().clone();
+    assert_eq!(
+        tipos,
+        vec![
+            "iniciou",
+            "passo_iniciado",
+            "gasto",
+            "chamada_ferramenta",
+            "resultado_ferramenta",
+            "passo_iniciado",
+            "texto",
+            "gasto",
+            "terminou"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn compacta_resultados_antigos() {
+    struct Enorme(Perfil);
+    #[async_trait]
+    impl Ferramenta for Enorme {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto(format!("{}{}", a["i"], "b".repeat(8_000))))
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Enorme(Perfil::novo(
+        "dados.ler",
+        "",
+        json!({"type":"object"}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    let rs = (0..6)
+        .map(|i| chamadas(&[("d", "dados.ler", json!({"i": i}))]))
+        .chain([texto("fim")])
+        .collect();
+    let c = Roteiro::com(rs);
+    let a = Agente::novo(c, r);
+    let mut p = pedido("x");
+    p.limites.max_tokens_contexto = 5_000;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(e.passos.iter().any(|p| p.tipo == TipoPasso::Compactacao));
+    assert!(resultados(&e)[0].1.contains("removido"));
+}

@@ -1,0 +1,266 @@
+//! Estado de uma execução, limites, passos, gasto e eventos.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use zylos_pensar::bots::{SecaoAprovacao, SecaoLimites};
+use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, UsoConversa};
+
+/// Limites de uma execução.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Limites {
+    /// Voltas do modelo.
+    pub max_passos: u32,
+    /// Tempo ativo (não conta a espera por aprovação).
+    pub max_segundos: u64,
+    /// Sem tabela de preços, só passos e tempo valem.
+    pub max_custo_usd: Option<f64>,
+    /// Ao chegar a 80% deste tamanho estimado, os resultados antigos são compactados.
+    pub max_tokens_contexto: u32,
+    /// Chamadas de leitura que podem rodar ao mesmo tempo.
+    pub max_chamadas_paralelas: u8,
+    /// Resultado de ferramenta maior que isto é cortado.
+    pub max_caracteres_resultado: usize,
+}
+
+impl Default for Limites {
+    fn default() -> Self {
+        Limites {
+            max_passos: 25,
+            max_segundos: 600,
+            max_custo_usd: None,
+            max_tokens_contexto: 100_000,
+            max_chamadas_paralelas: 4,
+            max_caracteres_resultado: 20_000,
+        }
+    }
+}
+
+impl Limites {
+    /// Aplica a seção `[limites]` do bot.
+    pub fn com_bot(mut self, s: &SecaoLimites) -> Self {
+        if let Some(n) = s.max_passos {
+            self.max_passos = n;
+        }
+        if let Some(n) = s.max_segundos {
+            self.max_segundos = n;
+        }
+        if s.max_custo_usd.is_some() {
+            self.max_custo_usd = s.max_custo_usd;
+        }
+        self
+    }
+
+    /// Aplica limites pedidos na chamada, que só podem apertar os do bot.
+    pub fn apertar(mut self, pedido: &LimitesPedidos) -> Self {
+        if let Some(n) = pedido.max_passos {
+            self.max_passos = self.max_passos.min(n);
+        }
+        if let Some(n) = pedido.max_segundos {
+            self.max_segundos = self.max_segundos.min(n);
+        }
+        if let Some(c) = pedido.max_custo_usd {
+            self.max_custo_usd = Some(self.max_custo_usd.map_or(c, |a| a.min(c)));
+        }
+        self
+    }
+}
+
+/// Limites opcionais que quem chama pode pedir.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LimitesPedidos {
+    pub max_passos: Option<u32>,
+    pub max_segundos: Option<u64>,
+    pub max_custo_usd: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EstadoExecucao {
+    Pendente,
+    Rodando,
+    AguardandoAprovacao,
+    Concluida,
+    Falhou,
+    Cancelada,
+}
+
+impl EstadoExecucao {
+    pub fn terminou(self) -> bool {
+        matches!(
+            self,
+            EstadoExecucao::Concluida | EstadoExecucao::Falhou | EstadoExecucao::Cancelada
+        )
+    }
+}
+
+/// Por que a execução terminou (ou parou).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotivoFim {
+    /// O modelo respondeu sem pedir ferramenta.
+    Resposta,
+    LimitePassos,
+    LimiteTempo,
+    Orcamento,
+    /// A mesma chamada repetida 5 vezes seguidas.
+    Repeticao,
+    Cancelada,
+    ErroProvedor,
+    /// O modelo recusou a tarefa.
+    Recusa,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TipoPasso {
+    Pensamento,
+    Ferramenta,
+    Aprovacao,
+    Compactacao,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Passo {
+    pub numero: u32,
+    pub tipo: TipoPasso,
+    pub inicio: DateTime<Utc>,
+    pub fim: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uso: Option<UsoConversa>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custo_usd: Option<f64>,
+    pub detalhe: Value,
+}
+
+/// O que a execução já gastou.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Gasto {
+    pub tokens_entrada: u64,
+    pub tokens_saida: u64,
+    pub tokens_cache_lido: u64,
+    pub tokens_cache_escrito: u64,
+    /// `None` enquanto nenhum passo teve preço conhecido.
+    pub custo_usd: Option<f64>,
+    pub chamadas_modelo: u32,
+    pub chamadas_ferramenta: u32,
+    /// Tempo ativo acumulado (sem a espera por aprovação).
+    pub segundos_ativos: f64,
+}
+
+impl Gasto {
+    pub fn somar_uso(&mut self, u: &UsoConversa) {
+        self.tokens_entrada += u.entrada;
+        self.tokens_saida += u.saida;
+        self.tokens_cache_lido += u.cache_lido;
+        self.tokens_cache_escrito += u.cache_escrito;
+    }
+
+    pub fn somar_custo(&mut self, c: f64) {
+        self.custo_usd = Some(self.custo_usd.unwrap_or(0.0) + c);
+    }
+}
+
+/// Decisão humana sobre as chamadas pendentes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decisao {
+    pub aprovar: bool,
+    #[serde(default)]
+    pub motivo: Option<String>,
+    #[serde(default)]
+    pub quem: Option<String>,
+}
+
+/// O que pedir ao agente.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PedidoExecucao {
+    pub bot: String,
+    /// Mensagem de sistema (a ALMA do bot).
+    pub sistema: String,
+    pub tarefa: String,
+    /// Mensagens anteriores da conversa, se houver.
+    #[serde(default)]
+    pub historico: Vec<Mensagem>,
+    #[serde(default)]
+    pub limites: Limites,
+    #[serde(default)]
+    pub aprovacao: SecaoAprovacao,
+    #[serde(default)]
+    pub conversa_id: Option<String>,
+}
+
+/// Uma execução do agente, do pedido ao fim.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Execucao {
+    pub id: String,
+    pub bot: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversa_id: Option<String>,
+    pub tarefa: String,
+    pub estado: EstadoExecucao,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motivo_fim: Option<MotivoFim>,
+    /// Texto final do modelo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resposta: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erro: Option<String>,
+    pub sistema: String,
+    pub mensagens: Vec<Mensagem>,
+    pub passos: Vec<Passo>,
+    /// Chamadas à espera de aprovação.
+    #[serde(default)]
+    pub pendentes: Vec<ChamadaFerramenta>,
+    pub limites: Limites,
+    pub aprovacao: SecaoAprovacao,
+    pub gasto: Gasto,
+    pub criada_em: DateTime<Utc>,
+    pub atualizada_em: DateTime<Utc>,
+    /// Detecção de repetição: assinatura da última chamada e quantas vezes seguidas.
+    #[serde(default)]
+    pub ultima_assinatura: Option<String>,
+    #[serde(default)]
+    pub repeticoes: u32,
+}
+
+/// Eventos para quem observa (cockpit, rastro, logs).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum EventoAgente {
+    Iniciou,
+    PassoIniciado {
+        numero: u32,
+    },
+    Texto {
+        texto: String,
+    },
+    ChamadaFerramenta {
+        chamada: ChamadaFerramenta,
+    },
+    ResultadoFerramenta {
+        id_chamada: String,
+        nome: String,
+        erro: bool,
+        /// Começo do resultado (até 500 caracteres).
+        resumo: String,
+    },
+    AguardandoAprovacao {
+        chamadas: Vec<ChamadaFerramenta>,
+    },
+    Decidido {
+        aprovado: bool,
+    },
+    Compactou {
+        removidos: usize,
+    },
+    Gasto {
+        gasto: Gasto,
+    },
+    Terminou {
+        estado: EstadoExecucao,
+        motivo: Option<MotivoFim>,
+    },
+}

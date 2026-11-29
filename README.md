@@ -16,7 +16,7 @@ Plataforma de agentes em Rust: gateway HTTP (Axum), cockpit web (Leptos), daemon
 | Integrações Slack, Notion, Linear, Composio, OAuth, cofre | Funciona | `crates/zylos-integrations`, `zylos-vault` |
 | Relay VNC/RFB e entrada remota | Funciona, desligada por padrão | `apps/zylos-gateway/src/relay_api.rs`, `remote_input.rs` |
 | Sandbox Docker e WASM | Funciona como biblioteca; ainda não exposta como ferramenta de agente | `crates/zylos-sandbox` |
-| Agente com ferramentas | **Em construção** (fase F1 do plano) | `crates/zylos-agente` |
+| Agente com ferramentas | Funciona: laço com limites, aprovação, cancelamento; ferramentas embutidas `relogio.agora` e `matematica.calcular` (veja [docs/agente.md](docs/agente.md)) | `crates/zylos-agente`, `POST /api/v1/bots/:nome/executar` |
 | Navegador headless | **Simulado** (feature `simulado`); navegador real na fase F2 | `crates/zylos-browser` |
 | Busca web | **Só provedor falso** (feature `simulado`); provedores reais na fase F2 | `crates/zylos-search-mcp` |
 | `/api/v1/orchestrate` | Parte dos despachos é demonstração e responde com `"simulado": true`; reescrito na fase F6 | `apps/zylos-gateway/src/orchestrate_api.rs` |

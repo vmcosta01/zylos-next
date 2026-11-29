@@ -6,6 +6,7 @@
 pub mod engine;
 pub mod error;
 pub mod provider;
+pub mod reais;
 
 pub use engine::{SearchEngine, SearchEngineConfig, SearchResponse};
 pub use error::{Result, SearchError};

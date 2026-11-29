@@ -1,0 +1,114 @@
+# O agente do zylos
+
+O agente recebe uma tarefa e repete o ciclo pensar → usar ferramenta → observar até responder sem pedir ferramenta, ou até bater num limite. O código fica em `crates/zylos-agente` (o laço), `crates/zylos-ferramentas` (o contrato e as ferramentas) e `crates/zylos-pensar/src/conversa.rs` (a conversa com o provedor nas línguas OpenAI e Anthropic).
+
+## Configurar um bot
+
+Tudo é opcional e cabe no `bot.toml` que já existe:
+
+```toml
+provedor = "anthropic"
+modelo = "claude-sonnet-5-5"
+
+[ferramentas]
+permitidas = ["matematica.*", "relogio.agora"]   # vazio = o bot só conversa
+negadas = []                                      # vence permitidas
+
+[limites]
+max_passos = 25        # voltas do modelo
+max_segundos = 600     # tempo ativo (a espera por aprovação não conta)
+max_custo_usd = 0.50   # só vale com ZYLOS_PRECOS_FILE
+
+[aprovacao]
+sempre = ["integracoes.*.enviar"]   # sempre pede aprovação humana
+nunca = ["web.ler"]                 # nunca pede (sempre vence nunca)
+```
+
+Os padrões usam pontos como separador: `*` casa um segmento (`integracoes.*.enviar`), no fim casa um ou mais (`arquivos.*`) e sozinho casa tudo.
+
+Sem regra em `[aprovacao]`, decide o efeito da ferramenta: leitura, rede e escrita dentro do espaço de trabalho não pedem aprovação; o que muda algo fora da máquina (`escrita_externa`) ou não tem volta (`irreversivel`) pede.
+
+## Usar pela API
+
+```bash
+# começa (202 com o id)
+curl -X POST http://127.0.0.1:3000/api/v1/bots/meu-bot/executar \
+  -H 'content-type: application/json' \
+  -d '{"tarefa":"Quanto é (17*23)+sqrt(144) e que horas são em Brasília?"}'
+
+curl http://127.0.0.1:3000/api/v1/execucoes/<id>            # estado, passos, mensagens, gasto
+curl 'http://127.0.0.1:3000/api/v1/execucoes?bot=meu-bot&estado=concluida'
+curl -X POST http://127.0.0.1:3000/api/v1/execucoes/<id>/cancelar
+curl -X POST http://127.0.0.1:3000/api/v1/execucoes/<id>/decidir \
+  -H 'content-type: application/json' -d '{"aprovar":true,"motivo":"ok"}'
+```
+
+O pedido pode trazer `limites` (`max_passos`, `max_segundos`, `max_custo_usd`), que só apertam os do bot. A `ALMA.md` do bot nunca sai na resposta.
+
+Estados: `pendente`, `rodando`, `aguardando_aprovacao`, `concluida`, `falhou`, `cancelada`. O `motivo_fim` diz por quê: `resposta`, `limite_passos`, `limite_tempo`, `orcamento`, `repeticao`, `cancelada`, `erro_provedor` ou `recusa`.
+
+## O que o laço garante
+
+- **Argumento inválido** (fora do JSON Schema da ferramenta) volta ao modelo como erro, para ele corrigir.
+- **Ferramenta desconhecida ou não permitida** volta como erro com a lista das disponíveis.
+- **Mesma chamada repetida**: na 3ª vez seguida o modelo recebe um aviso; na 5ª a execução para.
+- **Resultado grande** é cortado em 20 mil caracteres, com aviso.
+- **Conteúdo da rede** chega ao modelo marcado como não confiável.
+- **Contexto cheio**: ao passar de 80% do limite estimado, os resultados de ferramenta mais antigos são trocados por um aviso.
+- **Chamadas de leitura** da mesma volta rodam em paralelo (até 4).
+- **Provedor instável**: 429, 5xx e erro de rede são repetidos até 3 vezes com espera crescente.
+- **Cancelamento** interrompe a volta do modelo ou a ferramenta em andamento.
+- **A chave do provedor** nunca aparece em erro, log ou resposta.
+
+## Escrever uma ferramenta
+
+```rust
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+
+struct Eco(Perfil);
+
+impl Eco {
+    fn novo() -> Self {
+        Eco(Perfil::novo(
+            "texto.eco",
+            "Devolve o texto recebido.",
+            json!({"type":"object","properties":{"texto":{"type":"string"}},"required":["texto"]}),
+            Efeito::Leitura,
+        ))
+    }
+}
+
+#[async_trait]
+impl Ferramenta for Eco {
+    fn perfil(&self) -> &Perfil { &self.0 }
+    async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Ok(Saida::texto(a["texto"].as_str().unwrap_or_default()))
+    }
+}
+```
+
+Registre com `Registro::registrar`. O nome precisa ter só letras minúsculas, números, `_` e pontos.
+
+## Limitações atuais
+
+- As execuções ficam em memória (até 500) e somem quando o gateway reinicia. A fase F4 grava checkpoints no SQLite.
+- A aprovação é decidida por `POST /execucoes/:id/decidir`. A ligação com a fila de aprovações (`zylos-approval`, ADR-014) vem na F4.
+- Sem streaming por enquanto; os eventos ao vivo para o cockpit vêm na F3.
+
+## Espaço de trabalho
+
+Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`). As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.
+
+## Web
+
+- `web.buscar` usa os provedores escolhidos por `ZYLOS_BUSCA_PROVEDORES` (padrão: SearXNG mais os que tiverem chave). SearXNG em `ZYLOS_SEARXNG_URL` (padrão `http://127.0.0.1:8888`, com `json` em `search.formats`); Brave, Tavily e Exa por `BRAVE_API_KEY`, `TAVILY_API_KEY` e `EXA_API_KEY`. Os resultados de vários provedores são juntados e deduplicados.
+- `web.ler` devolve o conteúdo principal da página em Markdown, com links numerados. Só http/https, até 5 MB e 5 redirecionamentos, respeita `robots.txt` e bloqueia endereços internos (loopback, rede privada, 169.254.169.254 e afins) em cada salto. `ZYLOS_WEB_PERMITIR_PRIVADOS=1` libera a rede interna.
+
+Para subir um SearXNG local:
+
+```bash
+docker run -d -p 8888:8080 -e SEARXNG_SETTINGS_PATH=/etc/searxng/settings.yml searxng/searxng
+# depois habilite json em search.formats no settings.yml do contêiner
+```

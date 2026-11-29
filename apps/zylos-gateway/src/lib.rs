@@ -12,6 +12,7 @@ pub mod computer_view_api;
 pub mod config;
 pub mod crdt_sync;
 pub mod evidence_api;
+pub mod execucoes_api;
 pub mod failures_api;
 pub mod federation_api;
 pub mod files_api;
@@ -226,6 +227,12 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         Some(state.event_bus.clone()),
         precos::Precos::do_ambiente(),
     );
+    // F1: o agente com ferramentas (POST /bots/:nome/executar, /execucoes).
+    let execucoes = execucoes_api::create_execucoes_router(execucoes_api::ExecucoesState::novo(
+        zylos_pensar::Config::do_ambiente(),
+        precos::Precos::do_ambiente(),
+        zylos_ferramentas::Registro::padrao_do_ambiente(&bots_api::ambiente),
+    ));
 
     // Dedicated API routers with Send+Sync handles
     let goals = goals_api::create_goals_router(handles.goals);
@@ -426,6 +433,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(hermes_skill_evolution)
                 .merge(hermes_employee)
                 .merge(bots)
+                .merge(execucoes)
                 .merge(goals)
                 .merge(memory)
                 .merge(personalities)

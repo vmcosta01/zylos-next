@@ -7,6 +7,7 @@
 
 pub mod bots;
 pub mod chaves;
+pub mod conversa;
 pub mod linguas;
 pub mod provedores;
 pub mod texto;
@@ -24,6 +25,15 @@ use crate::provedores::{Catalogo, Lingua, Provedor};
 pub const TEMPO_LIMITE_PADRAO: Duration = Duration::from_secs(120);
 /// Tamanho máximo de uma pergunta.
 pub const LIMITE_PERGUNTA: usize = 32 * 1024;
+
+/// `%USERPROFILE%\.zylos` (ou `$HOME/.zylos`; sem nenhum dos dois, `.zylos`).
+pub fn casa_zylos(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    ambiente("USERPROFILE")
+        .or_else(|| ambiente("HOME"))
+        .filter(|s| !s.trim().is_empty())
+        .map(|c| PathBuf::from(c).join(".zylos"))
+        .unwrap_or_else(|| PathBuf::from(".zylos"))
+}
 
 /// Onde ficam as coisas.
 #[derive(Debug, Clone)]
@@ -44,10 +54,7 @@ impl Config {
     /// - chaves: `<pasta do Hermes>\.env`;
     /// - tempo-limite: `ZYLOS_PENSAR_TEMPO_LIMITE_S` (1..=600), senão 120 s.
     pub fn de(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
-        let casa_zylos = ambiente("USERPROFILE")
-            .or_else(|| ambiente("HOME"))
-            .map(|c| PathBuf::from(c).join(".zylos"))
-            .unwrap_or_else(|| PathBuf::from(".zylos"));
+        let casa_zylos = casa_zylos(ambiente);
         let pasta_bots = ambiente("ZYLOS_BOTS_DIR")
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)
@@ -237,7 +244,8 @@ pub async fn listar_modelos(
         .map_err(erro_do_provedor)
 }
 
-fn erro_do_provedor(e: ErroProvedor) -> ErroPensar {
+/// Erro do provedor na forma que o resto do zylos mostra.
+pub fn erro_do_provedor(e: ErroProvedor) -> ErroPensar {
     match e {
         ErroProvedor::TempoEsgotado { segundos } => ErroPensar::TempoEsgotado(segundos),
         ErroProvedor::Recusou { status, trecho } => ErroPensar::ProvedorRecusou { status, trecho },
@@ -310,5 +318,56 @@ pub async fn perguntar(
         duracao_ms: inicio.elapsed().as_millis() as u64,
         tokens,
         uso,
+    })
+}
+
+/// Um bot pronto para conversar: ficha do provedor, modelo e chave já resolvidos.
+/// O `Debug` não mostra a chave.
+#[derive(Debug, Clone)]
+pub struct BotPronto {
+    pub bot: bots::Bot,
+    pub provedor: Provedor,
+    pub modelo: String,
+    pub chave: chaves::Segredo,
+    pub tempo_limite: Duration,
+}
+
+/// Carrega o bot `nome_bot` e resolve provedor, modelo e chave (base do laço de agente).
+pub fn preparar(
+    cfg: &Config,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+    nome_bot: &str,
+) -> Result<BotPronto, ErroPensar> {
+    if !bots::nome_valido(nome_bot) {
+        return Err(ErroPensar::NomeInvalido);
+    }
+    let bot = bots::carregar(&cfg.pasta_bots, nome_bot).map_err(|e| match e {
+        bots::ErroBot::NomeInvalido => ErroPensar::NomeInvalido,
+        bots::ErroBot::Inexistente => ErroPensar::BotInexistente(nome_bot.to_string()),
+        bots::ErroBot::MalFeito(m) => ErroPensar::BotMalFeito {
+            bot: nome_bot.to_string(),
+            motivo: m,
+        },
+    })?;
+    let catalogo = carregar_catalogo(cfg)?;
+    let provedor = catalogo
+        .achar(&bot.provedor)
+        .ok_or_else(|| ErroPensar::ProvedorDesconhecido {
+            provedor: bot.provedor.clone(),
+            existentes: catalogo.nomes().join(", "),
+        })?
+        .clone();
+    let modelo = bot
+        .modelo
+        .clone()
+        .or_else(|| provedor.modelo_padrao.clone())
+        .ok_or_else(|| ErroPensar::SemModelo(provedor.nome.clone()))?;
+    let chave = chave_do_provedor(cfg, &provedor, ambiente)?;
+    Ok(BotPronto {
+        bot,
+        provedor,
+        modelo,
+        chave,
+        tempo_limite: cfg.tempo_limite,
     })
 }
