@@ -800,34 +800,35 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn test_status_not_found_when_no_container() {
+    #[tokio::test]
+    async fn test_status_not_found_when_no_container() {
+        crate::exige_docker!();
         let s = DockerSandbox::new(DockerConfig::default()).unwrap();
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        assert_eq!(rt.block_on(s.status()).unwrap(), ContainerStatus::NotFound);
-    }
-
-    #[test]
-    fn test_stop_noop_when_no_container() {
-        let s = DockerSandbox::new(DockerConfig::default()).unwrap();
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        assert!(rt.block_on(s.stop()).is_ok());
-    }
-
-    #[test]
-    fn test_destroy_noop_when_no_container() {
-        let s = DockerSandbox::new(DockerConfig::default()).unwrap();
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        assert!(rt.block_on(s.destroy()).is_ok());
+        assert_eq!(s.status().await.unwrap(), ContainerStatus::NotFound);
     }
 
     #[tokio::test]
-    #[ignore]
+    async fn test_stop_noop_when_no_container() {
+        crate::exige_docker!();
+        let s = DockerSandbox::new(DockerConfig::default()).unwrap();
+        assert!(s.stop().await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_destroy_noop_when_no_container() {
+        crate::exige_docker!();
+        let s = DockerSandbox::new(DockerConfig::default()).unwrap();
+        assert!(s.destroy().await.is_ok());
+    }
+
+    #[tokio::test]
     async fn integration_lifecycle() {
+        crate::exige_docker!();
         let config = DockerConfig {
             image: "alpine:3.19".into(),
             cpu_limit: 0.25,
             memory_limit: 64 * 1024 * 1024,
+            command: Some(vec!["sleep".into(), "infinity".into()]),
             ..Default::default()
         };
         let sandbox = DockerSandbox::new(config).unwrap();
@@ -846,14 +847,19 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore]
     async fn integration_log_streaming() {
-        let sandbox = DockerSandbox::new(DockerConfig::default()).unwrap();
+        crate::exige_docker!();
+        let sandbox = DockerSandbox::new(DockerConfig {
+            command: Some(vec![
+                "sh".into(),
+                "-c".into(),
+                "echo line1; echo line2 >&2; sleep infinity".into(),
+            ]),
+            ..Default::default()
+        })
+        .unwrap();
         sandbox.start().await.unwrap();
-        sandbox
-            .exec(&["sh", "-c", "echo line1; echo line2 >&2"])
-            .await
-            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         let mut stream = sandbox.logs(false).await.unwrap();
         let mut entries = Vec::new();
         while let Some(e) = stream.next().await {
@@ -864,8 +870,8 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore]
     async fn integration_volume_cleanup() {
+        crate::exige_docker!();
         let vol = format!("zylos-test-{}", uuid::Uuid::new_v4());
         let config = DockerConfig {
             managed_volumes: vec![ManagedVolume {
@@ -883,8 +889,8 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore]
     async fn integration_graceful_shutdown() {
+        crate::exige_docker!();
         let config = DockerConfig {
             stop_timeout_secs: 5,
             ..Default::default()

@@ -290,8 +290,7 @@ mod tests {
     use super::*;
 
     async fn rodar(d: &tempfile::TempDir, a: Value) -> Option<String> {
-        if !docker_disponivel().await {
-            eprintln!("Docker indisponível: teste pulado");
+        if !zylos_sandbox::testes::pode_usar_docker("codigo.executar").await {
             return None;
         }
         let ctx = Contexto {

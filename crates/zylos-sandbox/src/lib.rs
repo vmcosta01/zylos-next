@@ -11,6 +11,7 @@ pub mod browser_profile_store;
 pub mod docker_sandbox;
 pub mod screen_share;
 pub mod secure_input;
+pub mod testes;
 pub mod wasm_sandbox;
 
 pub use wasm_sandbox::{

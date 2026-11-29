@@ -51,7 +51,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | Frente | Fases | Thread | Estado |
 |---|---|---|---|
-| Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo |
+| Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo (F13) |
 | Provedores e integrações | F28A agora; F28B depois do F14 | pedida ao coordenador | aguardando |
 | Execução sem Docker | F17 | pedida ao coordenador | aguardando |
 | Memória semântica | F22 | pedida ao coordenador | aguardando |
@@ -62,7 +62,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | Fase | Tarefas | ✅ | Status | PRs |
 |---|---|---|---|---|
-| F13 Fundação contínua | 9 | 0 | ⬜ | — |
+| F13 Fundação contínua | 9 | 0 | 🔵 | #57 |
 | F14 Governança no laço do agente | 10 | 0 | ⬜ | — |
 | F15 Aprovação única | 9 | 0 | ⬜ | — |
 | F16 Identidade e isolamento por tenant | 9 | 0 | ⬜ | — |
@@ -88,14 +88,14 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 13.1 | Job de CI no Windows | ⬜ | — | — | — |
-| 13.2 | Testes dependentes de ambiente pulam com mensagem | ⬜ | — | — | — |
-| 13.3 | Job Linux com Docker de verdade | ⬜ | — | — | — |
+| 13.1 | Job de CI no Windows | 🟡 | #57 | job `test-windows` em `windows-latest` com 7 crates (`.github/workflows/ci.yml`) | aguardando o primeiro run no CI |
+| 13.2 | Testes dependentes de ambiente pulam com mensagem | 🟡 | #57 | `zylos_sandbox::exige_docker!` e `testes::pode_usar_docker` (`crates/zylos-sandbox/src/testes.rs`); 7 testes de `docker_sandbox` e os de `codigo.executar` usam; 4 `#[ignore]` removidos; 21 E2E fictícios (rotas inexistentes, sempre `#[ignore]`) apagados de `tests/zylos-e2e` | local: sem Docker 11/11 pulam com mensagem; com `ZYLOS_EXIGIR_DOCKER=1` e sem Docker, 7 falham (exit 101); com Docker 11/11 passam. Aguardando CI |
+| 13.3 | Job Linux com Docker de verdade | 🟡 | #57 | job `test-docker` com `ZYLOS_EXIGIR_DOCKER=1` e passo que prova a falha sem Docker (`DOCKER_HOST` inválido) | local com dockerd: sandbox 11/11, `codigo.executar` 2/2 (Python com arquivo, sem rede + tempo-limite). Os testes de ciclo de vida nunca tinham rodado e estavam errados (contêiner sem comando saía na hora); corrigidos. Aguardando CI |
 | 13.4 | Pasta `examples/` que compila | ⬜ | — | — | — |
 | 13.5 | Detector de simulação | ⬜ | — | — | — |
 | 13.6 | README "o que funciona / o que é experimental" | ⬜ | — | — | — |
 | 13.7 | Testes ao vivo noturnos | ⬜ | — | — | — |
-| 13.8 | Testes de caos com `kill -9` | ⬜ | — | — | — |
+| 13.8 | Testes de caos com `kill -9` | 🟡 | #57 | `apps/zylos-gateway/tests/caos.rs`: binário real, `kill -9` em 5 pontos, provedor e servidor MCP falsos que contam efeitos; job `caos` com 10 repetições | local: 5/5 cenários × 10 repetições, 2 rodadas seguidas verdes (24,6 s). Achou e corrigiu 3 bugs: (1) gateway caía numa pasta vazia (`sqlite:data` virava nome de pasta, aprovações não abriam); (2) execução restaurada antes do MCP conectar não via as ferramentas dele; (3) chamada a ferramenta fora do registro era repetida como leitura sem confirmação. Aguardando CI |
 | 13.9 | `cargo deny` e auditoria de dependências | ⬜ | — | — | — |
 
 **Aceite da fase F13** (auditoria com build, testes e execução real):
@@ -449,3 +449,11 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 ### 2026-11-29 — Início
 
 - Trackrecord criado a partir de `docs/PLANO-100.md`. CI do `master` (`caf7c22`, PR #55) em andamento no momento da criação.
+
+- PR #56 (trackrecord) com CI verde e mergeado (`e801bf2`).
+
+### 2026-11-29 — F13 lote 1 (PR #57): Windows, Docker e caos
+
+- 13.2: testes de Docker pulam com mensagem e viram falha com `ZYLOS_EXIGIR_DOCKER=1`. 21 cenários E2E de `tests/zylos-e2e` (E.2.1 a E.2.20 e o "benchmark final") apagados: estavam todos `#[ignore]` e chamavam rotas que o gateway não tem (`/api/v1/hitl/*`, `/api/v1/tasks`, `/api/v1/sandbox/*/execute`...). O que prometiam fica com F15, F17, F21, F22 e os testes de caos.
+- 13.8: testes de caos com o binário real. Os testes acharam três bugs, corrigidos no mesmo PR (ver linha 13.8).
+- Auditoria local: `cargo test -p zylos-gateway -p zylos-e2e -p zylos-sandbox -p zylos-agente` verde; clippy `-D warnings` limpo nos crates tocados.
