@@ -278,6 +278,11 @@ async fn cada_execucao_tem_seu_espaco() {
         Registro::com_nativas(),
     )
     .com_espacos(d.path().join("espacos"));
-    assert!(st.ferramentas.perfil("arquivos.escrever").is_some());
+    assert!(st
+        .ferramentas
+        .read()
+        .unwrap()
+        .perfil("arquivos.escrever")
+        .is_some());
     assert_eq!(st.espacos, d.path().join("espacos"));
 }

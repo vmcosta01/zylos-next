@@ -86,6 +86,7 @@ impl Execucao {
             atualizada_em: agora,
             ultima_assinatura: None,
             repeticoes: 0,
+            aprovadas: Vec::new(),
         }
     }
 
@@ -208,6 +209,14 @@ impl Agente {
         let inicio = Instant::now();
         let base = e.gasto.segundos_ativos;
         if decisao.aprovar {
+            for c in &pendentes {
+                if let Some(p) = self.ferramentas.perfil(&c.nome) {
+                    let a = p.assinatura(&c.argumentos);
+                    if !e.aprovadas.contains(&a) {
+                        e.aprovadas.push(a);
+                    }
+                }
+            }
             if let Fim::Para = self
                 .executar_chamadas(e, pendentes, &cancelar, inicio, base)
                 .await
@@ -401,9 +410,10 @@ impl Agente {
                 .chamadas
                 .iter()
                 .filter(|c| {
-                    self.ferramentas
-                        .perfil(&c.nome)
-                        .is_some_and(|p| precisa_aprovacao(p, &e.aprovacao))
+                    self.ferramentas.perfil(&c.nome).is_some_and(|p| {
+                        precisa_aprovacao(p, &e.aprovacao)
+                            && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
+                    })
                 })
                 .collect();
             if !pedem.is_empty() {

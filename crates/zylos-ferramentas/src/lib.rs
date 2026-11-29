@@ -11,6 +11,7 @@ pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod embutidas;
+pub mod mcp;
 pub mod web;
 
 use std::collections::BTreeMap;
@@ -68,6 +69,11 @@ pub struct Perfil {
     /// Tempo máximo de uma chamada.
     #[serde(with = "segundos")]
     pub tempo_limite: Duration,
+    /// Argumentos que definem chamadas "equivalentes" para a aprovação: aprovada uma vez,
+    /// vale para as outras com os mesmos valores nestes campos durante a execução
+    /// (ex.: `["destino"]` em `integracoes.slack.enviar`). Vazio = só a chamada idêntica.
+    #[serde(default)]
+    pub campos_equivalencia: Vec<String>,
 }
 
 impl Perfil {
@@ -83,6 +89,26 @@ impl Perfil {
             esquema,
             efeito,
             tempo_limite: Duration::from_secs(30),
+            campos_equivalencia: Vec::new(),
+        }
+    }
+
+    pub fn com_equivalencia(mut self, campos: &[&str]) -> Self {
+        self.campos_equivalencia = campos.iter().map(|c| c.to_string()).collect();
+        self
+    }
+
+    /// Assinatura de equivalência de uma chamada (para lembrar aprovações).
+    pub fn assinatura(&self, argumentos: &Value) -> String {
+        if self.campos_equivalencia.is_empty() {
+            format!("{}|{}", self.nome, argumentos)
+        } else {
+            let vals: Vec<String> = self
+                .campos_equivalencia
+                .iter()
+                .map(|c| argumentos.get(c).map(|v| v.to_string()).unwrap_or_default())
+                .collect();
+            format!("{}|{}", self.nome, vals.join("|"))
         }
     }
 
@@ -299,6 +325,13 @@ impl Registro {
             },
         );
         Ok(())
+    }
+
+    /// Tira todas as ferramentas cujo nome começa com `prefixo` (ex.: `mcp.fs.`).
+    pub fn remover_prefixo(&mut self, prefixo: &str) -> usize {
+        let antes = self.entradas.len();
+        self.entradas.retain(|n, _| !n.starts_with(prefixo));
+        antes - self.entradas.len()
     }
 
     pub fn nomes(&self) -> impl Iterator<Item = &str> {

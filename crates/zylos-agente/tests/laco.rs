@@ -563,3 +563,33 @@ async fn compacta_resultados_antigos() {
     assert!(e.passos.iter().any(|p| p.tipo == TipoPasso::Compactacao));
     assert!(resultados(&e)[0].1.contains("removido"));
 }
+
+#[tokio::test]
+async fn aprovacao_vale_para_chamada_equivalente() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("n1", "notas.anotar", json!({"texto": "pão"}))]),
+        chamadas(&[("n2", "notas.anotar", json!({"texto": "pão"}))]),
+        chamadas(&[("n3", "notas.anotar", json!({"texto": "leite"}))]),
+        texto("fim"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r);
+    let mut e = a.executar(pedido("anota"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    let sim = Decisao {
+        aprovar: true,
+        motivo: None,
+        quem: None,
+    };
+    a.retomar(&mut e, sim.clone(), CancellationToken::new())
+        .await
+        .unwrap();
+    // A segunda (igual) passou direto; a terceira (diferente) pediu de novo.
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(e.pendentes[0].id, "n3");
+    assert_eq!(feitas.lock().unwrap().len(), 2);
+    a.retomar(&mut e, sim, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+}

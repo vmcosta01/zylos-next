@@ -224,6 +224,9 @@ pub struct Execucao {
     pub ultima_assinatura: Option<String>,
     #[serde(default)]
     pub repeticoes: u32,
+    /// Assinaturas de chamadas já aprovadas nesta execução (ver `Perfil::assinatura`).
+    #[serde(default)]
+    pub aprovadas: Vec<String>,
 }
 
 /// Eventos para quem observa (cockpit, rastro, logs).

@@ -46,7 +46,9 @@ pub struct ExecucoesState {
     pub cliente: reqwest::Client,
     pub precos: Arc<crate::precos::Precos>,
     /// Todas as ferramentas que o gateway conhece; cada bot vê só as do seu `[ferramentas]`.
-    pub ferramentas: Registro,
+    pub ferramentas: Arc<std::sync::RwLock<Registro>>,
+    /// Servidores MCP conectados (nome → estado), para `GET /mcp/servidores`.
+    pub mcp: Arc<std::sync::RwLock<crate::ferramentas_api::EstadoMcp>>,
     /// Raiz dos espaços de trabalho (`ZYLOS_ESPACOS_DIR`, senão `~/.zylos/espacos`).
     pub espacos: std::path::PathBuf,
     execucoes: Arc<DashMap<String, Arc<Entrada>>>,
@@ -61,7 +63,8 @@ impl ExecucoesState {
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new()),
             precos: Arc::new(precos),
-            ferramentas,
+            ferramentas: Arc::new(std::sync::RwLock::new(ferramentas)),
+            mcp: Default::default(),
             espacos: std::env::var("ZYLOS_ESPACOS_DIR")
                 .ok()
                 .filter(|s| !s.trim().is_empty())
@@ -71,6 +74,14 @@ impl ExecucoesState {
                 }),
             execucoes: Arc::new(DashMap::new()),
         }
+    }
+
+    /// Usa este `mcp.toml` em vez do do ambiente.
+    pub fn com_arquivo_mcp(self, p: impl Into<std::path::PathBuf>) -> Self {
+        if let Ok(mut m) = self.mcp.write() {
+            m.arquivo = Some(p.into());
+        }
+        self
     }
 
     pub fn com_espacos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
@@ -127,6 +138,8 @@ impl Observador for Espelho {
 
 pub fn create_execucoes_router(st: ExecucoesState) -> Router {
     Router::new()
+        .merge(crate::ferramentas_api::rotas())
+        .merge(crate::mcp_servidor_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/execucoes/:id", get(get_execucao))
@@ -190,7 +203,10 @@ async fn post_executar(
         }
     };
 
-    let ferramentas = st.ferramentas.para_bot(&pronto.bot.agente.ferramentas);
+    let ferramentas = match st.ferramentas.read() {
+        Ok(r) => r.para_bot(&pronto.bot.agente.ferramentas),
+        Err(_) => Registro::novo(),
+    };
     let limites = Limites::default()
         .com_bot(&pronto.bot.agente.limites)
         .apertar(&pedido.limites);
