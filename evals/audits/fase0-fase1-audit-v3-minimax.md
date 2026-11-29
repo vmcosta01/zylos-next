@@ -345,7 +345,7 @@ Esta auditoria v3 usou abordagem diferente: leu TODOS os documentos envolvidos e
 - [fase0-fase1-audit.md](./fase0-fase1-audit.md) — Auditoria v1 (CHANGES_REQUIRED)
 - [fase0-fase1-audit-v2.md](./fase0-fase1-audit-v2.md) — Auditoria v2 (APPROVED, agora superseded)
 - [MEMORY.md](../../MEMORY.md) — Estado atual (stale, requer atualização)
-- [HANDOFF_0.md](../../HANDOFF_0.md) — Handoff Fase 0 (requer atualização)
-- [HANDOFF_1.md](../../HANDOFF_1.md) — Handoff Fase 1
+- [HANDOFF_0.md](../../docs/historico/HANDOFF_0.md) — Handoff Fase 0 (requer atualização)
+- [HANDOFF_1.md](../../docs/historico/HANDOFF_1.md) — Handoff Fase 1
 - [TASKS.md](../../TASKS.md) — Task board (requer correção)
 - [EVALUATION.md](../../EVALUATION.md) — Targets de benchmark (sem medições)

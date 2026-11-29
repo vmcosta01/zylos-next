@@ -185,7 +185,7 @@ help: consider importing this struct
 
 ## Referências
 - [Manifesto Conceitos-Desenvolvimento-IA](file:///C:/Users/Paulo/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md)
-- [HANDOFF_0.md](../../HANDOFF_0.md)
-- [HANDOFF_1.md](../../HANDOFF_1.md)
+- [HANDOFF_0.md](../../docs/historico/HANDOFF_0.md)
+- [HANDOFF_1.md](../../docs/historico/HANDOFF_1.md)
 - [MEMORY.md](../../MEMORY.md)
 - [EVALUATION.md](../../EVALUATION.md)
