@@ -314,6 +314,7 @@ impl GatewayControle {
 
             match resultado {
                 Partida::Pronto(filho) => {
+                    let filho = *filho;
                     falhas_partida = 0;
                     let pid = filho.id();
                     self.atualizar(|s| {
@@ -510,7 +511,7 @@ impl GatewayControle {
         let limite = Instant::now() + self.opcoes.prazo_partida;
         loop {
             if self.saudavel().await {
-                return Partida::Pronto(filho);
+                return Partida::Pronto(Box::new(filho));
             }
             if let Ok(Some(status)) = filho.try_wait() {
                 return Partida::NaoSubiu(format!(
@@ -609,7 +610,7 @@ fn guardar(log: &Mutex<VecDeque<String>>, linha: String) {
 }
 
 enum Partida {
-    Pronto(Child),
+    Pronto(Box<Child>),
     NaoSubiu(String),
     Reiniciar,
     Encerrar(oneshot::Sender<()>),
