@@ -1,0 +1,303 @@
+//! Eventos do agente no formato do protocolo AG-UI (o que CopilotKit e afins entendem).
+//!
+//! | Evento do agente | AG-UI |
+//! |---|---|
+//! | `Iniciou` | `RUN_STARTED` + `STATE_SNAPSHOT` |
+//! | `PassoIniciado` | `STEP_FINISHED` do anterior + `STEP_STARTED` |
+//! | `Texto` | `TEXT_MESSAGE_START` / `_CONTENT` / `_END` |
+//! | `ChamadaFerramenta` | `TOOL_CALL_START` / `_ARGS` / `_END` |
+//! | `ResultadoFerramenta` | `TOOL_CALL_RESULT` |
+//! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` |
+//! | `AguardandoResposta` | `CUSTOM zylos.pergunta` |
+//! | `Decidido`, `Compactou` | `CUSTOM zylos.decidido`, `zylos.compactou` |
+//! | `Gasto` | `STATE_DELTA` (JSON Patch em `/gasto`) |
+//! | `Terminou` | `RUN_FINISHED` ou `RUN_ERROR` |
+//!
+//! Os campos seguem o protocolo (camelCase). O texto ainda chega inteiro em um
+//! `TEXT_MESSAGE_CONTENT` por volta; pedaço a pedaço vem com o streaming do provedor.
+
+use serde_json::{json, Value};
+
+use crate::{EstadoExecucao, EventoAgente, Execucao, MotivoFim};
+
+/// O que o tradutor precisa lembrar entre um evento e outro.
+#[derive(Debug, Clone, Default)]
+pub struct Tradutor {
+    textos: u32,
+    passo: Option<u32>,
+}
+
+fn agora() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn com_hora(mut v: Value) -> Value {
+    v["timestamp"] = json!(agora());
+    v
+}
+
+fn thread(e: &Execucao) -> String {
+    e.conversa_id.clone().unwrap_or_else(|| e.id.clone())
+}
+
+/// O estado que o cliente vê em `STATE_SNAPSHOT`.
+pub fn estado_publico(e: &Execucao) -> Value {
+    json!({
+        "bot": e.bot,
+        "estado": e.estado,
+        "passo": e.passos.last().map(|p| p.numero),
+        "gasto": e.gasto,
+        "pendentes": e.pendentes,
+    })
+}
+
+impl Tradutor {
+    pub fn traduzir(&mut self, ev: &EventoAgente, e: &Execucao) -> Vec<Value> {
+        let run = &e.id;
+        let v = match ev {
+            EventoAgente::Iniciou => vec![
+                json!({"type": "RUN_STARTED", "threadId": thread(e), "runId": run}),
+                json!({"type": "STATE_SNAPSHOT", "snapshot": estado_publico(e)}),
+            ],
+            EventoAgente::PassoIniciado { numero } => {
+                let mut v = Vec::new();
+                if let Some(p) = self.passo.replace(*numero) {
+                    v.push(json!({"type": "STEP_FINISHED", "stepName": format!("passo {p}")}));
+                }
+                v.push(json!({"type": "STEP_STARTED", "stepName": format!("passo {numero}")}));
+                v
+            }
+            EventoAgente::Texto { texto } => {
+                self.textos += 1;
+                let id = format!("{run}-m{}", self.textos);
+                vec![
+                    json!({"type": "TEXT_MESSAGE_START", "messageId": id, "role": "assistant"}),
+                    json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": id, "delta": texto}),
+                    json!({"type": "TEXT_MESSAGE_END", "messageId": id}),
+                ]
+            }
+            EventoAgente::ChamadaFerramenta { chamada } => {
+                let mut v = vec![json!({
+                    "type": "TOOL_CALL_START",
+                    "toolCallId": chamada.id,
+                    "toolCallName": chamada.nome,
+                })];
+                if self.textos > 0 {
+                    v[0]["parentMessageId"] = json!(format!("{run}-m{}", self.textos));
+                }
+                v.push(json!({
+                    "type": "TOOL_CALL_ARGS",
+                    "toolCallId": chamada.id,
+                    "delta": chamada.argumentos.to_string(),
+                }));
+                v.push(json!({"type": "TOOL_CALL_END", "toolCallId": chamada.id}));
+                v
+            }
+            EventoAgente::ResultadoFerramenta {
+                id_chamada,
+                nome,
+                erro,
+                resumo,
+            } => vec![
+                json!({
+                    "type": "TOOL_CALL_RESULT",
+                    "messageId": format!("{run}-r{id_chamada}"),
+                    "toolCallId": id_chamada,
+                    "content": resumo,
+                    "role": "tool",
+                }),
+                json!({
+                    "type": "CUSTOM",
+                    "name": "zylos.resultado_ferramenta",
+                    "value": {"toolCallId": id_chamada, "ferramenta": nome, "erro": erro},
+                }),
+            ],
+            EventoAgente::AguardandoAprovacao { chamadas } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.aprovacao_pendente",
+                "value": {
+                    "execucaoId": run,
+                    "chamadas": chamadas,
+                    "decidir": format!("/api/v1/execucoes/{run}/decidir"),
+                },
+            })],
+            EventoAgente::AguardandoResposta { pergunta, opcoes } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.pergunta",
+                "value": {
+                    "execucaoId": run,
+                    "pergunta": pergunta,
+                    "opcoes": opcoes,
+                    "responder": format!("/api/v1/execucoes/{run}/responder"),
+                },
+            })],
+            EventoAgente::Decidido { aprovado } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.decidido",
+                "value": {"aprovado": aprovado},
+            })],
+            EventoAgente::Compactou { removidos } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.compactou",
+                "value": {"removidos": removidos},
+            })],
+            EventoAgente::Gasto { gasto } => vec![json!({
+                "type": "STATE_DELTA",
+                "delta": [{"op": "replace", "path": "/gasto", "value": gasto}],
+            })],
+            EventoAgente::Terminou { estado, motivo } => {
+                let mut v = Vec::new();
+                if let Some(p) = self.passo.take() {
+                    v.push(json!({"type": "STEP_FINISHED", "stepName": format!("passo {p}")}));
+                }
+                if *estado == EstadoExecucao::Concluida {
+                    v.push(json!({
+                        "type": "RUN_FINISHED",
+                        "threadId": thread(e),
+                        "runId": run,
+                        "result": {"resposta": e.resposta, "motivo": motivo},
+                    }));
+                } else {
+                    let code = match motivo {
+                        Some(MotivoFim::Cancelada) => "cancelada",
+                        Some(MotivoFim::LimitePassos) => "limite_passos",
+                        Some(MotivoFim::LimiteTempo) => "limite_tempo",
+                        Some(MotivoFim::Orcamento) => "orcamento",
+                        Some(MotivoFim::Repeticao) => "repeticao",
+                        Some(MotivoFim::ErroProvedor) => "erro_provedor",
+                        Some(MotivoFim::Recusa) => "recusa",
+                        _ => "falhou",
+                    };
+                    v.push(json!({
+                        "type": "RUN_ERROR",
+                        "message": e.erro.clone().unwrap_or_else(|| format!("{estado:?}")),
+                        "code": code,
+                    }));
+                }
+                v
+            }
+        };
+        v.into_iter().map(com_hora).collect()
+    }
+}
+
+/// Fim do fluxo AG-UI desta execução (terminou de vez).
+pub fn e_fim(ev: &Value) -> bool {
+    matches!(ev["type"].as_str(), Some("RUN_FINISHED" | "RUN_ERROR"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Gasto, PedidoExecucao};
+    use zylos_pensar::conversa::ChamadaFerramenta;
+
+    fn execucao() -> Execucao {
+        Execucao::nova(PedidoExecucao {
+            bot: "b".into(),
+            sistema: String::new(),
+            tarefa: "t".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: Some("conv".into()),
+        })
+    }
+
+    fn tipos(v: &[Value]) -> Vec<&str> {
+        v.iter().map(|e| e["type"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn fluxo_completo() {
+        let mut e = execucao();
+        let mut t = Tradutor::default();
+        let mut todos = Vec::new();
+        todos.extend(t.traduzir(&EventoAgente::Iniciou, &e));
+        todos.extend(t.traduzir(&EventoAgente::PassoIniciado { numero: 1 }, &e));
+        todos.extend(t.traduzir(
+            &EventoAgente::Texto {
+                texto: "vou somar".into(),
+            },
+            &e,
+        ));
+        todos.extend(t.traduzir(
+            &EventoAgente::ChamadaFerramenta {
+                chamada: ChamadaFerramenta {
+                    id: "c1".into(),
+                    nome: "matematica.calcular".into(),
+                    argumentos: json!({"expressao": "1+1"}),
+                },
+            },
+            &e,
+        ));
+        todos.extend(t.traduzir(
+            &EventoAgente::ResultadoFerramenta {
+                id_chamada: "c1".into(),
+                nome: "matematica.calcular".into(),
+                erro: false,
+                resumo: "2".into(),
+            },
+            &e,
+        ));
+        todos.extend(t.traduzir(&EventoAgente::PassoIniciado { numero: 2 }, &e));
+        todos.extend(t.traduzir(
+            &EventoAgente::Gasto {
+                gasto: Gasto::default(),
+            },
+            &e,
+        ));
+        e.resposta = Some("2".into());
+        todos.extend(t.traduzir(
+            &EventoAgente::Terminou {
+                estado: EstadoExecucao::Concluida,
+                motivo: Some(MotivoFim::Resposta),
+            },
+            &e,
+        ));
+        assert_eq!(
+            tipos(&todos),
+            vec![
+                "RUN_STARTED",
+                "STATE_SNAPSHOT",
+                "STEP_STARTED",
+                "TEXT_MESSAGE_START",
+                "TEXT_MESSAGE_CONTENT",
+                "TEXT_MESSAGE_END",
+                "TOOL_CALL_START",
+                "TOOL_CALL_ARGS",
+                "TOOL_CALL_END",
+                "TOOL_CALL_RESULT",
+                "CUSTOM",
+                "STEP_FINISHED",
+                "STEP_STARTED",
+                "STATE_DELTA",
+                "STEP_FINISHED",
+                "RUN_FINISHED",
+            ]
+        );
+        assert_eq!(todos[0]["threadId"], "conv");
+        assert_eq!(todos[0]["runId"], e.id);
+        assert_eq!(todos[6]["toolCallName"], "matematica.calcular");
+        assert_eq!(todos[6]["parentMessageId"], todos[3]["messageId"]);
+        assert_eq!(todos[7]["delta"], r#"{"expressao":"1+1"}"#);
+        assert!(todos.iter().all(|v| v["timestamp"].is_i64()));
+        assert!(e_fim(todos.last().unwrap()));
+    }
+
+    #[test]
+    fn erro_vira_run_error() {
+        let mut e = execucao();
+        e.erro = Some("chegou ao limite".into());
+        let v = Tradutor::default().traduzir(
+            &EventoAgente::Terminou {
+                estado: EstadoExecucao::Falhou,
+                motivo: Some(MotivoFim::LimitePassos),
+            },
+            &e,
+        );
+        assert_eq!(v[0]["type"], "RUN_ERROR");
+        assert_eq!(v[0]["code"], "limite_passos");
+        assert_eq!(v[0]["message"], "chegou ao limite");
+    }
+}

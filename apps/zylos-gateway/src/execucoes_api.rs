@@ -23,6 +23,7 @@ use dashmap::DashMap;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
+use zylos_agente::agui::Tradutor;
 use zylos_agente::{
     Agente, CerebroProvedor, Decisao, EstadoExecucao, EventoAgente, Execucao, Limites,
     LimitesPedidos, Observador, PedidoExecucao, Precificador,
@@ -34,10 +35,47 @@ use zylos_pensar::{Config, ErroPensar, LIMITE_PERGUNTA};
 /// Execuções guardadas em memória; ao passar disto, as terminadas mais antigas saem.
 pub const MAX_GUARDADAS: usize = 500;
 
-struct Entrada {
-    execucao: Mutex<Execucao>,
+/// Eventos AG-UI guardados por execução (para replay); acima disto, os novos são descartados
+/// menos o fim.
+pub const MAX_EVENTOS: usize = 10_000;
+
+pub(crate) struct Entrada {
+    pub(crate) execucao: Mutex<Execucao>,
     cancelar: CancellationToken,
     agente: Arc<Agente>,
+    /// Eventos AG-UI já emitidos; o `id:` do SSE é a posição + 1.
+    pub(crate) eventos: Mutex<Vec<Value>>,
+    tradutor: Mutex<Tradutor>,
+    /// Avisa quem está no SSE que chegou evento.
+    pub(crate) aviso: tokio::sync::watch::Sender<usize>,
+}
+
+impl Entrada {
+    fn nova(execucao: Execucao, agente: Arc<Agente>) -> Self {
+        Entrada {
+            execucao: Mutex::new(execucao),
+            cancelar: CancellationToken::new(),
+            agente,
+            eventos: Mutex::new(Vec::new()),
+            tradutor: Mutex::new(Tradutor::default()),
+            aviso: tokio::sync::watch::channel(0).0,
+        }
+    }
+
+    pub(crate) fn registrar(&self, novos: Vec<Value>) {
+        let n = match self.eventos.lock() {
+            Ok(mut v) => {
+                for ev in novos {
+                    if v.len() < MAX_EVENTOS || zylos_agente::agui::e_fim(&ev) {
+                        v.push(ev);
+                    }
+                }
+                v.len()
+            }
+            Err(_) => return,
+        };
+        self.aviso.send_replace(n);
+    }
 }
 
 #[derive(Clone)]
@@ -51,7 +89,7 @@ pub struct ExecucoesState {
     pub mcp: Arc<std::sync::RwLock<crate::ferramentas_api::EstadoMcp>>,
     /// Raiz dos espaços de trabalho (`ZYLOS_ESPACOS_DIR`, senão `~/.zylos/espacos`).
     pub espacos: std::path::PathBuf,
-    execucoes: Arc<DashMap<String, Arc<Entrada>>>,
+    pub(crate) execucoes: Arc<DashMap<String, Arc<Entrada>>>,
 }
 
 impl ExecucoesState {
@@ -126,12 +164,19 @@ struct Espelho(Arc<Mutex<Option<Arc<Entrada>>>>);
 
 #[async_trait]
 impl Observador for Espelho {
-    async fn evento(&self, _: &EventoAgente, e: &Execucao) {
+    async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
         let alvo = self.0.lock().ok().and_then(|g| g.clone());
         if let Some(entrada) = alvo {
+            // Estado antes dos eventos: quem vê o fim no SSE já acha a execução terminada.
             if let Ok(mut g) = entrada.execucao.lock() {
                 *g = e.clone();
             }
+            let novos = entrada
+                .tradutor
+                .lock()
+                .map(|mut t| t.traduzir(ev, e))
+                .unwrap_or_default();
+            entrada.registrar(novos);
         }
     }
 }
@@ -140,6 +185,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
     Router::new()
         .merge(crate::ferramentas_api::rotas())
         .merge(crate::mcp_servidor_api::rotas())
+        .merge(crate::agui_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/execucoes/:id", get(get_execucao))
@@ -159,7 +205,12 @@ struct PedidoExecutar {
     limites: LimitesPedidos,
 }
 
-fn problema_simples(status: StatusCode, tipo: &str, titulo: &str, detalhe: String) -> Response {
+pub(crate) fn problema_simples(
+    status: StatusCode,
+    tipo: &str,
+    titulo: &str,
+    detalhe: String,
+) -> Response {
     (
         status,
         [(axum::http::header::CONTENT_TYPE, "application/problem+json")],
@@ -173,34 +224,51 @@ fn problema_simples(status: StatusCode, tipo: &str, titulo: &str, detalhe: Strin
         .into_response()
 }
 
-async fn post_executar(
-    State(st): State<ExecucoesState>,
-    Path(nome): Path<String>,
-    Json(pedido): Json<PedidoExecutar>,
-) -> Response {
+/// O que é preciso para começar uma execução (pela API própria ou pelo AG-UI).
+pub(crate) struct Inicio {
+    pub(crate) tarefa: String,
+    pub(crate) historico: Vec<zylos_pensar::conversa::Mensagem>,
+    pub(crate) conversa_id: Option<String>,
+    pub(crate) limites: LimitesPedidos,
+    /// Id pedido por quem chama (o `runId` do AG-UI); senão um novo.
+    pub(crate) id: Option<String>,
+}
+
+/// Carrega o bot, monta o agente e começa a execução em segundo plano.
+pub(crate) async fn iniciar(
+    st: &ExecucoesState,
+    nome: &str,
+    pedido: Inicio,
+) -> Result<(String, Arc<Entrada>), Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     if pedido.tarefa.trim().is_empty() {
-        return crate::bots_api::problema(&ErroPensar::PerguntaVazia, instancia);
+        return Err(Box::new(crate::bots_api::problema(
+            &ErroPensar::PerguntaVazia,
+            instancia,
+        )));
     }
     if pedido.tarefa.len() > LIMITE_PERGUNTA {
-        return crate::bots_api::problema(&ErroPensar::PerguntaGrande, instancia);
+        return Err(Box::new(crate::bots_api::problema(
+            &ErroPensar::PerguntaGrande,
+            instancia,
+        )));
     }
     let cfg = st.cfg.clone();
-    let n = nome.clone();
+    let n = nome.to_string();
     let pronto = match tokio::task::spawn_blocking(move || {
         zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &n)
     })
     .await
     {
         Ok(Ok(p)) => p,
-        Ok(Err(e)) => return crate::bots_api::problema(&e, instancia),
+        Ok(Err(e)) => return Err(Box::new(crate::bots_api::problema(&e, instancia))),
         Err(_) => {
-            return problema_simples(
+            return Err(Box::new(problema_simples(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "erro-interno",
                 "Erro interno",
                 "falha ao carregar o bot".into(),
-            )
+            )))
         }
     };
 
@@ -212,14 +280,25 @@ async fn post_executar(
         .com_bot(&pronto.bot.agente.limites)
         .apertar(&pedido.limites);
     let mut execucao = Execucao::nova(PedidoExecucao {
-        bot: nome.clone(),
+        bot: nome.to_string(),
         sistema: pronto.bot.alma.clone(),
         tarefa: pedido.tarefa,
-        historico: Vec::new(),
+        historico: pedido.historico,
         limites,
         aprovacao: pronto.bot.agente.aprovacao.clone(),
         conversa_id: pedido.conversa_id,
     });
+    if let Some(id) = pedido.id {
+        if st.execucoes.contains_key(&id) {
+            return Err(Box::new(problema_simples(
+                StatusCode::CONFLICT,
+                "execucao-repetida",
+                "Já existe uma execução com este id",
+                format!("a execução {id} já existe"),
+            )));
+        }
+        execucao.id = id;
+    }
     let id = execucao.id.clone();
 
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
@@ -232,33 +311,48 @@ async fn post_executar(
         .com_espacos(st.espacos.clone())
         .com_observador(Arc::new(Espelho(vaga.clone()))),
     );
-    let entrada = Arc::new(Entrada {
-        execucao: Mutex::new(execucao.clone()),
-        cancelar: CancellationToken::new(),
-        agente: agente.clone(),
-    });
+    let entrada = Arc::new(Entrada::nova(execucao.clone(), agente.clone()));
     if let Ok(mut v) = vaga.lock() {
         *v = Some(entrada.clone());
     }
     st.guardar(id.clone(), entrada.clone());
 
     let cancelar = entrada.cancelar.clone();
+    let e2 = entrada.clone();
     tokio::spawn(async move {
         agente.executar_existente(&mut execucao, cancelar).await;
-        if let Ok(mut g) = entrada.execucao.lock() {
+        if let Ok(mut g) = e2.execucao.lock() {
             *g = execucao;
         }
     });
+    Ok((id, entrada))
+}
 
-    (
-        StatusCode::ACCEPTED,
-        Json(json!({
-            "execucao_id": id,
-            "estado": EstadoExecucao::Pendente,
-            "url": format!("/api/v1/execucoes/{id}"),
-        })),
-    )
-        .into_response()
+async fn post_executar(
+    State(st): State<ExecucoesState>,
+    Path(nome): Path<String>,
+    Json(pedido): Json<PedidoExecutar>,
+) -> Response {
+    let inicio = Inicio {
+        tarefa: pedido.tarefa,
+        historico: Vec::new(),
+        conversa_id: pedido.conversa_id,
+        limites: pedido.limites,
+        id: None,
+    };
+    match iniciar(&st, &nome, inicio).await {
+        Ok((id, _)) => (
+            StatusCode::ACCEPTED,
+            Json(json!({
+                "execucao_id": id,
+                "estado": EstadoExecucao::Pendente,
+                "url": format!("/api/v1/execucoes/{id}"),
+                "eventos": format!("/api/v1/execucoes/{id}/eventos"),
+            })),
+        )
+            .into_response(),
+        Err(r) => *r,
+    }
 }
 
 /// A execução sem a mensagem de sistema (a ALMA do bot não sai pela API).
@@ -349,11 +443,24 @@ async fn post_cancelar(State(st): State<ExecucoesState>, Path(id): Path<String>)
         Some(s) if s.aguardando() => {
             // Nada rodando: marca direto.
             entrada.cancelar.cancel();
-            if let Ok(mut e) = entrada.execucao.lock() {
+            let copia = entrada.execucao.lock().ok().map(|mut e| {
                 e.estado = EstadoExecucao::Cancelada;
                 e.motivo_fim = Some(zylos_agente::MotivoFim::Cancelada);
                 e.pendentes.clear();
                 e.atualizada_em = chrono::Utc::now();
+                e.clone()
+            });
+            if let Some(e) = copia {
+                let fim = EventoAgente::Terminou {
+                    estado: EstadoExecucao::Cancelada,
+                    motivo: Some(zylos_agente::MotivoFim::Cancelada),
+                };
+                let novos = entrada
+                    .tradutor
+                    .lock()
+                    .map(|mut t| t.traduzir(&fim, &e))
+                    .unwrap_or_default();
+                entrada.registrar(novos);
             }
             Json(json!({"estado": EstadoExecucao::Cancelada})).into_response()
         }
