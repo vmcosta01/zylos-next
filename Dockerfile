@@ -7,7 +7,9 @@
 # ---------------------------------------------------------------------------
 # Stage 1: Rust toolchain + build dependencies
 # ---------------------------------------------------------------------------
-FROM rust:latest AS builder
+# Mesma base Debian (bookworm) do runtime: um binário compilado numa glibc mais nova
+# não roda numa mais velha.
+FROM rust:1-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
@@ -16,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     protobuf-compiler \
     curl \
     libclang-dev libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxrandr-dev \
-    libdbus-1-dev libgbm-dev libegl-dev \
+    libdbus-1-dev libgbm-dev libegl-dev libwayland-dev libdrm-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Install wasm-pack for cockpit WASM build
@@ -28,6 +30,8 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY apps/ apps/
+# tests/zylos-e2e é membro do workspace; sem ele o cargo não carrega o Cargo.toml.
+COPY tests/ tests/
 
 # Build gateway binary (release)
 RUN cargo build --release --bin zylos-gateway
@@ -43,7 +47,7 @@ FROM debian:bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     libssl3 \
-    libpipewire-0.3-0 libxcb1 libxcb-randr0 libxrandr2 libdbus-1-3 libgbm1 libegl1 \
+    libpipewire-0.3-0 libxcb1 libxcb-randr0 libxrandr2 libdbus-1-3 libgbm1 libegl1 libwayland-client0 libdrm2 \
     libsqlite3-0 \
     tini \
     curl \
@@ -79,6 +83,8 @@ EOF
 USER zylos
 # ~/.zylos (bots, memória, documentos, execuções) fica no volume de dados.
 ENV HOME=/var/lib/zylos
+# Caminhos relativos do gateway (data/memory.db etc.) caem no volume, e não em / (só leitura para zylos).
+WORKDIR /var/lib/zylos
 VOLUME ["/var/lib/zylos"]
 # O gateway lê ZYLOS_LISTEN (padrão do binário: 127.0.0.1:3000, inacessível de fora do container)
 ENV ZYLOS_LISTEN=0.0.0.0:8080
