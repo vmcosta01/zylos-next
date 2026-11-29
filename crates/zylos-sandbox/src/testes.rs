@@ -17,9 +17,11 @@ pub async fn docker_responde() -> bool {
     match DockerSandbox::new(DockerConfig::default()) {
         Ok(s) => {
             s.ping().await.is_ok()
-                && s.sistema_dos_conteineres()
+                && s.os_type()
                     .await
-                    .is_ok_and(|so| so.eq_ignore_ascii_case("linux"))
+                    .ok()
+                    .flatten()
+                    .is_some_and(|so| so.eq_ignore_ascii_case("linux"))
         }
         Err(_) => false,
     }

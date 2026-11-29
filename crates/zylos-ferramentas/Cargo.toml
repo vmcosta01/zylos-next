@@ -34,7 +34,7 @@ zylos-rag = { workspace = true, optional = true }
 zylos-browser = { workspace = true, optional = true }
 
 [features]
-# codigo.executar (Docker). Puxa o zylos-sandbox (wasmtime, bollard).
+# codigo.executar (Docker, Podman, WASM, WSL), codigo.executar_wasm. Puxa o zylos-sandbox.
 codigo = ["dep:zylos-sandbox"]
 memoria = ["dep:zylos-memory-system", "dep:zylos-rag"]
 navegador = ["dep:zylos-browser"]
