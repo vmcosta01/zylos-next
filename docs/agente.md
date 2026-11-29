@@ -232,3 +232,31 @@ A aba **Execuções** do cockpit lista as execuções, mostra os passos de cada 
 Com `ZYLOS_OTLP_ENDPOINT` (ou `OTEL_EXPORTER_OTLP_ENDPOINT`), cada execução que termina é enviada para o coletor (`<endpoint>/v1/traces`): Jaeger, Grafana Tempo, Langfuse, Phoenix. `OTEL_EXPORTER_OTLP_HEADERS` (`authorization=Bearer x`) e `OTEL_SERVICE_NAME` valem.
 
 `GET /api/v1/custos?dias=7&bot=x` soma custo, tokens e chamadas por bot, por dia, por modelo e por ferramenta (com erros e tempo).
+
+## Avaliações
+
+Um dataset é uma lista de casos: `entrada`, `esperado` (opcional) e `criterios`. Critérios: `exato`, `contem`, `nao_contem`, `regex`, `json_schema` e `juiz` (um modelo lê a rubrica e dá nota de 0 a 10). Sem critério e com `esperado`, vale `contem` do esperado. A nota do caso é a média dos critérios.
+
+```bash
+curl localhost:3000/api/v1/datasets -H 'content-type: application/json' -d '{
+  "nome": "contas",
+  "casos": [
+    {"entrada": "quanto é 2+2?", "esperado": "4"},
+    {"entrada": "explique juros compostos", "criterios": [{"tipo": "juiz", "rubrica": "explica com um exemplo numérico"}]}
+  ]}'
+```
+
+`POST /api/v1/datasets/:id/casos {"execucao_id": "..."}` transforma uma execução em caso (a tarefa vira a entrada e a resposta o esperado). No cockpit: aba Execuções, "Adicionar ao dataset".
+
+Um experimento roda cada caso em cada lado (de 1 a 4 bots) e compara nota, custo e tempo: `POST /api/v1/experimentos {"dataset": "...", "lados": [{"bot": "a"}, {"bot": "b"}], "juiz": "bot-juiz"}`. Cada rodada é uma execução normal, com rastro. Uma execução que para pedindo aprovação é cancelada e conta como falha. Tudo fica em `~/.zylos/avaliacoes` (`ZYLOS_AVALIACOES_DIR`).
+
+Pela CLI:
+
+```bash
+zylos eval datasets
+zylos eval rodar <dataset> --bot a --comparar b --juiz juiz
+zylos custo --desde 30d
+zylos rastros listar --bot a
+zylos rastros ver <execucao>
+zylos rastros exportar <execucao> > rastro.json
+```

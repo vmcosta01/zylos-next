@@ -6,6 +6,7 @@ pub mod analytics_api;
 pub mod api_auth;
 pub mod approvals_api;
 pub mod auth_api;
+pub mod avaliacao_api;
 pub mod axiom_logging;
 pub mod bots_api;
 pub mod caixa_aprovacoes;

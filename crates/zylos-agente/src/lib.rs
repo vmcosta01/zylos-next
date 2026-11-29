@@ -11,6 +11,7 @@
 //! O cérebro é um trait ([`Cerebro`]) para que os testes usem roteiros fixos.
 
 pub mod agui;
+pub mod avaliacao;
 pub mod cerebro;
 pub mod duravel;
 pub mod rastro;

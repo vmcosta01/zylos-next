@@ -2104,3 +2104,9 @@ body {
 .timeline-n { font-variant-numeric: tabular-nums; opacity: .6; min-width: 1.5rem; }
 .timeline-row .btn { margin-left: auto; }
 .runs-panel .muted { opacity: .7; font-size: .85rem; }
+.run-costs { padding: .5rem; border: 1px dashed var(--border, #3335); border-radius: 8px; }
+.run-costs ul { margin: .25rem 0 0; padding-left: 1rem; }
+.eval-table { width: 100%; border-collapse: collapse; margin: .5rem 0; }
+.eval-table th, .eval-table td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--border, #3333); }
+.eval-table tr.best td { font-weight: 600; }
+.runs-panel textarea.input { width: 100%; font-family: inherit; }

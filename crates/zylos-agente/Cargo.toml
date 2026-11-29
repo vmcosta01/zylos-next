@@ -21,6 +21,8 @@ async-trait = "0.1"
 reqwest = { version = "0.12", features = ["json"] }
 tracing = { workspace = true }
 rusqlite = { workspace = true }
+regex = "1"
+jsonschema = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }

@@ -3,6 +3,7 @@
 pub mod agent_awareness_panel;
 pub mod agent_card;
 pub mod agents_panel;
+pub mod avaliacoes_panel;
 pub mod chat_panel;
 pub mod employee_governance_panel;
 pub mod evidence_ledger_panel;

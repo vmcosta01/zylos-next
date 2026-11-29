@@ -125,6 +125,8 @@ pub struct ExecucoesState {
     pub caixa: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
     /// Coletor OpenTelemetry que recebe o rastro de cada execução (`ZYLOS_OTLP_ENDPOINT`).
     pub otlp: Option<Arc<zylos_agente::rastro::ExportadorOtlp>>,
+    /// Datasets e experimentos (`ZYLOS_AVALIACOES_DIR`, senão `~/.zylos/avaliacoes`).
+    pub avaliacoes: std::path::PathBuf,
 }
 
 impl ExecucoesState {
@@ -148,6 +150,13 @@ impl ExecucoesState {
             execucoes: Arc::new(DashMap::new()),
             banco: None,
             caixa: None,
+            avaliacoes: std::env::var("ZYLOS_AVALIACOES_DIR")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| {
+                    zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("avaliacoes")
+                }),
             otlp: zylos_agente::rastro::ExportadorOtlp::do_ambiente(&crate::bots_api::ambiente)
                 .map(Arc::new),
         }
@@ -193,6 +202,11 @@ impl ExecucoesState {
     /// Exporta o rastro de cada execução para este coletor OTLP.
     pub fn com_otlp(mut self, x: zylos_agente::rastro::ExportadorOtlp) -> Self {
         self.otlp = Some(Arc::new(x));
+        self
+    }
+
+    pub fn com_avaliacoes(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.avaliacoes = raiz.into();
         self
     }
 
@@ -331,6 +345,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::agui_api::rotas())
         .merge(crate::rastro_api::rotas())
+        .merge(crate::avaliacao_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/execucoes/:id", get(get_execucao))
@@ -472,6 +487,22 @@ where
 }
 
 /// Carrega o bot, monta o agente e começa a execução em segundo plano.
+/// O modelo de um bot, para usos fora do laço (o juiz das avaliações).
+pub(crate) async fn cerebro_do_bot(
+    st: &ExecucoesState,
+    nome: &str,
+) -> Result<Arc<dyn zylos_agente::Cerebro>, String> {
+    let cfg = st.cfg.clone();
+    let n = nome.to_string();
+    let pronto = tokio::task::spawn_blocking(move || {
+        zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &n)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    Ok(CerebroProvedor::novo(st.cliente.clone(), &pronto).em_arc())
+}
+
 pub(crate) async fn iniciar(
     st: &ExecucoesState,
     nome: &str,
@@ -807,6 +838,12 @@ async fn get_execucoes(State(st): State<ExecucoesState>, Query(f): Query<FiltroL
 }
 
 async fn post_cancelar(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
+    cancelar(&st, &id)
+}
+
+/// Cancela a execução (parada esperando alguém: termina na hora; rodando: pede para parar).
+pub(crate) fn cancelar(st: &ExecucoesState, id: &str) -> Response {
+    let id = id.to_string();
     let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
         return nao_encontrada(&id);
     };

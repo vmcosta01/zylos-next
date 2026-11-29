@@ -123,6 +123,33 @@ pub fn PainelExecucoes() -> impl IntoView {
     let detalhe = RwSignal::new(None::<Value>);
     let falha = RwSignal::new(None::<String>);
     let mensagem = RwSignal::new(String::new());
+    let custos = RwSignal::new(None::<Value>);
+    let datasets = RwSignal::new(Vec::<Value>::new());
+    let aviso = RwSignal::new(None::<String>);
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Ok(v) = crate::gateway_http::get_json::<Value>("/api/v1/custos?dias=7").await {
+            custos.set(Some(v));
+        }
+        if let Ok(v) = crate::gateway_http::get_json::<Value>("/api/v1/datasets").await {
+            datasets.set(v["datasets"].as_array().cloned().unwrap_or_default());
+        }
+    });
+    let ao_dataset = move |ds: String| {
+        let Some(id) = escolhida.get_untracked() else {
+            return;
+        };
+        if ds.is_empty() {
+            return;
+        }
+        wasm_bindgen_futures::spawn_local(async move {
+            let caminho = format!("/api/v1/datasets/{}/casos", enc(&ds));
+            let corpo = json!({ "execucao_id": id });
+            match crate::gateway_http::post_json::<Value, Value>(&caminho, &corpo).await {
+                Ok(_) => aviso.set(Some("Virou um caso do dataset.".into())),
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    };
 
     let carregar_lista = move || {
         wasm_bindgen_futures::spawn_local(async move {
@@ -181,6 +208,18 @@ pub fn PainelExecucoes() -> impl IntoView {
                     <h2>"Execuções"</h2>
                     <button class="btn btn-sm" on:click=move |_| carregar_lista()>"Atualizar"</button>
                 </div>
+                {move || custos.get().map(|c| {
+                    let bots = c["por_bot"].as_array().cloned().unwrap_or_default().into_iter().take(5).map(|b| view! {
+                        <li>{txt(&b["bot"])} " · " {format!("US$ {:.4}", b["custo_usd"].as_f64().unwrap_or(0.0))}</li>
+                    }).collect_view();
+                    view! {
+                        <div class="run-costs">
+                            <strong>{format!("US$ {:.4}", c["total_usd"].as_f64().unwrap_or(0.0))}</strong>
+                            <span class="muted">{format!(" em 7 dias, {} execuções", c["execucoes"])}</span>
+                            <ul class="muted">{bots}</ul>
+                        </div>
+                    }
+                })}
                 {move || {
                     let l = lista.get();
                     if l.is_empty() {
@@ -247,6 +286,16 @@ pub fn PainelExecucoes() -> impl IntoView {
                             <ol class="timeline">{passos}</ol>
                             {resposta}
                             {erro}
+                            <div class="timeline-row">
+                                <select class="input" aria-label="Adicionar ao dataset"
+                                    on:change=move |ev| ao_dataset(event_target_value(&ev))>
+                                    <option value="">"Adicionar ao dataset..."</option>
+                                    {datasets.get().into_iter().map(|d| view! {
+                                        <option value={txt(&d["id"])}>{txt(&d["nome"])}</option>
+                                    }).collect_view()}
+                                </select>
+                                {move || aviso.get().map(|a| view! { <span class="muted">{a}</span> })}
+                            </div>
                             <label class="muted">"Mensagem nova ao bifurcar (opcional)"
                                 <input class="input" prop:value=move || mensagem.get()
                                     on:input=move |ev| mensagem.set(event_target_value(&ev)) />

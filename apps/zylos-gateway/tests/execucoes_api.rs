@@ -703,3 +703,98 @@ async fn rastro_custos_e_otlp() {
         .unwrap();
     assert!(spans.iter().any(|s| s["name"] == "chat m"));
 }
+
+#[tokio::test]
+async fn dataset_e_experimento_ab() {
+    let d = pasta().await;
+    let st = estado(d.path()).com_avaliacoes(d.path().join("avaliacoes"));
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/datasets",
+        Some(json!({
+            "nome": "contas",
+            "casos": [
+                {"entrada": "quanto é (17*23)+sqrt(144)?", "criterios": [{"tipo": "contem", "valor": "403"}]},
+                {"entrada": "quanto é 1+1?", "esperado": "2"},
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let ds = v["id"].as_str().unwrap().to_string();
+
+    // Critério ruim é recusado.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/datasets/{ds}/casos"),
+        Some(json!({"entrada": "x", "criterios": [{"tipo": "regex", "padrao": "("}]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Uma execução vira caso.
+    let id = executar(&app, "calc", "conta da execução").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/datasets/{ds}/casos"),
+        Some(json!({"execucao_id": id})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["entrada"], "conta da execução");
+    assert_eq!(v["esperado"], "Dá 403.");
+
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/datasets", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["datasets"][0]["casos"], 3);
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/experimentos",
+        Some(json!({"dataset": ds, "lados": [{"bot": "calc", "rotulo": "A"}, {"bot": "calc", "rotulo": "B"}]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let ex = v["experimento_id"].as_str().unwrap().to_string();
+    let mut v = Value::Null;
+    for _ in 0..300 {
+        v = pedir(
+            &app,
+            Method::GET,
+            &format!("/api/v1/experimentos/{ex}"),
+            None,
+        )
+        .await
+        .1;
+        if v["estado"] == "concluido" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(v["estado"], "concluido", "{v}");
+    assert_eq!(v["rodadas"].as_array().unwrap().len(), 6);
+    for lado in v["resumo"].as_array().unwrap() {
+        // O falso sempre responde "Dá 403.": acerta 2 de 3.
+        let n = lado["nota_media"].as_f64().unwrap();
+        assert!((n - 2.0 / 3.0).abs() < 1e-9, "{lado}");
+        assert!(lado["custo_usd"].as_f64().unwrap() > 0.0);
+        assert_eq!(lado["falhas"], 0);
+    }
+    // Cada rodada é uma execução normal, com rastro.
+    let eid = v["rodadas"][0]["execucao_id"].as_str().unwrap();
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{eid}/rastro"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+}
