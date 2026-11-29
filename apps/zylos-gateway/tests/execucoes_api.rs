@@ -913,3 +913,21 @@ async fn fluxo_com_agentes_em_paralelo_condicao_e_ferramenta() {
         .unwrap_err();
     assert_eq!(fora[0].node_id, "a");
 }
+
+#[test]
+fn pasta_fixa_so_dentro_das_aprovadas() {
+    use zylos_gateway::execucoes_api::pasta_aprovada;
+    let d = tempfile::tempdir().unwrap();
+    let repo = d.path().join("projetos").join("app");
+    std::fs::create_dir_all(&repo).unwrap();
+    let fora = d.path().join("outro");
+    std::fs::create_dir_all(&fora).unwrap();
+    let aprovadas = vec![d.path().join("projetos")];
+    assert!(pasta_aprovada(&repo, &aprovadas).is_ok());
+    // `..` não escapa: a comparação é com o caminho canônico.
+    let fuga = d.path().join("projetos").join("..").join("outro");
+    assert!(pasta_aprovada(&fuga, &aprovadas).is_err());
+    assert!(pasta_aprovada(&fora, &aprovadas).is_err());
+    assert!(pasta_aprovada(&repo, &[]).is_err());
+    assert!(pasta_aprovada(&d.path().join("nada"), &aprovadas).is_err());
+}

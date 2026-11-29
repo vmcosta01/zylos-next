@@ -128,6 +128,8 @@ pub struct Agente {
     observadores: Vec<Arc<dyn Observador>>,
     /// Pasta raiz dos espaços de trabalho; cada execução ganha `<raiz>/<id>`.
     espacos: Option<std::path::PathBuf>,
+    /// Pasta fixa (um repositório aprovado): toda execução, e as filhas, trabalham nela.
+    pasta_fixa: Option<std::path::PathBuf>,
     /// Quem cria subagentes para `agente.delegar`.
     delegador: Option<Arc<dyn subagentes::Delegador>>,
     /// 0 no agente principal; 1 numa filha.
@@ -147,6 +149,7 @@ impl Agente {
             precificador: None,
             observadores: Vec::new(),
             espacos: None,
+            pasta_fixa: None,
             delegador: None,
             profundidade: 0,
         }
@@ -165,14 +168,26 @@ impl Agente {
         self
     }
 
+    /// Trabalha sempre em `pasta` (um repositório local já aprovado por quem monta o agente).
+    pub fn com_pasta_fixa(mut self, pasta: impl Into<std::path::PathBuf>) -> Self {
+        self.pasta_fixa = Some(pasta.into());
+        self
+    }
+
     /// A pasta de trabalho de uma execução, se o agente tem espaços.
     pub fn pasta_de(&self, id_execucao: &str) -> Option<std::path::PathBuf> {
+        if let Some(p) = &self.pasta_fixa {
+            return Some(p.clone());
+        }
         self.espacos.as_ref().map(|r| r.join(id_execucao))
     }
 
     /// A pasta da execução: a de um subagente fica dentro da do pai
     /// (`<pai>/subagentes/<id>`), e assim o pai lê o que os filhos escreveram.
     pub fn pasta_da(&self, e: &Execucao) -> Option<std::path::PathBuf> {
+        if let Some(p) = &self.pasta_fixa {
+            return Some(p.clone());
+        }
         match &e.pai_id {
             Some(pai) => self
                 .espacos

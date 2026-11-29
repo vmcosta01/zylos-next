@@ -519,6 +519,43 @@ struct Montado {
     pronto: zylos_pensar::BotPronto,
 }
 
+/// Pastas que um bot pode usar como espaço fixo: `ZYLOS_PASTAS_APROVADAS`, separadas
+/// como no `PATH` (`:` no Linux e macOS, `;` no Windows).
+pub fn aprovadas_do_ambiente() -> Vec<std::path::PathBuf> {
+    crate::bots_api::ambiente("ZYLOS_PASTAS_APROVADAS")
+        .map(|v| {
+            std::env::split_paths(&v)
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A pasta (canônica) se ela existe e fica dentro de uma das aprovadas.
+pub fn pasta_aprovada(
+    pasta: &std::path::Path,
+    aprovadas: &[std::path::PathBuf],
+) -> Result<std::path::PathBuf, String> {
+    let p = pasta
+        .canonicalize()
+        .map_err(|e| format!("a pasta do espaço {} não abre: {e}", pasta.display()))?;
+    if !p.is_dir() {
+        return Err(format!("{} não é uma pasta", pasta.display()));
+    }
+    let ok = aprovadas
+        .iter()
+        .filter_map(|a| a.canonicalize().ok())
+        .any(|a| p.starts_with(&a));
+    if ok {
+        Ok(p)
+    } else {
+        Err(format!(
+            "{} não está em ZYLOS_PASTAS_APROVADAS; aprove a pasta antes de usá-la como espaço",
+            pasta.display()
+        ))
+    }
+}
+
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
 async fn montar(
     st: &ExecucoesState,
@@ -548,6 +585,20 @@ async fn montar(
         Ok(r) => r.para_bot(&pronto.bot.agente.ferramentas),
         Err(_) => Registro::novo(),
     };
+    let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
+        None => None,
+        Some(p) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
+            Ok(p) => Some(p),
+            Err(m) => {
+                return Err(Box::new(problema_simples(
+                    StatusCode::FORBIDDEN,
+                    "pasta-nao-aprovada",
+                    "Pasta do espaço não aprovada",
+                    m,
+                )))
+            }
+        },
+    };
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let mut agente = Agente::novo(
         CerebroProvedor::novo(st.cliente.clone(), &pronto).em_arc(),
@@ -561,6 +612,9 @@ async fn montar(
     }
     if st.caixa.is_some() {
         agente = agente.com_observador(Arc::new(ParaCaixa(st.clone())));
+    }
+    if let Some(p) = pasta_fixa {
+        agente = agente.com_pasta_fixa(p);
     }
     agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
     if let Some(x) = &st.otlp {

@@ -26,6 +26,17 @@ struct BotToml {
     limites: SecaoLimites,
     #[serde(default)]
     aprovacao: SecaoAprovacao,
+    #[serde(default)]
+    espaco: SecaoEspaco,
+}
+
+/// `[espaco]` do `bot.toml`: trabalhar numa pasta fixa (um repositório local) em vez de
+/// uma pasta nova por execução. O gateway só aceita pasta dentro de `ZYLOS_PASTAS_APROVADAS`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoEspaco {
+    #[serde(default)]
+    pub pasta: Option<std::path::PathBuf>,
 }
 
 /// `[ferramentas]` do `bot.toml`: quais o bot pode usar. Aceita curinga no fim (`arquivos.*`).
@@ -65,6 +76,7 @@ pub struct ConfigAgente {
     pub ferramentas: SecaoFerramentas,
     pub limites: SecaoLimites,
     pub aprovacao: SecaoAprovacao,
+    pub espaco: SecaoEspaco,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -177,6 +189,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             ferramentas: cfg.ferramentas,
             limites: cfg.limites,
             aprovacao: cfg.aprovacao,
+            espaco: cfg.espaco,
         },
     })
 }

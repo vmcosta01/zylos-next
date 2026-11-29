@@ -17,6 +17,7 @@ pub mod mcp;
 pub mod memoria;
 #[cfg(feature = "navegador")]
 pub mod navegador;
+pub mod programador;
 pub mod skills;
 pub mod web;
 
@@ -296,6 +297,9 @@ impl Registro {
         let mut r = Self::com_nativas();
         for f in web::todas_do_ambiente(ambiente) {
             r.registrar_arc(f).expect("web é válida");
+        }
+        for f in programador::todas() {
+            r.registrar_arc(f).expect("programador é válida");
         }
         #[cfg(feature = "codigo")]
         r.registrar(codigo::Executar::novo(codigo::OpcoesCodigo::do_ambiente(

@@ -296,3 +296,20 @@ O DAG declarativo roda no mesmo motor das execuções. Tipos de nó novos:
   a pausa aparece na caixa de aprovações e o fluxo espera.
 - Os despachos de demonstração (`memory.consolidate`, `skills.eval_status`,
   `verification.proof_validate`, `sandbox.wasm_check`) saíram.
+
+## Modo programador
+
+Ferramentas novas no gateway:
+
+- `git.status`, `git.diff` (leitura) e `git.commit` (escreve no espaço; cria o repositório se
+  faltar). O `git` não sobe para um repositório acima do espaço, não roda hooks, fsmonitor nem
+  diff externo, e nunca pede senha. Sem identidade configurada, o commit sai como
+  "Agente Zylos <agente@zylos.local>".
+- `testes.rodar`: descobre o corredor (`cargo test`, `npm test`, `pytest`, `go test`, `make test`)
+  e aceita `filtro`. Roda o código do repositório nesta máquina, fora de sandbox, então pede
+  aprovação (efeito `escrita_externa`). O resultado traz `passou` e o fim da saída.
+
+Um bot pode trabalhar num repositório local com `[espaco] pasta = "..."` no `bot.toml`. A pasta
+precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); senão a execução é
+recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
+`docs/exemplos/bots/programador/`.

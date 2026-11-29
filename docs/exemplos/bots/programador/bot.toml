@@ -1,0 +1,15 @@
+# Copie para ~/.zylos/bots/programador/ e ajuste provedor e modelo.
+provedor = "anthropic"
+modelo = "escolha-um-modelo-forte"
+nome_exibicao = "Programador"
+
+[ferramentas]
+permitidas = ["arquivos.*", "codigo.executar", "git.*", "testes.rodar", "plano.*", "agente.delegar"]
+
+[limites]
+max_passos = 60
+
+# Para trabalhar num repositório local em vez de uma pasta nova por execução,
+# aprove a pasta no gateway (ZYLOS_PASTAS_APROVADAS=/caminho/projetos) e descomente:
+# [espaco]
+# pasta = "/caminho/projetos/meu-app"
