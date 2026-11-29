@@ -28,6 +28,7 @@
 //! - SOAR: [soar-egress-block-response.md](../../docs/soar/soar-egress-block-response.md)
 
 pub mod checker;
+pub mod injecao;
 pub mod schema;
 pub mod varredura;
 

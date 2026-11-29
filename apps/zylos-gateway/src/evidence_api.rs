@@ -161,6 +161,7 @@ mod testes {
                     erro: false,
                     veredito_egress: "liberar".into(),
                     achados: vec![],
+                    injecao_suspeita: false,
                     aprovacao_passo: None,
                     aprovado_por: None,
                     tenant: None,

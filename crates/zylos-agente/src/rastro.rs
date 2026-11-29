@@ -168,6 +168,13 @@ pub fn spans(e: &Execucao) -> Vec<Span> {
                         a.iter().filter_map(|x| x["tipo"].as_str()).collect();
                     atr.insert("zylos.egress.achados".into(), json!(tipos));
                 }
+                if d["injecao"]["suspeita"] == true {
+                    atr.insert("zylos.injecao.suspeita".into(), json!(true));
+                    atr.insert(
+                        "zylos.injecao.pontos".into(),
+                        d["injecao"]["pontos"].clone(),
+                    );
+                }
                 format!("execute_tool {n}")
             }
             TipoPasso::Aprovacao => {

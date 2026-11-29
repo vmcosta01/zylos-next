@@ -77,6 +77,8 @@ pub struct Feito<'a> {
     pub partes: &'a [Parte],
     pub erro: bool,
     pub decisao: &'a Decisao,
+    /// O detector de injeção achou o resultado suspeito (F14.7).
+    pub injecao_suspeita: bool,
     /// O passo de aprovação que liberou esta chamada e quem aprovou.
     pub aprovacao: Option<(u32, Option<&'a str>)>,
 }
@@ -103,6 +105,8 @@ pub struct RegistroChamada {
     pub veredito_egress: String,
     /// Tipos achados pelo egress (sem o texto).
     pub achados: Vec<String>,
+    #[serde(default)]
+    pub injecao_suspeita: bool,
     pub aprovacao_passo: Option<u32>,
     pub aprovado_por: Option<String>,
     pub tenant: Option<String>,
@@ -367,6 +371,7 @@ impl Governanca for GovernancaEgress {
             erro: feito.erro,
             veredito_egress: feito.decisao.veredito.nome().to_string(),
             achados: tipos.into_iter().map(str::to_string).collect(),
+            injecao_suspeita: feito.injecao_suspeita,
             aprovacao_passo: feito.aprovacao.map(|(p, _)| p),
             aprovado_por: feito.aprovacao.and_then(|(_, q)| q.map(str::to_string)),
             tenant: None,
