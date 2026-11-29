@@ -15304,6 +15304,7 @@ dependencies = [
  "tracing-subscriber",
  "zylos-ferramentas",
  "zylos-rastreador",
+ "zylos-sandbox",
 ]
 
 [[package]]
@@ -15916,6 +15917,8 @@ dependencies = [
 name = "zylos-sandbox"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
+ "async-trait",
  "bollard",
  "chrono",
  "criterion",
@@ -15923,6 +15926,7 @@ dependencies = [
  "hex",
  "proptest",
  "rand 0.8.8",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sha2 0.10.9",

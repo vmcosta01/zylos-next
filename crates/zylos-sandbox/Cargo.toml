@@ -23,6 +23,9 @@ rand = "0.8"
 bollard = "0.17"
 tokio-util = "0.7"
 futures-util = "0.3"
+async-trait = "0.1"
+anyhow = { workspace = true }
+reqwest = { version = "0.12", features = ["json"] }
 
 [dev-dependencies]
 criterion = { workspace = true }

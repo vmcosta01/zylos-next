@@ -135,6 +135,11 @@ pub struct DockerConfig {
     /// Limite de processos (proteção contra fork bomb).
     #[serde(default)]
     pub pids_limit: Option<i64>,
+    /// Sistema de arquivos do contêiner só de leitura, com `/tmp` em memória (64 MB),
+    /// sem nenhuma capacidade do Linux e com `no-new-privileges`. Usado pelo executor de
+    /// código: só as montagens explícitas (o `/work`) podem ser gravadas.
+    #[serde(default)]
+    pub endurecido: bool,
 }
 
 impl Default for DockerConfig {
@@ -156,6 +161,7 @@ impl Default for DockerConfig {
             working_dir: None,
             user: None,
             pids_limit: None,
+            endurecido: false,
         }
     }
 }
@@ -260,6 +266,16 @@ impl DockerSandbox {
             .ping()
             .await
             .map(|_| ())
+            .map_err(|e| DockerError::DaemonUnavailable(e.to_string()))
+    }
+
+    /// Sistema dos contêineres do daemon (`linux` ou `windows`). O Docker Desktop no modo
+    /// "contêineres Windows" não roda as imagens Linux do executor de código.
+    pub async fn os_type(&self) -> Result<Option<String>, DockerError> {
+        self.client
+            .info()
+            .await
+            .map(|i| i.os_type)
             .map_err(|e| DockerError::DaemonUnavailable(e.to_string()))
     }
 
@@ -411,6 +427,16 @@ impl DockerSandbox {
             network_mode: Some(network_mode_str),
             auto_remove: Some(self.config.auto_remove),
             pids_limit: self.config.pids_limit,
+            readonly_rootfs: self.config.endurecido.then_some(true),
+            tmpfs: self
+                .config
+                .endurecido
+                .then(|| [("/tmp".to_string(), "rw,nosuid,nodev,size=64m".to_string())].into()),
+            cap_drop: self.config.endurecido.then(|| vec!["ALL".to_string()]),
+            security_opt: self
+                .config
+                .endurecido
+                .then(|| vec!["no-new-privileges".to_string()]),
             ..Default::default()
         };
         let env: Vec<String> = self

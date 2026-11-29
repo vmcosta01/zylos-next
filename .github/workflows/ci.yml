@@ -68,6 +68,34 @@ jobs:
         env:
           RUSTFLAGS: "--cap-lints warn"
 
+  executores-windows:
+    # F17: num Windows sem Docker (o Docker do runner está no modo de contêineres Windows e
+    # é recusado), o executor WASM roda Python e JavaScript. É o teste que prova a fase.
+    name: Executores de código (Windows, sem Docker)
+    runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      ZYLOS_RUNTIMES_DIR: ${{ github.workspace }}\target\zylos-runtimes
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: executores-windows
+      - name: Runtimes WASM em cache (hash conferido no código)
+        uses: actions/cache@v4
+        with:
+          path: target/zylos-runtimes/*.wasm
+          key: zylos-runtimes-python-3.12.0-qjs-0.10.1
+      - name: Testes dos executores (12 casos no WASM)
+        run: cargo test -p zylos-sandbox --test executores --lib -- --nocapture
+      - name: Ferramentas codigo.* (média com Python, executar_wasm, diagnóstico)
+        run: cargo test -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
+      - name: zylos-cli doutor
+        run: cargo run -q -p zylos-cli -- doutor
+
   docs:
     name: Documentation
     runs-on: ubuntu-latest
