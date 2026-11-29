@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen_futures::spawn_local;
 
 use crate::benchmarks::BenchmarkPanel;
+use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::{
     provide_chat, provide_theme, provide_toast_store, ActivityPanel, AgentsPanel, ChatPanel,
     CollapsibleSidebar, CommandPalette, ExtraHost, GatewayStatus, HitlApprovalPanel, InboxPanel,
     SpaceScopedHost, ToastContainer, TranslucentHeader,
 };
-use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::i18n::{provide_i18n, use_i18n, Locale};
 use crate::streaming::{provide_stream, LiveEventFeed, StreamConfig};
 

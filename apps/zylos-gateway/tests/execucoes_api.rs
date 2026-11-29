@@ -634,3 +634,72 @@ async fn decidir_pela_execucao_limpa_a_caixa() {
     }
     panic!("o pedido continuou aberto na caixa");
 }
+
+#[tokio::test]
+async fn rastro_custos_e_otlp() {
+    // Coletor OTLP falso: guarda o que recebe.
+    let recebidos: Arc<std::sync::Mutex<Vec<Value>>> = Default::default();
+    let r2 = recebidos.clone();
+    let coletor = Router::new()
+        .route(
+            "/v1/traces",
+            post(
+                |State(r): State<Arc<std::sync::Mutex<Vec<Value>>>>, Json(v): Json<Value>| async move {
+                    r.lock().unwrap().push(v);
+                    Json(json!({}))
+                },
+            ),
+        )
+        .with_state(r2);
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, coletor).await.unwrap() });
+
+    let d = pasta().await;
+    let st = estado(d.path()).com_otlp(zylos_agente::rastro::ExportadorOtlp::novo(&end));
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let id = executar(&app, "calc", "conta").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+
+    let (s, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/rastro"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let spans = v["spans"].as_array().unwrap();
+    assert_eq!(spans[0]["tipo"], "execucao");
+    let chat = spans.iter().find(|s| s["tipo"] == "pensamento").unwrap();
+    assert_eq!(chat["atributos"]["gen_ai.request.model"], "m");
+    assert_eq!(chat["atributos"]["gen_ai.system"], "falso");
+    let tool = spans.iter().find(|s| s["tipo"] == "ferramenta").unwrap();
+    assert_eq!(tool["atributos"]["gen_ai.tool.name"], "matematica.calcular");
+    let soma: f64 = spans[1..]
+        .iter()
+        .filter_map(|s| s["atributos"]["zylos.custo_usd"].as_f64())
+        .sum();
+    let total = spans[0]["atributos"]["zylos.custo_usd"].as_f64().unwrap();
+    assert!((soma - total).abs() < 1e-12, "{soma} != {total}");
+
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/custos?dias=1", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["por_bot"][0]["bot"], "calc");
+    assert_eq!(v["por_modelo"][0]["modelo"], "m");
+    assert_eq!(v["por_ferramenta"][0]["ferramenta"], "matematica.calcular");
+    assert!((v["total_usd"].as_f64().unwrap() - total).abs() < 1e-12);
+
+    for _ in 0..100 {
+        if !recebidos.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let r = recebidos.lock().unwrap();
+    assert_eq!(r.len(), 1, "o coletor devia ter recebido um rastro");
+    let spans = r[0]["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        .as_array()
+        .unwrap();
+    assert!(spans.iter().any(|s| s["name"] == "chat m"));
+}

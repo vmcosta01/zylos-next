@@ -123,6 +123,8 @@ pub struct ExecucoesState {
     pub banco: Option<Arc<Banco>>,
     /// Caixa de aprovações do cockpit; `None` = só `/execucoes/:id/decidir`.
     pub caixa: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
+    /// Coletor OpenTelemetry que recebe o rastro de cada execução (`ZYLOS_OTLP_ENDPOINT`).
+    pub otlp: Option<Arc<zylos_agente::rastro::ExportadorOtlp>>,
 }
 
 impl ExecucoesState {
@@ -146,6 +148,8 @@ impl ExecucoesState {
             execucoes: Arc::new(DashMap::new()),
             banco: None,
             caixa: None,
+            otlp: zylos_agente::rastro::ExportadorOtlp::do_ambiente(&crate::bots_api::ambiente)
+                .map(Arc::new),
         }
     }
 
@@ -183,6 +187,12 @@ impl ExecucoesState {
         if let Ok(mut m) = self.mcp.write() {
             m.arquivo = Some(p.into());
         }
+        self
+    }
+
+    /// Exporta o rastro de cada execução para este coletor OTLP.
+    pub fn com_otlp(mut self, x: zylos_agente::rastro::ExportadorOtlp) -> Self {
+        self.otlp = Some(Arc::new(x));
         self
     }
 
@@ -245,6 +255,25 @@ impl Observador for Espelho {
     }
 }
 
+/// Repassa ao exportador OTLP compartilhado.
+struct PeloOtlp(Arc<zylos_agente::rastro::ExportadorOtlp>);
+
+#[async_trait]
+impl Observador for PeloOtlp {
+    async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
+        if matches!(ev, EventoAgente::Terminou { .. }) {
+            let x = self.0.clone();
+            let e = e.clone();
+            // Em segundo plano: um coletor lento não segura o fim da execução.
+            tokio::spawn(async move {
+                if let Err(err) = x.enviar(&e).await {
+                    tracing::warn!(erro = %err, execucao = %e.id, "não exportou o rastro OTLP");
+                }
+            });
+        }
+    }
+}
+
 /// Abre o pedido na caixa de aprovações quando a execução pausa.
 struct ParaCaixa(ExecucoesState);
 
@@ -301,6 +330,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::ferramentas_api::rotas())
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::agui_api::rotas())
+        .merge(crate::rastro_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/execucoes/:id", get(get_execucao))
@@ -395,6 +425,9 @@ async fn montar(st: &ExecucoesState, nome: &str) -> Result<Montado, Box<Response
     }
     if st.caixa.is_some() {
         agente = agente.com_observador(Arc::new(ParaCaixa(st.clone())));
+    }
+    if let Some(x) = &st.otlp {
+        agente = agente.com_observador(Arc::new(PeloOtlp(x.clone())));
     }
     Ok(Montado {
         agente: Arc::new(agente),

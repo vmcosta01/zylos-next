@@ -224,3 +224,11 @@ Quando o gateway reinicia:
 Cada pausa por aprovação também vira um pedido em `/api/v1/approvals`, então aparece na Inbox e no painel de Aprovações HITL do cockpit, com a categoria tirada do efeito da ferramenta (`send_message`, `delete_resource`...). Decidir ali destrava a execução; decidir pela execução fecha o pedido na caixa. "Sempre permitir" cria a regra de sempre: da próxima vez, o mesmo bot com a mesma ferramenta segue sem parar. Depois de reiniciar, a execução se liga de novo ao pedido que já estava aberto.
 
 A aba **Execuções** do cockpit lista as execuções, mostra os passos de cada uma (pensamento, ferramenta, aprovação, compactação, com custo) e tem "Bifurcar daqui" em cada passo, com uma mensagem nova opcional.
+
+## Rastro e custo
+
+`GET /api/v1/execucoes/:id/rastro` devolve a execução como spans: um raiz (`invoke_agent <bot>`) e um por passo (`chat <modelo>`, `execute_tool <ferramenta>`, aprovação, compactação), com os atributos GenAI do OpenTelemetry (`gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.tool.name`) e `zylos.custo_usd`. A soma dos custos dos passos é o gasto da execução. `/rastro/otlp` dá o mesmo no formato OTLP/HTTP JSON.
+
+Com `ZYLOS_OTLP_ENDPOINT` (ou `OTEL_EXPORTER_OTLP_ENDPOINT`), cada execução que termina é enviada para o coletor (`<endpoint>/v1/traces`): Jaeger, Grafana Tempo, Langfuse, Phoenix. `OTEL_EXPORTER_OTLP_HEADERS` (`authorization=Bearer x`) e `OTEL_SERVICE_NAME` valem.
+
+`GET /api/v1/custos?dias=7&bot=x` soma custo, tokens e chamadas por bot, por dia, por modelo e por ferramenta (com erros e tempo).

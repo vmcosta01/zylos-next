@@ -13,6 +13,7 @@
 pub mod agui;
 pub mod cerebro;
 pub mod duravel;
+pub mod rastro;
 pub mod tipos;
 
 use std::sync::Arc;
@@ -481,6 +482,8 @@ impl Agente {
                 p.detalhe = json!({
                     "motivo_parada": resposta.motivo_parada,
                     "chamadas": resposta.chamadas.len(),
+                    "provedor": self.cerebro.provedor(),
+                    "modelo": self.cerebro.modelo(),
                 });
             }
             let texto = resposta.texto();
