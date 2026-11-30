@@ -1,12 +1,16 @@
 name: Noturno (modelo real)
 
-# Roda os exemplos de examples/ contra um provedor de verdade, todo dia às 03:00 de Brasília.
-# Segredos opcionais: ZYLOS_TESTE_OPENAI_KEY, ZYLOS_TESTE_ANTHROPIC_KEY, ZYLOS_TESTE_GHOSTCLI_KEY.
-# Variáveis do repositório: ZYLOS_TESTE_OPENAI_MODELO, ZYLOS_TESTE_ANTHROPIC_MODELO (os modelos
-# da GhostCLI estão na matriz). A entrada "texto" desliga as ferramentas nativas
+# Roda os exemplos de examples/ contra modelos de verdade da GhostCLI, todo dia às 03:00 de
+# Brasília, num runner no PC do Victor (rótulo `zylos-noturno`): a chave da GhostCLI só aceita
+# IPs autorizados, e os runners do GitHub mudam de IP. Decisão do Victor (2026-11-30): os
+# modelos Claude e GPT vêm pela GhostCLI; as contas diretas da OpenAI e da Anthropic saíram.
+# Segredo: ZYLOS_TESTE_GHOSTCLI_KEY. A entrada "texto" desliga as ferramentas nativas
 # (suporta_ferramentas = false) e mede o modo por texto do F28.4 com um modelo de verdade.
-# Sem segredo ou sem modelo, o job avisa e termina verde.
+# Sem segredo, o job avisa e termina verde.
 # Teto: ZYLOS_TETO_CUSTO_USD por execução, com preço pessimista (15/75 USD por milhão de tokens).
+# Segurança (repositório público com runner próprio): o workflow só roda por agenda ou à mão, e
+# PRs de fora precisam de aprovação para rodar qualquer workflow (configuração do repositório).
+# O bot de teste e o .env ficam numa pasta temporária: nada toca o ~/.zylos de verdade do PC.
 
 on:
   schedule:
@@ -24,16 +28,22 @@ env:
 jobs:
   ao-vivo:
     name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
-    runs-on: ubuntu-latest
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    runs-on: [self-hosted, Windows, zylos-noturno]
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
-          - provedor: openai-api
-            variavel_chave: OPENAI_API_KEY
-          - provedor: anthropic
-            variavel_chave: ANTHROPIC_API_KEY
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: claude-sonnet-5-5
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: gpt-6-astra
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
             modelo: tencent/Hy4-preview
@@ -42,20 +52,23 @@ jobs:
             modelo: deepseek-ai/DeepSeek-V4.1-Flash-1017
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
-            modelo: zai-org/GLM-5.3
+            modelo: z-ai/glm-5.3
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
-            modelo: zai-org/GLM-5.3-Flash
+            modelo: z-ai/glm-5.3-flash
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
             modelo: XiaomiMiMo/MiMo-V2.6-Pro
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
-            modelo: zai-org/GLM-5.3-Flash
+            modelo: z-ai/glm-5.3-flash
             texto: true
     env:
-      CHAVE: ${{ matrix.provedor == 'anthropic' && secrets.ZYLOS_TESTE_ANTHROPIC_KEY || matrix.provedor == 'ghostcli' && secrets.ZYLOS_TESTE_GHOSTCLI_KEY || secrets.ZYLOS_TESTE_OPENAI_KEY }}
-      MODELO: ${{ matrix.modelo || (matrix.provedor == 'anthropic' && vars.ZYLOS_TESTE_ANTHROPIC_MODELO || vars.ZYLOS_TESTE_OPENAI_MODELO) }}
+      CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
+      MODELO: ${{ matrix.modelo }}
+      # Pasta só do teste (o PC é o do Victor): bots e .env do Hermes saem daqui.
+      ZYLOS_BOTS_DIR: ${{ runner.temp }}/zylos-noturno/bots
+      HERMES_HOME: ${{ runner.temp }}/zylos-noturno/hermes
     steps:
       - name: Tem chave e modelo?
         id: pronto
@@ -70,21 +83,16 @@ jobs:
         if: steps.pronto.outputs.rodar == 'sim'
       - uses: dtolnay/rust-toolchain@stable
         if: steps.pronto.outputs.rodar == 'sim'
-      - uses: Swatinem/rust-cache@v2
-        if: steps.pronto.outputs.rodar == 'sim'
-      - name: Dependências do sistema
-        # Os exemplos puxam o gateway, que liga com GTK/Wayland (as mesmas do ci.yml).
-        if: steps.pronto.outputs.rodar == 'sim'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - name: Bot de teste
         if: steps.pronto.outputs.rodar == 'sim'
         run: |
-          mkdir -p "$HOME/.zylos/bots/noturno"
-          printf 'provedor = "%s"\nmodelo = "%s"\n' "${{ matrix.provedor }}" "$MODELO" > "$HOME/.zylos/bots/noturno/bot.toml"
+          bot="$ZYLOS_BOTS_DIR/noturno"
+          rm -rf "$ZYLOS_BOTS_DIR" "$HERMES_HOME" && mkdir -p "$bot" "$HERMES_HOME"
+          printf 'provedor = "%s"\nmodelo = "%s"\n' "${{ matrix.provedor }}" "$MODELO" > "$bot/bot.toml"
           if [ "${{ matrix.texto }}" = "true" ]; then
-            echo 'suporta_ferramentas = false' >> "$HOME/.zylos/bots/noturno/bot.toml"
+            echo 'suporta_ferramentas = false' >> "$bot/bot.toml"
           fi
-          echo "Você responde em português, curto, e usa as ferramentas quando elas existem." > "$HOME/.zylos/bots/noturno/ALMA.md"
+          echo "Você responde em português, curto, e usa as ferramentas quando elas existem." > "$bot/ALMA.md"
           # Segredo posto pelo PowerShell pode vir com BOM e CR/LF: o provedor recusa com 401.
           CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
           CHAVE="${CHAVE//[$'\r\n']/}"
@@ -96,6 +104,7 @@ jobs:
           ZYLOS_BOT: noturno
         run: |
           set -o pipefail
+          rm -f noturno.log resumo.txt
           cargo build -q -p zylos-exemplos --examples
           falhas=0
           for e in $(sed -n 's/^name = "\(0[0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
@@ -111,6 +120,9 @@ jobs:
           done
           cat resumo.txt
           [ "$falhas" -eq 0 ]
+      - name: Limpa a pasta do teste
+        if: always() && steps.pronto.outputs.rodar == 'sim'
+        run: rm -rf "$RUNNER_TEMP/zylos-noturno"
       - uses: actions/upload-artifact@v4
         if: always() && steps.pronto.outputs.rodar == 'sim'
         with:

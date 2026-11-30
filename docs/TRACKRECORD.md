@@ -583,3 +583,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - CI do Windows: o teste de capabilities morria com `STATUS_ENTRYPOINT_NOT_FOUND` (executável de teste sem o manifesto do Common Controls); o `build.rs` passou a embutir o manifesto em todo executável no MSVC.
 - No Xvfb sem gerenciador de janelas a pergunta rápida só aparece depois que alguma janela do app tem foco (ela some no `Focused(false)`); comportamento do ambiente, não das capabilities (igual com `core:default`).
 
+### 2026-11-30 — PR #64 mergeado (run 286) e noturno no PC do Victor
+
+- F14 mergeado em `9742beb` com o CI run 286 verde (20 de 20). 14.8 segue 🟡 até a conferência visual da aba.
+- Decisões do Victor: os modelos Claude e GPT vêm pela GhostCLI (as contas diretas saem do noturno), e o noturno roda num runner do GitHub no PC dele (rótulo `zylos-noturno`), porque a chave da GhostCLI só aceita IPs autorizados. O workflow nunca roda em PR, usa uma pasta temporária para bots e `.env`, e a matriz tem `claude-sonnet-5-5`, `gpt-6-astra` e os 5 modelos abertos (ids novos do GLM: `z-ai/glm-5.3`, `z-ai/glm-5.3-flash`).
+- No PC do Victor, exemplo 09 nativo pela GhostCLI: `claude-sonnet-5-5` 10/10 (197 s) e `gpt-6-astra` 10/10 (148 s).
+
