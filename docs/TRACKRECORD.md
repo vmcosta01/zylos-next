@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 6 de 189 tarefas auditadas
+**Status geral:** 🟡 EM ANDAMENTO — 6 de 198 tarefas auditadas
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -77,9 +77,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F24 Destino dos crates órfãos | 6 | 0 | ⬜ | — |
 | F25 Superioridade sobre os concorrentes | 16 | 0 | ⬜ | — |
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
-| F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 19 | 0 | ⬜ | — |
+| F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| **Total** | **189** | **6** | | |
+| **Total** | **198** | **6** | | |
 
 ---
 
@@ -411,11 +411,20 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 27.12 | Ferramentas `codigo.delegar_*` | ⬜ | — | — | — |
 | 27.13 | "Assinatura como cérebro" | ⬜ | — | — | — |
 | 27.14 | Detecção e diagnóstico | ⬜ | — | — | — |
-| 27.15 | ACP como servidor | ⬜ | — | — | — |
-| 27.16 | ACP como cliente | ⬜ | — | — | — |
+| 27.15 | ACP como agente (núcleo: `zylos-acp`, `zylos acp`, initialize/authenticate) | ⬜ | — | — | — |
+| 27.16 | ACP como cliente (núcleo; fichas Claude Code, Codex, Gemini CLI) | ⬜ | — | — | — |
 | 27.17 | A2A como servidor | ⬜ | — | — | — |
 | 27.18 | A2A como cliente | ⬜ | — | — | — |
 | 27.19 | Ponte para AG-UI | ⬜ | — | — | — |
+| 27.20 | Sessões ACP (new, load, cancel, set_mode) | ⬜ | — | — | — |
+| 27.21 | Turno de prompt ACP (blocos de conteúdo, session/update, plan, diffs) | ⬜ | — | — | — |
+| 27.22 | Permissões ACP = aprovação do F15 (regras, evidência) | ⬜ | — | — | — |
+| 27.23 | Arquivos e terminal do editor como backend das ferramentas | ⬜ | — | — | — |
+| 27.24 | Servidores MCP vindos do editor | ⬜ | — | — | — |
+| 27.25 | Cliente ACP servindo fs/terminal/permissão do agente externo | ⬜ | — | — | — |
+| 27.26 | Agentes ACP como subagentes e como cérebro (`lingua = "agente_acp"`) | ⬜ | — | — | — |
+| 27.27 | Configuração dos editores (Zed, JetBrains, Neovim, Emacs) e `docs/acp.md` | ⬜ | — | — | — |
+| 27.28 | Conformidade ACP (cliente e agente falsos em Rust, ida e volta) | ⬜ | — | — | — |
 
 **Aceite da fase F27** (auditoria com build, testes e execução real):
 
@@ -423,6 +432,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - [ ] Bot delega correção ao Claude Code com diff aprovado
 - [ ] Bot com `lingua = "agente_cli"` responde sem chave
 - [ ] Zed abre o zylos por ACP; permissão registrada no livro
+- [ ] No Zed, o zylos edita arquivo não salvo com diff inline e roda comando no terminal do Zed
+- [ ] Bot delega ao Claude Code, Codex e Gemini CLI pelo ACP, com as permissões virando aprovações do zylos
 
 ### F28 — Provedores locais e integrações abertas
 
@@ -487,3 +498,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 ### 2026-11-29 — F17 (execução de código sem Docker)
 
 - Escada de executores (`docker`, `podman`, `wasm`; `wsl` como ferramenta com aprovação). Os mesmos 12 casos passaram no WASM, no Docker e no Podman reais; gateway real só com WASM respondeu "média = 18" a um bot. 17.6 (WSL) entregue, auditoria pendente num Windows com WSL. Decisão: WSL fora da escada padrão por ter isolamento fraco; vira `codigo.executar_wsl` (pede aprovação), ou entra na escada se o usuário puser `wsl` em `ZYLOS_CODIGO_EXECUTORES`. Rust: ok (Python e JS em WASM são código convidado). PR #60.
+
+### 2026-11-30 — ACP completo entra no F27
+
+- O Victor pediu o ACP além do MCP. O plano (`docs/PLANO-100.md`, F27C) passou a ter o ACP nos dois sentidos, em Rust (`crates/zylos-acp`): o zylos como agente dentro do Zed e de outros editores (27.15, 27.20 a 27.24) e como cliente de Claude Code, Codex e Gemini CLI (27.16, 27.25, 27.26), mais configuração dos editores (27.27) e conformidade (27.28). Nove tarefas novas (189 → 198); F27 estimado em 16 a 21 dias. Nada implementado ainda.
+
