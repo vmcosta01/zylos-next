@@ -453,7 +453,13 @@ async fn servir_atualizacao(pasta: &Path, versao: &str) -> Result<String> {
     Ok(format!("{base}/latest.json"))
 }
 
-async fn atualizacao(c: &Client, app: &Path, pastas: &Pastas, versao: &str) -> Result<String> {
+async fn atualizacao(
+    c: &Client,
+    app: &Path,
+    pastas: &Pastas,
+    ambiente: &[(String, String)],
+    versao: &str,
+) -> Result<String> {
     esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
     // Preferências → Atualizações.
     esperar(c, "body", Duration::from_secs(5))
@@ -464,18 +470,40 @@ async fn atualizacao(c: &Client, app: &Path, pastas: &Pastas, versao: &str) -> R
         .await?
         .click()
         .await?;
+    let velho = pid_do_app(app);
     botao(c, "Reiniciar agora", Duration::from_secs(180))
         .await?
         .click()
         .await?;
     // O app fecha, o instalador roda e a versão nova abre sozinha; a sessão do WebDriver
     // fica com o app velho, que morreu.
+    //
+    // No Windows o instalador reabre o app como o usuário do Explorer, com o ambiente dele e
+    // não com o do teste: a versão nova abre sem as variáveis que apontam para a pasta de
+    // dados do teste. Quando o instalador termina e a versão nova está aberta, o teste fecha
+    // essa e abre o app instalado com o ambiente do teste, uma vez só.
     let arquivo = pastas.dados.join("versao-do-gateway");
     let fim = Instant::now() + Duration::from_secs(240);
+    let mut reaberto = false;
     loop {
         let anotada = std::fs::read_to_string(&arquivo).unwrap_or_default();
         if anotada.trim() == versao {
             break;
+        }
+        if cfg!(windows) && !reaberto && processos::pids_com("installer").is_empty() {
+            if let Some(novo) = pid_do_app(app).filter(|p| Some(*p) != velho) {
+                eprintln!(
+                    "[aviso] a versão nova abriu fora do ambiente do teste (pid {novo}); reabrindo com a pasta de dados do teste"
+                );
+                processos::matar(novo);
+                processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(30)).await?;
+                std::process::Command::new(app)
+                    .envs(ambiente.iter().map(|(k, v)| (k, v)))
+                    .stdin(std::process::Stdio::null())
+                    .spawn()
+                    .with_context(|| format!("abrir {}", app.display()))?;
+                reaberto = true;
+            }
         }
         if Instant::now() >= fim {
             // O que está na tela dos processos do instalador e do app (uma caixa de diálogo
@@ -516,12 +544,17 @@ async fn atualizacao(c: &Client, app: &Path, pastas: &Pastas, versao: &str) -> R
     }
     processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(30)).await?;
     Ok(format!(
-        "\"Procurar agora\" achou a {versao} no latest.json local, \"Reiniciar agora\" instalou, a versão nova subiu com o bot e os bancos (cópia {})",
+        "\"Procurar agora\" achou a {versao} no latest.json local, \"Reiniciar agora\" instalou, a versão nova subiu com o bot e os bancos (cópia {}){}",
         copias
             .iter()
             .find(|n| n.starts_with(&format!("antes-de-{versao}-")))
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default(),
+        if reaberto {
+            "; o instalador reabriu o app sozinho e o teste o reabriu com a pasta de dados do teste"
+        } else {
+            ""
+        }
     ))
 }
 
@@ -831,9 +864,9 @@ async fn main() -> Result<()> {
                 let r = async {
                     let url = servir_atualizacao(pasta, &versao).await?;
                     let amb = pastas.ambiente(&[("ZYLOS_ATUALIZACAO_URL", url)]);
-                    let (a, p, v) = (&app, &pastas, &versao);
+                    let (a, p, v, e) = (&app, &pastas, &versao, &amb);
                     com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
-                        let r = atualizacao(&c, a, p, v).await;
+                        let r = atualizacao(&c, a, p, e, v).await;
                         (c, r)
                     })
                     .await
