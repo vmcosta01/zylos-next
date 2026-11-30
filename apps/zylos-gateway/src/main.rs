@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
-use tracing::info;
+use tracing::{info, warn};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use zylos_agent_shield::{AgentShield, ShieldConfig};
@@ -196,6 +196,7 @@ async fn main() -> anyhow::Result<()> {
     // --- Graceful shutdown via CancellationToken ---
     let shutdown_token = CancellationToken::new();
     let shutdown_clone = shutdown_token.clone();
+    let prazo_encerrar = cfg.server.shutdown_timeout_secs;
 
     tokio::spawn(async move {
         tokio::signal::ctrl_c()
@@ -203,6 +204,11 @@ async fn main() -> anyhow::Result<()> {
             .expect("Failed to install Ctrl+C handler");
         info!("Shutdown signal received, initiating graceful shutdown");
         shutdown_clone.cancel();
+        // Conexões SSE (cockpit, desktop) nunca terminam sozinhas e o axum espera todas antes
+        // de sair: sem este teto o gateway ficava preso no Ctrl+C até ser morto.
+        tokio::time::sleep(std::time::Duration::from_secs(prazo_encerrar + 2)).await;
+        warn!("conexões abertas depois do prazo de encerramento; saindo mesmo assim");
+        std::process::exit(0);
     });
 
     let listener = TcpListener::bind(&cfg.server.listen_addr).await?;

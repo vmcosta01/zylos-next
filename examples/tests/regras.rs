@@ -178,11 +178,6 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "docs/benchmarks/scripts/gerar_corpus.py",
         "corpus do benchmark (exceção c)",
     ),
-    // Pendente: sai no F19 (19.A1). Apagar a linha junto.
-    (
-        "apps/zylos-desktop/",
-        "PENDENTE 19.A1: protótipo SolidJS sai no F19",
-    ),
 ];
 
 #[test]

@@ -63,9 +63,21 @@ pub fn autoridade_local(autoridade: &str) -> bool {
     sem_porta(autoridade).map(nome_local).unwrap_or(false)
 }
 
-/// `Origin` desta máquina: só `http://` ou `https://` com host local.
+/// Origens do app desktop (Tauri v2): `tauri://localhost` no Linux e no macOS,
+/// `http(s)://tauri.localhost` no Windows (WebView2). Só a forma exata, sem porta:
+/// nenhuma página da web consegue mandar essas origens.
+const ORIGENS_DESKTOP: [&str; 3] = [
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+];
+
+/// `Origin` desta máquina: `http://` ou `https://` com host local, ou a origem do app desktop.
 pub fn origem_local(origem: &str) -> bool {
     let o = origem.trim();
+    if ORIGENS_DESKTOP.contains(&o) {
+        return true;
+    }
     match o
         .strip_prefix("http://")
         .or_else(|| o.strip_prefix("https://"))
@@ -166,6 +178,9 @@ mod tests {
             "https://127.0.0.1",
             "http://[::1]:5173",
             "http://localhost",
+            "tauri://localhost",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
         ] {
             assert!(origem_local(o), "devia ser local: {o}");
         }
@@ -181,6 +196,9 @@ mod tests {
             "file://",
             "chrome-extension://abcdef",
             "http://user@localhost",
+            "tauri://evil.example",
+            "http://tauri.localhost.evil.example",
+            "http://tauri.localhost:8080",
             "",
         ] {
             assert!(!origem_local(o), "devia ser recusada: {o:?}");

@@ -20,7 +20,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
-      - run: cargo check --workspace --all-targets --exclude zylos-desktop --exclude zylos-desktop-app
+      - run: cargo check --workspace --all-targets --exclude zylos-desktop-app
 
   fmt:
     name: Rustfmt
@@ -43,7 +43,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
-      - run: cargo clippy --workspace --all-targets --exclude zylos-desktop --exclude zylos-desktop-app -- -D warnings
+      - run: cargo clippy --workspace --all-targets --exclude zylos-desktop-app -- -D warnings
 
   test:
     name: Test Suite
@@ -64,7 +64,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev
-      - run: cargo test --workspace --all-features --exclude zylos-desktop --exclude zylos-desktop-app
+      - run: cargo test --workspace --all-features --exclude zylos-desktop-app
         env:
           RUSTFLAGS: "--cap-lints warn"
 
@@ -161,7 +161,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
-      - run: cargo check --workspace --examples --exclude zylos-desktop --exclude zylos-desktop-app
+      - run: cargo check --workspace --examples --exclude zylos-desktop-app
       - name: Rodar os exemplos
         run: |
           for f in examples/0*.rs; do
@@ -208,7 +208,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
-      - run: cargo doc --workspace --no-deps --document-private-items --exclude zylos-desktop --exclude zylos-desktop-app
+      - run: cargo doc --workspace --no-deps --document-private-items --exclude zylos-desktop-app
         env:
           RUSTDOCFLAGS: "-Dwarnings"
 
@@ -226,7 +226,7 @@ jobs:
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
       - name: Generate code coverage
-        run: cargo llvm-cov --workspace --lcov --output-path lcov.info --exclude zylos-desktop --exclude zylos-desktop-app
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info --exclude zylos-desktop-app
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4
         with:
@@ -252,7 +252,35 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
-      - run: cargo check --workspace --all-targets --exclude zylos-desktop --exclude zylos-desktop-app
+      - run: cargo check --workspace --all-targets --exclude zylos-desktop-app
+
+  desktop:
+    # F19.F1: o app desktop (Tauri) com clippy e testes, no Linux e no Windows. Os testes do
+    # ciclo de vida sobem um gateway falso de verdade (feature `teste`).
+    name: Desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop
+      - name: Dependências do Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Pasta do cockpit (generate_context! exige que exista)
+        shell: bash
+        run: mkdir -p apps/zylos-cockpit/dist && echo '<!doctype html>' > apps/zylos-cockpit/dist/index.html
+      - run: cargo clippy -p zylos-desktop-app --features teste --all-targets -- -D warnings
+      - run: cargo test -p zylos-desktop-app --features teste
 
   build-release:
     name: Build Release
@@ -264,7 +292,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
-      - run: cargo build --workspace --release --exclude zylos-desktop --exclude zylos-desktop-app
+      - run: cargo build --workspace --release --exclude zylos-desktop-app
 
   docker:
     name: Imagem Docker

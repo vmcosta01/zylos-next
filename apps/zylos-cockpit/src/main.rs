@@ -11,7 +11,7 @@ mod benchmarks;
 mod streaming;
 use app::App;
 // Módulos compartilhados vêm da lib (evita compilar duas cópias e código morto no bin).
-use zylos_cockpit::{auth, components, gateway_config, i18n, spaces, tabs, ui_error};
+use zylos_cockpit::{auth, components, gateway_config, i18n, nativo, spaces, tabs, ui_error};
 
 fn main() {
     console_error_panic_hook::set_once();
@@ -23,6 +23,7 @@ fn main() {
 
     #[cfg(not(feature = "hydrate"))]
     {
-        mount_to_body(App);
+        // No desktop, espera o gateway embutido subir (ou mostra a tela de erro de partida).
+        mount_to_body(|| view! { <nativo::PartidaDesktop><App/></nativo::PartidaDesktop> });
     }
 }
