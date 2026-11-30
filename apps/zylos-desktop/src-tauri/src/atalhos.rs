@@ -34,10 +34,18 @@ pub fn ler_atalho(texto: &str) -> Result<Option<Shortcut>, String> {
 /// Plugin com o tratador: só a tecla apertada (não a solta) alterna a janela.
 pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _atalho, ev| {
-            if ev.state() == ShortcutState::Pressed {
-                alternar(app);
+        .with_handler(|app, atalho, ev| {
+            if ev.state() != ShortcutState::Pressed {
+                return;
             }
+            // Esc só fica registrado enquanto o agente controla o computador (19.G2).
+            if *atalho == crate::computador::barra::esc() {
+                if let Some(c) = app.try_state::<std::sync::Arc<crate::computador::Controle>>() {
+                    c.parar_tudo("Esc");
+                }
+                return;
+            }
+            alternar(app);
         })
         .build()
 }

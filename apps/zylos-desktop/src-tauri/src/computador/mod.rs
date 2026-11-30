@@ -1,0 +1,939 @@
+//! Controle do computador pelo agente (F19.G).
+//!
+//! O desktop abre um servidor só em `127.0.0.1`, com um token novo a cada partida, e passa
+//! `ZYLOS_COMPUTADOR_URL` e `ZYLOS_COMPUTADOR_TOKEN` ao gateway embutido quando o controle
+//! está ligado nas Preferências. O gateway expõe `computador.*` (aprovação por padrão) e
+//! cada chamada chega aqui como `POST /acao`, onde valem as regras ([`regras`]).
+//!
+//! Modo assistido (19.G2): na primeira ação de uma execução aparece a barra "o agente está
+//! controlando seu computador", sempre na frente e sem roubar o foco, e o `Esc` vira atalho
+//! global que para tudo: as próximas ações daquela execução são recusadas e o desktop pede ao
+//! gateway para cancelar a execução. A barra some 20 s depois da última ação. Cada ação
+//! guarda um print em `<dados>/computador/<execução>/` e o caminho vai para o rastro.
+
+pub mod maquina;
+pub mod regras;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use maquina::{Botao, Maquina};
+use regras::{ControleComputador, Janela};
+
+/// Rótulo da janela da barra (fora das capabilities: ela não chama comando nenhum).
+pub const JANELA_BARRA: &str = "controle";
+/// Endereço que o botão "Parar" da barra abre; a navegação é barrada e vira parada.
+pub const URL_PARAR: &str = "https://parar.zylos.invalid/";
+/// A barra some depois deste tempo sem ação.
+const OCIOSO: Duration = Duration::from_secs(20);
+
+/// URL e token do servidor desta partida (o gateway embutido recebe com o controle ligado).
+pub static CANAL: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+
+/// O que o servidor recebe.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Pedido {
+    pub acao: String,
+    #[serde(default)]
+    pub bot: String,
+    #[serde(default)]
+    pub execucao: String,
+    #[serde(default)]
+    pub argumentos: Value,
+}
+
+/// Recusa ou falha, já com o status HTTP.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recusa {
+    pub status: u16,
+    pub erro: String,
+    /// Regra (vira "negada" para o modelo) e não defeito.
+    pub negada: bool,
+}
+
+impl Recusa {
+    fn negada(erro: impl Into<String>) -> Self {
+        Recusa {
+            status: 403,
+            erro: erro.into(),
+            negada: true,
+        }
+    }
+    fn falhou(erro: impl Into<String>) -> Self {
+        Recusa {
+            status: 500,
+            erro: erro.into(),
+            negada: false,
+        }
+    }
+    fn invalida(erro: impl Into<String>) -> Self {
+        Recusa {
+            status: 400,
+            erro: erro.into(),
+            negada: false,
+        }
+    }
+}
+
+/// O que o desktop faz fora do servidor: barra, atalho do Esc e cancelar a execução.
+pub trait Avisos: Send + Sync {
+    fn mostrar_barra(&self);
+    fn esconder_barra(&self);
+    fn cancelar_execucao(&self, execucao: &str);
+}
+
+#[derive(Debug, Clone)]
+struct Sessao {
+    passos: u32,
+    parada: bool,
+    ultima: Instant,
+}
+
+/// O servidor e o estado das sessões.
+pub struct Controle {
+    pub token: String,
+    maquina: Arc<dyn Maquina>,
+    regras: Arc<dyn Fn() -> ControleComputador + Send + Sync>,
+    avisos: Arc<dyn Avisos>,
+    sessoes: Mutex<HashMap<String, Sessao>>,
+    /// Até quando o Esc é do próprio agente (`computador.tecla` com esc), não da pessoa.
+    injetando_ate: Mutex<Option<Instant>>,
+    barra_visivel: Mutex<bool>,
+    meu_pid: u32,
+    pasta_prints: PathBuf,
+}
+
+/// Token novo de 32 bytes em hexadecimal.
+pub fn token_novo() -> String {
+    use rand::RngCore;
+    let mut b = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Compara sem parar no primeiro byte diferente.
+fn mesmo_token(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
+}
+
+/// Nome de pasta seguro para a execução.
+fn pasta_da_execucao(id: &str) -> String {
+    let s: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(64)
+        .collect();
+    if s.is_empty() {
+        "sem-execucao".into()
+    } else {
+        s
+    }
+}
+
+impl Controle {
+    pub fn novo(
+        maquina: Arc<dyn Maquina>,
+        regras: Arc<dyn Fn() -> ControleComputador + Send + Sync>,
+        avisos: Arc<dyn Avisos>,
+        pasta_prints: PathBuf,
+    ) -> Self {
+        Controle {
+            token: token_novo(),
+            maquina,
+            regras,
+            avisos,
+            sessoes: Mutex::new(HashMap::new()),
+            injetando_ate: Mutex::new(None),
+            barra_visivel: Mutex::new(false),
+            meu_pid: std::process::id(),
+            pasta_prints,
+        }
+    }
+
+    /// O Esc da pessoa (ou o botão Parar): para todas as sessões ativas.
+    pub fn parar_tudo(&self, motivo: &str) -> Vec<String> {
+        if self
+            .injetando_ate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some_and(|ate| Instant::now() < ate)
+        {
+            return Vec::new();
+        }
+        let paradas: Vec<String> = {
+            let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+            s.iter_mut()
+                .filter(|(_, x)| !x.parada)
+                .map(|(id, x)| {
+                    x.parada = true;
+                    id.clone()
+                })
+                .collect()
+        };
+        for id in &paradas {
+            tracing::warn!("controle do computador parado ({motivo}): execução {id}");
+            self.avisos.cancelar_execucao(id);
+        }
+        self.trocar_barra(false);
+        paradas
+    }
+
+    /// Esconde a barra das sessões ociosas e esquece as velhas. Chamado de tempos em tempos.
+    pub fn varrer(&self) {
+        let agora = Instant::now();
+        let ativa = {
+            let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+            s.retain(|_, x| agora.duration_since(x.ultima) < Duration::from_secs(3600));
+            s.values()
+                .any(|x| !x.parada && agora.duration_since(x.ultima) < OCIOSO)
+        };
+        if !ativa {
+            self.trocar_barra(false);
+        }
+    }
+
+    fn trocar_barra(&self, mostrar: bool) {
+        let mut v = self.barra_visivel.lock().unwrap_or_else(|e| e.into_inner());
+        if *v != mostrar {
+            *v = mostrar;
+            if mostrar {
+                self.avisos.mostrar_barra();
+            } else {
+                self.avisos.esconder_barra();
+            }
+        }
+    }
+
+    /// Começa (ou continua) a sessão da execução; recusa se a pessoa parou.
+    fn tocar_sessao(&self, execucao: &str) -> Result<u32, Recusa> {
+        let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+        let x = s.entry(execucao.to_string()).or_insert(Sessao {
+            passos: 0,
+            parada: false,
+            ultima: Instant::now(),
+        });
+        if x.parada {
+            return Err(Recusa::negada(
+                "a pessoa parou o controle do computador (Esc) nesta execução",
+            ));
+        }
+        x.passos += 1;
+        x.ultima = Instant::now();
+        Ok(x.passos)
+    }
+
+    fn janela_em_foco(&self, js: &[Janela]) -> Result<Janela, Recusa> {
+        js.iter()
+            .find(|j| j.foco)
+            .cloned()
+            .ok_or_else(|| Recusa::negada("nenhuma janela em foco; use computador.focar_janela"))
+    }
+
+    /// Atende um pedido. Tudo que mexe no computador roda numa thread bloqueante.
+    pub async fn atender(
+        self: &Arc<Self>,
+        autorizacao: Option<&str>,
+        p: Pedido,
+    ) -> Result<Value, Recusa> {
+        let ok = autorizacao
+            .and_then(|a| a.strip_prefix("Bearer "))
+            .is_some_and(|t| mesmo_token(t.trim(), &self.token));
+        if !ok {
+            return Err(Recusa {
+                status: 401,
+                erro: "token".into(),
+                negada: false,
+            });
+        }
+        let regras = (self.regras)();
+        if !regras.ligado {
+            return Err(Recusa::negada(
+                "o controle do computador está desligado nas Preferências do Zylos",
+            ));
+        }
+        if p.bot.trim().is_empty() {
+            return Err(Recusa::negada("chamada sem bot"));
+        }
+        if regras.apps_do_bot(&p.bot).is_empty() {
+            return Err(Recusa::negada(format!(
+                "o bot {} não tem aplicativos liberados (Preferências → Controle do computador)",
+                p.bot
+            )));
+        }
+        let passo = self.tocar_sessao(&p.execucao)?;
+        self.trocar_barra(true);
+        let eu = self.clone();
+        tauri::async_runtime::spawn_blocking(move || eu.agir(&regras, &p, passo))
+            .await
+            .map_err(|e| Recusa::falhou(e.to_string()))?
+    }
+
+    fn agir(&self, regras: &ControleComputador, p: &Pedido, passo: u32) -> Result<Value, Recusa> {
+        let m = &self.maquina;
+        let a = &p.argumentos;
+        let js = m.janelas().map_err(Recusa::falhou)?;
+        match p.acao.as_str() {
+            "listar_janelas" => {
+                let v = regras.visiveis(&p.bot, &js, self.meu_pid);
+                let linhas: Vec<String> = v
+                    .iter()
+                    .map(|j| {
+                        format!(
+                            "[{}] {} \"{}\" em ({},{}) {}x{}{}{}",
+                            j.id,
+                            j.app,
+                            j.titulo,
+                            j.x,
+                            j.y,
+                            j.largura,
+                            j.altura,
+                            if j.foco { ", em foco" } else { "" },
+                            if j.minimizada { ", minimizada" } else { "" }
+                        )
+                    })
+                    .collect();
+                let texto = if linhas.is_empty() {
+                    "Nenhuma janela aberta dos aplicativos liberados para este bot.".to_string()
+                } else {
+                    linhas.join("\n")
+                };
+                Ok(json!({ "texto": texto, "dados": { "janelas": v } }))
+            }
+            "focar_janela" => {
+                let id = a["id"]
+                    .as_u64()
+                    .ok_or_else(|| Recusa::invalida("falta o id"))? as u32;
+                let j = js.iter().find(|j| j.id == id).ok_or_else(|| {
+                    Recusa::invalida(format!("janela {id} não existe mais; liste de novo"))
+                })?;
+                regras
+                    .alvo(&p.bot, j, self.meu_pid)
+                    .map_err(Recusa::negada)?;
+                m.focar(j).map_err(Recusa::falhou)?;
+                std::thread::sleep(Duration::from_millis(300));
+                self.depois(p, passo, format!("Foquei \"{}\".", j.titulo))
+            }
+            "capturar_tela" => {
+                let foco = self.janela_em_foco(&js)?;
+                regras.alvo(&p.bot, &foco, self.meu_pid).map_err(|e| {
+                    Recusa::negada(format!("{e}; foque uma janela liberada antes de capturar"))
+                })?;
+                // Nenhuma janela bloqueada à vista (senha, banco) entra no print.
+                let tela = m.tela().map_err(Recusa::falhou)?;
+                let (lt, at) = (tela.imagem.width() as i32, tela.imagem.height() as i32);
+                if let Some(b) = js.iter().find(|j| {
+                    !j.minimizada
+                        && regras.bloqueio(&j.titulo).is_some()
+                        && j.x < tela.origem.0 + lt
+                        && j.y < tela.origem.1 + at
+                        && j.x + j.largura as i32 > tela.origem.0
+                        && j.y + j.altura as i32 > tela.origem.1
+                }) {
+                    return Err(Recusa::negada(format!(
+                        "há uma janela bloqueada à vista (\"{}\"); minimize-a antes",
+                        b.titulo
+                    )));
+                }
+                let (png, w, h) = png_da_tela(&tela.imagem)?;
+                let caminho = self.guardar(p, passo, &png);
+                Ok(json!({
+                    "texto": format!(
+                        "Tela {}x{} (imagem {w}x{h}; clique nas coordenadas da imagem). Em foco: {} \"{}\".",
+                        tela.imagem.width(), tela.imagem.height(), foco.app, foco.titulo
+                    ),
+                    "imagem_png": base64::engine::general_purpose::STANDARD.encode(&png),
+                    "dados": { "rastro": { "acao": p.acao, "print": caminho, "janela": foco.titulo } }
+                }))
+            }
+            "clicar" => {
+                let x = a["x"].as_u64().ok_or_else(|| Recusa::invalida("falta x"))? as u32;
+                let y = a["y"].as_u64().ok_or_else(|| Recusa::invalida("falta y"))? as u32;
+                let (largura, origem) = m.geometria().map_err(Recusa::falhou)?;
+                let (tx, ty) = regras::ponto_na_tela(x, y, largura, origem);
+                let alvo = regras::janela_no_ponto(&js, tx, ty).ok_or_else(|| {
+                    Recusa::negada(format!(
+                        "não há janela em ({x},{y}); capture a tela de novo"
+                    ))
+                })?;
+                regras
+                    .alvo(&p.bot, alvo, self.meu_pid)
+                    .map_err(Recusa::negada)?;
+                let botao = match a["botao"].as_str().unwrap_or("esquerdo") {
+                    "direito" => Botao::Direito,
+                    "meio" => Botao::Meio,
+                    _ => Botao::Esquerdo,
+                };
+                let duplo = a["duplo"].as_bool().unwrap_or(false);
+                m.clicar(tx, ty, botao, duplo).map_err(Recusa::falhou)?;
+                std::thread::sleep(Duration::from_millis(400));
+                self.depois(
+                    p,
+                    passo,
+                    format!("Cliquei em ({x},{y}) em \"{}\".", alvo.titulo),
+                )
+            }
+            "digitar" => {
+                let texto = a["texto"]
+                    .as_str()
+                    .ok_or_else(|| Recusa::invalida("falta o texto"))?;
+                let foco = self.janela_em_foco(&js)?;
+                regras
+                    .pode_digitar(&p.bot, &foco, self.meu_pid, m.campo_senha_em_foco())
+                    .map_err(Recusa::negada)?;
+                m.digitar(texto).map_err(Recusa::falhou)?;
+                std::thread::sleep(Duration::from_millis(300));
+                self.depois(
+                    p,
+                    passo,
+                    format!(
+                        "Digitei {} caracteres em \"{}\".",
+                        texto.chars().count(),
+                        foco.titulo
+                    ),
+                )
+            }
+            "tecla" => {
+                let tecla = a["tecla"]
+                    .as_str()
+                    .ok_or_else(|| Recusa::invalida("falta a tecla"))?;
+                let mods: Vec<String> = a["modificadores"]
+                    .as_array()
+                    .map(|v| {
+                        v.iter()
+                            .filter_map(|x| x.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(m) = maquina::combinacao_proibida(tecla, &mods) {
+                    return Err(Recusa::negada(m));
+                }
+                maquina::tecla_enigo(tecla).map_err(Recusa::invalida)?;
+                let foco = self.janela_em_foco(&js)?;
+                regras
+                    .alvo(&p.bot, &foco, self.meu_pid)
+                    .map_err(Recusa::negada)?;
+                // O Esc que o agente aperta não é a pessoa parando.
+                *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(Instant::now() + Duration::from_millis(800));
+                m.tecla(tecla, &mods).map_err(Recusa::falhou)?;
+                *self.injetando_ate.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(Instant::now() + Duration::from_millis(500));
+                std::thread::sleep(Duration::from_millis(300));
+                let combo = if mods.is_empty() {
+                    tecla.to_string()
+                } else {
+                    format!("{}+{tecla}", mods.join("+"))
+                };
+                self.depois(p, passo, format!("Apertei {combo} em \"{}\".", foco.titulo))
+            }
+            outra => Err(Recusa::invalida(format!("ação desconhecida: {outra}"))),
+        }
+    }
+
+    /// Depois de agir: print da tela (o modelo vê o resultado; o rastro guarda).
+    fn depois(&self, p: &Pedido, passo: u32, texto: String) -> Result<Value, Recusa> {
+        let foco = self
+            .maquina
+            .janelas()
+            .ok()
+            .and_then(|js| js.into_iter().find(|j| j.foco));
+        // Depois da ação o foco pode ter ido para uma janela bloqueada: aí não há print.
+        let regras = (self.regras)();
+        let bloqueado = foco
+            .as_ref()
+            .is_some_and(|j| j.pid == self.meu_pid || regras.bloqueio(&j.titulo).is_some());
+        let mut v = json!({ "texto": texto });
+        let mut rastro = json!({ "acao": p.acao, "argumentos": p.argumentos });
+        if let Some(j) = &foco {
+            rastro["janela"] = json!(j.titulo);
+        }
+        if !bloqueado {
+            if let Ok(tela) = self.maquina.tela() {
+                if let Ok((png, _, _)) = png_da_tela(&tela.imagem) {
+                    rastro["print"] = json!(self.guardar(p, passo, &png));
+                    v["imagem_png"] = json!(base64::engine::general_purpose::STANDARD.encode(&png));
+                }
+            }
+        }
+        v["dados"] = json!({ "rastro": rastro });
+        Ok(v)
+    }
+
+    fn guardar(&self, p: &Pedido, passo: u32, png: &[u8]) -> Option<String> {
+        let pasta = self.pasta_prints.join(pasta_da_execucao(&p.execucao));
+        std::fs::create_dir_all(&pasta).ok()?;
+        let arq = pasta.join(format!("{passo:03}-{}.png", pasta_da_execucao(&p.acao)));
+        std::fs::write(&arq, png).ok()?;
+        Some(arq.display().to_string())
+    }
+}
+
+/// A imagem que o modelo vê: encolhida para [`regras::LARGURA_MAXIMA`], em PNG.
+fn png_da_tela(img: &image::RgbaImage) -> Result<(Vec<u8>, u32, u32), Recusa> {
+    let e = regras::escala(img.width());
+    let img = if e < 1.0 {
+        let w = (img.width() as f64 * e).round() as u32;
+        let h = (img.height() as f64 * e).round() as u32;
+        image::imageops::resize(img, w, h, image::imageops::FilterType::Triangle)
+    } else {
+        img.clone()
+    };
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(img.clone())
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|e| Recusa::falhou(format!("PNG: {e}")))?;
+    Ok((png, img.width(), img.height()))
+}
+
+/// Sobe o servidor em `127.0.0.1` (porta livre). Devolve a URL para o gateway.
+pub fn servir(controle: Arc<Controle>) -> std::io::Result<String> {
+    let l = std::net::TcpListener::bind("127.0.0.1:0")?;
+    l.set_nonblocking(true)?;
+    let url = format!("http://{}", l.local_addr()?);
+    let app = axum::Router::new()
+        .route("/acao", axum::routing::post(rota))
+        .with_state(controle.clone());
+    tauri::async_runtime::spawn(async move {
+        match tokio::net::TcpListener::from_std(l) {
+            Ok(l) => {
+                if let Err(e) = axum::serve(l, app).await {
+                    tracing::warn!("servidor do controle do computador parou: {e}");
+                }
+            }
+            Err(e) => tracing::warn!("servidor do controle do computador: {e}"),
+        }
+    });
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            controle.varrer();
+        }
+    });
+    Ok(url)
+}
+
+async fn rota(
+    axum::extract::State(c): axum::extract::State<Arc<Controle>>,
+    cab: axum::http::HeaderMap,
+    axum::Json(p): axum::Json<Pedido>,
+) -> (axum::http::StatusCode, axum::Json<Value>) {
+    let aut = cab.get("authorization").and_then(|h| h.to_str().ok());
+    match c.atender(aut, p).await {
+        Ok(v) => (axum::http::StatusCode::OK, axum::Json(v)),
+        Err(r) => (
+            axum::http::StatusCode::from_u16(r.status)
+                .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR),
+            axum::Json(json!({ "erro": r.erro, "negada": r.negada })),
+        ),
+    }
+}
+
+/// O lado Tauri: barra, Esc global e cancelamento pelo gateway.
+pub struct AvisosTauri {
+    pub app: tauri::AppHandle,
+}
+
+impl Avisos for AvisosTauri {
+    fn mostrar_barra(&self) {
+        let app = self.app.clone();
+        let _ = self.app.run_on_main_thread(move || barra::mostrar(&app));
+    }
+
+    fn esconder_barra(&self) {
+        let app = self.app.clone();
+        let _ = self.app.run_on_main_thread(move || barra::esconder(&app));
+    }
+
+    fn cancelar_execucao(&self, execucao: &str) {
+        use tauri::Manager;
+        let Some(st) = self.app.try_state::<crate::estado::AppState>() else {
+            return;
+        };
+        let url = format!(
+            "{}/api/v1/execucoes/{}/cancelar",
+            st.gateway.url().trim_end_matches('/'),
+            pasta_da_execucao(execucao)
+        );
+        let mut req = st.http.post(url);
+        if let Some(t) = &st.token {
+            req = req.bearer_auth(t);
+        }
+        tauri::async_runtime::spawn(async move {
+            match req.send().await {
+                Ok(r) if r.status().is_success() => {}
+                Ok(r) => tracing::warn!("cancelar a execução: HTTP {}", r.status()),
+                Err(e) => tracing::warn!("cancelar a execução: {e}"),
+            }
+        });
+        use tauri_plugin_notification::NotificationExt;
+        let _ = self
+            .app
+            .notification()
+            .builder()
+            .title("Zylos")
+            .body("Controle do computador parado. A execução foi cancelada.")
+            .show();
+    }
+}
+
+pub mod barra {
+    //! A barra do modo assistido e o `Esc` global.
+    use std::str::FromStr;
+    use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+
+    pub fn esc() -> Shortcut {
+        Shortcut::from_str("Escape").expect("Escape é um atalho válido")
+    }
+
+    pub fn mostrar(app: &AppHandle) {
+        if app.get_webview_window(super::JANELA_BARRA).is_none() {
+            let parar = app.clone();
+            let largura = 560.0;
+            let mut b = WebviewWindowBuilder::new(
+                app,
+                super::JANELA_BARRA,
+                WebviewUrl::App("barra.html".into()),
+            )
+            .title("Zylos: o agente está controlando o computador")
+            .inner_size(largura, 46.0)
+            .resizable(false)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .focusable(false)
+            .visible_on_all_workspaces(true)
+            .on_navigation(move |url| {
+                if url.as_str().starts_with(super::URL_PARAR) {
+                    if let Some(c) = parar.try_state::<std::sync::Arc<super::Controle>>() {
+                        c.parar_tudo("botão Parar");
+                    }
+                    return false;
+                }
+                // Só a própria página.
+                url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
+            });
+            if let Ok(Some(m)) = app.primary_monitor() {
+                let escala = m.scale_factor();
+                let w = m.size().width as f64 / escala;
+                b = b.position(
+                    m.position().x as f64 / escala + (w - largura) / 2.0,
+                    m.position().y as f64 / escala + 8.0,
+                );
+            }
+            if let Err(e) = b.build() {
+                tracing::warn!("barra do controle do computador: {e}");
+            }
+        } else if let Some(j) = app.get_webview_window(super::JANELA_BARRA) {
+            let _ = j.show();
+        }
+        if let Err(e) = app.global_shortcut().register(esc()) {
+            tracing::warn!("Esc para parar o controle não registrado: {e}");
+        }
+    }
+
+    pub fn esconder(app: &AppHandle) {
+        let _ = app.global_shortcut().unregister(esc());
+        if let Some(j) = app.get_webview_window(super::JANELA_BARRA) {
+            let _ = j.hide();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use maquina::Tela;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct Falsa {
+        foco_titulo: Mutex<String>,
+        senha: bool,
+        feitos: Mutex<Vec<String>>,
+    }
+
+    impl Maquina for Falsa {
+        fn janelas(&self) -> Result<Vec<Janela>, String> {
+            let t = self.foco_titulo.lock().unwrap().clone();
+            Ok(vec![
+                Janela {
+                    id: 1,
+                    pid: 50,
+                    app: "notepad".into(),
+                    titulo: t,
+                    x: 0,
+                    y: 0,
+                    largura: 800,
+                    altura: 600,
+                    foco: true,
+                    minimizada: false,
+                    z: 2,
+                },
+                Janela {
+                    id: 2,
+                    pid: 51,
+                    app: "chrome".into(),
+                    titulo: "Gmail".into(),
+                    x: 800,
+                    y: 0,
+                    largura: 800,
+                    altura: 600,
+                    foco: false,
+                    minimizada: false,
+                    z: 1,
+                },
+            ])
+        }
+        fn tela(&self) -> Result<Tela, String> {
+            Ok(Tela {
+                imagem: image::RgbaImage::new(1600, 600),
+                origem: (0, 0),
+            })
+        }
+        fn geometria(&self) -> Result<(u32, (i32, i32)), String> {
+            Ok((1600, (0, 0)))
+        }
+        fn clicar(&self, x: i32, y: i32, _b: Botao, _d: bool) -> Result<(), String> {
+            self.feitos.lock().unwrap().push(format!("clicar {x},{y}"));
+            Ok(())
+        }
+        fn digitar(&self, t: &str) -> Result<(), String> {
+            self.feitos.lock().unwrap().push(format!("digitar {t}"));
+            Ok(())
+        }
+        fn tecla(&self, t: &str, m: &[String]) -> Result<(), String> {
+            self.feitos
+                .lock()
+                .unwrap()
+                .push(format!("tecla {}+{t}", m.join("+")));
+            Ok(())
+        }
+        fn focar(&self, j: &Janela) -> Result<(), String> {
+            self.feitos.lock().unwrap().push(format!("focar {}", j.id));
+            Ok(())
+        }
+        fn campo_senha_em_foco(&self) -> bool {
+            self.senha
+        }
+    }
+
+    #[derive(Default)]
+    struct AvisosFalsos {
+        barra: AtomicUsize,
+        escondeu: AtomicUsize,
+        canceladas: Mutex<Vec<String>>,
+    }
+    impl Avisos for AvisosFalsos {
+        fn mostrar_barra(&self) {
+            self.barra.fetch_add(1, Ordering::SeqCst);
+        }
+        fn esconder_barra(&self) {
+            self.escondeu.fetch_add(1, Ordering::SeqCst);
+        }
+        fn cancelar_execucao(&self, e: &str) {
+            self.canceladas.lock().unwrap().push(e.into());
+        }
+    }
+
+    fn montar(
+        senha: bool,
+        ligado: bool,
+    ) -> (
+        Arc<Controle>,
+        Arc<Falsa>,
+        Arc<AvisosFalsos>,
+        tempfile::TempDir,
+    ) {
+        let d = tempfile::tempdir().unwrap();
+        let m = Arc::new(Falsa {
+            senha,
+            ..Default::default()
+        });
+        *m.foco_titulo.lock().unwrap() = "notas.txt".into();
+        let av = Arc::new(AvisosFalsos::default());
+        let regras = move || {
+            let mut r = ControleComputador {
+                ligado,
+                ..Default::default()
+            };
+            r.apps_por_bot
+                .insert("escritor".into(), vec!["notepad".into()]);
+            r
+        };
+        let c = Arc::new(Controle::novo(
+            m.clone(),
+            Arc::new(regras),
+            av.clone(),
+            d.path().to_path_buf(),
+        ));
+        (c, m, av, d)
+    }
+
+    fn pedido(acao: &str, args: Value) -> Pedido {
+        Pedido {
+            acao: acao.into(),
+            bot: "escritor".into(),
+            execucao: "exec-1".into(),
+            argumentos: args,
+        }
+    }
+
+    fn aut(c: &Controle) -> String {
+        format!("Bearer {}", c.token)
+    }
+
+    #[tokio::test]
+    async fn token_ligado_e_bot_com_apps() {
+        let (c, _, _, _d) = montar(false, true);
+        let e = c
+            .atender(Some("Bearer errado"), pedido("listar_janelas", json!({})))
+            .await
+            .unwrap_err();
+        assert_eq!(e.status, 401);
+        let mut p = pedido("listar_janelas", json!({}));
+        p.bot = "outro".into();
+        let e = c.atender(Some(&aut(&c)), p).await.unwrap_err();
+        assert!(e.negada && e.erro.contains("não tem aplicativos"), "{e:?}");
+        let v = c
+            .atender(Some(&aut(&c)), pedido("listar_janelas", json!({})))
+            .await
+            .unwrap();
+        let t = v["texto"].as_str().unwrap();
+        assert!(t.contains("notas.txt") && !t.contains("Gmail"), "{t}");
+
+        let (c, _, _, _d) = montar(false, false);
+        let e = c
+            .atender(Some(&aut(&c)), pedido("listar_janelas", json!({})))
+            .await
+            .unwrap_err();
+        assert!(e.erro.contains("desligado"));
+    }
+
+    #[tokio::test]
+    async fn clique_mapeia_a_imagem_e_confere_a_janela() {
+        let (c, m, av, d) = montar(false, true);
+        // Tela 1600: a imagem tem 1568; (100,100) da imagem é (102,102) na tela.
+        let v = c
+            .atender(
+                Some(&aut(&c)),
+                pedido("clicar", json!({"x": 100, "y": 100})),
+            )
+            .await
+            .unwrap();
+        assert_eq!(m.feitos.lock().unwrap()[0], "clicar 102,102");
+        assert!(v["imagem_png"].is_string());
+        let print = v["dados"]["rastro"]["print"].as_str().unwrap();
+        assert!(
+            print.starts_with(&d.path().display().to_string()) && print.ends_with("001-clicar.png")
+        );
+        assert_eq!(av.barra.load(Ordering::SeqCst), 1);
+        // Na janela do Chrome (não liberado): recusado e nada feito.
+        let e = c
+            .atender(
+                Some(&aut(&c)),
+                pedido("clicar", json!({"x": 1000, "y": 100})),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.negada && e.erro.contains("chrome"), "{e:?}");
+        assert_eq!(m.feitos.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn digitar_respeita_senha_e_titulos() {
+        let (c, m, _, _d) = montar(true, true);
+        let e = c
+            .atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "x"})))
+            .await
+            .unwrap_err();
+        assert!(e.erro.contains("senha"));
+        let (c, m2, _, _d2) = montar(false, true);
+        c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "olá"})))
+            .await
+            .unwrap();
+        assert_eq!(m2.feitos.lock().unwrap()[0], "digitar olá");
+        *m2.foco_titulo.lock().unwrap() = "Nubank - extrato".into();
+        let e = c
+            .atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "y"})))
+            .await
+            .unwrap_err();
+        assert!(e.erro.contains("bloqueada"), "{e:?}");
+        // Captura com banco à vista também não.
+        let e = c
+            .atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap_err();
+        assert!(e.negada, "{e:?}");
+        assert!(m.feitos.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn esc_para_a_execucao_e_recusa_o_resto() {
+        let (c, m, av, _d) = montar(false, true);
+        c.atender(
+            Some(&aut(&c)),
+            pedido("tecla", json!({"tecla": "s", "modificadores": ["ctrl"]})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(m.feitos.lock().unwrap()[0], "tecla ctrl+s");
+        // A tecla do agente abre uma janela em que o Esc é dele, não da pessoa.
+        assert!(c.injetando_ate.lock().unwrap().is_some());
+        *c.injetando_ate.lock().unwrap() = Some(Instant::now() + Duration::from_secs(10));
+        assert!(c.parar_tudo("Esc").is_empty());
+        *c.injetando_ate.lock().unwrap() = None;
+        assert_eq!(c.parar_tudo("Esc"), vec!["exec-1".to_string()]);
+        assert_eq!(av.canceladas.lock().unwrap().as_slice(), ["exec-1"]);
+        assert_eq!(av.escondeu.load(Ordering::SeqCst), 1);
+        let e = c
+            .atender(Some(&aut(&c)), pedido("clicar", json!({"x": 1, "y": 1})))
+            .await
+            .unwrap_err();
+        assert!(e.erro.contains("parou"), "{e:?}");
+        // Combinações do sistema nunca.
+        let e = c
+            .atender(
+                Some(&aut(&c)),
+                Pedido {
+                    execucao: "exec-2".into(),
+                    ..pedido("tecla", json!({"tecla": "tab", "modificadores": ["alt"]}))
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(e.negada);
+    }
+
+    #[tokio::test]
+    async fn barra_some_quando_ocioso() {
+        let (c, _, av, _d) = montar(false, true);
+        c.atender(Some(&aut(&c)), pedido("listar_janelas", json!({})))
+            .await
+            .unwrap();
+        c.varrer();
+        assert_eq!(av.escondeu.load(Ordering::SeqCst), 0, "ainda ativo");
+        c.sessoes.lock().unwrap().get_mut("exec-1").unwrap().ultima = Instant::now() - OCIOSO;
+        c.varrer();
+        assert_eq!(av.escondeu.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn nomes_de_pasta_seguros() {
+        assert_eq!(pasta_da_execucao("../../etc"), "etc");
+        assert_eq!(pasta_da_execucao(""), "sem-execucao");
+        assert!(mesmo_token("abc", "abc") && !mesmo_token("abc", "abd") && !mesmo_token("a", "ab"));
+        assert_eq!(token_novo().len(), 64);
+    }
+}

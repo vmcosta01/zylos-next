@@ -49,6 +49,8 @@ pub struct ConfigDesktop {
     pub procurar_atualizacoes: bool,
     /// Canal das atualizações.
     pub canal_atualizacao: CanalAtualizacao,
+    /// Controle do computador pelo agente (19.G), desligado de fábrica.
+    pub controle_computador: crate::computador::regras::ControleComputador,
 }
 
 /// Canal das atualizações: o estável recebe só as versões finais; o beta recebe também as
@@ -75,6 +77,7 @@ impl Default for ConfigDesktop {
             searxng_url: None,
             procurar_atualizacoes: true,
             canal_atualizacao: CanalAtualizacao::Estavel,
+            controle_computador: Default::default(),
         }
     }
 }
@@ -209,6 +212,11 @@ mod tests {
             searxng_url: Some("http://127.0.0.1:8080".into()),
             procurar_atualizacoes: false,
             canal_atualizacao: CanalAtualizacao::Beta,
+            controle_computador: crate::computador::regras::ControleComputador {
+                ligado: true,
+                apps_por_bot: [("escritor".to_string(), vec!["notepad".to_string()])].into(),
+                titulos_bloqueados: vec!["senha".into()],
+            },
         };
         cfg.salvar(&arq).unwrap();
         assert_eq!(ConfigDesktop::carregar(&arq), cfg);

@@ -36,6 +36,12 @@ tauri-plugin-updater = "2"
 toml_edit = "0.22"
 # Cofre do sistema (Credential Manager, Keychain, Secret Service) para as chaves (19.B9).
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+# Controle do computador pelo agente (19.G): tela e janelas, mouse e teclado, canal local.
+xcap = "0.9"
+enigo = { version = "0.3", default-features = false, features = ["x11rb"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+axum = { workspace = true }
+base64 = "0.22"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -46,6 +52,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_Security",
   "Win32_System_JobObjects",
   "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]

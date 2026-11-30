@@ -1,0 +1,370 @@
+//! A máquina de verdade (19.G1): `xcap` para a tela e as janelas, `enigo` para mouse e
+//! teclado, e o que cada sistema tem para focar uma janela e reconhecer campo de senha.
+//! Atrás de um trait para o servidor ser testado sem mexer no computador.
+
+use super::regras::Janela;
+
+/// Botão do mouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Botao {
+    Esquerdo,
+    Direito,
+    Meio,
+}
+
+/// A tela principal: imagem e onde ela fica na área de trabalho virtual.
+pub struct Tela {
+    pub imagem: image::RgbaImage,
+    pub origem: (i32, i32),
+}
+
+pub trait Maquina: Send + Sync {
+    fn janelas(&self) -> Result<Vec<Janela>, String>;
+    fn tela(&self) -> Result<Tela, String>;
+    /// Tamanho e origem da tela principal, sem capturar.
+    fn geometria(&self) -> Result<(u32, (i32, i32)), String>;
+    fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), String>;
+    fn digitar(&self, texto: &str) -> Result<(), String>;
+    fn tecla(&self, tecla: &str, modificadores: &[String]) -> Result<(), String>;
+    fn focar(&self, janela: &Janela) -> Result<(), String>;
+    /// O foco do teclado está num campo de senha? (`false` quando o sistema não diz.)
+    fn campo_senha_em_foco(&self) -> bool;
+}
+
+/// Teclas que o modelo pode pedir.
+pub fn tecla_enigo(nome: &str) -> Result<enigo::Key, String> {
+    use enigo::Key;
+    let n = nome.trim().to_lowercase();
+    Ok(match n.as_str() {
+        "enter" | "return" => Key::Return,
+        "tab" => Key::Tab,
+        "esc" | "escape" => Key::Escape,
+        "backspace" => Key::Backspace,
+        "delete" | "del" => Key::Delete,
+        "espaco" | "espaço" | "space" => Key::Space,
+        "cima" | "up" => Key::UpArrow,
+        "baixo" | "down" => Key::DownArrow,
+        "esquerda" | "left" => Key::LeftArrow,
+        "direita" | "right" => Key::RightArrow,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "pageup" => Key::PageUp,
+        "pagedown" => Key::PageDown,
+        "f1" => Key::F1,
+        "f2" => Key::F2,
+        "f3" => Key::F3,
+        "f4" => Key::F4,
+        "f5" => Key::F5,
+        "f6" => Key::F6,
+        "f7" => Key::F7,
+        "f8" => Key::F8,
+        "f9" => Key::F9,
+        "f10" => Key::F10,
+        "f11" => Key::F11,
+        "f12" => Key::F12,
+        _ => {
+            let mut cs = n.chars();
+            match (cs.next(), cs.next()) {
+                (Some(c), None) if c.is_alphanumeric() || c.is_ascii_punctuation() => {
+                    Key::Unicode(c)
+                }
+                _ => return Err(format!("tecla desconhecida: {nome}")),
+            }
+        }
+    })
+}
+
+fn modificador(nome: &str) -> Result<enigo::Key, String> {
+    use enigo::Key;
+    Ok(match nome {
+        "ctrl" => Key::Control,
+        "alt" => Key::Alt,
+        "shift" => Key::Shift,
+        "meta" => Key::Meta,
+        _ => return Err(format!("modificador desconhecido: {nome}")),
+    })
+}
+
+/// A combinação que o próprio sistema usa para trocar de janela ou sair da sessão não vale:
+/// o agente troca de janela com `focar_janela`, dentro dos apps liberados.
+pub fn combinacao_proibida(tecla: &str, modificadores: &[String]) -> Option<&'static str> {
+    let t = tecla.trim().to_lowercase();
+    let tem = |m: &str| modificadores.iter().any(|x| x == m);
+    if tem("alt") && (t == "tab" || t == "f4" || t == "esc") {
+        return Some("Alt+Tab, Alt+F4 e Alt+Esc trocam ou fecham janelas fora das regras");
+    }
+    if tem("meta") {
+        return Some("a tecla do sistema (Windows/Cmd) abre coisas fora dos apps liberados");
+    }
+    if tem("ctrl") && tem("alt") && (t == "delete" || t == "del") {
+        return Some("Ctrl+Alt+Del não é para o agente");
+    }
+    if tem("ctrl") && t == "esc" {
+        return Some("Ctrl+Esc abre o menu do sistema");
+    }
+    None
+}
+
+/// A implementação de verdade.
+pub struct Real {
+    enigo: std::sync::Mutex<Option<enigo::Enigo>>,
+}
+
+impl Default for Real {
+    fn default() -> Self {
+        Self {
+            enigo: std::sync::Mutex::new(None),
+        }
+    }
+}
+
+impl Real {
+    fn com_enigo<T>(
+        &self,
+        f: impl FnOnce(&mut enigo::Enigo) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut g = self.enigo.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_none() {
+            *g = Some(
+                enigo::Enigo::new(&enigo::Settings::default())
+                    .map_err(|e| format!("não deu para abrir o teclado e o mouse: {e}"))?,
+            );
+        }
+        f(g.as_mut().expect("acabou de ser criado"))
+    }
+
+    fn monitor() -> Result<xcap::Monitor, String> {
+        let ms = xcap::Monitor::all().map_err(|e| format!("não deu para ler as telas: {e}"))?;
+        ms.iter()
+            .find(|m| m.is_primary().unwrap_or(false))
+            .or_else(|| ms.first())
+            .cloned()
+            .ok_or_else(|| "nenhuma tela encontrada".to_string())
+    }
+}
+
+impl Maquina for Real {
+    fn janelas(&self) -> Result<Vec<Janela>, String> {
+        let ws = xcap::Window::all().map_err(|e| format!("não deu para listar as janelas: {e}"))?;
+        Ok(ws
+            .iter()
+            .filter_map(|w| {
+                Some(Janela {
+                    id: w.id().ok()?,
+                    pid: w.pid().unwrap_or(0),
+                    app: w.app_name().unwrap_or_default(),
+                    titulo: w.title().unwrap_or_default(),
+                    x: w.x().unwrap_or(0),
+                    y: w.y().unwrap_or(0),
+                    largura: w.width().unwrap_or(0),
+                    altura: w.height().unwrap_or(0),
+                    foco: w.is_focused().unwrap_or(false),
+                    minimizada: w.is_minimized().unwrap_or(false),
+                    z: w.z().unwrap_or(0),
+                })
+            })
+            .collect())
+    }
+
+    fn tela(&self) -> Result<Tela, String> {
+        let m = Self::monitor()?;
+        let imagem = m
+            .capture_image()
+            .map_err(|e| format!("não deu para capturar a tela: {e}"))?;
+        Ok(Tela {
+            imagem,
+            origem: (m.x().unwrap_or(0), m.y().unwrap_or(0)),
+        })
+    }
+
+    fn geometria(&self) -> Result<(u32, (i32, i32)), String> {
+        let m = Self::monitor()?;
+        Ok((
+            m.width().map_err(|e| e.to_string())?,
+            (m.x().unwrap_or(0), m.y().unwrap_or(0)),
+        ))
+    }
+
+    fn clicar(&self, x: i32, y: i32, botao: Botao, duplo: bool) -> Result<(), String> {
+        use enigo::{Button, Coordinate, Direction, Mouse};
+        let b = match botao {
+            Botao::Esquerdo => Button::Left,
+            Botao::Direito => Button::Right,
+            Botao::Meio => Button::Middle,
+        };
+        self.com_enigo(|e| {
+            e.move_mouse(x, y, Coordinate::Abs)
+                .map_err(|e| e.to_string())?;
+            for _ in 0..if duplo { 2 } else { 1 } {
+                e.button(b, Direction::Click).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+    }
+
+    fn digitar(&self, texto: &str) -> Result<(), String> {
+        use enigo::Keyboard;
+        self.com_enigo(|e| e.text(texto).map_err(|e| e.to_string()))
+    }
+
+    fn tecla(&self, tecla: &str, modificadores: &[String]) -> Result<(), String> {
+        use enigo::{Direction, Keyboard};
+        let k = tecla_enigo(tecla)?;
+        let ms = modificadores
+            .iter()
+            .map(|m| modificador(m))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.com_enigo(|e| {
+            for m in &ms {
+                e.key(*m, Direction::Press).map_err(|e| e.to_string())?;
+            }
+            let r = e.key(k, Direction::Click).map_err(|e| e.to_string());
+            // Solta os modificadores mesmo se a tecla falhou.
+            for m in ms.iter().rev() {
+                let _ = e.key(*m, Direction::Release);
+            }
+            r
+        })
+    }
+
+    fn focar(&self, janela: &Janela) -> Result<(), String> {
+        sistema::focar(janela)
+    }
+
+    fn campo_senha_em_foco(&self) -> bool {
+        sistema::campo_senha_em_foco()
+    }
+}
+
+#[cfg(windows)]
+mod sistema {
+    use super::Janela;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW,
+        GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, GUITHREADINFO,
+        GWL_STYLE, SW_RESTORE,
+    };
+
+    /// `ES_PASSWORD` dos controles de edição do Win32.
+    const ES_PASSWORD: i32 = 0x0020;
+
+    pub fn focar(j: &Janela) -> Result<(), String> {
+        let hwnd = j.id as usize as HWND;
+        // SAFETY: chamadas Win32 com um HWND vindo da lista de janelas; um HWND velho só faz
+        // as funções falharem.
+        unsafe {
+            if IsIconic(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
+            BringWindowToTop(hwnd);
+            if SetForegroundWindow(hwnd) == 0 {
+                // O Windows só deixa trocar o foco depois de uma entrada recente: um Alt
+                // solto destrava (o mesmo truque do Gerenciador de Tarefas).
+                use enigo::{Direction, Key, Keyboard};
+                if let Ok(mut e) = enigo::Enigo::new(&enigo::Settings::default()) {
+                    let _ = e.key(Key::Alt, Direction::Click);
+                }
+                if SetForegroundWindow(hwnd) == 0 {
+                    return Err(format!("o Windows não deixou focar \"{}\"", j.titulo));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn campo_senha_em_foco() -> bool {
+        // SAFETY: estruturas zeradas com o tamanho certo, como a API pede.
+        unsafe {
+            let frente = GetForegroundWindow();
+            if frente.is_null() {
+                return false;
+            }
+            let thread = GetWindowThreadProcessId(frente, std::ptr::null_mut());
+            let mut info: GUITHREADINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+            if GetGUIThreadInfo(thread, &mut info) == 0 || info.hwndFocus.is_null() {
+                return false;
+            }
+            GetWindowLongW(info.hwndFocus, GWL_STYLE) & ES_PASSWORD != 0
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod sistema {
+    use super::Janela;
+
+    pub fn focar(j: &Janela) -> Result<(), String> {
+        let script = format!(
+            "tell application \"System Events\" to set frontmost of (first process whose unix id is {}) to true",
+            j.pid
+        );
+        let ok = std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            Ok(())
+        } else {
+            Err(format!(
+                "o macOS não deixou focar \"{}\" (permissão de Acessibilidade?)",
+                j.titulo
+            ))
+        }
+    }
+
+    pub fn campo_senha_em_foco() -> bool {
+        // O macOS liga a "entrada segura" em campos de senha: nada digitado chega lá.
+        false
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod sistema {
+    use super::Janela;
+
+    pub fn focar(j: &Janela) -> Result<(), String> {
+        let id = j.id.to_string();
+        for (cmd, args) in [
+            ("xdotool", vec!["windowactivate", "--sync", id.as_str()]),
+            ("wmctrl", vec!["-i", "-a", &format!("0x{:08x}", j.id)]),
+        ] {
+            if std::process::Command::new(cmd)
+                .args(&args)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+            {
+                return Ok(());
+            }
+        }
+        Err(format!(
+            "não deu para focar \"{}\" (instale xdotool ou wmctrl)",
+            j.titulo
+        ))
+    }
+
+    pub fn campo_senha_em_foco() -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn teclas_e_combinacoes() {
+        assert_eq!(tecla_enigo("Enter").unwrap(), enigo::Key::Return);
+        assert_eq!(tecla_enigo("s").unwrap(), enigo::Key::Unicode('s'));
+        assert!(tecla_enigo("tecla-inventada").is_err());
+        let v = |m: &[&str]| m.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(combinacao_proibida("tab", &v(&["alt"])).is_some());
+        assert!(combinacao_proibida("r", &v(&["meta"])).is_some());
+        assert!(combinacao_proibida("delete", &v(&["ctrl", "alt"])).is_some());
+        assert!(combinacao_proibida("s", &v(&["ctrl"])).is_none());
+        assert!(combinacao_proibida("enter", &[]).is_none());
+    }
+}

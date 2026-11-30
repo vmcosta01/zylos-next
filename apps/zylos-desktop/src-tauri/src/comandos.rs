@@ -97,6 +97,7 @@ pub fn salvar_config_desktop(
     nova.chaves_no_cofre = atual.chaves_no_cofre.clone();
     nova.pastas_ligadas = atual.pastas_ligadas.clone();
     nova.searxng_url = atual.searxng_url.clone();
+    nova.controle_computador = atual.controle_computador.clone();
     // Token omitido na tela = manter o que já estava.
     if let (Some(n), Some(a)) = (nova.gateway_remoto.as_mut(), atual.gateway_remoto.as_ref()) {
         if n.token.is_none() && n.url == a.url {
@@ -563,5 +564,30 @@ pub async fn mover_dados(app: AppHandle, destino: String) -> Result<(), String> 
             .await;
             app.restart();
         }
+    }
+}
+
+/// Regras do controle do computador (19.G3). Ligar ou desligar reinicia o gateway embutido
+/// (as ferramentas `computador.*` aparecem ou somem); os apps e os títulos valem na hora.
+#[tauri::command]
+pub fn definir_controle_computador(
+    controle: crate::computador::regras::ControleComputador,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let mut cfg = state.config();
+    let mudou_ligado = cfg.controle_computador.ligado != controle.ligado;
+    let mut controle = controle;
+    controle.apps_por_bot.retain(|bot, apps| {
+        apps.retain(|a| !a.trim().is_empty());
+        !bot.trim().is_empty() && !apps.is_empty()
+    });
+    controle.titulos_bloqueados.retain(|t| !t.trim().is_empty());
+    cfg.controle_computador = controle;
+    if mudou_ligado {
+        aplicar_ao_gateway(&state, cfg)
+    } else {
+        state
+            .salvar_config(cfg)
+            .map_err(|e| format!("não deu para gravar a configuração: {e}"))
     }
 }
