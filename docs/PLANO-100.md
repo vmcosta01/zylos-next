@@ -1,6 +1,6 @@
 # Plano para o zylos-next ficar 100%: governança completa, app desktop de verdade e superioridade sobre os concorrentes
 
-29/11/2026 (revisado às 17h30 com as lacunas de integração) · baseado no `master` em `36f3b76` (release v1.0.0) e conferido em `caf7c22` (PR #55, com as 5 travas corrigidas) · entradas: [auditoria de hoje](auditoria-zylos-next-2026-11-29.md), `docs/PLANO.md` (F0 a F12) e leitura direta do código, inclusive de `apps/zylos-desktop`
+29/11/2026 (revisado em 29/11 com as lacunas de integração e em 30/11 com o ACP completo) · baseado no `master` em `36f3b76` (release v1.0.0) e conferido em `caf7c22` (PR #55, com as 5 travas corrigidas) · entradas: [auditoria de hoje](auditoria-zylos-next-2026-11-29.md), `docs/PLANO.md` (F0 a F12) e leitura direta do código, inclusive de `apps/zylos-desktop`
 
 Este documento continua a numeração do `docs/PLANO.md`: as fases novas vão de **F13 a F28**. F27 e F28 entraram na revisão para cobrir as lacunas de integração (MCP, agentes de código, ACP, A2A, provedores locais, HTTP/OpenAPI/Composio); estão numeradas no fim, mas entram cedo na ordem de execução (seção 4). Nada foi alterado no repositório para escrevê-lo.
 
@@ -42,10 +42,10 @@ Este documento continua a numeração do `docs/PLANO.md`: as fases novas vão de
 | F24 | Destino dos crates órfãos: ligar, fundir ou arquivar | 3 a 4 dias | F14 a F16 |
 | F25 | Superioridade sobre os concorrentes (os adiados da 1.0 e o que falta por concorrente) | 20 a 30 dias | F14 a F19 |
 | F26 | Qualidade, segurança e release 2.0 | 5 a 7 dias | todas |
-| **F27** | **Interoperabilidade: servidor MCP por stdio com aprovação e bots como ferramentas, agentes de código (Claude Code, Codex) como ferramentas e como cérebro, ACP e A2A** | **12 a 16 dias** | F15, F16 (27A); F17 (27B) |
+| **F27** | **Interoperabilidade: servidor MCP por stdio com aprovação e bots como ferramentas, agentes de código (Claude Code, Codex, Gemini CLI) como ferramentas e como cérebro, ACP completo nos dois sentidos (o zylos como agente dentro do Zed e de outros editores, e como cliente de outros agentes) e A2A** | **16 a 21 dias** | F15, F16 (27A); F17 (27B) |
 | **F28** | **Provedores locais (chave opcional, rede interna, capacidade de ferramentas) e integrações abertas (HTTP com cofre, OpenAPI, Composio)** | **6 a 8 dias** | F13 (28A); F14 (28B) |
 
-Total: **cerca de 110 a 145 dias de trabalho** de uma pessoa com agentes de código (eram 90 a 120 antes de F27 e F28). Com F17, F20, F21, F22 e F28 em paralelo com F19, e F27 em paralelo com F19 depois do F16, cai para algo como **70 a 90 dias**. O caminho crítico é **F13 → F14 → F15 → F16 → F18 → F19 → F26**; F27 e F28 não aumentam o caminho crítico se andarem em paralelo.
+Total: **cerca de 115 a 150 dias de trabalho** de uma pessoa com agentes de código (eram 90 a 120 antes de F27 e F28). Com F17, F20, F21, F22 e F28 em paralelo com F19, e F27 em paralelo com F19 depois do F16, cai para algo como **72 a 92 dias**. O caminho crítico é **F13 → F14 → F15 → F16 → F18 → F19 → F26**; F27 e F28 não aumentam o caminho crítico se andarem em paralelo.
 
 **Ordem de execução recomendada** (diferente da numeração): F13 → F28A (provedores locais, rápido e destrava Ollama na rede) → F14 → F15 → F16 → F27A (MCP com aprovação) e F18 → F19 com F17, F20, F21, F22, F27B/C e F28B em paralelo → F23, F24, F25 → F26.
 
@@ -746,10 +746,21 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 
 ### 27C. ACP e A2A
 
+**Por que ACP além do MCP.** Os dois resolvem problemas diferentes e o zylos precisa dos dois. O MCP liga um agente a **ferramentas**: pelo `zylos mcp`, o Claude Code ou o Cursor chamam uma ferramenta ou um bot do zylos e recebem um resultado. O ACP liga um **editor a um agente inteiro**: o Zed abre o zylos como o agente do painel lateral, com conversa, plano, diffs inline, pedidos de permissão, arquivos não salvos e o terminal do editor. No sentido contrário, o ACP dá ao zylos um jeito único e estável de comandar Claude Code, Codex e Gemini CLI, em vez de ler o formato de saída de cada CLI. Tudo em Rust, num crate `zylos-acp` com os dois lados.
+
 | # | Tarefa | Arquivos | Detalhe |
 |---|---|---|---|
-| 27.15 | ACP como servidor | `crates/zylos-acp` (novo), comando `zylos acp` | O zylos vira um agente que editores e terminais com ACP (Zed, Orca, herdr) abrem como processo filho por stdio (JSON-RPC). Mapeia sessão ACP → conversa do zylos, mensagens → execução, ferramentas → `tool_call` do ACP com pedido de permissão ACP **ligado à aprovação do F15** (aprovar no editor registra a decisão no zylos), diffs de arquivo como conteúdo ACP. Teste com o Zed real num job manual e com um cliente ACP de teste no CI |
-| 27.16 | ACP como cliente | `zylos-acp`, `agentes_externos/acp.rs` | O zylos abre agentes ACP (Claude Code via adaptador ACP, Gemini CLI, Codex e outros que publiquem ACP) como subagentes (27.11) |
+| 27.15 | ACP como agente (núcleo) | `crates/zylos-acp` (novo), comando `zylos acp` | O zylos vira um agente que editores e terminais com ACP (Zed, JetBrains, Neovim, Emacs, Orca, herdr) abrem como processo filho por stdio (JSON-RPC 2.0, uma mensagem por linha). Em Rust, sobre o crate oficial `agent-client-protocol` (conferir versão e licença no `deny.toml`; se não servir, implementar o esquema JSON publicado). Implementa `initialize` com negociação de versão e de capacidades (imagens, áudio, contexto embutido, `session/load`), `authenticate` (token pessoal do F16 ou o token local do desktop) e o laço de mensagens. Como o `zylos mcp` (27.2), é por padrão um cliente fino do gateway local, para que execução, aprovação, rastro e evidência continuem no gateway |
+| 27.16 | ACP como cliente (núcleo) | `crates/zylos-acp` (módulo `cliente`), `crates/zylos-ferramentas/src/agentes_externos/acp.rs` | O zylos abre agentes ACP como processo filho e conversa com eles: Claude Code (pelo adaptador ACP do Claude Code), Codex (pelo adaptador `codex-acp`), Gemini CLI (`gemini --experimental-acp`) e qualquer outro agente registrado. Cada um é configurado em `~/.zylos/agentes_acp.toml` (`[[agente]] nome, comando, args, env, pasta`), com ficha pronta para os três. Os adaptadores são programas externos que o usuário instala; o zylos não traz código deles (regra "tudo em Rust" vale para o sistema, não para os agentes que ele chama) |
+| 27.20 | Sessões ACP (agente) | `zylos-acp` | `session/new` cria uma conversa no zylos ligada à pasta (`cwd`) e ao bot escolhido; `session/load` reabre uma conversa ou execução durável (F4) e reenvia o histórico como `session/update`; `session/cancel` cancela a execução no gateway; `session/set_mode` troca entre os modos "perguntar" (só leitura), "editar com aprovação" e "autônomo" (mapeados para as permissões das ferramentas); seleção de modelo da sessão quando o cliente oferece |
+| 27.21 | Turno de prompt (agente) | `zylos-acp`, `crates/zylos-agente/src/agui.rs` (reaproveitar o mapeamento de eventos) | `session/prompt` aceita blocos de texto, imagem, links de recurso e recursos embutidos (trechos e arquivos que o editor manda). A resposta sai em streaming por `session/update`: `agent_message_chunk` (texto), `agent_thought_chunk` (raciocínio, quando o modelo expõe), `tool_call` e `tool_call_update` (com tipo, local do arquivo e diff para o editor mostrar inline), `plan` (as entradas do `plano.*` do F6). Termina com o `stopReason` certo (fim, limite de passos, recusa, cancelado) |
+| 27.22 | Permissões ACP = aprovação do zylos | `zylos-acp`, `crates/zylos-approval` | Quando uma ferramenta pede aprovação, o zylos manda `session/request_permission` para o editor com as opções "permitir uma vez", "sempre permitir" e "recusar". A resposta vira a decisão do F15: "sempre" cria a regra lembrada (15.5) com escopo bot + pasta; a decisão vai para o livro de evidências (F14) com `canal_origem = "acp:<cliente>"`. Se o editor não responde no prazo, vale a expiração do 15.6. A mesma aprovação continua decidível pelo cockpit, desktop e Telegram, e quem decidir primeiro vence |
+| 27.23 | Arquivos e terminal do editor (agente) | `zylos-acp`, `crates/zylos-ferramentas/src/lib.rs` (`Contexto`) | Quando o cliente declara as capacidades `fs` e `terminal`, as ferramentas `arquivos.*` e de comando passam a usar `fs/read_text_file` e `fs/write_text_file` do próprio editor (lê o buffer ainda não salvo e a edição aparece no editor) e `terminal/create`, `terminal/output`, `terminal/wait_for_exit`, `terminal/kill`, `terminal/release` (o comando roda no terminal do editor, que o usuário vê). Implementado como um backend do `Contexto` de execução da ferramenta, com a governança (egress, aprovação, evidência) antes, igual aos outros backends |
+| 27.24 | Servidores MCP vindos do editor | `zylos-acp`, `crates/zylos-ferramentas/src/mcp.rs` | Os servidores MCP que o editor passa em `session/new` (stdio e HTTP) entram como ferramentas da sessão pelo cliente MCP que já existe, com perfil `EscritaExterna` até o operador classificar (regra de segurança transversal do PLANO) |
+| 27.25 | Cliente ACP: servir o agente externo | `zylos-acp` (módulo `cliente`) | Quando o agente externo pede `fs/*` ou `terminal/*` ao zylos, o zylos atende dentro do espaço de trabalho do bot (ou da worktree do 27.12), com os caminhos presos à pasta, comandos no executor do F17 e governança completa. `session/request_permission` vindo do agente externo vira pedido de aprovação do F15 (o agente externo pede, a pessoa decide no zylos). Os `session/update` do agente externo viram sub-passos no rastro e no chat ao vivo (AG-UI), com custo e tempo |
+| 27.26 | Agentes ACP como subagentes e como cérebro | `crates/zylos-agente/src/subagentes.rs`, `zylos-pensar` (`Lingua::AgenteAcp`) | `agente.delegar` aceita `destino = "acp:claude"`, `"acp:codex"`, `"acp:gemini"`; e um bot pode usar um agente ACP como "modelo" (`lingua = "agente_acp"`), na mesma ideia do 27.13 mas por um protocolo estável em vez de ler a saída de cada CLI. Recomendação: depois do 27.26, o 27.9 e o 27.10 (leitura direta de `claude -p` e `codex exec`) ficam só como alternativa para quando o adaptador ACP não estiver instalado |
+| 27.27 | Configuração dos editores e documentação | `docs/acp.md`, assistente do desktop (F19.C1) | Trechos prontos para o Zed (`agent_servers` no `settings.json` com `"command": "zylos", "args": ["acp"]`), JetBrains, Neovim (plugins com suporte a ACP) e Emacs, conferidos na versão atual de cada um. O desktop oferece "usar o zylos dentro do Zed" e grava a configuração com um clique, com confirmação |
+| 27.28 | Conformidade e testes ACP | `crates/zylos-acp/tests/` | Cliente ACP de teste em Rust que exercita todo o protocolo contra o `zylos acp` (sessão, prompt com imagem, ferramenta com diff, permissão, cancelamento, `session/load`); agente ACP falso em Rust para testar o lado cliente; ida e volta zylos → zylos (o cliente ACP do zylos abre o `zylos acp`); mensagens fixadas a partir dos exemplos da especificação na versão adotada. Job manual no PC do Victor com Zed, Claude Code, Codex e Gemini CLI reais |
 | 27.17 | A2A como servidor | `crates/zylos-a2a` (novo; o roadmap falava em `zylos-live-comm`, mas um crate próprio evita misturar com o barramento) | Cartão do agente em `/.well-known/agent.json` gerado a partir dos bots expostos; métodos de envio de mensagem e de tarefa com streaming SSE; estados de tarefa A2A mapeados para os estados da execução durável (incluindo "aguardando entrada" ↔ aprovação). Autenticação pelos esquemas declarados no cartão (token pessoal do F16) |
 | 27.18 | A2A como cliente | `zylos-a2a`, `crates/zylos-ferramentas` | Ferramenta `agente.a2a` que descobre um agente remoto pelo cartão e delega uma tarefa, com egress nos argumentos (sai da máquina) e aprovação por padrão para agentes fora de uma lista de confiança |
 | 27.19 | Ponte para AG-UI | `zylos-a2a`, `agui_api.rs` | Eventos A2A de uma tarefa delegada aparecem no chat ao vivo como passos do subagente |
@@ -758,22 +769,26 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 - MCP stdio: o inspetor oficial do MCP (`@modelcontextprotocol/inspector` em modo CLI) e um cliente de teste em Rust listam e chamam ferramentas, inclusive uma que pede aprovação (o teste aprova pela API e a chamada MCP retorna).
 - Claude Code e Codex com binários falsos (scripts que imitam o formato `stream-json`/`--json`) no CI; com os reais num job manual no PC do Victor.
 - Ferramenta de delegação sem aprovação não roda; com aprovação, o diff aparece e só é aplicado depois do segundo aceite.
-- ACP e A2A: testes de conformidade com os exemplos das especificações; teste de ida e volta zylos → zylos (um gateway delega para outro por A2A).
+- ACP: os testes do 27.28 (cliente e agente falsos em Rust, ida e volta zylos → zylos, mensagens da especificação).
+- A2A: testes de conformidade com os exemplos da especificação; teste de ida e volta zylos → zylos (um gateway delega para outro por A2A).
 
 ### Critérios de aceite
 - `claude mcp add zylos -- zylos mcp` no PC do Victor: o Claude Code chama `bot.pesquisador` e `slack.enviar`; o segundo gera notificação no desktop e só executa depois de aprovado.
 - Um bot do zylos resolve "corrija o teste que está falhando neste repositório" delegando ao Claude Code, com o diff aprovado no cockpit.
 - Um bot configurado com `lingua = "agente_cli"` responde usando a assinatura, sem chave de API.
 - O Zed abre o zylos como agente pelo ACP e a permissão de ferramenta pedida no Zed fica registrada no livro de evidências.
+- No Zed, o zylos edita um arquivo aberto e não salvo (pelo `fs/write_text_file` do editor) e o diff aparece inline; um comando roda no terminal do Zed.
+- Um bot do zylos delega uma tarefa ao Claude Code, ao Codex e ao Gemini CLI **pelo ACP**, e os pedidos de permissão dos três aparecem como aprovações do zylos.
 
 ### Riscos
 - **Especificações mudando** (MCP, ACP e A2A evoluem rápido). Mitigação: núcleo isolado por protocolo, testes de conformidade fixados por versão, ler a especificação atual no início de cada bloco.
 - **Termos de uso das assinaturas.** Usar `claude -p` ou `codex exec` como cérebro de outro produto pode esbarrar nos termos. Mitigação: desligado por padrão, aviso no assistente, decisão do Victor (seção 9).
 - **Aprovação que demora estoura o prazo do cliente MCP.** Mitigação: notificações de progresso e prazo configurável; resposta clara "aguardando aprovação, id X" quando estoura, para o cliente tentar de novo.
+- **Adaptadores ACP de terceiros** (Claude Code e Codex falam ACP por adaptadores separados, que mudam de versão). Mitigação: fichas com versão mínima testada, diagnóstico no `doutor` (27.14), e a leitura direta da CLI (27.9, 27.10) como alternativa.
 - **Agentes externos fazendo mais do que o pedido.** Mitigação: worktree separada, permissões mínimas, diff com segundo aceite.
 
 ### Estimativa
-12 a 16 dias, em 6 PRs: `feat/mcp-nucleo-stdio` (27.1, 27.2), `feat/mcp-aprovacao-bots` (27.3 a 27.6), `feat/hermes-mcp` (27.7), `feat/agentes-externos` (27.8 a 27.12, 27.14), `feat/assinatura-como-cerebro` (27.13), `feat/acp` (27.15, 27.16), `feat/a2a` (27.17 a 27.19).
+16 a 21 dias (eram 12 a 16; o ACP completo nos dois sentidos soma 4 a 5 dias), em 9 PRs: `feat/mcp-nucleo-stdio` (27.1, 27.2), `feat/mcp-aprovacao-bots` (27.3 a 27.6), `feat/hermes-mcp` (27.7), `feat/agentes-externos` (27.8 a 27.12, 27.14), `feat/assinatura-como-cerebro` (27.13), `feat/acp-agente` (27.15, 27.20 a 27.24), `feat/acp-cliente` (27.16, 27.25, 27.26), `test/acp-conformidade` e `docs/acp-editores` (27.27, 27.28), `feat/a2a` (27.17 a 27.19).
 
 ---
 
@@ -855,7 +870,8 @@ Convenção do projeto: um PR por bloco, título e descrição em português, br
 | 16 a 25 | os 10 PRs do F19 (seção 19.7) | F19 |
 | 26 | `feat/daemon-servico` | F20 |
 | 26a | `feat/agentes-externos`, `feat/assinatura-como-cerebro` | F27.8 a 27.14 |
-| 26b | `feat/acp`, `feat/a2a` | F27.15 a 27.19 |
+| 26b | `feat/acp-agente`, `feat/acp-cliente`, `test/acp-conformidade`, `docs/acp-editores` | F27.15, 27.16, 27.20 a 27.28 |
+| 26b2 | `feat/a2a` | F27.17 a 27.19 |
 | 26c | `feat/http-e-openapi`, `feat/composio` | F28.7 a 28.10 |
 | 27 | `feat/soar-real` | F21 |
 | 28 | `feat/rag-onnx-hibrido` e `test/rag-200-perguntas` | F22 |
@@ -924,7 +940,8 @@ O desktop depende de F15 (aprovação única para a notificação), F17 (código
 | Tokens por tarefa no benchmark de laço | ≤ LangGraph |
 | Efeitos duplicados nos 5 cenários de caos | 0 |
 | Clientes MCP testados chamando bots e ferramentas com aprovação (Claude Code, Claude Desktop, Cursor, VS Code, Codex) | 5 de 5 |
-| Agentes de código delegáveis com diff aprovado (Claude Code, Codex, um agente ACP) | 3 |
+| Agentes de código delegáveis com diff aprovado, pelo ACP (Claude Code, Codex, Gemini CLI) | 3 |
+| Editores usando o zylos como agente pelo ACP (Zed e mais um) | 2 |
 | Provedor local em outro computador da rede, sem chave | funciona |
 | API sem MCP virando ferramenta só com o OpenAPI | sim |
 | CI do `master` verde no dia da release | sim |
