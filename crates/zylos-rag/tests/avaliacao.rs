@@ -8,8 +8,9 @@
 //! Acerto = algum dos 5 primeiros pedaços é do documento certo e contém o trecho inteiro.
 //! Métricas: acerto@1, acerto@5, MRR@10 e o tempo por consulta.
 //!
-//! - Com o modelo local (`multilingual-e5-small`) a meta é **≥ 85% no top 5**. O job
-//!   `rag-modelo` do CI baixa o modelo (com cache) e liga `ZYLOS_EXIGIR_MODELO=1`.
+//! - Com o modelo local (`multilingual-e5-large` e o reordenador `jina-reranker-v2`) a
+//!   meta é **≥ 85% no top 5**. O job `rag-modelo` do CI baixa os dois (com cache) e liga
+//!   `ZYLOS_EXIGIR_MODELO=1`.
 //! - O hashing local roda sempre, como base de comparação (e para o teste não depender de
 //!   rede); a meta dele é só não piorar do que já entregava.
 //!
@@ -21,7 +22,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::{json, Value};
-use zylos_rag::{Embeddings, Hash, Indice};
+use zylos_rag::{Embeddings, Hash, Indice, Reordenar};
 
 fn raiz() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -82,7 +83,7 @@ struct Resultado {
     erros: Vec<Value>,
 }
 
-async fn avaliar(emb: Arc<dyn Embeddings>) -> Resultado {
+async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) -> Resultado {
     let qs = perguntas();
     assert_eq!(qs.len(), 200, "o conjunto tem 200 perguntas");
     let docs = corpus();
@@ -91,8 +92,14 @@ async fn avaliar(emb: Arc<dyn Embeddings>) -> Resultado {
         let t = &docs.iter().find(|d| d.0 == q.documento).unwrap().1;
         assert_eq!(t.matches(&q.trecho).count(), 1, "pergunta {}", q.id);
     }
-    let modelo = emb.nome();
-    let ind = Indice::em_memoria(emb).unwrap();
+    let modelo = match &reord {
+        Some(r) => format!("{} + {}", emb.nome(), r.nome()),
+        None => emb.nome(),
+    };
+    let mut ind = Indice::em_memoria(emb).unwrap();
+    if let Some(r) = reord {
+        ind = ind.com_reordenador(r);
+    }
     let t0 = Instant::now();
     let mut pedacos = 0;
     for (nome, texto) in &docs {
@@ -167,7 +174,10 @@ fn relatar(r: &Resultado) -> Value {
     let dir = raiz().join("target");
     let _ = std::fs::create_dir_all(&dir);
     let _ = std::fs::write(
-        dir.join(format!("avaliacao-rag-{}.json", r.modelo)),
+        dir.join(format!(
+            "avaliacao-rag-{}.json",
+            r.modelo.replace(" + ", "+")
+        )),
         serde_json::to_string_pretty(&v).unwrap(),
     );
     eprintln!(
@@ -186,7 +196,7 @@ fn relatar(r: &Resultado) -> Value {
 
 #[tokio::test]
 async fn hashing_local_serve_de_base() {
-    let r = avaliar(Arc::new(Hash::default())).await;
+    let r = avaliar(Arc::new(Hash::default()), None).await;
     relatar(&r);
     // A base sem modelo: só para pegar regressão da busca por palavras e da fusão.
     assert!(
@@ -199,10 +209,9 @@ async fn hashing_local_serve_de_base() {
 #[cfg(feature = "local")]
 #[tokio::test]
 async fn modelo_local_acerta_85_por_cento_no_top_5() {
-    use zylos_rag::embeddings_onnx::{pasta_modelos, Local};
     let amb = |k: &str| std::env::var(k).ok();
-    let l = Local::novo(&pasta_modelos(&amb), false, None);
-    if !l.presente() {
+    let (l, r) = zylos_rag::modelos_locais(&amb);
+    if !l.presente() || r.as_ref().is_some_and(|r| !r.presente()) {
         assert_ne!(
             std::env::var("ZYLOS_EXIGIR_MODELO").as_deref(),
             Ok("1"),
@@ -212,10 +221,11 @@ async fn modelo_local_acerta_85_por_cento_no_top_5() {
         eprintln!("modelo local ausente; avaliação pulada (rode `zylos modelos baixar`)");
         return;
     }
-    let r = avaliar(Arc::new(l)).await;
+    let reord = r.map(|r| Arc::new(r) as Arc<dyn Reordenar>);
+    let r = avaliar(Arc::new(l), reord).await;
     let v = relatar(&r);
     if std::env::var("ZYLOS_ATUALIZAR_DOCS").as_deref() == Ok("1") {
-        let base = avaliar(Arc::new(Hash::default())).await;
+        let base = avaliar(Arc::new(Hash::default()), None).await;
         let md = format!(
             "# Avaliação da busca (F22.6)\n\n\
              Gerado por `ZYLOS_ATUALIZAR_DOCS=1 cargo test -p zylos-rag --test avaliacao` com o modelo em `ZYLOS_MODELOS_DIR`.\n\n\

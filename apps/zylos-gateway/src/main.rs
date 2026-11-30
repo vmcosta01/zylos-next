@@ -214,17 +214,14 @@ async fn main() -> anyhow::Result<()> {
         let sem_escolha = amb("ZYLOS_EMBEDDINGS")
             .is_none_or(|v| v.trim().is_empty() || v == "auto")
             && amb("ZYLOS_EMBEDDINGS_URL").is_none();
-        let local = zylos_rag::embeddings_onnx::Local::novo(
-            &zylos_rag::embeddings_onnx::pasta_modelos(&amb),
-            false,
-            None,
-        );
-        if sem_escolha && !local.presente() && amb("ZYLOS_MODELOS_BAIXAR").as_deref() != Some("0") {
+        let (local, reord) = zylos_rag::modelos_locais(&amb);
+        let falta = !local.presente() || reord.as_ref().is_some_and(|r| !r.presente());
+        if sem_escolha && falta && amb("ZYLOS_MODELOS_BAIXAR").as_deref() != Some("0") {
             tokio::spawn(async move {
                 let amb = |k: &str| std::env::var(k).ok();
                 match zylos_rag::baixar_modelo_local(&amb).await {
                     Ok(p) => {
-                        info!(pasta = %p.display(), "modelo de embeddings baixado; vale a partir da próxima subida")
+                        info!(pastas = ?p, "modelos de busca baixados; valem a partir da próxima subida")
                     }
                     Err(e) => {
                         tracing::warn!(erro = %e, "não deu para baixar o modelo de embeddings; a busca segue por hashing")

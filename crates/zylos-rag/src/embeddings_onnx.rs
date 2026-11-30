@@ -51,7 +51,9 @@ pub struct Especificacao {
     pub limiar: f32,
 }
 
-/// `intfloat/multilingual-e5-small`, quantizado (Xenova), o padrão do zylos.
+/// `intfloat/multilingual-e5-small`, quantizado (Xenova): o modelo leve
+/// (`ZYLOS_MODELO_EMBEDDINGS=e5-small`, 118 MB). Na avaliação de 200 perguntas dá 72% no
+/// top 5.
 pub const E5_SMALL: Especificacao = Especificacao {
     id: "multilingual-e5-small",
     nome: "multilingual-e5-small-q8",
@@ -74,6 +76,42 @@ pub const E5_SMALL: Especificacao = Especificacao {
     prefixo_trecho: "passage: ",
     limiar: 0.80,
 };
+
+/// `intfloat/multilingual-e5-large`, quantizado (Xenova): o padrão do zylos (562 MB). Na
+/// avaliação dá 77% no top 5 sozinho e 88% com o reordenador [`JINA_V2`].
+pub const E5_LARGE: Especificacao = Especificacao {
+    id: "multilingual-e5-large",
+    nome: "multilingual-e5-large-q8",
+    url_base: "https://huggingface.co/Xenova/multilingual-e5-large/resolve/main",
+    onnx: ArquivoModelo {
+        nome: "model_quantized.onnx",
+        remoto: "onnx/model_quantized.onnx",
+        sha256: "0a8d65db9a36f810ba5da15249f13145fcdc7890e6656f1fd38cd8b7c4db1fca",
+        bytes: 561_768_762,
+    },
+    tokenizador: ArquivoModelo {
+        nome: "tokenizer.json",
+        remoto: "tokenizer.json",
+        sha256: "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626",
+        bytes: 17_082_660,
+    },
+    dimensao: 1024,
+    max_tokens: 512,
+    prefixo_consulta: "query: ",
+    prefixo_trecho: "passage: ",
+    limiar: 0.80,
+};
+
+/// O modelo de `ZYLOS_MODELO_EMBEDDINGS` (`e5-small` ou `e5-large`, o padrão).
+pub fn especificacao_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Especificacao {
+    match ambiente("ZYLOS_MODELO_EMBEDDINGS")
+        .map(|v| v.trim().to_lowercase())
+        .as_deref()
+    {
+        Some("e5-small" | "small" | "leve" | "multilingual-e5-small") => E5_SMALL,
+        _ => E5_LARGE,
+    }
+}
 
 /// Textos por chamada ao modelo.
 pub const LOTE: usize = 32;
@@ -421,7 +459,7 @@ pub struct Local {
 impl Local {
     /// `pasta_modelos` é a pasta geral (o modelo fica em `<pasta>/<id>/`).
     pub fn novo(pasta_modelos: &Path, pode_baixar: bool, url_base: Option<String>) -> Local {
-        Self::com(E5_SMALL, pasta_modelos, pode_baixar, url_base)
+        Self::com(E5_LARGE, pasta_modelos, pode_baixar, url_base)
     }
 
     pub fn com(
@@ -444,6 +482,7 @@ impl Local {
     /// Um por pasta no processo: o gateway e as ferramentas dos bots dividem o mesmo
     /// modelo na memória (~200 MB) em vez de carregar duas vezes.
     pub fn compartilhado(
+        espec: Especificacao,
         pasta_modelos: &Path,
         pode_baixar: bool,
         url_base: Option<String>,
@@ -454,11 +493,12 @@ impl Local {
             .get_or_init(Default::default)
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if let Some((_, l)) = v.iter().find(|(p, _)| p == pasta_modelos) {
+        let chave = pasta_modelos.join(espec.id);
+        if let Some((_, l)) = v.iter().find(|(p, _)| *p == chave) {
             return l.clone();
         }
-        let l = Arc::new(Local::novo(pasta_modelos, pode_baixar, url_base));
-        v.push((pasta_modelos.to_path_buf(), l.clone()));
+        let l = Arc::new(Local::com(espec, pasta_modelos, pode_baixar, url_base));
+        v.push((chave, l.clone()));
         l
     }
 
@@ -550,6 +590,29 @@ pub struct EspecificacaoReordenador {
     pub max_tokens: usize,
 }
 
+/// `jinaai/jina-reranker-v2-base-multilingual`, quantizado (280 MB), o reordenador padrão.
+/// Licença CC-BY-NC-4.0 (uso não comercial). Com o [`E5_LARGE`] leva a avaliação de 77% a
+/// 88% no top 5; custa ~0,4 s por par num núcleo, por isso só os 20 primeiros passam por
+/// ele, divididos entre os núcleos.
+pub const JINA_V2: EspecificacaoReordenador = EspecificacaoReordenador {
+    id: "jina-reranker-v2-base-multilingual",
+    nome: "jina-reranker-v2-base-multilingual-q8",
+    url_base: "https://huggingface.co/jinaai/jina-reranker-v2-base-multilingual/resolve/main",
+    onnx: ArquivoModelo {
+        nome: "model_quantized.onnx",
+        remoto: "onnx/model_quantized.onnx",
+        sha256: "c5220cf8fe023f8aa0ed2a3eb787d4451a7f17cf53f6b787e35718dd4b8815c3",
+        bytes: 279_577_152,
+    },
+    tokenizador: ArquivoModelo {
+        nome: "tokenizer.json",
+        remoto: "tokenizer.json",
+        sha256: "3a56def25aa40facc030ea8b0b87f3688e4b3c39eb8b45d5702b3a1300fe2a20",
+        bytes: 17_082_734,
+    },
+    max_tokens: 256,
+};
+
 struct MotorPares {
     tok: tokenizers::Tokenizer,
     plano: Plano,
@@ -558,29 +621,61 @@ struct MotorPares {
 }
 
 impl MotorPares {
+    /// Um lote de pares (consulta, trecho): uma nota por par.
+    fn lote(&self, consulta: &str, textos: &[String]) -> Result<Vec<f32>, String> {
+        let pares: Vec<tokenizers::EncodeInput> = textos
+            .iter()
+            .map(|t| (consulta.to_string(), t.clone()).into())
+            .collect();
+        let cods = self
+            .tok
+            .encode_batch(pares, true)
+            .map_err(|x| format!("tokenizador: {x}"))?;
+        let (saida, _, b, _) = rodar(&self.plano, &self.entradas, &cods, self.max_tokens)?;
+        let l = saida[0]
+            .to_plain_array_view::<f32>()
+            .map_err(|x| format!("modelo ONNX: {x}"))?;
+        let por = l.len() / b.max(1);
+        let plano = l
+            .as_slice()
+            .map(<[f32]>::to_vec)
+            .unwrap_or_else(|| l.iter().copied().collect());
+        // Uma nota por par (ou duas classes: a última é "relevante").
+        Ok((0..b).map(|i| plano[i * por + por - 1]).collect())
+    }
+
+    /// Os pares divididos entre os núcleos (o tract roda cada passo num fio só): com 4
+    /// núcleos, 20 pares levam perto de um quarto do tempo.
     fn notas(&self, consulta: &str, textos: &[String]) -> Result<Vec<f32>, String> {
-        let mut out = Vec::with_capacity(textos.len());
-        for lote in textos.chunks(8) {
-            let pares: Vec<tokenizers::EncodeInput> = lote
+        let mut ordem: Vec<usize> = (0..textos.len()).collect();
+        ordem.sort_by_key(|&i| textos[i].len());
+        let nucleos = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .clamp(1, 8);
+        let lote = textos.len().div_ceil(nucleos).clamp(1, 8);
+        let lotes: Vec<&[usize]> = ordem.chunks(lote).collect();
+        let resultados: Vec<Result<Vec<f32>, String>> = std::thread::scope(|s| {
+            let fios: Vec<_> = lotes
                 .iter()
-                .map(|t| (consulta.to_string(), t.clone()).into())
+                .map(|l| {
+                    s.spawn(|| {
+                        let ts: Vec<String> = l.iter().map(|&k| textos[k].clone()).collect();
+                        self.lote(consulta, &ts)
+                    })
+                })
                 .collect();
-            let cods = self
-                .tok
-                .encode_batch(pares, true)
-                .map_err(|x| format!("tokenizador: {x}"))?;
-            let (saida, _, b, _) = rodar(&self.plano, &self.entradas, &cods, self.max_tokens)?;
-            let l = saida[0]
-                .to_plain_array_view::<f32>()
-                .map_err(|x| format!("modelo ONNX: {x}"))?;
-            let por = l.len() / b.max(1);
-            let plano = l
-                .as_slice()
-                .map(<[f32]>::to_vec)
-                .unwrap_or_else(|| l.iter().copied().collect());
-            // Uma nota por par (ou duas classes: a última é "relevante").
-            for i in 0..b {
-                out.push(plano[i * por + por - 1]);
+            fios.into_iter()
+                .map(|f| {
+                    f.join()
+                        .unwrap_or_else(|_| Err("reordenador: fio caiu".into()))
+                })
+                .collect()
+        });
+        let mut out = vec![f32::MIN; textos.len()];
+        for (l, r) in lotes.iter().zip(resultados) {
+            for (&k, nota) in l.iter().zip(r?) {
+                out[k] = nota;
             }
         }
         Ok(out)
@@ -612,6 +707,37 @@ impl Reordenador {
             pode_baixar,
             motor: tokio::sync::OnceCell::new(),
         }
+    }
+
+    /// Um por pasta, para o gateway e as ferramentas dividirem o modelo carregado.
+    pub fn compartilhado(
+        espec: EspecificacaoReordenador,
+        pasta_modelos: &Path,
+        pode_baixar: bool,
+        url_base: Option<String>,
+    ) -> Arc<Reordenador> {
+        type Todos = Mutex<Vec<(PathBuf, Arc<Reordenador>)>>;
+        static TODOS: OnceLock<Todos> = OnceLock::new();
+        let mut v = TODOS
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let chave = pasta_modelos.join(espec.id);
+        if let Some((_, r)) = v.iter().find(|(p, _)| *p == chave) {
+            return r.clone();
+        }
+        let r = Arc::new(Reordenador::com(
+            espec,
+            pasta_modelos,
+            pode_baixar,
+            url_base,
+        ));
+        v.push((chave, r.clone()));
+        r
+    }
+
+    pub fn especificacao(&self) -> &EspecificacaoReordenador {
+        &self.espec
     }
 
     pub fn pasta(&self) -> &Path {

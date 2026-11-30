@@ -26,7 +26,7 @@ tokenizers = { version = "0.23", default-features = false, features = ["onig"], 
 
 [features]
 default = ["local"]
-# Embeddings locais com multilingual-e5-small (ONNX).
+# Embeddings locais (multilingual-e5-large ou -small) e o reordenador (ONNX).
 local = ["dep:tract-onnx", "dep:tokenizers"]
 
 [dev-dependencies]

@@ -295,24 +295,29 @@ async fn main() -> Result<()> {
             let amb = |k: &str| std::env::var(k).ok();
             match action {
                 ModelosAcao::Baixar => {
-                    let p = zylos_rag::baixar_modelo_local(&amb)
+                    let ps = zylos_rag::baixar_modelo_local(&amb)
                         .await
                         .map_err(anyhow::Error::msg)?;
-                    println!("Modelo pronto em {}", p.display());
+                    for p in ps {
+                        println!("Modelo pronto em {}", p.display());
+                    }
                     println!("O gateway passa a usá-lo na próxima vez que subir (coleções antigas são refeitas sozinhas).");
                 }
                 ModelosAcao::Estado => {
-                    let l = zylos_rag::embeddings_onnx::Local::novo(
-                        &zylos_rag::embeddings_onnx::pasta_modelos(&amb),
-                        false,
-                        None,
-                    );
+                    let (l, r) = zylos_rag::modelos_locais(&amb);
                     let emb = zylos_rag::do_ambiente(&amb);
+                    let reord_em_uso = zylos_rag::reordenador_do_ambiente(&amb).map(|r| r.nome());
                     let v = serde_json::json!({
                         "modelo_local": l.especificacao().nome,
                         "pasta": l.pasta(),
                         "instalado": l.presente(),
                         "em_uso": emb.nome(),
+                        "reordenador": r.as_ref().map(|r| serde_json::json!({
+                            "nome": r.especificacao().nome,
+                            "pasta": r.pasta(),
+                            "instalado": r.presente(),
+                        })),
+                        "reordenador_em_uso": reord_em_uso,
                     });
                     if cli.format == "json" {
                         println!("{v:#}");
@@ -328,6 +333,21 @@ async fn main() -> Result<()> {
                             l.pasta().display(),
                             emb.nome()
                         );
+                        if let Some(r) = &r {
+                            println!(
+                                "Reordenador {}: {} ({})\nReordenador em uso: {}",
+                                r.especificacao().nome,
+                                if r.presente() {
+                                    "instalado"
+                                } else {
+                                    "não instalado — rode `zylos-cli modelos baixar`"
+                                },
+                                r.pasta().display(),
+                                reord_em_uso.as_deref().unwrap_or("nenhum")
+                            );
+                        } else {
+                            println!("Reordenador: desligado (ZYLOS_REORDENADOR)");
+                        }
                     }
                 }
             }

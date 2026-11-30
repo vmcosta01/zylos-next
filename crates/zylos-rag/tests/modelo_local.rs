@@ -6,12 +6,17 @@
 
 use std::sync::Arc;
 
-use zylos_rag::embeddings_onnx::{pasta_modelos, Local, E5_SMALL};
+use zylos_rag::embeddings_onnx::{especificacao_do_ambiente, pasta_modelos, Local};
 use zylos_rag::{cosseno, Embeddings, Indice};
 
 fn modelo() -> Option<Local> {
     let amb = |k: &str| std::env::var(k).ok();
-    let l = Local::novo(&pasta_modelos(&amb), false, None);
+    let l = Local::com(
+        especificacao_do_ambiente(&amb),
+        &pasta_modelos(&amb),
+        false,
+        None,
+    );
     if l.presente() {
         return Some(l);
     }
@@ -31,7 +36,8 @@ fn modelo() -> Option<Local> {
 #[tokio::test]
 async fn entende_significado_em_portugues() {
     let Some(l) = modelo() else { return };
-    assert_eq!(l.nome(), "multilingual-e5-small-q8");
+    let e = *l.especificacao();
+    assert_eq!(l.nome(), e.nome);
     let q = l
         .vetores_consulta(&["como cancelar um contrato de aluguel?".into()])
         .await
@@ -46,13 +52,13 @@ async fn entende_significado_em_portugues() {
         ])
         .await
         .unwrap();
-    assert_eq!(q.len(), E5_SMALL.dimensao);
+    assert_eq!(q.len(), e.dimensao);
     let (locacao, bolo, ingles) = (cosseno(&q, &t[0]), cosseno(&q, &t[1]), cosseno(&q, &t[2]));
     // Sem nenhuma palavra em comum ("cancelar"/"rescisão", "aluguel"/"locação"), o
     // trecho certo ganha; o mesmo em inglês também.
     assert!(locacao > bolo + 0.03, "locação {locacao} x bolo {bolo}");
     assert!(ingles > bolo, "inglês {ingles} x bolo {bolo}");
-    assert!(locacao > E5_SMALL.limiar, "{locacao}");
+    assert!(locacao > e.limiar, "{locacao}");
 }
 
 #[tokio::test]

@@ -8,7 +8,9 @@
 async fn main() {
     let amb = |k: &str| std::env::var(k).ok();
     match zylos_rag::baixar_modelo_local(&amb).await {
-        Ok(p) => println!("modelo pronto em {}", p.display()),
+        Ok(ps) => ps
+            .iter()
+            .for_each(|p| println!("modelo pronto em {}", p.display())),
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(1);

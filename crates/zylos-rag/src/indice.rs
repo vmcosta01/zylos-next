@@ -25,8 +25,15 @@ use crate::{pedacos, raizes, rrf_ponderado, Embeddings, Reordenar};
 /// que 1.600 (72% x 68%), porque o vetor de um pedaço menor fica mais perto do assunto.
 pub const TAMANHO: usize = 800;
 pub const SOBREPOSICAO: usize = 120;
-/// Quantos dos primeiros achados da fusão o reordenador lê de novo.
+/// Quantos dos primeiros achados da fusão o reordenador lê de novo. Medido com o e5-large:
+/// 10 → 83%, 15 → 87,5%, 20 → 88%, 30 → 88,5% no top 5; 20 é o ponto em que mais pares
+/// quase não ajudam e custam tempo.
 pub const REORDENAR: usize = 20;
+/// A ordem final dos reordenados funde a posição do reordenador (peso 1) com a da fusão
+/// (peso [`PESO_FUSAO`]), por posição recíproca com este `k`: o reordenador sozinho às
+/// vezes tira do topo um trecho que as palavras exatas acharam (85,5% x 88% no top 5).
+const K_REORDENAR: f64 = 5.0;
+const PESO_FUSAO: f64 = 0.5;
 /// Quantos candidatos cada lista (texto e vetor) leva para a fusão.
 const CANDIDATOS: usize = 50;
 /// Versão do esquema (2 = FTS5 + sqlite-vec + página + hash por pedaço; 3 = FTS5 com
@@ -98,9 +105,11 @@ impl Default for OpcoesBusca {
     fn default() -> Self {
         OpcoesBusca {
             minimo: 0.0,
-            peso_palavras: 1.0,
+            // Medido: com o e5-large, palavras com peso 0,7 e k = 10 acertam mais no top 5
+            // (77% x 75,5% com 1 e 60); com o e5-small dá o mesmo (72%).
+            peso_palavras: 0.7,
             peso_significado: 1.0,
-            k: 60.0,
+            k: 10.0,
             reordenar: true,
         }
     }
@@ -842,15 +851,20 @@ impl Indice {
             let n = out.len().min(REORDENAR);
             let textos: Vec<String> = out[..n].iter().map(Achado::texto_para_reordenar).collect();
             let notas = r.notas(consulta, &textos).await?;
-            for (a, nt) in out.iter_mut().zip(notas) {
-                a.nota_reordenador = Some(nt);
+            for (a, nt) in out.iter_mut().zip(&notas) {
+                a.nota_reordenador = Some(*nt);
             }
-            // Os reordenados primeiro, pela nota; empate fica na ordem da fusão.
-            out[..n].sort_by(|a, b| {
-                b.nota_reordenador
-                    .unwrap_or(f32::MIN)
-                    .total_cmp(&a.nota_reordenador.unwrap_or(f32::MIN))
-            });
+            let mut por_nota: Vec<usize> = (0..n).collect();
+            por_nota.sort_by(|x, y| notas[*y].total_cmp(&notas[*x]));
+            let mut placar = vec![0.0f64; n];
+            for (pos, &i) in por_nota.iter().enumerate() {
+                placar[i] =
+                    1.0 / (K_REORDENAR + pos as f64) + PESO_FUSAO / (K_REORDENAR + i as f64);
+            }
+            let mut ordem: Vec<usize> = (0..n).collect();
+            ordem.sort_by(|x, y| placar[*y].total_cmp(&placar[*x]));
+            let reordenados: Vec<Achado> = ordem.iter().map(|&i| out[i].clone()).collect();
+            out.splice(..n, reordenados);
         }
         out.truncate(limite);
         Ok(out)

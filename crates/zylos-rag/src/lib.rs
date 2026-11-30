@@ -258,8 +258,8 @@ impl Embeddings for Remoto {
 /// - `ZYLOS_EMBEDDINGS_URL` + `ZYLOS_EMBEDDINGS_MODELO` (e `ZYLOS_EMBEDDINGS_CHAVE` se o
 ///   serviço pedir) → [`Remoto`];
 /// - `ZYLOS_EMBEDDINGS=hash` → [`struct@Hash`];
-/// - `ZYLOS_EMBEDDINGS=local` → o modelo local (`multilingual-e5-small`), baixado no
-///   primeiro uso se faltar;
+/// - `ZYLOS_EMBEDDINGS=local` → o modelo local (`multilingual-e5-large`, ou o de
+///   `ZYLOS_MODELO_EMBEDDINGS=e5-small`), baixado no primeiro uso se faltar;
 /// - sem `ZYLOS_EMBEDDINGS` (ou `auto`) → o modelo local se ele já estiver na pasta de
 ///   modelos (`zylos modelos baixar`, ou o gateway baixa em segundo plano na primeira vez);
 ///   senão [`struct@Hash`]. Coleções indexadas com um modelo são refeitas sozinhas quando
@@ -281,14 +281,15 @@ pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<dyn Embeddi
     #[cfg(feature = "local")]
     {
         let pasta = embeddings_onnx::pasta_modelos(ambiente);
-        let url = v("ZYLOS_MODELOS_URL");
+        let espec = embeddings_onnx::especificacao_do_ambiente(ambiente);
+        let url = espelho(ambiente, espec.id);
         match escolha.as_str() {
             "hash" => {}
             "local" | "onnx" | "e5" => {
-                return embeddings_onnx::Local::compartilhado(&pasta, true, url);
+                return embeddings_onnx::Local::compartilhado(espec, &pasta, true, url);
             }
             _ => {
-                let l = embeddings_onnx::Local::compartilhado(&pasta, false, url);
+                let l = embeddings_onnx::Local::compartilhado(espec, &pasta, false, url);
                 if l.presente() {
                     return l;
                 }
@@ -304,19 +305,92 @@ pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<dyn Embeddi
     Arc::new(Hash::default())
 }
 
-/// Baixa o modelo local para a pasta de modelos do ambiente (o que `zylos modelos baixar`
-/// e o gateway fazem). Devolve a pasta do modelo.
+/// `ZYLOS_MODELOS_URL/<id>`: um espelho com uma pasta por modelo.
+#[cfg(feature = "local")]
+fn espelho(ambiente: &dyn Fn(&str) -> Option<String>, id: &str) -> Option<String> {
+    ambiente("ZYLOS_MODELOS_URL")
+        .filter(|s| !s.trim().is_empty())
+        .map(|u| format!("{}/{id}", u.trim().trim_end_matches('/')))
+}
+
+/// `ZYLOS_REORDENADOR=nenhum` (ou `0`) desliga o reordenador.
+#[cfg(feature = "local")]
+fn reordenador_desligado(ambiente: &dyn Fn(&str) -> Option<String>) -> bool {
+    matches!(
+        ambiente("ZYLOS_REORDENADOR")
+            .map(|v| v.trim().to_lowercase())
+            .as_deref(),
+        Some("nenhum" | "0" | "nao" | "não" | "off" | "desligado")
+    )
+}
+
+/// O reordenador local do ambiente (F22.3): o [`embeddings_onnx::JINA_V2`] quando está na
+/// pasta de modelos (ou com `ZYLOS_EMBEDDINGS=local`, baixado no primeiro uso). Sem ele
+/// a busca fica só na fusão de palavras e vetor.
+pub fn reordenador_do_ambiente(
+    ambiente: &dyn Fn(&str) -> Option<String>,
+) -> Option<Arc<dyn Reordenar>> {
+    #[cfg(feature = "local")]
+    {
+        if reordenador_desligado(ambiente) {
+            return None;
+        }
+        let escolha = ambiente("ZYLOS_EMBEDDINGS")
+            .map(|s| s.trim().to_lowercase())
+            .unwrap_or_default();
+        if escolha == "hash" {
+            return None;
+        }
+        let e = embeddings_onnx::JINA_V2;
+        let baixa = matches!(escolha.as_str(), "local" | "onnx" | "e5");
+        let r = embeddings_onnx::Reordenador::compartilhado(
+            e,
+            &embeddings_onnx::pasta_modelos(ambiente),
+            baixa,
+            espelho(ambiente, e.id),
+        );
+        if baixa || r.presente() {
+            return Some(r);
+        }
+        None
+    }
+    #[cfg(not(feature = "local"))]
+    {
+        let _ = ambiente;
+        None
+    }
+}
+
+/// O que o modelo local do ambiente precisa: os embeddings e, se não estiver desligado,
+/// o reordenador.
+#[cfg(feature = "local")]
+pub fn modelos_locais(
+    ambiente: &dyn Fn(&str) -> Option<String>,
+) -> (embeddings_onnx::Local, Option<embeddings_onnx::Reordenador>) {
+    let pasta = embeddings_onnx::pasta_modelos(ambiente);
+    let e = embeddings_onnx::especificacao_do_ambiente(ambiente);
+    let l = embeddings_onnx::Local::com(e, &pasta, true, espelho(ambiente, e.id));
+    let r = (!reordenador_desligado(ambiente)).then(|| {
+        let e = embeddings_onnx::JINA_V2;
+        embeddings_onnx::Reordenador::com(e, &pasta, true, espelho(ambiente, e.id))
+    });
+    (l, r)
+}
+
+/// Baixa o modelo local (e o reordenador) para a pasta de modelos do ambiente (o que
+/// `zylos modelos baixar` e o gateway fazem). Devolve a pasta de cada um.
 #[cfg(feature = "local")]
 pub async fn baixar_modelo_local(
     ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
-) -> Result<std::path::PathBuf, String> {
-    let l = embeddings_onnx::Local::novo(
-        &embeddings_onnx::pasta_modelos(ambiente),
-        true,
-        ambiente("ZYLOS_MODELOS_URL").filter(|s| !s.trim().is_empty()),
-    );
+) -> Result<Vec<std::path::PathBuf>, String> {
+    let (l, r) = modelos_locais(ambiente);
     l.garantir().await?;
-    Ok(l.pasta().to_path_buf())
+    let mut pastas = vec![l.pasta().to_path_buf()];
+    if let Some(r) = r {
+        r.garantir().await?;
+        pastas.push(r.pasta().to_path_buf());
+    }
+    Ok(pastas)
 }
 
 /// Um pedaço de documento.
