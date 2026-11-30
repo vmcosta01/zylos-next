@@ -321,10 +321,9 @@ impl Registro {
             r.registrar_arc(f).expect("repositorio é válida");
         }
         #[cfg(feature = "codigo")]
-        r.registrar(codigo::Executar::novo(codigo::OpcoesCodigo::do_ambiente(
-            ambiente,
-        )))
-        .expect("codigo é válida");
+        for f in codigo::ferramentas(codigo::OpcoesCodigo::do_ambiente(ambiente)) {
+            r.registrar_arc(f).expect("codigo é válida");
+        }
         #[cfg(feature = "navegador")]
         for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");

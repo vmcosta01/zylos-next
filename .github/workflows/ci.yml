@@ -126,6 +126,137 @@ jobs:
         env:
           RUSTFLAGS: "--cap-lints warn"
 
+  test-windows:
+    # F13.1: o usuário principal está no Windows. Sem Docker no runner, os testes de
+    # Docker pulam com mensagem (zylos_sandbox::exige_docker!).
+    name: Test Suite (Windows)
+    runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      RUSTFLAGS: "--cap-lints warn"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --no-fail-fast -p zylos-pensar -p zylos-agente -p zylos-ferramentas -p zylos-sandbox -p zylos-gateway -p zylos-cli -p zylos-daemon
+
+  test-docker:
+    # F13.3: os testes de sandbox e de codigo.executar rodam com Docker de verdade.
+    # ZYLOS_EXIGIR_DOCKER=1 transforma o "pulando: Docker indisponível" em falha.
+    name: Test Docker
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      RUSTFLAGS: "--cap-lints warn"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+      - name: Docker responde
+        run: docker info --format '{{.ServerVersion}}'
+      - name: Baixar a imagem dos testes (com espelho se o Docker Hub limitar)
+        # Os 4 testes puxavam alpine:3.19 ao mesmo tempo e o Docker Hub anônimo
+        # respondia 429. Com a imagem local, a política IfNotPresent não puxa.
+        run: |
+          for i in 1 2 3; do
+            docker pull alpine:3.19 && exit 0
+            docker pull mirror.gcr.io/library/alpine:3.19 \
+              && docker tag mirror.gcr.io/library/alpine:3.19 alpine:3.19 && exit 0
+            sleep $((i * 10))
+          done
+          exit 1
+      - name: Testes com Docker obrigatório
+        env:
+          ZYLOS_EXIGIR_DOCKER: "1"
+        run: |
+          cargo test -p zylos-sandbox --lib docker_sandbox
+          cargo test -p zylos-ferramentas --all-features --lib codigo
+      - name: Prova de que o modo obrigatório falha sem Docker
+        env:
+          ZYLOS_EXIGIR_DOCKER: "1"
+          DOCKER_HOST: "unix:///nao/existe.sock"
+        run: |
+          if cargo test -p zylos-sandbox --lib docker_sandbox; then
+            echo "::error::com ZYLOS_EXIGIR_DOCKER=1 e sem Docker os testes deveriam falhar"
+            exit 1
+          fi
+          echo "ok: sem Docker, o modo obrigatório falha como esperado"
+
+  caos:
+    # F13.8: kill -9 do binário do gateway em 5 pontos do laço, 10 vezes cada.
+    name: Testes de caos
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      RUSTFLAGS: "--cap-lints warn"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+      - run: cargo test -p zylos-gateway --test caos
+        env:
+          ZYLOS_CAOS_REPETICOES: "10"
+
+  examples:
+    # F13.4: os exemplos de examples/ compilam E rodam (cada um confere o próprio resultado).
+    name: Exemplos
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      RUSTFLAGS: "--cap-lints warn"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+      - run: cargo check --workspace --examples --exclude zylos-desktop --exclude zylos-desktop-app
+      - name: Rodar os exemplos
+        run: |
+          for f in examples/0*.rs; do
+            nome=$(basename "$f" .rs)
+            echo "::group::$nome"
+            cargo run -q -p zylos-exemplos --example "$nome"
+            echo "::endgroup::"
+          done
+
+  executores-windows:
+    # F17: num Windows sem Docker (o Docker do runner está no modo de contêineres Windows e
+    # é recusado), o executor WASM roda Python e JavaScript. É o teste que prova a fase.
+    name: Executores de código (Windows, sem Docker)
+    runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      ZYLOS_RUNTIMES_DIR: ${{ github.workspace }}\target\zylos-runtimes
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: executores-windows
+      - name: Runtimes WASM em cache (hash conferido no código)
+        uses: actions/cache@v4
+        with:
+          path: target/zylos-runtimes/*.wasm
+          key: zylos-runtimes-python-3.12.0-qjs-0.10.1
+      - name: Testes dos executores (12 casos no WASM)
+        run: cargo test -p zylos-sandbox --test executores --lib -- --nocapture
+      - name: Ferramentas codigo.* (média com Python, executar_wasm, diagnóstico)
+        run: cargo test -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
+      - name: zylos-cli doutor
+        run: cargo run -q -p zylos-cli -- doutor
+
   docs:
     name: Documentation
     runs-on: ubuntu-latest
@@ -161,16 +292,14 @@ jobs:
           fail_ci_if_error: false
 
   security-audit:
-    name: Security Audit
+    name: Licenças e vulnerabilidades (cargo deny)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install cargo-audit
-        uses: taiki-e/install-action@cargo-audit
-      - name: Run security audit (non-blocking)
-        run: cargo audit || echo "::warning::cargo audit found advisories — review manually"
+      - uses: taiki-e/install-action@cargo-deny
+      # Bloqueia. Exceções só em deny.toml, com motivo e tarefa no TRACKRECORD.
+      - run: cargo deny check licenses advisories bans sources
 
   msrv:
     name: MSRV Check (Rust 1.82)

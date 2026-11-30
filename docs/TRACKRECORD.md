@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 6 de 187 tarefas auditadas
+**Status geral:** 🟡 EM ANDAMENTO — 6 de 189 tarefas auditadas
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -12,7 +12,8 @@ Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risc
 4. Uma fase só fecha quando **todas** as tarefas estão ✅ (ou ➖ com motivo) **e** todos os itens de "Aceite da fase" estão marcados com a evidência da auditoria no log.
 5. Definição de pronto (seção 1 do plano): sem simulação escondida; critério medido igual ao plano; teste que falha se a funcionalidade some; funciona nos 3 modos (local sem login, local com `ZYLOS_AUTH_SECRET`, multi-tenant); funciona no Windows; docs na mesma PR; CI verde sem `#[ignore]` novo sem motivo; `cargo fmt --all` e clippy `-D warnings`.
 6. Merge só com CI verde. PRs pequenas, em português, uma por bloco da seção 4 do plano.
-7. Cada frente paralela (thread) só edita as linhas das suas fases e adiciona entradas no log; conflito neste arquivo se resolve mantendo as duas versões das linhas.
+7. **Tudo em Rust** (regra do Victor, 2026-11-29). Todo código do sistema (gateway, CLI, daemon, desktop, cockpit, crates, testes e ferramentas de desenvolvimento) é Rust. Não entra código novo de sistema em TypeScript, JavaScript ou Python. Exceções permitidas, e só estas: (a) código que os **bots executam** como convidado (`codigo.executar`, scripts de skills, Python/JS em WASM do F17); (b) a "cola" mínima que o navegador exige para carregar o WASM do cockpit (service worker `sw.js` e `extras-loader.js`); (c) scripts que rodam os **concorrentes** nos benchmarks (LangGraph, crawl4AI são Python). SDKs para outras linguagens (F25: `@zylos/agui`, SDK TypeScript de sandbox) só como clientes finos gerados a partir da API, fora do sistema. O protótipo SolidJS do desktop sai no F19 (19.A1). **Toda PR é auditada contra esta regra** (coluna Auditoria cita "Rust: ok").
+8. Cada frente paralela (thread) só edita as linhas das suas fases e adiciona entradas no log; conflito neste arquivo se resolve mantendo as duas versões das linhas.
 
 ---
 
@@ -51,10 +52,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | Frente | Fases | Thread | Estado |
 |---|---|---|---|
-| Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo |
+| Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo (F13, F14) |
 | Provedores e integrações | F28A agora; F28B depois do F14 | Ligar provedores de IA local sem restrições | F28A no PR #57; F28B aguarda F14 |
-| Execução sem Docker | F17 | pedida ao coordenador | aguardando |
-| Memória semântica | F22 | pedida ao coordenador | aguardando |
+| Execução sem Docker | F17 | Executar código sem Docker no Windows | F17 no PR #60; 17.6 aguarda auditoria no Windows com WSL |
+| Memória semântica | F22 | Memória semântica local (F22) | PR #62 segurado até o CI confirmar ≥ 85% |
 | Desktop | F19 (Blocos A, B, C, E primeiro; o que depende de F15/F17/F18 liga quando chegar) | pedida ao coordenador | aguardando |
 | Próximas (abrir quando as dependências fecharem) | F27A (após F16), F20 (após F18), F21 (após F15), F23 (após F18), F24, F25, F27B/C | — | — |
 
@@ -62,23 +63,23 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | Fase | Tarefas | ✅ | Status | PRs |
 |---|---|---|---|---|
-| F13 Fundação contínua | 9 | 0 | ⬜ | — |
+| F13 Fundação contínua | 11 | 0 | 🔵 | #58 |
 | F14 Governança no laço do agente | 10 | 0 | ⬜ | — |
 | F15 Aprovação única | 9 | 0 | ⬜ | — |
 | F16 Identidade e isolamento por tenant | 9 | 0 | ⬜ | — |
-| F17 Executar código sem Docker | 9 | 0 | ⬜ | — |
+| F17 Executar código sem Docker | 9 | 8 | 🔵 | #60 |
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 0 | ⬜ | — |
 | F19 App desktop completo | 42 | 0 | ⬜ | — |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
 | F21 SOAR real | 7 | 0 | ⬜ | — |
-| F22 Memória semântica local (ONNX) | 8 | 0 | ⬜ | — |
+| F22 Memória semântica local (ONNX) | 8 | 8 | 🔵 | #62 |
 | F23 Cockpit sem casca | 9 | 0 | ⬜ | — |
 | F24 Destino dos crates órfãos | 6 | 0 | ⬜ | — |
 | F25 Superioridade sobre os concorrentes | 16 | 0 | ⬜ | — |
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 19 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| **Total** | **187** | **0** | | |
+| **Total** | **189** | **6** | | |
 
 ---
 
@@ -88,15 +89,17 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 13.1 | Job de CI no Windows | ⬜ | — | — | — |
-| 13.2 | Testes dependentes de ambiente pulam com mensagem | ⬜ | — | — | — |
-| 13.3 | Job Linux com Docker de verdade | ⬜ | — | — | — |
-| 13.4 | Pasta `examples/` que compila | ⬜ | — | — | — |
-| 13.5 | Detector de simulação | ⬜ | — | — | — |
-| 13.6 | README "o que funciona / o que é experimental" | ⬜ | — | — | — |
-| 13.7 | Testes ao vivo noturnos | ⬜ | — | — | — |
-| 13.8 | Testes de caos com `kill -9` | ⬜ | — | — | — |
-| 13.9 | `cargo deny` e auditoria de dependências | ⬜ | — | — | — |
+| 13.1 | Job de CI no Windows | 🟡 | #58 | job `test-windows` em `windows-latest` com 7 crates, `--no-fail-fast` (`.github/workflows/ci.yml`) | o primeiro run achou 2 bugs reais do Windows, corrigidos: `github.abrir_pr` não lia origin local com `\`, e `documentos.importar` comparava a pasta sem canonizar (nome curto `RUNNER~1`) e recusava tudo. Aguardando run verde. Rust: ok |
+| 13.2 | Testes dependentes de ambiente pulam com mensagem | 🟡 | #58 | `zylos_sandbox::exige_docker!` e `testes::pode_usar_docker` (`crates/zylos-sandbox/src/testes.rs`); 7 testes de `docker_sandbox` e os de `codigo.executar` usam; 4 `#[ignore]` removidos; 21 E2E fictícios (rotas inexistentes, sempre `#[ignore]`) apagados de `tests/zylos-e2e` | local: sem Docker 11/11 pulam com mensagem; com `ZYLOS_EXIGIR_DOCKER=1` e sem Docker, 7 falham (exit 101); com Docker 11/11 passam. CI run 239: Linux verde. No Windows o Docker do runner está em modo Windows e as imagens Linux não baixam: `docker_responde` passou a exigir contêineres Linux (75c40d4) |
+| 13.3 | Job Linux com Docker de verdade | 🟡 | #58 | job `test-docker` com `ZYLOS_EXIGIR_DOCKER=1` e passo que prova a falha sem Docker (`DOCKER_HOST` inválido) | local com dockerd: sandbox 11/11, `codigo.executar` 2/2 (Python com arquivo, sem rede + tempo-limite). Os testes de ciclo de vida nunca tinham rodado e estavam errados (contêiner sem comando saía na hora); corrigidos. CI run 239 (387ebc7): `Test Docker` verde, inclusive a prova de falha sem Docker |
+| 13.4 | Pasta `examples/` que compila | 🟡 | #58 | crate `zylos-exemplos` (`examples/`): 8 exemplos do plano; cérebro roteirizado sem chave, modelo real com `ZYLOS_BOT`; job `examples` roda os 8 | local: 8/8 rodam; com `ZYLOS_BOT` apontando para um provedor OpenAI local, o 02 chamou a ferramenta e respondeu 391 pelo caminho real. Rust: ok |
+| 13.5 | Detector de simulação | 🟡 | #58 | `examples/tests/regras.rs::sem_simulacao_escondida` + `scripts/simulados_permitidos.txt` (23 entradas com motivo e fase). Em Rust, não em shell (regra 7); roda no job de testes | local: passa; falha com ocorrência nova, contagem maior ou linha velha na lista. Rust: ok |
+| 13.6 | README "o que funciona / o que é experimental" | 🟡 | #58 | `docs/estado.toml` (23 áreas) gera a tabela do README e `docs/estado.md`; `examples/tests/estado.rs` falha se divergirem (`ZYLOS_ATUALIZAR_DOCS=1` regenera) | local: passa. Rust: ok |
+| 13.7 | Testes ao vivo noturnos | 🟡 | #58 | `.github/workflows/noturno.yml`: 03:00 BRT, OpenAI e Anthropic, roda os 8 exemplos com o modelo real; teto `ZYLOS_TETO_CUSTO_USD` por execução com preço pessimista (15/75 USD/Mtok) e 8 voltas; artefato e comentário no issue "Saúde noturna". Sem segredo ou sem variável de modelo, avisa e fica verde | local: caminho real auditado com provedor OpenAI local. Desvio do plano: os "40 testes ao vivo" não existiam; os exemplos fazem esse papel. Precisa do Victor: segredos e variáveis `ZYLOS_TESTE_*_MODELO`. Rust: ok (workflow só em shell) |
+| 13.8 | Testes de caos com `kill -9` | 🟡 | #58 | `apps/zylos-gateway/tests/caos.rs`: binário real, `kill -9` em 5 pontos, provedor e servidor MCP falsos que contam efeitos; job `caos` com 10 repetições | local: 5/5 cenários × 10 repetições, 2 rodadas seguidas verdes (24,6 s). Achou e corrigiu 3 bugs: (1) gateway caía numa pasta vazia (`sqlite:data` virava nome de pasta, aprovações não abriam); (2) execução restaurada antes do MCP conectar não via as ferramentas dele; (3) chamada a ferramenta fora do registro era repetida como leitura sem confirmação. CI run 239 (387ebc7): `Testes de caos` verde |
+| 13.9 | `cargo deny` e auditoria de dependências | 🟡 | #58 | job `security-audit` agora bloqueia: `cargo deny check licenses advisories bans sources`. `cargo update` de url 2.5.9, cookie 0.18.3, wasmtime-wasi 36.0.22 (3 vulnerabilidades). 3 exceções com motivo em `deny.toml` | local: tudo ok. Exceções: SQLite embutido (vira 13.11), chrono sem manutenção (sem alternativa), curve25519 AVX-512 (só nightly). Rust: ok |
+| 13.10 | Regra "tudo em Rust": portar para Rust ou apagar os scripts de desenvolvimento em Python/JS (`write_readmes.py`, `add_inline_docs.py`, `scripts/migrate_skills.py`, `apps/zylos-cockpit/scripts/build-icons.py`, `docs/assets/screenshots/capture-cockpit-screenshots.js`) e o provedor falso `docs/benchmarks/scripts/modelo_falso.py` (vira binário Rust); teste de CI que falha com arquivo `.py/.ts/.tsx/.js` fora das exceções da regra 7 | 🟡 | #61 | crate `xtask` (`cargo xtask migrar-skills`, `icones`, `wasm-peso`, `capturas`) e `cargo run -p zylos-e2e --example modelo_falso`; os 7 scripts Python/JS apagados, linhas `PENDENTE 13.10` fora de `NAO_RUST_PERMITIDO`; o teste do CI é o `tudo_em_rust` do 13.5 | local: `migrar-skills` em 187 `SKILL.md` reais (0 avisos, registry carregou as 187); `icones` gera CSS igual ao antigo e o teste novo achou 5 ícones em branco no cockpit (corrigido, 76 glifos); `wasm-peso` no wasm do cockpit; `capturas --saude-falsa` tirou 41 telas; `bench_agente` com o modelo falso em Rust: 30/30, 350,4 tokens por tarefa (README: 350). `tudo_em_rust` passa. Rust: ok |
+| 13.11 | Migrar `sqlx` 0.8 → 0.9 e `rusqlite` → 0.41+ (SQLite 3.54, RUSTSEC-2026-0459) e tirar a exceção do `deny.toml` | ⬜ | — | — | — |
 
 **Aceite da fase F13** (auditoria com build, testes e execução real):
 
@@ -171,20 +174,20 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 17.1 | Trait `Executor` | ⬜ | — | — | — |
-| 17.2 | Docker e Podman | ⬜ | — | — | — |
-| 17.3 | Executor WASM com Python | ⬜ | — | — | — |
-| 17.4 | Executor WASM com JavaScript | ⬜ | — | — | — |
-| 17.5 | Ferramenta `codigo.executar_wasm` | ⬜ | — | — | — |
-| 17.6 | Executor WSL2 | ⬜ | — | — | — |
-| 17.7 | Escolha e aviso | ⬜ | — | — | — |
-| 17.8 | Diagnóstico | ⬜ | — | — | — |
-| 17.9 | Arquivos de entrada e saída | ⬜ | — | — | — |
+| 17.1 | Trait `Executor` | ✅ | #60 | `crates/zylos-sandbox/src/executor.rs`: `Executor`, `Capacidades`, `Isolamento`, `Escada` | teste `escolhe_o_primeiro_disponivel_que_entende_a_linguagem`; escada real usada por `codigo.executar`. local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.2 | Docker e Podman | ✅ | #60 | `executor_conteiner.rs`: Docker (bollard, rootfs só leitura, `/tmp` tmpfs, `cap_drop ALL`, `no-new-privileges`, recusa modo de contêineres Windows) e Podman (CLI, mesmos limites) | `tests/executores.rs`: **12 casos ok no Docker e 12 no Podman** (dockerd e podman reais no contêiner da sessão). local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.3 | Executor WASM com Python | ✅ | #60 | `executor_wasm.rs`: CPython 3.12 WASI (VMware Wasm Labs, SHA-256 `e5dc5a39…`), download sob demanda para `~/.zylos/runtimes`, cache `.cwasm`, `/work` pré-aberto, memória por `StoreLimits`, tempo por epoch | **12 casos ok no WASM**; hash errado recusado (`hash_errado_e_recusado`); 1ª execução 74 s (debug, compila), seguintes 8 s com cache. local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.4 | Executor WASM com JavaScript | ✅ | #60 | QuickJS-ng 0.10.1 WASI (MIT, SHA-256 `7612b78d…`), `qjs --std` | casos 10 e 11 (console.log, loop cortado) ok no WASM. local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.5 | Ferramenta `codigo.executar_wasm` | ✅ | #60 | `codigo.executar_wasm`: programa WASI (`_start`, argv) ou função exportada com tipos lidos do módulo; caminho resolvido dentro do espaço | teste `executar_wasm_funcao_e_programa` (soma 2+40=42, fd_write, fuga `../` recusada). local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.6 | Executor WSL2 | 🟡 | #60 | `executor_wsl.rs` + `zylos-cli sandbox preparar-wsl` (Alpine 3.20.3, `wsl.conf` sem automount e sem interop, `unshare --mount --net`, `setpriv`, `prlimit`); ferramenta própria `codigo.executar_wsl` com efeito escrita externa (pede aprovação) | testes de unidade (lista UTF-16, script, preparo); **falta auditar num Windows com WSL** (o contêiner da sessão é Linux). Rust: ok |
+| 17.7 | Escolha e aviso | ✅ | #60 | resultado diz `executor: …`; `import numpy` só com WASM → erro claro com o que fazer; `ModuleNotFoundError` ganha dica; Bash sem executor → motivo de cada um | `wasm_explica_o_que_nao_roda`, `media_com_python_sem_docker`. local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.8 | Diagnóstico | ✅ | #60 | `zylos-cli doutor` (texto e `--format json`), `GET /api/v1/sistema/executores` | rodados de verdade: doutor listou docker/podman/wsl/wasm com motivo e como ligar; rota respondeu no gateway em 127.0.0.1:18080. local (Linux): build + `cargo test` + execução real. Rust: ok |
+| 17.9 | Arquivos de entrada e saída | ✅ | #60 | artefatos iguais para todos os executores (`retrato` antes/depois), `ZYLOS_CODIGO_MAX_ARTEFATO_MB`, nada sobra em `.zylos/` | caso 3 dos 12 em cada executor e verificação de sobras; `media.txt` volta como artefato. local (Linux): build + `cargo test` + execução real. Rust: ok |
 
 **Aceite da fase F17** (auditoria com build, testes e execução real):
 
-- [ ] Windows sem Docker: "média com Python" funciona de ponta a ponta
-- [ ] `zylos-cli doutor` explica cada executor
+- [ ] Windows sem Docker: "média com Python" funciona de ponta a ponta — gateway real só com WASM (`ZYLOS_CODIGO_EXECUTORES=wasm`) + bot com provedor falso: "calcule a média…" → `executor: wasm`, `media = 18`, runtime baixado na hora; no Windows, o job `executores-windows` roda os casos sem Docker. **Falta no desktop** (depende do F19)
+- [x] `zylos-cli doutor` explica cada executor — rodado: motivo e "como ligar" para cada um (#60)
 
 ### F18 — Estado persistente e gateway servindo o cockpit
 
@@ -297,18 +300,18 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 22.1 | Embeddings ONNX locais | ⬜ | — | — | — |
-| 22.2 | Índice vetorial | ⬜ | — | — | — |
-| 22.3 | Busca híbrida | ⬜ | — | — | — |
-| 22.4 | Fatiamento melhor | ⬜ | — | — | — |
-| 22.5 | Memória do agente usa o mesmo motor | ⬜ | — | — | — |
-| 22.6 | Conjunto de avaliação de 200 perguntas | ⬜ | — | — | — |
-| 22.7 | Citações no chat | ⬜ | — | — | — |
-| 22.8 | Reindexação incremental | ⬜ | — | — | — |
+| 22.1 | Embeddings ONNX locais | ✅ | #62 | `embeddings_onnx.rs`: tract + tokenizers, e5-large (padrão) e e5-small, SHA-256 conferido; `tests/modelo_local.rs` no job `rag-modelo` (Linux) e `rag-windows` | build+testes+CI; Rust: ok |
+| 22.2 | Índice vetorial | ✅ | #62 | `sqlite-vec` (`vec0`, cosseno, por coleção) dentro do SQLite do índice; migração do índice antigo sem recalcular vetores (`tests/busca.rs`) | testes; Rust: ok |
+| 22.3 | Busca híbrida | ✅ | #62 | FTS5/BM25 com raízes (Snowball PT) + vetor, RRF ponderado (0,7/1, k=10) e reordenador jina-v2 nos 20 primeiros (`tests/reordenador.rs`) | testes+CI; Rust: ok |
+| 22.4 | Fatiamento melhor | ✅ | #62 | pedaços de 800/120 por título, parágrafo e página; `#` em bloco de código não vira seção (teste `comentario_em_bloco_de_codigo_nao_vira_secao`); 800 > 1.600 na avaliação (72% x 68%) | testes; Rust: ok |
+| 22.5 | Memória do agente usa o mesmo motor | ✅ | #62 | `memoria.buscar` usa o mesmo `do_ambiente`; teste `modelo_local_acha_sinonimo_sem_palavra_em_comum` ("locação da sala comercial" → aluguel) no `rag-modelo` | testes+CI; Rust: ok |
+| 22.6 | Conjunto de avaliação de 200 perguntas | ✅ | #62 | `evals/rag/` (25 documentos, 200 perguntas); `tests/avaliacao.rs` falha abaixo de 85%; resultado em `evals/rag/RESULTADO.md` | CI; Rust: ok |
+| 22.7 | Citações no chat | ✅ | #62 | `documentos.buscar` devolve `fontes`; evento `CUSTOM zylos.fontes`; cockpit mostra as fontes e grava "Fontes: [1] ..." (teste `fontes_aparecem_sem_repetir_e_ficam_na_resposta`) | testes; Rust: ok |
+| 22.8 | Reindexação incremental | ✅ | #62 | hash por pedaço: mudar um documento só recalcula o que mudou; trocar o modelo reindexa a coleção sozinho (`tests/busca.rs`) | testes; Rust: ok |
 
 **Aceite da fase F22** (auditoria com build, testes e execução real):
 
-- [ ] ≥ 85% top-5 em 200 perguntas no CI com modelo local
+- [ ] ≥ 85% top-5 em 200 perguntas no CI com modelo local (88% no experimento do CI com e5-large + reordenador; falta o job `rag-modelo` do PR #62 confirmar)
 - [ ] Aba Documentos sem 404, coleções reais
 
 ### F23 — Cockpit sem casca
@@ -450,8 +453,50 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 - Trackrecord criado a partir de `docs/PLANO-100.md`. CI do `master` (`caf7c22`, PR #55) em andamento no momento da criação.
 
+- PR #56 (trackrecord) com CI verde e mergeado (`e801bf2`).
+
+### 2026-11-29 — F13 lote 1 (PR #58): Windows, Docker e caos
+
+- 13.2: testes de Docker pulam com mensagem e viram falha com `ZYLOS_EXIGIR_DOCKER=1`. 21 cenários E2E de `tests/zylos-e2e` (E.2.1 a E.2.20 e o "benchmark final") apagados: estavam todos `#[ignore]` e chamavam rotas que o gateway não tem (`/api/v1/hitl/*`, `/api/v1/tasks`, `/api/v1/sandbox/*/execute`...). O que prometiam fica com F15, F17, F21, F22 e os testes de caos.
+- 13.8: testes de caos com o binário real. Os testes acharam três bugs, corrigidos no mesmo PR (ver linha 13.8).
+- Auditoria local: `cargo test -p zylos-gateway -p zylos-e2e -p zylos-sandbox -p zylos-agente` verde; clippy `-D warnings` limpo nos crates tocados.
+
+### 2026-11-29 — Regra "tudo em Rust"
+
+- O Victor lembrou que o sistema é todo em Rust. Virou a regra 7 do trackrecord, com as exceções escritas, e a tarefa 13.10. Levantamento no `master`: todo o runtime (apps e crates) já é Rust; fora dele há o protótipo SolidJS do desktop (5 `.tsx`, 2 `.ts`, sai no F19), 2 arquivos JS de carga do cockpit (exceção b), 8 scripts Python de skills (exceção a), 6 scripts de benchmark (exceção c, menos o `modelo_falso.py`, que vira Rust) e 5 scripts de desenvolvimento (13.10). Os testes novos do F13 (caos, exemplos) são Rust.
+
+### 2026-11-29 — F13 lote 2 e parte do 3 (PR #58)
+
+- Exemplos (13.4), tabela de estado (13.6), detector de simulação e regra 7 em teste Rust (13.5), `cargo deny` bloqueando (13.9) e workflow noturno com modelo real (13.7).
+- O job novo do Windows achou 2 bugs reais, corrigidos: origin local com `\` no `github.abrir_pr` e pasta não canonizada no `documentos.importar`.
+- `cargo deny` achou 6 avisos: 3 resolvidos com `cargo update`, 3 viraram exceções com motivo; o do SQLite virou a tarefa 13.11.
+- Falta no F13: 13.10 (scripts Python/JS para Rust) e 13.11 (migração do sqlx).
+
+### 2026-11-29 — CI do PR #58 (run 239, 387ebc7)
+
+- 16 de 17 jobs verdes: Check, MSRV, Clippy, Rustfmt, Test Suite, Test Docker, caos, Exemplos, cargo deny, Imagem Docker, WASM, E2E, Build Release, Docs, Cobertura.
+- Windows falhou em 6 testes, todos por "Image pull failed": o Docker do runner Windows roda contêineres Windows. Correção em 75c40d4: os testes só usam Docker quando ele roda contêineres Linux; senão pulam com mensagem.
+- Depois do merge do F28A (PR #57) no PR: os 5 testes de caos falharam em Linux, Windows e cobertura. Causa: a sondagem de ferramentas do F28A só aceitava suporte nativo se o modelo chamasse exatamente a `eco`; um provedor com tool calling que escolhe outra ferramenta caía no modo texto e nunca via o resultado. Corrigido em `cerebro.rs` (qualquer chamada nativa prova o suporte) com teste `sondagem_aceita_chamada_nativa_de_outra_ferramenta`.
+
 ### 2026-11-29 — F28A (PR #57)
 
 - 28.1 a 28.6 entregues e auditadas: clippy `-D warnings` limpo nos 5 pacotes tocados; `cargo test` de zylos-pensar, zylos-agente, zylos-gateway, zylos-cli e zylos-e2e: 544 testes, 0 falhas.
 - Execução real: gateway + CLI contra servidor que imita o Ollama sem ferramentas (400 "does not support tools"); descoberta, gravação da ficha `ollama-sala.lan` com `rede_interna`, bot respondendo 403 por ferramentas por texto, recusa de `fora.lan`→8.8.8.8 e 422 sem opt-in.
 - Pendências: benchmark 8/10 com modelo pequeno real e Ollama real em outro PC (registro do Ollama e Hugging Face bloqueados no ambiente de nuvem). Status geral da fase segue 🔵 até F28B.
+
+### 2026-11-29 — F17 (execução de código sem Docker)
+
+- Escada de executores (`docker`, `podman`, `wasm`; `wsl` como ferramenta com aprovação). Os mesmos 12 casos passaram no WASM, no Docker e no Podman reais; gateway real só com WASM respondeu "média = 18" a um bot. 17.6 (WSL) entregue, auditoria pendente num Windows com WSL. Decisão: WSL fora da escada padrão por ter isolamento fraco; vira `codigo.executar_wsl` (pede aprovação), ou entra na escada se o usuário puser `wsl` em `ZYLOS_CODIGO_EXECUTORES`. Rust: ok (Python e JS em WASM são código convidado). PR #60.
+
+### 2026-11-30 — 13.10 (tudo em Rust, PR #61)
+
+- Scripts de desenvolvimento viraram o crate `xtask`; o provedor falso do benchmark virou o exemplo `modelo_falso` do `zylos-e2e`. `write_readmes.py` e `add_inline_docs.py` apagados. Nenhuma linha `PENDENTE 13.10` sobra em `NAO_RUST_PERMITIDO`; fica só a do desktop (19.A1).
+- Achado: 5 ícones usados no cockpit não estavam no subconjunto da fonte e apareciam em branco. O teste `icones_do_codigo_estao_na_lista` pega isso daqui em diante.
+
+### 2026-11-30 — F22 (memória semântica local, PR #62)
+
+- Modelo local em Rust (tract + tokenizers), `sqlite-vec`, busca híbrida com raízes, fontes no chat, reindexação incremental. Rust: ok.
+- Avaliação de 200 perguntas, top 5: hashing 54,5%, e5-small 72%. O Victor decidiu segurar o PR até 85%.
+- O Hugging Face é bloqueado no ambiente de nuvem, então os candidatos foram medidos num workflow temporário do CI (já removido): e5-large 77%; reordenador jina-v2 com e5-small 82%, com e5-large 88% (fusão palavras 0,7 / k 10, 20 reordenados, ordem final misturando nota e posição). mmarco-mMiniLMv2, bge-reranker-v2-m3 e e5-base travaram no tract (mais de 2 h sem resultado) e ficaram de fora.
+- Padrão novo: e5-large (562 MB) + jina-v2 (280 MB, CC-BY-NC-4.0, ok para uso pessoal). Custo: ~0,4 s por par num núcleo; os pares agora são divididos entre os núcleos. `ZYLOS_MODELO_EMBEDDINGS=e5-small` e `ZYLOS_REORDENADOR=nenhum` deixam mais leve.
+

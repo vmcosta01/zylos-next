@@ -273,7 +273,9 @@ impl CerebroProvedor {
             .chamar("", &msgs, &eco, EscolhaFerramenta::Auto, Some(64))
             .await
         {
-            Ok(r) => r.chamadas.iter().any(|c| c.nome == "eco"),
+            // Qualquer chamada nativa prova o suporte, mesmo que o modelo escolha outra
+            // ferramenta: só a ausência de chamada (ou a recusa) manda para o modo texto.
+            Ok(r) => !r.chamadas.is_empty(),
             Err(e) if recusa_por_ferramentas(&e) => false,
             Err(e) => return Err(e),
         };

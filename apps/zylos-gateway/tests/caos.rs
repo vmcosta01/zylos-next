@@ -1,0 +1,527 @@
+//! F13.8 — Testes de caos: o gateway de verdade (o binário) morre com `kill -9` em cinco
+//! pontos do laço do agente e sobe de novo sobre o mesmo banco.
+//!
+//! O teste segura, no próprio processo, um provedor de IA falso e um servidor MCP falso
+//! (por HTTP). A ferramenta `mcp.efeito.registrar` conta cada efeito externo; os dois
+//! sobrevivem à queda do gateway, então a contagem prova se um efeito foi repetido.
+//!
+//! Pontos de queda:
+//! 1. durante a chamada ao modelo;
+//! 2. depois que o modelo pediu a ferramenta e antes do efeito acontecer;
+//! 3. durante a ferramenta, com o efeito já feito e a resposta ainda não entregue;
+//! 4. durante a espera de aprovação;
+//! 5. logo depois da ferramenta responder, enquanto o checkpoint é gravado.
+//!
+//! Em todos: a execução termina, o efeito acontece exatamente uma vez e o rastro tem o
+//! passo de recuperação. `ZYLOS_CAOS_REPETICOES` (padrão 2) repete cada cenário; o CI usa 10.
+
+use std::net::TcpListener as StdListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use tokio::sync::Notify;
+
+/// Onde o servidor falso para de responder.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+enum Pausa {
+    Nenhuma = 0,
+    /// O modelo nunca responde a primeira chamada.
+    Modelo = 1,
+    /// A ferramenta trava antes de contar o efeito.
+    AntesDoEfeito = 2,
+    /// A ferramenta conta o efeito e trava antes de responder.
+    DepoisDoEfeito = 3,
+    /// O modelo trava só quando já recebeu o resultado da ferramenta.
+    ModeloDepoisDaFerramenta = 4,
+}
+
+#[derive(Default)]
+struct Falsos {
+    pausa: AtomicU8,
+    efeitos: AtomicU32,
+    chamadas_modelo: AtomicU32,
+    /// Avisa o teste de que o servidor chegou ao ponto da pausa (ou respondeu a ferramenta).
+    chegou: Notify,
+}
+
+impl Falsos {
+    fn pausa(&self) -> Pausa {
+        match self.pausa.load(Ordering::SeqCst) {
+            1 => Pausa::Modelo,
+            2 => Pausa::AntesDoEfeito,
+            3 => Pausa::DepoisDoEfeito,
+            4 => Pausa::ModeloDepoisDaFerramenta,
+            _ => Pausa::Nenhuma,
+        }
+    }
+}
+
+async fn travar_para_sempre() {
+    tokio::time::sleep(Duration::from_secs(3600)).await;
+}
+
+fn conteudo(m: &Value) -> String {
+    match &m["content"] {
+        Value::String(s) => s.clone(),
+        Value::Array(p) => p.iter().filter_map(|x| x["text"].as_str()).collect(),
+        _ => String::new(),
+    }
+}
+
+/// Provedor no formato OpenAI: sem resultado de ferramenta, pede `registrar`; com, responde.
+async fn modelo(State(f): State<Arc<Falsos>>, Json(c): Json<Value>) -> Json<Value> {
+    f.chamadas_modelo.fetch_add(1, Ordering::SeqCst);
+    if f.pausa() == Pausa::Modelo {
+        f.chegou.notify_one();
+        travar_para_sempre().await;
+    }
+    let msgs = c["messages"].as_array().cloned().unwrap_or_default();
+    let resultado = msgs.iter().rev().find(|m| m["role"] == "tool");
+    if resultado.is_some() && f.pausa() == Pausa::ModeloDepoisDaFerramenta {
+        travar_para_sempre().await;
+    }
+    match resultado {
+        None => Json(json!({
+            "choices": [{"message": {"content": null, "tool_calls": [{
+                "id": "c-registrar", "type": "function",
+                "function": {"name": "mcp.efeito.registrar", "arguments": "{\"chave\":\"k1\"}"}
+            }]}, "finish_reason": "tool_calls"}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5}
+        })),
+        Some(r) => Json(json!({
+            "choices": [{"message": {"content": format!("fim: {}", conteudo(r))}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5}
+        })),
+    }
+}
+
+/// Servidor MCP por HTTP com uma ferramenta que conta efeitos.
+async fn mcp(State(f): State<Arc<Falsos>>, Json(m): Json<Value>) -> Response {
+    let metodo = m["method"].as_str().unwrap_or("");
+    if m.get("id").is_none() {
+        return StatusCode::ACCEPTED.into_response();
+    }
+    let resultado = match metodo {
+        "initialize" => json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "efeito", "version": "1"}
+        }),
+        "tools/list" => json!({"tools": [{
+            "name": "registrar",
+            "description": "Registra um efeito externo",
+            "inputSchema": {"type": "object", "properties": {"chave": {"type": "string"}}}
+        }]}),
+        "tools/call" => {
+            if f.pausa() == Pausa::AntesDoEfeito {
+                f.chegou.notify_one();
+                travar_para_sempre().await;
+            }
+            let n = f.efeitos.fetch_add(1, Ordering::SeqCst) + 1;
+            if f.pausa() == Pausa::DepoisDoEfeito {
+                f.chegou.notify_one();
+                travar_para_sempre().await;
+            }
+            f.chegou.notify_one();
+            json!({"content": [{"type": "text", "text": format!("efeito {n}")}]})
+        }
+        _ => json!({}),
+    };
+    Json(json!({"jsonrpc": "2.0", "id": m["id"], "result": resultado})).into_response()
+}
+
+async fn subir_falsos(f: Arc<Falsos>) -> String {
+    let app = Router::new()
+        .route("/v1/chat/completions", post(modelo))
+        .route("/mcp", post(mcp))
+        .with_state(f);
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    url
+}
+
+/// Uma porta que nenhum outro gateway deste processo recebeu. Sem o registro, dois
+/// testes em paralelo podiam receber a mesma porta: o segundo gateway não conseguia
+/// escutar e morria, e o teste conversava com o gateway do outro cenário.
+fn porta_livre() -> u16 {
+    static DADAS: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+    let mut dadas = DADAS.lock().unwrap();
+    loop {
+        let p = StdListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        if !dadas.contains(&p) {
+            dadas.push(p);
+            return p;
+        }
+    }
+}
+
+/// O gateway como processo de verdade, numa pasta só dele.
+struct Gateway {
+    pasta: PathBuf,
+    porta: u16,
+    processo: Option<Child>,
+    http: reqwest::Client,
+}
+
+impl Gateway {
+    fn preparar(pasta: &Path, falsos: &str, aprovar_sempre: bool) {
+        let zylos = pasta.join(".zylos");
+        let bot = zylos.join("bots").join("caos");
+        std::fs::create_dir_all(&bot).unwrap();
+        std::fs::create_dir_all(pasta.join("hermes")).unwrap();
+        std::fs::write(pasta.join("hermes").join(".env"), "CAOS_KEY=sk-caos\n").unwrap();
+        std::fs::write(
+            zylos.join("provedores.toml"),
+            format!(
+                "[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{falsos}/v1\"\nnome_chave = \"CAOS_KEY\"\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            zylos.join("mcp.toml"),
+            format!("[[servidor]]\nnome = \"efeito\"\nurl = \"{falsos}/mcp\"\nefeito = \"escrita_externa\"\n"),
+        )
+        .unwrap();
+        let aprovacao = if aprovar_sempre {
+            "sempre = [\"mcp.efeito.registrar\"]"
+        } else {
+            "nunca = [\"mcp.efeito.registrar\"]"
+        };
+        std::fs::write(
+            bot.join("bot.toml"),
+            format!(
+                "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"mcp.efeito.*\"]\n\n[aprovacao]\n{aprovacao}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(bot.join("ALMA.md"), "Bot do teste de caos.").unwrap();
+    }
+
+    fn novo(pasta: PathBuf) -> Self {
+        Gateway {
+            pasta,
+            porta: porta_livre(),
+            processo: None,
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(10))
+                .build()
+                .unwrap(),
+        }
+    }
+
+    fn url(&self, rota: &str) -> String {
+        format!("http://127.0.0.1:{}/api/v1{rota}", self.porta)
+    }
+
+    async fn subir(&mut self) {
+        let p = &self.pasta;
+        let filho = Command::new(env!("CARGO_BIN_EXE_zylos-gateway"))
+            .current_dir(p)
+            .env("HOME", p)
+            .env("USERPROFILE", p)
+            .env("HERMES_HOME", p.join("hermes"))
+            .env("ZYLOS_LISTEN", format!("127.0.0.1:{}", self.porta))
+            .env("ZYLOS_EXECUCOES_DB", p.join(".zylos").join("execucoes.db"))
+            .env(
+                "ZYLOS_MEMORY_DB",
+                format!("sqlite:{}", p.join("memoria.db").display()),
+            )
+            .env_remove("ZYLOS_AUTH_SECRET")
+            .env("RUST_LOG", "warn")
+            .stdout(Stdio::null())
+            .stderr(Stdio::from(
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(p.join("gateway.log"))
+                    .unwrap(),
+            ))
+            .spawn()
+            .expect("o binário do gateway sobe");
+        self.processo = Some(filho);
+        let inicio = Instant::now();
+        loop {
+            // Se o nosso processo morreu (porta tomada, por exemplo), quem responde na
+            // porta não é ele: falha aqui em vez de conversar com outro gateway.
+            if let Some(st) = self
+                .processo
+                .as_mut()
+                .and_then(|c| c.try_wait().ok().flatten())
+            {
+                panic!("o gateway saiu na subida ({st}): {}", self.log());
+            }
+            if let Ok(r) = self.http.get(self.url("/health")).send().await {
+                if r.status().is_success() && self.mcp_pronto().await {
+                    return;
+                }
+            }
+            if inicio.elapsed() > Duration::from_secs(30) {
+                let saude = match self.http.get(self.url("/health")).send().await {
+                    Ok(r) => r.status().to_string(),
+                    Err(e) => e.to_string(),
+                };
+                let mcp = match self.http.get(self.url("/mcp/servidores")).send().await {
+                    Ok(r) => r.text().await.unwrap_or_default(),
+                    Err(e) => e.to_string(),
+                };
+                panic!(
+                    "o gateway não ficou pronto (saúde: {saude}; mcp: {mcp}): {}",
+                    self.log()
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// As ferramentas MCP conectam em segundo plano depois da subida.
+    async fn mcp_pronto(&self) -> bool {
+        match self.http.get(self.url("/mcp/servidores")).send().await {
+            Ok(r) => r
+                .text()
+                .await
+                .unwrap_or_default()
+                .contains("\"conectado\":true"),
+            Err(_) => false,
+        }
+    }
+
+    /// `kill -9` (no Windows, TerminateProcess).
+    fn matar(&mut self) {
+        if let Some(mut p) = self.processo.take() {
+            p.kill().unwrap();
+            p.wait().unwrap();
+        }
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.pasta.join("gateway.log")).unwrap_or_default()
+    }
+
+    async fn executar(&self) -> String {
+        let r = self
+            .http
+            .post(self.url("/bots/caos/executar"))
+            .json(&json!({"tarefa": "registre o efeito"}))
+            .send()
+            .await
+            .unwrap();
+        let v: Value = r.json().await.unwrap();
+        v["execucao_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("sem execucao_id: {v}"))
+            .to_string()
+    }
+
+    async fn execucao(&self, id: &str) -> Value {
+        self.http
+            .get(self.url(&format!("/execucoes/{id}")))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+
+    async fn esperar(&self, id: &str, estados: &[&str]) -> Value {
+        let inicio = Instant::now();
+        loop {
+            let v = self.execucao(id).await;
+            if estados.contains(&v["estado"].as_str().unwrap_or("")) {
+                return v;
+            }
+            if inicio.elapsed() > Duration::from_secs(30) {
+                panic!(
+                    "a execução {id} não chegou a {estados:?}: {v}\n{}",
+                    self.log()
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    async fn decidir(&self, id: &str, aprovar: bool) {
+        let r = self
+            .http
+            .post(self.url(&format!("/execucoes/{id}/decidir")))
+            .json(&json!({"aprovar": aprovar, "quem": "caos"}))
+            .send()
+            .await
+            .unwrap();
+        assert!(r.status().is_success(), "decidir: {}", r.status());
+    }
+}
+
+impl Drop for Gateway {
+    fn drop(&mut self) {
+        self.matar();
+    }
+}
+
+fn repeticoes() -> usize {
+    std::env::var("ZYLOS_CAOS_REPETICOES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(2)
+}
+
+/// O rastro tem o passo de recuperação que o reinício cria.
+fn tem_recuperacao(v: &Value) -> bool {
+    v["passos"]
+        .as_array()
+        .is_some_and(|p| p.iter().any(|x| x.to_string().contains("recuperacao")))
+}
+
+async fn esperar_sinal(f: &Falsos) {
+    tokio::time::timeout(Duration::from_secs(20), f.chegou.notified())
+        .await
+        .expect("o servidor falso não chegou ao ponto da queda");
+}
+
+/// Prepara um cenário: falsos, pasta e gateway no ar.
+async fn cenario(aprovar_sempre: bool) -> (Arc<Falsos>, Gateway, tempfile::TempDir) {
+    let f = Arc::new(Falsos::default());
+    let url = subir_falsos(f.clone()).await;
+    let d = tempfile::tempdir().unwrap();
+    Gateway::preparar(d.path(), &url, aprovar_sempre);
+    let mut gw = Gateway::novo(d.path().to_path_buf());
+    gw.subir().await;
+    (f, gw, d)
+}
+
+/// Depois de subir de novo: se o zylos pediu confirmação da chamada com efeito, decide
+/// conforme o efeito já ter acontecido ou não. Sem decisão, a ferramenta não pode rodar.
+async fn concluir_depois_da_queda(gw: &Gateway, f: &Falsos, id: &str) -> Value {
+    let v = gw
+        .esperar(id, &["concluida", "aguardando_aprovacao", "falhou"])
+        .await;
+    if v["estado"] == "aguardando_aprovacao" {
+        let antes = f.efeitos.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(
+            f.efeitos.load(Ordering::SeqCst),
+            antes,
+            "a ferramenta com efeito rodou sem confirmação depois do reinício"
+        );
+        // Confirma só se o efeito ainda não aconteceu.
+        gw.decidir(id, antes == 0).await;
+    }
+    gw.esperar(id, &["concluida", "falhou"]).await
+}
+
+fn conferir_final(v: &Value, f: &Falsos, gw: &Gateway, cenario: &str) {
+    assert_eq!(
+        v["estado"],
+        "concluida",
+        "{cenario}: a execução não terminou: {v}\n{}",
+        gw.log()
+    );
+    assert_eq!(
+        f.efeitos.load(Ordering::SeqCst),
+        1,
+        "{cenario}: o efeito externo deveria acontecer exatamente uma vez: {v}"
+    );
+    assert!(
+        tem_recuperacao(v),
+        "{cenario}: o rastro não tem o passo de recuperação: {v}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn caos_durante_a_chamada_ao_modelo() {
+    for _ in 0..repeticoes() {
+        let (f, mut gw, _d) = cenario(false).await;
+        f.pausa.store(Pausa::Modelo as u8, Ordering::SeqCst);
+        let id = gw.executar().await;
+        esperar_sinal(&f).await;
+        gw.matar();
+        f.pausa.store(Pausa::Nenhuma as u8, Ordering::SeqCst);
+        gw.subir().await;
+        let v = concluir_depois_da_queda(&gw, &f, &id).await;
+        conferir_final(&v, &f, &gw, "modelo");
+        assert!(v["resposta"].as_str().unwrap_or("").starts_with("fim"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn caos_entre_a_resposta_e_a_ferramenta() {
+    for _ in 0..repeticoes() {
+        let (f, mut gw, _d) = cenario(false).await;
+        f.pausa.store(Pausa::AntesDoEfeito as u8, Ordering::SeqCst);
+        let id = gw.executar().await;
+        esperar_sinal(&f).await;
+        gw.matar();
+        f.pausa.store(Pausa::Nenhuma as u8, Ordering::SeqCst);
+        assert_eq!(f.efeitos.load(Ordering::SeqCst), 0);
+        gw.subir().await;
+        let v = concluir_depois_da_queda(&gw, &f, &id).await;
+        conferir_final(&v, &f, &gw, "antes do efeito");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn caos_durante_a_ferramenta() {
+    for _ in 0..repeticoes() {
+        let (f, mut gw, _d) = cenario(false).await;
+        f.pausa.store(Pausa::DepoisDoEfeito as u8, Ordering::SeqCst);
+        let id = gw.executar().await;
+        esperar_sinal(&f).await;
+        gw.matar();
+        f.pausa.store(Pausa::Nenhuma as u8, Ordering::SeqCst);
+        assert_eq!(f.efeitos.load(Ordering::SeqCst), 1);
+        gw.subir().await;
+        let v = concluir_depois_da_queda(&gw, &f, &id).await;
+        conferir_final(&v, &f, &gw, "durante a ferramenta");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn caos_durante_a_espera_de_aprovacao() {
+    for _ in 0..repeticoes() {
+        let (f, mut gw, _d) = cenario(true).await;
+        let id = gw.executar().await;
+        gw.esperar(&id, &["aguardando_aprovacao"]).await;
+        gw.matar();
+        gw.subir().await;
+        gw.esperar(&id, &["aguardando_aprovacao"]).await;
+        assert_eq!(f.efeitos.load(Ordering::SeqCst), 0);
+        gw.decidir(&id, true).await;
+        let v = gw.esperar(&id, &["concluida", "falhou"]).await;
+        assert_eq!(v["estado"], "concluida", "{v}\n{}", gw.log());
+        assert_eq!(f.efeitos.load(Ordering::SeqCst), 1, "{v}");
+        assert!(tem_recuperacao(&v) || v["passos"].to_string().contains("aprovada"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn caos_durante_a_gravacao_do_checkpoint() {
+    for _ in 0..repeticoes() {
+        let (f, mut gw, _d) = cenario(false).await;
+        // A segunda chamada ao modelo nunca responde, e a queda vem logo depois que a
+        // ferramenta respondeu: o gateway está gravando o resultado no checkpoint.
+        f.pausa
+            .store(Pausa::ModeloDepoisDaFerramenta as u8, Ordering::SeqCst);
+        let id = gw.executar().await;
+        esperar_sinal(&f).await;
+        gw.matar();
+        f.pausa.store(Pausa::Nenhuma as u8, Ordering::SeqCst);
+        gw.subir().await;
+        let v = concluir_depois_da_queda(&gw, &f, &id).await;
+        conferir_final(&v, &f, &gw, "checkpoint");
+    }
+}

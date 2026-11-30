@@ -1,0 +1,91 @@
+//! Ferramentas de desenvolvimento do zylos-next, no padrão xtask (regra 7: tudo em Rust).
+//!
+//! `cargo xtask <comando> [argumentos]`. Cada comando substitui um script antigo em Python ou
+//! JavaScript; `cargo xtask ajuda` lista todos.
+
+mod capturas;
+mod icones;
+mod skills;
+mod wasm_peso;
+
+use std::path::PathBuf;
+
+use anyhow::{bail, Context, Result};
+
+const AJUDA: &str = "\
+cargo xtask <comando>
+
+  migrar-skills [--saida skills/index.json] <pasta>...
+      Varre SKILL.md nas pastas, lê o frontmatter YAML e grava o index.json do zylos-skills.
+      Substitui scripts/migrate_skills.py.
+
+  icones [--conferir]
+      Gera apps/zylos-cockpit/fonts/phosphor.css e phosphor-subset.woff2 só com os ícones de
+      apps/zylos-cockpit/icones/lista.txt. Com --conferir, falha se os arquivos estiverem
+      desatualizados. Substitui apps/zylos-cockpit/scripts/build-icons.py.
+
+  wasm-peso <arquivo.wasm> [--top N]
+      Quanto cada crate pesa no .wasm (corpo das funções, agrupado pelo crate dono).
+      Substitui scripts/wasm-size.mjs.
+
+  capturas [--url URL] [--saida PASTA] [--api URL] [--saude-falsa] [--navegador CAMINHO]
+      Capturas de tela do cockpit pelo Chrome (CDP): uma sem gateway e uma por aba.
+      Substitui docs/assets/screenshots/capture-cockpit-screenshots.js.
+
+  ajuda
+      Mostra esta lista.
+";
+
+/// Raiz do repositório (a pasta acima de `xtask/`).
+pub(crate) fn raiz() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Tira `--nome valor` de `args` e devolve o valor.
+pub(crate) fn opcao(args: &mut Vec<String>, nome: &str) -> Result<Option<String>> {
+    let Some(i) = args.iter().position(|a| a == nome) else {
+        return Ok(None);
+    };
+    if i + 1 >= args.len() {
+        bail!("{nome} precisa de um valor");
+    }
+    let v = args.remove(i + 1);
+    args.remove(i);
+    Ok(Some(v))
+}
+
+/// Tira a chave `--nome` de `args` e diz se ela estava lá.
+pub(crate) fn chave(args: &mut Vec<String>, nome: &str) -> bool {
+    match args.iter().position(|a| a == nome) {
+        Some(i) => {
+            args.remove(i);
+            true
+        }
+        None => false,
+    }
+}
+
+fn main() -> Result<()> {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        print!("{AJUDA}");
+        return Ok(());
+    }
+    let comando = args.remove(0);
+    match comando.as_str() {
+        "migrar-skills" => skills::rodar(args),
+        "icones" => icones::rodar(args),
+        "wasm-peso" => wasm_peso::rodar(args),
+        "capturas" => tokio::runtime::Runtime::new()
+            .context("runtime do tokio")?
+            .block_on(capturas::rodar(args)),
+        "ajuda" | "help" | "--help" | "-h" => {
+            print!("{AJUDA}");
+            Ok(())
+        }
+        outro => bail!("comando desconhecido: {outro}\n\n{AJUDA}"),
+    }
+}
