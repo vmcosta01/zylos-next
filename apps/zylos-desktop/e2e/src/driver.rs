@@ -73,6 +73,7 @@ impl Driver {
                 "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
                 format!("--remote-debugging-port={PORTA_DEPURACAO}"),
             )
+            .env("RUST_BACKTRACE", "1")
             .stdin(Stdio::null())
             .spawn()
             .with_context(|| format!("abrir {}", app.display()))?;
@@ -89,10 +90,23 @@ impl Driver {
         if !esperar_porta(PORTA, Duration::from_secs(20)) {
             bail!("o msedgedriver não abriu a porta {PORTA}");
         }
-        if !esperar_porta(PORTA_DEPURACAO, Duration::from_secs(60)) {
-            bail!("a WebView2 do app não abriu a porta de depuração {PORTA_DEPURACAO} em 60 s");
+        let fim = Instant::now() + Duration::from_secs(60);
+        loop {
+            if std::net::TcpStream::connect(("127.0.0.1", PORTA_DEPURACAO)).is_ok() {
+                return Ok(d);
+            }
+            // O app é o primeiro filho: se ele saiu, não adianta esperar a porta.
+            if let Ok(Some(st)) = d.filhos[0].try_wait() {
+                bail!(
+                    "o app saiu ({st}, código {:?}) antes de a WebView2 abrir a porta {PORTA_DEPURACAO}",
+                    st.code().map(|c| format!("{:#x}", c as u32))
+                );
+            }
+            if Instant::now() >= fim {
+                bail!("a WebView2 do app não abriu a porta de depuração {PORTA_DEPURACAO} em 60 s");
+            }
+            std::thread::sleep(Duration::from_millis(200));
         }
-        Ok(d)
     }
 
     /// Abre a sessão do jeito que este driver pede.
