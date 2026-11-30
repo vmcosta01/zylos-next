@@ -22,6 +22,7 @@ pub mod gateway;
 pub mod importar;
 pub mod inicio;
 pub mod logs;
+pub mod menu_app;
 pub mod mover;
 pub mod notificacoes;
 pub mod pastas;
@@ -305,7 +306,13 @@ pub fn run() {
             .init();
     }
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Menu da aplicação só no macOS (19.B11); nos outros a janela segue sem menu.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(|app| menu_app::criar(app))
+        .on_menu_event(|app, ev| menu_app::tratar(app, ev.id().as_ref()));
+    builder
         // Primeiro plugin: uma segunda abertura só foca a janela que já existe.
         // Com o recurso `deep-link`, um `zylos://` aberto com o app rodando chega pelo
         // `on_open_url` abaixo; aqui só trazemos a janela.
