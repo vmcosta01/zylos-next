@@ -215,29 +215,54 @@ pub async fn garantir_runtime(op: &OpcoesWasm, rt: &Runtime) -> Result<PathBuf, 
     Ok(destino)
 }
 
-/// Baixa `url` para `destino` só se o SHA-256 bater; senão apaga e devolve erro claro.
+/// Tentativas de download antes de desistir (o CDN do GitHub às vezes entrega
+/// o arquivo truncado ou trocado; visto duas vezes no CI do Windows).
+const TENTATIVAS_DOWNLOAD: u32 = 3;
+
+/// Baixa `url` para `destino` só se o SHA-256 bater; senão tenta de novo e, no
+/// fim, apaga e devolve erro claro.
 pub async fn baixar_conferindo(url: &str, sha: &str, destino: &Path) -> Result<(), ErroExecucao> {
-    tracing::info!(%url, "baixando runtime wasm");
     let cli = reqwest::Client::builder()
         .timeout(Duration::from_secs(600))
         .build()
         .map_err(|e| ErroExecucao::Runtime(e.to_string()))?;
-    let r = cli
-        .get(url)
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(|e| ErroExecucao::Runtime(format!("não consegui baixar {url}: {e}")))?;
-    let b = r
-        .bytes()
-        .await
-        .map_err(|e| ErroExecucao::Runtime(format!("download de {url} caiu: {e}")))?;
-    let obtido = sha256_hex(&b);
-    if obtido != sha {
-        return Err(ErroExecucao::Runtime(format!(
-            "o arquivo baixado de {url} não confere (SHA-256 {obtido}, esperado {sha}); recusado"
-        )));
+    let mut ultimo_erro = String::new();
+    let mut bytes = None;
+    for tentativa in 1..=TENTATIVAS_DOWNLOAD {
+        if tentativa > 1 {
+            tracing::warn!(%url, tentativa, erro = %ultimo_erro, "download do runtime falhou; tentando de novo");
+            tokio::time::sleep(Duration::from_millis(500 * u64::from(tentativa))).await;
+        }
+        tracing::info!(%url, tentativa, "baixando runtime wasm");
+        let r = match cli.get(url).send().await.and_then(|r| r.error_for_status()) {
+            Ok(r) => r,
+            Err(e) => {
+                ultimo_erro = format!("não consegui baixar {url}: {e}");
+                continue;
+            }
+        };
+        let b = match r.bytes().await {
+            Ok(b) => b,
+            Err(e) => {
+                ultimo_erro = format!("download de {url} caiu: {e}");
+                continue;
+            }
+        };
+        let obtido = sha256_hex(&b);
+        if obtido == sha {
+            bytes = Some(b);
+            break;
+        }
+        ultimo_erro = format!(
+            "o arquivo baixado de {url} não confere (SHA-256 {obtido}, {} bytes, esperado {sha}); recusado",
+            b.len()
+        );
     }
+    let Some(b) = bytes else {
+        return Err(ErroExecucao::Runtime(format!(
+            "{ultimo_erro} (depois de {TENTATIVAS_DOWNLOAD} tentativas)"
+        )));
+    };
     if let Some(p) = destino.parent() {
         tokio::fs::create_dir_all(p)
             .await
@@ -674,9 +699,12 @@ mod tests {
         // Servidor local que devolve bytes que não batem com o hash.
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let porta = l.local_addr().unwrap().port();
+        let pedidos = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let contador = pedidos.clone();
         tokio::spawn(async move {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
-            if let Ok((mut s, _)) = l.accept().await {
+            while let Ok((mut s, _)) = l.accept().await {
+                contador.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let mut b = [0u8; 1024];
                 let _ = s.read(&mut b).await;
                 let _ = s
@@ -697,7 +725,13 @@ mod tests {
         .to_string();
         assert!(e.contains("não confere"), "{e}");
         assert!(e.contains("recusado"), "{e}");
+        assert!(e.contains("4 bytes"), "{e}");
         assert!(!destino.exists());
+        // Tentou de novo antes de desistir.
+        assert_eq!(
+            pedidos.load(std::sync::atomic::Ordering::SeqCst),
+            TENTATIVAS_DOWNLOAD
+        );
     }
 
     #[tokio::test]
