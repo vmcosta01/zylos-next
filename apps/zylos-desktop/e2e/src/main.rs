@@ -607,7 +607,18 @@ where
     // do driver; pelo `tauri-driver`, o app só abre com a sessão.
     let mut t0 = Instant::now();
     let d = match nativo {
-        Some(n) if cfg!(windows) => driver::Driver::anexar(n, ambiente, app),
+        Some(n) if cfg!(windows) => match driver::Driver::anexar(n, ambiente, app) {
+            // No runner a WebView2 às vezes não fica pronta na primeira partida (a janela nem
+            // chega a ser montada). Uma segunda tentativa, avisada no log, separa isso de um
+            // app que nunca abre.
+            Err(e) if format!("{e:#}").contains("não abriu a porta de depuração") => {
+                eprintln!("[aviso] a WebView2 não abriu na 1ª tentativa ({e:#}); abrindo de novo");
+                eprintln!("{}", diagnostico(ambiente));
+                t0 = Instant::now();
+                driver::Driver::anexar(n, ambiente, app)
+            }
+            r => r,
+        },
         _ => driver::Driver::subir(nativo, ambiente).inspect(|_| t0 = Instant::now()),
     };
     let d = match d {
