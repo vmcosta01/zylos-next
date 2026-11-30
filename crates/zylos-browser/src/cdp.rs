@@ -411,6 +411,21 @@ impl Aba {
     }
 
     /// Vai para a URL e espera o `load` (ou o tempo-limite). Devolve a URL final.
+    /// Comando CDP qualquer nesta aba (por exemplo `Fetch.enable`).
+    pub async fn comando(&self, metodo: &str, params: Value) -> Resultado<Value> {
+        self.cmd(metodo, params).await
+    }
+
+    /// Eventos do navegador; os desta aba vêm com o id de [`Aba::sessao`].
+    pub fn eventos(&self) -> broadcast::Receiver<Evento> {
+        self.conexao.eventos.subscribe()
+    }
+
+    /// Id da sessão CDP desta aba.
+    pub fn sessao(&self) -> &str {
+        &self.sessao
+    }
+
     pub async fn navegar(&self, url: &str) -> Resultado<String> {
         let mut ev = self.conexao.eventos.subscribe();
         let r = self.cmd("Page.navigate", json!({"url": url})).await?;
