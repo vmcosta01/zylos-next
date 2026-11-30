@@ -379,6 +379,10 @@ impl Registro {
             let caminho = pasta_documentos(ambiente).join("indice.db");
             match zylos_rag::Indice::abrir(&caminho, emb) {
                 Ok(i) => {
+                    let i = match zylos_rag::reordenador_do_ambiente(ambiente) {
+                        Some(r) => i.com_reordenador(r),
+                        None => i,
+                    };
                     for f in documentos::ferramentas(Arc::new(i)) {
                         r.registrar_arc(f).expect("documentos é válida");
                     }

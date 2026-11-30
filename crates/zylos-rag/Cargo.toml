@@ -16,6 +16,18 @@ tokio = { workspace = true }
 sha2 = { workspace = true }
 flate2 = "1"
 chrono = { workspace = true }
+tracing = { workspace = true }
+# Índice vetorial dentro do SQLite (F22.2).
+sqlite-vec = "0.1.9"
+rust-stemmers = "1.2"
+# Modelo local (F22): ONNX em Rust puro (sem DLL do ONNX Runtime) e o tokenizador da Hugging Face.
+tract-onnx = { version = "0.23", optional = true }
+tokenizers = { version = "0.23", default-features = false, features = ["onig"], optional = true }
+
+[features]
+default = ["local"]
+# Embeddings locais (multilingual-e5-large ou -small) e o reordenador (ONNX).
+local = ["dep:tract-onnx", "dep:tokenizers"]
 
 [dev-dependencies]
 tempfile = { workspace = true }

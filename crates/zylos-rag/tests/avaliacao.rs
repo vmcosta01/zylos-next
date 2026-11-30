@@ -1,0 +1,280 @@
+//! Avaliação de 200 perguntas (F22.6).
+//!
+//! Corpus: `evals/rag/corpus/` (25 documentos do próprio zylos, congelados para o
+//! resultado não mudar quando a documentação muda). Perguntas: `evals/rag/perguntas.jsonl`,
+//! escritas à mão, quase todas com outras palavras que não as do texto, cada uma com o
+//! documento e o trecho exato que responde.
+//!
+//! Acerto = algum dos 5 primeiros pedaços é do documento certo e contém o trecho inteiro.
+//! Métricas: acerto@1, acerto@5, MRR@10 e o tempo por consulta.
+//!
+//! - Com o modelo local (`multilingual-e5-large` e o reordenador `jina-reranker-v2`) a
+//!   meta é **≥ 85% no top 5**. O job `rag-modelo` do CI baixa os dois (com cache) e liga
+//!   `ZYLOS_EXIGIR_MODELO=1`.
+//! - O hashing local roda sempre, como base de comparação (e para o teste não depender de
+//!   rede); a meta dele é só não piorar do que já entregava.
+//!
+//! O relatório vai para `target/avaliacao-rag-<modelo>.json`; com `ZYLOS_ATUALIZAR_DOCS=1`
+//! também reescreve `evals/rag/RESULTADO.md`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use serde_json::{json, Value};
+use zylos_rag::{Embeddings, Hash, Indice, Reordenar};
+
+fn raiz() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn normal(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+struct Pergunta {
+    id: u64,
+    pergunta: String,
+    documento: String,
+    trecho: String,
+}
+
+fn perguntas() -> Vec<Pergunta> {
+    std::fs::read_to_string(raiz().join("evals/rag/perguntas.jsonl"))
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            let v: Value = serde_json::from_str(l).unwrap();
+            Pergunta {
+                id: v["id"].as_u64().unwrap(),
+                pergunta: v["pergunta"].as_str().unwrap().into(),
+                documento: v["documento"].as_str().unwrap().into(),
+                trecho: v["trecho"].as_str().unwrap().into(),
+            }
+        })
+        .collect()
+}
+
+fn corpus() -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = std::fs::read_dir(raiz().join("evals/rag/corpus"))
+        .unwrap()
+        .flatten()
+        .map(|e| {
+            (
+                e.file_name().into_string().unwrap(),
+                std::fs::read_to_string(e.path()).unwrap(),
+            )
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+struct Resultado {
+    modelo: String,
+    acerto1: f64,
+    acerto5: f64,
+    mrr10: f64,
+    ms_medio: f64,
+    ms_p95: f64,
+    indexar_s: f64,
+    pedacos: usize,
+    erros: Vec<Value>,
+}
+
+async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) -> Resultado {
+    let qs = perguntas();
+    assert_eq!(qs.len(), 200, "o conjunto tem 200 perguntas");
+    let docs = corpus();
+    // Cada trecho existe, uma vez, no documento indicado.
+    for q in &qs {
+        let t = &docs.iter().find(|d| d.0 == q.documento).unwrap().1;
+        assert_eq!(t.matches(&q.trecho).count(), 1, "pergunta {}", q.id);
+    }
+    let modelo = match &reord {
+        Some(r) => format!("{} + {}", emb.nome(), r.nome()),
+        None => emb.nome(),
+    };
+    let mut ind = Indice::em_memoria(emb).unwrap();
+    if let Some(r) = reord {
+        ind = ind.com_reordenador(r);
+    }
+    let t0 = Instant::now();
+    let mut pedacos = 0;
+    for (n, (nome, texto)) in docs.iter().enumerate() {
+        pedacos += ind
+            .adicionar("eval", nome, "corpus", texto)
+            .await
+            .unwrap()
+            .pedacos;
+        eprintln!(
+            "[avaliação RAG] documento {} de {} ({pedacos} pedaços) em {:.0} s",
+            n + 1,
+            docs.len(),
+            t0.elapsed().as_secs_f64()
+        );
+    }
+    let indexar_s = t0.elapsed().as_secs_f64();
+    eprintln!("[avaliação RAG] {pedacos} pedaços indexados em {indexar_s:.0} s");
+    let (mut a1, mut a5, mut rr) = (0usize, 0usize, 0f64);
+    let mut tempos = Vec::new();
+    let mut erros = Vec::new();
+    for (n, q) in qs.iter().enumerate() {
+        let t = Instant::now();
+        let r = ind.buscar("eval", &q.pergunta, 10).await.unwrap();
+        tempos.push(t.elapsed().as_secs_f64() * 1000.0);
+        if (n + 1) % 25 == 0 {
+            // Progresso no log do CI: sem isso, lento e travado parecem iguais.
+            eprintln!(
+                "[avaliação RAG] {} de {} perguntas, {a5} no top 5",
+                n + 1,
+                qs.len()
+            );
+        }
+        let trecho = normal(&q.trecho);
+        let pos = r
+            .iter()
+            .position(|a| a.documento == q.documento && normal(&a.texto).contains(&trecho));
+        match pos {
+            Some(0) => {
+                a1 += 1;
+                a5 += 1;
+            }
+            Some(p) if p < 5 => a5 += 1,
+            _ => {}
+        }
+        if let Some(p) = pos {
+            rr += 1.0 / (p as f64 + 1.0);
+        }
+        if pos.is_none_or(|p| p >= 5) {
+            erros.push(json!({
+                "id": q.id,
+                "pergunta": q.pergunta,
+                "esperado": q.documento,
+                "posicao": pos.map(|p| p + 1),
+                "veio": r.iter().take(3).map(|a| format!("{} / {}", a.documento, a.secao)).collect::<Vec<_>>(),
+            }));
+        }
+    }
+    tempos.sort_by(f64::total_cmp);
+    let n = qs.len() as f64;
+    Resultado {
+        modelo,
+        acerto1: a1 as f64 / n,
+        acerto5: a5 as f64 / n,
+        mrr10: rr / n,
+        ms_medio: tempos.iter().sum::<f64>() / n,
+        ms_p95: tempos[(tempos.len() * 95 / 100).min(tempos.len() - 1)],
+        indexar_s,
+        pedacos,
+        erros,
+    }
+}
+
+fn relatar(r: &Resultado) -> Value {
+    let v = json!({
+        "modelo": r.modelo,
+        "perguntas": 200,
+        "documentos": corpus().len(),
+        "pedacos": r.pedacos,
+        "acerto_1": r.acerto1,
+        "acerto_5": r.acerto5,
+        "mrr_10": r.mrr10,
+        "ms_por_consulta_medio": r.ms_medio,
+        "ms_por_consulta_p95": r.ms_p95,
+        "indexar_segundos": r.indexar_s,
+        "erros_top5": r.erros,
+    });
+    let dir = raiz().join("target");
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(
+        dir.join(format!(
+            "avaliacao-rag-{}.json",
+            r.modelo.replace(" + ", "+")
+        )),
+        serde_json::to_string_pretty(&v).unwrap(),
+    );
+    eprintln!(
+        "[avaliação RAG] {}: acerto@1 {:.1}%, acerto@5 {:.1}%, MRR@10 {:.3}, {:.1} ms/consulta (p95 {:.1}), {} pedaços indexados em {:.1} s",
+        r.modelo,
+        r.acerto1 * 100.0,
+        r.acerto5 * 100.0,
+        r.mrr10,
+        r.ms_medio,
+        r.ms_p95,
+        r.pedacos,
+        r.indexar_s
+    );
+    v
+}
+
+#[tokio::test]
+async fn hashing_local_serve_de_base() {
+    let r = avaliar(Arc::new(Hash::default()), None).await;
+    relatar(&r);
+    // A base sem modelo: só para pegar regressão da busca por palavras e da fusão.
+    assert!(
+        r.acerto5 >= 0.50,
+        "acerto@5 do hashing caiu: {:.3}",
+        r.acerto5
+    );
+}
+
+#[cfg(feature = "local")]
+#[tokio::test]
+async fn modelo_local_acerta_85_por_cento_no_top_5() {
+    let amb = |k: &str| std::env::var(k).ok();
+    let (l, r) = zylos_rag::modelos_locais(&amb);
+    if !l.presente() || r.as_ref().is_some_and(|r| !r.presente()) {
+        assert_ne!(
+            std::env::var("ZYLOS_EXIGIR_MODELO").as_deref(),
+            Ok("1"),
+            "ZYLOS_EXIGIR_MODELO=1 e o modelo não está em {}",
+            l.pasta().display()
+        );
+        eprintln!("modelo local ausente; avaliação pulada (rode `zylos modelos baixar`)");
+        return;
+    }
+    let reord = r.map(|r| Arc::new(r) as Arc<dyn Reordenar>);
+    let r = avaliar(Arc::new(l), reord).await;
+    let v = relatar(&r);
+    if std::env::var("ZYLOS_ATUALIZAR_DOCS").as_deref() == Ok("1") {
+        let base = avaliar(Arc::new(Hash::default()), None).await;
+        let md = format!(
+            "# Avaliação da busca (F22.6)\n\n\
+             Gerado por `ZYLOS_ATUALIZAR_DOCS=1 cargo test -p zylos-rag --test avaliacao` com o modelo em `ZYLOS_MODELOS_DIR`.\n\n\
+             200 perguntas em português sobre {} documentos do zylos ({} pedaços). Acerto = o trecho anotado está num dos 5 primeiros pedaços.\n\n\
+             | Embeddings | acerto@1 | acerto@5 | MRR@10 | ms/consulta (média) | ms/consulta (p95) |\n|---|---|---|---|---|---|\n\
+             | `{}` (padrão) | {:.1}% | **{:.1}%** | {:.3} | {:.1} | {:.1} |\n\
+             | `{}` (sem modelo) | {:.1}% | {:.1}% | {:.3} | {:.1} | {:.1} |\n\n\
+             Meta do plano: ≥ 85% no top 5 com o modelo local.\n\nPerguntas que ficaram fora do top 5 com o modelo local: {}.\n",
+            corpus().len(),
+            r.pedacos,
+            r.modelo,
+            r.acerto1 * 100.0,
+            r.acerto5 * 100.0,
+            r.mrr10,
+            r.ms_medio,
+            r.ms_p95,
+            base.modelo,
+            base.acerto1 * 100.0,
+            base.acerto5 * 100.0,
+            base.mrr10,
+            base.ms_medio,
+            base.ms_p95,
+            r.erros
+                .iter()
+                .map(|e| e["id"].to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        std::fs::write(raiz().join("evals/rag/RESULTADO.md"), md).unwrap();
+    }
+    assert!(
+        r.acerto5 >= 0.85,
+        "acerto@5 {:.3} abaixo da meta de 0,85: {}",
+        r.acerto5,
+        serde_json::to_string_pretty(&v["erros_top5"]).unwrap()
+    );
+}

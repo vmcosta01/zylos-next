@@ -4,6 +4,9 @@
 //! por palavras (sem acento e sem diferença de maiúsculas), ordenada por quantas palavras da
 //! consulta aparecem e, no empate, pela mais recente. Com um índice de vetores (F10), a
 //! busca também acha por significado: as duas listas são fundidas por posição recíproca.
+//! Os vetores vêm do mesmo motor dos documentos (`zylos_rag::do_ambiente`): o modelo local
+//! `multilingual-e5-small` quando ele está instalado (F22), com o limiar de similaridade
+//! do próprio modelo.
 
 use std::sync::Arc;
 
@@ -16,8 +19,9 @@ use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 const MAX_TEXTO: usize = 4000;
 
-/// Similaridade mínima para uma memória entrar pela busca por significado.
-const SIMILARIDADE_PADRAO: f32 = 0.45;
+/// Fração do caminho entre o limiar e a melhor similaridade abaixo da qual um achado por
+/// significado fica de fora.
+const CORTE_RELATIVO: f32 = 0.7;
 
 fn colecao(dono: &str) -> String {
     format!("memoria:{dono}")
@@ -144,7 +148,11 @@ impl Ferramenta for Buscar {
     }
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let consulta = palavras(a["consulta"].as_str().unwrap_or_default());
+        // Palavras vazias ("de", "no") não contam: senão "de" acha toda memória.
+        let consulta: Vec<String> = palavras(a["consulta"].as_str().unwrap_or_default())
+            .into_iter()
+            .filter(|p| !zylos_rag::vazia(p))
+            .collect();
         let limite = a.get("limite").and_then(Value::as_u64).unwrap_or(5) as usize;
         let etiqueta = a
             .get("etiqueta")
@@ -187,7 +195,17 @@ impl Ferramenta for Buscar {
                 .await
             {
                 Ok(achados) => {
-                    for ach in achados.iter().filter(|x| x.por_significado.is_some()) {
+                    // Além do limiar, só entra o que fica perto do melhor achado: com o
+                    // e5, textos sem relação passam do limiar por pouco (F22.5).
+                    let melhor = achados
+                        .iter()
+                        .filter_map(|x| x.similaridade)
+                        .fold(f32::MIN, f32::max);
+                    let corte = v.minimo + (melhor - v.minimo).max(0.0) * CORTE_RELATIVO;
+                    for ach in achados
+                        .iter()
+                        .filter(|x| x.similaridade.is_some_and(|s| s >= corte))
+                    {
                         if let Some(i) = todos.iter().position(|n| n.id.as_str() == ach.documento) {
                             if !lista_vetor.contains(&i) {
                                 lista_vetor.push(i);
@@ -341,10 +359,14 @@ pub fn do_arquivo_com(
     std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
     let g = ContextGraph::open(pasta.join("memoria.db")).map_err(|e| e.to_string())?;
     let vetores = match emb {
-        Some(e) => Some(Vetores {
-            indice: Arc::new(Indice::abrir(&pasta.join("vetores.db"), e)?),
-            minimo: minimo.unwrap_or(SIMILARIDADE_PADRAO),
-        }),
+        Some(e) => {
+            // Cada modelo tem a sua escala de similaridade (veja `Embeddings::limiar`).
+            let minimo = minimo.unwrap_or_else(|| e.limiar());
+            Some(Vetores {
+                indice: Arc::new(Indice::abrir(&pasta.join("vetores.db"), e)?),
+                minimo,
+            })
+        }
         None => None,
     };
     Ok(ferramentas_com(Arc::new(g), vetores))
@@ -446,15 +468,14 @@ mod tests {
         assert!(texto(&s).contains("Nada"));
     }
 
-    #[tokio::test]
-    async fn busca_por_significado_acha_palavra_parecida() {
+    /// Grava as duas memórias e busca `consulta`; devolve o texto da resposta.
+    async fn significado(
+        emb: Arc<dyn zylos_rag::Embeddings>,
+        minimo: Option<f32>,
+        consulta: &str,
+    ) -> (String, tempfile::TempDir, Vec<Arc<dyn Ferramenta>>) {
         let d = tempfile::tempdir().unwrap();
-        let fs = do_arquivo_com(
-            d.path(),
-            Some(Arc::new(zylos_rag::Hash::default())),
-            Some(0.1),
-        )
-        .unwrap();
+        let fs = do_arquivo_com(d.path(), Some(emb), minimo).unwrap();
         let a = ctx("ana");
         fs[0]
             .executar(
@@ -467,14 +488,47 @@ mod tests {
             .executar(json!({"texto": "O time joga futebol na quinta"}), &a)
             .await
             .unwrap();
-        // "contratual" não começa com nenhuma palavra guardada: só o vetor acha.
+        let s = fs[1]
+            .executar(json!({"consulta": consulta}), &a)
+            .await
+            .unwrap();
+        (texto(&s), d, fs)
+    }
+
+    /// Determinístico (F22.5): modelo fixo (hashing, sem rede), um índice novo por
+    /// rodada e a mesma resposta nas cinco rodadas, sem depender da ordem dos testes.
+    #[tokio::test]
+    async fn busca_por_significado_acha_palavra_parecida() {
+        let mut respostas = Vec::new();
+        for _ in 0..5 {
+            let (t, _d, _fs) = significado(
+                Arc::new(zylos_rag::Hash::default()),
+                Some(0.1),
+                "contratual",
+            )
+            .await;
+            // "contratual" não começa com nenhuma palavra guardada: só o vetor acha.
+            assert!(t.contains("aluguel"), "{t}");
+            assert!(!t.contains("futebol"), "{t}");
+            respostas.push(
+                t.lines()
+                    .map(|l| l.split(" (").next().unwrap_or("").to_string())
+                    .collect::<Vec<_>>(),
+            );
+        }
+        assert!(respostas.windows(2).all(|w| w[0] == w[1]), "{respostas:?}");
+        // Esquecer tira do índice também.
+        let (_, _d, fs) = significado(
+            Arc::new(zylos_rag::Hash::default()),
+            Some(0.1),
+            "contratual",
+        )
+        .await;
+        let a = ctx("ana");
         let s = fs[1]
             .executar(json!({"consulta": "contratual"}), &a)
             .await
             .unwrap();
-        assert!(texto(&s).contains("aluguel"), "{}", texto(&s));
-        assert!(!texto(&s).contains("futebol"), "{}", texto(&s));
-        // Esquecer tira do índice também.
         let id = s.dados.as_ref().unwrap()["itens"][0]["id"]
             .as_str()
             .unwrap()
@@ -485,5 +539,35 @@ mod tests {
             .await
             .unwrap();
         assert!(!texto(&s).contains("aluguel"), "{}", texto(&s));
+    }
+
+    /// Com o modelo local de verdade (quando instalado em `ZYLOS_MODELOS_DIR`): acha por
+    /// sinônimo, sem nenhuma palavra em comum, usando o limiar do próprio modelo.
+    #[cfg(feature = "memoria")]
+    #[tokio::test]
+    async fn modelo_local_acha_sinonimo_sem_palavra_em_comum() {
+        let amb = |k: &str| std::env::var(k).ok();
+        let l = zylos_rag::embeddings_onnx::Local::novo(
+            &zylos_rag::embeddings_onnx::pasta_modelos(&amb),
+            false,
+            None,
+        );
+        if !l.presente() {
+            assert_ne!(
+                std::env::var("ZYLOS_EXIGIR_MODELO").as_deref(),
+                Ok("1"),
+                "modelo local ausente em {}",
+                l.pasta().display()
+            );
+            eprintln!("modelo local ausente; teste pulado");
+            return;
+        }
+        let l: Arc<dyn zylos_rag::Embeddings> = Arc::new(l);
+        let (t, _d, _fs) = significado(l.clone(), None, "locação da sala comercial").await;
+        assert!(t.contains("aluguel"), "{t}");
+        assert!(!t.contains("futebol"), "{t}");
+        let (t, _d, _fs) = significado(l, None, "partida de bola no fim da semana").await;
+        assert!(t.contains("futebol"), "{t}");
+        assert!(!t.contains("aluguel"), "{t}");
     }
 }

@@ -113,6 +113,11 @@ enum Commands {
         #[command(subcommand)]
         action: avaliar::RastrosAcao,
     },
+    /// Modelos locais (embeddings e reordenador da busca por significado)
+    Modelos {
+        #[command(subcommand)]
+        action: ModelosAcao,
+    },
     /// Diagnóstico desta máquina: quais executores de código existem e o que falta
     Doutor,
     /// Prepara executores de código (runtimes WASM, distro WSL)
@@ -126,6 +131,15 @@ enum Commands {
         #[arg(long, default_value = "20")]
         tail: usize,
     },
+}
+
+#[derive(Subcommand)]
+enum ModelosAcao {
+    /// Baixa o multilingual-e5-small (~135 MB) para ~/.zylos/modelos (ou ZYLOS_MODELOS_DIR),
+    /// conferindo o SHA-256 de cada arquivo
+    Baixar,
+    /// Mostra se o modelo local está instalado e qual embedder o gateway vai usar
+    Estado,
 }
 
 #[derive(Subcommand)]
@@ -291,6 +305,67 @@ async fn main() -> Result<()> {
         }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
+        Commands::Modelos { action } => {
+            let amb = |k: &str| std::env::var(k).ok();
+            match action {
+                ModelosAcao::Baixar => {
+                    let ps = zylos_rag::baixar_modelo_local(&amb)
+                        .await
+                        .map_err(anyhow::Error::msg)?;
+                    for p in ps {
+                        println!("Modelo pronto em {}", p.display());
+                    }
+                    println!("O gateway passa a usá-lo na próxima vez que subir (coleções antigas são refeitas sozinhas).");
+                }
+                ModelosAcao::Estado => {
+                    let (l, r) = zylos_rag::modelos_locais(&amb);
+                    let emb = zylos_rag::do_ambiente(&amb);
+                    let reord_em_uso = zylos_rag::reordenador_do_ambiente(&amb).map(|r| r.nome());
+                    let v = serde_json::json!({
+                        "modelo_local": l.especificacao().nome,
+                        "pasta": l.pasta(),
+                        "instalado": l.presente(),
+                        "em_uso": emb.nome(),
+                        "reordenador": r.as_ref().map(|r| serde_json::json!({
+                            "nome": r.especificacao().nome,
+                            "pasta": r.pasta(),
+                            "instalado": r.presente(),
+                        })),
+                        "reordenador_em_uso": reord_em_uso,
+                    });
+                    if cli.format == "json" {
+                        println!("{v:#}");
+                    } else {
+                        println!(
+                            "Modelo local {}: {} ({})\nEmbeddings em uso: {}",
+                            l.especificacao().nome,
+                            if l.presente() {
+                                "instalado"
+                            } else {
+                                "não instalado — rode `zylos-cli modelos baixar`"
+                            },
+                            l.pasta().display(),
+                            emb.nome()
+                        );
+                        if let Some(r) = &r {
+                            println!(
+                                "Reordenador {}: {} ({})\nReordenador em uso: {}",
+                                r.especificacao().nome,
+                                if r.presente() {
+                                    "instalado"
+                                } else {
+                                    "não instalado — rode `zylos-cli modelos baixar`"
+                                },
+                                r.pasta().display(),
+                                reord_em_uso.as_deref().unwrap_or("nenhum")
+                            );
+                        } else {
+                            println!("Reordenador: desligado (ZYLOS_REORDENADOR)");
+                        }
+                    }
+                }
+            }
+        }
         Commands::Custo { desde, bot } => {
             avaliar::custo(&cli.gateway_url, cli.format == "json", &desde, bot).await?
         }

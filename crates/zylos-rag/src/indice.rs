@@ -1,19 +1,45 @@
 //! O índice: coleções de documentos em pedaços, com vetores, num arquivo SQLite.
+//!
+//! - Palavras: tabela FTS5 (`pedacos_fts`) com as palavras já normalizadas (sem acento,
+//!   plural simples cortado), ordenada por BM25.
+//! - Significado: tabela `vec0` do [sqlite-vec](https://github.com/asg017/sqlite-vec)
+//!   (`vec_<dimensão>`, partida por coleção, distância cosseno).
+//! - As duas listas se fundem por posição recíproca (RRF).
+//! - O vetor de cada pedaço também fica em `pedacos.vetor`, para refazer o índice
+//!   vetorial e para reaproveitar pedaços que não mudaram (só as fatias alteradas de um
+//!   documento passam pelo modelo de novo).
+//! - Coleção indexada com outro modelo é refeita sozinha no primeiro uso.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::{bm25, cosseno, palavras, pedacos, rrf, Embeddings};
+use crate::{pedacos, raizes, rrf_ponderado, Embeddings, Reordenar};
 
-/// Tamanho e sobreposição dos pedaços, em caracteres.
-pub const TAMANHO: usize = 900;
-pub const SOBREPOSICAO: usize = 150;
+/// Tamanho e sobreposição dos pedaços, em caracteres (~200 tokens, 15% de sobreposição).
+/// Medido na avaliação de 200 perguntas (`evals/rag`): 800 caracteres acertam mais no top 5
+/// que 1.600 (72% x 68%), porque o vetor de um pedaço menor fica mais perto do assunto.
+pub const TAMANHO: usize = 800;
+pub const SOBREPOSICAO: usize = 120;
+/// Quantos dos primeiros achados da fusão o reordenador lê de novo. Medido com o e5-large:
+/// 10 → 83%, 15 → 87,5%, 20 → 88%, 30 → 88,5% no top 5; 20 é o ponto em que mais pares
+/// quase não ajudam e custam tempo.
+pub const REORDENAR: usize = 20;
+/// A ordem final dos reordenados funde a posição do reordenador (peso 1) com a da fusão
+/// (peso [`PESO_FUSAO`]), por posição recíproca com este `k`: o reordenador sozinho às
+/// vezes tira do topo um trecho que as palavras exatas acharam (85,5% x 88% no top 5).
+const K_REORDENAR: f64 = 5.0;
+const PESO_FUSAO: f64 = 0.5;
 /// Quantos candidatos cada lista (texto e vetor) leva para a fusão.
 const CANDIDATOS: usize = 50;
+/// Versão do esquema (2 = FTS5 + sqlite-vec + página + hash por pedaço; 3 = FTS5 com
+/// raízes das palavras). Subir a versão refaz a FTS5 e a tabela de vetores a partir do que
+/// já está guardado, sem recalcular vetores.
+const VERSAO: i64 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Colecao {
@@ -31,6 +57,8 @@ pub struct DocumentoInfo {
     pub criado_em: String,
     /// `false` quando o texto era igual ao já indexado (nada mudou).
     pub novo: bool,
+    /// Pedaços que passaram pelo modelo agora (os outros reaproveitaram o vetor).
+    pub calculados: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -39,6 +67,9 @@ pub struct Achado {
     pub origem: String,
     pub secao: String,
     pub posicao: usize,
+    /// Página do PDF de onde veio o pedaço.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pagina: Option<usize>,
     pub texto: String,
     /// Nota da fusão (maior = melhor).
     pub nota: f64,
@@ -48,11 +79,48 @@ pub struct Achado {
     /// Posição na lista por significado (vetor), começando em 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub por_significado: Option<usize>,
+    /// Similaridade (cosseno) com a consulta, quando veio pela lista por significado.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub similaridade: Option<f32>,
+    /// Nota do reordenador (cross-encoder), quando há um ligado.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nota_reordenador: Option<f32>,
+}
+
+/// Ajustes da busca híbrida.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OpcoesBusca {
+    /// Similaridade mínima para a lista por significado (de 0 a 1).
+    pub minimo: f32,
+    /// Peso de cada lista na fusão.
+    pub peso_palavras: f64,
+    pub peso_significado: f64,
+    /// O `k` da fusão por posição recíproca.
+    pub k: f64,
+    /// Passa os primeiros pelo reordenador, se o índice tiver um.
+    pub reordenar: bool,
+}
+
+impl Default for OpcoesBusca {
+    fn default() -> Self {
+        OpcoesBusca {
+            minimo: 0.0,
+            // Medido: com o e5-large, palavras com peso 0,7 e k = 10 acertam mais no top 5
+            // (77% x 75,5% com 1 e 60); com o e5-small dá o mesmo (72%).
+            peso_palavras: 0.7,
+            peso_significado: 1.0,
+            k: 10.0,
+            reordenar: true,
+        }
+    }
 }
 
 pub struct Indice {
     db: Mutex<Connection>,
     emb: Arc<dyn Embeddings>,
+    tamanho: usize,
+    sobreposicao: usize,
+    reordenador: Option<Arc<dyn Reordenar>>,
 }
 
 fn erro(e: impl std::fmt::Display) -> String {
@@ -78,27 +146,303 @@ fn nome_ok(s: &str) -> Result<(), String> {
     }
 }
 
-impl Indice {
-    fn com(db: Connection, emb: Arc<dyn Embeddings>) -> Result<Self, String> {
-        db.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
-             CREATE TABLE IF NOT EXISTS colecoes (nome TEXT PRIMARY KEY, modelo TEXT NOT NULL, criada_em TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS documentos (
-                id INTEGER PRIMARY KEY, colecao TEXT NOT NULL, nome TEXT NOT NULL, origem TEXT NOT NULL,
-                sha TEXT NOT NULL, criado_em TEXT NOT NULL, UNIQUE(colecao, nome));
-             CREATE TABLE IF NOT EXISTS pedacos (
-                id INTEGER PRIMARY KEY, documento INTEGER NOT NULL, colecao TEXT NOT NULL,
-                posicao INTEGER NOT NULL, secao TEXT NOT NULL, texto TEXT NOT NULL, vetor BLOB NOT NULL);
-             CREATE INDEX IF NOT EXISTS pedacos_colecao ON pedacos(colecao);",
+fn sha(t: &str) -> String {
+    format!("{:x}", Sha256::digest(t.as_bytes()))
+}
+
+/// O texto que vai para o modelo: com o nome do documento e a seção na frente (o
+/// documento "Contrato.pdf — Multas" ajuda a achar o pedaço), ou só o texto.
+fn entrada(nome: &str, secao: &str, texto: &str, com_titulo: bool) -> String {
+    if !com_titulo {
+        texto.to_string()
+    } else if secao.is_empty() || texto.starts_with('#') {
+        format!("{nome}\n{texto}")
+    } else {
+        format!("{nome} — {secao}\n{texto}")
+    }
+}
+
+impl Achado {
+    /// O texto que o reordenador recebe para este achado (nome, seção e trecho).
+    pub fn texto_para_reordenar(&self) -> String {
+        entrada(&self.documento, &self.secao, &self.texto, true)
+    }
+}
+
+/// As raízes que a FTS5 guarda (o mesmo [`raizes`] da consulta).
+fn termos(nome: &str, secao: &str, texto: &str) -> String {
+    raizes(&format!("{nome} {secao} {texto}")).join(" ")
+}
+
+/// Consulta FTS5: as palavras da pergunta (sem as vazias) ligadas por OR.
+fn consulta_fts(consulta: &str) -> String {
+    let mut ps: Vec<String> = raizes(consulta);
+    ps.sort();
+    ps.dedup();
+    ps.iter()
+        .map(|p| format!("\"{p}\""))
+        .collect::<Vec<_>>()
+        .join(" OR ")
+}
+
+/// Liga o sqlite-vec em toda conexão aberta daqui para frente (uma vez por processo).
+/// O único `unsafe` do crate: é assim que o sqlite-vec se registra no SQLite embutido.
+#[allow(unsafe_code)]
+fn registrar_sqlite_vec() {
+    static UMA: std::sync::Once = std::sync::Once::new();
+    UMA.call_once(|| {
+        // SAFETY: `sqlite3_vec_init` é o ponto de entrada de extensão do sqlite-vec,
+        // com a assinatura que `sqlite3_auto_extension` espera.
+        unsafe {
+            #[allow(clippy::missing_transmute_annotations)]
+            rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute(
+                sqlite_vec::sqlite3_vec_init as *const (),
+            )));
+        }
+    });
+}
+
+fn tabela_vetores(dim: usize) -> String {
+    format!("vec_{dim}")
+}
+
+fn garantir_tabela_vetores(db: &Connection, dim: usize) -> Result<(), String> {
+    db.execute_batch(&format!(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS {} USING vec0(
+            colecao text partition key, embedding float[{dim}] distance_metric=cosine)",
+        tabela_vetores(dim)
+    ))
+    .map_err(erro)
+}
+
+fn tabelas_vetores(db: &Connection) -> Result<Vec<String>, String> {
+    let mut st = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'vec_[0-9]*' AND name NOT GLOB 'vec_*_*'")
+        .map_err(erro)?;
+    let v = st
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(erro)?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(v)
+}
+
+/// Grava um pedaço nas três tabelas (pedaços, FTS5 e vetores).
+#[allow(clippy::too_many_arguments)]
+fn inserir_pedaco(
+    tx: &Transaction<'_>,
+    doc: i64,
+    colecao: &str,
+    nome: &str,
+    p: &crate::Pedaco,
+    hash: &str,
+    v: &[f32],
+) -> Result<(), String> {
+    tx.execute(
+        "INSERT INTO pedacos (documento, colecao, posicao, secao, texto, vetor, pagina, sha) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![doc, colecao, p.posicao as i64, p.secao, p.texto, para_bytes(v), p.pagina.map(|x| x as i64), hash],
+    )
+    .map_err(erro)?;
+    let id = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO pedacos_fts (rowid, termos, colecao) VALUES (?1, ?2, ?3)",
+        params![id, termos(nome, &p.secao, &p.texto), colecao],
+    )
+    .map_err(erro)?;
+    if !v.is_empty() {
+        garantir_tabela_vetores(tx, v.len())?;
+        tx.execute(
+            &format!(
+                "INSERT INTO {} (rowid, colecao, embedding) VALUES (?1, ?2, ?3)",
+                tabela_vetores(v.len())
+            ),
+            params![id, colecao, para_bytes(v)],
         )
         .map_err(erro)?;
+    }
+    Ok(())
+}
+
+/// Apaga os pedaços escolhidos por `onde` (SQL sobre `pedacos`) das três tabelas.
+fn apagar_pedacos(
+    tx: &Connection,
+    onde: &str,
+    args: &[&dyn rusqlite::ToSql],
+) -> Result<(), String> {
+    let ids: Vec<i64> = {
+        let mut st = tx
+            .prepare(&format!("SELECT id FROM pedacos WHERE {onde}"))
+            .map_err(erro)?;
+        let v = st
+            .query_map(args, |r| r.get(0))
+            .map_err(erro)?
+            .filter_map(Result::ok)
+            .collect();
+        v
+    };
+    let vets = tabelas_vetores(tx)?;
+    for id in &ids {
+        tx.execute("DELETE FROM pedacos_fts WHERE rowid = ?1", [id])
+            .map_err(erro)?;
+        for t in &vets {
+            tx.execute(&format!("DELETE FROM {t} WHERE rowid = ?1"), [id])
+                .map_err(erro)?;
+        }
+    }
+    tx.execute(&format!("DELETE FROM pedacos WHERE {onde}"), args)
+        .map_err(erro)?;
+    Ok(())
+}
+
+fn colunas(db: &Connection, tabela: &str) -> Result<Vec<String>, String> {
+    let mut st = db
+        .prepare(&format!("PRAGMA table_info({tabela})"))
+        .map_err(erro)?;
+    let v = st
+        .query_map([], |r| r.get::<_, String>(1))
+        .map_err(erro)?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(v)
+}
+
+/// Esquema novo e migração de índices da versão 1 (F10): colunas novas, e FTS5 e
+/// vetores preenchidos a partir do que já estava em `pedacos`.
+fn migrar(db: &mut Connection) -> Result<(), String> {
+    db.execute_batch(
+        "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+         CREATE TABLE IF NOT EXISTS meta (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS colecoes (nome TEXT PRIMARY KEY, modelo TEXT NOT NULL, criada_em TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS documentos (
+            id INTEGER PRIMARY KEY, colecao TEXT NOT NULL, nome TEXT NOT NULL, origem TEXT NOT NULL,
+            sha TEXT NOT NULL, criado_em TEXT NOT NULL, com_titulo INTEGER NOT NULL DEFAULT 1,
+            UNIQUE(colecao, nome));
+         CREATE TABLE IF NOT EXISTS pedacos (
+            id INTEGER PRIMARY KEY, documento INTEGER NOT NULL, colecao TEXT NOT NULL,
+            posicao INTEGER NOT NULL, secao TEXT NOT NULL, texto TEXT NOT NULL, vetor BLOB NOT NULL,
+            pagina INTEGER, sha TEXT NOT NULL DEFAULT '');
+         CREATE INDEX IF NOT EXISTS pedacos_colecao ON pedacos(colecao);
+         CREATE INDEX IF NOT EXISTS pedacos_documento ON pedacos(documento);
+         CREATE VIRTUAL TABLE IF NOT EXISTS pedacos_fts USING fts5(
+            termos, colecao UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');",
+    )
+    .map_err(erro)?;
+    let c = colunas(db, "documentos")?;
+    if !c.iter().any(|x| x == "com_titulo") {
+        db.execute_batch("ALTER TABLE documentos ADD COLUMN com_titulo INTEGER NOT NULL DEFAULT 1")
+            .map_err(erro)?;
+    }
+    let c = colunas(db, "pedacos")?;
+    if !c.iter().any(|x| x == "pagina") {
+        db.execute_batch("ALTER TABLE pedacos ADD COLUMN pagina INTEGER")
+            .map_err(erro)?;
+    }
+    if !c.iter().any(|x| x == "sha") {
+        db.execute_batch("ALTER TABLE pedacos ADD COLUMN sha TEXT NOT NULL DEFAULT ''")
+            .map_err(erro)?;
+    }
+    let versao: i64 = db
+        .query_row("SELECT valor FROM meta WHERE chave = 'versao'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()
+        .map_err(erro)?
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1);
+    if versao < VERSAO {
+        let tx = db.transaction().map_err(erro)?;
+        tx.execute("DELETE FROM pedacos_fts", []).map_err(erro)?;
+        for t in tabelas_vetores(&tx)? {
+            tx.execute(&format!("DELETE FROM {t}"), []).map_err(erro)?;
+        }
+        type Linha = (i64, String, String, String, String, Vec<u8>, i64);
+        let linhas: Vec<Linha> = {
+            let mut st = tx
+                .prepare(
+                    "SELECT p.id, p.colecao, d.nome, p.secao, p.texto, p.vetor, d.com_titulo
+                     FROM pedacos p JOIN documentos d ON d.id = p.documento",
+                )
+                .map_err(erro)?;
+            let v = st
+                .query_map([], |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                })
+                .map_err(erro)?
+                .filter_map(Result::ok)
+                .collect();
+            v
+        };
+        for (id, col, nome, secao, texto, vetor, com_titulo) in linhas {
+            tx.execute(
+                "INSERT INTO pedacos_fts (rowid, termos, colecao) VALUES (?1, ?2, ?3)",
+                params![id, termos(&nome, &secao, &texto), col],
+            )
+            .map_err(erro)?;
+            tx.execute(
+                "UPDATE pedacos SET sha = ?1 WHERE id = ?2",
+                params![sha(&entrada(&nome, &secao, &texto, com_titulo != 0)), id],
+            )
+            .map_err(erro)?;
+            let v = de_bytes(&vetor);
+            if !v.is_empty() {
+                garantir_tabela_vetores(&tx, v.len())?;
+                tx.execute(
+                    &format!(
+                        "INSERT INTO {} (rowid, colecao, embedding) VALUES (?1, ?2, ?3)",
+                        tabela_vetores(v.len())
+                    ),
+                    params![id, col, vetor],
+                )
+                .map_err(erro)?;
+            }
+        }
+        tx.execute(
+            "INSERT INTO meta (chave, valor) VALUES ('versao', ?1)
+             ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+            [VERSAO.to_string()],
+        )
+        .map_err(erro)?;
+        tx.commit().map_err(erro)?;
+    }
+    Ok(())
+}
+
+impl Indice {
+    fn com(mut db: Connection, emb: Arc<dyn Embeddings>) -> Result<Self, String> {
+        migrar(&mut db)?;
         Ok(Indice {
             db: Mutex::new(db),
             emb,
+            tamanho: TAMANHO,
+            sobreposicao: SOBREPOSICAO,
+            reordenador: None,
         })
     }
 
+    /// Troca o tamanho e a sobreposição dos pedaços (em caracteres) dos próximos
+    /// documentos indexados.
+    /// Liga um reordenador (cross-encoder) para os primeiros candidatos de cada busca.
+    pub fn com_reordenador(mut self, r: Arc<dyn Reordenar>) -> Self {
+        self.reordenador = Some(r);
+        self
+    }
+
+    pub fn com_pedacos(mut self, tamanho: usize, sobreposicao: usize) -> Self {
+        self.tamanho = tamanho;
+        self.sobreposicao = sobreposicao;
+        self
+    }
+
     pub fn abrir(caminho: &Path, emb: Arc<dyn Embeddings>) -> Result<Self, String> {
+        registrar_sqlite_vec();
         if let Some(d) = caminho.parent() {
             std::fs::create_dir_all(d).map_err(erro)?;
         }
@@ -106,6 +450,7 @@ impl Indice {
     }
 
     pub fn em_memoria(emb: Arc<dyn Embeddings>) -> Result<Self, String> {
+        registrar_sqlite_vec();
         Self::com(Connection::open_in_memory().map_err(erro)?, emb)
     }
 
@@ -113,41 +458,49 @@ impl Indice {
         self.emb.nome()
     }
 
+    /// O limiar de similaridade do modelo em uso (veja [`Embeddings::limiar`]).
+    pub fn limiar(&self) -> f32 {
+        self.emb.limiar()
+    }
+
     fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Confere (ou registra) o modelo da coleção.
-    fn conferir_colecao(&self, colecao: &str) -> Result<(), String> {
-        nome_ok(colecao)?;
-        let db = self.db();
-        let m: Option<String> = db
+    fn modelo_da_colecao(&self, colecao: &str) -> Result<Option<String>, String> {
+        self.db()
             .query_row(
                 "SELECT modelo FROM colecoes WHERE nome = ?1",
                 [colecao],
                 |r| r.get(0),
             )
             .optional()
-            .map_err(erro)?;
-        match m {
-            Some(m) if m != self.emb.nome() => Err(format!(
-                "a coleção {colecao} foi indexada com o modelo {m}, e o gateway usa {}; reindexe a coleção",
-                self.emb.nome()
-            )),
-            Some(_) => Ok(()),
+            .map_err(erro)
+    }
+
+    /// Registra a coleção, ou a refaz com o modelo atual se ela foi indexada com outro.
+    async fn preparar_colecao(&self, colecao: &str) -> Result<(), String> {
+        nome_ok(colecao)?;
+        match self.modelo_da_colecao(colecao)? {
+            Some(m) if m == self.emb.nome() => Ok(()),
+            Some(m) => {
+                tracing::info!(colecao, de = %m, para = %self.emb.nome(), "modelo mudou; refazendo os vetores da coleção");
+                self.reindexar(colecao).await.map(|_| ())
+            }
             None => {
-                db.execute(
-                    "INSERT INTO colecoes (nome, modelo, criada_em) VALUES (?1, ?2, ?3)",
-                    params![colecao, self.emb.nome(), crate::agora()],
-                )
-                .map_err(erro)?;
+                self.db()
+                    .execute(
+                        "INSERT INTO colecoes (nome, modelo, criada_em) VALUES (?1, ?2, ?3)",
+                        params![colecao, self.emb.nome(), crate::agora()],
+                    )
+                    .map_err(erro)?;
                 Ok(())
             }
         }
     }
 
     /// Indexa (ou atualiza) o documento `nome` da coleção. Texto igual ao já indexado
-    /// não gasta embeddings.
+    /// não gasta embeddings; num texto alterado, só os pedaços novos passam pelo modelo.
     pub async fn adicionar(
         &self,
         colecao: &str,
@@ -181,19 +534,21 @@ impl Indice {
         com_titulo: bool,
     ) -> Result<DocumentoInfo, String> {
         nome_ok(nome)?;
-        self.conferir_colecao(colecao)?;
-        let sha = format!("{:x}", Sha256::digest(texto.as_bytes()));
-        let existente: Option<(String, String, String)> = self
+        self.preparar_colecao(colecao).await?;
+        let sha_doc = sha(&format!("{}{texto}", if com_titulo { "t" } else { "s" }));
+        let existente: Option<(i64, String, String, String)> = self
             .db()
             .query_row(
-                "SELECT sha, origem, criado_em FROM documentos WHERE colecao = ?1 AND nome = ?2",
+                "SELECT id, sha, origem, criado_em FROM documentos WHERE colecao = ?1 AND nome = ?2",
                 params![colecao, nome],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()
             .map_err(erro)?;
-        if let Some((s, o, c)) = &existente {
-            if *s == sha {
+        // Vetores dos pedaços antigos, por hash do texto que foi para o modelo.
+        let mut antigos: HashMap<String, Vec<f32>> = HashMap::new();
+        if let Some((id, s, o, c)) = &existente {
+            if *s == sha_doc {
                 let n = self.contar_pedacos(colecao, nome)?;
                 return Ok(DocumentoInfo {
                     nome: nome.into(),
@@ -201,52 +556,71 @@ impl Indice {
                     pedacos: n,
                     criado_em: c.clone(),
                     novo: false,
+                    calculados: 0,
                 });
             }
+            let db = self.db();
+            let mut st = db
+                .prepare("SELECT sha, vetor FROM pedacos WHERE documento = ?1 AND sha != ''")
+                .map_err(erro)?;
+            for r in st
+                .query_map([id], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+                })
+                .map_err(erro)?
+                .flatten()
+            {
+                antigos.insert(r.0, de_bytes(&r.1));
+            }
         }
-        let ps = pedacos(texto, TAMANHO, SOBREPOSICAO);
+        let ps = pedacos(texto, self.tamanho, self.sobreposicao);
         let entradas: Vec<String> = ps
             .iter()
-            .map(|p| {
-                if !com_titulo {
-                    p.texto.clone()
-                } else if p.secao.is_empty() || p.texto.starts_with('#') {
-                    format!("{nome}\n{}", p.texto)
-                } else {
-                    format!("{nome} — {}\n{}", p.secao, p.texto)
-                }
-            })
+            .map(|p| entrada(nome, &p.secao, &p.texto, com_titulo))
             .collect();
-        let vetores = if entradas.is_empty() {
+        let hashes: Vec<String> = entradas.iter().map(|e| sha(e)).collect();
+        let faltam: Vec<usize> = (0..ps.len())
+            .filter(|&i| !antigos.contains_key(&hashes[i]))
+            .collect();
+        let calculados = if faltam.is_empty() {
             vec![]
         } else {
-            self.emb.vetores(&entradas).await?
+            let ts: Vec<String> = faltam.iter().map(|&i| entradas[i].clone()).collect();
+            self.emb.vetores(&ts).await?
         };
+        if calculados.len() != faltam.len() {
+            return Err(format!(
+                "embeddings: pedi {} vetores e vieram {}",
+                faltam.len(),
+                calculados.len()
+            ));
+        }
+        let mut novos: HashMap<usize, Vec<f32>> = faltam.iter().copied().zip(calculados).collect();
         let agora = crate::agora();
         let mut db = self.db();
         let tx = db.transaction().map_err(erro)?;
-        tx.execute(
-            "DELETE FROM pedacos WHERE documento IN (SELECT id FROM documentos WHERE colecao = ?1 AND nome = ?2)",
-            params![colecao, nome],
-        )
-        .map_err(erro)?;
+        apagar_pedacos(
+            &tx,
+            "documento IN (SELECT id FROM documentos WHERE colecao = ?1 AND nome = ?2)",
+            &[&colecao, &nome],
+        )?;
         tx.execute(
             "DELETE FROM documentos WHERE colecao = ?1 AND nome = ?2",
             params![colecao, nome],
         )
         .map_err(erro)?;
         tx.execute(
-            "INSERT INTO documentos (colecao, nome, origem, sha, criado_em) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![colecao, nome, origem, sha, agora],
+            "INSERT INTO documentos (colecao, nome, origem, sha, criado_em, com_titulo) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![colecao, nome, origem, sha_doc, agora, com_titulo as i64],
         )
         .map_err(erro)?;
         let doc = tx.last_insert_rowid();
-        for (p, v) in ps.iter().zip(&vetores) {
-            tx.execute(
-                "INSERT INTO pedacos (documento, colecao, posicao, secao, texto, vetor) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![doc, colecao, p.posicao as i64, p.secao, p.texto, para_bytes(v)],
-            )
-            .map_err(erro)?;
+        for (i, p) in ps.iter().enumerate() {
+            let v = novos
+                .remove(&i)
+                .or_else(|| antigos.get(&hashes[i]).cloned())
+                .unwrap_or_default();
+            inserir_pedaco(&tx, doc, colecao, nome, p, &hashes[i], &v)?;
         }
         tx.commit().map_err(erro)?;
         Ok(DocumentoInfo {
@@ -255,6 +629,7 @@ impl Indice {
             pedacos: ps.len(),
             criado_em: agora,
             novo: true,
+            calculados: faltam.len(),
         })
     }
 
@@ -270,30 +645,33 @@ impl Indice {
     }
 
     pub fn remover(&self, colecao: &str, nome: &str) -> Result<bool, String> {
-        let db = self.db();
-        db.execute(
-            "DELETE FROM pedacos WHERE documento IN (SELECT id FROM documentos WHERE colecao = ?1 AND nome = ?2)",
-            params![colecao, nome],
-        )
-        .map_err(erro)?;
-        let n = db
+        let mut db = self.db();
+        let tx = db.transaction().map_err(erro)?;
+        apagar_pedacos(
+            &tx,
+            "documento IN (SELECT id FROM documentos WHERE colecao = ?1 AND nome = ?2)",
+            &[&colecao, &nome],
+        )?;
+        let n = tx
             .execute(
                 "DELETE FROM documentos WHERE colecao = ?1 AND nome = ?2",
                 params![colecao, nome],
             )
             .map_err(erro)?;
+        tx.commit().map_err(erro)?;
         Ok(n > 0)
     }
 
     pub fn apagar_colecao(&self, colecao: &str) -> Result<bool, String> {
-        let db = self.db();
-        db.execute("DELETE FROM pedacos WHERE colecao = ?1", [colecao])
+        let mut db = self.db();
+        let tx = db.transaction().map_err(erro)?;
+        apagar_pedacos(&tx, "colecao = ?1", &[&colecao])?;
+        tx.execute("DELETE FROM documentos WHERE colecao = ?1", [colecao])
             .map_err(erro)?;
-        db.execute("DELETE FROM documentos WHERE colecao = ?1", [colecao])
-            .map_err(erro)?;
-        let n = db
+        let n = tx
             .execute("DELETE FROM colecoes WHERE nome = ?1", [colecao])
             .map_err(erro)?;
+        tx.commit().map_err(erro)?;
         Ok(n > 0)
     }
 
@@ -338,6 +716,7 @@ impl Indice {
                     criado_em: r.get(2)?,
                     pedacos: r.get::<_, i64>(3)? as usize,
                     novo: false,
+                    calculados: 0,
                 })
             })
             .map_err(erro)?
@@ -352,12 +731,16 @@ impl Indice {
             let db = self.db();
             let mut st = db
                 .prepare(
-                    "SELECT p.id, d.nome || CASE WHEN p.secao = '' THEN '' ELSE ' — ' || p.secao END || char(10) || p.texto
+                    "SELECT p.id, d.nome, p.secao, p.texto, d.com_titulo
                      FROM pedacos p JOIN documentos d ON d.id = p.documento WHERE p.colecao = ?1",
                 )
                 .map_err(erro)?;
             let v = st
-                .query_map([colecao], |r| Ok((r.get(0)?, r.get(1)?)))
+                .query_map([colecao], |r| {
+                    let (nome, secao, texto, ct): (String, String, String, i64) =
+                        (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+                    Ok((r.get(0)?, entrada(&nome, &secao, &texto, ct != 0)))
+                })
                 .map_err(erro)?
                 .filter_map(Result::ok)
                 .collect();
@@ -371,12 +754,27 @@ impl Indice {
         };
         let mut db = self.db();
         let tx = db.transaction().map_err(erro)?;
-        for ((id, _), v) in itens.iter().zip(&vetores) {
+        for t in tabelas_vetores(&tx)? {
+            tx.execute(&format!("DELETE FROM {t} WHERE colecao = ?1"), [colecao])
+                .map_err(erro)?;
+        }
+        for ((id, ent), v) in itens.iter().zip(&vetores) {
             tx.execute(
-                "UPDATE pedacos SET vetor = ?1 WHERE id = ?2",
-                params![para_bytes(v), id],
+                "UPDATE pedacos SET vetor = ?1, sha = ?2 WHERE id = ?3",
+                params![para_bytes(v), sha(ent), id],
             )
             .map_err(erro)?;
+            if !v.is_empty() {
+                garantir_tabela_vetores(&tx, v.len())?;
+                tx.execute(
+                    &format!(
+                        "INSERT INTO {} (rowid, colecao, embedding) VALUES (?1, ?2, ?3)",
+                        tabela_vetores(v.len())
+                    ),
+                    params![id, colecao, para_bytes(v)],
+                )
+                .map_err(erro)?;
+            }
         }
         tx.execute(
             "INSERT INTO colecoes (nome, modelo, criada_em) VALUES (?1, ?2, ?3)
@@ -388,15 +786,15 @@ impl Indice {
         Ok(itens.len())
     }
 
-    /// Busca híbrida: BM25 nas palavras e cosseno nos vetores, fundidos por RRF.
+    /// Busca híbrida: BM25 (FTS5) nas palavras e cosseno (sqlite-vec) nos vetores,
+    /// fundidos por RRF.
     pub async fn buscar(
         &self,
         colecao: &str,
         consulta: &str,
         limite: usize,
     ) -> Result<Vec<Achado>, String> {
-        self.buscar_com_minimo(colecao, consulta, limite, 0.05)
-            .await
+        self.buscar_com_minimo(colecao, consulta, limite, 0.0).await
     }
 
     /// Como [`Indice::buscar`], mas a lista por significado só leva pedaços com
@@ -408,93 +806,179 @@ impl Indice {
         limite: usize,
         minimo: f32,
     ) -> Result<Vec<Achado>, String> {
+        self.buscar_com(
+            colecao,
+            consulta,
+            limite,
+            &OpcoesBusca {
+                minimo,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// A busca híbrida com todos os ajustes.
+    pub async fn buscar_com(
+        &self,
+        colecao: &str,
+        consulta: &str,
+        limite: usize,
+        op: &OpcoesBusca,
+    ) -> Result<Vec<Achado>, String> {
         let limite = limite.clamp(1, 50);
-        let modelo: Option<String> = self
-            .db()
-            .query_row(
-                "SELECT modelo FROM colecoes WHERE nome = ?1",
-                [colecao],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(erro)?;
-        let Some(modelo) = modelo else {
+        if self.modelo_da_colecao(colecao)?.is_none() {
             return Ok(vec![]);
-        };
-        let usar_vetor = modelo == self.emb.nome();
-        let q_vet = if usar_vetor && !consulta.trim().is_empty() {
+        }
+        self.preparar_colecao(colecao).await?;
+        let q_vet = if consulta.trim().is_empty() {
+            vec![]
+        } else {
             self.emb
-                .vetores(&[consulta.to_string()])
+                .vetores_consulta(&[consulta.to_string()])
                 .await?
                 .pop()
                 .unwrap_or_default()
-        } else {
-            vec![]
         };
-        type Linha = (String, String, String, usize, String, Vec<f32>);
-        let linhas: Vec<Linha> = {
-            let db = self.db();
+        let reordenar = self.reordenador.clone().filter(|_| op.reordenar);
+        let quantos = if reordenar.is_some() {
+            limite.max(REORDENAR)
+        } else {
+            limite
+        };
+        let mut out = self.fundir(colecao, consulta, &q_vet, quantos, op)?;
+        if let Some(r) = reordenar {
+            let n = out.len().min(REORDENAR);
+            let textos: Vec<String> = out[..n].iter().map(Achado::texto_para_reordenar).collect();
+            let notas = r.notas(consulta, &textos).await?;
+            for (a, nt) in out.iter_mut().zip(&notas) {
+                a.nota_reordenador = Some(*nt);
+            }
+            let mut por_nota: Vec<usize> = (0..n).collect();
+            por_nota.sort_by(|x, y| notas[*y].total_cmp(&notas[*x]));
+            let mut placar = vec![0.0f64; n];
+            for (pos, &i) in por_nota.iter().enumerate() {
+                placar[i] =
+                    1.0 / (K_REORDENAR + pos as f64) + PESO_FUSAO / (K_REORDENAR + i as f64);
+            }
+            let mut ordem: Vec<usize> = (0..n).collect();
+            ordem.sort_by(|x, y| placar[*y].total_cmp(&placar[*x]));
+            let reordenados: Vec<Achado> = ordem.iter().map(|&i| out[i].clone()).collect();
+            out.splice(..n, reordenados);
+        }
+        out.truncate(limite);
+        Ok(out)
+    }
+
+    /// As duas listas (palavras e vetor) fundidas por RRF, até `limite` achados.
+    fn fundir(
+        &self,
+        colecao: &str,
+        consulta: &str,
+        q_vet: &[f32],
+        limite: usize,
+        op: &OpcoesBusca,
+    ) -> Result<Vec<Achado>, String> {
+        let minimo = op.minimo;
+        let db = self.db();
+        let fts = consulta_fts(consulta);
+        let por_texto: Vec<i64> = if fts.is_empty() {
+            vec![]
+        } else {
             let mut st = db
                 .prepare(
-                    "SELECT d.nome, d.origem, p.secao, p.posicao, p.texto, p.vetor
-                     FROM pedacos p JOIN documentos d ON d.id = p.documento WHERE p.colecao = ?1",
+                    "SELECT rowid FROM pedacos_fts WHERE pedacos_fts MATCH ?1 AND colecao = ?2
+                     ORDER BY bm25(pedacos_fts), rowid LIMIT ?3",
                 )
                 .map_err(erro)?;
             let v = st
-                .query_map([colecao], |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get::<_, i64>(3)? as usize,
-                        r.get(4)?,
-                        de_bytes(&r.get::<_, Vec<u8>>(5)?),
-                    ))
-                })
+                .query_map(params![fts, colecao, CANDIDATOS as i64], |r| r.get(0))
                 .map_err(erro)?
                 .filter_map(Result::ok)
                 .collect();
             v
         };
-        let q = palavras(consulta);
-        let docs: Vec<Vec<String>> = linhas
-            .iter()
-            .map(|l| palavras(&format!("{} {} {}", l.0, l.2, l.4)))
-            .collect();
-        let notas = bm25(&docs, &q);
-        let mut por_texto: Vec<usize> = (0..linhas.len()).filter(|&i| notas[i] > 0.0).collect();
-        por_texto.sort_by(|a, b| notas[*b].total_cmp(&notas[*a]));
-        por_texto.truncate(CANDIDATOS);
-        let mut por_vetor: Vec<(usize, f32)> = if q_vet.is_empty() {
+        let por_vetor: Vec<(i64, f32)> = if q_vet.is_empty()
+            || !tabelas_vetores(&db)?.contains(&tabela_vetores(q_vet.len()))
+        {
             vec![]
         } else {
-            linhas
-                .iter()
-                .enumerate()
-                .map(|(i, l)| (i, cosseno(&q_vet, &l.5)))
+            let mut st = db
+                .prepare(&format!(
+                    "SELECT rowid, distance FROM {} WHERE embedding MATCH ?1 AND k = ?2 AND colecao = ?3
+                     ORDER BY distance",
+                    tabela_vetores(q_vet.len())
+                ))
+                .map_err(erro)?;
+            let mut v: Vec<(i64, f32)> = st
+                .query_map(
+                    params![para_bytes(q_vet), CANDIDATOS as i64, colecao],
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)),
+                )
+                .map_err(erro)?
+                .filter_map(Result::ok)
+                .map(|(id, d)| (id, 1.0 - d as f32))
                 .filter(|x| x.1 >= minimo)
-                .collect()
+                .collect();
+            // Empate decidido pelo id: a mesma busca dá sempre a mesma ordem.
+            v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            v
         };
-        por_vetor.sort_by(|a, b| b.1.total_cmp(&a.1));
-        por_vetor.truncate(CANDIDATOS);
-        let lista_vetor: Vec<usize> = por_vetor.iter().map(|x| x.0).collect();
-        let fundidos = rrf(&[por_texto.clone(), lista_vetor.clone()], 60.0);
-        Ok(fundidos
-            .into_iter()
-            .take(limite)
-            .map(|(i, nota)| {
-                let l = &linhas[i];
-                Achado {
-                    documento: l.0.clone(),
-                    origem: l.1.clone(),
-                    secao: l.2.clone(),
-                    posicao: l.3,
-                    texto: l.4.clone(),
-                    nota,
-                    por_palavras: por_texto.iter().position(|x| *x == i).map(|p| p + 1),
-                    por_significado: lista_vetor.iter().position(|x| *x == i).map(|p| p + 1),
-                }
+        // A fusão trabalha com posições numa lista só de ids.
+        let mut ids: Vec<i64> = Vec::new();
+        let mut pos = |id: i64| -> usize {
+            ids.iter().position(|x| *x == id).unwrap_or_else(|| {
+                ids.push(id);
+                ids.len() - 1
             })
-            .collect())
+        };
+        let lista_texto: Vec<usize> = por_texto.iter().map(|&id| pos(id)).collect();
+        let lista_vetor: Vec<usize> = por_vetor.iter().map(|x| pos(x.0)).collect();
+        let fundidos = rrf_ponderado(
+            &[lista_texto.clone(), lista_vetor.clone()],
+            &[op.peso_palavras, op.peso_significado],
+            op.k,
+        );
+        let mut st = db
+            .prepare(
+                "SELECT d.nome, d.origem, p.secao, p.posicao, p.pagina, p.texto
+                 FROM pedacos p JOIN documentos d ON d.id = p.documento WHERE p.id = ?1",
+            )
+            .map_err(erro)?;
+        let mut out = Vec::new();
+        for (i, nota) in fundidos.into_iter().take(limite) {
+            let id = ids[i];
+            let Some(l) = st
+                .query_row([id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)? as usize,
+                        r.get::<_, Option<i64>>(4)?.map(|x| x as usize),
+                        r.get::<_, String>(5)?,
+                    ))
+                })
+                .optional()
+                .map_err(erro)?
+            else {
+                continue;
+            };
+            let pv = lista_vetor.iter().position(|x| *x == i);
+            out.push(Achado {
+                documento: l.0,
+                origem: l.1,
+                secao: l.2,
+                posicao: l.3,
+                pagina: l.4,
+                texto: l.5,
+                nota,
+                por_palavras: lista_texto.iter().position(|x| *x == i).map(|p| p + 1),
+                por_significado: pv.map(|p| p + 1),
+                similaridade: pv.map(|p| por_vetor[p].1),
+                nota_reordenador: None,
+            });
+        }
+        Ok(out)
     }
 }

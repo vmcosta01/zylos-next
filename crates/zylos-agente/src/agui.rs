@@ -10,6 +10,7 @@
 //! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` |
 //! | `AguardandoResposta` | `CUSTOM zylos.pergunta` (com `campos` quando é formulário) |
 //! | `Interface` | `CUSTOM zylos.interface` (tabela ou gráfico Vega-Lite para desenhar) |
+//! | `Fontes` | `CUSTOM zylos.fontes` (trechos de documento para citar na resposta) |
 //! | `Decidido`, `Compactou` | `CUSTOM zylos.decidido`, `zylos.compactou` |
 //! | `Gasto` | `STATE_DELTA` (JSON Patch em `/gasto`) |
 //! | `Terminou` | `RUN_FINISHED` ou `RUN_ERROR` |
@@ -166,6 +167,11 @@ impl Tradutor {
                 "type": "CUSTOM",
                 "name": "zylos.interface",
                 "value": {"toolCallId": id_chamada, "componente": componente},
+            })],
+            EventoAgente::Fontes { id_chamada, fontes } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.fontes",
+                "value": {"toolCallId": id_chamada, "fontes": fontes},
             })],
             EventoAgente::Decidido { aprovado } => vec![json!({
                 "type": "CUSTOM",
