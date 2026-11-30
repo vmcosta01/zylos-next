@@ -32,6 +32,7 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
 toml_edit = "0.22"
 # Cofre do sistema (Credential Manager, Keychain, Secret Service) para as chaves (19.B9).
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }

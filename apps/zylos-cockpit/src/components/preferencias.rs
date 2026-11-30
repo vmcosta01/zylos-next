@@ -304,6 +304,24 @@ fn PreferenciasDoDesktop() -> impl IntoView {
                 })>"Abrir os logs"</button>
             </div>
         </Secao>
+        <Secao titulo="Atualizações">
+            <label style="display:flex;gap:8px;align-items:center">
+                <input type="checkbox" data-teste="procurar-atualizacoes"
+                    prop:checked=move || campo("procurar_atualizacoes", None).as_bool().unwrap_or(true)
+                    on:change=move |ev| { mudar("procurar_atualizacoes", None, json!(event_target_checked(&ev))); salvar(); } />
+                "Procurar versões novas sozinho (ao abrir e a cada 6 horas)"
+            </label>
+            <label style="display:flex;gap:8px;align-items:center">
+                "Canal"
+                <select class="input" data-teste="canal-atualizacao" style="max-width:260px"
+                    prop:value=move || campo("canal_atualizacao", None).as_str().unwrap_or("estavel").to_string()
+                    on:change=move |ev| { mudar("canal_atualizacao", None, json!(event_target_value(&ev))); salvar(); }>
+                    <option value="estavel">"Estável"</option>
+                    <option value="beta">"Beta (versões de teste)"</option>
+                </select>
+            </label>
+            <Atualizacoes />
+        </Secao>
         <Secao titulo="Ajuda"><GerarDiagnostico /></Secao>
         {move || msg.get().map(|(ok, t)| view! {
             <p role="status" data-teste="msg-prefs" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</p>
@@ -494,23 +512,6 @@ fn PastasLigadas() -> impl IntoView {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn atalho_e_nome_de_chave() {
-        assert!(atalho_parece_valido(""));
-        assert!(atalho_parece_valido("CmdOrCtrl+Shift+Space"));
-        assert!(atalho_parece_valido("Alt+K"));
-        assert!(!atalho_parece_valido("Ctrl+"));
-        assert!(!atalho_parece_valido("Ctrl+Shift"));
-        assert!(!atalho_parece_valido("+K"));
-        assert!(nome_de_chave_ok("OPENAI_API_KEY"));
-        assert!(!nome_de_chave_ok("openai") && !nome_de_chave_ok("1KEY") && !nome_de_chave_ok(""));
-    }
-}
-
 /// "Ajuda → Gerar diagnóstico" (19.E3): o desktop monta um zip com versões, sistema, o que o
 /// doutor olharia e os logs, tudo mascarado, e abre a pasta. Nada sai do computador sozinho.
 #[component]
@@ -539,5 +540,124 @@ pub fn GerarDiagnostico() -> impl IntoView {
             Ok(c) => view! { <p role="status" data-teste="diagnostico-ok" style="color:var(--ok)">"Pronto: " <code>{c}</code></p> }.into_any(),
             Err(e) => view! { <p role="alert" style="color:var(--err)">{e}</p> }.into_any(),
         })}
+    }
+}
+
+/// Texto do estado do atualizador (o JSON de `estado_atualizacao`).
+pub fn texto_atualizacao(estado: &Value) -> String {
+    let versao = estado["versao"].as_str().unwrap_or("?");
+    match estado["fase"].as_str().unwrap_or("") {
+        "desligado" => format!(
+            "Atualização automática desligada: {}",
+            estado["motivo"].as_str().unwrap_or("")
+        ),
+        "procurando" => "Procurando…".into(),
+        "em_dia" => "Você está na versão mais nova.".into(),
+        "baixando" => match (estado["baixado"].as_u64(), estado["total"].as_u64()) {
+            (Some(b), Some(t)) if t > 0 => format!("Baixando a versão {versao}… {}%", b * 100 / t),
+            _ => format!("Baixando a versão {versao}…"),
+        },
+        "pronta" => format!(
+            "A versão {versao} está pronta. Ela entra quando você fechar o Zylos, ou agora:"
+        ),
+        "erro" => estado["mensagem"].as_str().unwrap_or("erro").to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Versão atual, "Procurar agora" e "Reiniciar agora" (19.E1).
+#[component]
+fn Atualizacoes() -> impl IntoView {
+    let info = RwSignal::new(None::<Value>);
+    let erro = RwSignal::new(None::<String>);
+    let ler = move || {
+        leptos::task::spawn_local(async move {
+            if let Ok(v) = invocar::<Value>("estado_atualizacao", json!({})).await {
+                let _ = info.try_set(Some(v));
+            }
+        });
+    };
+    ler();
+    // A procura e o download andam no desktop; a tela só lê o estado.
+    if let Ok(h) = set_interval_with_handle(ler, std::time::Duration::from_millis(1500)) {
+        on_cleanup(move || h.clear());
+    }
+    let procurar = move |_| {
+        erro.set(None);
+        leptos::task::spawn_local(async move {
+            if let Err(e) = invocar::<Value>("procurar_atualizacao", json!({})).await {
+                let _ = erro.try_set(Some(e));
+            }
+            ler();
+        });
+    };
+    let aplicar = move |_| {
+        leptos::task::spawn_local(async move {
+            if let Err(e) = invocar::<()>("aplicar_atualizacao", json!({})).await {
+                let _ = erro.try_set(Some(e));
+            }
+        });
+    };
+    let fase = move || {
+        info.with(|i| {
+            i.as_ref()
+                .and_then(|i| i["estado"]["fase"].as_str())
+                .unwrap_or("")
+                .to_string()
+        })
+    };
+    view! {
+        <p style="margin:8px 0" data-teste="versao-atual">
+            "Versão instalada: "
+            <code>{move || info.with(|i| i.as_ref().and_then(|i| i["versao_atual"].as_str()).unwrap_or("?").to_string())}</code>
+        </p>
+        <p role="status" data-teste="estado-atualizacao" style="margin:0 0 8px">
+            {move || info.with(|i| i.as_ref().map(|i| texto_atualizacao(&i["estado"])).unwrap_or_default())}
+        </p>
+        {move || info.with(|i| i.as_ref().and_then(|i| i["estado"]["notas"].as_str()).map(|n| n.to_string()))
+            .filter(|n| !n.trim().is_empty())
+            .map(|n| view! { <pre data-teste="notas-versao" style="white-space:pre-wrap;max-height:160px;overflow:auto;background:var(--bg-2);padding:8px;border-radius:8px">{n}</pre> })}
+        <div style="display:flex;gap:8px">
+            <button class="btn btn-sm" data-teste="procurar-agora" on:click=procurar
+                prop:disabled=move || matches!(fase().as_str(), "desligado" | "procurando" | "baixando" | "pronta")>
+                "Procurar agora"
+            </button>
+            {move || (fase() == "pronta").then(|| view! {
+                <button class="btn btn-sm btn-primary" data-teste="reiniciar-agora" on:click=aplicar>"Reiniciar agora"</button>
+            })}
+        </div>
+        {move || erro.get().map(|e| view! { <p role="alert" style="color:var(--err)">{e}</p> })}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn texto_do_atualizador() {
+        let t = |v: Value| texto_atualizacao(&v);
+        assert_eq!(
+            t(json!({"fase": "em_dia"})),
+            "Você está na versão mais nova."
+        );
+        assert_eq!(
+            t(json!({"fase": "baixando", "versao": "1.1.0", "baixado": 50, "total": 200})),
+            "Baixando a versão 1.1.0… 25%"
+        );
+        assert!(t(json!({"fase": "pronta", "versao": "1.1.0"})).contains("1.1.0 está pronta"));
+        assert!(t(json!({"fase": "desligado", "motivo": "pacote .deb"})).ends_with("pacote .deb"));
+    }
+
+    #[test]
+    fn atalho_e_nome_de_chave() {
+        assert!(atalho_parece_valido(""));
+        assert!(atalho_parece_valido("CmdOrCtrl+Shift+Space"));
+        assert!(atalho_parece_valido("Alt+K"));
+        assert!(!atalho_parece_valido("Ctrl+"));
+        assert!(!atalho_parece_valido("Ctrl+Shift"));
+        assert!(!atalho_parece_valido("+K"));
+        assert!(nome_de_chave_ok("OPENAI_API_KEY"));
+        assert!(!nome_de_chave_ok("openai") && !nome_de_chave_ok("1KEY") && !nome_de_chave_ok(""));
     }
 }

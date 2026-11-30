@@ -8,6 +8,8 @@
 //! - vive na bandeja ([`bandeja`]), abre uma instância só e lembra tamanho e posição da janela.
 
 pub mod atalhos;
+pub mod atualizacao;
+pub mod backup_gateway;
 pub mod bandeja;
 pub mod comandos;
 pub mod config;
@@ -327,6 +329,7 @@ pub fn run() {
         .plugin(inicio::plugin())
         // Só o lado Rust usa o diálogo (escolher pasta); o front não tem permissão de dialog.
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let caminhos = Caminhos::padrao();
             caminhos.criar()?;
@@ -343,7 +346,11 @@ pub fn run() {
             let vars = ambiente_do_gateway(&cfg);
             let controle = GatewayControle::iniciar_com_ambiente(
                 origem,
-                Opcoes::default(),
+                // A versão do gateway embutido é a do pacote (a tag do release), não a do crate.
+                Opcoes {
+                    versao_gateway: app.package_info().version.to_string(),
+                    ..Opcoes::default()
+                },
                 http.clone(),
                 vars,
             );
@@ -383,6 +390,9 @@ pub fn run() {
             bandeja::criar(app.handle())?;
             ouvir_avisos(app.handle().clone(), controle);
             ouvir_painel(app.handle().clone(), ouvinte, http, url, token);
+            let atualizador = atualizacao::Atualizador::novo();
+            app.manage(atualizador.clone());
+            atualizacao::iniciar(app.handle().clone(), atualizador);
             Ok(())
         })
         .on_window_event(|janela, ev| {
@@ -443,6 +453,9 @@ pub fn run() {
             comandos::definir_busca,
             comandos::ler_logs,
             comandos::gerar_diagnostico,
+            comandos::estado_atualizacao,
+            comandos::procurar_atualizacao,
+            comandos::aplicar_atualizacao,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao montar o app Tauri")
@@ -451,6 +464,14 @@ pub fn run() {
                 if let Some(st) = app.try_state::<AppState>() {
                     let g = st.gateway.clone();
                     tauri::async_runtime::block_on(async move { g.encerrar().await });
+                }
+                // Versão nova já baixada entra ao sair (19.E1), com o gateway já parado.
+                if let Some(a) = app.try_state::<Arc<atualizacao::Atualizador>>() {
+                    match a.instalar() {
+                        Ok(true) => tracing::info!("versão nova instalada ao sair"),
+                        Ok(false) => {}
+                        Err(e) => tracing::warn!("{e}"),
+                    }
                 }
             }
         });

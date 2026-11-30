@@ -431,3 +431,48 @@ pub async fn gerar_diagnostico(
     }
     Ok(caminho.display().to_string())
 }
+
+/// Versão do app e o que o atualizador está fazendo (19.E1).
+#[tauri::command]
+pub fn estado_atualizacao(app: AppHandle) -> serde_json::Value {
+    use tauri::Manager;
+    let estado = app
+        .try_state::<std::sync::Arc<crate::atualizacao::Atualizador>>()
+        .map(|a| a.estado())
+        .unwrap_or(crate::atualizacao::Estado::Parado);
+    serde_json::json!({
+        "versao_atual": app.package_info().version.to_string(),
+        "estado": estado,
+    })
+}
+
+/// "Procurar agora": procura no canal escolhido e baixa se houver versão nova.
+#[tauri::command]
+pub async fn procurar_atualizacao(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<crate::atualizacao::Estado, String> {
+    use tauri::Manager;
+    let a = app
+        .try_state::<std::sync::Arc<crate::atualizacao::Atualizador>>()
+        .ok_or("atualizador indisponível")?
+        .inner()
+        .clone();
+    Ok(a.procurar(&app, state.config().canal_atualizacao).await)
+}
+
+/// "Reiniciar agora": instala a versão baixada e reabre o app.
+#[tauri::command]
+pub fn aplicar_atualizacao(app: AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let a = app
+        .try_state::<std::sync::Arc<crate::atualizacao::Atualizador>>()
+        .ok_or("atualizador indisponível")?
+        .inner()
+        .clone();
+    if !a.instalar()? {
+        return Err("nenhuma versão nova baixada".into());
+    }
+    // O gateway embutido é encerrado no `RunEvent::Exit` antes de a nova versão abrir.
+    app.restart();
+}

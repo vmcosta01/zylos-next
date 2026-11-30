@@ -60,7 +60,9 @@
         "languages": [
           "PortugueseBR",
           "English"
-        ]
+        ],
+        "installerHooks": "windows/hooks.nsh",
+        "installerIcon": "icons/icon.ico"
       },
       "wix": {
         "upgradeCode": "c388fbd8-ff8a-4e12-8a0b-f599e2f11cdb",
@@ -68,6 +70,10 @@
           "pt-BR",
           "en-US"
         ]
+      },
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
       }
     },
     "linux": {
@@ -95,6 +101,15 @@
         "schemes": [
           "zylos"
         ]
+      }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI2RDJEMTRFMTRGMjQ3OTgKUldTWVIvSVVUdEhTdG5iM2FCMW94ajB2TUFvY25kT25TbkxLdUpZOFJzMVk3ZmxtR1hPMmpOS0oK",
+      "endpoints": [
+        "https://github.com/vmcosta01/zylos-next/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

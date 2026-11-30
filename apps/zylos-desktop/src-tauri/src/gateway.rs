@@ -107,6 +107,8 @@ pub struct Opcoes {
     pub zera_quedas_apos: Duration,
     /// Intervalo da checagem de saúde de um gateway externo.
     pub intervalo_externo: Duration,
+    /// Versão do gateway embutido (a do pacote do app): quando muda, os bancos são copiados antes.
+    pub versao_gateway: String,
 }
 
 impl Default for Opcoes {
@@ -118,6 +120,7 @@ impl Default for Opcoes {
             prazo_encerrar: Duration::from_secs(10),
             zera_quedas_apos: Duration::from_secs(60),
             intervalo_externo: Duration::from_secs(5),
+            versao_gateway: env!("CARGO_PKG_VERSION").to_string(),
         }
     }
 }
@@ -347,6 +350,8 @@ impl GatewayControle {
         let escritor = crate::logs::ArquivoDiario::novo(logs, "gateway");
         let mut falhas_partida = 0u32;
         let mut quedas = 0u32;
+        let versao = self.opcoes.versao_gateway.clone();
+        let mut copia = self.copiar_antes(&dados, &versao);
 
         loop {
             self.atualizar(|s| {
@@ -364,6 +369,10 @@ impl GatewayControle {
                     let filho = *filho;
                     falhas_partida = 0;
                     let pid = filho.id();
+                    if let Err(e) = crate::backup_gateway::confirmar(&dados, &versao) {
+                        self.anotar(format!("[desktop] não deu para anotar a versão: {e}"));
+                    }
+                    copia = None;
                     self.atualizar(|s| {
                         s.fase = Fase::Pronto;
                         s.pid = pid;
@@ -416,6 +425,10 @@ impl GatewayControle {
                     let desistir =
                         falhas_partida >= self.opcoes.maximo_falhas_partida || !binario.exists();
                     if desistir {
+                        let msg = match copia.take() {
+                            Some(c) => self.restaurar_copia(&dados, &c, msg),
+                            None => msg,
+                        };
                         self.atualizar(|s| {
                             s.fase = Fase::Falhou;
                             s.pid = None;
@@ -427,6 +440,7 @@ impl GatewayControle {
                             Some(Comando::Reiniciar) => {
                                 falhas_partida = 0;
                                 quedas = 0;
+                                copia = self.copiar_antes(&dados, &versao);
                             }
                             Some(Comando::Encerrar(tx)) => {
                                 self.atualizar(|s| s.fase = Fase::Encerrado);
@@ -461,6 +475,54 @@ impl GatewayControle {
                     return;
                 }
             }
+        }
+    }
+
+    /// Copia os bancos se a versão do gateway mudou desde a última partida boa (19.E2).
+    fn copiar_antes(&self, dados: &Path, versao: &str) -> Option<crate::backup_gateway::Copia> {
+        match crate::backup_gateway::preparar(dados, versao, agora_unix()) {
+            Ok(Some(c)) => {
+                self.anotar(format!(
+                    "[desktop] gateway mudou de {} para {versao}; bancos copiados em {}",
+                    c.versao_anterior,
+                    c.pasta.display()
+                ));
+                Some(c)
+            }
+            Ok(None) => None,
+            Err(e) => {
+                self.anotar(format!(
+                    "[desktop] não deu para copiar os bancos antes da versão {versao}: {e}"
+                ));
+                None
+            }
+        }
+    }
+
+    /// A versão nova não subiu: devolve os bancos da cópia e diz isso na mensagem.
+    fn restaurar_copia(
+        &self,
+        dados: &Path,
+        c: &crate::backup_gateway::Copia,
+        msg: String,
+    ) -> String {
+        match crate::backup_gateway::restaurar(dados, c) {
+            Ok(()) => {
+                self.anotar(format!(
+                    "[desktop] bancos restaurados de {}",
+                    c.pasta.display()
+                ));
+                format!(
+                    "{msg}. Os dados voltaram para a cópia de antes da atualização (versão {}); \
+                     reinstale essa versão ou tente de novo",
+                    c.versao_anterior
+                )
+            }
+            Err(e) => format!(
+                "{msg}. A cópia dos dados de antes da atualização está em {} (não deu para \
+                 restaurar sozinho: {e})",
+                c.pasta.display()
+            ),
         }
     }
 

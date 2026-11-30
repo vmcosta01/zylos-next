@@ -30,6 +30,9 @@ const COMANDOS: &[&str] = &[
     "definir_busca",
     "ler_logs",
     "gerar_diagnostico",
+    "estado_atualizacao",
+    "procurar_atualizacao",
+    "aplicar_atualizacao",
 ];
 
 fn main() {

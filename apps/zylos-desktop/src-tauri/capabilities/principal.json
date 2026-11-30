@@ -30,6 +30,9 @@
     "allow-desligar-pasta",
     "allow-definir-busca",
     "allow-ler-logs",
-    "allow-gerar-diagnostico"
+    "allow-gerar-diagnostico",
+    "allow-estado-atualizacao",
+    "allow-procurar-atualizacao",
+    "allow-aplicar-atualizacao"
   ]
 }
