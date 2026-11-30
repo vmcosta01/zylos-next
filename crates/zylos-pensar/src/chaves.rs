@@ -42,6 +42,13 @@ impl std::fmt::Display for Segredo {
     }
 }
 
+/// Tira espaços, quebras de linha e o BOM (U+FEFF) das pontas da chave. O PowerShell põe
+/// BOM ao mandar texto por pipe (`... | gh secret set`), e o provedor recusa a chave com 401.
+fn limpar(v: &str) -> String {
+    v.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .to_string()
+}
+
 #[cfg(test)]
 pub(crate) fn tests_segredo(v: &str) -> Segredo {
     Segredo(v.to_string())
@@ -160,11 +167,10 @@ pub fn ler_chave(
             })
         }
     };
-    let valor = do_arquivo.filter(|v| !v.is_empty()).or_else(|| {
-        ambiente(nome)
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-    });
+    let valor = do_arquivo
+        .map(|v| limpar(&v))
+        .filter(|v| !v.is_empty())
+        .or_else(|| ambiente(nome).map(|v| limpar(&v)).filter(|v| !v.is_empty()));
     match valor {
         None => Err(ErroChave::Faltando {
             nome: nome.to_string(),
@@ -248,6 +254,21 @@ mod testes {
                 .expor(),
             "do-ambiente"
         );
+    }
+
+    #[test]
+    fn bom_e_quebra_de_linha_no_ambiente_saem() {
+        // O PowerShell põe BOM ao mandar texto por pipe; a chave chegava como "\u{feff}sk-..."
+        // e o provedor respondia 401.
+        let (_d, p) = arquivo(b"OUTRA=x\n");
+        let ambiente =
+            |n: &str| (n == "OPENAI_API_KEY").then(|| "\u{feff}sk-teste\r\n".to_string());
+        assert_eq!(
+            ler_chave(&p, "OPENAI_API_KEY", &ambiente).unwrap().expor(),
+            "sk-teste"
+        );
+        let so_bom = |n: &str| (n == "OPENAI_API_KEY").then(|| "\u{feff}".to_string());
+        assert!(ler_chave(&p, "OPENAI_API_KEY", &so_bom).is_err());
     }
 
     #[test]

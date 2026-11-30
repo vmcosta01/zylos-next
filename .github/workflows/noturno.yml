@@ -85,6 +85,10 @@ jobs:
             echo 'suporta_ferramentas = false' >> "$HOME/.zylos/bots/noturno/bot.toml"
           fi
           echo "Você responde em português, curto, e usa as ferramentas quando elas existem." > "$HOME/.zylos/bots/noturno/ALMA.md"
+          # Segredo posto pelo PowerShell pode vir com BOM e CR/LF: o provedor recusa com 401.
+          CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
+          CHAVE="${CHAVE//[$'\r\n']/}"
+          echo "::add-mask::$CHAVE"
           echo "${{ matrix.variavel_chave }}=$CHAVE" >> "$GITHUB_ENV"
       - name: Exemplos com o modelo real
         if: steps.pronto.outputs.rodar == 'sim'
