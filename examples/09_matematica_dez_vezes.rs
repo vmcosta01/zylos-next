@@ -98,6 +98,32 @@ async fn main() {
         if let Some(erro) = &e.erro {
             println!("    erro da execução: {erro}");
         }
+        if !ok && std::env::var("ZYLOS_BENCH_DETALHE").is_ok() {
+            // O que o modelo escreveu de fato, para depurar o modo por texto.
+            for m in &e.mensagens {
+                if let Mensagem::Assistente { partes, chamadas } = m {
+                    let t: String = partes
+                        .iter()
+                        .filter_map(|p| match p {
+                            Parte::Texto { texto } => Some(texto.as_str()),
+                            _ => None,
+                        })
+                        .collect();
+                    println!(
+                        "    modelo: {:?} chamadas: {:?}",
+                        t.chars().take(400).collect::<String>(),
+                        chamadas.iter().map(|c| &c.nome).collect::<Vec<_>>()
+                    );
+                }
+            }
+            for p in &e.passos {
+                println!(
+                    "    passo {:?}: {}",
+                    p.tipo,
+                    p.detalhe.to_string().chars().take(300).collect::<String>()
+                );
+            }
+        }
     }
     println!("acertos: {acertos}/10");
     assert!(acertos >= 8, "o benchmark pede 8 de 10; teve {acertos}");
