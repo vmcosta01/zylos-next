@@ -574,3 +574,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - Assistente inicial (19.C1) nos 8 passos do plano, no desktop e no navegador; aba Preferências (19.C2) com `Ctrl+,`. As telas fecham o que faltava em 19.B9, 19.B10 e 19.C3 (✅) e dão tela a 19.A4, 19.B4 e 19.B8.
 - Gateway: `POST /personas/:id/instalar` aceita `modelo_barato` (vira `[modelos] resumo`) e rota nova `GET /sistema/busca`. Desktop: `definir_busca` (URL do SearXNG para o gateway embutido). Modelo falso dos testes ganhou `GET /v1/models`.
 - Auditoria no app real achou dois defeitos e os corrigiu: o desktop dizia "pronto" durante o reinício do gateway e o SSE do cockpit morria a partir do segundo reinício. O contador do F19 dizia 12 concluídas quando eram 11; agora 15.
+
+### 2026-11-30 — PR #64 mergeado (run 286) e noturno no PC do Victor
+
+- F14 mergeado em `9742beb` com o CI run 286 verde (20 de 20). 14.8 segue 🟡 até a conferência visual da aba.
+- Decisões do Victor: os modelos Claude e GPT vêm pela GhostCLI (as contas diretas saem do noturno), e o noturno roda num runner do GitHub no PC dele (rótulo `zylos-noturno`), porque a chave da GhostCLI só aceita IPs autorizados. O workflow nunca roda em PR, usa uma pasta temporária para bots e `.env`, e a matriz tem `claude-sonnet-5-5`, `gpt-6-astra` e os 5 modelos abertos (ids novos do GLM: `z-ai/glm-5.3`, `z-ai/glm-5.3-flash`).
+- No PC do Victor, exemplo 09 nativo pela GhostCLI: `claude-sonnet-5-5` 10/10 (197 s) e `gpt-6-astra` 10/10 (148 s).
+
