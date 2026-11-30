@@ -355,3 +355,79 @@ mod testes_busca {
         assert!(ok("http://host/a b").is_err());
     }
 }
+
+/// Últimas linhas do log do desktop ou do gateway (aba Logs do cockpit, 19.E4), mascaradas.
+#[tauri::command]
+pub fn ler_logs(
+    fonte: String,
+    linhas: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, String> {
+    let prefixo = crate::diagnostico::prefixo_da_fonte(&fonte)
+        .ok_or_else(|| format!("fonte de log desconhecida: {fonte}"))?;
+    let conhecidos =
+        crate::diagnostico::segredos_conhecidos(&state.config(), state.token.as_deref());
+    Ok(crate::diagnostico::ler(
+        &state.caminhos.logs,
+        prefixo,
+        linhas.unwrap_or(500).clamp(1, 5000),
+        &conhecidos,
+    ))
+}
+
+/// "Ajuda → Gerar diagnóstico" (19.E3): monta o zip, abre a pasta e devolve o caminho.
+#[tauri::command]
+pub async fn gerar_diagnostico(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    use crate::diagnostico as d;
+    let cfg = state.config();
+    let token = state.token.clone();
+    // O cofre (Secret Service via zbus) bloqueia e não pode rodar dentro do runtime async:
+    // lê numa thread comum.
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    {
+        let (cfg, token) = (cfg.clone(), token.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(d::segredos_conhecidos(&cfg, token.as_deref()));
+        });
+    }
+    let conhecidos = rx
+        .await
+        .map_err(|_| "não deu para ler o cofre do sistema".to_string())?;
+    let situacao = state.gateway.situacao();
+    let gateway = d::perguntar_ao_gateway(&state.http, &situacao.url, token.as_deref()).await;
+    let conteudo = d::Conteudo {
+        resumo: serde_json::json!({
+            "sistema": d::sistema(),
+            "situacao_do_gateway": situacao,
+            "gateway": gateway,
+        }),
+        desktop: d::ler(
+            &state.caminhos.logs,
+            "desktop",
+            d::LINHAS_NO_DIAGNOSTICO,
+            &conhecidos,
+        ),
+        gateway: d::ler(
+            &state.caminhos.logs,
+            "gateway",
+            d::LINHAS_NO_DIAGNOSTICO,
+            &conhecidos,
+        ),
+        config: d::config_sem_segredos(&cfg),
+    };
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|x| x.as_secs())
+        .unwrap_or(0);
+    let pasta = state.caminhos.dados.join("diagnosticos");
+    let caminho = d::gravar_zip(&pasta, agora, &conteudo, &conhecidos)
+        .map_err(|e| format!("não deu para gravar o diagnóstico: {e}"))?;
+    tracing::info!("diagnóstico gravado em {}", caminho.display());
+    if let Err(e) = app.opener().reveal_item_in_dir(&caminho) {
+        tracing::warn!("não deu para abrir a pasta do diagnóstico: {e}");
+    }
+    Ok(caminho.display().to_string())
+}

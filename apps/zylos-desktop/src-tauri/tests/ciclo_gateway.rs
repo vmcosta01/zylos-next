@@ -106,11 +106,11 @@ async fn sobe_fica_pronto_escreve_log_e_encerra_sem_deixar_processo() {
     let pid = s.pid.expect("pid");
     assert!(g.saudavel().await);
 
-    // stdout do gateway vai para a memória e para logs/gateway.log.
+    // stdout do gateway vai para a memória e para logs/gateway-AAAA-MM-DD.log (19.E4).
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(g.log_final(50).iter().any(|l| l.contains("falso: ouvindo")));
-    let arquivo = std::fs::read_to_string(c.caminhos.logs.join("gateway.log")).unwrap();
-    assert!(arquivo.contains("falso: ouvindo"));
+    let linhas = zylos_desktop_app::logs::ultimas_linhas(&c.caminhos.logs, "gateway", 100);
+    assert!(linhas.iter().any(|l| l.contains("falso: ouvindo")));
     // E ficou na pasta de dados (diretório de trabalho do gateway).
     assert!(c.caminhos.dados.join("data").is_dir());
 

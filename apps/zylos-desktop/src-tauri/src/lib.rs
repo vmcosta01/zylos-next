@@ -12,11 +12,13 @@ pub mod bandeja;
 pub mod comandos;
 pub mod config;
 pub mod deep_link;
+pub mod diagnostico;
 pub mod estado;
 pub mod eventos;
 pub mod gateway;
 pub mod importar;
 pub mod inicio;
+pub mod logs;
 pub mod notificacoes;
 pub mod pastas;
 pub mod segredos;
@@ -277,11 +279,27 @@ fn preparar_links(app: &mut tauri::App) {
 }
 
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        .init();
+    // Terminal e arquivo diário em `<dados>/logs/desktop-AAAA-MM-DD.log` (19.E4).
+    {
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::util::SubscriberInitExt;
+        let arquivo = logs::Escritor(logs::ArquivoDiario::novo(
+            Caminhos::padrao().logs,
+            "desktop",
+        ));
+        tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| "info".into()),
+            )
+            .with(tracing_subscriber::fmt::layer())
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .with_ansi(false)
+                    .with_writer(arquivo),
+            )
+            .init();
+    }
 
     tauri::Builder::default()
         // Primeiro plugin: uma segunda abertura só foca a janela que já existe.
@@ -423,6 +441,8 @@ pub fn run() {
             comandos::ligar_pasta,
             comandos::desligar_pasta,
             comandos::definir_busca,
+            comandos::ler_logs,
+            comandos::gerar_diagnostico,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao montar o app Tauri")

@@ -350,6 +350,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         .into_any(),
         Tab::Logs => view! {
             <div class="tab-panel tab-panel-logs">
+                <crate::components::logs_do_app::LogsDoApp />
                 <LiveEventFeed />
             </div>
         }

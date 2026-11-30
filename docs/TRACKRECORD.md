@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 33 de 198 tarefas auditadas
+**Status geral:** 🟡 EM ANDAMENTO — 35 de 198 tarefas auditadas
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -69,7 +69,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F16 Identidade e isolamento por tenant | 9 | 0 | ⬜ | — |
 | F17 Executar código sem Docker | 9 | 9 | 🔵 | #60, #63 |
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 0 | ⬜ | — |
-| F19 App desktop completo | 42 | 18 | 🔵 | #59, #67, #68 |
+| F19 App desktop completo | 42 | 20 | 🔵 | #59, #67, #68 |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
 | F21 SOAR real | 7 | 0 | ⬜ | — |
 | F22 Memória semântica local (ONNX) | 8 | 0 | ⬜ | — |
@@ -79,7 +79,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| **Total** | **198** | **33** | | |
+| **Total** | **198** | **35** | | |
 
 ---
 
@@ -239,8 +239,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 19.D5 | macOS e Linux | ⬜ | — | — | — |
 | 19.E1 | Atualizador assinado | ⬜ | — | — | — |
 | 19.E2 | Atualização segura do gateway | ⬜ | — | — | — |
-| 19.E3 | Diagnóstico | ⬜ | — | — | — |
-| 19.E4 | Logs | ⬜ | — | — | — |
+| 19.E3 | Diagnóstico | ✅ | #68 | `diagnostico.rs` + comando `gerar_diagnostico`, botão em Preferências → Ajuda: `.zip` em `<dados>/diagnosticos/` com `resumo.json` (versão, SO, arquitetura, situação do gateway e as respostas de `/health`, `/sistema/executores` e `/sistema/busca`, o que o `doutor` confere), `desktop.log` e `gateway.log` (últimas 2.000 linhas) e `desktop.json` sem o token do remoto. Mascaramento (`logs::mascarar`): valores das chaves do cofre, token do processo e do remoto viram `••••`; o detector do F14 (`zylos-egress`) tira chaves, tokens, senhas, e-mails, telefones, CPF e cartões; sequências hex de 40+ caracteres (tokens de partidas antigas) também saem; no JSON só os textos são mascarados (a estrutura continua válida). Abre a pasta com o arquivo; nada é enviado | 3 testes (zip com as 4 partes e sem segredo; JSON mascarado continua JSON; segredos conhecidos, detector, hex longo e cores do terminal). App real: chave guardada no cofre pelas preferências e uma linha com a chave, o token do processo e um e-mail gravada no log do gateway; o zip gerado pelo botão saiu com `segredo •••• e token •••• e email ***@exemplo.com`, `grep` não achou nenhum dos três, `resumo.json` válido com sistema, saúde, executores e busca. Achado e corrigido na auditoria: o cofre (zbus) não pode ser lido dentro do runtime async (o primeiro clique travou em "Gerando…"); agora lê numa thread comum. Rust: ok |
+| 19.E4 | Logs | ✅ | #68 | `logs.rs` (sem plugin: escritor próprio para o `tracing`): `desktop-AAAA-MM-DD.log` e `gateway-AAAA-MM-DD.log` na pasta de logs dos dados do app (`%APPDATA%\\Zylos\\logs` no Windows), parte nova (`.1.log`, `.2.log`) a cada 10 MB, arquivos com 7 dias ou mais apagados na partida e na virada do dia; o desktop grava no terminal e no arquivo, o gateway embutido no seu arquivo diário. Comando `ler_logs` (fonte `desktop` ou `gateway`, até 5.000 linhas, mascaradas) e painel "Logs do app" na aba Logs do cockpit (só no desktop; mais novas primeiro, atualizar, abrir a pasta) | 3 testes (datas, rotação por tamanho e por dia com limpeza do que tem 7 dias, últimas linhas juntando arquivos) e o teste de ciclo do gateway lendo o arquivo do dia. App real: os dois arquivos do dia criados na partida; a aba Logs mostrou as linhas do gateway (print `logs-do-app.png`). Rust: ok |
 | 19.E5 | Metadados do pacote | ✅ | #59 | `productName` Zylos, `identifier` dev.zylos.desktop, `homepage` do repositório real, `upgradeCode` novo (`c388fbd8-...`, nunca trocar), ícones completos com `icon.icns` gerados por `cargo tauri icon`, versão do workspace | `cargo tauri build --bundles deb` → `Zylos_1.0.0_amd64.deb` com `zylos-desktop` e o sidecar `zylos-gateway` em `/usr/bin`. Rust: ok |
 | 19.E6 | Instalador NSIS | ⬜ | — | — | — |
 | 19.E7 | Sidecar e cockpit no pacote | ⬜ | — | — | — |
@@ -559,9 +559,11 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - Gateway: `POST /personas/:id/instalar` aceita `modelo_barato` (vira `[modelos] resumo`) e rota nova `GET /sistema/busca`. Desktop: `definir_busca` (URL do SearXNG para o gateway embutido). Modelo falso dos testes ganhou `GET /v1/models`.
 - Auditoria no app real achou dois defeitos e os corrigiu: o desktop dizia "pronto" durante o reinício do gateway e o SSE do cockpit morria a partir do segundo reinício. O contador do F19 dizia 12 concluídas quando eram 11; agora 15.
 
-### 2026-11-30 — F19 lote 6a: CSP, capabilities por comando e token do processo (#68)
+### 2026-11-30 — F19 lote 6a: CSP, capabilities, token do processo, logs e diagnóstico (#68)
 
 - 19.D1, 19.D2 e 19.D3 ✅. O gateway embutido só atende o próprio app: outro programa da máquina ou uma página no navegador recebe 401 sem o token do processo, mesmo vindo de 127.0.0.1.
 - Achados na auditoria: os botões de CSV da análise eram links comuns e não levavam o token (falhavam também com login JWT); viraram download pelo fetch autenticado. Os eventos ao vivo de fluxo não aceitavam `?access_token=` (o EventSource não manda cabeçalho); corrigido.
+- 19.E4 e 19.E3 ✅: logs diários com rotação e o diagnóstico em zip, mascarado. A auditoria achou o cofre sendo lido dentro do runtime async (o botão travava em "Gerando…") e um falso positivo de telefone que quebrava o JSON do resumo; os dois corrigidos. Na aba Logs, o detector do F14 deixava ilegível o caminho do zip ("diagnóstico" virava `[HEALTH DATA]` e o horário no nome virava telefone); os logs agora ignoram palavras de saúde, IPs e números grudados em nomes de arquivo, e um telefone de verdade continua mascarado.
+- CI do Windows: o teste de capabilities morria com `STATUS_ENTRYPOINT_NOT_FOUND` (executável de teste sem o manifesto do Common Controls); o `build.rs` passou a embutir o manifesto em todo executável no MSVC.
 - No Xvfb sem gerenciador de janelas a pergunta rápida só aparece depois que alguma janela do app tem foco (ela some no `Focused(false)`); comportamento do ambiente, não das capabilities (igual com `core:default`).
 

@@ -16,7 +16,6 @@
 //! em trechos curtos, e o processo filho pertence só à tarefa supervisora.
 
 use std::collections::VecDeque;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -30,8 +29,6 @@ use crate::config::PORTA_INICIAL;
 
 /// Linhas de log do gateway guardadas em memória (a tela de erro mostra o fim).
 const LINHAS_EM_MEMORIA: usize = 2000;
-/// Tamanho máximo de `gateway.log` antes de virar `gateway.log.1`.
-const TAMANHO_MAXIMO_LOG: u64 = 10 * 1024 * 1024;
 
 /// Em que pé está o gateway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -78,7 +75,7 @@ pub enum Origem {
         porta: u16,
         /// Diretório de trabalho e `ZYLOS_DADOS` do gateway.
         dados: PathBuf,
-        /// Onde fica `gateway.log`.
+        /// Pasta dos logs (`gateway-AAAA-MM-DD.log`, 19.E4).
         logs: PathBuf,
     },
     Externo {
@@ -347,7 +344,7 @@ impl GatewayControle {
         else {
             return;
         };
-        let escritor = EscritorLog::novo(logs.join("gateway.log"));
+        let escritor = crate::logs::ArquivoDiario::novo(logs, "gateway");
         let mut falhas_partida = 0u32;
         let mut quedas = 0u32;
 
@@ -488,7 +485,7 @@ impl GatewayControle {
         binario: &Path,
         porta: u16,
         dados: &Path,
-        escritor: &Arc<EscritorLog>,
+        escritor: &Arc<crate::logs::ArquivoDiario>,
     ) -> Result<Child, String> {
         if !binario.exists() {
             return Err(format!(
@@ -553,7 +550,7 @@ impl GatewayControle {
         let log = self.log.clone();
         tauri::async_runtime::spawn(async move {
             while let Some(l) = rx.recv().await {
-                escritor.escrever(&l);
+                escritor.linha(&l);
                 guardar(&log, l);
             }
         });
@@ -727,45 +724,6 @@ pub fn achar_binario() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(nome))
 }
 
-/// Grava o log do gateway em arquivo, com uma rotação (`gateway.log.1`) a cada 10 MB.
-struct EscritorLog {
-    arquivo: PathBuf,
-    aberto: Mutex<Option<std::fs::File>>,
-}
-
-impl EscritorLog {
-    fn novo(arquivo: PathBuf) -> Arc<Self> {
-        Arc::new(Self {
-            arquivo,
-            aberto: Mutex::new(None),
-        })
-    }
-
-    fn escrever(&self, linha: &str) {
-        let mut aberto = self.aberto.lock().unwrap_or_else(|e| e.into_inner());
-        let grande = std::fs::metadata(&self.arquivo)
-            .map(|m| m.len() >= TAMANHO_MAXIMO_LOG)
-            .unwrap_or(false);
-        if grande {
-            *aberto = None;
-            let _ = std::fs::rename(&self.arquivo, self.arquivo.with_extension("log.1"));
-        }
-        if aberto.is_none() {
-            if let Some(pai) = self.arquivo.parent() {
-                let _ = std::fs::create_dir_all(pai);
-            }
-            *aberto = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&self.arquivo)
-                .ok();
-        }
-        if let Some(f) = aberto.as_mut() {
-            let _ = writeln!(f, "{linha}");
-        }
-    }
-}
-
 #[cfg(unix)]
 mod sistema {
     use tokio::process::{Child, Command};
@@ -902,16 +860,5 @@ mod tests {
             logs: ".".into(),
         };
         assert_eq!(e.url(), "http://127.0.0.1:3917");
-    }
-
-    #[test]
-    fn log_em_arquivo_roda_quando_passa_do_limite() {
-        let dir = tempfile::tempdir().unwrap();
-        let arq = dir.path().join("gateway.log");
-        std::fs::write(&arq, vec![b'x'; TAMANHO_MAXIMO_LOG as usize]).unwrap();
-        let e = EscritorLog::novo(arq.clone());
-        e.escrever("linha nova");
-        assert_eq!(std::fs::read_to_string(&arq).unwrap(), "linha nova\n");
-        assert!(arq.with_extension("log.1").exists());
     }
 }

@@ -16,6 +16,9 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-window-state = "2"
 tauri-plugin-opener = "2"
 rand = { workspace = true }
+# Detector de segredos do F14: mascara logs e diagnóstico (19.E3).
+zylos-egress = { path = "../../../crates/zylos-egress" }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

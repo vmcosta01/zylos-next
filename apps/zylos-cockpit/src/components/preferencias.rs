@@ -304,6 +304,7 @@ fn PreferenciasDoDesktop() -> impl IntoView {
                 })>"Abrir os logs"</button>
             </div>
         </Secao>
+        <Secao titulo="Ajuda"><GerarDiagnostico /></Secao>
         {move || msg.get().map(|(ok, t)| view! {
             <p role="status" data-teste="msg-prefs" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</p>
         })}
@@ -507,5 +508,36 @@ mod tests {
         assert!(!atalho_parece_valido("+K"));
         assert!(nome_de_chave_ok("OPENAI_API_KEY"));
         assert!(!nome_de_chave_ok("openai") && !nome_de_chave_ok("1KEY") && !nome_de_chave_ok(""));
+    }
+}
+
+/// "Ajuda → Gerar diagnóstico" (19.E3): o desktop monta um zip com versões, sistema, o que o
+/// doutor olharia e os logs, tudo mascarado, e abre a pasta. Nada sai do computador sozinho.
+#[component]
+pub fn GerarDiagnostico() -> impl IntoView {
+    let estado = RwSignal::new(None::<Result<String, String>>);
+    let gerando = RwSignal::new(false);
+    let gerar = move |_| {
+        gerando.set(true);
+        leptos::task::spawn_local(async move {
+            let r = invocar::<String>("gerar_diagnostico", json!({})).await;
+            estado.set(Some(r));
+            gerando.set(false);
+        });
+    };
+    view! {
+        <p style="margin:0 0 8px">
+            "Cria um arquivo .zip com as versões, o sistema, a saúde do gateway e os últimos logs. "
+            "Chaves, tokens e dados pessoais saem antes. O arquivo fica no seu computador."
+        </p>
+        <div style="display:flex;gap:8px">
+            <button class="btn btn-sm" data-teste="gerar-diagnostico" on:click=gerar prop:disabled=move || gerando.get()>
+                {move || if gerando.get() { "Gerando…" } else { "Gerar diagnóstico" }}
+            </button>
+        </div>
+        {move || estado.get().map(|r| match r {
+            Ok(c) => view! { <p role="status" data-teste="diagnostico-ok" style="color:var(--ok)">"Pronto: " <code>{c}</code></p> }.into_any(),
+            Err(e) => view! { <p role="alert" style="color:var(--err)">{e}</p> }.into_any(),
+        })}
     }
 }
