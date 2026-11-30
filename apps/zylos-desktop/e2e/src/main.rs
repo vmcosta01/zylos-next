@@ -497,6 +497,11 @@ async fn atualizacao(
                 );
                 processos::matar(novo);
                 processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(30)).await?;
+                // Com o processo velho ainda de pé, a instância única passaria a vez para ele.
+                let ate = Instant::now() + Duration::from_secs(30);
+                while pid_do_app(app).is_some() && Instant::now() < ate {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
                 std::process::Command::new(app)
                     .envs(ambiente.iter().map(|(k, v)| (k, v)))
                     .stdin(std::process::Stdio::null())
