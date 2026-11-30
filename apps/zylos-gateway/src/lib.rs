@@ -34,6 +34,7 @@ pub mod hermes_employee_api;
 pub mod hermes_security_api;
 pub mod hermes_skill_evolution_api;
 pub mod integrations_api;
+pub mod livro;
 pub mod local_guard;
 pub mod mcp_servidor_api;
 pub mod memory_api;
@@ -49,6 +50,7 @@ pub mod reactions_api;
 pub mod relay_api;
 pub mod remote_input;
 pub mod security_headers;
+pub mod segredos_operador;
 pub mod sentinel_api;
 pub mod sentinel_runtime;
 pub mod skills_api;
@@ -271,7 +273,9 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         precos::Precos::do_ambiente(),
         registro,
     );
-    let estado_execucoes = estado_execucoes.com_caixa(ponte_aprovacoes);
+    let estado_execucoes = estado_execucoes
+        .com_caixa(ponte_aprovacoes)
+        .com_livro(handles.evidence.clone());
     // F4: execuções duráveis (sobrevivem a reiniciar o gateway).
     let estado_execucoes = match execucoes_api::banco_do_ambiente() {
         Some(b) => estado_execucoes.com_banco(b),

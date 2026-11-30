@@ -205,6 +205,16 @@ pub fn de_fabrica() -> Vec<Provedor> {
             "https://openrouter.ai/api/v1",
             Some("OPENROUTER_API_KEY"),
         ),
+        // GhostCLI: compatível com OpenAI (e com Anthropic em /v1/messages). Conferido em
+        // 2026-11-30: Hy4, DeepSeek V4.1 Flash, GLM-5.3 (e Flash) e MiMo-V2.6-Pro chamam
+        // ferramentas de forma nativa.
+        Provedor::novo(
+            "ghostcli",
+            Openai,
+            "https://ghostcli.cloud/v1",
+            Some("GHOSTCLI_API_KEY"),
+        )
+        .nativo(),
     ]
 }
 
@@ -491,7 +501,14 @@ mod testes {
             c.achar("lmstudio").unwrap().endereco,
             "http://localhost:1234/v1"
         );
-        for nuvem in ["groq", "together", "mistral", "gemini", "openrouter"] {
+        for nuvem in [
+            "groq",
+            "together",
+            "mistral",
+            "gemini",
+            "openrouter",
+            "ghostcli",
+        ] {
             let p = c.achar(nuvem).unwrap();
             assert!(p.endereco.starts_with("https://"), "{nuvem}");
             assert!(p.nome_chave.is_some(), "{nuvem} pede chave");

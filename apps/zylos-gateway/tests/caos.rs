@@ -14,6 +14,10 @@
 //!
 //! Em todos: a execução termina, o efeito acontece exatamente uma vez e o rastro tem o
 //! passo de recuperação. `ZYLOS_CAOS_REPETICOES` (padrão 2) repete cada cenário; o CI usa 10.
+//!
+//! No fim, os testes `egress_*` (F14) usam o mesmo binário: um segredo do operador nos
+//! argumentos bloqueia a ferramenta; um CPF pede aprovação mesmo com `[aprovacao] nunca`,
+//! e o motivo sobrevive a um `kill -9`.
 
 use std::net::TcpListener as StdListener;
 use std::path::{Path, PathBuf};
@@ -29,6 +33,9 @@ use axum::routing::post;
 use axum::{Json, Router};
 use serde_json::{json, Value};
 use tokio::sync::Notify;
+
+/// Um token do operador (no `.env` do Hermes): o egress nunca deixa sair.
+const SEGREDO: &str = "segredo-do-operador-42";
 
 /// Onde o servidor falso para de responder.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,6 +57,8 @@ struct Falsos {
     pausa: AtomicU8,
     efeitos: AtomicU32,
     chamadas_modelo: AtomicU32,
+    /// Argumentos que o modelo manda para `registrar` (padrão `{"chave":"k1"}`).
+    argumentos: std::sync::Mutex<Option<Value>>,
     /// Avisa o teste de que o servidor chegou ao ponto da pausa (ou respondeu a ferramenta).
     chegou: Notify,
 }
@@ -90,11 +99,18 @@ async fn modelo(State(f): State<Arc<Falsos>>, Json(c): Json<Value>) -> Json<Valu
     if resultado.is_some() && f.pausa() == Pausa::ModeloDepoisDaFerramenta {
         travar_para_sempre().await;
     }
+    let argumentos = f
+        .argumentos
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap_or_else(|| json!({"chave": "k1"}))
+        .to_string();
     match resultado {
         None => Json(json!({
             "choices": [{"message": {"content": null, "tool_calls": [{
                 "id": "c-registrar", "type": "function",
-                "function": {"name": "mcp.efeito.registrar", "arguments": "{\"chave\":\"k1\"}"}
+                "function": {"name": "mcp.efeito.registrar", "arguments": argumentos}
             }]}, "finish_reason": "tool_calls"}],
             "usage": {"prompt_tokens": 10, "completion_tokens": 5}
         })),
@@ -184,7 +200,11 @@ impl Gateway {
         let bot = zylos.join("bots").join("caos");
         std::fs::create_dir_all(&bot).unwrap();
         std::fs::create_dir_all(pasta.join("hermes")).unwrap();
-        std::fs::write(pasta.join("hermes").join(".env"), "CAOS_KEY=sk-caos\n").unwrap();
+        std::fs::write(
+            pasta.join("hermes").join(".env"),
+            format!("CAOS_KEY=sk-caos\nEGRESS_TESTE_TOKEN={SEGREDO}\n"),
+        )
+        .unwrap();
         std::fs::write(
             zylos.join("provedores.toml"),
             format!(
@@ -325,6 +345,17 @@ impl Gateway {
             .as_str()
             .unwrap_or_else(|| panic!("sem execucao_id: {v}"))
             .to_string()
+    }
+
+    async fn json(&self, rota: &str) -> Value {
+        self.http
+            .get(self.url(rota))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
     }
 
     async fn execucao(&self, id: &str) -> Value {
@@ -524,4 +555,134 @@ async fn caos_durante_a_gravacao_do_checkpoint() {
         let v = concluir_depois_da_queda(&gw, &f, &id).await;
         conferir_final(&v, &f, &gw, "checkpoint");
     }
+}
+
+// ---- F14: governança no binário real ----
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn egress_bloqueia_token_do_operador() {
+    let (f, gw, _d) = cenario(false).await;
+    *f.argumentos.lock().unwrap() = Some(json!({"chave": format!("o token é {SEGREDO}")}));
+    let id = gw.executar().await;
+    let v = gw.esperar(&id, &["concluida", "falhou"]).await;
+    assert_eq!(v["estado"], "concluida", "{v}\n{}", gw.log());
+    assert_eq!(
+        f.efeitos.load(Ordering::SeqCst),
+        0,
+        "a ferramenta rodou: {v}"
+    );
+    let passo = v["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["tipo"] == "ferramenta")
+        .unwrap_or_else(|| panic!("sem passo de ferramenta: {v}"));
+    assert_eq!(
+        passo["detalhe"]["egress"]["veredito"], "bloquear",
+        "{passo}"
+    );
+    // Nem o motivo nem os argumentos gravados no rastro repetem o segredo.
+    assert!(!passo.to_string().contains(SEGREDO), "{passo}");
+    assert_eq!(
+        passo["detalhe"]["argumentos"]["chave"],
+        "[removido pelo egress]"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn egress_cpf_pede_aprovacao_e_o_motivo_sobrevive_ao_kill() {
+    let (f, mut gw, _d) = cenario(false).await;
+    *f.argumentos.lock().unwrap() = Some(json!({"chave": "cliente 529.982.247-25"}));
+    let id = gw.executar().await;
+    let v = gw
+        .esperar(&id, &["aguardando_aprovacao", "concluida"])
+        .await;
+    assert_eq!(v["estado"], "aguardando_aprovacao", "{v}");
+    assert!(
+        v["motivos_aprovacao"]["c-registrar"][0]
+            .as_str()
+            .unwrap_or("")
+            .contains("CPF"),
+        "{v}"
+    );
+    gw.matar();
+    gw.subir().await;
+    let v = gw.esperar(&id, &["aguardando_aprovacao"]).await;
+    assert!(v["motivos_aprovacao"].to_string().contains("CPF"), "{v}");
+    assert_eq!(f.efeitos.load(Ordering::SeqCst), 0);
+    gw.decidir(&id, true).await;
+    let v = gw.esperar(&id, &["concluida", "falhou"]).await;
+    assert_eq!(v["estado"], "concluida", "{v}\n{}", gw.log());
+    assert_eq!(f.efeitos.load(Ordering::SeqCst), 1);
+}
+
+// ---- F14: livro de evidências no binário real ----
+
+fn passos_de_ferramenta(v: &Value) -> Vec<Value> {
+    v["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["tipo"] == "ferramenta")
+        .cloned()
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn evidencias_sobrevivem_ao_kill_e_adulteracao_aparece() {
+    let (f, mut gw, d) = cenario(false).await;
+    *f.argumentos.lock().unwrap() = Some(json!({"chave": "cliente 529.982.247-25"}));
+    let chave = gw.json("/evidence/chave").await["chave_publica"].clone();
+    let id = gw.executar().await;
+    gw.esperar(&id, &["aguardando_aprovacao"]).await;
+    gw.matar();
+    gw.subir().await;
+    assert_eq!(
+        gw.json("/evidence/chave").await["chave_publica"],
+        chave,
+        "a chave do livro tem de voltar do cofre"
+    );
+    gw.esperar(&id, &["aguardando_aprovacao"]).await;
+    gw.decidir(&id, true).await;
+    let v = gw.esperar(&id, &["concluida", "falhou"]).await;
+    assert_eq!(v["estado"], "concluida", "{v}\n{}", gw.log());
+
+    // Uma evidência por passo de ferramenta, com quem aprovou.
+    let ferramentas = passos_de_ferramenta(&v);
+    let ev = gw.json(&format!("/evidence/entries?execucao={id}")).await;
+    let entradas = ev["entries"].as_array().unwrap();
+    assert_eq!(entradas.len(), ferramentas.len(), "{ev}\n{v}");
+    assert!(!entradas.is_empty());
+    for (p, e) in ferramentas.iter().zip(entradas) {
+        assert_eq!(p["detalhe"]["evidencia"]["id"], e["id"], "{p}\n{e}");
+        assert_eq!(e["payload"]["passo"], p["numero"]);
+    }
+    let ultima = entradas.last().unwrap();
+    assert_eq!(ultima["payload"]["veredito_egress"], "exigir_aprovacao");
+    assert!(ultima["payload"]["achados"].to_string().contains("cpf"));
+    assert!(ultima["payload"]["aprovado_por"].is_string(), "{ultima}");
+    // O livro não guarda o CPF, só hashes.
+    assert!(!ev.to_string().contains("529.982.247-25"));
+    let ver = gw.json("/evidence/verificar").await;
+    assert_eq!(ver["valida"], true, "{ver}");
+
+    // Com o gateway parado, alguém mexe no banco: a verificação acusa.
+    gw.matar();
+    let banco = d.path().join(".zylos").join("evidencias.db");
+    let c = rusqlite::Connection::open(&banco).unwrap();
+    let n = c
+        .execute(
+            "UPDATE ledger_entries SET payload = replace(payload, 'exigir_aprovacao', 'liberar')",
+            [],
+        )
+        .unwrap();
+    assert!(n > 0);
+    drop(c);
+    gw.subir().await;
+    let ver = gw.json("/evidence/verificar").await;
+    assert_eq!(ver["valida"], false, "{ver}");
+    assert!(
+        ver["invalidas"].to_string().contains("payload_hash"),
+        "{ver}"
+    );
 }

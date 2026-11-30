@@ -173,6 +173,7 @@ async fn subir_site() -> String {
 
 struct Gateway {
     url: String,
+    livro: Arc<zylos_gateway::livro::LivroGateway>,
     http: Client,
     _pasta: tempfile::TempDir,
 }
@@ -249,9 +250,13 @@ impl Gateway {
             .com_documentos(p.join("documentos"))
             .com_avaliacoes(p.join("avaliacoes"))
             .com_fluxos(p.join("fluxos"));
+        // F14: o livro de evidências fica ligado como no gateway de verdade.
+        let livro = Arc::new(zylos_gateway::livro::LivroGateway::em_memoria().await);
+        let st = st.com_livro(livro.clone());
         let url = servir(Router::new().nest("/api/v1", create_execucoes_router(st))).await;
         Gateway {
             url,
+            livro,
             http: Client::builder()
                 .timeout(Duration::from_secs(60))
                 .build()
@@ -305,6 +310,55 @@ impl Gateway {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         panic!("a execução {id} não chegou a {estados:?}: {v}");
+    }
+
+    /// F14: toda chamada de ferramenta de toda execução tem a sua entrada no livro, e a
+    /// cadeia inteira confere.
+    async fn auditar_livro(&self) {
+        let lista = self.get("/execucoes?limite=100").await;
+        assert!(
+            lista["execucoes"].as_array().is_some_and(|l| !l.is_empty()),
+            "a jornada não deixou execução: {lista}"
+        );
+        for r in lista["execucoes"].as_array().into_iter().flatten() {
+            let id = r["id"].as_str().unwrap();
+            let mut e = self.get(&format!("/execucoes/{id}")).await;
+            for _ in 0..200 {
+                if e["estado"] != "rodando" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+                e = self.get(&format!("/execucoes/{id}")).await;
+            }
+            let passos: Vec<&Value> = e["passos"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|p| p["tipo"] == "ferramenta")
+                .collect();
+            let entradas = self.livro.ledger.list_by_tag(id, 0, 1000).await.unwrap();
+            assert_eq!(
+                entradas.len(),
+                passos.len(),
+                "execução {id} ({}): {} passos de ferramenta e {} evidências",
+                e["bot"],
+                passos.len(),
+                entradas.len()
+            );
+            for p in &passos {
+                assert!(
+                    p["detalhe"]["evidencia"]["id"].is_string(),
+                    "passo sem evidência: {p}"
+                );
+            }
+        }
+        let todas = self.livro.ledger.list_entries(0, u64::MAX).await.unwrap();
+        eprintln!("livro: {} evidências", todas.len());
+        assert!(
+            zylos_evidence_ledger::verificar_cadeia(&todas, &self.livro.chave_publica())
+                .iter()
+                .all(|v| v.valid)
+        );
     }
 
     /// Lê o SSE do AG-UI até o fim da execução, guardando os eventos em `saida`.
@@ -364,6 +418,7 @@ async fn pergunta_usa_ferramenta_e_deixa_rastro_e_custo() {
     assert_eq!(custos["por_bot"][0]["bot"], "calc");
     assert!(custos["total_usd"].as_f64().unwrap() > 0.0, "{custos}");
     assert!(!v.to_string().contains("sk-falsa-e2e"), "a chave vazou");
+    gw.auditar_livro().await;
 }
 
 /// 2. Aprovação humana acompanhada ao vivo pelo SSE do AG-UI.
@@ -406,6 +461,7 @@ async fn aprovacao_ao_vivo_pelo_stream() {
         .filter_map(|e| e["delta"].as_str())
         .collect();
     assert!(texto.contains("Dá 403."), "{texto}");
+    gw.auditar_livro().await;
 }
 
 /// 3. Recusar: a ferramenta não roda e o modelo segue com a recusa.
@@ -424,6 +480,7 @@ async fn recusa_nao_executa_e_o_modelo_segue() {
     let v = gw.esperar(&id, &["concluida", "falhou"]).await;
     assert_eq!(v["resposta"], "Tudo bem, não fiz a conta.", "{v}");
     assert_eq!(v["gasto"]["chamadas_ferramenta"], 0, "{v}");
+    gw.auditar_livro().await;
 }
 
 /// 4. Cancelar uma execução presa no provedor.
@@ -438,6 +495,7 @@ async fn cancela_execucao_lenta() {
     assert!(s.is_success(), "{v}");
     let v = gw.esperar(&id, &["cancelada", "falhou", "concluida"]).await;
     assert_eq!(v["estado"], "cancelada", "{v}");
+    gw.auditar_livro().await;
 }
 
 /// 5. O provedor cai e o modelo reserva termina o trabalho.
@@ -450,6 +508,7 @@ async fn provedor_fora_do_ar_usa_a_reserva() {
     let v = gw.esperar(&id, &["concluida", "falhou"]).await;
     assert_eq!(v["estado"], "concluida", "{v}");
     assert_eq!(v["resposta"], "Dá 403.");
+    gw.auditar_livro().await;
 }
 
 /// 6. Rastrear um site, indexar e o bot responder com a documentação.
@@ -501,6 +560,7 @@ async fn rastreia_indexa_e_responde_com_a_documentacao() {
         r.contains("Encerrar plano"),
         "a resposta não usou a página certa: {r}"
     );
+    gw.auditar_livro().await;
 }
 
 /// 7. O gráfico criado pelo agente chega ao cliente como componente.
@@ -521,6 +581,7 @@ async fn grafico_chega_como_componente_no_stream() {
         gw.get(&format!("/execucoes/{id}")).await["resposta"],
         "O gráfico está acima."
     );
+    gw.auditar_livro().await;
 }
 
 /// 8. Um bot chefe delega para outro bot, e a conta vem do subagente.
@@ -537,6 +598,7 @@ async fn chefe_delega_para_subagente() {
         !lista["execucoes"].as_array().unwrap().is_empty(),
         "o subagente devia aparecer como execução: {lista}"
     );
+    gw.auditar_livro().await;
 }
 
 /// 9. Avaliação A/B: dataset, experimento e nota.
@@ -573,6 +635,7 @@ async fn avaliacao_ab_da_nota_aos_bots() {
     for lado in v["resumo"].as_array().unwrap() {
         assert_eq!(lado["nota_media"].as_f64(), Some(1.0), "{lado}");
     }
+    gw.auditar_livro().await;
 }
 
 /// 10. Um fluxo visual com um bloco de agente.
@@ -598,6 +661,7 @@ async fn fluxo_visual_com_agente() {
         .await;
     assert!(s.is_success(), "{r}");
     assert_eq!(r["saidas"]["fim"], "Dá 403.", "{r}");
+    gw.auditar_livro().await;
 }
 
 /// 11. Um canal externo conversa pelo webhook, com aprovação por mensagem.
@@ -629,4 +693,5 @@ async fn canal_por_webhook_com_aprovacao() {
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    gw.auditar_livro().await;
 }

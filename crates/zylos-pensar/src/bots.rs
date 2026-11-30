@@ -34,6 +34,8 @@ struct BotToml {
     /// pode servir um modelo com e outro sem chamada de ferramentas).
     #[serde(default)]
     suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
+    #[serde(default)]
+    egress: SecaoEgress,
 }
 
 /// `[modelos]` do `bot.toml`: outros modelos além do principal.
@@ -111,6 +113,76 @@ pub struct SecaoAprovacao {
     pub nunca: Vec<String>,
 }
 
+/// `[egress]` do `bot.toml`: o que fazer quando os argumentos de uma ferramenta que manda
+/// dados para fora contêm algo sensível.
+///
+/// Tipos: `segredo` (valor conhecido do operador), `chave_api`, `cpf`, `cnpj`, `cartao`,
+/// `email`, `telefone`, `iban`. `bloquear` não tem aprovação possível; `aprovar` pede
+/// aprovação humana mesmo que a ferramenta esteja em `[aprovacao] nunca`. Um tipo fora das
+/// duas listas passa. `permitir_dominios`: chamadas cujas URLs são todas desses domínios
+/// (ou subdomínios) não pedem aprovação por dado pessoal; segredos continuam bloqueados.
+///
+/// ```toml
+/// [egress]
+/// bloquear = ["segredo", "chave_api"]
+/// aprovar = ["cpf", "cnpj", "cartao", "iban"]
+/// permitir_dominios = ["minhaempresa.com.br"]
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoEgress {
+    #[serde(default = "egress_bloquear")]
+    pub bloquear: Vec<String>,
+    #[serde(default = "egress_aprovar")]
+    pub aprovar: Vec<String>,
+    #[serde(default)]
+    pub permitir_dominios: Vec<String>,
+}
+
+/// Os tipos que o `[egress]` aceita (os mesmos de `zylos_egress::varredura::Tipo`).
+pub const TIPOS_EGRESS: [&str; 8] = [
+    "segredo",
+    "chave_api",
+    "cpf",
+    "cnpj",
+    "cartao",
+    "email",
+    "telefone",
+    "iban",
+];
+
+impl SecaoEgress {
+    fn validar(&self) -> Result<(), String> {
+        for t in self.bloquear.iter().chain(&self.aprovar) {
+            if !TIPOS_EGRESS.contains(&t.trim()) {
+                return Err(format!(
+                    "[egress]: tipo desconhecido {t:?} (use {})",
+                    TIPOS_EGRESS.join(", ")
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn egress_bloquear() -> Vec<String> {
+    vec!["segredo".into(), "chave_api".into()]
+}
+
+fn egress_aprovar() -> Vec<String> {
+    ["cpf", "cnpj", "cartao", "iban"].map(String::from).to_vec()
+}
+
+impl Default for SecaoEgress {
+    fn default() -> Self {
+        SecaoEgress {
+            bloquear: egress_bloquear(),
+            aprovar: egress_aprovar(),
+            permitir_dominios: Vec::new(),
+        }
+    }
+}
+
 /// O que o laço de agente precisa saber do bot.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ConfigAgente {
@@ -121,6 +193,7 @@ pub struct ConfigAgente {
     pub modelos: SecaoModelos,
     /// `suporta_ferramentas` do `bot.toml`; `None` = vale o da ficha do provedor.
     pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
+    pub egress: SecaoEgress,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -218,6 +291,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
     let txt = ler_arquivo(&pasta.join("bot.toml"), LIMITE_BOT_TOML, "bot.toml")?;
     let cfg: BotToml = toml::from_str(&txt)
         .map_err(|e| ErroBot::MalFeito(format!("bot.toml inválido: {}", e.message())))?;
+    cfg.egress.validar().map_err(ErroBot::MalFeito)?;
     let alma = ler_arquivo(&pasta.join("ALMA.md"), LIMITE_ALMA, "ALMA.md")?;
     let modelo = cfg
         .modelo
@@ -236,6 +310,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             espaco: cfg.espaco,
             modelos: cfg.modelos,
             suporta_ferramentas: cfg.suporta_ferramentas,
+            egress: cfg.egress,
         },
     })
 }
@@ -512,6 +587,23 @@ mod testes_agente {
         assert_eq!(
             b.agente.aprovacao.sempre,
             vec!["codigo.executar".to_string()]
+        );
+        assert_eq!(b.agente.egress, SecaoEgress::default());
+        std::fs::write(
+            p.join("bot.toml"),
+            "provedor = \"x\"\n[egress]\nbloquear = [\"segredo\", \"cpf\"]\naprovar = []\npermitir_dominios = [\"a.com\"]\n",
+        )
+        .unwrap();
+        let b = carregar(d.path(), "ag").unwrap();
+        assert_eq!(b.agente.egress.bloquear, ["segredo", "cpf"]);
+        assert!(b.agente.egress.aprovar.is_empty());
+        std::fs::write(
+            p.join("bot.toml"),
+            "provedor = \"x\"\n[egress]\nbloquear = [\"senha\"]\n",
+        )
+        .unwrap();
+        assert!(
+            matches!(carregar(d.path(), "ag"), Err(ErroBot::MalFeito(m)) if m.contains("senha"))
         );
         std::fs::write(
             p.join("bot.toml"),

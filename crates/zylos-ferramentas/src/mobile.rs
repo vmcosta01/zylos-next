@@ -1461,7 +1461,9 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
                     "enter": {"type": "boolean", "description": "aperta enter no fim"}
                 }), &["valor"]),
                 Efeito::EscritaLocal,
-            ),
+            )
+            // O texto vai para um app do aparelho, que pode mandá-lo adiante.
+            .com_envio_para_fora(true),
             d: d.clone(),
         }),
         Arc::new(Deslizar {
@@ -1510,6 +1512,7 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
                 }, "additionalProperties": false}),
                 Efeito::EscritaLocal,
             )
+            .com_envio_para_fora(true)
             .com_tempo_limite(Duration::from_secs(600)),
             d,
         }),

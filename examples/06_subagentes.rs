@@ -91,7 +91,7 @@ async fn main() {
         )
         .await;
     println!("resposta: {}", e.resposta.clone().unwrap_or_default());
-    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "erro: {:?}", e.erro);
     if !modelo_real() {
         assert!(e.resposta.unwrap().contains("8760"));
     }

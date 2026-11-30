@@ -299,6 +299,7 @@ impl CerebroProvedor {
     ) -> Result<RespostaConversa, ErroProvedor> {
         let sis = ferramentas_texto::sistema(sistema, ferramentas);
         let mut msgs = ferramentas_texto::mensagens(mensagens);
+        ferramentas_texto::lembrar_formato(mensagens, &mut msgs, ferramentas);
         let ja = ferramentas_texto::chamadas_no_historico(mensagens);
         let primeira = self
             .chamar(&sis, &msgs, &[], EscolhaFerramenta::Auto, self.max_tokens)

@@ -46,7 +46,12 @@ async fn main() {
                 CancellationToken::new(),
             )
             .await;
-        assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+        assert_eq!(
+            e.estado,
+            EstadoExecucao::AguardandoAprovacao,
+            "erro: {:?}",
+            e.erro
+        );
         banco.salvar(&e).unwrap();
         println!(
             "gravada {} em {:?}; o processo termina aqui",
@@ -81,7 +86,7 @@ async fn main() {
         .unwrap();
     banco.salvar(&e).unwrap();
     println!("resposta: {}", e.resposta.clone().unwrap_or_default());
-    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "erro: {:?}", e.erro);
     if !modelo_real() {
         assert!(e.resposta.unwrap().contains("1024"));
     }
