@@ -33,7 +33,12 @@ async fn main() {
         "resposta: {}",
         execucao.resposta.clone().unwrap_or_default()
     );
-    assert_eq!(execucao.estado, EstadoExecucao::Concluida);
+    assert_eq!(
+        execucao.estado,
+        EstadoExecucao::Concluida,
+        "erro: {:?}",
+        execucao.erro
+    );
     if !modelo_real() {
         assert!(execucao.resposta.unwrap().contains("Brasília"));
     }

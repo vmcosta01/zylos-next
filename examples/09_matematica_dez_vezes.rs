@@ -95,6 +95,9 @@ async fn main() {
             if ok { "ok" } else { "ERRO" },
             resposta.chars().take(80).collect::<String>()
         );
+        if let Some(erro) = &e.erro {
+            println!("    erro da execução: {erro}");
+        }
     }
     println!("acertos: {acertos}/10");
     assert!(acertos >= 8, "o benchmark pede 8 de 10; teve {acertos}");
