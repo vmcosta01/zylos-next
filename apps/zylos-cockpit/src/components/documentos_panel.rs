@@ -30,6 +30,31 @@ fn base(col: &str) -> String {
     )
 }
 
+/// A coleção a abrir: a atual se ela existe, senão a primeira da lista, senão a padrão
+/// (onde o primeiro documento colado vai cair).
+pub fn escolher_colecao(lista: &[Value], atual: &str) -> String {
+    if lista.iter().any(|c| txt(&c["nome"]) == atual) {
+        return atual.to_string();
+    }
+    lista
+        .first()
+        .map(|c| txt(&c["nome"]))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| atual.to_string())
+}
+
+/// Onde o trecho está, para a citação: `manual.pdf › Garantia · p. 3`.
+pub fn citacao(a: &Value) -> String {
+    let mut s = txt(&a["documento"]);
+    if !txt(&a["secao"]).is_empty() {
+        s.push_str(&format!(" › {}", txt(&a["secao"])));
+    }
+    if let Some(p) = a["pagina"].as_u64() {
+        s.push_str(&format!(" · p. {p}"));
+    }
+    s
+}
+
 #[component]
 pub fn PainelDocumentos() -> impl IntoView {
     let colecoes = RwSignal::new(Vec::<Value>::new());
@@ -48,14 +73,27 @@ pub fn PainelDocumentos() -> impl IntoView {
 
     let carregar = move || {
         wasm_bindgen_futures::spawn_local(async move {
-            match crate::gateway_http::get_json::<Value>("/api/v1/documentos/colecoes").await {
-                Ok(v) => {
-                    colecoes.set(v["colecoes"].as_array().cloned().unwrap_or_default());
-                    modelo.set(txt(&v["modelo"]));
-                }
-                Err(e) => falha.set(Some(msg(e))),
+            let lista =
+                match crate::gateway_http::get_json::<Value>("/api/v1/documentos/colecoes").await {
+                    Ok(v) => {
+                        let l = v["colecoes"].as_array().cloned().unwrap_or_default();
+                        colecoes.set(l.clone());
+                        modelo.set(txt(&v["modelo"]));
+                        l
+                    }
+                    Err(e) => {
+                        falha.set(Some(msg(e)));
+                        return;
+                    }
+                };
+            // Só pede os documentos de uma coleção que existe (antes pedia
+            // `/colecoes/documentos` num índice vazio e levava 404).
+            let c = escolher_colecao(&lista, &aberta.get_untracked());
+            aberta.set(c.clone());
+            if !lista.iter().any(|x| txt(&x["nome"]) == c) {
+                documentos.set(Vec::new());
+                return;
             }
-            let c = aberta.get_untracked();
             match crate::gateway_http::get_json::<Value>(&base(&c)).await {
                 Ok(v) => documentos.set(v["documentos"].as_array().cloned().unwrap_or_default()),
                 Err(_) => documentos.set(Vec::new()),
@@ -177,7 +215,7 @@ pub fn PainelDocumentos() -> impl IntoView {
                 </div>
                 <ol class="doc-achados">
                     {move || achados.get().into_iter().map(|a| {
-                        let onde = if txt(&a["secao"]).is_empty() { txt(&a["documento"]) } else { format!("{} › {}", txt(&a["documento"]), txt(&a["secao"])) };
+                        let onde = citacao(&a);
                         view! {
                             <li>
                                 <div><strong>{onde}</strong> " " <span class="muted">{como_veio(&a)}</span></div>
@@ -210,5 +248,26 @@ mod tests {
         assert_eq!(como_veio(&json!({"por_significado": 2})), "significado");
         assert_eq!(como_veio(&json!({"por_palavras": 2})), "palavras");
         assert_eq!(como_veio(&json!({})), "");
+    }
+
+    #[test]
+    fn colecao_que_nao_existe_cai_na_primeira() {
+        let lista = vec![json!({"nome": "contratos"}), json!({"nome": "manuais"})];
+        assert_eq!(escolher_colecao(&lista, "manuais"), "manuais");
+        // A padrão ("documentos") ainda não existe: não pede os documentos dela (404).
+        assert_eq!(escolher_colecao(&lista, "documentos"), "contratos");
+        assert_eq!(escolher_colecao(&[], "documentos"), "documentos");
+    }
+
+    #[test]
+    fn citacao_mostra_secao_e_pagina() {
+        assert_eq!(
+            citacao(&json!({"documento": "manual.pdf", "secao": "Garantia", "pagina": 3})),
+            "manual.pdf › Garantia · p. 3"
+        );
+        assert_eq!(
+            citacao(&json!({"documento": "notas.md", "secao": ""})),
+            "notas.md"
+        );
     }
 }

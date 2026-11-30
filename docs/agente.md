@@ -185,7 +185,7 @@ Com o token no ambiente, cada integração vira três ferramentas:
 
 ## Memória
 
-`memoria.lembrar {texto, etiquetas?}` guarda um fato; `memoria.buscar {consulta, etiqueta?, limite?}` procura por palavras (sem acento, por começo de palavra); `memoria.esquecer {id}` apaga. Cada bot tem a sua memória, e um bot não vê nem apaga a de outro. Fica em `~/.zylos/memoria/memoria.db` (ou em `ZYLOS_MEMORIA_DIR`) e sobrevive a reinícios. A busca por significado (embeddings) vem na fase F10.
+`memoria.lembrar {texto, etiquetas?}` guarda um fato; `memoria.buscar {consulta, etiqueta?, limite?}` procura por palavras (sem acento, por começo de palavra); `memoria.esquecer {id}` apaga. Cada bot tem a sua memória, e um bot não vê nem apaga a de outro. Fica em `~/.zylos/memoria/memoria.db` (ou em `ZYLOS_MEMORIA_DIR`) e sobrevive a reinícios. A busca também acha por significado com o modelo local (`zylos modelos baixar`, ver [documentos.md](documentos.md)): "locação da sala comercial" acha o que foi guardado sobre o aluguel. Só entram lembranças perto da melhor, para não trazer fatos sem relação.
 
 ## Perguntar à pessoa
 

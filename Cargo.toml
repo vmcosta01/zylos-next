@@ -140,6 +140,19 @@ opt-level = 3
 lto = true
 codegen-units = 1
 
+# O modelo de embeddings local (F22) roda na CPU dentro dos testes: sem otimizar, o tract
+# fica dezenas de vezes mais lento e a avaliação de 200 perguntas não cabe no CI.
+[profile.dev.package.tract-linalg]
+opt-level = 3
+[profile.dev.package.tract-core]
+opt-level = 3
+[profile.dev.package.tract-data]
+opt-level = 3
+[profile.dev.package.tract-onnx-opl]
+opt-level = 3
+[profile.dev.package.tokenizers]
+opt-level = 3
+
 # Perfil do cockpit WASM (Trunk: index.html `data-cargo-profile="wasm-release"`).
 # O [profile.*] dentro de apps/zylos-cockpit/Cargo.toml é ignorado pelo Cargo
 # (só o workspace root vale), por isso o perfil vive aqui. Otimiza tamanho:

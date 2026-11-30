@@ -55,7 +55,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo (F13: falta 13.7 e 13.11; F14: 9 de 10 no #64, falta a conferência visual do 14.8) |
 | Provedores e integrações | F28A agora; F28B depois do F14 | Ligar provedores de IA local sem restrições | F28A mergeado (#57); F28B aguarda F14 (#64) |
 | Execução sem Docker | F17 | Executar código sem Docker no Windows | F17 no PR #60; 17.6 auditada no Windows com WSL (#63); aceite no desktop depende do F19 |
-| Memória semântica | F22 | pedida ao coordenador | aguardando |
+| Memória semântica | F22 | Memória semântica local (F22) | 88% no top 5 confirmado no CI; PR #62 |
 | Desktop | F19 (Blocos A, B, C, E primeiro; o que depende de F15/F17/F18 liga quando chegar) | F19 desktop | lote 1 no #59; lotes 2 a 5 no #67 |
 | Próximas (abrir quando as dependências fecharem) | F27A (após F16), F20 (após F18), F21 (após F15), F23 (após F18), F24, F25, F27B/C | — | — |
 
@@ -72,7 +72,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F19 App desktop completo | 42 | 23 | 🔵 | #59, #67, #68 |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
 | F21 SOAR real | 7 | 0 | ⬜ | — |
-| F22 Memória semântica local (ONNX) | 8 | 0 | ⬜ | — |
+| F22 Memória semântica local (ONNX) | 8 | 8 | ✅ | #62 |
 | F23 Cockpit sem casca | 9 | 0 | ⬜ | — |
 | F24 Destino dos crates órfãos | 6 | 0 | ⬜ | — |
 | F25 Superioridade sobre os concorrentes | 16 | 0 | ⬜ | — |
@@ -300,19 +300,19 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 22.1 | Embeddings ONNX locais | ⬜ | — | — | — |
-| 22.2 | Índice vetorial | ⬜ | — | — | — |
-| 22.3 | Busca híbrida | ⬜ | — | — | — |
-| 22.4 | Fatiamento melhor | ⬜ | — | — | — |
-| 22.5 | Memória do agente usa o mesmo motor | ⬜ | — | — | — |
-| 22.6 | Conjunto de avaliação de 200 perguntas | ⬜ | — | — | — |
-| 22.7 | Citações no chat | ⬜ | — | — | — |
-| 22.8 | Reindexação incremental | ⬜ | — | — | — |
+| 22.1 | Embeddings ONNX locais | ✅ | #62 | `embeddings_onnx.rs`: tract + tokenizers, e5-large (padrão) e e5-small, SHA-256 conferido; `tests/modelo_local.rs` no job `rag-modelo` (Linux) e `rag-windows` | build+testes+CI; Rust: ok |
+| 22.2 | Índice vetorial | ✅ | #62 | `sqlite-vec` (`vec0`, cosseno, por coleção) dentro do SQLite do índice; migração do índice antigo sem recalcular vetores (`tests/busca.rs`) | testes; Rust: ok |
+| 22.3 | Busca híbrida | ✅ | #62 | FTS5/BM25 com raízes (Snowball PT) + vetor, RRF ponderado (0,7/1, k=10) e reordenador jina-v2 nos 20 primeiros (`tests/reordenador.rs`) | testes+CI; Rust: ok |
+| 22.4 | Fatiamento melhor | ✅ | #62 | pedaços de 800/120 por título, parágrafo e página; `#` em bloco de código não vira seção (teste `comentario_em_bloco_de_codigo_nao_vira_secao`); 800 > 1.600 na avaliação (72% x 68%) | testes; Rust: ok |
+| 22.5 | Memória do agente usa o mesmo motor | ✅ | #62 | `memoria.buscar` usa o mesmo `do_ambiente`; teste `modelo_local_acha_sinonimo_sem_palavra_em_comum` ("locação da sala comercial" → aluguel) no `rag-modelo` | testes+CI; Rust: ok |
+| 22.6 | Conjunto de avaliação de 200 perguntas | ✅ | #62 | `evals/rag/` (25 documentos, 200 perguntas); `tests/avaliacao.rs` falha abaixo de 85%; resultado em `evals/rag/RESULTADO.md` | CI; Rust: ok |
+| 22.7 | Citações no chat | ✅ | #62 | `documentos.buscar` devolve `fontes`; evento `CUSTOM zylos.fontes`; cockpit mostra as fontes e grava "Fontes: [1] ..." (teste `fontes_aparecem_sem_repetir_e_ficam_na_resposta`) | testes; Rust: ok |
+| 22.8 | Reindexação incremental | ✅ | #62 | hash por pedaço: mudar um documento só recalcula o que mudou; trocar o modelo reindexa a coleção sozinho (`tests/busca.rs`) | testes; Rust: ok |
 
 **Aceite da fase F22** (auditoria com build, testes e execução real):
 
-- [ ] ≥ 85% top-5 em 200 perguntas no CI com modelo local
-- [ ] Aba Documentos sem 404, coleções reais
+- [x] ≥ 85% top-5 em 200 perguntas no CI com modelo local: **88,0%** (acerto@1 60%, MRR@10 0,712, 2,5 s/consulta) no job `rag-modelo` do PR #62, commit `64eabe2`; `evals/rag/RESULTADO.md`
+- [x] Aba Documentos sem 404, coleções reais: gateway real (2026-11-30) listou, criou `rh/ferias.md`, buscou ("quantos dias de férias tenho" → Férias em 1º, por palavras e significado) e só a coleção inexistente deu 404 com problem+json; no cockpit, `colecao_que_nao_existe_cai_na_primeira` e o E2E Chrome verdes
 
 ### F23 — Cockpit sem casca
 
@@ -596,3 +596,15 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - Decisões do Victor: os modelos Claude e GPT vêm pela GhostCLI (as contas diretas saem do noturno), e o noturno roda num runner do GitHub no PC dele (rótulo `zylos-noturno`), porque a chave da GhostCLI só aceita IPs autorizados. O workflow nunca roda em PR, usa uma pasta temporária para bots e `.env`, e a matriz tem `claude-sonnet-5-5`, `gpt-6-astra` e os 5 modelos abertos (ids novos do GLM: `z-ai/glm-5.3`, `z-ai/glm-5.3-flash`).
 - No PC do Victor, exemplo 09 nativo pela GhostCLI: `claude-sonnet-5-5` 10/10 (197 s) e `gpt-6-astra` 10/10 (148 s).
 
+### 2026-11-30 — F22 (memória semântica local, PR #62)
+
+- Modelo local em Rust (tract + tokenizers), `sqlite-vec`, busca híbrida com raízes, fontes no chat, reindexação incremental. Rust: ok.
+- Avaliação de 200 perguntas, top 5: hashing 54,5%, e5-small 72%. O Victor decidiu segurar o PR até 85%.
+- O Hugging Face é bloqueado no ambiente de nuvem, então os candidatos foram medidos num workflow temporário do CI (já removido): e5-large 77%; reordenador jina-v2 com e5-small 82%, com e5-large 88% (fusão palavras 0,7 / k 10, 20 reordenados, ordem final misturando nota e posição). mmarco-mMiniLMv2, bge-reranker-v2-m3 e e5-base travaram no tract (mais de 2 h sem resultado) e ficaram de fora.
+- CI oficial do PR #62 (`64eabe2`): **88,0% no top 5**, acerto@1 60%, MRR@10 0,712, 2,5 s por consulta (era 8,5 s antes de dividir os pares entre os núcleos); hashing 53,5%.
+- Padrão novo: e5-large (562 MB) + jina-v2 (280 MB, CC-BY-NC-4.0, ok para uso pessoal). Custo: ~0,4 s por par num núcleo; os pares agora são divididos entre os núcleos. `ZYLOS_MODELO_EMBEDDINGS=e5-small` e `ZYLOS_REORDENADOR=nenhum` deixam mais leve.
+- Windows: a avaliação completa passou de 2 h no runner `windows-latest` (4 núcleos), então o job Windows roda só os testes do modelo real (embeddings + novo teste do reordenador jina-v2) com limite de 40 min; a avaliação de 200 perguntas fica no job Linux.
+- No merge com o master (`c70a66a`) a avaliação no Linux passou de 66 min (antes 19 min) sem saída; o job foi cancelado. Para separar lento de travado: o reordenador tokeniza par a par (o `encode_batch` usa rayon por dentro e era chamado de vários fios ao mesmo tempo), a avaliação mostra progresso a cada 25 perguntas. Com isso ficou claro que não trava: no `c024ac7` o runner estava 5 vezes mais lento (indexar 1467 s em vez de 294 s, 13 s por pergunta em vez de 2,5 s) e acertava no mesmo ritmo (64 das 75 primeiras no top 5). O passo agora tem limite de 100 min e o job registra o processador do runner.
+- No `18c3fc4` (AMD EPYC 7763, 4 núcleos) a base sem modelo rodou na velocidade normal (1,1 ms por pergunta), mas a indexação com o modelo não terminou em 97 min (antes 294 s, depois 1467 s, sem mudança no caminho da indexação nem nas dependências). Para achar a causa, a avaliação mostra o tempo a cada documento indexado e o job grava `free -m` e um `vmstat` por minuto (roubo de CPU e troca de memória).
+
+- 2026-11-30 · 13.7: o Victor registrou o runner `zylos-pc` (label `zylos-noturno`, tarefa no logon) e a aprovação de workflow para PRs de fora ficou em `all_external_contributors`. O primeiro disparo falhou antes de rodar: o GitHub recusou o `noturno.yml` porque `runner.temp` não vale no `env` do job. A pasta do teste agora sai do `RUNNER_TEMP` dentro do passo do bot.

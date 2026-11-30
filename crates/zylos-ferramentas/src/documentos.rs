@@ -141,20 +141,53 @@ impl Ferramenta for Buscar {
         }
         let mut t = String::new();
         for (i, x) in achados.iter().enumerate() {
-            let onde = if x.secao.is_empty() {
-                x.documento.clone()
-            } else {
-                format!("{} › {}", x.documento, x.secao)
-            };
+            let onde = onde(x);
             let bloco = format!("[{}] {onde}\n{}\n\n", i + 1, x.texto);
             if t.len() + bloco.len() > MAX_RESPOSTA {
                 break;
             }
             t.push_str(&bloco);
         }
+        // As fontes vão para o chat citar (F22.7); o trecho vai curto, o modelo já leu tudo.
+        let fontes: Vec<Value> = achados
+            .iter()
+            .map(|x| {
+                json!({
+                    "colecao": col,
+                    "documento": x.documento,
+                    "secao": x.secao,
+                    "pagina": x.pagina,
+                    "trecho": curto(&x.texto, TRECHO_FONTE),
+                })
+            })
+            .collect();
         Ok(Saida::texto(t.trim_end().to_string())
-            .com_dados(json!({"colecao": col, "itens": achados})))
+            .com_dados(json!({"colecao": col, "itens": achados, "fontes": fontes})))
     }
+}
+
+/// Quantos caracteres do trecho a citação mostra.
+const TRECHO_FONTE: usize = 600;
+
+/// `manual.pdf › Garantia · p. 3`.
+fn onde(x: &zylos_rag::Achado) -> String {
+    let mut s = x.documento.clone();
+    if !x.secao.is_empty() {
+        s.push_str(&format!(" › {}", x.secao));
+    }
+    if let Some(p) = x.pagina {
+        s.push_str(&format!(" · p. {p}"));
+    }
+    s
+}
+
+fn curto(t: &str, max: usize) -> String {
+    if t.chars().count() <= max {
+        return t.to_string();
+    }
+    let mut s: String = t.chars().take(max).collect();
+    s.push('…');
+    s
 }
 
 pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
@@ -248,6 +281,11 @@ mod tests {
             .unwrap()
             .clone();
         assert_eq!(itens[0]["documento"], "manual/ferias.md");
+        // A fonte para o chat citar: documento, seção e o trecho.
+        let fonte = &s.dados.as_ref().unwrap()["fontes"][0];
+        assert_eq!(fonte["documento"], "manual/ferias.md");
+        assert_eq!(fonte["secao"], "Férias");
+        assert!(fonte["trecho"].as_str().unwrap().contains("30 dias"));
         assert!(fs[0]
             .executar(json!({"caminho": "../fora"}), &ctx)
             .await

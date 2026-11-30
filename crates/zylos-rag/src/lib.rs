@@ -8,10 +8,12 @@
 //!   cosseno, fundidos por posição recíproca).
 //! - [`formatos`]: lê Markdown, texto, HTML, DOCX e PDF.
 
+#[cfg(feature = "local")]
+pub mod embeddings_onnx;
 pub mod formatos;
 mod indice;
 
-pub use indice::{Achado, Colecao, DocumentoInfo, Indice};
+pub use indice::{Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca};
 
 use std::sync::Arc;
 
@@ -23,7 +25,18 @@ use serde_json::{json, Value};
 pub trait Embeddings: Send + Sync {
     /// Nome do modelo: o índice guarda e recusa misturar vetores de modelos diferentes.
     fn nome(&self) -> String;
+    /// Vetores de trechos (o que se guarda no índice).
     async fn vetores(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String>;
+    /// Vetores de consultas. Modelos como o e5 tratam pergunta e trecho de jeitos
+    /// diferentes (prefixos `query:`/`passage:`); os outros usam [`Embeddings::vetores`].
+    async fn vetores_consulta(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        self.vetores(textos).await
+    }
+    /// Similaridade (cosseno) a partir da qual dois textos "falam da mesma coisa" para
+    /// este modelo. Cada modelo tem a sua escala: o e5 dá 0,75 a textos sem relação.
+    fn limiar(&self) -> f32 {
+        0.45
+    }
 }
 
 /// Palavras em minúsculas, sem acento, com 2 letras ou mais; plural simples cai.
@@ -50,6 +63,24 @@ pub fn palavras(t: &str) -> Vec<String> {
         .collect()
 }
 
+/// Raízes das palavras para a busca por palavras (F22.3): "cancelamento", "cancelar" e
+/// "cancelado" viram a mesma raiz. Usa o stemmer Snowball do português; palavras em
+/// inglês passam pelo mesmo corte dos dois lados (consulta e texto), então ainda casam.
+pub fn raizes(t: &str) -> Vec<String> {
+    use rust_stemmers::{Algorithm, Stemmer};
+    thread_local! {
+        static PT: Stemmer = Stemmer::create(Algorithm::Portuguese);
+    }
+    PT.with(|pt| {
+        palavras(t)
+            .into_iter()
+            .filter(|p| !VAZIAS.contains(&p.as_str()))
+            .map(|p| pt.stem(&p).into_owned())
+            .filter(|p| p.chars().count() >= 2)
+            .collect()
+    })
+}
+
 fn fnv(s: &str) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in s.bytes() {
@@ -60,12 +91,26 @@ fn fnv(s: &str) -> u64 {
 }
 
 /// Palavras que quase não dizem nada (português e inglês), fora do vetor.
-const VAZIAS: &[&str] = &[
+pub(crate) const VAZIAS: &[&str] = &[
     "de", "da", "do", "das", "dos", "em", "no", "na", "nos", "nas", "um", "uma", "uns", "para",
     "por", "com", "sem", "que", "se", "ao", "aos", "ou", "como", "mai", "mas", "foi", "ser",
     "esta", "este", "isso", "isto", "the", "of", "and", "to", "in", "is", "for", "on", "with",
     "as", "it", "an", "be", "or", "by", "at", "are", "this", "that",
 ];
+
+/// `true` para palavras que quase não dizem nada ("de", "the"...), já normalizadas
+/// (minúsculas, sem acento).
+pub fn vazia(palavra: &str) -> bool {
+    VAZIAS.contains(&palavra)
+}
+
+/// Reordena candidatos lendo a pergunta e o trecho juntos (cross-encoder). Nota maior =
+/// mais relevante; a escala depende do modelo.
+#[async_trait]
+pub trait Reordenar: Send + Sync {
+    fn nome(&self) -> String;
+    async fn notas(&self, consulta: &str, textos: &[String]) -> Result<Vec<f32>, String>;
+}
 
 /// Vetores por "feature hashing" de palavras e trigramas de letras: roda em qualquer
 /// máquina, sem rede, e aproxima palavras com a mesma raiz ("contrato", "contratos",
@@ -212,28 +257,151 @@ impl Embeddings for Remoto {
 /// O embedder do ambiente:
 /// - `ZYLOS_EMBEDDINGS_URL` + `ZYLOS_EMBEDDINGS_MODELO` (e `ZYLOS_EMBEDDINGS_CHAVE` se o
 ///   serviço pedir) → [`Remoto`];
-/// - senão → [`struct@Hash`] (local).
+/// - `ZYLOS_EMBEDDINGS=hash` → [`struct@Hash`];
+/// - `ZYLOS_EMBEDDINGS=local` → o modelo local (`multilingual-e5-large`, ou o de
+///   `ZYLOS_MODELO_EMBEDDINGS=e5-small`), baixado no primeiro uso se faltar;
+/// - sem `ZYLOS_EMBEDDINGS` (ou `auto`) → o modelo local se ele já estiver na pasta de
+///   modelos (`zylos modelos baixar`, ou o gateway baixa em segundo plano na primeira vez);
+///   senão [`struct@Hash`]. Coleções indexadas com um modelo são refeitas sozinhas quando
+///   o modelo muda.
 pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<dyn Embeddings> {
     let v = |k: &str| ambiente(k).filter(|s| !s.trim().is_empty());
-    match (v("ZYLOS_EMBEDDINGS_URL"), v("ZYLOS_EMBEDDINGS_MODELO")) {
-        (Some(base), Some(modelo)) => Arc::new(Remoto {
+    if let (Some(base), Some(modelo)) = (v("ZYLOS_EMBEDDINGS_URL"), v("ZYLOS_EMBEDDINGS_MODELO")) {
+        return Arc::new(Remoto {
             cliente: reqwest::Client::new(),
             base,
             modelo,
             chave: v("ZYLOS_EMBEDDINGS_CHAVE"),
             lote: 64,
-        }),
-        _ => Arc::new(Hash::default()),
+        });
     }
+    let escolha = v("ZYLOS_EMBEDDINGS")
+        .map(|s| s.trim().to_lowercase())
+        .unwrap_or_else(|| "auto".into());
+    #[cfg(feature = "local")]
+    {
+        let pasta = embeddings_onnx::pasta_modelos(ambiente);
+        let espec = embeddings_onnx::especificacao_do_ambiente(ambiente);
+        let url = espelho(ambiente, espec.id);
+        match escolha.as_str() {
+            "hash" => {}
+            "local" | "onnx" | "e5" => {
+                return embeddings_onnx::Local::compartilhado(espec, &pasta, true, url);
+            }
+            _ => {
+                let l = embeddings_onnx::Local::compartilhado(espec, &pasta, false, url);
+                if l.presente() {
+                    return l;
+                }
+                tracing::info!(
+                    pasta = %l.pasta().display(),
+                    "modelo de embeddings local ausente; usando hashing até ele ser baixado"
+                );
+            }
+        }
+    }
+    #[cfg(not(feature = "local"))]
+    let _ = escolha;
+    Arc::new(Hash::default())
+}
+
+/// `ZYLOS_MODELOS_URL/<id>`: um espelho com uma pasta por modelo.
+#[cfg(feature = "local")]
+fn espelho(ambiente: &dyn Fn(&str) -> Option<String>, id: &str) -> Option<String> {
+    ambiente("ZYLOS_MODELOS_URL")
+        .filter(|s| !s.trim().is_empty())
+        .map(|u| format!("{}/{id}", u.trim().trim_end_matches('/')))
+}
+
+/// `ZYLOS_REORDENADOR=nenhum` (ou `0`) desliga o reordenador.
+#[cfg(feature = "local")]
+fn reordenador_desligado(ambiente: &dyn Fn(&str) -> Option<String>) -> bool {
+    matches!(
+        ambiente("ZYLOS_REORDENADOR")
+            .map(|v| v.trim().to_lowercase())
+            .as_deref(),
+        Some("nenhum" | "0" | "nao" | "não" | "off" | "desligado")
+    )
+}
+
+/// O reordenador local do ambiente (F22.3): o [`embeddings_onnx::JINA_V2`] quando está na
+/// pasta de modelos (ou com `ZYLOS_EMBEDDINGS=local`, baixado no primeiro uso). Sem ele
+/// a busca fica só na fusão de palavras e vetor.
+pub fn reordenador_do_ambiente(
+    ambiente: &dyn Fn(&str) -> Option<String>,
+) -> Option<Arc<dyn Reordenar>> {
+    #[cfg(feature = "local")]
+    {
+        if reordenador_desligado(ambiente) {
+            return None;
+        }
+        let escolha = ambiente("ZYLOS_EMBEDDINGS")
+            .map(|s| s.trim().to_lowercase())
+            .unwrap_or_default();
+        if escolha == "hash" {
+            return None;
+        }
+        let e = embeddings_onnx::JINA_V2;
+        let baixa = matches!(escolha.as_str(), "local" | "onnx" | "e5");
+        let r = embeddings_onnx::Reordenador::compartilhado(
+            e,
+            &embeddings_onnx::pasta_modelos(ambiente),
+            baixa,
+            espelho(ambiente, e.id),
+        );
+        if baixa || r.presente() {
+            return Some(r);
+        }
+        None
+    }
+    #[cfg(not(feature = "local"))]
+    {
+        let _ = ambiente;
+        None
+    }
+}
+
+/// O que o modelo local do ambiente precisa: os embeddings e, se não estiver desligado,
+/// o reordenador.
+#[cfg(feature = "local")]
+pub fn modelos_locais(
+    ambiente: &dyn Fn(&str) -> Option<String>,
+) -> (embeddings_onnx::Local, Option<embeddings_onnx::Reordenador>) {
+    let pasta = embeddings_onnx::pasta_modelos(ambiente);
+    let e = embeddings_onnx::especificacao_do_ambiente(ambiente);
+    let l = embeddings_onnx::Local::com(e, &pasta, true, espelho(ambiente, e.id));
+    let r = (!reordenador_desligado(ambiente)).then(|| {
+        let e = embeddings_onnx::JINA_V2;
+        embeddings_onnx::Reordenador::com(e, &pasta, true, espelho(ambiente, e.id))
+    });
+    (l, r)
+}
+
+/// Baixa o modelo local (e o reordenador) para a pasta de modelos do ambiente (o que
+/// `zylos modelos baixar` e o gateway fazem). Devolve a pasta de cada um.
+#[cfg(feature = "local")]
+pub async fn baixar_modelo_local(
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Result<Vec<std::path::PathBuf>, String> {
+    let (l, r) = modelos_locais(ambiente);
+    l.garantir().await?;
+    let mut pastas = vec![l.pasta().to_path_buf()];
+    if let Some(r) = r {
+        r.garantir().await?;
+        pastas.push(r.pasta().to_path_buf());
+    }
+    Ok(pastas)
 }
 
 /// Um pedaço de documento.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pedaco {
     pub posicao: usize,
-    /// Título da seção (do Markdown) em que o pedaço está.
+    /// Caminho de títulos (do Markdown) em que o pedaço está: `"Instalação > Windows"`.
     pub secao: String,
     pub texto: String,
+    /// Página (começando em 1) quando o texto veio de um PDF (páginas separadas por `\x0c`).
+    pub pagina: Option<usize>,
 }
 
 /// Corta um parágrafo longo em partes de até `max` caracteres, preferindo o fim de
@@ -280,40 +448,82 @@ fn cauda(t: &str, n: usize) -> String {
     }
 }
 
-/// Corta em pedaços de até `tamanho` caracteres, juntando parágrafos da mesma seção e
-/// repetindo o fim do pedaço anterior (`sobreposicao`) no começo do próximo. Títulos `#`
-/// viram a seção dos pedaços que vêm depois.
+/// O nível e o texto de um título Markdown (`## Uso` → `(2, "Uso")`).
+fn titulo(linha: &str) -> Option<(usize, String)> {
+    let l = linha.trim_start();
+    let n = l.chars().take_while(|c| *c == '#').count();
+    if !(1..=6).contains(&n) {
+        return None;
+    }
+    let resto = &l[n..];
+    if !resto.is_empty() && !resto.starts_with(' ') {
+        return None;
+    }
+    let t = resto.trim().trim_end_matches('#').trim();
+    (!t.is_empty()).then(|| (n, t.to_string()))
+}
+
+/// Corta em pedaços de até `tamanho` caracteres seguindo a estrutura do texto (F22.4):
+/// páginas de PDF (`\x0c`), títulos Markdown (o caminho de títulos vira a seção) e
+/// parágrafos. Parágrafos da mesma seção e página se juntam até o tamanho; dentro da
+/// mesma seção, o fim do pedaço anterior (`sobreposicao`) se repete no começo do próximo.
 pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> {
     let tamanho = tamanho.max(100);
     let sobreposicao = sobreposicao.min(tamanho / 3);
-    // (seção, parte) na ordem do texto.
-    let mut partes: Vec<(String, String)> = Vec::new();
-    let mut secao = String::new();
-    for bloco in texto.split("\n\n") {
-        let b = bloco.trim();
-        if b.is_empty() {
-            continue;
-        }
-        if let Some(t) = b.lines().next().filter(|l| l.starts_with('#')) {
-            secao = t.trim_start_matches('#').trim().to_string();
-        }
-        for x in partir(b, tamanho - sobreposicao - 2) {
-            partes.push((secao.clone(), x));
+    let texto = texto.replace("\r\n", "\n");
+    let paginado = texto.contains('\x0c');
+    // (seção, página, parte) na ordem do texto.
+    let mut partes: Vec<(String, Option<usize>, String)> = Vec::new();
+    let mut titulos: Vec<(usize, String)> = Vec::new();
+    let mut em_codigo = false;
+    for (np, pagina) in texto.split('\x0c').enumerate() {
+        let pag = paginado.then_some(np + 1);
+        for bloco in pagina.split("\n\n") {
+            let b = bloco.trim();
+            if b.is_empty() {
+                continue;
+            }
+            // Um `# comentário` dentro de bloco de código não é título.
+            let titulo_bloco = (!em_codigo)
+                .then(|| b.lines().next().and_then(titulo))
+                .flatten();
+            for l in b.lines() {
+                let l = l.trim_start();
+                if l.starts_with("```") || l.starts_with("~~~") {
+                    em_codigo = !em_codigo;
+                }
+            }
+            if let Some((nivel, t)) = titulo_bloco {
+                titulos.retain(|(n, _)| *n < nivel);
+                titulos.push((nivel, t));
+            }
+            let secao = titulos
+                .iter()
+                .map(|x| x.1.as_str())
+                .collect::<Vec<_>>()
+                .join(" > ");
+            for x in partir(b, tamanho - sobreposicao - 2) {
+                partes.push((secao.clone(), pag, x));
+            }
         }
     }
     let mut out: Vec<Pedaco> = Vec::new();
     let mut atual = String::new();
     let mut sec_atual = String::new();
-    for (sec, parte) in partes {
+    let mut pag_atual: Option<usize> = None;
+    for (sec, pag, parte) in partes {
         let muda = sec != sec_atual;
         let cabe = atual.chars().count() + 2 + parte.chars().count() <= tamanho;
-        if !atual.is_empty() && (muda || !cabe) {
+        if !atual.is_empty() && (muda || pag != pag_atual || !cabe) {
             out.push(Pedaco {
                 posicao: out.len(),
                 secao: sec_atual.clone(),
                 texto: atual.clone(),
+                pagina: pag_atual,
             });
-            atual = if muda {
+            // A sobreposição só fica dentro da mesma seção e página: a citação aponta
+            // a página certa.
+            atual = if muda || pag != pag_atual {
                 String::new()
             } else {
                 cauda(&atual, sobreposicao)
@@ -324,12 +534,14 @@ pub fn pedacos(texto: &str, tamanho: usize, sobreposicao: usize) -> Vec<Pedaco> 
         }
         atual.push_str(&parte);
         sec_atual = sec;
+        pag_atual = pag;
     }
     if !atual.trim().is_empty() {
         out.push(Pedaco {
             posicao: out.len(),
             secao: sec_atual,
             texto: atual,
+            pagina: pag_atual,
         });
     }
     out
@@ -367,10 +579,16 @@ pub fn bm25(docs: &[Vec<String>], consulta: &[String]) -> Vec<f64> {
 
 /// Fusão por posição recíproca: cada lista dá `1 / (k + posição)` a cada item.
 pub fn rrf(listas: &[Vec<usize>], k: f64) -> Vec<(usize, f64)> {
+    let pesos = vec![1.0; listas.len()];
+    rrf_ponderado(listas, &pesos, k)
+}
+
+/// Como [`rrf`], com um peso por lista (`peso / (k + posição)`).
+pub fn rrf_ponderado(listas: &[Vec<usize>], pesos: &[f64], k: f64) -> Vec<(usize, f64)> {
     let mut m: std::collections::HashMap<usize, f64> = Default::default();
-    for l in listas {
+    for (l, w) in listas.iter().zip(pesos) {
         for (pos, i) in l.iter().enumerate() {
-            *m.entry(*i).or_default() += 1.0 / (k + pos as f64 + 1.0);
+            *m.entry(*i).or_default() += w / (k + pos as f64 + 1.0);
         }
     }
     let mut v: Vec<(usize, f64)> = m.into_iter().collect();
@@ -440,6 +658,45 @@ mod tests {
             "{p:#?}"
         );
         assert!(pedacos("", 300, 50).is_empty());
+    }
+
+    #[test]
+    fn comentario_em_bloco_de_codigo_nao_vira_secao() {
+        let t = "# Instalar\n\nRode:\n\n```bash\n# Liveness probe\ncurl localhost\n\n# outro comentário\nls\n```\n\nPronto.";
+        let ps = pedacos(t, 2000, 0);
+        assert!(ps.iter().all(|p| p.secao == "Instalar"), "{ps:#?}");
+    }
+
+    #[test]
+    fn raizes_juntam_formas_da_mesma_palavra() {
+        assert_eq!(raizes("cancelamento"), raizes("cancelar"));
+        assert_eq!(raizes("contratos"), raizes("contrato"));
+        // As vazias saem.
+        assert!(raizes("de da do").is_empty());
+    }
+
+    #[test]
+    fn pedacos_seguem_titulos_e_paginas() {
+        let md = "# Guia\n\nIntro.\n\n## Instalação\n\nBaixe.\n\n### Windows\n\nRode o .msi.\n\n## Uso\n\nRode zylos.";
+        let p = pedacos(md, 300, 60);
+        let secoes: Vec<&str> = p.iter().map(|x| x.secao.as_str()).collect();
+        assert_eq!(
+            secoes,
+            [
+                "Guia",
+                "Guia > Instalação",
+                "Guia > Instalação > Windows",
+                "Guia > Uso"
+            ]
+        );
+        assert!(p.iter().all(|x| x.pagina.is_none()));
+        let pdf = "Primeira página.\x0cSegunda página, mais texto.\x0c\x0cQuarta.";
+        let p = pedacos(pdf, 300, 60);
+        let pags: Vec<Option<usize>> = p.iter().map(|x| x.pagina).collect();
+        assert_eq!(pags, [Some(1), Some(2), Some(4)]);
+        assert!(p[1].texto.starts_with("Segunda"));
+        // "#hashtag" não é título.
+        assert_eq!(pedacos("#zylos é legal", 300, 0)[0].secao, "");
     }
 
     #[test]

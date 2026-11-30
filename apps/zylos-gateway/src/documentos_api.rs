@@ -38,6 +38,7 @@ const MAX_PAGINAS: usize = 5000;
 pub struct Documentos {
     pasta: PathBuf,
     emb: Arc<dyn zylos_rag::Embeddings>,
+    reordenador: Option<Arc<dyn zylos_rag::Reordenar>>,
     indice: OnceLock<Result<Arc<Indice>, String>>,
 }
 
@@ -46,15 +47,26 @@ impl Documentos {
         Documentos {
             pasta: pasta.into(),
             emb,
+            reordenador: None,
             indice: OnceLock::new(),
         }
+    }
+
+    /// Passa os primeiros achados de cada busca pelo reordenador (F22.3).
+    pub fn com_reordenador(mut self, r: Option<Arc<dyn zylos_rag::Reordenar>>) -> Self {
+        self.reordenador = r;
+        self
     }
 
     pub fn indice(&self) -> Result<Arc<Indice>, String> {
         self.indice
             .get_or_init(|| {
                 std::fs::create_dir_all(&self.pasta).map_err(|e| e.to_string())?;
-                Indice::abrir(&self.pasta.join("indice.db"), self.emb.clone()).map(Arc::new)
+                let i = Indice::abrir(&self.pasta.join("indice.db"), self.emb.clone())?;
+                Ok(Arc::new(match self.reordenador.clone() {
+                    Some(r) => i.com_reordenador(r),
+                    None => i,
+                }))
             })
             .clone()
     }
@@ -64,10 +76,13 @@ impl Documentos {
 /// `ZYLOS_EMBEDDINGS_*` (sem eles, embeddings locais por hashing).
 pub fn padrao() -> Arc<Documentos> {
     let amb = &crate::bots_api::ambiente;
-    Arc::new(Documentos::novo(
-        zylos_ferramentas::pasta_documentos(amb),
-        zylos_rag::do_ambiente(amb),
-    ))
+    Arc::new(
+        Documentos::novo(
+            zylos_ferramentas::pasta_documentos(amb),
+            zylos_rag::do_ambiente(amb),
+        )
+        .com_reordenador(zylos_rag::reordenador_do_ambiente(amb)),
+    )
 }
 
 pub fn rotas() -> Router<ExecucoesState> {

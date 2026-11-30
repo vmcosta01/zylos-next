@@ -1,0 +1,95 @@
+# Empresa de agentes (F9)
+
+Vários bots trabalham como uma equipe. Cada cargo tem um bot e um chefe. O chefe
+quebra metas em tarefas, os cargos fazem as tarefas na ordem certa e cada execução
+desconta do orçamento do mês. O que sai da empresa espera aprovação humana. No
+cockpit, a aba **Empresas** mostra o organograma, o quadro e o orçamento.
+
+## Organograma
+
+`~/.zylos/empresas/<nome>/empresa.toml` (ou `ZYLOS_EMPRESAS_DIR`). Há um exemplo em
+`docs/exemplos/empresas/redacao/empresa.toml`.
+
+| Campo | O que é |
+|---|---|
+| `nome` | Id da empresa (`a-z`, `0-9`, `-`, `_`). |
+| `missao` | Vai no pedido de cada bot. |
+| `orcamento_mensal_usd` | Teto do mês para a empresa inteira. |
+| `cargos[].id`, `titulo`, `bot` | O cargo e o bot que o ocupa. |
+| `cargos[].chefe` | A quem responde. Exatamente um cargo não tem chefe: o topo. |
+| `cargos[].descricao` | O que o cargo faz (o chefe usa para distribuir as tarefas). |
+| `cargos[].pulso` | Cron de 5 campos: quando o cargo acorda e pega a próxima tarefa pronta. |
+| `cargos[].orcamento_mensal_usd` | Teto do mês para o cargo. |
+
+A validação recusa:
+
+- chefes que não existem;
+- ciclos na cadeia de chefes;
+- mais de um topo;
+- cron inválido;
+- orçamento negativo.
+
+Os bots que ainda não existem aparecem em `bots_faltando`. Isso é só um aviso.
+
+## Do objetivo à entrega
+
+1. `POST /api/v1/empresas/:nome/metas {"texto": "..."}`: o bot do topo recebe a meta e a
+   lista de cargos e responde com um array JSON de tarefas. Cada tarefa tem `titulo`,
+   `descricao`, `cargo`, `precisa_aprovacao` e `depende_de` (posições no array). As
+   tarefas entram no quadro.
+2. `POST /api/v1/empresas/:nome/pulso {"ate_acabar": true}`: cada cargo com uma tarefa pronta
+   (as dependências estão feitas) trabalha nela. Os cargos rodam em paralelo, até não
+   sobrar tarefa pronta. Sem `ate_acabar`, roda uma rodada só. O pulso agendado
+   (`cargos[].pulso`) faz o mesmo para o cargo no horário marcado.
+3. Cada tarefa vira uma execução de verdade do bot do cargo. O pedido traz a meta e os
+   resultados das tarefas de que ela depende. O limite `max_custo_usd` é o que resta do
+   orçamento.
+4. Uma tarefa com `precisa_aprovacao` vai para `aguardando`. Ela só conta como feita depois
+   de `POST .../tarefas/:id/decidir {"aprovar": true}`.
+
+As situações de uma tarefa são `aberta`, `fazendo`, `aguardando`, `feita`, `falhou` e
+`recusada`. Uma tarefa que falhou pode ser trabalhada de novo.
+
+## Orçamento
+
+Cada execução lança o custo em `gastos.json`, no mês corrente (UTC) e no cargo. Antes de
+trabalhar, o gateway confere o teto da empresa e o do cargo. Quando um deles acabou,
+responde `402 orcamento-esgotado` e anota o motivo na tarefa.
+
+## API
+
+| Método e caminho | O que faz |
+|---|---|
+| `GET/POST /api/v1/empresas` | Lista e cria (corpo JSON ou `{"toml": "..."}`). |
+| `GET/PUT/DELETE /api/v1/empresas/:nome` | Lê (inclui o TOML), grava, apaga. Apagar move a pasta para `.apagadas/`. |
+| `GET /api/v1/empresas/:nome/quadro` | Organograma, cargos com o gasto do mês, metas, tarefas e contagem. |
+| `POST /api/v1/empresas/:nome/metas` | O chefe planeja a meta. |
+| `POST /api/v1/empresas/:nome/tarefas` | Tarefa avulsa `{titulo, descricao, cargo, precisa_aprovacao, depende_de}`. |
+| `POST /api/v1/empresas/:nome/tarefas/:id/trabalhar` | Faz a tarefa agora (`{"esperar": false}` responde `202` e roda em segundo plano). |
+| `POST /api/v1/empresas/:nome/tarefas/:id/decidir` | `{aprovar, motivo}` para uma tarefa em `aguardando`. |
+| `POST /api/v1/empresas/:nome/pulso` | `{ate_acabar, cargo}`. |
+
+## Catálogo de personas
+
+Há 31 perfis prontos em `crates/zylos-empresa/src/personas.rs`, de pesquisa, escrita,
+marketing, engenharia, dados, finanças, gestão, atendimento, pessoas, jurídico, design e
+operações. Cada perfil tem:
+
+- o `ALMA.md`;
+- as ferramentas sugeridas;
+- um dataset mínimo de avaliação, no formato do F5.
+
+| Método e caminho | O que faz |
+|---|---|
+| `GET /api/v1/personas` | O catálogo. |
+| `GET /api/v1/personas/:id` | A alma e o dataset de avaliação. |
+| `POST /api/v1/personas/:id/instalar` | `{nome?, provedor, modelo}` cria o bot em `~/.zylos/bots/<nome>/`. Não sobrescreve um bot que já existe. A resposta traz o dataset, para avaliar o bot em `/api/v1/avaliacoes` antes de colocá-lo num cargo. |
+
+## Enxame
+
+| Método e caminho | O que faz |
+|---|---|
+| `POST /api/v1/enxame/votacao` | `{bots, pergunta, juiz?}`: de 1 a 9 bots respondem em paralelo. Sem juiz, vence a resposta mais repetida (comparada sem diferença de maiúsculas, espaços e pontuação nas pontas). Com juiz, ele escolhe pelo número e explica. |
+| `POST /api/v1/enxame/debate` | `{tema, a: {bot, lado}, b: {bot, lado}, juiz, rodadas}`: os dois lados se respondem por 1 a 4 rodadas e o juiz conclui. |
+
+As duas respostas trazem o custo total.
