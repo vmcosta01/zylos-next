@@ -78,6 +78,9 @@ jobs:
           cargo tauri signer generate --ci -p "" -w "$RUNNER_TEMP/teste.key"
           echo "PUBKEY=$(cat "$RUNNER_TEMP/teste.key.pub")" >> "$GITHUB_ENV"
 
+      # O latest.json do teste é servido por http em 127.0.0.1; o atualizador só aceita http
+      # com dangerousInsecureTransportProtocol (só nestes instaladores de teste). A assinatura
+      # do pacote continua sendo conferida com a chave deste teste.
       - name: Instaladores 1.0.0 e 1.0.1
         working-directory: apps/zylos-desktop/src-tauri
         shell: bash
@@ -85,7 +88,7 @@ jobs:
           export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/teste.key")"
           export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
           for v in 1.0.0 1.0.1; do
-            cargo tauri build --config "{\"version\":\"$v\",\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"]},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\"}}}"
+            cargo tauri build --config "{\"version\":\"$v\",\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"]},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\",\"dangerousInsecureTransportProtocol\":true}}}"
             mkdir -p "$RUNNER_TEMP/v$v"
             cp ../../../target/release/bundle/nsis/Zylos_${v}_x64-setup.exe* "$RUNNER_TEMP/v$v/"
           done
