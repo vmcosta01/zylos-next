@@ -786,11 +786,14 @@ async fn montar(
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
-        .com_espacos(st.espacos.clone())
-        .com_observador(Arc::new(Espelho(vaga.clone())));
+        .com_espacos(st.espacos.clone());
+    // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
+    // exemplo "aguardando aprovação" com o motivo do egress) sabe que ele já está no banco e
+    // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).
     if let Some(b) = &st.banco {
         agente = agente.com_observador(Arc::new(Gravador(b.clone())));
     }
+    agente = agente.com_observador(Arc::new(Espelho(vaga.clone())));
     if st.caixa.is_some() {
         agente = agente.com_observador(Arc::new(ParaCaixa(st.clone())));
     }
