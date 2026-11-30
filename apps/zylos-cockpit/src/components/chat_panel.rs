@@ -111,7 +111,7 @@ fn bots_prontos(r: BotsResp) -> Vec<BotEntry> {
 }
 
 /// Lê os bots do gateway.
-async fn fetch_bots() -> Result<Vec<BotEntry>, String> {
+pub async fn fetch_bots() -> Result<Vec<BotEntry>, String> {
     let r: BotsResp = crate::gateway_http::get_json("/api/v1/bots").await?;
     Ok(bots_prontos(r))
 }
@@ -183,7 +183,7 @@ fn now_ms() -> u64 {
     js_sys::Date::now() as u64
 }
 
-async fn send_question(bot_name: &str, question: &str) -> Result<String, String> {
+pub(crate) async fn send_question(bot_name: &str, question: &str) -> Result<String, String> {
     let url = crate::gateway_http::api_url(&format!(
         "/api/v1/bots/{}/perguntar",
         crate::auth::url_encode(bot_name)
@@ -211,12 +211,16 @@ async fn send_question(bot_name: &str, question: &str) -> Result<String, String>
 }
 
 /// Começa uma execução do agente; `Ok(None)` = gateway sem `executar` (use `perguntar`).
-async fn start_run(bot_name: &str, task: &str) -> Result<Option<String>, String> {
+pub(crate) async fn start_run(
+    bot_name: &str,
+    task: &str,
+    anexos: &[super::anexos::Anexo],
+) -> Result<Option<String>, String> {
     let url = crate::gateway_http::api_url(&format!(
         "/api/v1/bots/{}/executar",
         crate::auth::url_encode(bot_name)
     ))?;
-    let body = serde_json::json!({ "tarefa": task });
+    let body = serde_json::json!({ "tarefa": task, "anexos": anexos });
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
         .header("Content-Type", "application/json")
         .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
@@ -336,6 +340,8 @@ pub fn ChatPanel() -> impl IntoView {
     let save_warning = RwSignal::new(false);
     // Execução do agente em andamento (texto, ferramentas, aprovação).
     let live = RwSignal::new(None::<super::execucao_ao_vivo::AoVivo>);
+    // Arquivos soltos na tela, que vão com a próxima mensagem (F19.B7).
+    let anexos = super::anexos::Anexos::novo();
     let spaces = crate::spaces::use_spaces();
     let active_space = move || {
         spaces
@@ -387,13 +393,18 @@ pub fn ChatPanel() -> impl IntoView {
     let handle_send = move || {
         let text = input_text.get_untracked();
         let bot = selected_bot.get_untracked();
-        if text.trim().is_empty() || bot.is_none() {
+        if text.trim().is_empty() || bot.is_none() || anexos.enviando.get_untracked() > 0 {
             return;
         }
         let bot_name = bot.unwrap();
+        let lista_anexos = anexos.tirar();
+        let conteudo = match super::anexos::linha_na_conversa(&lista_anexos) {
+            Some(l) => format!("{text}\n\n{l}"),
+            None => text.clone(),
+        };
         let user_msg = ChatMessage {
             role: MessageRole::User,
-            content: text.clone(),
+            content: conteudo,
             timestamp_ms: now_ms(),
             model: None,
         };
@@ -421,7 +432,7 @@ pub fn ChatPanel() -> impl IntoView {
             };
             let tid = ensure_thread(thread_id, &space, &bot_name, &display).await;
             persist(tid.as_deref(), "user", &text, save_warning).await;
-            match start_run(&bot_name, &text).await {
+            match start_run(&bot_name, &text, &lista_anexos).await {
                 Ok(Some(run_id)) => {
                     live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
                     let ainda = ainda_atual.clone();
@@ -448,6 +459,15 @@ pub fn ChatPanel() -> impl IntoView {
                     });
                     if let Err(e) = iniciou {
                         live.set(None);
+                        error_msg.set(Some(e.clone()));
+                        state.set(ChatState::Error(e));
+                    }
+                    return;
+                }
+                // Gateway antigo, sem `executar`: o `perguntar` não leva arquivos.
+                Ok(None) if !lista_anexos.is_empty() => {
+                    let e = "este gateway não aceita anexos; atualize o Zylos".to_string();
+                    if ainda_atual() {
                         error_msg.set(Some(e.clone()));
                         state.set(ChatState::Error(e));
                     }
@@ -520,7 +540,15 @@ pub fn ChatPanel() -> impl IntoView {
 
     view! {
         <div class="cockpit-layout">
-            <div class="cockpit-main">
+            <div class="cockpit-main" style="position:relative"
+                on:dragenter=move |ev| anexos.arrastando(&ev)
+                on:dragover=move |ev| anexos.arrastando(&ev)
+                on:dragleave=move |ev| {
+                    // Só sai de verdade quando deixa a área (não ao passar para um filho).
+                    if ev.related_target().is_none() { anexos.saiu() }
+                }
+                on:drop=move |ev| anexos.soltou(&ev)>
+                <super::anexos::SoltarAqui estado=anexos />
                 // Título do Space e quem tem acesso (DESIGN_SYSTEM v2.1 §5.2)
                 <div class="chat-header">
                     <h1 class="page-title">{move || space_title()}</h1>
@@ -668,6 +696,7 @@ pub fn ChatPanel() -> impl IntoView {
                         if selected_bot.get().is_some() {
                             let disabled = matches!(state.get(), ChatState::Loading);
                             view! {
+                                <super::anexos::ListaAnexos estado=anexos />
                                 <div class="chat-input-wrapper">
                                     <textarea
                                         class="chat-textarea"
@@ -684,7 +713,7 @@ pub fn ChatPanel() -> impl IntoView {
                                     <button
                                         class="chat-send-btn"
                                         on:click=move |_| handle_send()
-                                        disabled={move || disabled || input_text.get().trim().is_empty()}
+                                        disabled={move || disabled || anexos.ocupado() || input_text.get().trim().is_empty()}
                                     >"Enviar"</button>
                                 </div>
                             }.into_any()

@@ -99,6 +99,40 @@ fn caminho(dir: &Path, folder: &str, name: &str) -> Option<PathBuf> {
     nome_valido(folder).then(|| dir.join(folder).join(name))
 }
 
+/// Arquivo apontado por quem chama a API (`{ folder, name }`), por exemplo um anexo do chat.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Referencia {
+    #[serde(default)]
+    pub folder: Option<String>,
+    pub name: String,
+}
+
+/// Arquivo que existe no armazenamento, pronto para ser copiado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Guardado {
+    pub nome: String,
+    pub caminho: PathBuf,
+    pub bytes: u64,
+}
+
+impl FilesState {
+    /// O arquivo, se o nome é válido e ele existe como arquivo comum (link simbólico não vale).
+    pub fn guardado(&self, r: &Referencia) -> Option<Guardado> {
+        let pasta = r
+            .folder
+            .as_deref()
+            .filter(|f| !f.is_empty())
+            .unwrap_or(ROOT);
+        let caminho = caminho(&self.dir, pasta, &r.name)?;
+        let meta = std::fs::symlink_metadata(&caminho).ok()?;
+        meta.is_file().then(|| Guardado {
+            nome: r.name.clone(),
+            caminho,
+            bytes: meta.len(),
+        })
+    }
+}
+
 fn problema(status: StatusCode, titulo: &str) -> Response {
     (status, Json(serde_json::json!({ "error": titulo }))).into_response()
 }

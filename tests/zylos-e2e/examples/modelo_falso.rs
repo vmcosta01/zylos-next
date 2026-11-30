@@ -5,7 +5,7 @@
 //! pergunta. 2ª volta: responde "Dá <resultado>.". Assim os dois agentes do benchmark fazem
 //! exatamente o mesmo trabalho, e a diferença de tempo e de tokens é do framework.
 //!
-//! `GET` (qualquer caminho) devolve pedidos, caracteres e tokens estimados (caracteres / 4)
+//! `GET .../models` lista `falso-grande` e `falso-mini`; outro `GET` devolve pedidos, caracteres e tokens estimados (caracteres / 4)
 //! recebidos. `POST .../reset` zera. `--atraso-ms N` simula a latência do provedor.
 //!
 //! Os caracteres são contados sobre `{"messages": ..., "tools": ...}` escrito como o
@@ -166,6 +166,17 @@ fn responder(pedido: &Value, agora: u64) -> (Value, usize) {
 
 async fn atender(State(e): State<Estado>, metodo: Method, uri: Uri, corpo: Bytes) -> Response {
     let ler = |e: &Estado| *e.contagem.lock().unwrap_or_else(|p| p.into_inner());
+    // Lista de modelos no formato da OpenAI (o "Testar" do assistente inicial usa).
+    if metodo == Method::GET && uri.path().ends_with("/models") {
+        return Json(json!({
+            "object": "list",
+            "data": [
+                {"id": "falso-grande", "object": "model"},
+                {"id": "falso-mini", "object": "model"},
+            ],
+        }))
+        .into_response();
+    }
     if metodo == Method::GET {
         let c = ler(&e);
         return Json(json!({

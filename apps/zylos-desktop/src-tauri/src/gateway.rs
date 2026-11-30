@@ -150,6 +150,9 @@ pub struct GatewayControle {
     log: Arc<Mutex<VecDeque<String>>>,
     comandos: mpsc::UnboundedSender<Comando>,
     avisos: broadcast::Sender<Aviso>,
+    /// Variáveis extras do processo do gateway embutido (chaves vindas do cofre do sistema,
+    /// 19.B9). Valem a partir da próxima partida.
+    ambiente: RwLock<Vec<(String, String)>>,
 }
 
 fn agora_unix() -> u64 {
@@ -162,6 +165,16 @@ fn agora_unix() -> u64 {
 impl GatewayControle {
     /// Cria o controle e já põe a tarefa supervisora para rodar.
     pub fn iniciar(origem: Origem, opcoes: Opcoes, http: reqwest::Client) -> Arc<Self> {
+        Self::iniciar_com_ambiente(origem, opcoes, http, Vec::new())
+    }
+
+    /// Como [`Self::iniciar`], com variáveis extras para o processo do gateway embutido.
+    pub fn iniciar_com_ambiente(
+        origem: Origem,
+        opcoes: Opcoes,
+        http: reqwest::Client,
+        ambiente: Vec<(String, String)>,
+    ) -> Arc<Self> {
         let (tx, rx) = mpsc::unbounded_channel();
         let (avisos, _) = broadcast::channel(32);
         let embutido = matches!(origem, Origem::Embutido { .. });
@@ -181,6 +194,7 @@ impl GatewayControle {
             log: Arc::new(Mutex::new(VecDeque::with_capacity(256))),
             comandos: tx,
             avisos,
+            ambiente: RwLock::new(ambiente),
         });
         let c = controle.clone();
         tauri::async_runtime::spawn(async move {
@@ -191,6 +205,13 @@ impl GatewayControle {
             }
         });
         controle
+    }
+
+    /// Troca as variáveis extras (valem na próxima partida; chame [`Self::reiniciar`]).
+    pub fn trocar_ambiente(&self, ambiente: Vec<(String, String)>) {
+        if let Ok(mut a) = self.ambiente.write() {
+            *a = ambiente;
+        }
     }
 
     pub fn situacao(&self) -> Situacao {
@@ -217,6 +238,15 @@ impl GatewayControle {
 
     /// Pede para subir de novo (botão "Tentar de novo", ou troca de configuração).
     pub fn reiniciar(&self) {
+        // Já marca "reiniciando": o gateway antigo pode levar segundos para encerrar e, enquanto
+        // isso, quem espera a volta (o assistente depois de guardar uma chave) não pode achar
+        // que o pronto antigo é o novo.
+        self.atualizar(|s| {
+            if s.fase == Fase::Pronto {
+                s.fase = Fase::Reiniciando;
+                s.mensagem = Some("aplicando a configuração nova".into());
+            }
+        });
         let _ = self.comandos.send(Comando::Reiniciar);
     }
 
@@ -461,6 +491,9 @@ impl GatewayControle {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(true);
+        if let Ok(extra) = self.ambiente.read() {
+            cmd.envs(extra.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        }
         sistema::preparar(&mut cmd);
 
         let mut filho = cmd

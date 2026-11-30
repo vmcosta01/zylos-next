@@ -439,6 +439,7 @@ async fn rodar_um(
         limites: limites.clone(),
         id: None,
         pai: None,
+        anexos: Vec::new(),
     };
     let mut r = Rodada {
         caso_id: caso.id.clone(),

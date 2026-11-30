@@ -67,7 +67,8 @@ pub fn App() -> impl IntoView {
     let stream_ctx = provide_stream(StreamConfig::default());
     stream_ctx.connect(); // abre o SSE em /api/v1/events
     let _spaces_ctx = crate::spaces::provide_spaces();
-    let _chat_ctx = provide_chat();
+    let chat_ctx = provide_chat();
+    let _assistente = crate::components::assistente_inicial::provide_assistente();
 
     let (state, set_state) = signal(DashboardState::Loading);
     // O Chat é a casa do app (DESIGN_SYSTEM v2.1 §5.1); a visão geral dos agentes é uma vista.
@@ -90,17 +91,67 @@ pub fn App() -> impl IntoView {
 
     // Atalhos globais: Ctrl/Cmd+K (paleta de abas) e Ctrl/Cmd+1..9 (aba N).
     let _shortcuts = window_event_listener(leptos::ev::keydown, move |ev| {
-        if let Some(sc) = crate::tabs::shortcut_for(
+        use crate::tabs::Shortcut;
+        let Some(sc) = crate::tabs::shortcut_for(
             ev.ctrl_key() || ev.meta_key(),
             ev.alt_key(),
+            ev.shift_key(),
             &ev.key(),
             focus_in_editable(),
-        ) {
-            ev.prevent_default();
-            match sc {
-                crate::tabs::Shortcut::OpenPalette => palette_open.set(true),
-                crate::tabs::Shortcut::SwitchTab(i) => set_active_tab.set(Tab::ALL[i]),
+        ) else {
+            return;
+        };
+        // No navegador, Ctrl+N e F5 continuam com o navegador.
+        let so_desktop = matches!(sc, Shortcut::NovaConversa | Shortcut::Recarregar);
+        if so_desktop && !crate::nativo::no_desktop() {
+            return;
+        }
+        ev.prevent_default();
+        match sc {
+            Shortcut::OpenPalette => palette_open.set(true),
+            Shortcut::SwitchTab(i) => set_active_tab.set(Tab::ALL[i]),
+            Shortcut::Aprovacoes => set_active_tab.set(Tab::HitlApproval),
+            Shortcut::Preferencias => set_active_tab.set(Tab::Preferencias),
+            Shortcut::NovaConversa => {
+                set_active_tab.set(Tab::Chat);
+                focar_campo_do_chat();
             }
+            Shortcut::Recarregar => {
+                if let Some(w) = web_sys::window() {
+                    let _ = w.location().reload();
+                }
+            }
+        }
+    });
+
+    // Desktop: notificação, menu da bandeja ou link `zylos://` abre a tela certa.
+    Effect::new(move |_| {
+        let pedido = crate::nativo::pedido_abrir();
+        let Some((destino, id)) = pedido.get() else {
+            return;
+        };
+        match destino.as_str() {
+            "aprovacoes" => {
+                set_active_tab.set(Tab::HitlApproval);
+                pedido.set(None);
+            }
+            "chat" => {
+                // Só um bot que existe; senão o chat abre sem escolher nenhum.
+                if let Some(c) = crate::components::chat_panel::use_chat() {
+                    if c.bots.get_untracked().iter().any(|b| b.name == id) {
+                        c.selected_bot.set(Some(id));
+                    }
+                }
+                set_active_tab.set(Tab::Chat);
+                pedido.set(None);
+            }
+            "instalar-persona" => {
+                set_active_tab.set(Tab::Personalities);
+                pedido.set(None);
+            }
+            // Os painéis consomem o pedido e mostram o item.
+            "fluxo" => set_active_tab.set(Tab::Fluxos),
+            _ => set_active_tab.set(Tab::Execucoes),
         }
     });
 
@@ -199,6 +250,18 @@ pub fn App() -> impl IntoView {
             </div>
 
             <CommandPalette open=palette_open set_active_tab=set_active_tab />
+            <crate::components::assistente_inicial::AssistenteInicial ao_terminar=Callback::new(move |fim: Option<(String, String)>| {
+                set_active_tab.set(Tab::Chat);
+                let Some((bot, pergunta)) = fim else { return };
+                spawn_local(async move {
+                    // O bot acabou de nascer: relê a lista antes de escolher.
+                    if let Ok(l) = crate::components::chat_panel::fetch_bots().await {
+                        chat_ctx.bots.set(l);
+                    }
+                    chat_ctx.selected_bot.set(Some(bot));
+                    preencher_campo_do_chat(pergunta);
+                });
+            }) />
             <ToastContainer />
         </div>
     }
@@ -348,6 +411,12 @@ fn TabContent(tab: Tab) -> impl IntoView {
             </div>
         }
         .into_any(),
+        Tab::Preferencias => view! {
+            <div class="tab-panel tab-panel-preferencias">
+                <crate::components::preferencias::PainelPreferencias />
+            </div>
+        }
+        .into_any(),
         Tab::Documentos => view! {
             <div class="tab-panel tab-panel-documentos">
                 <PainelDocumentos />
@@ -405,4 +474,48 @@ async fn fetch_health() -> Result<HealthResponse, String> {
     let text: String = text_js.as_string().ok_or("response text is not a string")?;
 
     serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+/// Põe o foco no campo de mensagem do chat assim que ele aparecer.
+fn focar_campo_do_chat() {
+    leptos::task::spawn_local(async {
+        use wasm_bindgen::JsCast;
+        for _ in 0..20 {
+            gloo_timers::future::sleep(std::time::Duration::from_millis(50)).await;
+            let campo = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.query_selector(".chat-textarea").ok().flatten())
+                .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
+            if let Some(c) = campo {
+                let _ = c.focus();
+                return;
+            }
+        }
+    });
+}
+
+/// Põe `texto` no campo do chat (e avisa o Leptos com um `input`), com o foco nele.
+fn preencher_campo_do_chat(texto: String) {
+    leptos::task::spawn_local(async move {
+        use wasm_bindgen::JsCast;
+        for _ in 0..40 {
+            gloo_timers::future::sleep(std::time::Duration::from_millis(50)).await;
+            let campo = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.query_selector(".chat-textarea").ok().flatten())
+                .and_then(|e| e.dyn_into::<web_sys::HtmlTextAreaElement>().ok());
+            if let Some(c) = campo {
+                c.set_value(&texto);
+                if let Ok(ev) = web_sys::Event::new_with_event_init_dict("input", &{
+                    let i = web_sys::EventInit::new();
+                    i.set_bubbles(true);
+                    i
+                }) {
+                    let _ = c.dispatch_event(&ev);
+                }
+                let _ = c.focus();
+                return;
+            }
+        }
+    });
 }

@@ -86,20 +86,29 @@ pub fn config_desktop(state: State<'_, AppState>) -> ConfigVisivel {
 #[tauri::command]
 pub fn salvar_config_desktop(
     mut nova: ConfigDesktop,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
     let atual = state.config();
+    // Chaves do cofre e pastas ligadas só mudam pelos comandos próprios.
+    nova.chaves_no_cofre = atual.chaves_no_cofre.clone();
+    nova.pastas_ligadas = atual.pastas_ligadas.clone();
+    nova.searxng_url = atual.searxng_url.clone();
     // Token omitido na tela = manter o que já estava.
     if let (Some(n), Some(a)) = (nova.gateway_remoto.as_mut(), atual.gateway_remoto.as_ref()) {
         if n.token.is_none() && n.url == a.url {
             n.token = a.token.clone();
         }
     }
+    let atalho_antigo = atual.atalho_pergunta.clone();
+    let atalho_novo = nova.atalho_pergunta.clone();
+    crate::atalhos::ler_atalho(&atalho_novo)?;
     let reiniciar = nova.gateway_remoto != atual.gateway_remoto
         || nova.usar_gateway_existente != atual.usar_gateway_existente;
     state
         .salvar_config(nova)
         .map_err(|e| format!("não deu para gravar a configuração: {e}"))?;
+    crate::atalhos::trocar(&app, &atalho_antigo, &atalho_novo);
     Ok(reiniciar)
 }
 
@@ -109,8 +118,240 @@ pub fn sair(app: AppHandle) {
     app.exit(0);
 }
 
+/// Link `zylos://` que abriu o app antes de o cockpit carregar (entregue uma vez só).
+#[tauri::command]
+pub fn pedido_pendente(app: AppHandle) -> Option<serde_json::Value> {
+    use tauri::Manager;
+    let d = app.try_state::<crate::deep_link::Pendente>()?.tirar()?;
+    let (destino, id) = d.para_evento();
+    Some(serde_json::json!({ "destino": destino, "execucao_id": id }))
+}
+
 /// Mostra e foca a janela principal.
 #[tauri::command]
 pub fn mostrar_janela(app: AppHandle) {
     crate::mostrar_principal(&app);
+}
+
+/// Pergunta rápida: leva a execução (ou o chat do bot) para a janela principal e esconde a
+/// janela pequena. Só aceita os destinos que o cockpit conhece.
+#[tauri::command]
+pub fn abrir_no_principal(app: AppHandle, destino: String, id: String) -> Result<(), String> {
+    let destino: &'static str = match destino.as_str() {
+        "execucao" => "execucao",
+        "chat" => "chat",
+        _ => return Err(format!("destino desconhecido: {destino}")),
+    };
+    crate::atalhos::esconder(&app);
+    crate::notificacoes::abrir_no_cockpit(&app, destino, &id);
+    Ok(())
+}
+
+/// Esconde a janela de pergunta rápida (`Esc`).
+#[tauri::command]
+pub fn esconder_rapida(app: AppHandle) {
+    crate::atalhos::esconder(&app);
+}
+
+/// Se o Zylos abre sozinho no login (lido do sistema).
+#[tauri::command]
+pub fn inicio_com_sistema(app: AppHandle) -> bool {
+    crate::inicio::ligado(&app)
+}
+
+/// Liga ou desliga o início com o sistema; devolve o estado que ficou valendo.
+#[tauri::command]
+pub fn definir_inicio_com_sistema(app: AppHandle, ligar: bool) -> Result<bool, String> {
+    crate::inicio::definir(&app, ligar)
+}
+
+/// Leva a lista nova de chaves para a configuração e para o gateway embutido (reinicia).
+fn aplicar_chaves(state: &AppState, nomes: Vec<String>) -> Result<(), String> {
+    let mut cfg = state.config();
+    cfg.chaves_no_cofre = nomes;
+    aplicar_ao_gateway(state, cfg)
+}
+
+/// Grava a configuração e reinicia o gateway embutido com o ambiente novo (chaves e pastas).
+fn aplicar_ao_gateway(state: &AppState, cfg: crate::config::ConfigDesktop) -> Result<(), String> {
+    let vars = crate::ambiente_do_gateway(&cfg);
+    state
+        .salvar_config(cfg)
+        .map_err(|e| format!("não deu para gravar a configuração: {e}"))?;
+    state.gateway.trocar_ambiente(vars);
+    state.gateway.reiniciar();
+    Ok(())
+}
+
+/// Nomes das chaves guardadas no cofre do sistema (nunca os valores).
+#[tauri::command]
+pub fn chaves_no_cofre(state: State<'_, AppState>) -> Vec<String> {
+    state.config().chaves_no_cofre
+}
+
+/// Guarda uma chave de provedor no cofre do sistema e reinicia o gateway embutido com ela.
+#[tauri::command]
+pub fn guardar_chave(
+    nome: String,
+    valor: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let mut nomes = state.config().chaves_no_cofre;
+    crate::segredos::guardar(&crate::segredos::CofreSistema, &mut nomes, &nome, &valor)?;
+    aplicar_chaves(&state, nomes)
+}
+
+/// Apaga a chave do cofre e reinicia o gateway embutido sem ela.
+#[tauri::command]
+pub fn apagar_chave(nome: String, state: State<'_, AppState>) -> Result<(), String> {
+    let mut nomes = state.config().chaves_no_cofre;
+    crate::segredos::apagar(&crate::segredos::CofreSistema, &mut nomes, &nome)?;
+    aplicar_chaves(&state, nomes)
+}
+
+/// Importa as chaves do `.env` do Hermes para o cofre; com `apagar`, apaga o arquivo depois
+/// (só quando ele tinha apenas chaves e todas foram conferidas no cofre).
+#[tauri::command]
+pub fn importar_chaves_hermes(
+    apagar: bool,
+    state: State<'_, AppState>,
+) -> Result<crate::segredos::Importacao, String> {
+    let arquivo = crate::segredos::env_hermes(&|n| std::env::var(n).ok()).ok_or(
+        "nenhum .env do Hermes encontrado (HERMES_HOME, %LOCALAPPDATA%\\hermes, ~/.hermes)",
+    )?;
+    let mut nomes = state.config().chaves_no_cofre;
+    let r =
+        crate::segredos::importar(&crate::segredos::CofreSistema, &mut nomes, &arquivo, apagar)?;
+    aplicar_chaves(&state, nomes)?;
+    Ok(r)
+}
+
+fn casa() -> Result<std::path::PathBuf, String> {
+    dirs::home_dir().ok_or_else(|| "pasta do usuário não encontrada".to_string())
+}
+
+/// O que já existe na máquina para importar (19.C3): `~/.zylos`, `.env` do Hermes e o desktop
+/// antigo. Só caminhos e nomes.
+#[tauri::command]
+pub fn detectar_configuracao() -> Result<crate::importar::Encontrado, String> {
+    let env = crate::segredos::env_hermes(&|n| std::env::var(n).ok());
+    Ok(crate::importar::detectar(&casa()?, env))
+}
+
+/// Copia bots do desktop antigo para `~/.zylos/bots` (sem sobrescrever).
+#[tauri::command]
+pub fn importar_bots_antigos(
+    nomes: Vec<String>,
+) -> Result<crate::importar::BotsImportados, String> {
+    let casa = casa()?;
+    let achado = crate::importar::detectar(&casa, None);
+    let origem = achado
+        .pasta_bots_antiga
+        .ok_or("nenhuma pasta de bots do desktop antigo encontrada")?;
+    crate::importar::copiar_bots(
+        std::path::Path::new(&origem),
+        &casa.join(".zylos").join("bots"),
+        &nomes,
+    )
+    .map_err(|e| format!("não deu para copiar os bots: {e}"))
+}
+
+/// Abre o seletor de pasta do sistema (19.B8). `None` = a pessoa cancelou.
+#[tauri::command]
+pub async fn escolher_pasta(app: AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Escolha a pasta de trabalho do bot")
+            .blocking_pick_folder()
+            .and_then(|p| p.into_path().ok())
+            .map(|p| p.display().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Bots ligados a pastas do computador.
+#[tauri::command]
+pub fn pastas_ligadas(state: State<'_, AppState>) -> Vec<crate::pastas::PastaLigada> {
+    state.config().pastas_ligadas
+}
+
+/// Liga o bot a uma pasta (com ou sem escrita) e reinicia o gateway embutido com ela aprovada.
+#[tauri::command]
+pub fn ligar_pasta(
+    bot: String,
+    caminho: String,
+    escrita: bool,
+    state: State<'_, AppState>,
+) -> Result<crate::pastas::PastaLigada, String> {
+    let bots = crate::pastas::pasta_bots().ok_or("pasta de bots não encontrada")?;
+    let mut cfg = state.config();
+    let p = crate::pastas::ligar(
+        &mut cfg.pastas_ligadas,
+        &bots,
+        &bot,
+        std::path::Path::new(&caminho),
+        escrita,
+    )?;
+    aplicar_ao_gateway(&state, cfg)?;
+    Ok(p)
+}
+
+/// Desliga o bot da pasta (volta ao espaço descartável por execução).
+#[tauri::command]
+pub fn desligar_pasta(bot: String, state: State<'_, AppState>) -> Result<(), String> {
+    let bots = crate::pastas::pasta_bots().ok_or("pasta de bots não encontrada")?;
+    let mut cfg = state.config();
+    crate::pastas::desligar(&mut cfg.pastas_ligadas, &bots, &bot)?;
+    aplicar_ao_gateway(&state, cfg)
+}
+
+/// Endereço do SearXNG que o gateway embutido usa (vazio = o padrão). Reinicia o gateway.
+#[tauri::command]
+pub fn definir_busca(
+    searxng_url: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let url = searxng_url
+        .map(|u| u.trim().trim_end_matches('/').to_string())
+        .filter(|u| !u.is_empty());
+    if let Some(u) = url.as_deref() {
+        url_de_busca_ok(u)?;
+    }
+    let mut cfg = state.config();
+    if cfg.searxng_url == url {
+        return Ok(());
+    }
+    cfg.searxng_url = url;
+    aplicar_ao_gateway(&state, cfg)
+}
+
+/// Só `http(s)://` com host e sem espaços nem credenciais no endereço.
+pub fn url_de_busca_ok(u: &str) -> Result<(), String> {
+    let resto = u
+        .strip_prefix("http://")
+        .or_else(|| u.strip_prefix("https://"))
+        .ok_or("o endereço do SearXNG começa com http:// ou https://")?;
+    let host = resto.split('/').next().unwrap_or("");
+    if host.is_empty() || host.contains('@') || u.chars().any(char::is_whitespace) {
+        return Err(format!("endereço do SearXNG inválido: {u}"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod testes_busca {
+    #[test]
+    fn endereco_do_searxng() {
+        use super::url_de_busca_ok as ok;
+        assert!(ok("http://127.0.0.1:8888").is_ok());
+        assert!(ok("https://busca.casa.lan/searx").is_ok());
+        assert!(ok("ftp://x").is_err());
+        assert!(ok("http://").is_err());
+        assert!(ok("http://eu:senha@host").is_err());
+        assert!(ok("http://host/a b").is_err());
+    }
 }
