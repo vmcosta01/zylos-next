@@ -1,4 +1,4 @@
-/* Gerado por scripts/build-icons.py (Phosphor Icons, MIT). Não editar à mão. */
+/* Gerado por `cargo xtask icones` (Phosphor Icons, MIT). Não editar à mão. */
 @font-face {
   font-family: "Phosphor";
   src: url("/fonts/phosphor-subset.woff2") format("woff2");
@@ -87,3 +87,8 @@
 .ph-traffic-signal::before { content: "\e9aa"; }
 .ph-upload-simple::before { content: "\e4c0"; }
 .ph-wrench::before { content: "\e5d4"; }
+.ph-arrow-right::before { content: "\e06c"; }
+.ph-square::before { content: "\e45e"; }
+.ph-squares-four::before { content: "\e464"; }
+.ph-download-simple::before { content: "\e20c"; }
+.ph-trash::before { content: "\e4a6"; }

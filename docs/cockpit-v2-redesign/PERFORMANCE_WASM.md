@@ -81,7 +81,7 @@ ela deve ser outro site com o próprio `robots.txt`.
 | `js_sys` + `web_sys` + `wasm_bindgen` | cerca de 7% |
 
 Reproduzir: `cargo build -p zylos-cockpit --bin zylos-cockpit --target wasm32-unknown-unknown
---profile wasm-release` e `node scripts/wasm-size.mjs target/wasm32-unknown-unknown/wasm-release/zylos-cockpit.wasm`
+--profile wasm-release` e `cargo xtask wasm-peso target/wasm32-unknown-unknown/wasm-release/zylos-cockpit.wasm`
 (o `.wasm` do `dist/` não tem nomes: o `wasm-opt` os remove). Sem instalar ferramentas.
 
 ## O que foi tentado

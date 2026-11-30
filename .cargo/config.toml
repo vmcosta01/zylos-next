@@ -1,0 +1,3 @@
+# Ferramentas de desenvolvimento em Rust (regra 7: tudo em Rust). `cargo xtask ajuda` lista.
+[alias]
+xtask = "run --package xtask --"
