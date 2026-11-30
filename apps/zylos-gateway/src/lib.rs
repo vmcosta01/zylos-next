@@ -58,6 +58,7 @@ pub mod soar_api;
 pub mod spaces_api;
 pub mod subagents_api;
 pub mod threads_api;
+pub mod token_processo;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};
@@ -555,6 +556,11 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             api_auth_state,
             api_auth::exigir_auth,
+        ))
+        // F19 19.D3: com ZYLOS_TOKEN_PROCESSO (gateway embutido no desktop) só o app entra.
+        .layer(axum::middleware::from_fn_with_state(
+            token_processo::TokenProcesso::do_ambiente(),
+            token_processo::exigir_token_processo,
         ))
         .layer(axum::middleware::from_fn_with_state(
             sentinel_rt,

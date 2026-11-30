@@ -21,6 +21,7 @@ fn rapidas() -> Opcoes {
         prazo_encerrar: Duration::from_secs(3),
         zera_quedas_apos: Duration::from_secs(60),
         intervalo_externo: Duration::from_millis(200),
+        versao_gateway: "1.0.0".into(),
     }
 }
 
@@ -106,11 +107,11 @@ async fn sobe_fica_pronto_escreve_log_e_encerra_sem_deixar_processo() {
     let pid = s.pid.expect("pid");
     assert!(g.saudavel().await);
 
-    // stdout do gateway vai para a memória e para logs/gateway.log.
+    // stdout do gateway vai para a memória e para logs/gateway-AAAA-MM-DD.log (19.E4).
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(g.log_final(50).iter().any(|l| l.contains("falso: ouvindo")));
-    let arquivo = std::fs::read_to_string(c.caminhos.logs.join("gateway.log")).unwrap();
-    assert!(arquivo.contains("falso: ouvindo"));
+    let linhas = zylos_desktop_app::logs::ultimas_linhas(&c.caminhos.logs, "gateway", 100);
+    assert!(linhas.iter().any(|l| l.contains("falso: ouvindo")));
     // E ficou na pasta de dados (diretório de trabalho do gateway).
     assert!(c.caminhos.dados.join("data").is_dir());
 
@@ -231,6 +232,52 @@ async fn desiste_depois_de_tres_partidas_ruins_e_mostra_a_causa_e_tenta_de_novo(
     std::env::remove_var("FALSO_NUNCA_OUVE");
     g.reiniciar();
     ate(&g, Fase::Pronto, Duration::from_secs(10)).await;
+    g.encerrar().await;
+    limpar_env();
+}
+
+#[tokio::test]
+async fn versao_nova_que_nao_sobe_devolve_os_bancos_de_antes() {
+    let _g = EM_SERIE.lock().await;
+    limpar_env();
+    let c = cena();
+    let bancos = c.caminhos.dados.join("data");
+    std::fs::create_dir_all(&bancos).unwrap();
+    std::fs::write(bancos.join("memory.db"), "dados da 1.0.0").unwrap();
+    std::fs::write(c.caminhos.dados.join("versao-do-gateway"), "1.0.0").unwrap();
+
+    // A 1.1.0 "migra" o banco e não sobe.
+    std::fs::write(bancos.join("memory.db"), "dados da 1.0.0").unwrap();
+    std::env::set_var("FALSO_NUNCA_OUVE", "1");
+    let mut op = rapidas();
+    op.versao_gateway = "1.1.0".into();
+    let g = GatewayControle::iniciar(embutido(&c, falso()), op, cliente_http());
+    // Simula a migração assim que a cópia existe.
+    let copias = c.caminhos.dados.join("backups");
+    let inicio = Instant::now();
+    while !copias.exists() && inicio.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    std::fs::write(bancos.join("memory.db"), "migrado pela 1.1.0").unwrap();
+    ate(&g, Fase::Falhou, Duration::from_secs(15)).await;
+    let msg = g.situacao().mensagem.unwrap_or_default();
+    assert!(
+        msg.contains("cópia de antes da atualização (versão 1.0.0)"),
+        "{msg}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(bancos.join("memory.db")).unwrap(),
+        "dados da 1.0.0"
+    );
+
+    // Corrigida a causa, a 1.1.0 sobe e fica anotada.
+    std::env::remove_var("FALSO_NUNCA_OUVE");
+    g.reiniciar();
+    ate(&g, Fase::Pronto, Duration::from_secs(10)).await;
+    assert_eq!(
+        std::fs::read_to_string(c.caminhos.dados.join("versao-do-gateway")).unwrap(),
+        "1.1.0"
+    );
     g.encerrar().await;
     limpar_env();
 }

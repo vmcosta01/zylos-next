@@ -1,7 +1,38 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "principal",
-  "description": "Janela principal do Zylos: só o núcleo do Tauri e os comandos do próprio app (comandos.rs). Nada de fs ou shell pelo front.",
-  "windows": ["principal"],
-  "permissions": ["core:default"]
+  "description": "Janela principal do Zylos (19.D2): ouvir eventos do app e só os comandos do comandos.rs que o cockpit usa. Nada de fs, shell, opener ou diálogo pelo front (a pasta é escolhida pelo Rust).",
+  "windows": [
+    "principal"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-estado-gateway",
+    "allow-reiniciar-gateway",
+    "allow-abrir-pasta-logs",
+    "allow-abrir-pasta-dados",
+    "allow-config-desktop",
+    "allow-salvar-config-desktop",
+    "allow-sair",
+    "allow-pedido-pendente",
+    "allow-inicio-com-sistema",
+    "allow-definir-inicio-com-sistema",
+    "allow-chaves-no-cofre",
+    "allow-guardar-chave",
+    "allow-apagar-chave",
+    "allow-importar-chaves-hermes",
+    "allow-detectar-configuracao",
+    "allow-importar-bots-antigos",
+    "allow-escolher-pasta",
+    "allow-pastas-ligadas",
+    "allow-ligar-pasta",
+    "allow-desligar-pasta",
+    "allow-definir-busca",
+    "allow-ler-logs",
+    "allow-gerar-diagnostico",
+    "allow-estado-atualizacao",
+    "allow-procurar-atualizacao",
+    "allow-aplicar-atualizacao"
+  ]
 }
