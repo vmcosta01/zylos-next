@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
-use fantoccini::Client;
+use driver::Client;
 
 use driver::{botao, esperar, esperar_texto, existe, invocar, perguntar};
 
@@ -224,11 +224,7 @@ async fn primeira_vez(
         // Espera o número do passo mudar (ou o último passo aparecer).
         let fim = Instant::now() + Duration::from_secs(10);
         while Instant::now() < fim {
-            let agora = c
-                .find(fantoccini::Locator::Css("[data-teste=passo]"))
-                .await?
-                .text()
-                .await?;
+            let agora = c.find("[data-teste=passo]").await?.text().await?;
             if agora != passo || existe(c, "[data-teste=perguntar]").await {
                 break;
             }
