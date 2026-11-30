@@ -55,6 +55,10 @@ path = "07_rag_sobre_uma_pasta.rs"
 name = "08_fluxo_programatico"
 path = "08_fluxo_programatico.rs"
 
+[[example]]
+name = "09_matematica_dez_vezes"
+path = "09_matematica_dez_vezes.rs"
+
 [lints]
 workspace = true
 

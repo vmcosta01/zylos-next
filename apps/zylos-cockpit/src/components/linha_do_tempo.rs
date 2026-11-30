@@ -27,6 +27,40 @@ pub struct Linha {
     pub titulo: String,
     pub detalhe: Option<String>,
     pub custo_usd: Option<f64>,
+    /// Selos do passo de ferramenta: egress, injeção suspeita, evidência (F14.8).
+    pub selos: Vec<String>,
+}
+
+/// Os selos de governança de um passo de ferramenta.
+pub fn selos(d: &Value) -> Vec<String> {
+    let mut s = Vec::new();
+    match d["egress"]["veredito"].as_str() {
+        Some("bloquear") => s.push("bloqueada pelo egress".to_string()),
+        Some("exigir_aprovacao") => {
+            let mut tipos: Vec<&str> = d["egress"]["achados"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|a| a["tipo"].as_str())
+                .collect();
+            tipos.sort_unstable();
+            tipos.dedup();
+            s.push(format!("dados sensíveis: {}", tipos.join(", ")));
+        }
+        _ => {}
+    }
+    if d["injecao"]["suspeita"] == true {
+        s.push("possível injeção".into());
+    }
+    if let Some(h) = d["evidencia"]["hash"].as_str() {
+        s.push(format!(
+            "evidência {}",
+            h.chars().take(8).collect::<String>()
+        ));
+    } else if d["evidencia"]["erro"].is_string() {
+        s.push("sem evidência (erro no livro)".into());
+    }
+    s
 }
 
 fn txt(v: &Value) -> String {
@@ -107,6 +141,11 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                 titulo,
                 detalhe,
                 custo_usd: p["custo_usd"].as_f64(),
+                selos: if p["tipo"] == "ferramenta" {
+                    selos(d)
+                } else {
+                    Vec::new()
+                },
             }
         })
         .collect()
@@ -150,6 +189,17 @@ pub fn PainelExecucoes() -> impl IntoView {
             }
         });
     };
+
+    // Pedido do desktop (notificação/bandeja) para mostrar uma execução.
+    Effect::new(move |_| {
+        let pedido = crate::nativo::pedido_abrir();
+        if let Some((destino, id)) = pedido.get() {
+            if destino == "execucao" && !id.is_empty() {
+                escolhida.set(Some(id));
+                pedido.set(None);
+            }
+        }
+    });
 
     let carregar_lista = move || {
         wasm_bindgen_futures::spawn_local(async move {
@@ -270,6 +320,7 @@ pub fn PainelExecucoes() -> impl IntoView {
                                         <span class="timeline-n">{p}</span>
                                         <span>{l.titulo}</span>
                                         {l.custo_usd.map(|c| view! { <span class="muted">{format!(" · US$ {c:.4}")}</span> })}
+                                        {l.selos.into_iter().map(|s| view! { <span class="badge">{s}</span> }).collect_view()}
                                         <button class="btn btn-sm" title="Criar uma execução nova a partir deste passo"
                                             on:click=move |_| bifurcar(p)>"Bifurcar daqui"</button>
                                     </div>
@@ -335,6 +386,28 @@ mod tests {
         assert_eq!(l[4].titulo, "Modelo respondeu");
         assert_eq!(l[4].posicao, 5);
         assert!(linhas(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn selos_do_passo_de_ferramenta() {
+        let d = json!({
+            "egress": {"veredito": "exigir_aprovacao", "achados": [{"tipo": "cpf"}, {"tipo": "cpf"}, {"tipo": "email"}]},
+            "injecao": {"suspeita": true},
+            "evidencia": {"id": "x", "hash": "abcdef0123456789"}
+        });
+        assert_eq!(
+            selos(&d),
+            vec![
+                "dados sensíveis: cpf, email",
+                "possível injeção",
+                "evidência abcdef01"
+            ]
+        );
+        assert!(selos(&json!({})).is_empty());
+        assert_eq!(
+            selos(&json!({"evidencia": {"erro": "x"}})),
+            vec!["sem evidência (erro no livro)"]
+        );
     }
 
     #[test]

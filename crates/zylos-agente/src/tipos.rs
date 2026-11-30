@@ -257,6 +257,10 @@ pub struct Execucao {
     /// O plano que o agente escreveu com `plano.escrever`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plano: Vec<ItemPlano>,
+    /// Por que cada chamada pendente pede aprovação, além da regra do bot (ex.: o egress
+    /// achou um CPF). Chave: `id` da chamada. O cartão de aprovação mostra isto.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub motivos_aprovacao: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// Um passo do plano da execução.

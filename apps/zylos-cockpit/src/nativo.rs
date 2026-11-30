@@ -131,12 +131,69 @@ pub fn tela(atual: &Tela, p: &Partida) -> Tela {
     }
 }
 
+/// Pedido do desktop para abrir algo (notificação, menu da bandeja ou link `zylos://`):
+/// `(destino, id)`, com destino `aprovacoes`, `execucao`, `chat` (id = bot), `fluxo` ou
+/// `instalar-persona`.
+pub type PedidoAbrir = Option<(String, String)>;
+
+thread_local! {
+    static PEDIDO: std::cell::OnceCell<ArcRwSignal<PedidoAbrir>> = const { std::cell::OnceCell::new() };
+}
+
+/// Sinal global com o último pedido de abertura vindo do desktop. É `Arc` (não pertence a
+/// nenhum dono reativo): criado dentro de um `Effect`, um `RwSignal` seria descartado quando o
+/// efeito rodasse de novo.
+pub fn pedido_abrir() -> ArcRwSignal<PedidoAbrir> {
+    PEDIDO.with(|c| c.get_or_init(|| ArcRwSignal::new(None)).clone())
+}
+
+/// Lê o evento `zylos:abrir` (`{ destino, execucao_id }`), aceitando só destinos conhecidos.
+pub fn ler_pedido(v: &serde_json::Value) -> PedidoAbrir {
+    let p = v.get("payload").unwrap_or(v);
+    let destino = p["destino"].as_str()?;
+    let id = p["execucao_id"].as_str().unwrap_or("");
+    let precisa_id = matches!(destino, "chat" | "fluxo" | "instalar-persona");
+    let conhecido = precisa_id || matches!(destino, "aprovacoes" | "execucao");
+    (conhecido && !(precisa_id && id.is_empty())).then(|| (destino.to_string(), id.to_string()))
+}
+
+/// Assina o evento `zylos:abrir` do desktop (só dentro do app).
+fn ouvir_pedidos() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::prelude::*;
+        use wasm_bindgen::JsCast;
+        let Some(w) = web_sys::window() else { return };
+        let listen = js_sys::Reflect::get(&w, &"__TAURI__".into())
+            .and_then(|t| js_sys::Reflect::get(&t, &"event".into()))
+            .and_then(|e| js_sys::Reflect::get(&e, &"listen".into()))
+            .ok()
+            .and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+        let Some(listen) = listen else { return };
+        let cb = Closure::<dyn FnMut(JsValue)>::new(move |ev: JsValue| {
+            let txt = js_sys::JSON::stringify(&ev)
+                .ok()
+                .and_then(|s| s.as_string())
+                .unwrap_or_default();
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) {
+                if let Some(p) = ler_pedido(&v) {
+                    pedido_abrir().set(Some(p));
+                }
+            }
+        });
+        let _ = listen.call2(&JsValue::NULL, &"zylos:abrir".into(), cb.as_ref());
+        // Vive enquanto a página viver.
+        cb.forget();
+    }
+}
+
 /// Atalhos do desktop que o cockpit trata: `Ctrl+Q` (ou `Cmd+Q`) sai de verdade.
 pub fn atalho_sair(ctrl_ou_cmd: bool, tecla: &str) -> bool {
     ctrl_ou_cmd && tecla.eq_ignore_ascii_case("q")
 }
 
-fn tirar_splash() {
+/// Tira o esqueleto de carregamento do `index.html`.
+pub fn tirar_splash() {
     #[cfg(target_arch = "wasm32")]
     if let Some(el) = web_sys::window()
         .and_then(|w| w.document())
@@ -157,6 +214,12 @@ pub fn PartidaDesktop(children: ChildrenFn) -> impl IntoView {
 
     let estado = RwSignal::new(Tela::Iniciando(None));
     let ocupado = RwSignal::new(false);
+    // A janela de pergunta rápida não recebe pedidos de abertura nem o link da partida
+    // (esses são da janela principal).
+    let rapida = crate::components::pergunta_rapida::na_rapida();
+    if !rapida {
+        ouvir_pedidos();
+    }
 
     let _atalhos = window_event_listener(leptos::ev::keydown, move |ev| {
         if atalho_sair(ev.ctrl_key() || ev.meta_key(), &ev.key()) {
@@ -176,6 +239,18 @@ pub fn PartidaDesktop(children: ChildrenFn) -> impl IntoView {
                 }
             }
             if estado.get_untracked() == Tela::Cockpit {
+                if rapida {
+                    break;
+                }
+                // Link `zylos://` que abriu o app antes de o cockpit existir.
+                if let Ok(Some(v)) =
+                    invocar::<Option<serde_json::Value>>("pedido_pendente", serde_json::json!({}))
+                        .await
+                {
+                    if let Some(p) = ler_pedido(&v) {
+                        pedido_abrir().set(Some(p));
+                    }
+                }
                 break;
             }
             gloo_timers::future::sleep(std::time::Duration::from_millis(400)).await;
@@ -246,6 +321,32 @@ pub fn PartidaDesktop(children: ChildrenFn) -> impl IntoView {
     .into_any()
 }
 
+/// Depois de um comando que reinicia o gateway embutido (chave nova, pasta ligada, busca):
+/// espera ele sair do ar e voltar pronto (até ~30 s). No navegador volta na hora.
+pub async fn esperar_gateway_voltar() {
+    if !no_desktop() {
+        return;
+    }
+    let fase = || async {
+        invocar::<Partida>("estado_gateway", serde_json::json!({}))
+            .await
+            .map(|p| p.fase)
+            .unwrap_or_default()
+    };
+    for _ in 0..15 {
+        if fase().await != "pronto" {
+            break;
+        }
+        gloo_timers::future::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    for _ in 0..100 {
+        if fase().await == "pronto" {
+            return;
+        }
+        gloo_timers::future::sleep(std::time::Duration::from_millis(300)).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,6 +389,24 @@ mod tests {
         .unwrap();
         assert!(i.desktop);
         assert_eq!(i.token, None);
+    }
+
+    #[test]
+    fn pedido_de_abrir_so_aceita_destinos_conhecidos() {
+        let ev = serde_json::json!({"event": "zylos:abrir", "id": 1,
+            "payload": {"destino": "aprovacoes", "execucao_id": "e1"}});
+        assert_eq!(ler_pedido(&ev), Some(("aprovacoes".into(), "e1".into())));
+        let ev =
+            serde_json::json!({"payload": {"destino": "javascript:alert(1)", "execucao_id": "e1"}});
+        assert_eq!(ler_pedido(&ev), None);
+        // Links: chat, fluxo e persona precisam de id; o resposta de `pedido_pendente` vem sem
+        // o envelope do evento.
+        let v = serde_json::json!({"destino": "chat", "execucao_id": "pesquisador"});
+        assert_eq!(ler_pedido(&v), Some(("chat".into(), "pesquisador".into())));
+        let v = serde_json::json!({"destino": "fluxo", "execucao_id": ""});
+        assert_eq!(ler_pedido(&v), None);
+        let v = serde_json::json!({"destino": "instalar-persona", "execucao_id": "revisor"});
+        assert!(ler_pedido(&v).is_some());
     }
 
     #[test]

@@ -280,7 +280,7 @@ fn redact_credit_card(cc: &str) -> String {
 // === Funções de validação ===
 
 /// Validação Luhn para cartões de crédito
-fn luhn_check(number: &str) -> bool {
+pub(crate) fn luhn_check(number: &str) -> bool {
     let digits: Vec<u32> = number.chars().filter_map(|c| c.to_digit(10)).collect();
     if digits.len() < 13 || digits.len() > 19 {
         return false;
@@ -308,7 +308,7 @@ fn luhn_check(number: &str) -> bool {
 }
 
 /// Validação de dígitos verificadores do CPF
-fn validate_cpf(cpf: &str) -> bool {
+pub(crate) fn validate_cpf(cpf: &str) -> bool {
     let digits: Vec<u32> = cpf.chars().filter_map(|c| c.to_digit(10)).collect();
     if digits.len() != 11 {
         return false;
@@ -336,7 +336,7 @@ fn validate_cpf(cpf: &str) -> bool {
 }
 
 /// Validação básica de CNPJ (formato + dígitos não repetidos)
-fn validate_cnpj(cnpj: &str) -> bool {
+pub(crate) fn validate_cnpj(cnpj: &str) -> bool {
     let digits: Vec<u32> = cnpj.chars().filter_map(|c| c.to_digit(10)).collect();
     if digits.len() != 14 {
         return false;

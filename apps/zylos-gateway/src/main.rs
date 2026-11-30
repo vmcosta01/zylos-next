@@ -12,7 +12,6 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use zylos_agent_shield::{AgentShield, ShieldConfig};
 use zylos_browser_takeover::TakeoverStore;
-use zylos_evidence_ledger::EvidenceLedger;
 use zylos_gateway::config::GatewayConfig;
 use zylos_gateway::{build_router, ApiHandles, AppState};
 use zylos_goals::GoalStore;
@@ -160,10 +159,11 @@ async fn main() -> anyhow::Result<()> {
         TakeoverStore::in_memory().map_err(|e| anyhow::anyhow!("takeover store init: {}", e))?;
     info!("Sentinel subsystems initialized (in-memory)");
 
-    let evidence_ledger = EvidenceLedger::open(":memory:")
+    // F14.4: livro de evidências persistente, com a chave de assinatura no cofre.
+    let livro = zylos_gateway::livro::LivroGateway::do_ambiente(&zylos_gateway::bots_api::ambiente)
         .await
-        .map_err(|e| anyhow::anyhow!("evidence ledger init: {}", e))?;
-    info!("Evidence ledger initialized (in-memory)");
+        .map_err(|e| anyhow::anyhow!("livro de evidências: {}", e))?;
+    info!(chave = %livro.chave_publica(), "livro de evidências aberto");
 
     let api_handles = ApiHandles {
         goals: Arc::new(zylos_gateway::goals_api::GoalsHandleInner { store: goals_store }),
@@ -177,9 +177,7 @@ async fn main() -> anyhow::Result<()> {
             shield,
             takeover: takeover_store,
         }),
-        evidence: Arc::new(zylos_gateway::evidence_api::EvidenceHandleInner {
-            ledger: evidence_ledger,
-        }),
+        evidence: Arc::new(livro),
     };
 
     // Readiness flag — set after all subsystems are up

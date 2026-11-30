@@ -1,0 +1,511 @@
+//! Preferências (F19.C2): aba do cockpit, `Ctrl+,` no desktop.
+//!
+//! Para todos: assistente inicial, aparência e idioma, provedores, busca e executores. Só no
+//! desktop (comandos do Tauri): atalho da pergunta rápida, notificações, iniciar com o sistema,
+//! chaves no cofre, pastas ligadas aos bots, gateway (o embutido, um já rodando ou um remoto)
+//! e a pasta de dados. O Zylos não manda telemetria.
+
+use leptos::prelude::*;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::configuracao::{self, ConfigBusca, ConfigExecutores, Escolha, ListaProvedores};
+use crate::i18n::{use_i18n, Locale};
+use crate::nativo::invocar;
+
+/// Valida o texto do atalho antes de mandar ao desktop (o desktop confere de novo):
+/// vazio desliga; senão teclas separadas por `+`, sem pedaço vazio, com uma tecla de verdade
+/// no fim (não só modificadores).
+pub fn atalho_parece_valido(t: &str) -> bool {
+    let t = t.trim();
+    if t.is_empty() {
+        return true;
+    }
+    const MODS: [&str; 9] = [
+        "ctrl",
+        "control",
+        "shift",
+        "alt",
+        "option",
+        "cmd",
+        "command",
+        "super",
+        "cmdorctrl",
+    ];
+    let partes: Vec<&str> = t.split('+').map(str::trim).collect();
+    if partes.iter().any(|p| p.is_empty()) {
+        return false;
+    }
+    let ultima = partes
+        .last()
+        .map(|p| p.to_ascii_lowercase())
+        .unwrap_or_default();
+    !MODS.contains(&ultima.as_str()) && ultima != "commandorcontrol"
+}
+
+/// Nome de chave aceito pelo cofre: começa com letra maiúscula, só A-Z, 0-9 e `_`.
+pub fn nome_de_chave_ok(n: &str) -> bool {
+    (1..=64).contains(&n.len())
+        && n.starts_with(|c: char| c.is_ascii_uppercase())
+        && n.chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+#[component]
+pub fn PainelPreferencias() -> impl IntoView {
+    let desktop = crate::nativo::no_desktop();
+    let escolha = Escolha::nova();
+    // O contexto é lido aqui: dentro do clique não há dono reativo para achá-lo.
+    let assistente = super::assistente_inicial::use_assistente();
+    view! {
+        <div class="preferencias" data-teste="preferencias"
+            style="max-width:880px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px">
+            <h1 style="margin:0;font-size:22px">"Preferências"</h1>
+            <Secao titulo="Assistente inicial">
+                <p>"Passa de novo por provedor, modelo, busca e primeiro bot."</p>
+                <button class="btn btn-sm" data-teste="abrir-assistente" style="align-self:flex-start"
+                    on:click=move |_| {
+                        if let Some(a) = assistente { a.0.set(true) }
+                    }>"Abrir o assistente"</button>
+            </Secao>
+            <Secao titulo="Aparência e idioma"><Aparencia /></Secao>
+            <Secao titulo="Provedores e chaves"><ListaProvedores escolha=escolha /></Secao>
+            <Secao titulo="Busca na web"><ConfigBusca /></Secao>
+            <Secao titulo="Execução de código"><ConfigExecutores /></Secao>
+            {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
+            <Secao titulo="Privacidade">
+                <p>"O Zylos não envia telemetria. Os dados ficam neste computador (ou no seu gateway)."</p>
+            </Secao>
+        </div>
+    }
+}
+
+#[component]
+fn Secao(titulo: &'static str, children: Children) -> impl IntoView {
+    view! {
+        <section class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:8px">
+            <h2 style="margin:0;font-size:16px">{titulo}</h2>
+            {children()}
+        </section>
+    }
+}
+
+#[component]
+fn Aparencia() -> impl IntoView {
+    let i18n = use_i18n();
+    let idioma = i18n.locale();
+    let tema = super::theme_toggle::use_theme();
+    let tema2 = tema.clone();
+    view! {
+        <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+            <label style="display:flex;gap:8px;align-items:center">
+                "Idioma"
+                <select class="input" style="max-width:200px"
+                    on:change=move |ev| i18n.set_locale(if event_target_value(&ev) == "en-US" { Locale::EnUs } else { Locale::PtBr })>
+                    <option value="pt-BR" selected=move || idioma.get() == Locale::PtBr>"Português (Brasil)"</option>
+                    <option value="en-US" selected=move || idioma.get() == Locale::EnUs>"English"</option>
+                </select>
+            </label>
+            <button class="btn btn-sm" on:click=move |_| tema2.toggle()>
+                {move || format!("Tema: {} (trocar)", tema.theme().get().label())}
+            </button>
+        </div>
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+struct PastaLigada {
+    bot: String,
+    caminho: String,
+    escrita: bool,
+}
+
+/// Seções que só existem no desktop. A configuração é lida como JSON e gravada inteira pelo
+/// `salvar_config_desktop` (que mantém chaves, pastas e busca, que têm comandos próprios).
+#[component]
+fn PreferenciasDoDesktop() -> impl IntoView {
+    let cfg = RwSignal::new(None::<Value>);
+    let msg = RwSignal::new(None::<(bool, String)>);
+    let inicio = RwSignal::new(false);
+
+    let carregar = move || {
+        leptos::task::spawn_local(async move {
+            match invocar::<Value>("config_desktop", json!({})).await {
+                Ok(c) => cfg.set(Some(c)),
+                Err(e) => msg.set(Some((false, e))),
+            }
+            if let Ok(v) = invocar::<bool>("inicio_com_sistema", json!({})).await {
+                inicio.set(v);
+            }
+        });
+    };
+    carregar();
+
+    let salvar = move || {
+        let Some(c) = cfg.get_untracked() else { return };
+        leptos::task::spawn_local(async move {
+            match invocar::<bool>("salvar_config_desktop", json!({ "nova": c })).await {
+                Ok(true) => msg.set(Some((
+                    true,
+                    "salvo; feche e abra o Zylos para trocar de gateway".into(),
+                ))),
+                Ok(false) => msg.set(Some((true, "salvo".into()))),
+                Err(e) => msg.set(Some((false, e))),
+            }
+        });
+    };
+    let campo = move |a: &'static str, b: Option<&'static str>| -> Value {
+        cfg.with(|c| {
+            let v = c
+                .as_ref()
+                .and_then(|c| c.get(a))
+                .cloned()
+                .unwrap_or(Value::Null);
+            match b {
+                Some(b) => v.get(b).cloned().unwrap_or(Value::Null),
+                None => v,
+            }
+        })
+    };
+    let mudar = move |a: &'static str, b: Option<&'static str>, valor: Value| {
+        cfg.update(|c| {
+            if let Some(c) = c.as_mut() {
+                match b {
+                    Some(b) => c[a][b] = valor,
+                    None => c[a] = valor,
+                }
+            }
+        });
+    };
+
+    let atalho = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        if let Some(a) = campo("atalho_pergunta", None).as_str() {
+            if atalho.get_untracked().is_empty() {
+                atalho.set(a.to_string());
+            }
+        }
+    });
+    let salvar_atalho = move |_| {
+        let t = atalho.get_untracked();
+        if !atalho_parece_valido(&t) {
+            msg.set(Some((false, format!("atalho inválido: {t}"))));
+            return;
+        }
+        mudar("atalho_pergunta", None, json!(t.trim()));
+        salvar();
+    };
+
+    let caixa = move |rotulo: &'static str, k: &'static str| {
+        view! {
+            <label style="display:flex;gap:8px;align-items:center">
+                <input type="checkbox" data-notif=k
+                    prop:checked=move || campo("notificacoes", Some(k)).as_bool().unwrap_or(false)
+                    on:change=move |ev| { mudar("notificacoes", Some(k), json!(event_target_checked(&ev))); salvar(); } />
+                {rotulo}
+            </label>
+        }
+    };
+
+    let trocar_inicio = move |ev: leptos::ev::Event| {
+        let ligar = event_target_checked(&ev);
+        leptos::task::spawn_local(async move {
+            match invocar::<bool>("definir_inicio_com_sistema", json!({ "ligar": ligar })).await {
+                Ok(v) => inicio.set(v),
+                Err(e) => msg.set(Some((false, e))),
+            }
+        });
+    };
+
+    let remoto_url = RwSignal::new(String::new());
+    let remoto_token = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        if let Some(u) = campo("gateway_remoto", Some("url")).as_str() {
+            if remoto_url.get_untracked().is_empty() {
+                remoto_url.set(u.to_string());
+            }
+        }
+    });
+    let salvar_gateway = move |_| {
+        let u = remoto_url.get_untracked().trim().to_string();
+        let t = remoto_token.get_untracked().trim().to_string();
+        if u.is_empty() {
+            mudar("gateway_remoto", None, Value::Null);
+        } else {
+            mudar(
+                "gateway_remoto",
+                None,
+                json!({ "url": u, "token": (!t.is_empty()).then_some(t) }),
+            );
+        }
+        remoto_token.set(String::new());
+        salvar();
+    };
+
+    view! {
+        <Secao titulo="Pergunta rápida">
+            <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                "Atalho global"
+                <input class="input" data-teste="atalho" style="max-width:260px"
+                    prop:value=move || atalho.get() on:input=move |ev| atalho.set(event_target_value(&ev)) />
+                <button class="btn btn-sm" data-teste="salvar-atalho" on:click=salvar_atalho>"Salvar"</button>
+            </label>
+            <small style="color:var(--ink-2)">"Exemplos: CmdOrCtrl+Shift+Space, Alt+Space. Vazio desliga."</small>
+        </Secao>
+        <Secao titulo="Notificações">
+            {caixa("Aprovações pendentes", "aprovacoes")}
+            {caixa("Perguntas do agente", "perguntas")}
+            {caixa("Execuções concluídas (com a janela fora de foco)", "concluidas")}
+            {caixa("Falhas", "falhas")}
+            {caixa("Não perturbe (nenhuma notificação)", "nao_perturbe")}
+        </Secao>
+        <Secao titulo="Inicialização">
+            <label style="display:flex;gap:8px;align-items:center">
+                <input type="checkbox" data-teste="inicio" prop:checked=move || inicio.get() on:change=trocar_inicio />
+                {configuracao::rotulo_inicio()} " (abre minimizado na bandeja)"
+            </label>
+            <label style="display:flex;gap:8px;align-items:center">
+                <input type="checkbox"
+                    prop:checked=move || campo("fechar_esconde", None).as_bool().unwrap_or(true)
+                    on:change=move |ev| { mudar("fechar_esconde", None, json!(event_target_checked(&ev))); salvar(); } />
+                "Fechar a janela deixa o Zylos na bandeja"
+            </label>
+        </Secao>
+        <Secao titulo="Chaves no cofre do sistema"><ChavesNoCofre /></Secao>
+        <Secao titulo="Pastas de trabalho dos bots"><PastasLigadas /></Secao>
+        <Secao titulo="Gateway">
+            <label style="display:flex;gap:8px;align-items:center">
+                <input type="checkbox"
+                    prop:checked=move || campo("usar_gateway_existente", None).as_bool().unwrap_or(true)
+                    on:change=move |ev| { mudar("usar_gateway_existente", None, json!(event_target_checked(&ev))); salvar(); } />
+                "Usar um gateway do Zylos que já esteja rodando neste computador"
+            </label>
+            <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                "Gateway remoto"
+                <input class="input" data-teste="remoto-url" placeholder="https://gw.exemplo.com (vazio = o deste computador)"
+                    style="min-width:280px;flex:1"
+                    prop:value=move || remoto_url.get() on:input=move |ev| remoto_url.set(event_target_value(&ev)) />
+            </label>
+            <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                "Token"
+                <input class="input" type="password" autocomplete="off" style="min-width:220px;flex:1"
+                    placeholder=move || if campo("tem_token_remoto", None).as_bool().unwrap_or(false) { "(guardado; deixe vazio para manter)" } else { "token pessoal (opcional)" }
+                    prop:value=move || remoto_token.get() on:input=move |ev| remoto_token.set(event_target_value(&ev)) />
+                <button class="btn btn-sm" on:click=salvar_gateway>"Salvar"</button>
+            </label>
+        </Secao>
+        <Secao titulo="Pasta de dados">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn btn-sm" on:click=move |_| leptos::task::spawn_local(async {
+                    let _: Result<(), String> = invocar("abrir_pasta_dados", json!({})).await;
+                })>"Abrir a pasta de dados"</button>
+                <button class="btn btn-sm" on:click=move |_| leptos::task::spawn_local(async {
+                    let _: Result<(), String> = invocar("abrir_pasta_logs", json!({})).await;
+                })>"Abrir os logs"</button>
+            </div>
+        </Secao>
+        {move || msg.get().map(|(ok, t)| view! {
+            <p role="status" data-teste="msg-prefs" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</p>
+        })}
+    }
+}
+
+#[component]
+fn ChavesNoCofre() -> impl IntoView {
+    let nomes = RwSignal::new(Vec::<String>::new());
+    let novo_nome = RwSignal::new(String::new());
+    let novo_valor = RwSignal::new(String::new());
+    let msg = RwSignal::new(None::<(bool, String)>);
+    let ocupado = RwSignal::new(false);
+    let ler = move || {
+        leptos::task::spawn_local(async move {
+            if let Ok(l) = invocar::<Vec<String>>("chaves_no_cofre", json!({})).await {
+                nomes.set(l);
+            }
+        });
+    };
+    ler();
+    let guardar = move |_| {
+        let n = novo_nome.get_untracked().trim().to_string();
+        let v = novo_valor.get_untracked().trim().to_string();
+        if !nome_de_chave_ok(&n) || v.is_empty() {
+            msg.set(Some((
+                false,
+                "nome em MAIÚSCULAS (A-Z, 0-9, _) e um valor".into(),
+            )));
+            return;
+        }
+        ocupado.set(true);
+        leptos::task::spawn_local(async move {
+            match configuracao::guardar_chave(&n, &v).await {
+                Ok(()) => {
+                    novo_nome.set(String::new());
+                    novo_valor.set(String::new());
+                    msg.set(Some((true, format!("{n} guardada"))));
+                    ler();
+                }
+                Err(e) => msg.set(Some((false, e))),
+            }
+            ocupado.set(false);
+        });
+    };
+    let apagar = move |n: String| {
+        ocupado.set(true);
+        leptos::task::spawn_local(async move {
+            match invocar::<()>("apagar_chave", json!({ "nome": n })).await {
+                Ok(()) => {
+                    crate::nativo::esperar_gateway_voltar().await;
+                    ler();
+                }
+                Err(e) => msg.set(Some((false, e))),
+            }
+            ocupado.set(false);
+        });
+    };
+    view! {
+        <p style="color:var(--ink-2)">"Os valores ficam no cofre do sistema (Credential Manager, Keychain ou Secret Service). Aqui só aparecem os nomes."</p>
+        <ul data-teste="chaves" style="margin:0;padding-left:18px">
+            {move || nomes.get().into_iter().map(|n| {
+                let n2 = n.clone();
+                view! {
+                    <li><code>{n.clone()}</code>" "
+                        <button class="btn btn-sm" on:click=move |_| apagar(n2.clone()) disabled=move || ocupado.get()>"Apagar"</button>
+                    </li>
+                }
+            }).collect_view()}
+        </ul>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <input class="input" placeholder="NOME_DA_CHAVE" style="max-width:220px"
+                prop:value=move || novo_nome.get() on:input=move |ev| novo_nome.set(event_target_value(&ev)) />
+            <input class="input" type="password" autocomplete="off" placeholder="valor" style="flex:1;min-width:200px"
+                prop:value=move || novo_valor.get() on:input=move |ev| novo_valor.set(event_target_value(&ev)) />
+            <button class="btn btn-sm" on:click=guardar disabled=move || ocupado.get()>"Guardar"</button>
+        </div>
+        {move || msg.get().map(|(ok, t)| view! { <small style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</small> })}
+    }
+}
+
+#[component]
+fn PastasLigadas() -> impl IntoView {
+    let ligadas = RwSignal::new(Vec::<PastaLigada>::new());
+    let bots = RwSignal::new(Vec::<String>::new());
+    let bot = RwSignal::new(String::new());
+    let caminho = RwSignal::new(String::new());
+    let escrita = RwSignal::new(false);
+    let msg = RwSignal::new(None::<(bool, String)>);
+    let ocupado = RwSignal::new(false);
+    let ler = move || {
+        leptos::task::spawn_local(async move {
+            if let Ok(l) = invocar::<Vec<PastaLigada>>("pastas_ligadas", json!({})).await {
+                ligadas.set(l);
+            }
+        });
+    };
+    ler();
+    leptos::task::spawn_local(async move {
+        if let Ok(l) = super::chat_panel::fetch_bots().await {
+            let nomes: Vec<String> = l.into_iter().map(|b| b.name).collect();
+            if let Some(p) = nomes.first() {
+                bot.set(p.clone());
+            }
+            bots.set(nomes);
+        }
+    });
+    let escolher = move |_| {
+        leptos::task::spawn_local(async move {
+            if let Ok(Some(p)) = invocar::<Option<String>>("escolher_pasta", json!({})).await {
+                caminho.set(p);
+            }
+        });
+    };
+    let ligar = move |_| {
+        let (b, c, e) = (
+            bot.get_untracked(),
+            caminho.get_untracked(),
+            escrita.get_untracked(),
+        );
+        if b.is_empty() || c.trim().is_empty() {
+            msg.set(Some((false, "escolha o bot e a pasta".into())));
+            return;
+        }
+        ocupado.set(true);
+        leptos::task::spawn_local(async move {
+            match invocar::<Value>(
+                "ligar_pasta",
+                json!({ "bot": b, "caminho": c, "escrita": e }),
+            )
+            .await
+            {
+                Ok(_) => {
+                    crate::nativo::esperar_gateway_voltar().await;
+                    caminho.set(String::new());
+                    msg.set(Some((true, "pasta ligada".into())));
+                    ler();
+                }
+                Err(e) => msg.set(Some((false, e))),
+            }
+            ocupado.set(false);
+        });
+    };
+    let desligar = move |b: String| {
+        ocupado.set(true);
+        leptos::task::spawn_local(async move {
+            match invocar::<()>("desligar_pasta", json!({ "bot": b })).await {
+                Ok(()) => {
+                    crate::nativo::esperar_gateway_voltar().await;
+                    ler();
+                }
+                Err(e) => msg.set(Some((false, e))),
+            }
+            ocupado.set(false);
+        });
+    };
+    view! {
+        <p style="color:var(--ink-2)">"O bot passa a trabalhar numa pasta real. Só leitura tira as ferramentas que escrevem; com escrita, cada escrita pede sua aprovação."</p>
+        <ul data-teste="pastas" style="margin:0;padding-left:18px">
+            {move || ligadas.get().into_iter().map(|p| {
+                let b = p.bot.clone();
+                view! {
+                    <li><strong>{p.bot.clone()}</strong>": " <code>{p.caminho.clone()}</code>
+                        {if p.escrita { " (com escrita)" } else { " (só leitura)" }}" "
+                        <button class="btn btn-sm" on:click=move |_| desligar(b.clone()) disabled=move || ocupado.get()>"Desligar"</button>
+                    </li>
+                }
+            }).collect_view()}
+        </ul>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <select class="input" style="max-width:200px" on:change=move |ev| bot.set(event_target_value(&ev))>
+                {move || bots.get().into_iter().map(|b| {
+                    let b2 = b.clone();
+                    view! { <option value=b.clone() selected=move || bot.get() == b2>{b.clone()}</option> }
+                }).collect_view()}
+            </select>
+            <input class="input" placeholder="pasta do projeto" style="flex:1;min-width:220px"
+                prop:value=move || caminho.get() on:input=move |ev| caminho.set(event_target_value(&ev)) />
+            <button class="btn btn-sm" on:click=escolher>"Escolher…"</button>
+            <label style="display:flex;gap:4px;align-items:center">
+                <input type="checkbox" prop:checked=move || escrita.get() on:change=move |ev| escrita.set(event_target_checked(&ev)) />
+                "pode escrever"
+            </label>
+            <button class="btn btn-sm" on:click=ligar disabled=move || ocupado.get()>"Ligar"</button>
+        </div>
+        {move || msg.get().map(|(ok, t)| view! { <small style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</small> })}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn atalho_e_nome_de_chave() {
+        assert!(atalho_parece_valido(""));
+        assert!(atalho_parece_valido("CmdOrCtrl+Shift+Space"));
+        assert!(atalho_parece_valido("Alt+K"));
+        assert!(!atalho_parece_valido("Ctrl+"));
+        assert!(!atalho_parece_valido("Ctrl+Shift"));
+        assert!(!atalho_parece_valido("+K"));
+        assert!(nome_de_chave_ok("OPENAI_API_KEY"));
+        assert!(!nome_de_chave_ok("openai") && !nome_de_chave_ok("1KEY") && !nome_de_chave_ok(""));
+    }
+}

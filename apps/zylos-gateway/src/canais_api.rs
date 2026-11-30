@@ -167,6 +167,7 @@ pub async fn receber(
                 limites: Default::default(),
                 id: None,
                 pai: None,
+                anexos: Vec::new(),
             };
             match iniciar(st, bot, inicio).await {
                 Ok((_, e)) => {

@@ -16,6 +16,7 @@
 
 mod avaliar;
 mod doutor;
+mod evidencias;
 mod executar;
 mod http;
 mod mobile;
@@ -101,6 +102,11 @@ enum Commands {
         desde: String,
         #[arg(long)]
         bot: Option<String>,
+    },
+    /// Livro de evidências: listar, verificar a cadeia nesta máquina, exportar
+    Evidencias {
+        #[command(subcommand)]
+        action: evidencias::EvidenciasAcao,
     },
     /// Rastros das execuções do agente
     Rastros {
@@ -362,6 +368,9 @@ async fn main() -> Result<()> {
         }
         Commands::Custo { desde, bot } => {
             avaliar::custo(&cli.gateway_url, cli.format == "json", &desde, bot).await?
+        }
+        Commands::Evidencias { action } => {
+            evidencias::evidencias(&cli.gateway_url, cli.format == "json", action).await?
         }
         Commands::Rastros { action } => {
             avaliar::rastros(&cli.gateway_url, cli.format == "json", action).await?

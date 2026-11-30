@@ -307,6 +307,7 @@ async fn vinte_status_em_paralelo_nao_fazem_fila() {
 
     let estado = Arc::new(AppState {
         gateway: lento.clone(),
+        ouvinte: zylos_desktop_app::eventos::Ouvinte::novo(),
         http: cliente_http(),
         config: Arc::new(RwLock::new(ConfigDesktop::default())),
         caminhos: c.caminhos.clone(),

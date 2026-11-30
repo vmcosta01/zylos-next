@@ -80,7 +80,7 @@ async fn main() {
         )
         .await;
     println!("resposta: {}", e.resposta.clone().unwrap_or_default());
-    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "erro: {:?}", e.erro);
     if !modelo_real() && std::env::args().nth(1).is_none() {
         let r = e.resposta.unwrap();
         assert!(r.contains("18 meses") && r.contains("garantia.md"), "{r}");

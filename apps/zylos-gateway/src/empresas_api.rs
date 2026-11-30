@@ -678,6 +678,9 @@ struct PedidoInstalar {
     nome: Option<String>,
     provedor: String,
     modelo: String,
+    /// Modelo barato (`provedor/modelo`) para os resumos de contexto.
+    #[serde(default)]
+    modelo_barato: Option<String>,
 }
 
 async fn post_instalar(
@@ -689,7 +692,14 @@ async fn post_instalar(
         return persona_inexistente(&id);
     };
     let nome = p.nome.unwrap_or_else(|| id.clone());
-    match personas::instalar(persona, &st.cfg.pasta_bots, &nome, &p.provedor, &p.modelo) {
+    match personas::instalar_com_resumo(
+        persona,
+        &st.cfg.pasta_bots,
+        &nome,
+        &p.provedor,
+        &p.modelo,
+        p.modelo_barato.as_deref().filter(|m| !m.trim().is_empty()),
+    ) {
         Ok(_) => (
             StatusCode::CREATED,
             Json(json!({"bot": nome, "persona": id, "dataset": persona.dataset()})),

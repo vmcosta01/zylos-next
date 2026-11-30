@@ -11,6 +11,7 @@
 //! ## Arquitetura
 //! - `schema`: tipos de dados (SensitiveCategory, SensitiveFinding, EgressCheckResult, EgressRule)
 //! - `checker`: engine de detecção com patterns built-in + regras customizáveis
+//! - `varredura`: varre os argumentos JSON de uma chamada de ferramenta (usado pelo laço do agente)
 //!
 //! ## API Endpoints
 //! | Method | Path | Description |
@@ -27,7 +28,9 @@
 //! - SOAR: [soar-egress-block-response.md](../../docs/soar/soar-egress-block-response.md)
 
 pub mod checker;
+pub mod injecao;
 pub mod schema;
+pub mod varredura;
 
 pub use checker::EgressChecker;
 pub use schema::*;

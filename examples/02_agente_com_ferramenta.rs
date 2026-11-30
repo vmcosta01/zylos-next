@@ -39,7 +39,7 @@ async fn main() {
         println!("passo {} {:?}: {}", p.numero, p.tipo, p.detalhe);
     }
     println!("resposta: {}", e.resposta.clone().unwrap_or_default());
-    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "erro: {:?}", e.erro);
     assert!(e.passos.iter().any(|p| p.tipo == TipoPasso::Ferramenta));
     if !modelo_real() {
         assert!(e.resposta.unwrap().contains("391"));

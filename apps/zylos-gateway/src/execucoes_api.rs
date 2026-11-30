@@ -118,6 +118,8 @@ pub struct ExecucoesState {
     pub mcp: Arc<std::sync::RwLock<crate::ferramentas_api::EstadoMcp>>,
     /// Raiz dos espaços de trabalho (`ZYLOS_ESPACOS_DIR`, senão `~/.zylos/espacos`).
     pub espacos: std::path::PathBuf,
+    /// Armazenamento de `/files`, de onde saem os anexos de uma execução.
+    pub arquivos: crate::files_api::FilesState,
     pub(crate) execucoes: Arc<DashMap<String, Arc<Entrada>>>,
     /// Onde as execuções sobrevivem a reinício (F4). `None` = só em memória.
     pub banco: Option<Arc<Banco>>,
@@ -137,6 +139,10 @@ pub struct ExecucoesState {
     pub documentos: Arc<crate::documentos_api::Documentos>,
     /// Conversas dos canais (Telegram, webhook) (F11).
     pub canais: Arc<crate::canais_api::Canais>,
+    /// Chaves e tokens do operador que o egress nunca deixa sair (só hash) (F14).
+    pub segredos: Arc<zylos_egress::varredura::Segredos>,
+    /// Livro de evidências: cada chamada de ferramenta vira entrada assinada (F14.4).
+    pub livro: Option<Arc<crate::livro::LivroGateway>>,
 }
 
 impl ExecucoesState {
@@ -153,7 +159,10 @@ impl ExecucoesState {
                 cliente.clone(),
             ),
         ));
+        let segredos = Arc::new(crate::segredos_operador::do_processo(&cfg));
         ExecucoesState {
+            segredos,
+            livro: None,
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -173,6 +182,7 @@ impl ExecucoesState {
                 .unwrap_or_else(|| {
                     zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("espacos")
                 }),
+            arquivos: crate::files_api::FilesState::do_ambiente(),
             execucoes: Arc::new(DashMap::new()),
             banco: None,
             caixa: None,
@@ -190,6 +200,15 @@ impl ExecucoesState {
 
     /// Manda as pausas para a caixa de aprovações e escuta as decisões tomadas lá.
     /// Precisa de um runtime do tokio ativo.
+    /// Liga o livro de evidências; os valores do cofre passam a ser barrados pelo egress.
+    pub fn com_livro(mut self, livro: Arc<crate::livro::LivroGateway>) -> Self {
+        let mut s = (*self.segredos).clone();
+        s.juntar(&livro.segredos_do_cofre);
+        self.segredos = Arc::new(s);
+        self.livro = Some(livro);
+        self
+    }
+
     pub fn com_caixa(mut self, p: Arc<crate::caixa_aprovacoes::Ponte>) -> Self {
         self.caixa = Some(p.clone());
         if let (Some(mut rx), Ok(h)) = (p.receber(), tokio::runtime::Handle::try_current()) {
@@ -268,6 +287,12 @@ impl ExecucoesState {
 
     pub fn com_espacos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.espacos = raiz.into();
+        self
+    }
+
+    /// Pasta de `/files` (a mesma do roteador de arquivos; os testes usam uma temporária).
+    pub fn com_arquivos(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.arquivos = crate::files_api::FilesState::new(dir);
         self
     }
 
@@ -410,6 +435,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             limites: p.limites,
             id: None,
             pai: Some((p.pai_id, p.profundidade)),
+            anexos: Vec::new(),
         };
         match iniciar(&self.0, &bot, inicio).await {
             Ok((id, _)) => Ok(id),
@@ -524,6 +550,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::canais_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
+        .route("/eventos/painel", get(crate::eventos_painel::get_painel))
         .route("/execucoes/:id", get(get_execucao))
         .route("/execucoes/:id/cancelar", post(post_cancelar))
         .route("/execucoes/:id/decidir", post(post_decidir))
@@ -540,6 +567,54 @@ struct PedidoExecutar {
     conversa_id: Option<String>,
     #[serde(default)]
     limites: LimitesPedidos,
+    /// Arquivos enviados antes por `POST /files` (o cockpit manda o que foi solto no chat).
+    #[serde(default)]
+    anexos: Vec<crate::files_api::Referencia>,
+}
+
+/// Mais anexos aceitos numa execução.
+pub const MAX_ANEXOS: usize = 20;
+
+/// Linha que vai no fim da tarefa para o agente saber dos anexos.
+pub fn nota_anexos(anexos: &[crate::files_api::Guardado]) -> Option<String> {
+    if anexos.is_empty() {
+        return None;
+    }
+    let lista = anexos
+        .iter()
+        .map(|a| format!("anexos/{} ({})", a.nome, tamanho_legivel(a.bytes)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "\n\n[Arquivos anexados pela pessoa, no espaço de trabalho: {lista}. Use arquivos.ler para abrir.]"
+    ))
+}
+
+fn tamanho_legivel(b: u64) -> String {
+    if b >= 1024 * 1024 {
+        format!("{:.1} MB", b as f64 / (1024.0 * 1024.0))
+    } else if b >= 1024 {
+        format!("{} KB", b / 1024)
+    } else {
+        format!("{b} B")
+    }
+}
+
+/// Copia os anexos para `<pasta>/anexos/` (a pasta da execução é nova, então nada de antes é
+/// sobrescrito).
+pub fn copiar_anexos(
+    pasta: &std::path::Path,
+    anexos: &[crate::files_api::Guardado],
+) -> std::io::Result<()> {
+    if anexos.is_empty() {
+        return Ok(());
+    }
+    let destino = pasta.join("anexos");
+    std::fs::create_dir_all(&destino)?;
+    for a in anexos {
+        std::fs::copy(&a.caminho, destino.join(&a.nome))?;
+    }
+    Ok(())
 }
 
 pub(crate) fn problema_simples(
@@ -571,6 +646,8 @@ pub(crate) struct Inicio {
     pub(crate) id: Option<String>,
     /// Subagente: (execução pai, profundidade).
     pub(crate) pai: Option<(String, u32)>,
+    /// Arquivos já guardados (`/files`) que vão para `anexos/` no espaço da execução.
+    pub(crate) anexos: Vec<crate::files_api::Guardado>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -617,6 +694,39 @@ pub fn pasta_aprovada(
     }
 }
 
+/// Bot numa pasta real do computador (`[espaco] pasta`, 19.B8): com `somente_leitura`, as
+/// ferramentas que escrevem saem; sem, cada escrita local passa a pedir aprovação (mexe em
+/// arquivos de verdade, fora do espaço descartável da execução).
+pub fn ajustar_para_pasta_real(
+    ferramentas: Registro,
+    aprovacao: &mut zylos_pensar::bots::SecaoAprovacao,
+    somente_leitura: bool,
+) -> Registro {
+    use zylos_ferramentas::Efeito;
+    let escreve = |r: &Registro, n: &str| {
+        r.perfil(n)
+            .is_some_and(|p| !matches!(p.efeito, Efeito::Leitura | Efeito::Rede))
+    };
+    if somente_leitura {
+        return ferramentas.filtrar(|n| !escreve(&ferramentas, n));
+    }
+    let locais: Vec<String> = ferramentas
+        .nomes()
+        .filter(|n| {
+            ferramentas
+                .perfil(n)
+                .is_some_and(|p| p.efeito == Efeito::EscritaLocal)
+        })
+        .map(str::to_string)
+        .collect();
+    for n in locais {
+        if !aprovacao.sempre.contains(&n) {
+            aprovacao.sempre.push(n);
+        }
+    }
+    ferramentas
+}
+
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
 async fn montar(
     st: &ExecucoesState,
@@ -626,7 +736,7 @@ async fn montar(
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
     let n = nome.to_string();
-    let pronto = match tokio::task::spawn_blocking(move || {
+    let mut pronto = match tokio::task::spawn_blocking(move || {
         zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &n)
     })
     .await
@@ -642,7 +752,7 @@ async fn montar(
             )))
         }
     };
-    let ferramentas = match st.ferramentas.read() {
+    let mut ferramentas = match st.ferramentas.read() {
         Ok(r) => r.para_bot(&pronto.bot.agente.ferramentas),
         Err(_) => Registro::novo(),
     };
@@ -660,9 +770,21 @@ async fn montar(
             }
         },
     };
+    if pasta_fixa.is_some() {
+        let so_le = pronto.bot.agente.espaco.somente_leitura;
+        ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
+    }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let (cerebro, resumidor) = cerebros_do_bot(st, &pronto);
+    let mut governanca = zylos_agente::governanca::GovernancaEgress::novo(
+        &pronto.bot.agente.egress,
+        st.segredos.clone(),
+    );
+    if let Some(l) = &st.livro {
+        governanca = governanca.com_livro(l.clone());
+    }
     let mut agente = Agente::novo(cerebro, ferramentas)
+        .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_espacos(st.espacos.clone())
         .com_observador(Arc::new(Espelho(vaga.clone())));
@@ -803,10 +925,14 @@ pub(crate) async fn iniciar(
     if let Some(j) = m.pronto.provedor.janela_contexto {
         limites.max_tokens_contexto = limites.max_tokens_contexto.min(j);
     }
+    let mut tarefa = pedido.tarefa;
+    if let Some(nota) = nota_anexos(&pedido.anexos) {
+        tarefa.push_str(&nota);
+    }
     let mut execucao = Execucao::nova(PedidoExecucao {
         bot: nome.to_string(),
         sistema: m.pronto.bot.alma.clone(),
-        tarefa: pedido.tarefa,
+        tarefa,
         historico: pedido.historico,
         limites,
         aprovacao: m.pronto.bot.agente.aprovacao.clone(),
@@ -817,6 +943,24 @@ pub(crate) async fn iniciar(
     }
     execucao.pai_id = pedido.pai.map(|p| p.0);
     let id = execucao.id.clone();
+    if !pedido.anexos.is_empty() {
+        let pasta = m.agente.pasta_da(&execucao);
+        let anexos = pedido.anexos;
+        let copiou = tokio::task::spawn_blocking(move || match pasta {
+            Some(p) => copiar_anexos(&p, &anexos).map_err(|e| e.to_string()),
+            None => Err("o gateway está sem pasta de espaços".to_string()),
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        if let Err(e) = copiou {
+            return Err(Box::new(problema_simples(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "anexos-nao-copiados",
+                "Anexos não copiados",
+                format!("não deu para pôr os anexos no espaço da execução: {e}"),
+            )));
+        }
+    }
     let entrada = lancar(
         st,
         m,
@@ -1013,6 +1157,29 @@ async fn post_executar(
     Path(nome): Path<String>,
     Json(pedido): Json<PedidoExecutar>,
 ) -> Response {
+    if pedido.anexos.len() > MAX_ANEXOS {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "anexos-demais",
+            "Anexos demais",
+            format!("no máximo {MAX_ANEXOS} arquivos por execução"),
+        );
+    }
+    let arquivos = &st.arquivos;
+    let mut anexos = Vec::with_capacity(pedido.anexos.len());
+    for r in &pedido.anexos {
+        match arquivos.guardado(r) {
+            Some(g) => anexos.push(g),
+            None => {
+                return problema_simples(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "anexo-inexistente",
+                    "Anexo não encontrado",
+                    format!("o arquivo {:?} não foi enviado antes por /files", r.name),
+                )
+            }
+        }
+    }
     let inicio = Inicio {
         tarefa: pedido.tarefa,
         historico: Vec::new(),
@@ -1020,6 +1187,7 @@ async fn post_executar(
         limites: pedido.limites,
         id: None,
         pai: None,
+        anexos,
     };
     match iniciar(&st, &nome, inicio).await {
         Ok((id, _)) => (

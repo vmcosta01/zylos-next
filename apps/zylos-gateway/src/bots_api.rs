@@ -329,7 +329,7 @@ pub(crate) fn problema(e: &ErroPensar, instancia: String) -> Response {
         .into_response()
 }
 
-pub(crate) fn ambiente(n: &str) -> Option<String> {
+pub fn ambiente(n: &str) -> Option<String> {
     std::env::var(n).ok()
 }
 

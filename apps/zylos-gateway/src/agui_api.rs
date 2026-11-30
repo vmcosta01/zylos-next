@@ -191,6 +191,7 @@ async fn rodar(st: ExecucoesState, bot: String, e: EntradaRun) -> Response {
             limites,
             id,
             pai: None,
+            anexos: Vec::new(),
         },
     )
     .await

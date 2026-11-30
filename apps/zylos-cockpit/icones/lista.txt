@@ -76,3 +76,4 @@ square
 squares-four
 download-simple
 trash
+paperclip

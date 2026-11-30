@@ -7,6 +7,8 @@
 //! - `POST   /api/v1/mcp/recarregar` → lê o arquivo de novo e reconecta todos
 //! - `GET    /api/v1/sistema/executores` → executores de código (Docker, Podman, WSL, WASM),
 //!   se cada um está disponível, por quê, e o que fazer para ligar (F17.8)
+//! - `GET    /api/v1/sistema/busca` → provedores de busca configurados e se o SearXNG responde
+//!   (assistente inicial e preferências, F19.C1/C2). Nunca devolve chaves.
 //!
 //! Valores de `env` e `cabecalhos` nunca saem (podem ser chaves).
 
@@ -50,6 +52,89 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/mcp/servidores/:nome", delete(delete_servidor))
         .route("/mcp/recarregar", post(post_recarregar))
         .route("/sistema/executores", get(get_executores))
+        .route("/sistema/busca", get(get_busca))
+}
+
+/// SearXNG usado quando `ZYLOS_SEARXNG_URL` não está definido (o mesmo de `zylos-search-mcp`).
+const SEARXNG_PADRAO: &str = "http://127.0.0.1:8888";
+
+/// O que a busca na web vai usar, lido do ambiente: provedores ligados (na ordem) e o
+/// endereço do SearXNG (quando ele está entre os ligados).
+pub fn busca_do_ambiente(
+    var: &dyn Fn(&str) -> Option<String>,
+) -> (Vec<&'static str>, Option<String>) {
+    let var = |n: &str| {
+        var(n)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let escolhidos: Option<Vec<String>> = var("ZYLOS_BUSCA_PROVEDORES").map(|l| {
+        l.split(',')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect()
+    });
+    let quer = |n: &str| escolhidos.as_ref().is_none_or(|l| l.iter().any(|x| x == n));
+    let mut lista = Vec::new();
+    let mut searxng = None;
+    if quer("searxng") {
+        lista.push("searxng");
+        searxng = Some(var("ZYLOS_SEARXNG_URL").unwrap_or_else(|| SEARXNG_PADRAO.to_string()));
+    }
+    for (nome, chave) in [
+        ("brave", "BRAVE_API_KEY"),
+        ("tavily", "TAVILY_API_KEY"),
+        ("exa", "EXA_API_KEY"),
+    ] {
+        if quer(nome) && var(chave).is_some() {
+            lista.push(nome);
+        }
+    }
+    if lista.is_empty() {
+        lista.push("searxng");
+        searxng = Some(SEARXNG_PADRAO.to_string());
+    }
+    (lista, searxng)
+}
+
+/// Pergunta ao SearXNG uma busca de teste. `Ok` = respondeu JSON; `Err` = o motivo, legível.
+async fn sondar_searxng(base: &str) -> Result<(), String> {
+    let url = format!("{}/search?q=zylos&format=json", base.trim_end_matches('/'));
+    let cliente = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let r = cliente
+        .get(&url)
+        .send()
+        .await
+        .map_err(|_| format!("nada respondeu em {base}; o SearXNG está rodando?"))?;
+    match r.status().as_u16() {
+        200 => match r.json::<Value>().await {
+            Ok(v) if v.get("results").is_some() => Ok(()),
+            _ => Err("respondeu, mas não parece um SearXNG".into()),
+        },
+        403 => Err(
+            "o SearXNG recusou o formato JSON: ponha `json` em `search.formats` no settings.yml"
+                .into(),
+        ),
+        s => Err(format!("o SearXNG respondeu HTTP {s}")),
+    }
+}
+
+/// `GET /api/v1/sistema/busca`.
+async fn get_busca() -> Json<Value> {
+    let (provedores, searxng) = busca_do_ambiente(&|n| std::env::var(n).ok());
+    let sonda = match &searxng {
+        Some(u) => Some(sondar_searxng(u).await),
+        None => None,
+    };
+    Json(json!({
+        "provedores": provedores,
+        "searxng_url": searxng,
+        "searxng_ok": sonda.as_ref().map(|r| r.is_ok()),
+        "searxng_erro": sonda.and_then(|r| r.err()),
+    }))
 }
 
 /// `GET /api/v1/sistema/executores` — o mesmo diagnóstico do `zylos-cli doutor`.
@@ -266,5 +351,59 @@ async fn delete_servidor(State(st): State<ExecucoesState>, Path(nome): Path<Stri
     match recarregar(&st).await {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => problema(StatusCode::UNPROCESSABLE_ENTITY, e),
+    }
+}
+
+#[cfg(test)]
+mod testes_busca {
+    use super::*;
+
+    fn amb(pares: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |n| {
+            pares
+                .iter()
+                .find(|(k, _)| *k == n)
+                .map(|(_, v)| v.to_string())
+        }
+    }
+
+    #[test]
+    fn busca_le_o_ambiente_sem_expor_chaves() {
+        let (l, u) = busca_do_ambiente(&amb(&[]));
+        assert_eq!(l, ["searxng"]);
+        assert_eq!(u.as_deref(), Some(SEARXNG_PADRAO));
+        let (l, u) = busca_do_ambiente(&amb(&[
+            ("ZYLOS_SEARXNG_URL", "http://busca.local:8080"),
+            ("BRAVE_API_KEY", "segredo"),
+            ("EXA_API_KEY", " "),
+        ]));
+        assert_eq!(l, ["searxng", "brave"]);
+        assert_eq!(u.as_deref(), Some("http://busca.local:8080"));
+        let (l, u) = busca_do_ambiente(&amb(&[
+            ("ZYLOS_BUSCA_PROVEDORES", "brave"),
+            ("BRAVE_API_KEY", "segredo"),
+        ]));
+        assert_eq!(l, ["brave"]);
+        assert_eq!(u, None);
+        // Lista que não sobra nada volta ao SearXNG padrão (como o zylos-search-mcp).
+        let (l, _) = busca_do_ambiente(&amb(&[("ZYLOS_BUSCA_PROVEDORES", "brave")]));
+        assert_eq!(l, ["searxng"]);
+    }
+
+    #[tokio::test]
+    async fn sonda_do_searxng_explica_o_erro() {
+        let app = Router::new()
+            .route("/ok/search", get(|| async { Json(json!({"results": []})) }))
+            .route("/semjson/search", get(|| async { StatusCode::FORBIDDEN }));
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let end = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        assert_eq!(sondar_searxng(&format!("http://{end}/ok/")).await, Ok(()));
+        let e = sondar_searxng(&format!("http://{end}/semjson"))
+            .await
+            .unwrap_err();
+        assert!(e.contains("search.formats"), "{e}");
+        let e = sondar_searxng("http://127.0.0.1:1").await.unwrap_err();
+        assert!(e.contains("está rodando"), "{e}");
     }
 }

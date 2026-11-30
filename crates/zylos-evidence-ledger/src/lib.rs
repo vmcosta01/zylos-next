@@ -439,10 +439,11 @@ impl EvidenceLedger {
         offset: u64,
         limit: u64,
     ) -> Result<Vec<LedgerEntry>, LedgerError> {
+        // `u64::MAX as i64` vira -1, que no SQLite quer dizer "sem limite"; deixa explícito.
         let rows =
             sqlx::query("SELECT * FROM ledger_entries ORDER BY sequence ASC LIMIT ? OFFSET ?")
-                .bind(limit as i64)
-                .bind(offset as i64)
+                .bind(limit.min(i64::MAX as u64) as i64)
+                .bind(offset.min(i64::MAX as u64) as i64)
                 .fetch_all(&self.pool)
                 .await?;
         Ok(rows.iter().map(row_to_entry).collect())
@@ -639,6 +640,38 @@ impl EvidenceLedger {
         Ok(lines.join("\n"))
     }
 
+    /// Entradas com a etiqueta `tag` (ex.: o id de uma execução), em ordem.
+    pub async fn list_by_tag(
+        &self,
+        tag: &str,
+        offset: u64,
+        limit: u64,
+    ) -> Result<Vec<LedgerEntry>, LedgerError> {
+        let alvo = serde_json::to_string(tag)?;
+        let rows = sqlx::query(
+            "SELECT * FROM ledger_entries WHERE instr(tags, ?) > 0 ORDER BY sequence ASC LIMIT ? OFFSET ?",
+        )
+        .bind(&alvo)
+        .bind(limit.min(i64::MAX as u64) as i64)
+        .bind(offset.min(i64::MAX as u64) as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        // `instr` acha a etiqueta dentro de outra maior; confere a lista de verdade.
+        Ok(rows
+            .iter()
+            .map(row_to_entry)
+            .filter(|e| e.tags.iter().any(|t| t == tag))
+            .collect())
+    }
+
+    /// A entrada mais recente.
+    pub async fn latest(&self) -> Result<Option<LedgerEntry>, LedgerError> {
+        let row = sqlx::query("SELECT * FROM ledger_entries ORDER BY sequence DESC LIMIT 1")
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.as_ref().map(row_to_entry))
+    }
+
     // -- Internal helpers --
 
     async fn next_sequence_and_prev_hash(&self) -> Result<(u64, String), LedgerError> {
@@ -654,6 +687,117 @@ impl EvidenceLedger {
             None => Ok((0, "0".repeat(64))),
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Verificação sem banco (gateway e verificador independente)
+// ---------------------------------------------------------------------------
+
+/// Tipo da entrada que registra a troca da chave de assinatura.
+pub const ROTACAO_CHAVE: &str = "rotacao_chave";
+
+/// Mensagem que a chave anterior assina para autorizar a nova.
+pub fn mensagem_rotacao(nova_publica: &str) -> Vec<u8> {
+    format!("zylos-rotacao:{nova_publica}").into_bytes()
+}
+
+/// As chaves públicas confiáveis: a atual e as anteriores autorizadas por rotação
+/// (cada rotação traz a assinatura da chave anterior sobre a nova).
+pub fn chaves_confiaveis(entradas: &[LedgerEntry], chave_atual: &str) -> Vec<String> {
+    let mut confiaveis = vec![chave_atual.to_string()];
+    loop {
+        let mais = entradas.iter().rev().find_map(|e| {
+            if e.evidence_type != ROTACAO_CHAVE {
+                return None;
+            }
+            let nova = e.payload["nova"].as_str()?;
+            let anterior = e.payload["anterior"].as_str()?;
+            let prova = e.payload["assinatura_anterior"].as_str()?;
+            let ok = confiaveis.iter().any(|c| c == nova)
+                && !confiaveis.iter().any(|c| c == anterior)
+                && LedgerKeys::verify_with_public_key(anterior, &mensagem_rotacao(nova), prova)
+                    .unwrap_or(false);
+            ok.then(|| anterior.to_string())
+        });
+        match mais {
+            Some(a) => confiaveis.push(a),
+            None => return confiaveis,
+        }
+    }
+}
+
+/// Confere uma cadeia inteira, em ordem, contra a chave pública atual. Cada entrada passa
+/// por: hash do conteúdo, hash da entrada, assinatura, elo com a anterior, sequência e
+/// assinante confiável. Não precisa do banco: serve para o JSONL exportado.
+pub fn verificar_cadeia(entradas: &[LedgerEntry], chave_atual: &str) -> Vec<VerificationResult> {
+    let confiaveis = chaves_confiaveis(entradas, chave_atual);
+    let mut saida = Vec::with_capacity(entradas.len());
+    for (i, e) in entradas.iter().enumerate() {
+        let mut checks = Vec::new();
+        let mut checar = |nome: &str, ok: bool, detalhe: &str| {
+            checks.push(VerificationCheck {
+                name: nome.into(),
+                passed: ok,
+                detail: (!ok).then(|| detalhe.to_string()),
+            })
+        };
+        checar(
+            "payload_hash",
+            LedgerEntry::compute_payload_hash(&e.payload) == e.payload_hash,
+            "o conteúdo não bate com o hash gravado",
+        );
+        checar(
+            "entry_hash",
+            LedgerEntry::compute_entry_hash(&e.payload_hash, &e.previous_hash, e.sequence)
+                == e.entry_hash,
+            "o hash da entrada não bate",
+        );
+        checar(
+            "signature",
+            LedgerKeys::verify_with_public_key(
+                &e.signer_public_key,
+                e.entry_hash.as_bytes(),
+                &e.signature,
+            )
+            .unwrap_or(false),
+            "assinatura Ed25519 inválida",
+        );
+        let anterior = if i == 0 {
+            "0".repeat(64)
+        } else {
+            entradas[i - 1].entry_hash.clone()
+        };
+        checar(
+            "chain_link",
+            e.previous_hash == anterior,
+            "o elo com a entrada anterior não bate",
+        );
+        checar(
+            "sequence",
+            e.sequence == i as u64,
+            "sequência fora de ordem ou com buraco",
+        );
+        checar(
+            "trusted_signer",
+            confiaveis.contains(&e.signer_public_key),
+            "assinada por uma chave que não é a do livro",
+        );
+        saida.push(VerificationResult {
+            valid: checks.iter().all(|c| c.passed),
+            entry_id: e.id.clone(),
+            checks,
+        });
+    }
+    saida
+}
+
+/// Lê o JSONL de [`EvidenceLedger::export_jsonl`].
+pub fn ler_jsonl(texto: &str) -> Result<Vec<LedgerEntry>, LedgerError> {
+    texto
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).map_err(LedgerError::from))
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -787,6 +931,122 @@ fn row_to_entry(row: &sqlx::sqlite::SqliteRow) -> LedgerEntry {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod testes_cadeia {
+    use super::*;
+
+    async fn livro(n: usize) -> (EvidenceLedger, LedgerKeys) {
+        let l = EvidenceLedger::open(":memory:").await.unwrap();
+        let k = LedgerKeys::generate();
+        for i in 0..n {
+            l.append(
+                &AppendRequest {
+                    evidence_type: "chamada_ferramenta".into(),
+                    actor: "bot".into(),
+                    description: String::new(),
+                    payload: serde_json::json!({"i": i}),
+                    tags: vec![format!("exec-{}", i % 2)],
+                },
+                &k,
+            )
+            .await
+            .unwrap();
+        }
+        (l, k)
+    }
+
+    #[tokio::test]
+    async fn cadeia_inteira_confere_e_adulteracao_aponta_a_entrada() {
+        let (l, k) = livro(5).await;
+        let mut e = l.list_entries(0, u64::MAX).await.unwrap();
+        assert_eq!(e.len(), 5);
+        assert!(verificar_cadeia(&e, &k.public_hex())
+            .iter()
+            .all(|r| r.valid));
+        e[2].payload = serde_json::json!({"i": 99});
+        let r = verificar_cadeia(&e, &k.public_hex());
+        let ruins: Vec<usize> = r
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| !r.valid)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(ruins, [2]);
+    }
+
+    #[tokio::test]
+    async fn chave_estranha_e_buraco_na_sequencia_falham() {
+        let (l, _k) = livro(3).await;
+        let e = l.list_entries(0, u64::MAX).await.unwrap();
+        let outra = LedgerKeys::generate();
+        assert!(verificar_cadeia(&e, &outra.public_hex())
+            .iter()
+            .all(|r| !r.valid));
+        let (l, k) = livro(3).await;
+        let mut e = l.list_entries(0, u64::MAX).await.unwrap();
+        e.remove(1);
+        let r = verificar_cadeia(&e, &k.public_hex());
+        assert!(r[0].valid && !r[1].valid);
+    }
+
+    #[tokio::test]
+    async fn rotacao_assinada_pela_anterior_mantem_a_confianca() {
+        let (l, velha) = livro(2).await;
+        let nova = LedgerKeys::generate();
+        l.append(
+            &AppendRequest {
+                evidence_type: ROTACAO_CHAVE.into(),
+                actor: "zylos".into(),
+                description: String::new(),
+                payload: serde_json::json!({
+                    "anterior": velha.public_hex(),
+                    "nova": nova.public_hex(),
+                    "assinatura_anterior": velha.sign(&mensagem_rotacao(&nova.public_hex())),
+                }),
+                tags: vec![],
+            },
+            &nova,
+        )
+        .await
+        .unwrap();
+        let e = l.list_entries(0, u64::MAX).await.unwrap();
+        assert!(verificar_cadeia(&e, &nova.public_hex())
+            .iter()
+            .all(|r| r.valid));
+        // Rotação sem a prova da anterior não vale.
+        let (l, _) = livro(1).await;
+        let intrusa = LedgerKeys::generate();
+        l.append(
+            &AppendRequest {
+                evidence_type: ROTACAO_CHAVE.into(),
+                actor: "x".into(),
+                description: String::new(),
+                payload: serde_json::json!({"anterior": "00", "nova": intrusa.public_hex(), "assinatura_anterior": "00"}),
+                tags: vec![],
+            },
+            &intrusa,
+        )
+        .await
+        .unwrap();
+        let e = l.list_entries(0, u64::MAX).await.unwrap();
+        assert!(!verificar_cadeia(&e, &intrusa.public_hex())[0].valid);
+    }
+
+    #[tokio::test]
+    async fn por_etiqueta_e_jsonl() {
+        let (l, k) = livro(4).await;
+        assert_eq!(l.list_by_tag("exec-1", 0, 100).await.unwrap().len(), 2);
+        assert!(l.list_by_tag("exec-", 0, 100).await.unwrap().is_empty());
+        let j = l.export_jsonl().await.unwrap();
+        let e = ler_jsonl(&j).unwrap();
+        assert_eq!(e.len(), 4);
+        assert!(verificar_cadeia(&e, &k.public_hex())
+            .iter()
+            .all(|r| r.valid));
+        assert_eq!(l.latest().await.unwrap().unwrap().sequence, 3);
+    }
+}
 
 #[cfg(test)]
 mod tests {

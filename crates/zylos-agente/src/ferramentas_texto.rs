@@ -115,6 +115,28 @@ pub fn mensagens(mensagens: &[Mensagem]) -> Vec<Mensagem> {
     saida
 }
 
+/// Lembrete do formato no fim do pedido do usuário. Alguns provedores põem um prompt de
+/// sistema próprio por cima do nosso, e o modelo conclui que não há ferramentas ("No tools
+/// listed; just answer", DeepSeek pela GhostCLI). Só entra quando a última mensagem é do
+/// usuário (não um resultado de ferramenta) e há ferramentas.
+pub fn lembrar_formato(
+    original: &[Mensagem],
+    msgs: &mut [Mensagem],
+    ferramentas: &[DefinicaoFerramenta],
+) {
+    if ferramentas.is_empty() || !matches!(original.last(), Some(Mensagem::Usuario { .. })) {
+        return;
+    }
+    if let Some(Mensagem::Usuario { partes }) = msgs.last_mut() {
+        partes.push(Parte::texto(LEMBRETE));
+    }
+}
+
+/// O texto do lembrete (o mesmo formato do prompt de sistema).
+pub const LEMBRETE: &str = "(Lembrete: você TEM ferramentas, descritas na seção \"Ferramentas\" \
+     do sistema. Para usar uma, responda SOMENTE com o bloco ```json {\"ferramenta\": \"nome\", \
+     \"argumentos\": {...}} ```. Sem ferramenta, responda em texto normal.)";
+
 /// Acha o bloco JSON de ferramenta no texto: cerca ```json, cerca ``` ou o primeiro objeto
 /// `{...}` balanceado que menciona `ferramenta`/`chamadas`. Devolve (bloco, texto sem ele).
 fn achar_bloco(t: &str) -> Option<(String, String)> {
@@ -385,6 +407,41 @@ mod testes {
         )
         .unwrap_err();
         assert!(e.contains("esquema"), "{e}");
+    }
+
+    #[test]
+    fn lembrete_so_no_pedido_do_usuario() {
+        let original = vec![Mensagem::usuario("Quanto é `17 * 23`?")];
+        let mut msgs = mensagens(&original);
+        lembrar_formato(&original, &mut msgs, &defs());
+        let Mensagem::Usuario { partes } = &msgs[0] else {
+            panic!("esperava usuário")
+        };
+        assert_eq!(partes.len(), 2);
+        assert!(texto(partes).contains("\"ferramenta\""));
+        // Sem ferramentas, ou depois de um resultado de ferramenta, não muda nada.
+        let mut sem = mensagens(&original);
+        lembrar_formato(&original, &mut sem, &[]);
+        assert_eq!(sem, mensagens(&original));
+        let com_resultado = vec![
+            Mensagem::usuario("x"),
+            Mensagem::Assistente {
+                partes: vec![],
+                chamadas: vec![ChamadaFerramenta {
+                    id: "texto-1".into(),
+                    nome: "matematica.calcular".into(),
+                    argumentos: json!({}),
+                }],
+            },
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "texto-1".into(),
+                partes: vec![Parte::texto("391")],
+                erro: false,
+            },
+        ];
+        let mut m = mensagens(&com_resultado);
+        lembrar_formato(&com_resultado, &mut m, &defs());
+        assert_eq!(m, mensagens(&com_resultado));
     }
 
     #[test]

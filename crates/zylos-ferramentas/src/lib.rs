@@ -86,6 +86,18 @@ pub struct Perfil {
     /// (ex.: `["destino"]` em `integracoes.slack.enviar`). Vazio = só a chamada idêntica.
     #[serde(default)]
     pub campos_equivalencia: Vec<String>,
+    /// Os argumentos saem da máquina (rede, mensagem, push, PR, MCP)? Se sim, o egress
+    /// varre os argumentos antes da chamada. Padrão: sim para `Rede`, `EscritaExterna` e
+    /// `Irreversivel`; não para `Leitura` e `EscritaLocal`.
+    #[serde(default = "verdadeiro")]
+    pub envia_para_fora: bool,
+    /// Quais argumentos o egress varre. Vazio = todos.
+    #[serde(default)]
+    pub campos_sensiveis: Vec<String>,
+}
+
+fn verdadeiro() -> bool {
+    true
 }
 
 impl Perfil {
@@ -102,7 +114,21 @@ impl Perfil {
             efeito,
             tempo_limite: Duration::from_secs(30),
             campos_equivalencia: Vec::new(),
+            envia_para_fora: !matches!(efeito, Efeito::Leitura | Efeito::EscritaLocal),
+            campos_sensiveis: Vec::new(),
         }
+    }
+
+    /// Declara se os argumentos saem da máquina (ver [`Perfil::envia_para_fora`]).
+    pub fn com_envio_para_fora(mut self, sai: bool) -> Self {
+        self.envia_para_fora = sai;
+        self
+    }
+
+    /// Limita a varredura do egress a estes argumentos.
+    pub fn com_campos_sensiveis(mut self, campos: &[&str]) -> Self {
+        self.campos_sensiveis = campos.iter().map(|c| c.to_string()).collect();
+        self
     }
 
     pub fn com_equivalencia(mut self, campos: &[&str]) -> Self {
@@ -530,7 +556,10 @@ pub fn referencia_markdown(reg: &Registro) -> String {
          `[ferramentas] permitidas` do bot, por exemplo `[\"web.*\", \"arquivos.*\"]`.\n\n\
          O efeito decide a aprovação: **escrita externa** e **irreversível** pedem aprovação \
          humana por padrão; `[aprovacao] sempre` e `nunca` no `bot.toml` mudam isso por ferramenta. \
-         Ferramentas de **rede** devolvem conteúdo marcado como não confiável.\n\n\
+         Ferramentas de **rede** devolvem conteúdo marcado como não confiável. As marcadas com \
+         **sai (egress)** mandam os argumentos para fora: antes de rodar, o egress procura \
+         segredos, chaves de API e dados pessoais neles e bloqueia ou pede aprovação conforme o \
+         `[egress]` do bot.\n\n\
          Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não aparecem aqui.\n",
     );
     s.push_str("\n| Família | Ferramentas |\n| --- | --- |\n");
@@ -566,7 +595,11 @@ pub fn referencia_markdown(reg: &Registro) -> String {
             s.push_str(&format!(
                 "| `{}` | {} | {} | {} |\n",
                 p.nome,
-                efeito(p.efeito),
+                if p.envia_para_fora {
+                    format!("{}, sai (egress)", efeito(p.efeito))
+                } else {
+                    efeito(p.efeito).to_string()
+                },
                 if args.is_empty() {
                     "—".to_string()
                 } else {

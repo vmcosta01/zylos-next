@@ -14,6 +14,8 @@ use crate::gateway::{Fase, GatewayControle};
 
 pub struct AppState {
     pub gateway: Arc<GatewayControle>,
+    /// Pendências e execuções rodando, vindas de `/eventos/painel`.
+    pub ouvinte: Arc<crate::eventos::Ouvinte>,
     pub http: reqwest::Client,
     pub config: Arc<RwLock<ConfigDesktop>>,
     pub caminhos: Caminhos,
