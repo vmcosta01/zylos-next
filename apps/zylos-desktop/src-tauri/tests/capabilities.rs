@@ -9,6 +9,12 @@ use tauri::test::{get_ipc_response, mock_builder, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
+/// Origem das páginas do app: no Windows o WebView2 serve em `http://tauri.localhost`.
+#[cfg(windows)]
+const ORIGEM_DO_APP: &str = "http://tauri.localhost";
+#[cfg(not(windows))]
+const ORIGEM_DO_APP: &str = "tauri://localhost";
+
 macro_rules! falsos {
     ($($nome:ident),* $(,)?) => {
         $( #[tauri::command] fn $nome() -> &'static str { "ok" } )*
@@ -44,7 +50,7 @@ fn chamar(
             cmd: cmd.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
-            url: "tauri://localhost".parse().unwrap(),
+            url: ORIGEM_DO_APP.parse().unwrap(),
             body: InvokeBody::default(),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
