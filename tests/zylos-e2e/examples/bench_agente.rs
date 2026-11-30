@@ -1,5 +1,7 @@
 //! Benchmark do laço do agente (F12): o gateway inteiro neste processo, contra o provedor
-//! falso de `docs/benchmarks/scripts/modelo_falso.py`.
+//! falso do exemplo `modelo_falso` (`tests/zylos-e2e/examples/modelo_falso.rs`):
+//!
+//! `cargo run --release -p zylos-e2e --example modelo_falso -- 8766 &`
 //!
 //! Mede a memória com 10 bots parados, o tempo até o primeiro token além do provedor, o
 //! tempo e os tokens por tarefa em sequência, e C execuções ao mesmo tempo.

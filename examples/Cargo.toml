@@ -1,0 +1,62 @@
+[package]
+name = "zylos-exemplos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Exemplos que compilam e rodam: o zylos usado como biblioteca."
+autoexamples = false
+
+[dependencies]
+zylos-agente = { workspace = true }
+zylos-pensar = { workspace = true }
+zylos-ferramentas = { workspace = true }
+zylos-rag = { workspace = true }
+zylos-fluxos = { workspace = true }
+zylos-gateway = { path = "../apps/zylos-gateway" }
+tokio = { workspace = true, features = ["full"] }
+tokio-util = "0.7"
+async-trait = "0.1"
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+axum = { workspace = true }
+reqwest = { version = "0.12", features = ["json"] }
+
+[[example]]
+name = "01_pergunta_simples"
+path = "01_pergunta_simples.rs"
+
+[[example]]
+name = "02_agente_com_ferramenta"
+path = "02_agente_com_ferramenta.rs"
+
+[[example]]
+name = "03_ferramenta_propria"
+path = "03_ferramenta_propria.rs"
+
+[[example]]
+name = "04_aprovacao_humana"
+path = "04_aprovacao_humana.rs"
+
+[[example]]
+name = "05_retomar_execucao"
+path = "05_retomar_execucao.rs"
+
+[[example]]
+name = "06_subagentes"
+path = "06_subagentes.rs"
+
+[[example]]
+name = "07_rag_sobre_uma_pasta"
+path = "07_rag_sobre_uma_pasta.rs"
+
+[[example]]
+name = "08_fluxo_programatico"
+path = "08_fluxo_programatico.rs"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+toml = "0.8"

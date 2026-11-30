@@ -1,0 +1,225 @@
+//! Regras do repositório que o CI confere (docs/TRACKRECORD.md, regras 5 e 7).
+//!
+//! - F13.5: nenhuma simulação escondida no código de produção (`apps/*/src`, `crates/*/src`)
+//!   fora de `#[cfg(test)]`, além das listadas em `scripts/simulados_permitidos.txt`.
+//! - F13.10: tudo em Rust; arquivos `.py`, `.ts`, `.tsx`, `.js` só nas exceções da regra 7.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+fn raiz() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .canonicalize()
+        .unwrap()
+}
+
+fn arquivos(dir: &Path, saida: &mut Vec<PathBuf>) {
+    let Ok(ls) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in ls.flatten() {
+        let p = e.path();
+        let nome = e.file_name().to_string_lossy().to_string();
+        if p.is_dir() {
+            if matches!(
+                nome.as_str(),
+                "target" | ".git" | "node_modules" | "dist" | "arquivo"
+            ) {
+                continue;
+            }
+            arquivos(&p, saida);
+        } else {
+            saida.push(p);
+        }
+    }
+}
+
+fn relativo(p: &Path) -> String {
+    p.strip_prefix(raiz())
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+const PADROES: &[(&str, &str)] = &[
+    ("In production", "In production"),
+    ("fn sample_", "fn sample_"),
+    ("b\"placeholder\"", "b\"placeholder\""),
+    ("placeholder implementation", "placeholder implementation"),
+    ("unimplemented!", "unimplemented!"),
+    ("todo!", "todo!("),
+];
+
+/// `TODO` como palavra e `simulat`/`Simulat` sem regex (o crate de exemplos não puxa regex).
+fn achados(linha: &str) -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = PADROES
+        .iter()
+        .filter(|(_, t)| linha.contains(t))
+        .map(|(n, _)| *n)
+        .collect();
+    let bytes = linha.as_bytes();
+    for (i, _) in linha.match_indices("TODO") {
+        let antes = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        let depois = bytes.get(i + 4).is_none_or(|b| !b.is_ascii_alphanumeric());
+        if antes && depois {
+            v.push("TODO");
+            break;
+        }
+    }
+    if linha.contains("simulat") || linha.contains("Simulat") {
+        v.push("simulat");
+    }
+    v
+}
+
+#[test]
+fn sem_simulacao_escondida() {
+    let r = raiz();
+    let mut todos = Vec::new();
+    for base in ["apps", "crates"] {
+        arquivos(&r.join(base), &mut todos);
+    }
+    let mut achado: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for p in todos {
+        let rel = relativo(&p);
+        if !rel.ends_with(".rs") || !rel.contains("/src/") {
+            continue;
+        }
+        let texto = std::fs::read_to_string(&p).unwrap_or_default();
+        for linha in texto.lines() {
+            if linha.trim_start().starts_with("#[cfg(test)]") {
+                break;
+            }
+            if linha.contains("// SIMULADO:") {
+                continue;
+            }
+            for n in achados(linha) {
+                *achado.entry((rel.clone(), n.to_string())).or_default() += 1;
+            }
+        }
+    }
+    let lista = std::fs::read_to_string(r.join("scripts/simulados_permitidos.txt")).unwrap();
+    let mut permitido: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for l in lista.lines().map(str::trim) {
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        let c: Vec<&str> = l.split('|').map(str::trim).collect();
+        assert_eq!(
+            c.len(),
+            5,
+            "linha mal formada em simulados_permitidos.txt: {l}"
+        );
+        assert!(
+            !c[3].is_empty() && !c[4].is_empty(),
+            "linha sem motivo ou fase: {l}"
+        );
+        permitido.insert((c[0].into(), c[1].into()), c[2].parse().unwrap());
+    }
+    let mut erros = Vec::new();
+    for (k, n) in &achado {
+        match permitido.get(k) {
+            None => erros.push(format!("novo: {} | {} | {n}", k.0, k.1)),
+            Some(m) if n > m => {
+                erros.push(format!("aumentou: {} | {} | {n} (permitido {m})", k.0, k.1))
+            }
+            _ => {}
+        }
+    }
+    for (k, m) in &permitido {
+        let n = achado.get(k).copied().unwrap_or(0);
+        if n < *m {
+            erros.push(format!(
+                "sobrou na lista (agora {n}, lista {m}): {} | {} — atualize scripts/simulados_permitidos.txt",
+                k.0, k.1
+            ));
+        }
+    }
+    assert!(
+        erros.is_empty(),
+        "simulação no código de produção:\n{}",
+        erros.join("\n")
+    );
+}
+
+/// Exceções da regra 7 (tudo em Rust), por prefixo de caminho.
+const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
+    ("skills/", "código que os bots executam (exceção a)"),
+    (
+        "apps/zylos-cockpit/sw.js",
+        "service worker do cockpit (exceção b)",
+    ),
+    (
+        "apps/zylos-cockpit/static/sw.js",
+        "service worker do cockpit (exceção b)",
+    ),
+    (
+        "apps/zylos-cockpit/extras-loader.js",
+        "carga do módulo WASM extra (exceção b)",
+    ),
+    (
+        "docs/benchmarks/scripts/agente_langgraph.py",
+        "roda o concorrente (exceção c)",
+    ),
+    (
+        "docs/benchmarks/scripts/crawl_crawl4ai.py",
+        "roda o concorrente (exceção c)",
+    ),
+    (
+        "docs/benchmarks/scripts/comparar.py",
+        "compara as saídas dos concorrentes (exceção c)",
+    ),
+    (
+        "docs/benchmarks/scripts/crawl_zylos.py",
+        "lado zylos do benchmark de rastreio (exceção c)",
+    ),
+    (
+        "docs/benchmarks/scripts/gerar_corpus.py",
+        "corpus do benchmark (exceção c)",
+    ),
+    // Pendente: sai no F19 (19.A1). Apagar a linha junto.
+    (
+        "apps/zylos-desktop/",
+        "PENDENTE 19.A1: protótipo SolidJS sai no F19",
+    ),
+];
+
+#[test]
+fn tudo_em_rust() {
+    let r = raiz();
+    let mut todos = Vec::new();
+    arquivos(&r, &mut todos);
+    let mut fora = Vec::new();
+    let mut usados = std::collections::BTreeSet::new();
+    for p in todos {
+        let rel = relativo(&p);
+        let ext = rel.rsplit('.').next().unwrap_or("");
+        if !matches!(ext, "py" | "ts" | "tsx" | "js" | "mjs" | "cjs" | "jsx") {
+            continue;
+        }
+        match NAO_RUST_PERMITIDO
+            .iter()
+            .find(|(pre, _)| rel.starts_with(pre))
+        {
+            Some((pre, _)) => {
+                usados.insert(*pre);
+            }
+            None => fora.push(rel),
+        }
+    }
+    assert!(
+        fora.is_empty(),
+        "regra 7 (tudo em Rust): arquivos fora das exceções:\n{}",
+        fora.join("\n")
+    );
+    let sobrando: Vec<_> = NAO_RUST_PERMITIDO
+        .iter()
+        .filter(|(pre, _)| !usados.contains(pre))
+        .map(|(pre, _)| *pre)
+        .collect();
+    assert!(
+        sobrando.is_empty(),
+        "exceções que não existem mais (apague de NAO_RUST_PERMITIDO): {sobrando:?}"
+    );
+}
