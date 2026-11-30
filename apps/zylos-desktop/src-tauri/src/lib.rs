@@ -14,6 +14,7 @@ pub mod bandeja;
 pub mod comandos;
 pub mod config;
 pub mod deep_link;
+pub mod depuracao;
 pub mod diagnostico;
 pub mod estado;
 pub mod eventos;
@@ -372,7 +373,19 @@ pub fn run() {
             if minimizado {
                 tracing::info!("partida pelo login: só a bandeja");
             }
-            WebviewWindowBuilder::new(app, JANELA_PRINCIPAL, WebviewUrl::App("index.html".into()))
+            let mut janela = WebviewWindowBuilder::new(
+                app,
+                JANELA_PRINCIPAL,
+                WebviewUrl::App("index.html".into()),
+            );
+            if let Some(args) = depuracao::do_ambiente() {
+                tracing::info!(
+                    "porta de depuração da WebView2 ligada ({})",
+                    depuracao::VARIAVEL
+                );
+                janela = janela.additional_browser_args(&args);
+            }
+            janela
                 .title("Zylos")
                 .visible(!minimizado)
                 // Soltar arquivos chega ao cockpit como no navegador (anexos do chat, 19.B7).

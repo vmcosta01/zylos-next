@@ -111,21 +111,26 @@ fn criar<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .try_state::<ScriptInicial>()
         .map(|s| s.0.clone())
         .unwrap_or_default();
-    let j = WebviewWindowBuilder::new(
+    let mut b = WebviewWindowBuilder::new(
         app,
         JANELA_RAPIDA,
         WebviewUrl::App("index.html?rapida=1".into()),
-    )
-    .title("Zylos: pergunta rápida")
-    .inner_size(640.0, 420.0)
-    .min_inner_size(420.0, 260.0)
-    .decorations(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .disable_drag_drop_handler()
-    .center()
-    .initialization_script(&script)
-    .build()?;
+    );
+    // Mesmos argumentos da janela principal: as duas dividem a pasta da WebView2.
+    if let Some(args) = crate::depuracao::do_ambiente() {
+        b = b.additional_browser_args(&args);
+    }
+    let j = b
+        .title("Zylos: pergunta rápida")
+        .inner_size(640.0, 420.0)
+        .min_inner_size(420.0, 260.0)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .disable_drag_drop_handler()
+        .center()
+        .initialization_script(&script)
+        .build()?;
     let _ = j.set_focus();
     Ok(())
 }

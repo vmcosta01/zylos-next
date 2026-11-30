@@ -69,10 +69,7 @@ impl Driver {
     pub fn anexar(nativo: &Path, ambiente: &[(String, String)], app: &Path) -> Result<Self> {
         let app_filho = Command::new(app)
             .envs(ambiente.iter().map(|(k, v)| (k, v)))
-            .env(
-                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-                format!("--remote-debugging-port={PORTA_DEPURACAO}"),
-            )
+            .env("ZYLOS_DESKTOP_PORTA_DEPURACAO", PORTA_DEPURACAO.to_string())
             .env("RUST_BACKTRACE", "1")
             .stdin(Stdio::null())
             .spawn()
