@@ -280,7 +280,7 @@ Removidos da v2.0: elevação de 2px no hover do cartão, "ripple" no clique, en
 
 **Feito e verificado no navegador (claro, escuro e celular 375px):**
 - Tokens OKLCH com nomes legados mantidos, claro por padrão e escuro pelo sistema ou por `data-theme`; `ThemeContext` aplica `data-theme` (antes só a classe no `body`, que o CSS não lia, então o tema claro nunca aparecia); um script inline no `index.html` aplica o tema salvo antes da primeira pintura.
-- Geist e Geist Mono auto-hospedadas; Phosphor em subconjunto de 53 glifos (6,6 KB) gerado por `scripts/build-icons.py`.
+- Geist e Geist Mono auto-hospedadas; Phosphor em subconjunto (76 glifos, 10,4 KB em 2026-11-29) gerado por `cargo xtask icones` a partir de `apps/zylos-cockpit/icones/lista.txt`.
 - Navegação: Chat, Inbox e Activity no cabeçalho e em barra inferior no celular; Inbox com contador ao vivo.
 - Cartão de aprovação: Recusar, Permitir uma vez, Sempre permitir (confirmação inline; desabilitado para risco alto, decisão D1); regras permanentes com Revogar.
 - Computador do agente como cartão no chat, com Expandir; sem frame em 3 s cai no screenshot estático (verificado: 1920x1080 carregado do gateway) e tenta reconectar a cada 5 s; o rótulo diz "Conectado, aguardando imagem" em vez de "Ao vivo" enquanto não há imagem.

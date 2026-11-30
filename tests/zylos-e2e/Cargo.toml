@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 tokio = { workspace = true, features = ["full", "test-util"] }
 serde_json = { workspace = true }
+serde = { workspace = true }
 reqwest = { version = "0.12", features = ["json", "stream"] }
 uuid = { workspace = true }
 chrono = { workspace = true }
@@ -20,3 +21,8 @@ zylos-ferramentas = { workspace = true, features = ["memoria"] }
 zylos-pensar = { workspace = true }
 zylos-rag = { workspace = true }
 axum = { workspace = true }
+
+# O provedor falso do benchmark tem testes de unidade; `cargo test -p zylos-e2e` roda.
+[[example]]
+name = "modelo_falso"
+test = true

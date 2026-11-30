@@ -59,7 +59,7 @@ locais por padrão.
 ## 2. Laço do agente: Zylos contra LangGraph
 
 **O trabalho.** Os dois agentes recebem 30 contas ("Quanto é 17 * 23?") e têm uma
-ferramenta de calcular. O provedor é falso (`scripts/modelo_falso.py`, no formato OpenAI) e
+ferramenta de calcular. O provedor é falso (`tests/zylos-e2e/examples/modelo_falso.rs`, em Rust, no formato OpenAI) e
 segue sempre o mesmo roteiro: na primeira volta pede a ferramenta, na segunda responde. Com
 atraso zero no provedor, todo o tempo medido é do framework: montar o pedido, chamar a
 ferramenta, guardar o estado e transmitir os eventos. O provedor também conta os
@@ -89,7 +89,7 @@ disco) e ainda assim gasta cerca de 5 vezes menos tempo e 6 vezes menos memória
 ### Como rodar
 
 ```bash
-python3 docs/benchmarks/scripts/modelo_falso.py 8766 &
+cargo run --release -p zylos-e2e --example modelo_falso -- 8766 &
 
 cargo run --release -p zylos-e2e --example bench_agente -- http://127.0.0.1:8766/v1 30 10
 
@@ -98,7 +98,7 @@ python3 docs/benchmarks/scripts/agente_langgraph.py http://127.0.0.1:8766/v1 30 
 ```
 
 Os dois últimos argumentos são o número de tarefas em sequência e o de execuções ao mesmo
-tempo. `modelo_falso.py --atraso-ms 300` simula a latência de um provedor real.
+tempo. `modelo_falso -- 8766 --atraso-ms 300` simula a latência de um provedor real.
 
 ## Ressalvas
 

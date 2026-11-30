@@ -15,7 +15,7 @@ O SKILLS_REGISTRY (`zylos-skills`) implementa discovery de skills via `index.jso
 
 **Integrações:**
 - `zylos-live-comm/src/skills_api.rs` — REST endpoints GET /skills, GET /skills/:id, POST /eval/run
-- `scripts/migrate_skills.py` — Migração de SKILL.md Hermes → index.json
+- `cargo xtask migrar-skills` (`xtask/src/skills.rs`) — Migração de SKILL.md Hermes → index.json
 
 **Critério de Saída:** 107+ testes passando; descobre e valida skills em <100ms; exporta para .cursor/.claude; 173+ skills migradas; dupla auditoria APPROVED.
 
@@ -23,10 +23,9 @@ O SKILLS_REGISTRY (`zylos-skills`) implementa discovery de skills via `index.jso
 
 - Fases 0-4 completas
 - Dependências: `serde`, `serde_json`, `jsonschema 0.18`, `tokio`, `chrono`, `uuid`
-- `skills/index.json` inicializado (gerado via `migrate_skills.py`)
+- `skills/index.json` inicializado (gerado via `cargo xtask migrar-skills`)
 - `skills/schemas/skill.schema.json` definido
 - LLM provider configurado para eval flywheel (opcional)
-- Python 3 disponível para script de migração
 
 ### Setup
 
@@ -39,8 +38,8 @@ cargo test -p zylos-live-comm --lib skills_api::tests  # Esperado: 6 passed
 # Clippy
 cargo clippy -p zylos-skills -p zylos-live-comm -- -D warnings
 
-# Migrar skills Hermes → index.json
-python3 scripts/migrate_skills.py
+# Migrar skills Hermes → index.json (pastas com SKILL.md por argumento)
+cargo xtask migrar-skills <pasta-hermes>/skills <pasta-hermes>/plugins
 
 # Validar index.json
 cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
@@ -64,7 +63,7 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 
 7. **Skills API REST**: Endpoints em `zylos-live-comm/src/skills_api.rs`: GET /skills (lista com filtering), GET /skills/:id (detalhe), POST /eval/run (dispara eval flywheel). Kebab-case para IDs.
 
-8. **Migração Hermes**: `scripts/migrate_skills.py` varre SKILL.md files, extrai frontmatter YAML, gera `index.json` entries. Idempotente — pode ser re-executado após adicionar/remover skills.
+8. **Migração Hermes**: `cargo xtask migrar-skills <pasta>...` varre SKILL.md files, extrai frontmatter YAML (com leitor simples de reserva para YAML inválido), gera `index.json` entries com digest SHA-256 e confere o resultado carregando com `SkillRegistry::load`. Idempotente — pode ser re-executado após adicionar/remover skills. `--saida` muda o destino (padrão `skills/index.json`).
 
 ### Extension Points
 
@@ -167,7 +166,7 @@ tags: [productivity, automation]
 EOF
 
 # 2. Regenerate index.json
-python3 scripts/migrate_skills.py
+cargo xtask migrar-skills <pasta>...
 
 # 3. Validate
 cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
@@ -178,7 +177,7 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 ### Passo a Passo: Adicionando uma Nova Skill
 
 1. **Crie SKILL.md** com frontmatter YAML válido (name, description ≤200 chars, version, tags ≤10)
-2. **Rode migração**: `python3 scripts/migrate_skills.py`
+2. **Rode migração**: `cargo xtask migrar-skills <pasta>...`
 3. **Verifique index.json**: Confirme que nova entry aparece
 4. **Valide**: `cargo test -p zylos-skills --lib`
 5. **Teste via API**: `GET /skills/my-new-skill` deve retornar detalhes
@@ -188,7 +187,7 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 - **Não pule validação de schema**: Skills inválidas quebram discovery e API
 - **Não adicione skills sem trigger/description**: Campos obrigatórios para routing
 - **Não ignore eval results**: Regression reports indicam degradação
-- **Não modifique index.json manualmente**: Sempre use `migrate_skills.py`
+- **Não modifique index.json manualmente**: Sempre use `cargo xtask migrar-skills`
 - **Não esqueça versionamento**: Bump version quando mudar comportamento
 - **Não use nomes não-kebab-case**: API usa kebab-case para IDs
 
@@ -204,7 +203,7 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 
 | Erro | Causa | Recuperação |
 |------|-------|-------------|
-| `RegistryError::IndexLoadFailed` | index.json malformado ou missing | Rode `migrate_skills.py`, valide JSON syntax |
+| `RegistryError::IndexLoadFailed` | index.json malformado ou missing | Rode `cargo xtask migrar-skills`, valide JSON syntax |
 | `SchemaError::ValidationFailed` | Skill não conforme ao schema Draft-7 | Verifique campos obrigatórios, description ≤200, tags ≤10 |
 | `EvalError::ProviderUnavailable` | LLM provider offline ou auth fail | Verifique API key, tente outro provider |
 | `EvalError::UnprocessableEntity` | test_case_id não existe no config | Verifique eval config, liste test cases disponíveis |
@@ -213,14 +212,14 @@ cargo test -p zylos-skills --lib registry::tests::test_load_from_directory
 | `DebtError::ParseFailed` | Skill content não parseable | Verifique markdown structure e encoding UTF-8 |
 | API 404 para skill existente | Nome não kebab-case ou `active: false` | Corrija nome, verifique active flag |
 | Search lento (>100ms) | Index muito grande ou não cached | Habilite caching, prune unused skills via PruningPolicy |
-| `migrate_skills.py` falha | SKILL.md com encoding inválido ou YAML malformado | Verifique UTF-8, valide frontmatter YAML |
+| `cargo xtask migrar-skills` falha | SKILL.md com encoding inválido ou YAML malformado | Verifique UTF-8, valide frontmatter YAML |
 
 ## Referências
 
 - **Source**: `crates/zylos-skills/src/` (7 módulos)
 - **Key files**: `lib.rs:1-25`, `registry.rs`, `schema.rs`, `eval.rs`, `export.rs`, `glossary.rs`, `debt.rs`, `scheduler.rs`
 - **Skills API**: `crates/zylos-live-comm/src/skills_api.rs`
-- **Migration script**: `scripts/migrate_skills.py`
+- **Migração**: `cargo xtask migrar-skills` (`xtask/src/skills.rs`)
 - **Generated index**: `skills/index.json`
 - **Audits**: `evals/audits/fase5-audit-adversarial.md`, `evals/audits/fase5-audit-isolated.md`
 - **Master Plan**: Linhas 199-202 (Fase 5 SKILLS_REGISTRY overview), linhas 1205-1376 (detalhamento)
