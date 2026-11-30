@@ -78,7 +78,10 @@ jobs:
           path: .modelos
           key: modelos-e5-large-0a8d65db-jina-v2-c5220cf8-win
       - run: cargo run --release -p zylos-rag --example baixar_modelo
-      - run: cargo test --release -p zylos-rag
+      # Só os testes do modelo real (embeddings + reordenador). A avaliação completa
+      # de 200 perguntas roda no Linux: no runner Windows ela passou de 2 h.
+      - run: cargo test --release -p zylos-rag --lib --test modelo_local --test reordenador
+        timeout-minutes: 40
 
   fmt:
     name: Rustfmt

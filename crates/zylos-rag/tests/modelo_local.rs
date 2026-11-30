@@ -108,3 +108,34 @@ async fn indice_acha_por_significado_sem_palavra_em_comum() {
     let r = i.buscar("c", "manutenção do veículo", 3).await.unwrap();
     assert_eq!(r[0].documento, "carro", "{r:#?}");
 }
+
+/// O reordenador de verdade (F22.5): o trecho que responde fica acima do que só
+/// repete palavras da pergunta.
+#[tokio::test]
+async fn reordenador_poe_a_resposta_em_cima() {
+    use zylos_rag::embeddings_onnx::{Reordenador, JINA_V2};
+    use zylos_rag::Reordenar;
+    let amb = |k: &str| std::env::var(k).ok();
+    let r = Reordenador::com(JINA_V2, &pasta_modelos(&amb), false, None);
+    if !r.presente() {
+        if std::env::var("ZYLOS_EXIGIR_MODELO").as_deref() == Ok("1") {
+            panic!(
+                "ZYLOS_EXIGIR_MODELO=1 e o reordenador não está em {}",
+                r.pasta().display()
+            );
+        }
+        eprintln!("reordenador ausente; teste pulado");
+        return;
+    }
+    let textos = vec![
+        "Quantos dias de férias? A pergunta sobre dias aparece no formulário.".to_string(),
+        "Cada colaborador tem direito a 30 dias corridos de descanso remunerado por ano."
+            .to_string(),
+    ];
+    let n = r
+        .notas("quantos dias de férias eu tenho por ano", &textos)
+        .await
+        .unwrap();
+    assert_eq!(n.len(), 2);
+    assert!(n[1] > n[0], "notas {n:?}");
+}
