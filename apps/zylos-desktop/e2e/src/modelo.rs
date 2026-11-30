@@ -7,7 +7,7 @@
 //! - `falhe`: responde 500 em toda volta (a execução falha);
 //! - `demore N`: espera N segundos e responde "Esperei N s." sem ferramenta;
 //! - o resto: pede `matematica.calcular` com a conta da pergunta e, na volta seguinte,
-//!   responde "Dá <resultado>.".
+//!   responde "Dá `resultado`.".
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
