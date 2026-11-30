@@ -172,7 +172,7 @@ mod tests {
         let caminho = gravar_zip(dir.path(), 42, &c, std::slice::from_ref(&segredo)).unwrap();
         assert!(caminho.ends_with("zylos-diagnostico-42.zip"));
         let mut z = zip::ZipArchive::new(std::fs::File::open(&caminho).unwrap()).unwrap();
-        let mut nomes: Vec<String> = z.file_names().map(str::to_string).collect();
+        let mut nomes: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();
         nomes.sort();
         assert_eq!(
             nomes,
