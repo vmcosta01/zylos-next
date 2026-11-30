@@ -2,7 +2,7 @@
 
 Gerada a partir do registro (`cargo test -p zylos-gateway --test referencia_ferramentas`; com `ZYLOS_ATUALIZAR_DOCS=1` o teste reescreve este arquivo). Ative famílias no `[ferramentas] permitidas` do bot, por exemplo `["web.*", "arquivos.*"]`.
 
-O efeito decide a aprovação: **escrita externa** e **irreversível** pedem aprovação humana por padrão; `[aprovacao] sempre` e `nunca` no `bot.toml` mudam isso por ferramenta. Ferramentas de **rede** devolvem conteúdo marcado como não confiável. As marcadas com **sai (egress)** mandam os argumentos para fora: antes de rodar, o egress procura segredos, chaves de API e dados pessoais neles e bloqueia ou pede aprovação conforme o `[egress]` do bot.
+O efeito decide a aprovação: **escrita externa** e **irreversível** pedem aprovação humana por padrão, e as marcadas com **pede aprovação** também; `[aprovacao] sempre` e `nunca` no `bot.toml` mudam isso por ferramenta. Ferramentas de **rede** devolvem conteúdo marcado como não confiável. As marcadas com **sai (egress)** mandam os argumentos para fora: antes de rodar, o egress procura segredos, chaves de API e dados pessoais neles e bloqueia ou pede aprovação conforme o `[egress]` do bot.
 
 Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não aparecem aqui.
 
@@ -11,6 +11,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`agente`](#agente) | 1 |
 | [`arquivos`](#arquivos) | 6 |
 | [`codigo`](#codigo) | 4 |
+| [`computador`](#computador) | 6 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 1 |
@@ -52,6 +53,17 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `codigo.executar_wasm` | escrita local | `argumentos`, `argv`, `funcao`, `modulo`*, `tempo_limite_s` | Roda um módulo WebAssembly (.wasm) do espaço de trabalho, isolado e sem rede. Sem `funcao`, roda como programa WASI (argv opcional; o espaço é /work). Com `funcao`, chama a função exportada com argumentos numéricos e devolve o retorno. |
 | `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
 | `codigo.mapa` | leitura | `caminho`, `consulta`, `max` | Mapa do código: funções, tipos e classes de cada arquivo, com a linha. Use antes de ler arquivos para achar onde mexer. 'consulta' filtra pelo nome do símbolo. |
+
+## computador
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `computador.capturar_tela` | leitura, pede aprovação | — | Tira um print da tela principal (a imagem que o modelo vê) e diz a janela em foco. As coordenadas de computador.clicar são as desta imagem. |
+| `computador.clicar` | escrita local, pede aprovação | `botao`, `duplo`, `x`*, `y`* | Clica na tela, nas coordenadas da imagem de computador.capturar_tela. Devolve um print depois do clique. |
+| `computador.digitar` | escrita local, pede aprovação | `texto`* | Digita um texto na janela em foco (nunca em campo de senha). Devolve um print depois. |
+| `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
+| `computador.listar_janelas` | leitura, pede aprovação | — | Lista as janelas abertas dos aplicativos que este bot pode usar (id, aplicativo, título, posição e se está em foco). |
+| `computador.tecla` | escrita local, pede aprovação | `modificadores`, `tecla`* | Aperta uma tecla, com modificadores (ex.: tecla "s" com ["ctrl"] salva). Teclas: letras, números, enter, tab, esc, backspace, delete, espaco, cima, baixo, esquerda, direita, home, end, pageup, pagedown, f1 a f12. |
 
 ## documentos
 

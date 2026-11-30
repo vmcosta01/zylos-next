@@ -163,7 +163,7 @@ async fn get_ferramentas(State(st): State<ExecucoesState>) -> Response {
                     "nome": p.nome,
                     "descricao": p.descricao,
                     "efeito": p.efeito,
-                    "pede_aprovacao_por_padrao": p.efeito.pede_aprovacao_por_padrao(),
+                    "pede_aprovacao_por_padrao": p.pede_aprovacao_por_padrao(),
                     "origem": origem(&p.nome),
                     "esquema": p.esquema,
                     "tempo_limite_s": p.tempo_limite.as_secs_f64(),

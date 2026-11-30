@@ -11,6 +11,9 @@ fn a_referencia_das_ferramentas_esta_em_dia() {
         "HOME" | "ZYLOS_MEMORIA_DIR" | "ZYLOS_DOCUMENTOS_DIR" | "ZYLOS_SKILLS_DIR" => {
             Some(pasta.clone())
         }
+        // `computador.*` só existe com o canal do app desktop; a referência a documenta.
+        "ZYLOS_COMPUTADOR_URL" => Some("http://127.0.0.1:9".into()),
+        "ZYLOS_COMPUTADOR_TOKEN" => Some("token-so-para-a-referencia".into()),
         _ => None,
     };
     let mut reg = zylos_ferramentas::Registro::padrao_do_ambiente(&amb);
