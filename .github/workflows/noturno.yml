@@ -1,8 +1,10 @@
 name: Noturno (modelo real)
 
 # Roda os exemplos de examples/ contra um provedor de verdade, todo dia às 03:00 de Brasília.
-# Segredos opcionais: ZYLOS_TESTE_OPENAI_KEY, ZYLOS_TESTE_ANTHROPIC_KEY.
-# Variáveis do repositório: ZYLOS_TESTE_OPENAI_MODELO, ZYLOS_TESTE_ANTHROPIC_MODELO.
+# Segredos opcionais: ZYLOS_TESTE_OPENAI_KEY, ZYLOS_TESTE_ANTHROPIC_KEY, ZYLOS_TESTE_GHOSTCLI_KEY.
+# Variáveis do repositório: ZYLOS_TESTE_OPENAI_MODELO, ZYLOS_TESTE_ANTHROPIC_MODELO (os modelos
+# da GhostCLI estão na matriz). A entrada "texto" desliga as ferramentas nativas
+# (suporta_ferramentas = false) e mede o modo por texto do F28.4 com um modelo de verdade.
 # Sem segredo ou sem modelo, o job avisa e termina verde.
 # Teto: ZYLOS_TETO_CUSTO_USD por execução, com preço pessimista (15/75 USD por milhão de tokens).
 
@@ -21,7 +23,7 @@ env:
 
 jobs:
   ao-vivo:
-    name: Ao vivo (${{ matrix.provedor }})
+    name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -32,9 +34,28 @@ jobs:
             variavel_chave: OPENAI_API_KEY
           - provedor: anthropic
             variavel_chave: ANTHROPIC_API_KEY
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: tencent/Hy4-preview
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: deepseek-ai/DeepSeek-V4.1-Flash-1017
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: zai-org/GLM-5.3
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: zai-org/GLM-5.3-Flash
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: XiaomiMiMo/MiMo-V2.6-Pro
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: zai-org/GLM-5.3-Flash
+            texto: true
     env:
-      CHAVE: ${{ matrix.provedor == 'anthropic' && secrets.ZYLOS_TESTE_ANTHROPIC_KEY || secrets.ZYLOS_TESTE_OPENAI_KEY }}
-      MODELO: ${{ matrix.provedor == 'anthropic' && vars.ZYLOS_TESTE_ANTHROPIC_MODELO || vars.ZYLOS_TESTE_OPENAI_MODELO }}
+      CHAVE: ${{ matrix.provedor == 'anthropic' && secrets.ZYLOS_TESTE_ANTHROPIC_KEY || matrix.provedor == 'ghostcli' && secrets.ZYLOS_TESTE_GHOSTCLI_KEY || secrets.ZYLOS_TESTE_OPENAI_KEY }}
+      MODELO: ${{ matrix.modelo || (matrix.provedor == 'anthropic' && vars.ZYLOS_TESTE_ANTHROPIC_MODELO || vars.ZYLOS_TESTE_OPENAI_MODELO) }}
     steps:
       - name: Tem chave e modelo?
         id: pronto
@@ -56,6 +77,9 @@ jobs:
         run: |
           mkdir -p "$HOME/.zylos/bots/noturno"
           printf 'provedor = "%s"\nmodelo = "%s"\n' "${{ matrix.provedor }}" "$MODELO" > "$HOME/.zylos/bots/noturno/bot.toml"
+          if [ "${{ matrix.texto }}" = "true" ]; then
+            echo 'suporta_ferramentas = false' >> "$HOME/.zylos/bots/noturno/bot.toml"
+          fi
           echo "Você responde em português, curto, e usa as ferramentas quando elas existem." > "$HOME/.zylos/bots/noturno/ALMA.md"
           echo "${{ matrix.variavel_chave }}=$CHAVE" >> "$GITHUB_ENV"
       - name: Exemplos com o modelo real
@@ -80,7 +104,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && steps.pronto.outputs.rodar == 'sim'
         with:
-          name: noturno-${{ matrix.provedor }}
+          name: noturno-${{ strategy.job-index }}-${{ matrix.provedor }}
           path: |
             noturno.log
             resumo.txt
@@ -89,7 +113,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          corpo="$(printf '%s · %s · %s\n\n' "$(date -u +%F)" "${{ matrix.provedor }}/$MODELO" "${{ job.status }}"; cat resumo.txt 2>/dev/null; printf '\n%s\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
+          corpo="$(printf '%s · %s · %s\n\n' "$(date -u +%F)" "${{ matrix.provedor }}/$MODELO${{ matrix.texto && ' (por texto)' || '' }}" "${{ job.status }}"; cat resumo.txt 2>/dev/null; printf '\n%s\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
           n="$(gh issue list --state open --search 'in:title "Saúde noturna"' --json number --jq '.[0].number')"
           if [ -z "$n" ]; then
             gh issue create --title "Saúde noturna" --body "Resultado diário dos testes com modelo real (workflow noturno)."

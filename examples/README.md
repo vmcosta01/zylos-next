@@ -15,6 +15,7 @@ Com `ZYLOS_BOT=<nome>` eles usam o modelo de verdade do bot configurado em
 | `06_subagentes` | `agente.delegar` com um `Delegador` próprio |
 | `07_rag_sobre_uma_pasta` | Indexar uma pasta e responder citando o documento |
 | `08_fluxo_programatico` | Montar um fluxo em Rust, validar e executar no motor de fluxos |
+| `09_matematica_dez_vezes` | Benchmark: 10 contas, cada uma exige `matematica.*`; passa com 8 acertos. Com `suporta_ferramentas = false` no bot, mede o modo de ferramentas por texto |
 
 ```bash
 cargo run -p zylos-exemplos --example 02_agente_com_ferramenta
