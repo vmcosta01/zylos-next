@@ -235,6 +235,22 @@ pub fn instalar(
     provedor: &str,
     modelo: &str,
 ) -> Result<std::path::PathBuf, String> {
+    instalar_com_resumo(p, pasta_bots, nome, provedor, modelo, None)
+}
+
+/// Como [`instalar`], com um modelo barato (`"provedor/modelo"`) para resumir o que sai do
+/// contexto (`[modelos] resumo`), escolhido no assistente inicial.
+pub fn instalar_com_resumo(
+    p: &Persona,
+    pasta_bots: &Path,
+    nome: &str,
+    provedor: &str,
+    modelo: &str,
+    resumo: Option<&str>,
+) -> Result<std::path::PathBuf, String> {
+    if resumo.is_some_and(|r| !texto_toml_ok(r) || !r.contains('/')) {
+        return Err("modelo barato: use provedor/modelo".into());
+    }
     if !zylos_fluxos::id_valido(nome) {
         return Err("nome do bot: use a-z, 0-9, - e _".into());
     }
@@ -246,7 +262,11 @@ pub fn instalar(
         return Err(format!("já existe o bot {nome}"));
     }
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-    std::fs::write(d.join("bot.toml"), p.bot_toml(provedor, modelo)).map_err(|e| e.to_string())?;
+    let mut toml = p.bot_toml(provedor, modelo);
+    if let Some(r) = resumo {
+        toml.push_str(&format!("\n[modelos]\nresumo = \"{r}\"\n"));
+    }
+    std::fs::write(d.join("bot.toml"), toml).map_err(|e| e.to_string())?;
     std::fs::write(d.join("ALMA.md"), p.alma_md()).map_err(|e| e.to_string())?;
     Ok(d)
 }
@@ -282,5 +302,28 @@ mod tests {
         assert!(instalar(p, d.path(), "redator", "anthropic", "m").is_err());
         assert!(instalar(p, d.path(), "outro", "a\"b", "m").is_err());
         assert!(instalar(p, d.path(), "../x", "a", "m").is_err());
+    }
+
+    #[test]
+    fn instalar_com_modelo_barato_escreve_o_resumo() {
+        let d = tempfile::tempdir().unwrap();
+        let p = buscar("pesquisador").unwrap();
+        let pasta = instalar_com_resumo(
+            p,
+            d.path(),
+            "pesq",
+            "anthropic",
+            "m",
+            Some("anthropic/barato"),
+        )
+        .unwrap();
+        let t: toml::Value =
+            toml::from_str(&std::fs::read_to_string(pasta.join("bot.toml")).unwrap()).unwrap();
+        assert_eq!(t["modelos"]["resumo"].as_str(), Some("anthropic/barato"));
+        assert_eq!(t["modelo"].as_str(), Some("m"));
+        let e = instalar_com_resumo(p, d.path(), "x", "a", "m", Some("sem-barra")).unwrap_err();
+        assert!(e.contains("provedor/modelo"), "{e}");
+        assert!(instalar_com_resumo(p, d.path(), "y", "a", "m", Some("a/\"b")).is_err());
+        assert!(!d.path().join("x").exists() && !d.path().join("y").exists());
     }
 }

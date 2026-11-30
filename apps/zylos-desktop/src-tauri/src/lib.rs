@@ -7,11 +7,19 @@
 //!   para o cockpit saber onde está o gateway;
 //! - vive na bandeja ([`bandeja`]), abre uma instância só e lembra tamanho e posição da janela.
 
+pub mod atalhos;
 pub mod bandeja;
 pub mod comandos;
 pub mod config;
+pub mod deep_link;
 pub mod estado;
+pub mod eventos;
 pub mod gateway;
+pub mod importar;
+pub mod inicio;
+pub mod notificacoes;
+pub mod pastas;
+pub mod segredos;
 
 use std::sync::{Arc, RwLock};
 
@@ -83,6 +91,20 @@ fn decidir_origem(
     )
 }
 
+/// Variáveis extras do gateway embutido: as chaves do cofre do sistema (19.B9) e as pastas
+/// ligadas a bots (19.B8).
+pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
+    let (mut vars, faltando) = segredos::ambiente(&segredos::CofreSistema, &cfg.chaves_no_cofre);
+    if !faltando.is_empty() {
+        tracing::warn!("chaves anotadas mas fora do cofre: {faltando:?}");
+    }
+    vars.extend(pastas::ambiente(&cfg.pastas_ligadas));
+    if let Some(u) = cfg.searxng_url.as_deref() {
+        vars.push(("ZYLOS_SEARXNG_URL".to_string(), u.to_string()));
+    }
+    vars
+}
+
 /// Mostra, tira do minimizado e foca a janela principal.
 pub fn mostrar_principal<R: Runtime>(app: &AppHandle<R>) {
     if let Some(j) = app.get_webview_window(JANELA_PRINCIPAL) {
@@ -121,6 +143,139 @@ fn ouvir_avisos(app: AppHandle, gateway: Arc<GatewayControle>) {
     });
 }
 
+/// Aprova ou nega pela notificação (`POST /api/v1/execucoes/:id/decidir`). O desktop fala pelo
+/// loopback, que é quem pode decidir no modo local.
+fn decidir(http: reqwest::Client, base: String, token: Option<String>, id: String, aprovar: bool) {
+    tauri::async_runtime::spawn(async move {
+        let mut corpo = serde_json::json!({ "aprovar": aprovar });
+        if !aprovar {
+            corpo["motivo"] = "negado pela notificação do desktop".into();
+        }
+        let mut req = http
+            .post(format!(
+                "{}/api/v1/execucoes/{id}/decidir",
+                base.trim_end_matches('/')
+            ))
+            .json(&corpo);
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        match req.send().await {
+            Ok(r) if r.status().is_success() => {
+                tracing::info!(
+                    "execução {id}: {} pela notificação",
+                    if aprovar { "aprovada" } else { "negada" }
+                )
+            }
+            Ok(r) => tracing::warn!("decisão pela notificação recusada: {}", r.status()),
+            Err(e) => tracing::warn!("decisão pela notificação não chegou ao gateway: {e}"),
+        }
+    });
+}
+
+/// Mantém a conexão com `/eventos/painel` e liga cada mudança à bandeja e às notificações.
+fn ouvir_painel(
+    app: AppHandle,
+    ouvinte: Arc<eventos::Ouvinte>,
+    http: reqwest::Client,
+    url: String,
+    token: Option<String>,
+) {
+    let mostradas = Arc::new(notificacoes::Mostradas::default());
+
+    // Cliques nas notificações.
+    let app_cliques = app.clone();
+    let http_cliques = http.clone();
+    let url_cliques = url.clone();
+    let token_cliques = token.clone();
+    notificacoes::registrar(&app, mostradas.clone(), move |pedido| {
+        use notificacoes::Pedido;
+        match pedido {
+            Pedido::Abrir {
+                destino,
+                execucao_id,
+            } => notificacoes::abrir_no_cockpit(&app_cliques, destino, &execucao_id),
+            Pedido::Aprovar(id) => decidir(
+                http_cliques.clone(),
+                url_cliques.clone(),
+                token_cliques.clone(),
+                id,
+                true,
+            ),
+            Pedido::Negar(id) => decidir(
+                http_cliques.clone(),
+                url_cliques.clone(),
+                token_cliques.clone(),
+                id,
+                false,
+            ),
+        }
+    });
+
+    ouvinte.rodar(http, move || url.clone(), token);
+    let mut rx = ouvinte.assinar();
+    let ouvinte2 = ouvinte.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let m = match rx.recv().await {
+                Ok(m) => m,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
+                Err(_) => return,
+            };
+            let painel = ouvinte2.painel();
+            bandeja::atualizar(&app, &painel);
+            let Some(m) = m else { continue };
+            let em_foco = app
+                .get_webview_window(JANELA_PRINCIPAL)
+                .and_then(|j| j.is_focused().ok())
+                .unwrap_or(false);
+            let pref = app
+                .try_state::<AppState>()
+                .map(|s| s.config().notificacoes)
+                .unwrap_or_default();
+            if let Some(aviso) = notificacoes::montar(&m, em_foco, &pref) {
+                notificacoes::mostrar(&app, &mostradas, aviso);
+            }
+        }
+    });
+}
+
+/// Links `zylos://`: registra o esquema (Linux e Windows em desenvolvimento; os instaladores
+/// registram na instalação), guarda o link da partida e escuta os que chegam depois.
+fn preparar_links(app: &mut tauri::App) {
+    use tauri_plugin_deep_link::DeepLinkExt;
+    app.manage(deep_link::Pendente::default());
+    #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+    if let Err(e) = app.deep_link().register_all() {
+        tracing::warn!("esquema zylos:// não registrado: {e}");
+    }
+    let na_partida = app
+        .deep_link()
+        .get_current()
+        .ok()
+        .flatten()
+        .and_then(|urls| deep_link::primeiro(urls.iter().map(|u| u.as_str())))
+        .or_else(|| {
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            deep_link::primeiro(args.iter().map(String::as_str))
+        });
+    if let Some(d) = na_partida {
+        tracing::info!("aberto por link: {d:?}");
+        app.state::<deep_link::Pendente>().guardar(d);
+    }
+    let handle = app.handle().clone();
+    app.deep_link().on_open_url(move |ev| {
+        let urls = ev.urls();
+        match deep_link::primeiro(urls.iter().map(|u| u.as_str())) {
+            Some(d) => {
+                let (destino, id) = d.para_evento();
+                notificacoes::abrir_no_cockpit(&handle, destino, id);
+            }
+            None => tracing::warn!("link recusado: {urls:?}"),
+        }
+    });
+}
+
 pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -130,12 +285,30 @@ pub fn run() {
 
     tauri::Builder::default()
         // Primeiro plugin: uma segunda abertura só foca a janela que já existe.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            mostrar_principal(app);
+        // Com o recurso `deep-link`, um `zylos://` aberto com o app rodando chega pelo
+        // `on_open_url` abaixo; aqui só trazemos a janela.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Uma segunda partida pelo login (`--minimizado`) não traz a janela.
+            if !inicio::minimizado(&args) {
+                mostrar_principal(app);
+            }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_deep_link::init())
+        // Tamanho e posição sim; visibilidade não (a partida pelo login fica só na bandeja).
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(atalhos::plugin())
+        .plugin(inicio::plugin())
+        // Só o lado Rust usa o diálogo (escolher pasta); o front não tem permissão de dialog.
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let caminhos = Caminhos::padrao();
             caminhos.criar()?;
@@ -149,29 +322,64 @@ pub fn run() {
             }
             let url = origem.url();
             tracing::info!("gateway do desktop: {url} ({origem:?})");
-            let controle = GatewayControle::iniciar(origem, Opcoes::default(), http.clone());
+            let vars = ambiente_do_gateway(&cfg);
+            let controle = GatewayControle::iniciar_com_ambiente(
+                origem,
+                Opcoes::default(),
+                http.clone(),
+                vars,
+            );
 
+            let ouvinte = eventos::Ouvinte::novo();
             app.manage(AppState {
                 gateway: controle.clone(),
-                http,
+                ouvinte: ouvinte.clone(),
+                http: http.clone(),
                 config: Arc::new(RwLock::new(cfg)),
                 caminhos,
                 token: token.clone(),
             });
 
+            let script = script_inicial(&url, token.as_deref());
+            let minimizado = inicio::minimizado(std::env::args());
+            if minimizado {
+                tracing::info!("partida pelo login: só a bandeja");
+            }
             WebviewWindowBuilder::new(app, JANELA_PRINCIPAL, WebviewUrl::App("index.html".into()))
                 .title("Zylos")
+                .visible(!minimizado)
+                // Soltar arquivos chega ao cockpit como no navegador (anexos do chat, 19.B7).
+                .disable_drag_drop_handler()
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(900.0, 600.0)
                 .center()
-                .initialization_script(script_inicial(&url, token.as_deref()))
+                .initialization_script(&script)
                 .build()?;
+            app.manage(atalhos::ScriptInicial(script));
+            let atalho = app.state::<AppState>().config().atalho_pergunta;
+            atalhos::registrar(app.handle(), &atalho);
 
+            preparar_links(app);
             bandeja::criar(app.handle())?;
             ouvir_avisos(app.handle().clone(), controle);
+            ouvir_painel(app.handle().clone(), ouvinte, http, url, token);
             Ok(())
         })
         .on_window_event(|janela, ev| {
+            if janela.label() == atalhos::JANELA_RAPIDA {
+                match ev {
+                    // Como um lançador: clicou fora, some; fechar só esconde (a janela é reusada).
+                    WindowEvent::Focused(false) => {
+                        let _ = janela.hide();
+                    }
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = janela.hide();
+                    }
+                    _ => {}
+                }
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 if janela.label() != JANELA_PRINCIPAL {
                     return;
@@ -196,7 +404,23 @@ pub fn run() {
             comandos::config_desktop,
             comandos::salvar_config_desktop,
             comandos::sair,
+            comandos::pedido_pendente,
             comandos::mostrar_janela,
+            comandos::abrir_no_principal,
+            comandos::esconder_rapida,
+            comandos::inicio_com_sistema,
+            comandos::definir_inicio_com_sistema,
+            comandos::chaves_no_cofre,
+            comandos::guardar_chave,
+            comandos::apagar_chave,
+            comandos::importar_chaves_hermes,
+            comandos::detectar_configuracao,
+            comandos::importar_bots_antigos,
+            comandos::escolher_pasta,
+            comandos::pastas_ligadas,
+            comandos::ligar_pasta,
+            comandos::desligar_pasta,
+            comandos::definir_busca,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao montar o app Tauri")

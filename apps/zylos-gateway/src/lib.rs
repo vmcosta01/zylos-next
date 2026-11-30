@@ -18,6 +18,7 @@ pub mod crawl_api;
 pub mod crdt_sync;
 pub mod documentos_api;
 pub mod empresas_api;
+pub mod eventos_painel;
 pub mod evidence_api;
 pub mod execucoes_api;
 pub mod failures_api;

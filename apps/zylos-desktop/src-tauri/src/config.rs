@@ -34,6 +34,17 @@ pub struct ConfigDesktop {
     pub usar_gateway_existente: bool,
     /// Fechar a janela só esconde (o app continua na bandeja). Sair é pelo menu da bandeja ou `Ctrl+Q`.
     pub fechar_esconde: bool,
+    /// Que notificações mostrar.
+    pub notificacoes: crate::notificacoes::PrefNotificacoes,
+    /// Atalho global da pergunta rápida (por exemplo `CmdOrCtrl+Shift+Space`). Vazio desliga.
+    pub atalho_pergunta: String,
+    /// Nomes das chaves guardadas no cofre do sistema (os valores ficam só no cofre).
+    pub chaves_no_cofre: Vec<String>,
+    /// Bots ligados a pastas reais do computador (19.B8).
+    pub pastas_ligadas: Vec<crate::pastas::PastaLigada>,
+    /// Endereço do SearXNG para a busca na web (vira `ZYLOS_SEARXNG_URL` no gateway embutido).
+    /// `None` = o padrão do gateway (`http://127.0.0.1:8888`).
+    pub searxng_url: Option<String>,
 }
 
 impl Default for ConfigDesktop {
@@ -43,6 +54,11 @@ impl Default for ConfigDesktop {
             gateway_remoto: None,
             usar_gateway_existente: true,
             fechar_esconde: true,
+            notificacoes: Default::default(),
+            atalho_pergunta: crate::atalhos::ATALHO_PADRAO.into(),
+            chaves_no_cofre: Vec::new(),
+            pastas_ligadas: Vec::new(),
+            searxng_url: None,
         }
     }
 }
@@ -155,6 +171,18 @@ mod tests {
             }),
             usar_gateway_existente: false,
             fechar_esconde: false,
+            notificacoes: crate::notificacoes::PrefNotificacoes {
+                nao_perturbe: true,
+                ..Default::default()
+            },
+            atalho_pergunta: "Alt+Space".into(),
+            chaves_no_cofre: vec!["OPENAI_API_KEY".into()],
+            pastas_ligadas: vec![crate::pastas::PastaLigada {
+                bot: "dev".into(),
+                caminho: "/projetos/app".into(),
+                escrita: false,
+            }],
+            searxng_url: Some("http://127.0.0.1:8080".into()),
         };
         cfg.salvar(&arq).unwrap();
         assert_eq!(ConfigDesktop::carregar(&arq), cfg);

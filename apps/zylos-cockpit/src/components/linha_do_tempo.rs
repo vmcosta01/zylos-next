@@ -151,6 +151,17 @@ pub fn PainelExecucoes() -> impl IntoView {
         });
     };
 
+    // Pedido do desktop (notificação/bandeja) para mostrar uma execução.
+    Effect::new(move |_| {
+        let pedido = crate::nativo::pedido_abrir();
+        if let Some((destino, id)) = pedido.get() {
+            if destino == "execucao" && !id.is_empty() {
+                escolhida.set(Some(id));
+                pedido.set(None);
+            }
+        }
+    });
+
     let carregar_lista = move || {
         wasm_bindgen_futures::spawn_local(async move {
             match crate::gateway_http::get_json::<Value>("/api/v1/execucoes?limite=100").await {

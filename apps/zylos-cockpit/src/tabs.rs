@@ -49,11 +49,12 @@ pub enum Tab {
     Fluxos,
     Empresas,
     Documentos,
+    Preferencias,
 }
 
 impl Tab {
     /// Todas as abas, na ordem exibida na barra de navegação.
-    pub const ALL: [Tab; 42] = [
+    pub const ALL: [Tab; 43] = [
         Tab::Agents,
         Tab::Tasks,
         Tab::Memory,
@@ -96,6 +97,7 @@ impl Tab {
         Tab::Fluxos,
         Tab::Empresas,
         Tab::Documentos,
+        Tab::Preferencias,
     ];
 
     pub fn css_class(&self) -> &'static str {
@@ -142,6 +144,7 @@ impl Tab {
             Tab::Fluxos => "tab-fluxos",
             Tab::Empresas => "tab-empresas",
             Tab::Documentos => "tab-documentos",
+            Tab::Preferencias => "tab-preferencias",
         }
     }
 
@@ -189,6 +192,7 @@ impl Tab {
             Tab::Fluxos => "tab.fluxos",
             Tab::Empresas => "tab.empresas",
             Tab::Documentos => "tab.documentos",
+            Tab::Preferencias => "tab.preferencias",
         }
     }
 }
@@ -200,6 +204,15 @@ pub enum Shortcut {
     OpenPalette,
     /// Ctrl/Cmd+1..9 — troca para a aba N (índice 0-based em [`Tab::ALL`]).
     SwitchTab(usize),
+    /// Ctrl/Cmd+N — vai para o chat com o campo de mensagem em foco (só no desktop: no
+    /// navegador o Ctrl+N abre outra janela e não dá para impedir).
+    NovaConversa,
+    /// Ctrl/Cmd+Shift+A — painel de aprovações.
+    Aprovacoes,
+    /// F5 — recarrega a interface (o WebView do desktop não faz isso sozinho).
+    Recarregar,
+    /// Ctrl/Cmd+, — preferências.
+    Preferencias,
 }
 
 /// Interpreta um keydown. `in_editable` = foco em input/textarea/contenteditable
@@ -207,10 +220,24 @@ pub enum Shortcut {
 pub fn shortcut_for(
     ctrl_or_meta: bool,
     alt: bool,
+    shift: bool,
     key: &str,
     in_editable: bool,
 ) -> Option<Shortcut> {
-    if !ctrl_or_meta || alt || in_editable {
+    if key == "F5" && !ctrl_or_meta && !alt {
+        return Some(Shortcut::Recarregar);
+    }
+    if !ctrl_or_meta || alt {
+        return None;
+    }
+    // Estes valem mesmo com o foco num campo de texto.
+    match (shift, key) {
+        (true, "a" | "A") => return Some(Shortcut::Aprovacoes),
+        (false, "n" | "N") => return Some(Shortcut::NovaConversa),
+        (false, ",") => return Some(Shortcut::Preferencias),
+        _ => {}
+    }
+    if shift || in_editable {
         return None;
     }
     match key {
@@ -235,35 +262,61 @@ mod shortcut_tests {
     #[test]
     fn ctrl_k_abre_paleta() {
         assert_eq!(
-            shortcut_for(true, false, "k", false),
+            shortcut_for(true, false, false, "k", false),
             Some(Shortcut::OpenPalette)
         );
         assert_eq!(
-            shortcut_for(true, false, "K", false),
+            shortcut_for(true, false, false, "K", false),
             Some(Shortcut::OpenPalette)
         );
-        assert_eq!(shortcut_for(false, false, "k", false), None);
+        assert_eq!(shortcut_for(false, false, false, "k", false), None);
     }
 
     #[test]
     fn ctrl_digito_troca_aba() {
         assert_eq!(
-            shortcut_for(true, false, "1", false),
+            shortcut_for(true, false, false, "1", false),
             Some(Shortcut::SwitchTab(0))
         );
         assert_eq!(
-            shortcut_for(true, false, "9", false),
+            shortcut_for(true, false, false, "9", false),
             Some(Shortcut::SwitchTab(8))
         );
-        assert_eq!(shortcut_for(true, false, "0", false), None);
-        assert_eq!(shortcut_for(true, true, "1", false), None);
+        assert_eq!(shortcut_for(true, false, false, "0", false), None);
+        assert_eq!(shortcut_for(true, true, false, "1", false), None);
         assert_eq!(Tab::ALL[0], Tab::Agents);
     }
 
     #[test]
+    fn atalhos_do_desktop() {
+        use Shortcut::*;
+        assert_eq!(
+            shortcut_for(true, false, true, "A", false),
+            Some(Aprovacoes)
+        );
+        assert_eq!(shortcut_for(true, false, true, "a", true), Some(Aprovacoes));
+        assert_eq!(
+            shortcut_for(true, false, false, "n", true),
+            Some(NovaConversa)
+        );
+        assert_eq!(
+            shortcut_for(false, false, false, "F5", true),
+            Some(Recarregar)
+        );
+        assert_eq!(shortcut_for(false, false, false, "n", false), None);
+        assert_eq!(
+            shortcut_for(true, false, false, ",", true),
+            Some(Preferencias)
+        );
+        assert_eq!(shortcut_for(false, false, false, ",", false), None);
+        assert_eq!(shortcut_for(true, false, true, "k", false), None);
+        assert_eq!(shortcut_for(false, false, true, "A", false), None);
+    }
+
+    #[test]
     fn ignora_quando_digitando() {
-        assert_eq!(shortcut_for(true, false, "k", true), None);
-        assert_eq!(shortcut_for(true, false, "3", true), None);
+        assert_eq!(shortcut_for(true, false, false, "k", true), None);
+        assert_eq!(shortcut_for(true, false, false, "3", true), None);
     }
 }
 
