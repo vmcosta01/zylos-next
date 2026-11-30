@@ -310,7 +310,7 @@ pub fn run() {
     // Menu da aplicação só no macOS (19.B11); nos outros a janela segue sem menu.
     #[cfg(target_os = "macos")]
     let builder = builder
-        .menu(|app| menu_app::criar(app))
+        .menu(menu_app::criar)
         .on_menu_event(|app, ev| menu_app::tratar(app, ev.id().as_ref()));
     builder
         // Primeiro plugin: uma segunda abertura só foca a janela que já existe.
