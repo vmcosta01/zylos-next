@@ -525,3 +525,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 - O Victor pediu o ACP além do MCP. O plano (`docs/PLANO-100.md`, F27C) passou a ter o ACP nos dois sentidos, em Rust (`crates/zylos-acp`): o zylos como agente dentro do Zed e de outros editores (27.15, 27.20 a 27.24) e como cliente de Claude Code, Codex e Gemini CLI (27.16, 27.25, 27.26), mais configuração dos editores (27.27) e conformidade (27.28). Nove tarefas novas (189 → 198); F27 estimado em 16 a 21 dias. Nada implementado ainda.
 
+
+### 2026-11-30 — Noturno com modelos reais (13.7) e F14 auditado
+
+- O noturno rodou com OpenAI, Anthropic e os 5 modelos da GhostCLI. A primeira causa de falha era nossa e foi corrigida: os segredos postos pelo PowerShell chegavam com BOM e a OpenAI recusava com 401 (a leitura da chave e o noturno agora tiram BOM e CR/LF). Depois disso o código chega aos provedores, e eles recusam por conta: OpenAI sem créditos (429 `credit_balance_exhausted`), Anthropic sem créditos (400) e GhostCLI com a chave presa a IPs autorizados (403 para o IP do runner). Precisa do Victor.
+- Modo por texto (28.4) com modelos reais forçados a ele: as respostas vazias eram o limite de 120 s (GhostCLI lenta), e os erros restantes eram contas de cabeça, porque o DeepSeek raciocinava "No tools listed; just answer" (o provedor põe um sistema próprio por cima do nosso). Correção no #64: lembrete curto do formato no pedido do usuário e 240 s por conta no exemplo 09. GLM-5.3-Flash foi de 5/10 a 10/10 e DeepSeek de 7/10 a 8/10.
+- 13.10 auditado depois do merge do #61 no #64. F14: 9 de 10 ✅ pelo CI run 270 (4309d66, 18 de 18 jobs); o 14.8 espera a conferência visual da aba no navegador.
