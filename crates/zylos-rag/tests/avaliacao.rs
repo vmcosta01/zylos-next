@@ -102,12 +102,18 @@ async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) ->
     }
     let t0 = Instant::now();
     let mut pedacos = 0;
-    for (nome, texto) in &docs {
+    for (n, (nome, texto)) in docs.iter().enumerate() {
         pedacos += ind
             .adicionar("eval", nome, "corpus", texto)
             .await
             .unwrap()
             .pedacos;
+        eprintln!(
+            "[avaliação RAG] documento {} de {} ({pedacos} pedaços) em {:.0} s",
+            n + 1,
+            docs.len(),
+            t0.elapsed().as_secs_f64()
+        );
     }
     let indexar_s = t0.elapsed().as_secs_f64();
     eprintln!("[avaliação RAG] {pedacos} pedaços indexados em {indexar_s:.0} s");

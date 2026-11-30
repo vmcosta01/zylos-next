@@ -47,11 +47,20 @@ jobs:
       # A velocidade do runner varia muito (o mesmo passo levou 19 min e mais de 70 min):
       # o processador fica registrado para comparar.
       - name: Processador do runner
-        run: lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c1-300
-      - run: cargo test --release -p zylos-rag --test avaliacao --test modelo_local -- --nocapture
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c1-300
+          free -m
+      - run: |
+          # vmstat a cada minuto: mostra roubo de CPU (st) e troca de memória (si/so)
+          # quando o runner fica lento.
+          vmstat -w 60 > vmstat.log 2>&1 &
+          cargo test --release -p zylos-rag --test avaliacao --test modelo_local -- --nocapture
         timeout-minutes: 100
         env:
           ZYLOS_ATUALIZAR_DOCS: "1"
+      - name: Uso da máquina durante a avaliação
+        if: always()
+        run: cat vmstat.log || true
       - name: Resultado da avaliação (evals/rag/RESULTADO.md)
         if: always()
         run: cat evals/rag/RESULTADO.md
