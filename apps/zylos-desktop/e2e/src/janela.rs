@@ -108,6 +108,63 @@ mod imp {
         unsafe { EnumWindows(Some(cada), &mut b as *mut Textos as LPARAM) };
         b.achados
     }
+
+    struct PorTitulo {
+        prefixo: String,
+        achou: bool,
+    }
+
+    /// SAFETY: chamada só pelo `EnumWindows` de `com_titulo`, com `l` apontando para a
+    /// `PorTitulo` viva durante a enumeração.
+    unsafe extern "system" fn titulo(h: HWND, l: LPARAM) -> BOOL {
+        let b = &mut *(l as *mut PorTitulo);
+        if IsWindowVisible(h) != 0 && texto(h).starts_with(&b.prefixo) {
+            b.achou = true;
+            return 0;
+        }
+        1
+    }
+
+    pub fn com_titulo(prefixo: &str) -> bool {
+        let mut b = PorTitulo {
+            prefixo: prefixo.to_string(),
+            achou: false,
+        };
+        // SAFETY: `b` vive até o fim desta função e o `EnumWindows` só chama `titulo` antes de voltar.
+        unsafe { EnumWindows(Some(titulo), &mut b as *mut PorTitulo as LPARAM) };
+        b.achou
+    }
+
+    pub fn apertar_esc() -> anyhow::Result<()> {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_ESCAPE,
+        };
+        let tecla = |flags: u32| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_ESCAPE,
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let entradas = [tecla(0), tecla(KEYEVENTF_KEYUP)];
+        // SAFETY: o vetor é nosso, vive durante a chamada, e o tamanho passado é o de `INPUT`.
+        let n = unsafe {
+            SendInput(
+                entradas.len() as u32,
+                entradas.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            )
+        };
+        if n != entradas.len() as u32 {
+            anyhow::bail!("SendInput entregou {n} de {} eventos", entradas.len());
+        }
+        Ok(())
+    }
 }
 
 #[cfg(not(windows))]
@@ -122,6 +179,14 @@ mod imp {
 
     pub fn textos(_pids: &[u32]) -> Vec<String> {
         Vec::new()
+    }
+
+    pub fn com_titulo(_prefixo: &str) -> bool {
+        false
+    }
+
+    pub fn apertar_esc() -> anyhow::Result<()> {
+        anyhow::bail!("apertar Esc só está implementado no Windows")
     }
 }
 
@@ -139,6 +204,17 @@ pub fn visivel(pid: u32) -> Option<bool> {
 /// parada, como a de um instalador). Vazio fora do Windows.
 pub fn textos(pids: &[u32]) -> Vec<String> {
     imp::textos(pids)
+}
+
+/// Há alguma janela visível, de qualquer processo, cujo título começa assim? Sempre `false`
+/// fora do Windows.
+pub fn com_titulo(prefixo: &str) -> bool {
+    imp::com_titulo(prefixo)
+}
+
+/// Aperta e solta Esc como o teclado de verdade (`SendInput`), para o atalho global ver.
+pub fn apertar_esc() -> anyhow::Result<()> {
+    imp::apertar_esc()
 }
 
 /// Dá para fechar pelo X neste sistema?

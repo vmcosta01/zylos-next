@@ -6,6 +6,10 @@
 //! Roteiro, pela última mensagem da pessoa:
 //! - `falhe`: responde 500 em toda volta (a execução falha);
 //! - `demore N`: espera N segundos e responde "Esperei N s." sem ferramenta;
+//! - `bloco de notas` (19.G): lista as janelas, foca o Bloco de Notas, digita
+//!   "Olá do Zylos", captura a tela e responde "Escrevi no Bloco de Notas.";
+//! - `devagar` (19.G2): depois de focar o Bloco de Notas, aperta `a` a cada 2 s até 40 vezes
+//!   (dá tempo de a pessoa apertar Esc);
 //! - o resto: pede `matematica.calcular` com a conta da pergunta e, na volta seguinte,
 //!   responde "Dá `resultado`.".
 
@@ -72,6 +76,81 @@ pub fn resultado(saida: &str) -> String {
     }
 }
 
+/// O texto digitado no cenário do Bloco de Notas.
+pub const TEXTO_NO_BLOCO: &str = "Olá do Zylos";
+
+/// O id da janela do Bloco de Notas no resultado de `computador.listar_janelas`
+/// (`[123] Notepad "Sem título - Bloco de Notas" ...`).
+pub fn id_do_bloco(saida: &str) -> Option<u64> {
+    saida.lines().find_map(|l| {
+        let l = l.trim();
+        let baixo = l.to_lowercase();
+        if !baixo.contains("notepad") && !baixo.contains("bloco de notas") {
+            return None;
+        }
+        l.strip_prefix('[')?.split(']').next()?.trim().parse().ok()
+    })
+}
+
+/// Roteiro do controle do computador: decide pela última ferramenta chamada.
+fn roteiro_computador(msgs: &[Value], devagar: bool, modelo: &Value) -> Resposta {
+    let chamada = |nome: &str, args: Value| {
+        Resposta::Json(conversa(
+            Value::Null,
+            Some(
+                json!([{"id": format!("k{}", msgs.len()), "type": "function",
+                "function": {"name": nome, "arguments": args.to_string()}}]),
+            ),
+            modelo,
+        ))
+    };
+    let ultima = msgs.last().cloned().unwrap_or(Value::Null);
+    if ultima["role"] != "tool" {
+        return chamada("computador__listar_janelas", json!({}));
+    }
+    let saida = texto(&ultima);
+    let anterior = msgs
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "assistant")
+        .and_then(|m| m["tool_calls"][0]["function"]["name"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let baixo = saida.to_lowercase();
+    if baixo.contains("negada") || baixo.contains("recus") || baixo.contains("parou") {
+        return Resposta::Json(conversa(json!(format!("Parei: {saida}")), None, modelo));
+    }
+    let teclas = msgs
+        .iter()
+        .filter(|m| m["tool_calls"][0]["function"]["name"] == "computador__tecla")
+        .count();
+    match anterior.as_str() {
+        "computador__listar_janelas" => match id_do_bloco(&saida) {
+            Some(id) => chamada("computador__focar_janela", json!({"id": id})),
+            None => Resposta::Json(conversa(
+                json!(format!("Não achei o Bloco de Notas: {saida}")),
+                None,
+                modelo,
+            )),
+        },
+        "computador__focar_janela" if devagar => {
+            chamada("computador__tecla", json!({"tecla": "a"}))
+        }
+        "computador__tecla" if devagar && teclas < 40 => Resposta::Depois(
+            Duration::from_secs(2),
+            match chamada("computador__tecla", json!({"tecla": "a"})) {
+                Resposta::Json(v) => v,
+                _ => unreachable!(),
+            },
+        ),
+        "computador__focar_janela" => {
+            chamada("computador__digitar", json!({"texto": TEXTO_NO_BLOCO}))
+        }
+        "computador__digitar" => chamada("computador__capturar_tela", json!({})),
+        _ => Resposta::Json(conversa(json!("Escrevi no Bloco de Notas."), None, modelo)),
+    }
+}
+
 pub enum Resposta {
     Json(Value),
     Erro,
@@ -113,6 +192,10 @@ pub fn responder(pedido: &Value) -> Resposta {
             Duration::from_secs(s),
             conversa(json!(format!("Esperei {s} s.")), None, &modelo),
         );
+    }
+    let baixa = pergunta.to_lowercase();
+    if baixa.contains("bloco de notas") {
+        return roteiro_computador(msgs, baixa.contains("devagar"), &modelo);
     }
     let ultima = msgs.last().cloned().unwrap_or(Value::Null);
     if ultima["role"] == "tool" {
@@ -242,6 +325,57 @@ mod tests {
         assert_eq!(
             v["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
             "eco"
+        );
+    }
+
+    #[test]
+    fn roteiro_do_bloco_de_notas() {
+        assert_eq!(
+            id_do_bloco("[11] chrome \"x\"\n[4242] Notepad \"Sem título - Bloco de Notas\" em (0,0) 800x600"),
+            Some(4242)
+        );
+        let nome = |r: Resposta| match r {
+            Resposta::Json(v) => v["choices"][0]["message"]["tool_calls"][0]["function"]["name"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    v["choices"][0]["message"]["content"]
+                        .as_str()
+                        .unwrap()
+                        .to_string()
+                }),
+            _ => "outro".into(),
+        };
+        let u = json!({"role": "user", "content": "Escreva no bloco de notas"});
+        assert_eq!(
+            nome(responder(&json!({"messages": [u]}))),
+            "computador__listar_janelas"
+        );
+        let passo = |ferr: &str, saida: &str| {
+            json!({"messages": [u, {"role": "assistant", "content": null, "tool_calls": [{"function": {"name": ferr}}]},
+                {"role": "tool", "content": saida}]})
+        };
+        assert_eq!(
+            nome(responder(&passo(
+                "computador__listar_janelas",
+                "[7] Notepad \"a\""
+            ))),
+            "computador__focar_janela"
+        );
+        assert_eq!(
+            nome(responder(&passo("computador__focar_janela", "Foquei"))),
+            "computador__digitar"
+        );
+        assert_eq!(
+            nome(responder(&passo("computador__digitar", "Digitei"))),
+            "computador__capturar_tela"
+        );
+        assert_eq!(
+            nome(responder(&passo("computador__capturar_tela", "Tela"))),
+            "Escrevi no Bloco de Notas."
+        );
+        assert!(
+            nome(responder(&passo("computador__digitar", "negada: senha"))).starts_with("Parei")
         );
     }
 
