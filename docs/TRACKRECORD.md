@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 6 de 189 tarefas auditadas
+**Status geral:** 🟡 EM ANDAMENTO — 6 de 198 tarefas auditadas
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -12,7 +12,7 @@ Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risc
 4. Uma fase só fecha quando **todas** as tarefas estão ✅ (ou ➖ com motivo) **e** todos os itens de "Aceite da fase" estão marcados com a evidência da auditoria no log.
 5. Definição de pronto (seção 1 do plano): sem simulação escondida; critério medido igual ao plano; teste que falha se a funcionalidade some; funciona nos 3 modos (local sem login, local com `ZYLOS_AUTH_SECRET`, multi-tenant); funciona no Windows; docs na mesma PR; CI verde sem `#[ignore]` novo sem motivo; `cargo fmt --all` e clippy `-D warnings`.
 6. Merge só com CI verde. PRs pequenas, em português, uma por bloco da seção 4 do plano.
-7. **Tudo em Rust** (regra do Victor, 2026-11-29). Todo código do sistema (gateway, CLI, daemon, desktop, cockpit, crates, testes e ferramentas de desenvolvimento) é Rust. Não entra código novo de sistema em TypeScript, JavaScript ou Python. Exceções permitidas, e só estas: (a) código que os **bots executam** como convidado (`codigo.executar`, scripts de skills, Python/JS em WASM do F17); (b) a "cola" mínima que o navegador exige para carregar o WASM do cockpit (service worker `sw.js` e `extras-loader.js`); (c) scripts que rodam os **concorrentes** nos benchmarks (LangGraph, crawl4AI são Python). SDKs para outras linguagens (F25: `@zylos/agui`, SDK TypeScript de sandbox) só como clientes finos gerados a partir da API, fora do sistema. O protótipo SolidJS do desktop sai no F19 (19.A1). **Toda PR é auditada contra esta regra** (coluna Auditoria cita "Rust: ok").
+7. **Tudo em Rust** (regra do Victor, 2026-11-29). Todo código do sistema (gateway, CLI, daemon, desktop, cockpit, crates, testes e ferramentas de desenvolvimento) é Rust. Não entra código novo de sistema em TypeScript, JavaScript ou Python. Exceções permitidas, e só estas: (a) código que os **bots executam** como convidado (`codigo.executar`, scripts de skills, Python/JS em WASM do F17); (b) a "cola" mínima que o navegador exige para carregar o WASM do cockpit (service worker `sw.js` e `extras-loader.js`); (c) scripts que rodam os **concorrentes** nos benchmarks (LangGraph, crawl4AI são Python). SDKs para outras linguagens (F25: `@zylos/agui`, SDK TypeScript de sandbox) só como clientes finos gerados a partir da API, fora do sistema. O protótipo SolidJS do desktop saiu no F19 (19.A1, #59). **Toda PR é auditada contra esta regra** (coluna Auditoria cita "Rust: ok").
 8. Cada frente paralela (thread) só edita as linhas das suas fases e adiciona entradas no log; conflito neste arquivo se resolve mantendo as duas versões das linhas.
 
 ---
@@ -54,7 +54,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 |---|---|---|---|
 | Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo (F13, F14) |
 | Provedores e integrações | F28A agora; F28B depois do F14 | Ligar provedores de IA local sem restrições | F28A no PR #57; F28B aguarda F14 |
-| Execução sem Docker | F17 | Executar código sem Docker no Windows | F17 no PR #60; 17.6 aguarda auditoria no Windows com WSL |
+| Execução sem Docker | F17 | Executar código sem Docker no Windows | F17 no PR #60; 17.6 auditada no Windows com WSL (#63); aceite no desktop depende do F19 |
 | Memória semântica | F22 | Memória semântica local (F22) | 88% no top 5 confirmado no CI; PR #62 |
 | Desktop | F19 (Blocos A, B, C, E primeiro; o que depende de F15/F17/F18 liga quando chegar) | pedida ao coordenador | aguardando |
 | Próximas (abrir quando as dependências fecharem) | F27A (após F16), F20 (após F18), F21 (após F15), F23 (após F18), F24, F25, F27B/C | — | — |
@@ -67,9 +67,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F14 Governança no laço do agente | 10 | 0 | ⬜ | — |
 | F15 Aprovação única | 9 | 0 | ⬜ | — |
 | F16 Identidade e isolamento por tenant | 9 | 0 | ⬜ | — |
-| F17 Executar código sem Docker | 9 | 8 | 🔵 | #60 |
+| F17 Executar código sem Docker | 9 | 9 | 🔵 | #60, #63 |
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 0 | ⬜ | — |
-| F19 App desktop completo | 42 | 0 | ⬜ | — |
+| F19 App desktop completo | 42 | 6 | 🔵 | #59 |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
 | F21 SOAR real | 7 | 0 | ⬜ | — |
 | F22 Memória semântica local (ONNX) | 8 | 8 | ✅ | #62 |
@@ -77,9 +77,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F24 Destino dos crates órfãos | 6 | 0 | ⬜ | — |
 | F25 Superioridade sobre os concorrentes | 16 | 0 | ⬜ | — |
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
-| F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 19 | 0 | ⬜ | — |
+| F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| **Total** | **189** | **6** | | |
+| **Total** | **198** | **6** | | |
 
 ---
 
@@ -179,7 +179,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 17.3 | Executor WASM com Python | ✅ | #60 | `executor_wasm.rs`: CPython 3.12 WASI (VMware Wasm Labs, SHA-256 `e5dc5a39…`), download sob demanda para `~/.zylos/runtimes`, cache `.cwasm`, `/work` pré-aberto, memória por `StoreLimits`, tempo por epoch | **12 casos ok no WASM**; hash errado recusado (`hash_errado_e_recusado`); 1ª execução 74 s (debug, compila), seguintes 8 s com cache. local (Linux): build + `cargo test` + execução real. Rust: ok |
 | 17.4 | Executor WASM com JavaScript | ✅ | #60 | QuickJS-ng 0.10.1 WASI (MIT, SHA-256 `7612b78d…`), `qjs --std` | casos 10 e 11 (console.log, loop cortado) ok no WASM. local (Linux): build + `cargo test` + execução real. Rust: ok |
 | 17.5 | Ferramenta `codigo.executar_wasm` | ✅ | #60 | `codigo.executar_wasm`: programa WASI (`_start`, argv) ou função exportada com tipos lidos do módulo; caminho resolvido dentro do espaço | teste `executar_wasm_funcao_e_programa` (soma 2+40=42, fd_write, fuga `../` recusada). local (Linux): build + `cargo test` + execução real. Rust: ok |
-| 17.6 | Executor WSL2 | 🟡 | #60 | `executor_wsl.rs` + `zylos-cli sandbox preparar-wsl` (Alpine 3.20.3, `wsl.conf` sem automount e sem interop, `unshare --mount --net`, `setpriv`, `prlimit`); ferramenta própria `codigo.executar_wsl` com efeito escrita externa (pede aprovação) | testes de unidade (lista UTF-16, script, preparo); **falta auditar num Windows com WSL** (o contêiner da sessão é Linux). Rust: ok |
+| 17.6 | Executor WSL2 | ✅ | #60, #63 | `executor_wsl.rs` + `zylos-cli sandbox preparar-wsl` (Alpine 3.20.3, `wsl.conf` sem automount e sem interop, `unshare --mount --net`, `setpriv`, `prlimit`); ferramenta própria `codigo.executar_wsl` com efeito escrita externa (pede aprovação); #63: morte por SIGKILL (o `wsl.exe` devolve 9, não 137) e WSL no `tests/executores.rs` | **auditado no Windows real do Victor** (WSL 2.0 / 3.0.5, kernel 6.18): `preparar-wsl` em 5,6 s (tar conferido com o .sha256 oficial), `doutor` antes "não existe" e depois "pronta"; isolamento 6/6 (Python e Node 42; sem drvfs em `/mnt/c`; interop bloqueado mesmo como root; só `lo` no namespace, `SEM_REDE`; uid 1000 sem capabilities, NoNewPrivs). A auditoria achou o bug do loop infinito voltar `morto: false`; corrigido no #63 e conferido no mesmo PC: **wsl 12 casos ok e wasm 12 casos ok** em `tests/executores.rs`, loops de Python e JS voltam `codigo_saida 9, morto: true` em 2,1 s. Risco baixo anotado: `/mnt/wsl` visível (sockets do Docker Desktop recusam uid 1000 com EACCES). Rust: ok |
 | 17.7 | Escolha e aviso | ✅ | #60 | resultado diz `executor: …`; `import numpy` só com WASM → erro claro com o que fazer; `ModuleNotFoundError` ganha dica; Bash sem executor → motivo de cada um | `wasm_explica_o_que_nao_roda`, `media_com_python_sem_docker`. local (Linux): build + `cargo test` + execução real. Rust: ok |
 | 17.8 | Diagnóstico | ✅ | #60 | `zylos-cli doutor` (texto e `--format json`), `GET /api/v1/sistema/executores` | rodados de verdade: doutor listou docker/podman/wsl/wasm com motivo e como ligar; rota respondeu no gateway em 127.0.0.1:18080. local (Linux): build + `cargo test` + execução real. Rust: ok |
 | 17.9 | Arquivos de entrada e saída | ✅ | #60 | artefatos iguais para todos os executores (`retrato` antes/depois), `ZYLOS_CODIGO_MAX_ARTEFATO_MB`, nada sobra em `.zylos/` | caso 3 dos 12 em cada executor e verificação de sobras; `media.txt` volta como artefato. local (Linux): build + `cargo test` + execução real. Rust: ok |
@@ -211,13 +211,13 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 19.A1 | Remover a interface SolidJS e apontar para o cockpit | ⬜ | — | — | — |
-| 19.A2 | Estado sem Mutex global | ⬜ | — | — | — |
-| 19.A3 | Ciclo de vida do sidecar | ⬜ | — | — | — |
-| 19.A4 | Usar gateway já em execução | ⬜ | — | — | — |
-| 19.A5 | Instância única | ⬜ | — | — | — |
-| 19.A6 | Estado da janela | ⬜ | — | — | — |
-| 19.A7 | Tela de erro de partida | ⬜ | — | — | — |
+| 19.A1 | Remover a interface SolidJS e apontar para o cockpit | ✅ | #59 | App SolidJS, package.json/Vite/TS e `crates/zylos-desktop` apagados; `frontendDist = ../../zylos-cockpit/dist`, `beforeBuildCommand` = `trunk build --release` | `cargo tauri build --bundles deb` gerou `Zylos_1.0.0_amd64.deb`; instalado com dpkg, `/usr/bin/zylos-desktop` abriu o cockpit Leptos (print). Rust: ok |
+| 19.A2 | Estado sem Mutex global | ✅ | #59 | `estado.rs` sem Mutex global; `gateway.rs` com `std::sync::RwLock` em trechos curtos | teste `vinte_status_em_paralelo_nao_fazem_fila`: 20 `status` com gateway de 2 s terminam em < 5 s (rodou em ~2 s). Rust: ok |
+| 19.A3 | Ciclo de vida do sidecar | 🟡 | #59 | `gateway.rs`: porta livre a partir de 3917 gravada em `desktop.json`, cwd/`ZYLOS_DADOS` = pasta de dados, stdout/stderr → `logs/gateway.log` (gira 10 MB) e memória, espera health 20 s, reinício 1/2/4/8/30 s, aviso após 3 quedas (bandeja + notificação), encerramento: rota F18.7 → SIGINT → mata em 10 s; Windows: `CREATE_NO_WINDOW` + Job Object `KILL_ON_JOB_CLOSE`; Linux: `PR_SET_PDEATHSIG`. Gateway: teto de encerramento (SSE prendia o Ctrl+C para sempre) | Linux, app real: kill -9 no gateway → novo pid pronto em 1,5 s e o cockpit reconectou (`active_streams: 1`); Ctrl+Q → app saiu em 4,2 s, nenhum `zylos-gateway` rodando; kill -9 no desktop → gateway sumiu em 3,8 s. 8 testes de ciclo de vida contra processo real (`--features teste`). **Falta:** Job Object conferido num Windows de verdade (vai no 19.F2) e a rota `POST /sistema/encerrar` (F18.7). Token de processo fica para o 19.D3. Rust: ok |
+| 19.A4 | Usar gateway já em execução | 🟡 | #59 | Origem `Externo` (só vigia, nunca encerra); `desktop.json` `gateway_remoto {url, token}`; detecção de `~/.zylos/gateway.json` com host local; `ZYLOS_DESKTOP_GATEWAY_URL` para dev | teste `gateway_externo_so_e_vigiado_nunca_encerrado`. **Falta:** tela para configurar (19.C2) e o arquivo escrito pelo serviço (F20). Rust: ok |
+| 19.A5 | Instância única | ✅ | #59 | `tauri-plugin-single-instance` como primeiro plugin; segunda abertura mostra e foca a janela | Linux: segunda instância no mesmo bus saiu com código 0 em < 1 s, sem subir outro gateway, e a janela escondida voltou a aparecer. Repasse do deep link fica no 19.B5. Rust: ok |
+| 19.A6 | Estado da janela | ✅ | #59 | `tauri-plugin-window-state`; fechar esconde (configurável `fechar_esconde`); sair pela bandeja ou `Ctrl+Q` (cockpit `nativo.rs`) | Linux: WM_DELETE na janela → janela some, app e gateway seguem; `.window-state.json` gravado com 1280x860 e posição; Ctrl+Q fecha tudo. Rust: ok |
+| 19.A7 | Tela de erro de partida | ✅ | #59 | `apps/zylos-cockpit/src/nativo.rs`: `PartidaDesktop` (iniciando / cockpit / erro com causa, fim do log, "Tentar de novo", "Abrir pasta de logs") | Linux, app real com gateway que sai com erro: tela de erro mostrou a causa e as 3 tentativas no log (print); trocado o binário e clicado "Tentar de novo" → cockpit abriu. Botão "Gerar diagnóstico" entra com o 19.E3. Rust: ok |
 | 19.B1 | Bandeja de verdade | ⬜ | — | — | — |
 | 19.B2 | Ouvir o gateway | ⬜ | — | — | — |
 | 19.B3 | Notificação de aprovação com ação | ⬜ | — | — | — |
@@ -241,11 +241,11 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 19.E2 | Atualização segura do gateway | ⬜ | — | — | — |
 | 19.E3 | Diagnóstico | ⬜ | — | — | — |
 | 19.E4 | Logs | ⬜ | — | — | — |
-| 19.E5 | Metadados do pacote | ⬜ | — | — | — |
+| 19.E5 | Metadados do pacote | ✅ | #59 | `productName` Zylos, `identifier` dev.zylos.desktop, `homepage` do repositório real, `upgradeCode` novo (`c388fbd8-...`, nunca trocar), ícones completos com `icon.icns` gerados por `cargo tauri icon`, versão do workspace | `cargo tauri build --bundles deb` → `Zylos_1.0.0_amd64.deb` com `zylos-desktop` e o sidecar `zylos-gateway` em `/usr/bin`. Rust: ok |
 | 19.E6 | Instalador NSIS | ⬜ | — | — | — |
 | 19.E7 | Sidecar e cockpit no pacote | ⬜ | — | — | — |
 | 19.E8 | Windows ARM64 | ⬜ | — | — | — |
-| 19.F1 | Desktop no CI | ⬜ | — | — | — |
+| 19.F1 | Desktop no CI | 🟡 | #59 | Job `desktop` no `ci.yml` em `ubuntu-latest` e `windows-latest`: clippy `-D warnings` e testes com `--features teste`; `--exclude zylos-desktop` (crate apagado) tirado dos outros jobs | Local: clippy limpo e 16 testes passando. **Falta:** CI verde nos dois sistemas e testes de bandeja/deep link com o mock runtime quando esses módulos crescerem. Rust: ok |
 | 19.F2 | E2E do app instalado | ⬜ | — | — | — |
 | 19.F3 | Teste de atualização | ⬜ | — | — | — |
 | 19.F4 | Teste de queda | ⬜ | — | — | — |
@@ -411,11 +411,20 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 27.12 | Ferramentas `codigo.delegar_*` | ⬜ | — | — | — |
 | 27.13 | "Assinatura como cérebro" | ⬜ | — | — | — |
 | 27.14 | Detecção e diagnóstico | ⬜ | — | — | — |
-| 27.15 | ACP como servidor | ⬜ | — | — | — |
-| 27.16 | ACP como cliente | ⬜ | — | — | — |
+| 27.15 | ACP como agente (núcleo: `zylos-acp`, `zylos acp`, initialize/authenticate) | ⬜ | — | — | — |
+| 27.16 | ACP como cliente (núcleo; fichas Claude Code, Codex, Gemini CLI) | ⬜ | — | — | — |
 | 27.17 | A2A como servidor | ⬜ | — | — | — |
 | 27.18 | A2A como cliente | ⬜ | — | — | — |
 | 27.19 | Ponte para AG-UI | ⬜ | — | — | — |
+| 27.20 | Sessões ACP (new, load, cancel, set_mode) | ⬜ | — | — | — |
+| 27.21 | Turno de prompt ACP (blocos de conteúdo, session/update, plan, diffs) | ⬜ | — | — | — |
+| 27.22 | Permissões ACP = aprovação do F15 (regras, evidência) | ⬜ | — | — | — |
+| 27.23 | Arquivos e terminal do editor como backend das ferramentas | ⬜ | — | — | — |
+| 27.24 | Servidores MCP vindos do editor | ⬜ | — | — | — |
+| 27.25 | Cliente ACP servindo fs/terminal/permissão do agente externo | ⬜ | — | — | — |
+| 27.26 | Agentes ACP como subagentes e como cérebro (`lingua = "agente_acp"`) | ⬜ | — | — | — |
+| 27.27 | Configuração dos editores (Zed, JetBrains, Neovim, Emacs) e `docs/acp.md` | ⬜ | — | — | — |
+| 27.28 | Conformidade ACP (cliente e agente falsos em Rust, ida e volta) | ⬜ | — | — | — |
 
 **Aceite da fase F27** (auditoria com build, testes e execução real):
 
@@ -423,6 +432,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - [ ] Bot delega correção ao Claude Code com diff aprovado
 - [ ] Bot com `lingua = "agente_cli"` responde sem chave
 - [ ] Zed abre o zylos por ACP; permissão registrada no livro
+- [ ] No Zed, o zylos edita arquivo não salvo com diff inline e roda comando no terminal do Zed
+- [ ] Bot delega ao Claude Code, Codex e Gemini CLI pelo ACP, com as permissões virando aprovações do zylos
 
 ### F28 — Provedores locais e integrações abertas
 
@@ -488,10 +499,28 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 - Escada de executores (`docker`, `podman`, `wasm`; `wsl` como ferramenta com aprovação). Os mesmos 12 casos passaram no WASM, no Docker e no Podman reais; gateway real só com WASM respondeu "média = 18" a um bot. 17.6 (WSL) entregue, auditoria pendente num Windows com WSL. Decisão: WSL fora da escada padrão por ter isolamento fraco; vira `codigo.executar_wsl` (pede aprovação), ou entra na escada se o usuário puser `wsl` em `ZYLOS_CODIGO_EXECUTORES`. Rust: ok (Python e JS em WASM são código convidado). PR #60.
 
+### 2026-11-29 — F19 lote 1: casca Tauri com o cockpit e gateway embutido (#59)
+
+- App desktop reconstruído: Tauri v2 em Rust com o cockpit Leptos como interface única; SolidJS, `package.json`, Vite, TypeScript e o crate `zylos-desktop` (4.653 linhas de tipos sem uso) apagados. Build sem Node (`trunk` + `cargo tauri`); `release.yml` trocado de `npx tauri` para `cargo tauri`.
+- Gateway: origens do Tauri (`tauri://localhost`, `http(s)://tauri.localhost`) aceitas pela trava "só desta máquina" e pelo CORS; teto no encerramento (as conexões SSE prendiam o Ctrl+C para sempre).
+- Auditoria: app aberto num Xvfb com o gateway real e um provedor falso; o chat respondeu "Dá 42." chamando `matematica.calcular`; queda do gateway, segunda instância, fechar janela, Ctrl+Q, kill -9 do desktop e tela de erro conferidos (detalhes nas linhas 19.A*). Prints em `f19-desktop/` na pasta do projeto.
+- Assinatura de código continua sem compra (decisão 2): nada neste lote depende dela.
+
+### 2026-11-29 — F17: auditoria do WSL no Windows real (17.6)
+
+- Rodado no PC do Victor (Windows, WSL 2, numa worktree separada do master): `cargo build -p zylos-cli --release` ok, `zylos-cli sandbox preparar-wsl` instalou a distro `zylos-sandbox`, `zylos-cli doutor` passou de "não existe" para "pronta". Isolamento 6/6.
+- Bug encontrado e corrigido (#63): com `exec timeout -s KILL`, o `wsl.exe` devolve 9 e o executor não marcava a execução como morta. Agora 9 e 137 contam como morto; o WSL entrou em `tests/executores.rs` e passou os 12 casos no mesmo PC.
+- Fora da F17, anotado: 10 testes de `screen_share` falham no Windows por usarem `Command::new("echo")`.
+- Falta só o aceite "média com Python no desktop", que depende do F19. Rust: ok.
+
 ### 2026-11-30 — 13.10 (tudo em Rust, PR #61)
 
 - Scripts de desenvolvimento viraram o crate `xtask`; o provedor falso do benchmark virou o exemplo `modelo_falso` do `zylos-e2e`. `write_readmes.py` e `add_inline_docs.py` apagados. Nenhuma linha `PENDENTE 13.10` sobra em `NAO_RUST_PERMITIDO`; fica só a do desktop (19.A1).
 - Achado: 5 ícones usados no cockpit não estavam no subconjunto da fonte e apareciam em branco. O teste `icones_do_codigo_estao_na_lista` pega isso daqui em diante.
+
+### 2026-11-30 — ACP completo entra no F27
+
+- O Victor pediu o ACP além do MCP. O plano (`docs/PLANO-100.md`, F27C) passou a ter o ACP nos dois sentidos, em Rust (`crates/zylos-acp`): o zylos como agente dentro do Zed e de outros editores (27.15, 27.20 a 27.24) e como cliente de Claude Code, Codex e Gemini CLI (27.16, 27.25, 27.26), mais configuração dos editores (27.27) e conformidade (27.28). Nove tarefas novas (189 → 198); F27 estimado em 16 a 21 dias. Nada implementado ainda.
 
 ### 2026-11-30 — F22 (memória semântica local, PR #62)
 

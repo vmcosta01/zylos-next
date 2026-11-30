@@ -1,6 +1,7 @@
 //! Resolução da URL base do gateway (T11.5.6).
 //!
 //! Ordem de resolução:
+//! 0. no app desktop, `window.__ZYLOS__.gateway` (injetado pelo Tauri, ver [`crate::nativo`]);
 //! 1. `<meta name="zylos-gateway-url" content="https://gateway.exemplo">` no `index.html`
 //!    (vazio = não configurado);
 //! 2. se a página é servida de `localhost`/`127.0.0.1`, usa `http://localhost:3000` (dev);
@@ -35,6 +36,11 @@ pub fn join_url(base: &str, endpoint: &str) -> String {
 /// Lê a configuração do documento atual (somente em wasm32).
 #[cfg(target_arch = "wasm32")]
 pub fn gateway_base() -> Option<String> {
+    if let Some(g) = crate::nativo::injetado().and_then(|i| i.gateway) {
+        if let Some(b) = resolve_gateway_base(Some(&g), "") {
+            return Some(b);
+        }
+    }
     let window = web_sys::window()?;
     let hostname = window.location().hostname().unwrap_or_default();
     let meta = window

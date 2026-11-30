@@ -1,27 +1,59 @@
 [package]
 name = "zylos-desktop-app"
-version = "0.1.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
-edition = "2021"
-description = "Zylos Desktop Shell — Tauri v2 application binary"
+description = "Zylos desktop: casca Tauri v2 que sobe o gateway embutido e mostra o cockpit"
+default-run = "zylos-desktop-app"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-open = "5"
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+dirs = "5"
+rand = "0.8"
 
-# Local crate dependency
-zylos-desktop = { path = "../../../crates/zylos-desktop", features = ["gui"] }
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+# Liga o gateway falso dos testes do ciclo de vida (`cargo test --features teste`).
+teste = []
+
+[[bin]]
+name = "zylos-desktop-app"
+path = "src/main.rs"
+
+[[bin]]
+name = "gateway-falso"
+path = "src/bin/gateway-falso.rs"
+required-features = ["teste"]
+
+[[test]]
+name = "ciclo_gateway"
+required-features = ["teste"]
