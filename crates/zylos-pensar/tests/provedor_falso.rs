@@ -530,3 +530,86 @@ async fn descoberta_acha_servidor_local_e_da_rede() {
     .await;
     assert_eq!(so_local.len(), 1);
 }
+
+#[tokio::test]
+async fn bot_no_modelo_padrao_segue_o_padrao_global() {
+    let c = cena().await;
+    let cl = reqwest::Client::new();
+    let bots = c.cfg.pasta_bots.clone();
+    bot(&bots, "geral", "padrao", None, "Você é o Geral.");
+    bot(&bots, "geral-fixo", "padrao", Some("m-fixo"), "a");
+
+    // Sem padrão escolhido, o erro diz onde escolher.
+    let e = perguntar(&c.cfg, &cl, &sem_ambiente, "geral", "oi")
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErroPensar::SemModeloPadrao);
+    assert!(e.to_string().contains("Preferências"), "{e}");
+    assert_eq!(zylos_pensar::modelo_padrao(&c.cfg).unwrap(), None);
+
+    // Escolhido: o bot usa o provedor e o modelo do padrão.
+    let antes = std::fs::read_to_string(c.cfg.provedores_extra.as_ref().unwrap()).unwrap();
+    zylos_pensar::definir_modelo_padrao(&c.cfg, Some("falso-openai/m-global")).unwrap();
+    let depois = std::fs::read_to_string(c.cfg.provedores_extra.as_ref().unwrap()).unwrap();
+    assert!(
+        depois.starts_with("padrao = \"falso-openai/m-global\""),
+        "{depois}"
+    );
+    assert!(
+        depois.contains(antes.trim()),
+        "as fichas ficam como estavam"
+    );
+    let r = perguntar(&c.cfg, &cl, &sem_ambiente, "geral", "oi")
+        .await
+        .unwrap();
+    assert_eq!(
+        (r.provedor.as_str(), r.modelo.as_str()),
+        ("falso-openai", "m-global")
+    );
+    // O modelo do bot vence o do padrão.
+    let r = perguntar(&c.cfg, &cl, &sem_ambiente, "geral-fixo", "oi")
+        .await
+        .unwrap();
+    assert_eq!(r.modelo, "m-fixo");
+
+    // Trocar o padrão muda todos os bots que o seguem, sem mexer neles.
+    zylos_pensar::definir_modelo_padrao(&c.cfg, Some("falso-anthropic/m-outro")).unwrap();
+    let r = perguntar(&c.cfg, &cl, &sem_ambiente, "geral", "oi")
+        .await
+        .unwrap();
+    assert_eq!(
+        (r.provedor.as_str(), r.modelo.as_str()),
+        ("falso-anthropic", "m-outro")
+    );
+    assert_eq!(
+        zylos_pensar::modelo_padrao(&c.cfg).unwrap().as_deref(),
+        Some("falso-anthropic/m-outro")
+    );
+
+    // Provedor que não existe (ou o próprio "padrao") não é aceito e o arquivo não muda.
+    let guardado = std::fs::read_to_string(c.cfg.provedores_extra.as_ref().unwrap()).unwrap();
+    for ruim in ["nao-existe/m", "padrao", "padrao/x"] {
+        let e = zylos_pensar::definir_modelo_padrao(&c.cfg, Some(ruim)).unwrap_err();
+        assert!(matches!(e, ErroPensar::Catalogo(_)), "{ruim}: {e:?}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(c.cfg.provedores_extra.as_ref().unwrap()).unwrap(),
+        guardado
+    );
+
+    // Tirar o padrão volta ao erro claro.
+    zylos_pensar::definir_modelo_padrao(&c.cfg, None).unwrap();
+    assert_eq!(
+        perguntar(&c.cfg, &cl, &sem_ambiente, "geral", "oi")
+            .await
+            .unwrap_err(),
+        ErroPensar::SemModeloPadrao
+    );
+}
+
+#[test]
+fn ficha_chamada_padrao_e_recusada() {
+    let txt = "[[provedor]]\nnome = \"padrao\"\nlingua = \"openai_chat\"\nendereco = \"http://127.0.0.1:9/v1\"\n";
+    let e = zylos_pensar::provedores::Catalogo::carregar(Some(txt)).unwrap_err();
+    assert!(e.contains("reservado"), "{e}");
+}

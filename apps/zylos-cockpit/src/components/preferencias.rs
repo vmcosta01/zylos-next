@@ -70,6 +70,7 @@ pub fn PainelPreferencias() -> impl IntoView {
             </Secao>
             <Secao titulo="Aparência e idioma"><Aparencia /></Secao>
             <Secao titulo="Provedores e chaves"><ListaProvedores escolha=escolha /></Secao>
+            <Secao titulo="Modelo padrão"><configuracao::ModeloPadrao /></Secao>
             <Secao titulo="Busca na web"><ConfigBusca /></Secao>
             <Secao titulo="Execução de código"><ConfigExecutores /></Secao>
             {desktop.then(|| view! { <PreferenciasDoDesktop /> })}

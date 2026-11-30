@@ -677,6 +677,8 @@ struct PedidoInstalar {
     #[serde(default)]
     nome: Option<String>,
     provedor: String,
+    /// Vazio com `provedor = "padrao"`: o bot segue o modelo padrão global.
+    #[serde(default)]
     modelo: String,
     /// Modelo barato (`provedor/modelo`) para os resumos de contexto.
     #[serde(default)]

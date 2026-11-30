@@ -6,7 +6,7 @@
 use leptos::prelude::*;
 use serde::Deserialize;
 
-use crate::gateway_http::{get_json_detalhado, post_json_detalhado};
+use crate::gateway_http::{get_json_detalhado, post_json_detalhado, put_json_detalhado};
 
 /// Provedores mostrados primeiro, nesta ordem (o resto vem em "mostrar todos").
 pub const PRINCIPAIS: [&str; 6] = [
@@ -173,6 +173,149 @@ pub async fn guardar_chave(nome: &str, valor: &str) -> Result<(), String> {
     r?;
     crate::nativo::esperar_gateway_voltar().await;
     Ok(())
+}
+
+#[derive(Deserialize)]
+struct RespPadrao {
+    padrao: Option<String>,
+}
+
+/// O modelo padrão global (`"provedor/modelo"`) que o gateway guarda.
+pub async fn ler_modelo_padrao() -> Result<Option<String>, String> {
+    get_json_detalhado::<RespPadrao>("/api/v1/provedores/padrao")
+        .await
+        .map(|r| r.padrao)
+}
+
+/// Troca o modelo padrão global (`None` tira).
+pub async fn gravar_modelo_padrao(alvo: Option<String>) -> Result<Option<String>, String> {
+    put_json_detalhado::<_, RespPadrao>(
+        "/api/v1/provedores/padrao",
+        &serde_json::json!({ "padrao": alvo }),
+    )
+    .await
+    .map(|r| r.padrao)
+}
+
+/// `"provedor/modelo"` → (provedor, modelo). Só a primeira barra separa.
+pub fn separar_padrao(alvo: &str) -> (String, String) {
+    match alvo.split_once('/') {
+        Some((p, m)) => (p.trim().to_string(), m.trim().to_string()),
+        None => (alvo.trim().to_string(), String::new()),
+    }
+}
+
+/// O texto que vai para o gateway: `"provedor/modelo"`, ou só `"provedor"` sem modelo
+/// (vale o modelo da ficha). `None` sem provedor.
+pub fn juntar_padrao(provedor: &str, modelo: &str) -> Option<String> {
+    let (p, m) = (provedor.trim(), modelo.trim());
+    match (p.is_empty(), m.is_empty()) {
+        (true, _) => None,
+        (false, true) => Some(p.to_string()),
+        (false, false) => Some(format!("{p}/{m}")),
+    }
+}
+
+/// Preferências → Modelo padrão: o modelo que os bots que "seguem o padrão"
+/// (`provedor = "padrao"` no `bot.toml`) usam. Trocar aqui muda todos eles de uma vez.
+#[component]
+pub fn ModeloPadrao() -> impl IntoView {
+    let provedores = RwSignal::new(Vec::<Provedor>::new());
+    let provedor = RwSignal::new(String::new());
+    let modelo = RwSignal::new(String::new());
+    let modelos = RwSignal::new(Vec::<String>::new());
+    let atual = RwSignal::new(None::<String>);
+    let msg = RwSignal::new(None::<(bool, String)>);
+
+    leptos::task::spawn_local(async move {
+        if let Ok(r) = get_json_detalhado::<RespProvedores>("/api/v1/provedores").await {
+            provedores.set(ordenar(r.provedores));
+        }
+        match ler_modelo_padrao().await {
+            Ok(a) => {
+                if let Some(a) = &a {
+                    let (p, m) = separar_padrao(a);
+                    provedor.set(p);
+                    modelo.set(m);
+                }
+                atual.set(a);
+            }
+            Err(e) => msg.set(Some((
+                false,
+                format!("não deu para ler o modelo padrão: {e}"),
+            ))),
+        }
+    });
+    // Modelos do provedor escolhido, para sugerir no campo (servidor fora do ar só tira a lista).
+    Effect::new(move |_| {
+        let p = provedor.get();
+        modelos.set(Vec::new());
+        if p.is_empty() {
+            return;
+        }
+        leptos::task::spawn_local(async move {
+            let url = format!("/api/v1/provedores/{p}/modelos");
+            if let Ok(r) = get_json_detalhado::<RespModelos>(&url).await {
+                if provedor.get_untracked() == p {
+                    modelos.set(r.modelos);
+                }
+            }
+        });
+    });
+
+    let salvar = move |alvo: Option<String>| {
+        msg.set(None);
+        leptos::task::spawn_local(async move {
+            match gravar_modelo_padrao(alvo).await {
+                Ok(a) => {
+                    msg.set(Some((
+                        true,
+                        match &a {
+                            Some(a) => format!("modelo padrão: {a}"),
+                            None => "sem modelo padrão".into(),
+                        },
+                    )));
+                    atual.set(a);
+                }
+                Err(e) => msg.set(Some((false, e))),
+            }
+        });
+    };
+
+    view! {
+        <div data-teste="modelo-padrao" style="display:flex;flex-direction:column;gap:8px">
+            <p style="margin:0">"Os bots que seguem o padrão (" <code>"provedor = \"padrao\""</code>
+                ", como o criado pelo assistente inicial) usam este modelo. Trocar aqui muda todos eles."</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <select class="input" data-teste="padrao-provedor" style="max-width:220px"
+                    prop:value=move || provedor.get()
+                    on:change=move |ev| { provedor.set(event_target_value(&ev)); modelo.set(String::new()); }>
+                    <option value="">"(escolha o provedor)"</option>
+                    {move || provedores.get().into_iter().map(|p| {
+                        let n = p.nome.clone();
+                        view! { <option value=n.clone()>{rotulo(&n)}</option> }
+                    }).collect_view()}
+                </select>
+                <input class="input" data-teste="padrao-modelo" list="modelos-do-padrao"
+                    placeholder="modelo (vazio = o da ficha)" style="min-width:240px;flex:1"
+                    prop:value=move || modelo.get()
+                    on:input=move |ev| modelo.set(event_target_value(&ev)) />
+                <datalist id="modelos-do-padrao">
+                    {move || modelos.get().into_iter().map(|m| view! { <option value=m /> }).collect_view()}
+                </datalist>
+                <button class="btn btn-sm btn-primary" data-teste="salvar-padrao"
+                    disabled=move || provedor.get().is_empty()
+                    on:click=move |_| salvar(juntar_padrao(&provedor.get_untracked(), &modelo.get_untracked()))>
+                    "Salvar"</button>
+                <button class="btn btn-sm" data-teste="tirar-padrao"
+                    disabled=move || atual.get().is_none()
+                    on:click=move |_| salvar(None)>"Tirar"</button>
+            </div>
+            {move || msg.get().map(|(ok, t)| view! {
+                <small role="status" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</small>
+            })}
+        </div>
+    }
 }
 
 /// Lista de provedores com "testar", campo da chave e "procurar servidores locais".
@@ -604,6 +747,21 @@ pub fn ConfigExecutores() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modelo_padrao_ida_e_volta() {
+        assert_eq!(
+            separar_padrao("openrouter/meta/llama-3"),
+            ("openrouter".into(), "meta/llama-3".into())
+        );
+        assert_eq!(separar_padrao("ollama"), ("ollama".into(), String::new()));
+        assert_eq!(juntar_padrao("ollama", " "), Some("ollama".into()));
+        assert_eq!(
+            juntar_padrao(" lmstudio ", "qwen"),
+            Some("lmstudio/qwen".into())
+        );
+        assert_eq!(juntar_padrao("", "qwen"), None);
+    }
 
     fn p(nome: &str, chave: Option<&str>, pronta: bool) -> Provedor {
         Provedor {

@@ -129,6 +129,8 @@ pub enum ErroPensar {
     },
     #[error("o bot não diz o modelo e o provedor \"{0}\" não tem modelo padrão; ponha modelo = \"...\" no bot.toml")]
     SemModelo(String),
+    #[error("o bot usa o modelo padrão, mas nenhum foi escolhido (Preferências → Modelo padrão, ou padrao = \"provedor/modelo\" no provedores.toml)")]
+    SemModeloPadrao,
     #[error("{nome} não está no arquivo de chaves do Hermes ({arquivo}). Pode estar no auth.json ou num perfil do Hermes, que esta versão não lê.")]
     ChaveFaltando { nome: String, arquivo: String },
     #[error("a chave {nome} não pode ser usada: {motivo}")]
@@ -154,6 +156,68 @@ fn carregar_catalogo(cfg: &Config) -> Result<Catalogo, ErroPensar> {
         None => None,
     };
     Catalogo::carregar(extra.as_deref()).map_err(ErroPensar::Catalogo)
+}
+
+/// A ficha e o modelo de `nome` (com `"padrao"`, os do modelo padrão global): o modelo dado
+/// vence o do padrão, que vence o da ficha.
+fn resolver<'a>(
+    catalogo: &'a Catalogo,
+    nome: &str,
+    modelo: Option<&str>,
+) -> Result<(&'a Provedor, String), ErroPensar> {
+    let (provedor, modelo) = match catalogo.resolver(nome, modelo) {
+        Some(r) => r,
+        None if nome == provedores::PADRAO => return Err(ErroPensar::SemModeloPadrao),
+        None => {
+            return Err(ErroPensar::ProvedorDesconhecido {
+                provedor: nome.to_string(),
+                existentes: catalogo.nomes().join(", "),
+            })
+        }
+    };
+    let modelo = modelo
+        .or_else(|| provedor.modelo_padrao.clone())
+        .ok_or_else(|| ErroPensar::SemModelo(provedor.nome.clone()))?;
+    Ok((provedor, modelo))
+}
+
+/// O modelo padrão global (`"provedor/modelo"`), se escolhido.
+pub fn modelo_padrao(cfg: &Config) -> Result<Option<String>, ErroPensar> {
+    Ok(carregar_catalogo(cfg)?.padrao().map(str::to_string))
+}
+
+/// Troca o modelo padrão global no `provedores.toml` (`None` tira). O provedor precisa
+/// existir; o arquivo é validado inteiro e trocado de uma vez.
+pub fn definir_modelo_padrao(cfg: &Config, alvo: Option<&str>) -> Result<(), ErroPensar> {
+    let caminho = caminho_extra(cfg)?;
+    let atual = ler_extra(&caminho)?;
+    let novo = provedores::com_padrao(atual.as_deref(), alvo).map_err(ErroPensar::Catalogo)?;
+    gravar_extra(&caminho, &novo)
+}
+
+fn caminho_extra(cfg: &Config) -> Result<std::path::PathBuf, ErroPensar> {
+    cfg.provedores_extra
+        .clone()
+        .ok_or_else(|| ErroPensar::Catalogo("sem caminho para o provedores.toml".into()))
+}
+
+fn ler_extra(caminho: &std::path::Path) -> Result<Option<String>, ErroPensar> {
+    match texto::ler(caminho, Some(256 * 1024)) {
+        Ok(t) => Ok(Some(t)),
+        Err(texto::ErroTexto::Inexistente) => Ok(None),
+        Err(e) => Err(ErroPensar::Catalogo(format!("provedores.toml: {e}"))),
+    }
+}
+
+fn gravar_extra(caminho: &std::path::Path, novo: &str) -> Result<(), ErroPensar> {
+    if let Some(pai) = caminho.parent() {
+        std::fs::create_dir_all(pai)
+            .map_err(|e| ErroPensar::Catalogo(format!("pasta do provedores.toml: {e}")))?;
+    }
+    let tmp = caminho.with_extension("toml.novo");
+    std::fs::write(&tmp, novo)
+        .and_then(|_| std::fs::rename(&tmp, caminho))
+        .map_err(|e| ErroPensar::Catalogo(format!("gravar provedores.toml: {e}")))
 }
 
 /// A chave do provedor, pronta para uso (ou o motivo de não poder ser usada). Ficha sem
@@ -248,24 +312,10 @@ pub fn listar_provedores(
 /// arquivo inteiro antes de gravar; grava num temporário e troca, para não deixar o arquivo
 /// pela metade.
 pub fn adicionar_ficha(cfg: &Config, ficha: &Provedor) -> Result<(), ErroPensar> {
-    let caminho = cfg
-        .provedores_extra
-        .clone()
-        .ok_or_else(|| ErroPensar::Catalogo("sem caminho para o provedores.toml".into()))?;
-    let atual = match texto::ler(&caminho, Some(256 * 1024)) {
-        Ok(t) => Some(t),
-        Err(texto::ErroTexto::Inexistente) => None,
-        Err(e) => return Err(ErroPensar::Catalogo(format!("provedores.toml: {e}"))),
-    };
+    let caminho = caminho_extra(cfg)?;
+    let atual = ler_extra(&caminho)?;
     let novo = provedores::com_ficha_nova(atual.as_deref(), ficha).map_err(ErroPensar::Catalogo)?;
-    if let Some(pai) = caminho.parent() {
-        std::fs::create_dir_all(pai)
-            .map_err(|e| ErroPensar::Catalogo(format!("pasta do provedores.toml: {e}")))?;
-    }
-    let tmp = caminho.with_extension("toml.novo");
-    std::fs::write(&tmp, novo)
-        .and_then(|_| std::fs::rename(&tmp, &caminho))
-        .map_err(|e| ErroPensar::Catalogo(format!("gravar provedores.toml: {e}")))
+    gravar_extra(&caminho, &novo)
 }
 
 /// Modelos que o provedor `nome_provedor` oferece, perguntando a ele.
@@ -325,18 +375,7 @@ pub async fn perguntar(
     })?;
 
     let catalogo = carregar_catalogo(cfg)?;
-    let provedor =
-        catalogo
-            .achar(&bot.provedor)
-            .ok_or_else(|| ErroPensar::ProvedorDesconhecido {
-                provedor: bot.provedor.clone(),
-                existentes: catalogo.nomes().join(", "),
-            })?;
-    let modelo = bot
-        .modelo
-        .clone()
-        .or_else(|| provedor.modelo_padrao.clone())
-        .ok_or_else(|| ErroPensar::SemModelo(provedor.nome.clone()))?;
+    let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
 
     let chave = chave_do_provedor(cfg, provedor, ambiente)?;
 
@@ -394,18 +433,8 @@ pub fn preparar(
         },
     })?;
     let catalogo = carregar_catalogo(cfg)?;
-    let provedor = catalogo
-        .achar(&bot.provedor)
-        .ok_or_else(|| ErroPensar::ProvedorDesconhecido {
-            provedor: bot.provedor.clone(),
-            existentes: catalogo.nomes().join(", "),
-        })?
-        .clone();
-    let modelo = bot
-        .modelo
-        .clone()
-        .or_else(|| provedor.modelo_padrao.clone())
-        .ok_or_else(|| ErroPensar::SemModelo(provedor.nome.clone()))?;
+    let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
+    let provedor = provedor.clone();
     let chave = chave_do_provedor(cfg, &provedor, ambiente)?;
     Ok(BotPronto {
         bot,
@@ -429,16 +458,8 @@ pub fn preparar_alvo(
         motivo: format!("alvo de modelo vazio: {alvo:?}"),
     })?;
     let catalogo = carregar_catalogo(cfg)?;
-    let provedor = catalogo
-        .achar(&nome)
-        .ok_or_else(|| ErroPensar::ProvedorDesconhecido {
-            provedor: nome.clone(),
-            existentes: catalogo.nomes().join(", "),
-        })?
-        .clone();
-    let modelo = modelo
-        .or_else(|| provedor.modelo_padrao.clone())
-        .ok_or_else(|| ErroPensar::SemModelo(provedor.nome.clone()))?;
+    let (provedor, modelo) = resolver(&catalogo, &nome, modelo.as_deref())?;
+    let provedor = provedor.clone();
     let chave = chave_do_provedor(cfg, &provedor, ambiente)?;
     Ok(BotPronto {
         bot: base.bot.clone(),

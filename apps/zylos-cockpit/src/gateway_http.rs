@@ -83,6 +83,21 @@ pub async fn post_json_detalhado<B: Serialize, T: DeserializeOwned>(
     finish_detalhado(resp).await
 }
 
+/// Como [`put_json`], mas o erro traz o motivo que o gateway deu ([`texto_do_problema`]).
+pub async fn put_json_detalhado<B: Serialize, T: DeserializeOwned>(
+    path: &str,
+    body: &B,
+) -> Result<T, String> {
+    let resp = crate::auth::authed(Request::put(&api_url(path)?))
+        .header("Content-Type", "application/json")
+        .body(serde_json::to_string(body).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("{e:?}"))?
+        .send()
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    finish_detalhado(resp).await
+}
+
 /// O valor de uma resposta sem corpo: `null` (serve para `serde_json::Value`, `Option<_>` e `()`).
 fn sem_corpo<T: DeserializeOwned>() -> Result<T, String> {
     serde_json::from_value(serde_json::Value::Null)
