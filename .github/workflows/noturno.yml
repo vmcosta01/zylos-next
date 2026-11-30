@@ -66,9 +66,6 @@ jobs:
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
       MODELO: ${{ matrix.modelo }}
-      # Pasta só do teste (o PC é o do Victor): bots e .env do Hermes saem daqui.
-      ZYLOS_BOTS_DIR: ${{ runner.temp }}/zylos-noturno/bots
-      HERMES_HOME: ${{ runner.temp }}/zylos-noturno/hermes
     steps:
       - name: Tem chave e modelo?
         id: pronto
@@ -86,6 +83,14 @@ jobs:
       - name: Bot de teste
         if: steps.pronto.outputs.rodar == 'sim'
         run: |
+          # Pasta só do teste (o PC é o do Victor): bots e .env do Hermes saem daqui.
+          # `runner.temp` não vale no env do job, então o caminho sai do RUNNER_TEMP aqui.
+          base="$RUNNER_TEMP"
+          command -v cygpath >/dev/null && base="$(cygpath -m "$RUNNER_TEMP")"
+          ZYLOS_BOTS_DIR="$base/zylos-noturno/bots"
+          HERMES_HOME="$base/zylos-noturno/hermes"
+          echo "ZYLOS_BOTS_DIR=$ZYLOS_BOTS_DIR" >> "$GITHUB_ENV"
+          echo "HERMES_HOME=$HERMES_HOME" >> "$GITHUB_ENV"
           bot="$ZYLOS_BOTS_DIR/noturno"
           rm -rf "$ZYLOS_BOTS_DIR" "$HERMES_HOME" && mkdir -p "$bot" "$HERMES_HOME"
           printf 'provedor = "%s"\nmodelo = "%s"\n' "${{ matrix.provedor }}" "$MODELO" > "$bot/bot.toml"
