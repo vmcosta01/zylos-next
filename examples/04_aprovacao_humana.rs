@@ -39,7 +39,12 @@ async fn main() {
         )
         .await;
 
-    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(
+        e.estado,
+        EstadoExecucao::AguardandoAprovacao,
+        "erro: {:?}",
+        e.erro
+    );
     for c in &e.pendentes {
         println!("pedido de aprovação: {} {}", c.nome, c.argumentos);
     }
@@ -60,7 +65,7 @@ async fn main() {
         .expect("estava aguardando");
 
     println!("resposta: {}", e.resposta.clone().unwrap_or_default());
-    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "erro: {:?}", e.erro);
     if !modelo_real() {
         assert!(e.resposta.unwrap().contains("180"));
     }

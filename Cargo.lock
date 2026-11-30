@@ -15803,12 +15803,14 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "tracing",
  "uuid",
+ "zylos-egress",
  "zylos-ferramentas",
  "zylos-pensar",
 ]
@@ -15996,15 +15998,18 @@ name = "zylos-cli"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "axum 0.7.9",
  "chrono",
  "clap",
  "reqwest 0.12.28",
  "serde_json",
  "serde_yaml",
+ "tempfile",
  "tokio",
  "tokio-util",
  "toml 0.8.23",
  "tracing-subscriber",
+ "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-rastreador",
  "zylos-sandbox",
@@ -16133,6 +16138,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-gateway",
  "zylos-pensar",
@@ -16145,6 +16151,8 @@ version = "0.1.0"
 dependencies = [
  "regex",
  "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "tokio",
 ]
 
@@ -16284,6 +16292,7 @@ dependencies = [
  "zylos-browser-takeover",
  "zylos-channels",
  "zylos-computer-view",
+ "zylos-egress",
  "zylos-empresa",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
@@ -16301,6 +16310,7 @@ dependencies = [
  "zylos-skills",
  "zylos-soar",
  "zylos-swarm-orchestrator",
+ "zylos-vault",
  "zylos-verification",
 ]
 
@@ -16354,8 +16364,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "zylos-evidence-ledger",
 ]
 
 [[package]]

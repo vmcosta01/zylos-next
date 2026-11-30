@@ -1,165 +1,312 @@
-//! Evidence Ledger Audit Trail Panel — exibe entradas do ledger Merkle
+//! Livro de evidências (F14.8): cada chamada de ferramenta, assinada e encadeada.
 //!
-//! Consome: GET /api/v1/phase2/status → subsystems.evidence_ledger
-//! Estados obrigatórios: Loading, Empty, Success, Error, Disabled, Validation
+//! - `GET /api/v1/evidence/stats` — total, raiz Merkle, chave pública
+//! - `GET /api/v1/evidence/entries?execucao=` — entradas (filtro por execução)
+//! - `GET /api/v1/evidence/verificar` — confere a cadeia inteira
+//! - `GET /api/v1/evidence/exportar` — JSONL para o `zylos-verificar`
+//!
+//! [`entradas`] e [`resumo_verificacao`] são puras e testadas fora do navegador.
 
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use wasm_bindgen_futures::spawn_local;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LedgerStats {
-    pub total_entries: u64,
-    pub merkle_root: String,
+/// Uma linha da lista.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entrada {
+    pub sequencia: u64,
+    pub id: String,
+    pub instante: String,
+    pub bot: String,
+    pub descricao: String,
+    pub execucao: String,
+    pub hash: String,
+    /// "bloqueada pelo egress", "possível injeção", "aprovada por ana"...
+    pub selos: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum LedgerState {
-    Loading,
-    Empty,
-    Success(LedgerStats),
-    Error(String),
+fn txt(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+fn curto(h: &str) -> String {
+    if h.len() > 16 {
+        format!("{}…{}", &h[..8], &h[h.len() - 8..])
+    } else {
+        h.to_string()
+    }
+}
+
+pub fn entradas(v: &Value) -> Vec<Entrada> {
+    v["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            let p = &e["payload"];
+            let mut selos = Vec::new();
+            match p["veredito_egress"].as_str() {
+                Some("bloquear") => selos.push("bloqueada pelo egress".to_string()),
+                Some("exigir_aprovacao") => {
+                    let a: Vec<&str> = p["achados"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .collect();
+                    selos.push(format!("dados sensíveis: {}", a.join(", ")));
+                }
+                _ => {}
+            }
+            if p["injecao_suspeita"] == true {
+                selos.push("possível injeção".into());
+            }
+            if let Some(q) = p["aprovado_por"].as_str() {
+                selos.push(format!("aprovada por {q}"));
+            }
+            if p["erro"] == true {
+                selos.push("erro".into());
+            }
+            if e["evidence_type"] == "rotacao_chave" {
+                selos.push("troca de chave".into());
+            }
+            Entrada {
+                sequencia: e["sequence"].as_u64().unwrap_or_default(),
+                id: txt(&e["id"]),
+                instante: txt(&e["timestamp"]).chars().take(19).collect(),
+                bot: txt(&e["actor"]),
+                descricao: txt(&e["description"]),
+                execucao: txt(&p["execucao_id"]),
+                hash: txt(&e["entry_hash"]),
+                selos,
+            }
+        })
+        .collect()
+}
+
+/// O texto do resultado de `GET /evidence/verificar`.
+pub fn resumo_verificacao(v: &Value) -> (bool, String) {
+    let total = v["total"].as_u64().unwrap_or(0);
+    if v["valida"] == true {
+        return (
+            true,
+            format!("Cadeia íntegra: {total} entradas conferidas."),
+        );
+    }
+    let ruins: Vec<String> = v["invalidas"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let f: Vec<&str> = r["checks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|c| c["passed"] == false)
+                .filter_map(|c| c["name"].as_str())
+                .collect();
+            format!(
+                "{} ({})",
+                curto(r["entry_id"].as_str().unwrap_or("")),
+                f.join(", ")
+            )
+        })
+        .collect();
+    (
+        false,
+        format!(
+            "Problema: {} de {total} entradas não conferem: {}",
+            ruins.len(),
+            ruins.join("; ")
+        ),
+    )
 }
 
 #[component]
 pub fn EvidenceLedgerPanel() -> impl IntoView {
-    let (state, set_state) = signal(LedgerState::Loading);
+    let stats = RwSignal::new(None::<Value>);
+    let lista = RwSignal::new(Vec::<Entrada>::new());
+    let filtro = RwSignal::new(String::new());
+    let falha = RwSignal::new(None::<String>);
+    let carregando = RwSignal::new(true);
+    let verificacao = RwSignal::new(None::<(bool, String)>);
+    let exportado = RwSignal::new(None::<String>);
 
-    Effect::new(move |_| {
+    let carregar = move || {
+        carregando.set(true);
+        let f = filtro.get_untracked();
         spawn_local(async move {
-            match fetch_ledger_stats().await {
-                Ok(stats) => {
-                    if stats.total_entries == 0 {
-                        set_state.set(LedgerState::Empty);
-                    } else {
-                        set_state.set(LedgerState::Success(stats));
-                    }
+            match crate::gateway_http::get_json::<Value>("/api/v1/evidence/stats").await {
+                Ok(s) => stats.set(Some(s)),
+                Err(e) => falha.set(Some(e)),
+            }
+            let mut c = "/api/v1/evidence/entries?limit=200".to_string();
+            if !f.trim().is_empty() {
+                c.push_str(&format!("&execucao={}", crate::auth::url_encode(f.trim())));
+            }
+            match crate::gateway_http::get_json::<Value>(&c).await {
+                Ok(v) => {
+                    lista.set(entradas(&v));
+                    falha.set(None);
                 }
-                Err(e) => set_state.set(LedgerState::Error(e)),
+                Err(e) => falha.set(Some(e)),
+            }
+            carregando.set(false);
+        });
+    };
+    Effect::new(move |_| carregar());
+
+    let verificar = move |_| {
+        verificacao.set(Some((true, "Conferindo...".into())));
+        spawn_local(async move {
+            match crate::gateway_http::get_json::<Value>("/api/v1/evidence/verificar").await {
+                Ok(v) => verificacao.set(Some(resumo_verificacao(&v))),
+                Err(e) => verificacao.set(Some((false, e))),
             }
         });
-    });
+    };
+
+    let exportar = move |_| {
+        spawn_local(async move {
+            match crate::gateway_http::get_text("/api/v1/evidence/exportar").await {
+                Ok(t) => exportado.set(Some(format!(
+                    "data:application/x-ndjson;charset=utf-8,{}",
+                    String::from(js_sys::encode_uri_component(&t))
+                ))),
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    };
 
     view! {
         <div class="evidence-ledger-panel">
-            {move || match &*state.read() {
-                LedgerState::Loading => view! {
-                    <div class="skeleton-grid">
-                        <div class="skeleton-card pulse"></div>
-                        <div class="skeleton-card pulse"></div>
-                    </div>
-                }.into_any(),
-                LedgerState::Empty => view! {
-                    <div class="empty-state">
-                        <p>"Ledger vazio"</p>
-                        <p class="muted">"Entradas são adicionadas automaticamente quando eventos de auditoria são registrados."</p>
-                    </div>
-                }.into_any(),
-                LedgerState::Success(stats) => {
-                    let entries = stats.total_entries.to_string();
-                    let root = stats.merkle_root.clone();
-                    let root_display = if root.len() > 16 {
-                        format!("{}...{}", &root[..8], &root[root.len()-8..])
-                    } else {
-                        root.clone()
-                    };
-                    view! {
-                        <div class="dashboard-content">
-                            <div class="metrics-bar">
-                                <div class="metric-card">
-                                    <span class="metric-label">"Entradas Totais"</span>
-                                    <span class="metric-value">{entries}</span>
-                                </div>
-                                <div class="metric-card">
-                                    <span class="metric-label">"Merkle Root"</span>
-                                    <span class="metric-value muted" title={root.clone()}>{root_display}</span>
-                                </div>
-                            </div>
-                            <div class="ledger-entries-placeholder">
-                                <p>"Lista de entradas com hash, timestamp e tipo requer endpoint dedicado (Sprint 6.2.9)"</p>
-                                <p class="muted">"Integridade verificável via SHA-256 chain"</p>
-                            </div>
-                        </div>
-                    }.into_any()
+            <div class="metrics-bar">
+                <div class="metric-card">
+                    <span class="metric-label">"Entradas"</span>
+                    <span class="metric-value">{move || stats.get().map(|s| s["total_entries"].to_string()).unwrap_or_else(|| "—".into())}</span>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">"Raiz Merkle"</span>
+                    <span class="metric-value muted">{move || stats.get().map(|s| curto(s["merkle_root"].as_str().unwrap_or(""))).unwrap_or_default()}</span>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">"Chave pública (Ed25519)"</span>
+                    <span class="metric-value muted" title=move || stats.get().map(|s| txt(&s["chave_publica"])).unwrap_or_default()>
+                        {move || stats.get().map(|s| curto(s["chave_publica"].as_str().unwrap_or(""))).unwrap_or_default()}
+                    </span>
+                </div>
+            </div>
+            <div class="timeline-row">
+                <input class="input" placeholder="Filtrar por execução (id)" aria-label="Filtrar por execução"
+                    prop:value=move || filtro.get()
+                    on:input=move |ev| filtro.set(event_target_value(&ev))
+                    on:keydown=move |ev| if ev.key() == "Enter" { carregar() } />
+                <button class="btn btn-sm" on:click=move |_| carregar()>"Filtrar"</button>
+                <button class="btn btn-sm" on:click=verificar>"Verificar cadeia"</button>
+                <button class="btn btn-sm" on:click=exportar>"Exportar JSONL"</button>
+                {move || exportado.get().map(|href| view! {
+                    <a class="btn btn-sm" href={href} download="evidencias.jsonl">"Baixar"</a>
+                })}
+            </div>
+            {move || verificacao.get().map(|(ok, t)| view! {
+                <p class={if ok { "success-banner" } else { "error-banner" }} role="status">{t}</p>
+            })}
+            {move || falha.get().map(|f| view! {
+                <p class="error-banner" role="status">{crate::ui_error::report("Erro ao carregar o livro", &f)}</p>
+            })}
+            {move || {
+                if carregando.get() && lista.get().is_empty() {
+                    return view! { <div class="skeleton-grid"><div class="skeleton-card pulse"></div></div> }.into_any();
                 }
-                LedgerState::Error(msg) => {
-                    let err_msg = msg.clone();
-                    view! {
-                        <div class="error-banner">
-                            <p>{format!("Erro ao carregar ledger: {}", crate::ui_error::report("Erro ao carregar ledger", &err_msg))}</p>
-                            <button class="cta-retry" on:click=move |_| {
-                                spawn_local(async move {
-                                    match fetch_ledger_stats().await {
-                                        Ok(s) => if s.total_entries == 0 {
-                                            set_state.set(LedgerState::Empty);
-                                        } else {
-                                            set_state.set(LedgerState::Success(s));
-                                        },
-                                        Err(e) => set_state.set(LedgerState::Error(e)),
-                                    }
-                                });
-                            }>"Tentar novamente"</button>
+                let l = lista.get();
+                if l.is_empty() {
+                    return view! {
+                        <div class="empty-state">
+                            <p>"Nenhuma entrada"</p>
+                            <p class="muted">"Cada chamada de ferramenta de um bot vira uma entrada assinada aqui."</p>
                         </div>
-                    }.into_any()
+                    }.into_any();
                 }
+                view! {
+                    <ol class="timeline">
+                        {l.into_iter().map(|e| {
+                            let ex = e.execucao.clone();
+                            view! {
+                                <li class="timeline-step step-ferramenta">
+                                    <div class="timeline-row">
+                                        <span class="timeline-n">{format!("#{}", e.sequencia)}</span>
+                                        <span>{e.descricao}</span>
+                                        <span class="muted">{format!(" · {} · {}", e.bot, e.instante)}</span>
+                                        {e.selos.into_iter().map(|s| view! { <span class="badge">{s}</span> }).collect_view()}
+                                    </div>
+                                    <div class="muted" title={e.hash.clone()}>
+                                        {format!("hash {} · ", curto(&e.hash))}
+                                        {(!ex.is_empty()).then(|| {
+                                            let ex2 = ex.clone();
+                                            view! {
+                                                <a href="#" on:click=move |ev| { ev.prevent_default(); filtro.set(ex2.clone()); carregar(); }>
+                                                    {format!("execução {}", curto(&ex))}
+                                                </a>
+                                            }
+                                        })}
+                                    </div>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ol>
+                }.into_any()
             }}
         </div>
     }
 }
 
-async fn fetch_ledger_stats() -> Result<LedgerStats, String> {
-    use wasm_bindgen::JsCast;
-    use web_sys::{Request, RequestInit, Response};
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use serde_json::json;
 
-    let opts = RequestInit::new();
-    opts.set_method("GET");
-
-    let request = Request::new_with_str_and_init(
-        &crate::gateway_http::api_url("/api/v1/phase2/status")?,
-        &opts,
-    )
-    .map_err(|e| format!("{:?}", e))?;
-
-    crate::auth::authed_web_request(&request);
-
-    let window = web_sys::window().ok_or("no window")?;
-    let resp_value = window
-        .fetch_with_request(&request)
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-
-    let response: Response = resp_value.dyn_into().map_err(|_| "not a Response")?;
-
-    if !response.ok() {
-        return Err(format!("HTTP {}", response.status()));
+    #[test]
+    fn entradas_com_selos() {
+        let v = json!({"entries": [
+            {"sequence": 0, "id": "a", "timestamp": "2026-11-29T22:00:01.5Z", "actor": "ana",
+             "description": "notas.anotar (passo 2)", "entry_hash": "0123456789abcdef0123456789abcdef",
+             "evidence_type": "chamada_ferramenta",
+             "payload": {"execucao_id": "ex-1", "veredito_egress": "exigir_aprovacao",
+                         "achados": ["cpf"], "aprovado_por": "victor", "injecao_suspeita": true}},
+            {"sequence": 1, "id": "b", "evidence_type": "chamada_ferramenta",
+             "payload": {"veredito_egress": "bloquear", "erro": true}},
+            {"sequence": 2, "id": "c", "evidence_type": "rotacao_chave", "payload": {}}
+        ]});
+        let e = entradas(&v);
+        assert_eq!(e.len(), 3);
+        assert_eq!(e[0].instante, "2026-11-29T22:00:01");
+        assert_eq!(e[0].execucao, "ex-1");
+        assert_eq!(
+            e[0].selos,
+            vec![
+                "dados sensíveis: cpf",
+                "possível injeção",
+                "aprovada por victor"
+            ]
+        );
+        assert_eq!(e[1].selos, vec!["bloqueada pelo egress", "erro"]);
+        assert_eq!(e[2].selos, vec!["troca de chave"]);
     }
 
-    let text_js = response
-        .text()
-        .map_err(|e| format!("{:?}", e))?
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-    let text: String = text_js.as_string().ok_or("response text is not a string")?;
-
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let el = v
-        .get("subsystems")
-        .and_then(|s| s.get("evidence_ledger"))
-        .ok_or("evidence_ledger not found in response")?;
-
-    if el.get("status").and_then(|s| s.as_str()) == Some("error") {
-        return Err("evidence_ledger subsystem error".to_string());
+    #[test]
+    fn resumo_da_verificacao() {
+        assert_eq!(
+            resumo_verificacao(&json!({"valida": true, "total": 5})),
+            (true, "Cadeia íntegra: 5 entradas conferidas.".into())
+        );
+        let (ok, t) = resumo_verificacao(&json!({"valida": false, "total": 5, "invalidas": [
+            {"entry_id": "0123456789abcdef-0000", "checks": [
+                {"name": "payload_hash", "passed": false}, {"name": "signature", "passed": true}]}
+        ]}));
+        assert!(!ok);
+        assert!(
+            t.contains("1 de 5") && t.contains("payload_hash") && !t.contains("signature"),
+            "{t}"
+        );
     }
-
-    Ok(LedgerStats {
-        total_entries: el
-            .get("total_entries")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0),
-        merkle_root: el
-            .get("merkle_root")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string(),
-    })
 }

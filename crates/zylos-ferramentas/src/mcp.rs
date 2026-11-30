@@ -494,6 +494,8 @@ pub async fn ferramentas_do_servidor(
                 esquema,
                 efeito,
             )
+            // Os argumentos vão para outro processo ou servidor, qualquer que seja o efeito.
+            .com_envio_para_fora(true)
             .com_tempo_limite(TEMPO_PEDIDO + Duration::from_secs(5)),
             nome_original: a.name,
             cliente: cliente.clone(),

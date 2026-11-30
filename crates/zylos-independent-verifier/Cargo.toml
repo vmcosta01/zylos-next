@@ -12,6 +12,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
+zylos-evidence-ledger = { workspace = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
+tempfile = { workspace = true }
+[[bin]]
+name = "zylos-verificar"
+path = "src/bin/zylos-verificar.rs"

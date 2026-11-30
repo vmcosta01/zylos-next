@@ -23,3 +23,8 @@ zylos-rastreador = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo"] }
 zylos-sandbox = { workspace = true }
 tokio-util = "0.7"
+zylos-evidence-ledger = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+tempfile = { workspace = true }

@@ -34,3 +34,39 @@ fn a_referencia_das_ferramentas_esta_em_dia() {
         "docs/ferramentas.md está velho; rode com ZYLOS_ATUALIZAR_DOCS=1 para reescrever"
     );
 }
+
+/// F14.2: o que muda algo fora da máquina manda os argumentos para fora e passa pelo egress.
+/// Uma ferramenta só sai desta regra estando em `NAO_ENVIA`, com o motivo.
+#[test]
+fn catalogo_de_envio_para_fora() {
+    use zylos_ferramentas::Efeito;
+    const NAO_ENVIA: &[(&str, &str)] = &[];
+    let d = tempfile::tempdir().unwrap();
+    let pasta = d.path().to_string_lossy().into_owned();
+    let amb = move |n: &str| match n {
+        "HOME" | "ZYLOS_MEMORIA_DIR" | "ZYLOS_DOCUMENTOS_DIR" | "ZYLOS_SKILLS_DIR" => {
+            Some(pasta.clone())
+        }
+        _ => None,
+    };
+    let reg = zylos_ferramentas::Registro::padrao_do_ambiente(&amb);
+    let mut erradas = Vec::new();
+    let mut n = 0;
+    for nome in reg.nomes() {
+        let p = reg.perfil(nome).unwrap();
+        n += 1;
+        if std::env::var("ZYLOS_LISTAR").is_ok() {
+            println!("{:?}\t{}\t{}", p.efeito, p.envia_para_fora, p.nome);
+        }
+        let externo = matches!(
+            p.efeito,
+            Efeito::Rede | Efeito::EscritaExterna | Efeito::Irreversivel
+        );
+        let excecao = NAO_ENVIA.iter().any(|(x, _)| *x == p.nome);
+        if externo && !p.envia_para_fora && !excecao {
+            erradas.push(p.nome.clone());
+        }
+    }
+    assert!(n >= 40, "só {n} ferramentas no registro padrão");
+    assert!(erradas.is_empty(), "sem envia_para_fora: {erradas:?}");
+}
