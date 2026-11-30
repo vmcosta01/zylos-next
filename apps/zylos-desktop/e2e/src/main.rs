@@ -95,6 +95,13 @@ impl Pastas {
                 texto(&self.raiz.join("provedores.toml")),
             ),
             ("RUST_LOG".to_string(), "info".to_string()),
+            // Pasta própria para o perfil da WebView2: a WebView2 (como o Chromium desde a
+            // 136) ignora `--remote-debugging-port` no perfil padrão, e sem a porta o
+            // msedgedriver não acha a página. No Linux a variável não faz nada.
+            (
+                "WEBVIEW2_USER_DATA_FOLDER".to_string(),
+                texto(&self.raiz.join("webview2")),
+            ),
         ];
         v.extend(extra.iter().map(|(k, x)| (k.to_string(), x.clone())));
         v
