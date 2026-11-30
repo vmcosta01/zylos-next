@@ -21,6 +21,7 @@ pub mod inbox_panel;
 pub mod inline_computer;
 pub mod interface_gerada;
 pub mod linha_do_tempo;
+pub mod logs_do_app;
 pub mod pergunta_rapida;
 pub mod preferencias;
 pub mod rastreios_panel;

@@ -16,7 +16,6 @@
 //! em trechos curtos, e o processo filho pertence só à tarefa supervisora.
 
 use std::collections::VecDeque;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -30,8 +29,6 @@ use crate::config::PORTA_INICIAL;
 
 /// Linhas de log do gateway guardadas em memória (a tela de erro mostra o fim).
 const LINHAS_EM_MEMORIA: usize = 2000;
-/// Tamanho máximo de `gateway.log` antes de virar `gateway.log.1`.
-const TAMANHO_MAXIMO_LOG: u64 = 10 * 1024 * 1024;
 
 /// Em que pé está o gateway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -78,7 +75,7 @@ pub enum Origem {
         porta: u16,
         /// Diretório de trabalho e `ZYLOS_DADOS` do gateway.
         dados: PathBuf,
-        /// Onde fica `gateway.log`.
+        /// Pasta dos logs (`gateway-AAAA-MM-DD.log`, 19.E4).
         logs: PathBuf,
     },
     Externo {
@@ -110,6 +107,8 @@ pub struct Opcoes {
     pub zera_quedas_apos: Duration,
     /// Intervalo da checagem de saúde de um gateway externo.
     pub intervalo_externo: Duration,
+    /// Versão do gateway embutido (a do pacote do app): quando muda, os bancos são copiados antes.
+    pub versao_gateway: String,
 }
 
 impl Default for Opcoes {
@@ -121,6 +120,7 @@ impl Default for Opcoes {
             prazo_encerrar: Duration::from_secs(10),
             zera_quedas_apos: Duration::from_secs(60),
             intervalo_externo: Duration::from_secs(5),
+            versao_gateway: env!("CARGO_PKG_VERSION").to_string(),
         }
     }
 }
@@ -153,6 +153,20 @@ pub struct GatewayControle {
     /// Variáveis extras do processo do gateway embutido (chaves vindas do cofre do sistema,
     /// 19.B9). Valem a partir da próxima partida.
     ambiente: RwLock<Vec<(String, String)>>,
+    /// Token do processo (19.D3): novo a cada partida do app, só no gateway embutido. O
+    /// gateway recusa qualquer pedido sem ele, menos a saúde.
+    token: Option<String>,
+}
+
+/// Variável que leva o token do processo ao gateway embutido.
+pub const VAR_TOKEN: &str = "ZYLOS_TOKEN_PROCESSO";
+
+/// 32 bytes aleatórios em hexadecimal (64 caracteres).
+pub fn novo_token() -> String {
+    use rand::RngCore;
+    let mut b = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn agora_unix() -> u64 {
@@ -195,6 +209,7 @@ impl GatewayControle {
             comandos: tx,
             avisos,
             ambiente: RwLock::new(ambiente),
+            token: embutido.then(novo_token),
         });
         let c = controle.clone();
         tauri::async_runtime::spawn(async move {
@@ -205,6 +220,11 @@ impl GatewayControle {
             }
         });
         controle
+    }
+
+    /// Token que o cockpit e o próprio desktop mandam ao gateway embutido. `None` no externo.
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
     }
 
     /// Troca as variáveis extras (valem na próxima partida; chame [`Self::reiniciar`]).
@@ -327,9 +347,11 @@ impl GatewayControle {
         else {
             return;
         };
-        let escritor = EscritorLog::novo(logs.join("gateway.log"));
+        let escritor = crate::logs::ArquivoDiario::novo(logs, "gateway");
         let mut falhas_partida = 0u32;
         let mut quedas = 0u32;
+        let versao = self.opcoes.versao_gateway.clone();
+        let mut copia = self.copiar_antes(&dados, &versao);
 
         loop {
             self.atualizar(|s| {
@@ -347,6 +369,10 @@ impl GatewayControle {
                     let filho = *filho;
                     falhas_partida = 0;
                     let pid = filho.id();
+                    if let Err(e) = crate::backup_gateway::confirmar(&dados, &versao) {
+                        self.anotar(format!("[desktop] não deu para anotar a versão: {e}"));
+                    }
+                    copia = None;
                     self.atualizar(|s| {
                         s.fase = Fase::Pronto;
                         s.pid = pid;
@@ -399,6 +425,10 @@ impl GatewayControle {
                     let desistir =
                         falhas_partida >= self.opcoes.maximo_falhas_partida || !binario.exists();
                     if desistir {
+                        let msg = match copia.take() {
+                            Some(c) => self.restaurar_copia(&dados, &c, msg),
+                            None => msg,
+                        };
                         self.atualizar(|s| {
                             s.fase = Fase::Falhou;
                             s.pid = None;
@@ -410,6 +440,7 @@ impl GatewayControle {
                             Some(Comando::Reiniciar) => {
                                 falhas_partida = 0;
                                 quedas = 0;
+                                copia = self.copiar_antes(&dados, &versao);
                             }
                             Some(Comando::Encerrar(tx)) => {
                                 self.atualizar(|s| s.fase = Fase::Encerrado);
@@ -447,6 +478,54 @@ impl GatewayControle {
         }
     }
 
+    /// Copia os bancos se a versão do gateway mudou desde a última partida boa (19.E2).
+    fn copiar_antes(&self, dados: &Path, versao: &str) -> Option<crate::backup_gateway::Copia> {
+        match crate::backup_gateway::preparar(dados, versao, agora_unix()) {
+            Ok(Some(c)) => {
+                self.anotar(format!(
+                    "[desktop] gateway mudou de {} para {versao}; bancos copiados em {}",
+                    c.versao_anterior,
+                    c.pasta.display()
+                ));
+                Some(c)
+            }
+            Ok(None) => None,
+            Err(e) => {
+                self.anotar(format!(
+                    "[desktop] não deu para copiar os bancos antes da versão {versao}: {e}"
+                ));
+                None
+            }
+        }
+    }
+
+    /// A versão nova não subiu: devolve os bancos da cópia e diz isso na mensagem.
+    fn restaurar_copia(
+        &self,
+        dados: &Path,
+        c: &crate::backup_gateway::Copia,
+        msg: String,
+    ) -> String {
+        match crate::backup_gateway::restaurar(dados, c) {
+            Ok(()) => {
+                self.anotar(format!(
+                    "[desktop] bancos restaurados de {}",
+                    c.pasta.display()
+                ));
+                format!(
+                    "{msg}. Os dados voltaram para a cópia de antes da atualização (versão {}); \
+                     reinstale essa versão ou tente de novo",
+                    c.versao_anterior
+                )
+            }
+            Err(e) => format!(
+                "{msg}. A cópia dos dados de antes da atualização está em {} (não deu para \
+                 restaurar sozinho: {e})",
+                c.pasta.display()
+            ),
+        }
+    }
+
     /// Espera `d` atendendo comandos. `false` = foi pedido para encerrar (já respondido).
     async fn esperar(&self, d: Duration, rx: &mut mpsc::UnboundedReceiver<Comando>) -> bool {
         tokio::select! {
@@ -468,7 +547,7 @@ impl GatewayControle {
         binario: &Path,
         porta: u16,
         dados: &Path,
-        escritor: &Arc<EscritorLog>,
+        escritor: &Arc<crate::logs::ArquivoDiario>,
     ) -> Result<Child, String> {
         if !binario.exists() {
             return Err(format!(
@@ -493,6 +572,11 @@ impl GatewayControle {
             .kill_on_drop(true);
         if let Ok(extra) = self.ambiente.read() {
             cmd.envs(extra.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        }
+        if let Some(t) = &self.token {
+            // O token do processo é a autenticação do embutido; um JWT herdado do ambiente
+            // da pessoa faria o gateway recusar o próprio cockpit.
+            cmd.env(VAR_TOKEN, t).env_remove("ZYLOS_AUTH_SECRET");
         }
         sistema::preparar(&mut cmd);
 
@@ -528,7 +612,7 @@ impl GatewayControle {
         let log = self.log.clone();
         tauri::async_runtime::spawn(async move {
             while let Some(l) = rx.recv().await {
-                escritor.escrever(&l);
+                escritor.linha(&l);
                 guardar(&log, l);
             }
         });
@@ -608,12 +692,14 @@ impl GatewayControle {
     /// (SIGINT) onde existe; depois do prazo, mata.
     async fn parar_filho(&self, mut filho: Child) {
         let pid = filho.id();
-        let pedido = self
+        let mut pedido = self
             .http
             .post(format!("{}/api/v1/sistema/encerrar", self.url()))
-            .timeout(Duration::from_secs(2))
-            .send()
-            .await;
+            .timeout(Duration::from_secs(2));
+        if let Some(t) = &self.token {
+            pedido = pedido.bearer_auth(t);
+        }
+        let pedido = pedido.send().await;
         let pediu_pela_rota = matches!(&pedido, Ok(r) if r.status().is_success());
         if !pediu_pela_rota {
             if let Some(pid) = pid {
@@ -698,45 +784,6 @@ pub fn achar_binario() -> PathBuf {
         .ok()
         .and_then(|e| e.parent().map(|d| d.join(nome)))
         .unwrap_or_else(|| PathBuf::from(nome))
-}
-
-/// Grava o log do gateway em arquivo, com uma rotação (`gateway.log.1`) a cada 10 MB.
-struct EscritorLog {
-    arquivo: PathBuf,
-    aberto: Mutex<Option<std::fs::File>>,
-}
-
-impl EscritorLog {
-    fn novo(arquivo: PathBuf) -> Arc<Self> {
-        Arc::new(Self {
-            arquivo,
-            aberto: Mutex::new(None),
-        })
-    }
-
-    fn escrever(&self, linha: &str) {
-        let mut aberto = self.aberto.lock().unwrap_or_else(|e| e.into_inner());
-        let grande = std::fs::metadata(&self.arquivo)
-            .map(|m| m.len() >= TAMANHO_MAXIMO_LOG)
-            .unwrap_or(false);
-        if grande {
-            *aberto = None;
-            let _ = std::fs::rename(&self.arquivo, self.arquivo.with_extension("log.1"));
-        }
-        if aberto.is_none() {
-            if let Some(pai) = self.arquivo.parent() {
-                let _ = std::fs::create_dir_all(pai);
-            }
-            *aberto = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&self.arquivo)
-                .ok();
-        }
-        if let Some(f) = aberto.as_mut() {
-            let _ = writeln!(f, "{linha}");
-        }
-    }
 }
 
 #[cfg(unix)]
@@ -835,6 +882,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn token_do_processo_e_novo_e_longo() {
+        let a = novo_token();
+        let b = novo_token();
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[test]
     fn esperas_seguem_o_plano_e_param_em_30s() {
         let o = Opcoes::default();
         let s: Vec<u64> = (1..=7).map(|n| o.espera(n).as_secs()).collect();
@@ -866,16 +922,5 @@ mod tests {
             logs: ".".into(),
         };
         assert_eq!(e.url(), "http://127.0.0.1:3917");
-    }
-
-    #[test]
-    fn log_em_arquivo_roda_quando_passa_do_limite() {
-        let dir = tempfile::tempdir().unwrap();
-        let arq = dir.path().join("gateway.log");
-        std::fs::write(&arq, vec![b'x'; TAMANHO_MAXIMO_LOG as usize]).unwrap();
-        let e = EscritorLog::novo(arq.clone());
-        e.escrever("linha nova");
-        assert_eq!(std::fs::read_to_string(&arq).unwrap(), "linha nova\n");
-        assert!(arq.with_extension("log.1").exists());
     }
 }

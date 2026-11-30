@@ -45,6 +45,20 @@ pub struct ConfigDesktop {
     /// Endereço do SearXNG para a busca na web (vira `ZYLOS_SEARXNG_URL` no gateway embutido).
     /// `None` = o padrão do gateway (`http://127.0.0.1:8888`).
     pub searxng_url: Option<String>,
+    /// Procurar versões novas na partida e a cada 6 horas (19.E1).
+    pub procurar_atualizacoes: bool,
+    /// Canal das atualizações.
+    pub canal_atualizacao: CanalAtualizacao,
+}
+
+/// Canal das atualizações: o estável recebe só as versões finais; o beta recebe também as
+/// versões de teste (`v1.2.0-beta.1`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CanalAtualizacao {
+    #[default]
+    Estavel,
+    Beta,
 }
 
 impl Default for ConfigDesktop {
@@ -59,6 +73,8 @@ impl Default for ConfigDesktop {
             chaves_no_cofre: Vec::new(),
             pastas_ligadas: Vec::new(),
             searxng_url: None,
+            procurar_atualizacoes: true,
+            canal_atualizacao: CanalAtualizacao::Estavel,
         }
     }
 }
@@ -183,6 +199,8 @@ mod tests {
                 escrita: false,
             }],
             searxng_url: Some("http://127.0.0.1:8080".into()),
+            procurar_atualizacoes: false,
+            canal_atualizacao: CanalAtualizacao::Beta,
         };
         cfg.salvar(&arq).unwrap();
         assert_eq!(ConfigDesktop::carregar(&arq), cfg);

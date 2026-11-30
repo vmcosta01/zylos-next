@@ -1,8 +1,13 @@
 name: Release
 
-# Na tag v*: binários do gateway e da CLI (Linux, Windows, macOS), instalador Windows do
-# app desktop com o gateway embutido, imagem Docker no GHCR e o chart Helm. Tudo vai para
-# o release do GitHub da tag.
+# Na tag v*: binários do gateway e da CLI (Linux, Windows, macOS), instalador Windows (NSIS e
+# MSI) e pacotes Linux (AppImage e .deb) do app desktop com o gateway embutido, imagem Docker
+# no GHCR e o chart Helm. Tudo vai para o release do GitHub da tag, com `SHA256SUMS.txt`.
+#
+# Atualizador (19.E1): com o segredo `TAURI_SIGNING_PRIVATE_KEY`, o NSIS e o AppImage saem
+# assinados (`.sig`) e o `latest.json` vai para o release da tag (canal estável, quando a tag
+# não tem `-`) e para o release fixo `canal-beta` (canal beta, em toda tag). Sem o segredo os
+# pacotes saem iguais, só sem atualização automática.
 
 on:
   push:
@@ -76,6 +81,12 @@ jobs:
         with:
           name: gateway-windows
           path: target/release/zylos-gateway.exe
+      - name: Gateway para os pacotes Linux
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateway-linux
+          path: target/release/zylos-gateway
 
   instalador-windows:
     name: Instalador Windows (Tauri, gateway embutido)
@@ -105,15 +116,74 @@ jobs:
         shell: bash
         env:
           CARGO_INCREMENTAL: 0
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           versao="${TAG#v}"
-          cargo tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\",\"msi\"]}}"
+          assinar=false; [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && assinar=true
+          cargo tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"createUpdaterArtifacts\":${assinar},\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\",\"msi\"]}}"
+      - name: O instalador leva o gateway e o cockpit
+        shell: bash
+        run: |
+          ls target/release/bundle/nsis/*.exe target/release/bundle/msi/*.msi
+          7z l target/release/bundle/msi/*.msi | grep -i "zylos-gateway" || { echo "o MSI não tem o zylos-gateway"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: instalador-windows
           path: |
             target/release/bundle/nsis/*.exe
+            target/release/bundle/nsis/*.sig
             target/release/bundle/msi/*.msi
+
+  pacotes-linux:
+    name: Pacotes Linux (AppImage e .deb, gateway embutido)
+    # 22.04: o AppImage leva a glibc mais velha que funciona nas distros de hoje.
+    runs-on: ubuntu-22.04
+    needs: [binarios]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Dependências do Tauri
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev patchelf file
+      - name: Alvo WASM, trunk e tauri-cli
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install trunk --version 0.22.2 --locked
+          cargo install tauri-cli --version "^2" --locked
+      - uses: actions/download-artifact@v4
+        with:
+          name: gateway-linux
+          path: apps/zylos-desktop/src-tauri/binaries
+      - name: Nome de sidecar do Tauri
+        run: |
+          cd apps/zylos-desktop/src-tauri/binaries
+          mv zylos-gateway zylos-gateway-x86_64-unknown-linux-gnu
+          chmod +x zylos-gateway-x86_64-unknown-linux-gnu
+      - name: Construir AppImage e .deb
+        working-directory: apps/zylos-desktop/src-tauri
+        env:
+          CARGO_INCREMENTAL: 0
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          versao="${TAG#v}"
+          assinar=false; [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && assinar=true
+          cargo tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"createUpdaterArtifacts\":${assinar},\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"appimage\",\"deb\"]}}"
+      - name: Os pacotes levam o gateway
+        run: |
+          deb=$(ls target/release/bundle/deb/*.deb)
+          dpkg-deb -c "$deb" | grep -q "usr/bin/zylos-gateway" || { echo "o .deb não tem o zylos-gateway"; exit 1; }
+          ls target/release/bundle/appimage/*.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacotes-linux
+          path: |
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/appimage/*.sig
+            target/release/bundle/deb/*.deb
 
   docker:
     name: Imagem Docker (GHCR)
@@ -161,7 +231,7 @@ jobs:
   publicar:
     name: Publicar no release
     runs-on: ubuntu-latest
-    needs: [binarios, instalador-windows, helm]
+    needs: [binarios, instalador-windows, pacotes-linux, helm]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -178,18 +248,51 @@ jobs:
           path: pacotes/instalador-windows
       - uses: actions/download-artifact@v4
         with:
+          name: pacotes-linux
+          path: pacotes/pacotes-linux
+      - uses: actions/download-artifact@v4
+        with:
           name: helm
           path: pacotes/helm
       - name: Notas
         run: |
           if [ -f "docs/release-notes/${TAG}.md" ]; then cp "docs/release-notes/${TAG}.md" notas.md; else echo "Zylos ${TAG}" > notas.md; fi
           find pacotes -type f | sort
+      - name: Arquivos do release, SHA256SUMS e latest.json
+        run: |
+          mkdir -p sair
+          find pacotes -type f -exec cp {} sair/ \;
+          (cd sair && sha256sum -- * > ../SHA256SUMS.txt) && mv SHA256SUMS.txt sair/
+          cat sair/SHA256SUMS.txt
+          case "$TAG" in *-*) echo "PRERELEASE=true" >> "$GITHUB_ENV";; *) echo "PRERELEASE=false" >> "$GITHUB_ENV";; esac
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          win=$(cd sair && ls *-setup.exe 2>/dev/null | head -1)
+          lin=$(cd sair && ls *.AppImage 2>/dev/null | head -1)
+          if [ -n "$win" ] && [ -f "sair/$win.sig" ] && [ -n "$lin" ] && [ -f "sair/$lin.sig" ]; then
+            jq -n --arg v "${TAG#v}" --rawfile notas notas.md --arg data "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --arg wu "$base/$win" --arg ws "$(cat "sair/$win.sig")" \
+              --arg lu "$base/$lin" --arg ls "$(cat "sair/$lin.sig")" \
+              '{version:$v, notes:$notas, pub_date:$data, platforms:{
+                 "windows-x86_64":{signature:$ws, url:$wu},
+                 "linux-x86_64":{signature:$ls, url:$lu}}}' > sair/latest.json
+            cat sair/latest.json
+            mkdir -p beta && cp sair/latest.json beta/
+          else
+            echo "::warning::sem TAURI_SIGNING_PRIVATE_KEY: pacotes sem .sig e sem latest.json (sem atualização automática)"
+          fi
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           name: Zylos ${{ env.TAG }}
           body_path: notas.md
-          files: |
-            pacotes/binarios-*/*
-            pacotes/instalador-windows/**/*
-            pacotes/helm/*
+          prerelease: ${{ env.PRERELEASE }}
+          files: sair/*
+      - name: Canal beta
+        if: hashFiles('beta/latest.json') != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: canal-beta
+          name: Canal beta do atualizador
+          body: Só o latest.json do canal beta do app desktop. Os pacotes estão no release de cada versão.
+          prerelease: true
+          files: beta/latest.json
