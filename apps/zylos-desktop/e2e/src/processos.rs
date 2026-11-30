@@ -91,8 +91,20 @@ pub async fn esperar_novo(nome: &str, fora: &[u32], tempo: Duration) -> Result<u
     }
 }
 
-/// Memória residente (bytes) do processo e de todos os descendentes (WebView, gateway).
-pub fn memoria_da_arvore(raiz: u32) -> (u64, Vec<(String, u64)>) {
+/// A memória do app com todos os descendentes (WebView, gateway).
+pub struct Arvore {
+    /// Soma da memória residente (no Windows, o working set). Conta mais de uma vez as
+    /// páginas divididas entre os processos da WebView2.
+    pub residente: u64,
+    /// Soma da memória privada (no Windows, o "private bytes" de cada processo); `None`
+    /// fora do Windows.
+    pub privada: Option<u64>,
+    /// Cada processo com a residente e a privada, da maior para a menor.
+    pub partes: Vec<(String, u64, Option<u64>)>,
+}
+
+/// A memória do processo e de todos os descendentes.
+pub fn memoria_da_arvore(raiz: u32) -> Arvore {
     let s = sistema();
     let mut dentro: HashSet<Pid> = HashSet::from([Pid::from_u32(raiz)]);
     // Os filhos aparecem em qualquer ordem: repete até não crescer mais.
@@ -107,11 +119,55 @@ pub fn memoria_da_arvore(raiz: u32) -> (u64, Vec<(String, u64)>) {
             break;
         }
     }
-    let mut partes: Vec<(String, u64)> = dentro
+    let mut partes: Vec<(String, u64, Option<u64>)> = dentro
         .iter()
-        .filter_map(|pid| s.process(*pid))
-        .map(|p| (p.name().to_string_lossy().into_owned(), p.memory()))
+        .filter_map(|pid| s.process(*pid).map(|p| (pid.as_u32(), p)))
+        .map(|(pid, p)| {
+            (
+                p.name().to_string_lossy().into_owned(),
+                p.memory(),
+                memoria_privada(pid),
+            )
+        })
         .collect();
     partes.sort_by_key(|a| std::cmp::Reverse(a.1));
-    (partes.iter().map(|p| p.1).sum(), partes)
+    Arvore {
+        residente: partes.iter().map(|p| p.1).sum(),
+        privada: partes.iter().map(|p| p.2).sum(),
+        partes,
+    }
+}
+
+/// A memória privada do processo (o "private bytes" do Windows).
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn memoria_privada(pid: u32) -> Option<u64> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    // SAFETY: o handle só é usado se não for nulo e é fechado logo depois; a estrutura é
+    // zerada e tem o `cb` do próprio tamanho, como a API pede.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut c: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
+        c.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+        let ok = GetProcessMemoryInfo(
+            h,
+            &mut c as *mut PROCESS_MEMORY_COUNTERS_EX as *mut PROCESS_MEMORY_COUNTERS,
+            c.cb,
+        );
+        CloseHandle(h);
+        (ok != 0).then_some(c.PrivateUsage as u64)
+    }
+}
+
+/// Fora do Windows a residente já é a medida.
+#[cfg(not(windows))]
+pub fn memoria_privada(_pid: u32) -> Option<u64> {
+    None
 }

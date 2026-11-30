@@ -159,7 +159,7 @@ struct Medidas {
     instalador_bytes: Option<u64>,
     partida_ate_assistente: Option<Duration>,
     partida_ate_chat: Option<Duration>,
-    memoria_parada: Option<(u64, Vec<(String, u64)>)>,
+    memoria_parada: Option<processos::Arvore>,
 }
 
 /// O app em execução (o processo que o `tauri-driver` abriu).
@@ -689,15 +689,35 @@ fn relatorio(cenarios: &[Cenario], m: &Medidas) -> String {
             t.as_secs_f64()
         );
     }
-    if let Some((total, partes)) = &m.memoria_parada {
-        s += &format!(
-            "| Memória com a janela aberta e parada (app + WebView + gateway) | {} | < 250 MB |\n",
-            mb(*total)
-        );
+    if let Some(a) = &m.memoria_parada {
+        // No Windows a meta vale para a memória privada (a soma do working set conta mais de
+        // uma vez as páginas divididas pelos processos da WebView2); no Linux, para a residente.
+        match a.privada {
+            Some(p) => {
+                s += &format!(
+                    "| Memória privada com a janela aberta e parada (app + WebView + gateway) | {} | < 250 MB |\n",
+                    mb(p)
+                );
+                s += &format!(
+                    "| Working set somado (conta páginas divididas mais de uma vez) | {} | — |\n",
+                    mb(a.residente)
+                );
+            }
+            None => {
+                s += &format!(
+                    "| Memória com a janela aberta e parada (app + WebView + gateway) | {} | < 250 MB |\n",
+                    mb(a.residente)
+                );
+            }
+        }
         s += "\nProcessos somados: ";
-        s += &partes
+        s += &a
+            .partes
             .iter()
-            .map(|(n, b)| format!("{n} {}", mb(*b)))
+            .map(|(n, r, p)| match p {
+                Some(p) => format!("{n} {} (privada {})", mb(*r), mb(*p)),
+                None => format!("{n} {}", mb(*r)),
+            })
             .collect::<Vec<_>>()
             .join(", ");
         s += "\n";
