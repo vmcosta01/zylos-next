@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 6 de 189 tarefas auditadas
+**Status geral:** 🟡 EM ANDAMENTO — 22 de 189 tarefas auditadas
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -52,8 +52,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | Frente | Fases | Thread | Estado |
 |---|---|---|---|
-| Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo (F13, F14) |
-| Provedores e integrações | F28A agora; F28B depois do F14 | Ligar provedores de IA local sem restrições | F28A no PR #57; F28B aguarda F14 |
+| Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo (F13 quase fechado: falta 13.7, 13.10, 13.11; F14 no #64) |
+| Provedores e integrações | F28A agora; F28B depois do F14 | Ligar provedores de IA local sem restrições | F28A mergeado (#57); F28B aguarda F14 (#64) |
 | Execução sem Docker | F17 | Executar código sem Docker no Windows | F17 no PR #60; 17.6 aguarda auditoria no Windows com WSL |
 | Memória semântica | F22 | pedida ao coordenador | aguardando |
 | Desktop | F19 (Blocos A, B, C, E primeiro; o que depende de F15/F17/F18 liga quando chegar) | pedida ao coordenador | aguardando |
@@ -63,8 +63,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | Fase | Tarefas | ✅ | Status | PRs |
 |---|---|---|---|---|
-| F13 Fundação contínua | 11 | 0 | 🔵 | #58 |
-| F14 Governança no laço do agente | 10 | 0 | 🔵 | PR1, PR2 |
+| F13 Fundação contínua | 11 | 8 | 🔵 | #58 |
+| F14 Governança no laço do agente | 10 | 0 | 🔵 | #64 |
 | F15 Aprovação única | 9 | 0 | ⬜ | — |
 | F16 Identidade e isolamento por tenant | 9 | 0 | ⬜ | — |
 | F17 Executar código sem Docker | 9 | 8 | 🔵 | #60 |
@@ -79,7 +79,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 19 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| **Total** | **189** | **6** | | |
+| **Total** | **189** | **22** | | |
 
 ---
 
@@ -89,39 +89,39 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 13.1 | Job de CI no Windows | 🟡 | #58 | job `test-windows` em `windows-latest` com 7 crates, `--no-fail-fast` (`.github/workflows/ci.yml`) | o primeiro run achou 2 bugs reais do Windows, corrigidos: `github.abrir_pr` não lia origin local com `\`, e `documentos.importar` comparava a pasta sem canonizar (nome curto `RUNNER~1`) e recusava tudo. Aguardando run verde. Rust: ok |
-| 13.2 | Testes dependentes de ambiente pulam com mensagem | 🟡 | #58 | `zylos_sandbox::exige_docker!` e `testes::pode_usar_docker` (`crates/zylos-sandbox/src/testes.rs`); 7 testes de `docker_sandbox` e os de `codigo.executar` usam; 4 `#[ignore]` removidos; 21 E2E fictícios (rotas inexistentes, sempre `#[ignore]`) apagados de `tests/zylos-e2e` | local: sem Docker 11/11 pulam com mensagem; com `ZYLOS_EXIGIR_DOCKER=1` e sem Docker, 7 falham (exit 101); com Docker 11/11 passam. CI run 239: Linux verde. No Windows o Docker do runner está em modo Windows e as imagens Linux não baixam: `docker_responde` passou a exigir contêineres Linux (75c40d4) |
-| 13.3 | Job Linux com Docker de verdade | 🟡 | #58 | job `test-docker` com `ZYLOS_EXIGIR_DOCKER=1` e passo que prova a falha sem Docker (`DOCKER_HOST` inválido) | local com dockerd: sandbox 11/11, `codigo.executar` 2/2 (Python com arquivo, sem rede + tempo-limite). Os testes de ciclo de vida nunca tinham rodado e estavam errados (contêiner sem comando saía na hora); corrigidos. CI run 239 (387ebc7): `Test Docker` verde, inclusive a prova de falha sem Docker |
-| 13.4 | Pasta `examples/` que compila | 🟡 | #58 | crate `zylos-exemplos` (`examples/`): 8 exemplos do plano; cérebro roteirizado sem chave, modelo real com `ZYLOS_BOT`; job `examples` roda os 8 | local: 8/8 rodam; com `ZYLOS_BOT` apontando para um provedor OpenAI local, o 02 chamou a ferramenta e respondeu 391 pelo caminho real. Rust: ok |
-| 13.5 | Detector de simulação | 🟡 | #58 | `examples/tests/regras.rs::sem_simulacao_escondida` + `scripts/simulados_permitidos.txt` (23 entradas com motivo e fase). Em Rust, não em shell (regra 7); roda no job de testes | local: passa; falha com ocorrência nova, contagem maior ou linha velha na lista. Rust: ok |
-| 13.6 | README "o que funciona / o que é experimental" | 🟡 | #58 | `docs/estado.toml` (23 áreas) gera a tabela do README e `docs/estado.md`; `examples/tests/estado.rs` falha se divergirem (`ZYLOS_ATUALIZAR_DOCS=1` regenera) | local: passa. Rust: ok |
+| 13.1 | Job de CI no Windows | ✅ | #58 | job `test-windows` em `windows-latest` com 7 crates, `--no-fail-fast` (`.github/workflows/ci.yml`) | o primeiro run achou 2 bugs reais do Windows, corrigidos: `github.abrir_pr` não lia origin local com `\`, e `documentos.importar` comparava a pasta sem canonizar (nome curto `RUNNER~1`) e recusava tudo. Rust: ok CI run 251 do #58 (f573deb) verde; merge em 1ac21d8. |
+| 13.2 | Testes dependentes de ambiente pulam com mensagem | ✅ | #58 | `zylos_sandbox::exige_docker!` e `testes::pode_usar_docker` (`crates/zylos-sandbox/src/testes.rs`); 7 testes de `docker_sandbox` e os de `codigo.executar` usam; 4 `#[ignore]` removidos; 21 E2E fictícios (rotas inexistentes, sempre `#[ignore]`) apagados de `tests/zylos-e2e` | local: sem Docker 11/11 pulam com mensagem; com `ZYLOS_EXIGIR_DOCKER=1` e sem Docker, 7 falham (exit 101); com Docker 11/11 passam. CI run 239: Linux verde. No Windows o Docker do runner está em modo Windows e as imagens Linux não baixam: `docker_responde` passou a exigir contêineres Linux (75c40d4) CI run 251 do #58 (f573deb) verde; merge em 1ac21d8. |
+| 13.3 | Job Linux com Docker de verdade | ✅ | #58 | job `test-docker` com `ZYLOS_EXIGIR_DOCKER=1` e passo que prova a falha sem Docker (`DOCKER_HOST` inválido) | local com dockerd: sandbox 11/11, `codigo.executar` 2/2 (Python com arquivo, sem rede + tempo-limite). Os testes de ciclo de vida nunca tinham rodado e estavam errados (contêiner sem comando saía na hora); corrigidos. CI run 239 (387ebc7): `Test Docker` verde, inclusive a prova de falha sem Docker CI run 251 do #58 (f573deb) verde; merge em 1ac21d8. |
+| 13.4 | Pasta `examples/` que compila | ✅ | #58 | crate `zylos-exemplos` (`examples/`): 8 exemplos do plano; cérebro roteirizado sem chave, modelo real com `ZYLOS_BOT`; job `examples` roda os 8 | local: 8/8 rodam; com `ZYLOS_BOT` apontando para um provedor OpenAI local, o 02 chamou a ferramenta e respondeu 391 pelo caminho real. Rust: ok CI run 251 do #58 (f573deb) verde; merge em 1ac21d8. |
+| 13.5 | Detector de simulação | ✅ | #58 | `examples/tests/regras.rs::sem_simulacao_escondida` + `scripts/simulados_permitidos.txt` (23 entradas com motivo e fase). Em Rust, não em shell (regra 7); roda no job de testes | local: passa; falha com ocorrência nova, contagem maior ou linha velha na lista. Rust: ok CI run 251 do #58 (f573deb) verde; merge em 1ac21d8. |
+| 13.6 | README "o que funciona / o que é experimental" | ✅ | #58 | `docs/estado.toml` (23 áreas) gera a tabela do README e `docs/estado.md`; `examples/tests/estado.rs` falha se divergirem (`ZYLOS_ATUALIZAR_DOCS=1` regenera) | local: passa. Rust: ok CI run 251 do #58 (f573deb) verde; merge em 1ac21d8. |
 | 13.7 | Testes ao vivo noturnos | 🟡 | #58 | `.github/workflows/noturno.yml`: 03:00 BRT, OpenAI e Anthropic, roda os 8 exemplos com o modelo real; teto `ZYLOS_TETO_CUSTO_USD` por execução com preço pessimista (15/75 USD/Mtok) e 8 voltas; artefato e comentário no issue "Saúde noturna". Sem segredo ou sem variável de modelo, avisa e fica verde | local: caminho real auditado com provedor OpenAI local. Desvio do plano: os "40 testes ao vivo" não existiam; os exemplos fazem esse papel. Precisa do Victor: segredos e variáveis `ZYLOS_TESTE_*_MODELO`. Rust: ok (workflow só em shell) |
-| 13.8 | Testes de caos com `kill -9` | 🟡 | #58 | `apps/zylos-gateway/tests/caos.rs`: binário real, `kill -9` em 5 pontos, provedor e servidor MCP falsos que contam efeitos; job `caos` com 10 repetições | local: 5/5 cenários × 10 repetições, 2 rodadas seguidas verdes (24,6 s). Achou e corrigiu 3 bugs: (1) gateway caía numa pasta vazia (`sqlite:data` virava nome de pasta, aprovações não abriam); (2) execução restaurada antes do MCP conectar não via as ferramentas dele; (3) chamada a ferramenta fora do registro era repetida como leitura sem confirmação. CI run 239 (387ebc7): `Testes de caos` verde |
-| 13.9 | `cargo deny` e auditoria de dependências | 🟡 | #58 | job `security-audit` agora bloqueia: `cargo deny check licenses advisories bans sources`. `cargo update` de url 2.5.9, cookie 0.18.3, wasmtime-wasi 36.0.22 (3 vulnerabilidades). 3 exceções com motivo em `deny.toml` | local: tudo ok. Exceções: SQLite embutido (vira 13.11), chrono sem manutenção (sem alternativa), curve25519 AVX-512 (só nightly). Rust: ok |
+| 13.8 | Testes de caos com `kill -9` | ✅ | #58 | `apps/zylos-gateway/tests/caos.rs`: binário real, `kill -9` em 5 pontos, provedor e servidor MCP falsos que contam efeitos; job `caos` com 10 repetições | local: 5/5 cenários × 10 repetições, 2 rodadas seguidas verdes (24,6 s). Achou e corrigiu 3 bugs: (1) gateway caía numa pasta vazia (`sqlite:data` virava nome de pasta, aprovações não abriam); (2) execução restaurada antes do MCP conectar não via as ferramentas dele; (3) chamada a ferramenta fora do registro era repetida como leitura sem confirmação. CI run 239 (387ebc7): `Testes de caos` verde CI run 251 do #58 (f573deb) verde; merge em 1ac21d8. |
+| 13.9 | `cargo deny` e auditoria de dependências | ✅ | #58 | job `security-audit` agora bloqueia: `cargo deny check licenses advisories bans sources`. `cargo update` de url 2.5.9, cookie 0.18.3, wasmtime-wasi 36.0.22 (3 vulnerabilidades). 3 exceções com motivo em `deny.toml` | local: tudo ok. Exceções: SQLite embutido (vira 13.11), chrono sem manutenção (sem alternativa), curve25519 AVX-512 (só nightly). Rust: ok CI run 251 do #58 (f573deb) verde; merge em 1ac21d8. |
 | 13.10 | Regra "tudo em Rust": portar para Rust ou apagar os scripts de desenvolvimento em Python/JS (`write_readmes.py`, `add_inline_docs.py`, `scripts/migrate_skills.py`, `apps/zylos-cockpit/scripts/build-icons.py`, `docs/assets/screenshots/capture-cockpit-screenshots.js`) e o provedor falso `docs/benchmarks/scripts/modelo_falso.py` (vira binário Rust); teste de CI que falha com arquivo `.py/.ts/.tsx/.js` fora das exceções da regra 7 | ⬜ | — | — | — |
 | 13.11 | Migrar `sqlx` 0.8 → 0.9 e `rusqlite` → 0.41+ (SQLite 3.54, RUSTSEC-2026-0459) e tirar a exceção do `deny.toml` | ⬜ | — | — | — |
 
 **Aceite da fase F13** (auditoria com build, testes e execução real):
 
-- [ ] CI com jobs test, test-windows, test-docker, examples, simulados, deny verdes no master
-- [ ] Desligar Docker no test-docker faz o job falhar
-- [ ] 5 cenários de caos passam 10 vezes seguidas
+- [x] CI com jobs test, test-windows, test-docker, examples, simulados, deny verdes no master (run 251 do #58)
+- [x] Desligar Docker no test-docker faz o job falhar (run 251 do #58)
+- [x] 5 cenários de caos passam 10 vezes seguidas (run 251 do #58)
 - [ ] noturno.yml rodou com provedor real ou terminou com aviso claro
 
 ### F14 — Governança no laço do agente
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 14.1 | Trait de governança no agente | 🟡 | PR1 | `crates/zylos-agente/src/governanca.rs`: `trait Governanca { antes, depois }`, `Veredito {Liberar, ExigirAprovacao, Bloquear}`, `SemGovernanca`; o laço chama `antes` antes de cada ferramenta e `depois` logo após o passo | laço: 4 testes de egress + 1 de evidência. `ExigirAprovacao` vale mesmo com `[aprovacao] nunca`; bloqueio vale mesmo depois de aprovar. Rust: ok |
-| 14.2 | Perfil da ferramenta diz o que sai | 🟡 | PR1 | `Perfil.envia_para_fora` (padrão: todo efeito fora de Leitura/EscritaLocal) e `campos_sensiveis`; MCP e `mobile.*` marcados; `docs/ferramentas.md` mostra "sai (egress)" | `referencia_ferramentas::catalogo_de_envio_para_fora`: nenhuma ferramenta de efeito externo sem a marca (≥40 classificadas). Rust: ok |
-| 14.3 | Egress de verdade | 🟡 | PR1 | `crates/zylos-egress/src/varredura.rs`: percorre o JSON e devolve o caminho de cada achado (nunca o texto); chaves de API (Anthropic, OpenAI, GitHub, AWS, Slack, Stripe, Google, chave privada), segredos do operador por hash (ambiente, `.env` do Hermes e cofre), CPF/CNPJ com dígito, cartão com Luhn, e-mail, telefone BR, IBAN. `[egress]` no `bot.toml` (`bloquear`, `aprovar`, `permitir_dominios`) | 9 testes do detector; caos no binário real: token do operador bloqueado e redigido no rastro; CPF pede aprovação e o motivo sobrevive a `kill -9`. Rust: ok |
-| 14.4 | Livro de evidências persistente | 🟡 | PR2 | `apps/zylos-gateway/src/livro.rs`: `~/.zylos/evidencias.db` (ou `ZYLOS_EVIDENCIAS_DB`); chave Ed25519 no `zylos-vault` (`~/.zylos/cofre.db`), senha em `ZYLOS_COFRE_SENHA` ou `~/.zylos/cofre.senha` (0600); appends em série; rotação de chave assinada pela anterior | testes: reinício com a mesma chave, 20 appends concorrentes, rotação verificável, adulteração. Caos: kill -9 no meio, a chave volta do cofre. Rust: ok |
-| 14.5 | Uma entrada por chamada | 🟡 | PR2 | `RegistroChamada`: execução, passo, ferramenta, `hash_argumentos`/`hash_resultado` (SHA-256 do JSON canônico), veredito, tipos achados, injeção, passo de aprovação e quem aprovou; sem texto puro | laço: nº de evidências = nº de passos de ferramenta; bloqueada não registra aprovador (bug achado pelo teste e corrigido). Caos: igualdade no binário real, sem o CPF no livro. E2E: as 11 jornadas conferem nº de passos de ferramenta = nº de evidências e a cadeia inteira (`auditar_livro`); 9 delas geram evidência. Rust: ok |
-| 14.6 | Rastro liga evidência | 🟡 | PR2 | `rastro.rs`: `zylos.hash_evidencia`, `zylos.evidencia_id`, `zylos.egress.veredito`, `zylos.egress.achados`, `zylos.injecao.suspeita`/`pontos` | teste de span. Rust: ok |
-| 14.7 | Detector de injeção no resultado | 🟡 | PR2 | `crates/zylos-egress/src/injecao.rs`: 6 sinais com pontos (ignorar instruções pt/en/es, papel embutido, pedido de segredo, URL de exfiltração, texto invisível, ordens ao agente), limiar 3. Suspeito vai em `<dados_nao_confiaveis origem=...>` com aviso; selo no passo | 5 testes do detector (ataques e textos comuns); laço: página com injeção chega embrulhada ao modelo falso, passo marcado, livro e rastro com a marca. Desvio: o plano dizia reaproveitar o `zylos-agent-shield`, que não tem detector de injeção e puxa sqlx; ficou no `zylos-egress`. Rust: ok |
-| 14.8 | API e cockpit do livro | 🟡 | PR2 | API: `stats` (com chave), `entries?execucao=`, `entries/:id/prova`, `verificar`, `exportar`, `chave`; saiu o `unsafe impl Send/Sync`. Cockpit: painel com filtro por execução, "Verificar cadeia", exportar, selos; linha do tempo com selo de egress, injeção e hash da evidência | API: teste de rotas. A lista de entradas vinha vazia (offset e limit trocados no `list_entries`); corrigido. Cockpit: 3 testes puros e build WASM. Pendente: conferência visual no navegador (sem `trunk` no ambiente). Rust: ok |
-| 14.9 | CLI | 🟡 | PR2 | `zylos-cli evidencias listar [--execucao]`, `verificar [--chave]` (confere a cadeia na própria máquina), `exportar --saida` | teste contra gateway falso; smoke com os binários reais (gateway, CLI, verificador). Rust: ok |
-| 14.10 | Verificador independente | 🟡 | PR2 | binário `zylos-verificar` em `crates/zylos-independent-verifier`: JSONL + chave pública, sem gateway; saída 0/1/2 e `--json` | 5 testes com o binário: íntegro, adulterado (aponta a entrada), entrada apagada (elo e sequência), outra chave, uso errado. Rust: ok |
+| 14.1 | Trait de governança no agente | 🟡 | #64 | `crates/zylos-agente/src/governanca.rs`: `trait Governanca { antes, depois }`, `Veredito {Liberar, ExigirAprovacao, Bloquear}`, `SemGovernanca`; o laço chama `antes` antes de cada ferramenta e `depois` logo após o passo | laço: 4 testes de egress + 1 de evidência. `ExigirAprovacao` vale mesmo com `[aprovacao] nunca`; bloqueio vale mesmo depois de aprovar. Rust: ok |
+| 14.2 | Perfil da ferramenta diz o que sai | 🟡 | #64 | `Perfil.envia_para_fora` (padrão: todo efeito fora de Leitura/EscritaLocal) e `campos_sensiveis`; MCP e `mobile.*` marcados; `docs/ferramentas.md` mostra "sai (egress)" | `referencia_ferramentas::catalogo_de_envio_para_fora`: nenhuma ferramenta de efeito externo sem a marca (≥40 classificadas). Rust: ok |
+| 14.3 | Egress de verdade | 🟡 | #64 | `crates/zylos-egress/src/varredura.rs`: percorre o JSON e devolve o caminho de cada achado (nunca o texto); chaves de API (Anthropic, OpenAI, GitHub, AWS, Slack, Stripe, Google, chave privada), segredos do operador por hash (ambiente, `.env` do Hermes e cofre), CPF/CNPJ com dígito, cartão com Luhn, e-mail, telefone BR, IBAN. `[egress]` no `bot.toml` (`bloquear`, `aprovar`, `permitir_dominios`) | 9 testes do detector; caos no binário real: token do operador bloqueado e redigido no rastro; CPF pede aprovação e o motivo sobrevive a `kill -9`. Rust: ok |
+| 14.4 | Livro de evidências persistente | 🟡 | #64 | `apps/zylos-gateway/src/livro.rs`: `~/.zylos/evidencias.db` (ou `ZYLOS_EVIDENCIAS_DB`); chave Ed25519 no `zylos-vault` (`~/.zylos/cofre.db`), senha em `ZYLOS_COFRE_SENHA` ou `~/.zylos/cofre.senha` (0600); appends em série; rotação de chave assinada pela anterior | testes: reinício com a mesma chave, 20 appends concorrentes, rotação verificável, adulteração. Caos: kill -9 no meio, a chave volta do cofre. Rust: ok |
+| 14.5 | Uma entrada por chamada | 🟡 | #64 | `RegistroChamada`: execução, passo, ferramenta, `hash_argumentos`/`hash_resultado` (SHA-256 do JSON canônico), veredito, tipos achados, injeção, passo de aprovação e quem aprovou; sem texto puro | laço: nº de evidências = nº de passos de ferramenta; bloqueada não registra aprovador (bug achado pelo teste e corrigido). Caos: igualdade no binário real, sem o CPF no livro. E2E: as 11 jornadas conferem nº de passos de ferramenta = nº de evidências e a cadeia inteira (`auditar_livro`); 9 delas geram evidência. Rust: ok |
+| 14.6 | Rastro liga evidência | 🟡 | #64 | `rastro.rs`: `zylos.hash_evidencia`, `zylos.evidencia_id`, `zylos.egress.veredito`, `zylos.egress.achados`, `zylos.injecao.suspeita`/`pontos` | teste de span. Rust: ok |
+| 14.7 | Detector de injeção no resultado | 🟡 | #64 | `crates/zylos-egress/src/injecao.rs`: 6 sinais com pontos (ignorar instruções pt/en/es, papel embutido, pedido de segredo, URL de exfiltração, texto invisível, ordens ao agente), limiar 3. Suspeito vai em `<dados_nao_confiaveis origem=...>` com aviso; selo no passo | 5 testes do detector (ataques e textos comuns); laço: página com injeção chega embrulhada ao modelo falso, passo marcado, livro e rastro com a marca. Desvio: o plano dizia reaproveitar o `zylos-agent-shield`, que não tem detector de injeção e puxa sqlx; ficou no `zylos-egress`. Rust: ok |
+| 14.8 | API e cockpit do livro | 🟡 | #64 | API: `stats` (com chave), `entries?execucao=`, `entries/:id/prova`, `verificar`, `exportar`, `chave`; saiu o `unsafe impl Send/Sync`. Cockpit: painel com filtro por execução, "Verificar cadeia", exportar, selos; linha do tempo com selo de egress, injeção e hash da evidência | API: teste de rotas. A lista de entradas vinha vazia (offset e limit trocados no `list_entries`); corrigido. Cockpit: 3 testes puros e build WASM. Pendente: conferência visual no navegador (sem `trunk` no ambiente). Rust: ok |
+| 14.9 | CLI | 🟡 | #64 | `zylos-cli evidencias listar [--execucao]`, `verificar [--chave]` (confere a cadeia na própria máquina), `exportar --saida` | teste contra gateway falso; smoke com os binários reais (gateway, CLI, verificador). Rust: ok |
+| 14.10 | Verificador independente | 🟡 | #64 | binário `zylos-verificar` em `crates/zylos-independent-verifier`: JSONL + chave pública, sem gateway; saída 0/1/2 e `--json` | 5 testes com o binário: íntegro, adulterado (aponta a entrada), entrada apagada (elo e sequência), outra chave, uso errado. Rust: ok |
 
 **Aceite da fase F14** (auditoria com build, testes e execução real):
 
@@ -487,3 +487,14 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 ### 2026-11-29 — F17 (execução de código sem Docker)
 
 - Escada de executores (`docker`, `podman`, `wasm`; `wsl` como ferramenta com aprovação). Os mesmos 12 casos passaram no WASM, no Docker e no Podman reais; gateway real só com WASM respondeu "média = 18" a um bot. 17.6 (WSL) entregue, auditoria pendente num Windows com WSL. Decisão: WSL fora da escada padrão por ter isolamento fraco; vira `codigo.executar_wsl` (pede aprovação), ou entra na escada se o usuário puser `wsl` em `ZYLOS_CODIGO_EXECUTORES`. Rust: ok (Python e JS em WASM são código convidado). PR #60.
+
+### 2026-11-29 — PR #58 mergeado (run 251, f573deb)
+
+- 20 de 20 jobs verdes; merge em `1ac21d8`. 13.1 a 13.6, 13.8 e 13.9 viram ✅. O 13.7 fica 🟡 até o noturno rodar com os segredos (ou terminar com o aviso).
+- Antes do verde, o CI achou mais 4 problemas, corrigidos no PR: o Docker Hub anônimo respondia 429 aos 4 testes que puxavam `alpine:3.19` ao mesmo tempo (agora o job baixa antes, com espelho); dois cenários de caos em paralelo recebiam a mesma porta e um conversava com o gateway do outro (portas registradas e subida que confere o processo); o `docs/ferramentas.md` gerado no Windows tinha `codigo.executar_wsl` e o do Linux não (a referência documenta sempre); e o Chrome do runner Windows passou dos 20 s para abrir (limite de 60 s e erro imediato se o processo sair).
+- O merge do F17 (#60) no PR trocou o `sistema_dos_conteineres` pelo `os_type` do master e os testes Docker de `codigo.executar` pelos de WASM.
+
+### 2026-11-30 — F14 no PR #64
+
+- 14.1 a 14.10 rebaseados sobre o master `1ac21d8`; um PR só com commits separados por bloco (egress, depois livro). Auditoria local verde (ver linhas). Fora do escopo e anotado: o `zylos-desktop` tem um import não usado no Linux (fica fora do CI; vai com o F19).
+
