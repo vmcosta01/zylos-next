@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "examples",
     "crates/zylos-adapters",
     "crates/zylos-memory-sync",
     "crates/zylos-agent-shield",

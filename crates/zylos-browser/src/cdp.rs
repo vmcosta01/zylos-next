@@ -181,7 +181,13 @@ fn roda_como_root() -> bool {
     }
 }
 
-async fn ler_porta(perfil: &Path, limite: Duration) -> Resultado<String> {
+/// Espera o navegador publicar a porta. A primeira abertura numa máquina fria (Windows no
+/// CI, antivírus) pode passar de 20 s; se o processo sair antes, falha na hora.
+async fn ler_porta(
+    perfil: &Path,
+    limite: Duration,
+    processo: &mut tokio::process::Child,
+) -> Resultado<String> {
     let arq = perfil.join("DevToolsActivePort");
     let inicio = std::time::Instant::now();
     loop {
@@ -190,6 +196,11 @@ async fn ler_porta(perfil: &Path, limite: Duration) -> Resultado<String> {
             if let (Some(porta), Some(caminho)) = (l.next(), l.next()) {
                 return Ok(format!("ws://127.0.0.1:{}{}", porta.trim(), caminho.trim()));
             }
+        }
+        if let Ok(Some(st)) = processo.try_wait() {
+            return Err(ErroCdp::NaoAbriu(format!(
+                "o navegador saiu antes de publicar a porta de depuração ({st})"
+            )));
         }
         if inicio.elapsed() > limite {
             return Err(ErroCdp::NaoAbriu(
@@ -264,7 +275,10 @@ impl Navegador {
             processo: Some(processo),
             perfil_temporario: temporario,
         };
-        let ws = ler_porta(&perfil, Duration::from_secs(20)).await?;
+        let ws = match nav_parcial.processo.as_mut() {
+            Some(p) => ler_porta(&perfil, Duration::from_secs(60), p).await?,
+            None => unreachable!("o processo acabou de nascer"),
+        };
         nav_parcial.conexao = Self::ligar(&ws, op.tempo_limite).await?;
         Ok(nav_parcial)
     }

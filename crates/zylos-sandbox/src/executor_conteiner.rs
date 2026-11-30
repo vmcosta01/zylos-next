@@ -1,0 +1,388 @@
+//! Executores em contêiner: Docker (pela API, com `bollard`) e Podman (pela linha de comando,
+//! que funciona igual no Linux rootless e no `podman machine` do Windows e do macOS).
+//!
+//! Os dois: rede desligada, CPU, memória e processos limitados, `/work` montado e o resto
+//! do sistema fora do alcance, tempo-limite com `KILL` e contêiner destruído no fim, mesmo
+//! se a chamada for cancelada.
+
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
+
+use async_trait::async_trait;
+
+use crate::docker_sandbox::{DockerConfig, DockerSandbox, NetworkMode, VolumeMount};
+use crate::executor::{
+    achar_no_path, caminho_simples, cortar, gravar_codigo, id_curto, Capacidades, Disponibilidade,
+    ErroExecucao, Executor, Isolamento, Linguagem, PedidoExecucao, ResultadoExecucao,
+};
+
+#[derive(Debug, Clone)]
+pub struct Imagens {
+    pub python: String,
+    pub node: String,
+    pub bash: String,
+    pub cpus: f64,
+    pub max_processos: i64,
+}
+
+impl Default for Imagens {
+    fn default() -> Self {
+        Imagens {
+            python: "python:3.12-slim".into(),
+            node: "node:22-slim".into(),
+            bash: "python:3.12-slim".into(),
+            cpus: 1.0,
+            max_processos: 256,
+        }
+    }
+}
+
+impl Imagens {
+    fn para(&self, l: Linguagem) -> (&str, &'static str) {
+        match l {
+            Linguagem::Python => (&self.python, "python3"),
+            Linguagem::Javascript => (&self.node, "node"),
+            Linguagem::Bash => (&self.bash, "bash"),
+        }
+    }
+}
+
+fn capacidades_conteiner(observacao: &str) -> Capacidades {
+    Capacidades {
+        linguagens: vec![Linguagem::Python, Linguagem::Javascript, Linguagem::Bash],
+        pacotes_nativos: true,
+        rede_possivel: true,
+        isolamento: Isolamento::Forte,
+        observacao: observacao.into(),
+    }
+}
+
+#[cfg(unix)]
+fn usuario_do(p: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let md = std::fs::metadata(p).ok()?;
+    Some(format!("{}:{}", md.uid(), md.gid()))
+}
+
+#[cfg(not(unix))]
+fn usuario_do(_: &Path) -> Option<String> {
+    None
+}
+
+fn ler_e_apagar(p: &Path) -> String {
+    let b = std::fs::read(p).unwrap_or_default();
+    let _ = std::fs::remove_file(p);
+    cortar(&String::from_utf8_lossy(&b))
+}
+
+fn morte(codigo: i64, tempo: u64) -> (bool, Option<String>) {
+    if codigo == 137 {
+        (
+            true,
+            Some(format!("passou de {tempo} s ou do limite de memória")),
+        )
+    } else {
+        (false, None)
+    }
+}
+
+// ---------------------------------------------------------------- Docker
+
+#[derive(Debug, Clone, Default)]
+pub struct ExecutorDocker {
+    pub imagens: Imagens,
+}
+
+#[async_trait]
+impl Executor for ExecutorDocker {
+    fn nome(&self) -> &'static str {
+        "docker"
+    }
+
+    fn capacidades(&self) -> Capacidades {
+        capacidades_conteiner("Python, Node e Bash com pacotes nativos; contêiner sem rede")
+    }
+
+    async fn verificar(&self) -> Disponibilidade {
+        let s = match DockerSandbox::new(DockerConfig::default()) {
+            Ok(s) => s,
+            Err(e) => {
+                return Disponibilidade::nao(
+                    format!("cliente Docker não conecta: {e}"),
+                    "instale o Docker Desktop (Windows/macOS) ou o Docker Engine (Linux)",
+                )
+            }
+        };
+        match tokio::time::timeout(Duration::from_secs(5), s.ping()).await {
+            Ok(Ok(())) => match s.os_type().await {
+                Ok(Some(os)) if os != "linux" => Disponibilidade::nao(
+                    format!("o Docker está no modo de contêineres {os}"),
+                    "no Docker Desktop, escolha \"Switch to Linux containers\"",
+                ),
+                _ => Disponibilidade::sim("o daemon do Docker respondeu (contêineres Linux)"),
+            },
+            Ok(Err(e)) => Disponibilidade::nao(
+                format!("o daemon do Docker não respondeu ({e})"),
+                "abra o Docker Desktop ou rode `sudo systemctl start docker`",
+            ),
+            Err(_) => Disponibilidade::nao(
+                "o daemon do Docker não respondeu em 5 s",
+                "abra o Docker Desktop e espere ele terminar de iniciar",
+            ),
+        }
+    }
+
+    async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+        let (imagem, interpretador) = self.imagens.para(p.linguagem);
+        let tempo = p.tempo_limite.as_secs().max(1);
+        let id = id_curto();
+        let arquivo = gravar_codigo(p, &id)?;
+        let cfg = DockerConfig {
+            image: imagem.to_string(),
+            cpu_limit: self.imagens.cpus,
+            memory_limit: p.memoria_bytes,
+            network_mode: NetworkMode::None,
+            auto_remove: false,
+            volumes: vec![VolumeMount {
+                host: caminho_simples(&p.pasta_trabalho),
+                container: "/work".into(),
+                read_only: false,
+            }],
+            command: Some(vec!["sleep".into(), "infinity".into()]),
+            working_dir: Some("/work".into()),
+            user: usuario_do(&p.pasta_trabalho),
+            pids_limit: Some(self.imagens.max_processos),
+            env_vars: [("HOME".to_string(), "/tmp".to_string())].into(),
+            endurecido: true,
+            ..Default::default()
+        };
+        let sandbox = DockerSandbox::new(cfg).map_err(|e| ErroExecucao::Indisponivel {
+            executor: "docker".into(),
+            detalhe: e.to_string(),
+        })?;
+        let comando = format!(
+            "timeout -s KILL {tempo} {interpretador} /work/{arquivo} \
+             > /work/.zylos/out-{id} 2> /work/.zylos/err-{id}"
+        );
+        // Numa tarefa própria: se a chamada for cancelada, o contêiner é destruído mesmo assim.
+        let tarefa = tokio::spawn(async move {
+            let r = async {
+                sandbox.start().await?;
+                sandbox.exec(&["sh", "-c", &comando]).await
+            }
+            .await;
+            let _ = sandbox.destroy().await;
+            r
+        });
+        let r = tarefa
+            .await
+            .map_err(|e| ErroExecucao::Falha(e.to_string()))?
+            .map_err(|e| ErroExecucao::Falha(format!("falha no contêiner: {e}")))?;
+        let int = p.pasta_trabalho.join(".zylos");
+        let saida = ler_e_apagar(&int.join(format!("out-{id}")));
+        let erros = ler_e_apagar(&int.join(format!("err-{id}")));
+        let _ = std::fs::remove_file(p.pasta_trabalho.join(&arquivo));
+        let codigo = r.exit_code;
+        let (morto, motivo_morte) = morte(codigo, tempo);
+        Ok(ResultadoExecucao {
+            executor: "docker".into(),
+            codigo_saida: codigo,
+            saida,
+            erros,
+            morto,
+            motivo_morte,
+        })
+    }
+}
+
+// ---------------------------------------------------------------- Podman
+
+#[derive(Debug, Clone, Default)]
+pub struct ExecutorPodman {
+    pub imagens: Imagens,
+}
+
+/// Argumentos de `podman run` (separado para teste).
+pub fn argumentos_podman(
+    imagens: &Imagens,
+    p: &PedidoExecucao,
+    nome: &str,
+    arquivo: &str,
+) -> Vec<String> {
+    let (imagem, interpretador) = imagens.para(p.linguagem);
+    let tempo = p.tempo_limite.as_secs().max(1);
+    let mut a: Vec<String> = vec![
+        "run".into(),
+        "--rm".into(),
+        "--name".into(),
+        nome.into(),
+        "--network".into(),
+        "none".into(),
+        "--memory".into(),
+        format!("{}", p.memoria_bytes),
+        "--cpus".into(),
+        format!("{}", imagens.cpus),
+        "--pids-limit".into(),
+        format!("{}", imagens.max_processos),
+        "--security-opt".into(),
+        "no-new-privileges".into(),
+        "--cap-drop".into(),
+        "ALL".into(),
+        "--read-only".into(),
+        "--tmpfs".into(),
+        "/tmp:rw,nosuid,nodev,size=64m".into(),
+        "-e".into(),
+        "HOME=/tmp".into(),
+        "-v".into(),
+        format!("{}:/work:rw", caminho_simples(&p.pasta_trabalho)),
+        "-w".into(),
+        "/work".into(),
+    ];
+    // Rootless no Linux: o usuário do contêiner vira o dono da pasta (arquivos sem dono root).
+    if cfg!(target_os = "linux") {
+        a.push("--userns=keep-id".into());
+    }
+    a.extend([
+        imagem.to_string(),
+        "timeout".into(),
+        "-s".into(),
+        "KILL".into(),
+        tempo.to_string(),
+        interpretador.into(),
+        format!("/work/{arquivo}"),
+    ]);
+    a
+}
+
+async fn rodar(
+    prog: &Path,
+    args: &[&str],
+    limite: Duration,
+) -> Result<std::process::Output, String> {
+    // O conmon do Podman grava um arquivo `oom` na pasta atual quando o contêiner estoura a
+    // memória: roda numa pasta temporária para não sujar a pasta de quem chamou.
+    let pasta = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut c = tokio::process::Command::new(prog);
+    c.current_dir(pasta.path());
+    c.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    match tokio::time::timeout(limite, c.output()).await {
+        Ok(Ok(o)) => Ok(o),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err(format!("não respondeu em {} s", limite.as_secs())),
+    }
+}
+
+#[async_trait]
+impl Executor for ExecutorPodman {
+    fn nome(&self) -> &'static str {
+        "podman"
+    }
+
+    fn capacidades(&self) -> Capacidades {
+        capacidades_conteiner(
+            "Python, Node e Bash com pacotes nativos; contêiner sem rede (rootless quando possível)",
+        )
+    }
+
+    async fn verificar(&self) -> Disponibilidade {
+        let Some(podman) = achar_no_path("podman") else {
+            return Disponibilidade::nao(
+                "`podman` não está no PATH",
+                "instale o Podman (https://podman.io) ou o Podman Desktop",
+            );
+        };
+        match rodar(
+            &podman,
+            &["info", "--format", "{{.Host.Security.Rootless}}"],
+            Duration::from_secs(10),
+        )
+        .await
+        {
+            Ok(o) if o.status.success() => {
+                let rootless = String::from_utf8_lossy(&o.stdout).trim() == "true";
+                Disponibilidade::sim(if rootless {
+                    "podman respondeu (rootless)"
+                } else {
+                    "podman respondeu (rodando como root)"
+                })
+            }
+            Ok(o) => Disponibilidade::nao(
+                format!(
+                    "`podman info` falhou: {}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                ),
+                if cfg!(target_os = "linux") {
+                    "confira a instalação do Podman"
+                } else {
+                    "rode `podman machine init` e `podman machine start`"
+                },
+            ),
+            Err(e) => {
+                Disponibilidade::nao(format!("`podman info` {e}"), "rode `podman machine start`")
+            }
+        }
+    }
+
+    async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+        let podman = achar_no_path("podman").ok_or_else(|| ErroExecucao::Indisponivel {
+            executor: "podman".into(),
+            detalhe: "`podman` não está no PATH".into(),
+        })?;
+        let id = id_curto();
+        let arquivo = gravar_codigo(p, &id)?;
+        let nome = format!("zylos-run-{id}");
+        let args = argumentos_podman(&self.imagens, p, &nome, &arquivo);
+        let args_ref: Vec<&str> = args.iter().map(String::as_str).collect();
+        // Folga para baixar a imagem na primeira vez.
+        let limite = p.tempo_limite + Duration::from_secs(240);
+        let r = rodar(&podman, &args_ref, limite).await;
+        let _ = std::fs::remove_file(p.pasta_trabalho.join(&arquivo));
+        let o = match r {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = rodar(&podman, &["rm", "-f", &nome], Duration::from_secs(20)).await;
+                return Err(ErroExecucao::Falha(format!("podman {e}")));
+            }
+        };
+        let codigo = o.status.code().map(i64::from).unwrap_or(137);
+        let tempo = p.tempo_limite.as_secs().max(1);
+        let (morto, motivo_morte) = morte(codigo, tempo);
+        Ok(ResultadoExecucao {
+            executor: "podman".into(),
+            codigo_saida: codigo,
+            saida: cortar(&String::from_utf8_lossy(&o.stdout)),
+            erros: cortar(&String::from_utf8_lossy(&o.stderr)),
+            morto,
+            motivo_morte,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn podman_sem_rede_com_limites_e_so_work() {
+        let p = PedidoExecucao {
+            linguagem: Linguagem::Python,
+            codigo: "print(1)".into(),
+            pasta_trabalho: "/tmp/e".into(),
+            tempo_limite: Duration::from_secs(7),
+            memoria_bytes: 256 * 1024 * 1024,
+        };
+        let a = argumentos_podman(&Imagens::default(), &p, "zylos-run-x", ".zylos/run-x.py");
+        let s = a.join(" ");
+        assert!(s.contains("--network none"), "{s}");
+        assert!(s.contains("--memory 268435456"), "{s}");
+        assert!(s.contains("--cap-drop ALL"), "{s}");
+        assert!(s.contains("-v /tmp/e:/work:rw"), "{s}");
+        assert!(s.ends_with("python:3.12-slim timeout -s KILL 7 python3 /work/.zylos/run-x.py"));
+        assert_eq!(a.iter().filter(|x| *x == "-v").count(), 1);
+    }
+}

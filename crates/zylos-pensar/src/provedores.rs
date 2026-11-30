@@ -1,10 +1,19 @@
-//! Fichas de provedor: nome, língua, endereço, nome da chave e modelo padrão.
+//! Fichas de provedor: nome, língua, endereço, nome da chave (opcional), modelo padrão e
+//! capacidades do modelo.
 //!
 //! As línguas e os nomes seguem o Hermes (`hermes_cli/providers.py`): `openai_chat`
 //! é a língua da maioria; `anthropic_messages` é a do Claude. No Hermes, `openai`
 //! sozinho é apelido do OpenRouter — por isso a ficha da OpenAI chama `openai-api`.
+//!
+//! Provedores locais (Ollama, LM Studio, vLLM, llama.cpp, Jan, LocalAI) não pedem chave:
+//! a ficha fica sem `nome_chave` e o pedido vai sem `Authorization`. Um servidor em outro
+//! computador da rede de casa (`http://192.168.0.10:11434/v1`) só é aceito com
+//! `rede_interna = true` explícito, e o nome é conferido de novo na hora da conexão
+//! ([`cliente_para`]): um nome "interno" que resolve para fora é recusado.
 
-use serde::{Deserialize, Serialize};
+use std::net::{IpAddr, SocketAddr};
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A "língua" que o provedor fala.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -16,6 +25,47 @@ pub enum Lingua {
     AnthropicMessages,
 }
 
+/// Se o modelo entende chamada de ferramentas nativa (`tools` no pedido).
+///
+/// No TOML: `true`, `false` ou `"auto"`. Com `"auto"`, a primeira conversa com ferramentas
+/// faz uma sondagem barata (uma ferramenta de eco) e o resultado fica guardado por modelo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SuporteFerramentas {
+    Sim,
+    Nao,
+    #[default]
+    Auto,
+}
+
+impl Serialize for SuporteFerramentas {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            SuporteFerramentas::Sim => s.serialize_bool(true),
+            SuporteFerramentas::Nao => s.serialize_bool(false),
+            SuporteFerramentas::Auto => s.serialize_str("auto"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SuporteFerramentas {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Bruto {
+            B(bool),
+            S(String),
+        }
+        match Bruto::deserialize(d)? {
+            Bruto::B(true) => Ok(SuporteFerramentas::Sim),
+            Bruto::B(false) => Ok(SuporteFerramentas::Nao),
+            Bruto::S(s) if s == "auto" => Ok(SuporteFerramentas::Auto),
+            Bruto::S(s) => Err(serde::de::Error::custom(format!(
+                "suporta_ferramentas = \"{s}\": use true, false ou \"auto\""
+            ))),
+        }
+    }
+}
+
 /// Uma ficha de provedor. Guarda só o NOME da chave, nunca o valor.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -25,45 +75,172 @@ pub struct Provedor {
     /// Endereço base, já com `/v1` (sem barra no fim).
     pub endereco: String,
     /// Nome da variável no arquivo de chaves do Hermes (ex.: `NVIDIA_API_KEY`).
-    pub nome_chave: String,
+    /// `None` = provedor sem chave (servidor local): o pedido vai sem `Authorization`.
+    #[serde(default)]
+    pub nome_chave: Option<String>,
     /// Modelo usado quando o bot não diz qual. `None` = o bot precisa dizer.
     #[serde(default)]
     pub modelo_padrao: Option<String>,
+    /// Aceita `http://` para IP privado ou nome `.local`/`.lan` (outro computador da casa).
+    /// O tráfego vai sem criptografia na rede: só com este opt-in explícito.
+    #[serde(default)]
+    pub rede_interna: bool,
+    /// Chamada de ferramentas nativa: `true`, `false` ou `"auto"` (padrão: sondar).
+    #[serde(default)]
+    pub suporta_ferramentas: SuporteFerramentas,
+    /// Aceita imagens? `false` = as imagens viram a palavra `[imagem]`. `None` = não se sabe
+    /// (manda como está).
+    #[serde(default)]
+    pub suporta_visao: Option<bool>,
+    /// Aceita `stream: true`? Só informativo por enquanto (o laço não usa streaming).
+    #[serde(default)]
+    pub suporta_streaming: Option<bool>,
+    /// Tamanho da janela de contexto em tokens. Quando dito, o laço compacta antes de passar
+    /// dele (em vez do padrão de 100 mil).
+    #[serde(default)]
+    pub janela_contexto: Option<u32>,
 }
 
-/// As três fichas de fábrica. Sem modelo padrão: nomes de modelo mudam com o
-/// tempo e não vamos inventar um; cada bot diz o seu.
+impl Provedor {
+    /// Ficha mínima (para as de fábrica e os testes): sem chave, sem modelo padrão,
+    /// capacidades a sondar.
+    pub fn novo(nome: &str, lingua: Lingua, endereco: &str, nome_chave: Option<&str>) -> Self {
+        Provedor {
+            nome: nome.into(),
+            lingua,
+            endereco: endereco.into(),
+            nome_chave: nome_chave.map(str::to_string),
+            modelo_padrao: None,
+            rede_interna: false,
+            suporta_ferramentas: SuporteFerramentas::Auto,
+            suporta_visao: None,
+            suporta_streaming: None,
+            janela_contexto: None,
+        }
+    }
+
+    fn nativo(mut self) -> Self {
+        self.suporta_ferramentas = SuporteFerramentas::Sim;
+        self
+    }
+
+    /// O endereço é `http://` fora desta máquina (tráfego sem criptografia na rede).
+    pub fn sem_criptografia_na_rede(&self) -> bool {
+        self.endereco.starts_with("http://") && !host_desta_maquina(&self.endereco)
+    }
+
+    /// Aviso para mostrar na tela e no CLI, quando há.
+    pub fn aviso(&self) -> Option<String> {
+        self.sem_criptografia_na_rede().then(|| {
+            "tráfego sem criptografia na sua rede: quem estiver nela pode ler as conversas com este provedor".to_string()
+        })
+    }
+}
+
+/// As fichas de fábrica. Sem modelo padrão: nomes de modelo mudam com o tempo e não vamos
+/// inventar um; cada bot diz o seu.
+///
+/// As nuvens com endpoint compatível com OpenAI (conferido em 2026-11 na documentação de cada
+/// uma) e os servidores locais nas portas padrão. Os locais vêm sem chave; para um servidor
+/// local com chave (`vllm serve --api-key`, LocalAI com `API_KEY`), crie uma ficha com o
+/// mesmo nome no `provedores.toml`, que substitui a de fábrica.
 pub fn de_fabrica() -> Vec<Provedor> {
+    use Lingua::{AnthropicMessages as Anthropic, OpenaiChat as Openai};
     vec![
-        Provedor {
-            nome: "openai-api".into(),
-            lingua: Lingua::OpenaiChat,
-            endereco: "https://api.openai.com/v1".into(),
-            nome_chave: "OPENAI_API_KEY".into(),
-            modelo_padrao: None,
-        },
-        Provedor {
-            nome: "nvidia".into(),
-            lingua: Lingua::OpenaiChat,
-            endereco: "https://integrate.api.nvidia.com/v1".into(),
-            nome_chave: "NVIDIA_API_KEY".into(),
-            modelo_padrao: None,
-        },
-        Provedor {
-            nome: "anthropic".into(),
-            lingua: Lingua::AnthropicMessages,
-            endereco: "https://api.anthropic.com/v1".into(),
-            nome_chave: "ANTHROPIC_API_KEY".into(),
-            modelo_padrao: None,
-        },
+        Provedor::novo(
+            "openai-api",
+            Openai,
+            "https://api.openai.com/v1",
+            Some("OPENAI_API_KEY"),
+        )
+        .nativo(),
+        Provedor::novo(
+            "nvidia",
+            Openai,
+            "https://integrate.api.nvidia.com/v1",
+            Some("NVIDIA_API_KEY"),
+        ),
+        Provedor::novo(
+            "anthropic",
+            Anthropic,
+            "https://api.anthropic.com/v1",
+            Some("ANTHROPIC_API_KEY"),
+        )
+        .nativo(),
+        // Servidores locais, sem chave.
+        Provedor::novo("ollama", Openai, "http://localhost:11434/v1", None),
+        Provedor::novo("lmstudio", Openai, "http://localhost:1234/v1", None),
+        Provedor::novo("vllm", Openai, "http://localhost:8000/v1", None),
+        Provedor::novo("llamacpp", Openai, "http://localhost:8080/v1", None),
+        Provedor::novo("jan", Openai, "http://localhost:1337/v1", None),
+        Provedor::novo("localai", Openai, "http://localhost:8080/v1", None),
+        // Nuvens com endpoint compatível com OpenAI.
+        Provedor::novo(
+            "groq",
+            Openai,
+            "https://api.groq.com/openai/v1",
+            Some("GROQ_API_KEY"),
+        ),
+        Provedor::novo(
+            "together",
+            Openai,
+            "https://api.together.xyz/v1",
+            Some("TOGETHER_API_KEY"),
+        ),
+        Provedor::novo(
+            "mistral",
+            Openai,
+            "https://api.mistral.ai/v1",
+            Some("MISTRAL_API_KEY"),
+        ),
+        Provedor::novo(
+            "gemini",
+            Openai,
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            Some("GEMINI_API_KEY"),
+        ),
+        Provedor::novo(
+            "openrouter",
+            Openai,
+            "https://openrouter.ai/api/v1",
+            Some("OPENROUTER_API_KEY"),
+        ),
     ]
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ArquivoExtra {
     #[serde(default)]
     provedor: Vec<Provedor>,
+}
+
+/// `extra_toml` com mais uma ficha no fim, validado como um todo. Recusa se o arquivo já tem
+/// uma ficha com o mesmo nome (para trocar, edite o arquivo). Devolve o texto novo.
+pub fn com_ficha_nova(extra_toml: Option<&str>, ficha: &Provedor) -> Result<String, String> {
+    let atual = extra_toml.unwrap_or("");
+    let existentes: ArquivoExtra =
+        toml::from_str(atual).map_err(|e| format!("provedores.toml inválido: {}", e.message()))?;
+    if existentes.provedor.iter().any(|p| p.nome == ficha.nome) {
+        return Err(format!(
+            "o provedores.toml já tem a ficha \"{}\"; edite o arquivo para trocá-la",
+            ficha.nome
+        ));
+    }
+    let bloco = toml::to_string(&ArquivoExtra {
+        provedor: vec![ficha.clone()],
+    })
+    .map_err(|e| format!("ficha não vira TOML: {e}"))?;
+    let mut novo = atual.trim_end().to_string();
+    if !novo.is_empty() {
+        novo.push_str("\n\n");
+    }
+    if ficha.sem_criptografia_na_rede() {
+        novo.push_str("# tráfego sem criptografia na sua rede (rede_interna = true)\n");
+    }
+    novo.push_str(&bloco);
+    Catalogo::carregar(Some(&novo))?;
+    Ok(novo)
 }
 
 /// O conjunto de fichas: as de fábrica + as do `provedores.toml` opcional.
@@ -72,7 +249,7 @@ pub struct Catalogo {
     provedores: Vec<Provedor>,
 }
 
-fn nome_simples(s: &str) -> bool {
+pub fn nome_simples(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
         && !s.starts_with('-')
@@ -86,27 +263,103 @@ fn nome_de_chave(s: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }
 
-/// Só `https://`, ou `http://` para esta máquina (proxy local, testes).
-fn endereco_aceito(s: &str) -> bool {
+/// IP da rede interna: privado (10/8, 172.16/12, 192.168/16), CGNAT/Tailscale (100.64/10),
+/// IPv6 local (`fe80::/10`, `fc00::/7`) ou esta máquina. Fica DE FORA o link-local IPv4
+/// 169.254/16, onde moram os metadados das nuvens.
+pub fn ip_interno(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            v.is_loopback() || v.is_private() || (o[0] == 100 && (64..128).contains(&o[1]))
+        }
+        IpAddr::V6(v) => {
+            if let Some(v4) = v.to_ipv4_mapped() {
+                return ip_interno(IpAddr::V4(v4));
+            }
+            let s = v.segments()[0];
+            v.is_loopback() || (s & 0xffc0) == 0xfe80 || (s & 0xfe00) == 0xfc00
+        }
+    }
+}
+
+/// Nome que só faz sentido dentro de casa: `.local` (mDNS), `.lan`, `.home.arpa`,
+/// `.internal` ou um nome sem ponto (`desktop-sala`).
+fn nome_interno(host: &str) -> bool {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    !h.is_empty()
+        && (!h.contains('.')
+            || [".local", ".lan", ".home.arpa", ".internal"]
+                .iter()
+                .any(|s| h.ends_with(s)))
+}
+
+fn host_desta_maquina(endereco: &str) -> bool {
+    reqwest::Url::parse(endereco)
+        .ok()
+        .and_then(|u| {
+            u.host().map(|h| match h {
+                url::Host::Domain(d) => d.eq_ignore_ascii_case("localhost"),
+                url::Host::Ipv4(v) => v.is_loopback(),
+                url::Host::Ipv6(v) => v.is_loopback(),
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// Só `https://`; `http://` para esta máquina; e `http://` para a rede interna (IP privado ou
+/// nome interno) quando a ficha diz `rede_interna = true`.
+fn conferir_endereco(s: &str, rede_interna: bool) -> Result<(), String> {
     if let Some(resto) = s.strip_prefix("https://") {
-        return !resto.is_empty();
+        return if resto.is_empty() {
+            Err("endereço https:// sem host".into())
+        } else {
+            Ok(())
+        };
     }
-    if let Some(resto) = s.strip_prefix("http://") {
-        let host = resto.split(['/', ':']).next().unwrap_or("");
-        return host == "127.0.0.1" || host == "localhost" || resto.starts_with("[::1]");
+    if !s.starts_with("http://") {
+        return Err("endereço precisa começar com https:// (ou http:// para esta máquina ou para a rede interna)".into());
     }
-    false
+    let url = reqwest::Url::parse(s).map_err(|e| format!("endereço inválido: {e}"))?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("o endereço não pode levar usuário ou senha; use nome_chave".into());
+    }
+    let interno = match url.host() {
+        None => return Err("endereço sem host".into()),
+        Some(url::Host::Domain(d)) if d.eq_ignore_ascii_case("localhost") => return Ok(()),
+        Some(url::Host::Ipv4(v)) if v.is_loopback() => return Ok(()),
+        Some(url::Host::Ipv6(v)) if v.is_loopback() => return Ok(()),
+        Some(url::Host::Ipv4(v)) => ip_interno(IpAddr::V4(v)),
+        Some(url::Host::Ipv6(v)) => ip_interno(IpAddr::V6(v)),
+        Some(url::Host::Domain(d)) => nome_interno(d),
+    };
+    match (interno, rede_interna) {
+        (true, true) => Ok(()),
+        (true, false) => Err("http:// para outro computador da rede só com rede_interna = true na ficha (o tráfego vai sem criptografia)".into()),
+        (false, _) => Err("http:// só vale para esta máquina ou para a rede interna (IP privado, 100.64/10 do Tailscale, nome .local/.lan); fora dela use https://".into()),
+    }
 }
 
 impl Catalogo {
-    /// Fichas de fábrica + `extra_toml` (conteúdo de um `provedores.toml`, com
-    /// tabelas `[[provedor]]`). Nome repetido, nome/endereço/chave inválidos → erro.
+    /// Fichas de fábrica + `extra_toml` (conteúdo de um `provedores.toml`, com tabelas
+    /// `[[provedor]]`). Uma ficha do arquivo com o nome de uma de fábrica SUBSTITUI a de
+    /// fábrica (ex.: um `ollama` em outro computador). Nome repetido dentro do arquivo,
+    /// nome/endereço/chave inválidos → erro.
     pub fn carregar(extra_toml: Option<&str>) -> Result<Self, String> {
         let mut provedores = de_fabrica();
         if let Some(txt) = extra_toml {
             let extra: ArquivoExtra = toml::from_str(txt)
                 .map_err(|e| format!("provedores.toml inválido: {}", e.message()))?;
-            provedores.extend(extra.provedor);
+            for (i, p) in extra.provedor.iter().enumerate() {
+                if extra.provedor[..i].iter().any(|q| q.nome == p.nome) {
+                    return Err(format!("ficha \"{}\" aparece mais de uma vez", p.nome));
+                }
+            }
+            for p in extra.provedor {
+                match provedores.iter_mut().find(|q| q.nome == p.nome) {
+                    Some(q) => *q = p,
+                    None => provedores.push(p),
+                }
+            }
         }
         for (i, p) in provedores.iter_mut().enumerate() {
             if !nome_simples(&p.nome) {
@@ -116,22 +369,24 @@ impl Catalogo {
                     p.nome
                 ));
             }
-            if !nome_de_chave(&p.nome_chave) {
+            if let Some(c) = &p.nome_chave {
+                if !nome_de_chave(c) {
+                    return Err(format!(
+                        "ficha \"{}\": nome_chave \"{}\" inválido (use A-Z, 0-9 e _)",
+                        p.nome, c
+                    ));
+                }
+            }
+            if p.janela_contexto == Some(0) {
                 return Err(format!(
-                    "ficha \"{}\": nome_chave \"{}\" inválido (use A-Z, 0-9 e _)",
-                    p.nome, p.nome_chave
+                    "ficha \"{}\": janela_contexto precisa ser maior que zero",
+                    p.nome
                 ));
             }
             let end = p.endereco.trim_end_matches('/').to_string();
-            if !endereco_aceito(&end) {
-                return Err(format!("ficha \"{}\": endereço precisa começar com https:// (ou http:// só para esta máquina)", p.nome));
-            }
+            conferir_endereco(&end, p.rede_interna)
+                .map_err(|m| format!("ficha \"{}\": {m}", p.nome))?;
             p.endereco = end;
-        }
-        for (i, p) in provedores.iter().enumerate() {
-            if provedores[..i].iter().any(|q| q.nome == p.nome) {
-                return Err(format!("ficha \"{}\" aparece mais de uma vez", p.nome));
-            }
         }
         Ok(Self { provedores })
     }
@@ -145,14 +400,59 @@ impl Catalogo {
     }
 }
 
+/// O cliente HTTP para falar com `p`.
+///
+/// Para uma ficha `rede_interna` com `http://` e NOME (não IP), resolve o nome agora, confere
+/// que TODOS os IPs são da rede interna e prende a conexão nesses IPs (evita o nome que
+/// resolve para fora e a troca de DNS entre a conferência e a conexão). Para a rede interna o
+/// cliente vai sem proxy: um proxy corporativo não alcança a casa e veria a conversa.
+/// Nos outros casos devolve o próprio `base` (barato: o `Client` é um `Arc`).
+pub async fn cliente_para(base: &reqwest::Client, p: &Provedor) -> Result<reqwest::Client, String> {
+    if !p.rede_interna || !p.endereco.starts_with("http://") || host_desta_maquina(&p.endereco) {
+        return Ok(base.clone());
+    }
+    let url = reqwest::Url::parse(&p.endereco).map_err(|e| format!("endereço inválido: {e}"))?;
+    let porta = url.port_or_known_default().unwrap_or(80);
+    let construtor = reqwest::Client::builder().no_proxy();
+    match url.host() {
+        Some(url::Host::Domain(nome)) => {
+            let enderecos: Vec<SocketAddr> = tokio::net::lookup_host((nome, porta))
+                .await
+                .map_err(|e| format!("o nome {nome} não resolveu: {e}"))?
+                .collect();
+            if enderecos.is_empty() {
+                return Err(format!("o nome {nome} não resolveu para nenhum IP"));
+            }
+            if let Some(fora) = enderecos.iter().find(|a| !ip_interno(a.ip())) {
+                return Err(format!(
+                    "o nome {nome} resolveu para {}, que não é da rede interna; recusado",
+                    fora.ip()
+                ));
+            }
+            construtor
+                .resolve_to_addrs(nome, &enderecos)
+                .build()
+                .map_err(|e| format!("cliente HTTP: {e}"))
+        }
+        _ => construtor.build().map_err(|e| format!("cliente HTTP: {e}")),
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
 
+    fn ficha(endereco: &str, extra: &str) -> String {
+        format!("[[provedor]]\nnome = \"x\"\nlingua = \"openai_chat\"\nendereco = \"{endereco}\"\n{extra}")
+    }
+
     #[test]
-    fn tres_de_fabrica_com_enderecos_completos() {
+    fn de_fabrica_com_enderecos_completos() {
         let c = Catalogo::carregar(None).unwrap();
-        assert_eq!(c.nomes(), vec!["openai-api", "nvidia", "anthropic"]);
+        assert_eq!(
+            &c.nomes()[..5],
+            &["openai-api", "nvidia", "anthropic", "ollama", "lmstudio"]
+        );
         assert_eq!(
             c.achar("openai-api").unwrap().endereco,
             "https://api.openai.com/v1"
@@ -169,42 +469,214 @@ mod testes {
             c.achar("anthropic").unwrap().lingua,
             Lingua::AnthropicMessages
         );
-        assert_eq!(c.achar("nvidia").unwrap().nome_chave, "NVIDIA_API_KEY");
+        assert_eq!(
+            c.achar("nvidia").unwrap().nome_chave.as_deref(),
+            Some("NVIDIA_API_KEY")
+        );
         assert!(
             c.achar("openai").is_none(),
             "openai sozinho é o OpenRouter no Hermes"
         );
+        for local in ["ollama", "lmstudio", "vllm", "llamacpp", "jan", "localai"] {
+            let p = c.achar(local).unwrap();
+            assert!(p.nome_chave.is_none(), "{local} vem sem chave");
+            assert!(p.endereco.starts_with("http://localhost:"), "{local}");
+            assert!(p.aviso().is_none(), "localhost não tem aviso");
+        }
+        assert_eq!(
+            c.achar("ollama").unwrap().endereco,
+            "http://localhost:11434/v1"
+        );
+        assert_eq!(
+            c.achar("lmstudio").unwrap().endereco,
+            "http://localhost:1234/v1"
+        );
+        for nuvem in ["groq", "together", "mistral", "gemini", "openrouter"] {
+            let p = c.achar(nuvem).unwrap();
+            assert!(p.endereco.starts_with("https://"), "{nuvem}");
+            assert!(p.nome_chave.is_some(), "{nuvem} pede chave");
+        }
     }
 
     #[test]
     fn extra_carrega_e_tira_barra_final() {
         let c = Catalogo::carregar(Some(
-            "[[provedor]]\nnome = \"openrouter\"\nlingua = \"openai_chat\"\nendereco = \"https://openrouter.ai/api/v1/\"\nnome_chave = \"OPENROUTER_API_KEY\"\nmodelo_padrao = \"x/y\"\n",
+            "[[provedor]]\nnome = \"meu-router\"\nlingua = \"openai_chat\"\nendereco = \"https://openrouter.ai/api/v1/\"\nnome_chave = \"OPENROUTER_API_KEY\"\nmodelo_padrao = \"x/y\"\n",
         ))
         .unwrap();
-        let p = c.achar("openrouter").unwrap();
+        let p = c.achar("meu-router").unwrap();
         assert_eq!(p.endereco, "https://openrouter.ai/api/v1");
         assert_eq!(p.modelo_padrao.as_deref(), Some("x/y"));
     }
 
     #[test]
+    fn extra_substitui_a_de_fabrica() {
+        let c = Catalogo::carregar(Some(&format!(
+            "{}\nnome = \"ollama\"\nlingua = \"openai_chat\"\nendereco = \"http://192.168.0.10:11434/v1\"\nrede_interna = true\n",
+            "[[provedor]]"
+        )))
+        .unwrap();
+        assert_eq!(c.nomes().iter().filter(|n| **n == "ollama").count(), 1);
+        let p = c.achar("ollama").unwrap();
+        assert_eq!(p.endereco, "http://192.168.0.10:11434/v1");
+        assert!(p.aviso().unwrap().contains("sem criptografia"));
+    }
+
+    #[test]
     fn recusa_repetido_lingua_ruim_e_endereco_ruim() {
-        let rep = "[[provedor]]\nnome = \"nvidia\"\nlingua = \"openai_chat\"\nendereco = \"https://a\"\nnome_chave = \"A\"\n";
+        let rep = "[[provedor]]\nnome = \"a\"\nlingua = \"openai_chat\"\nendereco = \"https://a\"\n[[provedor]]\nnome = \"a\"\nlingua = \"openai_chat\"\nendereco = \"https://b\"\n";
         assert!(Catalogo::carregar(Some(rep))
             .unwrap_err()
             .contains("mais de uma vez"));
         let lingua = "[[provedor]]\nnome = \"x\"\nlingua = \"klingon\"\nendereco = \"https://a\"\nnome_chave = \"A\"\n";
         assert!(Catalogo::carregar(Some(lingua)).is_err());
-        let http = "[[provedor]]\nnome = \"x\"\nlingua = \"openai_chat\"\nendereco = \"http://exemplo.com/v1\"\nnome_chave = \"A\"\n";
-        assert!(Catalogo::carregar(Some(http))
+        let http = ficha("http://exemplo.com/v1", "nome_chave = \"A\"\n");
+        assert!(Catalogo::carregar(Some(&http))
             .unwrap_err()
             .contains("https://"));
-        let local = "[[provedor]]\nnome = \"x\"\nlingua = \"openai_chat\"\nendereco = \"http://127.0.0.1:9/v1\"\nnome_chave = \"A\"\n";
-        assert!(Catalogo::carregar(Some(local)).is_ok());
-        let campo = "[[provedor]]\nnome = \"x\"\nlingua = \"openai_chat\"\nendereco = \"https://a\"\nnome_chave = \"A\"\nchave = \"sk-123\"\n";
+        let local = ficha("http://127.0.0.1:9/v1", "nome_chave = \"A\"\n");
+        assert!(Catalogo::carregar(Some(&local)).is_ok());
+        let campo = ficha("https://a", "nome_chave = \"A\"\nchave = \"sk-123\"\n");
         assert!(
-            Catalogo::carregar(Some(campo)).is_err(),
+            Catalogo::carregar(Some(&campo)).is_err(),
             "campo desconhecido (ex.: a chave em si) é recusado"
         );
+        let senha = ficha("http://u:p@192.168.0.2/v1", "rede_interna = true\n");
+        assert!(Catalogo::carregar(Some(&senha))
+            .unwrap_err()
+            .contains("usuário ou senha"));
+    }
+
+    #[test]
+    fn chave_opcional() {
+        let c = Catalogo::carregar(Some(&ficha("http://127.0.0.1:9/v1", ""))).unwrap();
+        assert!(c.achar("x").unwrap().nome_chave.is_none());
+        let ruim = ficha("https://a", "nome_chave = \"minuscula\"\n");
+        assert!(Catalogo::carregar(Some(&ruim)).is_err());
+    }
+
+    #[test]
+    fn rede_interna_so_com_opt_in() {
+        for end in [
+            "http://192.168.0.10:11434/v1",
+            "http://10.0.0.5/v1",
+            "http://172.20.1.1:8000/v1",
+            "http://100.101.102.103:11434/v1",
+            "http://[fe80::1]:11434/v1",
+            "http://[fd12:3456::1]:11434/v1",
+            "http://pc-da-sala.local:11434/v1",
+            "http://servidor.lan/v1",
+            "http://desktop:11434/v1",
+        ] {
+            let sem = ficha(end, "");
+            let e = Catalogo::carregar(Some(&sem)).unwrap_err();
+            assert!(e.contains("rede_interna = true"), "{end}: {e}");
+            let com = ficha(end, "rede_interna = true\n");
+            assert!(Catalogo::carregar(Some(&com)).is_ok(), "{end}");
+        }
+        for fora in [
+            "http://8.8.8.8/v1",
+            "http://169.254.169.254/v1",
+            "http://exemplo.com/v1",
+            "http://100.128.0.1/v1",
+            "http://[2001:db8::1]/v1",
+        ] {
+            let com = ficha(fora, "rede_interna = true\n");
+            assert!(
+                Catalogo::carregar(Some(&com)).is_err(),
+                "{fora} não é rede interna"
+            );
+        }
+        // https para a rede interna dispensa o opt-in (já vai criptografado).
+        assert!(Catalogo::carregar(Some(&ficha("https://192.168.0.10/v1", ""))).is_ok());
+    }
+
+    #[test]
+    fn capacidades_no_toml() {
+        let c = Catalogo::carregar(Some(&ficha(
+            "http://127.0.0.1:9/v1",
+            "suporta_ferramentas = false\nsuporta_visao = true\njanela_contexto = 8192\n",
+        )))
+        .unwrap();
+        let p = c.achar("x").unwrap();
+        assert_eq!(p.suporta_ferramentas, SuporteFerramentas::Nao);
+        assert_eq!(p.suporta_visao, Some(true));
+        assert_eq!(p.janela_contexto, Some(8192));
+        let auto = Catalogo::carregar(Some(&ficha(
+            "http://127.0.0.1:9/v1",
+            "suporta_ferramentas = \"auto\"\n",
+        )))
+        .unwrap();
+        assert_eq!(
+            auto.achar("x").unwrap().suporta_ferramentas,
+            SuporteFerramentas::Auto
+        );
+        let ruim = ficha(
+            "http://127.0.0.1:9/v1",
+            "suporta_ferramentas = \"talvez\"\n",
+        );
+        assert!(Catalogo::carregar(Some(&ruim)).is_err());
+        let zero = ficha("http://127.0.0.1:9/v1", "janela_contexto = 0\n");
+        assert!(Catalogo::carregar(Some(&zero)).is_err());
+        assert_eq!(
+            serde_json::to_value(SuporteFerramentas::Auto).unwrap(),
+            serde_json::json!("auto")
+        );
+        assert_eq!(
+            serde_json::to_value(SuporteFerramentas::Nao).unwrap(),
+            serde_json::json!(false)
+        );
+    }
+
+    #[test]
+    fn ips_internos() {
+        let i = |s: &str| ip_interno(s.parse().unwrap());
+        assert!(i("192.168.1.1") && i("10.1.2.3") && i("172.31.0.1") && i("100.64.0.1"));
+        assert!(i("127.0.0.1") && i("::1") && i("fe80::1") && i("fc00::1") && i("fdff::1"));
+        assert!(i("::ffff:192.168.0.1"));
+        assert!(!i("169.254.169.254"), "metadados de nuvem ficam fora");
+        assert!(!i("8.8.8.8") && !i("172.32.0.1") && !i("100.128.0.1") && !i("2001:db8::1"));
+    }
+
+    #[test]
+    fn ficha_nova_vai_para_o_arquivo() {
+        let mut f = Provedor::novo(
+            "ollama-sala",
+            Lingua::OpenaiChat,
+            "http://192.168.0.10:11434/v1",
+            None,
+        );
+        f.rede_interna = true;
+        f.modelo_padrao = Some("llama3.2".into());
+        let txt = com_ficha_nova(None, &f).unwrap();
+        assert!(txt.contains("sem criptografia"), "{txt}");
+        let c = Catalogo::carregar(Some(&txt)).unwrap();
+        assert_eq!(c.achar("ollama-sala").unwrap(), &f);
+        assert!(com_ficha_nova(Some(&txt), &f)
+            .unwrap_err()
+            .contains("já tem"));
+        let mut ruim = f.clone();
+        ruim.nome = "outra".into();
+        ruim.rede_interna = false;
+        assert!(com_ficha_nova(Some(&txt), &ruim)
+            .unwrap_err()
+            .contains("rede_interna"));
+    }
+
+    #[tokio::test]
+    async fn nome_interno_que_resolve_para_fora_e_recusado() {
+        // `localhost` sem ponto é desta máquina; usamos um nome de domínio que resolve para fora
+        // se houver rede, ou falha ao resolver se não houver: nos dois casos, recusa.
+        let mut p = Provedor::novo("x", Lingua::OpenaiChat, "http://dns.google:80/v1", None);
+        p.rede_interna = true;
+        let e = cliente_para(&reqwest::Client::new(), &p).await.unwrap_err();
+        assert!(
+            e.contains("não é da rede interna") || e.contains("não resolveu"),
+            "{e}"
+        );
+        // IP literal interno: cliente sem proxy, sem resolver nada.
+        let mut q = Provedor::novo("y", Lingua::OpenaiChat, "http://192.168.0.10:1/v1", None);
+        q.rede_interna = true;
+        assert!(cliente_para(&reqwest::Client::new(), &q).await.is_ok());
     }
 }

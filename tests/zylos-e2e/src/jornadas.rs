@@ -186,8 +186,8 @@ impl Gateway {
         std::fs::write(
             p.join("provedores.toml"),
             format!(
-                "[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{prov}/v1\"\nnome_chave = \"FALSA_KEY\"\n\n\
-                 [[provedor]]\nnome = \"fora\"\nlingua = \"openai_chat\"\nendereco = \"{prov}/fora\"\nnome_chave = \"FALSA_KEY\"\n"
+                "[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{prov}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
+                 [[provedor]]\nnome = \"fora\"\nlingua = \"openai_chat\"\nendereco = \"{prov}/fora\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"
             ),
         )
         .unwrap();

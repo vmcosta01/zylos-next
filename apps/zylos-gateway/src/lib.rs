@@ -112,6 +112,22 @@ where
     panic!("failed to open {what}: {last}");
 }
 
+/// Cria a pasta de um banco SQLite dado como URL (`sqlite:data/x.db`, `sqlite://data/x.db`)
+/// ou caminho. Sem isto, a primeira subida numa pasta vazia caía com "unable to open
+/// database file" (o `parent()` da URL crua era `sqlite:data`).
+fn criar_pasta_do_banco(url: &str) {
+    let caminho = url
+        .strip_prefix("sqlite://")
+        .or_else(|| url.strip_prefix("sqlite:"))
+        .unwrap_or(url);
+    let caminho = caminho.split('?').next().unwrap_or(caminho);
+    if let Some(pasta) = std::path::Path::new(caminho).parent() {
+        if !pasta.as_os_str().is_empty() {
+            let _ = std::fs::create_dir_all(pasta);
+        }
+    }
+}
+
 /// Span de cada requisição HTTP para o log: método e CAMINHO, nunca a query string. Nos WebSockets o
 /// navegador manda o JWT em `?access_token=`, e o span padrão do `tower-http` gravaria a URL inteira.
 pub fn span_sem_query<B>(req: &axum::http::Request<B>) -> tracing::Span {
@@ -140,12 +156,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         tokio::runtime::Handle::current().block_on(async {
             let path = std::env::var("ZYLOS_APPROVALS_DB")
                 .unwrap_or_else(|_| "sqlite:data/approvals.db".to_string());
-            // Ensure parent directory exists
-            if let Some(parent) = std::path::Path::new(&path).parent() {
-                if !parent.as_os_str().is_empty() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-            }
+            criar_pasta_do_banco(&path);
             // Vários gateways/testes abrindo o mesmo arquivo juntos disputam o lock da troca para
             // WAL e da migração ("database is locked"): tenta de novo antes de desistir.
             retry_locked("approvals store", || async {
@@ -265,18 +276,10 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         Some(b) => estado_execucoes.com_banco(b),
         None => estado_execucoes,
     };
-    if estado_execucoes.banco.is_some() {
-        if let Ok(h) = tokio::runtime::Handle::try_current() {
-            let e = estado_execucoes.clone();
-            h.spawn(async move {
-                let n = execucoes_api::restaurar(&e).await;
-                if n > 0 {
-                    tracing::info!(execucoes = n, "execuções restauradas do banco");
-                }
-            });
-        }
-    }
-    // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano.
+    // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano. As execuções
+    // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
+    // enxergava as ferramentas dele e respondia "ferramenta desconhecida" (achado pelos
+    // testes de caos, F13.8).
     if let Ok(h) = tokio::runtime::Handle::try_current() {
         let e = estado_execucoes.clone();
         h.spawn(async move {
@@ -284,6 +287,12 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 Ok(s) if !s.is_empty() => tracing::info!(servidores = s.len(), "MCP conectado"),
                 Ok(_) => {}
                 Err(err) => tracing::warn!(erro = %err, "mcp.toml com problema"),
+            }
+            if e.banco.is_some() {
+                let n = execucoes_api::restaurar(&e).await;
+                if n > 0 {
+                    tracing::info!(execucoes = n, "execuções restauradas do banco");
+                }
             }
         });
     }
@@ -396,6 +405,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         tokio::runtime::Handle::current().block_on(async {
             let path = std::env::var("ZYLOS_CHANNELS_DB")
                 .unwrap_or_else(|_| "sqlite://data/channels.db".to_string());
+            criar_pasta_do_banco(&path);
             // Testes em paralelo abrem o mesmo arquivo: `database is locked` é passageiro.
             // Migração e semente são idempotentes, então a sequência inteira pode repetir.
             retry_locked("channels store", || async {

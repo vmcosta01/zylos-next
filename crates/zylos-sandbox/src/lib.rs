@@ -4,13 +4,20 @@
 //! - **WASM Sandbox**: Memory-isolated execution via wasmtime with snapshot/resume
 //! - **Docker Isolation**: Per-agent container lifecycle management (Phase 4.2)
 //! - **Browser Anti-Detect**: Fingerprint rotation and bot detection evasion (Phase 4.3)
+//! - **Executores de código** (F17): Docker, Podman, WASM (Python/JS) e WSL2 atrás de um
+//!   trait único ([`executor::Executor`]) e de uma escada ([`executor::Escada`])
 //! - **OCR Sidecar**: VLM-based document parsing via dots.mocr (Phase 4.4)
 
 pub mod browser_antidetect;
 pub mod browser_profile_store;
 pub mod docker_sandbox;
+pub mod executor;
+pub mod executor_conteiner;
+pub mod executor_wasm;
+pub mod executor_wsl;
 pub mod screen_share;
 pub mod secure_input;
+pub mod testes;
 pub mod wasm_sandbox;
 
 pub use wasm_sandbox::{
