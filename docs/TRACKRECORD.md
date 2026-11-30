@@ -616,6 +616,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - Para o WebDriver: o `msedgedriver` não achava a WebView2 abrindo o app sozinho nem com `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`; o app ganhou `ZYLOS_DESKTOP_PORTA_DEPURACAO` (só liga a porta quando definida).
 - Medida de memória no Windows passou a ser a privada (164 MB); a soma do working set (435 MB) conta páginas divididas e fica só como informação.
 - Falhas do CI que não eram do PR: espelho do Ubuntu fora do ar (apt 503) em Clippy, caos e cobertura, e um timeout de 100 min do RAG local num commit antigo; o último run ficou verde (25 de 25).
+- 2026-11-30 · 13.7: o primeiro run no `zylos-pc` (46468602357) falhou no primeiro passo. No PC, `bash` resolve para o lançador do WSL (`System32\bash.exe`), que não tem `/bin/bash`. O workflow agora chama o Git Bash pelo caminho completo e troca a action `dtolnay/rust-toolchain` (que usa `shell: bash`) por uma conferência do Rust já instalado.
 
 ### 2026-11-30 — F19 lote 8: modelo padrão, mover dados, menu do macOS e Windows ARM64 (#72)
 

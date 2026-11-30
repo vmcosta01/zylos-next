@@ -32,7 +32,10 @@ jobs:
     runs-on: [self-hosted, Windows, zylos-noturno]
     defaults:
       run:
-        shell: bash
+        # No PC do Victor, `bash` resolve para C:\Windows\System32\bash.exe (o
+        # lançador do WSL), mesmo com o Git Bash na frente do .path do runner.
+        # Por isso o Git Bash vai com o caminho completo.
+        shell: '"C:\Program Files\Git\bin\bash.exe" --noprofile --norc -e -o pipefail {0}'
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -78,8 +81,11 @@ jobs:
           fi
       - uses: actions/checkout@v4
         if: steps.pronto.outputs.rodar == 'sim'
-      - uses: dtolnay/rust-toolchain@stable
+      # O Rust já está instalado no PC. A action dtolnay/rust-toolchain roda com
+      # `shell: bash`, que cai no WSL ali, então o passo só confere a versão.
+      - name: Rust do PC
         if: steps.pronto.outputs.rodar == 'sim'
+        run: cargo --version && rustc --version
       - name: Bot de teste
         if: steps.pronto.outputs.rodar == 'sim'
         run: |
