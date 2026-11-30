@@ -9,16 +9,34 @@ use serde_json::{json, Value};
 
 pub const PORTA: u16 = 4444;
 
-/// O `tauri-driver` rodando; cai junto com este valor.
+/// Porta de depuração da WebView2 no modo de anexar (Windows).
+pub const PORTA_DEPURACAO: u16 = 9333;
+
+/// O driver rodando (e, no Windows, o próprio app); tudo cai junto com este valor.
 pub struct Driver {
-    filho: Child,
+    filhos: Vec<Child>,
+    /// No Windows o E2E abre o app e o `msedgedriver` só se anexa à WebView dele.
+    anexado: bool,
 }
 
 impl Drop for Driver {
     fn drop(&mut self) {
-        let _ = self.filho.kill();
-        let _ = self.filho.wait();
+        for f in &mut self.filhos {
+            let _ = f.kill();
+            let _ = f.wait();
+        }
     }
+}
+
+fn esperar_porta(porta: u16, tempo: Duration) -> bool {
+    let fim = Instant::now() + tempo;
+    while Instant::now() < fim {
+        if std::net::TcpStream::connect(("127.0.0.1", porta)).is_ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    false
 }
 
 impl Driver {
@@ -34,14 +52,60 @@ impl Driver {
         let filho = cmd
             .spawn()
             .context("não deu para rodar o tauri-driver (cargo install tauri-driver --locked)")?;
-        let fim = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < fim {
-            if std::net::TcpStream::connect(("127.0.0.1", PORTA)).is_ok() {
-                return Ok(Self { filho });
-            }
-            std::thread::sleep(Duration::from_millis(200));
+        let d = Self {
+            filhos: vec![filho],
+            anexado: false,
+        };
+        if !esperar_porta(PORTA, Duration::from_secs(20)) {
+            bail!("o tauri-driver não abriu a porta {PORTA}");
         }
-        bail!("o tauri-driver não abriu a porta {PORTA}")
+        Ok(d)
+    }
+
+    /// Windows: abre o app com a porta de depuração da WebView2 e sobe o `msedgedriver`
+    /// para se anexar a ela. O modo em que o `msedgedriver` abre o app esperava o arquivo
+    /// `DevToolsActivePort` e não o achava no runner; anexar é o caminho que a Microsoft
+    /// indica para apps que não abrem a WebView logo de cara.
+    pub fn anexar(nativo: &Path, ambiente: &[(String, String)], app: &Path) -> Result<Self> {
+        let app_filho = Command::new(app)
+            .envs(ambiente.iter().map(|(k, v)| (k, v)))
+            .env(
+                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+                format!("--remote-debugging-port={PORTA_DEPURACAO}"),
+            )
+            .stdin(Stdio::null())
+            .spawn()
+            .with_context(|| format!("abrir {}", app.display()))?;
+        let mut d = Self {
+            filhos: vec![app_filho],
+            anexado: true,
+        };
+        let driver = Command::new(nativo)
+            .arg(format!("--port={PORTA}"))
+            .stdin(Stdio::null())
+            .spawn()
+            .with_context(|| format!("rodar {}", nativo.display()))?;
+        d.filhos.push(driver);
+        if !esperar_porta(PORTA, Duration::from_secs(20)) {
+            bail!("o msedgedriver não abriu a porta {PORTA}");
+        }
+        if !esperar_porta(PORTA_DEPURACAO, Duration::from_secs(60)) {
+            bail!("a WebView2 do app não abriu a porta de depuração {PORTA_DEPURACAO} em 60 s");
+        }
+        Ok(d)
+    }
+
+    /// Abre a sessão do jeito que este driver pede.
+    pub async fn sessao(&self, app: &Path) -> Result<Client> {
+        if self.anexado {
+            sessao_com(json!({"capabilities": {"alwaysMatch": {
+                "browserName": "webview2",
+                "ms:edgeOptions": { "debuggerAddress": format!("localhost:{PORTA_DEPURACAO}") },
+            }}}))
+            .await
+        } else {
+            sessao(app).await
+        }
     }
 }
 
@@ -189,15 +253,19 @@ impl Element {
     }
 }
 
-/// Abre o app numa sessão nova.
+/// Abre o app numa sessão nova (pelo `tauri-driver`).
 pub async fn sessao(app: &Path) -> Result<Client> {
+    sessao_com(json!({"capabilities": {"alwaysMatch": {
+        "browserName": "wry",
+        "tauri:options": { "application": app.to_string_lossy() },
+    }}}))
+    .await
+}
+
+async fn sessao_com(caps: Value) -> Result<Client> {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(120))
         .build()?;
-    let caps = json!({"capabilities": {"alwaysMatch": {
-        "browserName": "wry",
-        "tauri:options": { "application": app.to_string_lossy() },
-    }}});
     let url = format!("http://127.0.0.1:{PORTA}/session");
     let v = pedir(&http, reqwest::Method::POST, &url, Some(caps))
         .await

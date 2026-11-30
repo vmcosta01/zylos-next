@@ -588,9 +588,25 @@ where
         eprintln!("[aviso] {} sobrando (pid {pid}); encerrando", texto(app));
         processos::matar(pid);
     }
-    let _d = driver::Driver::subir(nativo, ambiente)?;
-    let t0 = Instant::now();
-    let c = match driver::sessao(app).await {
+    // A partida conta do momento em que o app é aberto: no Windows o E2E abre o app antes
+    // do driver; pelo `tauri-driver`, o app só abre com a sessão.
+    let mut t0 = Instant::now();
+    let d = match nativo {
+        Some(n) if cfg!(windows) => driver::Driver::anexar(n, ambiente, app),
+        _ => driver::Driver::subir(nativo, ambiente).inspect(|_| t0 = Instant::now()),
+    };
+    let d = match d {
+        Ok(d) => d,
+        Err(e) => {
+            let diag = diagnostico(ambiente);
+            eprintln!("{diag}");
+            if let Some(pid) = pid_do_app(app) {
+                processos::matar(pid);
+            }
+            return Err(e.context(diag));
+        }
+    };
+    let c = match d.sessao(app).await {
         Ok(c) => c,
         Err(e) => {
             let d = diagnostico(ambiente);
