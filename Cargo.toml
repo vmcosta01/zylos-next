@@ -26,7 +26,6 @@ members = [
     "crates/zylos-integrations",
     "crates/zylos-browser-persistent",
     "crates/zylos-ag-ui",
-    "crates/zylos-desktop",
     "crates/zylos-goals",
     "crates/zylos-vault",
     "crates/zylos-templates",

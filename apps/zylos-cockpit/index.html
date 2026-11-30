@@ -131,7 +131,9 @@
                     document.head.appendChild(l);
                 }
             })();
-        if ('serviceWorker' in navigator) {
+        // No app desktop o cockpit vem do próprio pacote: sem service worker (um cache antigo
+        // sobreviveria a uma atualização do app).
+        if ('serviceWorker' in navigator && !window.__ZYLOS__ && location.protocol !== 'tauri:') {
             window.addEventListener('load', function () {
                 navigator.serviceWorker.register('/sw.js')
                     .catch(function (err) { console.warn('[SW] Registration failed:', err); });

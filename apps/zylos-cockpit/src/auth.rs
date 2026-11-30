@@ -109,6 +109,9 @@ pub fn token() -> Option<String> {
     storage()
         .and_then(|s| s.get_item(TOKEN_KEY).ok().flatten())
         .filter(|t| !t.trim().is_empty())
+        // No desktop conectado a um gateway remoto, o token vem da configuração do app.
+        .or_else(|| crate::nativo::injetado().and_then(|i| i.token))
+        .filter(|t| !t.trim().is_empty())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
