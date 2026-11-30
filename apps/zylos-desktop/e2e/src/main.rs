@@ -1,0 +1,939 @@
+//! E2E do app desktop instalado (19.F2, 19.F3, 19.F4, 19.B4 e as medidas do 19.F5).
+//!
+//! Roda o app de verdade pelo `tauri-driver` (WebView2 no Windows, WebKitGTK no Linux), com o
+//! provedor falso na porta do LM Studio e as pastas de dados, bots e provedores num diretório
+//! temporário. Cada cenário usa o que o anterior deixou (o assistente inicial só aparece na
+//! primeira vez), então a ordem é fixa:
+//!
+//! 1. `instalar`: NSIS em modo silencioso (`/S`), só com `--instalador`;
+//! 2. `primeira-vez`: assistente inicial com o provedor falso, conta com ferramenta, ferramenta
+//!    com aprovação aprovada pelo cartão, X da janela esconde na bandeja com o gateway vivo,
+//!    sair pelo app sem sobrar nenhum `zylos-gateway`;
+//! 3. `queda`: mata o gateway no meio de uma execução; o app sobe outro e a execução termina;
+//! 4. `notificacoes`: falha e execução longa concluída com a janela escondida viram notificação;
+//! 5. `atualizacao`: só com `--atualizacao`; serve um `latest.json` local com a versão nova
+//!    assinada com a chave de teste, o app baixa, reinicia na versão nova e os dados ficam;
+//! 6. `desinstalar`: só com `--instalador`.
+//!
+//! No fim escreve o relatório (`--relatorio`) com o resultado e as medidas.
+//!
+//! ```text
+//! zylos-desktop-e2e --app <exe> [--instalador <nsis.exe>] [--atualizacao <pasta>]
+//!     [--versao-nova <x.y.z>] [--driver-nativo <msedgedriver>] [--pasta <dir>] [--relatorio <md>]
+//! ```
+
+mod driver;
+mod janela;
+mod modelo;
+mod processos;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Context, Result};
+use driver::Client;
+
+use driver::{botao, esperar, esperar_texto, existe, invocar, perguntar};
+
+const PERSONA: &str = "analista-dados";
+
+#[derive(Debug, Default)]
+struct Opcoes {
+    app: Option<PathBuf>,
+    instalador: Option<PathBuf>,
+    atualizacao: Option<PathBuf>,
+    versao_nova: Option<String>,
+    nativo: Option<PathBuf>,
+    pasta: Option<PathBuf>,
+    relatorio: Option<PathBuf>,
+}
+
+fn ler_opcoes() -> Result<Opcoes> {
+    let mut o = Opcoes::default();
+    let mut a = std::env::args().skip(1);
+    while let Some(k) = a.next() {
+        let mut v = || a.next().with_context(|| format!("falta o valor de {k}"));
+        match k.as_str() {
+            "--app" => o.app = Some(v()?.into()),
+            "--instalador" => o.instalador = Some(v()?.into()),
+            "--atualizacao" => o.atualizacao = Some(v()?.into()),
+            "--versao-nova" => o.versao_nova = Some(v()?),
+            "--driver-nativo" => o.nativo = Some(v()?.into()),
+            "--pasta" => o.pasta = Some(v()?.into()),
+            "--relatorio" => o.relatorio = Some(v()?.into()),
+            outro => bail!("opção desconhecida: {outro}"),
+        }
+    }
+    Ok(o)
+}
+
+/// Onde o app guarda as coisas neste teste.
+struct Pastas {
+    raiz: PathBuf,
+    dados: PathBuf,
+    bots: PathBuf,
+}
+
+impl Pastas {
+    fn em(raiz: PathBuf) -> Result<Self> {
+        let p = Self {
+            dados: raiz.join("dados"),
+            bots: raiz.join("bots"),
+            raiz,
+        };
+        std::fs::create_dir_all(&p.dados)?;
+        std::fs::create_dir_all(&p.bots)?;
+        Ok(p)
+    }
+
+    fn ambiente(&self, extra: &[(&str, String)]) -> Vec<(String, String)> {
+        let mut v = vec![
+            ("ZYLOS_DESKTOP_DADOS".to_string(), texto(&self.dados)),
+            ("ZYLOS_BOTS_DIR".to_string(), texto(&self.bots)),
+            (
+                "ZYLOS_PROVEDORES".to_string(),
+                texto(&self.raiz.join("provedores.toml")),
+            ),
+            ("RUST_LOG".to_string(), "info".to_string()),
+            // Pasta própria para o perfil da WebView2: a WebView2 (como o Chromium desde a
+            // 136) ignora `--remote-debugging-port` no perfil padrão, e sem a porta o
+            // msedgedriver não acha a página. No Linux a variável não faz nada.
+            (
+                "WEBVIEW2_USER_DATA_FOLDER".to_string(),
+                texto(&self.raiz.join("webview2")),
+            ),
+        ];
+        v.extend(extra.iter().map(|(k, x)| (k.to_string(), x.clone())));
+        v
+    }
+
+    /// O bot que o assistente inicial criou (o nome muda com o modelo escolhido).
+    fn bot(&self) -> Result<String> {
+        std::fs::read_dir(&self.bots)?
+            .filter_map(Result::ok)
+            .find(|e| e.path().join("bot.toml").exists())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .context("nenhum bot na pasta de bots")
+    }
+
+    /// Todo o log do app até agora.
+    fn log_do_app(&self) -> String {
+        Self::log_em(&self.dados)
+    }
+
+    /// O log do app guardado em `<dados>/logs`.
+    fn log_em(dados: &Path) -> String {
+        let Ok(it) = std::fs::read_dir(dados.join("logs")) else {
+            return String::new();
+        };
+        let mut nomes: Vec<PathBuf> = it
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("desktop-"))
+            })
+            .collect();
+        nomes.sort();
+        nomes
+            .iter()
+            .filter_map(|p| std::fs::read_to_string(p).ok())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+fn texto(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+/// Resultado de um cenário, para o relatório.
+struct Cenario {
+    nome: &'static str,
+    ok: bool,
+    detalhe: String,
+}
+
+#[derive(Default)]
+struct Medidas {
+    instalador_bytes: Option<u64>,
+    partida_ate_assistente: Option<Duration>,
+    partida_ate_chat: Option<Duration>,
+    memoria_parada: Option<processos::Arvore>,
+}
+
+/// O app em execução (o processo que o `tauri-driver` abriu).
+fn pid_do_app(app: &Path) -> Option<u32> {
+    let nome = app.file_stem()?.to_string_lossy().into_owned();
+    processos::com_nome(&nome).into_iter().next()
+}
+
+// ---------------------------------------------------------------- cenários
+
+async fn primeira_vez(
+    c: &Client,
+    app: &Path,
+    pastas: &Pastas,
+    medidas: &mut Medidas,
+    t0: Instant,
+) -> Result<String> {
+    esperar(c, "[data-teste=assistente]", Duration::from_secs(90)).await?;
+    medidas.partida_ate_assistente = Some(t0.elapsed());
+    let mut testado = false;
+    let mut criado = false;
+    for _ in 0..20 {
+        if existe(c, "[data-teste=perguntar]").await {
+            break;
+        }
+        if !testado && existe(c, "[data-provedor=lmstudio] [data-teste=testar]").await {
+            esperar(
+                c,
+                "[data-provedor=lmstudio] [data-teste=testar]",
+                Duration::from_secs(5),
+            )
+            .await?
+            .click()
+            .await?;
+            esperar_texto(
+                c,
+                "[data-provedor=lmstudio]",
+                "funciona",
+                Duration::from_secs(30),
+            )
+            .await?;
+            testado = true;
+        }
+        if !criado && existe(c, "[data-teste=criar-bot]").await {
+            esperar(
+                c,
+                &format!("[data-persona={PERSONA}]"),
+                Duration::from_secs(10),
+            )
+            .await?
+            .click()
+            .await?;
+            esperar(c, "[data-teste=criar-bot]", Duration::from_secs(5))
+                .await?
+                .click()
+                .await?;
+            esperar_texto(
+                c,
+                "[data-teste=criar-bot]",
+                "criado",
+                Duration::from_secs(30),
+            )
+            .await?;
+            criado = true;
+        }
+        let passo = esperar(c, "[data-teste=passo]", Duration::from_secs(5))
+            .await?
+            .text()
+            .await?;
+        esperar(c, "[data-teste=avancar]", Duration::from_secs(5))
+            .await?
+            .click()
+            .await?;
+        // Espera o número do passo mudar (ou o último passo aparecer).
+        let fim = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < fim {
+            let agora = c.find("[data-teste=passo]").await?.text().await?;
+            if agora != passo || existe(c, "[data-teste=perguntar]").await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+    if !(testado && criado) {
+        bail!("o assistente terminou sem testar o provedor ({testado}) ou criar o bot ({criado})");
+    }
+    esperar(c, "[data-teste=perguntar]", Duration::from_secs(5))
+        .await?
+        .click()
+        .await?;
+    medidas.partida_ate_chat = medidas.partida_ate_chat.or(Some(t0.elapsed()));
+    // O assistente põe a pergunta de exemplo no campo; espera isso acontecer antes de trocar.
+    let fim = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < fim {
+        let v = driver::js(
+            c,
+            "const t = document.querySelector('.chat-textarea'); return t ? t.value : '';",
+        )
+        .await?;
+        if v.as_str().is_some_and(|s| !s.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    // Pergunta com ferramenta.
+    perguntar(c, "Quanto é 6 * 7?").await?;
+    esperar_texto(c, ".chat-messages", "Dá 42.", Duration::from_secs(60)).await?;
+
+    // Janela aberta e parada: a memória da árvore toda.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    if let Some(pid) = pid_do_app(app) {
+        medidas.memoria_parada = Some(processos::memoria_da_arvore(pid));
+    }
+
+    // Ferramenta que pede aprovação, aprovada pelo cartão.
+    exigir_aprovacao(&pastas.bots.join(pastas.bot()?).join("bot.toml"))?;
+    perguntar(c, "Agora quanto é 2 + 3?").await?;
+    esperar(c, ".approval-card", Duration::from_secs(60)).await?;
+    esperar(c, ".approval-card .btn-primary", Duration::from_secs(5))
+        .await?
+        .click()
+        .await?;
+    esperar_texto(c, ".chat-messages", "Dá 5.", Duration::from_secs(60)).await?;
+
+    // O X esconde na bandeja e o gateway continua.
+    let app_pid = pid_do_app(app).context("o processo do app sumiu")?;
+    let gateways = processos::com_nome(processos::GATEWAY);
+    if gateways.is_empty() {
+        bail!("nenhum zylos-gateway rodando com o app aberto");
+    }
+    let bandeja = if janela::SUPORTADO {
+        janela::fechar(app_pid)?;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        if janela::visivel(app_pid) != Some(false) {
+            bail!("a janela continuou na tela depois do X");
+        }
+        if !processos::vivo(app_pid) || !gateways.iter().all(|p| processos::vivo(*p)) {
+            bail!("fechar a janela derrubou o app ou o gateway");
+        }
+        "X escondeu a janela; app e gateway vivos"
+    } else {
+        "X da janela não conferido (só no Windows)"
+    };
+
+    // Sair pelo app: nada de gateway sobrando.
+    invocar(c, "sair").await?;
+    processos::esperar_sumir(
+        &app.file_stem().unwrap_or_default().to_string_lossy(),
+        Duration::from_secs(30),
+    )
+    .await?;
+    processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(15)).await?;
+    Ok(format!(
+        "assistente com o provedor falso, \"Dá 42.\" com matematica.calcular, aprovação pelo cartão, {bandeja}, sair sem gateway sobrando"
+    ))
+}
+
+/// `[aprovacao] sempre = ["matematica.*"]` no `bot.toml`, mantendo o resto.
+fn exigir_aprovacao(arquivo: &Path) -> Result<()> {
+    let txt = std::fs::read_to_string(arquivo)
+        .with_context(|| format!("o bot criado não tem {}", arquivo.display()))?;
+    let mut doc: toml_edit::DocumentMut = txt.parse()?;
+    let sec = doc
+        .entry("aprovacao")
+        .or_insert(toml_edit::table())
+        .as_table_mut()
+        .context("[aprovacao] não é tabela")?;
+    let mut lista = toml_edit::Array::new();
+    lista.push("matematica.*");
+    sec["sempre"] = toml_edit::value(lista);
+    std::fs::write(arquivo, doc.to_string())?;
+    Ok(())
+}
+
+async fn queda(c: &Client, medidas: &mut Medidas, t0: Instant) -> Result<String> {
+    esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
+    medidas.partida_ate_chat = Some(t0.elapsed());
+    if existe(c, "[data-teste=assistente]").await {
+        bail!("o assistente inicial abriu de novo com um bot já criado");
+    }
+    let antes = processos::esperar_novo(processos::GATEWAY, &[], Duration::from_secs(30)).await?;
+    perguntar(c, "Por favor demore 12 e responda").await?;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    if !processos::matar(antes) {
+        bail!("não deu para matar o gateway {antes}");
+    }
+    let t_queda = Instant::now();
+    let depois =
+        processos::esperar_novo(processos::GATEWAY, &[antes], Duration::from_secs(60)).await?;
+    let subiu = t_queda.elapsed();
+    esperar_texto(
+        c,
+        ".chat-messages",
+        "Esperei 12 s.",
+        Duration::from_secs(120),
+    )
+    .await?;
+    Ok(format!(
+        "gateway {antes} morto no meio da execução; o {depois} subiu em {:.1} s e a execução terminou",
+        subiu.as_secs_f64()
+    ))
+}
+
+async fn notificacoes(c: &Client, app: &Path, pastas: &Pastas) -> Result<String> {
+    esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
+    perguntar(c, "Falhe agora, por favor").await?;
+    let bot = pastas.bot()?;
+    let falhou = format!("notificação mostrada: {bot} falhou");
+    esperar_log(pastas, &falhou, Duration::from_secs(120)).await?;
+
+    // Concluída: só com a janela fora de foco e 20 s ou mais.
+    perguntar(c, "Agora demore 22 e responda").await?;
+    let app_pid = pid_do_app(app).context("o processo do app sumiu")?;
+    if janela::SUPORTADO {
+        janela::fechar(app_pid)?;
+    }
+    let terminou = format!("notificação mostrada: {bot} terminou");
+    esperar_log(pastas, &terminou, Duration::from_secs(90)).await?;
+    invocar(c, "sair").await?;
+    processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(30)).await?;
+    Ok("falha e conclusão com a janela escondida viraram notificação (log do app)".into())
+}
+
+async fn esperar_log(pastas: &Pastas, linha: &str, tempo: Duration) -> Result<()> {
+    let fim = Instant::now() + tempo;
+    while Instant::now() < fim {
+        if pastas.log_do_app().contains(linha) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    bail!("o log do app não mostrou \"{linha}\" em {tempo:?}")
+}
+
+/// Serve a pasta da versão nova (instalador e `.sig`) e o `latest.json` que aponta para ela.
+async fn servir_atualizacao(pasta: &Path, versao: &str) -> Result<String> {
+    use axum::routing::get;
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}", l.local_addr()?);
+    let mut arquivos = std::fs::read_dir(pasta)?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .collect::<Vec<_>>();
+    arquivos.sort();
+    let pacote = arquivos
+        .iter()
+        .find(|p| {
+            let n = p.to_string_lossy();
+            n.ends_with("-setup.exe") || n.ends_with(".AppImage")
+        })
+        .context("a pasta da atualização não tem o instalador NSIS nem o AppImage")?
+        .clone();
+    let assinatura = std::fs::read_to_string(format!("{}.sig", pacote.display()))
+        .context("falta o .sig do pacote da versão nova")?;
+    let nome = pacote
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let plataforma = if cfg!(windows) {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    let latest = serde_json::json!({
+        "version": versao,
+        "notes": "Versão do teste de atualização",
+        "pub_date": "2026-11-30T00:00:00Z",
+        "platforms": { plataforma: { "signature": assinatura.trim(), "url": format!("{base}/{nome}") } },
+    });
+    let bytes = std::fs::read(&pacote)?;
+    let app = axum::Router::new()
+        .route(
+            "/latest.json",
+            get(move || {
+                let l = latest.clone();
+                async move { axum::Json(l) }
+            }),
+        )
+        .route(
+            &format!("/{nome}"),
+            get(move || {
+                let b = bytes.clone();
+                async move { b }
+            }),
+        );
+    tokio::spawn(async move {
+        let _ = axum::serve(l, app).await;
+    });
+    Ok(format!("{base}/latest.json"))
+}
+
+async fn atualizacao(
+    c: &Client,
+    app: &Path,
+    pastas: &Pastas,
+    ambiente: &[(String, String)],
+    versao: &str,
+) -> Result<String> {
+    esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
+    // Preferências → Atualizações.
+    esperar(c, "body", Duration::from_secs(5))
+        .await?
+        .send_keys("\u{E009},\u{E000}")
+        .await?;
+    botao(c, "Procurar agora", Duration::from_secs(30))
+        .await?
+        .click()
+        .await?;
+    let velho = pid_do_app(app);
+    botao(c, "Reiniciar agora", Duration::from_secs(180))
+        .await?
+        .click()
+        .await?;
+    // O app fecha, o instalador roda e a versão nova abre sozinha; a sessão do WebDriver
+    // fica com o app velho, que morreu.
+    //
+    // No Windows o instalador reabre o app como o usuário do Explorer, com o ambiente dele e
+    // não com o do teste: a versão nova abre sem as variáveis que apontam para a pasta de
+    // dados do teste. Quando o instalador termina e a versão nova está aberta, o teste fecha
+    // essa e abre o app instalado com o ambiente do teste, uma vez só.
+    let arquivo = pastas.dados.join("versao-do-gateway");
+    let fim = Instant::now() + Duration::from_secs(240);
+    let mut reaberto = false;
+    loop {
+        let anotada = std::fs::read_to_string(&arquivo).unwrap_or_default();
+        if anotada.trim() == versao {
+            break;
+        }
+        if cfg!(windows) && !reaberto && processos::pids_com("installer").is_empty() {
+            if let Some(novo) = pid_do_app(app).filter(|p| Some(*p) != velho) {
+                eprintln!(
+                    "[aviso] a versão nova abriu fora do ambiente do teste (pid {novo}); reabrindo com a pasta de dados do teste"
+                );
+                processos::matar(novo);
+                processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(30)).await?;
+                // Com o processo velho ainda de pé, a instância única passaria a vez para ele.
+                let ate = Instant::now() + Duration::from_secs(30);
+                while pid_do_app(app).is_some() && Instant::now() < ate {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+                std::process::Command::new(app)
+                    .envs(ambiente.iter().map(|(k, v)| (k, v)))
+                    .stdin(std::process::Stdio::null())
+                    .spawn()
+                    .with_context(|| format!("abrir {}", app.display()))?;
+                reaberto = true;
+            }
+        }
+        if Instant::now() >= fim {
+            // O que está na tela dos processos do instalador e do app (uma caixa de diálogo
+            // parada explica um instalador que não termina).
+            let pids: Vec<u32> = ["installer", "zylos"]
+                .iter()
+                .flat_map(|n| processos::pids_com(n))
+                .collect();
+            bail!(
+                "a versão {versao} não subiu em 4 min (anotada: {:?}); processos: {:?}; janelas: {:?}",
+                anotada.trim(),
+                processos::listar(&["zylos", "installer"]),
+                janela::textos(&pids)
+            );
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    // Os dados de antes continuam e a cópia dos bancos foi feita (19.E2).
+    if pastas.bot().is_err() {
+        bail!("o bot sumiu depois da atualização");
+    }
+    let copias: Vec<String> = std::fs::read_dir(pastas.dados.join("backups"))
+        .map(|it| {
+            it.filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    if !copias
+        .iter()
+        .any(|n| n.starts_with(&format!("antes-de-{versao}-")))
+    {
+        bail!("não houve cópia dos bancos antes da {versao}: {copias:?}");
+    }
+    // Sai da versão nova (aberta fora do WebDriver) matando o processo; o gateway vai junto.
+    if let Some(pid) = pid_do_app(app) {
+        processos::matar(pid);
+    }
+    processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(30)).await?;
+    Ok(format!(
+        "\"Procurar agora\" achou a {versao} no latest.json local, \"Reiniciar agora\" instalou, a versão nova subiu com o bot e os bancos (cópia {}){}",
+        copias
+            .iter()
+            .find(|n| n.starts_with(&format!("antes-de-{versao}-")))
+            .cloned()
+            .unwrap_or_default(),
+        if reaberto {
+            "; o instalador reabriu o app sozinho e o teste o reabriu com a pasta de dados do teste"
+        } else {
+            ""
+        }
+    ))
+}
+
+// ---------------------------------------------------------------- instalação
+
+/// Pasta da instalação por usuário do NSIS do Tauri.
+fn pasta_instalada() -> Result<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA").context("sem LOCALAPPDATA")?;
+    Ok(PathBuf::from(base).join("Zylos"))
+}
+
+fn instalar(instalador: &Path, medidas: &mut Medidas) -> Result<PathBuf> {
+    medidas.instalador_bytes = Some(std::fs::metadata(instalador)?.len());
+    let s = std::process::Command::new(instalador).arg("/S").status()?;
+    if !s.success() {
+        bail!("o instalador saiu com {s}");
+    }
+    let exe = pasta_instalada()?.join("zylos-desktop.exe");
+    let fim = Instant::now() + Duration::from_secs(60);
+    while !exe.exists() {
+        if Instant::now() >= fim {
+            bail!("o instalador terminou e {} não existe", exe.display());
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    if !pasta_instalada()?.join("zylos-gateway.exe").exists() {
+        bail!("a instalação não tem o zylos-gateway.exe");
+    }
+    Ok(exe)
+}
+
+async fn desinstalar() -> Result<String> {
+    let pasta = pasta_instalada()?;
+    let s = std::process::Command::new(pasta.join("uninstall.exe"))
+        .arg("/S")
+        .status()?;
+    if !s.success() {
+        bail!("o desinstalador saiu com {s}");
+    }
+    // O desinstalador se copia para o temporário e termina depois.
+    let exe = pasta.join("zylos-desktop.exe");
+    let fim = Instant::now() + Duration::from_secs(90);
+    while exe.exists() {
+        if Instant::now() >= fim {
+            bail!("{} continua lá depois de desinstalar", exe.display());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Ok("desinstalado em modo silencioso; o executável saiu".into())
+}
+
+// ---------------------------------------------------------------- execução
+
+/// Print e HTML da página quando um cenário falha (o CI guarda a pasta).
+async fn evidencia(c: &Client, pasta: &Path) {
+    let n = std::fs::read_dir(pasta).map(|i| i.count()).unwrap_or(0);
+    if let Ok(png) = c.screenshot().await {
+        let _ = std::fs::write(pasta.join(format!("falha-{n}.png")), png);
+    }
+    if let Ok(html) = c.source().await {
+        let _ = std::fs::write(pasta.join(format!("falha-{n}.html")), html);
+    }
+}
+
+async fn com_sessao<F, Fut>(
+    evidencias: &Path,
+    nativo: Option<&Path>,
+    ambiente: &[(String, String)],
+    app: &Path,
+    f: F,
+) -> Result<String>
+where
+    F: FnOnce(Client, Instant) -> Fut,
+    Fut: std::future::Future<Output = (Client, Result<String>)>,
+{
+    // Uma instância sobrando faria a nova só passar a vez para ela (instância única) e sair
+    // antes de a WebView abrir.
+    if let Some(pid) = pid_do_app(app) {
+        eprintln!("[aviso] {} sobrando (pid {pid}); encerrando", texto(app));
+        processos::matar(pid);
+    }
+    // A partida conta do momento em que o app é aberto: no Windows o E2E abre o app antes
+    // do driver; pelo `tauri-driver`, o app só abre com a sessão.
+    let mut t0 = Instant::now();
+    let d = match nativo {
+        Some(n) if cfg!(windows) => match driver::Driver::anexar(n, ambiente, app) {
+            // No runner a WebView2 às vezes não fica pronta na primeira partida (a janela nem
+            // chega a ser montada). Uma segunda tentativa, avisada no log, separa isso de um
+            // app que nunca abre.
+            Err(e) if format!("{e:#}").contains("não abriu a porta de depuração") => {
+                eprintln!("[aviso] a WebView2 não abriu na 1ª tentativa ({e:#}); abrindo de novo");
+                eprintln!("{}", diagnostico(ambiente));
+                t0 = Instant::now();
+                driver::Driver::anexar(n, ambiente, app)
+            }
+            r => r,
+        },
+        _ => driver::Driver::subir(nativo, ambiente).inspect(|_| t0 = Instant::now()),
+    };
+    let d = match d {
+        Ok(d) => d,
+        Err(e) => {
+            let diag = diagnostico(ambiente);
+            eprintln!("{diag}");
+            if let Some(pid) = pid_do_app(app) {
+                processos::matar(pid);
+            }
+            return Err(e.context(diag));
+        }
+    };
+    let c = match d.sessao(app).await {
+        Ok(c) => c,
+        Err(e) => {
+            let d = diagnostico(ambiente);
+            eprintln!("{d}");
+            if let Some(pid) = pid_do_app(app) {
+                processos::matar(pid);
+            }
+            return Err(e.context(d));
+        }
+    };
+    let (c, r) = f(c, t0).await;
+    if r.is_err() {
+        evidencia(&c, evidencias).await;
+    }
+    driver::largar(c).await;
+    // O que sobrar desta sessão não pode atrapalhar a próxima.
+    if let Some(pid) = pid_do_app(app) {
+        processos::matar(pid);
+    }
+    let _ = processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(20)).await;
+    r
+}
+
+/// O que ajuda a entender uma sessão que não abriu: processos vivos e o fim do log do app.
+fn diagnostico(ambiente: &[(String, String)]) -> String {
+    let procs = processos::listar(&["zylos", "msedgewebview2", "msedgedriver", "tauri-driver"]);
+    let mut s = format!("processos: {}", procs.join(", "));
+    let dados = ambiente
+        .iter()
+        .find(|(k, _)| k == "ZYLOS_DESKTOP_DADOS")
+        .map(|(_, v)| PathBuf::from(v));
+    if let Some(d) = dados {
+        let log = Pastas::log_em(&d);
+        let linhas: Vec<&str> = log.lines().collect();
+        let fim = &linhas[linhas.len().saturating_sub(40)..];
+        s += &format!(
+            "\nfim do log do app ({} linhas):\n{}",
+            linhas.len(),
+            fim.join("\n")
+        );
+    }
+    s
+}
+
+fn mb(b: u64) -> String {
+    format!("{:.1} MB", b as f64 / 1_048_576.0)
+}
+
+fn relatorio(cenarios: &[Cenario], m: &Medidas) -> String {
+    let mut s =
+        String::from("# E2E do app desktop\n\n| Cenário | Resultado | Detalhe |\n|---|---|---|\n");
+    for c in cenarios {
+        s += &format!(
+            "| {} | {} | {} |\n",
+            c.nome,
+            if c.ok { "✅" } else { "❌" },
+            c.detalhe.replace('|', "\\|").replace('\n', " ")
+        );
+    }
+    s += "\n## Medidas (19.F5)\n\n| Medida | Valor | Meta |\n|---|---|---|\n";
+    if let Some(b) = m.instalador_bytes {
+        s += &format!("| Instalador NSIS | {} | < 40 MB |\n", mb(b));
+    }
+    if let Some(t) = m.partida_ate_assistente {
+        s += &format!(
+            "| Primeira partida até o assistente inicial | {:.1} s | — |\n",
+            t.as_secs_f64()
+        );
+    }
+    if let Some(t) = m.partida_ate_chat {
+        s += &format!(
+            "| Partida até o chat utilizável | {:.1} s | < 3 s |\n",
+            t.as_secs_f64()
+        );
+    }
+    if let Some(a) = &m.memoria_parada {
+        // No Windows a meta vale para a memória privada (a soma do working set conta mais de
+        // uma vez as páginas divididas pelos processos da WebView2); no Linux, para a residente.
+        match a.privada {
+            Some(p) => {
+                s += &format!(
+                    "| Memória privada com a janela aberta e parada (app + WebView + gateway) | {} | < 250 MB |\n",
+                    mb(p)
+                );
+                s += &format!(
+                    "| Working set somado (conta páginas divididas mais de uma vez) | {} | — |\n",
+                    mb(a.residente)
+                );
+            }
+            None => {
+                s += &format!(
+                    "| Memória com a janela aberta e parada (app + WebView + gateway) | {} | < 250 MB |\n",
+                    mb(a.residente)
+                );
+            }
+        }
+        s += "\nProcessos somados: ";
+        s += &a
+            .partes
+            .iter()
+            .map(|(n, r, p)| match p {
+                Some(p) => format!("{n} {} (privada {})", mb(*r), mb(*p)),
+                None => format!("{n} {}", mb(*r)),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        s += "\n";
+    }
+    s
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let o = ler_opcoes()?;
+    let raiz = match &o.pasta {
+        Some(p) => p.clone(),
+        None => std::env::temp_dir().join(format!("zylos-desktop-e2e-{}", std::process::id())),
+    };
+    let pastas = Pastas::em(raiz)?;
+    let nativo = driver::driver_nativo(o.nativo.clone());
+    let ev = pastas.raiz.join("evidencias");
+    std::fs::create_dir_all(&ev)?;
+    let mut medidas = Medidas::default();
+    let mut cenarios = Vec::new();
+    let mut anotar = |nome: &'static str, r: Result<String>| {
+        let ok = r.is_ok();
+        let detalhe = match r {
+            Ok(d) => d,
+            Err(e) => format!("{e:#}"),
+        };
+        eprintln!("[{}] {nome}: {detalhe}", if ok { "ok" } else { "FALHOU" });
+        cenarios.push(Cenario { nome, ok, detalhe });
+        ok
+    };
+
+    let _modelo = modelo::subir(modelo::PORTA).await?;
+
+    let app = match (&o.instalador, &o.app) {
+        (Some(i), _) => {
+            let r = instalar(i, &mut medidas);
+            let exe = r.as_ref().ok().cloned();
+            anotar(
+                "instalar (19.F2)",
+                r.map(|e| format!("NSIS /S instalou {}", e.display())),
+            );
+            exe
+        }
+        (None, Some(a)) => Some(a.clone()),
+        (None, None) => bail!("passe --app ou --instalador"),
+    };
+
+    if let Some(app) = app {
+        let amb = pastas.ambiente(&[]);
+        let (a, p, m) = (&app, &pastas, &mut medidas);
+        let r = com_sessao(
+            &ev,
+            nativo.as_deref(),
+            &amb,
+            &app,
+            move |c, t0| async move {
+                let r = primeira_vez(&c, a, p, m, t0).await;
+                (c, r)
+            },
+        )
+        .await;
+        let seguir = anotar("primeira vez (19.F2)", r);
+
+        if seguir {
+            let m = &mut medidas;
+            let r = com_sessao(
+                &ev,
+                nativo.as_deref(),
+                &amb,
+                &app,
+                move |c, t0| async move {
+                    let r = queda(&c, m, t0).await;
+                    (c, r)
+                },
+            )
+            .await;
+            anotar("queda do gateway (19.F4)", r);
+
+            let (a, p) = (&app, &pastas);
+            let r = com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
+                let r = notificacoes(&c, a, p).await;
+                (c, r)
+            })
+            .await;
+            anotar("notificações de falha e conclusão (19.B4)", r);
+
+            if let Some(pasta) = &o.atualizacao {
+                let versao = o
+                    .versao_nova
+                    .clone()
+                    .context("--atualizacao precisa de --versao-nova")?;
+                let r = async {
+                    let url = servir_atualizacao(pasta, &versao).await?;
+                    let amb = pastas.ambiente(&[("ZYLOS_ATUALIZACAO_URL", url)]);
+                    let (a, p, v, e) = (&app, &pastas, &versao, &amb);
+                    com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
+                        let r = atualizacao(&c, a, p, e, v).await;
+                        (c, r)
+                    })
+                    .await
+                }
+                .await;
+                anotar("atualização (19.F3)", r);
+            }
+        }
+
+        if o.instalador.is_some() {
+            anotar("desinstalar (19.F2)", desinstalar().await);
+        }
+    }
+
+    let texto = relatorio(&cenarios, &medidas);
+    println!("{texto}");
+    if let Some(r) = &o.relatorio {
+        std::fs::write(r, &texto)?;
+    }
+    if cenarios.iter().any(|c| !c.ok) {
+        bail!("algum cenário falhou");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aprovacao_entra_no_bot_sem_mexer_no_resto() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("bot.toml");
+        std::fs::write(
+            &f,
+            "# meu bot\nprovedor = \"lmstudio\"\n\n[aprovacao]\nnunca = [\"arquivos.*\"]\n",
+        )
+        .unwrap();
+        exigir_aprovacao(&f).unwrap();
+        let t = std::fs::read_to_string(&f).unwrap();
+        assert!(t.starts_with("# meu bot\nprovedor = \"lmstudio\""));
+        assert!(t.contains("nunca = [\"arquivos.*\"]"));
+        assert!(t.contains("sempre = [\"matematica.*\"]"));
+    }
+
+    #[test]
+    fn relatorio_tem_os_cenarios_e_as_metas() {
+        let m = Medidas {
+            instalador_bytes: Some(30 * 1_048_576),
+            partida_ate_chat: Some(Duration::from_millis(2500)),
+            ..Medidas::default()
+        };
+        let r = relatorio(
+            &[Cenario {
+                nome: "queda",
+                ok: true,
+                detalhe: "a|b".into(),
+            }],
+            &m,
+        );
+        assert!(r.contains("| queda | ✅ | a\\|b |"));
+        assert!(r.contains("| Instalador NSIS | 30.0 MB | < 40 MB |"));
+        assert!(r.contains("2.5 s"));
+    }
+}

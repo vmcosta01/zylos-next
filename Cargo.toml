@@ -30,6 +30,7 @@ members = [
     "crates/zylos-vault",
     "crates/zylos-templates",
     "apps/zylos-desktop/src-tauri",
+    "apps/zylos-desktop/e2e",
     "crates/zylos-a2m",
     "crates/zylos-browser-takeover",
     "crates/zylos-evidence-ledger",

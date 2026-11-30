@@ -461,18 +461,29 @@ pub async fn procurar_atualizacao(
     Ok(a.procurar(&app, state.config().canal_atualizacao).await)
 }
 
-/// "Reiniciar agora": instala a versão baixada e reabre o app.
+/// "Reiniciar agora": para o gateway, instala a versão baixada e reabre o app.
+///
+/// No Windows o `install` do atualizador abre o instalador e encerra o processo na hora
+/// (`std::process::exit`), sem passar pelo `RunEvent::Exit`. Se o gateway embutido ainda
+/// estivesse rodando, o instalador não conseguiria trocar o `zylos-gateway.exe` e ficaria
+/// parado; por isso o gateway é encerrado antes.
 #[tauri::command]
-pub fn aplicar_atualizacao(app: AppHandle) -> Result<(), String> {
+pub async fn aplicar_atualizacao(app: AppHandle) -> Result<(), String> {
     use tauri::Manager;
     let a = app
         .try_state::<std::sync::Arc<crate::atualizacao::Atualizador>>()
         .ok_or("atualizador indisponível")?
         .inner()
         .clone();
+    if !a.tem_pronta() {
+        return Err("nenhuma versão nova baixada".into());
+    }
+    if let Some(st) = app.try_state::<AppState>() {
+        let g = st.gateway.clone();
+        g.encerrar().await;
+    }
     if !a.instalar()? {
         return Err("nenhuma versão nova baixada".into());
     }
-    // O gateway embutido é encerrado no `RunEvent::Exit` antes de a nova versão abrir.
     app.restart();
 }
