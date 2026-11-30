@@ -223,6 +223,7 @@ pub fn create_bots_router_with_precos(
         .route("/bots/:nome/perguntar", post(post_perguntar))
         .route("/provedores", get(get_provedores).post(post_provedor))
         .route("/provedores/descobrir", get(get_descobrir))
+        .route("/provedores/padrao", get(get_padrao).put(put_padrao))
         .route("/provedores/:nome/modelos", get(get_modelos))
         .with_state(BotsState {
             cfg: Arc::new(cfg),
@@ -278,6 +279,11 @@ pub fn status_e_tipo(e: &ErroPensar) -> (StatusCode, &'static str, &'static str)
             StatusCode::UNPROCESSABLE_ENTITY,
             "bot-sem-modelo",
             "Bot sem modelo",
+        ),
+        SemModeloPadrao => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "sem-modelo-padrao",
+            "Modelo padrão não escolhido",
         ),
         ChaveFaltando { .. } => (
             StatusCode::FAILED_DEPENDENCY,
@@ -495,6 +501,62 @@ async fn get_provedores(State(st): State<BotsState>) -> Response {
             Json(serde_json::json!({ "provedores": lista })).into_response()
         }
         Err(e) => problema(&e, "/api/v1/provedores".into()),
+    }
+}
+
+/// `GET /api/v1/provedores/padrao` — o modelo padrão global (`"provedor/modelo"`), que os
+/// bots com `provedor = "padrao"` usam; `null` se ninguém escolheu.
+async fn get_padrao(State(st): State<BotsState>) -> Response {
+    match zylos_pensar::modelo_padrao(&st.cfg) {
+        Ok(a) => Json(serde_json::json!({ "padrao": a })).into_response(),
+        Err(e) => problema(&e, "/api/v1/provedores/padrao".into()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PedidoPadrao {
+    /// `"provedor"` ou `"provedor/modelo"`; `null` tira o padrão.
+    padrao: Option<String>,
+}
+
+/// `PUT /api/v1/provedores/padrao` — troca o modelo padrão global no `provedores.toml`.
+async fn put_padrao(
+    State(st): State<BotsState>,
+    corpo: Result<Json<PedidoPadrao>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Json(p) = match corpo {
+        Ok(c) => c,
+        Err(e) => {
+            return crate::execucoes_api::problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "pedido-invalido",
+                "Pedido inválido",
+                e.body_text(),
+            )
+        }
+    };
+    let cfg = st.cfg.clone();
+    let alvo = p.padrao.clone();
+    match tokio::task::spawn_blocking(move || {
+        zylos_pensar::definir_modelo_padrao(&cfg, alvo.as_deref())
+    })
+    .await
+    {
+        Ok(Ok(())) => Json(serde_json::json!({ "padrao": p.padrao.map(|a| a.trim().to_string()).filter(|a| !a.is_empty()) })).into_response(),
+        Ok(Err(ErroPensar::Catalogo(m))) => crate::execucoes_api::problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "padrao-invalido",
+            "Modelo padrão inválido",
+            m,
+        ),
+        Ok(Err(e)) => problema(&e, "/api/v1/provedores/padrao".into()),
+        Err(_) => crate::execucoes_api::problema_simples(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "erro-interno",
+            "Erro interno",
+            "falha ao gravar o modelo padrão".into(),
+        ),
     }
 }
 

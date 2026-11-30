@@ -149,6 +149,26 @@ pub fn App() -> impl IntoView {
                 set_active_tab.set(Tab::Personalities);
                 pedido.set(None);
             }
+            // Menu da aplicação do macOS (19.B11): os mesmos atalhos do teclado.
+            "preferencias" => {
+                set_active_tab.set(Tab::Preferencias);
+                pedido.set(None);
+            }
+            "nova-conversa" => {
+                pedido.set(None);
+                set_active_tab.set(Tab::Chat);
+                focar_campo_do_chat();
+            }
+            "paleta" => {
+                pedido.set(None);
+                palette_open.set(true);
+            }
+            "recarregar" => {
+                pedido.set(None);
+                if let Some(w) = web_sys::window() {
+                    let _ = w.location().reload();
+                }
+            }
             // Os painéis consomem o pedido e mostram o item.
             "fluxo" => set_active_tab.set(Tab::Fluxos),
             _ => set_active_tab.set(Tab::Execucoes),

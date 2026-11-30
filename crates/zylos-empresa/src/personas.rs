@@ -207,15 +207,21 @@ impl Persona {
         })
     }
 
-    /// O `bot.toml` desta persona.
+    /// O `bot.toml` desta persona. Modelo vazio (com `provedor = "padrao"`) fica sem a linha
+    /// `modelo`: o bot segue o modelo padrão global.
     pub fn bot_toml(&self, provedor: &str, modelo: &str) -> String {
         let ferr: Vec<String> = self
             .ferramentas
             .iter()
             .map(|f| format!("\"{f}\""))
             .collect();
+        let linha_modelo = if modelo.trim().is_empty() {
+            String::new()
+        } else {
+            format!("modelo = \"{modelo}\"\n")
+        };
         format!(
-            "# Criado do catálogo de personas (persona {id}).\nprovedor = \"{provedor}\"\nmodelo = \"{modelo}\"\nnome_exibicao = \"{titulo}\"\n\n[ferramentas]\npermitidas = [{ferr}]\n",
+            "# Criado do catálogo de personas (persona {id}).\nprovedor = \"{provedor}\"\n{linha_modelo}nome_exibicao = \"{titulo}\"\n\n[ferramentas]\npermitidas = [{ferr}]\n",
             id = self.id,
             titulo = self.titulo,
             ferr = ferr.join(", "),
@@ -254,7 +260,11 @@ pub fn instalar_com_resumo(
     if !zylos_fluxos::id_valido(nome) {
         return Err("nome do bot: use a-z, 0-9, - e _".into());
     }
-    if !texto_toml_ok(provedor) || !texto_toml_ok(modelo) {
+    // `provedor = "padrao"` segue o modelo padrão global e dispensa o modelo.
+    let segue_padrao = provedor.trim() == "padrao";
+    if !texto_toml_ok(provedor)
+        || !(texto_toml_ok(modelo) || segue_padrao && modelo.trim().is_empty())
+    {
         return Err("diga o provedor e o modelo".into());
     }
     let d = pasta_bots.join(nome);
@@ -302,6 +312,20 @@ mod tests {
         assert!(instalar(p, d.path(), "redator", "anthropic", "m").is_err());
         assert!(instalar(p, d.path(), "outro", "a\"b", "m").is_err());
         assert!(instalar(p, d.path(), "../x", "a", "m").is_err());
+    }
+
+    #[test]
+    fn persona_no_modelo_padrao_fica_sem_modelo() {
+        let d = tempfile::tempdir().unwrap();
+        let p = &PERSONAS[0];
+        instalar(p, d.path(), "geral", "padrao", "").unwrap();
+        let t: toml::Value =
+            toml::from_str(&std::fs::read_to_string(d.path().join("geral/bot.toml")).unwrap())
+                .unwrap();
+        assert_eq!(t["provedor"].as_str(), Some("padrao"));
+        assert!(t.get("modelo").is_none());
+        // Outro provedor continua precisando do modelo.
+        assert!(instalar(p, d.path(), "outro", "openai", "").is_err());
     }
 
     #[test]

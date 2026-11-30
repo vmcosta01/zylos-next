@@ -33,6 +33,8 @@ const COMANDOS: &[&str] = &[
     "estado_atualizacao",
     "procurar_atualizacao",
     "aplicar_atualizacao",
+    "escolher_pasta_dados",
+    "mover_dados",
 ];
 
 fn main() {
