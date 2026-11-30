@@ -34,6 +34,17 @@ pub fn com_nome(nome: &str) -> Vec<u32> {
         .collect()
 }
 
+/// Os pids dos processos cujo nome tem o pedaço.
+pub fn pids_com(pedaco: &str) -> Vec<u32> {
+    let p = pedaco.to_lowercase();
+    sistema()
+        .processes()
+        .iter()
+        .filter(|(_, x)| base(x.name()).contains(&p))
+        .map(|(pid, _)| pid.as_u32())
+        .collect()
+}
+
 /// Os processos cujo nome tem algum dos pedaços, como "nome (pid)", para o diagnóstico.
 pub fn listar(pedacos: &[&str]) -> Vec<String> {
     let mut l: Vec<String> = sistema()

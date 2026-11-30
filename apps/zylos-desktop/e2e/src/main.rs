@@ -478,9 +478,17 @@ async fn atualizacao(c: &Client, app: &Path, pastas: &Pastas, versao: &str) -> R
             break;
         }
         if Instant::now() >= fim {
+            // O que está na tela dos processos do instalador e do app (uma caixa de diálogo
+            // parada explica um instalador que não termina).
+            let pids: Vec<u32> = ["installer", "zylos"]
+                .iter()
+                .flat_map(|n| processos::pids_com(n))
+                .collect();
             bail!(
-                "a versão {versao} não subiu em 4 min (anotada: {:?})",
-                anotada.trim()
+                "a versão {versao} não subiu em 4 min (anotada: {:?}); processos: {:?}; janelas: {:?}",
+                anotada.trim(),
+                processos::listar(&["zylos", "installer"]),
+                janela::textos(&pids)
             );
         }
         tokio::time::sleep(Duration::from_secs(1)).await;

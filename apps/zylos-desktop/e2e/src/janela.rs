@@ -9,8 +9,8 @@
 mod imp {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
-        WM_CLOSE,
+        EnumChildWindows, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+        PostMessageW, WM_CLOSE,
     };
 
     struct Busca {
@@ -59,6 +59,55 @@ mod imp {
         let l = janelas(pid);
         (!l.is_empty()).then(|| l.iter().any(|(_, v)| *v))
     }
+
+    /// SAFETY: `h` é uma janela válida durante a chamada; o buffer é nosso e o tamanho
+    /// passado é o dele.
+    unsafe fn texto(h: HWND) -> String {
+        let mut buf = [0u16; 512];
+        let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32);
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+
+    struct Textos {
+        pids: Vec<u32>,
+        achados: Vec<String>,
+    }
+
+    /// SAFETY: chamada só pelo `EnumChildWindows` de `cada`, com `l` apontando para o
+    /// `Vec<String>` vivo durante a enumeração.
+    unsafe extern "system" fn filho(h: HWND, l: LPARAM) -> BOOL {
+        let v = &mut *(l as *mut Vec<String>);
+        let t = texto(h);
+        if !t.trim().is_empty() {
+            v.push(t);
+        }
+        1
+    }
+
+    /// SAFETY: chamada só pelo `EnumWindows` de `textos`, com `l` apontando para `Textos`
+    /// vivo durante a enumeração.
+    unsafe extern "system" fn cada(h: HWND, l: LPARAM) -> BOOL {
+        let b = &mut *(l as *mut Textos);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, &mut pid);
+        if b.pids.contains(&pid) && IsWindowVisible(h) != 0 {
+            let mut filhos: Vec<String> = Vec::new();
+            EnumChildWindows(h, Some(filho), &mut filhos as *mut Vec<String> as LPARAM);
+            b.achados
+                .push(format!("[{pid}] \"{}\": {}", texto(h), filhos.join(" | ")));
+        }
+        1
+    }
+
+    pub fn textos(pids: &[u32]) -> Vec<String> {
+        let mut b = Textos {
+            pids: pids.to_vec(),
+            achados: Vec::new(),
+        };
+        // SAFETY: `b` vive até o fim desta função e o `EnumWindows` só chama `cada` antes de voltar.
+        unsafe { EnumWindows(Some(cada), &mut b as *mut Textos as LPARAM) };
+        b.achados
+    }
 }
 
 #[cfg(not(windows))]
@@ -70,6 +119,10 @@ mod imp {
     pub fn visivel(_pid: u32) -> Option<bool> {
         None
     }
+
+    pub fn textos(_pids: &[u32]) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Pede à janela principal do processo para fechar (o X).
@@ -80,6 +133,12 @@ pub fn fechar(pid: u32) -> anyhow::Result<()> {
 /// A janela principal está na tela? `None` quando não dá para saber (fora do Windows).
 pub fn visivel(pid: u32) -> Option<bool> {
     imp::visivel(pid)
+}
+
+/// Título e textos das janelas visíveis dos processos (para ver uma caixa de diálogo
+/// parada, como a de um instalador). Vazio fora do Windows.
+pub fn textos(pids: &[u32]) -> Vec<String> {
+    imp::textos(pids)
 }
 
 /// Dá para fechar pelo X neste sistema?
