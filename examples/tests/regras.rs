@@ -178,26 +178,7 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "docs/benchmarks/scripts/gerar_corpus.py",
         "corpus do benchmark (exceção c)",
     ),
-    // Pendentes: saem até o fim do F13 (13.10) e do F19 (19.A1). Apagar a linha junto.
-    (
-        "docs/benchmarks/scripts/modelo_falso.py",
-        "PENDENTE 13.10: vira binário Rust",
-    ),
-    ("write_readmes.py", "PENDENTE 13.10"),
-    ("add_inline_docs.py", "PENDENTE 13.10"),
-    ("scripts/migrate_skills.py", "PENDENTE 13.10"),
-    (
-        "apps/zylos-cockpit/scripts/build-icons.py",
-        "PENDENTE 13.10",
-    ),
-    (
-        "docs/assets/screenshots/capture-cockpit-screenshots.js",
-        "PENDENTE 13.10",
-    ),
-    (
-        "scripts/wasm-size.mjs",
-        "PENDENTE 13.10: medição do WASM vira Rust",
-    ),
+    // Pendente: sai no F19 (19.A1). Apagar a linha junto.
     (
         "apps/zylos-desktop/",
         "PENDENTE 19.A1: protótipo SolidJS sai no F19",
