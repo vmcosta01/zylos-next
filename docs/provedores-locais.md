@@ -18,7 +18,7 @@ variável no `.env` do Hermes, nunca o valor). As fichas de fábrica estão abai
 | `mistral` | `https://api.mistral.ai/v1` | `MISTRAL_API_KEY` | compatível com OpenAI |
 | `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | `GEMINI_API_KEY` | endpoint compatível com OpenAI do Gemini |
 | `openrouter` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | |
-| `ghostcli` | `https://ghostcli.cloud/v1` | `GHOSTCLI_API_KEY` | compatível com OpenAI, ferramentas nativas (Hy4, DeepSeek V4.1 Flash, GLM-5.3, GLM-5.3-Flash, MiMo-V2.6-Pro) |
+| `ghostcli` | `https://ghostcli.cloud/v1` | `GHOSTCLI_API_KEY` | compatível com OpenAI, ferramentas nativas. Modelos (ids de `GET /v1/models`, 2026-11-30): `claude-opus-5-5`, `claude-sonnet-5`, `claude-sonnet-5-5`, `claude-fable-5.2`, `gpt-6-astra`, `z-ai/glm-5.3`, `z-ai/glm-5.3-flash`, `tencent/Hy4-preview`, `deepseek-ai/DeepSeek-V4.1-Flash-1017`, `XiaomiMiMo/MiMo-V2.6-Pro`. A chave pode ser presa a IPs autorizados |
 | `ollama` | `http://localhost:11434/v1` | — | `ollama serve` |
 | `lmstudio` | `http://localhost:1234/v1` | — | "Start Server" no LM Studio |
 | `vllm` | `http://localhost:8000/v1` | — | `vllm serve <modelo>`; com `--api-key`, crie a ficha com `nome_chave` |
