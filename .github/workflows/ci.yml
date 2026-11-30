@@ -44,8 +44,12 @@ jobs:
           path: .modelos
           key: modelos-e5-large-0a8d65db-jina-v2-c5220cf8
       - run: cargo run --release -p zylos-rag --example baixar_modelo
+      # A velocidade do runner varia muito (o mesmo passo levou 19 min e mais de 70 min):
+      # o processador fica registrado para comparar.
+      - name: Processador do runner
+        run: lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c1-300
       - run: cargo test --release -p zylos-rag --test avaliacao --test modelo_local -- --nocapture
-        timeout-minutes: 45
+        timeout-minutes: 100
         env:
           ZYLOS_ATUALIZAR_DOCS: "1"
       - name: Resultado da avaliação (evals/rag/RESULTADO.md)
