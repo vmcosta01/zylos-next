@@ -321,6 +321,32 @@ pub fn PartidaDesktop(children: ChildrenFn) -> impl IntoView {
     .into_any()
 }
 
+/// Depois de um comando que reinicia o gateway embutido (chave nova, pasta ligada, busca):
+/// espera ele sair do ar e voltar pronto (até ~30 s). No navegador volta na hora.
+pub async fn esperar_gateway_voltar() {
+    if !no_desktop() {
+        return;
+    }
+    let fase = || async {
+        invocar::<Partida>("estado_gateway", serde_json::json!({}))
+            .await
+            .map(|p| p.fase)
+            .unwrap_or_default()
+    };
+    for _ in 0..15 {
+        if fase().await != "pronto" {
+            break;
+        }
+        gloo_timers::future::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    for _ in 0..100 {
+        if fase().await == "pronto" {
+            return;
+        }
+        gloo_timers::future::sleep(std::time::Duration::from_millis(300)).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,31 +415,5 @@ mod tests {
         assert!(atalho_sair(true, "Q"));
         assert!(!atalho_sair(false, "q"));
         assert!(!atalho_sair(true, "w"));
-    }
-}
-
-/// Depois de um comando que reinicia o gateway embutido (chave nova, pasta ligada, busca):
-/// espera ele sair do ar e voltar pronto (até ~30 s). No navegador volta na hora.
-pub async fn esperar_gateway_voltar() {
-    if !no_desktop() {
-        return;
-    }
-    let fase = || async {
-        invocar::<Partida>("estado_gateway", serde_json::json!({}))
-            .await
-            .map(|p| p.fase)
-            .unwrap_or_default()
-    };
-    for _ in 0..15 {
-        if fase().await != "pronto" {
-            break;
-        }
-        gloo_timers::future::sleep(std::time::Duration::from_millis(200)).await;
-    }
-    for _ in 0..100 {
-        if fase().await == "pronto" {
-            return;
-        }
-        gloo_timers::future::sleep(std::time::Duration::from_millis(300)).await;
     }
 }
