@@ -198,10 +198,6 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "scripts/wasm-size.mjs",
         "PENDENTE 13.10: medição do WASM vira Rust",
     ),
-    (
-        "apps/zylos-desktop/",
-        "PENDENTE 19.A1: protótipo SolidJS sai no F19",
-    ),
 ];
 
 #[test]
