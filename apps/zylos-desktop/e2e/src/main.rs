@@ -519,11 +519,12 @@ async fn servir_atualizacao(pasta: &Path, versao: &str) -> Result<String> {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    let plataforma = if cfg!(windows) {
-        "windows-x86_64"
-    } else {
-        "linux-x86_64"
-    };
+    // A chave do atualizador: `windows-x86_64`, `windows-aarch64` (19.E8), `linux-x86_64`.
+    let plataforma = format!(
+        "{}-{}",
+        if cfg!(windows) { "windows" } else { "linux" },
+        std::env::consts::ARCH
+    );
     let latest = serde_json::json!({
         "version": versao,
         "notes": "Versão do teste de atualização",
