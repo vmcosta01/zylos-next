@@ -232,6 +232,11 @@ impl Atualizador {
         }
     }
 
+    /// Há uma versão baixada esperando para instalar.
+    pub fn tem_pronta(&self) -> bool {
+        self.pronta.lock().map(|p| p.is_some()).unwrap_or(false)
+    }
+
     /// Instala a versão baixada. `false` = não havia nada pronto.
     pub fn instalar(&self) -> Result<bool, String> {
         let Some((u, bytes)) = self.pronta.lock().ok().and_then(|mut p| p.take()) else {
