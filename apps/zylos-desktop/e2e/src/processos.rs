@@ -34,6 +34,23 @@ pub fn com_nome(nome: &str) -> Vec<u32> {
         .collect()
 }
 
+/// Os processos cujo nome tem algum dos pedaços, como "nome (pid)", para o diagnóstico.
+pub fn listar(pedacos: &[&str]) -> Vec<String> {
+    let mut l: Vec<String> = sistema()
+        .processes()
+        .iter()
+        .filter_map(|(pid, p)| {
+            let n = base(p.name());
+            pedacos
+                .iter()
+                .any(|x| n.contains(x))
+                .then(|| format!("{n} ({pid})"))
+        })
+        .collect();
+    l.sort();
+    l
+}
+
 pub fn vivo(pid: u32) -> bool {
     sistema().process(Pid::from_u32(pid)).is_some()
 }

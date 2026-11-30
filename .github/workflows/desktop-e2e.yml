@@ -101,6 +101,12 @@ jobs:
             --driver-nativo "$RUNNER_TEMP/edgedriver/msedgedriver.exe" \
             --pasta "$RUNNER_TEMP/e2e" --relatorio "$RUNNER_TEMP/e2e/relatorio.md"
 
+      - name: Logs do app quando falha
+        if: failure()
+        shell: bash
+        run: |
+          for f in "$RUNNER_TEMP"/e2e/dados/logs/*; do echo "== $f"; tail -n 80 "$f"; done || true
+
       - name: Relatório no resumo
         if: always()
         shell: bash

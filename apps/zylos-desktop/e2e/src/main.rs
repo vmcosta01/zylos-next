@@ -111,7 +111,12 @@ impl Pastas {
 
     /// Todo o log do app até agora.
     fn log_do_app(&self) -> String {
-        let Ok(it) = std::fs::read_dir(self.dados.join("logs")) else {
+        Self::log_em(&self.dados)
+    }
+
+    /// O log do app guardado em `<dados>/logs`.
+    fn log_em(dados: &Path) -> String {
+        let Ok(it) = std::fs::read_dir(dados.join("logs")) else {
             return String::new();
         };
         let mut nomes: Vec<PathBuf> = it
@@ -491,7 +496,7 @@ async fn atualizacao(c: &Client, app: &Path, pastas: &Pastas, versao: &str) -> R
         bail!("não houve cópia dos bancos antes da {versao}: {copias:?}");
     }
     // Sai da versão nova (aberta fora do WebDriver) matando o processo; o gateway vai junto.
-    for pid in pid_do_app(app).into_iter() {
+    if let Some(pid) = pid_do_app(app) {
         processos::matar(pid);
     }
     processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(30)).await?;
@@ -577,9 +582,25 @@ where
     F: FnOnce(Client, Instant) -> Fut,
     Fut: std::future::Future<Output = (Client, Result<String>)>,
 {
+    // Uma instância sobrando faria a nova só passar a vez para ela (instância única) e sair
+    // antes de a WebView abrir.
+    if let Some(pid) = pid_do_app(app) {
+        eprintln!("[aviso] {} sobrando (pid {pid}); encerrando", texto(app));
+        processos::matar(pid);
+    }
     let _d = driver::Driver::subir(nativo, ambiente)?;
     let t0 = Instant::now();
-    let c = driver::sessao(app).await?;
+    let c = match driver::sessao(app).await {
+        Ok(c) => c,
+        Err(e) => {
+            let d = diagnostico(ambiente);
+            eprintln!("{d}");
+            if let Some(pid) = pid_do_app(app) {
+                processos::matar(pid);
+            }
+            return Err(e.context(d));
+        }
+    };
     let (c, r) = f(c, t0).await;
     if r.is_err() {
         evidencia(&c, evidencias).await;
@@ -591,6 +612,27 @@ where
     }
     let _ = processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(20)).await;
     r
+}
+
+/// O que ajuda a entender uma sessão que não abriu: processos vivos e o fim do log do app.
+fn diagnostico(ambiente: &[(String, String)]) -> String {
+    let procs = processos::listar(&["zylos", "msedgewebview2", "msedgedriver", "tauri-driver"]);
+    let mut s = format!("processos: {}", procs.join(", "));
+    let dados = ambiente
+        .iter()
+        .find(|(k, _)| k == "ZYLOS_DESKTOP_DADOS")
+        .map(|(_, v)| PathBuf::from(v));
+    if let Some(d) = dados {
+        let log = Pastas::log_em(&d);
+        let linhas: Vec<&str> = log.lines().collect();
+        let fim = &linhas[linhas.len().saturating_sub(40)..];
+        s += &format!(
+            "\nfim do log do app ({} linhas):\n{}",
+            linhas.len(),
+            fim.join("\n")
+        );
+    }
+    s
 }
 
 fn mb(b: u64) -> String {
