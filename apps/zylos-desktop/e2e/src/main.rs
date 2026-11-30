@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use driver::Client;
 
-use driver::{botao, esperar, esperar_texto, existe, invocar, perguntar};
+use driver::{botao, esperar, esperar_texto, existe, invocar, js, perguntar};
 
 const PERSONA: &str = "analista-dados";
 
@@ -382,6 +382,105 @@ async fn notificacoes(c: &Client, app: &Path, pastas: &Pastas) -> Result<String>
     invocar(c, "sair").await?;
     processos::esperar_sumir(processos::GATEWAY, Duration::from_secs(30)).await?;
     Ok("falha e conclusão com a janela escondida viraram notificação (log do app)".into())
+}
+
+/// Abre Preferências e confere onde a tela diz que os dados estão.
+async fn conferir_pasta_na_tela(c: &Client, pasta: &Path) -> Result<()> {
+    esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
+    esperar(c, "body", Duration::from_secs(5))
+        .await?
+        .send_keys("\u{E009},\u{E000}")
+        .await?;
+    esperar_texto(
+        c,
+        "[data-teste=pasta-dados]",
+        &texto(pasta),
+        Duration::from_secs(30),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Pede `mover_dados` (o mesmo comando do botão "Mover e reabrir"; o diálogo nativo de pasta
+/// não é alcançável pelo WebDriver) e espera o app reabrir sozinho com a pasta nova: o log
+/// dela anota a pasta antiga apagada e o gateway volta.
+async fn mover_e_esperar(c: &Client, app: &Path, de: &Path, para: &Path) -> Result<Duration> {
+    let antes = pid_do_app(app).context("o app não está rodando")?;
+    let gw = processos::com_nome(processos::GATEWAY);
+    let t0 = Instant::now();
+    js(
+        c,
+        &format!(
+            "window.__TAURI__.core.invoke('mover_dados', {{ destino: {} }}).catch(() => {{}}); return true;",
+            serde_json::to_string(&texto(para))?
+        ),
+    )
+    .await?;
+    let fim = Instant::now() + Duration::from_secs(120);
+    while processos::vivo(antes) {
+        if Instant::now() > fim {
+            bail!("o app não reabriu depois de mover os dados");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    let apagada = format!("pasta de dados antiga apagada: {}", texto(de));
+    while !Pastas::log_em(para).contains(&apagada) {
+        if Instant::now() > fim {
+            bail!(
+                "o log em {} não mostrou \"{apagada}\"; fim do log: {}",
+                texto(para),
+                Pastas::log_em(para)
+                    .lines()
+                    .rev()
+                    .take(15)
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    processos::esperar_novo(processos::GATEWAY, &gw, Duration::from_secs(60)).await?;
+    Ok(t0.elapsed())
+}
+
+/// 19.C2, ida: os dados vão para outra pasta e a base fica só com o endereço.
+async fn mover_ida(c: &Client, app: &Path, pastas: &Pastas, novo: &Path) -> Result<String> {
+    conferir_pasta_na_tela(c, &pastas.dados).await?;
+    let t = mover_e_esperar(c, app, &pastas.dados, novo).await?;
+    let sobrou: Vec<String> = std::fs::read_dir(&pastas.dados)?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    if sobrou != ["pasta-de-dados.txt"] {
+        bail!("a pasta antiga ficou com {sobrou:?}");
+    }
+    if !novo.join("desktop.json").is_file() {
+        bail!("a pasta nova não tem o desktop.json");
+    }
+    Ok(format!(
+        "dados copiados, conferidos e abertos de {} em {:.1} s; a pasta antiga ficou só com o endereço",
+        texto(novo),
+        t.as_secs_f64()
+    ))
+}
+
+/// 19.C2, volta: o app reaberto mostra a pasta nova, e os dados voltam para a padrão.
+async fn mover_volta(c: &Client, app: &Path, pastas: &Pastas, novo: &Path) -> Result<String> {
+    conferir_pasta_na_tela(c, novo).await?;
+    esperar(
+        c,
+        "[data-teste=escolher-pasta-dados]",
+        Duration::from_secs(5),
+    )
+    .await?;
+    mover_e_esperar(c, app, novo, &pastas.dados).await?;
+    if novo.exists() {
+        bail!("a pasta de fora não foi apagada");
+    }
+    if pastas.dados.join("pasta-de-dados.txt").exists() {
+        bail!("o endereço continuou na pasta padrão");
+    }
+    Ok("a tela mostrou a pasta nova; a volta apagou a de fora e tirou o endereço".into())
 }
 
 async fn esperar_log(pastas: &Pastas, linha: &str, tempo: Duration) -> Result<()> {
@@ -860,6 +959,22 @@ async fn main() -> Result<()> {
             })
             .await;
             anotar("notificações de falha e conclusão (19.B4)", r);
+
+            let novo = pastas.raiz.join("outro disco").join("Zylos");
+            let (a, p, n) = (&app, &pastas, &novo);
+            let r = com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
+                let r = mover_ida(&c, a, p, n).await;
+                (c, r)
+            })
+            .await;
+            if anotar("mover dados, ida (19.C2)", r) {
+                let r = com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
+                    let r = mover_volta(&c, a, p, n).await;
+                    (c, r)
+                })
+                .await;
+                anotar("mover dados, volta (19.C2)", r);
+            }
 
             if let Some(pasta) = &o.atualizacao {
                 let versao = o

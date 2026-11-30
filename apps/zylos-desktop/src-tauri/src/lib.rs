@@ -22,6 +22,7 @@ pub mod gateway;
 pub mod importar;
 pub mod inicio;
 pub mod logs;
+pub mod mover;
 pub mod notificacoes;
 pub mod pastas;
 pub mod segredos;
@@ -334,6 +335,10 @@ pub fn run() {
         .setup(|app| {
             let caminhos = Caminhos::padrao();
             caminhos.criar()?;
+            if let Some(antiga) = mover::limpar_pendente(&caminhos.base, &caminhos.dados) {
+                tracing::info!("pasta de dados antiga apagada: {}", antiga.display());
+            }
+            tracing::info!("pasta de dados: {}", caminhos.dados.display());
             let http = estado::cliente_http();
             let mut cfg = ConfigDesktop::carregar(&caminhos.config);
             let (origem, token, mudou) = decidir_origem(&mut cfg, &caminhos, &http);
@@ -469,6 +474,8 @@ pub fn run() {
             comandos::estado_atualizacao,
             comandos::procurar_atualizacao,
             comandos::aplicar_atualizacao,
+            comandos::escolher_pasta_dados,
+            comandos::mover_dados,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao montar o app Tauri")

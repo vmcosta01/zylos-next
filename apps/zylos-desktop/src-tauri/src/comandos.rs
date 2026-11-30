@@ -63,6 +63,8 @@ pub struct ConfigVisivel {
     #[serde(flatten)]
     pub config: ConfigDesktop,
     pub tem_token_remoto: bool,
+    /// Onde os dados estão agora (só leitura; muda com `mover_dados`).
+    pub pasta_dados: String,
 }
 
 #[tauri::command]
@@ -78,6 +80,7 @@ pub fn config_desktop(state: State<'_, AppState>) -> ConfigVisivel {
     ConfigVisivel {
         config,
         tem_token_remoto,
+        pasta_dados: state.caminhos.dados.display().to_string(),
     }
 }
 
@@ -486,4 +489,79 @@ pub async fn aplicar_atualizacao(app: AppHandle) -> Result<(), String> {
         return Err("nenhuma versão nova baixada".into());
     }
     app.restart();
+}
+
+/// Diálogo nativo para escolher onde os dados devem morar (19.C2).
+#[tauri::command]
+pub async fn escolher_pasta_dados(app: AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Escolha a pasta nova para os dados do Zylos")
+            .blocking_pick_folder()
+            .and_then(|p| p.into_path().ok())
+            .map(|p| p.display().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Move a pasta de dados para `destino` (19.C2): confere o destino, para o gateway, copia e
+/// confere a cópia, grava o endereço novo e reabre o app. Se a cópia falha, o que foi copiado
+/// é apagado, o erro aparece num aviso nativo e o app reabre com os dados onde estavam (o
+/// gateway parado não volta sozinho).
+#[tauri::command]
+pub async fn mover_dados(app: AppHandle, destino: String) -> Result<(), String> {
+    use tauri::Manager;
+    let st = app.try_state::<AppState>().ok_or("app ainda abrindo")?;
+    let caminhos = st.caminhos.clone();
+    let destino = crate::mover::conferir_destino(
+        &caminhos.base,
+        &caminhos.dados,
+        std::path::Path::new(destino.trim()),
+    )?;
+    let g = st.gateway.clone();
+    g.encerrar().await;
+    tracing::info!(
+        "movendo os dados de {} para {}",
+        caminhos.dados.display(),
+        destino.display()
+    );
+    let (atual, base, alvo) = (
+        caminhos.dados.clone(),
+        caminhos.base.clone(),
+        destino.clone(),
+    );
+    let feito = tauri::async_runtime::spawn_blocking(move || {
+        let (n, bytes) = crate::mover::copiar(&atual, &alvo)?;
+        crate::mover::trocar_endereco(&base, &atual, &alvo)
+            .map_err(|e| format!("não deu para gravar o endereço novo: {e}"))?;
+        Ok::<_, String>((n, bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    match feito {
+        Ok((n, bytes)) => {
+            tracing::info!("dados movidos: {n} arquivos, {bytes} bytes; reabrindo");
+            app.restart();
+        }
+        Err(e) => {
+            tracing::warn!("mover dados falhou: {e}");
+            use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+            let aviso = app.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                aviso
+                    .dialog()
+                    .message(format!("Os dados não foram movidos: {e}"))
+                    .title("Mover dados")
+                    .kind(MessageDialogKind::Error)
+                    .blocking_show()
+            })
+            .await;
+            app.restart();
+        }
+    }
 }

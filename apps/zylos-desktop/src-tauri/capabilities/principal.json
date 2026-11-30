@@ -33,6 +33,8 @@
     "allow-gerar-diagnostico",
     "allow-estado-atualizacao",
     "allow-procurar-atualizacao",
-    "allow-aplicar-atualizacao"
+    "allow-aplicar-atualizacao",
+    "allow-escolher-pasta-dados",
+    "allow-mover-dados"
   ]
 }
