@@ -342,39 +342,9 @@ async fn delete_file(folder: &str, name: &str) -> Result<(), String> {
 
 /// Baixa pelo fetch autenticado (um link simples não leva o token) e aciona o download.
 async fn download_file(folder: &str, name: &str) -> Result<(), String> {
-    use wasm_bindgen::JsCast;
     let url =
         crate::gateway_http::api_url(&format!("/api/v1/files/content?{}", alvo(folder, name)))?;
-    let resp = crate::auth::authed(gloo_net::http::Request::get(&url))
-        .send()
-        .await
-        .map_err(|e| format!("Sem conexão com o gateway: {e}"))?;
-    if !resp.ok() {
-        return Err(erro_de_status(resp.status(), "baixar o arquivo"));
-    }
-    let bytes = resp
-        .binary()
-        .await
-        .map_err(|e| format!("Falha ao ler o arquivo: {e}"))?;
-    let array = js_sys::Uint8Array::from(bytes.as_slice());
-    let parts = js_sys::Array::of1(&array);
-    let blob = web_sys::Blob::new_with_u8_array_sequence(&parts)
-        .map_err(|_| "Não foi possível montar o arquivo.".to_string())?;
-    let obj = web_sys::Url::create_object_url_with_blob(&blob)
-        .map_err(|_| "Não foi possível montar o arquivo.".to_string())?;
-    let doc = web_sys::window()
-        .and_then(|w| w.document())
-        .ok_or("Sem documento.")?;
-    let a: web_sys::HtmlAnchorElement = doc
-        .create_element("a")
-        .map_err(|_| "Sem documento.".to_string())?
-        .dyn_into()
-        .map_err(|_| "Sem documento.".to_string())?;
-    a.set_href(&obj);
-    a.set_download(name);
-    a.click();
-    let _ = web_sys::Url::revoke_object_url(&obj);
-    Ok(())
+    crate::gateway_http::baixar(&url, name, "baixar o arquivo", erro_de_status).await
 }
 
 #[cfg(test)]

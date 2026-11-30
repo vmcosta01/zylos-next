@@ -1,7 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "rapida",
-  "description": "Janela de pergunta rápida: só o núcleo do Tauri (inclui arrastar a janela sem borda) e os comandos do próprio app. Nada de fs, shell ou opener.",
+  "description": "Janela de pergunta rápida (19.D2): arrastar a janela sem borda, saber onde está o gateway, esconder-se e mandar a execução para a janela principal. Nada de cofre, pastas, configuração, fs, shell ou opener.",
   "windows": ["rapida"],
-  "permissions": ["core:default", "core:window:allow-start-dragging"]
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "allow-estado-gateway",
+    "allow-esconder-rapida",
+    "allow-abrir-no-principal"
+  ]
 }

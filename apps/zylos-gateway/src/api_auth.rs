@@ -81,7 +81,15 @@ pub fn rota_publica(path: &str) -> bool {
 
 /// Rotas que aceitam `?access_token=` (navegador não envia cabeçalho).
 fn aceita_token_na_query(path: &str) -> bool {
-    path == "/api/v1/ws"
+    let eventos_de_fluxo = path
+        .strip_prefix("/api/v1/fluxos/")
+        .and_then(|r| r.strip_suffix("/eventos"))
+        .and_then(|r| r.split_once("/execucoes/"))
+        .is_some_and(|(f, e)| {
+            !f.is_empty() && !f.contains('/') && !e.is_empty() && !e.contains('/')
+        });
+    eventos_de_fluxo
+        || path == "/api/v1/ws"
         || path == "/api/v1/events"
         || path.starts_with("/api/v1/crdt/sync/")
         || path.starts_with("/api/v1/ws/computer-view/")
@@ -132,7 +140,7 @@ pub fn rota_admin(method: &Method, path: &str) -> Option<&'static str> {
     None
 }
 
-fn token_do_pedido(req: &Request) -> Option<String> {
+pub(crate) fn token_do_pedido(req: &Request) -> Option<String> {
     if let Some(h) = req
         .headers()
         .get(axum::http::header::AUTHORIZATION)

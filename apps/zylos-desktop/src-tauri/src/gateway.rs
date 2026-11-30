@@ -153,6 +153,20 @@ pub struct GatewayControle {
     /// Variáveis extras do processo do gateway embutido (chaves vindas do cofre do sistema,
     /// 19.B9). Valem a partir da próxima partida.
     ambiente: RwLock<Vec<(String, String)>>,
+    /// Token do processo (19.D3): novo a cada partida do app, só no gateway embutido. O
+    /// gateway recusa qualquer pedido sem ele, menos a saúde.
+    token: Option<String>,
+}
+
+/// Variável que leva o token do processo ao gateway embutido.
+pub const VAR_TOKEN: &str = "ZYLOS_TOKEN_PROCESSO";
+
+/// 32 bytes aleatórios em hexadecimal (64 caracteres).
+pub fn novo_token() -> String {
+    use rand::RngCore;
+    let mut b = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn agora_unix() -> u64 {
@@ -195,6 +209,7 @@ impl GatewayControle {
             comandos: tx,
             avisos,
             ambiente: RwLock::new(ambiente),
+            token: embutido.then(novo_token),
         });
         let c = controle.clone();
         tauri::async_runtime::spawn(async move {
@@ -205,6 +220,11 @@ impl GatewayControle {
             }
         });
         controle
+    }
+
+    /// Token que o cockpit e o próprio desktop mandam ao gateway embutido. `None` no externo.
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
     }
 
     /// Troca as variáveis extras (valem na próxima partida; chame [`Self::reiniciar`]).
@@ -494,6 +514,11 @@ impl GatewayControle {
         if let Ok(extra) = self.ambiente.read() {
             cmd.envs(extra.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         }
+        if let Some(t) = &self.token {
+            // O token do processo é a autenticação do embutido; um JWT herdado do ambiente
+            // da pessoa faria o gateway recusar o próprio cockpit.
+            cmd.env(VAR_TOKEN, t).env_remove("ZYLOS_AUTH_SECRET");
+        }
         sistema::preparar(&mut cmd);
 
         let mut filho = cmd
@@ -608,12 +633,14 @@ impl GatewayControle {
     /// (SIGINT) onde existe; depois do prazo, mata.
     async fn parar_filho(&self, mut filho: Child) {
         let pid = filho.id();
-        let pedido = self
+        let mut pedido = self
             .http
             .post(format!("{}/api/v1/sistema/encerrar", self.url()))
-            .timeout(Duration::from_secs(2))
-            .send()
-            .await;
+            .timeout(Duration::from_secs(2));
+        if let Some(t) = &self.token {
+            pedido = pedido.bearer_auth(t);
+        }
+        let pedido = pedido.send().await;
         let pediu_pela_rota = matches!(&pedido, Ok(r) if r.status().is_success());
         if !pediu_pela_rota {
             if let Some(pid) = pid {
@@ -833,6 +860,15 @@ mod sistema {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_do_processo_e_novo_e_longo() {
+        let a = novo_token();
+        let b = novo_token();
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
 
     #[test]
     fn esperas_seguem_o_plano_e_param_em_30s() {

@@ -282,6 +282,21 @@ pub fn AnalyticsPanel() -> impl IntoView {
         )
     };
 
+    // O CSV vem pelo fetch com token: um link comum não leva o `Authorization` e o gateway
+    // do desktop (token do processo) ou com login recusaria.
+    let erro_csv = RwSignal::new(None::<String>);
+    let baixar_csv = move |kind: &'static str| {
+        let url = csv_href(kind);
+        spawn_local(async move {
+            let nome = format!("analytics-{kind}.csv");
+            let r = crate::gateway_http::baixar(&url, &nome, "exportar o CSV", |st, acao| {
+                format!("Não deu para {acao} (HTTP {st}).")
+            })
+            .await;
+            erro_csv.set(r.err());
+        });
+    };
+
     let body = move || match state.get() {
         LoadState::Loading => {
             view! { <div class="an-state an-loading">"Carregando analytics…"</div> }.into_any()
@@ -429,9 +444,10 @@ pub fn AnalyticsPanel() -> impl IntoView {
                     </select>
                 </label>
                 <div class="an-export">
-                    <a class="btn" href=move || csv_href("timeseries") download="">"CSV série"</a>
-                    <a class="btn" href=move || csv_href("breakdown") download="">"CSV por skill"</a>
-                    <a class="btn" href=move || csv_href("events") download="">"CSV eventos"</a>
+                    <button type="button" class="btn" on:click=move |_| baixar_csv("timeseries")>"CSV série"</button>
+                    <button type="button" class="btn" on:click=move |_| baixar_csv("breakdown")>"CSV por skill"</button>
+                    <button type="button" class="btn" on:click=move |_| baixar_csv("events")>"CSV eventos"</button>
+                    {move || erro_csv.get().map(|e| view! { <span class="an-erro" role="alert">{e}</span> })}
                 </div>
             </form>
 

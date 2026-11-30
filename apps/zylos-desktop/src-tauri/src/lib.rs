@@ -329,6 +329,8 @@ pub fn run() {
                 http.clone(),
                 vars,
             );
+            // Remoto: o token da configuração. Embutido: o token do processo (19.D3).
+            let token = token.or_else(|| controle.token().map(str::to_string));
 
             let ouvinte = eventos::Ouvinte::novo();
             app.manage(AppState {

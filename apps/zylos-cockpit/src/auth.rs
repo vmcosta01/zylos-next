@@ -106,12 +106,17 @@ fn storage() -> Option<web_sys::Storage> {
 /// Token atual (se houver).
 #[cfg(target_arch = "wasm32")]
 pub fn token() -> Option<String> {
-    storage()
-        .and_then(|s| s.get_item(TOKEN_KEY).ok().flatten())
+    // No desktop o token vem do app e vale primeiro: o do processo no gateway embutido
+    // (19.D3) ou o da configuração no remoto. Um login antigo guardado no navegador não pode
+    // tomar o lugar dele.
+    crate::nativo::injetado()
+        .and_then(|i| i.token)
         .filter(|t| !t.trim().is_empty())
-        // No desktop conectado a um gateway remoto, o token vem da configuração do app.
-        .or_else(|| crate::nativo::injetado().and_then(|i| i.token))
-        .filter(|t| !t.trim().is_empty())
+        .or_else(|| {
+            storage()
+                .and_then(|s| s.get_item(TOKEN_KEY).ok().flatten())
+                .filter(|t| !t.trim().is_empty())
+        })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
