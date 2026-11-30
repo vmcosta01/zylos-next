@@ -45,6 +45,7 @@ jobs:
           key: modelos-e5-large-0a8d65db-jina-v2-c5220cf8
       - run: cargo run --release -p zylos-rag --example baixar_modelo
       - run: cargo test --release -p zylos-rag --test avaliacao --test modelo_local -- --nocapture
+        timeout-minutes: 45
         env:
           ZYLOS_ATUALIZAR_DOCS: "1"
       - name: Resultado da avaliação (evals/rag/RESULTADO.md)

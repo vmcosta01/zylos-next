@@ -110,13 +110,22 @@ async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) ->
             .pedacos;
     }
     let indexar_s = t0.elapsed().as_secs_f64();
+    eprintln!("[avaliação RAG] {pedacos} pedaços indexados em {indexar_s:.0} s");
     let (mut a1, mut a5, mut rr) = (0usize, 0usize, 0f64);
     let mut tempos = Vec::new();
     let mut erros = Vec::new();
-    for q in &qs {
+    for (n, q) in qs.iter().enumerate() {
         let t = Instant::now();
         let r = ind.buscar("eval", &q.pergunta, 10).await.unwrap();
         tempos.push(t.elapsed().as_secs_f64() * 1000.0);
+        if (n + 1) % 25 == 0 {
+            // Progresso no log do CI: sem isso, lento e travado parecem iguais.
+            eprintln!(
+                "[avaliação RAG] {} de {} perguntas, {a5} no top 5",
+                n + 1,
+                qs.len()
+            );
+        }
         let trecho = normal(&q.trecho);
         let pos = r
             .iter()

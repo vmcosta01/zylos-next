@@ -583,4 +583,5 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - CI oficial do PR #62 (`64eabe2`): **88,0% no top 5**, acerto@1 60%, MRR@10 0,712, 2,5 s por consulta (era 8,5 s antes de dividir os pares entre os núcleos); hashing 53,5%.
 - Padrão novo: e5-large (562 MB) + jina-v2 (280 MB, CC-BY-NC-4.0, ok para uso pessoal). Custo: ~0,4 s por par num núcleo; os pares agora são divididos entre os núcleos. `ZYLOS_MODELO_EMBEDDINGS=e5-small` e `ZYLOS_REORDENADOR=nenhum` deixam mais leve.
 - Windows: a avaliação completa passou de 2 h no runner `windows-latest` (4 núcleos), então o job Windows roda só os testes do modelo real (embeddings + novo teste do reordenador jina-v2) com limite de 40 min; a avaliação de 200 perguntas fica no job Linux.
+- No merge com o master (`c70a66a`) a avaliação no Linux passou de 66 min (antes 19 min) sem saída; o job foi cancelado. Para separar lento de travado: o reordenador tokeniza par a par (o `encode_batch` usa rayon por dentro e era chamado de vários fios ao mesmo tempo), a avaliação mostra progresso a cada 25 perguntas e o passo tem limite de 45 min.
 

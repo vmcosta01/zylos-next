@@ -623,14 +623,16 @@ struct MotorPares {
 impl MotorPares {
     /// Um lote de pares (consulta, trecho): uma nota por par.
     fn lote(&self, consulta: &str, textos: &[String]) -> Result<Vec<f32>, String> {
-        let pares: Vec<tokenizers::EncodeInput> = textos
+        // Um par por vez: `encode_batch` usa o rayon por dentro, e aqui já estamos
+        // num dos fios que dividem os pares.
+        let cods = textos
             .iter()
-            .map(|t| (consulta.to_string(), t.clone()).into())
-            .collect();
-        let cods = self
-            .tok
-            .encode_batch(pares, true)
-            .map_err(|x| format!("tokenizador: {x}"))?;
+            .map(|t| {
+                self.tok
+                    .encode((consulta.to_string(), t.clone()), true)
+                    .map_err(|x| format!("tokenizador: {x}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let (saida, _, b, _) = rodar(&self.plano, &self.entradas, &cods, self.max_tokens)?;
         let l = saida[0]
             .to_plain_array_view::<f32>()
