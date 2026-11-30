@@ -221,9 +221,16 @@ pub fn de_fabrica() -> Vec<Provedor> {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ArquivoExtra {
+    /// Modelo padrão global (`"provedor"` ou `"provedor/modelo"`): o que usam os bots com
+    /// `provedor = "padrao"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    padrao: Option<String>,
     #[serde(default)]
     provedor: Vec<Provedor>,
 }
+
+/// Nome reservado: no `bot.toml`, `provedor = "padrao"` usa o modelo padrão global.
+pub const PADRAO: &str = "padrao";
 
 /// `extra_toml` com mais uma ficha no fim, validado como um todo. Recusa se o arquivo já tem
 /// uma ficha com o mesmo nome (para trocar, edite o arquivo). Devolve o texto novo.
@@ -238,6 +245,7 @@ pub fn com_ficha_nova(extra_toml: Option<&str>, ficha: &Provedor) -> Result<Stri
         ));
     }
     let bloco = toml::to_string(&ArquivoExtra {
+        padrao: None,
         provedor: vec![ficha.clone()],
     })
     .map_err(|e| format!("ficha não vira TOML: {e}"))?;
@@ -257,6 +265,32 @@ pub fn com_ficha_nova(extra_toml: Option<&str>, ficha: &Provedor) -> Result<Stri
 #[derive(Debug, Clone)]
 pub struct Catalogo {
     provedores: Vec<Provedor>,
+    padrao: Option<String>,
+}
+
+/// `extra_toml` com o modelo padrão trocado (`None` tira), validado como um todo. Só a
+/// linha `padrao` muda: comentários e fichas ficam como estão.
+pub fn com_padrao(extra_toml: Option<&str>, alvo: Option<&str>) -> Result<String, String> {
+    let atual = extra_toml.unwrap_or("");
+    let mut doc: toml_edit::DocumentMut = atual
+        .parse()
+        .map_err(|e: toml_edit::TomlError| format!("provedores.toml inválido: {}", e.message()))?;
+    match alvo.map(str::trim).filter(|a| !a.is_empty()) {
+        Some(a) => {
+            // O toml_edit escreve as chaves soltas antes das tabelas `[[provedor]]`.
+            doc.insert("padrao", toml_edit::value(a));
+        }
+        None => {
+            doc.remove("padrao");
+        }
+    }
+    let novo = doc.to_string();
+    let cat = Catalogo::carregar(Some(&novo))?;
+    if let Some(a) = alvo.map(str::trim).filter(|a| !a.is_empty()) {
+        cat.resolver(PADRAO, None)
+            .ok_or_else(|| format!("modelo padrão \"{a}\": o provedor não existe"))?;
+    }
+    Ok(novo)
 }
 
 pub fn nome_simples(s: &str) -> bool {
@@ -356,9 +390,14 @@ impl Catalogo {
     /// nome/endereço/chave inválidos → erro.
     pub fn carregar(extra_toml: Option<&str>) -> Result<Self, String> {
         let mut provedores = de_fabrica();
+        let mut padrao = None;
         if let Some(txt) = extra_toml {
             let extra: ArquivoExtra = toml::from_str(txt)
                 .map_err(|e| format!("provedores.toml inválido: {}", e.message()))?;
+            padrao = extra
+                .padrao
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty());
             for (i, p) in extra.provedor.iter().enumerate() {
                 if extra.provedor[..i].iter().any(|q| q.nome == p.nome) {
                     return Err(format!("ficha \"{}\" aparece mais de uma vez", p.nome));
@@ -398,11 +437,40 @@ impl Catalogo {
                 .map_err(|m| format!("ficha \"{}\": {m}", p.nome))?;
             p.endereco = end;
         }
-        Ok(Self { provedores })
+        if provedores.iter().any(|p| p.nome == PADRAO) {
+            return Err(format!(
+                "\"{PADRAO}\" é reservado para o modelo padrão; dê outro nome à ficha"
+            ));
+        }
+        Ok(Self { provedores, padrao })
     }
 
     pub fn achar(&self, nome: &str) -> Option<&Provedor> {
         self.provedores.iter().find(|p| p.nome == nome)
+    }
+
+    /// O modelo padrão global, como está no arquivo (`"provedor/modelo"`).
+    pub fn padrao(&self) -> Option<&str> {
+        self.padrao.as_deref()
+    }
+
+    /// A ficha e o modelo de `nome`. Com `nome = "padrao"`, os do modelo padrão global (o
+    /// `modelo` do bot vence o do padrão, se houver). `None` = provedor que não existe ou
+    /// padrão não escolhido.
+    pub fn resolver(
+        &self,
+        nome: &str,
+        modelo: Option<&str>,
+    ) -> Option<(&Provedor, Option<String>)> {
+        if nome == PADRAO {
+            let (p, m) = crate::bots::separar_alvo(self.padrao.as_deref()?)?;
+            if p == PADRAO {
+                return None;
+            }
+            let ficha = self.achar(&p)?;
+            return Some((ficha, modelo.map(str::to_string).or(m)));
+        }
+        Some((self.achar(nome)?, modelo.map(str::to_string)))
     }
 
     pub fn nomes(&self) -> Vec<&str> {

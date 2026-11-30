@@ -9,6 +9,8 @@ name: Desktop E2E
 # sobrando, queda do gateway no meio de uma execução, notificações de falha e de conclusão,
 # atualização para a 1.0.1 por um latest.json local e desinstalação. O relatório com as
 # medidas (tamanho do instalador, memória, partida) vai para o resumo do job.
+#
+# Roda em x64 e em ARM64 (19.E8, runner `windows-11-arm`, compilação nativa).
 
 on:
   pull_request:
@@ -29,9 +31,21 @@ concurrency:
 
 jobs:
   e2e-windows:
-    name: App instalado (Windows)
-    runs-on: windows-latest
-    timeout-minutes: 90
+    name: App instalado (Windows ${{ matrix.arq }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arq: x64
+            alvo: x86_64-pc-windows-msvc
+            driver: edgedriver_win64.zip
+          - os: windows-11-arm
+            arq: arm64
+            alvo: aarch64-pc-windows-msvc
+            driver: edgedriver_arm64.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
@@ -42,7 +56,17 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
-          key: desktop-e2e
+          key: desktop-e2e-${{ matrix.arq }}
+      # O `ring` precisa do clang para ARM64 no Windows.
+      - name: clang (ARM64)
+        if: matrix.arq == 'arm64'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            $llvm = "C:\Program Files\LLVM\bin"
+            if (-not (Test-Path "$llvm\clang.exe")) { choco install llvm -y --no-progress }
+            Add-Content $env:GITHUB_PATH $llvm
+          }
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-binstall
@@ -50,18 +74,32 @@ jobs:
         shell: bash
         run: cargo binstall -y --locked trunk@0.22.2 tauri-cli@2 tauri-driver@2
 
+      # O Trunk não tem wasm-bindgen nem wasm-opt para Windows ARM64: usa os de x64 (rodam
+      # emulados) já no PATH, nas versões que ele pediria (Cargo.lock e padrão do Trunk 0.22.2).
+      - name: wasm-bindgen e wasm-opt (ARM64)
+        if: matrix.arq == 'arm64'
+        shell: bash
+        run: |
+          wb=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          d="$RUNNER_TEMP/ferramentas-wasm"; mkdir -p "$d"; cd "$d"
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/$wb/wasm-bindgen-$wb-x86_64-pc-windows-msvc.tar.gz" | tar xz
+          curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/version_131/binaryen-version_131-x86_64-windows.tar.gz" | tar xz
+          cp wasm-bindgen-*/wasm-bindgen.exe binaryen-version_131/bin/wasm-opt.exe .
+          ./wasm-bindgen.exe --version && ./wasm-opt.exe --version
+          cygpath -w "$d" >> "$GITHUB_PATH"
+
       - name: msedgedriver da mesma versão da WebView2
         shell: pwsh
         run: |
           $chave = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
           $v = $null
-          foreach ($raiz in @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$chave", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$chave")) {
+          foreach ($raiz in @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$chave", "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$chave", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$chave")) {
             if (Test-Path $raiz) { $v = (Get-ItemProperty $raiz).pv; break }
           }
           if (-not $v) { throw "WebView2 não encontrada no registro" }
           Write-Host "WebView2 $v"
           $zip = "$env:RUNNER_TEMP\edgedriver.zip"
-          Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile $zip
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/${{ matrix.driver }}" -OutFile $zip
           Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\edgedriver" -Force
           & "$env:RUNNER_TEMP\edgedriver\msedgedriver.exe" --version
 
@@ -70,7 +108,7 @@ jobs:
         run: |
           cargo build --release --locked -p zylos-gateway
           mkdir -p apps/zylos-desktop/src-tauri/binaries
-          cp target/release/zylos-gateway.exe apps/zylos-desktop/src-tauri/binaries/zylos-gateway-x86_64-pc-windows-msvc.exe
+          cp target/release/zylos-gateway.exe apps/zylos-desktop/src-tauri/binaries/zylos-gateway-${{ matrix.alvo }}.exe
 
       - name: Chave de atualização só deste teste
         shell: bash
@@ -90,7 +128,7 @@ jobs:
           for v in 1.0.0 1.0.1; do
             cargo tauri build --config "{\"version\":\"$v\",\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"]},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\",\"dangerousInsecureTransportProtocol\":true}}}"
             mkdir -p "$RUNNER_TEMP/v$v"
-            cp ../../../target/release/bundle/nsis/Zylos_${v}_x64-setup.exe* "$RUNNER_TEMP/v$v/"
+            cp ../../../target/release/bundle/nsis/Zylos_${v}_${{ matrix.arq }}-setup.exe* "$RUNNER_TEMP/v$v/"
           done
           ls -la "$RUNNER_TEMP"/v1.0.*
 
@@ -99,7 +137,7 @@ jobs:
         run: |
           cargo build --locked -p zylos-desktop-e2e
           target/debug/zylos-desktop-e2e \
-            --instalador "$RUNNER_TEMP/v1.0.0/Zylos_1.0.0_x64-setup.exe" \
+            --instalador "$RUNNER_TEMP/v1.0.0/Zylos_1.0.0_${{ matrix.arq }}-setup.exe" \
             --atualizacao "$RUNNER_TEMP/v1.0.1" --versao-nova 1.0.1 \
             --driver-nativo "$RUNNER_TEMP/edgedriver/msedgedriver.exe" \
             --pasta "$RUNNER_TEMP/e2e" --relatorio "$RUNNER_TEMP/e2e/relatorio.md"
@@ -118,7 +156,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-e2e
+          name: desktop-e2e-${{ matrix.arq }}
           path: |
             ${{ runner.temp }}/e2e/relatorio.md
             ${{ runner.temp }}/e2e/evidencias

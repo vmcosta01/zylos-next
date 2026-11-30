@@ -261,14 +261,21 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
             return;
         }
         let id = persona.get_untracked();
+        // O modelo escolhido vira o modelo padrão global e o bot segue o padrão
+        // (`provedor = "padrao"`): trocar o padrão nas preferências muda o bot junto.
+        let padrao = format!("{prov}/{m}");
         let corpo = serde_json::json!({
             "nome": nome,
-            "provedor": prov,
-            "modelo": m,
+            "provedor": "padrao",
+            "modelo": "",
             "modelo_barato": barato.get_untracked().map(|b| format!("{prov}/{b}")),
         });
         erro.set(None);
         leptos::task::spawn_local(async move {
+            if let Err(e) = super::configuracao::gravar_modelo_padrao(Some(padrao)).await {
+                erro.set(Some(format!("não deu para gravar o modelo padrão: {e}")));
+                return;
+            }
             let url = format!("/api/v1/personas/{id}/instalar");
             match post_json_detalhado::<_, RespInstalar>(&url, &corpo).await {
                 Ok(r) => bot_criado.set(Some(r.bot)),

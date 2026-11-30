@@ -576,3 +576,80 @@ async fn assistente_grava_ficha_local_sem_chave() {
     assert_eq!(v["rede"], false);
     assert!(v["achados"].is_array());
 }
+
+async fn trocar(app: &Router, uri: &str, corpo: Value) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(Method::PUT)
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(corpo.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let st = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (st, serde_json::from_slice(&bytes).unwrap_or(json!(null)))
+}
+
+/// 19.C2: o modelo padrão global. Um bot com `provedor = "padrao"` pergunta pelo padrão;
+/// sem padrão o erro diz onde escolher; provedor inexistente é recusado.
+#[tokio::test]
+async fn modelo_padrao_global_pela_api() {
+    let (d, app) = roteador().await;
+    let b = d.path().join("bots").join("geral");
+    std::fs::create_dir_all(&b).unwrap();
+    std::fs::write(b.join("bot.toml"), "provedor = \"padrao\"\n").unwrap();
+    std::fs::write(b.join("ALMA.md"), "Sou o geral").unwrap();
+
+    let (st, v) = pegar(&app, "/api/v1/provedores/padrao").await;
+    assert_eq!((st, v["padrao"].clone()), (StatusCode::OK, Value::Null));
+    let (st, v) = postar(
+        &app,
+        "/api/v1/bots/geral/perguntar",
+        json!({"pergunta": "oi"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert!(
+        v["type"].as_str().unwrap().ends_with("sem-modelo-padrao"),
+        "{v}"
+    );
+
+    let (st, v) = trocar(
+        &app,
+        "/api/v1/provedores/padrao",
+        json!({"padrao": "falso/m-global"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["padrao"], "falso/m-global");
+    let (_, v) = pegar(&app, "/api/v1/provedores/padrao").await;
+    assert_eq!(v["padrao"], "falso/m-global");
+    let (st, v) = postar(
+        &app,
+        "/api/v1/bots/geral/perguntar",
+        json!({"pergunta": "oi"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(
+        (v["provedor"].clone(), v["modelo"].clone()),
+        (json!("falso"), json!("m-global"))
+    );
+
+    let (st, v) = trocar(
+        &app,
+        "/api/v1/provedores/padrao",
+        json!({"padrao": "nao-existe/m"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let (st, v) = trocar(&app, "/api/v1/provedores/padrao", json!({"chave": "x"})).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let (_, v) = pegar(&app, "/api/v1/provedores/padrao").await;
+    assert_eq!(v["padrao"], "falso/m-global", "recusa não muda nada");
+
+    let (st, v) = trocar(&app, "/api/v1/provedores/padrao", json!({"padrao": null})).await;
+    assert_eq!((st, v["padrao"].clone()), (StatusCode::OK, Value::Null));
+}

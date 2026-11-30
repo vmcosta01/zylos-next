@@ -153,7 +153,12 @@ pub fn ler_pedido(v: &serde_json::Value) -> PedidoAbrir {
     let destino = p["destino"].as_str()?;
     let id = p["execucao_id"].as_str().unwrap_or("");
     let precisa_id = matches!(destino, "chat" | "fluxo" | "instalar-persona");
-    let conhecido = precisa_id || matches!(destino, "aprovacoes" | "execucao");
+    // Os do menu da aplicação do macOS (19.B11) não levam id.
+    let conhecido = precisa_id
+        || matches!(
+            destino,
+            "aprovacoes" | "execucao" | "preferencias" | "nova-conversa" | "paleta" | "recarregar"
+        );
     (conhecido && !(precisa_id && id.is_empty())).then(|| (destino.to_string(), id.to_string()))
 }
 
@@ -405,6 +410,10 @@ mod tests {
         assert_eq!(ler_pedido(&v), Some(("chat".into(), "pesquisador".into())));
         let v = serde_json::json!({"destino": "fluxo", "execucao_id": ""});
         assert_eq!(ler_pedido(&v), None);
+        for d in ["preferencias", "nova-conversa", "paleta", "recarregar"] {
+            let v = serde_json::json!({"destino": d, "execucao_id": ""});
+            assert_eq!(ler_pedido(&v), Some((d.to_string(), String::new())), "{d}");
+        }
         let v = serde_json::json!({"destino": "instalar-persona", "execucao_id": "revisor"});
         assert!(ler_pedido(&v).is_some());
     }

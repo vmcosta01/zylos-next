@@ -70,6 +70,7 @@ pub fn PainelPreferencias() -> impl IntoView {
             </Secao>
             <Secao titulo="Aparência e idioma"><Aparencia /></Secao>
             <Secao titulo="Provedores e chaves"><ListaProvedores escolha=escolha /></Secao>
+            <Secao titulo="Modelo padrão"><configuracao::ModeloPadrao /></Secao>
             <Secao titulo="Busca na web"><ConfigBusca /></Secao>
             <Secao titulo="Execução de código"><ConfigExecutores /></Secao>
             {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
@@ -118,6 +119,62 @@ struct PastaLigada {
     bot: String,
     caminho: String,
     escrita: bool,
+}
+
+/// "Mover dados" (19.C2): escolhe a pasta nova, confirma e pede ao desktop para copiar,
+/// conferir e reabrir. A pasta antiga é apagada na partida seguinte.
+#[component]
+fn MoverDados(pasta: Signal<String>) -> impl IntoView {
+    let destino = RwSignal::new(None::<String>);
+    let msg = RwSignal::new(None::<(bool, String)>);
+    let movendo = RwSignal::new(false);
+    let escolher = move |_| {
+        leptos::task::spawn_local(async move {
+            if let Ok(Some(p)) = invocar::<Option<String>>("escolher_pasta_dados", json!({})).await
+            {
+                msg.set(None);
+                destino.set(Some(p));
+            }
+        });
+    };
+    let mover = move |_| {
+        let Some(d) = destino.get_untracked() else {
+            return;
+        };
+        movendo.set(true);
+        msg.set(Some((
+            true,
+            "copiando e conferindo; o Zylos reabre sozinho no fim".into(),
+        )));
+        leptos::task::spawn_local(async move {
+            // Dando certo, o app reabre e esta tela some; só volta aqui com erro.
+            if let Err(e) = invocar::<()>("mover_dados", json!({ "destino": d })).await {
+                movendo.set(false);
+                msg.set(Some((false, e)));
+            }
+        });
+    };
+    view! {
+        <p style="margin:8px 0 4px">"Os dados estão em "<code data-teste="pasta-dados">{move || pasta.get()}</code></p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button class="btn btn-sm" data-teste="escolher-pasta-dados" on:click=escolher
+                disabled=move || movendo.get()>"Mover dados…"</button>
+            {move || destino.get().map(|d| view! {
+                <span>"Para "<code data-teste="destino-dados">{d}</code></span>
+                <button class="btn btn-sm btn-primary" data-teste="mover-dados" on:click=mover
+                    disabled=move || movendo.get()>"Mover e reabrir"</button>
+                <button class="btn btn-sm" on:click=move |_| destino.set(None)
+                    disabled=move || movendo.get()>"Cancelar"</button>
+            })}
+        </div>
+        <small style="color:var(--ink-2)">
+            "A pasta nova precisa estar vazia (ou ainda não existir). O gateway para, tudo é copiado "
+            "e conferido, e o Zylos reabre usando a pasta nova; a antiga é apagada depois."
+        </small>
+        {move || msg.get().map(|(ok, t)| view! {
+            <p role="status" data-teste="msg-mover" style=if ok { "color:var(--ink-2)" } else { "color:var(--err)" }>{t}</p>
+        })}
+    }
 }
 
 /// Seções que só existem no desktop. A configuração é lida como JSON e gravada inteira pelo
@@ -303,6 +360,7 @@ fn PreferenciasDoDesktop() -> impl IntoView {
                     let _: Result<(), String> = invocar("abrir_pasta_logs", json!({})).await;
                 })>"Abrir os logs"</button>
             </div>
+            <MoverDados pasta=Signal::derive(move || campo("pasta_dados", None).as_str().unwrap_or("").to_string()) />
         </Secao>
         <Secao titulo="Atualizações">
             <label style="display:flex;gap:8px;align-items:center">

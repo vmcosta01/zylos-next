@@ -109,6 +109,8 @@ impl ConfigDesktop {
 /// Onde o desktop guarda as coisas.
 #[derive(Debug, Clone)]
 pub struct Caminhos {
+    /// Pasta padrão do sistema; quando os dados foram movidos (19.C2), guarda só o endereço deles.
+    pub base: PathBuf,
     /// Pasta de dados (o gateway embutido roda com ela como diretório de trabalho).
     pub dados: PathBuf,
     /// `desktop.json`.
@@ -120,6 +122,7 @@ pub struct Caminhos {
 impl Caminhos {
     pub fn em(dados: PathBuf) -> Self {
         Self {
+            base: dados.clone(),
             config: dados.join("desktop.json"),
             logs: dados.join("logs"),
             dados,
@@ -127,12 +130,17 @@ impl Caminhos {
     }
 
     /// Caminhos padrão do sistema.
+    /// Caminhos padrão do sistema, seguindo o `pasta-de-dados.txt` da base se os dados foram
+    /// movidos.
     pub fn padrao() -> Self {
-        let dados = std::env::var_os("ZYLOS_DESKTOP_DADOS")
+        let base = std::env::var_os("ZYLOS_DESKTOP_DADOS")
             .map(PathBuf::from)
             .or_else(|| dirs::data_dir().map(|d| d.join("Zylos")))
             .unwrap_or_else(|| PathBuf::from(".zylos-desktop"));
-        Self::em(dados)
+        Self {
+            base: base.clone(),
+            ..Self::em(crate::mover::resolver(&base))
+        }
     }
 
     pub fn criar(&self) -> std::io::Result<()> {
