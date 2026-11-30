@@ -25,7 +25,7 @@ jobs:
   ao-vivo:
     name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -100,7 +100,9 @@ jobs:
           falhas=0
           for e in $(sed -n 's/^name = "\(0[0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
             echo "## $e" | tee -a noturno.log
-            if timeout 180 cargo run -q -p zylos-exemplos --example "$e" 2>&1 | tee -a noturno.log; then
+            # O 09 faz 10 execuções seguidas (até 240 s cada); os outros, uma.
+            limite=180; [ "$e" = 09_matematica_dez_vezes ] && limite=2400
+            if timeout "$limite" cargo run -q -p zylos-exemplos --example "$e" 2>&1 | tee -a noturno.log; then
               echo "ok $e" >> resumo.txt
             else
               echo "FALHOU $e" >> resumo.txt

@@ -66,7 +66,12 @@ async fn main() {
                         .into(),
                     tarefa: format!("Quanto é `{conta}`?"),
                     historico: vec![],
-                    limites: limites(),
+                    limites: {
+                        // Provedores lentos (GhostCLI) passaram dos 120 s numa conta só.
+                        let mut l = limites();
+                        l.max_segundos = l.max_segundos.max(240);
+                        l
+                    },
                     aprovacao: Default::default(),
                     conversa_id: None,
                 },
