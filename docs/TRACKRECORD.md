@@ -55,7 +55,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Caminho crítico | F13 → F14 → F15 → F16 → F18 → F26 | Executar plano zylos 100% com trackrecord | ativo (F13, F14) |
 | Provedores e integrações | F28A agora; F28B depois do F14 | Ligar provedores de IA local sem restrições | F28A no PR #57; F28B aguarda F14 |
 | Execução sem Docker | F17 | Executar código sem Docker no Windows | F17 no PR #60; 17.6 aguarda auditoria no Windows com WSL |
-| Memória semântica | F22 | Memória semântica local (F22) | PR #62 segurado até o CI confirmar ≥ 85% |
+| Memória semântica | F22 | Memória semântica local (F22) | 88% no top 5 confirmado no CI; PR #62 |
 | Desktop | F19 (Blocos A, B, C, E primeiro; o que depende de F15/F17/F18 liga quando chegar) | pedida ao coordenador | aguardando |
 | Próximas (abrir quando as dependências fecharem) | F27A (após F16), F20 (após F18), F21 (após F15), F23 (após F18), F24, F25, F27B/C | — | — |
 
@@ -72,7 +72,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F19 App desktop completo | 42 | 0 | ⬜ | — |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
 | F21 SOAR real | 7 | 0 | ⬜ | — |
-| F22 Memória semântica local (ONNX) | 8 | 8 | 🔵 | #62 |
+| F22 Memória semântica local (ONNX) | 8 | 8 | ✅ | #62 |
 | F23 Cockpit sem casca | 9 | 0 | ⬜ | — |
 | F24 Destino dos crates órfãos | 6 | 0 | ⬜ | — |
 | F25 Superioridade sobre os concorrentes | 16 | 0 | ⬜ | — |
@@ -311,8 +311,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 **Aceite da fase F22** (auditoria com build, testes e execução real):
 
-- [ ] ≥ 85% top-5 em 200 perguntas no CI com modelo local (88% no experimento do CI com e5-large + reordenador; falta o job `rag-modelo` do PR #62 confirmar)
-- [ ] Aba Documentos sem 404, coleções reais
+- [x] ≥ 85% top-5 em 200 perguntas no CI com modelo local: **88,0%** (acerto@1 60%, MRR@10 0,712, 2,5 s/consulta) no job `rag-modelo` do PR #62, commit `64eabe2`; `evals/rag/RESULTADO.md`
+- [x] Aba Documentos sem 404, coleções reais: gateway real (2026-11-30) listou, criou `rh/ferias.md`, buscou ("quantos dias de férias tenho" → Férias em 1º, por palavras e significado) e só a coleção inexistente deu 404 com problem+json; no cockpit, `colecao_que_nao_existe_cai_na_primeira` e o E2E Chrome verdes
 
 ### F23 — Cockpit sem casca
 
@@ -498,5 +498,6 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - Modelo local em Rust (tract + tokenizers), `sqlite-vec`, busca híbrida com raízes, fontes no chat, reindexação incremental. Rust: ok.
 - Avaliação de 200 perguntas, top 5: hashing 54,5%, e5-small 72%. O Victor decidiu segurar o PR até 85%.
 - O Hugging Face é bloqueado no ambiente de nuvem, então os candidatos foram medidos num workflow temporário do CI (já removido): e5-large 77%; reordenador jina-v2 com e5-small 82%, com e5-large 88% (fusão palavras 0,7 / k 10, 20 reordenados, ordem final misturando nota e posição). mmarco-mMiniLMv2, bge-reranker-v2-m3 e e5-base travaram no tract (mais de 2 h sem resultado) e ficaram de fora.
+- CI oficial do PR #62 (`64eabe2`): **88,0% no top 5**, acerto@1 60%, MRR@10 0,712, 2,5 s por consulta (era 8,5 s antes de dividir os pares entre os núcleos); hashing 53,5%.
 - Padrão novo: e5-large (562 MB) + jina-v2 (280 MB, CC-BY-NC-4.0, ok para uso pessoal). Custo: ~0,4 s por par num núcleo; os pares agora são divididos entre os núcleos. `ZYLOS_MODELO_EMBEDDINGS=e5-small` e `ZYLOS_REORDENADOR=nenhum` deixam mais leve.
 

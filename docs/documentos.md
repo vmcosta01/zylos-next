@@ -46,9 +46,9 @@ O gateway também baixa os modelos em segundo plano na primeira subida (desligue
 sem o modelo, vale o *hashing* local.
 
 **Custo.** Indexar com o e5-large leva cerca de 0,5 s por pedaço num runner de 4 núcleos
-(um manual de 100 páginas, uns 2 a 3 minutos), e só uma vez: depois só o que mudou. Cada
-busca leva ~0,1 s nos vetores e alguns segundos no reordenador (20 pares, ~0,4 s por par
-num núcleo, divididos entre os núcleos). Para buscas mais rápidas, `ZYLOS_REORDENADOR=nenhum`
+(os 634 pedaços da avaliação, 294 s), e só uma vez: depois só o que mudou. Cada busca leva
+~2,5 s no mesmo runner, quase tudo no reordenador (20 pares, ~0,4 s por par num núcleo,
+divididos entre os núcleos). Para buscas mais rápidas, `ZYLOS_REORDENADOR=nenhum`
 (77% no top 5 em vez de 88%) ou o modo leve com o e5-small (72%).
 
 | Variável | O que faz |
@@ -123,7 +123,7 @@ Medido no CI (top 5, 200 perguntas):
 
 | Configuração | top 5 |
 | --- | --- |
-| hashing (sem modelo) | 54,5% |
+| hashing (sem modelo) | 53,5% |
 | e5-small | 72% |
 | e5-large | 77% |
 | e5-small + reordenador | 82% |
