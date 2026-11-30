@@ -106,16 +106,12 @@ pub fn combinacao_proibida(tecla: &str, modificadores: &[String]) -> Option<&'st
 }
 
 /// A implementação de verdade.
+///
+/// O `Enigo` é aberto a cada ação: no macOS ele não é `Send` (guarda um `CGEventSource`) e
+/// não pode ficar numa estrutura dividida entre threads. A trava só põe as ações em fila.
+#[derive(Default)]
 pub struct Real {
-    enigo: std::sync::Mutex<Option<enigo::Enigo>>,
-}
-
-impl Default for Real {
-    fn default() -> Self {
-        Self {
-            enigo: std::sync::Mutex::new(None),
-        }
-    }
+    fila: std::sync::Mutex<()>,
 }
 
 impl Real {
@@ -123,14 +119,10 @@ impl Real {
         &self,
         f: impl FnOnce(&mut enigo::Enigo) -> Result<T, String>,
     ) -> Result<T, String> {
-        let mut g = self.enigo.lock().unwrap_or_else(|e| e.into_inner());
-        if g.is_none() {
-            *g = Some(
-                enigo::Enigo::new(&enigo::Settings::default())
-                    .map_err(|e| format!("não deu para abrir o teclado e o mouse: {e}"))?,
-            );
-        }
-        f(g.as_mut().expect("acabou de ser criado"))
+        let _vez = self.fila.lock().unwrap_or_else(|e| e.into_inner());
+        let mut e = enigo::Enigo::new(&enigo::Settings::default())
+            .map_err(|e| format!("não deu para abrir o teclado e o mouse: {e}"))?;
+        f(&mut e)
     }
 
     fn monitor() -> Result<xcap::Monitor, String> {
