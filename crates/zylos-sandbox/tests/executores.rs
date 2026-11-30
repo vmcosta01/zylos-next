@@ -2,7 +2,8 @@
 //!
 //! O WASM roda sempre (baixa os runtimes para `target/tmp/zylos-runtimes` na primeira vez,
 //! com hash conferido). Docker e Podman entram quando respondem. No job do Windows sem
-//! Docker, é este arquivo que prova que o agente executa Python e JavaScript.
+//! Docker, é este arquivo que prova que o agente executa Python e JavaScript. O WSL entra
+//! quando a distro `zylos-sandbox` existe (`zylos-cli sandbox preparar-wsl`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,6 +11,7 @@ use std::time::Duration;
 use zylos_sandbox::executor::{Executor, Linguagem, PedidoExecucao, ResultadoExecucao};
 use zylos_sandbox::executor_conteiner::{ExecutorDocker, ExecutorPodman};
 use zylos_sandbox::executor_wasm::{ExecutorWasm, OpcoesWasm};
+use zylos_sandbox::executor_wsl::ExecutorWsl;
 
 fn pasta_runtimes() -> std::path::PathBuf {
     std::env::var_os("ZYLOS_RUNTIMES_DIR")
@@ -26,6 +28,7 @@ async fn disponiveis() -> Vec<Arc<dyn Executor>> {
     for e in [
         Arc::new(ExecutorDocker::default()) as Arc<dyn Executor>,
         Arc::new(ExecutorPodman::default()),
+        Arc::new(ExecutorWsl::novo(std::env::temp_dir())),
     ] {
         if e.disponivel().await {
             v.push(e);
