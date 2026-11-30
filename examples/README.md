@@ -1,0 +1,21 @@
+# Exemplos
+
+O zylos usado como biblioteca Rust. Cada exemplo roda sozinho, sem chave de API (um
+"cérebro de roteiro" faz o papel do modelo) e confere o próprio resultado; o CI roda todos.
+Com `ZYLOS_BOT=<nome>` eles usam o modelo de verdade do bot configurado em
+`~/.zylos/bots/<nome>/`.
+
+| Exemplo | O que mostra |
+|---|---|
+| `01_pergunta_simples` | Uma pergunta, uma resposta |
+| `02_agente_com_ferramenta` | O agente chama `matematica.calcular` e usa o resultado |
+| `03_ferramenta_propria` | Implementar o trait `Ferramenta` e registrar |
+| `04_aprovacao_humana` | A ferramenta só roda depois de `retomar` com aprovação |
+| `05_retomar_execucao` | Gravar no SQLite, "cair" e continuar em outro processo |
+| `06_subagentes` | `agente.delegar` com um `Delegador` próprio |
+| `07_rag_sobre_uma_pasta` | Indexar uma pasta e responder citando o documento |
+| `08_fluxo_programatico` | Montar um fluxo em Rust, validar e executar no motor de fluxos |
+
+```bash
+cargo run -p zylos-exemplos --example 02_agente_com_ferramenta
+```

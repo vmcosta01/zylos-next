@@ -272,10 +272,12 @@ pub fn preparar_retomada(e: &mut Execucao, ferramentas: &Registro) -> Retomada {
     if faltam.is_empty() {
         return Retomada::Continuar;
     }
+    // Ferramenta que não está no registro agora (servidor MCP fora do ar, integração
+    // desligada) conta como "com efeito": não dá para saber se repetir é seguro.
     let com_efeito = faltam.iter().any(|c| {
-        ferramentas
+        !ferramentas
             .perfil(&c.nome)
-            .is_some_and(|p| !p.efeito.so_le())
+            .is_some_and(|p| p.efeito.so_le())
     });
     if com_efeito {
         e.pendentes = faltam;
@@ -399,6 +401,14 @@ mod tests {
         assert_eq!(preparar_retomada(&mut e, &reg), Retomada::Confirmar);
         assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
         assert_eq!(e.pendentes[0].id, "x");
+
+        // Ferramenta que sumiu do registro (MCP ainda desconectado): não repete às cegas.
+        let mut e = execucao();
+        e.mensagens.push(Mensagem::Assistente {
+            partes: vec![],
+            chamadas: vec![chamada("m", "mcp.fora.enviar")],
+        });
+        assert_eq!(preparar_retomada(&mut e, &reg), Retomada::Confirmar);
 
         // Nada pendente.
         let mut e = execucao();

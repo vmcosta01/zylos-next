@@ -30,8 +30,9 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY apps/ apps/
-# tests/zylos-e2e é membro do workspace; sem ele o cargo não carrega o Cargo.toml.
+# tests/zylos-e2e e examples/ são membros do workspace; sem eles o cargo não carrega o Cargo.toml.
 COPY tests/ tests/
+COPY examples/ examples/
 # xtask (ferramentas de desenvolvimento) também é membro do workspace.
 COPY xtask/ xtask/
 

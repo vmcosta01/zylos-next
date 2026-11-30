@@ -13,7 +13,15 @@ fn a_referencia_das_ferramentas_esta_em_dia() {
         }
         _ => None,
     };
-    let reg = zylos_ferramentas::Registro::padrao_do_ambiente(&amb);
+    let mut reg = zylos_ferramentas::Registro::padrao_do_ambiente(&amb);
+    // `codigo.executar_wsl` só é registrada no Windows; a referência a documenta sempre,
+    // para sair igual em qualquer sistema.
+    if reg.perfil("codigo.executar_wsl").is_none() {
+        reg.registrar(zylos_ferramentas::codigo::Executar::wsl(
+            zylos_ferramentas::codigo::OpcoesCodigo::default(),
+        ))
+        .unwrap();
+    }
     let gerado = zylos_ferramentas::referencia_markdown(&reg);
     let arq = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/ferramentas.md");
     if std::env::var("ZYLOS_ATUALIZAR_DOCS").as_deref() == Ok("1") {

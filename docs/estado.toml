@@ -1,0 +1,141 @@
+# Estado real de cada área do zylos. Fonte única: o README e docs/estado.md são gerados
+# daqui pelo teste `cargo test -p zylos-exemplos --test estado`
+# (ZYLOS_ATUALIZAR_DOCS=1 regrava). Mude o estado na mesma PR que muda a área.
+#
+# estado: "estavel" (usado e testado de ponta a ponta), "beta" (funciona, com limites
+# escritos na nota), "experimental" (existe, mas incompleto ou casca), "adiado" (não existe).
+# fase: fase do docs/PLANO-100.md que leva a área ao próximo estado.
+
+[[area]]
+nome = "Laço do agente"
+estado = "estavel"
+nota = "Ferramentas, limites de passos/tempo/custo, aprovação, plano, subagentes, compactação, modelo reserva"
+
+[[area]]
+nome = "Execução durável"
+estado = "estavel"
+nota = "Checkpoint em SQLite a cada passo; testes de caos com kill -9 em 5 pontos sem efeito repetido"
+
+[[area]]
+nome = "Ao vivo (AG-UI)"
+estado = "beta"
+nota = "SSE com todos os tipos de evento; nunca testado com o cliente CopilotKit oficial"
+fase = "F25"
+
+[[area]]
+nome = "Ferramentas nativas"
+estado = "estavel"
+nota = "Arquivos, web, navegador, git/PR, memória, documentos, gráficos, Android"
+
+[[area]]
+nome = "Execução de código"
+estado = "beta"
+nota = "Só com Docker; sem Docker (Windows comum) não executa código"
+fase = "F17"
+
+[[area]]
+nome = "MCP"
+estado = "beta"
+nota = "Cliente stdio e HTTP completo; servidor só por HTTP e só com ferramentas sem aprovação"
+fase = "F27"
+
+[[area]]
+nome = "Governança (egress e livro de evidências)"
+estado = "experimental"
+nota = "Os crates existem, mas o laço do agente não passa pelo egress e o livro fica em memória"
+fase = "F14"
+
+[[area]]
+nome = "Aprovação"
+estado = "beta"
+nota = "Funciona no cockpit, na CLI e no Telegram; três tipos de pedido diferentes no código"
+fase = "F15"
+
+[[area]]
+nome = "Vários usuários (tenants)"
+estado = "experimental"
+nota = "Login por JWT existe, mas execuções não são isoladas por tenant"
+fase = "F16"
+
+[[area]]
+nome = "Rastro, custo e avaliação"
+estado = "beta"
+nota = "Spans GenAI, OTLP, custos, datasets e A/B; sem otimizador de prompt"
+fase = "F25"
+
+[[area]]
+nome = "Rastreador de sites"
+estado = "beta"
+nota = "BFS/DFS, robots, sitemap, cache; sem login, sem XPath; benchmark em corpus sintético"
+fase = "F25"
+
+[[area]]
+nome = "Documentos (RAG)"
+estado = "beta"
+nota = "Busca híbrida; embeddings locais são por trigramas, não semânticos"
+fase = "F22"
+
+[[area]]
+nome = "Fluxos visuais"
+estado = "estavel"
+nota = "Editor, versões, webhook, agenda, importação do langflow"
+
+[[area]]
+nome = "Empresa de bots"
+estado = "beta"
+nota = "Organograma, metas, orçamento, 31 personas"
+fase = "F25"
+
+[[area]]
+nome = "Canais"
+estado = "beta"
+nota = "Telegram nativo; os demais só por webhook genérico"
+fase = "F25"
+
+[[area]]
+nome = "SOAR"
+estado = "experimental"
+nota = "Condições não avaliadas, webhook descartado, painel com dados inventados"
+fase = "F21"
+
+[[area]]
+nome = "Cockpit web"
+estado = "beta"
+nota = "41 abas; algumas são casca (Skills, Personalidades, SOAR)"
+fase = "F23"
+
+[[area]]
+nome = "App desktop"
+estado = "experimental"
+nota = "Protótipo separado do cockpit, sem bandeja nem atualização"
+fase = "F19"
+
+[[area]]
+nome = "Daemon"
+estado = "experimental"
+nota = "Não supervisiona nada ainda"
+fase = "F20"
+
+[[area]]
+nome = "Imagem Docker"
+estado = "beta"
+nota = "Sobe a API; ainda não serve o cockpit"
+fase = "F18"
+
+[[area]]
+nome = "Provedores locais"
+estado = "beta"
+nota = "Ollama e LM Studio só em localhost e exigindo uma chave qualquer"
+fase = "F28"
+
+[[area]]
+nome = "Agentes de código, ACP e A2A"
+estado = "adiado"
+nota = "Não existe delegação a Claude Code/Codex, nem ACP, nem A2A"
+fase = "F27"
+
+[[area]]
+nome = "Testes de app iOS"
+estado = "adiado"
+nota = "Só Android"
+fase = "F25"
