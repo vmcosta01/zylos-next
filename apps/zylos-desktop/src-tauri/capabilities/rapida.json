@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "rapida",
+  "description": "Janela de pergunta rápida: só o núcleo do Tauri (inclui arrastar a janela sem borda) e os comandos do próprio app. Nada de fs, shell ou opener.",
+  "windows": ["rapida"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}

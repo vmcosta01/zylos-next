@@ -92,3 +92,4 @@
 .ph-squares-four::before { content: "\e464"; }
 .ph-download-simple::before { content: "\e20c"; }
 .ph-trash::before { content: "\e4a6"; }
+.ph-paperclip::before { content: "\e39a"; }

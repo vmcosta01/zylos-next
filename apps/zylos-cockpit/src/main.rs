@@ -24,6 +24,17 @@ fn main() {
     #[cfg(not(feature = "hydrate"))]
     {
         // No desktop, espera o gateway embutido subir (ou mostra a tela de erro de partida).
-        mount_to_body(|| view! { <nativo::PartidaDesktop><App/></nativo::PartidaDesktop> });
+        // A janela de pergunta rápida (F19.B6) é a mesma página com `?rapida`.
+        if components::pergunta_rapida::na_rapida() {
+            mount_to_body(|| {
+                view! {
+                    <nativo::PartidaDesktop>
+                        <components::pergunta_rapida::PerguntaRapida/>
+                    </nativo::PartidaDesktop>
+                }
+            });
+        } else {
+            mount_to_body(|| view! { <nativo::PartidaDesktop><App/></nativo::PartidaDesktop> });
+        }
     }
 }

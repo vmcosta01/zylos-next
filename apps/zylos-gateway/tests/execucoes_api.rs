@@ -962,3 +962,99 @@ fn pasta_fixa_so_dentro_das_aprovadas() {
     assert!(pasta_aprovada(&repo, &[]).is_err());
     assert!(pasta_aprovada(&d.path().join("nada"), &aprovadas).is_err());
 }
+
+#[tokio::test]
+async fn anexos_vao_para_o_espaco_da_execucao() {
+    let d = pasta().await;
+    let arquivos = d.path().join("files");
+    std::fs::create_dir_all(arquivos.join("anexos")).unwrap();
+    std::fs::write(arquivos.join("anexos").join("notas.csv"), "a,b\n1,2\n").unwrap();
+    let st = estado(d.path()).com_arquivos(&arquivos);
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({
+            "tarefa": "some a planilha",
+            "anexos": [{"folder": "anexos", "name": "notas.csv"}]
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let copia = d
+        .path()
+        .join("espacos")
+        .join(&id)
+        .join("anexos")
+        .join("notas.csv");
+    assert_eq!(std::fs::read_to_string(&copia).unwrap(), "a,b\n1,2\n");
+    let fim = esperar(&app, &id, |e| e == "concluida").await;
+    assert!(
+        fim["tarefa"]
+            .as_str()
+            .unwrap()
+            .contains("anexos/notas.csv (8 B)"),
+        "{fim}"
+    );
+
+    // Arquivo que não foi enviado antes, ou nome que tenta sair da pasta: 422, nada começa.
+    for nome in ["sumiu.csv", "../segredo", ".env"] {
+        let (s, v) = pedir(
+            &app,
+            Method::POST,
+            "/api/v1/bots/calc/executar",
+            Some(json!({"tarefa": "x", "anexos": [{"folder": "anexos", "name": nome}]})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{nome}: {v}");
+    }
+    let muitos: Vec<Value> = (0..21)
+        .map(|_| json!({"folder": "anexos", "name": "notas.csv"}))
+        .collect();
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "x", "anexos": muitos})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[test]
+fn pasta_real_so_leitura_tira_escrita_e_com_escrita_pede_aprovacao() {
+    use zylos_ferramentas::Efeito;
+    use zylos_gateway::execucoes_api::ajustar_para_pasta_real;
+    let todas = Registro::com_nativas();
+    let efeito = |r: &Registro, n: &str| r.perfil(n).map(|p| p.efeito);
+    assert_eq!(
+        efeito(&todas, "arquivos.escrever"),
+        Some(Efeito::EscritaLocal)
+    );
+
+    let mut ap = zylos_pensar::bots::SecaoAprovacao::default();
+    let so_le = ajustar_para_pasta_real(todas.clone(), &mut ap, true);
+    assert!(so_le.perfil("arquivos.ler").is_some());
+    assert!(so_le.perfil("arquivos.escrever").is_none());
+    assert!(so_le.perfil("arquivos.editar").is_none());
+    assert!(so_le
+        .nomes()
+        .all(|n| matches!(efeito(&so_le, n), Some(Efeito::Leitura | Efeito::Rede))));
+    assert!(ap.sempre.is_empty());
+
+    let mut ap = zylos_pensar::bots::SecaoAprovacao {
+        nunca: vec!["arquivos.*".into()],
+        ..Default::default()
+    };
+    let com_escrita = ajustar_para_pasta_real(todas.clone(), &mut ap, false);
+    assert_eq!(com_escrita.len(), todas.len());
+    assert!(ap.sempre.contains(&"arquivos.escrever".to_string()));
+    assert!(ap.sempre.contains(&"arquivos.editar".to_string()));
+    assert!(!ap.sempre.contains(&"arquivos.ler".to_string()));
+    // `sempre` vence o `nunca` do bot: a escrita na pasta real pede aprovação mesmo assim.
+    let perfil = com_escrita.perfil("arquivos.escrever").unwrap();
+    assert!(zylos_agente::precisa_aprovacao(perfil, &ap));
+}

@@ -76,6 +76,10 @@ pub fn separar_alvo(alvo: &str) -> Option<(String, Option<String>)> {
 pub struct SecaoEspaco {
     #[serde(default)]
     pub pasta: Option<std::path::PathBuf>,
+    /// Na pasta fixa o bot só lê: as ferramentas que escrevem somem. Sem isso, cada escrita
+    /// na pasta real pede aprovação.
+    #[serde(default)]
+    pub somente_leitura: bool,
 }
 
 /// `[ferramentas]` do `bot.toml`: quais o bot pode usar. Aceita curinga no fim (`arquivos.*`).

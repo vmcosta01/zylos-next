@@ -479,6 +479,17 @@ pub fn PainelFluxos() -> impl IntoView {
         });
     };
 
+    // Desktop: `zylos://fluxo/<id>` abre o fluxo.
+    Effect::new(move |_| {
+        let pedido = crate::nativo::pedido_abrir();
+        if let Some((destino, id)) = pedido.get() {
+            if destino == "fluxo" && !id.is_empty() {
+                pedido.set(None);
+                abrir(id, None);
+            }
+        }
+    });
+
     let salvar = move |_| {
         let r = rascunho.get_untracked();
         let corpo = r.para_json();

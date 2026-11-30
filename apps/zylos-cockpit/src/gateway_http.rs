@@ -27,6 +27,62 @@ async fn finish<T: DeserializeOwned>(resp: Response) -> Result<T, String> {
     resp.json::<T>().await.map_err(|e| format!("{e:?}"))
 }
 
+/// Texto de erro com o `title` e o `detail` do problem+json do gateway, quando o corpo tem;
+/// senão `HTTP n`. Serve às telas que mostram o motivo à pessoa (assistente, preferências).
+pub fn texto_do_problema(status: u16, corpo: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(corpo).unwrap_or_default();
+    let titulo = v
+        .get("title")
+        .and_then(|t| t.as_str())
+        .filter(|t| !t.is_empty());
+    let detalhe = v
+        .get("detail")
+        .and_then(|t| t.as_str())
+        .filter(|t| !t.is_empty());
+    match (titulo, detalhe) {
+        (Some(t), Some(d)) => format!("{t}: {d}"),
+        (Some(t), None) => t.to_string(),
+        (None, Some(d)) => d.to_string(),
+        (None, None) => format!("HTTP {status}"),
+    }
+}
+
+async fn finish_detalhado<T: DeserializeOwned>(resp: Response) -> Result<T, String> {
+    if !resp.ok() {
+        let status = resp.status();
+        let corpo = resp.text().await.unwrap_or_default();
+        return Err(texto_do_problema(status, &corpo));
+    }
+    if matches!(resp.status(), 204 | 205) {
+        return sem_corpo();
+    }
+    resp.json::<T>().await.map_err(|e| format!("{e:?}"))
+}
+
+/// Como [`get_json`], mas o erro traz o motivo que o gateway deu ([`texto_do_problema`]).
+pub async fn get_json_detalhado<T: DeserializeOwned>(path: &str) -> Result<T, String> {
+    let resp = crate::auth::authed(Request::get(&api_url(path)?))
+        .send()
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    finish_detalhado(resp).await
+}
+
+/// Como [`post_json`], mas o erro traz o motivo que o gateway deu ([`texto_do_problema`]).
+pub async fn post_json_detalhado<B: Serialize, T: DeserializeOwned>(
+    path: &str,
+    body: &B,
+) -> Result<T, String> {
+    let resp = crate::auth::authed(Request::post(&api_url(path)?))
+        .header("Content-Type", "application/json")
+        .body(serde_json::to_string(body).map_err(|e| e.to_string())?)
+        .map_err(|e| format!("{e:?}"))?
+        .send()
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    finish_detalhado(resp).await
+}
+
 /// O valor de uma resposta sem corpo: `null` (serve para `serde_json::Value`, `Option<_>` e `()`).
 fn sem_corpo<T: DeserializeOwned>() -> Result<T, String> {
     serde_json::from_value(serde_json::Value::Null)
@@ -106,5 +162,23 @@ mod testes_sem_corpo {
         assert_eq!(sem_corpo::<()>(), Ok(()));
         // Um tipo que exige campos não existe sem corpo: erro claro, não pânico.
         assert!(sem_corpo::<Vec<u32>>().is_err());
+    }
+
+    #[test]
+    fn problema_vira_texto_legivel() {
+        use super::texto_do_problema as t;
+        assert_eq!(
+            t(
+                424,
+                r#"{"title":"Chave de API faltando","detail":"falta OPENAI_API_KEY"}"#
+            ),
+            "Chave de API faltando: falta OPENAI_API_KEY"
+        );
+        assert_eq!(
+            t(404, r#"{"title":"Provedor não existe"}"#),
+            "Provedor não existe"
+        );
+        assert_eq!(t(502, "<html>"), "HTTP 502");
+        assert_eq!(t(500, ""), "HTTP 500");
     }
 }

@@ -400,8 +400,9 @@ impl StreamContext {
 
             match self.open_event_source(endpoint).await {
                 Ok(()) => {
-                    // Connection closed normally or by server — reconnect
-                    attempt += 1;
+                    // A conexão chegou a abrir e depois caiu (gateway reiniciado): a contagem
+                    // recomeça, para quedas espaçadas ao longo do dia não esgotarem as tentativas.
+                    attempt = 1;
                     if attempt > self.config.max_reconnect_attempts {
                         self.state.set(StreamState::Failed(format!(
                             "Max reconnection attempts ({}) exceeded",
@@ -435,7 +436,10 @@ impl StreamContext {
         // Mark connected on open + dispatch success toast
         let state_signal = self.state;
         let toasts_open = self.toasts.clone();
+        let abriu = std::rc::Rc::new(std::cell::Cell::new(false));
+        let abriu_open = abriu.clone();
         let on_open = Closure::wrap(Box::new(move |_: web_sys::Event| {
+            abriu_open.set(true);
             state_signal.set(StreamState::Connected);
             if let Some(t) = &toasts_open {
                 t.dispatch(ToastVariant::Success, "Conectado ao gateway (SSE)");
@@ -518,6 +522,18 @@ impl StreamContext {
                     .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, 1000);
             });
             let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+
+            // O navegador desiste sozinho (estado CLOSED) quando a reconexão automática bate num
+            // gateway fora do ar, como no reinício do gateway embutido do desktop. Sem isto a
+            // conexão ficava morta até recarregar a página; assim o laço de fora reconecta.
+            if es.ready_state() == web_sys::EventSource::CLOSED {
+                es.close();
+                return if abriu.get() {
+                    Ok(())
+                } else {
+                    Err("o EventSource não abriu".to_string())
+                };
+            }
 
             match self.state.get() {
                 StreamState::Disconnected => {
