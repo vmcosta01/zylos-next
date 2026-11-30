@@ -3,7 +3,9 @@
 //! Só no Windows, que é onde o E2E do app instalado roda (19.F2). O `close` do WebDriver não
 //! serve: ele derruba a WebView em vez de pedir à janela para fechar.
 
+// A API de janelas do Windows só existe como FFI; cada bloco diz por que é seguro.
 #[cfg(windows)]
+#[allow(unsafe_code)]
 mod imp {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -16,6 +18,8 @@ mod imp {
         achadas: Vec<(HWND, bool)>,
     }
 
+    /// SAFETY: só é chamada pelo `EnumWindows` de `janelas`, que passa em `l` o ponteiro para
+    /// uma `Busca` viva durante toda a enumeração; `h` é uma janela válida naquele momento.
     unsafe extern "system" fn uma(h: HWND, l: LPARAM) -> BOOL {
         let b = &mut *(l as *mut Busca);
         let mut pid = 0u32;
@@ -35,6 +39,7 @@ mod imp {
             pid,
             achadas: Vec::new(),
         };
+        // SAFETY: `b` vive até o fim desta função e o `EnumWindows` só chama `uma` antes de voltar.
         unsafe { EnumWindows(Some(uma), &mut b as *mut Busca as LPARAM) };
         b.achadas
     }
@@ -44,6 +49,8 @@ mod imp {
         let Some((h, _)) = l.iter().find(|(_, v)| *v) else {
             anyhow::bail!("nenhuma janela \"Zylos\" visível do processo {pid}");
         };
+        // SAFETY: `PostMessageW` só enfileira a mensagem; uma janela que sumiu nesse meio-tempo
+        // faz a chamada falhar, sem tocar memória nossa.
         unsafe { PostMessageW(*h, WM_CLOSE, 0, 0) };
         Ok(())
     }
