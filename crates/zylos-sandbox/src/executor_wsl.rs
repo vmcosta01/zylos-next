@@ -327,7 +327,7 @@ impl Executor for ExecutorWsl {
         let _ = std::fs::remove_file(p.pasta_trabalho.join(&arquivo));
         let o = r.map_err(|e| ErroExecucao::Falha(format!("wsl {e}")))?;
         let codigo = o.status.code().map(i64::from).unwrap_or(137);
-        let morto = codigo == 137;
+        let morto = morto_por_sinal(codigo);
         Ok(ResultadoExecucao {
             executor: "wsl".into(),
             codigo_saida: codigo,
@@ -339,9 +339,26 @@ impl Executor for ExecutorWsl {
     }
 }
 
+/// O `timeout -s KILL` roda com `exec`, então o próprio processo morre por SIGKILL e o
+/// `wsl.exe` devolve o número do sinal (9), não o 137 que um shell devolveria. Os dois
+/// valores querem dizer que o código foi morto (tempo ou memória). Medido num Windows real
+/// com WSL 2.
+fn morto_por_sinal(codigo: i64) -> bool {
+    matches!(codigo, 9 | 137)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sigkill_vale_como_morto_com_ou_sem_shell() {
+        assert!(morto_por_sinal(9));
+        assert!(morto_por_sinal(137));
+        assert!(!morto_por_sinal(0));
+        assert!(!morto_por_sinal(1));
+        assert!(!morto_por_sinal(124));
+    }
 
     #[test]
     fn le_lista_utf16_e_utf8() {
