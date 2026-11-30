@@ -240,6 +240,7 @@ pub fn mostrar<R: Runtime>(app: &AppHandle<R>, mostradas: &Mostradas, aviso: Avi
     if let Some(t) = aviso.botoes.tipo() {
         b = b.action_type_id(t);
     }
+    let (titulo, aviso_id_execucao) = (aviso.titulo.clone(), aviso.execucao_id.clone());
     if let Ok(mut m) = mostradas.avisos.lock() {
         // Guarda só as últimas 200.
         if m.len() > 200 {
@@ -250,6 +251,8 @@ pub fn mostrar<R: Runtime>(app: &AppHandle<R>, mostradas: &Mostradas, aviso: Avi
         }
         m.insert(id, aviso);
     }
+    // O E2E (19.B4) confere esta linha no log do app.
+    tracing::info!(execucao = %aviso_id_execucao, "notificação mostrada: {titulo}");
     if let Err(e) = b.show() {
         tracing::warn!("notificação não mostrada: {e}");
     }

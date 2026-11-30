@@ -1,0 +1,117 @@
+name: Desktop E2E
+
+# 19.F2 a 19.F5 e 19.B4: o app desktop instalado de verdade, no Windows.
+#
+# Monta o instalador NSIS duas vezes (1.0.0 e 1.0.1) com uma chave de atualização gerada só
+# para este teste, instala a 1.0.0 em modo silencioso e roda o `zylos-desktop-e2e` (Rust,
+# WebDriver pelo tauri-driver e msedgedriver): assistente inicial com o provedor falso,
+# pergunta com ferramenta, aprovação pelo cartão, X que esconde na bandeja, sair sem gateway
+# sobrando, queda do gateway no meio de uma execução, notificações de falha e de conclusão,
+# atualização para a 1.0.1 por um latest.json local e desinstalação. O relatório com as
+# medidas (tamanho do instalador, memória, partida) vai para o resumo do job.
+
+on:
+  pull_request:
+    paths:
+      - 'apps/zylos-desktop/**'
+      - 'apps/zylos-cockpit/**'
+      - 'apps/zylos-gateway/**'
+      - 'crates/**'
+      - 'Cargo.lock'
+      - '.github/workflows/desktop-e2e.yml'
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-windows:
+    name: App instalado (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-e2e
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-binstall
+      - name: trunk, tauri-cli e tauri-driver
+        shell: bash
+        run: cargo binstall -y --locked trunk@0.22.2 tauri-cli@2 tauri-driver@2
+
+      - name: msedgedriver da mesma versão da WebView2
+        shell: pwsh
+        run: |
+          $chave = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $v = $null
+          foreach ($raiz in @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$chave", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$chave")) {
+            if (Test-Path $raiz) { $v = (Get-ItemProperty $raiz).pv; break }
+          }
+          if (-not $v) { throw "WebView2 não encontrada no registro" }
+          Write-Host "WebView2 $v"
+          $zip = "$env:RUNNER_TEMP\edgedriver.zip"
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\edgedriver" -Force
+          & "$env:RUNNER_TEMP\edgedriver\msedgedriver.exe" --version
+
+      - name: Gateway como sidecar
+        shell: bash
+        run: |
+          cargo build --release --locked -p zylos-gateway
+          mkdir -p apps/zylos-desktop/src-tauri/binaries
+          cp target/release/zylos-gateway.exe apps/zylos-desktop/src-tauri/binaries/zylos-gateway-x86_64-pc-windows-msvc.exe
+
+      - name: Chave de atualização só deste teste
+        shell: bash
+        run: |
+          cargo tauri signer generate --ci -p "" -w "$RUNNER_TEMP/teste.key"
+          echo "PUBKEY=$(cat "$RUNNER_TEMP/teste.key.pub")" >> "$GITHUB_ENV"
+
+      - name: Instaladores 1.0.0 e 1.0.1
+        working-directory: apps/zylos-desktop/src-tauri
+        shell: bash
+        run: |
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/teste.key")"
+          export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+          for v in 1.0.0 1.0.1; do
+            cargo tauri build --config "{\"version\":\"$v\",\"bundle\":{\"createUpdaterArtifacts\":true,\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":[\"nsis\"]},\"plugins\":{\"updater\":{\"pubkey\":\"$PUBKEY\"}}}"
+            mkdir -p "$RUNNER_TEMP/v$v"
+            cp ../../../target/release/bundle/nsis/Zylos_${v}_x64-setup.exe* "$RUNNER_TEMP/v$v/"
+          done
+          ls -la "$RUNNER_TEMP"/v1.0.*
+
+      - name: Rodar o E2E
+        shell: bash
+        run: |
+          cargo build --locked -p zylos-desktop-e2e
+          target/debug/zylos-desktop-e2e \
+            --instalador "$RUNNER_TEMP/v1.0.0/Zylos_1.0.0_x64-setup.exe" \
+            --atualizacao "$RUNNER_TEMP/v1.0.1" --versao-nova 1.0.1 \
+            --driver-nativo "$RUNNER_TEMP/edgedriver/msedgedriver.exe" \
+            --pasta "$RUNNER_TEMP/e2e" --relatorio "$RUNNER_TEMP/e2e/relatorio.md"
+
+      - name: Relatório no resumo
+        if: always()
+        shell: bash
+        run: cat "$RUNNER_TEMP/e2e/relatorio.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Evidências, logs e relatório
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-e2e
+          path: |
+            ${{ runner.temp }}/e2e/relatorio.md
+            ${{ runner.temp }}/e2e/evidencias
+            ${{ runner.temp }}/e2e/dados/logs
+          if-no-files-found: ignore

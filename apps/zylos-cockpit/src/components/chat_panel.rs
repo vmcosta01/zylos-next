@@ -315,6 +315,14 @@ async fn persist(thread: Option<&str>, role: &str, content: &str, warning: RwSig
     }
 }
 
+/// O bot que entra sozinho no chat: só quando há exatamente um.
+pub fn bot_unico(nomes: &[String]) -> Option<String> {
+    match nomes {
+        [b] => Some(b.clone()),
+        _ => None,
+    }
+}
+
 /// Componente ChatPanel para o cockpit.
 #[component]
 pub fn ChatPanel() -> impl IntoView {
@@ -348,6 +356,23 @@ pub fn ChatPanel() -> impl IntoView {
             .map(|s| s.active_id.get_untracked())
             .unwrap_or_else(|| crate::spaces::GENERAL_ID.to_string())
     };
+
+    // Um bot só neste Space: já fica escolhido (quem acabou de instalar não precisa achar a
+    // lateral para começar).
+    Effect::new(move |_| {
+        if selected_bot.get().is_some() {
+            return;
+        }
+        let nomes: Vec<String> = bots
+            .get()
+            .iter()
+            .filter(|b| spaces.map(|s| s.allows(&b.name)).unwrap_or(true))
+            .map(|b| b.name.clone())
+            .collect();
+        if let Some(b) = bot_unico(&nomes) {
+            selected_bot.set(Some(b));
+        }
+    });
 
     // Trocar de bot ou de Space carrega a conversa daquele par.
     Effect::new(move |_| {
@@ -734,6 +759,13 @@ pub fn ChatPanel() -> impl IntoView {
 #[cfg(test)]
 mod testes_bots {
     use super::*;
+
+    #[test]
+    fn so_um_bot_entra_sozinho() {
+        assert_eq!(bot_unico(&["analista".into()]).as_deref(), Some("analista"));
+        assert_eq!(bot_unico(&[]), None);
+        assert_eq!(bot_unico(&["a".into(), "b".into()]), None);
+    }
 
     #[test]
     fn so_bots_sem_problema_viram_agentes() {
