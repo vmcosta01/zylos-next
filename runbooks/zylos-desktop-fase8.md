@@ -8,6 +8,10 @@
 
 ---
 
+> **Desatualizado desde 2026-11-29 (F19.A1, #59):** o crate `crates/zylos-desktop` (com `workspace_persistence`,
+> `agent_awareness`, `relay_server`, `mobile_responsive`) foi apagado. O app atual está em
+> `apps/zylos-desktop/src-tauri` — ver [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md).
+
 ## 1. Visão Geral
 
 O crate `zylos-desktop` fornece o shell Tauri v2 para o zylos-gateway. A Fase 8 adicionou 4 módulos operacionais críticos:
