@@ -195,13 +195,13 @@ Pular etapas = trabalho inválido. Cada etapa deve produzir artefato verificáve
 ### 1. Auditoria Adversarial Completa (juiz ≠ gerador)
 - **Agente:** `code-reviewer` (perfil separado do implementador)
 - **Escopo:** Valida conformidade com Manifesto Conceitos-Desenvolvimento-IA v3.0 (22 conceitos + 7 princípios anti-slop + documentos obrigatórios), compilação limpa, testes passando, handoffs consistentes, verify:<cmd> executáveis
-- **Output:** `evals/audits/faseN-audit.md` com veredito APPROVED ou CHANGES_REQUIRED
+- **Output:** `evals/audits/fN-audit.md` (ex.: `f17-audit.md`; fases até a 7c usaram `faseN-audit-*.md`) com veredito APPROVED ou CHANGES_REQUIRED
 - **Se CHANGES_REQUIRED:** Implementador corrige todos os findings críticos e warnings antes de prosseguir
 
 ### 2. Auditoria Isolada de Verificação Pós-Correção
 - **Agente:** `code-reviewer` (mesmo perfil, nova instância isolada)
 - **Escopo:** Verifica que TODAS as correções exigidas pela auditoria #1 foram realmente aplicadas — re-executa cada verify:<cmd>, confirma compilação, testes, e consistência documental
-- **Output:** `evals/audits/faseN-audit-v2.md` com veredito APPROVED ou CHANGES_REQUIRED
+- **Output:** `evals/audits/fN-audit-v2.md` (e `-v3.md`, … se o loop continuar) com veredito APPROVED ou CHANGES_REQUIRED
 - **Se CHANGES_REQUIRED:** Loop volta para correção até APPROVED
 
 ### Regras Enforceáveis

@@ -1,0 +1,191 @@
+# RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)
+
+**Versão:** 1.0
+**Data:** 2026-12-01
+**Fase:** F15 — Aprovação única (PRs #77 e #79)
+**Componentes:** `crates/zylos-approval` (`schema.rs`, `politica.rs`, `regras.rs`, `store.rs`), `apps/zylos-gateway` (`approvals_api.rs`, `caixa_aprovacoes.rs`, `api_auth.rs`, `sentinel_runtime.rs`), `crates/zylos-pensar/src/bots.rs` (`[aprovacao]`), cockpit (painel HITL, Inbox, painel do Sentinela)
+**Playbook Relacionado:** [`pb-approval-gate-setup.md`](../playbooks/pb-approval-gate-setup.md)
+**POP Relacionado:** [`pop-approval-decide.md`](../playbooks/pop-approval-decide.md) (passos de API atualizados para as rotas do F15)
+**SOAR:** [`soar-approval-timeout.md`](../docs/soar/soar-approval-timeout.md) [VERIFICAR: descreve o comportamento anterior ao prazo do F15.6]
+**Plano:** [PLANO-100 §F15](../docs/PLANO-100.md#f15-aprovação-única-4-a-5-dias) · **Status:** [TRACKRECORD §F15](../docs/TRACKRECORD.md#f15--aprovação-única)
+
+> Complementa [`rb-zylos-approval.md`](./rb-zylos-approval.md) (crate). Este runbook é o da **operação**
+> da caixa única: rotas `/aprovacoes`, regras lembradas, prazo, lote e Sentinela.
+
+---
+
+## 1. Visão Geral
+
+Até o F15 havia três filas de aprovação (`zylos-hitl`, o store em memória do `zylos-live-comm` e o SQLite do `zylos-approval`) e um hash duplicado no `zylos-task-durability`. Agora:
+
+- **Um tipo:** `ApprovalRequest` (com `tenant`, `dono`, `execucao_id`, `passo`, `hash_equivalencia`, `motivos_json`, `nivel`, `canal_origem`, `decidido_por`). Teste de arquitetura: `crates/zylos-approval/tests/arquitetura.rs`.
+- **Uma fila:** o SQLite do `zylos-approval` no gateway. Pausas do agente (caixa das execuções) e remediações do Sentinela que esperam uma pessoa entram nela.
+- **Uma rota:** `GET/POST /api/v1/aprovacoes...`. As antigas seguem por uma versão com cabeçalhos `Deprecation: true` e `Link: </api/v1/...>; rel="successor-version"`.
+- **Regras lembradas** com escopo (um bot ou todos), alvo (pares nos argumentos), validade e revogação com histórico.
+- **Prazo:** lembrete na metade e expiração com `negar` ou `parar`, sobrevivendo a reinício.
+- **Lote:** pendentes iguais (mesmo `hash_equivalencia`) decididos de uma vez.
+
+Removidos no F15: `crates/zylos-hitl` (15.2), o store em memória e a rota `/approval/resolve` do roteador SSE do `zylos-live-comm` (15.3), `crates/zylos-task-durability/src/approval_hash.rs` (15.9 — o hash é `zylos_approval::politica::hash_equivalencia`).
+
+**Em aberto (TRACKRECORD):** 15.8 "Aprovação fora do cockpit" ⬜; aceites "Uma fila e aliases antigos com cabeçalho Deprecation" e "Contador de pendentes igual no cockpit, CLI e desktop" ainda desmarcados.
+
+---
+
+## 2. Nível Senior
+
+### 2.1 Decisões
+
+| Decisão | Racional | Alternativa rejeitada |
+|---|---|---|
+| Decisão com compare-and-set: 409 na segunda, 410 se expirou | Dois canais (cockpit, notificação do desktop, Sentinela) podem decidir o mesmo pedido | Última decisão vence |
+| `decidido_por` vem do token, nunca do corpo | Ninguém aprova em nome de outra pessoa (`api_auth::com_autoria`) | Confiar no campo do corpo |
+| Prazo gravado no banco (`expires_at`, `lembrete_em`), vigiado por uma tarefa só | Sobrevive a reinício; não cria uma tarefa por pedido | Timer em memória por pedido |
+| Hash de equivalência sem campos voláteis e com chaves ordenadas; na caixa das execuções, só bot + ferramentas + argumentos | O mesmo pedido em execuções diferentes agrupa | Hash do pedido inteiro (nunca agruparia) |
+| Níveis: segurança > equipe > pessoal > revisão automática > padrão; sem regra vai para pessoa | Regra mais restritiva vence; ausência de regra nunca aprova sozinha | Aprovar por padrão |
+| Regra revogada fica no histórico (`revogada_em`, `revogada_por`) | Auditoria de quem liberou o quê | Apagar a regra |
+| Egress `aprovar` (F14) pede aprovação mesmo com `[aprovacao] nunca` | Conveniência não abre vazamento | Regra do bot vence |
+
+### 2.2 Autorização (`api_auth.rs`)
+
+| Modo | Quem decide |
+|---|---|
+| Com `ZYLOS_AUTH_SECRET` (≥ 32 bytes) | Token JWT válido com papel `admin`; sem admin → 403 "aprovação exige papel admin" |
+| Sem segredo (modo local) | Só conexão pelo loopback (127.0.0.1/::1, pelo socket); autoria `local:<nome>`. De fora → 503 |
+| `ZYLOS_APROVACAO_LOCAL=0` | Fecha as decisões no modo local |
+| Desktop (gateway embutido, `ZYLOS_TOKEN_PROCESSO`) | Só o próprio app (token por partida); ver [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md) |
+
+Rotas de decisão protegidas (`rota_admin`): `POST /aprovacoes/:id/decidir`, `POST /aprovacoes/grupos/:hash/decidir`, `POST /aprovacoes/regras/:id/revogar` e as antigas equivalentes.
+
+---
+
+## 3. Nível Pleno
+
+### 3.1 Build e testes
+
+```bash
+cargo test -p zylos-approval                    # tipo canônico, política, regras, store, arquitetura
+cargo test -p zylos-gateway approvals           # rotas únicas, lote, regras, aliases antigos
+cargo test -p zylos-gateway sentinel            # remediação vira pedido na caixa
+```
+
+### 3.2 Configuração
+
+**Gateway (ambiente):**
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `ZYLOS_APPROVALS_DB` | `sqlite:data/approvals.db` (relativo ao diretório de trabalho; no desktop, `<dados>/data`) | Banco da caixa |
+| `ZYLOS_APROVACAO_VIGIA_MS` | `5000` (mín. 50) | Intervalo da vigia de prazos |
+| `ZYLOS_AUTH_SECRET` | ausente (modo local) | Liga login e exige admin para decidir |
+| `ZYLOS_APROVACAO_LOCAL` | ligado | `0` fecha decisões no modo local |
+
+**Bot (`<bot>/bot.toml`):**
+
+```toml
+[aprovacao]
+sempre = ["codigo.executar"]   # sempre pedem aprovação
+nunca  = ["arquivos.*"]        # nunca pedem (o egress do F14 e a pasta real do F19.B8 ainda podem exigir)
+prazo_minutos = 30             # sem prazo: espera para sempre
+ao_expirar = "negar"           # "negar" (padrão: o agente recebe a recusa e segue) ou "parar" (cancela a execução)
+```
+
+### 3.3 API (`/api/v1`)
+
+| Rota | Uso |
+|---|---|
+| `GET /aprovacoes?estado=pendente&limite=100` | `estado`: `pendente` (padrão), `aprovada`, `negada`, `expirada`, `todas`; `limite` 1–500. Valor inválido → 400 |
+| `GET /aprovacoes/:id` | Um pedido (404 se não existe) |
+| `POST /aprovacoes/:id/decidir` | Corpo abaixo. 409 já decidido, 410 expirado, 400 corpo inválido |
+| `GET /aprovacoes/grupos` | Pendentes agrupados por `hash_equivalencia` |
+| `POST /aprovacoes/grupos/:hash/decidir` | Mesmo corpo; resposta `{hash_equivalencia, status, decididos, falhas}`; 404 se o grupo não tem pendentes |
+| `GET /aprovacoes/regras[?historico=true]` | Regras ativas (ou todo o histórico) |
+| `POST /aprovacoes/regras/:id/revogar` | 204; 404 se não existe |
+
+Corpo de decisão:
+
+```json
+{ "decisao": "aprovar", "motivo": "ok", "lembrar": "nunca", "alvo": {"repo": "zylos-next"}, "validade_dias": 30 }
+```
+
+- `decisao`: `aprovar` ou `negar`.
+- `lembrar`: `nunca` (só este pedido, padrão), `execucao` (até o fim da execução), `bot` (regra para este bot), `sempre` (regra para todos os bots).
+- `alvo` (objeto) e `validade_dias` só valem com `lembrar: bot|sempre`. `alvo` que não é objeto → 400.
+
+**Rotas antigas (respondem com `Deprecation`/`Link`):** `GET /approvals`, `POST /approvals/resolve`, `POST /approval/resolve`, `GET /approvals/rules`, `GET /approvals/handled`, `POST /approvals/rules/revoke`, `POST /execucoes/:id/decidir`, `POST /sentinel/remediations/:id/approve|reject`.
+
+**Eventos (barramento/SSE):** `ApprovalRequested`, `ApprovalReminder` (metade do prazo, uma vez), `ApprovalTimeout` e `ApprovalResolved`.
+
+### 3.4 Sentinela na caixa única (#79)
+
+Remediações que esperam uma pessoa viram pedidos do bot `sentinel` (categoria `deploy` ou `send_message`). Decidir em `/aprovacoes/:id/decidir` (ou deixar expirar) decide no gate e executa. `GET /sentinel/remediations` traz o mapa `aprovacoes` (remediação → pedido).
+
+### 3.5 CLI
+
+`zylos-cli bot decidir <execucao> [--recusar] [--motivo <texto>]` decide a pausa de uma execução. Ela ainda chama a rota antiga `POST /execucoes/:id/decidir` (funciona, com `Deprecation`). Não há subcomando da CLI para `/aprovacoes`, regras ou lote: use `curl` (§4) ou o cockpit.
+
+### 3.6 Troubleshooting
+
+| Sintoma | Causa | Ação |
+|---|---|---|
+| 409 ao decidir | Outro canal decidiu antes | `GET /aprovacoes/:id` e conferir `decidido_por`; nada a fazer |
+| 410 ao decidir | Prazo venceu; `ao_expirar` já agiu | A execução recebeu "negado por tempo" ou foi cancelada; reenviar a tarefa se ainda for preciso |
+| 503 "sem ZYLOS_AUTH_SECRET, só quem está nesta máquina..." | Decisão vinda de fora do loopback em modo local | Decidir na máquina, ou configurar `ZYLOS_AUTH_SECRET` e logar |
+| 403 "aprovação exige papel admin" | Token sem papel `admin` | Usar conta admin |
+| 400 em `?estado=` | Valor fora de `pendente/aprovada/negada/expirada/todas` | Corrigir |
+| Ferramenta passou sem perguntar | Regra lembrada ativa | `GET /aprovacoes/regras` e revogar se indevida |
+| Lote com itens em `falhas` | Outro canal decidiu no meio | Normal; conferir cada id |
+| Pedido nunca expira | Bot sem `prazo_minutos` | Esperado; definir prazo no `bot.toml` |
+| Lembrete não chega | Vigia parada ou `ZYLOS_APROVACAO_VIGIA_MS` alto | Conferir log do gateway e a variável |
+
+---
+
+## 4. Nível Júnior
+
+Exemplos com o gateway padrão em `127.0.0.1:3000`, modo local (sem `ZYLOS_AUTH_SECRET`), rodando **na mesma máquina**. Com segredo, acrescente `-H "Authorization: Bearer $ZYLOS_TOKEN"`.
+
+### 4.1 Ver o que está pendente (1 min)
+```bash
+curl -s "http://127.0.0.1:3000/api/v1/aprovacoes?estado=pendente"
+```
+**Esperado:** `{"aprovacoes":[...]}` (lista vazia se não há nada).
+
+### 4.2 Aprovar ou negar um pedido (1 min)
+```bash
+curl -s -X POST http://127.0.0.1:3000/api/v1/aprovacoes/<id>/decidir \
+  -H "Content-Type: application/json" \
+  -d '{"decisao":"negar","motivo":"destinatário errado"}'
+```
+**Esperado:** o pedido em JSON com o estado final. **409/410:** ver §3.6.
+
+### 4.3 Aprovar vários iguais (2 min)
+```bash
+curl -s http://127.0.0.1:3000/api/v1/aprovacoes/grupos
+curl -s -X POST http://127.0.0.1:3000/api/v1/aprovacoes/grupos/<hash>/decidir \
+  -H "Content-Type: application/json" -d '{"decisao":"aprovar"}'
+```
+**Esperado:** `{"hash_equivalencia":"<hash>","status":...,"decididos":[...],"falhas":[]}`. No cockpit, o Inbox mostra "N pedidos iguais" e o botão "Aprovar os N".
+
+### 4.4 Desfazer uma regra "lembrar" criada por engano (1 min)
+```bash
+curl -s http://127.0.0.1:3000/api/v1/aprovacoes/regras
+curl -s -X POST http://127.0.0.1:3000/api/v1/aprovacoes/regras/<id>/revogar
+```
+**Esperado:** `204` sem corpo; a regra some da lista ativa e aparece em `?historico=true`.
+
+### 4.5 Quando escalar
+
+| Situação | Para quem |
+|---|---|
+| Pedido com argumentos suspeitos (dado pessoal, destino estranho) | Negar e avisar o Tech Lead |
+| Mesmo bot gerando pedidos em laço | Pleno responsável pelo bot (rever `bot.toml`) |
+| Contador de pendentes diferente entre cockpit e desktop | Registrar no TRACKRECORD (aceite F15 ainda aberto) |
+
+---
+
+## 5. Referências Cruzadas
+
+- Código: `crates/zylos-approval/src/{schema,politica,regras,store}.rs`, `apps/zylos-gateway/src/{approvals_api,caixa_aprovacoes,api_auth,sentinel_runtime}.rs`
+- Plano: [PLANO-100 §F15](../docs/PLANO-100.md#f15-aprovação-única-4-a-5-dias) · Status: [TRACKRECORD §F15](../docs/TRACKRECORD.md#f15--aprovação-única)
+- POP de decisão: [`pop-approval-decide.md`](../playbooks/pop-approval-decide.md)
+- Playbook: [`pb-approval-gate-setup.md`](../playbooks/pb-approval-gate-setup.md)
+- Origem de pedidos: egress do F14 ([`rb-zylos-governanca-agente.md`](./rb-zylos-governanca-agente.md)), `codigo.executar_wsl` do F17 ([`rb-zylos-executores-codigo.md`](./rb-zylos-executores-codigo.md)), `computador.*` do F19 ([`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md)), Sentinela ([`sentinel-aiops.md`](./sentinel-aiops.md))
