@@ -606,6 +606,29 @@ pub struct RelayState {
     pub store: Arc<RelayStore>,
     /// Pedidos de pareamento por origem (só a porta do celular passa a origem).
     pub limite: Arc<crate::celular::acesso::LimitePorOrigem>,
+    /// Com a porta do celular ligada: endereços, impressão do certificado e nome do PC que
+    /// vão no QR. Desligada, o QR leva só o código.
+    pub qr: Option<Arc<DadosQr>>,
+}
+
+/// O que o QR leva além do código (29.B3).
+#[derive(Debug, Clone)]
+pub struct DadosQr {
+    pub enderecos: Vec<std::net::SocketAddr>,
+    pub impressao: String,
+    pub nome_pc: String,
+}
+
+impl RelayState {
+    /// Conteúdo do QR para um código.
+    pub fn payload(&self, codigo: &str) -> String {
+        match &self.qr {
+            Some(q) => {
+                crate::celular::tls::payload_qr(codigo, &q.enderecos, &q.impressao, &q.nome_pc)
+            }
+            None => format!("zylos://parear?c={codigo}"),
+        }
+    }
 }
 
 impl RelayState {
@@ -619,6 +642,7 @@ impl RelayState {
         Self {
             store: Arc::new(store),
             limite: Arc::default(),
+            qr: None,
         }
     }
 
@@ -627,6 +651,7 @@ impl RelayState {
         Self {
             store: Arc::new(RelayStore::open(":memory:").expect("sqlite em memória")),
             limite: Arc::default(),
+            qr: None,
         }
     }
 }
@@ -664,7 +689,7 @@ async fn post_pair_code(
         Ok(v) => v,
         Err(e) => return db_err(e),
     };
-    let payload = format!("zylos://parear?c={code}");
+    let payload = st.payload(&code);
     match qr_svg(&payload) {
         Ok(svg) => (
             StatusCode::CREATED,
@@ -1244,6 +1269,23 @@ mod tests {
             parear(&st, ip, req()).status(),
             StatusCode::TOO_MANY_REQUESTS
         );
+    }
+
+    #[test]
+    fn qr_leva_enderecos_e_impressao_com_a_porta_ligada() {
+        let mut st = RelayState::in_memory();
+        assert_eq!(st.payload("ABCD-EFGH"), "zylos://parear?c=ABCD-EFGH");
+        st.qr = Some(Arc::new(DadosQr {
+            enderecos: vec!["192.168.0.10:3918".parse().unwrap()],
+            impressao: "ab".repeat(32),
+            nome_pc: "PC".into(),
+        }));
+        let p = st.payload("ABCD-EFGH");
+        assert!(
+            p.starts_with("zylos://parear?c=ABCD-EFGH&e=192.168.0.10%3A3918&f=abab"),
+            "{p}"
+        );
+        assert!(p.ends_with("&n=PC"));
     }
 
     #[tokio::test]
