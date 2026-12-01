@@ -33,7 +33,7 @@ mod processos;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use driver::Client;
 
 use driver::{botao, esperar, esperar_texto, existe, invocar, js, perguntar};
@@ -1059,11 +1059,22 @@ async fn ponto_do_campo(c: &Client, janela: usize) -> Result<(i32, i32)> {
 }
 
 /// Arrasta `caminho` para o campo do chat e solta (numa linha à parte: o OLE bloqueia).
+/// A linha é solta (não `spawn_blocking`): um arrasto preso não segura o fim do E2E, e o
+/// prazo daqui vira erro em vez de travar o job.
 async fn soltar_no_campo(c: &Client, janela: usize, caminho: &Path) -> Result<bool> {
     let (x, y) = ponto_do_campo(c, janela).await?;
+    eprintln!("(arrastando {} até ({x}, {y}))", caminho.display());
     let p = caminho.to_path_buf();
-    tokio::task::spawn_blocking(move || nativo::soltar(&p, x, y, Duration::from_millis(1500)))
-        .await?
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(nativo::soltar(&p, x, y, Duration::from_millis(1500)));
+    });
+    let r = tokio::time::timeout(Duration::from_secs(60), rx)
+        .await
+        .map_err(|_| anyhow!("o arrasto de {} não terminou em 60 s", caminho.display()))?
+        .map_err(|_| anyhow!("a linha do arrasto caiu"))?;
+    eprintln!("(arrasto terminou: {r:?})");
+    r
 }
 
 /// 19.B7 no Windows: arrasta um arquivo e depois uma pasta de verdade (o arrasto do OLE, o
@@ -1130,6 +1141,14 @@ async fn soltar_de_verdade(c: &Client, pastas: &Pastas, app: &Path) -> Result<St
     .await?;
     drop(guarda);
     Ok("um CSV arrastado do disco virou anexo; a pasta com 9 arquivos (mais um .git) perguntou e virou a coleção com os 8 que o índice lê".into())
+}
+
+/// Prazo total de um cenário com entrada nativa: se algo do Windows prender, o cenário
+/// falha com motivo e o resto do E2E segue.
+async fn com_prazo(f: impl std::future::Future<Output = Result<String>>) -> Result<String> {
+    tokio::time::timeout(Duration::from_secs(360), f)
+        .await
+        .map_err(|_| anyhow!("o cenário passou de 6 min"))?
 }
 
 /// Título do diálogo de pasta do 19.B8 (o mesmo do `escolher_pasta` do app).
@@ -1473,14 +1492,14 @@ async fn main() -> Result<()> {
             if janela::SUPORTADO {
                 let (a, p) = (&app, &pastas);
                 let r = com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
-                    let r = soltar_de_verdade(&c, p, a).await;
+                    let r = com_prazo(soltar_de_verdade(&c, p, a)).await;
                     (c, r)
                 })
                 .await;
                 anotar("arrastar arquivo e pasta do disco (19.B7)", r);
 
                 let r = com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
-                    let r = pasta_pelo_dialogo(&c, p, a).await;
+                    let r = com_prazo(pasta_pelo_dialogo(&c, p, a)).await;
                     (c, r)
                 })
                 .await;

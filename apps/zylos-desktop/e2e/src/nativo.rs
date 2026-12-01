@@ -27,22 +27,26 @@ mod imp {
         DROPEFFECT_COPY, DROPEFFECT_NONE,
     };
     use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT,
     };
     use windows::Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName};
-    use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+    use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, SetCursorPos, WM_NULL};
 
     #[implement(IDropSource)]
     struct Fonte {
         soltar_em: Instant,
+        /// Passou disto sem conseguir soltar: desiste (o arrasto nunca fica preso).
+        desistir_em: Instant,
     }
 
     impl IDropSource_Impl for Fonte_Impl {
         fn QueryContinueDrag(&self, esc: BOOL, _teclas: MODIFIERKEYS_FLAGS) -> HRESULT {
-            if esc.as_bool() {
+            let agora = Instant::now();
+            if esc.as_bool() || agora >= self.desistir_em {
                 DRAGDROP_S_CANCEL
-            } else if Instant::now() >= self.soltar_em {
+            } else if agora >= self.soltar_em {
                 DRAGDROP_S_DROP
             } else {
                 S_OK
@@ -86,19 +90,27 @@ mod imp {
                 let item: IShellItem =
                     SHCreateItemFromParsingName(&HSTRING::from(caminho_do_shell(caminho)), None)?;
                 let dados: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
+                let agora = Instant::now();
                 let fonte: IDropSource = Fonte {
-                    soltar_em: Instant::now() + segurar,
+                    soltar_em: agora + segurar,
+                    desistir_em: agora + segurar + Duration::from_secs(20),
                 }
                 .into();
                 SetCursorPos(x, y)?;
                 let parar = Arc::new(AtomicBool::new(false));
                 let p = parar.clone();
+                let linha = GetCurrentThreadId();
+                // O laço do OLE só pergunta à fonte quando chega mensagem na linha dele: além
+                // de mexer o mouse por cima do alvo, um WM_NULL a cada volta garante a
+                // pergunta mesmo se o movimento não chegar (sessão sem entrada de verdade).
                 let mexedor = std::thread::spawn(move || {
                     let mut lado = 1;
                     while !p.load(Ordering::Relaxed) {
                         std::thread::sleep(Duration::from_millis(50));
                         mexer(lado);
                         lado = -lado;
+                        // Só posta uma mensagem vazia para a linha do arrasto.
+                        let _ = PostThreadMessageW(linha, WM_NULL, WPARAM(0), LPARAM(0));
                     }
                 });
                 let mut efeito = DROPEFFECT_NONE;
