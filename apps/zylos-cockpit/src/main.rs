@@ -7,7 +7,6 @@
 use leptos::prelude::*;
 
 mod app;
-mod benchmarks;
 mod streaming;
 use app::App;
 // Módulos compartilhados vêm da lib (evita compilar duas cópias e código morto no bin).

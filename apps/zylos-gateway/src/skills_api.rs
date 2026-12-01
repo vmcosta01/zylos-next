@@ -6,6 +6,9 @@
 //! - `GET    /skills/contracts/:name`   a skill completa, com o `yaml`
 //! - `POST   /skills/contracts`         cria ou atualiza `{ name, description, category, yaml }`
 //! - `DELETE /skills/contracts/:name`   apaga
+//! - `GET    /skills/instaladas`        as skills que os agentes usam de verdade (pastas com
+//!   `SKILL.md` ou `skill.json`, as mesmas de `skills.listar`): `{ skills: [{ nome, descricao, pasta }] }`
+//! - `GET    /skills/instaladas/:nome`  uma delas com as instruções (`conteudo`, até 60 KB)
 //!
 //! Ao atualizar uma skill, a versão anterior fica em `<nome>.json.<data-hora>.bak` (as `MAX_BACKUPS`
 //! mais recentes): o editor ainda não recarrega os passos de uma skill salva, então salvar de novo
@@ -288,6 +291,68 @@ async fn delete_contract(
     }
 }
 
+/// Pastas onde os agentes procuram skills (as mesmas da ferramenta `skills.listar`).
+fn raizes_dos_agentes() -> Vec<PathBuf> {
+    zylos_ferramentas::skills::raizes_do_ambiente(&|k| std::env::var(k).ok())
+}
+
+const MAX_INSTRUCOES: usize = 60_000;
+
+/// `GET /skills/instaladas` — as skills instaladas que os agentes enxergam.
+async fn get_instaladas(_quem: Identidade) -> Response {
+    let raizes = raizes_dos_agentes();
+    let skills = tokio::task::spawn_blocking(move || zylos_ferramentas::skills::descobrir(&raizes))
+        .await
+        .unwrap_or_default();
+    let lista: Vec<serde_json::Value> = skills
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "nome": s.nome,
+                "descricao": s.descricao,
+                "pasta": s.pasta.display().to_string(),
+            })
+        })
+        .collect();
+    Json(serde_json::json!({
+        "skills": lista,
+        "pastas": raizes_dos_agentes().iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+    }))
+    .into_response()
+}
+
+/// `GET /skills/instaladas/:nome` — a skill com as instruções.
+async fn get_instalada(_quem: Identidade, UrlPath(nome): UrlPath<String>) -> Response {
+    let raizes = raizes_dos_agentes();
+    let achada = tokio::task::spawn_blocking(move || {
+        let s = zylos_ferramentas::skills::descobrir(&raizes)
+            .into_iter()
+            .find(|s| s.nome == nome)?;
+        let mut conteudo = std::fs::read_to_string(&s.arquivo).unwrap_or_default();
+        if conteudo.len() > MAX_INSTRUCOES {
+            let mut corte = MAX_INSTRUCOES;
+            while !conteudo.is_char_boundary(corte) {
+                corte -= 1;
+            }
+            conteudo.truncate(corte);
+        }
+        Some((s, conteudo))
+    })
+    .await
+    .ok()
+    .flatten();
+    match achada {
+        Some((s, conteudo)) => Json(serde_json::json!({
+            "nome": s.nome,
+            "descricao": s.descricao,
+            "pasta": s.pasta.display().to_string(),
+            "conteudo": conteudo,
+        }))
+        .into_response(),
+        None => problema(StatusCode::NOT_FOUND, "skill não encontrada"),
+    }
+}
+
 /// Roteador com estado próprio (vira `Router<()>` para o `.merge`).
 pub fn create_skills_router(state: SkillsState) -> Router {
     Router::new()
@@ -296,6 +361,8 @@ pub fn create_skills_router(state: SkillsState) -> Router {
             "/skills/contracts/:name",
             get(get_contract).delete(delete_contract),
         )
+        .route("/skills/instaladas", get(get_instaladas))
+        .route("/skills/instaladas/:nome", get(get_instalada))
         .with_state(state)
 }
 

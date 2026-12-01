@@ -67,6 +67,14 @@ fn pt_br_bundle() -> Bundle {
     m.insert("tab.inbox", "Inbox");
     m.insert("tab.activity", "Activity");
     m.insert("tab.channels", "Canais");
+    m.insert("area.conversar", "Conversar");
+    m.insert("area.agentes", "Agentes");
+    m.insert("area.trabalho", "Trabalho");
+    m.insert("area.conhecimento", "Conhecimento");
+    m.insert("area.qualidade", "Qualidade");
+    m.insert("area.governanca", "Governança");
+    m.insert("area.sistema", "Sistema");
+    m.insert("nav.modo_avancado", "Modo avançado");
     m.insert("tab.phone_relay", "Phone Relay");
     m.insert("tab.integrations", "Integrações");
     m.insert("tab.swarm_topology", "Topologia Swarm");
@@ -129,6 +137,14 @@ fn en_us_bundle() -> Bundle {
     m.insert("tab.inbox", "Inbox");
     m.insert("tab.activity", "Activity");
     m.insert("tab.channels", "Channels");
+    m.insert("area.conversar", "Talk");
+    m.insert("area.agentes", "Agents");
+    m.insert("area.trabalho", "Work");
+    m.insert("area.conhecimento", "Knowledge");
+    m.insert("area.qualidade", "Quality");
+    m.insert("area.governanca", "Governance");
+    m.insert("area.sistema", "System");
+    m.insert("nav.modo_avancado", "Advanced mode");
     m.insert("tab.phone_relay", "Phone Relay");
     m.insert("tab.integrations", "Integrations");
     m.insert("tab.swarm_topology", "Swarm Topology");
@@ -261,10 +277,10 @@ mod tests {
         let sources = [
             include_str!("app.rs"),
             include_str!("streaming.rs"),
-            include_str!("benchmarks.rs"),
             include_str!("components/theme_toggle.rs"),
             include_str!("components/agent_card.rs"),
             include_str!("components/auth_login.rs"),
+            include_str!("components/collapsible_sidebar.rs"),
         ];
         let pt = pt_br_bundle();
         let en = en_us_bundle();

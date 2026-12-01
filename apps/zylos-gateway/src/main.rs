@@ -147,10 +147,19 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("memory init: {}", e))?;
     info!("Memory store initialized ({})", memory_path);
 
-    let personalities_registry = PersonalityRegistry::open(":memory:")
+    // Personalidades em disco (F23.2): as criadas no cockpit sobrevivem ao reinício; na
+    // primeira vez o registro recebe as personalidades padrão.
+    let personalities_db = std::env::var("ZYLOS_PERSONALITIES_DB")
+        .unwrap_or_else(|_| "sqlite:data/personalities.db".to_string());
+    let personalities_registry = PersonalityRegistry::open(&personalities_db)
         .await
         .map_err(|e| anyhow::anyhow!("personalities init: {}", e))?;
-    info!("Personalities registry initialized (in-memory)");
+    match personalities_registry.seed_defaults().await {
+        Ok(n) if n > 0 => info!(semeadas = n, "Personalidades padrão gravadas"),
+        Ok(_) => {}
+        Err(e) => tracing::warn!(erro = %e, "não deu para gravar as personalidades padrão"),
+    }
+    info!(db = %personalities_db, "Personalities registry initialized");
 
     let shield = AgentShield::new(ShieldConfig::default(), Some(":memory:"))
         .await

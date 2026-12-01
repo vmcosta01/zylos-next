@@ -1,0 +1,332 @@
+//! Teste de navegador do cockpit (F23.4).
+//!
+//! Sobe o gateway de verdade (pasta de dados temporária, modo local sem login), serve o
+//! `dist/` do Trunk apontando para ele, abre o Chrome sem janela pelo `chromedriver` e, para
+//! cada aba de [`Tab::ALL`]: clica no item da barra lateral, espera o painel carregar e confere
+//! que **nenhum erro apareceu no console** e **nenhuma requisição ao gateway voltou 4xx/5xx
+//! ou falhou**. Salva uma captura de tela por aba e um relatório (`relatorio.md`/`.json`).
+//!
+//! Com `--inventario <arquivo.md>` também escreve o inventário das abas (F23.1): as rotas que
+//! cada aba chamou de verdade, com o status.
+//!
+//! Variáveis (todas opcionais):
+//! - `ZYLOS_NAV_DIST`: pasta do cockpit compilado (padrão `apps/zylos-cockpit/dist`);
+//! - `ZYLOS_NAV_GATEWAY`: binário do gateway (padrão `target/debug/zylos-gateway`);
+//! - `ZYLOS_NAV_SAIDA`: onde gravar capturas e relatório (padrão `target/navegador`);
+//! - `ZYLOS_NAV_ABAS`: só estas abas (classes separadas por vírgula, ex.: `tab-chat,tab-skills`);
+//! - `CHROMEDRIVER` e `CHROME_BIN`: caminhos do driver e do navegador.
+
+mod relatorio;
+mod servidores;
+mod webdriver;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Value};
+use zylos_cockpit::tabs::Tab;
+
+use relatorio::{Aba, Requisicao};
+use webdriver::Sessao;
+
+/// Quanto esperar, no máximo, um painel sair do estado de carregando.
+const TEMPO_PAINEL: Duration = Duration::from_secs(20);
+
+fn var(nome: &str, padrao: &str) -> String {
+    std::env::var(nome)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| padrao.to_string())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let inventario = args
+        .iter()
+        .position(|a| a == "--inventario")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from);
+
+    let raiz = raiz_do_repo();
+    let dist = raiz.join(var("ZYLOS_NAV_DIST", "apps/zylos-cockpit/dist"));
+    let gateway = raiz.join(var("ZYLOS_NAV_GATEWAY", "target/debug/zylos-gateway"));
+    let saida = raiz.join(var("ZYLOS_NAV_SAIDA", "target/navegador"));
+    std::fs::create_dir_all(&saida)?;
+    if !dist.join("index.html").exists() {
+        bail!(
+            "não achei {}/index.html: rode `trunk build` em apps/zylos-cockpit",
+            dist.display()
+        );
+    }
+
+    let gw = servidores::Gateway::subir(&gateway, &saida).await?;
+    let site = servidores::subir_site(&dist, &gw.url).await?;
+    let driver = servidores::Chromedriver::subir(&var("CHROMEDRIVER", "chromedriver")).await?;
+    let chrome = std::env::var("CHROME_BIN").ok().filter(|c| !c.is_empty());
+    let s = Sessao::abrir(driver.porta, chrome.as_deref()).await?;
+
+    let resultado = rodar(&s, &site, &gw.url, &saida).await;
+    s.fechar().await;
+    let abas = resultado?;
+
+    let md = relatorio::markdown(&abas);
+    std::fs::write(saida.join("relatorio.md"), &md)?;
+    std::fs::write(
+        saida.join("relatorio.json"),
+        serde_json::to_string_pretty(&relatorio::json(&abas))?,
+    )?;
+    if let Some(caminho) = inventario {
+        let caminho = if caminho.is_absolute() {
+            caminho
+        } else {
+            raiz.join(caminho)
+        };
+        std::fs::write(&caminho, relatorio::inventario(&abas))?;
+        println!("inventário em {}", caminho.display());
+    }
+    println!("{md}");
+
+    let ruins: Vec<_> = abas.iter().filter(|a| !a.ok()).map(|a| a.classe).collect();
+    if !ruins.is_empty() {
+        bail!(
+            "{} de {} abas com erro: {}",
+            ruins.len(),
+            abas.len(),
+            ruins.join(", ")
+        );
+    }
+    println!("{} de {} abas sem erro", abas.len(), abas.len());
+    Ok(())
+}
+
+/// A raiz do repositório (onde está o `Cargo.toml` do workspace).
+fn raiz_do_repo() -> PathBuf {
+    let aqui = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    aqui.ancestors()
+        .find(|p| p.join("Cargo.lock").exists())
+        .map(PathBuf::from)
+        .unwrap_or(aqui)
+}
+
+async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -> Result<Vec<Aba>> {
+    // Primeira visita: o assistente inicial abre sozinho. Marca como feito e recarrega,
+    // como quem já passou por ele.
+    s.ir(site).await?;
+    s.esperar(".shell-layout", Duration::from_secs(60))
+        .await
+        .context("o cockpit não montou")?;
+    // Com o modo avançado, as abas experimentais também aparecem na barra (F23.3).
+    s.script(
+        "localStorage.setItem(arguments[0], '1'); localStorage.setItem(arguments[1], 'true');",
+        vec![
+            json!(zylos_cockpit::components::assistente_inicial::CHAVE_FEITO),
+            json!(zylos_cockpit::tabs::CHAVE_MODO_AVANCADO),
+        ],
+    )
+    .await?;
+    s.ir(site).await?;
+    s.esperar(".sidebar-groups", Duration::from_secs(60))
+        .await
+        .context("a barra lateral não apareceu")?;
+    esperar_quieto(s).await;
+    // O que aconteceu na abertura conta para a primeira aba (o Chat).
+    let mut pendentes_console = s.log("browser").await?;
+    let mut pendentes_rede = s.log("performance").await?;
+
+    let filtro: Option<Vec<String>> = std::env::var("ZYLOS_NAV_ABAS")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .map(|v| v.split(',').map(|x| x.trim().to_string()).collect());
+
+    let mut abas = Vec::new();
+    for tab in Tab::ALL {
+        let classe = tab.css_class();
+        if let Some(f) = &filtro {
+            if !f.iter().any(|x| x == classe) {
+                continue;
+            }
+        }
+        let inicio = Instant::now();
+        let mut erros_teste = Vec::new();
+        let seletor = format!(".sidebar-item.{classe}");
+        match s.esperar(&seletor, Duration::from_secs(5)).await {
+            Ok(botao) => {
+                if let Err(e) = botao.clicar().await {
+                    // Um item fora da tela ou coberto: clica pelo DOM, como o teclado faria.
+                    let _ = s
+                        .script(
+                            "document.querySelector(arguments[0]).click()",
+                            vec![json!(seletor)],
+                        )
+                        .await;
+                    let _ = e;
+                }
+            }
+            Err(e) => erros_teste.push(format!("item da barra lateral não achado: {e}")),
+        }
+        if let Err(e) = s
+            .esperar(
+                &format!(".sidebar-item.{classe}.active"),
+                Duration::from_secs(5),
+            )
+            .await
+        {
+            erros_teste.push(format!("a aba não ficou ativa: {e}"));
+        }
+        if let Err(e) = esperar_painel(s).await {
+            erros_teste.push(e.to_string());
+        }
+        esperar_quieto(s).await;
+        let tempo_ms = inicio.elapsed().as_millis() as u64;
+
+        let png = s.tela().await.unwrap_or_default();
+        let slug = classe.trim_start_matches("tab-");
+        if !png.is_empty() {
+            std::fs::write(saida.join(format!("{slug}.png")), png)?;
+        }
+        let mut console = std::mem::take(&mut pendentes_console);
+        console.extend(s.log("browser").await?);
+        let mut rede = std::mem::take(&mut pendentes_rede);
+        rede.extend(s.log("performance").await?);
+
+        let texto = s
+            .script(
+                "const m = document.querySelector('#main-content'); return m ? m.innerText.slice(0, 600) : '';",
+                vec![],
+            )
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
+
+        abas.push(Aba {
+            classe,
+            chave: tab.i18n_key(),
+            erros_console: erros_de_console(&console),
+            requisicoes: requisicoes(&rede, gateway),
+            erros_teste,
+            tempo_ms,
+            texto,
+        });
+        let a = abas.last().unwrap();
+        println!(
+            "{} {classe} ({} ms, {} requisições)",
+            if a.ok() { "ok " } else { "ERRO" },
+            a.tempo_ms,
+            a.requisicoes.len()
+        );
+    }
+    Ok(abas)
+}
+
+/// Espera o painel sair do esqueleto de carregamento (até [`TEMPO_PAINEL`]).
+async fn esperar_painel(s: &Sessao) -> Result<()> {
+    let fim = Instant::now() + TEMPO_PAINEL;
+    loop {
+        let carregando = s
+            .script(
+                "const m = document.querySelector('#main-content');
+                 if (!m) return true;
+                 return !!m.querySelector('.skeleton-card, .skeleton-grid, [aria-busy=\"true\"]');",
+                vec![],
+            )
+            .await
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        if !carregando {
+            return Ok(());
+        }
+        if Instant::now() >= fim {
+            bail!("o painel ficou carregando por mais de {TEMPO_PAINEL:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// Dá tempo às requisições que o painel dispara depois de montar.
+async fn esperar_quieto(s: &Sessao) {
+    // Espera até não haver fetch em andamento por 600 ms (limite de 8 s).
+    let js = "const cb = arguments[arguments.length - 1];
+              let quieto = 0; const ini = performance.now();
+              let visto = performance.getEntriesByType('resource').length;
+              const t = setInterval(() => {
+                const n = performance.getEntriesByType('resource').length;
+                if (n === visto) { quieto += 100; } else { quieto = 0; visto = n; }
+                if (quieto >= 600 || performance.now() - ini > 8000) { clearInterval(t); cb(true); }
+              }, 100);";
+    let _ = s.script_async(js, vec![]).await;
+}
+
+/// Erros do console (nível SEVERE), sem repetição.
+fn erros_de_console(log: &[Value]) -> Vec<String> {
+    let mut v: Vec<String> = log
+        .iter()
+        .filter(|e| e["level"].as_str() == Some("SEVERE"))
+        .filter_map(|e| e["message"].as_str().map(str::to_string))
+        .collect();
+    v.dedup();
+    v
+}
+
+/// As requisições ao gateway vistas no log de rede, com o status (ou o erro).
+fn requisicoes(log: &[Value], gateway: &str) -> Vec<Requisicao> {
+    let mut por_id: BTreeMap<String, Requisicao> = BTreeMap::new();
+    let mut ordem: Vec<String> = Vec::new();
+    for e in log {
+        let Some(m) = e["message"]
+            .as_str()
+            .and_then(|m| serde_json::from_str::<Value>(m).ok())
+        else {
+            continue;
+        };
+        let m = &m["message"];
+        let p = &m["params"];
+        let id = p["requestId"].as_str().unwrap_or("").to_string();
+        match m["method"].as_str().unwrap_or("") {
+            "Network.requestWillBeSent" => {
+                let url = p["request"]["url"].as_str().unwrap_or("");
+                if !url.starts_with(gateway) {
+                    continue;
+                }
+                let metodo = p["request"]["method"].as_str().unwrap_or("GET").to_string();
+                if metodo == "OPTIONS" {
+                    continue;
+                }
+                if !por_id.contains_key(&id) {
+                    ordem.push(id.clone());
+                }
+                por_id.insert(
+                    id,
+                    Requisicao {
+                        metodo,
+                        caminho: url[gateway.len()..].to_string(),
+                        status: None,
+                        falha: None,
+                    },
+                );
+            }
+            "Network.responseReceived" => {
+                if let Some(r) = por_id.get_mut(&id) {
+                    r.status = p["response"]["status"].as_u64().map(|s| s as u16);
+                }
+            }
+            "Network.loadingFailed" => {
+                if let Some(r) = por_id.get_mut(&id) {
+                    // Cancelada pela própria página (troca de aba fecha o SSE): não é falha.
+                    if p["canceled"].as_bool() != Some(true) {
+                        r.falha = Some(p["errorText"].as_str().unwrap_or("falhou").to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    ordem
+        .into_iter()
+        .filter_map(|id| por_id.remove(&id))
+        .collect()
+}

@@ -73,7 +73,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
 | F21 SOAR real | 7 | 0 | ⬜ | — |
 | F22 Memória semântica local (ONNX) | 9 | 8 | 🔵 | #62 |
-| F23 Cockpit sem casca | 9 | 0 | ⬜ | — |
+| F23 Cockpit sem casca | 9 | 0 | 🔵 | Implementar F23 cockpit sem casca |
 | F24 Destino dos crates órfãos | 6 | 0 | ⬜ | — |
 | F25 Superioridade sobre os concorrentes | 16 | 0 | ⬜ | — |
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
@@ -319,10 +319,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 23.1 | Inventário das abas | ⬜ | — | — | — |
-| 23.2 | Consertar as três conhecidas | ⬜ | — | — | — |
-| 23.3 | Reduzir as abas | ⬜ | — | — | — |
-| 23.4 | Teste de navegador por aba | ⬜ | — | — | — |
+| 23.1 | Inventário das abas | 🟡 | #PR | `docs/cockpit-abas.md` gerado pelo teste de navegador (`--inventario`): rotas que cada aba chamou de verdade, status e o que aparece | local 2026-12-01: 44 abas, todas as rotas 2xx; Rust: ok |
+| 23.2 | Consertar as três conhecidas | 🟡 | #PR | Personalidades: `GET/POST /personalities`, `GET/DELETE /personalities/:slug`, registro em disco (`data/personalities.db`) com as padrão; painel lista, filtra, cria e apaga, sem "Sprint". Skills: `GET /skills/instaladas(/:nome)` (as mesmas pastas de `skills.listar`), painel com instruções e "Testar no chat"; o painel de benchmark falso (`benchmarks.rs`) saiu. Documentos já sem 404 desde o F22 | `personalities_api` 3 testes; navegador: Personalidades mostrou as 6 padrão, Skills e Documentos 2xx; Rust: ok |
+| 23.3 | Reduzir as abas | 🟡 | #PR | `tabs::Area` com 7 áreas (Conversar, Agentes, Trabalho, Conhecimento, Qualidade, Governança, Sistema); 6 experimentais (avatares, temas, reações, voz, colaboração, federação) só com "Modo avançado"; teste `cada_aba_mora_em_uma_area_so` | cockpit `--lib` 253 testes; navegador clica cada aba pela barra; Rust: ok |
+| 23.4 | Teste de navegador por aba | 🟡 | #PR | crate `zylos-cockpit-navegador` (Rust, WebDriver no chromedriver): gateway real com dados vazios, abre cada aba pela barra, falha com erro de console (SEVERE) ou requisição 4xx/5xx/falha de rede, salva captura por aba e relatório; job `navegador` no CI | local 2026-12-01 (Chrome 158): **44 de 44 abas sem erro**; Rust: ok |
 | 23.5 | Remover simulação | ⬜ | — | — | — |
 | 23.6 | Acessibilidade | ⬜ | — | — | — |
 | 23.7 | Desempenho | ⬜ | — | — | — |
@@ -644,3 +644,11 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - E2E no app instalado, Windows x64 e arm64 (head `e87f43d`, todos os cenários ✅): arrasto OLE de verdade de um arquivo e de uma pasta até o campo do chat, e o diálogo nativo de pasta nas Preferências.
 - Achados do E2E: o shell recusa caminho com `/` (a pasta temporária do runner mistura separadores; o teste troca por `\`); um aviso (toast) do cenário anterior cobria o botão, então o teste clica pela página; o `DoDragDrop` ficava preso para sempre quando o arrasto começava sem botão apertado numa janela própria (o OLE não ganha a captura do mouse e nunca vê o soltar). Agora o arrasto começa numa janelinha de origem, como no Explorer, com prazo de 60 s, desistência da fonte e prazo de 6 min por cenário, para nunca mais prender o job.
 - Falta no F19: 19.A3 (depende do F18.7), 19.A4 (depende do F20) e 19.D5 (assinatura do macOS, conta Apple).
+
+### 2026-12-01 — F23 lote 1: teste de navegador, inventário, Personalidades, Skills e 7 áreas (#PR)
+
+- 23.1 a 23.4 🟡 (aguardam o CI e a auditoria isolada).
+- Teste de navegador em Rust (`apps/zylos-cockpit/navegador`): o gateway de verdade, o `dist/` do Trunk e o Chrome sem janela; para cada aba, clica na barra, espera o painel e confere console e rede. Local: 44 de 44 abas sem erro. Gera `docs/cockpit-abas.md`.
+- O teste não pega "casca" (dado inventado com status 200). Achados pela leitura do inventário, para o lote 2 (23.5): Tarefas, DAG do Swarm e Metas só mostram o contador de `/phase2/status` com textos de "Sprint 6.2.x"; SOAR é inventado (F21); Sentinela, Subagentes, Topologia e Computador continuam consultando o gateway depois que a aba fecha (intervalos sem limpeza).
+- Inbox e Activity só existiam no cabeçalho; agora também estão nas áreas (Conversar e Trabalho).
+

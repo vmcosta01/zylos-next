@@ -1,156 +1,259 @@
-//! Personalities Panel — exibe registry de personalidades de agentes
+//! Personalidades (F23.2): o registro de personalidades dos agentes, com dados reais.
 //!
-//! Consome: GET /api/v1/phase2/status → subsystems.personalities
-//! Estados obrigatórios: Loading, Empty, Success, Error, Disabled, Validation
+//! Fala com `/api/v1/personalities`: lista com busca e filtro por divisão, cria (slug, nome,
+//! divisão, descrição e trecho de prompt) e apaga. Estados: carregando, vazio honesto, erro
+//! com "Tentar novamente" e a lista.
+//!
+//! [`rotulo_divisao`] e [`DIVISOES`] são puros e testados fora do navegador.
 
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
-use wasm_bindgen_futures::spawn_local;
+use serde_json::{json, Value};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PersonalityStats {
-    pub total_profiles: u64,
-    pub divisions: usize,
+/// As divisões aceitas pelo gateway, na ordem do seletor.
+pub const DIVISOES: [&str; 8] = [
+    "engineering",
+    "research",
+    "operations",
+    "creative",
+    "security",
+    "management",
+    "support",
+    "custom",
+];
+
+/// Nome da divisão em português.
+pub fn rotulo_divisao(d: &str) -> &'static str {
+    match d {
+        "engineering" => "Engenharia",
+        "research" => "Pesquisa",
+        "operations" => "Operações",
+        "creative" => "Criação",
+        "security" => "Segurança",
+        "management" => "Gestão",
+        "support" => "Suporte",
+        "custom" => "Personalizada",
+        _ => "Outra",
+    }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum PersonalitiesState {
-    Loading,
-    Empty,
-    Success(PersonalityStats),
-    Error(String),
+/// Query string da lista a partir do filtro (vazio = sem o parâmetro).
+pub fn caminho_da_lista(busca: &str, divisao: &str) -> String {
+    let mut q = Vec::new();
+    if !busca.trim().is_empty() {
+        q.push(format!("busca={}", crate::auth::url_encode(busca.trim())));
+    }
+    if !divisao.is_empty() {
+        q.push(format!("divisao={}", crate::auth::url_encode(divisao)));
+    }
+    if q.is_empty() {
+        "/api/v1/personalities".into()
+    } else {
+        format!("/api/v1/personalities?{}", q.join("&"))
+    }
+}
+
+fn txt(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+#[derive(Clone, PartialEq)]
+enum Estado {
+    Carregando,
+    Pronto(Vec<Value>),
+    Erro(String),
 }
 
 #[component]
 pub fn PersonalitiesPanel() -> impl IntoView {
-    let (state, set_state) = signal(PersonalitiesState::Loading);
+    let estado = RwSignal::new(Estado::Carregando);
+    let busca = RwSignal::new(String::new());
+    let divisao = RwSignal::new(String::new());
+    let novo_slug = RwSignal::new(String::new());
+    let novo_nome = RwSignal::new(String::new());
+    let nova_divisao = RwSignal::new("custom".to_string());
+    let nova_descricao = RwSignal::new(String::new());
+    let novo_prompt = RwSignal::new(String::new());
+    let falha = RwSignal::new(None::<String>);
+    let aviso = RwSignal::new(None::<String>);
 
-    Effect::new(move |_| {
-        spawn_local(async move {
-            match fetch_personality_stats().await {
-                Ok(stats) => {
-                    if stats.total_profiles == 0 {
-                        set_state.set(PersonalitiesState::Empty);
-                    } else {
-                        set_state.set(PersonalitiesState::Success(stats));
-                    }
-                }
-                Err(e) => set_state.set(PersonalitiesState::Error(e)),
+    let carregar = move || {
+        let caminho = caminho_da_lista(&busca.get_untracked(), &divisao.get_untracked());
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::get_json::<Value>(&caminho).await {
+                Ok(v) => estado.set(Estado::Pronto(
+                    v["personalidades"].as_array().cloned().unwrap_or_default(),
+                )),
+                Err(e) => estado.set(Estado::Erro(crate::ui_error::report(
+                    "Erro ao carregar personalidades",
+                    &e,
+                ))),
             }
         });
-    });
+    };
+    carregar();
+
+    let criar = move |_| {
+        let (slug, nome) = (novo_slug.get_untracked(), novo_nome.get_untracked());
+        if slug.trim().is_empty() || nome.trim().is_empty() {
+            falha.set(Some(
+                "Preencha o identificador (ex.: revisora-de-contratos) e o nome.".into(),
+            ));
+            return;
+        }
+        let corpo = json!({
+            "slug": slug.trim(),
+            "nome": nome.trim(),
+            "divisao": nova_divisao.get_untracked(),
+            "descricao": nova_descricao.get_untracked(),
+            "prompt": novo_prompt.get_untracked(),
+        });
+        falha.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::post_json_detalhado::<Value, Value>(
+                "/api/v1/personalities",
+                &corpo,
+            )
+            .await
+            {
+                Ok(_) => {
+                    aviso.set(Some(format!("Personalidade \"{}\" criada.", nome.trim())));
+                    novo_slug.set(String::new());
+                    novo_nome.set(String::new());
+                    nova_descricao.set(String::new());
+                    novo_prompt.set(String::new());
+                }
+                Err(e) => falha.set(Some(e)),
+            }
+            carregar();
+        });
+    };
+
+    let apagar = move |slug: String| {
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::delete_json::<Value, Value>(
+                &format!("/api/v1/personalities/{}", crate::auth::url_encode(&slug)),
+                &json!({}),
+            )
+            .await
+            {
+                Ok(_) => aviso.set(Some(format!("Personalidade {slug} apagada."))),
+                Err(e) => falha.set(Some(crate::ui_error::user_message(&e))),
+            }
+            carregar();
+        });
+    };
 
     view! {
-        <div class="personalities-panel">
-            {move || match &*state.read() {
-                PersonalitiesState::Loading => view! {
-                    <div class="skeleton-grid">
-                        <div class="skeleton-card pulse"></div>
-                        <div class="skeleton-card pulse"></div>
-                    </div>
-                }.into_any(),
-                PersonalitiesState::Empty => view! {
-                    <div class="empty-state">
-                        <p>"Nenhuma personalidade registrada"</p>
-                        <p class="muted">"Personalidades são seedeadas automaticamente na primeira execução do gateway."</p>
-                    </div>
-                }.into_any(),
-                PersonalitiesState::Success(stats) => {
-                    let profiles = stats.total_profiles.to_string();
-                    let divs = stats.divisions.to_string();
-                    view! {
-                        <div class="dashboard-content">
-                            <div class="metrics-bar">
-                                <div class="metric-card">
-                                    <span class="metric-label">"Perfis Totais"</span>
-                                    <span class="metric-value">{profiles}</span>
-                                </div>
-                                <div class="metric-card">
-                                    <span class="metric-label">"Divisões"</span>
-                                    <span class="metric-value muted">{divs}</span>
-                                </div>
-                            </div>
-                            <div class="personalities-list-placeholder">
-                                <p>"Lista detalhada de personalidades por divisão requer endpoint dedicado (Sprint 6.2.7)"</p>
-                                <p class="muted">"Divisões disponíveis: Engineering, Research, Operations, Creative, Security, Management, Support, Custom"</p>
-                            </div>
+        <div class="runs-panel personalities-panel">
+            <div class="runs-list">
+                <div class="runs-head">
+                    <h2>"Personalidades"</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                </div>
+                <p class="muted">"Perfis de comportamento que os agentes podem usar: estilo, especialidade e trecho de prompt."</p>
+                <div class="timeline-row">
+                    <input class="input" type="search" placeholder="Buscar por nome ou descrição" aria-label="Buscar personalidade"
+                        prop:value=move || busca.get()
+                        on:input=move |ev| busca.set(event_target_value(&ev))
+                        on:change=move |_| carregar() />
+                    <select class="input input-sm" aria-label="Filtrar por divisão"
+                        on:change=move |ev| { divisao.set(event_target_value(&ev)); carregar(); }>
+                        <option value="">"Todas as divisões"</option>
+                        {DIVISOES.iter().map(|d| view! { <option value=*d>{rotulo_divisao(d)}</option> }).collect_view()}
+                    </select>
+                </div>
+                {move || match estado.get() {
+                    Estado::Carregando => view! {
+                        <div class="skeleton-grid" aria-busy="true">
+                            <div class="skeleton-card pulse"></div>
                         </div>
-                    }.into_any()
-                }
-                PersonalitiesState::Error(msg) => {
-                    let err_msg = msg.clone();
-                    view! {
-                        <div class="error-banner">
-                            <p>{format!("Erro ao carregar personalidades: {}", crate::ui_error::report("Erro ao carregar personalidades", &err_msg))}</p>
-                            <button class="cta-retry" on:click=move |_| {
-                                spawn_local(async move {
-                                    match fetch_personality_stats().await {
-                                        Ok(s) => if s.total_profiles == 0 {
-                                            set_state.set(PersonalitiesState::Empty);
-                                        } else {
-                                            set_state.set(PersonalitiesState::Success(s));
-                                        },
-                                        Err(e) => set_state.set(PersonalitiesState::Error(e)),
-                                    }
-                                });
-                            }>"Tentar novamente"</button>
+                    }.into_any(),
+                    Estado::Erro(e) => view! {
+                        <div class="error-banner" role="alert">
+                            <p>{e}</p>
+                            <button class="cta-retry" on:click=move |_| carregar()>"Tentar novamente"</button>
                         </div>
-                    }.into_any()
-                }
-            }}
+                    }.into_any(),
+                    Estado::Pronto(l) if l.is_empty() => view! {
+                        <div class="empty-state">
+                            <p>"Nenhuma personalidade com esse filtro."</p>
+                            <p class="muted">"Crie uma abaixo ou limpe a busca."</p>
+                        </div>
+                    }.into_any(),
+                    Estado::Pronto(l) => {
+                        let total = l.len();
+                        view! {
+                            <p class="muted" role="status">{format!("{total} personalidade(s)")}</p>
+                            {l.into_iter().map(|p| {
+                                let slug = txt(&p["slug"]);
+                                let s2 = slug.clone();
+                                let tags = p["tags"].as_array()
+                                    .map(|a| a.iter().map(txt).collect::<Vec<_>>().join(", "))
+                                    .unwrap_or_default();
+                                let prompt = txt(&p["system_prompt_fragment"]);
+                                view! {
+                                    <div class="run-item personalidade">
+                                        <strong>{txt(&p["display_name"])}</strong>
+                                        <span class="muted">{format!("{} · {}{}", rotulo_divisao(p["division"].as_str().unwrap_or("")), slug,
+                                            if tags.is_empty() { String::new() } else { format!(" · {tags}") })}</span>
+                                        <span>{txt(&p["description"])}</span>
+                                        {(!prompt.is_empty()).then(|| view! {
+                                            <details><summary>"Trecho de prompt"</summary><pre class="tool-result">{prompt}</pre></details>
+                                        })}
+                                        <button class="btn btn-sm btn-danger" aria-label=format!("Apagar {s2}")
+                                            on:click=move |_| apagar(slug.clone())>"Apagar"</button>
+                                    </div>
+                                }
+                            }).collect_view()}
+                        }.into_any()
+                    }
+                }}
+            </div>
+            <div class="runs-timeline">
+                <h3>"Nova personalidade"</h3>
+                <input class="input" placeholder="identificador (revisora-de-contratos)" aria-label="Identificador"
+                    prop:value=move || novo_slug.get() on:input=move |ev| novo_slug.set(event_target_value(&ev)) />
+                <input class="input" placeholder="Nome" aria-label="Nome"
+                    prop:value=move || novo_nome.get() on:input=move |ev| novo_nome.set(event_target_value(&ev)) />
+                <select class="input" aria-label="Divisão" on:change=move |ev| nova_divisao.set(event_target_value(&ev))>
+                    {DIVISOES.iter().map(|d| view! {
+                        <option value=*d selected=*d == "custom">{rotulo_divisao(d)}</option>
+                    }).collect_view()}
+                </select>
+                <textarea class="input" rows="2" placeholder="Descrição" aria-label="Descrição"
+                    prop:value=move || nova_descricao.get() on:input=move |ev| nova_descricao.set(event_target_value(&ev))></textarea>
+                <textarea class="input" rows="4" placeholder="Trecho de prompt (como o agente deve agir)" aria-label="Trecho de prompt"
+                    prop:value=move || novo_prompt.get() on:input=move |ev| novo_prompt.set(event_target_value(&ev))></textarea>
+                <button class="btn btn-sm btn-primary" on:click=criar>"Criar"</button>
+                {move || falha.get().map(|f| view! { <p class="erro" role="alert">{f}</p> })}
+                {move || aviso.get().map(|a| view! { <p class="muted" role="status">{a}</p> })}
+            </div>
         </div>
     }
 }
 
-async fn fetch_personality_stats() -> Result<PersonalityStats, String> {
-    use wasm_bindgen::JsCast;
-    use web_sys::{Request, RequestInit, Response};
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let opts = RequestInit::new();
-    opts.set_method("GET");
-
-    let request = Request::new_with_str_and_init(
-        &crate::gateway_http::api_url("/api/v1/phase2/status")?,
-        &opts,
-    )
-    .map_err(|e| format!("{:?}", e))?;
-
-    crate::auth::authed_web_request(&request);
-
-    let window = web_sys::window().ok_or("no window")?;
-    let resp_value = window
-        .fetch_with_request(&request)
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-
-    let response: Response = resp_value.dyn_into().map_err(|_| "not a Response")?;
-
-    if !response.ok() {
-        return Err(format!("HTTP {}", response.status()));
+    #[test]
+    fn divisoes_tem_rotulo() {
+        for d in DIVISOES {
+            assert_ne!(rotulo_divisao(d), "Outra", "{d}");
+        }
+        assert_eq!(rotulo_divisao("xyz"), "Outra");
     }
 
-    let text_js = response
-        .text()
-        .map_err(|e| format!("{:?}", e))?
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-    let text: String = text_js.as_string().ok_or("response text is not a string")?;
-
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let ps = v
-        .get("subsystems")
-        .and_then(|s| s.get("personalities"))
-        .ok_or("personalities not found in response")?;
-
-    if ps.get("status").and_then(|s| s.as_str()) == Some("error") {
-        return Err("personalities subsystem error".to_string());
+    #[test]
+    fn caminho_com_filtros() {
+        assert_eq!(caminho_da_lista("", ""), "/api/v1/personalities");
+        assert_eq!(
+            caminho_da_lista(" revisora ", "research"),
+            "/api/v1/personalities?busca=revisora&divisao=research"
+        );
+        assert_eq!(
+            caminho_da_lista("", "custom"),
+            "/api/v1/personalities?divisao=custom"
+        );
     }
-
-    Ok(PersonalityStats {
-        total_profiles: ps
-            .get("total_profiles")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0),
-        divisions: ps.get("divisions").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
-    })
 }

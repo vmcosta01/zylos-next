@@ -8,7 +8,6 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen_futures::spawn_local;
 
-use crate::benchmarks::BenchmarkPanel;
 use crate::components::avaliacoes_panel::PainelAvaliacoes;
 use crate::components::documentos_panel::PainelDocumentos;
 use crate::components::empresas_panel::PainelEmpresas;
@@ -153,6 +152,12 @@ pub fn App() -> impl IntoView {
             "preferencias" => {
                 set_active_tab.set(Tab::Preferencias);
                 pedido.set(None);
+            }
+            // Um painel pediu para abrir o chat com um texto pronto (ex.: "Testar no chat").
+            "chat-texto" => {
+                pedido.set(None);
+                set_active_tab.set(Tab::Chat);
+                preencher_campo_do_chat(id);
             }
             "nova-conversa" => {
                 pedido.set(None);
@@ -364,7 +369,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         .into_any(),
         Tab::Skills => view! {
             <div class="tab-panel tab-panel-skills">
-                <BenchmarkPanel />
+                <crate::components::skills_panel::PainelSkills />
             </div>
         }
         .into_any(),

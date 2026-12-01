@@ -34,6 +34,7 @@ pub mod personalities_panel;
 pub mod security_panel;
 pub mod sentinel_panel;
 pub mod skill_evolution_panel;
+pub mod skills_panel;
 pub mod soar_dashboard;
 pub mod swarm_dag_panel;
 pub mod task_triage_panel;
@@ -80,7 +81,7 @@ pub mod command_palette;
 pub mod theme_toggle;
 pub mod translucent_header;
 pub use collab_panel::CollabPanel;
-pub use collapsible_sidebar::{CollapsibleSidebar, SidebarGroup};
+pub use collapsible_sidebar::CollapsibleSidebar;
 pub use command_palette::CommandPalette;
 pub use translucent_header::{GatewayStatus, TranslucentHeader};
 
