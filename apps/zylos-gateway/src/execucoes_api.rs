@@ -1202,7 +1202,8 @@ async fn post_executar(
             format!("no máximo {MAX_ANEXOS} arquivos por execução"),
         );
     }
-    let arquivos = &st.arquivos;
+    // Anexo só dos arquivos do tenant de quem pede.
+    let arquivos = &st.arquivos.do_tenant(&quem.tenant);
     let mut anexos = Vec::with_capacity(pedido.anexos.len());
     for r in &pedido.anexos {
         match arquivos.guardado(r) {

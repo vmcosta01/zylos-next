@@ -115,14 +115,7 @@ ferramentas_api::get_servidores
 ferramentas_api::post_recarregar
 ferramentas_api::post_servidor
 # files_api
-files_api::delete_file
-files_api::get_content
-files_api::get_files
-files_api::post_file
 # goals_api
-goals_api::get_goal
-goals_api::goals_stats
-goals_api::list_goals
 # hermes_api
 hermes_api::post_dispatch_task
 hermes_api::post_event
@@ -164,10 +157,6 @@ integrations_api::test_connection
 # mcp_servidor_api
 mcp_servidor_api::post_mcp
 # memory_api
-memory_api::create_entry
-memory_api::delete_entry
-memory_api::list_entries
-memory_api::memory_stats
 # orchestrate_api
 orchestrate_api::post_orchestrate
 # personalities_api
@@ -197,10 +186,6 @@ skills_api::post_contract
 soar_api::get_soar_playbooks
 soar_api::post_soar_event
 # spaces_api
-spaces_api::create_space
-spaces_api::delete_space
-spaces_api::list_spaces
-spaces_api::put_space
 # subagents_api
 subagents_api::list_subagents
 # webrtc_relay
