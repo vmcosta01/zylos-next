@@ -79,7 +79,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| **Total** | **199** | **62** | | |
+| F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
+| **Total** | **209** | **62** | | |
 
 ---
 
@@ -456,6 +457,27 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - [ ] Ollama em outro PC da rede sem chave, pelo assistente (fluxo auditado na nuvem com servidor que imita o Ollama; falta confirmar com um Ollama real no PC do Victor)
 - [x] Modelo sem tool calling usa matematica.* em 8/10: exemplo 09 com `suporta_ferramentas = false` (o pedido vai sem `tools`), GLM-5.3-Flash 10/10 e DeepSeek-V4.1-Flash 8/10 pela GhostCLI no PC do Victor (2026-11-30, 4309d66). Falta repetir com um modelo local pequeno no Ollama.
 - [ ] API sem MCP vira ferramenta via OpenAPI sem código
+
+### F30 — Code mode
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 30.1 | Ponte JSON-RPC no `executor_wasm` | ⬜ | — | — | — |
+| 30.2 | Módulo `zylos` em JavaScript | ⬜ | — | — | — |
+| 30.3 | Caminho único de chamada | ⬜ | — | — | — |
+| 30.4 | Ferramenta `programa.executar` | ⬜ | — | — | — |
+| 30.5 | Declarações tipadas e `programa.api` | ⬜ | — | — | — |
+| 30.6 | `[codigo_modo]` no bot | ⬜ | — | — | — |
+| 30.7 | Cockpit: programa e chamadas filhas | ⬜ | — | — | — |
+| 30.8 | Programa vira skill | ⬜ | — | — | — |
+| 30.9 | Módulo `zylos` em Python | ⬜ | — | — | — |
+| 30.10 | Benchmark e `docs/codigo-modo.md` | ⬜ | — | — | — |
+
+**Aceite da fase F30** (auditoria com build, testes e execução real):
+
+- [ ] Vários passos e dados grandes: tokens de entrada −50% ou mais, turnos −30% ou mais, tempo −25% ou mais, com acerto igual ou maior (3 modelos pela GhostCLI)
+- [ ] Um passo em `auto`: no máximo +10% de tokens
+- [ ] Nenhuma chamada de dentro do programa escapa da governança (egress, aprovação, livro)
 
 ---
 
