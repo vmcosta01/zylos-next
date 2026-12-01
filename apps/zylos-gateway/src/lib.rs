@@ -9,18 +9,22 @@ pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
 pub mod axiom_logging;
+pub mod backup;
 pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod channels_api;
+pub mod cockpit_servido;
 pub mod cofre_tenant;
 pub mod computer_view_api;
 pub mod config;
 pub mod cotas;
 pub mod crawl_api;
 pub mod crdt_sync;
+pub mod dados;
 pub mod documentos_api;
 pub mod empresas_api;
+pub mod encerramento;
 pub mod eventos_painel;
 pub mod evidence_api;
 pub mod execucoes_api;
@@ -54,6 +58,7 @@ pub mod rate_limit;
 pub mod reactions_api;
 pub mod relay_api;
 pub mod remote_input;
+pub mod saude;
 pub mod security_headers;
 pub mod segredos_operador;
 pub mod sentinel_api;
@@ -179,8 +184,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // Separate SQLite-backed approval store for the REST API (list/resolve)
     let approval_sqlite_store = std::sync::Arc::new(tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            let path = std::env::var("ZYLOS_APPROVALS_DB")
-                .unwrap_or_else(|_| "sqlite:data/approvals.db".to_string());
+            let path = dados::sqlite_ou("ZYLOS_APPROVALS_DB", "aprovacoes.db");
             criar_pasta_do_banco(&path);
             // Vários gateways/testes abrindo o mesmo arquivo juntos disputam o lock da troca para
             // WAL e da migração ("database is locked"): tenta de novo antes de desistir.
@@ -206,6 +210,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     );
     // Pausas do agente aparecem na caixa de aprovações (e decidir lá destrava a execução).
     let ponte_aprovacoes = caixa_aprovacoes::Ponte::nova(approval_sqlite_store.clone());
+    // F18.8: saúde detalhada (só quem administra a instalação).
+    let saude_detalhada = saude::rotas(approval_sqlite_store.clone());
     let approvals_state = approvals_api::ApprovalsState::new(approval_sqlite_store)
         .with_event_bus(state.event_bus.clone())
         .with_ponte(ponte_aprovacoes.clone())
@@ -223,8 +229,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // Spaces: grupos de agentes que filtram Inbox e chat no cockpit (banco próprio, `ZYLOS_SPACES_DB`).
     let spaces_store = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            let path = std::env::var("ZYLOS_SPACES_DB")
-                .unwrap_or_else(|_| "sqlite:data/spaces.db".to_string());
+            let path = dados::sqlite_ou("ZYLOS_SPACES_DB", "spaces.db");
             if let Some(parent) = std::path::Path::new(path.trim_start_matches("sqlite:")).parent()
             {
                 if !parent.as_os_str().is_empty() {
@@ -243,8 +248,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // Falhas de agentes: o gravador assina o barramento e guarda o que virou toast (`ZYLOS_FAILURES_DB`).
     let failures_store = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            let path = std::env::var("ZYLOS_FAILURES_DB")
-                .unwrap_or_else(|_| "sqlite:data/failures.db".to_string());
+            let path = dados::sqlite_ou("ZYLOS_FAILURES_DB", "falhas.db");
             if let Some(parent) = std::path::Path::new(path.trim_start_matches("sqlite:")).parent()
             {
                 if !parent.as_os_str().is_empty() {
@@ -446,8 +450,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // New Fase 9 routers (channels + computer-view)
     let channels_store = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            let path = std::env::var("ZYLOS_CHANNELS_DB")
-                .unwrap_or_else(|_| "sqlite://data/channels.db".to_string());
+            let path = dados::sqlite_ou("ZYLOS_CHANNELS_DB", "canais.db");
             criar_pasta_do_banco(&path);
             // Testes em paralelo abrem o mesmo arquivo: `database is locked` é passageiro.
             // Migração e semente são idempotentes, então a sequência inteira pode repetir.
@@ -541,7 +544,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     let analytics =
         analytics_api::create_analytics_router(analytics_api::AnalyticsHandle::from_env());
     let crdt_state = crdt_sync::CrdtSyncState::with_store_path(std::path::Path::new(
-        &std::env::var("ZYLOS_CRDT_DB").unwrap_or_else(|_| "data/crdt.db".to_string()),
+        &dados::caminho_ou("ZYLOS_CRDT_DB", "crdt.db"),
     ))
     .with_token_service(auth_state.token_service());
     crdt_sync::spawn_gc_task(&crdt_state);
@@ -593,7 +596,16 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 ))
                 .merge(reactions_api::create_reactions_router(
                     reactions_api::ReactionsState::from_env(),
-                )),
+                ))
+                .merge(saude_detalhada)
+                // F18.7: encerramento limpo pedido pelo desktop ou pelo serviço.
+                .merge(encerramento::rotas()),
+        )
+        // F18.5: o cockpit na própria origem, quando há uma pasta com ele (reserva: só o que
+        // nenhuma rota acima atende).
+        .merge(
+            cockpit_servido::rotas(cockpit_servido::pasta_do_ambiente(&bots_api::ambiente))
+                .unwrap_or_default(),
         )
         // F16 16.8: por dentro do exigir_auth, para já ver a identidade.
         .layer(axum::middleware::from_fn_with_state(

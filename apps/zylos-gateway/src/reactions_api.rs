@@ -7,7 +7,7 @@
 //! nunca vê nem mexe nas reações de outro) e quem reage é sempre o dono da identidade, não o
 //! `user` do corpo.
 //!
-//! Banco: `ZYLOS_REACTIONS_DB` (padrão `data/reactions.db`; `:memory:` em testes).
+//! Banco: `ZYLOS_REACTIONS_DB` (padrão `<pasta de dados>/reacoes.db`; `:memory:` em testes).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -140,10 +140,9 @@ pub struct ReactionsState {
 }
 
 impl ReactionsState {
-    /// Abre `ZYLOS_REACTIONS_DB` (padrão `data/reactions.db`); se falhar, cai para memória.
+    /// Abre `ZYLOS_REACTIONS_DB` (padrão `<pasta de dados>/reacoes.db`); se falhar, cai para memória.
     pub fn from_env() -> Self {
-        let path =
-            std::env::var("ZYLOS_REACTIONS_DB").unwrap_or_else(|_| "data/reactions.db".into());
+        let path = crate::dados::caminho_ou("ZYLOS_REACTIONS_DB", "reacoes.db");
         let store = ReactionStore::open(&path).unwrap_or_else(|e| {
             tracing::warn!(error = ?e, path = %path, "reactions: falha ao abrir store, usando memória");
             ReactionStore::open(":memory:").expect("sqlite em memória")

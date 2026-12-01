@@ -1,5 +1,5 @@
 //! Arquivos do cockpit: guarda e lista arquivos numa pasta do gateway (`ZYLOS_FILES_DIR`, padrão
-//! `data/files`). Pastas são as subpastas diretas; arquivos soltos ficam na pasta `root`.
+//! `<pasta de dados>/arquivos`). Pastas são as subpastas diretas; arquivos soltos ficam na pasta `root`.
 //!
 //! ## Endpoints (sob `/api/v1`)
 //! - `GET    /files`                      lista (até 1000), mais recentes primeiro
@@ -62,9 +62,9 @@ impl FilesState {
         }
     }
 
-    /// Pasta de `ZYLOS_FILES_DIR` (padrão `data/files`).
+    /// Pasta de `ZYLOS_FILES_DIR` (padrão `<pasta de dados>/arquivos`).
     pub fn do_ambiente() -> Self {
-        Self::new(std::env::var("ZYLOS_FILES_DIR").unwrap_or_else(|_| "data/files".to_string()))
+        Self::new(crate::dados::caminho_ou("ZYLOS_FILES_DIR", "arquivos"))
     }
 }
 

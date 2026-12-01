@@ -71,6 +71,8 @@ zylos-sentinel = { path = "../../crates/zylos-sentinel" }
 zylos-integrations = { path = "../../crates/zylos-integrations" }
 serde_yaml = "0.9.34"
 rusqlite = { workspace = true }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tempfile = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }

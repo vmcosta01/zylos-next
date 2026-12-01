@@ -27,6 +27,7 @@ members = [
     "crates/zylos-browser-persistent",
     "crates/zylos-ag-ui",
     "crates/zylos-goals",
+    "crates/zylos-migracoes",
     "crates/zylos-vault",
     "crates/zylos-templates",
     "apps/zylos-desktop/src-tauri",
@@ -78,7 +79,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # Web framework (para apps)
 axum = { version = "0.7", features = ["ws", "json"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 
 # Database
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -118,6 +119,7 @@ zylos-soar = { path = "crates/zylos-soar" }
 zylos-task-durability = { path = "crates/zylos-task-durability" }
 
 zylos-goals = { path = "crates/zylos-goals" }
+zylos-migracoes = { path = "crates/zylos-migracoes" }
 
 zylos-browser-takeover = { path = "crates/zylos-browser-takeover" }
 zylos-browser = { path = "crates/zylos-browser" }

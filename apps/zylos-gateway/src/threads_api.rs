@@ -1,6 +1,6 @@
 //! Threads API — persistência real de threads de chat em SQLite.
 //!
-//! Arquivo: env `ZYLOS_THREADS_DB` (padrão `data/threads.db`; o diretório é
+//! Arquivo: env `ZYLOS_THREADS_DB` (padrão `<pasta de dados>/threads.db`; o diretório é
 //! criado se faltar). `:memory:` funciona para testes.
 //!
 //! - `GET    /api/v1/threads` — lista por `position`
@@ -143,10 +143,9 @@ impl ThreadsStore {
         })
     }
 
-    /// Abre o arquivo de `ZYLOS_THREADS_DB` (padrão `data/threads.db`).
+    /// Abre o arquivo de `ZYLOS_THREADS_DB` (padrão `<pasta de dados>/threads.db`).
     pub fn from_env() -> Result<Self, ThreadsError> {
-        let path =
-            std::env::var("ZYLOS_THREADS_DB").unwrap_or_else(|_| "data/threads.db".to_string());
+        let path = crate::dados::caminho_ou("ZYLOS_THREADS_DB", "threads.db");
         Self::open(&path)
     }
 

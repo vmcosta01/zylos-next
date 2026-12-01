@@ -7,7 +7,7 @@
 //! - `DELETE /hermes/desktop/relay/tokens/revoke` — revoga (apaga) o dispositivo e seu token
 //!
 //! Só o hash SHA-256 do token e do código é persistido. Banco: `ZYLOS_RELAY_DB`
-//! (padrão `data/relay.db`; `:memory:` nos testes).
+//! (padrão `<pasta de dados>/relay.db`; `:memory:` nos testes).
 
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -278,9 +278,9 @@ pub struct RelayState {
 }
 
 impl RelayState {
-    /// Abre `ZYLOS_RELAY_DB` (padrão `data/relay.db`); se falhar, cai para memória.
+    /// Abre `ZYLOS_RELAY_DB` (padrão `<pasta de dados>/relay.db`); se falhar, cai para memória.
     pub fn from_env() -> Self {
-        let path = std::env::var("ZYLOS_RELAY_DB").unwrap_or_else(|_| "data/relay.db".into());
+        let path = crate::dados::caminho_ou("ZYLOS_RELAY_DB", "relay.db");
         let store = RelayStore::open(&path).unwrap_or_else(|e| {
             tracing::warn!(error = ?e, path = %path, "relay: falha ao abrir store, usando memória");
             RelayStore::open(":memory:").expect("sqlite em memória")

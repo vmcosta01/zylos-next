@@ -84,7 +84,7 @@ impl AuthState {
         let revocation_store = std::env::var("ZYLOS_REVOKED_DB")
             .ok()
             .map(std::path::PathBuf::from)
-            .or_else(|| Some(std::path::PathBuf::from("data/revoked.db")))
+            .or_else(|| Some(crate::dados::caminho("revogados.db")))
             .and_then(|path| {
                 match zylos_auth::revocation_store::RevocationStore::open(&path) {
                     Ok(s) => Some(std::sync::Arc::new(s)),
