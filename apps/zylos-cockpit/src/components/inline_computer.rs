@@ -63,8 +63,9 @@ pub fn InlineComputers() -> impl IntoView {
         });
     };
     reload();
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::callback::Interval::new(10_000, reload).forget();
+    super::vivo::repetir(std::time::Duration::from_secs(10), move || async move {
+        reload()
+    });
 
     view! {
         <div class="chat-inline-computers">

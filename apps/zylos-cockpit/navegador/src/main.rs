@@ -219,7 +219,163 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
             a.requisicoes.len()
         );
     }
+    if filtro.is_none() {
+        abas.push(parado(s, gateway).await?);
+        abas.push(jornadas(s, gateway).await?);
+    }
     Ok(abas)
+}
+
+/// Quanto tempo o cockpit fica parado no Chat no fim, procurando consultas que vazaram.
+const TEMPO_PARADO: Duration = Duration::from_secs(12);
+
+/// Depois de passar por todas as abas, volta ao Chat e fica parado: só podem aparecer as
+/// rotas que o próprio Chat consulta. Outra rota é um painel fechado que continuou
+/// consultando o gateway (laço sem limpeza, F23.5).
+async fn parado(s: &Sessao, gateway: &str) -> Result<Aba> {
+    let botao = s
+        .esperar(".sidebar-item.tab-chat", Duration::from_secs(5))
+        .await?;
+    botao.clicar().await?;
+    esperar_painel(s).await?;
+    esperar_quieto(s).await;
+    let _ = s.log("browser").await?;
+    let abertura = requisicoes(&s.log("performance").await?, gateway);
+    let do_chat: Vec<String> = abertura.iter().map(rota_sem_query).collect();
+    tokio::time::sleep(TEMPO_PARADO).await;
+    let console = s.log("browser").await?;
+    let depois = requisicoes(&s.log("performance").await?, gateway);
+    let mut vazadas: Vec<String> = depois
+        .iter()
+        .map(rota_sem_query)
+        .filter(|r| !r.contains("/api/v1/events") && !do_chat.contains(r))
+        .collect();
+    vazadas.sort();
+    vazadas.dedup();
+    Ok(Aba {
+        classe: "parado-no-chat",
+        chave: "tab.chat",
+        erros_console: erros_de_console(&console),
+        requisicoes: depois,
+        erros_teste: vazadas
+            .into_iter()
+            .map(|r| format!("consulta de aba fechada continuou: {r}"))
+            .collect(),
+        tempo_ms: TEMPO_PARADO.as_millis() as u64,
+        texto: String::new(),
+    })
+}
+
+/// Abre a aba pela barra lateral e espera o painel.
+async fn abrir_aba(s: &Sessao, classe: &str) -> Result<()> {
+    s.esperar(&format!(".sidebar-item.{classe}"), Duration::from_secs(5))
+        .await?
+        .clicar()
+        .await?;
+    s.esperar(
+        &format!(".sidebar-item.{classe}.active"),
+        Duration::from_secs(5),
+    )
+    .await?;
+    esperar_painel(s).await
+}
+
+/// Espera um texto aparecer no conteúdo principal.
+async fn esperar_texto(s: &Sessao, texto: &str, tempo: Duration) -> Result<()> {
+    let fim = Instant::now() + tempo;
+    loop {
+        let achou = s
+            .script(
+                "const m = document.querySelector('#main-content'); return !!m && m.innerText.includes(arguments[0]);",
+                vec![json!(texto)],
+            )
+            .await
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if achou {
+            return Ok(());
+        }
+        if Instant::now() >= fim {
+            bail!("não apareceu \"{texto}\" em {tempo:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// Usos de ponta a ponta pela interface (F23.5): o que a pessoa cria aparece de volta,
+/// vindo do gateway. Cada passo que falha vira um erro do item `jornadas`.
+async fn jornadas(s: &Sessao, gateway: &str) -> Result<Aba> {
+    let mut erros = Vec::new();
+    let _ = s.log("browser").await?;
+    let _ = s.log("performance").await?;
+
+    // Metas: criar uma meta e um resultado-chave.
+    let metas = async {
+        abrir_aba(s, "tab-goals").await?;
+        s.achar("input[aria-label='Título da meta']")
+            .await?
+            .escrever("Meta do teste de navegador")
+            .await?;
+        clicar_botao(s, "Criar meta").await?;
+        esperar_texto(s, "Meta do teste de navegador", Duration::from_secs(10)).await?;
+        anyhow::Ok(())
+    };
+    if let Err(e) = metas.await {
+        erros.push(format!("metas: {e}"));
+    }
+
+    // Personalidades: criar e achar na lista.
+    let pers = async {
+        abrir_aba(s, "tab-personalities").await?;
+        s.achar("input[aria-label='Identificador']")
+            .await?
+            .escrever("teste-navegador")
+            .await?;
+        s.achar("input[aria-label='Nome']")
+            .await?
+            .escrever("Personalidade do teste")
+            .await?;
+        clicar_botao(s, "Criar").await?;
+        esperar_texto(s, "Personalidade do teste", Duration::from_secs(10)).await?;
+        anyhow::Ok(())
+    };
+    if let Err(e) = pers.await {
+        erros.push(format!("personalidades: {e}"));
+    }
+
+    let console = s.log("browser").await?;
+    let rede = requisicoes(&s.log("performance").await?, gateway);
+    Ok(Aba {
+        classe: "jornadas",
+        chave: "tab.goals",
+        erros_console: erros_de_console(&console),
+        requisicoes: rede,
+        erros_teste: erros,
+        tempo_ms: 0,
+        texto: String::new(),
+    })
+}
+
+/// Clica no botão com este texto exato dentro do conteúdo principal.
+async fn clicar_botao(s: &Sessao, texto: &str) -> Result<()> {
+    let ok = s
+        .script(
+            "const b = [...document.querySelectorAll('#main-content button')].find(b => b.innerText.trim() === arguments[0]);
+             if (!b) return false; b.click(); return true;",
+            vec![json!(texto)],
+        )
+        .await?
+        .as_bool()
+        .unwrap_or(false);
+    if !ok {
+        bail!("botão \"{texto}\" não achado");
+    }
+    Ok(())
+}
+
+fn rota_sem_query(r: &Requisicao) -> String {
+    format!("{} {}", r.metodo, r.caminho.split('?').next().unwrap_or(""))
 }
 
 /// Espera o painel sair do esqueleto de carregamento (até [`TEMPO_PAINEL`]).

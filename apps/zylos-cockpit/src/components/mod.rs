@@ -38,6 +38,7 @@ pub mod skills_panel;
 pub mod soar_dashboard;
 pub mod swarm_dag_panel;
 pub mod task_triage_panel;
+pub mod vivo;
 pub use task_triage_panel::TaskTriagePanel;
 pub mod thread_manager;
 pub use thread_manager::ThreadManager;

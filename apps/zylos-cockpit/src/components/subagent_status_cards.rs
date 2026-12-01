@@ -161,15 +161,10 @@ pub fn SubagentStatusCards() -> impl IntoView {
     Effect::new(move |_| load());
 
     // Auto-refresh a cada 5 segundos (só substitui em caso de sucesso).
-    Effect::new(move |_| {
-        spawn_local(async move {
-            loop {
-                gloo_timers::future::sleep(std::time::Duration::from_secs(5)).await;
-                if let Ok(v) = fetch_subagents().await {
-                    data.set(Some(Ok(v)));
-                }
-            }
-        });
+    super::vivo::repetir(std::time::Duration::from_secs(5), move || async move {
+        if let Ok(v) = fetch_subagents().await {
+            data.set(Some(Ok(v)));
+        }
     });
 
     view! {

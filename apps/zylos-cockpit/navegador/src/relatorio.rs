@@ -108,7 +108,7 @@ pub fn inventario(abas: &[Aba]) -> String {
          requisição 4xx/5xx) e o começo do texto que a pessoa vê.\n\n\
          | Aba | Classe | Rotas chamadas ao abrir | Teste | O que aparece |\n|---|---|---|---|---|\n",
     );
-    for a in abas {
+    for a in abas.iter().filter(|a| a.classe.starts_with("tab-")) {
         let mut rotas: Vec<String> = a
             .requisicoes
             .iter()

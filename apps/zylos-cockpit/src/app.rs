@@ -123,6 +123,24 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    // Painéis (inclusive os do módulo `extras`) pedem para abrir outra tela por evento da janela.
+    let _pedidos = window_event_listener_untyped(crate::nativo::EVENTO_ABRIR, move |ev| {
+        use wasm_bindgen::JsCast;
+        let Some(texto) = ev
+            .dyn_ref::<web_sys::CustomEvent>()
+            .and_then(|c| c.detail().as_string())
+        else {
+            return;
+        };
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&texto) {
+            let destino = v["destino"].as_str().unwrap_or_default().to_string();
+            let id = v["execucao_id"].as_str().unwrap_or_default().to_string();
+            if !destino.is_empty() {
+                crate::nativo::pedido_abrir().set(Some((destino, id)));
+            }
+        }
+    });
+
     // Desktop: notificação, menu da bandeja ou link `zylos://` abre a tela certa.
     Effect::new(move |_| {
         let pedido = crate::nativo::pedido_abrir();

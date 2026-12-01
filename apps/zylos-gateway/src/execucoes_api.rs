@@ -1493,6 +1493,8 @@ fn resumo(e: &Execucao) -> Value {
         "bot": e.bot,
         "estado": e.estado,
         "motivo_fim": e.motivo_fim,
+        // Subagente: a execução que a criou (a árvore do cockpit, F23.5).
+        "pai_id": e.pai_id,
         "tarefa": tarefa,
         "gasto": e.gasto,
         "pendentes": e.pendentes.len(),

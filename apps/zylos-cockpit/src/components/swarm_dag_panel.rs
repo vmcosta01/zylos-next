@@ -1,108 +1,131 @@
-//! Swarm Orchestrator DAG Panel — visualização detalhada do grafo de tarefas
+//! DAG do Swarm (F23.5): a árvore real de execuções e subagentes.
 //!
-//! Consome: GET /api/v1/phase2/status → subsystems.swarm_orchestrator
-//! Complementa TasksDag com visão detalhada de dependências e agent assignments
-//! Estados obrigatórios: Loading, Empty, Success, Error, Disabled, Validation
+//! Lê `/api/v1/execucoes?limite=100` (cada uma traz `pai_id` quando é subagente) e desenha a
+//! árvore: cada execução raiz com os subagentes que ela criou, em níveis, com estado, bot e
+//! custo. Abrir um nó leva à aba Execuções com aquela execução. Antes a aba mostrava só um
+//! contador do orquestrador antigo e um aviso de "Sprint". [`arvore`] é pura e testada.
 
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
-use wasm_bindgen_futures::spawn_local;
+use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SwarmDetailStats {
-    pub total_tasks: u64,
-    pub running_tasks: u64,
-    pub total_agents: u64,
+/// Um nó da árvore já em ordem de desenho: (profundidade, execução).
+pub fn arvore(execucoes: &[Value]) -> Vec<(usize, Value)> {
+    let id = |e: &Value| e["id"].as_str().unwrap_or_default().to_string();
+    let existe = |p: &str| execucoes.iter().any(|e| id(e) == p);
+    // Raiz: sem pai ou com pai fora da janela listada.
+    let mut saida = Vec::new();
+    let mut visitados = std::collections::HashSet::new();
+    fn descer(
+        e: &Value,
+        nivel: usize,
+        todas: &[Value],
+        saida: &mut Vec<(usize, Value)>,
+        visitados: &mut std::collections::HashSet<String>,
+    ) {
+        let eid = e["id"].as_str().unwrap_or_default().to_string();
+        if !visitados.insert(eid.clone()) || nivel > 16 {
+            return;
+        }
+        saida.push((nivel, e.clone()));
+        for f in todas
+            .iter()
+            .filter(|f| f["pai_id"].as_str() == Some(eid.as_str()))
+        {
+            descer(f, nivel + 1, todas, saida, visitados);
+        }
+    }
+    for e in execucoes {
+        let raiz = match e["pai_id"].as_str() {
+            None => true,
+            Some(p) => !existe(p),
+        };
+        if raiz {
+            descer(e, 0, execucoes, &mut saida, &mut visitados);
+        }
+    }
+    saida
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum SwarmDagState {
-    Loading,
-    Empty,
-    Success(SwarmDetailStats),
-    Error(String),
+fn txt(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+#[derive(Clone, PartialEq)]
+enum Estado {
+    Carregando,
+    Pronto(Vec<Value>),
+    Erro(String),
 }
 
 #[component]
 pub fn SwarmDagPanel() -> impl IntoView {
-    let (state, set_state) = signal(SwarmDagState::Loading);
-
-    Effect::new(move |_| {
-        spawn_local(async move {
-            match fetch_swarm_detail().await {
-                Ok(stats) => {
-                    if stats.total_tasks == 0 {
-                        set_state.set(SwarmDagState::Empty);
-                    } else {
-                        set_state.set(SwarmDagState::Success(stats));
-                    }
-                }
-                Err(e) => set_state.set(SwarmDagState::Error(e)),
+    let estado = RwSignal::new(Estado::Carregando);
+    let carregar = move || {
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::get_json::<Value>("/api/v1/execucoes?limite=100").await {
+                Ok(v) => estado.set(Estado::Pronto(
+                    v["execucoes"].as_array().cloned().unwrap_or_default(),
+                )),
+                Err(e) => estado.set(Estado::Erro(crate::ui_error::report("execuções", &e))),
             }
         });
+    };
+    carregar();
+    super::vivo::repetir(std::time::Duration::from_secs(10), move || async move {
+        if let Ok(v) = crate::gateway_http::get_json::<Value>("/api/v1/execucoes?limite=100").await
+        {
+            estado.set(Estado::Pronto(
+                v["execucoes"].as_array().cloned().unwrap_or_default(),
+            ));
+        }
     });
 
     view! {
-        <div class="swarm-dag-panel">
-            {move || match &*state.read() {
-                SwarmDagState::Loading => view! {
-                    <div class="skeleton-grid">
-                        <div class="skeleton-card pulse"></div>
-                        <div class="skeleton-card pulse"></div>
-                        <div class="skeleton-card pulse"></div>
+        <div class="dag-panel">
+            <div class="runs-head">
+                <h2>"Árvore de execuções"</h2>
+                <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+            </div>
+            <p class="muted">"Cada execução com os subagentes que ela criou. Atualiza a cada 10 s."</p>
+            {move || match estado.get() {
+                Estado::Carregando => view! {
+                    <div class="skeleton-grid" aria-busy="true"><div class="skeleton-card pulse"></div></div>
+                }.into_any(),
+                Estado::Erro(e) => view! {
+                    <div class="error-banner" role="alert">
+                        <p>{e}</p>
+                        <button class="cta-retry" on:click=move |_| carregar()>"Tentar novamente"</button>
                     </div>
                 }.into_any(),
-                SwarmDagState::Empty => view! {
+                Estado::Pronto(l) if l.is_empty() => view! {
                     <div class="empty-state">
-                        <p>"Orquestrador vazio"</p>
-                        <p class="muted">"O DAG de tarefas será visualizado aqui quando o Swarm Orchestrator escalonar agents."</p>
+                        <p>"Nenhuma execução ainda."</p>
+                        <p class="muted">"Mande uma tarefa a um bot no Chat; quando ele delegar a subagentes, a árvore aparece aqui."</p>
                     </div>
                 }.into_any(),
-                SwarmDagState::Success(stats) => {
-                    let total = stats.total_tasks.to_string();
-                    let running = stats.running_tasks.to_string();
-                    let agents = stats.total_agents.to_string();
+                Estado::Pronto(l) => {
+                    let subagentes = l.iter().filter(|e| e["pai_id"].is_string()).count();
                     view! {
-                        <div class="dashboard-content">
-                            <div class="metrics-bar">
-                                <div class="metric-card">
-                                    <span class="metric-label">"Tasks no DAG"</span>
-                                    <span class="metric-value">{total}</span>
-                                </div>
-                                <div class="metric-card">
-                                    <span class="metric-label">"Executando"</span>
-                                    <span class="metric-value success">{running}</span>
-                                </div>
-                                <div class="metric-card">
-                                    <span class="metric-label">"Agents Escalonados"</span>
-                                    <span class="metric-value muted">{agents}</span>
-                                </div>
-                            </div>
-                            <div class="dag-detail-placeholder">
-                                <p>"Visualização interativa do DAG com nós, arestas e estado de cada task requer biblioteca SVG (Sprint 6.2.11)"</p>
-                                <p class="muted">"API disponível: tasks, dependencies, agent assignments, retry counts"</p>
-                            </div>
-                        </div>
-                    }.into_any()
-                }
-                SwarmDagState::Error(msg) => {
-                    let err_msg = msg.clone();
-                    view! {
-                        <div class="error-banner">
-                            <p>{format!("Erro ao carregar DAG: {}", crate::ui_error::report("Erro ao carregar DAG", &err_msg))}</p>
-                            <button class="cta-retry" on:click=move |_| {
-                                spawn_local(async move {
-                                    match fetch_swarm_detail().await {
-                                        Ok(s) => if s.total_tasks == 0 {
-                                            set_state.set(SwarmDagState::Empty);
-                                        } else {
-                                            set_state.set(SwarmDagState::Success(s));
-                                        },
-                                        Err(e) => set_state.set(SwarmDagState::Error(e)),
-                                    }
-                                });
-                            }>"Tentar novamente"</button>
-                        </div>
+                        <p class="muted" role="status">{format!("{} execução(ões), {subagentes} delas de subagente", l.len())}</p>
+                        <ul class="dag-arvore" role="tree">
+                            {arvore(&l).into_iter().map(|(nivel, e)| {
+                                let id = txt(&e["id"]);
+                                let estado_txt = txt(&e["estado"]);
+                                let custo = e["gasto"]["custo_usd"].as_f64().unwrap_or(0.0);
+                                view! {
+                                    <li role="treeitem" attr:aria-level=(nivel + 1).to_string()
+                                        style=format!("margin-left: {}rem", nivel as f32 * 1.5)>
+                                        <button class=format!("run-item estado-{estado_txt}") on:click=move |_| {
+                                            crate::nativo::pedir_abertura("execucao", &id);
+                                        }>
+                                            <strong>{format!("{}{}", if nivel > 0 { "↳ " } else { "" }, txt(&e["bot"]))}</strong>
+                                            <span class="muted">{format!("{estado_txt} · US$ {custo:.4}")}</span>
+                                            <span>{txt(&e["tarefa"]).chars().take(120).collect::<String>()}</span>
+                                        </button>
+                                    </li>
+                                }
+                            }).collect_view()}
+                        </ul>
                     }.into_any()
                 }
             }}
@@ -110,56 +133,42 @@ pub fn SwarmDagPanel() -> impl IntoView {
     }
 }
 
-async fn fetch_swarm_detail() -> Result<SwarmDetailStats, String> {
-    use wasm_bindgen::JsCast;
-    use web_sys::{Request, RequestInit, Response};
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
 
-    let opts = RequestInit::new();
-    opts.set_method("GET");
-
-    let request = Request::new_with_str_and_init(
-        &crate::gateway_http::api_url("/api/v1/phase2/status")?,
-        &opts,
-    )
-    .map_err(|e| format!("{:?}", e))?;
-
-    crate::auth::authed_web_request(&request);
-
-    let window = web_sys::window().ok_or("no window")?;
-    let resp_value = window
-        .fetch_with_request(&request)
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-
-    let response: Response = resp_value.dyn_into().map_err(|_| "not a Response")?;
-
-    if !response.ok() {
-        return Err(format!("HTTP {}", response.status()));
+    #[test]
+    fn arvore_em_niveis() {
+        let l = vec![
+            json!({"id": "a"}),
+            json!({"id": "b", "pai_id": "a"}),
+            json!({"id": "c", "pai_id": "b"}),
+            json!({"id": "d"}),
+            json!({"id": "e", "pai_id": "fora-da-janela"}),
+        ];
+        let t: Vec<(usize, String)> = arvore(&l)
+            .into_iter()
+            .map(|(n, e)| (n, e["id"].as_str().unwrap().to_string()))
+            .collect();
+        assert_eq!(
+            t,
+            vec![
+                (0, "a".into()),
+                (1, "b".into()),
+                (2, "c".into()),
+                (0, "d".into()),
+                (0, "e".into())
+            ]
+        );
     }
 
-    let text_js = response
-        .text()
-        .map_err(|e| format!("{:?}", e))?
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-    let text: String = text_js.as_string().ok_or("response text is not a string")?;
-
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let sw = v
-        .get("subsystems")
-        .and_then(|s| s.get("swarm_orchestrator"))
-        .ok_or("swarm_orchestrator not found in response")?;
-
-    if sw.get("status").and_then(|s| s.as_str()) == Some("error") {
-        return Err("swarm_orchestrator subsystem error".to_string());
+    #[test]
+    fn ciclo_nao_trava() {
+        let l = vec![
+            json!({"id": "a", "pai_id": "b"}),
+            json!({"id": "b", "pai_id": "a"}),
+        ];
+        assert!(arvore(&l).len() <= 2);
     }
-
-    Ok(SwarmDetailStats {
-        total_tasks: sw.get("total_tasks").and_then(|v| v.as_u64()).unwrap_or(0),
-        running_tasks: sw
-            .get("running_tasks")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0),
-        total_agents: sw.get("total_agents").and_then(|v| v.as_u64()).unwrap_or(0),
-    })
 }

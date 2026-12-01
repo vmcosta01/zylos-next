@@ -338,10 +338,12 @@ pub fn SwarmTopologyPanel() -> impl IntoView {
     let tooltip = RwSignal::new(TooltipState::default());
     let custom_positions = RwSignal::new(load_custom_positions());
 
-    // Polling a cada 5s
+    // Polling a cada 5s, só enquanto a aba está aberta.
+    let vivo = super::vivo::Vivo::agora();
     Effect::new(move |_| {
+        let vivo = vivo.clone();
         spawn_local(async move {
-            loop {
+            while vivo.esta() {
                 loading.set(true);
                 error_msg.set(None);
                 match fetch_json("/api/v1/swarm/topology").await {

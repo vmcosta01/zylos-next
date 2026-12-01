@@ -1,118 +1,117 @@
-//! Tasks DAG Visualization — exibe tarefas do Swarm Orchestrator como grafo
+//! Tarefas (F23.5): o quadro de tarefas de todas as empresas, com dados reais.
 //!
-//! Consome: GET /api/v1/phase2/status → subsystems.swarm_orchestrator
-//! Estados obrigatórios: Loading, Empty, Success, Error, Disabled, Validation
+//! Lê `/api/v1/empresas` e o quadro de cada uma (`/api/v1/empresas/:nome/quadro`) e junta as
+//! tarefas nas mesmas colunas do quadro da empresa. Antes a aba só mostrava um contador do
+//! orquestrador antigo, que nada alimentava. [`juntar`] é pura e testada fora do navegador.
 
 use leptos::prelude::*;
-use serde::{Deserialize, Serialize};
-use wasm_bindgen_futures::spawn_local;
+use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SwarmStats {
-    pub total_tasks: u64,
-    pub running_tasks: u64,
-    pub total_agents: u64,
+use super::empresas_panel::colunas;
+
+/// Junta as tarefas dos quadros, marcando cada uma com a empresa (`_empresa`).
+pub fn juntar(quadros: &[(String, Value)]) -> Vec<Value> {
+    let mut todas = Vec::new();
+    for (empresa, q) in quadros {
+        for t in q["tarefas"].as_array().into_iter().flatten() {
+            let mut t = t.clone();
+            if let Some(m) = t.as_object_mut() {
+                m.insert("_empresa".into(), Value::String(empresa.clone()));
+            }
+            todas.push(t);
+        }
+    }
+    todas
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum TasksState {
-    Loading,
-    Empty,
-    Success(SwarmStats),
-    Error(String),
-    Disabled(String),
+fn txt(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+#[derive(Clone, PartialEq)]
+enum Estado {
+    Carregando,
+    Pronto {
+        empresas: usize,
+        tarefas: Vec<Value>,
+    },
+    Erro(String),
 }
 
 #[component]
 pub fn TasksDag() -> impl IntoView {
-    let (state, set_state) = signal(TasksState::Loading);
+    let estado = RwSignal::new(Estado::Carregando);
 
-    Effect::new(move |_| {
-        spawn_local(async move {
-            match fetch_swarm_stats().await {
-                Ok(stats) => {
-                    if stats.total_tasks == 0 {
-                        set_state.set(TasksState::Empty);
-                    } else {
-                        set_state.set(TasksState::Success(stats));
-                    }
+    let carregar = move || {
+        wasm_bindgen_futures::spawn_local(async move {
+            let lista = match crate::gateway_http::get_json::<Value>("/api/v1/empresas").await {
+                Ok(v) => v["empresas"].as_array().cloned().unwrap_or_default(),
+                Err(e) => {
+                    estado.set(Estado::Erro(crate::ui_error::report("tarefas", &e)));
+                    return;
                 }
-                Err(e) if e == "__DISABLED__" => set_state.set(TasksState::Disabled(
-                    "swarm_orchestrator não inicializado no gateway".to_string(),
-                )),
-                Err(e) => set_state.set(TasksState::Error(e)),
+            };
+            let mut quadros = Vec::new();
+            for e in &lista {
+                let nome = txt(&e["nome"]);
+                let c = format!("/api/v1/empresas/{}/quadro", crate::auth::url_encode(&nome));
+                if let Ok(q) = crate::gateway_http::get_json::<Value>(&c).await {
+                    quadros.push((nome, q));
+                }
             }
+            estado.set(Estado::Pronto {
+                empresas: lista.len(),
+                tarefas: juntar(&quadros),
+            });
         });
-    });
+    };
+    carregar();
 
     view! {
-        <div class="tasks-dag">
-            {move || match &*state.read() {
-                TasksState::Loading => view! {
-                    <div class="skeleton-grid">
-                        <div class="skeleton-card pulse"></div>
-                        <div class="skeleton-card pulse"></div>
-                        <div class="skeleton-card pulse"></div>
+        <div class="tasks-panel">
+            <div class="runs-head">
+                <h2>"Tarefas"</h2>
+                <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+            </div>
+            {move || match estado.get() {
+                Estado::Carregando => view! {
+                    <div class="skeleton-grid" aria-busy="true"><div class="skeleton-card pulse"></div></div>
+                }.into_any(),
+                Estado::Erro(e) => view! {
+                    <div class="error-banner" role="alert">
+                        <p>{e}</p>
+                        <button class="cta-retry" on:click=move |_| carregar()>"Tentar novamente"</button>
                     </div>
                 }.into_any(),
-                TasksState::Empty => view! {
+                Estado::Pronto { empresas: 0, .. } => view! {
                     <div class="empty-state">
-                        <p>"Nenhuma tarefa no orquestrador"</p>
-                        <p class="muted">"As tarefas do Swarm Orchestrator aparecerão aqui quando agents forem escalonados."</p>
+                        <p>"Nenhuma empresa ainda."</p>
+                        <p class="muted">"As tarefas nascem das metas de uma empresa de agentes. Crie uma na aba Empresas."</p>
                     </div>
                 }.into_any(),
-                TasksState::Success(stats) => {
-                    let total = stats.total_tasks.to_string();
-                    let running = stats.running_tasks.to_string();
-                    let agents = stats.total_agents.to_string();
+                Estado::Pronto { empresas, tarefas } if tarefas.is_empty() => view! {
+                    <div class="empty-state">
+                        <p>{format!("Nenhuma tarefa nas {empresas} empresa(s).")}</p>
+                        <p class="muted">"Dê uma meta a uma empresa (aba Empresas) e o chefe planeja as tarefas."</p>
+                    </div>
+                }.into_any(),
+                Estado::Pronto { empresas, tarefas } => {
+                    let total = tarefas.len();
                     view! {
-                        <div class="dashboard-content">
-                            <div class="metrics-bar">
-                                <div class="metric-card">
-                                    <span class="metric-label">"Total de Tarefas"</span>
-                                    <span class="metric-value">{total}</span>
-                                </div>
-                                <div class="metric-card">
-                                    <span class="metric-label">"Em Execução"</span>
-                                    <span class="metric-value success">{running}</span>
-                                </div>
-                                <div class="metric-card">
-                                    <span class="metric-label">"Agents Ativos"</span>
-                                    <span class="metric-value muted">{agents}</span>
-                                </div>
-                            </div>
-                            <div class="dag-visualization-placeholder">
-                                <p>"Visualização gráfica do DAG requer biblioteca de renderização SVG/WebGL (Sprint 6.2.5)"</p>
-                                <p class="muted">"Dados disponíveis via API: tasks, dependencies, agent assignments"</p>
-                            </div>
-                        </div>
-                    }.into_any()
-                }
-                TasksState::Error(msg) => {
-                    let err_msg = msg.clone();
-                    view! {
-                        <div class="error-banner">
-                            <p>{format!("Erro ao carregar tarefas: {}", crate::ui_error::report("Erro ao carregar tarefas", &err_msg))}</p>
-                            <button class="cta-retry" on:click=move |_| {
-                                spawn_local(async move {
-                                    match fetch_swarm_stats().await {
-                                        Ok(s) => if s.total_tasks == 0 {
-                                            set_state.set(TasksState::Empty);
-                                        } else {
-                                            set_state.set(TasksState::Success(s));
-                                        },
-                                        Err(e) => set_state.set(TasksState::Error(e)),
-                                    }
-                                });
-                            }>"Tentar novamente"</button>
-                        </div>
-                    }.into_any()
-                }
-                TasksState::Disabled(reason) => {
-                    let r = reason.clone();
-                    view! {
-                        <div class="disabled-overlay">
-                            <p>{format!("Swarm orchestrator desativado: {}", r)}</p>
+                        <p class="muted" role="status">{format!("{total} tarefa(s) em {empresas} empresa(s)")}</p>
+                        <div class="kanban">
+                            {colunas(&tarefas).into_iter().map(|(_, nome, ts)| view! {
+                                <section class="kanban-coluna" aria-label=nome>
+                                    <h3>{format!("{nome} ({})", ts.len())}</h3>
+                                    {ts.into_iter().map(|t| view! {
+                                        <div class="kanban-cartao">
+                                            <strong>{format!("#{} {}", t["id"].as_u64().unwrap_or(0), txt(&t["titulo"]))}</strong>
+                                            <span class="muted">{format!("{} · {}", txt(&t["_empresa"]), txt(&t["cargo"]))}</span>
+                                            {t["erro"].as_str().map(|e| view! { <span class="error-text">{e.to_string()}</span> })}
+                                        </div>
+                                    }).collect_view()}
+                                </section>
+                            }).collect_view()}
                         </div>
                     }.into_any()
                 }
@@ -121,57 +120,33 @@ pub fn TasksDag() -> impl IntoView {
     }
 }
 
-async fn fetch_swarm_stats() -> Result<SwarmStats, String> {
-    use wasm_bindgen::JsCast;
-    use web_sys::{Request, RequestInit, Response};
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
 
-    let opts = RequestInit::new();
-    opts.set_method("GET");
-
-    let request = Request::new_with_str_and_init(
-        &crate::gateway_http::api_url("/api/v1/phase2/status")?,
-        &opts,
-    )
-    .map_err(|e| format!("{:?}", e))?;
-
-    crate::auth::authed_web_request(&request);
-
-    let window = web_sys::window().ok_or("no window")?;
-    let resp_value = window
-        .fetch_with_request(&request)
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-
-    let response: Response = resp_value.dyn_into().map_err(|_| "not a Response")?;
-
-    if !response.ok() {
-        return Err(format!("HTTP {}", response.status()));
+    #[test]
+    fn junta_marcando_a_empresa() {
+        let q = vec![
+            (
+                "acme".to_string(),
+                json!({"tarefas": [{"id": 1, "situacao": "aberta"}]}),
+            ),
+            (
+                "beta".to_string(),
+                json!({"tarefas": [{"id": 2, "situacao": "feita"}, {"id": 3, "situacao": "aberta"}]}),
+            ),
+            ("vazia".to_string(), json!({})),
+        ];
+        let t = juntar(&q);
+        assert_eq!(t.len(), 3);
+        assert_eq!(t[0]["_empresa"], "acme");
+        assert_eq!(t[2]["_empresa"], "beta");
+        let abertas = colunas(&t)
+            .into_iter()
+            .find(|(s, _, _)| *s == "aberta")
+            .unwrap()
+            .2;
+        assert_eq!(abertas.len(), 2);
     }
-
-    let text_js = response
-        .text()
-        .map_err(|e| format!("{:?}", e))?
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-    let text: String = text_js.as_string().ok_or("response text is not a string")?;
-
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let sw = v
-        .get("subsystems")
-        .and_then(|s| s.get("swarm_orchestrator"))
-        .ok_or("swarm_orchestrator not found in response")?;
-
-    // Detect disabled subsystem — gateway returns {"status":"error"} when swarm is not initialized
-    if sw.get("status").and_then(|s| s.as_str()) == Some("error") {
-        return Err("__DISABLED__".to_string());
-    }
-
-    Ok(SwarmStats {
-        total_tasks: sw.get("total_tasks").and_then(|v| v.as_u64()).unwrap_or(0),
-        running_tasks: sw
-            .get("running_tasks")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0),
-        total_agents: sw.get("total_agents").and_then(|v| v.as_u64()).unwrap_or(0),
-    })
 }

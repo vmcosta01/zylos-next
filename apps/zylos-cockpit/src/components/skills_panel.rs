@@ -73,7 +73,7 @@ pub fn PainelSkills() -> impl IntoView {
     };
 
     let testar = move |nome: String| {
-        crate::nativo::pedido_abrir().set(Some(("chat-texto".into(), pedido_de_teste(&nome))));
+        crate::nativo::pedir_abertura("chat-texto", &pedido_de_teste(&nome));
     };
 
     view! {

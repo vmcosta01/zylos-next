@@ -147,6 +147,32 @@ pub fn pedido_abrir() -> ArcRwSignal<PedidoAbrir> {
     PEDIDO.with(|c| c.get_or_init(|| ArcRwSignal::new(None)).clone())
 }
 
+/// Nome do evento de janela com que um painel pede para abrir outra tela.
+pub const EVENTO_ABRIR: &str = "zylos-abrir";
+
+/// Pede ao app para abrir `destino` (ex.: `execucao` com o id, ou `chat-texto` com o texto).
+///
+/// Vai por um evento da janela, e não direto no sinal de [`pedido_abrir`]: os painéis do
+/// módulo `extras` (outro wasm) têm a sua própria cópia do sinal, que o app não vê.
+pub fn pedir_abertura(destino: &str, id: &str) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let detalhe = serde_json::json!({ "destino": destino, "execucao_id": id }).to_string();
+        let init = web_sys::CustomEventInit::new();
+        init.set_detail(&wasm_bindgen::JsValue::from_str(&detalhe));
+        if let (Some(w), Ok(ev)) = (
+            web_sys::window(),
+            web_sys::CustomEvent::new_with_event_init_dict(EVENTO_ABRIR, &init),
+        ) {
+            let _ = w.dispatch_event(&ev);
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        pedido_abrir().set(Some((destino.to_string(), id.to_string())));
+    }
+}
+
 /// Lê o evento `zylos:abrir` (`{ destino, execucao_id }`), aceitando só destinos conhecidos.
 pub fn ler_pedido(v: &serde_json::Value) -> PedidoAbrir {
     let p = v.get("payload").unwrap_or(v);

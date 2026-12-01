@@ -130,9 +130,14 @@ async fn main() -> anyhow::Result<()> {
     info!("Swarm orchestrator initialized (in-memory)");
 
     // --- Initialize dedicated API stores (async, Send+Sync wrappers) ---
-    let goals_store = GoalStore::open(std::path::Path::new(":memory:"))
+    // Metas em disco (F23.5): as criadas no cockpit sobrevivem ao reinício.
+    let goals_db = std::env::var("ZYLOS_GOALS_DB").unwrap_or_else(|_| "data/goals.db".to_string());
+    if let Some(pasta) = std::path::Path::new(&goals_db).parent() {
+        let _ = std::fs::create_dir_all(pasta);
+    }
+    let goals_store = GoalStore::open(std::path::Path::new(&goals_db))
         .map_err(|e| anyhow::anyhow!("goals init: {}", e))?;
-    info!("Goals store initialized (in-memory)");
+    info!(db = %goals_db, "Goals store initialized");
 
     // Notas por Space precisam sobreviver a reinício: arquivo próprio (`ZYLOS_MEMORY_DB`).
     let memory_path =

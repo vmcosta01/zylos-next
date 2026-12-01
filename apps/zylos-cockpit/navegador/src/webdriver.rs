@@ -171,6 +171,16 @@ impl Sessao {
 }
 
 impl Elemento {
+    pub async fn escrever(&self, texto: &str) -> Result<()> {
+        self.s
+            .post(
+                &format!("/element/{}/value", self.id),
+                json!({ "text": texto }),
+            )
+            .await
+            .map(|_| ())
+    }
+
     pub async fn clicar(&self) -> Result<()> {
         self.s
             .post(&format!("/element/{}/click", self.id), json!({}))

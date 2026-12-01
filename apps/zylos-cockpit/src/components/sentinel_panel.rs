@@ -409,18 +409,16 @@ pub fn SentinelAnomalyCharts() -> impl IntoView {
         });
     };
 
-    Effect::new(move |_| {
-        refresh();
-        spawn_local(async move {
-            loop {
-                gloo_timers::future::sleep(std::time::Duration::from_secs(POLL_SECS)).await;
-                set_live.set(Some(fetch_live().await));
-                if let Ok(r) = fetch_remediations().await {
-                    set_remediations.set(r);
-                }
+    refresh();
+    super::vivo::repetir(
+        std::time::Duration::from_secs(POLL_SECS),
+        move || async move {
+            set_live.set(Some(fetch_live().await));
+            if let Ok(r) = fetch_remediations().await {
+                set_remediations.set(r);
             }
-        });
-    });
+        },
+    );
 
     let decide = move |id: String, approve: bool| {
         let who = approver.get_untracked();
