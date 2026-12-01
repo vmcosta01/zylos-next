@@ -63,6 +63,13 @@ Alterados (entre outros): `crates/zylos-agente/src/duravel.rs` e as APIs do gate
      `release_control`, `get_screenshot`). Além disso, o `DELETE /computer-view/sessions/:id` não está em
      `rota_admin`. Pela leitura do código, qualquer identidade, até um `leitor` de outro tenant, lista e
      encerra sessões alheias (não executado; achado C1 da auditoria de documentos).
+     **1a. O WebSocket `/ws/computer-view/:session_id` também:** `ws_computer_view` em
+     `apps/zylos-gateway/src/webrtc_relay.rs` (l. 243 a 265) recebe `_quem: Identidade` e não usa, e
+     `handle_ws_socket` repassa a tela da sessão sem conferir o tenant. Com login ligado, um token válido de
+     outro tenant (`?access_token=`) assiste à tela de qualquer sessão; o `session_id` aparece no
+     `GET /computer-view/sessions`, que não filtra. É furo de **confidencialidade**: a entrada (mouse e
+     teclado) continua presa à concessão `tenant:sub` (achado C2 da
+     [auditoria v2](../../evals/audits/higiene-manifesto-audit-f16-v2.md), pela leitura do código).
   2. **[PRIORIDADE] Token pessoal criado no modo local vira `dono_tenant` quando a instalação liga
      `ZYLOS_AUTH_SECRET`:** no modo local, `POST /api/v1/tokens` grava o token com `papeis=[dono_tenant]`, e
      `TokensPessoais::validar` não confere em que modo o token nasceu. Com login ligado, esse token passa por
@@ -71,9 +78,11 @@ Alterados (entre outros): `crates/zylos-agente/src/duravel.rs` e as APIs do gate
   3. **Papéis `operador` e `aprovador` sem caminho de emissão:** o login só aceita
      `admin/editor/viewer/service_account` (`auth_api.rs`).
   4. **`editor` e `service_account` viram `leitor`** na conversão para os papéis novos (`identidade.rs`).
-  5. **Bloco comentado em `apps/zylos-gateway/tests/rotas_sem_identidade.txt`:** 14 módulos listados como
-     "Ainda sem filtro por tenant: o restante do 16.3" (entre eles `computer_view_api`) ficam fora do teste de
-     roteador. Conferir se a lista ainda vale depois dos lotes 2 a 10.
+  5. **Bloco comentado em `apps/zylos-gateway/tests/rotas_sem_identidade.txt`:** sobrou um comentário com 14
+     módulos e o título "Ainda sem filtro por tenant: o restante do 16.3". Pelo levantamento da
+     [auditoria v2](../../evals/audits/higiene-manifesto-audit-f16-v2.md), o título está velho: a maioria
+     desses módulos já usa `IdentidadeAdmin` ou filtra por tenant, e só `computer_view_api` e `webrtc_relay`
+     ignoram a identidade em dado de tenant (itens 1 e 1a). Tarefa: limpar o bloco comentado.
   6. **Convivência do `local_guard` com o modo servidor** (multi-tenant atrás de proxy).
 - **Desvios do plano registrados no TRACKRECORD:**
   - 16.4: caminho `.tenants/` em vez de `~/.zylos/tenants/<tenant>/espacos/`.

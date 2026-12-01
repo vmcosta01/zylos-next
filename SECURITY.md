@@ -107,6 +107,7 @@ mesmo tenant e (papel amplo ou o próprio dono); **executar** = `operador` ou pa
 | Aprovar/rejeitar remediação do Sentinela (`IdentidadeAdmin`) | ✅ se administra a instalação | ❌ 403 | ✅ | ❌ 503 | ❌ 403 |
 | Assumir/liberar controle de computador remoto (`POST`/`DELETE /computer-view/sessions/:id/control`) | ✅ | ❌ 403 | ✅ | ❌ 503 | **sem filtro de tenant**: `admin` de outro tenant passa |
 | Demais rotas de `/computer-view/sessions` (listar, criar, ver, **encerrar com `DELETE /computer-view/sessions/:id`**, print, empurrar quadro) | ✅ | ✅ (o `DELETE` da sessão não está em `rota_admin`) | ✅ | ✅ [^1] | **sem filtro de tenant**: qualquer identidade, inclusive `leitor` de outro tenant, lista e encerra sessões alheias |
+| Assistir à tela de uma sessão pelo WebSocket `/ws/computer-view/:session_id` (`webrtc_relay.rs`; token em `?access_token=`) | ✅ | ✅ | ✅ | ✅ [^1] | **sem filtro de tenant**: `ws_computer_view` recebe `_quem: Identidade` e não a usa, e `handle_ws_socket` repassa os quadros da sessão sem conferir o tenant; qualquer token válido de outro tenant assiste à tela (furo de confidencialidade; a entrada de mouse/teclado continua presa à concessão `tenant:sub`) |
 | Rotas da instalação (`IdentidadeAdmin`) | ✅ se tenant `local` ou `ZYLOS_TENANT_INSTALACAO` | ❌ 403 | ✅ | ✅ [^1] | ❌ 403 |
 | Criar token pessoal (`POST /tokens`) | ✅ (papéis ≤ os seus) | ✅ (papéis ≤ os seus) | ✅ [^2] | ✅ [^1] [^2] | — |
 | Listar/revogar tokens pessoais | do tenant todo | só os seus | do tenant | do tenant [^1] | ❌ 404 |
@@ -143,11 +144,14 @@ sem ele, revogue os tokens pessoais existentes (`DELETE /tokens/:id`). [lido no 
 executado]
 
 ### 3.3 Boundaries negativos (o que ninguém pode)
-- Ninguém vê nem altera recurso de outro tenant (404), nem `admin`, **exceto no módulo
-  `computer_view_api.rs`**: os 8 handlers de `/computer-view/sessions` (`push_frame`,
-  `list_sessions`, `get_session`, `create_session`, `terminate_session`, `take_control`,
-  `release_control`, `get_screenshot`) recebem `_quem: Identidade` e não a usam, então ali não há
-  isolamento por tenant (§3.2). Só quem administra a instalação lê a auditoria de todos
+- Ninguém vê nem altera recurso de outro tenant (404), nem `admin`, **exceto no recurso
+  computer-view inteiro, REST e WebSocket**: os 8 handlers de `/computer-view/sessions` em
+  `computer_view_api.rs` (`push_frame`, `list_sessions`, `get_session`, `create_session`,
+  `terminate_session`, `take_control`, `release_control`, `get_screenshot`) e o WebSocket
+  `/ws/computer-view/:session_id` em `webrtc_relay.rs` (`ws_computer_view`, que repassa os quadros
+  por `handle_ws_socket`) recebem `_quem: Identidade` e não a usam. Ali não há isolamento por
+  tenant: outro tenant lista, encerra e assiste às sessões (§3.2); a entrada continua presa à
+  concessão `tenant:sub`. Só quem administra a instalação lê a auditoria de todos
   (`?todos=1`) e define cotas de outros tenants.
 - Ninguém registra decisão em nome de outra pessoa: o campo de autoria do corpo (`resolved_by`,
   `decidido_por`, `revogada_por`, `revoked_by`, `quem`, `approver`, `user_id`) é sobrescrito com
@@ -264,8 +268,10 @@ entra como tarefa no plano, não como regra deste arquivo.
 - F16 está no master desde o #80, mas **não concluída**: falta a dupla auditoria de fase
   (`evals/audits/f16-audit.md` e `f16-audit-v2.md`). Pontos que a auditoria deve olhar (achados
   nesta leitura, §3): papéis `operador`/`aprovador` sem caminho de emissão, `editor` caindo em
-  `leitor`; o módulo `computer_view_api.rs` inteiro sem filtro de tenant (8 handlers ignoram a
-  `Identidade`, e `DELETE /computer-view/sessions/:id` fica fora de `rota_admin`); token pessoal
+  `leitor`; o recurso computer-view inteiro sem filtro de tenant, REST e WebSocket (os 8 handlers
+  de `computer_view_api.rs` e o `/ws/computer-view/:session_id` de `webrtc_relay.rs` ignoram a
+  `Identidade`; `DELETE /computer-view/sessions/:id` fica fora de `rota_admin`; outro tenant
+  assiste à tela pelo WS); token pessoal
   criado no modo local (`dono_tenant`) que continua válido depois de ligar `ZYLOS_AUTH_SECRET` e
   abre as rotas de quem administra a instalação ([^2]); bloco comentado em
   `tests/rotas_sem_identidade.txt`; convivência do `local_guard` com o modo servidor.

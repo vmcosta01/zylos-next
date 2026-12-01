@@ -4,7 +4,7 @@
 > Falta **14.8** (🟡, API e cockpit do livro: conferência visual no navegador) e o aceite
 > "Aba Livro de Evidências mostra entradas após uma execução".
 
-**Data:** 2026-12-01 · **Base:** `master` em `69c6add` · **Plano:** [PLANO-100, F14](../PLANO-100.md)
+**Data:** 2026-12-01 · **Base:** `master` em `69c6add` (revisto após o #80 em `82a7f56`) · **Plano:** [PLANO-100, F14](../PLANO-100.md)
 · **Quadro:** [TASKS.md](../../TASKS.md) · **Memória:** [MEMORY.md](../../MEMORY.md)
 
 ## 1. Contexto Aprovado

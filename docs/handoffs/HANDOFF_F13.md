@@ -1,8 +1,8 @@
 # HANDOFF F13 — Fundação contínua
 
 > **Handoff parcial.** A fase não está fechada no [TRACKRECORD](../TRACKRECORD.md): 10 de 11 tarefas ✅ (13.11 ⬜).
-> O 13.7 virou ✅ em 2026-12-01 (run 46595741008 no master depois do #79, com os 10 modelos da GhostCLI (11 jobs: o glm-5.3-flash roda em 2 modos)
-> verdes), mas o aceite "noturno.yml rodou com provedor real ou terminou com aviso claro" segue desmarcado.
+> O 13.7 virou ✅ em 2026-12-01 com o run 46595741008 no master, depois do #79: os 10 modelos da GhostCLI
+> ficaram verdes, em 11 jobs, porque o glm-5.3-flash roda em 2 modos. Mas o aceite "noturno.yml rodou com provedor real ou terminou com aviso claro" segue desmarcado.
 > Faltam **13.11** (migração `sqlx`/`rusqlite`), marcar esse aceite e a dupla auditoria.
 
 **Data:** 2026-12-01 · **Base:** `master` em `82a7f56` (depois do #80) · **Plano:** [PLANO-100, F13](../PLANO-100.md)

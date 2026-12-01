@@ -5,7 +5,7 @@
 > Deprecation" e "contador de pendentes igual no cockpit, CLI e desktop".
 > O "Resumo por fase" do TRACKRECORD ainda diz 0 ✅ para o F15; as linhas de tarefa dizem 8.
 
-**Data:** 2026-12-01 · **Base:** `master` em `69c6add` · **Plano:** [PLANO-100, F15](../PLANO-100.md)
+**Data:** 2026-12-01 · **Base:** `master` em `69c6add` (revisto após o #80 em `82a7f56`) · **Plano:** [PLANO-100, F15](../PLANO-100.md)
 · **ADR:** [ADR-014](../ADR-014-aprovacao-canonica.md) · **Quadro:** [TASKS.md](../../TASKS.md)
 
 ## 1. Contexto Aprovado

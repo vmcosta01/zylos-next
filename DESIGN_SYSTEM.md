@@ -1,4 +1,4 @@
-Atualizado em 2026-12-01 · base master 69c6add
+Atualizado em 2026-12-01 · base 69c6add; F16 e 13.7 atualizados em 82a7f56
 
 # DESIGN_SYSTEM — Zylos-Next (cockpit Leptos, também usado dentro do app desktop)
 

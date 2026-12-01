@@ -6,7 +6,7 @@
 > `f22-audit-v2.md`. Avisos abertos: 22.8 sem vigia de pasta, unidade do fatiamento (caracteres, não tokens)
 > e licença não comercial do reordenador padrão (mantido por decisão do Victor; ver ADR-058).
 
-**Data:** 2026-12-01 · **Base:** `master` em `69c6add` · **Plano:** [PLANO-100, F22](../PLANO-100.md)
+**Data:** 2026-12-01 · **Base:** `master` em `69c6add` (revisto após o #80 em `82a7f56`) · **Plano:** [PLANO-100, F22](../PLANO-100.md)
 · **Quadro:** [TASKS.md](../../TASKS.md) · **Memória:** [MEMORY.md](../../MEMORY.md)
 
 ## 1. Contexto Aprovado

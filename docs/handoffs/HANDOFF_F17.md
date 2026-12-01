@@ -6,7 +6,7 @@
 > ([evals/audits/f17-audit.md](../../evals/audits/f17-audit.md)) deu **CHANGES_REQUIRED**, e falta a
 > `f17-audit-v2.md`.
 
-**Data:** 2026-12-01 · **Base:** `master` em `69c6add` · **Plano:** [PLANO-100, F17](../PLANO-100.md)
+**Data:** 2026-12-01 · **Base:** `master` em `69c6add` (revisto após o #80 em `82a7f56`) · **Plano:** [PLANO-100, F17](../PLANO-100.md)
 · **Quadro:** [TASKS.md](../../TASKS.md) · **Memória:** [MEMORY.md](../../MEMORY.md)
 
 ## 1. Contexto Aprovado

@@ -4,7 +4,7 @@
 > 1 ➖ (19.D4), 5 🟡: **19.A3**, **19.A4**, **19.B7**, **19.B8**, **19.D5**. Os 7 aceites da fase estão
 > todos desmarcados.
 
-**Data:** 2026-12-01 · **Base:** `master` em `69c6add` · **Plano:** [PLANO-100, F19](../PLANO-100.md)
+**Data:** 2026-12-01 · **Base:** `master` em `69c6add` (revisto após o #80 em `82a7f56`) · **Plano:** [PLANO-100, F19](../PLANO-100.md)
 · **Quadro:** [TASKS.md](../../TASKS.md) · **Memória:** [MEMORY.md](../../MEMORY.md)
 
 ## 1. Contexto Aprovado

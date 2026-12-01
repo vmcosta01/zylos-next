@@ -4,7 +4,7 @@
 > ✅; **F28B** (28.7 `http.requisitar`, 28.8 importar OpenAPI, 28.9 Composio, 28.10 testar integração) ⬜.
 > Aceites: 1 de 3 marcado.
 
-**Data:** 2026-12-01 · **Base:** `master` em `69c6add` · **Plano:** [PLANO-100, F28](../PLANO-100.md)
+**Data:** 2026-12-01 · **Base:** `master` em `69c6add` (revisto após o #80 em `82a7f56`) · **Plano:** [PLANO-100, F28](../PLANO-100.md)
 · **Quadro:** [TASKS.md](../../TASKS.md) · **Memória:** [MEMORY.md](../../MEMORY.md)
 
 ## 1. Contexto Aprovado

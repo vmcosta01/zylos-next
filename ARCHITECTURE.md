@@ -221,8 +221,10 @@ documento afirmava que existia). [VERIFICAR] se algum crate expõe formato Prome
   WebSocket/EventSource o token vale em `?access_token=`. Sem segredo (modo local) todo pedido
   recebe a identidade do dono do tenant `local` e as rotas de decisão só aceitam loopback.
   Os handlers recebem `Identidade` e filtram por tenant (outro tenant → 404), **com uma exceção
-  conhecida**: em `computer_view_api.rs` os 8 handlers de `/computer-view/sessions` recebem a
-  identidade e não a usam, então essas sessões não são isoladas por tenant. Detalhes e papéis:
+  conhecida**: o recurso computer-view inteiro, REST e WebSocket. Os 8 handlers de
+  `/computer-view/sessions` (`computer_view_api.rs`) e o WebSocket `/ws/computer-view/:session_id`
+  (`webrtc_relay.rs`) recebem a identidade e não a usam, então essas sessões não são isoladas por
+  tenant (outro tenant lista, encerra e assiste à tela; a entrada continua presa à concessão). Detalhes e papéis:
   [SECURITY.md](./SECURITY.md) §3.2 e §3.3.
 - **Desktop:** com `ZYLOS_TOKEN_PROCESSO` (gateway embutido) todo pedido precisa do token do processo.
 - **Streaming:** SSE (`/execucoes/:id/eventos`, `/eventos/painel`, AG-UI em `/agui/run` e
