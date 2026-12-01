@@ -3,11 +3,16 @@
 //! - `GET  /api/v1/messages/:id/reactions?user=<u>` — reações agregadas por emoji
 //! - `POST /api/v1/messages/:id/reactions` `{emoji, user}` — alterna (adiciona/remove)
 //!
+//! Tenant (F16): fora do tenant local a mensagem é guardada como `t:<tenant>/<id>` (um tenant
+//! nunca vê nem mexe nas reações de outro) e quem reage é sempre o dono da identidade, não o
+//! `user` do corpo.
+//!
 //! Banco: `ZYLOS_REACTIONS_DB` (padrão `data/reactions.db`; `:memory:` em testes).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use crate::identidade::Identidade;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -185,6 +190,21 @@ fn db_err(e: rusqlite::Error) -> Response {
         .into_response()
 }
 
+/// A chave da mensagem no banco e o usuário que reage, conforme o tenant de quem pede.
+fn no_tenant(quem: &Identidade, id: &str, user: Option<&str>) -> (String, Option<String>) {
+    if quem.tenant == zylos_agente::TENANT_LOCAL {
+        (id.to_string(), user.map(|u| u.trim().to_string()))
+    } else {
+        (
+            format!(
+                "t:{}/{id}",
+                crate::identidade::pasta_do_tenant(&quem.tenant)
+            ),
+            Some(quem.dono.clone()),
+        )
+    }
+}
+
 fn valid(s: &str) -> bool {
     let t = s.trim();
     !t.is_empty() && t.len() <= MAX_FIELD
@@ -192,13 +212,15 @@ fn valid(s: &str) -> bool {
 
 async fn get_reactions(
     State(st): State<ReactionsState>,
+    quem: Identidade,
     Path(id): Path<String>,
     Query(q): Query<ListQuery>,
 ) -> Response {
     if !valid(&id) {
         return bad("id de mensagem inválido");
     }
-    match st.store.list(&id, q.user.as_deref()) {
+    let (chave, user) = no_tenant(&quem, &id, q.user.as_deref());
+    match st.store.list(&chave, user.as_deref()) {
         Ok(r) => Json(json!({ "message_id": id, "reactions": r })).into_response(),
         Err(e) => db_err(e),
     }
@@ -206,6 +228,7 @@ async fn get_reactions(
 
 async fn post_reaction(
     State(st): State<ReactionsState>,
+    quem: Identidade,
     Path(id): Path<String>,
     Json(req): Json<ToggleRequest>,
 ) -> Response {
@@ -216,12 +239,13 @@ async fn post_reaction(
         return bad("emoji e user são obrigatórios (até 64 bytes)");
     }
     let emoji = req.emoji.trim();
-    let user = req.user.trim();
-    let added = match st.store.toggle(&id, emoji, user) {
+    let (chave, user) = no_tenant(&quem, &id, Some(&req.user));
+    let user = user.unwrap_or_default();
+    let added = match st.store.toggle(&chave, emoji, &user) {
         Ok(a) => a,
         Err(e) => return db_err(e),
     };
-    match st.store.list(&id, Some(user)) {
+    match st.store.list(&chave, Some(&user)) {
         Ok(r) => Json(json!({ "message_id": id, "added": added, "reactions": r })).into_response(),
         Err(e) => db_err(e),
     }
@@ -303,8 +327,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reacao_de_outro_tenant_fica_separada() {
+        let base = create_reactions_router(ReactionsState::in_memory());
+        let local = base
+            .clone()
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
+        let i = Identidade {
+            tenant: "acme".into(),
+            dono: "acme:ana".into(),
+            papeis: vec![crate::identidade::Papel::Leitor],
+        };
+        let acme = base.layer(axum::middleware::from_fn(
+            move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+                let i = i.clone();
+                async move {
+                    req.extensions_mut().insert(i);
+                    next.run(req).await
+                }
+            },
+        ));
+        // O `user` do corpo não vale fora do tenant local: quem reage é o dono do token.
+        let body = r#"{"emoji":"🚀","user":"local:dono"}"#;
+        let (st, v) = call(&acme, "POST", "/messages/m1/reactions", Some(body)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["reactions"][0]["user_reacted"], true);
+        let (_, v) = call(
+            &local,
+            "GET",
+            "/messages/m1/reactions?user=local:dono",
+            None,
+        )
+        .await;
+        assert_eq!(v["reactions"], serde_json::json!([]), "{v}");
+        let (_, v) = call(&acme, "GET", "/messages/m1/reactions", None).await;
+        assert_eq!(v["reactions"][0]["count"], 1);
+        assert_eq!(v["reactions"][0]["user_reacted"], true);
+    }
+
+    #[tokio::test]
     async fn rotas_get_post_toggle() {
-        let app = create_reactions_router(ReactionsState::in_memory());
+        let app = create_reactions_router(ReactionsState::in_memory())
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (st, v) = call(&app, "GET", "/messages/m1/reactions", None).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(v["reactions"].as_array().unwrap().len(), 0);

@@ -9,6 +9,9 @@
 //! - `POST   /spaces`      cria um Space `{ "name": "...", "description": "..." }`
 //! - `PUT    /spaces/:id`  define `{ "open_access": bool, "agents": ["..."] }`
 //! - `DELETE /spaces/:id`  apaga (o Space "Geral" responde 409)
+//!
+//! Cada tenant (F16) vê só os seus Spaces, mais o "Geral", que é de todos. Criar, mudar e
+//! apagar pedem papel que executa (leitor e aprovador só leem). Space de outro tenant é 404.
 
 use axum::{
     extract::{Path, State},
@@ -20,6 +23,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use sqlx::{sqlite::SqliteConnectOptions, Row, SqlitePool};
 use std::str::FromStr;
+
+use crate::identidade::Identidade;
 
 /// Id fixo do Space padrão.
 pub const GENERAL_ID: &str = "geral";
@@ -44,6 +49,7 @@ pub struct Space {
 #[derive(Debug)]
 pub enum SpacesError {
     Invalid(&'static str),
+    Proibido,
     NameTaken,
     NotFound,
     Protected,
@@ -70,14 +76,44 @@ impl SpacesStore {
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS spaces (
                 id TEXT PRIMARY KEY,
-                name TEXT NOT NULL UNIQUE,
+                tenant TEXT NOT NULL DEFAULT 'local',
+                name TEXT NOT NULL,
                 description TEXT NOT NULL DEFAULT '',
                 open_access INTEGER NOT NULL DEFAULT 0,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                UNIQUE(tenant, name)
             )",
         )
         .execute(&self.pool)
         .await?;
+        // Antes do F16 o nome era único no banco todo e não havia tenant: refaz a tabela
+        // com o nome único por tenant; os Spaces antigos ficam no tenant local.
+        let tem_tenant =
+            sqlx::query("SELECT 1 FROM pragma_table_info('spaces') WHERE name = 'tenant'")
+                .fetch_optional(&self.pool)
+                .await?
+                .is_some();
+        if !tem_tenant {
+            let mut tx = self.pool.begin().await?;
+            for sql in [
+                "CREATE TABLE spaces_f16 (
+                    id TEXT PRIMARY KEY,
+                    tenant TEXT NOT NULL DEFAULT 'local',
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    open_access INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(tenant, name)
+                )",
+                "INSERT INTO spaces_f16 (id, tenant, name, description, open_access, created_at)
+                 SELECT id, 'local', name, description, open_access, created_at FROM spaces",
+                "DROP TABLE spaces",
+                "ALTER TABLE spaces_f16 RENAME TO spaces",
+            ] {
+                sqlx::query(sql).execute(&mut *tx).await?;
+            }
+            tx.commit().await?;
+        }
         sqlx::query(
             "CREATE TABLE IF NOT EXISTS space_agents (
                 space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
@@ -98,10 +134,14 @@ impl SpacesStore {
         Ok(())
     }
 
-    pub async fn list(&self) -> Result<Vec<Space>, SpacesError> {
+    /// Os Spaces do tenant, com o "Geral" primeiro.
+    pub async fn list(&self, tenant: &str) -> Result<Vec<Space>, SpacesError> {
         let rows = sqlx::query(
-            "SELECT id, name, description, open_access, created_at FROM spaces ORDER BY (id = ?) DESC, created_at ASC",
+            "SELECT id, name, description, open_access, created_at FROM spaces
+             WHERE id = ? OR tenant = ? ORDER BY (id = ?) DESC, created_at ASC",
         )
+        .bind(GENERAL_ID)
+        .bind(tenant)
         .bind(GENERAL_ID)
         .fetch_all(&self.pool)
         .await?;
@@ -128,7 +168,12 @@ impl SpacesStore {
         Ok(out)
     }
 
-    pub async fn create(&self, name: &str, description: &str) -> Result<Space, SpacesError> {
+    pub async fn create(
+        &self,
+        tenant: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<Space, SpacesError> {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 60 {
             return Err(SpacesError::Invalid(
@@ -138,11 +183,16 @@ impl SpacesStore {
         if description.chars().count() > 300 {
             return Err(SpacesError::Invalid("a descrição passa de 300 caracteres"));
         }
+        // O "Geral" é de todos os tenants: ninguém cria outro com o mesmo nome.
+        if name == "Geral" {
+            return Err(SpacesError::NameTaken);
+        }
         let id = uuid::Uuid::new_v4().to_string();
         let res = sqlx::query(
-            "INSERT INTO spaces (id, name, description, open_access, created_at) VALUES (?, ?, ?, 0, ?)",
+            "INSERT INTO spaces (id, tenant, name, description, open_access, created_at) VALUES (?, ?, ?, ?, 0, ?)",
         )
         .bind(&id)
+        .bind(tenant)
         .bind(name)
         .bind(description.trim())
         .bind(chrono::Utc::now().to_rfc3339())
@@ -155,11 +205,11 @@ impl SpacesStore {
             }
             Err(e) => return Err(e.into()),
         }
-        self.get(&id).await
+        self.get(tenant, &id).await
     }
 
-    async fn get(&self, id: &str) -> Result<Space, SpacesError> {
-        self.list()
+    async fn get(&self, tenant: &str, id: &str) -> Result<Space, SpacesError> {
+        self.list(tenant)
             .await?
             .into_iter()
             .find(|s| s.id == id)
@@ -169,11 +219,13 @@ impl SpacesStore {
     /// Define o acesso. O "Geral" continua aberto (não aceita lista própria).
     pub async fn set_access(
         &self,
+        tenant: &str,
         id: &str,
         open_access: bool,
         agents: &[String],
     ) -> Result<Space, SpacesError> {
-        if id == GENERAL_ID && !open_access {
+        // O "Geral" continua aberto, e só o tenant local mexe nele (ele é de todos).
+        if id == GENERAL_ID && (!open_access || tenant != zylos_agente::TENANT_LOCAL) {
             return Err(SpacesError::Protected);
         }
         if agents.len() > MAX_AGENTS {
@@ -189,7 +241,7 @@ impl SpacesStore {
                 clean.push(a.to_string());
             }
         }
-        self.get(id).await?;
+        self.get(tenant, id).await?;
         let mut tx = self.pool.begin().await?;
         sqlx::query("UPDATE spaces SET open_access = ? WHERE id = ?")
             .bind(open_access as i64)
@@ -208,19 +260,21 @@ impl SpacesStore {
                 .await?;
         }
         tx.commit().await?;
-        self.get(id).await
+        self.get(tenant, id).await
     }
 
-    pub async fn delete(&self, id: &str) -> Result<(), SpacesError> {
+    pub async fn delete(&self, tenant: &str, id: &str) -> Result<(), SpacesError> {
         if id == GENERAL_ID {
             return Err(SpacesError::Protected);
         }
+        self.get(tenant, id).await?;
         sqlx::query("DELETE FROM space_agents WHERE space_id = ?")
             .bind(id)
             .execute(&self.pool)
             .await?;
-        let res = sqlx::query("DELETE FROM spaces WHERE id = ?")
+        let res = sqlx::query("DELETE FROM spaces WHERE id = ? AND tenant = ?")
             .bind(id)
+            .bind(tenant)
             .execute(&self.pool)
             .await?;
         if res.rows_affected() == 0 {
@@ -235,6 +289,7 @@ fn status_of(e: &SpacesError) -> StatusCode {
         SpacesError::Invalid(_) => StatusCode::BAD_REQUEST,
         SpacesError::NameTaken | SpacesError::Protected => StatusCode::CONFLICT,
         SpacesError::NotFound => StatusCode::NOT_FOUND,
+        SpacesError::Proibido => StatusCode::FORBIDDEN,
         SpacesError::Db(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -245,6 +300,7 @@ fn fail(e: SpacesError) -> axum::response::Response {
         SpacesError::Invalid(m) => m.to_string(),
         SpacesError::NameTaken => "já existe um Space com esse nome".to_string(),
         SpacesError::NotFound => "Space não encontrado".to_string(),
+        SpacesError::Proibido => "seu papel não pode mudar Spaces".to_string(),
         SpacesError::Protected => "o Space Geral não pode ser alterado desse jeito".to_string(),
         SpacesError::Db(err) => {
             tracing::error!(error = %err, "spaces db error");
@@ -269,8 +325,8 @@ struct AccessBody {
     agents: Vec<String>,
 }
 
-async fn list_spaces(State(s): State<SpacesStore>) -> axum::response::Response {
-    match s.list().await {
+async fn list_spaces(State(s): State<SpacesStore>, quem: Identidade) -> axum::response::Response {
+    match s.list(&quem.tenant).await {
         Ok(v) => Json(serde_json::json!({ "spaces": v })).into_response(),
         Err(e) => fail(e),
     }
@@ -278,9 +334,13 @@ async fn list_spaces(State(s): State<SpacesStore>) -> axum::response::Response {
 
 async fn create_space(
     State(s): State<SpacesStore>,
+    quem: Identidade,
     Json(b): Json<CreateBody>,
 ) -> axum::response::Response {
-    match s.create(&b.name, &b.description).await {
+    if !quem.pode_executar() {
+        return fail(SpacesError::Proibido);
+    }
+    match s.create(&quem.tenant, &b.name, &b.description).await {
         Ok(sp) => (StatusCode::CREATED, Json(sp)).into_response(),
         Err(e) => fail(e),
     }
@@ -288,10 +348,17 @@ async fn create_space(
 
 async fn put_space(
     State(s): State<SpacesStore>,
+    quem: Identidade,
     Path(id): Path<String>,
     Json(b): Json<AccessBody>,
 ) -> axum::response::Response {
-    match s.set_access(&id, b.open_access, &b.agents).await {
+    if !quem.pode_executar() {
+        return fail(SpacesError::Proibido);
+    }
+    match s
+        .set_access(&quem.tenant, &id, b.open_access, &b.agents)
+        .await
+    {
         Ok(sp) => Json(sp).into_response(),
         Err(e) => fail(e),
     }
@@ -299,9 +366,13 @@ async fn put_space(
 
 async fn delete_space(
     State(s): State<SpacesStore>,
+    quem: Identidade,
     Path(id): Path<String>,
 ) -> axum::response::Response {
-    match s.delete(&id).await {
+    if !quem.pode_executar() {
+        return fail(SpacesError::Proibido);
+    }
+    match s.delete(&quem.tenant, &id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => fail(e),
     }
@@ -321,6 +392,8 @@ mod tests {
     use axum::http::Request;
     use tower::ServiceExt;
 
+    const L: &str = "local";
+
     async fn store() -> SpacesStore {
         SpacesStore::connect("sqlite::memory:").await.unwrap()
     }
@@ -328,7 +401,7 @@ mod tests {
     #[tokio::test]
     async fn geral_existe_e_e_aberto() {
         let s = store().await;
-        let list = s.list().await.unwrap();
+        let list = s.list(L).await.unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, GENERAL_ID);
         assert!(list[0].open_access);
@@ -337,12 +410,13 @@ mod tests {
     #[tokio::test]
     async fn criar_define_agentes_e_apagar() {
         let s = store().await;
-        let sp = s.create("  Jurídico ", "contratos").await.unwrap();
+        let sp = s.create(L, "  Jurídico ", "contratos").await.unwrap();
         assert_eq!(sp.name, "Jurídico");
         assert!(!sp.open_access && sp.agents.is_empty());
 
         let sp = s
             .set_access(
+                L,
                 &sp.id,
                 false,
                 &["chief".into(), "chief".into(), " dev ".into()],
@@ -351,48 +425,144 @@ mod tests {
             .unwrap();
         assert_eq!(sp.agents, vec!["chief".to_string(), "dev".to_string()]);
 
-        s.delete(&sp.id).await.unwrap();
-        assert_eq!(s.list().await.unwrap().len(), 1);
-        assert!(matches!(s.delete(&sp.id).await, Err(SpacesError::NotFound)));
+        s.delete(L, &sp.id).await.unwrap();
+        assert_eq!(s.list(L).await.unwrap().len(), 1);
+        assert!(matches!(
+            s.delete(L, &sp.id).await,
+            Err(SpacesError::NotFound)
+        ));
     }
 
     #[tokio::test]
     async fn validacoes_e_protecao_do_geral() {
         let s = store().await;
         assert!(matches!(
-            s.create("   ", "").await,
+            s.create(L, "   ", "").await,
             Err(SpacesError::Invalid(_))
         ));
-        s.create("Equipe", "").await.unwrap();
+        s.create(L, "Equipe", "").await.unwrap();
         assert!(matches!(
-            s.create("Equipe", "").await,
+            s.create(L, "Equipe", "").await,
             Err(SpacesError::NameTaken)
         ));
         assert!(matches!(
-            s.create("Geral", "").await,
+            s.create(L, "Geral", "").await,
             Err(SpacesError::NameTaken)
         ));
         assert!(matches!(
-            s.delete(GENERAL_ID).await,
+            s.delete(L, GENERAL_ID).await,
             Err(SpacesError::Protected)
         ));
         assert!(matches!(
-            s.set_access(GENERAL_ID, false, &[]).await,
+            s.set_access(L, GENERAL_ID, false, &[]).await,
             Err(SpacesError::Protected)
         ));
         assert!(matches!(
-            s.set_access("nada", false, &["x".into()]).await,
+            s.set_access(L, "nada", false, &["x".into()]).await,
             Err(SpacesError::NotFound)
         ));
         assert!(matches!(
-            s.set_access(GENERAL_ID, true, &["".into()]).await,
+            s.set_access(L, GENERAL_ID, true, &["".into()]).await,
             Err(SpacesError::Invalid(_))
         ));
     }
 
     #[tokio::test]
+    async fn cada_tenant_ve_e_mexe_so_nos_seus_spaces() {
+        let s = store().await;
+        let a = s.create("acme", "Jurídico", "").await.unwrap();
+        // O mesmo nome em outro tenant não colide.
+        let b = s.create("outra", "Jurídico", "").await.unwrap();
+        let nomes = |v: Vec<Space>| v.into_iter().map(|x| x.id).collect::<Vec<_>>();
+        assert_eq!(
+            nomes(s.list("acme").await.unwrap()),
+            vec![GENERAL_ID.to_string(), a.id.clone()]
+        );
+        assert_eq!(
+            nomes(s.list("outra").await.unwrap()),
+            vec![GENERAL_ID.to_string(), b.id.clone()]
+        );
+        assert!(matches!(
+            s.set_access("outra", &a.id, false, &["x".into()]).await,
+            Err(SpacesError::NotFound)
+        ));
+        assert!(matches!(
+            s.delete("outra", &a.id).await,
+            Err(SpacesError::NotFound)
+        ));
+        assert!(matches!(
+            s.set_access("outra", GENERAL_ID, true, &["x".into()]).await,
+            Err(SpacesError::Protected)
+        ));
+        s.delete("acme", &a.id).await.unwrap();
+        assert_eq!(s.list("outra").await.unwrap().len(), 2);
+
+        // Pelo HTTP: leitor lê mas não cria.
+        let leitor = Identidade {
+            tenant: "acme".into(),
+            dono: "acme:leo".into(),
+            papeis: vec![crate::identidade::Papel::Leitor],
+        };
+        let app = create_spaces_router(s).layer(axum::middleware::from_fn(
+            move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+                let i = leitor.clone();
+                async move {
+                    req.extensions_mut().insert(i);
+                    next.run(req).await
+                }
+            },
+        ));
+        let r = app
+            .clone()
+            .oneshot(Request::get("/spaces").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let r = app
+            .oneshot(
+                Request::post("/spaces")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"name":"X"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn spaces_antigos_ficam_no_tenant_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", dir.path().join("s.db").display());
+        {
+            let opts = SqliteConnectOptions::from_str(&url)
+                .unwrap()
+                .create_if_missing(true);
+            let pool = SqlitePool::connect_with(opts).await.unwrap();
+            sqlx::query(
+                "CREATE TABLE spaces (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+                 description TEXT NOT NULL DEFAULT '', open_access INTEGER NOT NULL DEFAULT 0,
+                 created_at TEXT NOT NULL)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO spaces VALUES ('v1', 'Velho', '', 0, '2026-01-01')")
+                .execute(&pool)
+                .await
+                .unwrap();
+            pool.close().await;
+        }
+        let s = SpacesStore::connect(&url).await.unwrap();
+        assert!(s.list(L).await.unwrap().iter().any(|x| x.id == "v1"));
+        assert!(!s.list("acme").await.unwrap().iter().any(|x| x.id == "v1"));
+        s.create("acme", "Velho", "").await.unwrap();
+    }
+
+    #[tokio::test]
     async fn rotas_http_funcionam() {
-        let app = create_spaces_router(store().await);
+        let app = create_spaces_router(store().await)
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let resp = app
             .clone()
             .oneshot(

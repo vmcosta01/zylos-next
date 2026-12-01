@@ -9,6 +9,9 @@
 //!   cabeçalho `x-zylos-segredo: $ZYLOS_CANAIS_SEGREDO`: devolve as respostas na hora. Serve
 //!   de ponte para WhatsApp, Discord, Feishu e afins.
 //!
+//! Os canais são da instalação (F16): as conversas viram execuções do tenant local e o webhook
+//! pede, além do segredo, quem administra a instalação (no modo local, qualquer pedido daqui).
+//!
 //! Cada conversa guarda as últimas trocas como histórico do agente. Enquanto uma execução
 //! espera aprovação, a próxima mensagem ("sim" ou "não") decide; enquanto espera resposta,
 //! a próxima mensagem é a resposta.
@@ -29,6 +32,7 @@ use zylos_pensar::conversa::{Mensagem, Parte};
 use crate::execucoes_api::{
     decidir, esperar_fim, iniciar, problema_simples, ExecucoesState, Inicio,
 };
+use crate::identidade::IdentidadeAdmin;
 
 /// Quantas mensagens do histórico de cada conversa vão para o agente.
 const MAX_HISTORICO: usize = 20;
@@ -168,6 +172,8 @@ pub async fn receber(
                 id: None,
                 pai: None,
                 anexos: Vec::new(),
+                // F16: ainda no tenant local; o lote 2 passa a identidade de quem pediu.
+                quem: crate::identidade::Identidade::local(),
             };
             match iniciar(st, bot, inicio).await {
                 Ok((_, e)) => {
@@ -261,6 +267,7 @@ pub fn rotas() -> Router<ExecucoesState> {
 
 async fn post_webhook(
     State(st): State<ExecucoesState>,
+    _quem: IdentidadeAdmin,
     Path(bot): Path<String>,
     cab: HeaderMap,
     Json(v): Json<Value>,

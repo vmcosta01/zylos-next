@@ -28,6 +28,7 @@ use zylos_agente::Cerebro;
 use zylos_rastreador::{ExtratorLlm, Pedido, Rastreador, Renderizador, Situacao};
 
 use crate::execucoes_api::{problema_simples, ExecucoesState};
+use crate::identidade::Identidade;
 
 /// Rastreamentos em andamento neste processo.
 pub struct Rastreios {
@@ -42,6 +43,35 @@ impl Rastreios {
             ativos: DashMap::new(),
         }
     }
+}
+
+/// De quem é o rastreamento: `(tenant, dono)` do arquivo `dono.json` na pasta dele; os de
+/// antes do F16 são do modo local.
+pub fn dono_de(st: &ExecucoesState, id: &str) -> (String, String) {
+    let lido: Option<(String, String)> =
+        std::fs::read(st.rastreios.rastreador.pasta(id).join("dono.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+    lido.unwrap_or_else(|| {
+        (
+            zylos_agente::TENANT_LOCAL.to_string(),
+            zylos_agente::DONO_LOCAL.to_string(),
+        )
+    })
+}
+
+/// O rastreamento existe e `quem` pode vê-lo (outro tenant não enxerga).
+pub fn visivel(st: &ExecucoesState, quem: &Identidade, id: &str) -> bool {
+    st.rastreios.rastreador.estado(id).is_some() && quem.pode_ver(&dono_de(st, id).0)
+}
+
+fn sem_permissao() -> Response {
+    problema_simples(
+        StatusCode::FORBIDDEN,
+        "sem-permissao",
+        "Sem permissão",
+        "seu papel não permite rastrear nem cancelar".to_string(),
+    )
 }
 
 /// Pasta dos rastreamentos: `ZYLOS_RASTREIOS_DIR`, senão `~/.zylos/rastreios`.
@@ -166,7 +196,14 @@ fn nao_achou(id: &str) -> Response {
     )
 }
 
-async fn post_crawl(State(st): State<ExecucoesState>, corpo: Json<Value>) -> Response {
+async fn post_crawl(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    corpo: Json<Value>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
     let pedido: Pedido = match serde_json::from_value(corpo.0) {
         Ok(p) => p,
         Err(e) => {
@@ -180,6 +217,8 @@ async fn post_crawl(State(st): State<ExecucoesState>, corpo: Json<Value>) -> Res
     };
     match st.rastreios.rastreador.criar(pedido) {
         Ok(e) => {
+            let dono = json!([quem.tenant, quem.dono]).to_string();
+            let _ = std::fs::write(st.rastreios.rastreador.pasta(&e.id).join("dono.json"), dono);
             lancar(&st, &e.id);
             (
                 StatusCode::ACCEPTED,
@@ -196,12 +235,13 @@ async fn post_crawl(State(st): State<ExecucoesState>, corpo: Json<Value>) -> Res
     }
 }
 
-async fn get_lista(State(st): State<ExecucoesState>) -> Response {
+async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
     let l: Vec<Value> = st
         .rastreios
         .rastreador
         .listar()
         .iter()
+        .filter(|e| quem.pode_ver(&dono_de(&st, &e.id).0))
         .take(200)
         .map(|e| e.resumo())
         .collect();
@@ -218,9 +258,13 @@ struct Faixa {
 
 async fn get_crawl(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(id): Path<String>,
     Query(f): Query<Faixa>,
 ) -> Response {
+    if !visivel(&st, &quem, &id) {
+        return nao_achou(&id);
+    }
     let r = &st.rastreios.rastreador;
     let Some(e) = r.estado(&id) else {
         return nao_achou(&id);
@@ -234,9 +278,21 @@ async fn get_crawl(
     Json(v).into_response()
 }
 
-async fn post_cancelar(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
-    if let Some(a) = st.rastreios.ativos.get(&id) {
-        a.0.cancel();
+async fn post_cancelar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    if !visivel(&st, &quem, &id) {
+        return nao_achou(&id);
+    }
+    let (tenant, dono) = dono_de(&st, &id);
+    if !quem.pode_executar() || !quem.pode_alterar(&tenant, &dono) {
+        return sem_permissao();
+    }
+    let ativo = st.rastreios.ativos.get(&id).map(|a| a.0.clone());
+    if let Some(c) = ativo {
+        c.cancel();
         return (StatusCode::ACCEPTED, Json(json!({"cancelando": id}))).into_response();
     }
     match st.rastreios.rastreador.marcar_cancelado(&id) {
@@ -245,7 +301,14 @@ async fn post_cancelar(State(st): State<ExecucoesState>, Path(id): Path<String>)
     }
 }
 
-async fn get_eventos(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
+async fn get_eventos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    if !visivel(&st, &quem, &id) {
+        return nao_achou(&id);
+    }
     let Some(e) = st.rastreios.rastreador.estado(&id) else {
         return nao_achou(&id);
     };

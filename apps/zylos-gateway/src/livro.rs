@@ -164,7 +164,7 @@ impl Livro for LivroGateway {
     }
 }
 
-fn senha_do_arquivo(arquivo: &Path) -> Result<String, String> {
+pub(crate) fn senha_do_arquivo(arquivo: &Path) -> Result<String, String> {
     if let Ok(s) = std::fs::read_to_string(arquivo) {
         if !s.trim().is_empty() {
             return Ok(s.trim().to_string());

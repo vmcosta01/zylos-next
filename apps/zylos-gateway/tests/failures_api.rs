@@ -41,7 +41,12 @@ async fn falha_publicada_no_barramento_aparece_na_lista() {
     let store = FailuresStore::connect(&path).await.unwrap();
     let bus = EventBus::new(64, None);
     store.spawn_recorder(&bus).await.unwrap();
-    let app = Router::new().nest("/api/v1", create_failures_router(store));
+    let app = Router::new().nest(
+        "/api/v1",
+        create_failures_router(store).layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        )),
+    );
 
     let (st, v) = listar(&app, "/api/v1/failures").await;
     assert_eq!(st, StatusCode::OK);

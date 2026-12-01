@@ -11,6 +11,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::identidade::Identidade;
 use async_trait::async_trait;
 use axum::{
     extract::{Path, Query, State},
@@ -143,6 +144,14 @@ pub struct ExecucoesState {
     pub segredos: Arc<zylos_egress::varredura::Segredos>,
     /// Livro de evidências: cada chamada de ferramenta vira entrada assinada (F14.4).
     pub livro: Option<Arc<crate::livro::LivroGateway>>,
+    /// Cofre de cada tenant: chaves de provedor e tokens de integração (F16 16.5).
+    pub cofres: Arc<crate::cofre_tenant::Cofres>,
+    /// Tokens pessoais (F16 16.6); o mesmo `Arc` vai para o [`crate::api_auth::ApiAuth`].
+    pub tokens: Arc<crate::tokens_pessoais::TokensPessoais>,
+    /// Cotas por tenant: execuções simultâneas e custo do dia (F16 16.7).
+    pub cotas: Arc<crate::cotas::Cotas>,
+    /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
+    pub auditoria: Arc<crate::auditoria::Auditoria>,
 }
 
 impl ExecucoesState {
@@ -163,6 +172,12 @@ impl ExecucoesState {
         ExecucoesState {
             segredos,
             livro: None,
+            cofres: Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
+                &crate::bots_api::ambiente,
+            )),
+            tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
+            cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
+            auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -289,9 +304,42 @@ impl ExecucoesState {
         self
     }
 
+    pub fn com_auditoria(mut self, a: Arc<crate::auditoria::Auditoria>) -> Self {
+        self.auditoria = a;
+        self
+    }
+
+    pub fn com_cotas(mut self, cotas: crate::cotas::Cotas) -> Self {
+        self.cotas = Arc::new(cotas);
+        self
+    }
+
+    pub fn com_tokens(mut self, tokens: Arc<crate::tokens_pessoais::TokensPessoais>) -> Self {
+        self.tokens = tokens;
+        self
+    }
+
+    pub fn com_cofres(mut self, cofres: crate::cofre_tenant::Cofres) -> Self {
+        self.cofres = Arc::new(cofres);
+        self
+    }
+
     pub fn com_espacos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.espacos = raiz.into();
         self
+    }
+
+    /// Raiz dos espaços de trabalho de um tenant (F16, 16.4): o local fica na raiz de sempre;
+    /// os outros, em `<raiz>/.tenants/<pasta_do_tenant>`, para que o caminho canônico de um
+    /// espaço nunca caia na pasta de outro tenant.
+    pub fn espacos_do_tenant(&self, tenant: &str) -> std::path::PathBuf {
+        if tenant == zylos_agente::TENANT_LOCAL {
+            self.espacos.clone()
+        } else {
+            self.espacos
+                .join(".tenants")
+                .join(crate::identidade::pasta_do_tenant(tenant))
+        }
     }
 
     /// Pasta de `/files` (a mesma do roteador de arquivos; os testes usam uma temporária).
@@ -432,6 +480,19 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         p: zylos_agente::subagentes::PedidoDelegacao,
     ) -> Result<String, String> {
         let bot = p.perfil.clone().unwrap_or_else(|| p.bot_pai.clone());
+        // O subagente pertence a quem é dono da execução pai.
+        let quem = self
+            .0
+            .execucoes
+            .get(&p.pai_id)
+            .and_then(|e| {
+                e.value().execucao.lock().ok().map(|x| Identidade {
+                    tenant: x.tenant.clone(),
+                    dono: x.dono.clone(),
+                    papeis: vec![crate::identidade::Papel::Operador],
+                })
+            })
+            .unwrap_or_else(Identidade::local);
         let inicio = Inicio {
             tarefa: p.tarefa,
             historico: Vec::new(),
@@ -440,6 +501,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             id: None,
             pai: Some((p.pai_id, p.profundidade)),
             anexos: Vec::new(),
+            quem,
         };
         match iniciar(&self.0, &bot, inicio).await {
             Ok((id, _)) => Ok(id),
@@ -544,6 +606,10 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
     Router::new()
         .merge(crate::ferramentas_api::rotas())
         .merge(crate::mcp_servidor_api::rotas())
+        .merge(crate::cofre_tenant::rotas())
+        .merge(crate::tokens_pessoais::rotas())
+        .merge(crate::cotas::rotas())
+        .merge(crate::auditoria::rotas())
         .merge(crate::agui_api::rotas())
         .merge(crate::rastro_api::rotas())
         .merge(crate::avaliacao_api::rotas())
@@ -652,6 +718,8 @@ pub(crate) struct Inicio {
     pub(crate) pai: Option<(String, u32)>,
     /// Arquivos já guardados (`/files`) que vão para `anexos/` no espaço da execução.
     pub(crate) anexos: Vec<crate::files_api::Guardado>,
+    /// Quem pediu (F16): a execução fica no tenant e no dono dele.
+    pub(crate) quem: Identidade,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -734,19 +802,40 @@ pub fn ajustar_para_pasta_real(
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
 async fn montar(
     st: &ExecucoesState,
+    tenant: &str,
     nome: &str,
     profundidade: u32,
 ) -> Result<Montado, Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
     let n = nome.to_string();
-    let mut pronto = match tokio::task::spawn_blocking(move || {
-        zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &n)
+    let cofres = st.cofres.clone();
+    let t = tenant.to_string();
+    let pronto = match tokio::task::spawn_blocking(move || {
+        let cofre = cofres.valores(&t).map_err(ErroMontar::Cofre)?;
+        zylos_pensar::preparar_com_cofre(
+            &cfg,
+            &crate::bots_api::ambiente,
+            &|k| cofre.get(k).cloned(),
+            &n,
+        )
+        .map(|p| (p, cofre))
+        .map_err(ErroMontar::Bot)
     })
     .await
     {
         Ok(Ok(p)) => p,
-        Ok(Err(e)) => return Err(Box::new(crate::bots_api::problema(&e, instancia))),
+        Ok(Err(ErroMontar::Bot(e))) => {
+            return Err(Box::new(crate::bots_api::problema(&e, instancia)))
+        }
+        Ok(Err(ErroMontar::Cofre(e))) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "cofre-ilegivel",
+                "Cofre do tenant ilegível",
+                e,
+            )))
+        }
         Err(_) => {
             return Err(Box::new(problema_simples(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -756,8 +845,9 @@ async fn montar(
             )))
         }
     };
+    let (mut pronto, cofre) = pronto;
     let mut ferramentas = match st.ferramentas.read() {
-        Ok(r) => r.para_bot(&pronto.bot.agente.ferramentas),
+        Ok(r) => integracoes_do_tenant(&r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas),
         Err(_) => Registro::novo(),
     };
     let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
@@ -779,18 +869,26 @@ async fn montar(
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let (cerebro, resumidor) = cerebros_do_bot(st, &pronto);
-    let mut governanca = zylos_agente::governanca::GovernancaEgress::novo(
-        &pronto.bot.agente.egress,
-        st.segredos.clone(),
-    );
+    let (cerebro, resumidor) = cerebros_do_bot(st, &pronto, &cofre);
+    // O egress desta execução também conhece os valores do cofre do tenant.
+    let segredos = if cofre.is_empty() {
+        st.segredos.clone()
+    } else {
+        let mut s = (*st.segredos).clone();
+        for v in cofre.values() {
+            s.acrescentar(v);
+        }
+        Arc::new(s)
+    };
+    let mut governanca =
+        zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos);
     if let Some(l) = &st.livro {
         governanca = governanca.com_livro(l.clone());
     }
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
-        .com_espacos(st.espacos.clone());
+        .com_espacos(st.espacos_do_tenant(tenant));
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
     // exemplo "aguardando aprovação" com o motivo do egress) sabe que ele já está no banco e
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).
@@ -857,17 +955,69 @@ where
 /// O modelo de um bot, para usos fora do laço (o juiz das avaliações).
 pub(crate) async fn cerebro_do_bot(
     st: &ExecucoesState,
+    tenant: &str,
     nome: &str,
 ) -> Result<Arc<dyn zylos_agente::Cerebro>, String> {
     let cfg = st.cfg.clone();
     let n = nome.to_string();
-    let pronto = tokio::task::spawn_blocking(move || {
-        zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &n)
+    let cofres = st.cofres.clone();
+    let t = tenant.to_string();
+    let (pronto, cofre) = tokio::task::spawn_blocking(move || {
+        let cofre = cofres.valores(&t)?;
+        zylos_pensar::preparar_com_cofre(
+            &cfg,
+            &crate::bots_api::ambiente,
+            &|k| cofre.get(k).cloned(),
+            &n,
+        )
+        .map(|p| (p, cofre))
+        .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?;
-    Ok(cerebros_do_bot(st, &pronto).0)
+    .map_err(|e| e.to_string())??;
+    Ok(cerebros_do_bot(st, &pronto, &cofre).0)
+}
+
+enum ErroMontar {
+    Bot(zylos_pensar::ErroPensar),
+    Cofre(String),
+}
+
+/// As ferramentas de integração que valem para o tenant (F16 16.5): fora do tenant local, as
+/// da instalação saem (o Slack do dono da máquina não é do tenant) e entram as feitas com os
+/// tokens do cofre do tenant. No local, um token no cofre troca o da instalação.
+fn integracoes_do_tenant(
+    base: &Registro,
+    tenant: &str,
+    cofre: &crate::cofre_tenant::Valores,
+) -> Registro {
+    let local = tenant == zylos_agente::TENANT_LOCAL;
+    let tem_token = crate::cofre_tenant::INTEGRACOES
+        .iter()
+        .any(|(t, _)| cofre.contains_key(*t));
+    if local && !tem_token {
+        return base.clone();
+    }
+    let mut r = base.clone();
+    for (token, servico) in crate::cofre_tenant::INTEGRACOES {
+        if !local || cofre.contains_key(token) {
+            r.remover_prefixo(&format!("integracoes.{servico}."));
+        }
+    }
+    // As URLs (`ZYLOS_*_API_URL`) são da instalação; os tokens, só do cofre.
+    let ambiente = |n: &str| {
+        if n.starts_with("ZYLOS_") {
+            crate::bots_api::ambiente(n)
+        } else {
+            cofre.get(n).cloned()
+        }
+    };
+    for f in crate::ferramentas_integracoes::do_ambiente(&ambiente) {
+        if let Err(e) = r.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta de integração do cofre ignorada");
+        }
+    }
+    r
 }
 
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
@@ -876,12 +1026,16 @@ pub(crate) async fn cerebro_do_bot(
 pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
 ) -> (
     Arc<dyn zylos_agente::Cerebro>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
 ) {
     let amb = &crate::bots_api::ambiente;
-    let um = |alvo: &str| match zylos_pensar::preparar_alvo(&st.cfg, amb, pronto, alvo) {
+    let do_cofre = |k: &str| cofre.get(k).cloned();
+    let um = |alvo: &str| match zylos_pensar::preparar_alvo_com_cofre(
+        &st.cfg, amb, &do_cofre, pronto, alvo,
+    ) {
         Ok(p) => Some(CerebroProvedor::novo(st.cliente.clone(), &p).em_arc()),
         Err(e) => {
             tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "modelo de [modelos] ignorado");
@@ -924,7 +1078,7 @@ pub(crate) async fn iniciar(
         }
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
-    let m = montar(st, nome, profundidade).await?;
+    let m = montar(st, &pedido.quem.tenant, nome, profundidade).await?;
     let mut limites = Limites::default()
         .com_bot(&m.pronto.bot.agente.limites)
         .apertar(&pedido.limites);
@@ -948,6 +1102,8 @@ pub(crate) async fn iniciar(
     if let Some(id) = pedido.id {
         execucao.id = id;
     }
+    execucao.tenant = pedido.quem.tenant;
+    execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
     let id = execucao.id.clone();
     if !pedido.anexos.is_empty() {
@@ -967,6 +1123,31 @@ pub(crate) async fn iniciar(
                 format!("não deu para pôr os anexos no espaço da execução: {e}"),
             )));
         }
+    }
+    // F16 16.7: confere a cota do tenant e põe a execução no mapa sem outra passar no meio.
+    let _vez = st.cotas.trava.lock().unwrap_or_else(|e| e.into_inner());
+    let uso = crate::cotas::uso(st, &execucao.tenant);
+    match crate::cotas::conferir(
+        st.cotas.da(&execucao.tenant),
+        uso,
+        execucao.pai_id.is_some(),
+    ) {
+        Err(motivo) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::TOO_MANY_REQUESTS,
+                "cota-do-tenant",
+                "Cota do tenant esgotada",
+                motivo,
+            )))
+        }
+        Ok(Some(resta)) => {
+            let teto = execucao
+                .limites
+                .max_custo_usd
+                .map_or(resta, |m| m.min(resta));
+            execucao.limites.max_custo_usd = Some(teto);
+        }
+        Ok(None) => {}
     }
     let entrada = lancar(
         st,
@@ -1036,7 +1217,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             continue;
         }
         let prof = profundidade(st, &e);
-        match montar(st, &e.bot.clone(), prof).await {
+        match montar(st, &e.tenant.clone(), &e.bot.clone(), prof).await {
             Ok(m) if interrompida => {
                 lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
@@ -1093,9 +1274,13 @@ struct PedidoBifurcar {
 /// Cria uma execução nova a partir de um checkpoint de outra ("viagem no tempo").
 async fn post_bifurcar(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(id): Path<String>,
     Json(p): Json<PedidoBifurcar>,
 ) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
     let Some(b) = st.banco.clone() else {
         return problema_simples(
             StatusCode::CONFLICT,
@@ -1118,12 +1303,15 @@ async fn post_bifurcar(
         }
     };
     let prof = profundidade(&st, &base);
-    let m = match montar(&st, &base.bot, prof).await {
+    let m = match montar(&st, &base.tenant, &base.bot, prof).await {
         Ok(m) => m,
         Err(r) => return *r,
     };
     let mut e = base;
     let passos = e.passos.len() as u32;
+    // A cópia é de quem bifurcou.
+    e.tenant = quem.tenant.clone();
+    e.dono = quem.dono.clone();
     e.origem = Some(zylos_agente::Origem {
         execucao_id: id,
         passo: passos,
@@ -1161,9 +1349,13 @@ async fn post_bifurcar(
 
 async fn post_executar(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(nome): Path<String>,
     Json(pedido): Json<PedidoExecutar>,
 ) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("executar bots");
+    }
     if pedido.anexos.len() > MAX_ANEXOS {
         return problema_simples(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1172,7 +1364,8 @@ async fn post_executar(
             format!("no máximo {MAX_ANEXOS} arquivos por execução"),
         );
     }
-    let arquivos = &st.arquivos;
+    // Anexo só dos arquivos do tenant de quem pede.
+    let arquivos = &st.arquivos.do_tenant(&quem.tenant);
     let mut anexos = Vec::with_capacity(pedido.anexos.len());
     for r in &pedido.anexos {
         match arquivos.guardado(r) {
@@ -1195,6 +1388,7 @@ async fn post_executar(
         id: None,
         pai: None,
         anexos,
+        quem,
     };
     match iniciar(&st, &nome, inicio).await {
         Ok((id, _)) => (
@@ -1245,8 +1439,50 @@ fn nao_encontrada(id: &str) -> Response {
     )
 }
 
-async fn get_execucao(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
-    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+fn sem_permissao(o_que: &str) -> Response {
+    problema_simples(
+        StatusCode::FORBIDDEN,
+        "sem-permissao",
+        "Sem permissão",
+        format!("seu papel não permite {o_que}"),
+    )
+}
+
+/// A execução, se `quem` pode vê-la. De outro tenant é como se não existisse (404).
+pub(crate) fn visivel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Option<Arc<Entrada>> {
+    let entrada = st.execucoes.get(id).map(|e| e.value().clone())?;
+    let ve = entrada
+        .execucao
+        .lock()
+        .map(|e| quem.pode_ver(&e.tenant))
+        .unwrap_or(false);
+    ve.then_some(entrada)
+}
+
+/// Confere se `quem` pode mexer na execução: 404 se não a vê, 403 se vê mas não pode.
+#[allow(clippy::result_large_err)] // o Err já é a resposta pronta
+fn alteravel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Result<(), Response> {
+    let Some(entrada) = visivel(st, quem, id) else {
+        return Err(nao_encontrada(id));
+    };
+    let pode = entrada
+        .execucao
+        .lock()
+        .map(|e| quem.pode_alterar(&e.tenant, &e.dono))
+        .unwrap_or(false);
+    if pode {
+        Ok(())
+    } else {
+        Err(sem_permissao("mexer em execução de outra pessoa"))
+    }
+}
+
+async fn get_execucao(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
         return nao_encontrada(&id);
     };
     let v = entrada.execucao.lock().map(|e| publica(&e));
@@ -1263,12 +1499,19 @@ struct FiltroLista {
     limite: Option<usize>,
 }
 
-async fn get_execucoes(State(st): State<ExecucoesState>, Query(f): Query<FiltroLista>) -> Response {
+async fn get_execucoes(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Query(f): Query<FiltroLista>,
+) -> Response {
     let mut lista: Vec<(chrono::DateTime<chrono::Utc>, Value)> = st
         .execucoes
         .iter()
         .filter_map(|kv| {
             let e = kv.value().execucao.lock().ok()?;
+            if !quem.pode_ver(&e.tenant) {
+                return None;
+            }
             if f.bot.as_deref().is_some_and(|b| b != e.bot) {
                 return None;
             }
@@ -1284,7 +1527,14 @@ async fn get_execucoes(State(st): State<ExecucoesState>, Query(f): Query<FiltroL
     Json(json!({ "execucoes": itens })).into_response()
 }
 
-async fn post_cancelar(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
+async fn post_cancelar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
     cancelar(&st, &id)
 }
 
@@ -1354,11 +1604,13 @@ struct Resposta {
 /// Atalho para responder a `humano.perguntar`.
 async fn post_responder(
     st: State<ExecucoesState>,
+    quem: Identidade,
     id: Path<String>,
     Json(r): Json<Resposta>,
 ) -> Response {
     post_decidir(
         st,
+        quem,
         id,
         Json(Decisao {
             aprovar: true,
@@ -1372,9 +1624,13 @@ async fn post_responder(
 
 async fn post_decidir(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(id): Path<String>,
     Json(decisao): Json<Decisao>,
 ) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
     let aprovado = decisao.aprovar;
     let mut resp = match decidir(&st, &id, decisao).await {
         Ok(()) => (
@@ -1456,6 +1712,38 @@ mod tests {
     use axum::http::Request;
     use tower::ServiceExt;
 
+    #[test]
+    fn integracoes_da_instalacao_nao_valem_para_outro_tenant() {
+        let mut base = Registro::com_nativas();
+        for f in crate::ferramentas_integracoes::do_ambiente(&|n| {
+            (n == "SLACK_BOT_TOKEN").then(|| "xoxb-da-instalacao".to_string())
+        }) {
+            base.registrar_arc(f).unwrap();
+        }
+        let tem = |r: &Registro, n: &str| r.perfil(n).is_some();
+        let vazio: crate::cofre_tenant::Valores = Default::default();
+        // Local sem nada no cofre: segue com as da instalação.
+        let local = integracoes_do_tenant(&base, zylos_agente::TENANT_LOCAL, &vazio);
+        assert!(tem(&local, "integracoes.slack.enviar"));
+        // Outro tenant sem token: nada de Slack, mas as nativas continuam.
+        let acme = integracoes_do_tenant(&base, "acme", &vazio);
+        assert!(!tem(&acme, "integracoes.slack.enviar"));
+        assert!(tem(&acme, "matematica.calcular"));
+        // Com token do Notion no cofre: entra o Notion da acme; o Slack da instalação, não.
+        let cofre: crate::cofre_tenant::Valores = Arc::new(
+            [("NOTION_TOKEN".to_string(), "secret_acme".to_string())]
+                .into_iter()
+                .collect(),
+        );
+        let acme = integracoes_do_tenant(&base, "acme", &cofre);
+        assert!(!tem(&acme, "integracoes.slack.enviar"));
+        assert!(tem(&acme, "integracoes.notion.enviar"));
+        // No local, o token do cofre se soma ao que a instalação já tinha.
+        let local = integracoes_do_tenant(&base, zylos_agente::TENANT_LOCAL, &cofre);
+        assert!(tem(&local, "integracoes.slack.enviar"));
+        assert!(tem(&local, "integracoes.notion.enviar"));
+    }
+
     fn estado(pasta: &std::path::Path) -> ExecucoesState {
         let cfg = Config {
             pasta_bots: pasta.to_path_buf(),
@@ -1485,7 +1773,8 @@ mod tests {
     #[tokio::test]
     async fn bot_inexistente_da_404() {
         let d = tempfile::tempdir().unwrap();
-        let app = create_execucoes_router(estado(d.path()));
+        let app = create_execucoes_router(estado(d.path()))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (s, v) = pedir(&app, "POST", "/bots/nada/executar", json!({"tarefa": "oi"})).await;
         assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
     }
@@ -1493,7 +1782,8 @@ mod tests {
     #[tokio::test]
     async fn tarefa_vazia_da_422() {
         let d = tempfile::tempdir().unwrap();
-        let app = create_execucoes_router(estado(d.path()));
+        let app = create_execucoes_router(estado(d.path()))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (s, _) = pedir(&app, "POST", "/bots/x/executar", json!({"tarefa": " "})).await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     }
@@ -1501,7 +1791,8 @@ mod tests {
     #[tokio::test]
     async fn execucao_inexistente_da_404() {
         let d = tempfile::tempdir().unwrap();
-        let app = create_execucoes_router(estado(d.path()));
+        let app = create_execucoes_router(estado(d.path()))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (s, _) = pedir(&app, "GET", "/execucoes/abc", Value::Null).await;
         assert_eq!(s, StatusCode::NOT_FOUND);
         let (s, v) = pedir(&app, "GET", "/execucoes", Value::Null).await;

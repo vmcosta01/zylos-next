@@ -38,7 +38,9 @@ async fn consultar(app: &Router) -> Value {
 async fn sem_nos_configurados_devolve_lista_vazia() {
     let app = Router::new().nest(
         "/api/v1",
-        create_federation_router(FederationState::new(vec![])),
+        create_federation_router(FederationState::new(vec![])).layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        )),
     );
     let v = consultar(&app).await;
     assert_eq!(v["peers"].as_array().unwrap().len(), 0);
@@ -88,7 +90,9 @@ async fn cada_no_e_sondado_de_verdade() {
     assert_eq!(peers.len(), 5);
     let app = Router::new().nest(
         "/api/v1",
-        create_federation_router(FederationState::new(peers)),
+        create_federation_router(FederationState::new(peers)).layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        )),
     );
     let v = consultar(&app).await;
     let achar = |id: &str| {
@@ -149,7 +153,9 @@ async fn resultado_fica_em_cache_por_alguns_segundos() {
     .await;
     let app = Router::new().nest(
         "/api/v1",
-        create_federation_router(FederationState::new(parse_peers(&no))),
+        create_federation_router(FederationState::new(parse_peers(&no))).layer(
+            axum::middleware::from_fn(zylos_gateway::identidade::modo_local),
+        ),
     );
     consultar(&app).await;
     consultar(&app).await;
@@ -158,4 +164,37 @@ async fn resultado_fica_em_cache_por_alguns_segundos() {
         1,
         "a segunda consulta veio do cache"
     );
+}
+
+/// A federação é da instalação: admin de outro tenant leva 403.
+#[tokio::test]
+async fn admin_de_outro_tenant_nao_ve_a_federacao() {
+    let i = zylos_gateway::identidade::Identidade {
+        tenant: "acme".into(),
+        dono: "acme:chefe".into(),
+        papeis: vec![zylos_gateway::identidade::Papel::Admin],
+    };
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            create_federation_router(FederationState::new(vec![])),
+        )
+        .layer(axum::middleware::from_fn(
+            move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+                let i = i.clone();
+                async move {
+                    req.extensions_mut().insert(i);
+                    next.run(req).await
+                }
+            },
+        ));
+    let r = app
+        .oneshot(
+            axum::http::Request::get("/api/v1/federation")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), axum::http::StatusCode::FORBIDDEN);
 }

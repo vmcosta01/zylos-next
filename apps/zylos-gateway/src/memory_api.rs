@@ -8,6 +8,10 @@
 //!
 //! Escopo por Space: a nota vive no namespace `space:<id>`; o Space "geral" enxerga tudo.
 //!
+//! Escopo por tenant (F16): no tenant local os namespaces ficam como sempre foram; nos outros
+//! ganham o prefixo `t:<pasta do tenant>/`. O "geral" de um tenant enxerga só os namespaces
+//! dele, e o do tenant local deixa de fora os `t:`. Criar e apagar pedem papel que executa.
+//!
 //! O MemoryStore usa rusqlite::Connection (não Send+Sync), então usamos
 //! wrapper com unsafe impl Send+Sync + spawn_blocking para acesso thread-safe.
 
@@ -22,6 +26,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
 use zylos_memory_sync::{MemoryEntry, MemoryQuery, MemoryStore};
+
+use crate::identidade::{pasta_do_tenant, Identidade};
 
 /// Wrapper Send+Sync para MemoryStore (rusqlite Connection não é Sync).
 /// SAFETY: O acesso à Connection é serializado via std::sync::Mutex externo
@@ -57,12 +63,39 @@ const NS_PREFIX: &str = "space:";
 const MAX_CONTENT: usize = 8_000;
 const MAX_TITLE: usize = 120;
 
-fn namespace_do_space(space: &str) -> String {
-    format!("{NS_PREFIX}{space}")
+/// Prefixo dos namespaces de todos os tenants que não são o local.
+const NS_TENANTS: &str = "t:";
+
+/// Prefixo dos namespaces do tenant (vazio no tenant local).
+fn prefixo_do_tenant(tenant: &str) -> String {
+    if tenant == zylos_agente::TENANT_LOCAL {
+        String::new()
+    } else {
+        format!("{NS_TENANTS}{}/", pasta_do_tenant(tenant))
+    }
 }
 
-/// Space de um namespace (`space:x` → `x`; qualquer outro namespace aparece no Geral).
+fn namespace_do_space(tenant: &str, space: &str) -> String {
+    format!("{}{NS_PREFIX}{space}", prefixo_do_tenant(tenant))
+}
+
+/// Os namespaces que o tenant enxerga: os com o prefixo dele, ou (no local) os sem `t:`.
+fn do_tenant(tenant: &str, ns: &str) -> bool {
+    let p = prefixo_do_tenant(tenant);
+    if p.is_empty() {
+        !ns.starts_with(NS_TENANTS)
+    } else {
+        ns.starts_with(&p)
+    }
+}
+
+/// Space de um namespace (`[t:x/]space:y` → `y`; qualquer outro namespace aparece no Geral).
 fn space_do_namespace(ns: &str) -> &str {
+    let ns = if ns.starts_with(NS_TENANTS) {
+        ns.split_once('/').map(|(_, r)| r).unwrap_or(ns)
+    } else {
+        ns
+    };
     ns.strip_prefix(NS_PREFIX).unwrap_or(GERAL)
 }
 
@@ -103,17 +136,29 @@ pub struct SpaceQuery {
     pub space: Option<String>,
 }
 
-async fn list_entries(State(h): State<MemoryHandle>, Query(q): Query<SpaceQuery>) -> Response {
+async fn list_entries(
+    State(h): State<MemoryHandle>,
+    quem: Identidade,
+    Query(q): Query<SpaceQuery>,
+) -> Response {
     let space = q.space.unwrap_or_default();
     let filtro = if space.is_empty() || space == GERAL {
         None
     } else if space_valido(&space) {
-        Some(namespace_do_space(&space))
+        Some(namespace_do_space(&quem.tenant, &space))
     } else {
         return erro(StatusCode::BAD_REQUEST, "space inválido");
     };
+    let prefixo = prefixo_do_tenant(&quem.tenant);
+    let (namespace_prefix, sem_namespace_prefix) = if prefixo.is_empty() {
+        (None, Some(NS_TENANTS.to_string()))
+    } else {
+        (Some(prefixo), None)
+    };
     let query = MemoryQuery {
         namespace: filtro,
+        namespace_prefix,
+        sem_namespace_prefix,
         limit: Some(200),
         ..Default::default()
     };
@@ -133,7 +178,17 @@ pub struct CreateEntry {
     pub title: Option<String>,
 }
 
-async fn create_entry(State(h): State<MemoryHandle>, Json(req): Json<CreateEntry>) -> Response {
+async fn create_entry(
+    State(h): State<MemoryHandle>,
+    quem: Identidade,
+    Json(req): Json<CreateEntry>,
+) -> Response {
+    if !quem.pode_executar() {
+        return erro(
+            StatusCode::FORBIDDEN,
+            "seu papel não pode escrever na memória",
+        );
+    }
     let space = req.space.unwrap_or_else(|| GERAL.to_string());
     if !space_valido(&space) {
         return erro(StatusCode::BAD_REQUEST, "space inválido");
@@ -153,7 +208,7 @@ async fn create_entry(State(h): State<MemoryHandle>, Json(req): Json<CreateEntry
         );
     }
     let mut entry = MemoryEntry::new(
-        namespace_do_space(&space),
+        namespace_do_space(&quem.tenant, &space),
         uuid::Uuid::new_v4().to_string(),
         content,
         "cockpit",
@@ -169,31 +224,56 @@ async fn create_entry(State(h): State<MemoryHandle>, Json(req): Json<CreateEntry
 
 async fn delete_entry(
     State(h): State<MemoryHandle>,
+    quem: Identidade,
     Path(key): Path<String>,
     Query(q): Query<SpaceQuery>,
 ) -> Response {
+    if !quem.pode_executar() {
+        return erro(
+            StatusCode::FORBIDDEN,
+            "seu papel não pode apagar da memória",
+        );
+    }
     let space = q.space.unwrap_or_else(|| GERAL.to_string());
     if !space_valido(&space) {
         return erro(StatusCode::BAD_REQUEST, "space inválido");
     }
-    match h.store.delete(&namespace_do_space(&space), &key).await {
+    match h
+        .store
+        .delete(&namespace_do_space(&quem.tenant, &space), &key)
+        .await
+    {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => erro(StatusCode::NOT_FOUND, "nota não encontrada"),
         Err(e) => erro(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
-async fn memory_stats(State(handle): State<MemoryHandle>) -> Response {
+async fn memory_stats(State(handle): State<MemoryHandle>, quem: Identidade) -> Response {
     let rt = tokio::runtime::Handle::current();
     let result = tokio::task::spawn_blocking(move || rt.block_on(handle.store.stats())).await;
 
     match result {
-        Ok(Ok(stats)) => Json(MemoryStats {
-            total_entries: stats.total_entries as u64,
-            pending_sync_ops: stats.pending_sync_ops as u64,
-            namespaces: stats.namespace_counts.len(),
-        })
-        .into_response(),
+        Ok(Ok(stats)) => {
+            // Só os namespaces do tenant; a fila de sincronização é da máquina (tenant local).
+            let meus: Vec<usize> = stats
+                .namespace_counts
+                .iter()
+                .filter(|(ns, _)| do_tenant(&quem.tenant, ns))
+                .map(|(_, n)| *n)
+                .collect();
+            let local = quem.tenant == zylos_agente::TENANT_LOCAL;
+            Json(MemoryStats {
+                total_entries: meus.iter().sum::<usize>() as u64,
+                pending_sync_ops: if local {
+                    stats.pending_sync_ops as u64
+                } else {
+                    0
+                },
+                namespaces: meus.len(),
+            })
+            .into_response()
+        }
         Ok(Err(e)) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": e.to_string() })),
@@ -217,6 +297,7 @@ mod tests {
     async fn app() -> Router {
         let store = MemoryStore::open(":memory:").await.unwrap();
         create_memory_router(Arc::new(MemoryHandleInner { store }))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local))
     }
 
     async fn call(
@@ -246,6 +327,63 @@ mod tests {
             serde_json::from_slice(&bytes).unwrap()
         };
         (status, v)
+    }
+
+    fn como(app: Router, tenant: &str, papel: crate::identidade::Papel) -> Router {
+        let i = Identidade {
+            tenant: tenant.into(),
+            dono: format!("{tenant}:x"),
+            papeis: vec![papel],
+        };
+        app.layer(axum::middleware::from_fn(
+            move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+                let i = i.clone();
+                async move {
+                    req.extensions_mut().insert(i);
+                    next.run(req).await
+                }
+            },
+        ))
+    }
+
+    #[tokio::test]
+    async fn cada_tenant_ve_so_as_suas_notas() {
+        use crate::identidade::Papel;
+        let store = MemoryStore::open(":memory:").await.unwrap();
+        let base = create_memory_router(Arc::new(MemoryHandleInner { store }));
+        let local = base
+            .clone()
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
+        let acme = como(base.clone(), "acme", Papel::Operador);
+        let outra = como(base.clone(), "outra_x", Papel::Admin);
+        let leitor = como(base, "acme", Papel::Leitor);
+
+        let nota = |space: &str| format!(r#"{{"space":"{space}","content":"c-{space}"}}"#);
+        let (st, a) = call(&acme, "POST", "/memory/entries", Some(&nota("juridico"))).await;
+        assert_eq!(st, StatusCode::CREATED);
+        assert_eq!(a["space_id"], "juridico");
+        call(&local, "POST", "/memory/entries", Some(&nota("juridico"))).await;
+        let (st, _) = call(&leitor, "POST", "/memory/entries", Some(&nota("x"))).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+
+        for (app, n) in [(&acme, 1), (&local, 1), (&outra, 0), (&leitor, 1)] {
+            let (_, v) = call(app, "GET", "/memory/entries", None).await;
+            assert_eq!(v["entries"].as_array().unwrap().len(), n, "{v}");
+            let (_, v) = call(app, "GET", "/memory/entries?space=juridico", None).await;
+            assert_eq!(v["entries"].as_array().unwrap().len(), n, "{v}");
+            let (_, v) = call(app, "GET", "/memory/stats", None).await;
+            assert_eq!(v["total_entries"], n, "{v}");
+        }
+        let (_, v) = call(&acme, "GET", "/memory/entries", None).await;
+        assert_eq!(v["entries"][0]["content"], "c-juridico");
+
+        // Outro tenant não apaga a nota do acme, mesmo sabendo a chave.
+        let key = a["key"].as_str().unwrap();
+        let uri = format!("/memory/entries/{key}?space=juridico");
+        let (st, _) = call(&outra, "DELETE", &uri, None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (st, _) = call(&acme, "DELETE", &uri, None).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
     }
 
     #[tokio::test]

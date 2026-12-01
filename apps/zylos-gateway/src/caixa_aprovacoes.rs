@@ -130,8 +130,9 @@ impl Ponte {
             "tarefa": e.tarefa,
             "chamadas": chamadas,
         });
-        let id = self
-            .store
+        // F16: o pedido e a regra que o cobre são do tenant da execução.
+        let store = self.store.do_tenant(&e.tenant);
+        let id = store
             .create(CreateApprovalRequest {
                 bot_id: e.bot.clone(),
                 tool_name: ferramenta.clone(),
@@ -140,6 +141,8 @@ impl Ponte {
                 arguments_json: args.to_string(),
                 expires_in_seconds: e.aprovacao.prazo_minutos.map(|m| m.saturating_mul(60)),
                 execucao_id: Some(e.id.clone()),
+                tenant: Some(e.tenant.clone()),
+                dono: Some(e.dono.clone()),
                 // Iguais = mesmo bot, mesmas ferramentas com os mesmos argumentos, em
                 // qualquer execução (F15.7). A execução e a tarefa ficam de fora do hash.
                 hash_equivalencia: Some(zylos_approval::politica::hash_do_pedido(
@@ -157,8 +160,7 @@ impl Ponte {
             .await
             .map_err(|err| err.to_string())?;
         if nomes.len() == 1 {
-            if let Ok(Some(regra)) = self
-                .store
+            if let Ok(Some(regra)) = store
                 .regra_que_cobre(
                     &e.bot,
                     &ferramenta,
@@ -167,7 +169,7 @@ impl Ponte {
                 )
                 .await
             {
-                if self.store.auto_resolve(&id, &regra.id).await.is_ok() {
+                if store.auto_resolve(&id, &regra.id).await.is_ok() {
                     return Ok(Aberto::AprovadoPorRegra(id));
                 }
             }

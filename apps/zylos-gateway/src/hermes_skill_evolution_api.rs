@@ -20,6 +20,7 @@ use axum::{
 use serde_json::{json, Value};
 use zylos_live_comm::hermes_bridge::{HermesBridge, HermesEnvelope};
 
+use crate::identidade::IdentidadeAdmin;
 use crate::AppState;
 
 fn chrono_now() -> String {
@@ -49,7 +50,7 @@ fn ok_json(body: Value) -> Response {
 // Skill Contracts
 // ---------------------------------------------------------------------------
 
-async fn get_skill_contracts(State(state): State<AppState>) -> Response {
+async fn get_skill_contracts(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "contracts-listed", json!({}));
     ok_json(json!({
         "status": "ok",
@@ -60,6 +61,7 @@ async fn get_skill_contracts(State(state): State<AppState>) -> Response {
 
 async fn post_skill_contract_validate(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     Json(body): Json<Value>,
 ) -> Response {
     publish_event(&state, "contract-validated", body.clone());
@@ -74,7 +76,7 @@ async fn post_skill_contract_validate(
 // Evolution Graph
 // ---------------------------------------------------------------------------
 
-async fn get_evolution_graph(State(state): State<AppState>) -> Response {
+async fn get_evolution_graph(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "evolution-graph-requested", json!({}));
     ok_json(json!({
         "status": "ok",
@@ -88,7 +90,11 @@ async fn get_evolution_graph(State(state): State<AppState>) -> Response {
 // Skill Miner
 // ---------------------------------------------------------------------------
 
-async fn post_skill_miner_run(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+async fn post_skill_miner_run(
+    State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
+    Json(body): Json<Value>,
+) -> Response {
     publish_event(&state, "miner-executed", body.clone());
     ok_json(json!({
         "status": "accepted",
@@ -103,6 +109,7 @@ async fn post_skill_miner_run(State(state): State<AppState>, Json(body): Json<Va
 
 async fn post_trajectory_compile(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     Json(body): Json<Value>,
 ) -> Response {
     publish_event(&state, "trajectory-compiled", body.clone());
@@ -117,7 +124,7 @@ async fn post_trajectory_compile(
 // Skill Hierarchy
 // ---------------------------------------------------------------------------
 
-async fn get_skill_hierarchy(State(state): State<AppState>) -> Response {
+async fn get_skill_hierarchy(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "hierarchy-requested", json!({}));
     ok_json(json!({
         "status": "ok",

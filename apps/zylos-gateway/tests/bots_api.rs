@@ -106,7 +106,11 @@ async fn roteador_completo(
     };
     (
         d,
-        Router::new().nest("/api/v1", create_bots_router_with_precos(cfg, bus, precos)),
+        Router::new()
+            .nest("/api/v1", create_bots_router_with_precos(cfg, bus, precos))
+            .layer(axum::middleware::from_fn(
+                zylos_gateway::identidade::modo_local,
+            )),
     )
 }
 
@@ -652,4 +656,71 @@ async fn modelo_padrao_global_pela_api() {
 
     let (st, v) = trocar(&app, "/api/v1/provedores/padrao", json!({"padrao": null})).await;
     assert_eq!((st, v["padrao"].clone()), (StatusCode::OK, Value::Null));
+}
+
+/// O roteador visto por alguém de um tenant (por fora do `modo_local`, que então não age).
+fn como(app: &Router, tenant: &str, papel: &str) -> Router {
+    let i = zylos_gateway::identidade::Identidade {
+        tenant: tenant.into(),
+        dono: format!("{tenant}:x"),
+        papeis: vec![zylos_gateway::identidade::Papel::do_texto(papel).unwrap()],
+    };
+    app.clone().layer(axum::middleware::from_fn(
+        move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+            let i = i.clone();
+            async move {
+                req.extensions_mut().insert(i);
+                next.run(req).await
+            }
+        },
+    ))
+}
+
+#[tokio::test]
+async fn frota_e_por_tenant_e_provedores_sao_da_instalacao() {
+    let (_d, local) = roteador().await;
+    let acme = como(&local, "acme", "admin");
+    let leitor = como(&local, "acme", "leitor");
+
+    let (st, _, _) = perguntar(&acme, "vigia", r#"{"pergunta":"oi"}"#).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = perguntar(&leitor, "vigia", r#"{"pergunta":"oi"}"#).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let total = |v: &Value| {
+        v["bots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["bot_id"] == "vigia")
+            .unwrap()["total_actions"]
+            .clone()
+    };
+    let (_, v) = pegar(&acme, "/api/v1/fleet/metrics").await;
+    assert_eq!(total(&v), 1);
+    let (_, v) = pegar(&local, "/api/v1/fleet/metrics").await;
+    assert_eq!(total(&v), 0, "a pergunta do acme não conta no tenant local");
+
+    // Todo tenant vê os bots; só quem administra a instalação mexe nos provedores.
+    let (st, v) = pegar(&leitor, "/api/v1/bots").await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!v["bots"].as_array().unwrap().is_empty());
+    let (st, _) = pegar(&acme, "/api/v1/provedores/descobrir").await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = trocar(
+        &acme,
+        "/api/v1/provedores/padrao",
+        json!({"padrao": "falso/m"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let ficha = json!({"nome": "x", "lingua": "openai_chat", "endereco": "http://127.0.0.1:1/v1"});
+    let (st, _) = postar(&acme, "/api/v1/provedores", ficha).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = trocar(
+        &local,
+        "/api/v1/provedores/padrao",
+        json!({"padrao": "falso/m"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
 }

@@ -14,8 +14,9 @@
 //! O índice fica em `ZYLOS_DOCUMENTOS_DIR/indice.db` (padrão `~/.zylos/documentos`), o
 //! mesmo arquivo que as ferramentas `documentos.*` dos bots usam.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -28,18 +29,22 @@ use serde_json::{json, Value};
 use zylos_rag::Indice;
 
 use crate::execucoes_api::{problema_simples, ExecucoesState};
+use crate::identidade::Identidade;
 
 /// O maior documento aceito pela API (depois de decodificar).
 const MAX_DOCUMENTO: usize = 30 * 1024 * 1024;
 /// Quantas páginas de um rastreamento entram de uma vez.
 const MAX_PAGINAS: usize = 5000;
 
-/// O índice, aberto no primeiro uso.
+/// Os índices, um por tenant, abertos no primeiro uso.
+///
+/// F16: o do tenant `local` é `pasta/indice.db` (o mesmo de antes, e o que as ferramentas
+/// `documentos.*` dos bots usam); o de outro tenant fica em `pasta/.tenants/<tenant>/`.
 pub struct Documentos {
     pasta: PathBuf,
     emb: Arc<dyn zylos_rag::Embeddings>,
     reordenador: Option<Arc<dyn zylos_rag::Reordenar>>,
-    indice: OnceLock<Result<Arc<Indice>, String>>,
+    indices: Mutex<HashMap<String, Arc<Indice>>>,
 }
 
 impl Documentos {
@@ -48,7 +53,7 @@ impl Documentos {
             pasta: pasta.into(),
             emb,
             reordenador: None,
-            indice: OnceLock::new(),
+            indices: Mutex::new(HashMap::new()),
         }
     }
 
@@ -58,17 +63,32 @@ impl Documentos {
         self
     }
 
-    pub fn indice(&self) -> Result<Arc<Indice>, String> {
-        self.indice
-            .get_or_init(|| {
-                std::fs::create_dir_all(&self.pasta).map_err(|e| e.to_string())?;
-                let i = Indice::abrir(&self.pasta.join("indice.db"), self.emb.clone())?;
-                Ok(Arc::new(match self.reordenador.clone() {
-                    Some(r) => i.com_reordenador(r),
-                    None => i,
-                }))
-            })
-            .clone()
+    /// A pasta do índice de um tenant.
+    pub fn pasta_do_tenant(&self, tenant: &str) -> PathBuf {
+        if tenant == zylos_agente::TENANT_LOCAL {
+            self.pasta.clone()
+        } else {
+            self.pasta
+                .join(".tenants")
+                .join(crate::identidade::pasta_do_tenant(tenant))
+        }
+    }
+
+    /// O índice do tenant (aberto na primeira vez).
+    pub fn indice(&self, tenant: &str) -> Result<Arc<Indice>, String> {
+        let mut m = self.indices.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = m.get(tenant) {
+            return Ok(i.clone());
+        }
+        let pasta = self.pasta_do_tenant(tenant);
+        std::fs::create_dir_all(&pasta).map_err(|e| e.to_string())?;
+        let i = Indice::abrir(&pasta.join("indice.db"), self.emb.clone())?;
+        let i = Arc::new(match self.reordenador.clone() {
+            Some(r) => i.com_reordenador(r),
+            None => i,
+        });
+        m.insert(tenant.to_string(), i.clone());
+        Ok(i)
     }
 }
 
@@ -152,17 +172,26 @@ fn nao_achou(col: &str) -> Response {
     )
 }
 
+fn sem_permissao() -> Response {
+    problema_simples(
+        StatusCode::FORBIDDEN,
+        "sem-permissao",
+        "Sem permissão",
+        "seu papel só permite ler os documentos".to_string(),
+    )
+}
+
 macro_rules! indice {
-    ($st:expr) => {
-        match $st.documentos.indice() {
+    ($st:expr, $quem:expr) => {
+        match $st.documentos.indice(&$quem.tenant) {
             Ok(i) => i,
             Err(e) => return indisponivel(e),
         }
     };
 }
 
-async fn get_colecoes(State(st): State<ExecucoesState>) -> Response {
-    let i = indice!(st);
+async fn get_colecoes(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
+    let i = indice!(st, quem);
     match i.colecoes() {
         Ok(c) => Json(json!({"colecoes": c, "modelo": i.modelo()})).into_response(),
         Err(e) => do_indice(e),
@@ -173,8 +202,12 @@ fn existe(i: &Indice, col: &str) -> Result<bool, String> {
     Ok(i.colecoes()?.iter().any(|c| c.nome == col))
 }
 
-async fn get_colecao(State(st): State<ExecucoesState>, Path(col): Path<String>) -> Response {
-    let i = indice!(st);
+async fn get_colecao(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(col): Path<String>,
+) -> Response {
+    let i = indice!(st, quem);
     match existe(&i, &col) {
         Ok(false) => return nao_achou(&col),
         Err(e) => return do_indice(e),
@@ -186,8 +219,15 @@ async fn get_colecao(State(st): State<ExecucoesState>, Path(col): Path<String>) 
     }
 }
 
-async fn delete_colecao(State(st): State<ExecucoesState>, Path(col): Path<String>) -> Response {
-    let i = indice!(st);
+async fn delete_colecao(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(col): Path<String>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
+    let i = indice!(st, quem);
     match i.apagar_colecao(&col) {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => nao_achou(&col),
@@ -208,9 +248,13 @@ struct NovoDocumento {
 
 async fn post_documento(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(col): Path<String>,
     corpo: Json<Value>,
 ) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
     let d: NovoDocumento = match serde_json::from_value(corpo.0) {
         Ok(d) => d,
         Err(e) => return invalido(e.to_string()),
@@ -235,7 +279,7 @@ async fn post_documento(
         Ok(t) => t,
         Err(e) => return invalido(e),
     };
-    let i = indice!(st);
+    let i = indice!(st, quem);
     let origem = d.origem.as_deref().unwrap_or("api");
     match i.adicionar(&col, &d.nome, origem, &texto).await {
         Ok(info) => {
@@ -257,10 +301,14 @@ struct QualDocumento {
 
 async fn delete_documento(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(col): Path<String>,
     Query(q): Query<QualDocumento>,
 ) -> Response {
-    let i = indice!(st);
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
+    let i = indice!(st, quem);
     match i.remover(&col, &q.nome) {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => problema_simples(
@@ -282,6 +330,7 @@ struct Busca {
 
 async fn post_buscar(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(col): Path<String>,
     corpo: Json<Value>,
 ) -> Response {
@@ -292,7 +341,7 @@ async fn post_buscar(
     if b.consulta.trim().is_empty() {
         return invalido("consulta vazia");
     }
-    let i = indice!(st);
+    let i = indice!(st, quem);
     match existe(&i, &col) {
         Ok(false) => return nao_achou(&col),
         Err(e) => return do_indice(e),
@@ -307,8 +356,15 @@ async fn post_buscar(
     }
 }
 
-async fn post_reindexar(State(st): State<ExecucoesState>, Path(col): Path<String>) -> Response {
-    let i = indice!(st);
+async fn post_reindexar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(col): Path<String>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
+    let i = indice!(st, quem);
     match existe(&i, &col) {
         Ok(false) => return nao_achou(&col),
         Err(e) => return do_indice(e),
@@ -329,15 +385,19 @@ struct DoRastreio {
 
 async fn post_importar_rastreio(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(col): Path<String>,
     corpo: Json<Value>,
 ) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
     let p: DoRastreio = match serde_json::from_value(corpo.0) {
         Ok(p) => p,
         Err(e) => return invalido(e.to_string()),
     };
     let r = &st.rastreios.rastreador;
-    if r.estado(&p.crawl_id).is_none() {
+    if !crate::crawl_api::visivel(&st, &quem, &p.crawl_id) {
         return problema_simples(
             StatusCode::NOT_FOUND,
             "rastreamento-inexistente",
@@ -345,7 +405,7 @@ async fn post_importar_rastreio(
             format!("não há rastreamento {}", p.crawl_id),
         );
     }
-    let i = indice!(st);
+    let i = indice!(st, quem);
     let mut feitos = 0usize;
     let mut iguais = 0usize;
     let mut erros: Vec<String> = Vec::new();

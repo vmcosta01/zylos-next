@@ -115,7 +115,7 @@ Registre com `Registro::registrar`. O nome precisa ter só letras minúsculas, n
 
 ## Espaço de trabalho
 
-Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`). As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.
+Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`); com login, as execuções de outro tenant ficam em `~/.zylos/espacos/.tenants/<tenant>/<id>`. As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.
 
 ## Web
 
@@ -182,6 +182,33 @@ Com o token no ambiente, cada integração vira três ferramentas:
 | `LINEAR_TOKEN` | `integracoes.linear.enviar` (comentário na issue), `.listar_conversas`, `.listar_usuarios` |
 
 `enviar` é escrita externa e pede aprovação; aprovada uma vez, vale para outras mensagens ao mesmo destino na mesma execução. Para dar todas a um bot: `permitidas = ["integracoes.*"]` em `[ferramentas]`.
+
+## Cofre por tenant
+
+Com login (`ZYLOS_AUTH_SECRET`), cada tenant guarda as próprias chaves num cofre só dele (`~/.zylos/cofres/<tenant>.db`, ou `ZYLOS_COFRES_DIR`; AES-256-GCM, com a senha derivada da senha da instalação, `ZYLOS_COFRE_SENHA` ou `~/.zylos/cofre.senha`, e do nome do tenant):
+
+```bash
+curl -X PUT .../api/v1/cofre/OPENAI_API_KEY -d '{"valor": "sk-..."}'   # dono ou admin do tenant
+curl .../api/v1/cofre                                                  # só os nomes, nunca os valores
+curl -X DELETE .../api/v1/cofre/OPENAI_API_KEY
+```
+
+- A chave do provedor vem primeiro do cofre do tenant de quem pediu a execução; sem ela lá, vale a da instalação.
+- Os tokens de integração (`SLACK_BOT_TOKEN`, `NOTION_TOKEN`, `LINEAR_TOKEN`) de outro tenant vêm só do cofre dele: o Slack da instalação não aparece para ele. O tenant local usa os dois.
+- Os valores do cofre entram no egress da execução e nunca saem numa chamada. Nomes com `ZYLOS_` (configuração da instalação) são recusados.
+- `ZYLOS_TENANT_INSTALACAO`: com login, o tenant cujo dono ou admin cuida da instalação (provedores, segurança, Hermes). Sem ela, só o tenant `local`.
+
+## Tokens pessoais
+
+Para a CLI, scripts e clientes MCP: `POST /api/v1/tokens {"nome": "cli", "escopos": ["ler", "escrever"], "expira_em_dias": 90}` devolve um `zyl_pat_...` uma vez só (só o hash fica em `~/.zylos/tokens.db`, ou `ZYLOS_TOKENS_DB`). O token age como quem o criou (mesmo tenant e dono, no máximo os mesmos papéis); com só `ler`, só faz `GET`. `GET /api/v1/tokens` lista (sem o valor) e `DELETE /api/v1/tokens/:id` revoga. Um token pessoal não cria outro. Na CLI, `zylos-cli login` lê o token da entrada padrão, confere no gateway e grava em `~/.zylos/cli.toml`; `zylos-cli logout` apaga. No cockpit, aba **Tokens e cofre**.
+
+## Cotas por tenant
+
+Além dos limites do bot e da empresa, cada tenant pode ter `max_simultaneas` (execuções de topo pendentes ou rodando; subagentes não ocupam vaga) e `max_custo_diario_usd` (custo das execuções criadas hoje, UTC; uma execução nova só começa se sobra, e o que sobra vira o teto dela). Passou da cota, o pedido leva `429` com o motivo. Padrão para todos: `ZYLOS_COTA_SIMULTANEAS` e `ZYLOS_COTA_CUSTO_DIARIO_USD`; por tenant: `PUT /api/v1/cotas/:tenant {"max_simultaneas": 3, "max_custo_diario_usd": 5}` (quem administra a instalação; fica em `~/.zylos/cotas.json` ou `ZYLOS_COTAS_ARQUIVO`). `GET /api/v1/cotas` mostra ao tenant a cota e o uso dele.
+
+## Auditoria de acesso
+
+Login (sucesso e falha), criar e revogar token pessoal, decisões de aprovação, revogação de regra, cofre e cotas ficam registrados com tenant, quem, ação, caminho e status, inclusive as tentativas negadas. Nunca o corpo do pedido nem um segredo. `GET /api/v1/auditoria?acao=login&limite=100` (dono ou admin do tenant; `?todos=1` para quem administra a instalação). Banco: `~/.zylos/auditoria.db` (`ZYLOS_AUDITORIA_DB`).
 
 ## Memória
 

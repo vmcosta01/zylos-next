@@ -39,6 +39,8 @@ pub struct ApiAuth {
     svc: Option<TokenService>,
     /// Modo local: quem conecta pelo loopback pode decidir aprovações.
     aprovacao_local: bool,
+    /// Tokens pessoais (`zyl_pat_...`, F16 16.6), aceitos quando há login.
+    tokens: Option<std::sync::Arc<crate::tokens_pessoais::TokensPessoais>>,
 }
 
 impl ApiAuth {
@@ -52,7 +54,17 @@ impl ApiAuth {
         Self {
             svc,
             aprovacao_local,
+            tokens: None,
         }
+    }
+
+    /// Aceita também os tokens pessoais deste banco.
+    pub fn com_tokens(
+        mut self,
+        tokens: std::sync::Arc<crate::tokens_pessoais::TokensPessoais>,
+    ) -> Self {
+        self.tokens = Some(tokens);
+        self
     }
 
     /// Liga ou desliga as decisões pelo loopback no modo local.
@@ -246,6 +258,9 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     let campo_autoria = rota_admin(req.method(), &path);
 
     let Some(svc) = st.svc.as_ref() else {
+        // F16 16.2: sem segredo, quem chega é o dono do modo local.
+        req.extensions_mut()
+            .insert(crate::identidade::Identidade::local());
         let Some(campo) = campo_autoria else {
             return next.run(req).await; // modo local sem segredo
         };
@@ -265,11 +280,41 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     let Some(token) = token_do_pedido(&req) else {
         return negar(StatusCode::UNAUTHORIZED, "token ausente");
     };
-    let claims = match svc.validate_token(&token) {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!(error = %e, path = %path, "JWT recusado");
+    let mut via_pessoal = None;
+    let claims = if token.starts_with(crate::tokens_pessoais::PREFIXO) {
+        let ficha = match &st.tokens {
+            Some(t) => {
+                let (t, tk) = (t.clone(), token.clone());
+                tokio::task::spawn_blocking(move || t.validar(&tk))
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => None,
+        };
+        let Some(ficha) = ficha else {
+            tracing::warn!(path = %path, "token pessoal recusado");
             return negar(StatusCode::UNAUTHORIZED, "token inválido");
+        };
+        let so_le = matches!(*req.method(), Method::GET | Method::HEAD);
+        if !so_le && !ficha.pode_escrever() {
+            return negar(
+                StatusCode::FORBIDDEN,
+                "este token pessoal só lê (escopo `ler`)",
+            );
+        }
+        via_pessoal = Some(crate::tokens_pessoais::ViaTokenPessoal {
+            id: ficha.id.clone(),
+            escopos: ficha.escopos.clone(),
+        });
+        ficha.claims()
+    } else {
+        match svc.validate_token(&token) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!(error = %e, path = %path, "JWT recusado");
+                return negar(StatusCode::UNAUTHORIZED, "token inválido");
+            }
         }
     };
 
@@ -290,6 +335,11 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
         };
     }
 
+    req.extensions_mut()
+        .insert(crate::identidade::Identidade::do_token(&claims));
+    if let Some(v) = via_pessoal {
+        req.extensions_mut().insert(v);
+    }
     req.extensions_mut().insert(AuthContext { claims });
     next.run(req).await
 }

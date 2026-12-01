@@ -229,6 +229,7 @@ fn build_static_index() -> Vec<PaletteItem> {
             Tab::Fluxos => "Editor visual de fluxos",
             Tab::Empresas => "Empresa de agentes: organograma, quadro e orçamento",
             Tab::Documentos => "Documentos e busca por significado (RAG)",
+            Tab::Tokens => "Tokens pessoais e cofre do tenant",
             Tab::Preferencias => {
                 "Provedores, chaves, busca, atalho, notificações e assistente inicial"
             }

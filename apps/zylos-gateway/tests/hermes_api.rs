@@ -51,7 +51,11 @@ async fn app(token: Option<&str>) -> (Router, AppState) {
     let st = state().await;
     let r = Router::new().nest(
         "/api/v1",
-        hermes_api::create_hermes_router(token.map(String::from)).with_state(st.clone()),
+        hermes_api::create_hermes_router(token.map(String::from))
+            .layer(axum::middleware::from_fn(
+                zylos_gateway::identidade::modo_local,
+            ))
+            .with_state(st.clone()),
     );
     (r, st)
 }

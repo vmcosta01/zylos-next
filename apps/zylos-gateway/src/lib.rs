@@ -5,6 +5,7 @@ pub mod agui_api;
 pub mod analytics_api;
 pub mod api_auth;
 pub mod approvals_api;
+pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
 pub mod axiom_logging;
@@ -12,8 +13,10 @@ pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod channels_api;
+pub mod cofre_tenant;
 pub mod computer_view_api;
 pub mod config;
+pub mod cotas;
 pub mod crawl_api;
 pub mod crdt_sync;
 pub mod documentos_api;
@@ -33,6 +36,7 @@ pub mod hermes_desktop_api;
 pub mod hermes_employee_api;
 pub mod hermes_security_api;
 pub mod hermes_skill_evolution_api;
+pub mod identidade;
 pub mod integrations_api;
 pub mod livro;
 pub mod local_guard;
@@ -59,6 +63,7 @@ pub mod spaces_api;
 pub mod subagents_api;
 pub mod threads_api;
 pub mod token_processo;
+pub mod tokens_pessoais;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};
@@ -334,6 +339,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         // F11: bots respondendo no Telegram.
         canais_api::ligar(&estado_execucoes);
     }
+    let tokens_pessoais = estado_execucoes.tokens.clone();
+    let auditoria = estado_execucoes.auditoria.clone();
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -494,13 +501,15 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     }
     let computer_view = computer_view_api::create_computer_view_router(computer_view_handle);
     let webrtc_relay = webrtc_relay::create_webrtc_relay_router(relay_state);
-    let api_auth_state = api_auth::ApiAuth::new(auth_state.token_service());
+    let api_auth_state =
+        api_auth::ApiAuth::new(auth_state.token_service()).com_tokens(tokens_pessoais);
     if !api_auth_state.enforced() {
         tracing::warn!(
             "ZYLOS_AUTH_SECRET ausente: /api/v1 sem login (só local); aprovações só por quem está nesta máquina"
         );
     }
-    let auth = auth_api::create_auth_router_with(auth_state.clone());
+    let auth =
+        auth_api::create_auth_router_with(auth_state.clone().com_auditoria(auditoria.clone()));
     let integrations = integrations_api::create_integrations_router(
         integrations_api::IntegrationsState::from_env(),
     );
@@ -562,6 +571,11 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                     reactions_api::ReactionsState::from_env(),
                 )),
         )
+        // F16 16.8: por dentro do exigir_auth, para já ver a identidade.
+        .layer(axum::middleware::from_fn_with_state(
+            auditoria,
+            auditoria::auditar,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             api_auth_state,
             api_auth::exigir_auth,

@@ -65,6 +65,8 @@ pub struct LogoutRequest {
 pub struct AuthState {
     svc: Option<TokenService>,
     bootstrap: Arc<Option<String>>,
+    /// Onde o login fica registrado (F16 16.8).
+    auditoria: Option<Arc<crate::auditoria::Auditoria>>,
 }
 
 impl AuthState {
@@ -101,7 +103,14 @@ impl AuthState {
         Self {
             svc,
             bootstrap: Arc::new(bootstrap),
+            auditoria: None,
         }
+    }
+
+    /// Registra cada tentativa de login (com o tenant e o usuário pedidos) nesta auditoria.
+    pub fn com_auditoria(mut self, a: Arc<crate::auditoria::Auditoria>) -> Self {
+        self.auditoria = Some(a);
+        self
     }
 }
 
@@ -161,6 +170,22 @@ async fn login_handler(
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> Response {
+    let (tenant, usuario) = (req.tenant_id.clone(), req.user_id.clone());
+    let resp = login(&st, &headers, req);
+    if let Some(a) = &st.auditoria {
+        a.registrar(
+            &tenant,
+            &format!("{tenant}:{usuario}"),
+            "login",
+            "/api/v1/auth/login",
+            resp.status().as_u16(),
+        )
+        .await;
+    }
+    resp
+}
+
+fn login(st: &AuthState, headers: &HeaderMap, req: LoginRequest) -> Response {
     let Some(svc) = st.svc.as_ref() else {
         return err(StatusCode::SERVICE_UNAVAILABLE, "auth not configured");
     };
@@ -170,7 +195,7 @@ async fn login_handler(
             "token issuance not configured",
         );
     };
-    let provided = bearer(&headers).unwrap_or("");
+    let provided = bearer(headers).unwrap_or("");
     if !ct_eq(provided.as_bytes(), expected.as_bytes()) {
         return err(StatusCode::UNAUTHORIZED, "invalid credentials");
     }

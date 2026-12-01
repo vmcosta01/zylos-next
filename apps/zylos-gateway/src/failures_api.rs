@@ -9,6 +9,7 @@
 
 use std::str::FromStr;
 
+use crate::identidade::IdentidadeAdmin;
 use axum::{
     extract::{Query, State},
     http::StatusCode,
@@ -137,7 +138,11 @@ struct ListQuery {
     limit: Option<i64>,
 }
 
-async fn list_failures(State(store): State<FailuresStore>, Query(q): Query<ListQuery>) -> Response {
+async fn list_failures(
+    State(store): State<FailuresStore>,
+    _quem: IdentidadeAdmin,
+    Query(q): Query<ListQuery>,
+) -> Response {
     match store.list(q.limit.unwrap_or(DEFAULT_LIMIT)).await {
         Ok(failures) => Json(serde_json::json!({ "failures": failures })).into_response(),
         Err(e) => {

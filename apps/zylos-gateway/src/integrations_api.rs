@@ -16,6 +16,7 @@
 //! - Componente: `apps/zylos-cockpit/src/components/integrations_panel.rs`
 //! - Doc: `docs/integrations-cockpit-panel.md`
 
+use crate::identidade::IdentidadeAdmin;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -136,7 +137,10 @@ fn status_of(state: &IntegrationsState, d: &'static IntegrationDef) -> Integrati
     }
 }
 
-async fn list_status(State(state): State<IntegrationsState>) -> impl IntoResponse {
+async fn list_status(
+    State(state): State<IntegrationsState>,
+    _quem: IdentidadeAdmin,
+) -> impl IntoResponse {
     let items: Vec<IntegrationStatus> = INTEGRATIONS.iter().map(|d| status_of(&state, d)).collect();
     Json(serde_json::json!({ "integrations": items }))
 }
@@ -158,6 +162,7 @@ fn build_adapter(
 
 async fn test_connection(
     State(state): State<IntegrationsState>,
+    _quem: IdentidadeAdmin,
     Path(name): Path<String>,
 ) -> impl IntoResponse {
     let Some(d) = find_def(&name) else {
@@ -257,7 +262,8 @@ mod tests {
     #[tokio::test]
     async fn status_lists_three_and_never_leaks_token() {
         let secret = "xoxb-SUPER-SECRET-123";
-        let app = create_integrations_router(state(&[("SLACK_BOT_TOKEN", secret)]));
+        let app = create_integrations_router(state(&[("SLACK_BOT_TOKEN", secret)]))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (st, body) = call(app, "GET", "/integrations/status").await;
         assert_eq!(st, StatusCode::OK);
         let items = body["integrations"].as_array().unwrap();
@@ -274,21 +280,24 @@ mod tests {
 
     #[tokio::test]
     async fn blank_token_counts_as_not_configured() {
-        let app = create_integrations_router(state(&[("NOTION_TOKEN", "   ")]));
+        let app = create_integrations_router(state(&[("NOTION_TOKEN", "   ")]))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (_, body) = call(app, "GET", "/integrations/status").await;
         assert_eq!(body["integrations"][1]["configured"], false);
     }
 
     #[tokio::test]
     async fn test_unknown_integration_is_404() {
-        let app = create_integrations_router(state(&[]));
+        let app = create_integrations_router(state(&[]))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (st, _) = call(app, "POST", "/integrations/jira/test").await;
         assert_eq!(st, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
     async fn test_without_token_reports_not_configured() {
-        let app = create_integrations_router(state(&[]));
+        let app = create_integrations_router(state(&[]))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (st, body) = call(app, "POST", "/integrations/linear/test").await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(body["configured"], false);
@@ -303,7 +312,8 @@ mod tests {
         let app = create_integrations_router(state(&[
             ("SLACK_BOT_TOKEN", secret),
             ("ZYLOS_SLACK_API_URL", &base),
-        ]));
+        ]))
+        .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (st, body) = call(app, "POST", "/integrations/slack/test").await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(body["ok"], true, "{body}");
@@ -317,7 +327,8 @@ mod tests {
         let app = create_integrations_router(state(&[
             ("SLACK_BOT_TOKEN", "xoxb-bad"),
             ("ZYLOS_SLACK_API_URL", &base),
-        ]));
+        ]))
+        .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (_, body) = call(app, "POST", "/integrations/slack/test").await;
         assert_eq!(body["ok"], false);
         assert_eq!(body["configured"], true);
