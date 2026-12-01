@@ -245,14 +245,14 @@ fn problema(status: StatusCode, detalhe: impl Into<String>) -> Response {
 }
 
 /// Quem pode escrever metas: o tenant local, com papel de operador ou mais.
-fn pode_escrever(quem: &Identidade) -> Result<(), Response> {
+fn pode_escrever(quem: &Identidade) -> Result<(), Box<Response>> {
     if e_do_local(quem) && quem.pode_executar() {
         Ok(())
     } else {
-        Err(problema(
+        Err(Box::new(problema(
             StatusCode::FORBIDDEN,
             "só quem opera o tenant local escreve metas",
-        ))
+        )))
     }
 }
 
@@ -279,7 +279,7 @@ struct NovaMeta {
     prazo: Option<String>,
 }
 
-fn prazo(p: Option<&str>) -> Result<Option<chrono::DateTime<chrono::Utc>>, Response> {
+fn prazo(p: Option<&str>) -> Result<Option<chrono::DateTime<chrono::Utc>>, Box<Response>> {
     let Some(p) = p.map(str::trim).filter(|p| !p.is_empty()) else {
         return Ok(None);
     };
@@ -287,7 +287,12 @@ fn prazo(p: Option<&str>) -> Result<Option<chrono::DateTime<chrono::Utc>>, Respo
         .ok()
         .and_then(|d| d.and_hms_opt(23, 59, 59))
         .map(|d| Some(d.and_utc()))
-        .ok_or_else(|| problema(StatusCode::BAD_REQUEST, "prazo no formato AAAA-MM-DD"))
+        .ok_or_else(|| {
+            Box::new(problema(
+                StatusCode::BAD_REQUEST,
+                "prazo no formato AAAA-MM-DD",
+            ))
+        })
 }
 
 fn opcional(s: String) -> Option<String> {
@@ -301,7 +306,7 @@ async fn criar_goal(
     Json(n): Json<NovaMeta>,
 ) -> Response {
     if let Err(r) = pode_escrever(&quem) {
-        return r;
+        return *r;
     }
     let titulo = n.titulo.trim().to_string();
     if titulo.is_empty() || titulo.chars().count() > 200 {
@@ -326,7 +331,7 @@ async fn criar_goal(
     };
     let due_date = match prazo(n.prazo.as_deref()) {
         Ok(d) => d,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let agora = chrono::Utc::now();
     let g = Goal {
@@ -404,7 +409,7 @@ async fn mudar_status(
     Json(n): Json<NovoStatus>,
 ) -> Response {
     if let Err(r) = pode_escrever(&quem) {
-        return r;
+        return *r;
     }
     let Ok(st) = GoalStatus::from_str(n.status.trim()) else {
         return problema(
@@ -436,7 +441,7 @@ async fn criar_kr(
     Json(n): Json<NovoKr>,
 ) -> Response {
     if let Err(r) = pode_escrever(&quem) {
-        return r;
+        return *r;
     }
     let titulo = n.titulo.trim().to_string();
     if titulo.is_empty() || !n.alvo.is_finite() || n.alvo <= 0.0 {
@@ -484,7 +489,7 @@ async fn anotar_kr(
     Json(n): Json<Anotar>,
 ) -> Response {
     if let Err(r) = pode_escrever(&quem) {
-        return r;
+        return *r;
     }
     if !n.valor.is_finite() || n.valor < 0.0 {
         return problema(StatusCode::BAD_REQUEST, "valor precisa ser um número >= 0");
