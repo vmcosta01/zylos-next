@@ -49,7 +49,7 @@ PlaybookRule {
 
 ### 2.3 Gates de Aprovação HITL
 
-Estados com `approval_required: true` pausam execução e criam `ApprovalRequest` via `zylos-hitl`. O cockpit exibe card de aprovação com contexto completo.
+Estados com `approval_required: true` pausam execução e criam um `ApprovalRequest` no `zylos-approval` (tipo único, ADR-014). O cockpit exibe card de aprovação com contexto completo.
 
 - **Carry On**: aprova e continua para próximo estado
 - **Withdraw**: cancela execução atual, retorna ao estado anterior

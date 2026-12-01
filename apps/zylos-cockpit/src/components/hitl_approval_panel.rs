@@ -14,8 +14,11 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::spring::{create_spring, SpringConfig};
 
+/// O que o painel lê de `zylos_approval::ApprovalRequest` (o tipo canônico, ADR-014).
+/// O cockpit roda em WASM e não pode depender do crate com SQLite, então só espelha
+/// os campos que mostra.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ApprovalRequest {
+struct PedidoNaTela {
     id: String,
     bot_id: String,
     tool_name: String,
@@ -32,7 +35,8 @@ struct ApprovalRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ApprovalsResponse {
-    approvals: Vec<ApprovalRequest>,
+    #[serde(alias = "aprovacoes")]
+    approvals: Vec<PedidoNaTela>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +98,7 @@ const RECEIPT_MAX_AGE_DAYS: i64 = 7;
 
 #[component]
 pub fn HitlApprovalPanel() -> impl IntoView {
-    let (approvals, set_approvals) = signal(Vec::<ApprovalRequest>::new());
+    let (approvals, set_approvals) = signal(Vec::<PedidoNaTela>::new());
     let (loading, set_loading) = signal(true);
     let (error, set_error) = signal(None::<String>);
 
@@ -354,7 +358,7 @@ fn ApprovalRules() -> impl IntoView {
 
 #[component]
 fn InlineApprovalCard(
-    approval: ApprovalRequest,
+    approval: PedidoNaTela,
     on_resolve: Arc<dyn Fn(String, String) + Send + Sync>,
 ) -> impl IntoView {
     let (state, set_state) = signal(CardState::Pending);
@@ -635,7 +639,7 @@ thread_local! {
 /// O toast "Aprovação expirou" vem do gateway (`ApprovalTimeout` pelo SSE); isto só garante que o
 /// cartão some mesmo se o SSE estiver fora do ar.
 #[cfg(target_arch = "wasm32")]
-fn schedule_expiry_refresh(list: &[ApprovalRequest], tick: Option<RwSignal<u32>>) {
+fn schedule_expiry_refresh(list: &[PedidoNaTela], tick: Option<RwSignal<u32>>) {
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::JsCast;
 
@@ -668,14 +672,14 @@ fn schedule_expiry_refresh(list: &[ApprovalRequest], tick: Option<RwSignal<u32>>
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn schedule_expiry_refresh(list: &[ApprovalRequest], tick: Option<RwSignal<u32>>) {
+fn schedule_expiry_refresh(list: &[PedidoNaTela], tick: Option<RwSignal<u32>>) {
     let _ = (list, tick);
 }
 
 /// Aprovações pendentes dentro do chat (ADR-001): os mesmos cartões do painel HITL, sem métricas.
 #[component]
 pub fn InlineApprovals() -> impl IntoView {
-    let (approvals, set_approvals) = signal(Vec::<ApprovalRequest>::new());
+    let (approvals, set_approvals) = signal(Vec::<PedidoNaTela>::new());
     let tick = approvals_tick();
 
     Effect::new(move |_| {
@@ -749,12 +753,12 @@ pub fn recent_decisions() -> Vec<DecisionLine> {
 /// Pendências agrupadas por agente (aba Inbox). Mesmos cartões e ações do painel HITL.
 #[component]
 pub fn InboxApprovals() -> impl IntoView {
-    let (approvals, set_approvals) = signal(Vec::<ApprovalRequest>::new());
+    let (approvals, set_approvals) = signal(Vec::<PedidoNaTela>::new());
     let (loaded, set_loaded) = signal(false);
     let (error, set_error) = signal(None::<String>);
     let tick = approvals_tick();
     // Só as pendências de agentes com acesso ao Space ativo.
-    let visible = move |list: &[ApprovalRequest]| -> Vec<ApprovalRequest> {
+    let visible = move |list: &[PedidoNaTela]| -> Vec<PedidoNaTela> {
         let spaces = crate::spaces::use_spaces();
         list.iter()
             .filter(|a| spaces.map(|s| s.allows(&a.bot_id)).unwrap_or(true))
@@ -801,7 +805,7 @@ pub fn InboxApprovals() -> impl IntoView {
                         </div>
                     }.into_any()
                 } else {
-                    let mut groups: Vec<(String, Vec<ApprovalRequest>)> = Vec::new();
+                    let mut groups: Vec<(String, Vec<PedidoNaTela>)> = Vec::new();
                     for a in visible(&approvals.get()) {
                         match groups.iter_mut().find(|(bot, _)| *bot == a.bot_id) {
                             Some((_, list)) => list.push(a),
@@ -862,9 +866,9 @@ pub async fn pending_approvals_count_where(allow: impl Fn(&str) -> bool) -> Resu
         .map(|l| l.iter().filter(|a| allow(&a.bot_id)).count())
 }
 
-async fn fetch_approvals() -> Result<Vec<ApprovalRequest>, String> {
+async fn fetch_approvals() -> Result<Vec<PedidoNaTela>, String> {
     let base = crate::gateway_config::gateway_base().ok_or("Gateway não configurado")?;
-    let url = crate::gateway_config::join_url(&base, "/api/v1/approvals");
+    let url = crate::gateway_config::join_url(&base, "/api/v1/aprovacoes?estado=pendente");
 
     let resp = crate::auth::authed(gloo_net::http::Request::get(&url))
         .send()
@@ -880,19 +884,29 @@ async fn fetch_approvals() -> Result<Vec<ApprovalRequest>, String> {
     Ok(data.approvals)
 }
 
+/// Corpo de `POST /aprovacoes/:id/decidir` (F15.4) para os botões do cartão.
+fn corpo_decidir(decision: &str, motivo: Option<String>) -> Result<serde_json::Value, String> {
+    let (decisao, lembrar) = match decision {
+        "allow_once" => ("aprovar", "nunca"),
+        "allow_session" => ("aprovar", "execucao"),
+        "allow_always" => ("aprovar", "bot"),
+        "refuse" => ("negar", "nunca"),
+        outra => return Err(format!("decisão desconhecida: {outra}")),
+    };
+    Ok(serde_json::json!({ "decisao": decisao, "motivo": motivo, "lembrar": lembrar }))
+}
+
 async fn resolve_approval(
     approval_id: &str,
     decision: &str,
     refuse_reason: Option<String>,
 ) -> Result<(), String> {
     let base = crate::gateway_config::gateway_base().ok_or("Gateway não configurado")?;
-    let url = crate::gateway_config::join_url(&base, "/api/v1/approvals/resolve");
-
-    let body = serde_json::json!({
-        "approval_id": approval_id,
-        "decision": decision,
-        "refuse_reason": refuse_reason,
-    });
+    let url = crate::gateway_config::join_url(
+        &base,
+        &format!("/api/v1/aprovacoes/{approval_id}/decidir"),
+    );
+    let body = corpo_decidir(decision, refuse_reason)?;
 
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
         .json(&body)
@@ -1023,5 +1037,27 @@ mod decision_tests {
         assert_eq!(decision_text("allow_always"), "permitiu sempre");
         assert_eq!(decision_text("refuse"), "recusou");
         assert_eq!(decision_text("outra"), "outra");
+    }
+
+    #[test]
+    fn botoes_viram_o_corpo_da_rota_unica() {
+        let v = corpo_decidir("allow_always", None).unwrap();
+        assert_eq!(v["decisao"], "aprovar");
+        assert_eq!(v["lembrar"], "bot");
+        let v = corpo_decidir("refuse", Some("não".into())).unwrap();
+        assert_eq!(v["decisao"], "negar");
+        assert_eq!(v["motivo"], "não");
+        assert_eq!(
+            corpo_decidir("allow_session", None).unwrap()["lembrar"],
+            "execucao"
+        );
+        assert!(corpo_decidir("talvez", None).is_err());
+    }
+
+    #[test]
+    fn lista_aceita_a_chave_nova_e_a_antiga() {
+        let nova: ApprovalsResponse = serde_json::from_str(r#"{"aprovacoes":[]}"#).unwrap();
+        let antiga: ApprovalsResponse = serde_json::from_str(r#"{"approvals":[]}"#).unwrap();
+        assert!(nova.approvals.is_empty() && antiga.approvals.is_empty());
     }
 }

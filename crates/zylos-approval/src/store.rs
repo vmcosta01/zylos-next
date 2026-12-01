@@ -49,8 +49,22 @@ impl ApprovalStore {
             expiry.to_rfc3339()
         });
 
+        let hash = req.hash_equivalencia.clone().unwrap_or_else(|| {
+            crate::politica::hash_do_pedido(
+                &req.bot_id,
+                &req.tool_name,
+                &req.action_category,
+                &req.arguments_json,
+            )
+        });
+        let motivos = if req.motivos.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&req.motivos).unwrap_or_else(|_| "[]".into()))
+        };
+
         sqlx::query(
-            "INSERT INTO approval_requests (id, bot_id, tool_name, action_category, summary, arguments_json, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)"
+            "INSERT INTO approval_requests (id, bot_id, tool_name, action_category, summary, arguments_json, status, created_at, expires_at, tenant, dono, execucao_id, passo, hash_equivalencia, motivos_json, nivel, canal_origem) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         .bind(&id)
         .bind(&req.bot_id)
@@ -60,6 +74,14 @@ impl ApprovalStore {
         .bind(&req.arguments_json)
         .bind(&now)
         .bind(&expires_at)
+        .bind(&req.tenant)
+        .bind(&req.dono)
+        .bind(&req.execucao_id)
+        .bind(req.passo)
+        .bind(&hash)
+        .bind(&motivos)
+        .bind(&req.nivel)
+        .bind(req.canal_origem.map(|c| c.as_str()))
         .execute(&self.pool)
         .await?;
 
@@ -125,6 +147,37 @@ impl ApprovalStore {
         decision: ApprovalDecision,
         refuse_reason: Option<String>,
     ) -> Result<String, ApprovalError> {
+        self.decidir(id, decision, refuse_reason, None).await
+    }
+
+    /// Lista pedidos por estado (`pending`, `approved`, `refused`, `expired`), os mais
+    /// novos primeiro. `None` lista todos.
+    pub async fn listar(
+        &self,
+        status: Option<&str>,
+        limite: i64,
+    ) -> Result<Vec<ApprovalRequest>, ApprovalError> {
+        if status == Some("pending") {
+            return self.list_pending().await;
+        }
+        let rows = sqlx::query_as::<_, ApprovalRequest>(
+            "SELECT * FROM approval_requests WHERE (?1 IS NULL OR status = ?1) ORDER BY created_at DESC LIMIT ?2",
+        )
+        .bind(status)
+        .bind(limite)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    /// Registra a decisão e quem decidiu. Retorna o instante da decisão.
+    pub async fn decidir(
+        &self,
+        id: &str,
+        decision: ApprovalDecision,
+        refuse_reason: Option<String>,
+        decidido_por: Option<&str>,
+    ) -> Result<String, ApprovalError> {
         // Verificar se existe e está pendente
         let _req = self.get_pending(id).await?;
 
@@ -134,16 +187,21 @@ impl ApprovalStore {
             _ => "approved",
         };
 
-        sqlx::query(
-            "UPDATE approval_requests SET status = ?, decision = ?, refuse_reason = ?, decided_at = ? WHERE id = ?"
+        let feito = sqlx::query(
+            "UPDATE approval_requests SET status = ?, decision = ?, refuse_reason = ?, decided_at = ?, decidido_por = ? WHERE id = ? AND status = 'pending'"
         )
         .bind(status)
         .bind(decision.as_str())
         .bind(&refuse_reason)
         .bind(&now)
+        .bind(decidido_por)
         .bind(id)
         .execute(&self.pool)
         .await?;
+        // Duas decisões ao mesmo tempo: só a primeira grava.
+        if feito.rows_affected() == 0 {
+            return Err(ApprovalError::AlreadyDecided(id.to_string()));
+        }
 
         // Se allow_always, criar regra persistente
         if decision == ApprovalDecision::AllowAlways {
@@ -324,6 +382,43 @@ impl ApprovalStore {
         .execute(&self.pool)
         .await?;
 
+        // Colunas do tipo canônico (F15.1). Bancos antigos ganham as colunas aqui.
+        let existentes: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('approval_requests')")
+                .fetch_all(&self.pool)
+                .await?;
+        for (coluna, tipo) in [
+            ("tenant", "TEXT"),
+            ("dono", "TEXT"),
+            ("execucao_id", "TEXT"),
+            ("passo", "INTEGER"),
+            ("hash_equivalencia", "TEXT"),
+            ("motivos_json", "TEXT"),
+            ("nivel", "TEXT"),
+            ("canal_origem", "TEXT"),
+            ("decidido_por", "TEXT"),
+        ] {
+            if !existentes.iter().any(|c| c == coluna) {
+                // Dois processos migrando o mesmo banco ao mesmo tempo: o segundo
+                // acha a coluna já criada pelo primeiro, e isso não é erro.
+                if let Err(e) = sqlx::query(&format!(
+                    "ALTER TABLE approval_requests ADD COLUMN {coluna} {tipo}"
+                ))
+                .execute(&self.pool)
+                .await
+                {
+                    if !e.to_string().contains("duplicate column name") {
+                        return Err(e.into());
+                    }
+                }
+            }
+        }
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_approval_hash ON approval_requests(hash_equivalencia) WHERE status = 'pending'",
+        )
+        .execute(&self.pool)
+        .await?;
+
         // Statement 2: idx_approval_bot_status
         sqlx::query(
             "CREATE INDEX IF NOT EXISTS idx_approval_bot_status ON approval_requests(bot_id, status)"
@@ -394,7 +489,68 @@ mod tests {
             summary: "Send email to client@example.com".into(),
             arguments_json: r#"{"to":"client@example.com","subject":"Test"}"#.into(),
             expires_in_seconds: None,
+            ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn campos_do_tipo_canonico_vao_e_voltam() {
+        let store = setup_test_store().await;
+        let id = store
+            .create(CreateApprovalRequest {
+                tenant: Some("t1".into()),
+                dono: Some("victor".into()),
+                execucao_id: Some("exec-1".into()),
+                passo: Some(3),
+                motivos: vec![
+                    MotivoAprovacao::Risco { nivel: 4 },
+                    MotivoAprovacao::Egress {
+                        detalhe: "cpf".into(),
+                    },
+                ],
+                nivel: Some(crate::politica::Nivel::Padrao.as_str().into()),
+                canal_origem: Some(CanalAprovacao::Desktop),
+                ..sample_request()
+            })
+            .await
+            .unwrap();
+        let r = store.get(&id).await.unwrap();
+        assert_eq!(r.tenant.as_deref(), Some("t1"));
+        assert_eq!(r.dono.as_deref(), Some("victor"));
+        assert_eq!(r.execucao_id.as_deref(), Some("exec-1"));
+        assert_eq!(r.passo, Some(3));
+        assert_eq!(r.motivos().len(), 2);
+        assert_eq!(r.canal_origem_enum(), Some(CanalAprovacao::Desktop));
+        // Sem hash informado, o store calcula; o mesmo pedido dá o mesmo hash.
+        let outro = store.create(sample_request()).await.unwrap();
+        let o = store.get(&outro).await.unwrap();
+        assert_eq!(r.hash_equivalencia, o.hash_equivalencia);
+        assert_eq!(r.hash_equivalencia.as_deref().map(str::len), Some(64));
+    }
+
+    #[tokio::test]
+    async fn banco_antigo_ganha_as_colunas_novas() {
+        let pool = SqlitePool::connect(":memory:").await.unwrap();
+        // Tabela como era antes da F15.
+        sqlx::query(
+            "CREATE TABLE approval_requests (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, tool_name TEXT NOT NULL, action_category TEXT NOT NULL, summary TEXT NOT NULL, arguments_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', decision TEXT, refuse_reason TEXT, created_at TEXT NOT NULL, decided_at TEXT, expires_at TEXT, receipt_json TEXT)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO approval_requests (id, bot_id, tool_name, action_category, summary, arguments_json, created_at) VALUES ('velho', 'b', 't', 'low_risk', 's', '{}', '2026-01-01T00:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let store = ApprovalStore::new(pool);
+        store.run_migrations().await.unwrap();
+        // Rodar de novo não quebra.
+        store.run_migrations().await.unwrap();
+        let r = store.get("velho").await.unwrap();
+        assert!(r.tenant.is_none() && r.hash_equivalencia.is_none());
+        assert!(r.motivos().is_empty());
+        let novo = store.create(sample_request()).await.unwrap();
+        assert!(store.get(&novo).await.unwrap().hash_equivalencia.is_some());
     }
 
     #[tokio::test]

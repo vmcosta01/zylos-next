@@ -17,7 +17,6 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use zylos_approval::{ApprovalDecision, ApprovalRequest, ApprovalStore, CreateApprovalRequest};
-use zylos_live_comm::event_types::ApprovalRequested;
 use zylos_live_comm::{CustomEvent, EventBus, ZylosEvent};
 
 #[derive(Clone)]
@@ -108,6 +107,7 @@ async fn create_approval(
             summary: body.summary.clone(),
             arguments_json: body.arguments_json,
             expires_in_seconds: body.expires_in_seconds,
+            ..Default::default()
         })
         .await
     {
@@ -155,20 +155,14 @@ async fn create_approval(
     let created = state.store.get(&id).await.ok();
     let expires_at = created.as_ref().and_then(|r| r.expires_at.clone());
 
-    state
-        .notify(
-            "approvals.requested",
-            ZylosEvent::ApprovalRequested(ApprovalRequested {
-                approval_id: id.clone(),
-                requester_id: body.bot_id,
-                action_description: body.summary.clone(),
-                expires_at: expires_at
-                    .as_deref()
-                    .and_then(|e| chrono::DateTime::parse_from_rfc3339(e).ok())
-                    .map(|d| d.with_timezone(&chrono::Utc)),
-            }),
-        )
-        .await;
+    if let Some(p) = &created {
+        state
+            .notify(
+                zylos_live_comm::approval::TOPICO_CRIADA,
+                zylos_live_comm::approval::aprovacao_criada(p),
+            )
+            .await;
+    }
 
     if let Some(secs) = body.expires_in_seconds {
         let (st, aid, summary) = (state.clone(), id.clone(), body.summary);
@@ -244,6 +238,9 @@ struct ResolveRequest {
     approval_id: String,
     decision: String,
     refuse_reason: Option<String>,
+    /// Preenchido pelo gateway com o `sub` do token.
+    #[serde(default)]
+    resolved_by: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -327,7 +324,15 @@ async fn revoke_rule(
     }
 }
 
-async fn list_approvals(State(state): State<ApprovalsState>) -> impl IntoResponse {
+/// `GET /approvals` — rota antiga; use `GET /aprovacoes?estado=pendente`.
+async fn list_approvals(State(state): State<ApprovalsState>) -> axum::response::Response {
+    depreciada(
+        list_approvals_antiga(state).await.into_response(),
+        "/aprovacoes?estado=pendente",
+    )
+}
+
+async fn list_approvals_antiga(state: ApprovalsState) -> impl IntoResponse {
     match state.store.list_pending().await {
         Ok(approvals) => {
             let response: Vec<ApprovalResponse> = approvals.into_iter().map(Into::into).collect();
@@ -340,61 +345,271 @@ async fn list_approvals(State(state): State<ApprovalsState>) -> impl IntoRespons
     }
 }
 
+/// Decide um pedido do store canônico: grava, destrava a execução parada nele e
+/// avisa pelo barramento. Todas as rotas de decisão passam por aqui.
+async fn aplicar_decisao(
+    state: &ApprovalsState,
+    id: &str,
+    decision: ApprovalDecision,
+    motivo: Option<String>,
+    quem: Option<&str>,
+) -> Result<String, axum::http::StatusCode> {
+    use axum::http::StatusCode;
+    let decided_at = match state
+        .store
+        .decidir(id, decision, motivo.clone(), quem)
+        .await
+    {
+        Ok(t) => t,
+        Err(zylos_approval::ApprovalError::NotFound(_)) => return Err(StatusCode::NOT_FOUND),
+        Err(zylos_approval::ApprovalError::AlreadyDecided(_)) => return Err(StatusCode::CONFLICT),
+        Err(zylos_approval::ApprovalError::Expired(_)) => return Err(StatusCode::GONE),
+        Err(e) => {
+            tracing::error!(error = %e, "failed to resolve approval");
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    };
+    if let Some(p) = &state.ponte {
+        p.decidido_na_caixa(id, decision, motivo.clone());
+    }
+    let decidida = zylos_live_comm::approval::AprovacaoDecidida {
+        approval_id: id.to_string(),
+        status: status_da_decisao(decision).to_string(),
+        decidido_por: quem.map(str::to_string),
+        motivo,
+    };
+    state
+        .notify(
+            zylos_live_comm::approval::TOPICO_DECIDIDA,
+            zylos_live_comm::approval::aprovacao_decidida(&decidida),
+        )
+        .await;
+    Ok(decided_at)
+}
+
+fn status_da_decisao(d: ApprovalDecision) -> &'static str {
+    match d {
+        ApprovalDecision::Refuse => "refused",
+        _ => "approved",
+    }
+}
+
+/// Cabeçalhos de rota antiga (RFC 9745 e RFC 8594): continua funcionando por uma
+/// versão e aponta para a rota nova.
+fn depreciada(resp: axum::response::Response, sucessora: &str) -> axum::response::Response {
+    let mut resp = resp;
+    let h = resp.headers_mut();
+    h.insert("deprecation", axum::http::HeaderValue::from_static("true"));
+    if let Ok(v) = axum::http::HeaderValue::from_str(&format!(
+        "</api/v1{sucessora}>; rel=\"successor-version\""
+    )) {
+        h.insert(axum::http::header::LINK, v);
+    }
+    resp
+}
+
+/// `POST /approvals/resolve` — rota antiga; use `POST /aprovacoes/:id/decidir`.
 async fn resolve_approval(
     State(state): State<ApprovalsState>,
     Json(body): Json<ResolveRequest>,
-) -> impl IntoResponse {
-    let decision = match ApprovalDecision::parse(&body.decision) {
-        Some(d) => d,
-        None => {
-            return axum::http::StatusCode::BAD_REQUEST.into_response();
+) -> axum::response::Response {
+    let sucessora = format!("/aprovacoes/{}/decidir", body.approval_id);
+    let Some(decision) = ApprovalDecision::parse(&body.decision) else {
+        return depreciada(
+            axum::http::StatusCode::BAD_REQUEST.into_response(),
+            &sucessora,
+        );
+    };
+    let resp = match aplicar_decisao(
+        &state,
+        &body.approval_id,
+        decision,
+        body.refuse_reason,
+        body.resolved_by.as_deref(),
+    )
+    .await
+    {
+        Ok(decided_at) => Json(
+            serde_json::to_value(ResolveResponse {
+                id: body.approval_id,
+                status: status_da_decisao(decision).to_string(),
+                decided_at,
+            })
+            .unwrap(),
+        )
+        .into_response(),
+        Err(r) => r.into_response(),
+    };
+    depreciada(resp, &sucessora)
+}
+
+/// Corpo da rota antiga do AG-UI (`POST /approval/resolve`, singular).
+#[derive(Debug, Deserialize)]
+struct ResolveAgUi {
+    approval_id: String,
+    /// `approved` ou `denied`.
+    decision: String,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    resolved_by: Option<String>,
+}
+
+/// `POST /approval/resolve` — rota antiga do AG-UI, agora sobre o store canônico.
+async fn resolve_agui(
+    State(state): State<ApprovalsState>,
+    Json(body): Json<ResolveAgUi>,
+) -> axum::response::Response {
+    let sucessora = format!("/aprovacoes/{}/decidir", body.approval_id);
+    let decision = match body.decision.as_str() {
+        "approved" => ApprovalDecision::AllowOnce,
+        "denied" => ApprovalDecision::Refuse,
+        _ => {
+            return depreciada(
+                axum::http::StatusCode::BAD_REQUEST.into_response(),
+                &sucessora,
+            )
         }
     };
-
-    match state
-        .store
-        .decide(&body.approval_id, decision, body.refuse_reason.clone())
-        .await
+    let resp = match aplicar_decisao(
+        &state,
+        &body.approval_id,
+        decision,
+        body.reason,
+        body.resolved_by.as_deref(),
+    )
+    .await
     {
-        Ok(decided_at) => {
-            if let Some(p) = &state.ponte {
-                p.decidido_na_caixa(&body.approval_id, decision, body.refuse_reason);
-            }
-            let status = match decision {
-                ApprovalDecision::Refuse => "refused",
-                _ => "approved",
+        Ok(_) => {
+            let status = if decision == ApprovalDecision::Refuse {
+                "declined"
+            } else {
+                "approved"
             };
-            state
-                .notify_custom(
-                    "approvals.resolved",
-                    "ApprovalResolved",
-                    serde_json::json!({ "approval_id": body.approval_id, "status": status }),
-                )
-                .await;
-            Json(
-                serde_json::to_value(ResolveResponse {
-                    id: body.approval_id,
-                    status: status.to_string(),
-                    decided_at,
-                })
-                .unwrap(),
-            )
+            Json(serde_json::json!({
+                "approval_id": body.approval_id,
+                "status": status,
+                "message": format!("Approval {status} successfully"),
+            }))
             .into_response()
         }
+        Err(r) => r.into_response(),
+    };
+    depreciada(resp, &sucessora)
+}
+
+#[derive(Debug, Deserialize)]
+struct FiltroAprovacoes {
+    /// `pendente` (padrão), `aprovada`, `negada`, `expirada` ou `todas`.
+    #[serde(default)]
+    estado: Option<String>,
+    #[serde(default)]
+    limite: Option<i64>,
+}
+
+/// `GET /aprovacoes?estado=pendente` — a lista única de aprovações, no tipo canônico.
+async fn listar_aprovacoes(
+    State(state): State<ApprovalsState>,
+    axum::extract::Query(f): axum::extract::Query<FiltroAprovacoes>,
+) -> axum::response::Response {
+    let status = match f.estado.as_deref().unwrap_or("pendente") {
+        "pendente" => Some("pending"),
+        "aprovada" => Some("approved"),
+        "negada" => Some("refused"),
+        "expirada" => Some("expired"),
+        "todas" => None,
+        _ => return axum::http::StatusCode::BAD_REQUEST.into_response(),
+    };
+    match state
+        .store
+        .listar(status, f.limite.unwrap_or(100).clamp(1, 500))
+        .await
+    {
+        Ok(itens) => Json(serde_json::json!({ "aprovacoes": itens })).into_response(),
         Err(e) => {
-            tracing::error!(error = %e, "failed to resolve approval");
+            tracing::error!(error = %e, "failed to list approvals");
             axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
 }
 
+/// `GET /aprovacoes/:id` — um pedido, no tipo canônico.
+async fn obter_aprovacao(
+    State(state): State<ApprovalsState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::response::Response {
+    match state.store.get(&id).await {
+        Ok(p) => Json(p).into_response(),
+        Err(zylos_approval::ApprovalError::NotFound(_)) => {
+            axum::http::StatusCode::NOT_FOUND.into_response()
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "failed to get approval");
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Por quanto tempo a decisão vale.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Lembrar {
+    /// Só este pedido.
+    #[default]
+    Nunca,
+    /// Até o fim desta execução.
+    Execucao,
+    /// Para este bot, esta ferramenta e esta categoria.
+    Bot,
+    /// Sempre. Até as regras com escopo do 15.5, vale como `bot`.
+    Sempre,
+}
+
+#[derive(Debug, Deserialize)]
+struct CorpoDecidir {
+    /// `aprovar` ou `negar`.
+    decisao: String,
+    #[serde(default)]
+    motivo: Option<String>,
+    #[serde(default)]
+    lembrar: Lembrar,
+    /// Preenchido pelo gateway com o `sub` do token (o corpo não decide quem é).
+    #[serde(default)]
+    decidido_por: Option<String>,
+}
+
+/// `POST /aprovacoes/:id/decidir {decisao, motivo, lembrar}` — a rota única de decisão.
+async fn decidir_aprovacao(
+    State(state): State<ApprovalsState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(c): Json<CorpoDecidir>,
+) -> axum::response::Response {
+    let decision = match (c.decisao.as_str(), c.lembrar) {
+        ("negar", _) => ApprovalDecision::Refuse,
+        ("aprovar", Lembrar::Nunca) => ApprovalDecision::AllowOnce,
+        ("aprovar", Lembrar::Execucao) => ApprovalDecision::AllowSession,
+        ("aprovar", Lembrar::Bot | Lembrar::Sempre) => ApprovalDecision::AllowAlways,
+        _ => return axum::http::StatusCode::BAD_REQUEST.into_response(),
+    };
+    match aplicar_decisao(&state, &id, decision, c.motivo, c.decidido_por.as_deref()).await {
+        Ok(_) => match state.store.get(&id).await {
+            Ok(p) => Json(p).into_response(),
+            Err(_) => axum::http::StatusCode::NO_CONTENT.into_response(),
+        },
+        Err(r) => r.into_response(),
+    }
+}
+
 pub fn create_approvals_router(state: ApprovalsState) -> Router {
     Router::new()
+        // Rotas únicas (F15.4).
+        .route("/aprovacoes", get(listar_aprovacoes))
+        .route("/aprovacoes/:id", get(obter_aprovacao))
+        .route("/aprovacoes/:id/decidir", post(decidir_aprovacao))
+        // Antigas: funcionam por uma versão e mandam `Deprecation`.
         .route("/approvals", get(list_approvals).post(create_approval))
-        // POST /approval/resolve (singular) é do roteador SSE e usa o store em memória e o enum
-        // Approved/Denied; o cockpit decide aprovações do store SQLite (allow_once, refuse etc.),
-        // por isso a resolução fica aqui, em /approvals/resolve (plural).
         .route("/approvals/resolve", post(resolve_approval))
+        .route("/approval/resolve", post(resolve_agui))
         .route("/approvals/rules", get(list_rules))
         .route("/approvals/handled", get(list_handled))
         .route("/approvals/rules/revoke", post(revoke_rule))
@@ -439,6 +654,7 @@ mod tests {
             summary: "Send email to user@example.com".to_string(),
             arguments_json: r#"{"to":"user@example.com"}"#.to_string(),
             expires_in_seconds: Some(300),
+            ..Default::default()
         };
 
         store.create(req).await.unwrap();
@@ -464,6 +680,7 @@ mod tests {
             summary: "Send email".to_string(),
             arguments_json: "{}".to_string(),
             expires_in_seconds: Some(300),
+            ..Default::default()
         };
 
         let id = store.create(req).await.unwrap();
@@ -498,6 +715,7 @@ mod tests {
                 summary: "Send email".to_string(),
                 arguments_json: "{}".to_string(),
                 expires_in_seconds: Some(300),
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -532,6 +750,7 @@ mod tests {
                 summary: "Enviar resumo".into(),
                 arguments_json: "{}".into(),
                 expires_in_seconds: Some(300),
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -570,6 +789,7 @@ mod tests {
                 summary: "Enviar resumo".into(),
                 arguments_json: "{}".into(),
                 expires_in_seconds: Some(300),
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -723,6 +943,7 @@ mod tests {
                 summary: "Publicar".into(),
                 arguments_json: "{}".into(),
                 expires_in_seconds: Some(300),
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -758,5 +979,163 @@ mod tests {
             }
             outro => panic!("esperava ApprovalTimeout, veio {outro:?}"),
         }
+    }
+
+    async fn pedir_json(
+        app: &Router,
+        metodo: &str,
+        uri: &str,
+        corpo: Option<serde_json::Value>,
+    ) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {
+        let b = Request::builder().method(metodo).uri(uri);
+        let req = match corpo {
+            Some(c) => b
+                .header("content-type", "application/json")
+                .body(Body::from(c.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let r = app.clone().oneshot(req).await.unwrap();
+        let (st, h) = (r.status(), r.headers().clone());
+        let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        let v = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+        (st, h, v)
+    }
+
+    async fn pedido_novo(store: &ApprovalStore, bot: &str) -> String {
+        store
+            .create(CreateApprovalRequest {
+                bot_id: bot.into(),
+                tool_name: "github.abrir_pr".into(),
+                action_category: "send_message".into(),
+                summary: "Abrir PR".into(),
+                arguments_json: "{\"repo\":\"z\"}".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn rota_unica_lista_mostra_e_decide() {
+        let (state, store) = setup().await;
+        let id = pedido_novo(&store, "bot-a").await;
+        let app = create_approvals_router(state);
+
+        let (st, _, v) = pedir_json(&app, "GET", "/aprovacoes?estado=pendente", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["aprovacoes"][0]["id"], id);
+        assert_eq!(
+            v["aprovacoes"][0]["hash_equivalencia"]
+                .as_str()
+                .unwrap()
+                .len(),
+            64
+        );
+
+        let (st, _, v) = pedir_json(&app, "GET", &format!("/aprovacoes/{id}"), None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["bot_id"], "bot-a");
+        let (st, _, _) = pedir_json(&app, "GET", "/aprovacoes/nao-existe", None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+
+        let corpo =
+            serde_json::json!({"decisao": "aprovar", "lembrar": "bot", "decidido_por": "ana"});
+        let (st, h, v) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/{id}/decidir"),
+            Some(corpo.clone()),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(h.get("deprecation").is_none());
+        assert_eq!(v["status"], "approved");
+        assert_eq!(v["decision"], "allow_always");
+        assert_eq!(v["decidido_por"], "ana");
+        // "lembrar: bot" criou a regra; decidir de novo é conflito.
+        assert_eq!(store.list_all_rules().await.unwrap().len(), 1);
+        let (st, _, _) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/{id}/decidir"),
+            Some(corpo),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+
+        let (st, _, v) = pedir_json(&app, "GET", "/aprovacoes?estado=aprovada", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["aprovacoes"].as_array().unwrap().len(), 1);
+        let (st, _, _) = pedir_json(&app, "GET", "/aprovacoes?estado=talvez", None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn negar_guarda_motivo_e_decisao_invalida_e_400() {
+        let (state, store) = setup().await;
+        let id = pedido_novo(&store, "bot-b").await;
+        let app = create_approvals_router(state);
+        let (st, _, _) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/{id}/decidir"),
+            Some(serde_json::json!({"decisao": "talvez"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _, v) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/{id}/decidir"),
+            Some(serde_json::json!({"decisao": "negar", "motivo": "repo errado"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["status"], "refused");
+        assert_eq!(v["refuse_reason"], "repo errado");
+    }
+
+    #[tokio::test]
+    async fn rotas_antigas_funcionam_e_avisam_que_sao_antigas() {
+        let (state, store) = setup().await;
+        let app = create_approvals_router(state);
+
+        let id = pedido_novo(&store, "bot-c").await;
+        let (st, h, _) = pedir_json(
+            &app,
+            "POST",
+            "/approvals/resolve",
+            Some(serde_json::json!({"approval_id": id, "decision": "allow_once"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(h["deprecation"], "true");
+        assert!(h["link"]
+            .to_str()
+            .unwrap()
+            .contains(&format!("/aprovacoes/{id}/decidir")));
+
+        // A singular do AG-UI agora decide no store canônico (antes era um store em memória).
+        let id2 = pedido_novo(&store, "bot-c").await;
+        let (st, h, v) = pedir_json(
+            &app,
+            "POST",
+            "/approval/resolve",
+            Some(serde_json::json!({"approval_id": id2, "decision": "denied", "reason": "não"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(h["deprecation"], "true");
+        assert_eq!(v["status"], "declined");
+        assert_eq!(store.get(&id2).await.unwrap().status, "refused");
+        let (st, _, _) = pedir_json(
+            &app,
+            "POST",
+            "/approval/resolve",
+            Some(serde_json::json!({"approval_id": id2, "decision": "approved"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
     }
 }

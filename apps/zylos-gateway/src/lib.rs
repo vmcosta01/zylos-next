@@ -64,7 +64,6 @@ pub mod webrtc_relay;
 use axum::{routing::get, Router};
 use std::sync::Arc;
 use zylos_live_comm::{
-    approval::{ApprovalConfig, ApprovalStore},
     cockpit::create_cockpit_router,
     routes::create_router as create_sse_router,
     skills_api::{create_skills_router, SkillsApiState},
@@ -154,7 +153,6 @@ pub fn camada_de_log() -> CamadaDeLog {
 pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // Sub-routers that consume their own state internally return Router<()>
     let cockpit = create_cockpit_router(state.event_bus.clone());
-    let approval_store = std::sync::Arc::new(ApprovalStore::new(ApprovalConfig::default()));
     // Separate SQLite-backed approval store for the REST API (list/resolve)
     let approval_sqlite_store = std::sync::Arc::new(tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
@@ -233,7 +231,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         federation_api::create_federation_router(federation_api::FederationState::do_ambiente());
     // Arquivos do cockpit: pasta `ZYLOS_FILES_DIR` (padrão `data/files`).
     let files = files_api::create_files_router(files_api::FilesState::do_ambiente());
-    let sse = create_sse_router(state.event_bus.clone(), approval_store);
+    let sse = create_sse_router(state.event_bus.clone());
     let skills = create_skills_router(state.skills_state.clone());
     // SOAR router needs AppState — resolve it here so it becomes Router<()> for merging
     let soar = soar_api::create_soar_router().with_state(state.clone());

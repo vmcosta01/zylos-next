@@ -32,7 +32,6 @@
 | zylos-a2m | — | 5 | 68 | — | 14 | ✅ |
 | zylos-integrations | — | 6 | 85 | — | 11 | ✅ |
 | zylos-sandbox | — | 8 | 120 | — | 69 | ✅ |
-| zylos-hitl | 1040 | 19 | 85+ | 31 | 17 | ✅ |
 | zylos-sentinel | 595 | 15 | 60+ | 19 | 18 | ✅ |
 | zylos-triage | 589 | 14 | 55+ | 16 | 19 | ✅ |
 | zylos-mobile | 1266 | 4 | 45+ | 26 | 29 | ✅ |

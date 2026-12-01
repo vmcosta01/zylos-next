@@ -16575,8 +16575,10 @@ name = "zylos-approval"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "hex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -17101,24 +17103,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-hitl"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "hex",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
- "wasmtime",
-]
-
-[[package]]
 name = "zylos-independent-verifier"
 version = "1.0.0"
 dependencies = [
@@ -17199,6 +17183,7 @@ dependencies = [
  "tracing",
  "utoipa",
  "uuid",
+ "zylos-approval",
  "zylos-skills",
 ]
 
@@ -17549,7 +17534,6 @@ dependencies = [
 name = "zylos-task-durability"
 version = "1.0.0"
 dependencies = [
- "blake3",
  "chrono",
  "rusqlite",
  "serde",

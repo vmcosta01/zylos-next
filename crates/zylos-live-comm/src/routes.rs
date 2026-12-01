@@ -1,19 +1,16 @@
 use axum::{
     extract::{Query, State},
-    http::StatusCode,
     response::sse::{Event as SseEvent, Sse},
-    routing::{get, post},
-    Json, Router,
+    routing::get,
+    Router,
 };
 use futures::stream::{Stream, StreamExt};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::convert::Infallible;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::time::Duration;
 
-use crate::agui::{AgUiEvent, ApprovalDecision};
-use crate::approval::{ApprovalError, ApprovalStore};
+use crate::agui::AgUiEvent;
 use crate::event_bus::EventBus;
 
 #[derive(Debug, Deserialize, utoipa::ToSchema, utoipa::IntoParams)]
@@ -24,99 +21,15 @@ pub struct FilterParams {
     pub filter: Option<String>,
 }
 
-/// Request body for POST /approval/resolve.
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
-/// Estrutura ResolveApprovalRequest.
-pub struct ResolveApprovalRequest {
-    /// Campo approval id.
-    pub approval_id: String,
-    /// Campo decision.
-    pub decision: ApprovalDecision,
-    #[serde(default)]
-    /// Campo reason.
-    pub reason: Option<String>,
-    #[serde(default = "default_resolved_by")]
-    /// Campo resolved by.
-    pub resolved_by: String,
-}
-
-fn default_resolved_by() -> String {
-    "anonymous".to_string()
-}
-
-/// Response body for POST /approval/resolve.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
-/// Estrutura ResolveApprovalResponse.
-pub struct ResolveApprovalResponse {
-    /// Campo approval id.
-    pub approval_id: String,
-    /// Campo status.
-    pub status: String,
-    /// Campo message.
-    pub message: String,
-}
-
-/// Build the Axum router with SSE, WebSocket, and approval endpoints.
-pub fn create_router(bus: EventBus, approval_store: Arc<ApprovalStore>) -> Router {
+/// Build the Axum router with the SSE and WebSocket endpoints.
+///
+/// Decidir uma aprovação não passa mais por aqui: a rota única fica no gateway
+/// (`zylos-approval`, F15.4).
+pub fn create_router(bus: EventBus) -> Router {
     Router::new()
         .route("/events", get(sse_handler))
         .route("/ws", axum::routing::get(crate::ws::ws_handler))
-        .route("/approval/resolve", post(resolve_approval_handler))
-        .with_state((bus, approval_store))
-}
-
-/// POST /approval/resolve — approve or deny an approval request.
-async fn resolve_approval_handler(
-    State((_bus, approval_store)): State<(EventBus, Arc<ApprovalStore>)>,
-    Json(body): Json<ResolveApprovalRequest>,
-) -> Result<Json<ResolveApprovalResponse>, (StatusCode, String)> {
-    let result = match body.decision {
-        ApprovalDecision::Approved => approval_store.approve(&body.approval_id, &body.resolved_by),
-        ApprovalDecision::Denied => {
-            approval_store.decline(&body.approval_id, &body.resolved_by, body.reason.clone())
-        }
-        ApprovalDecision::Expired | ApprovalDecision::Withdrawn => {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                format!(
-                    "decision '{:?}' cannot be set via resolve endpoint",
-                    body.decision
-                ),
-            ));
-        }
-    };
-
-    match result {
-        // Variante Ok.
-        Ok(request) => {
-            let status = match &request.status {
-                crate::approval::ApprovalStatus::Approved { .. } => "approved",
-                crate::approval::ApprovalStatus::Declined { .. } => "declined",
-                _ => "unknown",
-            };
-            // Variante Ok.
-            Ok(Json(ResolveApprovalResponse {
-                approval_id: body.approval_id,
-                status: status.to_string(),
-                message: format!("Approval {} successfully", status),
-            }))
-        }
-        // Variante Err.
-        Err(ApprovalError::NotFound) => Err((
-            StatusCode::NOT_FOUND,
-            format!("approval '{}' not found", body.approval_id),
-        )),
-        // Variante Err.
-        Err(ApprovalError::AlreadyDecided) => Err((
-            StatusCode::CONFLICT,
-            format!("approval '{}' already decided", body.approval_id),
-        )),
-        // Variante Err.
-        Err(ApprovalError::Expired) => Err((
-            StatusCode::GONE,
-            format!("approval '{}' has expired", body.approval_id),
-        )),
-    }
+        .with_state(bus)
 }
 
 /// Função parse event types.
@@ -154,10 +67,7 @@ pub fn matches_filter(event: &AgUiEvent, types: &[String]) -> bool {
 type SseStream = Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>>;
 
 async fn sse_handler(
-    axum::extract::State((bus, _approval_store)): axum::extract::State<(
-        EventBus,
-        Arc<ApprovalStore>,
-    )>,
+    State(bus): State<EventBus>,
     Query(params): Query<FilterParams>,
 ) -> Sse<SseStream> {
     let allowed_types = params
@@ -225,10 +135,7 @@ mod tests {
     #[tokio::test]
     async fn test_sse_endpoint_returns_200() {
         let bus = EventBus::new(16, None);
-        let approval_store = std::sync::Arc::new(crate::approval::ApprovalStore::new(
-            crate::approval::ApprovalConfig::default(),
-        ));
-        let app = create_router(bus, approval_store);
+        let app = create_router(bus);
 
         let request = Request::builder()
             .uri("/events")

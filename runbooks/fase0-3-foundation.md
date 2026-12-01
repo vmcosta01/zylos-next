@@ -59,7 +59,6 @@ zylos-next/
 │   ├── zylos-cerebelo/     # Shadow-git, audit chain SHA256
 │   ├── zylos-learn/        # Feedback loops, recurrence gate
 │   ├── zylos-live-comm/    # AG-UI, EventBus, approval, triage, sentinel
-│   ├── zylos-hitl/         # HITL standalone
 │   ├── zylos-triage/       # Triage standalone
 │   └── zylos-sentinel/     # Sentinel standalone
 ├── apps/

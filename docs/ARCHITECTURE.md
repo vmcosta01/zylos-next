@@ -101,7 +101,7 @@ graph TB
 
     subgraph IntegrationLayer["Integration Layer"]
         SOAR["zylos-soar<br/>Playbooks, Incidents"]
-        HITL["zylos-hitl<br/>Equivalence Hashing<br/>4-Tier Decisions"]
+        HITL["zylos-approval<br/>Pedido único + hash de equivalência<br/>Níveis de política"]
         Triage["zylos-triage<br/>2-Stage Classification"]
         Sentinel["zylos-sentinel<br/>AIOps Detectors<br/>PII Stripping"]
         Skills["zylos-skills<br/>Registry (338+)"]
@@ -164,7 +164,7 @@ graph TB
 | **Memory** | `zylos-memory-system`, `zylos-learn` | Persistência SQLite, consolidação, decay, aprendizado |
 | **Verification** | `zylos-proof`, `zylos-resolver`, `zylos-panel`, `zylos-router`, `zylos-cerebelo`, `zylos-verification` | Pipeline de provas 5 níveis, painéis adversariais |
 | **Sandbox** | `zylos-sandbox`, `zylos-docker`, `zylos-browser`, `zylos-search-mcp` | Isolamento WASM/Docker, browser anti-detect, busca paralela |
-| **Integration** | `zylos-soar`, `zylos-hitl`, `zylos-triage`, `zylos-sentinel`, `zylos-skills`, `zylos-task-durability` | Playbooks, HITL, triagem, AIOps, registry, durabilidade |
+| **Integration** | `zylos-soar`, `zylos-approval`, `zylos-triage`, `zylos-sentinel`, `zylos-skills`, `zylos-task-durability` | Playbooks, HITL, triagem, AIOps, registry, durabilidade |
 | **Apps** | `zylos-cockpit`, `zylos-cli`, `zylos-daemon`, `zylos-mobile`, `zylos-vlm-ocr` | Interfaces usuário, background services, mobile, visão |
 
 ## C4 Level 3: Component Diagram (zylos-live-comm)
@@ -422,7 +422,6 @@ zylos-next/
 │   ├── zylos-browser/      # Anti-detect browser
 │   ├── zylos-search-mcp/   # Parallel search via MCP
 │   ├── zylos-soar/         # Playbooks, incidents
-│   ├── zylos-hitl/         # Human-in-the-loop
 │   ├── zylos-triage/       # 2-stage classification
 │   ├── zylos-sentinel/     # AIOps detectors
 │   ├── zylos-skills/       # Skills registry (338+)

@@ -129,7 +129,59 @@ impl ActionCategory {
     }
 }
 
-/// Uma requisição de aprovação pendente
+/// Por que um pedido precisa de aprovação. Um pedido pode ter vários motivos.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum MotivoAprovacao {
+    /// O efeito da ferramenta passa do limite de risco do bot.
+    Risco { nivel: u8 },
+    /// Dados sensíveis (PII, segredo) iriam sair para fora.
+    Egress { detalhe: String },
+    /// O custo previsto passa do teto.
+    Custo { usd: f64 },
+    /// Uma regra configurada pede aprovação.
+    Regra { regra: String },
+}
+
+/// De onde o pedido foi aberto ou decidido.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanalAprovacao {
+    Cockpit,
+    Desktop,
+    Cli,
+    Telegram,
+    Email,
+    Api,
+}
+
+impl CanalAprovacao {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Cockpit => "cockpit",
+            Self::Desktop => "desktop",
+            Self::Cli => "cli",
+            Self::Telegram => "telegram",
+            Self::Email => "email",
+            Self::Api => "api",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "cockpit" => Some(Self::Cockpit),
+            "desktop" => Some(Self::Desktop),
+            "cli" => Some(Self::Cli),
+            "telegram" => Some(Self::Telegram),
+            "email" => Some(Self::Email),
+            "api" => Some(Self::Api),
+            _ => None,
+        }
+    }
+}
+
+/// Uma requisição de aprovação. É o único tipo de pedido de aprovação do zylos
+/// (ADR-014): o painel HITL, a caixa das execuções, o SOAR e os canais usam este.
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct ApprovalRequest {
     pub id: String,
@@ -145,6 +197,34 @@ pub struct ApprovalRequest {
     pub decided_at: Option<String>,
     pub expires_at: Option<String>,
     pub receipt_json: Option<String>,
+    /// Tenant dono do pedido (F16). `None` = instalação de um usuário só.
+    #[sqlx(default)]
+    pub tenant: Option<String>,
+    /// Pessoa que pode decidir (dono do bot ou da execução).
+    #[sqlx(default)]
+    pub dono: Option<String>,
+    /// Execução do agente que está parada esperando este pedido.
+    #[sqlx(default)]
+    pub execucao_id: Option<String>,
+    /// Passo da execução em que o pedido foi aberto.
+    #[sqlx(default)]
+    pub passo: Option<i64>,
+    /// Hash de equivalência ([`crate::politica::hash_equivalencia`]): pedidos iguais
+    /// ficam agrupados e podem ser decididos juntos.
+    #[sqlx(default)]
+    pub hash_equivalencia: Option<String>,
+    /// Lista de [`MotivoAprovacao`] em JSON.
+    #[sqlx(default)]
+    pub motivos_json: Option<String>,
+    /// Nível da política que abriu o pedido ([`crate::politica::Nivel`]).
+    #[sqlx(default)]
+    pub nivel: Option<String>,
+    /// [`CanalAprovacao`] de origem.
+    #[sqlx(default)]
+    pub canal_origem: Option<String>,
+    /// Quem decidiu (o `sub` do token de quem aprovou ou negou).
+    #[sqlx(default)]
+    pub decidido_por: Option<String>,
 }
 
 impl ApprovalRequest {
@@ -171,6 +251,18 @@ impl ApprovalRequest {
 
     pub fn decision_enum(&self) -> Option<ApprovalDecision> {
         self.decision.as_deref().and_then(ApprovalDecision::parse)
+    }
+
+    /// Motivos do pedido (lista vazia quando não há ou o JSON é inválido).
+    pub fn motivos(&self) -> Vec<MotivoAprovacao> {
+        self.motivos_json
+            .as_deref()
+            .and_then(|j| serde_json::from_str(j).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn canal_origem_enum(&self) -> Option<CanalAprovacao> {
+        self.canal_origem.as_deref().and_then(CanalAprovacao::parse)
     }
 }
 
@@ -203,7 +295,7 @@ pub struct DecideResponse {
 }
 
 /// Request body para criar nova requisição de aprovação
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CreateApprovalRequest {
     pub bot_id: String,
     pub tool_name: String,
@@ -211,6 +303,23 @@ pub struct CreateApprovalRequest {
     pub summary: String,
     pub arguments_json: String,
     pub expires_in_seconds: Option<u64>,
+    #[serde(default)]
+    pub tenant: Option<String>,
+    #[serde(default)]
+    pub dono: Option<String>,
+    #[serde(default)]
+    pub execucao_id: Option<String>,
+    #[serde(default)]
+    pub passo: Option<i64>,
+    /// Se vier vazio, o store calcula a partir de bot, ferramenta e argumentos.
+    #[serde(default)]
+    pub hash_equivalencia: Option<String>,
+    #[serde(default)]
+    pub motivos: Vec<MotivoAprovacao>,
+    #[serde(default)]
+    pub nivel: Option<String>,
+    #[serde(default)]
+    pub canal_origem: Option<CanalAprovacao>,
 }
 
 #[cfg(test)]

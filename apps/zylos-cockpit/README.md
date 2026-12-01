@@ -92,7 +92,7 @@ O cockpit consome:
 - `GET /api/v1/events` (SSE)
 - `GET /api/v1/ws` (WebSocket)
 - `GET /api/v1/phase2/status` (subsystems)
-- `POST /api/v1/approval/resolve` (HITL)
+- `GET /api/v1/aprovacoes`, `POST /api/v1/aprovacoes/:id/decidir` (HITL, F15)
 - `GET /api/v1/hermes/security/*` (guardrails, egress, sanitizer)
 - `GET /api/v1/hermes/desktop/*` (workspace, awareness, relay)
 - `GET /api/v1/hermes/skill-evolution/*` (contracts, graph, miner)

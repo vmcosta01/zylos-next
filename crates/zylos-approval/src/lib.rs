@@ -9,6 +9,7 @@
 //! ## Arquitetura
 //! - `schema`: tipos de dados (ApprovalRequest, ApprovalRule, enums)
 //! - `store`: persistência SQLite com sqlx
+//! - `politica`: hash de equivalência, níveis de decisão e resultado tri-estado
 //! - `error`: erros tipados com thiserror
 //!
 //! ## API Endpoints
@@ -27,6 +28,7 @@
 //! - SOAR: [soar-approval-timeout.md](../soar/soar-approval-timeout.md)
 
 pub mod error;
+pub mod politica;
 pub mod schema;
 pub mod store;
 

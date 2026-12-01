@@ -134,6 +134,7 @@ impl Ponte {
                 summary: resumo,
                 arguments_json: args.to_string(),
                 expires_in_seconds: None,
+                ..Default::default()
             })
             .await
             .map_err(|err| err.to_string())?;

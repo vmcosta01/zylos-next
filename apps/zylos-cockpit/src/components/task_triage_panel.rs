@@ -281,7 +281,7 @@ fn js_timestamp() -> String {
 async fn fetch_needs_you() -> Result<Vec<TriageItem>, String> {
     // Approvals pendentes
     let resp = crate::auth::authed(gloo_net::http::Request::get(&crate::gateway_http::api_url(
-        "/api/v1/approvals",
+        "/api/v1/aprovacoes?estado=pendente",
     )?))
     .send()
     .await
@@ -302,6 +302,7 @@ async fn fetch_needs_you() -> Result<Vec<TriageItem>, String> {
 
     #[derive(Deserialize)]
     struct ApprovalsResp {
+        #[serde(alias = "aprovacoes")]
         approvals: Vec<ApprovalSummary>,
     }
 

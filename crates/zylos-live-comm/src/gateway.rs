@@ -762,10 +762,7 @@ pub fn build_gateway(
 
     // Inner routes (SSE, WS) use EventBus state; health/docs use GatewayState.
     // create_router returns Router<()> (state resolved internally via Extension/closure).
-    let approval_store = std::sync::Arc::new(crate::approval::ApprovalStore::new(
-        crate::approval::ApprovalConfig::default(),
-    ));
-    let sse_ws_router = crate::routes::create_router(bus, approval_store);
+    let sse_ws_router = crate::routes::create_router(bus);
 
     // Routes that need GatewayState (health/ready uses ReadinessChecker via State extractor)
     let gateway_routes = Router::new()
