@@ -482,7 +482,9 @@ mod tests {
             .windows(segredo.len())
             .any(|w| w == segredo.as_bytes()));
         // Segredo errado, id inválido e token vencido não passam.
-        let errado = format!("{}0", &token[..token.len() - 1]);
+        // Troca o último dígito (sempre outro: se já fosse `0`, a cópia seria igual).
+        let ultimo = if token.ends_with('0') { '1' } else { '0' };
+        let errado = format!("{}{ultimo}", &token[..token.len() - 1]);
         assert!(errado != token && t.validar(&errado).is_none());
         assert!(t.validar("zyl_pat_x_y").is_none());
         t.com_conn(|c| {
