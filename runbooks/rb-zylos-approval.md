@@ -7,6 +7,11 @@
 **Related POP:** [pop-approval-decide.md](../playbooks/pop-approval-decide.md)
 **Related SOAR:** [soar-approval-timeout.md](../docs/soar/soar-approval-timeout.md)
 
+> **Atualização 2026-12-01 (F15, #77/#79):** a operação da caixa única (rotas `/api/v1/aprovacoes`, regras
+> lembradas, prazo, lote e Sentinela) está em [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md).
+> A rota `/api/v1/approvals/pending` citada abaixo não existe no gateway; a lista de pendentes é
+> `GET /api/v1/aprovacoes?estado=pendente`.
+
 ## Deploy
 
 ### Pré-requisitos

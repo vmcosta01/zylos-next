@@ -6,7 +6,7 @@ O task durability system (`zylos-task-durability`) implementa SQL leases com hea
 
 **Módulos principais** (de `crates/zylos-task-durability/src/lib.rs`):
 - Root: `TaskStatus` enum (Queued=0, Running=1, WaitingApproval=2, WaitingInput=3, Scheduled=4, Paused=5, Succeeded=6, Failed=7, Cancelled=8), `LostLeaseError`, `TaskDurabilityError`, `Lease`, `Attempts`, `TaskRecord`
-- `approval_hash` — ApprovalContext, ApprovalDigest, ExecutionAuthority, PolicyTier, PolicyTierEvaluator, RefusalReason, StepCall, TierDecision
+- `approval_hash` — ApprovalContext, ApprovalDigest, ExecutionAuthority, PolicyTier, PolicyTierEvaluator, RefusalReason, StepCall, TierDecision — **removido em 2026-12-01 (F15.9, #77)**; o hash de equivalência agora é `zylos_approval::politica::hash_equivalencia` (ver [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md)). O exemplo `use zylos_task_durability::approval_hash::...` mais abaixo não compila mais.
 - `outcome` — Outcome, OperationError, OutcomeTracker, NotificationDedupKey, OutcomeAuditEntry
 
 **Design decisions críticas** (do doc comment em `lib.rs:7-18`):
