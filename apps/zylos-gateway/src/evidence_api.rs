@@ -20,6 +20,8 @@ use serde::Deserialize;
 use serde_json::json;
 use zylos_evidence_ledger::verificar_cadeia;
 
+use crate::identidade::Identidade;
+use crate::identidade::IdentidadeAdmin;
 use crate::livro::LivroGateway;
 
 pub type EvidenceHandle = Arc<LivroGateway>;
@@ -49,7 +51,7 @@ fn erro(status: StatusCode, m: impl std::fmt::Display) -> Response {
     (status, Json(json!({ "error": m.to_string() }))).into_response()
 }
 
-async fn evidence_stats(State(l): State<EvidenceHandle>) -> Response {
+async fn evidence_stats(State(l): State<EvidenceHandle>, _quem: IdentidadeAdmin) -> Response {
     match l.ledger.stats().await {
         Ok(s) => Json(json!({
             "total_entries": s.total_entries,
@@ -63,6 +65,7 @@ async fn evidence_stats(State(l): State<EvidenceHandle>) -> Response {
 
 async fn evidence_entries(
     State(l): State<EvidenceHandle>,
+    _quem: IdentidadeAdmin,
     Query(q): Query<EntriesQuery>,
 ) -> Response {
     let limit = q.limit.unwrap_or(50).min(PAGINA_MAX);
@@ -83,7 +86,11 @@ async fn evidence_entries(
     }
 }
 
-async fn evidence_prova(State(l): State<EvidenceHandle>, Path(id): Path<String>) -> Response {
+async fn evidence_prova(
+    State(l): State<EvidenceHandle>,
+    _quem: IdentidadeAdmin,
+    Path(id): Path<String>,
+) -> Response {
     match l.ledger.get_entry(&id).await {
         Ok(None) => return erro(StatusCode::NOT_FOUND, "entrada não existe"),
         Err(e) => return erro(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -99,7 +106,7 @@ async fn evidence_prova(State(l): State<EvidenceHandle>, Path(id): Path<String>)
     }
 }
 
-async fn evidence_verificar(State(l): State<EvidenceHandle>) -> Response {
+async fn evidence_verificar(State(l): State<EvidenceHandle>, _quem: IdentidadeAdmin) -> Response {
     let todas = match l.ledger.list_entries(0, u64::MAX).await {
         Ok(t) => t,
         Err(e) => return erro(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -116,7 +123,7 @@ async fn evidence_verificar(State(l): State<EvidenceHandle>) -> Response {
     .into_response()
 }
 
-async fn evidence_exportar(State(l): State<EvidenceHandle>) -> Response {
+async fn evidence_exportar(State(l): State<EvidenceHandle>, _quem: IdentidadeAdmin) -> Response {
     match l.ledger.export_jsonl().await {
         Ok(t) => (
             [
@@ -133,7 +140,7 @@ async fn evidence_exportar(State(l): State<EvidenceHandle>) -> Response {
     }
 }
 
-async fn evidence_chave(State(l): State<EvidenceHandle>) -> Response {
+async fn evidence_chave(State(l): State<EvidenceHandle>, _quem: Identidade) -> Response {
     Json(json!({ "chave_publica": l.chave_publica(), "algoritmo": "ed25519" })).into_response()
 }
 
@@ -192,7 +199,8 @@ mod testes {
     async fn rotas_do_livro() {
         let (l, id) = com_duas().await;
         let chave = l.chave_publica();
-        let r = create_evidence_router(l);
+        let r = create_evidence_router(l)
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
 
         let (s, b) = get(&r, "/evidence/stats").await;
         assert_eq!(s, StatusCode::OK);

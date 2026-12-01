@@ -13,38 +13,10 @@ fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
 # Ainda sem filtro por tenant: o restante do 16.3 (lotes seguintes da F16).
 # agents_api
 # analytics_api
-analytics_api::breakdown
-analytics_api::dimensions
-analytics_api::export_data
-analytics_api::get_report
-analytics_api::get_retention
-analytics_api::heatmap
-analytics_api::ingest
-analytics_api::list_events
-analytics_api::list_reports
-analytics_api::post_retention
-analytics_api::recommendations
-analytics_api::summary
-analytics_api::timeseries
 # canais_api
 canais_api::post_webhook
 # channels_api
-channels_api::create_channel
-channels_api::get_channel
-channels_api::join_channel
-channels_api::leave_channel
-channels_api::list_channels
-channels_api::list_messages
-channels_api::send_message
 # computer_view_api
-computer_view_api::create_session
-computer_view_api::get_screenshot
-computer_view_api::get_session
-computer_view_api::list_sessions
-computer_view_api::push_frame
-computer_view_api::release_control
-computer_view_api::take_control
-computer_view_api::terminate_session
 # crdt_sync
 crdt_sync::compact_document
 crdt_sync::get_document
@@ -54,19 +26,10 @@ crdt_sync::list_versions
 crdt_sync::run_gc
 crdt_sync::ws_sync
 # evidence_api
-evidence_api::evidence_chave
-evidence_api::evidence_entries
-evidence_api::evidence_exportar
-evidence_api::evidence_prova
-evidence_api::evidence_stats
-evidence_api::evidence_verificar
 # execucoes_api
 # failures_api
 # mcp_servidor_api
-mcp_servidor_api::post_mcp
 # orchestrate_api
-orchestrate_api::post_orchestrate
 # reactions_api
 # subagents_api
 # webrtc_relay
-webrtc_relay::ws_computer_view

@@ -25,6 +25,7 @@
 //! O `AnalyticsStore` (rusqlite) não é `Sync`; fica atrás de
 //! `Arc<Mutex<_>>` e toda consulta roda em `spawn_blocking`.
 
+use crate::identidade::IdentidadeAdmin;
 use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
@@ -213,6 +214,7 @@ fn filter_json(f: &Filter) -> Value {
 
 async fn summary(
     State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
     Query(p): Query<Params>,
 ) -> Result<Json<Value>, ApiError> {
     let f = filter_from_params(&p)?;
@@ -223,6 +225,7 @@ async fn summary(
 
 async fn timeseries(
     State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
     Query(p): Query<Params>,
 ) -> Result<Json<Value>, ApiError> {
     let f = filter_from_params(&p)?;
@@ -242,6 +245,7 @@ async fn timeseries(
 
 async fn breakdown(
     State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
     Query(p): Query<Params>,
 ) -> Result<Json<Value>, ApiError> {
     let f = filter_from_params(&p)?;
@@ -255,6 +259,7 @@ async fn breakdown(
 
 async fn heatmap(
     State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
     Query(p): Query<Params>,
 ) -> Result<Json<Value>, ApiError> {
     let f = filter_from_params(&p)?;
@@ -265,6 +270,7 @@ async fn heatmap(
 
 async fn list_events(
     State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
     Query(p): Query<Params>,
 ) -> Result<Json<Value>, ApiError> {
     let f = filter_from_params(&p)?;
@@ -289,6 +295,7 @@ enum Ingest {
 
 async fn ingest(
     State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
     Json(body): Json<Ingest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let events = match body {
@@ -302,7 +309,10 @@ async fn ingest(
     Ok((StatusCode::CREATED, Json(json!({ "inserted": n }))))
 }
 
-async fn dimensions(State(h): State<AnalyticsHandle>) -> Result<Json<Value>, ApiError> {
+async fn dimensions(
+    State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
+) -> Result<Json<Value>, ApiError> {
     let (agents, skills) = h
         .run(|s| Ok((s.distinct_agents()?, s.distinct_skills()?)))
         .await?;
@@ -325,6 +335,7 @@ fn attachment(body: Vec<u8>, mime: &'static str, filename: &str) -> Response {
 
 async fn export_data(
     State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
     Query(p): Query<Params>,
 ) -> Result<Response, ApiError> {
     let f = filter_from_params(&p)?;
@@ -371,7 +382,7 @@ async fn export_data(
     ))
 }
 
-async fn list_reports() -> Json<Value> {
+async fn list_reports(_quem: IdentidadeAdmin) -> Json<Value> {
     Json(json!({
         "reports": PresetReport::ALL.iter().map(|p| json!({
             "id": p.id(), "title": p.title(),
@@ -382,6 +393,7 @@ async fn list_reports() -> Json<Value> {
 
 async fn get_report(
     State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
     Path(id): Path<String>,
     Query(p): Query<Params>,
 ) -> Result<Response, ApiError> {
@@ -411,6 +423,7 @@ async fn get_report(
 
 async fn recommendations(
     State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
     Query(p): Query<Params>,
 ) -> Result<Json<Value>, ApiError> {
     let mut cfg = FeedbackConfig::default();
@@ -430,7 +443,10 @@ async fn recommendations(
     ))
 }
 
-async fn get_retention(State(h): State<AnalyticsHandle>) -> Result<Json<Value>, ApiError> {
+async fn get_retention(
+    State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
+) -> Result<Json<Value>, ApiError> {
     let policy = *h.retention.lock().map_err(|_| ApiError::internal("lock"))?;
     let (last, counts) = h
         .run(|s| Ok((s.meta_get("retention.last_run")?, s.table_counts()?)))
@@ -444,6 +460,7 @@ async fn get_retention(State(h): State<AnalyticsHandle>) -> Result<Json<Value>, 
 
 async fn post_retention(
     State(h): State<AnalyticsHandle>,
+    _quem: IdentidadeAdmin,
     body: Option<Json<RetentionPolicy>>,
 ) -> Result<Json<Value>, ApiError> {
     let policy = match body {
@@ -496,7 +513,11 @@ mod tests {
             ..SyntheticConfig::default()
         };
         s.insert_batch(&generate(&cfg, at)).unwrap();
-        (create_analytics_router(AnalyticsHandle::new(s)), at)
+        (
+            create_analytics_router(AnalyticsHandle::new(s))
+                .layer(axum::middleware::from_fn(crate::identidade::modo_local)),
+            at,
+        )
     }
 
     async fn call(
@@ -583,7 +604,8 @@ mod tests {
 
     #[tokio::test]
     async fn ingest_and_list_events() {
-        let app = create_analytics_router(AnalyticsHandle::in_memory());
+        let app = create_analytics_router(AnalyticsHandle::in_memory())
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let ev = json!([
             {"ts": 1_794_787_200, "agent": "a", "skill": "s", "success": true, "latency_ms": 10},
             {"ts": 1_794_787_260, "agent": "a", "skill": "s", "success": false, "latency_ms": 20}
@@ -652,7 +674,8 @@ mod tests {
 
     #[tokio::test]
     async fn retention_endpoint_deletes_old() {
-        let app = create_analytics_router(AnalyticsHandle::in_memory());
+        let app = create_analytics_router(AnalyticsHandle::in_memory())
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let at = now();
         let ev = json!([
             {"ts": at - 100 * 86_400, "agent": "a", "skill": "s", "success": true, "latency_ms": 1},

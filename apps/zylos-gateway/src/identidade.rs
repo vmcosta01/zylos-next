@@ -115,9 +115,11 @@ impl Identidade {
     }
 
     /// Cuida da instalação (provedores, chaves, varredura da rede): dono ou admin do tenant
-    /// local, que é quem está na máquina. Os outros tenants usam o que ele configurou.
+    /// da instalação, que é o local ou o de `ZYLOS_TENANT_INSTALACAO` (com login, o tenant
+    /// de quem é dono da máquina). Os outros tenants usam o que ele configurou.
     pub fn administra_a_instalacao(&self) -> bool {
-        self.tenant == TENANT_LOCAL && self.papel_amplo()
+        self.papel_amplo()
+            && (self.tenant == TENANT_LOCAL || Some(&self.tenant) == tenant_da_instalacao())
     }
 }
 
@@ -138,6 +140,18 @@ impl<S: Send + Sync> FromRequestParts<S> for Identidade {
                     .into_response()
             })
     }
+}
+
+/// O tenant que, com login, administra a instalação (`ZYLOS_TENANT_INSTALACAO`), lido uma vez.
+fn tenant_da_instalacao() -> Option<&'static String> {
+    static T: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        std::env::var("ZYLOS_TENANT_INSTALACAO")
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+    })
+    .as_ref()
 }
 
 /// Quem administra a instalação (ver [`Identidade::administra_a_instalacao`]). Serve de

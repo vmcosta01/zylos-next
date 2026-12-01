@@ -120,7 +120,9 @@ async fn sessao_com_vnc_permitido_vira_quadros_png_no_relay_e_fica_ativa() {
     let handle = ComputerViewHandle::new()
         .with_vnc_permitidos(vec![alvo.clone()])
         .with_relay(relay.clone());
-    let app = create_computer_view_router(handle.clone());
+    let app = create_computer_view_router(handle.clone()).layer(axum::middleware::from_fn(
+        zylos_gateway::identidade::modo_local,
+    ));
 
     // O canal do relay é criado por quem se inscreve; o quadro chega assim que o VNC responde.
     let id = criar(
@@ -172,7 +174,9 @@ async fn tela_parada_nao_derruba_a_sessao() {
     let handle = ComputerViewHandle::new()
         .with_vnc_permitidos(vec![alvo.clone()])
         .with_relay(relay.clone());
-    let app = create_computer_view_router(handle.clone());
+    let app = create_computer_view_router(handle.clone()).layer(axum::middleware::from_fn(
+        zylos_gateway::identidade::modo_local,
+    ));
     let id = criar(
         &app,
         &format!(r#"{{"bot_id":"b","vnc_endpoint":"vnc://{alvo}"}}"#),
@@ -205,7 +209,9 @@ async fn vnc_que_reinicia_e_reconectado_e_a_sessao_continua_ativa() {
         .with_vnc_permitidos(vec![alvo.clone()])
         .with_espera_reconexao(Duration::from_millis(20))
         .with_relay(relay.clone());
-    let app = create_computer_view_router(handle.clone());
+    let app = create_computer_view_router(handle.clone()).layer(axum::middleware::from_fn(
+        zylos_gateway::identidade::modo_local,
+    ));
     let id = criar(
         &app,
         &format!(r#"{{"bot_id":"b","vnc_endpoint":"vnc://{alvo}"}}"#),
@@ -250,7 +256,9 @@ async fn vnc_que_morre_de_vez_desiste_apos_as_tentativas_e_a_sessao_vira_erro() 
         .with_vnc_permitidos(vec![alvo.clone()])
         .with_espera_reconexao(Duration::from_millis(10))
         .with_relay(relay.clone());
-    let app = create_computer_view_router(handle.clone());
+    let app = create_computer_view_router(handle.clone()).layer(axum::middleware::from_fn(
+        zylos_gateway::identidade::modo_local,
+    ));
     let id = criar(
         &app,
         &format!(r#"{{"bot_id":"b","vnc_endpoint":"vnc://{alvo}"}}"#),
@@ -289,7 +297,9 @@ async fn vnc_fora_da_lista_nunca_e_conectado() {
     let relay = WebRtcRelayState::new();
     // Lista vazia (o padrão do gateway): o endpoint fica só guardado.
     let handle = ComputerViewHandle::new().with_relay(relay);
-    let app = create_computer_view_router(handle.clone());
+    let app = create_computer_view_router(handle.clone()).layer(axum::middleware::from_fn(
+        zylos_gateway::identidade::modo_local,
+    ));
     let id = criar(
         &app,
         &format!(r#"{{"bot_id":"b","vnc_endpoint":"vnc://{alvo}"}}"#),
@@ -315,7 +325,9 @@ async fn servidor_vnc_que_cai_vira_aviso_e_sessao_em_erro() {
     let handle = ComputerViewHandle::new()
         .with_vnc_permitidos(vec![alvo.clone()])
         .with_relay(relay.clone());
-    let app = create_computer_view_router(handle.clone());
+    let app = create_computer_view_router(handle.clone()).layer(axum::middleware::from_fn(
+        zylos_gateway::identidade::modo_local,
+    ));
     let id = criar(
         &app,
         &format!(r#"{{"bot_id":"b","vnc_endpoint":"vnc://{alvo}"}}"#),

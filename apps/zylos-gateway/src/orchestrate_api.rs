@@ -29,6 +29,7 @@ use serde_json::{json, Value};
 use zylos_agente::{EstadoExecucao, LimitesPedidos};
 
 use crate::execucoes_api::{esperar_fim, iniciar, ExecucoesState, Inicio};
+use crate::identidade::IdentidadeAdmin;
 use crate::AppState;
 
 // ---------------------------------------------------------------------------
@@ -1134,6 +1135,7 @@ async fn executar(
 /// POST /api/v1/orchestrate — Execute a cross-subsystem DAG.
 async fn post_orchestrate(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     motor: Option<Extension<ExecucoesState>>,
     Json(request): Json<OrchestrateRequest>,
 ) -> axum::response::Response {
