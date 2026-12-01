@@ -53,7 +53,8 @@ zylos-next/
 │   ├── zylos-cli/          # main.rs + doutor, evidencias, executar, avaliar, rastrear, mobile, http
 │   └── zylos-daemon/       # casca (F20)
 │
-├── crates/                 # 55 crates zylos-* (lista e dono na §3)
+├── crates/                 # 39 crates zylos-* (lista e dono na §3)
+├── arquivo/                # crates e módulos sem dono tirados do workspace na F24 (README explica)
 ├── examples/               # 9 exemplos que compilam e rodam no CI + tests/regras.rs (detector de simulação)
 ├── tests/zylos-e2e/        # testes de ponta a ponta do workspace
 ├── xtask/                  # ferramentas de desenvolvimento em Rust
@@ -82,14 +83,16 @@ dos cinco apps.
 `zylos-search-mcp`, `zylos-sentinel`, `zylos-skills`, `zylos-soar`, `zylos-swarm-orchestrator`,
 `zylos-vault`, `zylos-verification`, `zylos-vlm-ocr`.
 
-**Sem dono (21), destino na F24 ⬜:** `zylos-a2m`, `zylos-ag-ui`,
+**Reservados (4), sem dono mas com tarefa que vai ligá-los:** `zylos-router` (25.1k),
+`zylos-panel` (25.1e), `zylos-hermes-adapter` (27.7), `zylos-mobile` (F29).
+`zylos-independent-verifier` tem dono por ser o binário `zylos-verificar` (14.10).
+
+**Arquivados (16) na F24:** em `arquivo/crates/`, fora do workspace: `zylos-a2m`, `zylos-ag-ui`,
 `zylos-bot-system`, `zylos-brief`, `zylos-browser-persistent`, `zylos-cerebelo`, `zylos-core`,
-`zylos-docker`, `zylos-hermes-adapter`, `zylos-independent-verifier` (mas tem o binário
-`zylos-verificar`), `zylos-learn`, `zylos-mobile`, `zylos-model-config`, `zylos-panel`,
-`zylos-proof`, `zylos-resolver`, `zylos-router`, `zylos-spaces`, `zylos-task-durability`,
-`zylos-templates`, `zylos-triage`. A tabela 24.2a/b/c do TRACKRECORD propõe ligar, fundir ou
-arquivar cada um (ex.: `zylos-core` e `zylos-bot-system` em "arquivar"). A 24.4 manda atualizar
-este arquivo quando a F24 fechar.
+`zylos-docker`, `zylos-learn`, `zylos-model-config`, `zylos-proof`, `zylos-resolver`,
+`zylos-spaces`, `zylos-task-durability`, `zylos-templates`, `zylos-triage`. Destino de cada um
+em [arquivo/README.md](arquivo/README.md). O teste `examples/tests/arquitetura.rs` impede que
+volte a existir crate sem dono no workspace.
 
 ## 4. Dependências entre apps e crates (diretas)
 
