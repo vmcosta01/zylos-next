@@ -127,7 +127,7 @@ motivo) e tag `v2.0.0` criada pelo Victor. Em 2026-12-01 não está pronta.
 - **F27** MCP por stdio com aprovação, agentes de código (Claude Code, Codex), ACP e A2A.
 - **F28B** `http.requisitar`, importação de OpenAPI, Composio.
 - Pendências das auditorias isoladas: F17 sem prova do aceite no desktop ([f17-audit](evals/audits/f17-audit.md));
-  F22 com a vigia de pasta da 22.8 ausente e a licença do reordenador sem decisão ([f22-audit](evals/audits/f22-audit.md)).
+  F22 com a vigia de pasta da 22.8 ausente e o reordenador com licença não comercial (mantido para uso pessoal por decisão do Victor, ADR-058; trocar antes de uso comercial) ([f22-audit](evals/audits/f22-audit.md)).
 - Pendências abertas de fases em andamento: 13.7 (noturno 🟡), 13.11 (migrar `sqlx` 0.9 /
   `rusqlite` 0.41, hoje exceção RUSTSEC-2026-0459 no `deny.toml`), 14.8 🟡, 15.8 ⬜, e no F19:
   19.A3, 19.A4, 19.B7, 19.B8, 19.D5 (macOS sem conta Apple Developer) 🟡.

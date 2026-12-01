@@ -89,8 +89,9 @@ Só tarefas ✅ no TRACKRECORD. PRs em `https://github.com/vmcosta01/zylos-next/
       segredo `TAURI_SIGNING_PRIVATE_KEY` e apagar o arquivo entregue. Depende do **Victor**.
 - [!] **F28 — aceite "Ollama em outro PC da rede sem chave"**: falta confirmar com um Ollama real no PC do
       Victor (o Hugging Face e o registro do Ollama são bloqueados no ambiente de nuvem). Depende do **Victor**.
-- [!] **Licença do reordenador jina-v2 (CC-BY-NC-4.0, não comercial):** decidir se continua como padrão do
-      F22. Achado A4 da [f22-audit.md](evals/audits/f22-audit.md). Depende de **decisão do Victor**.
+- [ ] **Reordenador com licença comercial (antes de qualquer uso comercial):** o jina-v2 (CC-BY-NC-4.0) fica
+      como padrão por decisão do Victor (2026-12-01, ADR-058). Os candidatos Apache/MIT (ex.: bge-reranker-v2-m3)
+      travaram no tract; resolver isso e medir de novo nas 200 perguntas (meta 85%).
 - [!] **13.7 com OpenAI/Anthropic diretos**: as contas estavam sem crédito; o Victor decidiu que Claude e GPT
       vêm pela GhostCLI. Os segredos `ZYLOS_TESTE_*_KEY` ficam opcionais.
 - [!] **F20 — Daemon** (depende do F18) · **F21 — SOAR** (depende de F14 e **F15**) · **F23 — Cockpit sem

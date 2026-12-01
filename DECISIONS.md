@@ -169,10 +169,10 @@
 - **Alternativas Rejeitadas:** aceitar só com Tailscale/VPN.
 
 ## ADR-058: F22 com e5-large + reordenador jina-v2 como padrão
-- **Status:** Aprovado (licença do reordenador pendente)
+- **Status:** Aprovado
 - **Data:** 2026-11-30
 - **Contexto:** O Victor decidiu segurar o PR do F22 até 85% no top 5 das 200 perguntas. Medidas: hashing 54,5% (medida inicial; o CI oficial do #62 deu 53,5%), e5-small 72%, e5-large 77%, jina-v2 com e5-small 82%, jina-v2 com e5-large 88%.
-- **Decisão:** Padrão e5-large (562 MB) + reordenador jina-v2 (280 MB, CC-BY-NC-4.0, uso não comercial; **licença pendente de decisão do Victor**: o "ok para uso pessoal" do log não está atribuído a ele, ver [f22-audit A4](evals/audits/f22-audit.md)); `ZYLOS_MODELO_EMBEDDINGS=e5-small` e `ZYLOS_REORDENADOR=nenhum` deixam mais leve.
+- **Decisão:** Padrão e5-large (562 MB) + reordenador jina-v2 (280 MB, CC-BY-NC-4.0, uso não comercial; decisão do Victor em 2026-12-01: manter o jina-v2 como padrão enquanto o uso for pessoal; trocar por reordenador com licença comercial antes de qualquer uso comercial, ver [f22-audit A4](evals/audits/f22-audit.md)); `ZYLOS_MODELO_EMBEDDINGS=e5-small` e `ZYLOS_REORDENADOR=nenhum` deixam mais leve.
 - **Consequências:** 88,0% no top 5 no CI do [#62](https://github.com/vmcosta01/zylos-next/pull/62) (`64eabe2`), 2,5 s por consulta; ~0,4 s por par num núcleo. A licença do jina-v2 não é comercial.
 - **Alternativas Rejeitadas:** e5-small sozinho (72%); mmarco-mMiniLMv2, bge-reranker-v2-m3 e e5-base (travaram no tract, mais de 2 h sem resultado).
 
