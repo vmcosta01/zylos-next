@@ -15,6 +15,7 @@
 //! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`, ou guarde
 //! um token pessoal com `zylos-cli login` (fica em `~/.zylos/cli.toml`).
 
+mod acp;
 mod avaliar;
 mod doutor;
 mod evidencias;
@@ -124,8 +125,15 @@ enum Commands {
         #[command(subcommand)]
         action: ModelosAcao,
     },
-    /// Diagnóstico desta máquina: quais executores de código existem e o que falta
+    /// Diagnóstico desta máquina: executores de código e agentes de código externos
     Doutor,
+    /// Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains,
+    /// Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
+    Acp {
+        /// O bot que responde no editor
+        #[arg(long, env = "ZYLOS_ACP_BOT", default_value = "assistente")]
+        bot: String,
+    },
     /// Prepara executores de código (runtimes WASM, distro WSL)
     Sandbox {
         #[command(subcommand)]
@@ -232,7 +240,9 @@ enum ConfigAction {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Log só no stderr: o stdout é da saída dos comandos e, no `acp`, do protocolo.
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn,html5ever=error".into()),
         )
@@ -384,6 +394,7 @@ async fn main() -> Result<()> {
             avaliar::rastros(&cli.gateway_url, cli.format == "json", action).await?
         }
         Commands::Doutor => doutor::doutor(cli.format == "json").await?,
+        Commands::Acp { bot } => acp::acp(&cli.gateway_url, &bot).await?,
         Commands::Sandbox { action } => doutor::sandbox(action).await?,
         Commands::Logs { tail } => cmd_logs(&client, &cli.gateway_url, tail).await?,
     }

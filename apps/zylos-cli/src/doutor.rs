@@ -102,10 +102,9 @@ pub fn formatar(v: &Value) -> String {
 pub async fn doutor(json: bool) -> anyhow::Result<()> {
     let mut v = codigo::diagnostico(&opcoes()).await;
     let ambiente = |n: &str| std::env::var(n).ok();
-    let agentes = agentes_externos::diagnostico(&agentes_externos::OpcoesAgentes::do_ambiente(
-        &ambiente,
-    ))
-    .await;
+    let agentes =
+        agentes_externos::diagnostico(&agentes_externos::OpcoesAgentes::do_ambiente(&ambiente))
+            .await;
     v["agentes_externos"] = serde_json::to_value(agentes)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&v)?);
