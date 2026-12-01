@@ -134,6 +134,7 @@ impl Ponte {
                 summary: resumo,
                 arguments_json: args.to_string(),
                 expires_in_seconds: None,
+                execucao_id: Some(e.id.clone()),
                 ..Default::default()
             })
             .await
@@ -141,7 +142,12 @@ impl Ponte {
         if nomes.len() == 1 {
             if let Ok(Some(regra)) = self
                 .store
-                .find_allow_always_rule(&e.bot, &ferramenta, cat)
+                .regra_que_cobre(
+                    &e.bot,
+                    &ferramenta,
+                    cat,
+                    &chamadas[0].argumentos.to_string(),
+                )
                 .await
             {
                 if self.store.auto_resolve(&id, &regra.id).await.is_ok() {

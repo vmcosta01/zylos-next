@@ -277,6 +277,14 @@ pub struct ApprovalRule {
     pub decision: String,
     pub created_at: String,
     pub created_by: String,
+    /// Até quando a regra vale (F15.5). `None` = até ser revogada.
+    #[sqlx(default)]
+    pub expira_em: Option<String>,
+    /// Quando foi revogada. Regra revogada não aprova nada, mas fica no histórico.
+    #[sqlx(default)]
+    pub revogada_em: Option<String>,
+    #[sqlx(default)]
+    pub revogada_por: Option<String>,
 }
 
 /// Request body para decidir uma aprovação

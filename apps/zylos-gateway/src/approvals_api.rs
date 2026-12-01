@@ -105,7 +105,7 @@ async fn create_approval(
             tool_name: body.tool_name.clone(),
             action_category: body.action_category.clone(),
             summary: body.summary.clone(),
-            arguments_json: body.arguments_json,
+            arguments_json: body.arguments_json.clone(),
             expires_in_seconds: body.expires_in_seconds,
             ..Default::default()
         })
@@ -124,7 +124,12 @@ async fn create_approval(
     // Regra "sempre permitir" cobre o pedido: resolve sem perguntar e avisa (aba Activity).
     if let Ok(Some(rule)) = state
         .store
-        .find_allow_always_rule(&body.bot_id, &body.tool_name, &body.action_category)
+        .regra_que_cobre(
+            &body.bot_id,
+            &body.tool_name,
+            &body.action_category,
+            &body.arguments_json,
+        )
         .await
     {
         if state.store.auto_resolve(&id, &rule.id).await.is_ok() {
@@ -292,27 +297,37 @@ async fn list_handled(State(state): State<ApprovalsState>) -> impl IntoResponse 
 }
 
 /// `GET /approvals/rules` — regras permanentes criadas por "Sempre permitir".
-async fn list_rules(State(state): State<ApprovalsState>) -> impl IntoResponse {
-    match state.store.list_all_rules().await {
+/// `GET /approvals/rules` — rota antiga; use `GET /aprovacoes/regras`.
+async fn list_rules(State(state): State<ApprovalsState>) -> axum::response::Response {
+    let resp = match state.store.list_all_rules().await {
         Ok(rules) => Json(serde_json::json!({ "rules": rules })).into_response(),
         Err(e) => {
             tracing::error!(error = %e, "failed to list approval rules");
             axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
-    }
+    };
+    depreciada(resp, "/aprovacoes/regras")
 }
 
 #[derive(Debug, Deserialize)]
 struct RevokeBody {
     rule_id: String,
+    /// Preenchido pelo gateway com o `sub` do token.
+    #[serde(default)]
+    revoked_by: Option<String>,
 }
 
-/// `POST /approvals/rules/revoke` — remove a regra; o próximo pedido volta a perguntar.
+/// `POST /approvals/rules/revoke` — rota antiga; use `POST /aprovacoes/regras/:id/revogar`.
+/// A regra é revogada (fica no histórico), não apagada.
 async fn revoke_rule(
     State(state): State<ApprovalsState>,
     Json(body): Json<RevokeBody>,
-) -> impl IntoResponse {
-    match state.store.delete_rule(&body.rule_id).await {
+) -> axum::response::Response {
+    let resp = match state
+        .store
+        .revogar_regra(&body.rule_id, body.revoked_by.as_deref())
+        .await
+    {
         Ok(()) => axum::http::StatusCode::NO_CONTENT.into_response(),
         Err(zylos_approval::ApprovalError::NotFound(_)) => {
             axum::http::StatusCode::NOT_FOUND.into_response()
@@ -321,7 +336,11 @@ async fn revoke_rule(
             tracing::error!(error = %e, "failed to revoke approval rule");
             axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
-    }
+    };
+    depreciada(
+        resp,
+        &format!("/aprovacoes/regras/{}/revogar", body.rule_id),
+    )
 }
 
 /// `GET /approvals` — rota antiga; use `GET /aprovacoes?estado=pendente`.
@@ -353,11 +372,12 @@ async fn aplicar_decisao(
     decision: ApprovalDecision,
     motivo: Option<String>,
     quem: Option<&str>,
+    regra: Option<zylos_approval::regras::NovaRegra>,
 ) -> Result<String, axum::http::StatusCode> {
     use axum::http::StatusCode;
     let decided_at = match state
         .store
-        .decidir(id, decision, motivo.clone(), quem)
+        .decidir_com_regra(id, decision, motivo.clone(), quem, regra)
         .await
     {
         Ok(t) => t,
@@ -426,6 +446,7 @@ async fn resolve_approval(
         decision,
         body.refuse_reason,
         body.resolved_by.as_deref(),
+        None,
     )
     .await
     {
@@ -477,6 +498,7 @@ async fn resolve_agui(
         decision,
         body.reason,
         body.resolved_by.as_deref(),
+        None,
     )
     .await
     {
@@ -576,6 +598,13 @@ struct CorpoDecidir {
     /// Preenchido pelo gateway com o `sub` do token (o corpo não decide quem é).
     #[serde(default)]
     decidido_por: Option<String>,
+    /// Com `lembrar: bot|sempre`: por quantos dias a regra vale (padrão: até revogar).
+    #[serde(default)]
+    validade_dias: Option<u32>,
+    /// Com `lembrar: bot|sempre`: pares que os argumentos precisam ter, por exemplo
+    /// `{"repo": "zylos-next"}` ("neste repositório").
+    #[serde(default)]
+    alvo: Option<serde_json::Value>,
 }
 
 /// `POST /aprovacoes/:id/decidir {decisao, motivo, lembrar}` — a rota única de decisão.
@@ -591,7 +620,41 @@ async fn decidir_aprovacao(
         ("aprovar", Lembrar::Bot | Lembrar::Sempre) => ApprovalDecision::AllowAlways,
         _ => return axum::http::StatusCode::BAD_REQUEST.into_response(),
     };
-    match aplicar_decisao(&state, &id, decision, c.motivo, c.decidido_por.as_deref()).await {
+    if c.alvo.as_ref().is_some_and(|a| !a.is_object()) {
+        return axum::http::StatusCode::BAD_REQUEST.into_response();
+    }
+    let regra = if decision == ApprovalDecision::AllowAlways {
+        let bot_id = match c.lembrar {
+            // "sempre": qualquer bot pode usar esta ferramenta sem perguntar.
+            Lembrar::Sempre => None,
+            _ => match state.store.get(&id).await {
+                Ok(p) => Some(p.bot_id),
+                Err(zylos_approval::ApprovalError::NotFound(_)) => {
+                    return axum::http::StatusCode::NOT_FOUND.into_response()
+                }
+                Err(_) => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            },
+        };
+        Some(zylos_approval::regras::NovaRegra {
+            bot_id,
+            alvo: c.alvo,
+            validade_dias: c.validade_dias,
+            criado_por: c.decidido_por.clone(),
+            ..Default::default()
+        })
+    } else {
+        None
+    };
+    match aplicar_decisao(
+        &state,
+        &id,
+        decision,
+        c.motivo,
+        c.decidido_por.as_deref(),
+        regra,
+    )
+    .await
+    {
         Ok(_) => match state.store.get(&id).await {
             Ok(p) => Json(p).into_response(),
             Err(_) => axum::http::StatusCode::NO_CONTENT.into_response(),
@@ -600,10 +663,64 @@ async fn decidir_aprovacao(
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct FiltroRegras {
+    /// `true` inclui revogadas e vencidas.
+    #[serde(default)]
+    historico: bool,
+}
+
+/// `GET /aprovacoes/regras` — regras ativas (ou todo o histórico com `historico=true`).
+async fn listar_regras(
+    State(state): State<ApprovalsState>,
+    axum::extract::Query(f): axum::extract::Query<FiltroRegras>,
+) -> axum::response::Response {
+    let r = if f.historico {
+        state.store.historico_de_regras().await
+    } else {
+        state.store.list_all_rules().await
+    };
+    match r {
+        Ok(regras) => Json(serde_json::json!({ "regras": regras })).into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "failed to list approval rules");
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct CorpoRevogar {
+    /// Preenchido pelo gateway com o `sub` do token.
+    #[serde(default)]
+    revogada_por: Option<String>,
+}
+
+/// `POST /aprovacoes/regras/:id/revogar` — a regra para de aprovar e fica no histórico.
+async fn revogar_regra(
+    State(state): State<ApprovalsState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    corpo: Option<Json<CorpoRevogar>>,
+) -> axum::response::Response {
+    let quem = corpo.and_then(|Json(c)| c.revogada_por);
+    match state.store.revogar_regra(&id, quem.as_deref()).await {
+        Ok(()) => axum::http::StatusCode::NO_CONTENT.into_response(),
+        Err(zylos_approval::ApprovalError::NotFound(_)) => {
+            axum::http::StatusCode::NOT_FOUND.into_response()
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "failed to revoke approval rule");
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
 pub fn create_approvals_router(state: ApprovalsState) -> Router {
     Router::new()
         // Rotas únicas (F15.4).
         .route("/aprovacoes", get(listar_aprovacoes))
+        .route("/aprovacoes/regras", get(listar_regras))
+        .route("/aprovacoes/regras/:id/revogar", post(revogar_regra))
         .route("/aprovacoes/:id", get(obter_aprovacao))
         .route("/aprovacoes/:id/decidir", post(decidir_aprovacao))
         // Antigas: funcionam por uma versão e mandam `Deprecation`.
@@ -1137,5 +1254,138 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn lembrar_com_alvo_e_validade_cria_regra_que_aprova_so_o_alvo() {
+        let (state, store) = setup().await;
+        let id = pedido_novo(&store, "bot-r").await;
+        let app = create_approvals_router(state);
+        let (st, _, _) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/{id}/decidir"),
+            Some(serde_json::json!({
+                "decisao": "aprovar", "lembrar": "bot", "alvo": {"repo": "z"},
+                "validade_dias": 30, "decidido_por": "ana"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let (_, _, v) = pedir_json(&app, "GET", "/aprovacoes/regras", None).await;
+        let r = &v["regras"][0];
+        assert_eq!(r["bot_id"], "bot-r");
+        assert_eq!(r["created_by"], "ana");
+        assert!(r["expira_em"].is_string());
+        let rid = r["id"].as_str().unwrap().to_string();
+
+        // Mesmo bot e ferramenta: aprova sozinho só quando o alvo bate.
+        let criar = |args: serde_json::Value| {
+            serde_json::json!({
+                "bot_id": "bot-r", "tool_name": "github.abrir_pr",
+                "action_category": "send_message", "summary": "PR",
+                "arguments_json": args.to_string()
+            })
+        };
+        let (_, _, v) = pedir_json(
+            &app,
+            "POST",
+            "/approvals",
+            Some(criar(serde_json::json!({"repo": "z"}))),
+        )
+        .await;
+        assert_eq!(v["status"], "auto_approved");
+        let (_, _, v) = pedir_json(
+            &app,
+            "POST",
+            "/approvals",
+            Some(criar(serde_json::json!({"repo": "outro"}))),
+        )
+        .await;
+        assert_eq!(v["status"], "pending");
+
+        // Revogar: para de aprovar e fica no histórico.
+        let (st, _, _) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/regras/{rid}/revogar"),
+            Some(serde_json::json!({"revogada_por": "bia"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+        let (_, _, v) = pedir_json(
+            &app,
+            "POST",
+            "/approvals",
+            Some(criar(serde_json::json!({"repo": "z"}))),
+        )
+        .await;
+        assert_eq!(v["status"], "pending");
+        let (_, _, v) = pedir_json(&app, "GET", "/aprovacoes/regras", None).await;
+        assert!(v["regras"].as_array().unwrap().is_empty());
+        let (_, _, v) = pedir_json(&app, "GET", "/aprovacoes/regras?historico=true", None).await;
+        assert_eq!(v["regras"][0]["revogada_por"], "bia");
+        let (st, _, _) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/regras/{rid}/revogar"),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn lembrar_sempre_vale_para_todos_os_bots_e_alvo_invalido_e_400() {
+        let (state, store) = setup().await;
+        let app = create_approvals_router(state);
+        let id = pedido_novo(&store, "bot-s").await;
+        let (st, _, _) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/{id}/decidir"),
+            Some(serde_json::json!({"decisao": "aprovar", "lembrar": "sempre", "alvo": "texto"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, _, _) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/{id}/decidir"),
+            Some(serde_json::json!({"decisao": "aprovar", "lembrar": "sempre"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(store
+            .regra_que_cobre("outro-bot", "github.abrir_pr", "send_message", "{}")
+            .await
+            .unwrap()
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn rotas_antigas_de_regras_avisam_e_revogam_sem_apagar() {
+        let (state, store) = setup().await;
+        let app = create_approvals_router(state);
+        let id = pedido_novo(&store, "bot-t").await;
+        store
+            .decide(&id, ApprovalDecision::AllowAlways, None)
+            .await
+            .unwrap();
+        let (st, h, v) = pedir_json(&app, "GET", "/approvals/rules", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(h["deprecation"], "true");
+        let rid = v["rules"][0]["id"].as_str().unwrap().to_string();
+        let (st, h, _) = pedir_json(
+            &app,
+            "POST",
+            "/approvals/rules/revoke",
+            Some(serde_json::json!({"rule_id": rid, "revoked_by": "ana"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+        assert_eq!(h["deprecation"], "true");
+        let h = store.historico_de_regras().await.unwrap();
+        assert_eq!(h[0].revogada_por.as_deref(), Some("ana"));
     }
 }

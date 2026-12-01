@@ -125,6 +125,13 @@ pub fn rota_admin(method: &Method, path: &str) -> Option<&'static str> {
     {
         return Some("decidido_por");
     }
+    if path
+        .strip_prefix("/api/v1/aprovacoes/regras/")
+        .and_then(|r| r.strip_suffix("/revogar"))
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    {
+        return Some("revogada_por");
+    }
     if path == "/api/v1/approvals/rules/revoke" {
         return Some("revoked_by");
     }
@@ -513,6 +520,10 @@ mod tests {
             None
         );
         assert_eq!(rota_admin(&Method::GET, "/api/v1/aprovacoes/a1"), None);
+        assert_eq!(
+            rota_admin(&Method::POST, "/api/v1/aprovacoes/regras/r1/revogar"),
+            Some("revogada_por")
+        );
         // A rota que o cockpit usa para decidir também exige admin (sem isso, em modo local
         // ficaria aberta e, com segredo, aceitaria qualquer papel).
         assert_eq!(
