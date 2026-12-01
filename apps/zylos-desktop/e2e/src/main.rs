@@ -804,6 +804,14 @@ impl Drop for BlocoDeNotas {
 /// execução cancelada.
 async fn controle_do_computador(c: &Client, pastas: &Pastas) -> Result<String> {
     esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
+    // O runner arm64 às vezes deixa um aviso "Windows Security" na frente, e o Windows não
+    // deixa nenhum outro app passar na frente dele. Não é coisa do Zylos: tira antes de começar.
+    for aviso in ["Windows Security", "Segurança do Windows"] {
+        let n = janela::tirar_da_frente(aviso);
+        if n > 0 {
+            println!("(tirei da frente {n} janela(s) \"{aviso}\" do runner)");
+        }
+    }
     let bloco = BlocoDeNotas::abrir()?;
     tokio::time::sleep(Duration::from_secs(2)).await;
 

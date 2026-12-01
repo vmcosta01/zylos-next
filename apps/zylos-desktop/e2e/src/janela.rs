@@ -10,7 +10,8 @@ mod imp {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumChildWindows, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
-        PostMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_CLOSE, WM_GETTEXT,
+        PostMessageW, SendMessageTimeoutW, ShowWindow, SMTO_ABORTIFHUNG, SW_MINIMIZE, WM_CLOSE,
+        WM_GETTEXT,
     };
 
     struct Busca {
@@ -159,6 +160,39 @@ mod imp {
         b.achou
     }
 
+    struct Tirar {
+        prefixo: String,
+        achadas: Vec<HWND>,
+    }
+
+    /// SAFETY: chamada só pelo `EnumWindows` de `tirar_da_frente`, com `l` apontando para a
+    /// `Tirar` viva durante a enumeração.
+    unsafe extern "system" fn tirar(h: HWND, l: LPARAM) -> BOOL {
+        let b = &mut *(l as *mut Tirar);
+        if IsWindowVisible(h) != 0 && texto(h).starts_with(&b.prefixo) {
+            b.achadas.push(h);
+        }
+        1
+    }
+
+    pub fn tirar_da_frente(prefixo: &str) -> usize {
+        let mut b = Tirar {
+            prefixo: prefixo.to_string(),
+            achadas: Vec::new(),
+        };
+        // SAFETY: `b` vive até o fim desta função e o `EnumWindows` só chama `tirar` antes de voltar.
+        unsafe { EnumWindows(Some(tirar), &mut b as *mut Tirar as LPARAM) };
+        for h in &b.achadas {
+            // SAFETY: as duas chamadas só pedem coisas à janela; uma que sumiu nesse meio-tempo
+            // faz a chamada falhar, sem tocar memória nossa.
+            unsafe {
+                PostMessageW(*h, WM_CLOSE, 0, 0);
+                ShowWindow(*h, SW_MINIMIZE);
+            }
+        }
+        b.achadas.len()
+    }
+
     pub fn apertar_esc() -> anyhow::Result<()> {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
             SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_ESCAPE,
@@ -209,6 +243,10 @@ mod imp {
         false
     }
 
+    pub fn tirar_da_frente(_prefixo: &str) -> usize {
+        0
+    }
+
     pub fn apertar_esc() -> anyhow::Result<()> {
         anyhow::bail!("apertar Esc só está implementado no Windows")
     }
@@ -234,6 +272,13 @@ pub fn textos(pids: &[u32]) -> Vec<String> {
 /// fora do Windows.
 pub fn com_titulo(prefixo: &str) -> bool {
     imp::com_titulo(prefixo)
+}
+
+/// Fecha (e, se não fechar, minimiza) as janelas visíveis de qualquer processo cujo título
+/// começa assim; devolve quantas achou. Serve para tirar da frente avisos do próprio runner,
+/// como o "Windows Security", que o Windows não deixa outro app passar na frente.
+pub fn tirar_da_frente(prefixo: &str) -> usize {
+    imp::tirar_da_frente(prefixo)
 }
 
 /// Aperta e solta Esc como o teclado de verdade (`SendInput`), para o atalho global ver.
