@@ -74,7 +74,6 @@ use zylos_live_comm::{
     skills_api::{create_skills_router, SkillsApiState},
     EventBus,
 };
-use zylos_soar::orchestrator::SoarOrchestrator;
 use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 /// Application state shared across all handlers
@@ -82,7 +81,6 @@ use zylos_swarm_orchestrator::SwarmOrchestrator;
 pub struct AppState {
     pub event_bus: EventBus,
     pub skills_state: SkillsApiState,
-    pub soar_orchestrator: Arc<SoarOrchestrator>,
     /// Swarm orchestrator for crew/task scheduling (Phase 2)
     pub swarm: Arc<SwarmOrchestrator>,
     /// Readiness flag — set to true after all subsystems are initialized (Task 7.1.1)
@@ -177,14 +175,15 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
             .await
         })
     }));
+    // F21: as remediações do Sentinel viram incidentes do SOAR; o estado das execuções nasce
+    // mais abaixo e entra no `OnceLock`.
+    let para_soar = soar_api::ParaIncidentes::default();
     // Fase 11.7: runtime do Sentinel (métricas → regras → gate HITL → SOAR/Axiom). As
     // remediações que esperam uma pessoa entram na caixa única de aprovações (F15.4).
     let sentinel_rt = std::sync::Arc::new(
-        sentinel_runtime::SentinelRuntime::from_env(Box::new(
-            sentinel_runtime::OrchestratorForwarder(state.soar_orchestrator.clone()),
-        ))
-        .with_event_bus(state.event_bus.clone())
-        .with_aprovacoes(approval_sqlite_store.clone()),
+        sentinel_runtime::SentinelRuntime::from_env(Box::new(para_soar.clone()))
+            .with_event_bus(state.event_bus.clone())
+            .with_aprovacoes(approval_sqlite_store.clone()),
     );
     // Pausas do agente aparecem na caixa de aprovações (e decidir lá destrava a execução).
     let ponte_aprovacoes = caixa_aprovacoes::Ponte::nova(approval_sqlite_store.clone());
@@ -256,8 +255,6 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     let files = files_api::create_files_router(files_api::FilesState::do_ambiente());
     let sse = create_sse_router(state.event_bus.clone());
     let skills = create_skills_router(state.skills_state.clone());
-    // SOAR router needs AppState — resolve it here so it becomes Router<()> for merging
-    let soar = soar_api::create_soar_router().with_state(state.clone());
     let orchestrate = orchestrate_api::create_orchestrate_router().with_state(state.clone());
     let hermes = hermes_api::create_hermes_router(
         std::env::var("ZYLOS_HERMES_TOKEN")
@@ -303,6 +300,9 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         Some(b) => estado_execucoes.com_banco(b),
         None => estado_execucoes,
     };
+    // F21: Sentinel e egress (segredo barrado) mandam incidentes para o SOAR.
+    let _ = para_soar.0.set(estado_execucoes.clone());
+    soar_api::ligar_egress(&estado_execucoes);
     // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano. As execuções
     // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
     // enxergava as ferramentas dele e respondia "ferramenta desconhecida" (achado pelos
@@ -530,7 +530,6 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(cockpit)
                 .merge(sse)
                 .merge(skills)
-                .merge(soar)
                 .merge(orchestrate)
                 .merge(hermes)
                 .merge(hermes_security)

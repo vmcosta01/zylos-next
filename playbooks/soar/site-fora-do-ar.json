@@ -1,0 +1,34 @@
+{
+  "id": "soar-site-fora-do-ar",
+  "nome": "Site fora do ar",
+  "descricao": "Quando um monitor (Uptime Kuma, UptimeRobot, um cron com curl) avisa que um site caiu: o investigador confere a página e o playbook avisa no Telegram com o laudo. Mande {\"titulo\": ..., \"categoria\": \"site_fora\", \"ativos\": [\"https://...\"]} assinado para /api/v1/soar/webhook/monitor.",
+  "incidente": {
+    "filtro": "categoria == \"site_fora\" || titulo contem \"fora do ar\" || titulo contem \"down\""
+  },
+  "nos": [
+    {"id": "incidente", "tipo": "entrada", "rotulo": "Incidente", "posicao": {"x": 0, "y": 0}},
+    {"id": "conferir", "tipo": "agente", "rotulo": "Conferir o site", "posicao": {"x": 260, "y": 0},
+     "config": {
+       "bot": "investigador",
+       "tarefa": "O monitor diz: {{entrada.incidente.titulo}}. Abra {{entrada.incidente.ativos}} e diga se está mesmo fora do ar, o erro que aparece e desde quando, se der para saber. Comece a resposta com FORA ou NO AR.",
+       "limites": {"max_passos": 6}
+     }},
+    {"id": "continua_fora", "tipo": "condicao", "rotulo": "Continua fora?", "posicao": {"x": 520, "y": 0},
+     "config": {"expressao": "!(conferir.resposta contem \"NO AR\")"}},
+    {"id": "avisar", "tipo": "ferramenta", "rotulo": "Avisar no Telegram", "posicao": {"x": 780, "y": -80},
+     "config": {"ferramenta": "soar.avisar", "argumentos": {
+       "texto": "zylos SOAR ({{entrada.incidente.severidade}}): {{entrada.incidente.titulo}}\n{{conferir.resposta}}"
+     }}},
+    {"id": "avisado", "tipo": "saida", "rotulo": "Avisado", "posicao": {"x": 1040, "y": -80},
+     "config": {"valor": "{{conferir.resposta}}"}},
+    {"id": "alarme_falso", "tipo": "saida", "rotulo": "Alarme falso", "posicao": {"x": 780, "y": 80},
+     "config": {"valor": "{{conferir.resposta}}"}}
+  ],
+  "arestas": [
+    {"de": "incidente", "para": "conferir"},
+    {"de": "conferir", "para": "continua_fora"},
+    {"de": "continua_fora", "para": "avisar", "porta": "verdadeiro"},
+    {"de": "avisar", "para": "avisado"},
+    {"de": "continua_fora", "para": "alarme_falso", "porta": "falso"}
+  ]
+}

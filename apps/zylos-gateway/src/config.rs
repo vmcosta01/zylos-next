@@ -55,10 +55,6 @@ pub struct HealthConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SoarConfig {
-    /// Audit trail key (hex or base64)
-    #[serde(default = "default_audit_key")]
-    pub audit_key: String,
-
     /// EventBus channel capacity
     #[serde(default = "default_event_bus_capacity")]
     pub event_bus_capacity: usize,
@@ -84,19 +80,6 @@ fn default_max_connections() -> usize {
 }
 fn default_true() -> bool {
     true
-}
-fn default_audit_key() -> String {
-    // F14: sem chave fixa. Gera uma aleatória por processo quando ZYLOS_SOAR_AUDIT_KEY
-    // não está definido; o valor é logado como aviso para que o operador configure.
-    use rand::RngCore;
-    let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    let key = hex::encode(bytes);
-    tracing::warn!(
-        "ZYLOS_SOAR_AUDIT_KEY não definido — usando chave efêmera gerada aleatoriamente; \
-         configure a env para auditoria persistente entre restarts"
-    );
-    key
 }
 fn default_event_bus_capacity() -> usize {
     256
@@ -139,7 +122,6 @@ impl Default for HealthConfig {
 impl Default for SoarConfig {
     fn default() -> Self {
         Self {
-            audit_key: default_audit_key(),
             event_bus_capacity: default_event_bus_capacity(),
         }
     }
@@ -186,9 +168,6 @@ impl GatewayConfig {
         }
         if let Ok(v) = std::env::var("ZYLOS_SKILLS_PATH") {
             config.skills.index_path = PathBuf::from(v);
-        }
-        if let Ok(v) = std::env::var("ZYLOS_SOAR_AUDIT_KEY") {
-            config.soar.audit_key = v;
         }
 
         Ok(config)
@@ -238,25 +217,11 @@ mod tests {
     }
 
     #[test]
-    fn f14_default_audit_key_is_not_hardcoded() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        std::env::remove_var("ZYLOS_SOAR_AUDIT_KEY");
-        let a = default_audit_key();
-        let b = default_audit_key();
-        // Não pode ser a chave fixa antiga
-        assert_ne!(a, "zylos-gateway-soar-key");
-        // Duas chamadas devem gerar valores diferentes (efêmero por processo)
-        assert_ne!(a, b);
-        // Tamanho esperado: 32 bytes → 64 hex chars
-        assert_eq!(a.len(), 64);
-    }
-
-    #[test]
-    fn f14_env_audit_key_overrides_generated() {
-        let _guard = ENV_LOCK.lock().unwrap();
-        std::env::set_var("ZYLOS_SOAR_AUDIT_KEY", "minha-chave-de-auditoria-32b-ok");
-        let config = GatewayConfig::load(None).unwrap();
-        assert_eq!(config.soar.audit_key, "minha-chave-de-auditoria-32b-ok");
-        std::env::remove_var("ZYLOS_SOAR_AUDIT_KEY");
+    fn f21_sem_chave_de_auditoria_em_texto() {
+        // F21.5: a trilha do SOAR assina no livro de evidências, com a chave no cofre; um
+        // `audit_key` antigo no TOML é ignorado (não quebra quem ainda tem a linha).
+        let c: GatewayConfig = toml::from_str("[soar]\naudit_key = \"x\"\n").unwrap();
+        assert_eq!(c.soar.event_bus_capacity, 256);
+        assert!(!serde_json::to_string(&c.soar).unwrap().contains("audit"));
     }
 }

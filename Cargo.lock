@@ -17035,6 +17035,7 @@ dependencies = [
  "enigo",
  "futures-util",
  "hex",
+ "hmac",
  "qrcode",
  "rand 0.8.8",
  "reqwest 0.12.28",
@@ -17082,7 +17083,6 @@ dependencies = [
  "zylos-rastreador",
  "zylos-sentinel",
  "zylos-skills",
- "zylos-soar",
  "zylos-swarm-orchestrator",
  "zylos-vault",
  "zylos-verification",
@@ -17509,6 +17509,7 @@ dependencies = [
  "tower",
  "tower-http 0.5.2",
  "uuid",
+ "zylos-fluxos",
  "zylos-live-comm",
 ]
 

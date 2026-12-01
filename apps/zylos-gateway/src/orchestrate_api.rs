@@ -209,39 +209,29 @@ async fn dispatch_verification(
     }
 }
 
+/// Subsistema `soar` do `/orchestrate`: manda um incidente para o SOAR (F21) no tenant local.
 async fn dispatch_soar(
     action: &str,
     payload: &serde_json::Value,
-    state: &AppState,
+    motor: &ExecucoesState,
 ) -> Result<serde_json::Value, String> {
     match action {
-        "playbook_dispatch" => {
-            use zylos_soar::ZylosSecurityEvent;
-            let source = payload
+        "playbook_dispatch" | "incidente" => {
+            let mut corpo = payload.clone();
+            if corpo.get("titulo").is_none() && corpo.get("title").is_none() {
+                corpo["titulo"] = serde_json::json!("incidente do orquestrador");
+            }
+            let origem = payload
                 .get("source")
+                .or_else(|| payload.get("origem"))
                 .and_then(|s| s.as_str())
-                .unwrap_or("orchestrator");
-            let title = payload
-                .get("title")
-                .and_then(|t| t.as_str())
-                .unwrap_or("orchestrated-event");
-            let event = ZylosSecurityEvent::new(
-                source,
-                zylos_soar::Severity::Medium,
-                zylos_soar::EventCategory::Anomaly,
-                title,
-                "DAG-dispatched SOAR event",
-                vec![],
-                serde_json::json!({}),
-            );
-            let result = state
-                .soar_orchestrator
-                .process_event(event)
-                .await
-                .map_err(|e| e.to_string())?;
+                .unwrap_or("orquestrador");
+            let inc = crate::soar_api::normalizar(origem, None, &corpo)?;
+            let inc = crate::soar_api::receber(motor, zylos_agente::TENANT_LOCAL, inc).await;
             Ok(serde_json::json!({
-                "event_id": result.event_id.to_string(),
-                "playbooks_dispatched": result.dispatched_playbooks.len(),
+                "incidente_id": inc["id"],
+                "execucoes": inc["execucoes"],
+                "playbooks_dispatched": inc["execucoes"].as_array().map_or(0, |a| a.len()),
             }))
         }
         _ => Err(format!("unknown soar action: {}", action)),
@@ -483,6 +473,18 @@ fn verdadeiro(v: &Value) -> bool {
         Value::Array(a) => !a.is_empty(),
         Value::Object(o) => !o.is_empty(),
     }
+}
+
+/// Nó `condicao` com `expressao` (F21.1): lê as saídas dos blocos anteriores, a `entrada` e,
+/// num playbook, o `incidente` (atalho de `entrada.incidente`).
+pub fn avaliar_expressao(texto: &str, saidas: &HashMap<String, Value>) -> Result<Value, String> {
+    let mut ctx: serde_json::Map<String, Value> =
+        saidas.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    if let Some(i) = saidas.get("entrada").and_then(|e| e.get("incidente")) {
+        ctx.entry("incidente").or_insert_with(|| i.clone());
+    }
+    let resultado = zylos_fluxos::expressao::avaliar(texto, &Value::Object(ctx))?;
+    Ok(json!({ "resultado": resultado, "expressao": texto }))
 }
 
 /// Nó `condicao`, com o payload já preenchido.
@@ -866,6 +868,20 @@ async fn rodar_no(
             )
             .await
         }
+        // F21: ações do SOAR (`soar.avisar`, `soar.revogar_segredo`, `soar.abrir_issue`).
+        "ferramenta" if crate::soar_api::e_acao(&node.action) => {
+            let local = crate::identidade::Identidade::local();
+            simples(
+                crate::soar_api::rodar_acao(
+                    motor.ok_or_else(sem_motor)?,
+                    ctx.quem.as_ref().unwrap_or(&local),
+                    &node.action,
+                    &payload,
+                    saidas,
+                )
+                .await,
+            )
+        }
         "ferramenta" => simples(
             rodar_ferramenta(
                 motor.ok_or_else(sem_motor)?,
@@ -878,7 +894,10 @@ async fn rodar_no(
             )
             .await,
         ),
-        "condicao" => simples(avaliar_condicao(&payload)),
+        "condicao" => simples(match payload.get("expressao").and_then(Value::as_str) {
+            Some(e) => avaliar_expressao(e, saidas),
+            None => avaliar_condicao(&payload),
+        }),
         "entrada" => Ok(ctx
             .entradas
             .get(&node.id)
@@ -897,7 +916,9 @@ async fn rodar_no(
             simples(dispatch_skills(&node.action, &payload, state.ok_or_else(legado)?).await)
         }
         "verification" => simples(dispatch_verification(&node.action, &payload).await),
-        "soar" => simples(dispatch_soar(&node.action, &payload, state.ok_or_else(legado)?).await),
+        "soar" => {
+            simples(dispatch_soar(&node.action, &payload, motor.ok_or_else(sem_motor)?).await)
+        }
         "live-comm" => simples(dispatch_live_comm(&node.action, state.ok_or_else(legado)?).await),
         other => simples(Err(format!("unknown subsystem: {other}"))),
     }

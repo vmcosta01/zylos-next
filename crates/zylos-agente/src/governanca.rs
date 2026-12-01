@@ -112,6 +112,10 @@ pub struct RegistroChamada {
     pub tenant: Option<String>,
     pub dono: Option<String>,
     pub instante: chrono::DateTime<chrono::Utc>,
+    /// Nomes (nunca valores) dos segredos conhecidos que estavam nos argumentos: o SOAR usa
+    /// para saber o que revogar (F21.7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub segredos: Vec<String>,
 }
 
 /// Quem guarda as evidências (o gateway liga o `zylos-evidence-ledger`).
@@ -179,6 +183,33 @@ pub trait Governanca: Send + Sync {
     ) -> Option<Result<Evidencia, String>> {
         None
     }
+}
+
+/// Todos os textos (valores e chaves) de um JSON, um por linha, sem o escape do JSON.
+fn textos(v: &serde_json::Value) -> String {
+    fn andar(v: &serde_json::Value, s: &mut String) {
+        match v {
+            serde_json::Value::String(t) => {
+                s.push_str(t);
+                s.push('\n');
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|x| andar(x, s)),
+            serde_json::Value::Object(o) => {
+                for (k, x) in o {
+                    s.push_str(k);
+                    s.push('\n');
+                    andar(x, s);
+                }
+            }
+            outro => {
+                s.push_str(&outro.to_string());
+                s.push('\n');
+            }
+        }
+    }
+    let mut s = String::new();
+    andar(v, &mut s);
+    s
 }
 
 /// Troca, nos argumentos, cada valor onde houve achado de segredo ou chave de API por
@@ -377,6 +408,19 @@ impl Governanca for GovernancaEgress {
             tenant: None,
             dono: None,
             instante: chrono::Utc::now(),
+            segredos: if feito
+                .decisao
+                .achados
+                .iter()
+                .any(|a| a.tipo == Tipo::Segredo)
+            {
+                self.segredos
+                    .nomes_em(&textos(&chamada.argumentos))
+                    .into_iter()
+                    .collect()
+            } else {
+                Vec::new()
+            },
         };
         Some(livro.registrar(r).await)
     }
