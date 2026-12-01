@@ -1026,6 +1026,21 @@ async fn controle_do_computador(c: &Client, pastas: &Pastas, app: &Path) -> Resu
     ))
 }
 
+/// Espera o elemento e clica nele pela página (`element.click()`), o que vale mesmo com um
+/// aviso flutuante por cima, onde o clique do WebDriver é recusado.
+async fn clicar(c: &Client, css: &str, tempo: Duration) -> Result<()> {
+    esperar(c, css, tempo).await?;
+    js(
+        c,
+        &format!(
+            "document.querySelector({}).click(); return true;",
+            serde_json::to_string(css)?
+        ),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Centro do campo do chat na tela, em pixels de verdade.
 async fn ponto_do_campo(c: &Client, janela: usize) -> Result<(i32, i32)> {
     let v = js(
@@ -1105,10 +1120,7 @@ async fn soltar_de_verdade(c: &Client, pastas: &Pastas, app: &Path) -> Result<St
     if !pergunta.contains("9 arquivos (8 dá para indexar)") {
         bail!("a pergunta da pasta não contou certo: {pergunta}");
     }
-    esperar(c, "[data-teste=indexar-pasta]", Duration::from_secs(5))
-        .await?
-        .click()
-        .await?;
+    clicar(c, "[data-teste=indexar-pasta]", Duration::from_secs(5)).await?;
     esperar_texto(
         c,
         "[data-teste=anexos]",
@@ -1137,10 +1149,8 @@ async fn pasta_pelo_dialogo(c: &Client, pastas: &Pastas, app: &Path) -> Result<S
         .await?
         .send_keys("\u{E009},\u{E000}")
         .await?;
-    esperar(c, "[data-teste=escolher-pasta]", Duration::from_secs(30))
-        .await?
-        .click()
-        .await?;
+    // Clique pela página: um aviso (toast) do cenário anterior pode estar por cima do botão.
+    clicar(c, "[data-teste=escolher-pasta]", Duration::from_secs(30)).await?;
     let pid = pid_do_app(app).context("o app não está rodando")?;
     let p = projeto.clone();
     tokio::task::spawn_blocking(move || {
@@ -1169,10 +1179,7 @@ async fn pasta_pelo_dialogo(c: &Client, pastas: &Pastas, app: &Path) -> Result<S
         tokio::time::sleep(Duration::from_millis(300)).await;
     };
 
-    esperar(c, "[data-teste=ligar-pasta]", Duration::from_secs(5))
-        .await?
-        .click()
-        .await?;
+    clicar(c, "[data-teste=ligar-pasta]", Duration::from_secs(5)).await?;
     esperar_texto(
         c,
         "[data-teste=pastas]",
@@ -1184,10 +1191,7 @@ async fn pasta_pelo_dialogo(c: &Client, pastas: &Pastas, app: &Path) -> Result<S
     if !conteudo.contains("[espaco]") {
         bail!("o bot.toml de {bot} ficou sem [espaco]: {conteudo}");
     }
-    botao(c, "Desligar", Duration::from_secs(5))
-        .await?
-        .click()
-        .await?;
+    clicar(c, "[data-teste=pastas] button", Duration::from_secs(5)).await?;
     let fim = Instant::now() + Duration::from_secs(90);
     while std::fs::read_to_string(&toml)?.contains("[espaco]") {
         if Instant::now() >= fim {

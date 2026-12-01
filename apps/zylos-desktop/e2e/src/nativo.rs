@@ -54,6 +54,11 @@ mod imp {
         }
     }
 
+    /// O shell só aceita `\\` como separador (a pasta temporária do runner vem com `/`).
+    fn caminho_do_shell(p: &Path) -> String {
+        p.display().to_string().replace('/', "\\")
+    }
+
     fn mexer(dx: i32) {
         let i = INPUT {
             r#type: INPUT_MOUSE,
@@ -79,7 +84,7 @@ mod imp {
             OleInitialize(None)?;
             let r = (|| -> anyhow::Result<bool> {
                 let item: IShellItem =
-                    SHCreateItemFromParsingName(&HSTRING::from(caminho.as_os_str()), None)?;
+                    SHCreateItemFromParsingName(&HSTRING::from(caminho_do_shell(caminho)), None)?;
                 let dados: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
                 let fonte: IDropSource = Fonte {
                     soltar_em: Instant::now() + segurar,
@@ -268,7 +273,7 @@ mod imp {
                 todas.join(", ")
             )
         })?;
-        if !escrever(campo, &caminho.display().to_string()) {
+        if !escrever(campo, &caminho_do_shell(caminho)) {
             anyhow::bail!("não deu para escrever o caminho no diálogo");
         }
         // O primeiro "Selecionar pasta" pode só entrar na pasta escrita; o seguinte escolhe.
