@@ -1,8 +1,9 @@
 # HANDOFF F21 — SOAR real de ponta a ponta
 
-> **Status:** implementação das 7 tarefas (21.1 a 21.7) na branch `claude/project-thread-jqp974`. A fase só
-> fecha com a auditoria adversarial `evals/audits/f21-audit.md` (juiz diferente do gerador) e a isolada
-> `f21-audit-v2.md`, ambas APPROVED, citadas aqui e no [TRACKRECORD](../TRACKRECORD.md).
+> **Status:** 7 de 7 tarefas ✅ no [#90](https://github.com/vmcosta01/zylos-next/pull/90). Auditorias: a
+> adversarial [f21-audit.md](../../evals/audits/f21-audit.md) e a isolada [v2](../../evals/audits/f21-audit-v2.md)
+> reprovaram e foram corrigidas; a isolada [v3](../../evals/audits/f21-audit-v3.md) **APPROVED** (0 críticos,
+> 0 altos, 0 médios).
 
 **Data:** 2026-12-01 · **Plano:** [PLANO-100, F21](../PLANO-100.md) · **Decisão:** ADR-063 em
 [DECISIONS.md](../../DECISIONS.md) · **Operação:** [rb-zylos-soar](../../runbooks/rb-zylos-soar.md) ·
@@ -74,6 +75,10 @@ aprovação → revogação no cofre) e `incidente_com_login_e_validacao`.
   desconhecido e 401 para assinatura errada, o que revela origens existentes), o `decidido_por` da caixa ainda
   vem do corpo da decisão (é do F15; o papel de quem decide já é conferido), replay depois de 10 minutos e
   ausência de teto de playbooks simultâneos (o limite por minuto segura a entrada).
+- **Baixos da auditoria 3 (pendências):** B1 `egress` e `sentinela` sem teto próprio (o Sentinela varia o
+  `raw_payload`, então a repetição não o segura); B2 falta teste do pedido do `humano` com dois tenants e do 403
+  nas outras 3 rotas de decisão; B3 o resumo do pedido é texto do autor e não diz qual segredo a revogação apaga
+  (o motor devia acrescentar o nome), junto do `decidido_por` vindo do corpo.
 - **Achado 14 da auditoria 1 (registrado, não corrigido):** o crate `zylos-soar` ficou como biblioteca; o
   `webhook.rs` dele não tem autenticação, mas não é montado em nenhum binário.
 - **Fora do F21:** o `apps/zylos-daemon` ainda tem um `POST /soar/events` próprio, só atrás do `local_guard`
