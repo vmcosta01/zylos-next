@@ -199,6 +199,54 @@ mod imp {
         pids
     }
 
+    pub fn clicar_no_app(pid: u32) -> bool {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+            MOUSEINPUT,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetCursorPos};
+        let Some((h, _)) = janelas(pid).into_iter().find(|(_, v)| *v) else {
+            return false;
+        };
+        let mut r = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: `r` é nosso; um HWND que sumiu faz a chamada falhar.
+        if unsafe { GetWindowRect(h, &mut r) } == 0 {
+            return false;
+        }
+        // Um ponto da barra de título, longe dos botões de minimizar/fechar.
+        let x = r.left + (r.right - r.left) / 3;
+        let y = r.top + 12;
+        let clique = |flags: u32| INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: 0,
+                    dy: 0,
+                    mouseData: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let entradas = [clique(MOUSEEVENTF_LEFTDOWN), clique(MOUSEEVENTF_LEFTUP)];
+        // SAFETY: entradas nossas com o tamanho certo, como a API pede.
+        unsafe {
+            SetCursorPos(x, y);
+            SendInput(
+                entradas.len() as u32,
+                entradas.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            ) == entradas.len() as u32
+        }
+    }
+
     pub fn frente() -> Option<(usize, u32, String)> {
         // SAFETY: só pede o HWND da frente, o dono e o título; um HWND que sumiu faz as
         // chamadas falharem sem tocar memória nossa.
@@ -275,6 +323,10 @@ mod imp {
         Vec::new()
     }
 
+    pub fn clicar_no_app(_pid: u32) -> bool {
+        false
+    }
+
     pub fn frente() -> Option<(usize, u32, String)> {
         None
     }
@@ -331,4 +383,10 @@ pub fn frente() -> Option<(usize, u32, String)> {
 /// Fecha (e minimiza) uma janela pelo HWND, mesmo invisível. Nada fora do Windows.
 pub fn fechar_janela(h: usize) {
     imp::fechar_janela(h)
+}
+
+/// Clica na barra de título da janela principal do app, como quem acabou de usar o chat:
+/// deixa o app na frente pelo próprio sistema. `false` fora do Windows ou sem janela.
+pub fn clicar_no_app(pid: u32) -> bool {
+    imp::clicar_no_app(pid)
 }

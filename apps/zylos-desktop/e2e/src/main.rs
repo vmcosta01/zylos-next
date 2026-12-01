@@ -851,13 +851,39 @@ impl GuardaDeAvisos {
     }
 
     /// Começa a guarda e espera os avisos pararem de voltar (3 s seguidos sem nenhum, no
-    /// máximo 30 s) antes de devolver.
-    async fn comecar() -> Self {
+    /// máximo 30 s) antes de devolver. Depois deixa o app na frente com um clique de verdade,
+    /// como quem acabou de escrever no chat (o WebDriver escreve sem dar o foco do sistema):
+    /// no ARM64, ao fechar os avisos, a busca do Windows ("Search") ficava com o foco.
+    async fn comecar(app: Option<u32>) -> Self {
         let fim = Instant::now() + Duration::from_secs(30);
         let mut quieto = 0;
         while quieto < 3 && Instant::now() < fim {
             quieto = if Self::limpar() == 0 { quieto + 1 } else { 0 };
             tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        if let Some(pid) = app {
+            for _ in 0..5 {
+                match janela::frente() {
+                    Some((_, dono, _)) if dono == pid => break,
+                    Some((_, dono, titulo)) => {
+                        let nome = processos::nome(dono).unwrap_or_default();
+                        println!(
+                            "(na frente antes de perguntar: {nome} \"{titulo}\"; clicando no app)"
+                        );
+                        // A busca e o Iniciar fecham com Esc; ainda não há execução para o
+                        // Esc parar.
+                        if titulo == "Search" || titulo == "Start" || titulo == "Pesquisar" {
+                            let _ = janela::apertar_esc();
+                            tokio::time::sleep(Duration::from_millis(300)).await;
+                        }
+                        janela::clicar_no_app(pid);
+                    }
+                    None => {
+                        janela::clicar_no_app(pid);
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
         }
         let parar = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let p = parar.clone();
@@ -886,10 +912,10 @@ impl Drop for GuardaDeAvisos {
 /// 19.G1–G3: o agente lista as janelas, foca o Bloco de Notas, digita e captura a tela, com
 /// os prints guardados; depois, numa execução que não acaba, Esc mostra a barra sumindo e a
 /// execução cancelada.
-async fn controle_do_computador(c: &Client, pastas: &Pastas) -> Result<String> {
+async fn controle_do_computador(c: &Client, pastas: &Pastas, app: &Path) -> Result<String> {
     esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
     let bloco = BlocoDeNotas::abrir()?;
-    let guarda = GuardaDeAvisos::comecar().await;
+    let guarda = GuardaDeAvisos::comecar(pid_do_app(app)).await;
 
     perguntar(c, "Escreva no bloco de notas").await?;
     esperar_texto(
@@ -1239,9 +1265,9 @@ async fn main() -> Result<()> {
                 });
                 let r = match r {
                     Ok(()) => {
-                        let p = &pastas;
+                        let (a, p) = (&app, &pastas);
                         com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
-                            let r = controle_do_computador(&c, p).await;
+                            let r = controle_do_computador(&c, p, a).await;
                             (c, r)
                         })
                         .await
