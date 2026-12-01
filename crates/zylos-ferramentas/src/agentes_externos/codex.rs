@@ -16,8 +16,8 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    rodar_jsonl, tarefa_segura, versao, AgenteExterno, Disponibilidade, EventoAgente,
-    PedidoAgente, Permissoes, ResultadoAgente,
+    rodar_jsonl, tarefa_segura, versao, AgenteExterno, Disponibilidade, EventoAgente, PedidoAgente,
+    Permissoes, ResultadoAgente,
 };
 
 pub struct Codex {

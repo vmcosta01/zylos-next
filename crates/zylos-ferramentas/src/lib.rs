@@ -373,9 +373,9 @@ impl Registro {
         for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");
         }
-        for f in agentes_externos::ferramentas(&agentes_externos::OpcoesAgentes::do_ambiente(
-            ambiente,
-        )) {
+        for f in
+            agentes_externos::ferramentas(&agentes_externos::OpcoesAgentes::do_ambiente(ambiente))
+        {
             r.registrar_arc(f).expect("agentes externos são válidos");
         }
         for f in computador::ferramentas(computador::Canal::do_ambiente(ambiente)) {

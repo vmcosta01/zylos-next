@@ -13,7 +13,11 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Ok(p) = std::env::var("ZYLOS_FALSO_ARGS") {
         use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+        {
             let _ = writeln!(f, "{}", serde_json::to_string(&args).unwrap_or_default());
         }
     }
@@ -24,10 +28,16 @@ fn main() {
     let codex = args.first().map(String::as_str) == Some("exec");
     let (tarefa, escreve) = if codex {
         let t = args.last().cloned().unwrap_or_default();
-        let w = args.windows(2).any(|w| w[0] == "--sandbox" && w[1] == "workspace-write");
+        let w = args
+            .windows(2)
+            .any(|w| w[0] == "--sandbox" && w[1] == "workspace-write");
         (t, w)
     } else {
-        let i = args.iter().position(|a| a == "-p").map(|i| i + 1).unwrap_or(0);
+        let i = args
+            .iter()
+            .position(|a| a == "-p")
+            .map(|i| i + 1)
+            .unwrap_or(0);
         let t = args.get(i).cloned().unwrap_or_default();
         let w = args
             .windows(2)
@@ -45,7 +55,11 @@ fn main() {
     if editou {
         std::fs::write("falso.txt", "editado pelo agente falso\n").expect("escreve falso.txt");
     }
-    let resposta = if editou { "Editei falso.txt." } else { "Só li." };
+    let resposta = if editou {
+        "Editei falso.txt."
+    } else {
+        "Só li."
+    };
     let linhas = if codex {
         vec![
             json!({"type":"thread.started","thread_id":"th-falso"}),

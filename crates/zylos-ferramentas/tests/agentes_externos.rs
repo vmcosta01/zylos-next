@@ -22,7 +22,14 @@ const FALSO: &str = env!("CARGO_BIN_EXE_zylos-agente-falso");
 fn git(pasta: &Path, args: &[&str]) {
     let s = Command::new("git")
         .current_dir(pasta)
-        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .args(args)
         .status()
         .unwrap();
@@ -95,7 +102,10 @@ async fn claude_edita_na_copia_e_so_aplica_no_segundo_aceite() {
     assert_eq!(d["sessao"], "s-falso");
     assert_eq!(d["custo_usd"], 0.001);
     assert_eq!(d["arquivos"], json!(["falso.txt"]));
-    assert!(d["diff"].as_str().unwrap().contains("+editado pelo agente falso"));
+    assert!(d["diff"]
+        .as_str()
+        .unwrap()
+        .contains("+editado pelo agente falso"));
     assert!(d["passos"].as_array().unwrap().len() >= 3);
     // Outros testes rodam o falso ao mesmo tempo: acha a linha desta chamada.
     let args: Vec<String> = std::fs::read_to_string(&c.args)
@@ -104,8 +114,13 @@ async fn claude_edita_na_copia_e_so_aplica_no_segundo_aceite() {
         .filter_map(|l| serde_json::from_str::<Vec<String>>(l).ok())
         .find(|a| a.iter().any(|x| x == "edite o projeto"))
         .unwrap();
-    assert!(args.windows(2).any(|w| w == ["--model", "sonnet"]), "{args:?}");
-    assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]));
+    assert!(
+        args.windows(2).any(|w| w == ["--model", "sonnet"]),
+        "{args:?}"
+    );
+    assert!(args
+        .windows(2)
+        .any(|w| w == ["--permission-mode", "dontAsk"]));
     // A cópia de trabalho foi apagada; o diff ficou guardado.
     let id = d["delegacao_id"].as_str().unwrap().to_string();
     assert!(!c.delegacoes.join(&id).join("arvore").exists());
@@ -217,7 +232,11 @@ async fn cancelamento_mata_o_agente_e_apaga_a_copia() {
     // Nenhuma cópia de trabalho sobrou.
     tokio::time::sleep(Duration::from_millis(300)).await;
     let sobras: Vec<_> = std::fs::read_dir(&c.delegacoes)
-        .map(|d| d.flatten().filter(|e| e.path().join("arvore").exists()).collect())
+        .map(|d| {
+            d.flatten()
+                .filter(|e| e.path().join("arvore").exists())
+                .collect()
+        })
         .unwrap_or_default();
     assert!(sobras.is_empty());
 }

@@ -15,8 +15,8 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    rodar_jsonl, tarefa_segura, versao, AgenteExterno, Disponibilidade, EventoAgente,
-    PedidoAgente, Permissoes, ResultadoAgente,
+    rodar_jsonl, tarefa_segura, versao, AgenteExterno, Disponibilidade, EventoAgente, PedidoAgente,
+    Permissoes, ResultadoAgente,
 };
 
 pub struct ClaudeCode {
@@ -38,9 +38,7 @@ pub fn ferramentas_liberadas(p: Permissoes) -> &'static str {
     match p {
         Permissoes::SoLeitura => "Read,Glob,Grep,LS",
         Permissoes::Edicao => "Read,Glob,Grep,LS,Edit,MultiEdit,Write,NotebookEdit",
-        Permissoes::EdicaoComComandos => {
-            "Read,Glob,Grep,LS,Edit,MultiEdit,Write,NotebookEdit,Bash"
-        }
+        Permissoes::EdicaoComComandos => "Read,Glob,Grep,LS,Edit,MultiEdit,Write,NotebookEdit,Bash",
     }
 }
 
@@ -266,7 +264,9 @@ mod tests {
         assert_eq!(r.modelo.as_deref(), Some("claude-x"));
         assert_eq!(r.custo_usd, Some(0.0123));
         assert_eq!(r.tokens_entrada, Some(100));
-        assert!(matches!(&evs[4], EventoAgente::ResultadoFerramenta { saida, .. } if saida == "fn a(){}"));
+        assert!(
+            matches!(&evs[4], EventoAgente::ResultadoFerramenta { saida, .. } if saida == "fn a(){}")
+        );
     }
 
     #[test]

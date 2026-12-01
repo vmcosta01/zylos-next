@@ -245,7 +245,9 @@ impl OpcoesAgentes {
             pasta_delegacoes: valor("ZYLOS_DELEGACOES_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("delegacoes")),
-            casa: valor("USERPROFILE").or_else(|| valor("HOME")).map(PathBuf::from),
+            casa: valor("USERPROFILE")
+                .or_else(|| valor("HOME"))
+                .map(PathBuf::from),
         }
     }
 
@@ -264,7 +266,9 @@ pub fn ferramentas(op: &OpcoesAgentes) -> Vec<Arc<dyn Ferramenta>> {
         .into_iter()
         .map(|a| Arc::new(DelegarCodigo::novo(a, op.pasta_delegacoes.clone())) as _)
         .collect();
-    v.push(Arc::new(AplicarDelegacao::novo(op.pasta_delegacoes.clone())));
+    v.push(Arc::new(AplicarDelegacao::novo(
+        op.pasta_delegacoes.clone(),
+    )));
     v
 }
 
@@ -482,7 +486,9 @@ fn cortar(t: &str, max: usize) -> String {
         return t.to_string();
     }
     let mut s: String = t.chars().take(max).collect();
-    s.push_str(&format!("\n[cortado: {n} caracteres; o diff inteiro está guardado]"));
+    s.push_str(&format!(
+        "\n[cortado: {n} caracteres; o diff inteiro está guardado]"
+    ));
     s
 }
 
@@ -679,7 +685,9 @@ impl Ferramenta for DelegarCodigo {
             res.resposta.trim()
         });
         if let Some(s) = &res.sessao {
-            texto.push_str(&format!("\n\nSessão: {s} (use em `retomar` para continuar)."));
+            texto.push_str(&format!(
+                "\n\nSessão: {s} (use em `retomar` para continuar)."
+            ));
         }
 
         if let Some((guarda, dir, rel_repo)) = arvore {
@@ -879,7 +887,11 @@ mod tests {
             ]
         );
         for f in &fs {
-            assert!(f.perfil().pede_aprovacao_por_padrao(), "{}", f.perfil().nome);
+            assert!(
+                f.perfil().pede_aprovacao_por_padrao(),
+                "{}",
+                f.perfil().nome
+            );
         }
     }
 }
