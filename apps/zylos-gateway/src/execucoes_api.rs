@@ -1372,14 +1372,23 @@ async fn post_decidir(
     Json(decisao): Json<Decisao>,
 ) -> Response {
     let aprovado = decisao.aprovar;
-    match decidir(&st, &id, decisao).await {
+    let mut resp = match decidir(&st, &id, decisao).await {
         Ok(()) => (
             StatusCode::ACCEPTED,
             Json(json!({"aprovado": aprovado, "estado": EstadoExecucao::Rodando})),
         )
             .into_response(),
         Err(r) => *r,
-    }
+    };
+    // Rota antiga (F15.4): a decisão de uma aprovação é `POST /aprovacoes/:id/decidir`,
+    // que também retoma a execução parada no pedido.
+    resp.headers_mut()
+        .insert("deprecation", axum::http::HeaderValue::from_static("true"));
+    resp.headers_mut().insert(
+        axum::http::header::LINK,
+        axum::http::HeaderValue::from_static("</api/v1/aprovacoes>; rel=\"successor-version\""),
+    );
+    resp
 }
 
 /// Aplica a decisão humana e retoma a execução em segundo plano.

@@ -709,6 +709,7 @@ async fn rodar_humano(motor: &ExecucoesState, rotulo: &str, p: &Value) -> Result
             arguments_json: json!({"fluxo": rotulo, "mensagem": mensagem, "dados": p.get("dados")})
                 .to_string(),
             expires_in_seconds: Some(espera),
+            ..Default::default()
         })
         .await
         .map_err(|e| e.to_string())?;

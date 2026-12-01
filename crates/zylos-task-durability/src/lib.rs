@@ -17,13 +17,9 @@
 //! - **pg_notify inside transaction**: Fires on commit never before; listener on
 //!   own connection (not pool) because LISTEN holds the connection.
 
-pub mod approval_hash;
+// O hash de equivalência de aprovação vive só em `zylos-approval::politica` (F15.9).
 pub mod outcome;
 
-pub use approval_hash::{
-    ApprovalContext, ApprovalDigest, ExecutionAuthority, PolicyTier, PolicyTierEvaluator,
-    RefusalReason, StepCall, TierDecision,
-};
 pub use outcome::{
     NotificationDedupKey, OperationError, Outcome, OutcomeAuditEntry, OutcomeTracker,
 };

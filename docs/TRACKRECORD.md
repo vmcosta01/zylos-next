@@ -134,19 +134,19 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 15.1 | Escolher o tipo canônico | ⬜ | — | — | — |
-| 15.2 | Migrar `zylos-hitl` | ⬜ | — | — | — |
-| 15.3 | Migrar `zylos-live-comm::approval` | ⬜ | — | — | — |
-| 15.4 | Uma rota | ⬜ | — | — | — |
+| 15.1 | Escolher o tipo canônico | ✅ | PR-F15 | `zylos-approval/src/schema.rs`: `ApprovalRequest` ganhou `tenant`, `dono`, `execucao_id`, `passo`, `hash_equivalencia`, `motivos_json` (`MotivoAprovacao`: risco, egress, custo, regra), `nivel`, `canal_origem` (`CanalAprovacao`) e `decidido_por`. Bancos antigos ganham as colunas no `run_migrations` (índice parcial do hash nos pendentes) | testes `campos_do_tipo_canonico_vao_e_voltam` e `banco_antigo_ganha_as_colunas_novas`; 22 de 22 no crate. Rust: ok |
+| 15.2 | Migrar `zylos-hitl` | ✅ | PR-F15 | `zylos-approval/src/politica.rs`: `hash_equivalencia` (SHA-256, tira campos voláteis, ordena chaves), `Nivel` (segurança > equipe > pessoal > revisão automática > padrão), `decidir`, `Resultado` tri-estado, `resultado_http`, `erro_permanente`. `crates/zylos-hitl` saiu do workspace (não tinha usuários) | 5 testes do módulo (hash estável, ordem dos níveis, sem regra vai para pessoa, tri-estado). Rust: ok |
+| 15.3 | Migrar `zylos-live-comm::approval` | ✅ | PR-F15 | `approval.rs` virou só `aprovacao_criada(&ApprovalRequest)` e `aprovacao_decidida`, no formato que o cockpit já lê (`ApprovalRequested`, `ApprovalResolved`). Saíram o store em memória, a rota `/approval/resolve` do roteador SSE e o estado em tupla do SSE e do WS | 2 testes dos eventos; testes de SSE e WS sem o store. Rust: ok |
+| 15.4 | Uma rota | 🟡 | PR-F15 | `GET /aprovacoes?estado=`, `GET /aprovacoes/:id`, `POST /aprovacoes/:id/decidir {decisao, motivo, lembrar}` (admin; `decidido_por` vem do token; decisão com compare-and-set, 409 na segunda, 410 se expirou). Antigas com `Deprecation` e `Link`: `GET /approvals`, `POST /approvals/resolve`, `POST /approval/resolve` (agora no store SQLite) e `POST /execucoes/:id/decidir`. Cockpit (painel HITL e triagem) já usa as novas | 3 testes de rota (lista, detalhe, decidir, conflito, negar com motivo, aliases com cabeçalhos), teste do `rota_admin`, 2 testes do cockpit. Pendente: `/sentinel/remediations/:id/approve` ainda decide no gate do Sentinel; entra no store único no lote 2. Rust: ok |
 | 15.5 | Regras lembradas | ⬜ | — | — | — |
 | 15.6 | Expiração e escalonamento | ⬜ | — | — | — |
 | 15.7 | Aprovação em lote e por equivalência | ⬜ | — | — | — |
 | 15.8 | Aprovação fora do cockpit | ⬜ | — | — | — |
-| 15.9 | Remover `zylos-task-durability/approval_hash.rs` duplicado | ⬜ | — | — | — |
+| 15.9 | Remover `zylos-task-durability/approval_hash.rs` duplicado | ✅ | PR-F15 | arquivo removido, `blake3` saiu do crate; o hash é `zylos_approval::politica::hash_equivalencia` | 28 de 28 testes do crate. Rust: ok |
 
 **Aceite da fase F15** (auditoria com build, testes e execução real):
 
-- [ ] Um só `struct ApprovalRequest` (teste de arquitetura)
+- [x] Um só `struct ApprovalRequest` (teste de arquitetura `crates/zylos-approval/tests/arquitetura.rs`; o do cockpit virou `PedidoNaTela`)
 - [ ] Uma fila e aliases antigos com cabeçalho Deprecation
 - [ ] Contador de pendentes igual no cockpit, CLI e desktop
 

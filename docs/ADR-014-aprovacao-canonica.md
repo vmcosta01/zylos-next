@@ -20,4 +20,12 @@ O motor do agente (fase F1 de `docs/PLANO.md`) precisa pausar e retomar execuç�
 ## Consequências
 
 - Nenhum código novo usa `zylos-hitl` ou `zylos-live-comm::approval`.
+
+## Situação (F15, 2026-12-01)
+
+- `zylos-hitl` foi removido do workspace; o hash de equivalência, os níveis e o resultado tri-estado estão em `zylos_approval::politica`.
+- `zylos-live-comm::approval` virou só os eventos `aprovacao_criada` e `aprovacao_decidida`, construídos a partir do tipo canônico.
+- `zylos-task-durability/approval_hash.rs` foi removido; o hash é `zylos_approval::politica::hash_equivalencia`.
+- Rotas únicas `/api/v1/aprovacoes`; as antigas mandam `Deprecation`.
+- `crates/zylos-approval/tests/arquitetura.rs` falha se aparecer um segundo `struct ApprovalRequest`.
 - A remoção dos duplicados acontece num PR próprio, depois que o agente estiver usando `zylos-approval`.

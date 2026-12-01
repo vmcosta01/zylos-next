@@ -104,7 +104,7 @@ Zylos-Next é organizado em camadas dentro de um workspace Cargo com 23 crates:
 | **Memória** | `zylos-memory-system` | Consolidação, contradições, decay temporal, Ground levels |
 | **Verificação** | `zylos-proof`, `zylos-resolver`, `zylos-panel`, `zylos-router`, `zylos-cerebelo`, `zylos-learn`, `zylos-verification` | Provas em 5 níveis, painéis adversariais, roteamento |
 | **Sandbox** | `zylos-sandbox`, `zylos-docker`, `zylos-browser` | WASM (wasmtime), Docker (bollard), browser anti-detect |
-| **Integração** | `zylos-soar`, `zylos-hitl`, `zylos-triage`, `zylos-sentinel`, `zylos-skills`, `zylos-task-durability` | Playbooks, HITL, triagem 2-stage, AIOps, registry |
+| **Integração** | `zylos-soar`, `zylos-approval`, `zylos-triage`, `zylos-sentinel`, `zylos-skills`, `zylos-task-durability` | Playbooks, HITL, triagem 2-stage, AIOps, registry |
 | **Apps** | `zylos-gateway`, `zylos-cockpit`, `zylos-cli`, `zylos-daemon` | Servidor HTTP/SSE, dashboard Leptos, CLI, daemon |
 | **Extras** | `zylos-bot-system`, `zylos-mobile`, `zylos-vlm-ocr`, `zylos-search-mcp` | Bots, mobile, OCR/VLM, busca paralela |
 
@@ -137,7 +137,7 @@ Para diagramas C4 completos, veja [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ### Integração & Operações
 - **zylos-soar**: Playbooks, incidentes, lifecycle management.
-- **zylos-hitl**: Human-in-the-loop com equivalence hashing e 4-tier decisions.
+- **zylos-approval**: o único tipo e store de aprovação (ADR-014): hash de equivalência, níveis de política e rotas `/aprovacoes`.
 - **zylos-triage**: Classificação 2-stage (rules safe-negative + model fallback).
 - **zylos-sentinel**: AIOps com detectores pure-function, PII stripping, rate limiting.
 - **zylos-skills**: Registry de 338+ skills com eval harness.

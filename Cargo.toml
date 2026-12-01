@@ -21,7 +21,7 @@ members = [
     "crates/zylos-vlm-ocr",
     "crates/zylos-soar",
     "apps/zylos-cockpit", "crates/zylos-proof", "crates/zylos-resolver", "crates/zylos-panel", "crates/zylos-router", "crates/zylos-cerebelo", "crates/zylos-learn",
-    "crates/zylos-hitl", "crates/zylos-task-durability", "crates/zylos-triage", "crates/zylos-sentinel",
+    "crates/zylos-task-durability", "crates/zylos-triage", "crates/zylos-sentinel",
     "crates/zylos-hermes-adapter",
     "crates/zylos-integrations",
     "crates/zylos-browser-persistent",

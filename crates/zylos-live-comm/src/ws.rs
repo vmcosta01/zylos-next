@@ -12,15 +12,13 @@ use std::time::Duration;
 use tokio::time::interval;
 
 use crate::agui::AgUiEvent;
-use crate::approval::ApprovalStore;
 use crate::event_bus::EventBus;
 use crate::routes::FilterParams;
-use std::sync::Arc;
 
 /// WebSocket upgrade handler for AG-UI streaming
 pub async fn ws_handler(
     ws: WebSocketUpgrade,
-    State((bus, _approval_store)): State<(EventBus, Arc<ApprovalStore>)>,
+    State(bus): State<EventBus>,
     Query(params): Query<FilterParams>,
 ) -> impl IntoResponse {
     ws.on_upgrade(move |socket| handle_socket(socket, bus, params))
@@ -98,7 +96,6 @@ async fn handle_socket(socket: axum::extract::ws::WebSocket, bus: EventBus, para
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::approval::ApprovalConfig;
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
@@ -109,10 +106,9 @@ mod tests {
         // so we verify the route is registered by checking that a non-upgrade request
         // returns 426 Upgrade Required rather than 404 Not Found.
         let bus = EventBus::new(16, None);
-        let approval_store = std::sync::Arc::new(ApprovalStore::new(ApprovalConfig::default()));
         let app = axum::Router::new()
             .route("/ws", axum::routing::get(ws_handler))
-            .with_state((bus, approval_store));
+            .with_state(bus);
 
         let request = Request::builder().uri("/ws").body(Body::empty()).unwrap();
 

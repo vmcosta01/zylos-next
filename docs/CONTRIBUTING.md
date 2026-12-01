@@ -72,7 +72,6 @@ zylos-next/
 │   ├── zylos-sandbox/      # WASM + Docker isolation
 │   ├── zylos-search-mcp/   # Parallel search MCP server
 │   ├── zylos-soar/         # SOAR orchestrator, playbooks
-│   ├── zylos-hitl/         # HITL outcome uncertainty
 │   ├── zylos-triage/       # Two-stage triage engine
 │   ├── zylos-sentinel/     # AIOps health scanner
 │   └── zylos-verification/ # Verification pipeline

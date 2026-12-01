@@ -47,7 +47,7 @@ cargo run --bin zylos-gateway
 | GET | `/gateway/live` | Liveness probe |
 | GET | `/api/v1/events` | SSE stream (AG-UI) |
 | GET | `/api/v1/ws` | WebSocket connection |
-| POST | `/api/v1/approval/resolve` | Resolve HITL approval |
+| POST | `/api/v1/approval/resolve` | Antiga (manda `Deprecation`): use `/api/v1/aprovacoes/:id/decidir` |
 | GET | `/api/v1/skills` | List registered skills |
 | POST | `/api/v1/eval/run` | Run skill evaluation |
 | POST | `/api/v1/soar/events` | Submit SOAR event |
@@ -191,15 +191,20 @@ Cross-reference: [HANDOFF_FASE8.md](../../docs/handoffs/HANDOFF_FASE8.md), [MODU
 
 ### Endpoints Fase 9 (Fases 1–4)
 
-#### Approval Gates (`/api/v1/approvals/*`)
+#### Aprovações (`/api/v1/aprovacoes/*`, F15)
+
+Um só tipo de pedido (`zylos_approval::ApprovalRequest`, ADR-014) e uma só fila.
 
 | Método | Rota | Descrição |
 |--------|------|-----------|
-| GET | `/` | Listar requests pendentes |
-| POST | `/` | Criar novo request de approval |
-| GET | `/:id` | Detalhes de um request |
-| POST | `/:id/decide` | Decidir (allow_once/allow_always/refuse) |
-| GET | `/stats` | Estatísticas de approvals |
+| GET | `/aprovacoes?estado=pendente` | Lista (`pendente`, `aprovada`, `negada`, `expirada`, `todas`; `limite` até 500) |
+| GET | `/aprovacoes/:id` | Um pedido |
+| POST | `/aprovacoes/:id/decidir` | `{decisao: "aprovar"\|"negar", motivo, lembrar: "nunca"\|"execucao"\|"bot"\|"sempre"}`; exige admin e grava `decidido_por` com o `sub` do token. Também retoma a execução parada no pedido |
+| POST | `/approvals` | Criar pedido (agentes e serviços) |
+| GET | `/approvals/rules`, `/approvals/handled` | Regras "sempre permitir" e o que elas resolveram |
+| POST | `/approvals/rules/revoke` | Revogar regra |
+
+Rotas antigas que continuam por uma versão e respondem com `Deprecation: true` e `Link: <...>; rel="successor-version"`: `GET /approvals`, `POST /approvals/resolve`, `POST /approval/resolve` (agora no store SQLite, não mais em memória) e `POST /execucoes/:id/decidir`.
 
 #### Egress Filter (`/api/v1/egress/*`)
 
