@@ -1043,6 +1043,38 @@ fn integracoes_do_tenant(
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
 /// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
 /// fora com um aviso no log: a execução não deve parar por causa da reserva.
+/// O cérebro de um provedor: HTTP, ou um agente externo logado na assinatura (27.13/27.26,
+/// só com `ZYLOS_ASSINATURA_COMO_CEREBRO=1`, conferido no `preparar`). O agente roda numa
+/// pasta vazia própria do bot, com permissão só de leitura.
+fn cerebro_de(st: &ExecucoesState, p: &zylos_pensar::BotPronto) -> Arc<dyn zylos_agente::Cerebro> {
+    use zylos_pensar::provedores::Lingua;
+    let lingua = p.provedor.lingua;
+    if !lingua.e_agente() {
+        return CerebroProvedor::novo(st.cliente.clone(), p).em_arc();
+    }
+    let amb = &crate::bots_api::ambiente;
+    let op = zylos_ferramentas::agentes_externos::OpcoesAgentes::do_ambiente(amb);
+    let nome = p.provedor.endereco.as_str();
+    match op.por_nome(nome, lingua == Lingua::AgenteAcp) {
+        Some(agente) => zylos_agente::CerebroAgente::novo(
+            agente,
+            &p.provedor.nome,
+            &p.modelo,
+            zylos_pensar::casa_zylos(amb)
+                .join("cerebro-agente")
+                .join(&p.bot.nome),
+            p.tempo_limite,
+        )
+        .em_arc(),
+        None => {
+            // O catálogo já validou o nome; uma ficha ACP removida depois cai aqui e o
+            // pedido HTTP falha com a mensagem de língua sem HTTP.
+            tracing::warn!(bot = %p.bot.nome, agente = nome, "agente externo não encontrado");
+            CerebroProvedor::novo(st.cliente.clone(), p).em_arc()
+        }
+    }
+}
+
 pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
@@ -1056,14 +1088,14 @@ pub(crate) fn cerebros_do_bot(
     let um = |alvo: &str| match zylos_pensar::preparar_alvo_com_cofre(
         &st.cfg, amb, &do_cofre, pronto, alvo,
     ) {
-        Ok(p) => Some(CerebroProvedor::novo(st.cliente.clone(), &p).em_arc()),
+        Ok(p) => Some(cerebro_de(st, &p)),
         Err(e) => {
             tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "modelo de [modelos] ignorado");
             None
         }
     };
     let modelos = &pronto.bot.agente.modelos;
-    let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto).em_arc()];
+    let mut todos = vec![cerebro_de(st, pronto)];
     todos.extend(modelos.reserva.iter().filter_map(|a| um(a)));
     let resumidor = modelos.resumo.as_deref().and_then(um);
     (zylos_agente::CerebroComReserva::ou_unico(todos), resumidor)
@@ -1367,9 +1399,11 @@ async fn post_bifurcar(
         .into_response()
 }
 
-/// Confere que as coleções pedidas existem no índice de documentos; devolve (nome, documentos).
+/// Confere que as coleções pedidas existem no índice de documentos do tenant; devolve
+/// (nome, documentos).
 fn colecoes_citadas(
     st: &ExecucoesState,
+    tenant: &str,
     pedidas: &[String],
 ) -> Result<Vec<(String, usize)>, Box<Response>> {
     if pedidas.len() > MAX_COLECOES {
@@ -1382,7 +1416,7 @@ fn colecoes_citadas(
     }
     let existentes = st
         .documentos
-        .indice()
+        .indice(tenant)
         .and_then(|i| i.colecoes())
         .map_err(|e| {
             Box::new(problema_simples(
@@ -1444,7 +1478,7 @@ async fn post_executar(
     }
     let mut tarefa = pedido.tarefa;
     if !pedido.colecoes.is_empty() {
-        match colecoes_citadas(&st, &pedido.colecoes) {
+        match colecoes_citadas(&st, &quem.tenant, &pedido.colecoes) {
             Ok(c) => tarefa.push_str(&nota_colecoes(&c).unwrap_or_default()),
             Err(r) => return *r,
         }

@@ -396,6 +396,7 @@ pub fn montar_conversa(p: &PedidoConversa<'_>) -> Result<(String, HeaderMap, Val
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     por_chave(&mut cab, p.provedor.lingua, p.chave)?;
     match p.provedor.lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => Err(crate::linguas::nao_http()),
         Lingua::OpenaiChat => Ok((
             format!("{}/chat/completions", p.provedor.endereco),
             cab,
@@ -428,6 +429,7 @@ fn numero(v: &Value) -> u64 {
 /// Lê a resposta de cada língua.
 pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, ErroProvedor> {
     match lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => Err(crate::linguas::nao_http()),
         Lingua::OpenaiChat => {
             let escolha = &v["choices"][0];
             let msg = &escolha["message"];

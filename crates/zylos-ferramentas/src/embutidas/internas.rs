@@ -79,12 +79,13 @@ impl Interna {
         Interna {
             perfil: Perfil::novo(
                 DELEGAR,
-                "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo.",
+                "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `destino = \"acp:<agente>\"` (ex.: acp:claude, acp:gemini) entrega a tarefa, só leitura, a um agente ACP desta máquina.",
                 json!({
                     "type": "object",
                     "properties": {
                         "tarefa": {"type": "string", "minLength": 1, "maxLength": 20000},
                         "perfil": {"type": "string", "maxLength": 64},
+                        "destino": {"type": "string", "maxLength": 64, "pattern": "^acp:[A-Za-z0-9_.-]+$"},
                         "max_passos": {"type": "integer", "minimum": 1, "maximum": 100}
                     },
                     "required": ["tarefa"],

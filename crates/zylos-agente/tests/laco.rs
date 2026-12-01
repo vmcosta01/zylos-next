@@ -1336,3 +1336,58 @@ async fn pagina_comum_segue_com_o_aviso_de_externo() {
     assert!(visto.starts_with("<conteudo_externo"), "{visto}");
     assert!(e.passos.iter().all(|p| p.detalhe.get("injecao").is_none()));
 }
+
+#[tokio::test]
+async fn delegar_com_destino_acp_vai_para_o_agente_acp() {
+    struct AcpFalso(Perfil, Mutex<Vec<Value>>);
+    #[async_trait]
+    impl Ferramenta for AcpFalso {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            self.1.lock().unwrap().push(a);
+            Ok(Saida::texto("o gemini respondeu"))
+        }
+    }
+    let roteiro = || {
+        Roteiro::com(vec![
+            chamadas(&[(
+                "d1",
+                "agente.delegar",
+                json!({"tarefa": "revise o README", "destino": "acp:gemini"}),
+            )]),
+            texto("ok"),
+        ])
+    };
+    // Sem codigo.delegar_acp: erro claro, nenhuma filha criada.
+    let e = Agente::novo(roteiro(), Registro::com_embutidas())
+        .executar(pedido("t"), CancellationToken::new())
+        .await;
+    let r = resultados(&e);
+    assert!(r[0].2 && r[0].1.contains("codigo.delegar_acp"), "{r:?}");
+
+    let acp = Arc::new(AcpFalso(
+        Perfil::novo(
+            "codigo.delegar_acp",
+            "",
+            json!({"type": "object"}),
+            Efeito::Leitura,
+        ),
+        Mutex::new(vec![]),
+    ));
+    let mut reg = Registro::com_embutidas();
+    reg.registrar_arc(acp.clone()).unwrap();
+    let e = Agente::novo(roteiro(), reg)
+        .executar(pedido("t"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(
+        resultados(&e)[0],
+        ("d1".into(), "o gemini respondeu".into(), false)
+    );
+    assert_eq!(
+        acp.1.lock().unwrap().as_slice(),
+        &[json!({"agente": "gemini", "tarefa": "revise o README", "permissoes": "so_leitura"})]
+    );
+}

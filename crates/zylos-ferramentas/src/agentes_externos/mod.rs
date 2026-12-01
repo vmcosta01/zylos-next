@@ -274,6 +274,17 @@ impl OpcoesAgentes {
             .map(|f| Arc::new(acp::AgenteAcp::novo(f.clone())) as _)
             .collect()
     }
+
+    /// O agente que serve de cérebro (27.13/27.26): `acp = false` procura entre os de linha
+    /// de comando (`claude`, `codex`); `acp = true`, entre as fichas ACP pelo nome.
+    pub fn por_nome(&self, nome: &str, acp: bool) -> Option<Arc<dyn AgenteExterno>> {
+        let todos = if acp {
+            self.agentes_acp()
+        } else {
+            self.agentes()
+        };
+        todos.into_iter().find(|a| a.nome() == nome)
+    }
 }
 
 /// As ferramentas `codigo.delegar_*` e `codigo.aplicar_delegacao`.
@@ -530,7 +541,9 @@ impl DelegarCodigo {
         let mut d = Self::novo_com(
             "codigo.delegar_acp".into(),
             format!(
-                "um agente de código pelo ACP (Agent Client Protocol; disponíveis: {}; outros em                  ~/.zylos/agentes_acp.toml). Os pedidos de permissão do agente são decididos                  pelas `permissoes` aprovadas nesta chamada",
+                "a um agente de código pelo ACP (Agent Client Protocol; disponíveis: {}; outros em \
+                 ~/.zylos/agentes_acp.toml; os pedidos de permissão dele seguem as `permissoes` \
+                 aprovadas nesta chamada)",
                 nomes.join(", ")
             ),
             agentes,
@@ -548,7 +561,7 @@ impl DelegarCodigo {
 
     pub fn novo(agente: Arc<dyn AgenteExterno>, pasta_delegacoes: PathBuf) -> Self {
         let nome = format!("codigo.delegar_{}", agente.nome());
-        let titulo = format!("o {} instalado nesta máquina", agente.titulo());
+        let titulo = format!("ao {} instalado nesta máquina", agente.titulo());
         Self::novo_com(nome, titulo, vec![agente], pasta_delegacoes)
     }
 
@@ -559,7 +572,7 @@ impl DelegarCodigo {
         pasta_delegacoes: PathBuf,
     ) -> Self {
         let descricao = format!(
-            "Entrega uma tarefa de código a {} e devolve a resposta dele. \
+            "Entrega uma tarefa de código {} e devolve a resposta dele. \
              Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o \
              resultado traz o diff com um id; nada muda na pasta real até \
              `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o \

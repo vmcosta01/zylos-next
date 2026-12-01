@@ -13,6 +13,7 @@
 pub mod agui;
 pub mod avaliacao;
 pub mod cerebro;
+pub mod cerebro_agente;
 pub mod duravel;
 pub mod ferramentas_texto;
 pub mod governanca;
@@ -35,6 +36,7 @@ use zylos_pensar::bots::{casa_padrao, SecaoAprovacao};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
 
 pub use cerebro::{Cerebro, CerebroComReserva, CerebroProvedor, Repeticao};
+pub use cerebro_agente::CerebroAgente;
 pub use tipos::*;
 
 /// Calcula o custo de uma volta do modelo.
@@ -571,6 +573,14 @@ impl Agente {
                 }
                 Some(Ok(Ok(r))) => r,
             };
+            let mut resposta = resposta;
+            if self.ferramentas.perfil(subagentes::DELEGAR_ACP).is_some() {
+                for c in resposta.chamadas.iter_mut() {
+                    if let Some(n) = subagentes::destino_acp(c) {
+                        *c = n;
+                    }
+                }
+            }
 
             e.gasto.chamadas_modelo += 1;
             let custo = resposta.uso.as_ref().and_then(|u| {
@@ -1022,6 +1032,15 @@ impl Agente {
         orcamento: &LimitesPedidos,
         ctx: &Contexto,
     ) -> Result<Saida, ErroFerramenta> {
+        if let Some(d) = c.argumentos["destino"]
+            .as_str()
+            .filter(|d| d.starts_with("acp:"))
+        {
+            return Err(ErroFerramenta::falhou(format!(
+                "destino {d}: este bot não tem {} nas ferramentas permitidas",
+                subagentes::DELEGAR_ACP
+            )));
+        }
         let Some(d) = self.delegador.clone() else {
             return Err(ErroFerramenta::falhou(
                 "este agente não pode criar subagentes",
