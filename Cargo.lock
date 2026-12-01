@@ -5394,6 +5394,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "http-range-header"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9171a2ea8a68358193d15dd5d70c1c10a2afc3e7e4c5bc92bc9f025cebd7359c"
+
+[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13416,6 +13422,11 @@ dependencies = [
  "http 1.5.0",
  "http-body",
  "http-body-util",
+ "http-range-header",
+ "httpdate",
+ "mime",
+ "mime_guess",
+ "percent-encoding",
  "pin-project-lite",
  "tokio",
  "tokio-util",
@@ -16484,6 +16495,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16527,10 +16539,12 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16570,6 +16584,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16601,6 +16616,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16623,6 +16639,7 @@ dependencies = [
  "tracing",
  "uuid",
  "yrs",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16651,6 +16668,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-memory-system",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16664,6 +16682,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16698,6 +16717,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16709,10 +16729,12 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16956,6 +16978,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17057,6 +17080,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "yrs",
+ "zip",
  "zylos-adapters",
  "zylos-agent-shield",
  "zylos-agente",
@@ -17077,6 +17101,7 @@ dependencies = [
  "zylos-live-comm",
  "zylos-memory-sync",
  "zylos-memory-system",
+ "zylos-migracoes",
  "zylos-pensar",
  "zylos-personalities",
  "zylos-rag",
@@ -17102,6 +17127,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17155,6 +17181,7 @@ dependencies = [
  "uuid",
  "zeroize",
  "zylos-agent-shield",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17196,6 +17223,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "zylos-approval",
+ "zylos-migracoes",
  "zylos-skills",
 ]
 
@@ -17209,9 +17237,11 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17241,6 +17271,17 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-migracoes"
+version = "1.0.0"
+dependencies = [
+ "rusqlite",
+ "sqlx",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -17276,6 +17317,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17312,10 +17354,12 @@ dependencies = [
  "serde_yaml",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17488,6 +17532,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17524,6 +17569,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17537,9 +17583,11 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17555,6 +17603,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17600,6 +17649,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
+ "zylos-migracoes",
 ]
 
 [[package]]

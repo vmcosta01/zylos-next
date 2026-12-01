@@ -68,3 +68,7 @@ workspace = true
 
 [dev-dependencies]
 toml = "0.8"
+
+[[example]]
+name = "delegar"
+path = "delegar.rs"

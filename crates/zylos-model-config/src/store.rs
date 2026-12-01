@@ -153,32 +153,13 @@ impl ModelConfigStore {
 
     /// Aplica migrations SQL (statements individuais para sqlx SQLite)
     pub async fn run_migrations(&self) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS model_configs (
-                id TEXT PRIMARY KEY,
-                bot_id TEXT NOT NULL UNIQUE,
-                provider TEXT NOT NULL,
-                model_id TEXT NOT NULL,
-                tier_strategy TEXT NOT NULL DEFAULT 'balanced',
-                reasoning_effort TEXT NOT NULL DEFAULT 'medium',
-                max_tokens INTEGER,
-                temperature REAL,
-                is_default BOOLEAN NOT NULL DEFAULT FALSE,
-                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-            )",
-        )
-        .execute(&self.pool)
-        .await?;
-
-        sqlx::query("CREATE INDEX IF NOT EXISTS idx_model_bot ON model_configs(bot_id)")
-            .execute(&self.pool)
-            .await?;
-
-        tracing::info!("Model config migrations applied successfully");
+        zylos_migracoes::aplicar_sqlx_nomeado(&self.pool, "modelos", MIGRACOES).await?;
         Ok(())
     }
 }
+
+/// F18.3: as migrações do esquema `modelos`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/modelos/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

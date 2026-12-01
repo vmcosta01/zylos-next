@@ -111,6 +111,8 @@ jobs:
           HERMES_HOME="$base/zylos-noturno/hermes"
           echo "ZYLOS_BOTS_DIR=$ZYLOS_BOTS_DIR" >> "$GITHUB_ENV"
           echo "HERMES_HOME=$HERMES_HOME" >> "$GITHUB_ENV"
+          # F18.1: bancos do gateway na pasta do teste, nunca no ~/.zylos de verdade do PC.
+          echo "ZYLOS_DADOS=$base/zylos-noturno/dados" >> "$GITHUB_ENV"
           # O checkout limpa a pasta do repositório (git clean -ffdx) a cada job,
           # o que apagava o target e fazia cada modelo recompilar tudo (~29 min).
           # O target fica ao lado do checkout e é dividido pelos jobs (que rodam

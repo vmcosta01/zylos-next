@@ -9,18 +9,22 @@ pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
 pub mod axiom_logging;
+pub mod backup;
 pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod channels_api;
+pub mod cockpit_servido;
 pub mod cofre_tenant;
 pub mod computer_view_api;
 pub mod config;
 pub mod cotas;
 pub mod crawl_api;
 pub mod crdt_sync;
+pub mod dados;
 pub mod documentos_api;
 pub mod empresas_api;
+pub mod encerramento;
 pub mod eventos_painel;
 pub mod evidence_api;
 pub mod execucoes_api;
@@ -38,6 +42,7 @@ pub mod hermes_security_api;
 pub mod hermes_skill_evolution_api;
 pub mod identidade;
 pub mod integrations_api;
+pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
 pub mod mcp_servidor_api;
@@ -53,6 +58,7 @@ pub mod rate_limit;
 pub mod reactions_api;
 pub mod relay_api;
 pub mod remote_input;
+pub mod saude;
 pub mod security_headers;
 pub mod segredos_operador;
 pub mod sentinel_api;
@@ -64,6 +70,7 @@ pub mod subagents_api;
 pub mod threads_api;
 pub mod token_processo;
 pub mod tokens_pessoais;
+pub mod vinculos;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};
@@ -75,6 +82,22 @@ use zylos_live_comm::{
     EventBus,
 };
 use zylos_soar::orchestrator::SoarOrchestrator;
+
+/// Rotas do `zylos-live-comm` que o gateway monta, com as travas da F16. O barramento do
+/// `/events` e do `/ws` é da instalação inteira (aprovações, estados dos bots, alertas) e não tem
+/// tenant: só quem administra a instalação assina. O catálogo de skills pede identidade para ler e
+/// quem administra a instalação para rodar avaliação.
+pub fn rotas_do_barramento(bus: EventBus, skills: SkillsApiState) -> Router {
+    create_sse_router(bus)
+        .route_layer(axum::middleware::from_fn(
+            identidade::so_admin_da_instalacao,
+        ))
+        .merge(
+            create_skills_router(skills).route_layer(axum::middleware::from_fn(
+                identidade::admin_da_instalacao_para_mudar,
+            )),
+        )
+}
 use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 /// Application state shared across all handlers
@@ -161,8 +184,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // Separate SQLite-backed approval store for the REST API (list/resolve)
     let approval_sqlite_store = std::sync::Arc::new(tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            let path = std::env::var("ZYLOS_APPROVALS_DB")
-                .unwrap_or_else(|_| "sqlite:data/approvals.db".to_string());
+            let path = dados::sqlite_ou("ZYLOS_APPROVALS_DB", "aprovacoes.db");
             criar_pasta_do_banco(&path);
             // Vários gateways/testes abrindo o mesmo arquivo juntos disputam o lock da troca para
             // WAL e da migração ("database is locked"): tenta de novo antes de desistir.
@@ -188,6 +210,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     );
     // Pausas do agente aparecem na caixa de aprovações (e decidir lá destrava a execução).
     let ponte_aprovacoes = caixa_aprovacoes::Ponte::nova(approval_sqlite_store.clone());
+    // F18.8: saúde detalhada (só quem administra a instalação).
+    let saude_detalhada = saude::rotas(approval_sqlite_store.clone());
     let approvals_state = approvals_api::ApprovalsState::new(approval_sqlite_store)
         .with_event_bus(state.event_bus.clone())
         .with_ponte(ponte_aprovacoes.clone())
@@ -205,8 +229,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // Spaces: grupos de agentes que filtram Inbox e chat no cockpit (banco próprio, `ZYLOS_SPACES_DB`).
     let spaces_store = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            let path = std::env::var("ZYLOS_SPACES_DB")
-                .unwrap_or_else(|_| "sqlite:data/spaces.db".to_string());
+            let path = dados::sqlite_ou("ZYLOS_SPACES_DB", "spaces.db");
             if let Some(parent) = std::path::Path::new(path.trim_start_matches("sqlite:")).parent()
             {
                 if !parent.as_os_str().is_empty() {
@@ -225,8 +248,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // Falhas de agentes: o gravador assina o barramento e guarda o que virou toast (`ZYLOS_FAILURES_DB`).
     let failures_store = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            let path = std::env::var("ZYLOS_FAILURES_DB")
-                .unwrap_or_else(|_| "sqlite:data/failures.db".to_string());
+            let path = dados::sqlite_ou("ZYLOS_FAILURES_DB", "falhas.db");
             if let Some(parent) = std::path::Path::new(path.trim_start_matches("sqlite:")).parent()
             {
                 if !parent.as_os_str().is_empty() {
@@ -254,8 +276,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         federation_api::create_federation_router(federation_api::FederationState::do_ambiente());
     // Arquivos do cockpit: pasta `ZYLOS_FILES_DIR` (padrão `data/files`).
     let files = files_api::create_files_router(files_api::FilesState::do_ambiente());
-    let sse = create_sse_router(state.event_bus.clone());
-    let skills = create_skills_router(state.skills_state.clone());
+    // F16: `/events`, `/ws` e o catálogo de skills do zylos-live-comm, com as travas.
+    let sse = rotas_do_barramento(state.event_bus.clone(), state.skills_state.clone());
     // SOAR router needs AppState — resolve it here so it becomes Router<()> for merging
     let soar = soar_api::create_soar_router().with_state(state.clone());
     let orchestrate = orchestrate_api::create_orchestrate_router().with_state(state.clone());
@@ -358,7 +380,10 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         tokio::runtime::Handle::current().block_on(phase2_integration::Phase2State::init())
     });
     let phase2 = match phase2_state {
-        Ok(ps) => phase2_integration::create_phase2_router(ps),
+        // Contagens da instalação inteira (memória, swarm, livro, takeover): só quem a administra.
+        Ok(ps) => phase2_integration::create_phase2_router(ps).route_layer(
+            axum::middleware::from_fn(identidade::so_admin_da_instalacao),
+        ),
         Err(e) => {
             tracing::warn!(error = %e, "Phase2 subsystems failed to init; /phase2/status will be unavailable");
             Router::new()
@@ -425,8 +450,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // New Fase 9 routers (channels + computer-view)
     let channels_store = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            let path = std::env::var("ZYLOS_CHANNELS_DB")
-                .unwrap_or_else(|_| "sqlite://data/channels.db".to_string());
+            let path = dados::sqlite_ou("ZYLOS_CHANNELS_DB", "canais.db");
             criar_pasta_do_banco(&path);
             // Testes em paralelo abrem o mesmo arquivo: `database is locked` é passageiro.
             // Migração e semente são idempotentes, então a sequência inteira pode repetir.
@@ -502,21 +526,25 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     let computer_view = computer_view_api::create_computer_view_router(computer_view_handle);
     let webrtc_relay = webrtc_relay::create_webrtc_relay_router(relay_state);
     let api_auth_state =
-        api_auth::ApiAuth::new(auth_state.token_service()).com_tokens(tokens_pessoais);
+        api_auth::ApiAuth::new(auth_state.token_service()).com_tokens(tokens_pessoais.clone());
     if !api_auth_state.enforced() {
         tracing::warn!(
             "ZYLOS_AUTH_SECRET ausente: /api/v1 sem login (só local); aprovações só por quem está nesta máquina"
         );
     }
-    let auth =
-        auth_api::create_auth_router_with(auth_state.clone().com_auditoria(auditoria.clone()));
+    let auth = auth_api::create_auth_router_with(
+        auth_state
+            .clone()
+            .com_auditoria(auditoria.clone())
+            .com_tokens(tokens_pessoais),
+    );
     let integrations = integrations_api::create_integrations_router(
         integrations_api::IntegrationsState::from_env(),
     );
     let analytics =
         analytics_api::create_analytics_router(analytics_api::AnalyticsHandle::from_env());
     let crdt_state = crdt_sync::CrdtSyncState::with_store_path(std::path::Path::new(
-        &std::env::var("ZYLOS_CRDT_DB").unwrap_or_else(|_| "data/crdt.db".to_string()),
+        &dados::caminho_ou("ZYLOS_CRDT_DB", "crdt.db"),
     ))
     .with_token_service(auth_state.token_service());
     crdt_sync::spawn_gc_task(&crdt_state);
@@ -529,7 +557,6 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
             api_health
                 .merge(cockpit)
                 .merge(sse)
-                .merge(skills)
                 .merge(soar)
                 .merge(orchestrate)
                 .merge(hermes)
@@ -569,7 +596,16 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 ))
                 .merge(reactions_api::create_reactions_router(
                     reactions_api::ReactionsState::from_env(),
-                )),
+                ))
+                .merge(saude_detalhada)
+                // F18.7: encerramento limpo pedido pelo desktop ou pelo serviço.
+                .merge(encerramento::rotas()),
+        )
+        // F18.5: o cockpit na própria origem, quando há uma pasta com ele (reserva: só o que
+        // nenhuma rota acima atende).
+        .merge(
+            cockpit_servido::rotas(cockpit_servido::pasta_do_ambiente(&bots_api::ambiente))
+                .unwrap_or_default(),
         )
         // F16 16.8: por dentro do exigir_auth, para já ver a identidade.
         .layer(axum::middleware::from_fn_with_state(
