@@ -856,7 +856,9 @@ async fn montar(
     };
     let (mut pronto, cofre) = pronto;
     let mut ferramentas = match st.ferramentas.read() {
-        Ok(r) => integracoes_do_tenant(&r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas),
+        Ok(r) => {
+            ferramentas_do_tenant(st, &r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas)
+        }
         Err(_) => Registro::novo(),
     };
     let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
@@ -990,6 +992,48 @@ pub(crate) async fn cerebro_do_bot(
 enum ErroMontar {
     Bot(zylos_pensar::ErroPensar),
     Cofre(String),
+}
+
+/// Prefixos de ferramentas presas à máquina da instalação: o navegador com o perfil (e os
+/// logins) do dono, a tela e o teclado, o celular ligado por USB e os servidores do `mcp.toml`.
+pub(crate) const FERRAMENTAS_DA_MAQUINA: &[&str] =
+    &["navegador.", "computador.", "mobile.", "mcp."];
+
+/// O registro que vale para o tenant (F16, auditoria): as integrações do cofre dele
+/// ([`integracoes_do_tenant`]), os documentos do índice dele e, fora do tenant da instalação,
+/// sem as ferramentas da máquina ([`FERRAMENTAS_DA_MAQUINA`]). A memória já separa por tenant
+/// pelo `Contexto`.
+pub(crate) fn ferramentas_do_tenant(
+    st: &ExecucoesState,
+    base: &Registro,
+    tenant: &str,
+    cofre: &crate::cofre_tenant::Valores,
+) -> Registro {
+    let mut r = integracoes_do_tenant(base, tenant, cofre);
+    if tenant == zylos_agente::TENANT_LOCAL {
+        return r;
+    }
+    if !crate::identidade::eh_tenant_da_instalacao(tenant) {
+        for p in FERRAMENTAS_DA_MAQUINA {
+            r.remover_prefixo(p);
+        }
+    }
+    // Documentos: o índice do tenant, nunca o do local.
+    let tinha_documentos = r.nomes().any(|n| n.starts_with("documentos."));
+    r.remover_prefixo("documentos.");
+    if tinha_documentos {
+        match st.documentos.indice(tenant) {
+            Ok(i) => {
+                for f in zylos_ferramentas::documentos::ferramentas(i) {
+                    if let Err(e) = r.registrar_arc(f) {
+                        tracing::warn!(erro = %e, "documentos do tenant ignorados");
+                    }
+                }
+            }
+            Err(e) => tracing::warn!(erro = %e, "índice de documentos do tenant indisponível"),
+        }
+    }
+    r
 }
 
 /// As ferramentas de integração que valem para o tenant (F16 16.5): fora do tenant local, as
@@ -1751,6 +1795,45 @@ mod tests {
         let local = integracoes_do_tenant(&base, zylos_agente::TENANT_LOCAL, &cofre);
         assert!(tem(&local, "integracoes.slack.enviar"));
         assert!(tem(&local, "integracoes.notion.enviar"));
+    }
+
+    #[test]
+    fn outro_tenant_nao_usa_as_ferramentas_da_maquina_nem_os_documentos_do_local() {
+        let d = tempfile::tempdir().unwrap();
+        let st = estado(d.path()).com_documentos(d.path().join("documentos"));
+        let mut base = Registro::com_nativas();
+        let fs = zylos_ferramentas::computador::ferramentas(Some(
+            zylos_ferramentas::computador::Canal::novo(
+                "http://127.0.0.1:9",
+                "token-de-teste-0123456789",
+            ),
+        ))
+        .into_iter()
+        .chain(zylos_ferramentas::mobile::ferramentas(Default::default()))
+        .chain(zylos_ferramentas::documentos::ferramentas(
+            st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap(),
+        ));
+        for f in fs {
+            base.registrar_arc(f).unwrap();
+        }
+        let conta = |r: &Registro, p: &str| r.nomes().filter(|n| n.starts_with(p)).count();
+        assert!(conta(&base, "computador.") > 0 && conta(&base, "mobile.") > 0);
+        let vazio: crate::cofre_tenant::Valores = Default::default();
+        // O local segue com tudo, inclusive o próprio índice.
+        let local = ferramentas_do_tenant(&st, &base, zylos_agente::TENANT_LOCAL, &vazio);
+        assert_eq!(local.nomes().count(), base.nomes().count());
+        // Outro tenant: sem tela, celular, navegador e MCP; documentos trocados pelos dele.
+        let acme = ferramentas_do_tenant(&st, &base, "acme", &vazio);
+        for p in FERRAMENTAS_DA_MAQUINA {
+            assert_eq!(conta(&acme, p), 0, "{p} ficou para a acme");
+        }
+        assert_eq!(conta(&acme, "documentos."), conta(&base, "documentos."));
+        // E o índice que a acme ganhou é o dela, não o do local.
+        assert!(!Arc::ptr_eq(
+            &st.documentos.indice("acme").unwrap(),
+            &st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap()
+        ));
+        assert!(acme.perfil("matematica.calcular").is_some());
     }
 
     fn estado(pasta: &std::path::Path) -> ExecucoesState {

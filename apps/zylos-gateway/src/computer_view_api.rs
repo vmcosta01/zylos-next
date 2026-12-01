@@ -141,6 +141,14 @@ where
         if s.vnc_url.is_some() || relay.viewers(&s.id) == 0 {
             continue;
         }
+        // F16: o monitor desta máquina só vai para sessões do tenant da instalação.
+        if handle
+            .tenant_das_sessoes
+            .get(&s.id)
+            .is_some_and(|t| !crate::identidade::eh_tenant_da_instalacao(t.value()))
+        {
+            continue;
+        }
         match capturar(&s.id) {
             Ok(png) => {
                 if relay.publish_frame(&s.id, &png).is_some() {
@@ -460,6 +468,26 @@ fn sem_permissao() -> Response {
     .into_response()
 }
 
+/// A sessão existe e é local (sem VNC: a tela é a desta máquina)?
+fn eh_local(handle: &ComputerViewHandle, id: &str) -> bool {
+    handle
+        .manager
+        .get_session(id)
+        .is_some_and(|s| s.vnc_url.is_none())
+}
+
+/// 403: a tela (e o teclado) desta máquina são só de quem administra a instalação.
+fn tela_da_maquina() -> Response {
+    error_response(
+        StatusCode::FORBIDDEN,
+        "tela_da_instalacao",
+        Some(
+            "a tela desta máquina é só de quem administra a instalação; use uma sessão VNC".into(),
+        ),
+    )
+    .into_response()
+}
+
 /// `GET /computer-view/sessions` — lista as sessões ativas do tenant de quem pede.
 async fn list_sessions(
     State(handle): State<ComputerViewHandle>,
@@ -515,6 +543,10 @@ async fn create_session(
     if !quem.pode_executar() {
         return sem_permissao();
     }
+    // Sessão local (sem VNC) mostra a tela desta máquina: só para quem administra a instalação.
+    if body.vnc_endpoint.is_none() && !quem.administra_a_instalacao() {
+        return tela_da_maquina();
+    }
     let req = CreateSessionRequest {
         bot_id: body.bot_id,
         vnc_endpoint: body.vnc_endpoint,
@@ -566,6 +598,9 @@ async fn take_control(
     if !do_tenant(&handle, &id, &quem) {
         return nao_encontrada(&id);
     }
+    if eh_local(&handle, &id) && !quem.administra_a_instalacao() {
+        return tela_da_maquina();
+    }
     match handle.manager.take_control(&id, req) {
         Ok(session) => (
             StatusCode::OK,
@@ -611,6 +646,9 @@ async fn get_screenshot(
 ) -> Response {
     if !do_tenant(&handle, &id, &quem) {
         return nao_encontrada(&id);
+    }
+    if eh_local(&handle, &id) && !quem.administra_a_instalacao() {
+        return tela_da_maquina();
     }
     match handle.manager.get_session(&id) {
         None => {
@@ -792,13 +830,37 @@ mod tests {
         let relay = crate::webrtc_relay::WebRtcRelayState::new();
         let handle = ComputerViewHandle::new().with_relay(relay.clone());
         let app = app_com_tenants(handle.clone());
+        // A tela desta máquina (sessão sem VNC) é só da instalação: o admin da acme não a abre,
+        // nem a fotografa; o dono do tenant local, sim.
+        let (s, v) = como(
+            &app,
+            "acme",
+            "admin",
+            "POST",
+            "/computer-view/sessions",
+            r#"{"bot_id":"b"}"#,
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+        assert_eq!(v["error"], "tela_da_instalacao", "{v}");
+        let (s, v) = como(
+            &app,
+            "local",
+            "dono_tenant",
+            "POST",
+            "/computer-view/sessions",
+            r#"{"bot_id":"b"}"#,
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        // A acme usa sessão de outro computador (VNC).
         let (s, v) = como(
             &app,
             "acme",
             "operador",
             "POST",
             "/computer-view/sessions",
-            r#"{"bot_id":"b"}"#,
+            r#"{"bot_id":"b","vnc_endpoint":"vnc://10.0.0.5:5900"}"#,
         )
         .await;
         assert_eq!(s, StatusCode::CREATED, "{v}");

@@ -142,6 +142,12 @@ impl<S: Send + Sync> FromRequestParts<S> for Identidade {
     }
 }
 
+/// O tenant é o da instalação (o local, ou o de `ZYLOS_TENANT_INSTALACAO`)? Só ele usa o que
+/// é da máquina: navegador com os logins do dono, tela, celular, servidores MCP.
+pub fn eh_tenant_da_instalacao(tenant: &str) -> bool {
+    tenant == TENANT_LOCAL || Some(&tenant.to_string()) == tenant_da_instalacao()
+}
+
 /// O tenant que, com login, administra a instalação (`ZYLOS_TENANT_INSTALACAO`), lido uma vez.
 fn tenant_da_instalacao() -> Option<&'static String> {
     static T: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();

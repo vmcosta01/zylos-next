@@ -91,7 +91,7 @@ async fn subir(com_entrada: bool, auth_obrigatoria: bool) -> Ambiente {
 }
 
 fn token(a: &Ambiente, usuario: &str, roles: &[&str]) -> String {
-    token_em(a, "t1", usuario, roles)
+    token_em(a, "local", usuario, roles)
 }
 
 fn token_em(a: &Ambiente, tenant: &str, usuario: &str, roles: &[&str]) -> String {
@@ -106,10 +106,10 @@ fn token_em(a: &Ambiente, tenant: &str, usuario: &str, roles: &[&str]) -> String
         .access_token
 }
 
-/// Sessão do tenant `t1` (como se criada por alguém do t1 pela API).
+/// Sessão do tenant local, o da instalação (a tela desta máquina é só dele).
 fn nova_sessao(h: &ComputerViewHandle) -> String {
     let id = nova_sessao_sem_tenant(h);
-    h.tenant_das_sessoes.insert(id.clone(), "t1".into());
+    h.tenant_das_sessoes.insert(id.clone(), "local".into());
     id
 }
 
@@ -206,7 +206,7 @@ async fn so_o_dono_da_concessao_injeta_e_o_dono_vem_do_jwt() {
         .control_lease
         .unwrap();
     assert_eq!(
-        lease.user_id, "t1:alice",
+        lease.user_id, "local:alice",
         "o dono (tenant:sub) vem do JWT, não do corpo"
     );
 
@@ -349,7 +349,7 @@ async fn soltar_tecla_passa_depois_da_enxurrada_e_depois_de_perder_o_controle() 
     tecla(&mut ws, "Shift", true).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(registrado(&a).contains(&"tecla Shift true".to_string()));
-    a.handle.manager.release_control(&id, "t1:alice").unwrap();
+    a.handle.manager.release_control(&id, "local:alice").unwrap();
     tecla(&mut ws, "Shift", false).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     let r = registrado(&a);
@@ -410,7 +410,7 @@ const PNG_FALSO: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2,
 
 fn sessao_vnc(h: &ComputerViewHandle) -> String {
     let id = sessao_vnc_sem_tenant(h);
-    h.tenant_das_sessoes.insert(id.clone(), "t1".into());
+    h.tenant_das_sessoes.insert(id.clone(), "local".into());
     id
 }
 
@@ -511,7 +511,7 @@ async fn so_uma_sessao_por_vez_usa_o_mouse_e_o_teclado_da_maquina() {
     assert_eq!(registrado(&a), vec!["clique 1,1 left".to_string()]);
 
     // Alice larga o controle: a vez passa ao Bob.
-    a.handle.manager.release_control(&s1, "t1:alice").unwrap();
+    a.handle.manager.release_control(&s1, "local:alice").unwrap();
     clicar(&mut ws_b, 3).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
@@ -633,11 +633,11 @@ async fn toque_avisa_que_nao_e_suportado_e_nao_injeta() {
 async fn mesmo_sub_em_outro_tenant_nao_e_o_mesmo_dono() {
     let a = subir(true, true).await;
     let id = nova_sessao(&a.handle);
-    let alice_t1 = token_em(&a, "t1", "alice", &["admin"]);
+    let alice_local = token_em(&a, "local", "alice", &["admin"]);
     let alice_t2 = token_em(&a, "t2", "alice", &["admin"]);
-    assert_eq!(assumir(&a, &id, &alice_t1, "{}").await, 200);
+    assert_eq!(assumir(&a, &id, &alice_local, "{}").await, 200);
 
-    // A "alice" do tenant t2 tem o mesmo `sub` e é admin, mas a sessão é do t1: o WebSocket nem
+    // A "alice" do tenant t2 tem o mesmo `sub` e é admin, mas a sessão é do tenant local: o WebSocket nem
     // abre (404), então ela não assiste à tela nem injeta nada.
     let recusa = tokio_tungstenite::connect_async(format!(
         "{}/api/v1/ws/computer-view/{id}?access_token={alice_t2}",
@@ -647,7 +647,7 @@ async fn mesmo_sub_em_outro_tenant_nao_e_o_mesmo_dono() {
     match recusa {
         Err(tokio_tungstenite::tungstenite::Error::Http(r)) => assert_eq!(r.status().as_u16(), 404),
         outro => panic!(
-            "o t2 não pode abrir o WebSocket da sessão do t1: {:?}",
+            "o t2 não pode abrir o WebSocket da sessão do tenant local: {:?}",
             outro.map(|_| ())
         ),
     }
@@ -657,8 +657,8 @@ async fn mesmo_sub_em_outro_tenant_nao_e_o_mesmo_dono() {
     assert!(registrado(&a).is_empty(), "outro tenant não injeta");
 
     // A dona de verdade segue injetando.
-    let mut ws_t1 = conectar(&a, &id, &alice_t1).await;
-    clicar(&mut ws_t1, 10).await;
+    let mut ws_local = conectar(&a, &id, &alice_local).await;
+    clicar(&mut ws_local, 10).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(registrado(&a), vec!["clique 10,1 left".to_string()]);
 }
