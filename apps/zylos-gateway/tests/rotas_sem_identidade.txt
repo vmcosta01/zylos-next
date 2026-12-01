@@ -56,7 +56,6 @@ crdt_sync::list_documents
 crdt_sync::list_versions
 crdt_sync::run_gc
 crdt_sync::ws_sync
-# empresas_api
 # evidence_api
 evidence_api::evidence_chave
 evidence_api::evidence_entries
@@ -68,84 +67,13 @@ evidence_api::evidence_verificar
 execucoes_api::get_painel
 # failures_api
 failures_api::list_failures
-# federation_api
-federation_api::get_federation
-# ferramentas_api
-ferramentas_api::delete_servidor
-ferramentas_api::get_busca
-ferramentas_api::get_executores
-ferramentas_api::get_ferramentas
-ferramentas_api::get_servidores
-ferramentas_api::post_recarregar
-ferramentas_api::post_servidor
-# hermes_api
-hermes_api::post_dispatch_task
-hermes_api::post_event
-hermes_api::post_spawn_crew
-hermes_api::post_system_action
-# hermes_desktop_api
-hermes_desktop_api::get_agent_awareness_states
-hermes_desktop_api::get_agents_requiring_attention
-hermes_desktop_api::get_workspace_state
-hermes_desktop_api::post_agent_state_update
-hermes_desktop_api::post_workspace_reset
-hermes_desktop_api::post_workspace_save
-# hermes_employee_api
-hermes_employee_api::get_employee_roles
-hermes_employee_api::get_rate_limiter_stats
-hermes_employee_api::get_routine_catalog
-hermes_employee_api::post_plan_first_gate_submit
-# hermes_security_api
-hermes_security_api::delete_capability_token
-hermes_security_api::get_capability_tokens
-hermes_security_api::get_egress_rules
-hermes_security_api::get_guardrails_stats
-hermes_security_api::get_sanitizer_rules
-hermes_security_api::post_capability_token
-hermes_security_api::post_egress_rule
-hermes_security_api::post_guardrail_rule
-hermes_security_api::post_sanitize_output
-hermes_security_api::post_verify_capability_token
-# hermes_skill_evolution_api
-hermes_skill_evolution_api::get_evolution_graph
-hermes_skill_evolution_api::get_skill_contracts
-hermes_skill_evolution_api::get_skill_hierarchy
-hermes_skill_evolution_api::post_skill_contract_validate
-hermes_skill_evolution_api::post_skill_miner_run
-hermes_skill_evolution_api::post_trajectory_compile
-# integrations_api
-integrations_api::list_status
-integrations_api::test_connection
 # mcp_servidor_api
 mcp_servidor_api::post_mcp
 # orchestrate_api
 orchestrate_api::post_orchestrate
-# personalities_api
-personalities_api::personalities_divisions
-personalities_api::personalities_stats
 # reactions_api
 reactions_api::get_reactions
 reactions_api::post_reaction
-# relay_api
-relay_api::delete_revoke
-relay_api::get_devices
-relay_api::post_pair
-relay_api::post_pair_code
-# sentinel_api
-sentinel_api::sentinel_stats
-# sentinel_runtime
-sentinel_runtime::approve
-sentinel_runtime::get_metrics
-sentinel_runtime::get_remediations
-sentinel_runtime::reject
-# skills_api
-skills_api::delete_contract
-skills_api::get_contract
-skills_api::get_contracts
-skills_api::post_contract
-# soar_api
-soar_api::get_soar_playbooks
-soar_api::post_soar_event
 # subagents_api
 subagents_api::list_subagents
 # webrtc_relay

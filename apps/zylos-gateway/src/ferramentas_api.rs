@@ -27,6 +27,8 @@ use serde_json::{json, Value};
 use zylos_ferramentas::mcp::{self, ArquivoMcp, ClienteMcp, ConfigServidor};
 
 use crate::execucoes_api::ExecucoesState;
+use crate::identidade::Identidade;
+use crate::identidade::IdentidadeAdmin;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct StatusServidor {
@@ -123,7 +125,7 @@ async fn sondar_searxng(base: &str) -> Result<(), String> {
 }
 
 /// `GET /api/v1/sistema/busca`.
-async fn get_busca() -> Json<Value> {
+async fn get_busca(_quem: Identidade) -> Json<Value> {
     let (provedores, searxng) = busca_do_ambiente(&|n| std::env::var(n).ok());
     let sonda = match &searxng {
         Some(u) => Some(sondar_searxng(u).await),
@@ -138,7 +140,7 @@ async fn get_busca() -> Json<Value> {
 }
 
 /// `GET /api/v1/sistema/executores` — o mesmo diagnóstico do `zylos-cli doutor`.
-async fn get_executores() -> Json<Value> {
+async fn get_executores(_quem: Identidade) -> Json<Value> {
     let op = zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|n| std::env::var(n).ok());
     Json(zylos_ferramentas::codigo::diagnostico(&op).await)
 }
@@ -153,7 +155,7 @@ fn origem(nome: &str) -> &'static str {
     }
 }
 
-async fn get_ferramentas(State(st): State<ExecucoesState>) -> Response {
+async fn get_ferramentas(State(st): State<ExecucoesState>, _quem: Identidade) -> Response {
     let lista: Vec<Value> = match st.ferramentas.read() {
         Ok(r) => r
             .nomes()
@@ -206,7 +208,7 @@ fn problema(status: StatusCode, detalhe: impl Into<String>) -> Response {
         .into_response()
 }
 
-async fn get_servidores(State(st): State<ExecucoesState>) -> Response {
+async fn get_servidores(State(st): State<ExecucoesState>, _quem: IdentidadeAdmin) -> Response {
     let arq = caminho(&st);
     let a = match tokio::task::spawn_blocking(move || ArquivoMcp::ler(&arq)).await {
         Ok(Ok(a)) => a,
@@ -270,7 +272,7 @@ pub async fn recarregar(st: &ExecucoesState) -> Result<BTreeMap<String, StatusSe
     Ok(status)
 }
 
-async fn post_recarregar(State(st): State<ExecucoesState>) -> Response {
+async fn post_recarregar(State(st): State<ExecucoesState>, _quem: IdentidadeAdmin) -> Response {
     match recarregar(&st).await {
         Ok(s) => Json(json!({ "servidores": s })).into_response(),
         Err(e) => problema(StatusCode::UNPROCESSABLE_ENTITY, e),
@@ -307,6 +309,7 @@ async fn alterar_arquivo(
 
 async fn post_servidor(
     State(st): State<ExecucoesState>,
+    _quem: IdentidadeAdmin,
     Json(novo): Json<ConfigServidor>,
 ) -> Response {
     let nome = novo.nome.clone();
@@ -334,7 +337,11 @@ async fn post_servidor(
     }
 }
 
-async fn delete_servidor(State(st): State<ExecucoesState>, Path(nome): Path<String>) -> Response {
+async fn delete_servidor(
+    State(st): State<ExecucoesState>,
+    _quem: IdentidadeAdmin,
+    Path(nome): Path<String>,
+) -> Response {
     let n = nome.clone();
     if let Err(r) = alterar_arquivo(&st, move |a| {
         let antes = a.servidores.len();

@@ -18,6 +18,7 @@
 //! `dry_run`; o executor padrão ([`LogOnlyExecutor`]) não toca infraestrutura —
 //! restart/scale reais exigem plugar um executor explícito.
 
+use crate::identidade::IdentidadeAdmin;
 use axum::{
     extract::{Path, Request, State},
     http::StatusCode,
@@ -704,11 +705,17 @@ pub async fn track_requests(
     resp
 }
 
-async fn get_metrics(State(rt): State<SentinelRuntimeHandle>) -> Json<Value> {
+async fn get_metrics(
+    State(rt): State<SentinelRuntimeHandle>,
+    _quem: IdentidadeAdmin,
+) -> Json<Value> {
     Json(rt.metrics_view())
 }
 
-async fn get_remediations(State(rt): State<SentinelRuntimeHandle>) -> Json<RemediationsView> {
+async fn get_remediations(
+    State(rt): State<SentinelRuntimeHandle>,
+    _quem: IdentidadeAdmin,
+) -> Json<RemediationsView> {
     Json(rt.remediations_view())
 }
 
@@ -788,6 +795,7 @@ async fn decidir_pela_rota_antiga(
 /// `POST /sentinel/remediations/:id/approve` — rota antiga; use `/aprovacoes/:id/decidir`.
 async fn approve(
     State(rt): State<SentinelRuntimeHandle>,
+    _quem: IdentidadeAdmin,
     Path(id): Path<String>,
     Json(body): Json<DecisionBody>,
 ) -> Response {
@@ -797,6 +805,7 @@ async fn approve(
 /// `POST /sentinel/remediations/:id/reject` — rota antiga; use `/aprovacoes/:id/decidir`.
 async fn reject(
     State(rt): State<SentinelRuntimeHandle>,
+    _quem: IdentidadeAdmin,
     Path(id): Path<String>,
     Json(body): Json<DecisionBody>,
 ) -> Response {
@@ -958,7 +967,8 @@ pub(crate) mod tests {
         rt.tick(now_ms());
         let rem = rt.remediations_view().proposals[0].id.clone();
         let pedido_id = pedido_na_caixa(&rt, &rem).await;
-        let app = create_sentinel_runtime_router(rt.clone());
+        let app = create_sentinel_runtime_router(rt.clone())
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let resp = app
             .oneshot(
                 HttpRequest::post(format!("/sentinel/remediations/{rem}/reject"))
@@ -1019,7 +1029,8 @@ pub(crate) mod tests {
     async fn http_approve_flow_requires_approver() {
         let (rt, _, fwd) = runtime(95.0, GateMode::RequireApproval);
         rt.tick(now_ms());
-        let app = create_sentinel_runtime_router(rt.clone());
+        let app = create_sentinel_runtime_router(rt.clone())
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
 
         let resp = app
             .clone()

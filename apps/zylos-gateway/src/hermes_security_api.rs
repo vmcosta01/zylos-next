@@ -26,6 +26,8 @@ use std::sync::Arc;
 use zylos_agent_shield::capability_token::{Capability, CapabilityToken, CapabilityTokenStore};
 use zylos_live_comm::hermes_bridge::{HermesBridge, HermesEnvelope};
 
+use crate::identidade::Identidade;
+use crate::identidade::IdentidadeAdmin;
 use crate::AppState;
 
 /// F16: estado compartilhado dos endpoints de capability token.
@@ -114,7 +116,7 @@ fn ok_json(body: Value) -> Response {
 // Guardrails
 // ---------------------------------------------------------------------------
 
-async fn get_guardrails_stats(State(state): State<AppState>) -> Response {
+async fn get_guardrails_stats(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "guardrails-stats-requested", json!({}));
     ok_json(json!({
         "status": "ok",
@@ -123,7 +125,11 @@ async fn get_guardrails_stats(State(state): State<AppState>) -> Response {
     }))
 }
 
-async fn post_guardrail_rule(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+async fn post_guardrail_rule(
+    State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
+    Json(body): Json<Value>,
+) -> Response {
     publish_event(&state, "guardrail-rule-created", body.clone());
     ok_json(json!({
         "status": "accepted",
@@ -136,7 +142,10 @@ async fn post_guardrail_rule(State(state): State<AppState>, Json(body): Json<Val
 // Capability Tokens (F16: real HMAC-signed issuance/verification)
 // ---------------------------------------------------------------------------
 
-async fn get_capability_tokens(State(cts): State<CapabilityTokensState>) -> Response {
+async fn get_capability_tokens(
+    State(cts): State<CapabilityTokensState>,
+    _quem: IdentidadeAdmin,
+) -> Response {
     let count = cts.store.count().await;
     ok_json(json!({
         "status": "ok",
@@ -146,6 +155,7 @@ async fn get_capability_tokens(State(cts): State<CapabilityTokensState>) -> Resp
 
 async fn post_capability_token(
     State(cts): State<CapabilityTokensState>,
+    _quem: IdentidadeAdmin,
     Json(req): Json<IssueTokenRequest>,
 ) -> Response {
     if req.agent_id.is_empty() {
@@ -195,6 +205,7 @@ async fn post_capability_token(
 
 async fn delete_capability_token(
     State(cts): State<CapabilityTokensState>,
+    _quem: IdentidadeAdmin,
     Json(req): Json<RevokeTokenRequest>,
 ) -> Response {
     match cts.store.revoke(&req.token_id).await {
@@ -207,6 +218,7 @@ async fn delete_capability_token(
 /// Endpoint interno para validação por outros serviços.
 async fn post_verify_capability_token(
     State(cts): State<CapabilityTokensState>,
+    _quem: Identidade,
     Json(body): Json<Value>,
 ) -> Response {
     let token_id = match body.get("token_id").and_then(|v| v.as_str()) {
@@ -241,7 +253,7 @@ async fn post_verify_capability_token(
 // Network Egress Filter
 // ---------------------------------------------------------------------------
 
-async fn get_egress_rules(State(state): State<AppState>) -> Response {
+async fn get_egress_rules(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "egress-rules-listed", json!({}));
     ok_json(json!({
         "status": "ok",
@@ -250,7 +262,11 @@ async fn get_egress_rules(State(state): State<AppState>) -> Response {
     }))
 }
 
-async fn post_egress_rule(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+async fn post_egress_rule(
+    State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
+    Json(body): Json<Value>,
+) -> Response {
     publish_event(&state, "egress-rule-added", body.clone());
     ok_json(json!({
         "status": "accepted",
@@ -263,7 +279,7 @@ async fn post_egress_rule(State(state): State<AppState>, Json(body): Json<Value>
 // Output Sanitizer
 // ---------------------------------------------------------------------------
 
-async fn get_sanitizer_rules(State(state): State<AppState>) -> Response {
+async fn get_sanitizer_rules(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "sanitizer-rules-listed", json!({}));
     ok_json(json!({
         "status": "ok",
@@ -272,7 +288,11 @@ async fn get_sanitizer_rules(State(state): State<AppState>) -> Response {
     }))
 }
 
-async fn post_sanitize_output(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+async fn post_sanitize_output(
+    State(state): State<AppState>,
+    _quem: Identidade,
+    Json(body): Json<Value>,
+) -> Response {
     publish_event(&state, "output-sanitized", body.clone());
     ok_json(json!({
         "status": "accepted",

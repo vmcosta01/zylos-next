@@ -18,6 +18,7 @@ use axum::{
 use serde_json::{json, Value};
 use zylos_live_comm::hermes_bridge::{HermesBridge, HermesEnvelope};
 
+use crate::identidade::IdentidadeAdmin;
 use crate::AppState;
 
 fn chrono_now() -> String {
@@ -47,7 +48,7 @@ fn ok_json(body: Value) -> Response {
 // Employee Roles
 // ---------------------------------------------------------------------------
 
-async fn get_employee_roles(State(state): State<AppState>) -> Response {
+async fn get_employee_roles(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "roles-listed", json!({}));
     ok_json(json!({
         "status": "ok",
@@ -64,7 +65,7 @@ async fn get_employee_roles(State(state): State<AppState>) -> Response {
 // Routine Catalog
 // ---------------------------------------------------------------------------
 
-async fn get_routine_catalog(State(state): State<AppState>) -> Response {
+async fn get_routine_catalog(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "routine-catalog-listed", json!({}));
     ok_json(json!({
         "status": "ok",
@@ -79,6 +80,7 @@ async fn get_routine_catalog(State(state): State<AppState>) -> Response {
 
 async fn post_plan_first_gate_submit(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     Json(body): Json<Value>,
 ) -> Response {
     publish_event(&state, "plan-submitted", body.clone());
@@ -94,7 +96,7 @@ async fn post_plan_first_gate_submit(
 // Rate Limiter
 // ---------------------------------------------------------------------------
 
-async fn get_rate_limiter_stats(State(state): State<AppState>) -> Response {
+async fn get_rate_limiter_stats(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "rate-limiter-stats-requested", json!({}));
     ok_json(json!({
         "status": "ok",

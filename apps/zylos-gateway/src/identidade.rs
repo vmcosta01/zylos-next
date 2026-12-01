@@ -140,6 +140,33 @@ impl<S: Send + Sync> FromRequestParts<S> for Identidade {
     }
 }
 
+/// Quem administra a instalação (ver [`Identidade::administra_a_instalacao`]). Serve de
+/// extrator nas rotas que mexem na máquina inteira (segurança, Sentinel, Hermes, provedores,
+/// servidores MCP, dispositivos pareados, integrações): sem identidade é 401; com identidade de
+/// outro papel ou de outro tenant, 403.
+#[derive(Debug, Clone)]
+pub struct IdentidadeAdmin(pub Identidade);
+
+#[async_trait]
+impl<S: Send + Sync> FromRequestParts<S> for IdentidadeAdmin {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, st: &S) -> Result<Self, Self::Rejection> {
+        let quem = Identidade::from_request_parts(parts, st).await?;
+        if quem.administra_a_instalacao() {
+            Ok(IdentidadeAdmin(quem))
+        } else {
+            Err((
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({
+                    "error": "só quem administra a instalação (dono ou admin do tenant local)"
+                })),
+            )
+                .into_response())
+        }
+    }
+}
+
 /// Nome de pasta seguro para um tenant: letras, dígitos, `-` e `_` ficam como estão; qualquer
 /// outra coisa (inclusive `.` e `/`) vira hexadecimal, para que dois tenants nunca caiam na
 /// mesma pasta nem saiam da raiz.
@@ -213,6 +240,34 @@ mod tests {
         let sem_papel = Identidade::do_token(&claims("acme", "bia", &[]));
         assert_eq!(sem_papel.papeis, vec![Papel::Leitor]);
         assert!(!sem_papel.pode_executar());
+    }
+
+    #[tokio::test]
+    async fn rota_da_instalacao_so_para_quem_a_administra() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+        async fn h(IdentidadeAdmin(q): IdentidadeAdmin) -> String {
+            q.dono
+        }
+        let base = axum::Router::new().route("/x", axum::routing::get(h));
+        let chamar = |i: Option<Identidade>| {
+            let app = base.clone();
+            async move {
+                let mut req = axum::http::Request::get("/x").body(Body::empty()).unwrap();
+                if let Some(i) = i {
+                    req.extensions_mut().insert(i);
+                }
+                app.oneshot(req).await.unwrap().status()
+            }
+        };
+        assert_eq!(chamar(None).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(chamar(Some(Identidade::local())).await, StatusCode::OK);
+        let admin_acme = Identidade::do_token(&claims("acme", "chefe", &["admin"]));
+        assert_eq!(chamar(Some(admin_acme)).await, StatusCode::FORBIDDEN);
+        let operador_local = Identidade::do_token(&claims(TENANT_LOCAL, "op", &["operador"]));
+        assert_eq!(chamar(Some(operador_local)).await, StatusCode::FORBIDDEN);
+        let admin_local = Identidade::do_token(&claims(TENANT_LOCAL, "chefe", &["admin"]));
+        assert_eq!(chamar(Some(admin_local)).await, StatusCode::OK);
     }
 
     #[test]

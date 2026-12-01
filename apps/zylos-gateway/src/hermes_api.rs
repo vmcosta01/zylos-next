@@ -24,6 +24,7 @@ use std::sync::Arc;
 use zylos_live_comm::hermes_bridge::{HermesBridge, HermesEnvelope};
 use zylos_swarm_orchestrator::{SwarmAgent, Task as SwarmTask};
 
+use crate::identidade::IdentidadeAdmin;
 use crate::AppState;
 
 /// Sistemas Zylos que aceitam chamadas vindas do Hermes.
@@ -95,6 +96,7 @@ fn forward(state: &AppState, env: &HermesEnvelope, instance: &str) -> Response {
 
 async fn post_event(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     body: Result<Json<HermesEnvelope>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let instance = "/api/v1/hermes/events";
@@ -115,6 +117,7 @@ async fn post_event(
 
 async fn post_system_action(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     Path((system, action)): Path<(String, String)>,
     Json(payload): Json<Value>,
 ) -> Response {
@@ -404,6 +407,7 @@ fn normalize_dispatch_request(
 
 async fn post_dispatch_task(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     motor: Option<axum::Extension<crate::execucoes_api::ExecucoesState>>,
     body: Result<Json<DispatchTaskRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
@@ -523,6 +527,7 @@ struct CrewTask {
 
 async fn post_spawn_crew(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     body: Result<Json<SpawnCrewRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let instance = "/api/v1/hermes/bot/spawn-crew";

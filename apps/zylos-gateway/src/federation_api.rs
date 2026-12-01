@@ -18,6 +18,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::identidade::IdentidadeAdmin;
 use axum::{extract::State, response::IntoResponse, routing::get, Json, Router};
 use serde::Serialize;
 use tokio::sync::Mutex;
@@ -184,7 +185,10 @@ impl FederationState {
     }
 }
 
-async fn get_federation(State(st): State<FederationState>) -> impl IntoResponse {
+async fn get_federation(
+    State(st): State<FederationState>,
+    _quem: IdentidadeAdmin,
+) -> impl IntoResponse {
     let peers = st.estado().await;
     Json(serde_json::json!({
         "self": { "version": env!("CARGO_PKG_VERSION") },

@@ -16,6 +16,7 @@ use tracing::{error, info};
 
 use zylos_soar::ZylosSecurityEvent;
 
+use crate::identidade::IdentidadeAdmin;
 use crate::AppState;
 
 /// Request body for submitting a security event to the SOAR engine.
@@ -43,6 +44,7 @@ pub struct SoarEventResponse {
 /// POST /api/v1/soar/events — Submit a security event for SOAR processing.
 async fn post_soar_event(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     Json(request): Json<SoarEventRequest>,
 ) -> impl IntoResponse {
     // Deserialize severity and category from strings via serde (snake_case)
@@ -101,7 +103,10 @@ async fn post_soar_event(
 }
 
 /// GET /api/v1/soar/playbooks — List available SOAR playbooks.
-async fn get_soar_playbooks(State(state): State<AppState>) -> impl IntoResponse {
+async fn get_soar_playbooks(
+    State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
+) -> impl IntoResponse {
     let playbooks = state.soar_orchestrator.list_playbooks().await;
     (StatusCode::OK, Json(playbooks))
 }

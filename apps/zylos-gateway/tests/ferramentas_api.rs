@@ -66,7 +66,12 @@ async fn lista_e_cadastra_mcp() {
         Registro::com_nativas(),
     )
     .com_arquivo_mcp(d.path().join("mcp.toml"));
-    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let app = Router::new().nest(
+        "/api/v1",
+        create_execucoes_router(st).layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        )),
+    );
 
     let (s, v) = pedir(&app, Method::GET, "/api/v1/ferramentas", None).await;
     assert_eq!(s, StatusCode::OK);
