@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use zylos_agente::{rastro, Execucao, TipoPasso};
 
 use crate::execucoes_api::{problema_simples, ExecucoesState};
+use crate::identidade::Identidade;
 
 pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
@@ -25,8 +26,9 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/custos", get(get_custos))
 }
 
-fn copia(st: &ExecucoesState, id: &str) -> Option<Execucao> {
-    let entrada = st.execucoes.get(id)?.value().clone();
+/// A execução, se `quem` pode vê-la (de outro tenant é como se não existisse).
+fn copia(st: &ExecucoesState, quem: &Identidade, id: &str) -> Option<Execucao> {
+    let entrada = crate::execucoes_api::visivel(st, quem, id)?;
     let e = entrada.execucao.lock().ok()?.clone();
     Some(e)
 }
@@ -40,8 +42,12 @@ fn nao_achou(id: &str) -> Response {
     )
 }
 
-async fn get_rastro(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
-    let Some(e) = copia(&st, &id) else {
+async fn get_rastro(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(e) = copia(&st, &quem, &id) else {
         return nao_achou(&id);
     };
     let spans = rastro::spans(&e);
@@ -53,8 +59,12 @@ async fn get_rastro(State(st): State<ExecucoesState>, Path(id): Path<String>) ->
     .into_response()
 }
 
-async fn get_rastro_otlp(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
-    let Some(e) = copia(&st, &id) else {
+async fn get_rastro_otlp(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(e) = copia(&st, &quem, &id) else {
         return nao_achou(&id);
     };
     Json(rastro::otlp_json(&e, "zylos")).into_response()
@@ -159,13 +169,18 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
     })
 }
 
-async fn get_custos(State(st): State<ExecucoesState>, Query(f): Query<FiltroCustos>) -> Response {
+async fn get_custos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Query(f): Query<FiltroCustos>,
+) -> Response {
     let dias = f.dias.unwrap_or(7).clamp(1, 3650);
     let desde = Utc::now() - Duration::days(dias);
     let lista: Vec<Execucao> = st
         .execucoes
         .iter()
         .filter_map(|kv| kv.value().execucao.lock().ok().map(|e| e.clone()))
+        .filter(|e| quem.pode_ver(&e.tenant))
         .filter(|e| f.bot.as_deref().is_none_or(|b| b == e.bot))
         .collect();
     let mut v = custos(&lista, desde);

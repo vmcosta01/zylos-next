@@ -1,0 +1,222 @@
+# Handlers montados com .route(...) que ainda não pedem `quem: Identidade` (F16.2).
+# Cada linha: arquivo::handler, e depois do # o motivo. O teste rotas_com_identidade falha
+# quando aparece rota nova sem identidade fora desta lista ou quando uma daqui passa a pedir.
+
+# Não leem nem gravam dados de um tenant:
+auth_api::login_handler  # login: ainda não há identidade
+auth_api::refresh_handler  # troca o token pelo próprio token
+auth_api::register_handler  # cria a conta; o tenant vem do pedido
+auth_api::logout_handler  # só revoga o token de quem chama
+fluxos_api::get_esquemas  # esquemas fixos dos blocos
+fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
+
+# Ainda sem filtro por tenant: o restante do 16.3 (lotes seguintes da F16).
+# agents_api
+agents_api::get_topology
+agents_api::list_agents
+agents_api::register_agent
+# analytics_api
+analytics_api::breakdown
+analytics_api::dimensions
+analytics_api::export_data
+analytics_api::get_report
+analytics_api::get_retention
+analytics_api::heatmap
+analytics_api::ingest
+analytics_api::list_events
+analytics_api::list_reports
+analytics_api::post_retention
+analytics_api::recommendations
+analytics_api::summary
+analytics_api::timeseries
+# approvals_api
+approvals_api::create_approval
+approvals_api::decidir_aprovacao
+approvals_api::decidir_grupo
+approvals_api::list_approvals
+approvals_api::list_handled
+approvals_api::list_rules
+approvals_api::listar_aprovacoes
+approvals_api::listar_grupos
+approvals_api::listar_regras
+approvals_api::obter_aprovacao
+approvals_api::resolve_agui
+approvals_api::resolve_approval
+approvals_api::revogar_regra
+approvals_api::revoke_rule
+# avaliacao_api
+avaliacao_api::adicionar_caso
+avaliacao_api::apagar_dataset
+avaliacao_api::criar_dataset
+avaliacao_api::criar_experimento
+avaliacao_api::ler_dataset
+avaliacao_api::ler_experimento
+avaliacao_api::listar_datasets
+avaliacao_api::listar_experimentos
+avaliacao_api::trocar_dataset
+# bots_api
+bots_api::get_bots
+bots_api::get_descobrir
+bots_api::get_fleet_metrics
+bots_api::get_modelos
+bots_api::get_padrao
+bots_api::get_provedores
+bots_api::post_perguntar
+bots_api::post_provedor
+bots_api::put_padrao
+# canais_api
+canais_api::post_webhook
+# channels_api
+channels_api::create_channel
+channels_api::get_channel
+channels_api::join_channel
+channels_api::leave_channel
+channels_api::list_channels
+channels_api::list_messages
+channels_api::send_message
+# computer_view_api
+computer_view_api::create_session
+computer_view_api::get_screenshot
+computer_view_api::get_session
+computer_view_api::list_sessions
+computer_view_api::push_frame
+computer_view_api::release_control
+computer_view_api::take_control
+computer_view_api::terminate_session
+# crdt_sync
+crdt_sync::compact_document
+crdt_sync::get_document
+crdt_sync::get_version
+crdt_sync::list_documents
+crdt_sync::list_versions
+crdt_sync::run_gc
+crdt_sync::ws_sync
+# empresas_api
+empresas_api::delete_empresa
+empresas_api::get_empresa
+empresas_api::get_lista
+empresas_api::get_persona
+empresas_api::get_personas
+empresas_api::get_quadro
+empresas_api::post_debate
+empresas_api::post_decidir
+empresas_api::post_empresa
+empresas_api::post_instalar
+empresas_api::post_meta
+empresas_api::post_pulso
+empresas_api::post_tarefa
+empresas_api::post_trabalhar
+empresas_api::post_votacao
+empresas_api::put_empresa
+# evidence_api
+evidence_api::evidence_chave
+evidence_api::evidence_entries
+evidence_api::evidence_exportar
+evidence_api::evidence_prova
+evidence_api::evidence_stats
+evidence_api::evidence_verificar
+# execucoes_api
+execucoes_api::get_painel
+# failures_api
+failures_api::list_failures
+# federation_api
+federation_api::get_federation
+# ferramentas_api
+ferramentas_api::delete_servidor
+ferramentas_api::get_busca
+ferramentas_api::get_executores
+ferramentas_api::get_ferramentas
+ferramentas_api::get_servidores
+ferramentas_api::post_recarregar
+ferramentas_api::post_servidor
+# files_api
+files_api::delete_file
+files_api::get_content
+files_api::get_files
+files_api::post_file
+# goals_api
+goals_api::get_goal
+goals_api::goals_stats
+goals_api::list_goals
+# hermes_api
+hermes_api::post_dispatch_task
+hermes_api::post_event
+hermes_api::post_spawn_crew
+hermes_api::post_system_action
+# hermes_desktop_api
+hermes_desktop_api::get_agent_awareness_states
+hermes_desktop_api::get_agents_requiring_attention
+hermes_desktop_api::get_workspace_state
+hermes_desktop_api::post_agent_state_update
+hermes_desktop_api::post_workspace_reset
+hermes_desktop_api::post_workspace_save
+# hermes_employee_api
+hermes_employee_api::get_employee_roles
+hermes_employee_api::get_rate_limiter_stats
+hermes_employee_api::get_routine_catalog
+hermes_employee_api::post_plan_first_gate_submit
+# hermes_security_api
+hermes_security_api::delete_capability_token
+hermes_security_api::get_capability_tokens
+hermes_security_api::get_egress_rules
+hermes_security_api::get_guardrails_stats
+hermes_security_api::get_sanitizer_rules
+hermes_security_api::post_capability_token
+hermes_security_api::post_egress_rule
+hermes_security_api::post_guardrail_rule
+hermes_security_api::post_sanitize_output
+hermes_security_api::post_verify_capability_token
+# hermes_skill_evolution_api
+hermes_skill_evolution_api::get_evolution_graph
+hermes_skill_evolution_api::get_skill_contracts
+hermes_skill_evolution_api::get_skill_hierarchy
+hermes_skill_evolution_api::post_skill_contract_validate
+hermes_skill_evolution_api::post_skill_miner_run
+hermes_skill_evolution_api::post_trajectory_compile
+# integrations_api
+integrations_api::list_status
+integrations_api::test_connection
+# mcp_servidor_api
+mcp_servidor_api::post_mcp
+# memory_api
+memory_api::create_entry
+memory_api::delete_entry
+memory_api::list_entries
+memory_api::memory_stats
+# orchestrate_api
+orchestrate_api::post_orchestrate
+# personalities_api
+personalities_api::personalities_divisions
+personalities_api::personalities_stats
+# reactions_api
+reactions_api::get_reactions
+reactions_api::post_reaction
+# relay_api
+relay_api::delete_revoke
+relay_api::get_devices
+relay_api::post_pair
+relay_api::post_pair_code
+# sentinel_api
+sentinel_api::sentinel_stats
+# sentinel_runtime
+sentinel_runtime::approve
+sentinel_runtime::get_metrics
+sentinel_runtime::get_remediations
+sentinel_runtime::reject
+# skills_api
+skills_api::delete_contract
+skills_api::get_contract
+skills_api::get_contracts
+skills_api::post_contract
+# soar_api
+soar_api::get_soar_playbooks
+soar_api::post_soar_event
+# spaces_api
+spaces_api::create_space
+spaces_api::delete_space
+spaces_api::list_spaces
+spaces_api::put_space
+# subagents_api
+subagents_api::list_subagents
+# webrtc_relay
+webrtc_relay::ws_computer_view

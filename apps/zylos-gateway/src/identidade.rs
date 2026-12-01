@@ -129,6 +129,48 @@ impl<S: Send + Sync> FromRequestParts<S> for Identidade {
     }
 }
 
+/// Nome de pasta seguro para um tenant: letras, dígitos, `-` e `_` ficam como estão; qualquer
+/// outra coisa (inclusive `.` e `/`) vira hexadecimal, para que dois tenants nunca caiam na
+/// mesma pasta nem saiam da raiz.
+pub fn pasta_do_tenant(tenant: &str) -> String {
+    let simples = !tenant.is_empty()
+        && tenant.len() <= 64
+        && tenant
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if simples {
+        tenant.to_string()
+    } else {
+        let hex: String = tenant.bytes().map(|b| format!("{b:02x}")).collect();
+        format!("x.{hex}")
+    }
+}
+
+/// Garante as colunas `tenant` e `dono` numa tabela SQLite. Linhas antigas ficam no tenant
+/// e no dono do modo local, que é de quem elas eram antes do F16.
+pub fn colunas_de_tenant(conn: &rusqlite::Connection, tabela: &str) -> rusqlite::Result<()> {
+    for (coluna, padrao) in [("tenant", TENANT_LOCAL), ("dono", DONO_LOCAL)] {
+        let existe = conn
+            .prepare(&format!(
+                "SELECT 1 FROM pragma_table_info('{tabela}') WHERE name = '{coluna}'"
+            ))?
+            .exists([])?;
+        if !existe {
+            conn.execute(
+                &format!(
+                    "ALTER TABLE {tabela} ADD COLUMN {coluna} TEXT NOT NULL DEFAULT '{padrao}'"
+                ),
+                [],
+            )?;
+        }
+    }
+    conn.execute(
+        &format!("CREATE INDEX IF NOT EXISTS {tabela}_tenant ON {tabela}(tenant)"),
+        [],
+    )?;
+    Ok(())
+}
+
 /// Middleware que põe a identidade do modo local quando nenhuma veio. Serve para montar só
 /// um pedaço do roteador (testes, ferramentas embutidas) sem o [`crate::api_auth::exigir_auth`].
 pub async fn modo_local(mut req: Request, next: Next) -> Response {
