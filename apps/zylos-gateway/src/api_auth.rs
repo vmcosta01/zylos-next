@@ -41,7 +41,12 @@ pub struct ApiAuth {
     aprovacao_local: bool,
     /// Tokens pessoais (`zyl_pat_...`, F16 16.6), aceitos quando há login.
     tokens: Option<std::sync::Arc<crate::tokens_pessoais::TokensPessoais>>,
+    /// De quanto em quanto tempo um stream SSE aberto confere se o token ainda vale.
+    revalidar: std::time::Duration,
 }
+
+/// Padrão de [`ApiAuth::com_revalidacao`]: 30 s.
+const REVALIDAR: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl ApiAuth {
     pub fn new(svc: Option<TokenService>) -> Self {
@@ -55,6 +60,7 @@ impl ApiAuth {
             svc,
             aprovacao_local,
             tokens: None,
+            revalidar: REVALIDAR,
         }
     }
 
@@ -64,6 +70,12 @@ impl ApiAuth {
         tokens: std::sync::Arc<crate::tokens_pessoais::TokensPessoais>,
     ) -> Self {
         self.tokens = Some(tokens);
+        self
+    }
+
+    /// Muda o intervalo em que streams SSE abertos conferem o token (testes usam pouco).
+    pub fn com_revalidacao(mut self, d: std::time::Duration) -> Self {
+        self.revalidar = d;
         self
     }
 
@@ -401,7 +413,61 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
         req.extensions_mut().insert(v);
     }
     req.extensions_mut().insert(AuthContext { claims });
-    next.run(req).await
+    let resp = next.run(req).await;
+    vigiar_stream(resp, st, token)
+}
+
+/// Um stream SSE aberto (eventos, painel, execução) segue até o cliente fechar. Sem isto, o
+/// logout ou o vencimento do token não o derrubavam (F16, auditoria): a cada intervalo o token é
+/// conferido de novo e, se não vale mais, o stream acaba.
+fn vigiar_stream(resp: Response, st: ApiAuth, token: String) -> Response {
+    let sse = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"text/event-stream"));
+    if !sse {
+        return resp;
+    }
+    let (parts, body) = resp.into_parts();
+    let vigiado = async_stream::stream! {
+        use futures_util::StreamExt;
+        let mut dados = body.into_data_stream();
+        let mut relogio = tokio::time::interval(st.revalidar);
+        relogio.tick().await;
+        loop {
+            tokio::select! {
+                d = dados.next() => match d {
+                    Some(d) => yield d,
+                    None => break,
+                },
+                _ = relogio.tick() => {
+                    if !ainda_vale(&st, &token).await {
+                        tracing::info!("stream encerrado: o token não vale mais");
+                        break;
+                    }
+                }
+            }
+        }
+    };
+    Response::from_parts(parts, Body::from_stream(vigiado))
+}
+
+/// O token (JWT ou pessoal) ainda vale: não venceu, não foi revogado nem saiu do banco.
+async fn ainda_vale(st: &ApiAuth, token: &str) -> bool {
+    if token.starts_with(crate::tokens_pessoais::PREFIXO) {
+        let Some(t) = st.tokens.clone() else {
+            return false;
+        };
+        let tk = token.to_string();
+        return tokio::task::spawn_blocking(move || t.validar(&tk))
+            .await
+            .ok()
+            .flatten()
+            .is_some();
+    }
+    st.svc
+        .as_ref()
+        .is_some_and(|s| s.validate_token(token).is_ok())
 }
 
 #[cfg(test)]
@@ -444,6 +510,48 @@ mod tests {
             .route("/api/v1/approval/resolve", post(eco))
             .route("/api/v1/sentinel/remediations/:id/approve", post(eco))
             .layer(axum::middleware::from_fn_with_state(st, exigir_auth))
+    }
+
+    #[tokio::test]
+    async fn stream_sse_acaba_quando_o_token_e_revogado() {
+        use axum::response::sse::{Event, Sse};
+        use futures_util::StreamExt;
+        let s = svc();
+        let auth =
+            ApiAuth::new(Some(s.clone())).com_revalidacao(std::time::Duration::from_millis(50));
+        let app = Router::new()
+            .route(
+                "/api/v1/events",
+                axum::routing::get(|| async {
+                    let sem_fim = futures_util::stream::repeat_with(|| {
+                        Ok::<_, std::convert::Infallible>(Event::default().data("x"))
+                    })
+                    .then(|e| async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                        e
+                    });
+                    Sse::new(sem_fim)
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(auth, exigir_auth));
+        let tok = token(&s, &["admin"]);
+        let r = app
+            .oneshot(get("/api/v1/events", Some(&tok)))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let mut corpo = r.into_body().into_data_stream();
+        // Chegam eventos enquanto o token vale.
+        assert!(corpo.next().await.is_some());
+        // Logout: o stream acaba sozinho logo depois.
+        s.revoke_token(&tok).unwrap();
+        let fim = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while let Some(d) = corpo.next().await {
+                d.unwrap();
+            }
+        })
+        .await;
+        assert!(fim.is_ok(), "o stream seguiu aberto depois do logout");
     }
 
     async fn call(app: Router, req: Request<Body>) -> (StatusCode, String) {

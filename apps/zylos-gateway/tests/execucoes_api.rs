@@ -1983,3 +1983,72 @@ async fn auditoria_registra_acessos_por_tenant() {
     let (_, v) = pedir_como(&app, &fora, Method::GET, "/api/v1/auditoria", None).await;
     assert_eq!(v["registros"], json!([]));
 }
+
+/// F16 (auditoria): o token pessoal fica preso à sessão de login que o criou; o logout dela o
+/// derruba (antes ele seguia valendo por até 365 dias).
+#[tokio::test]
+async fn logout_derruba_os_tokens_pessoais_da_sessao() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::TokenConfig;
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+    use zylos_gateway::auth_api::{create_auth_router_with, AuthState};
+
+    let d = pasta().await;
+    std::env::set_var("ZYLOS_REVOKED_DB", d.path().join("revogados.db"));
+    let st = estado(d.path());
+    let auth = AuthState::new(
+        TokenConfig {
+            secret: "segredo-de-teste-f16-logout-0123456789".into(),
+            ..TokenConfig::default()
+        },
+        None,
+    )
+    .com_tokens(st.tokens.clone());
+    let svc = auth.token_service().unwrap();
+    let api = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st)
+                .merge(create_auth_router_with(auth)),
+        )
+        .layer(axum::middleware::from_fn_with_state(api, exigir_auth));
+    let jwt = |sub: &str| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: sub.into(),
+            tenant_id: "acme".into(),
+            roles: vec!["admin".into()],
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let (sessao_a, sessao_b) = (jwt("ana"), jwt("ana"));
+    let criar = |s: String| {
+        let app = app.clone();
+        async move {
+            let (st, v) = pedir_como(
+                &app,
+                &s,
+                Method::POST,
+                "/api/v1/tokens",
+                Some(json!({"nome": "cli"})),
+            )
+            .await;
+            assert_eq!(st, StatusCode::CREATED, "{v}");
+            v["token"].as_str().unwrap().to_string()
+        }
+    };
+    let (do_a, do_b) = (criar(sessao_a.clone()).await, criar(sessao_b.clone()).await);
+    for t in [&do_a, &do_b] {
+        let (s, _) = pedir_como(&app, t, Method::GET, "/api/v1/execucoes", None).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    // Logout da sessão A: o token dela cai; o da sessão B segue.
+    let (s, _) = pedir_como(&app, &sessao_a, Method::POST, "/api/v1/auth/logout", None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = pedir_como(&app, &do_a, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _) = pedir_como(&app, &do_b, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::OK);
+}

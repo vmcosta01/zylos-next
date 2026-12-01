@@ -143,6 +143,8 @@ pub struct CrdtSyncState {
     compact_every: i64,
     /// F1: validação JWT no WebSocket (opcional; ausente = modo dev/local).
     token_service: Option<TokenService>,
+    /// De quanto em quanto tempo a conexão aberta confere de novo o JWT (F16, auditoria).
+    revalidar: std::time::Duration,
 }
 
 impl Default for CrdtSyncState {
@@ -160,7 +162,14 @@ impl CrdtSyncState {
             next_conn: Arc::new(AtomicU64::new(1)),
             compact_every: DEFAULT_COMPACT_EVERY,
             token_service: None,
+            revalidar: std::time::Duration::from_secs(30),
         }
+    }
+
+    /// Muda o intervalo de reconferência do JWT nas conexões abertas (testes usam pouco).
+    pub fn with_revalidacao(mut self, d: std::time::Duration) -> Self {
+        self.revalidar = d;
+        self
     }
 
     /// Injeta o `TokenService` para validação JWT no WebSocket (F1).
@@ -425,15 +434,24 @@ async fn ws_sync(
                 .into_response();
         }
     }
+    let token = query
+        .access_token
+        .clone()
+        .filter(|_| state.token_service.is_some());
     ws.max_message_size(MAX_FRAME_BYTES)
-        .on_upgrade(move |socket| handle_socket(socket, interno, state))
+        .on_upgrade(move |socket| handle_socket(socket, interno, state, token))
 }
 
 async fn send_bin(socket: &mut WebSocket, data: Vec<u8>) -> bool {
     socket.send(WsMessage::Binary(data)).await.is_ok()
 }
 
-async fn handle_socket(mut socket: WebSocket, doc_id: String, state: CrdtSyncState) {
+async fn handle_socket(
+    mut socket: WebSocket,
+    doc_id: String,
+    state: CrdtSyncState,
+    token: Option<String>,
+) {
     let room = match state.get_or_load_room(&doc_id) {
         Ok(r) => r,
         Err(e) => {
@@ -468,8 +486,21 @@ async fn handle_socket(mut socket: WebSocket, doc_id: String, state: CrdtSyncSta
     }
 
     let mut seen_clients: HashSet<ClientID> = HashSet::new();
+    // Logout ou vencimento do JWT derrubam a conexão já aberta (F16, auditoria).
+    let mut relogio = tokio::time::interval(state.revalidar);
+    relogio.tick().await;
     while ok {
         tokio::select! {
+            _ = relogio.tick(), if token.is_some() => {
+                let vale = match (&state.token_service, &token) {
+                    (Some(svc), Some(t)) => svc.validate_token(t).is_ok(),
+                    _ => true,
+                };
+                if !vale {
+                    info!(doc_id, conn_id, "crdt: token não vale mais; conexão encerrada");
+                    break;
+                }
+            }
             incoming = socket.recv() => {
                 let Some(Ok(frame)) = incoming else { break };
                 let bytes = match frame {

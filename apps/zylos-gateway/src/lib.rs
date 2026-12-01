@@ -523,14 +523,18 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     let computer_view = computer_view_api::create_computer_view_router(computer_view_handle);
     let webrtc_relay = webrtc_relay::create_webrtc_relay_router(relay_state);
     let api_auth_state =
-        api_auth::ApiAuth::new(auth_state.token_service()).com_tokens(tokens_pessoais);
+        api_auth::ApiAuth::new(auth_state.token_service()).com_tokens(tokens_pessoais.clone());
     if !api_auth_state.enforced() {
         tracing::warn!(
             "ZYLOS_AUTH_SECRET ausente: /api/v1 sem login (só local); aprovações só por quem está nesta máquina"
         );
     }
-    let auth =
-        auth_api::create_auth_router_with(auth_state.clone().com_auditoria(auditoria.clone()));
+    let auth = auth_api::create_auth_router_with(
+        auth_state
+            .clone()
+            .com_auditoria(auditoria.clone())
+            .com_tokens(tokens_pessoais),
+    );
     let integrations = integrations_api::create_integrations_router(
         integrations_api::IntegrationsState::from_env(),
     );

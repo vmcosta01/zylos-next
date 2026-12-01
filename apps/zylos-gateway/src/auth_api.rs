@@ -67,6 +67,8 @@ pub struct AuthState {
     bootstrap: Arc<Option<String>>,
     /// Onde o login fica registrado (F16 16.8).
     auditoria: Option<Arc<crate::auditoria::Auditoria>>,
+    /// Tokens pessoais: o logout derruba os criados naquela sessão (F16, auditoria).
+    tokens: Option<Arc<crate::tokens_pessoais::TokensPessoais>>,
 }
 
 impl AuthState {
@@ -104,7 +106,14 @@ impl AuthState {
             svc,
             bootstrap: Arc::new(bootstrap),
             auditoria: None,
+            tokens: None,
         }
+    }
+
+    /// Liga os tokens pessoais: o logout de uma sessão apaga os tokens criados nela.
+    pub fn com_tokens(mut self, tokens: Arc<crate::tokens_pessoais::TokensPessoais>) -> Self {
+        self.tokens = Some(tokens);
+        self
     }
 
     /// Registra cada tentativa de login (com o tenant e o usuário pedidos) nesta auditoria.
@@ -258,8 +267,22 @@ async fn logout_handler(
     let Some(tok) = bearer(&headers) else {
         return err(StatusCode::UNAUTHORIZED, "missing bearer token");
     };
+    let Ok(claims) = svc.validate_token(tok) else {
+        return err(StatusCode::UNAUTHORIZED, "invalid token");
+    };
     if svc.revoke_token(tok).is_err() {
         return err(StatusCode::UNAUTHORIZED, "invalid token");
+    }
+    // Os tokens pessoais criados nesta sessão saem com ela.
+    if let Some(t) = st.tokens.clone() {
+        let jti = claims.jti.clone();
+        match tokio::task::spawn_blocking(move || t.revogar_da_origem(&jti)).await {
+            Ok(Ok(n)) if n > 0 => {
+                tracing::info!(tokens = n, "logout: tokens pessoais da sessão revogados")
+            }
+            Ok(Err(e)) => tracing::warn!(erro = %e, "logout: tokens pessoais não revogados"),
+            _ => {}
+        }
     }
     if let Some(Json(LogoutRequest {
         refresh_token: Some(rt),

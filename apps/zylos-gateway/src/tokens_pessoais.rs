@@ -151,9 +151,32 @@ impl TokensPessoais {
             )
             .map_err(|e| e.to_string())?;
             migrar_sem_login(&c).map_err(|e| e.to_string())?;
+            migrar_origem(&c).map_err(|e| e.to_string())?;
             *g = Some(c);
         }
         f(g.as_ref().expect("aberta acima")).map_err(|e| e.to_string())
+    }
+
+    /// Guarda de que sessão de login (o `jti` do JWT) o token nasceu: quando essa sessão sai
+    /// (logout), os tokens dela deixam de valer ([`Self::revogar_da_origem`]).
+    pub fn marcar_origem(&self, id: &str, jti: &str) -> Result<(), String> {
+        self.com_conn(|c| {
+            c.execute(
+                "UPDATE tokens_pessoais SET origem = ?2 WHERE id = ?1",
+                params![id, jti],
+            )
+        })
+        .map(|_| ())
+    }
+
+    /// Apaga os tokens criados na sessão de login `jti`. Devolve quantos saíram.
+    pub fn revogar_da_origem(&self, jti: &str) -> Result<usize, String> {
+        self.com_conn(|c| {
+            c.execute(
+                "DELETE FROM tokens_pessoais WHERE origem = ?1",
+                params![jti],
+            )
+        })
     }
 
     /// Cria um token e devolve o valor (a única vez que ele aparece) e a ficha.
@@ -405,8 +428,14 @@ async fn post_token(
         );
     }
     let t = st.tokens.clone();
+    // F16 (auditoria): o token fica preso à sessão de login que o criou; o logout dela o derruba.
+    let origem = login.map(|l| l.0.claims.jti.clone());
     match tokio::task::spawn_blocking(move || {
-        t.criar(&quem, &nome, &papeis, &escopos, dias, sem_login)
+        let (valor, ficha) = t.criar(&quem, &nome, &papeis, &escopos, dias, sem_login)?;
+        if let Some(jti) = origem {
+            t.marcar_origem(&ficha.id, &jti)?;
+        }
+        Ok::<_, String>((valor, ficha))
     })
     .await
     {
@@ -460,6 +489,21 @@ async fn delete_token(
         Ok(Ok(s)) => erro(s, "token não encontrado ou não é seu"),
         Ok(Err(e)) => erro(StatusCode::INTERNAL_SERVER_ERROR, e),
         Err(e) => erro(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// Coluna `origem` (o `jti` da sessão de login que criou o token); bancos antigos não a têm.
+fn migrar_origem(c: &Connection) -> rusqlite::Result<()> {
+    let tem = c
+        .prepare("SELECT 1 FROM pragma_table_info('tokens_pessoais') WHERE name = 'origem'")?
+        .exists([])?;
+    if tem {
+        return Ok(());
+    }
+    match c.execute("ALTER TABLE tokens_pessoais ADD COLUMN origem TEXT", []) {
+        Ok(_) => Ok(()),
+        Err(e) if e.to_string().contains("duplicate column") => Ok(()),
+        Err(e) => Err(e),
     }
 }
 
