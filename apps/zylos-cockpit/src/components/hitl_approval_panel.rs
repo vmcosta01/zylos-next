@@ -31,6 +31,27 @@ struct PedidoNaTela {
     created_at: String,
     decided_at: Option<String>,
     expires_at: Option<String>,
+    /// Pedidos com o mesmo hash são iguais e podem ser aprovados juntos (F15.7).
+    #[serde(default)]
+    hash_equivalencia: Option<String>,
+}
+
+/// Junta os pedidos iguais (mesmo `hash_equivalencia`) mantendo a ordem em que o
+/// primeiro de cada grupo apareceu. Pedidos sem hash ficam sozinhos.
+fn agrupar_iguais(lista: Vec<PedidoNaTela>) -> Vec<Vec<PedidoNaTela>> {
+    let mut grupos: Vec<Vec<PedidoNaTela>> = Vec::new();
+    for p in lista {
+        let pos = p.hash_equivalencia.as_ref().and_then(|h| {
+            grupos
+                .iter()
+                .position(|g| g[0].hash_equivalencia.as_ref() == Some(h))
+        });
+        match pos {
+            Some(i) => grupos[i].push(p),
+            None => grupos.push(vec![p]),
+        }
+    }
+    grupos
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -818,14 +839,59 @@ pub fn InboxApprovals() -> impl IntoView {
                             view! {
                                 <section class="inbox-group" aria-label=format!("Pendências de {}", bot)>
                                     <h3 class="inbox-group-title">{bot.clone()}</h3>
-                                    {list.into_iter().map(|approval| {
-                                        let summary = approval.summary.clone();
-                                        let on_resolve: Arc<dyn Fn(String, String) + Send + Sync> =
-                                            Arc::new(move |id: String, decision: String| {
-                                                set_approvals.update(|l| l.retain(|a| a.id != id));
-                                                save_receipt(&id, &decision, &summary);
+                                    {agrupar_iguais(list).into_iter().map(|iguais| {
+                                        let lote = (iguais.len() > 1)
+                                            .then(|| iguais[0].hash_equivalencia.clone())
+                                            .flatten()
+                                            .map(|hash| {
+                                                let n = iguais.len();
+                                                let resumo = iguais[0].summary.clone();
+                                                let itens: Vec<(String, String)> = iguais
+                                                    .iter()
+                                                    .map(|a| (a.id.clone(), a.summary.clone()))
+                                                    .collect();
+                                                let (ocupado, set_ocupado) = signal(false);
+                                                let (falha, set_falha) = signal(None::<String>);
+                                                let aprovar = move |_| {
+                                                    let hash = hash.clone();
+                                                    let itens = itens.clone();
+                                                    set_ocupado.set(true);
+                                                    spawn_local(async move {
+                                                        match decide_group(&hash, "allow_once").await {
+                                                            Ok(decididos) => {
+                                                                for (id, resumo) in &itens {
+                                                                    if decididos.contains(id) {
+                                                                        save_receipt(id, "allow_once", resumo);
+                                                                    }
+                                                                }
+                                                                set_approvals.update(|l| l.retain(|a| !decididos.contains(&a.id)));
+                                                                if let Some(t) = tick { crate::approvals_sync::bump(t); }
+                                                            }
+                                                            Err(e) => set_falha.set(Some(e)),
+                                                        }
+                                                        set_ocupado.set(false);
+                                                    });
+                                                };
+                                                view! {
+                                                    <div class="inbox-lote" role="group" aria-label=format!("{n} pedidos iguais")>
+                                                        <span class="inbox-lote-texto">{format!("{n} pedidos iguais: {resumo}")}</span>
+                                                        <button class="btn-approve" prop:disabled=move || ocupado.get() on:click=aprovar>
+                                                            {format!("Aprovar os {n}")}
+                                                        </button>
+                                                        {move || falha.get().map(|e| view! { <span class="inbox-lote-erro">{e}</span> })}
+                                                    </div>
+                                                }
                                             });
-                                        view! { <InlineApprovalCard approval=approval on_resolve=on_resolve /> }
+                                        let cartoes = iguais.into_iter().map(|approval| {
+                                            let summary = approval.summary.clone();
+                                            let on_resolve: Arc<dyn Fn(String, String) + Send + Sync> =
+                                                Arc::new(move |id: String, decision: String| {
+                                                    set_approvals.update(|l| l.retain(|a| a.id != id));
+                                                    save_receipt(&id, &decision, &summary);
+                                                });
+                                            view! { <InlineApprovalCard approval=approval on_resolve=on_resolve /> }
+                                        }).collect::<Vec<_>>();
+                                        view! { {lote} {cartoes} }
                                     }).collect::<Vec<_>>()}
                                 </section>
                             }
@@ -894,6 +960,38 @@ fn corpo_decidir(decision: &str, motivo: Option<String>) -> Result<serde_json::V
         outra => return Err(format!("decisão desconhecida: {outra}")),
     };
     Ok(serde_json::json!({ "decisao": decisao, "motivo": motivo, "lembrar": lembrar }))
+}
+
+/// `POST /aprovacoes/grupos/:hash/decidir` (F15.7): decide todos os pedidos iguais.
+/// Devolve os ids decididos (um que outro canal já decidiu fica de fora).
+async fn decide_group(hash: &str, decision: &str) -> Result<Vec<String>, String> {
+    let base = crate::gateway_config::gateway_base().ok_or("Gateway não configurado")?;
+    let url = crate::gateway_config::join_url(
+        &base,
+        &format!("/api/v1/aprovacoes/grupos/{hash}/decidir"),
+    );
+    let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
+        .json(&corpo_decidir(decision, None)?)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(crate::auth::approval_error(resp.status()));
+    }
+    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(ids_decididos(&v))
+}
+
+fn ids_decididos(v: &serde_json::Value) -> Vec<String> {
+    v["decididos"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 async fn resolve_approval(
@@ -1052,6 +1150,42 @@ mod decision_tests {
             "execucao"
         );
         assert!(corpo_decidir("talvez", None).is_err());
+    }
+
+    fn pedido(id: &str, hash: Option<&str>) -> PedidoNaTela {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "bot_id": "b", "tool_name": "t", "action_category": "send_message",
+            "summary": "s", "arguments_json": "{}", "status": "pending", "decision": null,
+            "refuse_reason": null, "created_at": "2026-12-01T00:00:00Z", "decided_at": null,
+            "expires_at": null, "hash_equivalencia": hash
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn iguais_ficam_juntos_na_ordem_do_primeiro() {
+        let g = agrupar_iguais(vec![
+            pedido("1", Some("h")),
+            pedido("2", None),
+            pedido("3", Some("k")),
+            pedido("4", Some("h")),
+            pedido("5", None),
+        ]);
+        let ids: Vec<Vec<&str>> = g
+            .iter()
+            .map(|x| x.iter().map(|p| p.id.as_str()).collect())
+            .collect();
+        assert_eq!(ids, vec![vec!["1", "4"], vec!["2"], vec!["3"], vec!["5"]]);
+        // Resposta antiga, sem o campo: cada pedido sozinho.
+        let velho: PedidoNaTela = serde_json::from_str(
+            r#"{"id":"x","bot_id":"b","tool_name":"t","action_category":"c","summary":"s","arguments_json":"{}","status":"pending","decision":null,"refuse_reason":null,"created_at":"","decided_at":null,"expires_at":null}"#,
+        )
+        .unwrap();
+        assert!(velho.hash_equivalencia.is_none());
+        assert_eq!(
+            ids_decididos(&serde_json::json!({"decididos": ["1", "4"], "falhas": []})),
+            vec!["1", "4"]
+        );
     }
 
     #[test]

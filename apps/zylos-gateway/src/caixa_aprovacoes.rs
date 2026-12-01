@@ -140,6 +140,18 @@ impl Ponte {
                 arguments_json: args.to_string(),
                 expires_in_seconds: e.aprovacao.prazo_minutos.map(|m| m.saturating_mul(60)),
                 execucao_id: Some(e.id.clone()),
+                // Iguais = mesmo bot, mesmas ferramentas com os mesmos argumentos, em
+                // qualquer execução (F15.7). A execução e a tarefa ficam de fora do hash.
+                hash_equivalencia: Some(zylos_approval::politica::hash_do_pedido(
+                    &e.bot,
+                    &ferramenta,
+                    cat,
+                    &json!(chamadas
+                        .iter()
+                        .map(|c| json!({"nome": c.nome, "argumentos": c.argumentos}))
+                        .collect::<Vec<_>>())
+                    .to_string(),
+                )),
                 ..Default::default()
             })
             .await
@@ -379,6 +391,30 @@ mod tests {
         assert!(p.pedido_de("ex-1").is_none());
         // Uma segunda expiração do mesmo pedido não avisa de novo.
         assert!(p.expirou(&id).is_none());
+    }
+
+    #[tokio::test]
+    async fn mesma_chamada_em_execucoes_diferentes_e_equivalente() {
+        let p = Ponte::nova(store().await);
+        let mut ids = Vec::new();
+        for (ex, para) in [("ex-1", "a@b.c"), ("ex-2", "a@b.c"), ("ex-3", "x@y.z")] {
+            let mut e = execucao();
+            e.id = ex.into();
+            let mut c = chamada("email.enviar");
+            c.id = format!("call-{ex}");
+            c.argumentos = json!({ "para": para });
+            let Aberto::Pendente(id) = p.abrir(&e, &[c], |_| None).await.unwrap() else {
+                panic!()
+            };
+            ids.push(id);
+        }
+        let h = |i: usize| {
+            let st = p.store.clone();
+            let id = ids[i].clone();
+            async move { st.get(&id).await.unwrap().hash_equivalencia.unwrap() }
+        };
+        assert_eq!(h(0).await, h(1).await);
+        assert_ne!(h(0).await, h(2).await);
     }
 
     #[tokio::test]

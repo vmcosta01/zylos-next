@@ -154,6 +154,50 @@ impl ApprovalStore {
         Ok(rows)
     }
 
+    /// Pendentes com este hash de equivalência, os mais antigos primeiro (F15.7).
+    pub async fn pendentes_equivalentes(
+        &self,
+        hash: &str,
+    ) -> Result<Vec<ApprovalRequest>, ApprovalError> {
+        Ok(sqlx::query_as::<_, ApprovalRequest>(
+            "SELECT * FROM approval_requests WHERE status = 'pending' AND hash_equivalencia = ? \
+             AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at ASC",
+        )
+        .bind(hash)
+        .bind(chrono::Utc::now().to_rfc3339())
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Pendentes agrupados por hash de equivalência (F15.7): os grupos maiores
+    /// primeiro e, no empate, o que espera há mais tempo. Pedidos sem hash ficam
+    /// cada um no seu grupo.
+    pub async fn grupos_pendentes(&self) -> Result<Vec<GrupoEquivalente>, ApprovalError> {
+        let mut grupos: Vec<GrupoEquivalente> = Vec::new();
+        for p in self.list_pending().await? {
+            let chave = p.hash_equivalencia.clone().unwrap_or_else(|| p.id.clone());
+            match grupos.iter_mut().find(|g| g.hash_equivalencia == chave) {
+                Some(g) => g.ids.push(p.id),
+                None => grupos.push(GrupoEquivalente {
+                    hash_equivalencia: chave,
+                    bot_id: p.bot_id,
+                    tool_name: p.tool_name,
+                    action_category: p.action_category,
+                    summary: p.summary,
+                    mais_antigo: p.created_at,
+                    ids: vec![p.id],
+                }),
+            }
+        }
+        grupos.sort_by(|a, b| {
+            b.ids
+                .len()
+                .cmp(&a.ids.len())
+                .then_with(|| a.mais_antigo.cmp(&b.mais_antigo))
+        });
+        Ok(grupos)
+    }
+
     /// Registra decisão do usuário
     pub async fn decide(
         &self,
@@ -644,6 +688,21 @@ impl ApprovalStore {
     }
 }
 
+/// Pedidos pendentes que são "a mesma coisa" (mesmo hash de equivalência) e podem
+/// ser decididos de uma vez (F15.7).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GrupoEquivalente {
+    pub hash_equivalencia: String,
+    pub bot_id: String,
+    pub tool_name: String,
+    pub action_category: String,
+    /// Resumo do pedido mais antigo do grupo.
+    pub summary: String,
+    pub mais_antigo: String,
+    /// Os pedidos do grupo, o mais antigo primeiro.
+    pub ids: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1029,6 +1088,39 @@ mod tests {
             ("*", "send_email")
         );
         assert_eq!(r.created_by, "ana");
+    }
+
+    #[tokio::test]
+    async fn pedidos_iguais_ficam_no_mesmo_grupo() {
+        let store = ApprovalStore::connect("sqlite::memory:").await.unwrap();
+        store.run_migrations().await.unwrap();
+        let novo = |args: &str| CreateApprovalRequest {
+            bot_id: "b".into(),
+            tool_name: "github.abrir_pr".into(),
+            action_category: "send_message".into(),
+            summary: "Abrir PR".into(),
+            arguments_json: args.into(),
+            ..Default::default()
+        };
+        let mut iguais = Vec::new();
+        for _ in 0..3 {
+            iguais.push(store.create(novo(r#"{"repo":"z","b":1}"#)).await.unwrap());
+        }
+        // A ordem das chaves não muda o hash.
+        iguais.push(store.create(novo(r#"{"b":1,"repo":"z"}"#)).await.unwrap());
+        let outro = store.create(novo(r#"{"repo":"y"}"#)).await.unwrap();
+
+        let grupos = store.grupos_pendentes().await.unwrap();
+        assert_eq!(grupos.len(), 2);
+        assert_eq!(grupos[0].ids, iguais);
+        assert_eq!(grupos[1].ids, vec![outro]);
+        let h = grupos[0].hash_equivalencia.clone();
+        assert_eq!(store.pendentes_equivalentes(&h).await.unwrap().len(), 4);
+        store
+            .decide(&iguais[0], ApprovalDecision::AllowOnce, None)
+            .await
+            .unwrap();
+        assert_eq!(store.pendentes_equivalentes(&h).await.unwrap().len(), 3);
     }
 
     #[tokio::test]

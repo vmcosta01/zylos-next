@@ -647,43 +647,51 @@ struct CorpoDecidir {
     alvo: Option<serde_json::Value>,
 }
 
+/// Lê o corpo de decisão: a decisão e, com `lembrar: bot|sempre`, a regra a criar.
+/// `bot_do_pedido` é o bot do pedido (a regra com `lembrar: bot` vale só para ele).
+fn decisao_do_corpo(
+    c: &CorpoDecidir,
+    bot_do_pedido: &str,
+) -> Result<(ApprovalDecision, Option<zylos_approval::regras::NovaRegra>), axum::http::StatusCode> {
+    let decision = match (c.decisao.as_str(), c.lembrar) {
+        ("negar", _) => ApprovalDecision::Refuse,
+        ("aprovar", Lembrar::Nunca) => ApprovalDecision::AllowOnce,
+        ("aprovar", Lembrar::Execucao) => ApprovalDecision::AllowSession,
+        ("aprovar", Lembrar::Bot | Lembrar::Sempre) => ApprovalDecision::AllowAlways,
+        _ => return Err(axum::http::StatusCode::BAD_REQUEST),
+    };
+    if c.alvo.as_ref().is_some_and(|a| !a.is_object()) {
+        return Err(axum::http::StatusCode::BAD_REQUEST);
+    }
+    let regra = (decision == ApprovalDecision::AllowAlways).then(|| {
+        zylos_approval::regras::NovaRegra {
+            // "sempre": qualquer bot pode usar esta ferramenta sem perguntar.
+            bot_id: (c.lembrar != Lembrar::Sempre).then(|| bot_do_pedido.to_string()),
+            alvo: c.alvo.clone(),
+            validade_dias: c.validade_dias,
+            criado_por: c.decidido_por.clone(),
+            ..Default::default()
+        }
+    });
+    Ok((decision, regra))
+}
+
 /// `POST /aprovacoes/:id/decidir {decisao, motivo, lembrar}` — a rota única de decisão.
 async fn decidir_aprovacao(
     State(state): State<ApprovalsState>,
     axum::extract::Path(id): axum::extract::Path<String>,
     Json(c): Json<CorpoDecidir>,
 ) -> axum::response::Response {
-    let decision = match (c.decisao.as_str(), c.lembrar) {
-        ("negar", _) => ApprovalDecision::Refuse,
-        ("aprovar", Lembrar::Nunca) => ApprovalDecision::AllowOnce,
-        ("aprovar", Lembrar::Execucao) => ApprovalDecision::AllowSession,
-        ("aprovar", Lembrar::Bot | Lembrar::Sempre) => ApprovalDecision::AllowAlways,
-        _ => return axum::http::StatusCode::BAD_REQUEST.into_response(),
+    let pedido = match state.store.get(&id).await {
+        Ok(p) => p,
+        Err(zylos_approval::ApprovalError::NotFound(_)) => {
+            return axum::http::StatusCode::NOT_FOUND.into_response()
+        }
+        Err(_) => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    if c.alvo.as_ref().is_some_and(|a| !a.is_object()) {
-        return axum::http::StatusCode::BAD_REQUEST.into_response();
-    }
-    let regra = if decision == ApprovalDecision::AllowAlways {
-        let bot_id = match c.lembrar {
-            // "sempre": qualquer bot pode usar esta ferramenta sem perguntar.
-            Lembrar::Sempre => None,
-            _ => match state.store.get(&id).await {
-                Ok(p) => Some(p.bot_id),
-                Err(zylos_approval::ApprovalError::NotFound(_)) => {
-                    return axum::http::StatusCode::NOT_FOUND.into_response()
-                }
-                Err(_) => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-            },
-        };
-        Some(zylos_approval::regras::NovaRegra {
-            bot_id,
-            alvo: c.alvo,
-            validade_dias: c.validade_dias,
-            criado_por: c.decidido_por.clone(),
-            ..Default::default()
-        })
-    } else {
-        None
+    let (decision, regra) = match decisao_do_corpo(&c, &pedido.bot_id) {
+        Ok(d) => d,
+        Err(st) => return st.into_response(),
     };
     match aplicar_decisao(
         &state,
@@ -701,6 +709,60 @@ async fn decidir_aprovacao(
         },
         Err(r) => r.into_response(),
     }
+}
+
+/// `GET /aprovacoes/grupos` — pendentes agrupados por hash de equivalência (F15.7).
+async fn listar_grupos(State(state): State<ApprovalsState>) -> axum::response::Response {
+    match state.store.grupos_pendentes().await {
+        Ok(g) => Json(serde_json::json!({ "grupos": g })).into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "failed to group approvals");
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// `POST /aprovacoes/grupos/:hash/decidir` — decide de uma vez todos os pendentes
+/// iguais ("aprovar os 5"), com o mesmo corpo da rota de um pedido. Cada pedido
+/// recebe a decisão, o evento e o aviso à execução, como se fosse decidido sozinho.
+async fn decidir_grupo(
+    State(state): State<ApprovalsState>,
+    axum::extract::Path(hash): axum::extract::Path<String>,
+    Json(c): Json<CorpoDecidir>,
+) -> axum::response::Response {
+    let pendentes = match state.store.pendentes_equivalentes(&hash).await {
+        Ok(p) if p.is_empty() => return axum::http::StatusCode::NOT_FOUND.into_response(),
+        Ok(p) => p,
+        Err(_) => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let (decision, regra) = match decisao_do_corpo(&c, &pendentes[0].bot_id) {
+        Ok(d) => d,
+        Err(st) => return st.into_response(),
+    };
+    let (mut decididos, mut falhas) = (Vec::new(), Vec::new());
+    for p in pendentes {
+        match aplicar_decisao(
+            &state,
+            &p.id,
+            decision,
+            c.motivo.clone(),
+            c.decidido_por.as_deref(),
+            regra.clone(),
+        )
+        .await
+        {
+            Ok(_) => decididos.push(p.id),
+            // Outro canal decidiu este no meio do caminho: não é erro do lote.
+            Err(_) => falhas.push(p.id),
+        }
+    }
+    Json(serde_json::json!({
+        "hash_equivalencia": hash,
+        "status": status_da_decisao(decision),
+        "decididos": decididos,
+        "falhas": falhas,
+    }))
+    .into_response()
 }
 
 #[derive(Debug, Deserialize)]
@@ -759,6 +821,8 @@ pub fn create_approvals_router(state: ApprovalsState) -> Router {
     Router::new()
         // Rotas únicas (F15.4).
         .route("/aprovacoes", get(listar_aprovacoes))
+        .route("/aprovacoes/grupos", get(listar_grupos))
+        .route("/aprovacoes/grupos/:hash/decidir", post(decidir_grupo))
         .route("/aprovacoes/regras", get(listar_regras))
         .route("/aprovacoes/regras/:id/revogar", post(revogar_regra))
         .route("/aprovacoes/:id", get(obter_aprovacao))
@@ -1171,6 +1235,70 @@ mod tests {
         let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
         let v = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
         (st, h, v)
+    }
+
+    #[tokio::test]
+    async fn aprovar_os_iguais_de_uma_vez() {
+        let (state, bus) = setup_with_bus().await;
+        let store = state.store.clone();
+        let app = create_approvals_router(state);
+        let mut iguais = Vec::new();
+        for _ in 0..3 {
+            iguais.push(pedido_novo(&store, "b1").await);
+        }
+        let outro = pedido_novo(&store, "b2").await;
+        let mut rx = bus.subscribe_legacy();
+
+        let (st, _, v) = pedir_json(&app, "GET", "/aprovacoes/grupos", None).await;
+        assert_eq!(st, StatusCode::OK);
+        let grupos = v["grupos"].as_array().unwrap();
+        assert_eq!(grupos.len(), 2);
+        assert_eq!(grupos[0]["ids"].as_array().unwrap().len(), 3);
+        let hash = grupos[0]["hash_equivalencia"].as_str().unwrap().to_string();
+
+        let (st, _, v) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/grupos/{hash}/decidir"),
+            Some(serde_json::json!({"decisao": "aprovar", "decidido_por": "ana"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["status"], "approved");
+        assert_eq!(v["decididos"].as_array().unwrap().len(), 3);
+        assert!(v["falhas"].as_array().unwrap().is_empty());
+        // Um evento de decisão por pedido, como se cada um fosse decidido sozinho.
+        for id in &iguais {
+            match next_envelope(&mut rx).await.payload {
+                ZylosEvent::Custom(c) => {
+                    assert_eq!(c.payload["approval_id"], id.as_str());
+                    assert_eq!(c.payload["decidido_por"], "ana");
+                }
+                outro => panic!("esperava ApprovalResolved, veio {outro:?}"),
+            }
+        }
+        let pend = store.list_pending().await.unwrap();
+        assert_eq!(pend.len(), 1);
+        assert_eq!(pend[0].id, outro);
+
+        // Grupo já decidido (ou que nunca existiu): 404. Corpo inválido: 400.
+        let (st, _, _) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/grupos/{hash}/decidir"),
+            Some(serde_json::json!({"decisao": "aprovar"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let h2 = store.get(&outro).await.unwrap().hash_equivalencia.unwrap();
+        let (st, _, _) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/grupos/{h2}/decidir"),
+            Some(serde_json::json!({"decisao": "talvez"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
     }
 
     async fn pedido_novo(store: &ApprovalStore, bot: &str) -> String {

@@ -125,6 +125,14 @@ pub fn rota_admin(method: &Method, path: &str) -> Option<&'static str> {
     {
         return Some("decidido_por");
     }
+    // Decidir um grupo de pedidos iguais de uma vez (F15.7).
+    if path
+        .strip_prefix("/api/v1/aprovacoes/grupos/")
+        .and_then(|r| r.strip_suffix("/decidir"))
+        .is_some_and(|h| !h.is_empty() && !h.contains('/'))
+    {
+        return Some("decidido_por");
+    }
     if path
         .strip_prefix("/api/v1/aprovacoes/regras/")
         .and_then(|r| r.strip_suffix("/revogar"))
@@ -524,6 +532,11 @@ mod tests {
             rota_admin(&Method::POST, "/api/v1/aprovacoes/regras/r1/revogar"),
             Some("revogada_por")
         );
+        assert_eq!(
+            rota_admin(&Method::POST, "/api/v1/aprovacoes/grupos/abc/decidir"),
+            Some("decidido_por")
+        );
+        assert_eq!(rota_admin(&Method::GET, "/api/v1/aprovacoes/grupos"), None);
         // A rota que o cockpit usa para decidir também exige admin (sem isso, em modo local
         // ficaria aberta e, com segredo, aceitaria qualquer papel).
         assert_eq!(

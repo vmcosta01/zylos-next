@@ -35,4 +35,4 @@ pub mod store;
 
 pub use error::ApprovalError;
 pub use schema::*;
-pub use store::ApprovalStore;
+pub use store::{ApprovalStore, GrupoEquivalente};
