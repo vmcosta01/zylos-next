@@ -14,6 +14,7 @@ pub mod agui;
 pub mod avaliacao;
 pub mod cerebro;
 pub mod duravel;
+pub mod economia;
 pub mod ferramentas_texto;
 pub mod governanca;
 mod plano;
@@ -101,6 +102,7 @@ impl Execucao {
             pai_id: None,
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
+            categorias_abertas: Vec::new(),
         }
     }
 
@@ -510,7 +512,7 @@ impl Agente {
         e.estado = EstadoExecucao::Rodando;
         let inicio = Instant::now();
         let base = e.gasto.segundos_ativos;
-        let definicoes = self.ferramentas.definicoes();
+        let todas = self.ferramentas.definicoes();
         loop {
             e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
             if cancelar.is_cancelled() {
@@ -535,6 +537,10 @@ impl Agente {
                     .await;
             }
             self.compactar_se_preciso(e).await;
+            // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
+            economia::encurtar_resultados_antigos(&mut e.mensagens);
+            let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
+            let nomes = economia::NomesCurtos::aplicar(&mut definicoes);
 
             let numero = e.gasto.chamadas_modelo + 1;
             let i = e.novo_passo(TipoPasso::Pensamento, json!({}));
@@ -542,12 +548,13 @@ impl Agente {
                 .await;
 
             let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
+            let historico = nomes.no_historico(&e.mensagens);
             let resposta = tokio::select! {
                 biased;
                 _ = cancelar.cancelled() => None,
                 r = tokio::time::timeout(
                     restante,
-                    self.cerebro.pensar(&e.sistema, &e.mensagens, &definicoes),
+                    self.cerebro.pensar(&e.sistema, &historico, &definicoes),
                 ) => Some(r),
             };
             e.fechar_passo(i);
@@ -569,7 +576,10 @@ impl Agente {
                         .terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
                         .await;
                 }
-                Some(Ok(Ok(r))) => r,
+                Some(Ok(Ok(mut r))) => {
+                    nomes.devolver(&mut r.chamadas);
+                    r
+                }
             };
 
             e.gasto.chamadas_modelo += 1;
@@ -773,6 +783,14 @@ impl Agente {
         }
         let mut plano_mudou = false;
         for c in &chamadas {
+            if c.nome == economia::ABRIR && self.ferramentas.perfil(&c.nome).is_none() {
+                let todas = self.ferramentas.definicoes();
+                let r = economia::abrir(&todas, &mut e.categorias_abertas, &c.argumentos)
+                    .map(Saida::texto)
+                    .map_err(ErroFerramenta::falhou);
+                prontos.insert(c.id.clone(), r);
+                continue;
+            }
             if c.nome == zylos_ferramentas::PLANO_ESCREVER
                 || c.nome == zylos_ferramentas::PLANO_ATUALIZAR
             {
@@ -893,6 +911,14 @@ impl Agente {
                         ))],
                         true,
                     )
+                }
+                Err(ErroFerramenta::ArgumentosInvalidos(m)) => {
+                    // F25.2: a descrição curta não bastou; agora vai a ajuda completa.
+                    let mut t = ErroFerramenta::ArgumentosInvalidos(m).to_string();
+                    if let Some(p) = self.ferramentas.perfil(&c.nome) {
+                        t.push_str(&economia::ajuda_completa(&p.definicao()));
+                    }
+                    (vec![Parte::texto(t)], true)
                 }
                 Err(err) => (vec![Parte::texto(err.to_string())], true),
             };

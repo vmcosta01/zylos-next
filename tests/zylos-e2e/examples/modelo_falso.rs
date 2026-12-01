@@ -208,6 +208,13 @@ async fn atender(State(e): State<Estado>, metodo: Method, uri: Uri, corpo: Bytes
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let (resposta, entrada) = responder(&pedido, agora);
+    // `ZYLOS_FALSO_GUARDAR=arquivo` guarda o último pedido (para ver de onde vêm os tokens).
+    if let Ok(arq) = std::env::var("ZYLOS_FALSO_GUARDAR") {
+        let _ = std::fs::write(
+            arq,
+            serde_json::to_string_pretty(&pedido).unwrap_or_default(),
+        );
+    }
     {
         let mut c = e.contagem.lock().unwrap_or_else(|p| p.into_inner());
         c.pedidos += 1;

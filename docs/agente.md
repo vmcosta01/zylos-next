@@ -76,6 +76,32 @@ Estados: `pendente`, `rodando`, `aguardando_aprovacao`, `concluida`, `falhou`, `
 - **A chave do provedor** nunca aparece em erro, log ou resposta.
 - **Aprovação por equivalência**: ferramentas que declaram campos de equivalência (as de envio usam `destino`) não pedem aprovação de novo para a mesma chamada na mesma execução, mesmo com conteúdo diferente.
 
+## Economia de tokens
+
+Desde o F25.2 o laço manda ao modelo menos do que o registro conhece, sem perder validação
+(o registro continua validando com o esquema completo). Tudo fica em
+`crates/zylos-agente/src/economia.rs`:
+
+- **Esquema compacto**: vão só `type`, `properties`, `required`, `enum`, `items` e descrições
+  curtas. Palavras que só servem para validar (`minLength`, `maxLength`, `pattern`,
+  `additionalProperties`, `title`...) ficam do lado do zylos.
+- **Descrição curta**: só a primeira frase da descrição (até 160 caracteres). Quando o modelo
+  erra os argumentos, o erro volta com a descrição e o esquema completos.
+- **Nome curto**: `matematica.calcular` vira `calcular` no fio quando nenhuma outra ferramenta
+  da volta termina igual (`arquivos.ler` e `web.ler` mantêm a categoria). O laço traduz de
+  volta, então rastro, aprovação e evidência usam sempre o nome interno.
+- **Carregamento preguiçoso**: com mais de 16 ferramentas, o modelo vê as essenciais
+  (`plano`, `agente`, `humano`, `matematica`) e `ferramentas.abrir`, que lista as outras
+  categorias e as abre quando ele pede. As categorias abertas ficam na execução e valem nas
+  retomadas.
+- **Resultados antigos menores**: resultado de ferramenta com mais de 2.000 caracteres que já
+  ficou duas voltas para trás vira começo e fim com um aviso.
+- **Prefixo estável**: as ferramentas vão sempre na mesma ordem e `tool_choice: auto` (o
+  padrão da OpenAI) não é mandado, para o cache de prompt da OpenAI e da Anthropic acertar.
+
+`ZYLOS_ECONOMIA_TOKENS=0` desliga tudo isso (para comparar ou diagnosticar). Benchmark em
+`docs/benchmarks/README.md`: 223 tokens por tarefa contra 226 do LangGraph (eram 350).
+
 ## Escrever uma ferramenta
 
 ```rust

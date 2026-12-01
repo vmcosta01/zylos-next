@@ -15,7 +15,7 @@ ferramentas no mesmo trabalho, não como números absolutos.
 | Tempo do framework por tarefa do agente (mediana) | **1,98 ms** | LangGraph: 10,3 ms |
 | Memória com 10 bots carregados e parados | **20 MB** | LangGraph: 121 MB |
 | 10 execuções ao mesmo tempo | **14 ms** | LangGraph: 1.070 ms (veja as ressalvas) |
-| Tokens de entrada por tarefa | 350 | **LangGraph: 226** |
+| Tokens de entrada por tarefa (medido de novo em 01/12/2026, F25.2) | **223** (era 350) | LangGraph: 226 |
 
 ## 1. Extração de texto: Zylos contra crawl4AI
 
@@ -80,7 +80,7 @@ caracteres que recebe, e daí sai a estimativa de tokens (caracteres / 4).
 | 10 execuções ao mesmo tempo, total | **14 ms** | 1.070 ms |
 | Memória com os bots parados | **20,3 MB** (10 bots) | 121 MB (1 agente) |
 | Memória depois das tarefas | **25,5 MB** | 125 MB |
-| Tokens de entrada estimados por tarefa | 350 | **226** |
+| Tokens de entrada estimados por tarefa | **223** (350 antes do F25.2) | 226 |
 | Respostas certas | 30/30 | 30/30 |
 
 O Zylos faz mais trabalho por tarefa que o LangGraph (HTTP, stream de eventos, checkpoint em
@@ -109,10 +109,14 @@ tempo. `modelo_falso -- 8766 --atraso-ms 300` simula a latência de um provedor 
   o que custa velocidade mas executa JavaScript. O rastreador do Zylos usa HTTP simples; para
   páginas que só aparecem com JavaScript, o Zylos tem `navegador.*`, que não entrou nesta
   medida. A comparação de velocidade é, portanto, entre dois modos diferentes.
-- **O Zylos manda mais tokens.** O prompt de sistema e o esquema das ferramentas do Zylos são
-  maiores, o que dá cerca de 124 tokens a mais por tarefa (55% a mais). Com um provedor pago,
-  isso custa mais que o tempo economizado no framework. Encurtar esse texto fica como
-  trabalho futuro.
+- **Tokens: o Zylos mandava 55% a mais; desde o F25.2 manda menos.** Na 1.0 eram 350 tokens
+  por tarefa contra 226 do LangGraph. A economia de tokens (`crates/zylos-agente/src/economia.rs`,
+  detalhes em `docs/agente.md`) levou a 223, medidos em 01/12/2026 com o LangGraph 1.2.24
+  rodado de novo na mesma máquina (226,0). Com `ZYLOS_ECONOMIA_TOKENS=0` o Zylos volta a 350,
+  o que confirma de onde veio a diferença. Num bot com as 13 ferramentas nativas, os
+  esquemas que vão ao modelo caem de 5.658 para 3.651 caracteres por pedido
+  (`cargo run -p zylos-agente --example descricoes_curtas`), antes do nome curto e do
+  carregamento preguiçoso.
 - **A concorrência do LangGraph parece alta demais.** Os 1.070 ms das 10 execuções ao mesmo
   tempo podem vir do pool de conexões do cliente HTTP em Python, e não do LangGraph em si.
   Leia esse número com cautela.

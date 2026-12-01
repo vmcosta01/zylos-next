@@ -280,6 +280,9 @@ pub struct Execucao {
     /// achou um CPF). Chave: `id` da chamada. O cartão de aprovação mostra isto.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub motivos_aprovacao: std::collections::BTreeMap<String, Vec<String>>,
+    /// Categorias de ferramentas que o modelo abriu com `ferramentas.abrir` (F25.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categorias_abertas: Vec<String>,
 }
 
 /// Um passo do plano da execução.
