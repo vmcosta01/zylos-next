@@ -1,6 +1,6 @@
 # Arquitetura — F29 Celular
 
-**Versão:** 1.1 · **Data:** 2026-12-01 (achados da [revisão A](./REVISAO-A.md)) · Ver [PRD](./PRD.md), [SEGURANCA](./SEGURANCA.md), [DECISOES](./DECISOES.md).
+**Versão:** 1.2 · **Data:** 2026-12-01 (achados da [revisão A](./REVISAO-A.md)) · Ver [PRD](./PRD.md), [SEGURANCA](./SEGURANCA.md), [DECISOES](./DECISOES.md).
 
 ## 1. Visão geral
 
@@ -37,7 +37,7 @@ Três caminhos, todos opcionais e desligados por padrão:
 
 | Módulo | Novo/alterado | Papel |
 |---|---|---|
-| `relay_api.rs` | alterado | Pareamento em dois passos: o celular consome o código e vira aparelho **pendente** com número de conferência de 4 dígitos; o desktop confirma (`POST /relay/devices/:id/confirmar`, admin) e só então o token vale. O código guarda **quem** gerou (tenant, dono, papéis); o aparelho herda essa identidade. Token vence após 30 dias sem uso. Token `zyl_cel_<id>_<segredo>` (só SHA-256 no banco). Limite de 10 tentativas erradas → pareamento fechado 5 min. Payload do QR ganha endereços e fingerprint |
+| `relay_api.rs` | alterado | Pareamento em dois passos: o celular consome o código e vira aparelho **pendente** com número de conferência de 4 dígitos; o desktop confirma (`POST /relay/devices/:id/confirmar`, admin) e só então o token vale. O código guarda **quem** gerou (tenant, dono, papéis); o aparelho herda essa identidade. Token vence após 30 dias sem uso (cada uso só atualiza `last_seen`; o segredo não muda). Pareamento: 5 pedidos/min por origem e só de rede privada. Token `zyl_cel_<id>_<segredo>` (só SHA-256 no banco). Limite de 10 tentativas erradas → pareamento fechado 5 min. Payload do QR ganha endereços e fingerprint |
 | `celular/porta.rs` | novo | Segundo `TcpListener` com `rustls` (certificado `rcgen` guardado em `~/.zylos/celular/`), ligado por `ZYLOS_CELULAR=1` ou pela preferência do desktop. Monta o **mesmo** roteador de rotas com outra pilha de camadas: **sem** `local_guard::so_desta_maquina` (que recusaria o Host da rede) e com `so_celular` como camada mais externa |
 | `celular/acesso.rs` | novo | Camada `so_celular`: exige `Bearer zyl_cel_...` (ou `?access_token=` nas rotas de stream), valida no `RelayStore`, confere a **lista de rotas do celular**, põe a extensão `AparelhoPareado { claims, id }`. Única rota sem token: `POST /api/v1/celular/parear` (o código é o segredo) |
 | `api_auth.rs` | alterado | Se há `AparelhoPareado`, usa as claims dele (nos dois modos, com e sem `ZYLOS_AUTH_SECRET`); decisões gravam autoria = `sub` de quem pareou e o aparelho vai na evidência |
@@ -45,7 +45,7 @@ Três caminhos, todos opcionais e desligados por padrão:
 | `celular/aparelhos.rs` | novo | Registro em memória dos canais online; implementa o `Aparelho` remoto usado pelas `mobile.*` |
 
 **Lista de rotas do celular** (o resto dá 403 na porta do celular):
-`GET /api/v1/health`, `GET /bots`, `POST /bots/:nome/perguntar|executar`, `GET|POST /threads*`, `GET /execucoes*`, `POST /execucoes/:id/(cancelar|decidir|responder)`, `GET /execucoes/:id/eventos`, `GET /aprovacoes*`, `POST /aprovacoes/:id/decidir`, `GET /eventos/painel`, `GET /api/v1/events`, `GET|DELETE /celular/eu` (DELETE = desparear), `GET /celular/canal` (WS). Pedidos com cabeçalho `Origin` ou de endereço de origem não privado dão 403. Ficam de fora de propósito: provedores, chaves, cofre, regras de aprovação, MCP, federação, controle do computador, pareamento de outros aparelhos, tudo que `IdentidadeAdmin` protege.
+`GET /api/v1/health`, `GET /bots`, `POST /bots/:nome/perguntar|executar`, `GET|POST /threads*`, `GET /execucoes*`, `POST /execucoes/:id/(cancelar|decidir|responder)`, `GET /execucoes/:id/eventos`, `GET /aprovacoes*`, `POST /aprovacoes/:id/decidir`, `GET /eventos/painel`, `GET /api/v1/events`, `GET|DELETE /celular/eu` (DELETE = desparear), `GET /celular/canal` (WS). Pedidos com cabeçalho `Origin` dão 403; o pareamento de origem não privada dá 403. Ficam de fora de propósito: provedores, chaves, cofre, regras de aprovação, MCP, federação, controle do computador, pareamento de outros aparelhos, tudo que `IdentidadeAdmin` protege.
 
 ### 2.2 Ferramentas (`crates/zylos-ferramentas/src/mobile.rs`)
 
@@ -75,6 +75,8 @@ apps/zylos-celular/
 ```
 
 - **Interface:** o mesmo cockpit (`apps/zylos-cockpit`, `trunk build --features celular`), servido pelo protocolo de arquivos do próprio Tauri, com um layout de celular: barra inferior com Conversar, Execuções, Aprovações, Celular. O endereço do proxy e um **token de sessão** novo a cada abertura chegam à WASM pelo `nativo::injetado()` (o mesmo mecanismo que o desktop usa para o gateway e o token de processo). A WASM manda o token em todo pedido (`Authorization`, ou `?sessao=` no EventSource); o proxy troca pelo token do aparelho. Outro app do celular não tem o token de sessão e leva 401.
+- **Ordem de partida (sem corrida):** no `setup` do Tauri, o Rust cria o token de sessão, sobe o proxy e só então cria a WebView, com um *initialization script* que grava `{gateway, sessao}` antes de qualquer script da página rodar (o mesmo caminho síncrono que o `nativo::injetado()` do desktop lê). A WASM nunca dispara pedido sem sessão; se mesmo assim faltar, mostra "Abrindo…" e não trata como 401 do PC. O proxy distingue os dois 401 (`erro: "sessao"` local x `erro: "aparelho"` vindo do PC); só o segundo leva à tela de Boas-vindas.
+- **Aprovar:** antes do `POST …/decidir`, o Rust pede biometria forte (`tauri-plugin-biometric`, sem `DEVICE_CREDENTIAL`) ou o PIN do zylos; o proxy só repassa a decisão com a prova da verificação dos últimos 30 s.
 - **Por que proxy local e não fetch direto:** a WebView do Android não aceita certificado autoassinado fixado; o `reqwest` com `rustls` e verificador próprio aceita (fixa o SHA-256 do certificado lido no QR). O token também fica só no lado Rust (keystore do Android via plugin `stronghold`/`keystore`), nunca no JavaScript/WASM.
 - **iOS (reduzido):** mesmo app sem o plugin de acessibilidade e sem serviço em primeiro plano (`cfg(target_os = "android")`): conversar, acompanhar e aprovar **com o app aberto**; sem notificação em segundo plano (exigiria APNs, fora de escopo pelo ADR-F29-8). Token no Keychain pelo mesmo plugin de armazenamento seguro. Só build de simulador no CI `macos-latest`; instalar em aparelho depende da conta Apple (19.D5).
 

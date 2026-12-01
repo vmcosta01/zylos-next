@@ -1,6 +1,6 @@
 # PRD — F29 Celular (app Android ligado ao desktop e bots no celular)
 
-**Versão:** 1.1 · **Data:** 2026-12-01 (achados da [revisão A](./REVISAO-A.md)) · **Dono:** Victor Costa · **Fase:** F29 (nova, depois do F28)
+**Versão:** 1.2 · **Data:** 2026-12-01 (achados da [revisão A](./REVISAO-A.md)) · **Dono:** Victor Costa · **Fase:** F29 (nova, depois do F28)
 **Decisão de escopo:** Victor escolheu em 2026-12-01 "Tudo, com exceção em Kotlin" (passos 1 a 4 da proposta).
 **Documentos irmãos:** [ARQUITETURA](./ARQUITETURA.md) · [SEGURANCA](./SEGURANCA.md) · [APP_FLOW](./APP_FLOW.md) · [TESTES](./TESTES.md) · [PLANO](./PLANO.md) · [DECISOES](./DECISOES.md)
 

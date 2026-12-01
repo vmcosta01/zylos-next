@@ -76,3 +76,84 @@ Motivo: três achados críticos (pareamento consumível por qualquer um na LAN c
 | 18 | Esclarecido: a conta do Windows se chama Paulo | PRD 2 |
 | 19 | Aceito. Out of Scope com porta na internet, voz, Wear OS | PRD 6 |
 | 20 | Aceito. E2E no PR + noturno por 7 dias | PRD DoD 12, 29.G1 |
+
+
+---
+
+# Rodada 2 — juiz gpt-6-astra (GhostCLI)
+
+(O z-ai/glm-5.3 estourou o tempo nesta rodada.) Resposta como veio do modelo:
+
+# Auditoria Adversarial — F29 Celular (Rodada 2, v1.1)
+
+## 1. Avaliação do tratamento dos achados da Rodada 1
+
+| # | Achado original | Status | Justificativa baseada na v1.1 |
+| 1 | Pareamento sem confirmação no desktop | **RESOLVIDO** | `SEGURANCA.md S2b` e `ARQUITETURA.md §3.1` definem pareamento em dois passos: o código cria aparelho pendente, exige confirmação no desktop com número de conferência de 4 dígitos. `APP_FLOW.md §1` detalha a tela "Aparelho pendente". |
+| 2 | Prompt injection via conteúdo da tela | **RESOLVIDO** | `SEGURANCA.md S6` define saída como "conteúdo externo não confiável" com delimitadores; aprovação mostra ação normalizada; app zylos e Configurações entram na lista fixa de proibidos; tarefa hostil incluída no benchmark (`PLANO.md 29.D4`). |
+| 3 | Proxy local acessível por outros apps | **RESOLVIDO** | `ARQUITETURA.md §2.3` e `SEGURANCA.md S5` introduzem token de sessão aleatório entregue via IPC (`nativo::injetado()`). O proxy recusa pedidos sem ele (401) e valida Origin. |
+| 4 | Token sem expiração nem rotação | **PARCIAL** | `SEGURANCA.md T2` e `ARQUITETURA.md §2.1` adicionam validade de 30 dias sem uso e biometria/PIN para aprovar. Porém, a introdução da biometria criou um novo achado crítico (ver seção 2, achado 21). |
+| 5 | Replay e ausência de nonce | **RESOLVIDO** | `ARQUITETURA.md §2.1` e `SEGURANCA.md S7` especificam UUID v4 por ação, aceitação de apenas um resultado por ação pendente e descarte de duplicatas/atrasados. |
+| 6 | DNS rebinding / falta de validação de Origin | **PARCIAL** | `SEGURANCA.md S4/E6` e `ARQUITETURA.md §2.1` recusam cabeçalho `Origin` e origem pública. Contudo, a implementação descrita falha em cobrir cenários legítimos de rede (ver achado 22). |
+| 7 | iOS quebra premissas de segurança | **RESOLVIDO** | `PRD.md §4.9`, `ARQUITETURA.md §2.3` e `PLANO.md 29.G3` reduzem o escopo do iOS explicitamente: só com app aberto, sem notificação em segundo plano, sem controle, apenas build de simulador. |
+| 8 | Métrica de 95% não reprodutível | **RESOLVIDO** | `PRD.md DoD 9/10` fixa OCR local determinístico (`ocrs`), critério geométrico (ponto na caixa), ≥ 19 de 20, modelo GhostCLI fixo, 3 repetições, e Artemis não bloqueia. |
+| 9 | Latência não testável no CI | **RESOLVIDO** | `PRD.md §5 e §7` separa limites funcionais folgados `[CI]` de metas reais `[Real]`. Bateria virou observação. |
+| 10 | Incoerência multi-tenant / modo local | **RESOLVIDO** | `SEGURANCA.md §3` detalha escopo de tenant nas claims, filtragem herdada das rotas e comportamento no modo local sem login (`local:dono`). |
+| 11 | Governança duplicada e inconsistente | **RESOLVIDO** | `SEGURANCA.md §3` estabelece precedência clara das travas. `APP_FLOW.md §3` inclui estado de erro `recusado_no_aparelho {motivo}` propagado à execução. |
+| 12 | Rotação de certificado indefinida | **RESOLVIDO** | `SEGURANCA.md E5` e `APP_FLOW.md §1` documentam botão "Trocar identidade do PC", invalidação de aparelhos e runbook. |
+| 13 | Estados e telas faltando | **RESOLVIDO** | `APP_FLOW.md §2, §3, §5` cobre serviço desligado pelo Android, revogação durante conversa (mantém texto digitado), código com/sem hífen e estado parcial de conexão ("2 de 3"). |
+| 14 | Contradição no timeout do canal | **RESOLVIDO** | `ARQUITETURA.md §2.1` ajusta batimento para 5 s e queda após 2 perdidos (≤ 15 s), alinhando com `TESTES.md`. |
+| 15 | E2E emulador vs mundo real | **RESOLVIDO** | `PRD.md DoD 1` separa explicitamente payload injetado `[CI]` de leitura de câmera `[Real]`. |
+| 16 | Lista de apps proibidos contornável | **RESOLVIDO** | `SEGURANCA.md E2` exige checagem sobre todas as janelas visíveis (`getWindows()`), entre passos, e recusa sobreposição desconhecida. |
+| 17 | Artemis contradiz regra de egresso | **RESOLVIDO** | `DECISOES.md` move ADR-F29-9 para nota de processo. `SEGURANCA.md §4b` lista explicitamente o que sai (GhostCLI com telas sintéticas do emulador). |
+| 18 | Caminho de usuário inconsistente | **RESOLVIDO** | `PRD.md §2` esclarece que a conta Windows se chama Paulo. |
+| 19 | Out of Scope incompleto | **RESOLVIDO** | `PRD.md §6` adiciona porta na internet, assistente de voz, Wear OS. |
+| 20 | Critério de flakiness frágil | **RESOLVIDO** | `PLANO.md 29.G1` e `PRD.md DoD 12` adotam verde no PR + noturno por 7 dias. |
+
+---
+
+## 2. Achados Novos (v1.1)
+
+### [CRÍTICO] Achado 21: Biometria obrigatória bloqueia aprovações automatizadas e não possui fallback documentado
+- **Arquivo/Seção:** `SEGURANCA.md T2`, `ARQUITETURA.md §2.3`, `APP_FLOW.md §2`
+- **Problema:** A v1.1 introduz a exigência de biometria/PIN (`tauri-plugin-biometric`) antes de cada aprovação. O `APP_FLOW.md §2` diz: "E: aparelho sem bloqueio de tela ('Ponha um bloqueio de tela para aprovar pelo celular'; o resto funciona)". Isso cria duas falhas críticas: (1) Se o sensor biométrico falhar, o sistema estiver em modo de manutenção ou o Victor usar luvas/tiver a mão ocupada, ele não pode aprovar nada, travando os bots remotamente. Não há fallback documentado (ex.: PIN exclusivo do app zylos independente do bloqueio de tela do SO). (2) A biometria do Android (PromptInfo) frequentemente cai para o PIN/Padrão do dispositivo se configurado como `BIOMETRIC_STRONG` com fallback para `DEVICE_CREDENTIAL`. Isso significa que qualquer pessoa que conheça o PIN de desbloqueio da tela do celular pode aprovar execuções, anulando a defesa contra roubo que motivou o achado 4 na rodada 1.
+- **Correção concreta:** Definir um PIN interno exclusivo do app zylos como fallback caso a biometria falhe ou o dispositivo não tenha bloqueio de tela seguro. Documentar explicitamente se o plugin permite `DEVICE_CREDENTIAL` (se permitir, a ameaça de roubo persiste). Adicionar estado de erro na UI para falha contínua de biometria.
+
+### [ALTO] Achado 22: Recusa de "origem pública" quebra conectividade via Tailscale IPv6 e CGNAT
+- **Arquivo/Seção:** `SEGURANCA.md E6`, `ARQUITETURA.md §2.1`
+- **Problema:** A camada `so_celular` recusa com 403 endereços de origem que não sejam privados, listando "RFC 1918, CGNAT do Tailscale 100.64/10, link-local, ULA IPv6". O Tailscale utiliza extensivamente endereços IPv6 Globais Unicast (fd7a:115c:a1e0::/48 é ULA, mas nós Tailscale também recebem IPs IPv6 públicos roteáveis dependendo da configuração, além de endereços IPv4 mapeados). Além disso, se o Victor acessar de uma rede corporativa ou acadêmica usando NAT ou IPv6 público, a verificação estrita de "origem privada" rejeitará conexões legítimas. O TLS já está fixado por fingerprint (defesa real contra MITM); a filtragem de IP de origem numa porta autenticada por token `zyl_cel_` é uma defesa em profundidade mal calibrada que causará negação de serviço ao próprio dono.
+- **Correção concreto:** Remover a restrição de "origem pública" para conexões que já apresentaram um token `zyl_cel_` válido. Manter a recusa de `Origin` HTTP (contra CSRF/DNS rebinding de navegadores web) e a exigência de TLS fixado. Se a filtragem de IP for mantida, ela deve aceitar qualquer IP do qual o Tailscale roteie tráfego, não apenas RFC1918/ULA.
+
+### [ALTO] Achado 23: Condição de corrida entre injeção IPC e primeira requisição WASM
+- **Arquivo/Seção:** `ARQUITETURA.md §2.3`
+- **Problema:** O documento afirma: "A WASM manda o token em todo pedido... o proxy troca pelo token do aparelho. Outro app do celular não tem o token de sessão e leva 401." O token de sessão é entregue via `nativo::injetado()`. Em aplicações Tauri/WebView, existe uma intervalo de tempo entre a inicialização do servidor HTTP local (proxy Axum), o carregamento da WebView e a resolução da promise IPC que injeta o token na WASM. Se o cockpit Leptos disparar chamadas de inicialização (ex.: `/api/v1/health` ou `/bots`) antes da injeção assíncrona completar, o proxy retornará 401. A v1.1 não define o comportamento de boot: o proxy deve enfileirar/bloquear requisições até a injeção, ou a WASM deve ter um estado de "aguardando sessão" que previne fetches? Retornos 401 espúrios no boot podem acionar a lógica de recuperação (`APP_FLOW.md §5`), deslogando o usuário imediatamente após abrir o app.
+- **Correção concreta:** Especificar no `ARQUITETURA.md` que o proxy local só inicia o listener TCP *após* receber o token via IPC, ou que a WASM aguarda um evento nativo antes de montar o router Leptos e emitir fetches.
+
+### [MÉDIO] Achado 24: Ausência de limite de taxa (Rate Limit) na rota de pareamento
+- **Arquivo/Seção:** `SEGURANCA.md S2`, `ARQUITETURA.md §2.1`
+- **Problema:** O `SEGURANCA.md S2` menciona "10 erros seguidos fecham o pareamento por 5 min". Porém, a rota `POST /celular/parear` é a única sem token na porta 3918. Um atacante na LAN pode enviar milhares de requisições com códigos inválidos para esgotar o contador rapidamente ou causar negação de serviço no processamento de hash/SQLite antes mesmo de o Victor tentar parear. O `PLANO.md 29.B2` foca no limite de tentativas erradas, mas não num rate-limit geral por IP de origem na rota de pareamento.
+- **Correção concreta:** Adicionar rate-limit por IP de origem na camada `so_celular` especificamente para `POST /celular/parear` (ex.: máximo de 5 requisições por minuto por IP, independentemente de acerto ou erro), além do limite de 10 erros por código gerado.
+
+### [BAIXO] Achado 25: Ambiguidade na renovação do token de 30 dias
+- **Arquivo/Seção:** `SEGURANCA.md T2`, `ARQUITETURA.md §2.1`
+- **Problema:** `ARQUITETURA.md §2.1` diz: "Token vence após 30 dias sem uso". `SEGURANCA.md T2` diz: "(renovado a cada uso)". Não está claro se "renovado" significa que o timestamp `last_seen` é atualizado (estendendo a janela de validade do mesmo token) ou se um novo token criptográfico é emitido e gravado no keystore a cada requisição. Emitir e salvar um novo token no keystore a cada uso gera I/O desnecessário e risco de corrupção se o app fechar durante a escrita.
+- **Correção concreta:** Clarificar nos documentos que a renovação consiste na atualização do campo `last_seen` no banco de dados do gateway, mantendo o segredo `zyl_cel_` inalterado, a menos que haja rotação explícita.
+
+
+## 3. Veredito Final
+
+**Motivo:** Embora a v1.1 tenha resolvido de forma excelente a grande maioria dos achados arquiteturais e de fluxo da rodada 1, a correção do achado 4 introduziu o **Achado 21 [CRÍTICO]**. A exigência de biometria/PIN para aprovações, combinada com a declaração explícita de que o app funciona parcialmente sem bloqueio de tela e a ausência de um mecanismo de fallback documentado, cria um cenário onde o único usuário (Victor) pode ser impedido de aprovar ações remotamente por falhas físicas/sensoriais, ou a proteção pode ser trivialmente contornada se o plugin delegar para as credenciais de desbloqueio do SO. 
+
+Adicionalmente, o **Achado 22 [ALTO]** demonstra que a defesa em profundidade contra "origem pública" implementada para resolver o achado 6 da rodada 1 foi calibrada de forma incorreta, quebrando o funcionamento prometido via Tailscale fora de casa (requisito central do PRD). 
+
+O pacote deve retornar para revisão tratando o fallback da biometria e ajustando a política de IPs de origem antes de ser aprovado.
+
+## Tratamento dos achados da rodada 2 (autor, 2026-12-01)
+
+| # | Decisão | Onde |
+|---|---|---|
+| 4 (parcial) / 21 | Aceito. Biometria forte **ou PIN próprio do zylos**; `DEVICE_CREDENTIAL` desligado; 5 PINs errados travam até confirmar no PC; funciona sem bloqueio de tela | SEGURANCA T2, ARQUITETURA 2.3, APP_FLOW 2/3, ADR-F29-11 |
+| 6 (parcial) / 22 | Aceito. Filtro de origem só no pareamento (rota sem token); rotas com token aceitam qualquer origem; painel avisa origem pública | SEGURANCA S2/E6, ARQUITETURA 2.1 |
+| 23 | Aceito. Ordem de partida definida (sessão → proxy → WebView com initialization script); 401 local x 401 do PC distintos | ARQUITETURA 2.3, APP_FLOW 5 |
+| 24 | Aceito. 5 pedidos/min por origem no pareamento | SEGURANCA S2, 29.B2 |
+| 25 | Aceito. Renovar = atualizar `last_seen`; segredo não muda | SEGURANCA T2, ARQUITETURA 2.1 |

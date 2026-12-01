@@ -41,7 +41,8 @@
 **Alternativa rejeitada:** protocolo próprio do Tauri sem porta (não serve SSE/WebSocket, que o cockpit usa ao vivo).
 
 ## ADR-F29-11 · Aprovar pelo celular pede biometria/PIN (revisão A, achado 4)
-**Decisão:** `tauri-plugin-biometric` antes de cada aprovação; token vence com 30 dias sem uso.
+**Decisão:** antes de cada aprovação, biometria forte (classe 3) ou o PIN próprio do zylos (6 dígitos, hash Argon2); o PIN de desbloqueio do Android não vale. 5 PINs errados travam as aprovações pelo celular até confirmar no PC. Token vence com 30 dias sem uso (só `last_seen` muda).
+**Por quê (revisão A, achado 21):** quem sabe o PIN de desbloqueio do celular não deve conseguir aprovar; e falha do sensor não pode travar o Victor.
 
 ## Nota de processo (não é arquitetura)
 Revisões de juiz, rascunhos e leitura em massa do F29 vão primeiro para modelos da API GhostCLI (pedido do Victor em 2026-12-01, para poupar tokens da Anthropic). A chave fica no PC do Victor e nunca é impressa. Só vão documentos e código do repositório e telas sintéticas do emulador.

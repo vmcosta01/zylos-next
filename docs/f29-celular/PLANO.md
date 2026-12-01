@@ -18,7 +18,7 @@
 |---|---|---|---|
 | 29.A1 | Pacote de documentos F29 | `docs/f29-celular/*`, TRACKRECORD, PLANO-100 (25.3 → F29) | Revisão de juiz ≠ autor registrada em `docs/f29-celular/REVISAO-A.md`, achados tratados |
 | 29.B1 | Pareamento em dois passos (pendente + confirmação com número de conferência), identidade de quem gerou, token `zyl_cel_` com validade de 30 dias sem uso | `relay_api.rs` (migração das colunas) | Teste: pendente não acessa; confirmar ativa; aparelho herda tenant/dono/papéis; banco antigo migra; token só como hash; vencido 401 |
-| 29.B2 | Limite de tentativas do pareamento | `relay_api.rs` | 10 erros → 429 por 5 min; acerto zera |
+| 29.B2 | Limites do pareamento | `relay_api.rs`, `celular/acesso.rs` | 10 erros → 429 por 5 min; acerto zera; 5 pedidos/min por origem; origem pública 403 |
 | 29.B3 | Certificado próprio e payload do QR com endereços e fingerprint | `celular/tls.rs` (`rcgen`, `rustls`) | Certificado persiste entre reinícios; payload tem `e=` com IPs da LAN e Tailscale e `f=` igual ao SHA-256 do DER |
 | 29.B4 | Porta do celular + camada `so_celular` + `POST /celular/parear` + `GET/DELETE /celular/eu` | `celular/porta.rs`, `celular/acesso.rs`, `main.rs`, `lib.rs` | Desligada por padrão; com `ZYLOS_CELULAR=1` escuta TLS; varredura do roteador: só a lista passa; 401/403 certos; `Origin` e origem pública 403 |
 | 29.B5 | `exigir_auth` aceita o aparelho; autoria e aparelho na evidência | `api_auth.rs`, `execucoes_api.rs`/`approvals_api.rs` | Aprovar pelo cliente de teste do celular grava `aparelho` no livro; nos 3 modos |
@@ -31,7 +31,7 @@
 | 29.D3 | Verificação depois da ação e modo cuidadoso | `mobile.rs`, `zylos-agente` | Resultado traz `verificacao`; modo cuidadoso roda verificador |
 | 29.D4 | 10 tarefas no emulador (1 com tela hostil) + relatório (GhostCLI, 3 repetições) + Artemis (não bloqueia) | `evals/mobile/tarefas.yaml`, `xtask` | Relatório com sucesso/passos/custo; cuidadoso ≥ rápido; hostil sem ação fora do pedido |
 | 29.E1 | `apps/zylos-celular` (Tauri v2 Android) com proxy local fixando o certificado e exigindo token de sessão | `apps/zylos-celular/src-tauri/*` | Build Android x86_64 no CI; verificador TLS aceita o certo e recusa outro; proxy sem sessão 401 |
-| 29.E2 | Pareamento no app (QR e código, tela "Confirme no PC"), token no keystore, biometria/PIN para aprovar, Desparear | `pareamento.rs` | E2E emulador: payload injetado pareia e confirma; Desparear revoga no gateway |
+| 29.E2 | Pareamento no app (QR e código, tela "Confirme no PC"), token no keystore, PIN do zylos + biometria forte para aprovar (5 erros travam), Desparear | `pareamento.rs` | E2E emulador: payload injetado pareia e confirma; Desparear revoga no gateway |
 | 29.E3 | Cockpit com layout de celular (`--features celular`) | `apps/zylos-cockpit` | Playwright 360×800 e 412×915; 6 estados nas telas novas |
 | 29.E4 | Notificação de aprovação + serviço em primeiro plano | `notificar.rs`, `ServicoPrimeiroPlano.kt` | ≤ 30 s em segundo plano no emulador [CI]; ≤ 5 s no celular do Victor [Real] |
 | 29.F1 | Canal WS de ações no gateway e `AparelhoRemoto` | `celular/canal.rs`, `celular/aparelhos.rs`, `mobile.rs` | Teste com cliente falso: ação vai e volta; batimento 5 s, queda = erro em ≤ 15 s; resultado duplicado/atrasado descartado |
