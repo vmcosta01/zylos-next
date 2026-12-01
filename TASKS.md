@@ -21,8 +21,8 @@ Ordem tirada da "ordem de execução recomendada" do PLANO-100 (seção 0) e das
       7 aceites da fase, todos ainda desmarcados no TRACKRECORD. Ver [HANDOFF_F19](docs/handoffs/HANDOFF_F19.md).
 - [ ] **F27A — servidor MCP completo** (27.1 a 27.7) e **F18 — estado persistente e gateway servindo o
       cockpit** (18.1 a 18.8). F27A depende de F15 e F16; F18 depende do F16.
-- [ ] **F28B — `http.requisitar`, importar OpenAPI, Composio, testar integração** (28.7 a 28.10). A
-      O que o 28B usa da F14 (14.1 a 14.7) está no `master` desde o #64, mas a F14 segue aberta (14.8 🟡,
+- [ ] **F28B — `http.requisitar`, importar OpenAPI, Composio, testar integração** (28.7 a 28.10).
+      O que o 28B usa da F14 (o egress, 14.3) está no `master` desde o #64, mas a F14 segue aberta (14.8 🟡,
       sem dupla auditoria); começar o 28B antes de a F14 fechar é decisão do Victor. Ver [HANDOFF_F28](docs/handoffs/HANDOFF_F28.md).
 - [ ] **13.11 — migrar `sqlx` 0.8 → 0.9 e `rusqlite` → 0.41+** (SQLite 3.54, RUSTSEC-2026-0459) e tirar a
       exceção do `deny.toml`. Sem dependência.

@@ -169,7 +169,7 @@
 - **Alternativas Rejeitadas:** aceitar só com Tailscale/VPN.
 
 ## ADR-058: F22 com e5-large + reordenador jina-v2 como padrão
-- **Status:** Aprovado
+- **Status:** Aprovado (licença do reordenador pendente)
 - **Data:** 2026-11-30
 - **Contexto:** O Victor decidiu segurar o PR do F22 até 85% no top 5 das 200 perguntas. Medidas: hashing 54,5% (medida inicial; o CI oficial do #62 deu 53,5%), e5-small 72%, e5-large 77%, jina-v2 com e5-small 82%, jina-v2 com e5-large 88%.
 - **Decisão:** Padrão e5-large (562 MB) + reordenador jina-v2 (280 MB, CC-BY-NC-4.0, uso não comercial; **licença pendente de decisão do Victor**: o "ok para uso pessoal" do log não está atribuído a ele, ver [f22-audit A4](evals/audits/f22-audit.md)); `ZYLOS_MODELO_EMBEDDINGS=e5-small` e `ZYLOS_REORDENADOR=nenhum` deixam mais leve.

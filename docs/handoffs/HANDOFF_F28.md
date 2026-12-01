@@ -29,7 +29,7 @@
 
 ## 3. Blockers Conhecidos
 
-- **F28B não começou.** O que ele usa da F14 (14.1 a 14.7) está no `master` desde o merge do #64, mas a F14 segue aberta (14.8 🟡, sem `f14-audit.md`/`f14-audit-v2.md`); começar o 28B antes de a F14 fechar é decisão do Victor.
+- **F28B não começou.** O que ele usa da F14 (o egress, 14.3; o 28.9 também depende da aprovação da F15, ainda aberta) está no `master` desde o merge do #64, mas a F14 segue aberta (14.8 🟡, sem `f14-audit.md`/`f14-audit-v2.md`); começar o 28B antes de a F14 fechar é decisão do Victor.
 - **Aceite "Ollama em outro PC da rede sem chave, pelo assistente":** auditado só com servidor que imita o
   Ollama; falta um Ollama real no PC do Victor (registro do Ollama e Hugging Face bloqueados na nuvem).
 - **Aceite 8/10:** falta repetir com um modelo local pequeno no Ollama.
