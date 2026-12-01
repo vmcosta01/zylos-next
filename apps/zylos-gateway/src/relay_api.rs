@@ -44,6 +44,12 @@ pub const PENDENTE_TTL_SECS: u64 = 120;
 /// Um token sem uso por mais que isto deixa de valer (30 dias).
 pub const TOKEN_OCIOSO_SECS: u64 = 30 * 24 * 3600;
 
+/// Erros seguidos de código que fecham o pareamento (SEGURANCA S2).
+pub const ERROS_ATE_FECHAR: i64 = 10;
+
+/// Quanto o pareamento fica fechado depois de [`ERROS_ATE_FECHAR`] erros, em segundos.
+pub const FECHADO_POR_SECS: u64 = 300;
+
 /// Prefixo dos tokens de aparelho.
 pub const PREFIXO_TOKEN: &str = "zyl_cel_";
 
@@ -139,6 +145,10 @@ pub enum RelayError {
     NotFound,
     /// O pedido não está pendente (já confirmado) ou já venceu.
     NaoPendente,
+    /// Pareamento fechado até `ate` (Unix seconds) por erros demais.
+    Fechado {
+        ate: u64,
+    },
     Db(String),
 }
 
@@ -294,6 +304,14 @@ impl RelayStore {
             "papeis",
             "TEXT NOT NULL DEFAULT ''",
         )?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS relay_tentativas (
+                chave INTEGER PRIMARY KEY CHECK (chave = 1),
+                erros INTEGER NOT NULL,
+                fechado_ate INTEGER NOT NULL
+            );
+            INSERT OR IGNORE INTO relay_tentativas (chave, erros, fechado_ate) VALUES (1, 0, 0);",
+        )?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -328,6 +346,10 @@ impl RelayStore {
 
     /// Consome o código (uso único) e cria o aparelho **pendente**, com a identidade de quem
     /// gerou o código. O token devolvido só vale depois de [`RelayStore::confirmar`].
+    ///
+    /// Erros seguidos contam no banco: o décimo fecha o pareamento por 5 min (`Fechado`) e
+    /// fica no registro de auditoria; um acerto zera a conta. Fechado, o código nem é
+    /// consultado (e continua valendo para depois).
     pub fn pair(
         &self,
         code: &str,
@@ -338,6 +360,16 @@ impl RelayStore {
         let hash = sha256_hex(&normalize_code(code));
         let mut c = self.conn();
         let tx = c.transaction()?;
+        let fechado_ate: i64 = tx.query_row(
+            "SELECT fechado_ate FROM relay_tentativas WHERE chave = 1",
+            [],
+            |r| r.get(0),
+        )?;
+        if (fechado_ate as u64) > now {
+            return Err(RelayError::Fechado {
+                ate: fechado_ate as u64,
+            });
+        }
         tx.execute(
             "DELETE FROM relay_devices WHERE estado = 'pendente' AND pendente_ate <= ?1",
             params![now as i64],
@@ -357,10 +389,31 @@ impl RelayStore {
         let (tenant, dono, papeis) = match codigo {
             Some((exp, t, d, p)) if (exp as u64) > now => (t, d, p),
             _ => {
+                let erros: i64 = tx.query_row(
+                    "UPDATE relay_tentativas SET erros = erros + 1 WHERE chave = 1
+                     RETURNING erros",
+                    [],
+                    |r| r.get(0),
+                )?;
+                if erros >= ERROS_ATE_FECHAR {
+                    let ate = now + FECHADO_POR_SECS;
+                    tx.execute(
+                        "UPDATE relay_tentativas SET erros = 0, fechado_ate = ?1 WHERE chave = 1",
+                        params![ate as i64],
+                    )?;
+                    tracing::warn!(
+                        target: "auditoria",
+                        ate,
+                        "celular: pareamento fechado por {ERROS_ATE_FECHAR} códigos errados"
+                    );
+                    tx.commit()?;
+                    return Err(RelayError::Fechado { ate });
+                }
                 tx.commit()?;
                 return Err(RelayError::InvalidCode);
             }
         };
+        tx.execute("UPDATE relay_tentativas SET erros = 0 WHERE chave = 1", [])?;
         let id = format!("dev-{}", random_hex(8));
         let token = format!("{PREFIXO_TOKEN}{id}_{}", random_hex(32));
         let conferencia = format!("{:04}", rand::thread_rng().gen_range(0..10_000u32));
@@ -551,6 +604,8 @@ impl RelayStore {
 #[derive(Clone)]
 pub struct RelayState {
     pub store: Arc<RelayStore>,
+    /// Pedidos de pareamento por origem (só a porta do celular passa a origem).
+    pub limite: Arc<crate::celular::acesso::LimitePorOrigem>,
 }
 
 impl RelayState {
@@ -563,6 +618,7 @@ impl RelayState {
         });
         Self {
             store: Arc::new(store),
+            limite: Arc::default(),
         }
     }
 
@@ -570,6 +626,7 @@ impl RelayState {
     pub fn in_memory() -> Self {
         Self {
             store: Arc::new(RelayStore::open(":memory:").expect("sqlite em memória")),
+            limite: Arc::default(),
         }
     }
 }
@@ -583,6 +640,15 @@ fn db_err(e: RelayError) -> Response {
         RelayError::InvalidCode => err(StatusCode::BAD_REQUEST, "invalid_or_expired_code"),
         RelayError::NotFound => err(StatusCode::NOT_FOUND, "device_not_found"),
         RelayError::NaoPendente => err(StatusCode::CONFLICT, "nao_pendente_ou_vencido"),
+        RelayError::Fechado { ate } => {
+            let espera = ate.saturating_sub(now_secs()).max(1);
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(axum::http::header::RETRY_AFTER, espera.to_string())],
+                Json(json!({ "error": "pareamento_fechado", "tentar_em": ate })),
+            )
+                .into_response()
+        }
         RelayError::Db(d) => {
             tracing::error!(error = %d, "relay store");
             err(StatusCode::INTERNAL_SERVER_ERROR, "relay_store_error")
@@ -634,12 +700,28 @@ async fn post_pair(
     _quem: Identidade,
     Json(req): Json<PairRequest>,
 ) -> Response {
-    parear(&st, req)
+    // A porta principal só atende a própria máquina (local_guard): sem conta por origem.
+    parear(&st, None, req)
 }
 
 /// Consome o código e responde `{device, token, conferencia}` (201). Compartilhado com a
-/// rota de pareamento da porta do celular.
-pub fn parear(st: &RelayState, req: PairRequest) -> Response {
+/// rota de pareamento da porta do celular, que passa a `origem`: pública dá 403
+/// (`origem_publica`); mais de 5 pedidos por minuto da mesma origem dá 429.
+pub fn parear(st: &RelayState, origem: Option<std::net::IpAddr>, req: PairRequest) -> Response {
+    if let Some(ip) = origem {
+        if !crate::celular::acesso::origem_privada(ip) {
+            tracing::warn!(target: "auditoria", %ip, "celular: pareamento de origem pública recusado");
+            return err(StatusCode::FORBIDDEN, "origem_publica");
+        }
+        if !st.limite.permitir(ip, now_secs()) {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(axum::http::header::RETRY_AFTER, "60")],
+                Json(json!({ "error": "pedidos_demais" })),
+            )
+                .into_response();
+        }
+    }
     let name = req.device_name.trim();
     if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
         return err(StatusCode::BAD_REQUEST, "invalid_device_name");
@@ -1109,6 +1191,59 @@ mod tests {
         assert_eq!(st, StatusCode::NOT_FOUND);
         let (_, v) = call(&app, "GET", "/hermes/desktop/relay/devices", None).await;
         assert_eq!(v["total"], 0);
+    }
+
+    #[test]
+    fn pareamento_fecha_depois_de_10_erros_e_acerto_zera() {
+        let s = RelayStore::open(":memory:").unwrap();
+        let errar = |now| s.pair("ZZZZ-ZZZZ", "x", "ios", now);
+        let (bom, _) = s.issue_code(10, &eu()).unwrap();
+        // Nove erros, um acerto: a conta zera.
+        for _ in 0..ERROS_ATE_FECHAR - 1 {
+            assert!(matches!(errar(11), Err(RelayError::InvalidCode)));
+        }
+        s.pair(&bom, "Pixel", "android", 11).unwrap();
+        for _ in 0..ERROS_ATE_FECHAR - 1 {
+            assert!(matches!(errar(12), Err(RelayError::InvalidCode)));
+        }
+        // O décimo seguido fecha por 5 min, e fechado nem o código certo entra.
+        let (bom, _) = s.issue_code(13, &eu()).unwrap();
+        let ate = 12 + FECHADO_POR_SECS;
+        assert!(matches!(errar(12), Err(RelayError::Fechado { ate: a }) if a == ate));
+        assert!(matches!(
+            s.pair(&bom, "x", "ios", 100),
+            Err(RelayError::Fechado { .. })
+        ));
+        // Reabre sozinho; o código não foi gasto enquanto fechado.
+        assert!(s.pair(&bom, "Pixel", "android", ate).is_ok());
+    }
+
+    #[tokio::test]
+    async fn rota_responde_429_fechado_e_403_origem_publica() {
+        let st = RelayState::in_memory();
+        for _ in 0..ERROS_ATE_FECHAR {
+            let _ = st.store.pair("ZZZZ-ZZZZ", "x", "ios", now_secs());
+        }
+        let req = || PairRequest {
+            code: "ZZZZ-ZZZZ".into(),
+            device_name: "x".into(),
+            platform: None,
+        };
+        let r = parear(&st, None, req());
+        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(r.headers().contains_key(axum::http::header::RETRY_AFTER));
+        let r = parear(&st, Some("8.8.8.8".parse().unwrap()), req());
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+
+        let st = RelayState::in_memory();
+        let ip = Some("192.168.0.9".parse().unwrap());
+        for _ in 0..crate::celular::acesso::PEDIDOS_POR_MINUTO {
+            assert_eq!(parear(&st, ip, req()).status(), StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(
+            parear(&st, ip, req()).status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
     }
 
     #[tokio::test]
