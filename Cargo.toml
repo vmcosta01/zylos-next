@@ -22,7 +22,6 @@ members = [
     "crates/zylos-soar",
     "apps/zylos-cockpit", "crates/zylos-proof", "crates/zylos-resolver", "crates/zylos-panel", "crates/zylos-router", "crates/zylos-cerebelo", "crates/zylos-learn",
     "crates/zylos-task-durability", "crates/zylos-triage", "crates/zylos-sentinel",
-    "crates/zylos-hermes-adapter",
     "crates/zylos-mcp-servidor",
     "crates/zylos-integrations",
     "crates/zylos-browser-persistent",

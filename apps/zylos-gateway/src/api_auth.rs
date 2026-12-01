@@ -88,7 +88,8 @@ fn sem_token(path: &str, cab: &axum::http::HeaderMap, msg: &str) -> Response {
     let mut r = negar(StatusCode::UNAUTHORIZED, msg);
     if path == "/api/v1/mcp" {
         if let Ok(v) = axum::http::HeaderValue::from_str(&crate::oauth_mcp::www_authenticate(cab)) {
-            r.headers_mut().insert(axum::http::header::WWW_AUTHENTICATE, v);
+            r.headers_mut()
+                .insert(axum::http::header::WWW_AUTHENTICATE, v);
         }
     }
     r

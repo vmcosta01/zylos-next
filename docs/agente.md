@@ -163,13 +163,19 @@ Sem `efeito`, as ferramentas do servidor contam como escrita externa e pedem apr
 
 ## O zylos como servidor MCP
 
-`POST /api/v1/mcp` fala MCP (HTTP "streamable", respostas JSON). Claude Code, Cursor e outros clientes usam as ferramentas do zylos por ali:
+O zylos também é servidor MCP (F27): Claude Code, Codex, Cursor, VS Code, Zed e o Hermes usam as ferramentas, os bots, os documentos e as personas do zylos com a mesma governança de dentro.
 
 ```bash
-claude mcp add --transport http zylos http://127.0.0.1:3000/api/v1/mcp
+claude mcp add zylos -- zylos-cli mcp                                    # stdio (usa o gateway local)
+claude mcp add --transport http zylos http://127.0.0.1:3000/api/v1/mcp   # HTTP
 ```
 
-Só as ferramentas que não pedem aprovação podem ser chamadas direto; as outras respondem com erro explicando que precisam de um bot. Cada sessão MCP ganha o próprio espaço de trabalho (`mcp-<sessão>`). Com `ZYLOS_MCP_TOKEN` definido, o cliente precisa mandar `Authorization: Bearer <token>`.
+- Ferramentas que pedem aprovação **esperam** a decisão na caixa única (cockpit, desktop, Telegram, CLI) com progresso a cada 15 s, até `ZYLOS_MCP_PRAZO_APROVACAO` (600 s). Se o cliente tem *elicitation*, a pergunta aparece também na tela dele; a decisão fica registrada no zylos. Egress (F14) e livro de evidências valem igual.
+- Bots viram `bot.<nome>` (`{tarefa, contexto?, arquivos?}` → `{resposta, execucao_id, custo, estado}`), como execuções normais. Só os de `[mcp] expor_bots` no `mcp.toml` (nenhum por padrão) ou o de `--bot`.
+- Recursos: coleções de documentos, rastros de execução e memória de bot. Prompts: as personas.
+- Identidade: tokens pessoais com `mcp:ferramentas` / `mcp:bots` e OAuth 2.1 para clientes remotos. Perfil `hermes` (só admin) com skills, memória, aprovação e orquestração.
+
+Guia completo, com a configuração de cada cliente: [`docs/mcp.md`](mcp.md). Diagnóstico: [`docs/runbooks/mcp-servidor.md`](runbooks/mcp-servidor.md).
 
 ## Integrações como ferramentas
 
@@ -200,7 +206,7 @@ curl -X DELETE .../api/v1/cofre/OPENAI_API_KEY
 
 ## Tokens pessoais
 
-Para a CLI, scripts e clientes MCP: `POST /api/v1/tokens {"nome": "cli", "escopos": ["ler", "escrever"], "expira_em_dias": 90}` devolve um `zyl_pat_...` uma vez só (só o hash fica em `~/.zylos/tokens.db`, ou `ZYLOS_TOKENS_DB`). O token age como quem o criou (mesmo tenant e dono, no máximo os mesmos papéis); com só `ler`, só faz `GET`. `GET /api/v1/tokens` lista (sem o valor) e `DELETE /api/v1/tokens/:id` revoga. Um token pessoal não cria outro. Na CLI, `zylos-cli login` lê o token da entrada padrão, confere no gateway e grava em `~/.zylos/cli.toml`; `zylos-cli logout` apaga. No cockpit, aba **Tokens e cofre**.
+Para a CLI, scripts e clientes MCP: `POST /api/v1/tokens {"nome": "cli", "escopos": ["ler", "escrever"], "expira_em_dias": 90}` (escopos: `ler`, `escrever`, `mcp:ferramentas`, `mcp:bots`) devolve um `zyl_pat_...` uma vez só (só o hash fica em `~/.zylos/tokens.db`, ou `ZYLOS_TOKENS_DB`). O token age como quem o criou (mesmo tenant e dono, no máximo os mesmos papéis); com só `ler`, só faz `GET`. `GET /api/v1/tokens` lista (sem o valor) e `DELETE /api/v1/tokens/:id` revoga. Um token pessoal não cria outro. Na CLI, `zylos-cli login` lê o token da entrada padrão, confere no gateway e grava em `~/.zylos/cli.toml`; `zylos-cli logout` apaga. No cockpit, aba **Tokens e cofre**.
 
 ## Cotas por tenant
 

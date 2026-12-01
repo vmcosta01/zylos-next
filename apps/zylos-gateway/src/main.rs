@@ -223,10 +223,28 @@ async fn main() -> anyhow::Result<()> {
     let shutdown_clone = shutdown_token.clone();
     let prazo_encerrar = cfg.server.shutdown_timeout_secs;
 
+    // Gateway embutido do `zylos-cli mcp` (F27.2): sai quando a entrada padrão fecha, ou seja,
+    // quando a CLI que o subiu morre por qualquer motivo (o sistema fecha o cano). Sem isso,
+    // cada cliente MCP que matasse a CLI deixava um gateway órfão para trás.
+    let sair_com_entrada = std::env::var("ZYLOS_SAIR_COM_ENTRADA").as_deref() == Ok("1");
     tokio::spawn(async move {
-        tokio::signal::ctrl_c()
-            .await
-            .expect("Failed to install Ctrl+C handler");
+        let entrada_fechou = async {
+            if !sair_com_entrada {
+                return std::future::pending::<()>().await;
+            }
+            let mut e = tokio::io::stdin();
+            let mut buf = [0u8; 256];
+            loop {
+                match tokio::io::AsyncReadExt::read(&mut e, &mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+        };
+        tokio::select! {
+            r = tokio::signal::ctrl_c() => r.expect("Failed to install Ctrl+C handler"),
+            _ = entrada_fechou => info!("a entrada padrão fechou (quem subiu o gateway saiu)"),
+        }
         info!("Shutdown signal received, initiating graceful shutdown");
         shutdown_clone.cancel();
         // Conexões SSE (cockpit, desktop) nunca terminam sozinhas e o axum espera todas antes

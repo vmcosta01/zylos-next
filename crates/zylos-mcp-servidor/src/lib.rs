@@ -445,7 +445,12 @@ impl Canal {
     }
 
     /// Pede algo ao cliente e espera a resposta até `prazo`.
-    pub async fn pedir(&self, metodo: &str, params: Value, prazo: Duration) -> Result<Value, ErroMcp> {
+    pub async fn pedir(
+        &self,
+        metodo: &str,
+        params: Value,
+        prazo: Duration,
+    ) -> Result<Value, ErroMcp> {
         let n = self.sessao.proximo.fetch_add(1, Ordering::Relaxed);
         let id = json!(format!("zylos-{n}"));
         let (tx, rx) = oneshot::channel();
@@ -542,9 +547,15 @@ impl Ctx {
                 "required": ["aprovar"]
             }
         });
-        let r = self.canal.pedir("elicitation/create", params, prazo).await.ok()?;
+        let r = self
+            .canal
+            .pedir("elicitation/create", params, prazo)
+            .await
+            .ok()?;
         match r["action"].as_str() {
-            Some("accept") => Some(r.pointer("/content/aprovar").and_then(Value::as_bool) == Some(true)),
+            Some("accept") => {
+                Some(r.pointer("/content/aprovar").and_then(Value::as_bool) == Some(true))
+            }
             Some("decline") => Some(false),
             _ => None,
         }
@@ -627,7 +638,12 @@ pub async fn tratar(
     }
 }
 
-async fn despachar(b: &dyn Backend, ctx: &Ctx, metodo: &str, params: &Value) -> Result<Value, ErroMcp> {
+async fn despachar(
+    b: &dyn Backend,
+    ctx: &Ctx,
+    metodo: &str,
+    params: &Value,
+) -> Result<Value, ErroMcp> {
     let versao = ctx.sessao.versao();
     match metodo {
         "initialize" => {

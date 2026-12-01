@@ -31,9 +31,9 @@ use zylos_agente::{Decisao, EstadoExecucao};
 use zylos_approval::{ApprovalDecision, CreateApprovalRequest, MotivoAprovacao};
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta};
 use zylos_mcp_servidor::{
-    self as nucleo, codigo, ArgPrompt, Backend, CancellationToken, Conteudo, ConteudoRecurso,
-    Ctx, Dicas, ErroMcp, Ferramenta, InfoServidor, MensagemPrompt, ModeloRecurso, Prompt,
-    PromptObtido, Recurso, Resultado, Sessao,
+    self as nucleo, codigo, ArgPrompt, Backend, CancellationToken, Conteudo, ConteudoRecurso, Ctx,
+    Dicas, ErroMcp, Ferramenta, InfoServidor, MensagemPrompt, ModeloRecurso, Prompt, PromptObtido,
+    Recurso, Resultado, Sessao,
 };
 use zylos_pensar::conversa::{ChamadaFerramenta, Parte};
 
@@ -195,11 +195,7 @@ impl Zylos {
             .filter(|n| *n != zylos_ferramentas::PERGUNTA && !zylos_ferramentas::interna(n))
             // As integrações da instalação não são de outro tenant (cada um tem o cofre dele).
             .filter(|n| !(outro_tenant && n.starts_with("integracoes.")))
-            .filter(|n| {
-                filtro
-                    .as_ref()
-                    .is_none_or(|f| f.iter().any(|p| casa(p, n)))
-            })
+            .filter(|n| filtro.as_ref().is_none_or(|f| f.iter().any(|p| casa(p, n))))
             .filter_map(|n| r.perfil(n).cloned())
             .collect()
     }
@@ -298,7 +294,12 @@ impl Zylos {
     }
 
     /// Chamada direta de uma ferramenta: egress → aprovação → ferramenta → evidência.
-    async fn chamar_ferramenta(&self, ctx: &Ctx, nome: &str, args: Value) -> Result<Resultado, ErroMcp> {
+    async fn chamar_ferramenta(
+        &self,
+        ctx: &Ctx,
+        nome: &str,
+        args: Value,
+    ) -> Result<Resultado, ErroMcp> {
         let Some(perfil) = self.nativas().into_iter().find(|p| p.nome == nome) else {
             return Err(ErroMcp::params(format!("ferramenta desconhecida: {nome}")));
         };
@@ -553,7 +554,9 @@ impl Zylos {
     /// `bot.<nome>`: uma execução normal do bot, esperada até o fim.
     async fn chamar_bot(&self, ctx: &Ctx, nome: &str, args: Value) -> Result<Resultado, ErroMcp> {
         if !self.bots().iter().any(|b| b == nome) {
-            return Err(ErroMcp::params(format!("ferramenta desconhecida: {PREFIXO_BOT}{nome}")));
+            return Err(ErroMcp::params(format!(
+                "ferramenta desconhecida: {PREFIXO_BOT}{nome}"
+            )));
         }
         let Some(tarefa) = args["tarefa"].as_str().filter(|t| !t.trim().is_empty()) else {
             return Ok(Resultado::falha("falta `tarefa`"));
@@ -654,9 +657,8 @@ impl Zylos {
                 ctx.progresso(&msg);
             }
             let pendencia = e.pendentes.len() + e.passos.len();
-            let perguntar = e.estado.aguardando()
-                && ctx.pode_perguntar()
-                && perguntada != Some(pendencia);
+            let perguntar =
+                e.estado.aguardando() && ctx.pode_perguntar() && perguntada != Some(pendencia);
             let falta = ate.saturating_duration_since(tokio::time::Instant::now());
             if perguntar {
                 perguntada = Some(pendencia);
@@ -861,7 +863,13 @@ impl Zylos {
 
     /// Roda uma ferramenta nativa do registro como parte do perfil Hermes (sem aprovação:
     /// só leitura e memória local).
-    async fn nativa_direta(&self, ctx: &Ctx, nome: &str, bot: Option<String>, args: Value) -> Result<Resultado, ErroMcp> {
+    async fn nativa_direta(
+        &self,
+        ctx: &Ctx,
+        nome: &str,
+        bot: Option<String>,
+        args: Value,
+    ) -> Result<Resultado, ErroMcp> {
         let registro = match self.st.ferramentas.read() {
             Ok(r) => r.clone(),
             Err(_) => return Err(ErroMcp::interno("registro de ferramentas indisponível")),
@@ -894,7 +902,12 @@ impl Zylos {
         })
     }
 
-    async fn chamar_hermes(&self, ctx: &Ctx, nome: &str, args: Value) -> Result<Resultado, ErroMcp> {
+    async fn chamar_hermes(
+        &self,
+        ctx: &Ctx,
+        nome: &str,
+        args: Value,
+    ) -> Result<Resultado, ErroMcp> {
         if !self.ferramentas_hermes().iter().any(|f| f.nome == nome) {
             return Err(ErroMcp::params(format!("ferramenta desconhecida: {nome}")));
         }
@@ -921,8 +934,13 @@ impl Zylos {
                     return Ok(Resultado::falha("nome de bot inválido"));
                 };
                 let consulta = texto("consulta").unwrap_or_default();
-                self.nativa_direta(ctx, "memoria.buscar", Some(bot), json!({"consulta": consulta}))
-                    .await
+                self.nativa_direta(
+                    ctx,
+                    "memoria.buscar",
+                    Some(bot),
+                    json!({"consulta": consulta}),
+                )
+                .await
             }
             "hermes.memoria.lembrar" => {
                 if !self.quem.pode_executar() {
@@ -931,8 +949,13 @@ impl Zylos {
                 let Some(bot) = bot_valido(&texto("bot")) else {
                     return Ok(Resultado::falha("nome de bot inválido"));
                 };
-                self.nativa_direta(ctx, "memoria.lembrar", Some(bot), json!({"texto": texto("texto")}))
-                    .await
+                self.nativa_direta(
+                    ctx,
+                    "memoria.lembrar",
+                    Some(bot),
+                    json!({"texto": texto("texto")}),
+                )
+                .await
             }
             "hermes.aprovacao.pedir" => {
                 let resumo = texto("resumo").unwrap_or_default();
@@ -948,18 +971,20 @@ impl Zylos {
                     json!({}),
                     efeito,
                 );
-                Ok(match self.esperar_aprovacao(ctx, &perfil, &args, &[]).await {
-                    Ok(quem) => Resultado {
-                        conteudo: vec![Conteudo::Texto(format!("aprovado por {quem}"))],
-                        estruturado: Some(json!({"aprovado": true, "quem": quem})),
-                        erro: false,
+                Ok(
+                    match self.esperar_aprovacao(ctx, &perfil, &args, &[]).await {
+                        Ok(quem) => Resultado {
+                            conteudo: vec![Conteudo::Texto(format!("aprovado por {quem}"))],
+                            estruturado: Some(json!({"aprovado": true, "quem": quem})),
+                            erro: false,
+                        },
+                        Err(motivo) => Resultado {
+                            conteudo: vec![Conteudo::Texto(motivo.clone())],
+                            estruturado: Some(json!({"aprovado": false, "motivo": motivo})),
+                            erro: false,
+                        },
                     },
-                    Err(motivo) => Resultado {
-                        conteudo: vec![Conteudo::Texto(motivo.clone())],
-                        estruturado: Some(json!({"aprovado": false, "motivo": motivo})),
-                        erro: false,
-                    },
-                })
+                )
             }
             "hermes.orquestrar" => {
                 let Some(bot) = bot_valido(&texto("bot")) else {
@@ -1114,7 +1139,14 @@ impl Backend for Zylos {
         };
         InfoServidor {
             nome: "zylos".into(),
-            titulo: Some(if self.opcoes.hermes() { "Zylos (Hermes)" } else { "Zylos" }.into()),
+            titulo: Some(
+                if self.opcoes.hermes() {
+                    "Zylos (Hermes)"
+                } else {
+                    "Zylos"
+                }
+                .into(),
+            ),
             versao: env!("CARGO_PKG_VERSION").into(),
             instrucoes: Some(instrucoes.into()),
         }
@@ -1250,16 +1282,22 @@ impl Backend for Zylos {
             .collect())
     }
 
-    async fn prompt(&self, _ctx: &Ctx, nome: &str, args: &Map<String, Value>) -> Result<PromptObtido, ErroMcp> {
+    async fn prompt(
+        &self,
+        _ctx: &Ctx,
+        nome: &str,
+        args: &Map<String, Value>,
+    ) -> Result<PromptObtido, ErroMcp> {
         let p = nome
             .strip_prefix("persona.")
             .and_then(zylos_empresa::personas::buscar)
             .ok_or_else(|| ErroMcp::params(format!("prompt desconhecido: {nome}")))?;
-        let mut texto = format!(
-            "Trabalhe como {} ({}).\n\n{}",
-            p.titulo, p.resumo, p.alma
-        );
-        if let Some(t) = args.get("tarefa").and_then(Value::as_str).filter(|t| !t.trim().is_empty()) {
+        let mut texto = format!("Trabalhe como {} ({}).\n\n{}", p.titulo, p.resumo, p.alma);
+        if let Some(t) = args
+            .get("tarefa")
+            .and_then(Value::as_str)
+            .filter(|t| !t.trim().is_empty())
+        {
             texto.push_str("\n\nTarefa: ");
             texto.push_str(t);
         }
@@ -1317,7 +1355,11 @@ fn aceita_sse(cab: &HeaderMap) -> bool {
 
 async fn get_mcp() -> Response {
     // Sem fluxo SSE solto (a especificação deixa responder 405).
-    (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST, DELETE")]).into_response()
+    (
+        StatusCode::METHOD_NOT_ALLOWED,
+        [(header::ALLOW, "POST, DELETE")],
+    )
+        .into_response()
 }
 
 async fn delete_mcp(
@@ -1390,7 +1432,8 @@ async fn post_mcp(
         nucleo::Tipo::Pedido if msg["method"] == "initialize" => {
             let sessao = st.mcp_sessoes.criar(&quem.dono);
             let (tx, _rx) = mpsc::unbounded_channel();
-            let r = nucleo::tratar(backend.as_ref(), &sessao, msg, tx, CancellationToken::new()).await;
+            let r =
+                nucleo::tratar(backend.as_ref(), &sessao, msg, tx, CancellationToken::new()).await;
             ([("mcp-session-id", sessao.id.clone())], Json(r)).into_response()
         }
         tipo => {
@@ -1500,7 +1543,10 @@ mod tests {
         assert!(casa("matematica.calcular", "matematica.calcular"));
         assert!(!casa("web.*", "arquivos.ler"));
         assert_eq!(decodificar("Manual%20do%20Produto"), "Manual do Produto");
-        assert_eq!(decodificar(&codificar("Manual do Produto/ç")), "Manual do Produto/ç");
+        assert_eq!(
+            decodificar(&codificar("Manual do Produto/ç")),
+            "Manual do Produto/ç"
+        );
         assert_eq!(decodificar("a%2"), "a%2");
     }
 }

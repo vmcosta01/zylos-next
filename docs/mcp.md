@@ -129,12 +129,12 @@ Opções de `zylos-cli mcp`: `--bot X` (só o bot X), `--ferramentas a,b` (só e
 ## 5. Identidade e OAuth
 
 - Sem `ZYLOS_AUTH_SECRET` (modo local): quem chega por 127.0.0.1 é o dono local; o HTTP de fora é recusado pelo gateway como sempre.
-- Com login: `Authorization: Bearer` com JWT ou token pessoal. Escopos de token pessoal: `ler`, `escrever`, `mcp:ferramentas`, `mcp:bots`. Um token só com escopos `mcp:*` só serve para `/api/v1/mcp`.
+- Com login: `Authorization: Bearer` com JWT ou token pessoal. Escopos de token pessoal: `ler`, `escrever`, `mcp:ferramentas`, `mcp:bots`. `mcp:ferramentas` libera as ferramentas, recursos e prompts; `mcp:bots` libera os `bot.*`; `escrever` vale pelos dois. Um token só com escopos `mcp:*` só serve para `/api/v1/mcp` (403 nas outras rotas). O perfil Hermes exige papel admin.
 - OAuth 2.1 (clientes remotos que seguem a especificação de autorização do MCP):
   - `GET /.well-known/oauth-protected-resource` e `/.well-known/oauth-protected-resource/api/v1/mcp` (RFC 9728);
   - `GET /.well-known/oauth-authorization-server` (RFC 8414);
   - `POST /oauth/registrar` (registro dinâmico, RFC 7591; só `redirect_uri` em `https` ou em `http://127.0.0.1`/`localhost`);
-  - `GET/POST /oauth/autorizar` (página de login do zylos; código com PKCE `S256` obrigatório, vale 60 s, uso único);
+  - `GET/POST /oauth/autorizar` (página de consentimento do zylos: com login, a pessoa cola um token do zylos que já tem, JWT ou token pessoal com `escrever`; no modo local, só quem está na própria máquina aperta "Permitir". Código com PKCE `S256` obrigatório, vale 60 s, uso único);
   - `POST /oauth/token` (`authorization_code` e `refresh_token`). O token de acesso é um token pessoal `mcp:ferramentas mcp:bots` da pessoa que entrou, válido por 30 dias, revogável em `/api/v1/tokens`.
 - A resposta 401 traz `WWW-Authenticate: Bearer resource_metadata="<url>"`.
 

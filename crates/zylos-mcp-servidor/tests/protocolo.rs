@@ -34,7 +34,10 @@ impl Backend for Falso {
             ..Default::default()
         });
         f.esquema_saida = Some(json!({"type": "object"}));
-        Ok(vec![f, Ferramenta::nova("perigosa", "pede aprovação", json!({"type": "object"}))])
+        Ok(vec![
+            f,
+            Ferramenta::nova("perigosa", "pede aprovação", json!({"type": "object"})),
+        ])
     }
     async fn chamar(&self, ctx: &Ctx, nome: &str, args: Value) -> Result<Resultado, ErroMcp> {
         match nome {
@@ -45,7 +48,10 @@ impl Backend for Falso {
             }),
             "perigosa" => {
                 ctx.progresso("aguardando aprovação");
-                match ctx.perguntar_aprovacao("aprovar?", Duration::from_secs(5)).await {
+                match ctx
+                    .perguntar_aprovacao("aprovar?", Duration::from_secs(5))
+                    .await
+                {
                     Some(true) => Ok(Resultado::texto("feito")),
                     Some(false) => Ok(Resultado::falha("recusada")),
                     None => Ok(Resultado::falha("sem resposta")),
@@ -84,7 +90,12 @@ impl Backend for Falso {
             arguments: vec![],
         }])
     }
-    async fn prompt(&self, _: &Ctx, _: &str, args: &Map<String, Value>) -> Result<PromptObtido, ErroMcp> {
+    async fn prompt(
+        &self,
+        _: &Ctx,
+        _: &str,
+        args: &Map<String, Value>,
+    ) -> Result<PromptObtido, ErroMcp> {
         Ok(PromptObtido {
             descricao: None,
             mensagens: vec![MensagemPrompt {
@@ -143,17 +154,29 @@ async fn compatibilidade_com_as_quatro_versoes() {
         assert_eq!(r["result"]["protocolVersion"], v);
         assert_eq!(r["result"]["serverInfo"]["name"], "falso");
         assert!(r["result"]["capabilities"]["tools"].is_object());
-        c.mandar(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).await;
+        c.mandar(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}))
+            .await;
         let l = c.proxima().await;
         let eco = &l["result"]["tools"][0];
         assert_eq!(eco["name"], "eco");
-        assert_eq!(eco.get("annotations").is_some(), desde(v, "2025-03-26"), "{v}");
-        assert_eq!(eco.get("outputSchema").is_some(), desde(v, "2025-06-18"), "{v}");
+        assert_eq!(
+            eco.get("annotations").is_some(),
+            desde(v, "2025-03-26"),
+            "{v}"
+        );
+        assert_eq!(
+            eco.get("outputSchema").is_some(),
+            desde(v, "2025-06-18"),
+            "{v}"
+        );
         c.mandar(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eco","arguments":{"a":1}}}))
             .await;
         let r = c.proxima().await;
         assert_eq!(r["result"]["isError"], false);
-        assert_eq!(r["result"].get("structuredContent").is_some(), desde(v, "2025-06-18"));
+        assert_eq!(
+            r["result"].get("structuredContent").is_some(),
+            desde(v, "2025-06-18")
+        );
         assert!(!r["result"]["content"].as_array().unwrap().is_empty());
     }
     // Versão desconhecida recebe a mais nova.
@@ -168,21 +191,35 @@ async fn erros_de_protocolo() {
     c.iniciar(VERSAO_ATUAL, json!({})).await;
     c.escrever.write_all(b"{nao json\n").await.unwrap();
     assert_eq!(c.proxima().await["error"]["code"], codigo::PARSE);
-    c.mandar(json!({"jsonrpc":"2.0","id":3,"method":"nada"})).await;
-    assert_eq!(c.proxima().await["error"]["code"], codigo::METODO_INEXISTENTE);
+    c.mandar(json!({"jsonrpc":"2.0","id":3,"method":"nada"}))
+        .await;
+    assert_eq!(
+        c.proxima().await["error"]["code"],
+        codigo::METODO_INEXISTENTE
+    );
     c.mandar(json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"x"}}))
         .await;
     assert_eq!(c.proxima().await["error"]["code"], codigo::PARAMS_INVALIDOS);
     c.mandar(json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"eco","arguments":[1]}}))
         .await;
     assert_eq!(c.proxima().await["error"]["code"], codigo::PARAMS_INVALIDOS);
-    c.mandar(json!({"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"zylos://y"}}))
-        .await;
-    assert_eq!(c.proxima().await["error"]["code"], codigo::RECURSO_INEXISTENTE);
+    c.mandar(
+        json!({"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"zylos://y"}}),
+    )
+    .await;
+    assert_eq!(
+        c.proxima().await["error"]["code"],
+        codigo::RECURSO_INEXISTENTE
+    );
     // Lote: duas respostas.
-    c.mandar(json!([{"jsonrpc":"2.0","id":7,"method":"ping"},{"jsonrpc":"2.0","id":8,"method":"ping"}]))
-        .await;
-    let mut ids = vec![c.proxima().await["id"].clone(), c.proxima().await["id"].clone()];
+    c.mandar(
+        json!([{"jsonrpc":"2.0","id":7,"method":"ping"},{"jsonrpc":"2.0","id":8,"method":"ping"}]),
+    )
+    .await;
+    let mut ids = vec![
+        c.proxima().await["id"].clone(),
+        c.proxima().await["id"].clone(),
+    ];
     ids.sort_by_key(|v| v.as_i64());
     assert_eq!(ids, vec![json!(7), json!(8)]);
 }
@@ -201,9 +238,13 @@ async fn progresso_e_elicitation_aprovam_e_recusam() {
         assert_eq!(p["params"]["message"], "aguardando aprovação");
         let pedido = c.proxima().await;
         assert_eq!(pedido["method"], "elicitation/create");
-        assert_eq!(pedido["params"]["requestedSchema"]["required"][0], "aprovar");
+        assert_eq!(
+            pedido["params"]["requestedSchema"]["required"][0],
+            "aprovar"
+        );
         // Um ping no meio não fica preso atrás da chamada.
-        c.mandar(json!({"jsonrpc":"2.0","id":"p","method":"ping"})).await;
+        c.mandar(json!({"jsonrpc":"2.0","id":"p","method":"ping"}))
+            .await;
         assert_eq!(c.proxima().await["id"], "p");
         let resposta = if aceitar {
             json!({"action": "accept", "content": {"aprovar": true}})
@@ -250,14 +291,25 @@ async fn recursos_e_prompts() {
     let r = c.iniciar(VERSAO_ATUAL, json!({})).await;
     assert!(r["result"]["capabilities"]["resources"].is_object());
     assert!(r["result"]["capabilities"]["prompts"].is_object());
-    c.mandar(json!({"jsonrpc":"2.0","id":1,"method":"resources/list"})).await;
-    assert_eq!(c.proxima().await["result"]["resources"][0]["mimeType"], "text/plain");
-    c.mandar(json!({"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"zylos://x"}}))
+    c.mandar(json!({"jsonrpc":"2.0","id":1,"method":"resources/list"}))
         .await;
-    assert_eq!(c.proxima().await["result"]["contents"][0]["text"], "conteúdo");
-    c.mandar(json!({"jsonrpc":"2.0","id":3,"method":"resources/templates/list"})).await;
+    assert_eq!(
+        c.proxima().await["result"]["resources"][0]["mimeType"],
+        "text/plain"
+    );
+    c.mandar(
+        json!({"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"zylos://x"}}),
+    )
+    .await;
+    assert_eq!(
+        c.proxima().await["result"]["contents"][0]["text"],
+        "conteúdo"
+    );
+    c.mandar(json!({"jsonrpc":"2.0","id":3,"method":"resources/templates/list"}))
+        .await;
     assert!(c.proxima().await["result"]["resourceTemplates"].is_array());
-    c.mandar(json!({"jsonrpc":"2.0","id":4,"method":"prompts/list"})).await;
+    c.mandar(json!({"jsonrpc":"2.0","id":4,"method":"prompts/list"}))
+        .await;
     assert_eq!(c.proxima().await["result"]["prompts"][0]["name"], "p");
     c.mandar(json!({"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"p","arguments":{"x":"zé"}}}))
         .await;

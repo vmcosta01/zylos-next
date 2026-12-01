@@ -120,7 +120,10 @@ fn binario_gateway() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("ZYLOS_GATEWAY_BIN").map(PathBuf::from) {
         return p.is_file().then_some(p);
     }
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from)) {
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(PathBuf::from))
+    {
         let p = dir.join(nome);
         if p.is_file() {
             return Some(p);
@@ -164,7 +167,10 @@ async fn subir_embutido() -> Result<(String, String, tokio::process::Child)> {
         .env("ZYLOS_LISTEN", format!("127.0.0.1:{porta}"))
         .env("ZYLOS_TOKEN_PROCESSO", &token)
         .env_remove("ZYLOS_AUTH_SECRET")
-        .stdin(Stdio::null())
+        // O gateway sai quando este cano fecha: se a CLI morrer (o cliente MCP costuma matar
+        // com sinal, e aí o `kill_on_drop` não roda), o embutido não fica órfão.
+        .env("ZYLOS_SAIR_COM_ENTRADA", "1")
+        .stdin(Stdio::piped())
         // A saída padrão é do protocolo: o log do gateway vai para o stderr.
         .stdout(Stdio::from(std::io::stderr()))
         .stderr(Stdio::inherit())
@@ -183,10 +189,16 @@ async fn subir_embutido() -> Result<(String, String, tokio::process::Child)> {
 
 /// Entra no modo MCP. `gateway` é o `--gateway-url` (ou `ZYLOS_GATEWAY_URL`), `explicito`
 /// diz se veio de quem chamou; `token` é o `--token`/`ZYLOS_TOKEN`/login.
-pub async fn mcp(args: ArgsMcp, gateway: &str, explicito: bool, token: Option<String>) -> Result<()> {
+pub async fn mcp(
+    args: ArgsMcp,
+    gateway: &str,
+    explicito: bool,
+    token: Option<String>,
+) -> Result<()> {
     if args.autonomo {
-        let bin = binario_gateway()
-            .ok_or_else(|| anyhow!("--autonomo precisa do zylos-gateway (ao lado da CLI ou no PATH)"))?;
+        let bin = binario_gateway().ok_or_else(|| {
+            anyhow!("--autonomo precisa do zylos-gateway (ao lado da CLI ou no PATH)")
+        })?;
         let st = tokio::process::Command::new(bin)
             .args(args.args_gateway())
             .stdin(Stdio::inherit())
@@ -255,12 +267,23 @@ where
         let msg: Value = match serde_json::from_str(&linha) {
             Ok(v) => v,
             Err(e) => {
-                let _ = tx.send(erro_rpc(&Value::Null, -32700, &format!("JSON inválido: {e}")));
+                let _ = tx.send(erro_rpc(
+                    &Value::Null,
+                    -32700,
+                    &format!("JSON inválido: {e}"),
+                ));
                 continue;
             }
         };
         let eh_initialize = msg["method"] == "initialize";
-        let pedido = enviar(&cliente, destino, token.as_deref(), &sessao, msg, tx.clone());
+        let pedido = enviar(
+            &cliente,
+            destino,
+            token.as_deref(),
+            &sessao,
+            msg,
+            tx.clone(),
+        );
         if eh_initialize {
             // O id da sessão precisa existir antes das próximas mensagens.
             pedido.await;
@@ -402,7 +425,10 @@ mod tests {
             ferramentas: Some("web.*,matematica.calcular".into()),
             ..Default::default()
         };
-        assert_eq!(a.query(), "?bot=pesquisador&ferramentas=web.*,matematica.calcular");
+        assert_eq!(
+            a.query(),
+            "?bot=pesquisador&ferramentas=web.*,matematica.calcular"
+        );
         assert_eq!(ArgsMcp::default().query(), "");
         assert_eq!(
             ArgsMcp {
@@ -420,5 +446,133 @@ mod tests {
         assert_eq!(a.len(), 64);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, token_aleatorio());
+    }
+
+    /// Gateway falso: confere token e sessão, responde JSON ao `initialize`, SSE ao
+    /// `tools/call` (com uma notificação antes do resultado) e 202 às notificações.
+    #[tokio::test]
+    async fn ponte_leva_e_traz_json_e_sse_e_fecha_a_sessao() {
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::response::{IntoResponse, Response};
+        use axum::routing::post;
+        use tokio::io::AsyncReadExt;
+
+        #[derive(Default)]
+        struct Visto {
+            apagadas: Vec<String>,
+            sem_sessao: usize,
+        }
+        let visto = Arc::new(Mutex::new(Visto::default()));
+
+        async fn post_mcp(
+            axum::extract::State(v): axum::extract::State<Arc<Mutex<Visto>>>,
+            cab: HeaderMap,
+            corpo: String,
+        ) -> Response {
+            if cab.get("authorization").and_then(|x| x.to_str().ok()) != Some("Bearer tk") {
+                return StatusCode::UNAUTHORIZED.into_response();
+            }
+            let m: Value = serde_json::from_str(&corpo).unwrap();
+            if m["method"] == "initialize" {
+                let mut r = axum::Json(
+                    json!({"jsonrpc":"2.0","id":m["id"],"result":{"protocolVersion":"2025-06-18"}}),
+                )
+                .into_response();
+                r.headers_mut()
+                    .insert("mcp-session-id", "s1".parse().unwrap());
+                return r;
+            }
+            if cab.get("mcp-session-id").and_then(|x| x.to_str().ok()) != Some("s1") {
+                v.lock().unwrap().sem_sessao += 1;
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            if m.get("id").is_none() {
+                return StatusCode::ACCEPTED.into_response();
+            }
+            if m["method"] == "tools/call" {
+                let prog = json!({"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"p","progress":1}});
+                let fim = json!({"jsonrpc":"2.0","id":m["id"],"result":{"content":[{"type":"text","text":"ok"}]}});
+                return (
+                    [("content-type", "text/event-stream")],
+                    format!("event: message\r\ndata: {prog}\r\n\r\ndata: {fim}\n\n"),
+                )
+                    .into_response();
+            }
+            (
+                StatusCode::BAD_REQUEST,
+                axum::Json(json!({"jsonrpc":"2.0","error":{"code":-32601,"message":"não existe"}})),
+            )
+                .into_response()
+        }
+        async fn delete_mcp(
+            axum::extract::State(v): axum::extract::State<Arc<Mutex<Visto>>>,
+            cab: HeaderMap,
+        ) -> StatusCode {
+            let s = cab
+                .get("mcp-session-id")
+                .and_then(|x| x.to_str().ok())
+                .unwrap_or("")
+                .to_string();
+            v.lock().unwrap().apagadas.push(s);
+            StatusCode::NO_CONTENT
+        }
+        let app = axum::Router::new()
+            .route("/api/v1/mcp", post(post_mcp).delete(delete_mcp))
+            .with_state(visto.clone());
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let end = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+
+        let (mut cliente_escreve, ponte_le) = tokio::io::duplex(1 << 16);
+        let (ponte_escreve, mut cliente_le) = tokio::io::duplex(1 << 16);
+        let destino = format!("http://{end}/api/v1/mcp");
+        let tarefa = tokio::spawn(async move {
+            ponte(&destino, Some("tk".into()), ponte_le, ponte_escreve).await
+        });
+        let msgs = [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+            json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"x"}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"nada"}),
+        ];
+        let mut texto = String::new();
+        for m in &msgs {
+            texto.push_str(&format!("{m}\n"));
+        }
+        texto.push_str("isto não é json\n");
+        cliente_escreve.write_all(texto.as_bytes()).await.unwrap();
+        // Espera as respostas antes de fechar a entrada (fechar cancela o que está em curso).
+        let mut lido = String::new();
+        let mut buf = vec![0u8; 4096];
+        let ate = tokio::time::Instant::now() + Duration::from_secs(10);
+        while lido.lines().count() < 5 {
+            let n = tokio::time::timeout_at(ate, cliente_le.read(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            lido.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+        drop(cliente_escreve);
+        tarefa.await.unwrap().unwrap();
+
+        let saida: Vec<Value> = lido
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let por_id = |id: Value| saida.iter().find(|m| m["id"] == id).cloned().unwrap();
+        assert_eq!(por_id(json!(1))["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(por_id(json!(2))["result"]["content"][0]["text"], "ok");
+        assert!(saida
+            .iter()
+            .any(|m| m["method"] == "notifications/progress"));
+        // Erro HTTP com corpo JSON-RPC sem id volta com o id do pedido.
+        assert_eq!(por_id(json!(3))["error"]["code"], -32601);
+        assert_eq!(por_id(Value::Null)["error"]["code"], -32700);
+        let v = visto.lock().unwrap();
+        assert_eq!(
+            v.sem_sessao, 0,
+            "toda mensagem depois do initialize leva a sessão"
+        );
+        assert_eq!(v.apagadas, vec!["s1".to_string()]);
     }
 }

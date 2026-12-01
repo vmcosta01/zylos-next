@@ -17107,16 +17107,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-hermes-adapter"
-version = "1.0.0"
-dependencies = [
- "serde",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
 name = "zylos-independent-verifier"
 version = "1.0.0"
 dependencies = [

@@ -163,9 +163,7 @@ impl OAuth {
         let token = token.trim();
         if token.starts_with(crate::tokens_pessoais::PREFIXO) {
             let f = self.tokens.validar(token)?;
-            return f
-                .pode_escrever()
-                .then(|| Identidade::do_token(&f.claims()));
+            return f.pode_escrever().then(|| Identidade::do_token(&f.claims()));
         }
         let c = self.svc.as_ref()?.validate_token(token).ok()?;
         Some(Identidade::do_token(&c))
@@ -236,18 +234,12 @@ pub fn www_authenticate(cab: &HeaderMap) -> String {
 
 pub fn rotas(o: OAuth) -> Router {
     Router::new()
-        .route(
-            "/.well-known/oauth-protected-resource",
-            get(get_recurso),
-        )
+        .route("/.well-known/oauth-protected-resource", get(get_recurso))
         .route(
             "/.well-known/oauth-protected-resource/api/v1/mcp",
             get(get_recurso),
         )
-        .route(
-            "/.well-known/oauth-authorization-server",
-            get(get_servidor),
-        )
+        .route("/.well-known/oauth-authorization-server", get(get_servidor))
         .route("/oauth/registrar", post(post_registrar))
         .route("/oauth/autorizar", get(get_autorizar).post(post_autorizar))
         .route("/oauth/token", post(post_token))
@@ -387,7 +379,11 @@ struct PedidoAutorizar {
 /// Confere o pedido; erro antes de saber o `redirect_uri` não redireciona (RFC 6749 4.1.2.1).
 fn conferir(o: &OAuth, p: &PedidoAutorizar) -> Result<Cliente, Response> {
     let Some(c) = o.cliente(&p.client_id) else {
-        return Err(erro_oauth(StatusCode::BAD_REQUEST, "invalid_client", "client_id desconhecido"));
+        return Err(erro_oauth(
+            StatusCode::BAD_REQUEST,
+            "invalid_client",
+            "client_id desconhecido",
+        ));
     };
     if !c.redirect_uris.iter().any(|r| *r == p.redirect_uri) {
         return Err(erro_oauth(
@@ -399,7 +395,10 @@ fn conferir(o: &OAuth, p: &PedidoAutorizar) -> Result<Cliente, Response> {
     if p.response_type != "code" {
         return Err(redirecionar_erro(p, "unsupported_response_type"));
     }
-    if p.code_challenge_method != "S256" || p.code_challenge.len() < 43 || p.code_challenge.len() > 128 {
+    if p.code_challenge_method != "S256"
+        || p.code_challenge.len() < 43
+        || p.code_challenge.len() > 128
+    {
         return Err(redirecionar_erro(p, "invalid_request"));
     }
     Ok(c)
@@ -473,7 +472,8 @@ async fn get_autorizar(
     ]
     .join("\n");
     let prova = if local {
-        "<p>Este zylos roda sem login: autorizar daqui vale como o dono desta máquina.</p>".to_string()
+        "<p>Este zylos roda sem login: autorizar daqui vale como o dono desta máquina.</p>"
+            .to_string()
     } else {
         "<label>Token do zylos (o do login ou um token pessoal com <code>escrever</code>)<br>\
          <input name=\"token\" type=\"password\" autocomplete=\"off\" required style=\"width:100%\"></label>"
@@ -594,7 +594,8 @@ pub fn pkce_ok(verificador: &str, desafio: &str) -> bool {
     if verificador.len() < 43 || verificador.len() > 128 {
         return false;
     }
-    let calc = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verificador.as_bytes()));
+    let calc = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(Sha256::digest(verificador.as_bytes()));
     calc.len() == desafio.len()
         && calc
             .bytes()
@@ -621,7 +622,8 @@ async fn post_token(State(o): State<OAuth>, Form(p): Form<PedidoToken>) -> Respo
     let invalido = |d: &str| erro_oauth(StatusCode::BAD_REQUEST, "invalid_grant", d);
     match p.grant_type.as_str() {
         "authorization_code" => {
-            let (Some(code), Some(cid), Some(ver)) = (&p.code, &p.client_id, &p.code_verifier) else {
+            let (Some(code), Some(cid), Some(ver)) = (&p.code, &p.client_id, &p.code_verifier)
+            else {
                 return erro_oauth(
                     StatusCode::BAD_REQUEST,
                     "invalid_request",
@@ -629,7 +631,11 @@ async fn post_token(State(o): State<OAuth>, Form(p): Form<PedidoToken>) -> Respo
                 );
             };
             // Uso único: sai do mapa antes de qualquer conferência.
-            let c = o.codigos.lock().ok().and_then(|mut m| m.remove(&hash(code)));
+            let c = o
+                .codigos
+                .lock()
+                .ok()
+                .and_then(|mut m| m.remove(&hash(code)));
             let Some(c) = c else {
                 return invalido("código inválido ou já usado");
             };
@@ -643,18 +649,30 @@ async fn post_token(State(o): State<OAuth>, Form(p): Form<PedidoToken>) -> Respo
                 return invalido("code_verifier não confere");
             }
             let Some(cliente) = o.cliente(cid) else {
-                return erro_oauth(StatusCode::UNAUTHORIZED, "invalid_client", "cliente desconhecido");
+                return erro_oauth(
+                    StatusCode::UNAUTHORIZED,
+                    "invalid_client",
+                    "cliente desconhecido",
+                );
             };
             let (oo, quem) = (o.clone(), c.quem);
             match tokio::task::spawn_blocking(move || oo.emitir(&quem, &cliente)).await {
                 Ok(Ok((a, r))) => resposta_token(a, r),
                 Ok(Err(e)) => erro_oauth(StatusCode::BAD_REQUEST, "invalid_request", &e),
-                Err(e) => erro_oauth(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string()),
+                Err(e) => erro_oauth(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "server_error",
+                    &e.to_string(),
+                ),
             }
         }
         "refresh_token" => {
             let Some(rt) = &p.refresh_token else {
-                return erro_oauth(StatusCode::BAD_REQUEST, "invalid_request", "falta refresh_token");
+                return erro_oauth(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_request",
+                    "falta refresh_token",
+                );
             };
             // Troca: o refresh_token antigo some, o token de acesso antigo é revogado.
             let r = o.dados.lock().ok().and_then(|mut d| {
@@ -669,7 +687,11 @@ async fn post_token(State(o): State<OAuth>, Form(p): Form<PedidoToken>) -> Respo
                 return invalido("refresh_token de outro cliente");
             }
             let Some(cliente) = o.cliente(&r.client_id) else {
-                return erro_oauth(StatusCode::UNAUTHORIZED, "invalid_client", "cliente desconhecido");
+                return erro_oauth(
+                    StatusCode::UNAUTHORIZED,
+                    "invalid_client",
+                    "cliente desconhecido",
+                );
             };
             let quem = Identidade {
                 tenant: r.tenant.clone(),
@@ -686,7 +708,11 @@ async fn post_token(State(o): State<OAuth>, Form(p): Form<PedidoToken>) -> Respo
             {
                 Ok(Ok((a, r))) => resposta_token(a, r),
                 Ok(Err(e)) => erro_oauth(StatusCode::BAD_REQUEST, "invalid_request", &e),
-                Err(e) => erro_oauth(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string()),
+                Err(e) => erro_oauth(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "server_error",
+                    &e.to_string(),
+                ),
             }
         }
         _ => erro_oauth(
@@ -712,7 +738,10 @@ mod tests {
             "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXx",
             "E9Melhoe2OwvbuGlxrlrXP9t8-Y0kKV5XJ4EvbQ8ZgY"
         ));
-        assert!(!pkce_ok("curto", "E9Melhoe2OwvbuGlxrlrXP9t8-Y0kKV5XJ4EvbQ8ZgY"));
+        assert!(!pkce_ok(
+            "curto",
+            "E9Melhoe2OwvbuGlxrlrXP9t8-Y0kKV5XJ4EvbQ8ZgY"
+        ));
         assert!(redirect_valido("https://claude.ai/api/mcp/auth_callback"));
         assert!(redirect_valido("http://127.0.0.1:33418/callback"));
         assert!(redirect_valido("http://localhost:6274/oauth/callback"));
