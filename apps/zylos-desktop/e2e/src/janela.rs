@@ -10,7 +10,7 @@ mod imp {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumChildWindows, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
-        PostMessageW, WM_CLOSE,
+        PostMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_CLOSE, WM_GETTEXT,
     };
 
     struct Busca {
@@ -73,11 +73,35 @@ mod imp {
         achados: Vec<String>,
     }
 
+    /// O texto de um controle de outro processo. O `GetWindowTextW` só lê o título de janelas
+    /// de outros processos; o conteúdo de um campo (o texto do Bloco de Notas) só vem pelo
+    /// `WM_GETTEXT`, mandado com prazo para um processo travado não prender o teste.
+    ///
+    /// SAFETY: `h` é uma janela válida durante a chamada; o buffer é nosso, vive até o fim e
+    /// o tamanho passado é o dele.
+    unsafe fn conteudo(h: HWND) -> String {
+        let mut buf = vec![0u16; 8192];
+        let mut copiados: usize = 0;
+        let ok = SendMessageTimeoutW(
+            h,
+            WM_GETTEXT,
+            buf.len(),
+            buf.as_mut_ptr() as LPARAM,
+            SMTO_ABORTIFHUNG,
+            2000,
+            &mut copiados,
+        );
+        if ok == 0 {
+            return texto(h);
+        }
+        String::from_utf16_lossy(&buf[..copiados.min(buf.len())])
+    }
+
     /// SAFETY: chamada só pelo `EnumChildWindows` de `cada`, com `l` apontando para o
     /// `Vec<String>` vivo durante a enumeração.
     unsafe extern "system" fn filho(h: HWND, l: LPARAM) -> BOOL {
         let v = &mut *(l as *mut Vec<String>);
-        let t = texto(h);
+        let t = conteudo(h);
         if !t.trim().is_empty() {
             v.push(t);
         }

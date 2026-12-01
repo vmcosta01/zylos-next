@@ -117,7 +117,13 @@ fn roteiro_computador(msgs: &[Value], devagar: bool, modelo: &Value) -> Resposta
         .unwrap_or("")
         .to_string();
     let baixo = saida.to_lowercase();
-    if baixo.contains("negada") || baixo.contains("recus") || baixo.contains("parou") {
+    // Qualquer erro de ferramenta encerra o roteiro com o texto dele, para o teste mostrar
+    // o motivo em vez de seguir para o passo seguinte.
+    if baixo.starts_with("erro")
+        || baixo.contains("negada")
+        || baixo.contains("recus")
+        || baixo.contains("parou")
+    {
         return Resposta::Json(conversa(json!(format!("Parei: {saida}")), None, modelo));
     }
     let teclas = msgs
@@ -377,6 +383,11 @@ mod tests {
         assert!(
             nome(responder(&passo("computador__digitar", "negada: senha"))).starts_with("Parei")
         );
+        assert!(nome(responder(&passo(
+            "computador__focar_janela",
+            "ERRO: o Windows não deixou focar"
+        )))
+        .starts_with("Parei"));
     }
 
     #[test]

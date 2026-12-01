@@ -233,9 +233,9 @@ mod sistema {
     use super::Janela;
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW,
-        GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, GUITHREADINFO,
-        GWL_STYLE, SW_RESTORE,
+        BringWindowToTop, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
+        GUITHREADINFO, GWL_STYLE, SW_MINIMIZE, SW_RESTORE,
     };
 
     /// `ES_PASSWORD` dos controles de edição do Win32.
@@ -281,8 +281,31 @@ mod sistema {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
             if na_frente() {
+                return Ok(());
+            }
+            // Último recurso: minimizar e restaurar ativa a janela, e o SwitchToThisWindow é o
+            // que o próprio Alt+Tab usa.
+            ShowWindow(hwnd, SW_MINIMIZE);
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+            if !na_frente() {
+                SwitchToThisWindow(hwnd, 1);
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            if na_frente() {
                 Ok(())
             } else {
+                let frente = GetForegroundWindow();
+                let mut buf = [0u16; 256];
+                let n = GetWindowTextW(frente, buf.as_mut_ptr(), buf.len() as i32);
+                // O título da janela da frente fica só no log desta máquina (pode ser de um
+                // banco); o modelo recebe a recusa sem ele.
+                tracing::warn!(
+                    "não deu para focar \"{}\"; na frente: {:?} \"{}\"",
+                    j.titulo,
+                    frente,
+                    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+                );
                 Err(format!("o Windows não deixou focar \"{}\"", j.titulo))
             }
         }
