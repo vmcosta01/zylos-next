@@ -843,6 +843,15 @@ async fn controle_do_computador(c: &Client, pastas: &Pastas) -> Result<String> {
     }
 
     // Esc para tudo.
+    // A barra da primeira execução fica até 20 s depois da última ação; espera ela sumir
+    // para que a barra vista a seguir seja a da execução lenta (e o Esc pare essa).
+    let fim = Instant::now() + Duration::from_secs(45);
+    while janela::com_titulo(TITULO_BARRA) {
+        if Instant::now() >= fim {
+            bail!("a barra \"{TITULO_BARRA}\" não sumiu sozinha depois da primeira execução");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
     perguntar(c, "Escreva devagar no bloco de notas").await?;
     let fim = Instant::now() + Duration::from_secs(60);
     while !janela::com_titulo(TITULO_BARRA) {
