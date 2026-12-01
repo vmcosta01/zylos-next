@@ -227,6 +227,11 @@ fn uma_chamada(
             "os argumentos de \"{nome}\" precisam ser um objeto JSON"
         ));
     }
+    // Modelos menores às vezes embrulham duas vezes: {"argumentos": {"argumentos": {...}}}.
+    // Desembrulha quando o esquema da ferramenta não tem um campo com esse nome.
+    while let Some(dentro) = embrulho(&argumentos, &def.esquema) {
+        argumentos = dentro;
+    }
     if let Ok(esq) = jsonschema::JSONSchema::compile(&def.esquema) {
         if let Err(erros) = esq.validate(&argumentos) {
             let msgs: Vec<String> = erros.take(3).map(|e| e.to_string()).collect();
@@ -241,6 +246,19 @@ fn uma_chamada(
         nome,
         argumentos,
     })
+}
+
+/// `{"argumentos": {...}}` (ou um dos apelidos) como único campo, sem esse campo no
+/// esquema: devolve o objeto de dentro.
+fn embrulho(argumentos: &Value, esquema: &Value) -> Option<Value> {
+    let m = argumentos.as_object()?;
+    if m.len() != 1 {
+        return None;
+    }
+    let (k, dentro) = m.iter().next()?;
+    let apelido = ["argumentos", "arguments", "args", "parameters", "input"].contains(&k.as_str());
+    let no_esquema = esquema["properties"].get(k).is_some();
+    (apelido && !no_esquema && dentro.is_object()).then(|| dentro.clone())
 }
 
 /// Lê a resposta em texto do modelo. Sem bloco de ferramenta = resposta final. Bloco que
@@ -360,6 +378,17 @@ mod testes {
         assert_eq!(r.chamadas[0].nome, "matematica.calcular");
         assert_eq!(r.chamadas[0].argumentos["expressao"], "3*3");
         assert_eq!(r.chamadas[0].id, "texto-5");
+    }
+
+    #[test]
+    fn desembrulha_argumentos_duplos() {
+        let r = extrair(
+            resp("{\"ferramenta\": \"matematica.calcular\", \"argumentos\": {\"argumentos\": {\"expressao\": \"0.15*1200\"}}}"),
+            &defs(),
+            0,
+        )
+        .unwrap();
+        assert_eq!(r.chamadas[0].argumentos, json!({"expressao": "0.15*1200"}));
     }
 
     #[test]
