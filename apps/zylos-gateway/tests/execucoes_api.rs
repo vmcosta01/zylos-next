@@ -1058,7 +1058,7 @@ async fn anexos_vao_para_o_espaco_da_execucao() {
 async fn colecao_solta_no_chat_vai_citada_na_tarefa() {
     let d = pasta().await;
     let st = estado(d.path()).com_documentos(d.path().join("documentos"));
-    let indice = st.documentos.indice().unwrap();
+    let indice = st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap();
     for n in ["manual/instalar.md", "manual/usar.md"] {
         indice
             .adicionar("Manual do Produto", n, "soltar", "# Título\ntexto")

@@ -1461,9 +1461,11 @@ async fn post_bifurcar(
         .into_response()
 }
 
-/// Confere que as coleções pedidas existem no índice de documentos; devolve (nome, documentos).
+/// Confere que as coleções pedidas existem no índice de documentos do tenant; devolve
+/// (nome, documentos).
 fn colecoes_citadas(
     st: &ExecucoesState,
+    tenant: &str,
     pedidas: &[String],
 ) -> Result<Vec<(String, usize)>, Box<Response>> {
     if pedidas.len() > MAX_COLECOES {
@@ -1476,7 +1478,7 @@ fn colecoes_citadas(
     }
     let existentes = st
         .documentos
-        .indice()
+        .indice(tenant)
         .and_then(|i| i.colecoes())
         .map_err(|e| {
             Box::new(problema_simples(
@@ -1538,7 +1540,7 @@ async fn post_executar(
     }
     let mut tarefa = pedido.tarefa;
     if !pedido.colecoes.is_empty() {
-        match colecoes_citadas(&st, &pedido.colecoes) {
+        match colecoes_citadas(&st, &quem.tenant, &pedido.colecoes) {
             Ok(c) => tarefa.push_str(&nota_colecoes(&c).unwrap_or_default()),
             Err(r) => return *r,
         }
