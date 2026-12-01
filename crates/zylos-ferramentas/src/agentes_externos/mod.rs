@@ -19,6 +19,7 @@
 //! código deles. O caminho de cada um vem de `ZYLOS_CLAUDE_BIN` e `ZYLOS_CODEX_BIN` (padrão:
 //! `claude` e `codex` no PATH).
 
+pub mod acp;
 pub mod claude;
 pub mod codex;
 
@@ -234,6 +235,8 @@ pub struct OpcoesAgentes {
     pub pasta_delegacoes: PathBuf,
     /// Pasta pessoal (para procurar sinais de login sem ler credenciais).
     pub casa: Option<PathBuf>,
+    /// Agentes ACP (`~/.zylos/agentes_acp.toml` por cima das fichas de fábrica).
+    pub fichas_acp: Vec<zylos_acp::fichas::FichaAgente>,
 }
 
 impl OpcoesAgentes {
@@ -248,6 +251,13 @@ impl OpcoesAgentes {
             casa: valor("USERPROFILE")
                 .or_else(|| valor("HOME"))
                 .map(PathBuf::from),
+            fichas_acp: {
+                let caminho = zylos_acp::fichas::caminho_padrao(ambiente);
+                zylos_acp::fichas::carregar(&caminho).unwrap_or_else(|e| {
+                    tracing::warn!(erro = %e, "agentes ACP: usando só as fichas de fábrica");
+                    zylos_acp::fichas::de_fabrica()
+                })
+            },
         }
     }
 
@@ -256,6 +266,13 @@ impl OpcoesAgentes {
             Arc::new(claude::ClaudeCode::novo(&self.claude, self.casa.clone())),
             Arc::new(codex::Codex::novo(&self.codex, self.casa.clone())),
         ]
+    }
+
+    pub fn agentes_acp(&self) -> Vec<Arc<dyn AgenteExterno>> {
+        self.fichas_acp
+            .iter()
+            .map(|f| Arc::new(acp::AgenteAcp::novo(f.clone())) as _)
+            .collect()
     }
 }
 
@@ -266,6 +283,10 @@ pub fn ferramentas(op: &OpcoesAgentes) -> Vec<Arc<dyn Ferramenta>> {
         .into_iter()
         .map(|a| Arc::new(DelegarCodigo::novo(a, op.pasta_delegacoes.clone())) as _)
         .collect();
+    v.push(Arc::new(DelegarCodigo::acp(
+        op.agentes_acp(),
+        op.pasta_delegacoes.clone(),
+    )));
     v.push(Arc::new(AplicarDelegacao::novo(
         op.pasta_delegacoes.clone(),
     )));
@@ -275,7 +296,7 @@ pub fn ferramentas(op: &OpcoesAgentes) -> Vec<Arc<dyn Ferramenta>> {
 /// Diagnóstico de todos os agentes (para o `doutor` e o assistente).
 pub async fn diagnostico(op: &OpcoesAgentes) -> Vec<Disponibilidade> {
     let mut v = Vec::new();
-    for a in op.agentes() {
+    for a in op.agentes().into_iter().chain(op.agentes_acp()) {
         v.push(a.disponivel().await);
     }
     v
@@ -494,21 +515,56 @@ fn cortar(t: &str, max: usize) -> String {
 
 /// `codigo.delegar_<agente>`.
 pub struct DelegarCodigo {
-    agente: Arc<dyn AgenteExterno>,
+    /// Um agente (`codigo.delegar_claude`) ou vários escolhidos por `agente`
+    /// (`codigo.delegar_acp`).
+    agentes: Vec<Arc<dyn AgenteExterno>>,
+    multiplo: bool,
     pasta_delegacoes: PathBuf,
     perfil: Perfil,
 }
 
 impl DelegarCodigo {
+    /// `codigo.delegar_acp`: um agente ACP escolhido pelo argumento `agente`.
+    pub fn acp(agentes: Vec<Arc<dyn AgenteExterno>>, pasta_delegacoes: PathBuf) -> Self {
+        let nomes: Vec<String> = agentes.iter().map(|a| a.nome().to_string()).collect();
+        let mut d = Self::novo_com(
+            "codigo.delegar_acp".into(),
+            format!(
+                "um agente de código pelo ACP (Agent Client Protocol; disponíveis: {}; outros em                  ~/.zylos/agentes_acp.toml). Os pedidos de permissão do agente são decididos                  pelas `permissoes` aprovadas nesta chamada",
+                nomes.join(", ")
+            ),
+            agentes,
+            pasta_delegacoes,
+        );
+        d.multiplo = true;
+        d.perfil.esquema["properties"]["agente"] = json!({
+            "type": "string", "minLength": 1, "maxLength": 40,
+            "description": format!("Qual agente ACP: {}", nomes.join(", "))
+        });
+        d.perfil.esquema["required"] = json!(["tarefa", "agente"]);
+        d.perfil.campos_equivalencia.push("agente".into());
+        d
+    }
+
     pub fn novo(agente: Arc<dyn AgenteExterno>, pasta_delegacoes: PathBuf) -> Self {
         let nome = format!("codigo.delegar_{}", agente.nome());
+        let titulo = format!("o {} instalado nesta máquina", agente.titulo());
+        Self::novo_com(nome, titulo, vec![agente], pasta_delegacoes)
+    }
+
+    fn novo_com(
+        nome: String,
+        titulo: String,
+        agentes: Vec<Arc<dyn AgenteExterno>>,
+        pasta_delegacoes: PathBuf,
+    ) -> Self {
         let descricao = format!(
-            "Entrega uma tarefa de código ao {} instalado nesta máquina e devolve a resposta dele. \
+            "Entrega uma tarefa de código a {} e devolve a resposta dele. \
              Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o \
              resultado traz o diff com um id; nada muda na pasta real até \
              `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o \
              código. `retomar` continua a sessão de uma delegação anterior.",
-            agente.titulo()
+            titulo
         );
         let perfil = Perfil::novo(
             nome,
@@ -540,7 +596,8 @@ impl DelegarCodigo {
         .com_equivalencia(&["tarefa", "caminho", "permissoes"])
         .com_tempo_limite(Duration::from_secs(MINUTOS_MAX * 60 + 120));
         DelegarCodigo {
-            agente,
+            agentes,
+            multiplo: false,
             pasta_delegacoes,
             perfil,
         }
@@ -574,11 +631,30 @@ impl Ferramenta for DelegarCodigo {
                 "caminho deve ser uma pasta do espaço de trabalho".into(),
             ));
         }
-        let disp = self.agente.disponivel().await;
+        let agente = if self.multiplo {
+            let pedido = a["agente"].as_str().unwrap_or("");
+            self.agentes
+                .iter()
+                .find(|x| x.nome() == pedido)
+                .cloned()
+                .ok_or_else(|| {
+                    ErroFerramenta::ArgumentosInvalidos(format!(
+                        "agente {pedido:?} não configurado (há: {})",
+                        self.agentes
+                            .iter()
+                            .map(|x| x.nome())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))
+                })?
+        } else {
+            self.agentes[0].clone()
+        };
+        let disp = agente.disponivel().await;
         if !disp.instalado {
             return Err(ErroFerramenta::falhou(format!(
                 "{} não está disponível: {}{}",
-                self.agente.titulo(),
+                agente.titulo(),
                 disp.detalhe,
                 disp.como_resolver
                     .map(|c| format!(". {c}"))
@@ -587,7 +663,7 @@ impl Ferramenta for DelegarCodigo {
         }
 
         // Com edição: cópia de trabalho do repositório.
-        let id = novo_id(self.agente.nome());
+        let id = novo_id(agente.nome());
         let mut arvore: Option<(Arvore, PathBuf, String)> = None;
         let pasta_agente = if permissoes.edita() {
             let repo = repositorio(&pasta, &raiz, ctx).await.ok_or_else(|| {
@@ -644,7 +720,7 @@ impl Ferramenta for DelegarCodigo {
         };
         let (tx, mut rx) = mpsc::unbounded_channel();
         // Os passos chegam ao rastro pelo log enquanto rodam; o resultado leva todos.
-        let nome_agente = self.agente.nome().to_string();
+        let nome_agente = agente.nome().to_string();
         let execucao = ctx.id_execucao.clone();
         let registro = tokio::spawn(async move {
             while let Some(ev) = rx.recv().await {
@@ -653,10 +729,7 @@ impl Ferramenta for DelegarCodigo {
                 }
             }
         });
-        let r = self
-            .agente
-            .executar(&pedido, tx, ctx.cancelar.clone())
-            .await;
+        let r = agente.executar(&pedido, tx, ctx.cancelar.clone()).await;
         let _ = registro.await;
         let res = match r {
             Ok(r) => r,
@@ -665,7 +738,7 @@ impl Ferramenta for DelegarCodigo {
         };
 
         let mut dados = json!({
-            "agente": self.agente.nome(),
+            "agente": agente.nome(),
             "sessao": res.sessao,
             "modelo": res.modelo,
             "custo_usd": res.custo_usd,
@@ -677,7 +750,7 @@ impl Ferramenta for DelegarCodigo {
         });
         let mut texto = String::new();
         if let Some(e) = &res.erro {
-            texto.push_str(&format!("{} não concluiu: {e}\n\n", self.agente.titulo()));
+            texto.push_str(&format!("{} não concluiu: {e}\n\n", agente.titulo()));
         }
         texto.push_str(if res.resposta.trim().is_empty() {
             "(sem resposta em texto)"
@@ -716,7 +789,7 @@ impl Ferramenta for DelegarCodigo {
                 std::fs::write(dir.join("mudancas.patch"), &diff)
                     .map_err(|e| ErroFerramenta::falhou(format!("não guardou o diff: {e}")))?;
                 let meta = Meta {
-                    agente: self.agente.nome().into(),
+                    agente: agente.nome().into(),
                     repositorio: rel_repo,
                     execucao: ctx.id_execucao.clone(),
                     arquivos: arquivos.clone(),
@@ -883,6 +956,7 @@ mod tests {
             [
                 "codigo.delegar_claude",
                 "codigo.delegar_codex",
+                "codigo.delegar_acp",
                 "codigo.aplicar_delegacao"
             ]
         );

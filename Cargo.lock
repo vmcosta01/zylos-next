@@ -17033,6 +17033,7 @@ dependencies = [
  "tracing",
  "url",
  "walkdir",
+ "zylos-acp",
  "zylos-browser",
  "zylos-memory-system",
  "zylos-pensar",

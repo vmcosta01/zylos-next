@@ -5,6 +5,8 @@
 //! - Tarefa com "falhe": sai com código 3 e uma mensagem no stderr.
 //! - Tarefa com "durma": dorme 30 s (para testar tempo e cancelamento).
 //! - Tarefa com "edite", com permissão de escrita: cria `falso.txt` na pasta atual.
+//! - `acp`: vira um agente ACP (stdio) que pede permissão para editar `falso.txt` e para rodar
+//!   `git --version`, faz as duas coisas pelo cliente e responde "Feito pelo ACP.".
 //! - Com `ZYLOS_FALSO_ARGS`, acrescenta os argumentos recebidos (uma linha JSON) nesse arquivo.
 
 use serde_json::json;
@@ -20,6 +22,15 @@ fn main() {
         {
             let _ = writeln!(f, "{}", serde_json::to_string(&args).unwrap_or_default());
         }
+    }
+    if args.first().map(String::as_str) == Some("acp") {
+        let rt = tokio::runtime::Runtime::new().expect("runtime");
+        rt.block_on(zylos_acp::agente::servir(
+            std::sync::Arc::new(acp::Falso),
+            tokio::io::stdin(),
+            tokio::io::stdout(),
+        ));
+        return;
     }
     if args.first().map(String::as_str) == Some("--version") {
         println!("1.2.3 (falso)");
@@ -80,5 +91,76 @@ fn main() {
     println!("texto solto que não é JSON");
     for l in linhas {
         println!("{l}");
+    }
+}
+
+mod acp {
+    use async_trait::async_trait;
+    use serde_json::{json, Value};
+    use tokio_util::sync::CancellationToken;
+    use zylos_acp::agente::{Motor, Sessao};
+    use zylos_acp::MotivoFim;
+
+    pub struct Falso;
+
+    #[async_trait]
+    impl Motor for Falso {
+        async fn nova_sessao(&self, _s: &Sessao, _mcp: Vec<Value>) -> Result<(), String> {
+            Ok(())
+        }
+        async fn prompt(
+            &self,
+            s: &Sessao,
+            _blocos: Vec<Value>,
+            cancelar: CancellationToken,
+        ) -> Result<MotivoFim, String> {
+            let alvo = s.cwd.join("falso.txt").to_string_lossy().into_owned();
+            s.ferramenta(
+                "e1",
+                "Editar falso.txt",
+                "edit",
+                &json!({}),
+                std::slice::from_ref(&alvo),
+            );
+            let editar = s
+                .pedir_permissao(
+                    json!({"toolCallId": "e1", "title": "Editar falso.txt", "kind": "edit"}),
+                )
+                .await;
+            if editar.aprovada() {
+                s.escrever_arquivo(&alvo, "editado pelo agente ACP falso\n")
+                    .await
+                    .map_err(|e| e.to_string())?;
+                s.ferramenta_atualizada("e1", "completed", vec![]);
+            } else {
+                s.ferramenta_atualizada("e1", "failed", vec![]);
+            }
+            s.ferramenta("x1", "git --version", "execute", &json!({}), &[]);
+            let rodar = s
+                .pedir_permissao(
+                    json!({"toolCallId": "x1", "title": "git --version", "kind": "execute"}),
+                )
+                .await;
+            if rodar.aprovada() {
+                let r = s
+                    .rodar_no_terminal("git", &["--version".into()], None, 4096, &cancelar)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                s.ferramenta_atualizada(
+                    "x1",
+                    "completed",
+                    vec![json!({"type": "content", "content": {"type": "text", "text": r.saida}})],
+                );
+            } else {
+                s.ferramenta_atualizada("x1", "failed", vec![]);
+            }
+            if zylos_acp::texto_dos_blocos(&_blocos).contains("durma") {
+                cancelar.cancelled().await;
+                return Ok(MotivoFim::Cancelado);
+            }
+            s.texto("Feito ");
+            s.texto("pelo ACP.");
+            Ok(MotivoFim::Fim)
+        }
     }
 }

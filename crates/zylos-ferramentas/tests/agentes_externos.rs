@@ -57,9 +57,19 @@ fn cena(com_git: bool) -> Cena {
     }
     let delegacoes = dir.path().join("delegacoes");
     let args = dir.path().join("args.json");
+    let fichas = dir.path().join("agentes_acp.toml");
+    std::fs::write(
+        &fichas,
+        format!(
+            "[[agente]]\nnome = \"falso\"\ncomando = {:?}\nargs = [\"acp\"]\n",
+            FALSO
+        ),
+    )
+    .unwrap();
     let op = OpcoesAgentes::do_ambiente(&|k| match k {
         "ZYLOS_CLAUDE_BIN" | "ZYLOS_CODEX_BIN" => Some(FALSO.into()),
         "ZYLOS_DELEGACOES_DIR" => Some(delegacoes.to_string_lossy().into()),
+        "ZYLOS_AGENTES_ACP" => Some(fichas.to_string_lossy().into()),
         _ => None,
     });
     let mut reg = Registro::novo();
@@ -255,4 +265,79 @@ async fn diagnostico_acha_o_falso() {
     assert!(d[1].como_resolver.is_some());
     let v: Value = serde_json::to_value(&d).unwrap();
     assert_eq!(v[1]["nome"], "codex");
+}
+
+#[tokio::test]
+async fn acp_com_edicao_edita_na_copia_e_recusa_comando() {
+    let c = cena(true);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_acp",
+            json!({"tarefa": "edite", "caminho": "repo", "agente": "falso"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let d = s.dados.unwrap();
+    assert!(
+        texto(&s.partes[0]).contains("Feito pelo ACP."),
+        "{}",
+        texto(&s.partes[0])
+    );
+    assert!(!c.espaco.join("repo/falso.txt").exists());
+    assert_eq!(d["arquivos"], json!(["falso.txt"]));
+    let passos = d["passos"].to_string();
+    assert!(
+        passos.contains("Editar falso.txt\\\": permitida"),
+        "{passos}"
+    );
+    assert!(
+        passos.contains("git --version\\\": recusada pelas permissões"),
+        "{passos}"
+    );
+}
+
+#[tokio::test]
+async fn acp_com_comandos_roda_no_terminal_do_zylos() {
+    let c = cena(true);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_acp",
+            json!({"tarefa": "edite", "caminho": "repo", "agente": "falso",
+                   "permissoes": "edicao_com_comandos"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let passos = s.dados.unwrap()["passos"].to_string();
+    assert!(passos.contains("git version"), "{passos}");
+    assert!(passos.contains("\"comando\":\"git --version\""), "{passos}");
+}
+
+#[tokio::test]
+async fn acp_so_leitura_nao_escreve_e_agente_desconhecido_e_recusado() {
+    let c = cena(false);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_acp",
+            json!({"tarefa": "edite", "caminho": "repo", "agente": "falso", "permissoes": "so_leitura"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    assert!(!c.espaco.join("repo/falso.txt").exists());
+    assert!(s.dados.unwrap()["passos"].to_string().contains("recusada"));
+    let e = c
+        .reg
+        .chamar(
+            "codigo.delegar_acp",
+            json!({"tarefa": "x", "agente": "nao-ha"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("não configurado"), "{e}");
 }
