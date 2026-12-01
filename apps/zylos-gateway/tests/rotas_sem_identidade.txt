@@ -14,17 +14,9 @@ fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
 # agents_api
 # analytics_api
 # canais_api
-canais_api::post_webhook
 # channels_api
 # computer_view_api
 # crdt_sync
-crdt_sync::compact_document
-crdt_sync::get_document
-crdt_sync::get_version
-crdt_sync::list_documents
-crdt_sync::list_versions
-crdt_sync::run_gc
-crdt_sync::ws_sync
 # evidence_api
 # execucoes_api
 # failures_api

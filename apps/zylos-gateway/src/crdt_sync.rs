@@ -14,6 +14,11 @@
 //! - `POST /crdt/documents/:doc_id/compact` — força snapshot da versão corrente.
 //! - `POST /crdt/gc` — garbage collection (retenção 30 dias).
 //!
+//! ## Tenant (F16)
+//! Fora do tenant local o documento é guardado e sincronizado como `t:<tenant em hex>:<doc>`:
+//! cada tenant só lista, lê, compacta e edita os dele, e o local não alcança os `t:`. O GC é
+//! da instalação.
+//!
 //! ## Fluxo de sincronização (por sala/documento)
 //! 1. Ao conectar, o servidor envia `SyncStep1(sv_servidor)` e o estado de
 //!    awareness atual (presença dos outros clientes).
@@ -33,6 +38,7 @@
 //! - POP: `runbooks/pop-crdt-presence-indicators.md`
 //! - POT: `runbooks/pot-crdt-latency-benchmark.md`
 
+use crate::identidade::{Identidade, IdentidadeAdmin};
 use axum::{
     extract::{
         ws::{Message as WsMessage, WebSocket},
@@ -303,6 +309,35 @@ fn decode_frame(bytes: &[u8]) -> Result<Vec<Message>, String> {
         .map_err(|e| e.to_string())
 }
 
+/// O id interno de um documento do tenant de `quem` (`None` se o local pedir um `t:`).
+fn doc_interno(quem: &Identidade, doc: &str) -> Option<String> {
+    if quem.tenant == zylos_agente::TENANT_LOCAL {
+        (!doc.starts_with("t:")).then(|| doc.to_string())
+    } else {
+        let hex: String = quem.tenant.bytes().map(|b| format!("{b:02x}")).collect();
+        Some(format!("t:{hex}:{doc}"))
+    }
+}
+
+/// O id que `quem` vê para um documento interno, se for do tenant dele.
+fn doc_visivel(quem: &Identidade, interno: &str) -> Option<String> {
+    if quem.tenant == zylos_agente::TENANT_LOCAL {
+        (!interno.starts_with("t:")).then(|| interno.to_string())
+    } else {
+        let hex: String = quem.tenant.bytes().map(|b| format!("{b:02x}")).collect();
+        interno
+            .strip_prefix(&format!("t:{hex}:"))
+            .map(str::to_string)
+    }
+}
+
+fn nao_achou() -> (StatusCode, Json<serde_json::Value>) {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({"error": "documento não encontrado"})),
+    )
+}
+
 /// Query params aceitos no upgrade WebSocket (F1: JWT via query string).
 #[derive(Debug, Deserialize)]
 struct WsSyncQuery {
@@ -311,6 +346,7 @@ struct WsSyncQuery {
 
 async fn ws_sync(
     ws: WebSocketUpgrade,
+    quem: Identidade,
     Path(doc_id): Path<String>,
     Query(query): Query<WsSyncQuery>,
     State(state): State<CrdtSyncState>,
@@ -338,8 +374,11 @@ async fn ws_sync(
             }
         }
     }
+    let Some(interno) = doc_interno(&quem, &doc_id) else {
+        return nao_achou().into_response();
+    };
     ws.max_message_size(MAX_FRAME_BYTES)
-        .on_upgrade(move |socket| handle_socket(socket, doc_id, state))
+        .on_upgrade(move |socket| handle_socket(socket, interno, state))
 }
 
 async fn send_bin(socket: &mut WebSocket, data: Vec<u8>) -> bool {
@@ -477,6 +516,7 @@ pub struct DocumentSummary {
 
 async fn list_documents(
     State(state): State<CrdtSyncState>,
+    quem: Identidade,
     Query(q): Query<ListQuery>,
 ) -> impl IntoResponse {
     let mut out: Vec<DocumentSummary> = state
@@ -503,6 +543,10 @@ async fn list_documents(
     } else {
         out.retain(|d| d.active);
     }
+    let mut out: Vec<DocumentSummary> = out
+        .into_iter()
+        .filter_map(|d| doc_visivel(&quem, &d.doc_id).map(|doc_id| DocumentSummary { doc_id, ..d }))
+        .collect();
     out.sort_by(|a, b| a.doc_id.cmp(&b.doc_id));
     Json(out)
 }
@@ -518,9 +562,13 @@ fn current_text(state: &CrdtSyncState, doc_id: &str) -> Option<(String, usize)> 
 
 async fn get_document(
     State(state): State<CrdtSyncState>,
+    quem: Identidade,
     Path(doc_id): Path<String>,
 ) -> impl IntoResponse {
-    match current_text(&state, &doc_id) {
+    let Some(interno) = doc_interno(&quem, &doc_id) else {
+        return nao_achou();
+    };
+    match current_text(&state, &interno) {
         Some((text, clients)) => (
             StatusCode::OK,
             Json(serde_json::json!({"doc_id": doc_id, "text": text, "clients": clients})),
@@ -534,12 +582,16 @@ async fn get_document(
 
 async fn list_versions(
     State(state): State<CrdtSyncState>,
+    quem: Identidade,
     Path(doc_id): Path<String>,
 ) -> impl IntoResponse {
+    let Some(interno) = doc_interno(&quem, &doc_id) else {
+        return nao_achou();
+    };
     let Some(store) = &state.store else {
         return (StatusCode::OK, Json(serde_json::json!([])));
     };
-    match store.list_versions(&doc_id) {
+    match store.list_versions(&interno) {
         Ok(v) => (StatusCode::OK, Json(serde_json::json!(v))),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -550,12 +602,15 @@ async fn list_versions(
 
 async fn get_version(
     State(state): State<CrdtSyncState>,
+    quem: Identidade,
     Path((doc_id, version)): Path<(String, i64)>,
 ) -> impl IntoResponse {
+    let interno = doc_interno(&quem, &doc_id);
     let found = state
         .store
         .as_ref()
-        .and_then(|s| s.load_version(&doc_id, version).ok().flatten())
+        .zip(interno)
+        .and_then(|(s, i)| s.load_version(&i, version).ok().flatten())
         .and_then(|st| text_of_state(&st).ok());
     match found {
         Some(text) => (
@@ -571,8 +626,18 @@ async fn get_version(
 
 async fn compact_document(
     State(state): State<CrdtSyncState>,
+    quem: Identidade,
     Path(doc_id): Path<String>,
 ) -> impl IntoResponse {
+    let Some(doc_id) = doc_interno(&quem, &doc_id) else {
+        return nao_achou();
+    };
+    if !quem.pode_executar() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"error": "seu papel não pode compactar documentos"})),
+        );
+    }
     let Some(store) = &state.store else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -596,7 +661,7 @@ async fn compact_document(
     }
 }
 
-async fn run_gc(State(state): State<CrdtSyncState>) -> impl IntoResponse {
+async fn run_gc(State(state): State<CrdtSyncState>, _quem: IdentidadeAdmin) -> impl IntoResponse {
     let Some(store) = &state.store else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -675,6 +740,48 @@ mod tests {
             .transact()
             .encode_state_as_update_v1(&StateVector::default());
         (encode(&Message::Sync(SyncMessage::Update(upd))), doc)
+    }
+
+    #[tokio::test]
+    async fn cada_tenant_ve_so_os_seus_documentos() {
+        use crate::identidade::{Identidade, Papel};
+        use tower::ServiceExt;
+        let acme = Identidade {
+            tenant: "acme".into(),
+            dono: "acme:ana".into(),
+            papeis: vec![Papel::Leitor],
+        };
+        let local = Identidade::local();
+        let interno = doc_interno(&acme, "plano").unwrap();
+        assert_eq!(interno, "t:61636d65:plano");
+        assert_eq!(doc_visivel(&acme, &interno).as_deref(), Some("plano"));
+        assert_eq!(doc_visivel(&local, &interno), None);
+        assert_eq!(
+            doc_interno(&local, &interno),
+            None,
+            "o local não alcança um `t:`"
+        );
+        assert_eq!(doc_visivel(&acme, "plano"), None);
+
+        // Pela rota: a sala do acme não aparece para o local, e vice-versa.
+        let state = CrdtSyncState::new(None);
+        state.get_or_load_room(&interno).unwrap();
+        state.get_or_load_room("do-local").unwrap();
+        let pedir = |i: Identidade| {
+            let app = create_crdt_sync_router(state.clone());
+            async move {
+                let mut req = axum::http::Request::get("/crdt/documents")
+                    .body(axum::body::Body::empty())
+                    .unwrap();
+                req.extensions_mut().insert(i);
+                let r = app.oneshot(req).await.unwrap();
+                let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+                let v: Vec<DocumentSummary> = serde_json::from_slice(&b).unwrap();
+                v.into_iter().map(|d| d.doc_id).collect::<Vec<_>>()
+            }
+        };
+        assert_eq!(pedir(acme.clone()).await, vec!["plano".to_string()]);
+        assert_eq!(pedir(local).await, vec!["do-local".to_string()]);
     }
 
     #[test]

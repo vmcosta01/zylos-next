@@ -333,8 +333,9 @@ async fn cada_tenant_tem_os_seus_fluxos() {
         ..TokenConfig::default()
     })
     .unwrap();
+    let st = estado(d.path());
     let app = Router::new()
-        .nest("/api/v1", create_execucoes_router(estado(d.path())))
+        .nest("/api/v1", create_execucoes_router(st.clone()))
         .layer(axum::middleware::from_fn_with_state(
             ApiAuth::new(Some(svc.clone())),
             exigir_auth,
@@ -455,4 +456,32 @@ async fn cada_tenant_tem_os_seus_fluxos() {
     )
     .await;
     assert_eq!(v["execucoes"], json!([]));
+
+    // A agenda acha o fluxo do acme e roda no tenant dele, em nome da dona.
+    let mut agendado = saudacao();
+    agendado["id"] = json!("agendado");
+    agendado["agenda"] = json!("* * * * *");
+    agendado["entradas_agenda"] = json!({"nome": "Ana", "lista": []});
+    let (s, v) = pedir_como(&app, &ana, Method::POST, "/api/v1/fluxos", Some(agendado)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let disparados = zylos_gateway::fluxos_api::disparar_agenda(&st, chrono::Local::now());
+    assert_eq!(disparados, vec!["agendado".to_string()]);
+    let mut achou = false;
+    for _ in 0..50 {
+        let (_, v) = pedir_como(
+            &app,
+            &ana,
+            Method::GET,
+            "/api/v1/fluxos/agendado/execucoes",
+            None,
+        )
+        .await;
+        if v["execucoes"].as_array().is_some_and(|l| l.len() == 1) {
+            assert_eq!(v["execucoes"][0]["origem"], "agenda", "{v}");
+            achou = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(achou, "a execução da agenda ficou no tenant do acme");
 }

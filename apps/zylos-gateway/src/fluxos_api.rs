@@ -47,6 +47,8 @@ type Ativos = DashMap<String, (CancellationToken, broadcast::Sender<Value>)>;
 #[derive(Clone)]
 pub struct Fluxos {
     pub dir: PathBuf,
+    /// O tenant desta visão (F16).
+    pub tenant: String,
     ativos: Arc<Ativos>,
     /// Último minuto (`AAAAMMDDHHMM`) em que a agenda disparou cada fluxo.
     disparos: Arc<DashMap<String, String>>,
@@ -94,6 +96,7 @@ impl Fluxos {
     pub fn novo(dir: impl Into<PathBuf>) -> Self {
         Fluxos {
             dir: dir.into(),
+            tenant: zylos_agente::TENANT_LOCAL.to_string(),
             ativos: Default::default(),
             disparos: Default::default(),
             gravando: Default::default(),
@@ -103,13 +106,30 @@ impl Fluxos {
     /// A visão dos fluxos de um tenant.
     pub fn do_tenant(&self, tenant: &str) -> Fluxos {
         let mut f = self.clone();
+        f.tenant = tenant.to_string();
         if tenant != zylos_agente::TENANT_LOCAL {
             f.dir = self
                 .dir
                 .join(PASTA_TENANTS)
                 .join(crate::identidade::pasta_do_tenant(tenant));
+            // O nome do tenant fica na pasta para a agenda saber de quem ela é.
+            if !f.dir.join("tenant").is_file() && std::fs::create_dir_all(&f.dir).is_ok() {
+                let _ = std::fs::write(f.dir.join("tenant"), tenant);
+            }
         }
         f
+    }
+
+    /// Quem roda o fluxo quando ninguém pediu na hora (agenda, webhook): o dono dele, no
+    /// tenant dele, como operador.
+    fn em_nome_do_dono(&self, id: &str) -> Identidade {
+        Identidade {
+            tenant: self.tenant.clone(),
+            dono: self
+                .dono(id)
+                .unwrap_or_else(|| zylos_agente::DONO_LOCAL.to_string()),
+            papeis: vec![crate::identidade::Papel::Operador],
+        }
     }
 
     /// A visão de cada tenant que tem fluxos (o local sempre), para a agenda.
@@ -121,9 +141,14 @@ impl Fluxos {
             .flatten()
             .filter(|e| e.path().is_dir());
         for e in outros {
-            let mut f = self.clone();
-            f.dir = e.path();
-            v.push(f);
+            // Só a pasta que é mesmo a do tenant escrito nela (nada de arquivo forjado).
+            let Ok(t) = std::fs::read_to_string(e.path().join("tenant")) else {
+                continue;
+            };
+            let t = t.trim();
+            if !t.is_empty() && self.do_tenant(t).dir == e.path() {
+                v.push(self.do_tenant(t));
+            }
         }
         v
     }
@@ -312,6 +337,7 @@ pub fn lancar(
     f: Fluxo,
     entradas: Value,
     origem: &str,
+    quem: Identidade,
 ) -> (String, tokio::task::JoinHandle<Value>) {
     let eid = format!(
         "{}-{}",
@@ -357,6 +383,7 @@ pub fn lancar(
             avisar: Some(avisar),
             cancelar: Some(cancelar.clone()),
             rotulo: Some(f.id.clone()),
+            quem: Some(quem),
         };
         let (situacao, resultado, erro) = match dag(&f) {
             Err(e) => ("falhou", Value::Null, Some(e)),
@@ -480,7 +507,8 @@ where
         fl.disparos.insert(chave, minuto.to_string());
         let entradas = f.entradas_agenda.clone().unwrap_or_else(|| json!({}));
         let id = f.id.clone();
-        let (eid, _) = lancar(st, fl.clone(), f, entradas, "agenda");
+        let quem = fl.em_nome_do_dono(&id);
+        let (eid, _) = lancar(st, fl.clone(), f, entradas, "agenda", quem);
         tracing::info!(fluxo = %id, execucao = %eid, "fluxo disparado pela agenda");
         disparados.push(id);
     }
@@ -856,6 +884,7 @@ async fn executar(
     f: Fluxo,
     p: PedidoExecutar,
     origem: &str,
+    quem: Identidade,
 ) -> Response {
     let problemas = zylos_fluxos::validar(&f);
     if !problemas.is_empty() {
@@ -865,7 +894,7 @@ async fn executar(
         );
     }
     let entradas = p.entradas.unwrap_or_else(|| json!({}));
-    let (eid, fim) = lancar(st, fl, f, entradas, origem);
+    let (eid, fim) = lancar(st, fl, f, entradas, origem, quem);
     if p.esperar {
         return match fim.await {
             Ok(r) => Json(r).into_response(),
@@ -894,7 +923,7 @@ async fn post_executar(
     if !quem.pode_executar() {
         return sem_permissao();
     }
-    executar(&st, fl, f, p, "manual").await
+    executar(&st, fl, f, p, "manual", quem).await
 }
 
 #[derive(Deserialize)]
@@ -925,7 +954,8 @@ async fn post_gatilho(
         esperar: q.esperar.unwrap_or(false),
         versao: None,
     };
-    executar(&st, fl, f, p, "webhook").await
+    let dono = fl.em_nome_do_dono(&id);
+    executar(&st, fl, f, p, "webhook", dono).await
 }
 
 async fn get_execucoes(

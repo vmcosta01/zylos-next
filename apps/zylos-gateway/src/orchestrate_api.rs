@@ -674,6 +674,8 @@ pub struct Contexto {
     pub cancelar: Option<tokio_util::sync::CancellationToken>,
     /// Nome usado na pasta de trabalho dos nós `ferramenta`.
     pub rotulo: Option<String>,
+    /// Em nome de quem os nós `agente` rodam (F16); `None` é o tenant local.
+    pub quem: Option<crate::identidade::Identidade>,
 }
 
 impl Contexto {
@@ -851,11 +853,13 @@ async fn rodar_no(
         )
     };
     match node.subsystem.as_str() {
-        // F16: a orquestração ainda roda no tenant local (ela ganha identidade num lote seguinte).
+        // F16: no tenant e no dono de quem pediu o fluxo (a orquestração direta é da
+        // instalação e roda no local).
         "agente" => {
+            let local = crate::identidade::Identidade::local();
             rodar_agente(
                 motor.ok_or_else(sem_motor)?,
-                &crate::identidade::Identidade::local(),
+                ctx.quem.as_ref().unwrap_or(&local),
                 &node.action,
                 &payload,
             )
