@@ -117,7 +117,8 @@ pub async fn pedir(
     let (_, corpo) = resp.split_once("\r\n\r\n").unwrap_or(("", ""));
     // Resposta pode vir em pedaços (chunked): pega do primeiro `{` ao último `}`.
     let json = match (corpo.find('{'), corpo.rfind('}')) {
-        (Some(a), Some(b)) if b >= a => serde_json::from_str(&corpo[a..=b]).unwrap_or_default(),
+        (Some(a), Some(b)) if b >= a => serde_json::from_str(&corpo[a..=b])
+            .map_err(|e| anyhow!("corpo JSON ilegível ({e}): {corpo:.200}"))?,
         _ => serde_json::Value::Null,
     };
     Ok((status, json))

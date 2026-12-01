@@ -225,7 +225,9 @@ fn id_do_token(token: &str) -> Option<&str> {
     let ok = id.starts_with("dev-")
         && id.len() <= 40
         && segredo.len() == 64
-        && segredo.bytes().all(|b| b.is_ascii_hexdigit());
+        && segredo
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     ok.then_some(id)
 }
 
@@ -1438,5 +1440,14 @@ mod tests {
             let (st, _) = call(&app, m, uri, None).await;
             assert_eq!(st, StatusCode::FORBIDDEN, "{m} {uri}");
         }
+    }
+
+    #[test]
+    fn token_so_aceita_hex_minusculo() {
+        let min = format!("zyl_cel_dev-abc_{}", "a".repeat(64));
+        assert_eq!(id_do_token(&min), Some("dev-abc"));
+        let mai = format!("zyl_cel_dev-abc_{}", "A".repeat(64));
+        assert_eq!(id_do_token(&mai), None);
+        assert_eq!(id_do_token("zyl_cel_dev-abc_curto"), None);
     }
 }

@@ -89,9 +89,40 @@ fn gravar_privado(caminho: &Path, dados: &[u8]) -> std::io::Result<()> {
         f.write_all(dados)?;
         f.sync_all()?;
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        std::fs::write(&tmp, dados)?;
+        if let Err(e) = restringir_ao_usuario(&tmp) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     std::fs::write(&tmp, dados)?;
     std::fs::rename(&tmp, caminho)
+}
+
+/// Windows: tira a herança de permissões e deixa só o usuário atual com acesso (o equivalente
+/// do 0600). Falhou, a chave não é gravada.
+#[cfg(windows)]
+fn restringir_ao_usuario(arquivo: &Path) -> std::io::Result<()> {
+    let usuario = std::env::var("USERNAME")
+        .ok()
+        .filter(|u| !u.trim().is_empty())
+        .ok_or_else(|| std::io::Error::other("USERNAME vazio; não dá para restringir a chave"))?;
+    let saida = std::process::Command::new("icacls")
+        .arg(arquivo)
+        .args(["/inheritance:r", "/grant:r"])
+        .arg(format!("{usuario}:F"))
+        .output()?;
+    if saida.status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "icacls falhou: {}",
+            String::from_utf8_lossy(&saida.stderr).trim()
+        )))
+    }
 }
 
 impl IdentidadeTls {

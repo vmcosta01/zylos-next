@@ -17,7 +17,7 @@
 | # | Ameaça | Controle | Teste |
 |---|---|---|---|
 | S1 | Alguém na mesma Wi-Fi tenta usar a API | Porta desligada por padrão; ligada, **toda** rota pede `zyl_cel_` válido, exceto `POST /celular/parear` | `porta_do_celular_sem_token_da_401` |
-| S2 | Força bruta no código de pareamento | Código de 40 bits, 5 min, uso único; 10 erros seguidos fecham o pareamento por 5 min (resposta 429) e registram na auditoria; além disso, no máximo 5 pedidos de pareamento por minuto por endereço de origem (acerto ou erro), e o pareamento só aceita origem de rede privada (RFC 1918, 100.64/10 do Tailscale, link-local, ULA `fc00::/7`) | `pareamento_fecha_depois_de_10_erros`, `pareamento_limite_por_ip` |
+| S2 | Força bruta no código de pareamento | Código de 40 bits, 5 min, uso único; 10 erros seguidos fecham o pareamento por 5 min (resposta 429) e registram na auditoria (a conta é **uma só para o gateway**, de propósito: o código ainda não revelou o tenant quando erra, então não há tenant para separar; quem pode travar é só quem está na rede privada, e o efeito é esperar 5 min); além disso, no máximo 5 pedidos de pareamento por minuto por endereço de origem (acerto ou erro), e o pareamento só aceita origem de rede privada (RFC 1918, 100.64/10 do Tailscale, link-local, ULA `fc00::/7`) | `pareamento_fecha_depois_de_10_erros`, `pareamento_limite_por_ip` |
 | S2b | Alguém vê ou fotografa o QR e pareia primeiro | Consumir o código só cria um aparelho **pendente**, sem token válido. O desktop mostra "<nome> quer parear — número de conferência 4821" e o mesmo número aparece no celular; só **Confirmar** no desktop ativa o token. Pendente sem confirmação some em 2 min; recusar registra na auditoria | `aparelho_pendente_nao_acessa`, `confirmar_ativa_token` |
 | S4 | DNS rebinding / página da LAN chamando a porta do celular | `so_celular` recusa (403) qualquer pedido com cabeçalho `Origin` (o app nunca manda; navegadores sempre mandam em POST e entre sites) e exige `Content-Type: application/json` no pareamento (formulário de outra página não passa sem preflight) | `porta_do_celular_recusa_origin` |
 | S5 | Outro app do celular usa o proxy local em 127.0.0.1 | O proxy exige um **token de sessão** aleatório criado a cada abertura e entregue à WebView só por IPC do Tauri (`nativo::injetado`, o mesmo caminho do token de processo do desktop); sem ele, 401. O proxy também recusa `Origin` diferente da origem da WebView. Nenhum outro app recebe o token | `proxy_sem_sessao_da_401` |
@@ -56,7 +56,7 @@ Tudo conferido no gateway (servidor). O app nunca é a única trava.
 ## 4. Segredos
 
 - Nada de segredo no código. Chave de assinatura do APK só como segredo do repositório (`ZYLOS_ANDROID_KEYSTORE`, `ZYLOS_ANDROID_KEYSTORE_SENHA`).
-- `~/.zylos/celular/chave.pem` com permissão 0600 (Windows: ACL só do usuário, igual ao cofre).
+- `~/.zylos/celular/chave.der` com permissão 0600 (Windows: `icacls` tira a herança e deixa só o usuário atual; se falhar, a chave não é gravada).
 - Logs nunca imprimem token, código de pareamento ou capturas.
 
 ## 4b. O que sai das máquinas do Victor
