@@ -1,96 +1,172 @@
-# Product Requirements Document — Zylos-Next v6.0
+# Product Requirements Document — Zylos-Next
 
-## Visão do Produto
-Zylos-Next é um **runtime soberano de sistemas multi-agente escrito em Rust**, projetado para orquestrar, executar e auditar agentes autônomos com performance de sistemas embarcados (<30MB RAM por agente idle), isolamento forte (WASM + Docker por agente) e verificação adversarial de resultados.
+Atualizado em 2026-12-01 · base master 69c6add
 
-**Problema a resolver:** Ecossistemas de agentes existentes (Hermes, CrewAI, LangGraph, OpenHands) dependem de runtimes pesados (Python/Node), não oferecem isolamento por agente, não possuem verificação adversarial nativa, e exigem dependências runtime que comprometem soberania técnica. O Zylos-Next resolve esses 4 problemas em um único binário Rust.
+> Este PRD descreve o produto **como ele é hoje** (release v1.0.0 + fases F13 a F28 do
+> [plano 100%](docs/PLANO-100.md)) e o que falta para a 2.0. O andamento de cada tarefa vem do
+> [TRACKRECORD](docs/TRACKRECORD.md), que é a fonte única de status; quando este documento e o
+> TRACKRECORD divergirem, vale o TRACKRECORD. A versão anterior (v6.0, 2026-11-05) descrevia
+> "6 sistemas core" e metas que o código nunca mediu; o que dela ainda é verdade foi mantido.
 
-## Target Users Específicos
+## 1. Visão do Produto
 
-### Persona 1: Victor Costa — Arquiteto de Sistemas Multi-Agente
-- **Dor:** Não consegue escalar além de 5 agentes simultâneos sem travar o Hermes; perdeu trabalho por falta de verificação adversarial; não tem cockpit visual unificado.
-- **Comportamento atual:** Usa Claude Code + Hermes Desktop + 4 perfis ativos; precisa de 6 sistemas core (BOT, MEMORY, LIVE_COMM, VERIFICATION, SANDBOX, SKILLS) para escalar.
+Zylos-Next é uma **plataforma de agentes escrita em Rust** que roda na máquina do usuário: um
+gateway HTTP (Axum) com o laço do agente, um cockpit web (Leptos/WASM), uma CLI, um app desktop
+(Tauri v2) e um daemon. O diferencial que o produto vende é **governança no laço**: toda chamada
+de ferramenta passa por esquema → governança (egress) → aprovação humana → ferramenta, e vira uma
+entrada assinada num livro de evidências persistente.
 
-### Persona 2: Equipe de Engenharia de Agentes (3-10 pessoas)
-- **Dor:** Não consegue auditar decisões de agentes em produção; não tem métricas versionadas; não pode fazer rollback granular de workflows.
-- **Comportamento atual:** Usa Grafana + Loki + scripts ad-hoc; quer observabilidade nativa e eval flywheel.
+**Problema a resolver.** Os ecossistemas de agentes que o Victor usa (Hermes, CrewAI, LangGraph,
+OpenHands) dependem de runtimes Python/Node, não têm aprovação humana única nem evidência
+verificável de cada ação, e no Windows exigem Docker para executar código. O Zylos resolve isso
+com binários Rust, aprovação e evidência nativas e execução de código sem Docker (WASM).
 
-## Features Core
+**Regra de produto "tudo em Rust"** (Victor, 2026-11-29; TRACKRECORD regra 7): todo código do
+sistema é Rust. Exceções: código que os bots executam como convidado, a cola mínima do navegador
+para carregar o WASM do cockpit (`sw.js`, `extras-loader.js`) e scripts que rodam concorrentes
+em benchmarks.
 
-1. **BOT_SYSTEM**: Lifecycle manager + DAG runtime + P2P messaging type-safe + shadow-git + recovery-ladder
-2. **MEMORY_SYSTEM**: SQLite WAL Context Graph + VectorStore trait + 4-scope isolation + brief-aware rerank
-3. **LIVE_COMMUNICATION**: AG-UI streaming + event bus SSE/WS + Mobile MCP server
-4. **VERIFICATION_PROOF**: Ground enum + Panel adversarial + Guardrail <1ms + Tree-of-Thoughts
-5. **SANDBOX_ISOLATION**: WASM snapshot/resume + Docker per-agent + Browser anti-detect + OCR sidecar
-6. **SKILLS_REGISTRY**: index.json discovery <100ms + JSON Schema compilado + Eval flywheel + export para .cursor/.claude
+## 2. Target Users Específicos
 
-Referência de fluxo de usuário: [APP_FLOW.md](./APP_FLOW.md)
+### Persona 1: Victor Costa — operador único, no Windows
+- **Dor:** precisa delegar tarefas a bots sem perder o controle do que sai da máquina, sem
+  instalar Docker/Python/Node, e com prova do que cada bot fez.
+- **Comportamento atual:** usa o Zylos no próprio PC (`C:\Users\Paulo\zylos-next`), pelo app
+  desktop e pela CLI, com provedores remotos e locais; usa Claude Code e Hermes em paralelo.
+- **Consequência para o produto:** Windows é plataforma de primeira classe (job de CI Windows
+  desde o F13.1); o aviso do SmartScreen é aceito porque o sistema é, por enquanto, só para uso
+  dele (decisão 2 do TRACKRECORD).
 
-## Research Summary
-- **2.686 repositórios filtrados** de um catálogo de 6.539 entradas → nenhum oferece implementação Rust completa dos 6 sistemas core
-- **63 papers arXiv com metadados reais** → validaram padrões de VectorStore, Context Graph, 4-scope isolation
-- **7 links de alto valor** → OpenFANG (137k LOC Rust), Rig (VectorStore trait), AutoAgents (Ractor)
-- **5 versões de relatório comparativo (v1-v5)** + **v6** consolidando a decisão "construir tudo em Rust"
-- **Manifesto Conceitos-Desenvolvimento-IA v3.0** → 22 conceitos canônicos obrigatórios
+### Persona 2: equipe pequena que roda o gateway como servidor (3 a 10 pessoas)
+- **Dor:** precisa de vários usuários com papéis, isolamento por tenant e trilha de auditoria.
+- **Comportamento atual:** ainda não é atendida no `master`: identidade e isolamento por tenant
+  são a F16, entregue no PR #80, **aguardando CI e merge** (ver §6 e [SECURITY.md](./SECURITY.md)).
 
-## Definition of Done (DoD)
-- [ ] Todos os 6 sistemas core implementados em crates Rust separados
-- [ ] <30MB RAM por agente idle (medido via criterion + /proc)
-- [ ] <50ms TTFD (Time-To-First-Decision) em workflows de 100 nós
-- [ ] Guardrail rejeita falso-sucesso em <1ms (p95)
-- [ ] WASM snapshot/resume funcional em <100ms
-- [ ] SKILLS_REGISTRY descobre skills em <100ms
-- [ ] 50+ agentes simultâneos sem lag no cockpit
-- [ ] Todos os 22 conceitos do manifesto implementados e auditados
-- [ ] 15 documentos obrigatórios do manifesto aprovados por auditoria adversarial
-- [ ] CI/CD verde com coverage >80% e security audit limpo
-- [ ] Cockpit web (Leptos WASM) funcional com lazy-roster
+## 3. Features Core
 
-## Out of Scope (v6.0)
-- [ ] Integração runtime com plugins Hermes existentes (apenas migration adapters)
-- [ ] Suporte a múltiplas LLMs no core (adapters externos)
-- [ ] Mobile apps nativos iOS/Android (apenas MCP server para apps existentes)
-- [ ] GUI desktop nativa (apenas web via Leptos WASM)
-- [ ] Multi-tenancy completo (apenas roles/permissões server-side)
-- [ ] Kubernetes operator (binário standalone)
-- [ ] Integração com cloud providers específicos (AWS/GCP/Azure SDKs)
+Estado conforme o TRACKRECORD em 2026-12-01. Fluxos do usuário: [APP_FLOW.md](./APP_FLOW.md).
 
-## Métricas de Sucesso
-- **Latência:** p95 <50ms para decisão em DAG de 100 nós
-- **Memória:** <30MB por agente idle, <500MB com 50 agentes ativos
-- **Throughput:** 2400 tasks/sec (baseline OpenFANG)
-- **Confiabilidade:** 99.9% de workflows completos com rollback automático
-- **Segurança:** 0 vulnerabilidades críticas em cargo-audit
-- **Qualidade:** Coverage >80%, complexidade ciclomática <15 por função
+| # | Feature | Onde mora | Estado |
+|---|---|---|---|
+| 1 | Laço do agente (pensar → ferramenta → observar), limites de passos/tempo/custo, plano, subagentes, modelo reserva | `crates/zylos-agente` | v1.0 |
+| 2 | Execução durável: checkpoint em SQLite a cada passo, retomada após queda, bifurcar | `zylos-agente::duravel`, rotas `/execucoes` | v1.0; testes de caos com `kill -9` (13.8 ✅) |
+| 3 | Governança no laço: trait `Governanca`, egress que varre argumentos de ferramentas que enviam dados para fora, detector de injeção no resultado, livro de evidências Ed25519 persistente, verificador independente (`zylos-verificar`) | `zylos-agente::governanca`, `zylos-egress`, `zylos-evidence-ledger`, `zylos-independent-verifier`, `apps/zylos-gateway/src/livro.rs` | F14: 9 de 10 ✅; 14.8 (painel do livro no cockpit) 🟡 aguarda conferência visual |
+| 4 | Aprovação única: tipo canônico `zylos-approval`, rotas `/api/v1/aprovacoes`, regras lembradas, prazo e escalonamento, lote por equivalência | `crates/zylos-approval`, `caixa_aprovacoes.rs`, `approvals_api.rs` | F15: 8 de 9 ✅; 15.8 (aprovação fora do cockpit) ⬜ |
+| 5 | Execução de código sem Docker: escada `docker,podman,wasm` (Python 3.12 e JavaScript em WASM), `codigo.executar_wsl` com aprovação no Windows | `crates/zylos-sandbox` (`executor*.rs`), `zylos-ferramentas::codigo` | F17: 9 de 9 ✅ (aceite no desktop depende do F19) |
+| 6 | App desktop Tauri v2 com o cockpit Leptos, gateway embutido, bandeja, notificações com ação, deep links `zylos://`, atalhos, cofre do sistema, atualizador assinado, instalador NSIS/MSI, AppImage/.deb, Windows ARM64 | `apps/zylos-desktop/src-tauri` | F19: 36 de 42 ✅ (ver §6) |
+| 7 | Controle do computador pelo agente (`computador.capturar_tela`, `clicar`, `digitar`, `tecla`, `listar_janelas`, `focar_janela`), desligado por padrão, com aprovação, barra de modo assistido e `Esc` global | `zylos-ferramentas::computador`, `apps/zylos-desktop/src-tauri/src/computador/` | 19.G1–G3 ✅ (#75) |
+| 8 | Memória semântica local: embeddings ONNX (`multilingual-e5-large` por padrão, `-small` opcional) + reordenador `jina-reranker-v2-base-multilingual`, índice `sqlite-vec`, busca híbrida BM25 + cosseno | `crates/zylos-rag` | F22: 8 de 8 ✅ |
+| 9 | Provedores de IA por "ficha" (`openai_chat`/`anthropic_messages`), locais com chave opcional, `http://` na rede interna por opt-in, descoberta automática | `crates/zylos-pensar` (`provedores.rs`, `descoberta.rs`), rotas `/provedores` | F28A: 6 de 6 ✅; F28B (HTTP genérico, OpenAPI, Composio) ⬜ |
+| 10 | Ferramentas nativas (arquivos, web, navegador, git/PR, memória, documentos, MCP cliente, Android) | `crates/zylos-ferramentas` | v1.0 |
+| 11 | AG-UI por SSE, rastro com spans GenAI e exportação OTLP, custos, datasets e experimentos | `zylos-agente::{agui,rastro,avaliacao}`, rotas `/agui`, `/execucoes/:id/rastro/otlp`, `/custos`, `/datasets` | v1.0 (beta) |
+| 12 | Fluxos visuais, empresa de bots, rastreador de sites, canais (Telegram + webhook) | `zylos-fluxos`, `zylos-empresa`, `zylos-rastreador`, `zylos-channels` | v1.0 (beta) |
+| 13 | Servidor MCP por HTTP (`POST /api/v1/mcp`) | `mcp_servidor_api.rs` | v1.0; stdio, bots como ferramentas e ferramentas com aprovação são a F27 ⬜ |
 
-## Requisitos Funcionais
-- Binário único `zylos-gateway` unificando os 6 sistemas
-- CLI `zylos-cli` para administração
-- Daemon compartilhado `zylos-daemon` para lifecycle
-- Cockpit web em Leptos WASM
-- SQLite WAL como storage principal
-- A2A + MCP + AG-UI como protocolos de comunicação
+## 4. Research Summary
 
-## Requisitos de Performance
-- Cold start <180ms (baseline OpenFANG)
-- Hot path <1ms para operações de memória
-- WASM snapshot <100ms
-- AG-UI streaming com <50ms de latência
+- **v1.0.0 (F0 a F12, [docs/PLANO.md](docs/PLANO.md))**: laço com ferramentas, ferramentas
+  reais, AG-UI, execução durável, rastro/custo/avaliação, subagentes, rastreador, fluxos,
+  empresa, embeddings, extensões e release (tag `v1.0.0`).
+- **Auditoria de 2026-11-29** (origem do [PLANO-100](docs/PLANO-100.md)): achou cinco travas de
+  primeiro dia (corrigidas no PR #55), lacunas de integração (MCP, ACP, A2A, provedores locais)
+  e promessas não cumpridas, quase todas na tese de governança (o laço não passava pelo egress
+  nem pelo livro). O PLANO-100 também registra que parte da leva F0–F12 foi aceita com critérios
+  mais fracos que o plano pedia; por isso a definição de pronto da §5 é mais dura.
+- **Relatórios de engenharia reversa de concorrentes** em `docs/reverse-engineering/` alimentam
+  a F25 (superioridade por concorrente).
+- **Avaliação de RAG**: `evals/rag/` com 25 documentos e 200 perguntas; o teste
+  `tests/avaliacao.rs` falha abaixo de 85% (22.6 ✅). Medida registrada no código: e5-large
+  77% no top 5 sozinho e 88% com o reordenador (`crates/zylos-rag/src/embeddings_onnx.rs`).
+- Manifesto [Conceitos-Desenvolvimento-IA v3.1](docs/CONCEITOS-DESENVOLVIMENTO-IA.md).
 
-## Requisitos de Segurança
-- Sandboxing WASM obrigatório para tools de terceiros
-- Docker por agente para isolamento de rede/filesystem
-- Browser fingerprint no engine anti-detect
-- Secrets via environment variables (nunca hardcoded)
-- Authorization verificada server-side em toda request
+## 5. Definition of Done (DoD)
 
-## Requisitos de Observabilidade
-- Tracing estruturado via OpenTelemetry
-- Métricas Prometheus nativas
-- Logs JSON com correlation IDs
-- Cockpit com métricas em tempo real
+Vale a **definição de pronto da seção 1 do [PLANO-100](docs/PLANO-100.md)**: uma fase só está
+pronta quando **todos** os itens abaixo valem para ela, e uma tarefa só vira ✅ no TRACKRECORD
+depois de auditada com execução real (ler código não basta).
+
+1. **Sem simulação escondida.** Nenhum `sample_*`, `"In production, this would..."`, `echo` no
+   lugar de processo, chave `b"placeholder"` ou `TODO` no caminho de produção. Conferido pelo
+   teste `examples/tests/regras.rs`, com a lista de exceções em
+   `scripts/simulados_permitidos.txt` (13.5 ✅).
+2. **Critério medido igual ao plano** (se o aceite fala em 200 perguntas, o teste roda 200).
+3. **Teste que falha quando a funcionalidade some** — teste que só confere que uma struct
+   existe não conta.
+4. **Funciona nos três modos**: local sem login, local com `ZYLOS_AUTH_SECRET`, e servidor com
+   vários tenants (o terceiro modo depende da F16, PR #80 aguardando CI e merge).
+5. **Funciona no Windows** (job `test-windows` do `.github/workflows/ci.yml`).
+6. **Documentação na mesma PR**, com `docs/ferramentas.md` regenerado quando ferramentas mudam.
+7. **CI verde, sem `#[ignore]` novo sem motivo**; testes que dependem de Docker, rede ou
+   provedor real pulam com mensagem.
+8. **`cargo fmt --all` e clippy com `-D warnings`.**
+9. **Rust: ok** — toda PR auditada contra a regra "tudo em Rust".
+
+**DoD da release 2.0** (F26.9): todas as fases F13–F28 fechadas no TRACKRECORD (✅ ou ➖ com
+motivo) e tag `v2.0.0` criada pelo Victor. Em 2026-12-01 não está pronta.
+
+## 6. Out of Scope
+
+**Fora do escopo por decisão registrada** (TRACKRECORD, "Decisões aplicadas"):
+- Assinatura de código no Windows (19.D4 ➖): sem compra de certificado; o aviso do SmartScreen
+  fica enquanto o sistema for só do Victor. O caminho por segredos no `release.yml` continua pronto.
+- Interface desktop separada do cockpit: o protótipo SolidJS foi removido (19.A1); a única
+  interface é o cockpit Leptos.
+- Assinatura Claude/ChatGPT como cérebro ligada por padrão: só como opção desligada (decisão 10).
+- Código de sistema novo em TypeScript, JavaScript ou Python (regra "tudo em Rust").
+- Kubernetes operator e SDKs de nuvem específicos (AWS/GCP/Azure) — mantido da v6.0.
+
+**Ainda não pronto (planejado, não entregue no `master` 69c6add):**
+- **F16** identidade e isolamento por tenant: **entregue no PR #80, aguardando CI e merge**.
+- **F18** estado persistente em tudo (ainda há stores em memória e caminhos `data/*.db`
+  relativos) e gateway servindo o cockpit (hoje quem serve o cockpit é o desktop).
+- **F20** daemon real: `apps/zylos-daemon` ainda não supervisiona o gateway.
+- **F21** SOAR real (condições, webhook ligado ao executor, painel com dados reais).
+- **F23** cockpit sem casca (abas com dados reais e teste de navegador por aba).
+- **F24** destino dos crates órfãos (ver [PROJECT_STRUCTURE.md](./PROJECT_STRUCTURE.md)).
+- **F25** superioridade por concorrente; **F26** qualidade, segurança e release 2.0.
+- **F27** MCP por stdio com aprovação, agentes de código (Claude Code, Codex), ACP e A2A.
+- **F28B** `http.requisitar`, importação de OpenAPI, Composio.
+- Pendências abertas de fases em andamento: 13.7 (noturno 🟡), 13.11 (migrar `sqlx` 0.9 /
+  `rusqlite` 0.41, hoje exceção RUSTSEC-2026-0459 no `deny.toml`), 14.8 🟡, 15.8 ⬜, e no F19:
+  19.A3, 19.A4, 19.B7, 19.B8, 19.D5 (macOS sem conta Apple Developer) 🟡.
+
+## 7. Métricas de Sucesso
+
+Só entram métricas com medida registrada (baseline) e meta do plano. As metas da v6.0
+(<30 MB por agente idle, 2400 tasks/s, <50 ms TTFD em DAG de 100 nós, 99,9% de workflows)
+**nunca foram medidas** e saíram; voltam só quando a F26.7 (benchmarks de novo) as medir.
+
+| Métrica | Baseline medido | Meta | Fonte |
+|---|---|---|---|
+| RAG: acerto no top 5 (200 perguntas) | 88% (e5-large + reordenador) | ≥ 85% (teste falha abaixo) | 22.6, `evals/rag/RESULTADO.md` |
+| Instalador Windows | 25,2 MB | < 40 MB | 19.F5 |
+| Chat utilizável após abrir o desktop (Windows) | 0,9 a 2,4 s | < 3 s | 19.F5 |
+| Memória privada do desktop parado (Windows) | 162 a 164 MB | < 250 MB | 19.F5 |
+| Parar o controle do computador com `Esc` | 0,9 s | "parada imediata" (o PLANO-100 19.G2 não fixa número) | 19.G2 |
+| Tarefas do plano auditadas | ver TRACKRECORD (tabela por fase) | 198 de 198 (✅ ou ➖) | TRACKRECORD |
+| Vulnerabilidades em dependências | `cargo deny` bloqueante no CI, 3 exceções com motivo em `deny.toml` | 0 exceções sem tarefa | 13.9, 13.11 |
+
+## 8. Requisitos Funcionais, de UX e de Performance
+
+**Funcionais (testáveis)**
+- Toda chamada de ferramenta passa por esquema → `Governanca::antes` → aprovação humana →
+  ferramenta → `Governanca::depois` (grava evidência). Veredito `Bloquear` não tem aprovação possível.
+- Pedido de aprovação aparece numa só caixa (`GET /api/v1/aprovacoes`) e é decidido em
+  `POST /api/v1/aprovacoes/:id/decidir`; decisão exige papel `admin` com segredo configurado, ou
+  conexão pelo loopback no modo local.
+- `codigo.executar` funciona num Windows sem Docker (executor `wasm`).
+- O desktop sobe um gateway embutido em `127.0.0.1`, reinicia-o quando cai e o encerra ao sair.
+- Binários: `zylos-gateway`, `zylos-cli`, `zylos-daemon`, `zylos-desktop`, `zylos-verificar`.
+
+**UX**
+- Interface em português; cockpit único no navegador e no desktop. Fluxos em [APP_FLOW.md](./APP_FLOW.md).
+- Aprovação pela notificação do sistema (19.B3) e pelo cockpit; fora do cockpit/desktop é 15.8 ⬜.
+
+**Performance** — as metas medidas estão na §7; requisitos de latência de gateway e de memória
+por agente aguardam a F26.7.
 
 ## Referências
-- [Master Plan v3.0](./IMPLEMENTATION_PLAN.md)
-- [Arquitetura](./ARCHITECTURE.md)
-- [Manifesto Conceitos-Desenvolvimento-IA](file:///C:/Users/Paulo/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md)
+- [ARCHITECTURE.md](./ARCHITECTURE.md) · [SECURITY.md](./SECURITY.md) · [PROJECT_STRUCTURE.md](./PROJECT_STRUCTURE.md)
+- [APP_FLOW.md](./APP_FLOW.md) · [docs/PLANO-100.md](docs/PLANO-100.md) · [docs/TRACKRECORD.md](docs/TRACKRECORD.md) · [docs/PLANO.md](docs/PLANO.md)
+- [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) (não há `IMPLEMENTATION_PLAN.md` na raiz; o plano em curso é o PLANO-100)
+- [Manifesto Conceitos-Desenvolvimento-IA v3.1](docs/CONCEITOS-DESENVOLVIMENTO-IA.md)
