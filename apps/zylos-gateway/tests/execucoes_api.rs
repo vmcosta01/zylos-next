@@ -1054,6 +1054,62 @@ async fn anexos_vao_para_o_espaco_da_execucao() {
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
+#[tokio::test]
+async fn colecao_solta_no_chat_vai_citada_na_tarefa() {
+    let d = pasta().await;
+    let st = estado(d.path()).com_documentos(d.path().join("documentos"));
+    let indice = st.documentos.indice().unwrap();
+    for n in ["manual/instalar.md", "manual/usar.md"] {
+        indice
+            .adicionar("Manual do Produto", n, "soltar", "# Título\ntexto")
+            .await
+            .unwrap();
+    }
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "resuma o manual", "colecoes": ["Manual do Produto"]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let fim = esperar(&app, &id, |e| e == "concluida").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.starts_with("resuma o manual")
+            && tarefa.contains("\"Manual do Produto\" (2 documentos)")
+            && tarefa.contains("documentos.buscar"),
+        "{tarefa}"
+    );
+
+    // Coleção que não existe, ou coleções demais: 422 e nada começa.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "x", "colecoes": ["sumiu"]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(
+        v["type"].as_str().unwrap_or_default().rsplit('/').next(),
+        Some("colecao-inexistente"),
+        "{v}"
+    );
+    let muitas: Vec<&str> = vec!["Manual do Produto"; 6];
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "x", "colecoes": muitas})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
 #[test]
 fn pasta_real_so_leitura_tira_escrita_e_com_escrita_pede_aprovacao() {
     use zylos_ferramentas::Efeito;

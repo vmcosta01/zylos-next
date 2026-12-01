@@ -61,6 +61,13 @@ mod imp {
         (!l.is_empty()).then(|| l.iter().any(|(_, v)| *v))
     }
 
+    pub fn principal(pid: u32) -> Option<usize> {
+        janelas(pid)
+            .into_iter()
+            .find(|(_, v)| *v)
+            .map(|(h, _)| h as usize)
+    }
+
     /// SAFETY: `h` é uma janela válida durante a chamada; o buffer é nosso e o tamanho
     /// passado é o dele.
     unsafe fn texto(h: HWND) -> String {
@@ -307,6 +314,10 @@ mod imp {
         anyhow::bail!("fechar a janela pelo X só está implementado no Windows")
     }
 
+    pub fn principal(_pid: u32) -> Option<usize> {
+        None
+    }
+
     pub fn visivel(_pid: u32) -> Option<bool> {
         None
     }
@@ -341,6 +352,11 @@ mod imp {
 /// Pede à janela principal do processo para fechar (o X).
 pub fn fechar(pid: u32) -> anyhow::Result<()> {
     imp::fechar(pid)
+}
+
+/// A janela "Zylos" visível do processo (HWND como número).
+pub fn principal(pid: u32) -> Option<usize> {
+    imp::principal(pid)
 }
 
 /// A janela principal está na tela? `None` quando não dá para saber (fora do Windows).
