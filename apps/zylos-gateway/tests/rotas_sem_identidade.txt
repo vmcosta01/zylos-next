@@ -9,6 +9,8 @@ auth_api::register_handler  # cria a conta; o tenant vem do pedido
 auth_api::logout_handler  # só revoga o token de quem chama
 fluxos_api::get_esquemas  # esquemas fixos dos blocos
 fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
+approvals_api::ver_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
+approvals_api::decidir_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
 
 # Ainda sem filtro por tenant: o restante do 16.3 (lotes seguintes da F16).
 # agents_api

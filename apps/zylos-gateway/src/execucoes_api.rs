@@ -152,6 +152,8 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
+    /// Contas de canal vinculadas a pessoas (F15 15.8).
+    pub vinculos: Arc<crate::vinculos::Vinculos>,
 }
 
 impl ExecucoesState {
@@ -178,6 +180,7 @@ impl ExecucoesState {
             tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
             cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
             auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
+            vinculos: Arc::new(crate::vinculos::Vinculos::do_ambiente()),
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -311,6 +314,11 @@ impl ExecucoesState {
 
     pub fn com_cotas(mut self, cotas: crate::cotas::Cotas) -> Self {
         self.cotas = Arc::new(cotas);
+        self
+    }
+
+    pub fn com_vinculos(mut self, vinculos: Arc<crate::vinculos::Vinculos>) -> Self {
+        self.vinculos = vinculos;
         self
     }
 
@@ -610,6 +618,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
         .merge(crate::auditoria::rotas())
+        .merge(crate::vinculos::rotas())
         .merge(crate::agui_api::rotas())
         .merge(crate::rastro_api::rotas())
         .merge(crate::avaliacao_api::rotas())

@@ -85,6 +85,10 @@ fn negar(status: StatusCode, msg: &str) -> Response {
 
 /// Rotas sem token (caminho completo).
 pub fn rota_publica(path: &str) -> bool {
+    // O link assinado de aprovação (F15 15.8) traz a própria autorização no caminho.
+    if let Some(t) = path.strip_prefix("/api/v1/aprovacoes/link/") {
+        return !t.is_empty() && !t.contains('/');
+    }
     matches!(
         path,
         "/api/v1/health" | "/api/v1/cockpit/health" | "/api/v1/auth/login" | "/api/v1/auth/refresh"
@@ -133,6 +137,14 @@ pub fn rota_admin(method: &Method, path: &str) -> Option<&'static str> {
     if path
         .strip_prefix("/api/v1/aprovacoes/")
         .and_then(|r| r.strip_suffix("/decidir"))
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    {
+        return Some("decidido_por");
+    }
+    // Criar o link assinado de uma aprovação (F15 15.8) é dar o poder de decidir.
+    if path
+        .strip_prefix("/api/v1/aprovacoes/")
+        .and_then(|r| r.strip_suffix("/link"))
         .is_some_and(|id| !id.is_empty() && !id.contains('/'))
     {
         return Some("decidido_por");
@@ -226,7 +238,13 @@ async fn com_autoria(
     let bytes = axum::body::to_bytes(corpo, MAX_DECISION_BODY)
         .await
         .map_err(|_| negar(StatusCode::PAYLOAD_TOO_LARGE, "corpo grande demais"))?;
-    let novo = match serde_json::from_slice::<serde_json::Value>(&bytes) {
+    // Corpo vazio (ex.: `POST /aprovacoes/:id/link`) vale como `{}`.
+    let lido = if bytes.iter().all(u8::is_ascii_whitespace) {
+        Ok(serde_json::Value::Object(Default::default()))
+    } else {
+        serde_json::from_slice::<serde_json::Value>(&bytes)
+    };
+    let novo = match lido {
         Ok(serde_json::Value::Object(mut m)) => {
             let autor = autor.unwrap_or_else(|| {
                 let dado = m
@@ -578,6 +596,19 @@ mod tests {
             None
         );
         assert_eq!(rota_admin(&Method::GET, "/api/v1/aprovacoes/a1"), None);
+        assert_eq!(
+            rota_admin(&Method::POST, "/api/v1/aprovacoes/a1/link"),
+            Some("decidido_por")
+        );
+        // O link em si é público: a assinatura é a autorização.
+        assert_eq!(
+            rota_admin(&Method::POST, "/api/v1/aprovacoes/link/tk"),
+            None
+        );
+        assert!(rota_publica("/api/v1/aprovacoes/link/abc.def"));
+        assert!(!rota_publica("/api/v1/aprovacoes/link/"));
+        assert!(!rota_publica("/api/v1/aprovacoes/link/a/b"));
+        assert!(!rota_publica("/api/v1/aprovacoes/a1/link"));
         assert_eq!(
             rota_admin(&Method::POST, "/api/v1/aprovacoes/regras/r1/revogar"),
             Some("revogada_por")

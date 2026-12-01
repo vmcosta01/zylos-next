@@ -38,6 +38,7 @@ pub mod hermes_security_api;
 pub mod hermes_skill_evolution_api;
 pub mod identidade;
 pub mod integrations_api;
+pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
 pub mod mcp_servidor_api;
@@ -64,6 +65,7 @@ pub mod subagents_api;
 pub mod threads_api;
 pub mod token_processo;
 pub mod tokens_pessoais;
+pub mod vinculos;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};
