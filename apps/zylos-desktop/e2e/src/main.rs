@@ -695,6 +695,23 @@ fn instalar(instalador: &Path, medidas: &mut Medidas) -> Result<PathBuf> {
 
 async fn desinstalar() -> Result<String> {
     let pasta = pasta_instalada()?;
+    // A atualização pode deixar uma instância aberta pelo próprio instalador (fora do
+    // ambiente do teste); com ela viva o executável fica preso e não sai. Quem desinstala
+    // fecha o app antes, como o teste faz aqui.
+    let mut sobrando = Vec::new();
+    for nome in ["zylos-desktop", processos::GATEWAY] {
+        for pid in processos::com_nome(nome) {
+            sobrando.push(format!("{nome} {pid}"));
+            processos::matar(pid);
+        }
+        let _ = processos::esperar_sumir(nome, Duration::from_secs(20)).await;
+    }
+    if !sobrando.is_empty() {
+        eprintln!(
+            "[aviso] antes de desinstalar, encerrados: {}",
+            sobrando.join(", ")
+        );
+    }
     let s = std::process::Command::new(pasta.join("uninstall.exe"))
         .arg("/S")
         .status()?;
@@ -706,7 +723,23 @@ async fn desinstalar() -> Result<String> {
     let fim = Instant::now() + Duration::from_secs(90);
     while exe.exists() {
         if Instant::now() >= fim {
-            bail!("{} continua lá depois de desinstalar", exe.display());
+            let vivos: Vec<String> = ["zylos-desktop", processos::GATEWAY]
+                .iter()
+                .flat_map(|n| {
+                    processos::com_nome(n)
+                        .into_iter()
+                        .map(move |p| format!("{n} {p}"))
+                })
+                .collect();
+            bail!(
+                "{} continua lá depois de desinstalar (processos do Zylos vivos: {})",
+                exe.display(),
+                if vivos.is_empty() {
+                    "nenhum".to_string()
+                } else {
+                    vivos.join(", ")
+                }
+            );
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
