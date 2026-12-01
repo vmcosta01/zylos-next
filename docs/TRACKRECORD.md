@@ -72,14 +72,14 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F19 App desktop completo | 42 | 33 | 🔵 | #59, #67, #68, #70, #72 |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
 | F21 SOAR real | 7 | 0 | ⬜ | — |
-| F22 Memória semântica local (ONNX) | 8 | 8 | ✅ | #62 |
+| F22 Memória semântica local (ONNX) | 9 | 8 | 🔵 | #62 |
 | F23 Cockpit sem casca | 9 | 0 | ⬜ | — |
 | F24 Destino dos crates órfãos | 6 | 0 | ⬜ | — |
 | F25 Superioridade sobre os concorrentes | 16 | 0 | ⬜ | — |
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| **Total** | **198** | **56** | | |
+| **Total** | **199** | **56** | | |
 
 ---
 
@@ -308,6 +308,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 22.6 | Conjunto de avaliação de 200 perguntas | ✅ | #62 | `evals/rag/` (25 documentos, 200 perguntas); `tests/avaliacao.rs` falha abaixo de 85%; resultado em `evals/rag/RESULTADO.md` | CI; Rust: ok |
 | 22.7 | Citações no chat | ✅ | #62 | `documentos.buscar` devolve `fontes`; evento `CUSTOM zylos.fontes`; cockpit mostra as fontes e grava "Fontes: [1] ..." (teste `fontes_aparecem_sem_repetir_e_ficam_na_resposta`) | testes; Rust: ok |
 | 22.8 | Reindexação incremental | ✅ | #62 | hash por pedaço: mudar um documento só recalcula o que mudou; trocar o modelo reindexa a coleção sozinho (`tests/busca.rs`) | testes; Rust: ok |
+| 22.9 | Modelo local rápido em CPU sem AVX-512 | ⬜ | — | Achado no #80 (2026-12-01): no runner AMD EPYC 7763 (Zen 3, só AVX2) o e5-large int8 no `tract` levou 1970 s no primeiro documento da avaliação (47 pedaços), contra 33 s num EPYC 9V74 com AVX-512: cerca de 60 vezes mais lento, e o job estourou o tempo duas vezes. Afeta PCs comuns sem AVX-512. Investigar qual operador cai no caminho genérico (`TRACT_CPU_ISA=-avx512f` reproduz em máquina com AVX-512) e corrigir ou desquantizar na carga | — |
 
 **Aceite da fase F22** (auditoria com build, testes e execução real):
 
