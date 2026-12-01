@@ -1,6 +1,6 @@
 # Auditoria: higiene do manifesto (commit 4e472ba)
 
-**Objeto:** `git diff origin/master...HEAD` no branch `claude/project-thread-04vq5z` (um commit, `4e472ba`, 38 arquivos, +3502/−1194, sobre `origin/master` = `69c6add`).
+**Objeto:** `git diff origin/master...HEAD` no branch `claude/project-thread-04vq5z` (um commit, `4e472ba`, 38 arquivos, +3502/−1194, sobre `origin/master` = `69c6add`). Depois desta auditoria o objeto foi reescrito em 4 commits (`6a027a4..aedacb6`, achado A5) com as correções; o `4e472ba` não está no histórico do branch.
 **Auditor:** agente-auditar (juiz ≠ gerador, contexto-zero, só leitura). **Data:** 2026-12-01
 **Veredito: CHANGES_REQUIRED** — 1 crítico e 5 avisos. Quase todas as amostras de código batem; o problema está no que os documentos declaram sobre "pronto" e em contagens.
 

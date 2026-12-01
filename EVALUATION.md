@@ -32,7 +32,9 @@ de verdade do cockpit estão em [PERFORMANCE_WASM.md](./docs/cockpit-v2-redesign
 | `hash-512` (sem modelo) | 27,5% | 53,5% | 0,383 | 0,9 | 1,1 |
 
 - **Meta:** ≥ 85% no top 5. **Cumprida** (88,0%; aceite do F22 no [TRACKRECORD](./docs/TRACKRECORD.md), PR #62,
-  commit `64eabe2`).
+  commit `64eabe2`). Ressalva da [auditoria isolada](./evals/audits/f22-audit.md) (A3): modelo, reordenador,
+  pesos e tamanho do pedaço foram ajustados no mesmo conjunto de 200 perguntas do aceite, e a margem é de 6
+  perguntas (176 contra 170); a generalização para outro corpus não foi medida.
 - Pedaços de 800 contra 1.600 caracteres: 72% contra 68% (TRACKRECORD 22.4).
 - 24 perguntas ficaram fora do top 5; os números estão em `RESULTADO.md`.
 - **Regenerar:** `ZYLOS_ATUALIZAR_DOCS=1 cargo test -p zylos-rag --test avaliacao`, com o modelo em `ZYLOS_MODELOS_DIR`.

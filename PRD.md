@@ -55,7 +55,7 @@ Estado conforme o TRACKRECORD em 2026-12-01. Fluxos do usuário: [APP_FLOW.md](.
 | 5 | Execução de código sem Docker: escada `docker,podman,wasm` (Python 3.12 e JavaScript em WASM), `codigo.executar_wsl` com aprovação no Windows | `crates/zylos-sandbox` (`executor*.rs`), `zylos-ferramentas::codigo` | F17: 9 de 9 ✅ (aceite no desktop depende do F19) |
 | 6 | App desktop Tauri v2 com o cockpit Leptos, gateway embutido, bandeja, notificações com ação, deep links `zylos://`, atalhos, cofre do sistema, atualizador assinado, instalador NSIS/MSI, AppImage/.deb, Windows ARM64 | `apps/zylos-desktop/src-tauri` | F19: 36 de 42 ✅ (ver §6) |
 | 7 | Controle do computador pelo agente (`computador.capturar_tela`, `clicar`, `digitar`, `tecla`, `listar_janelas`, `focar_janela`), desligado por padrão, com aprovação, barra de modo assistido e `Esc` global | `zylos-ferramentas::computador`, `apps/zylos-desktop/src-tauri/src/computador/` | 19.G1–G3 ✅ (#75) |
-| 8 | Memória semântica local: embeddings ONNX (`multilingual-e5-large` por padrão, `-small` opcional) + reordenador `jina-reranker-v2-base-multilingual`, índice `sqlite-vec`, busca híbrida BM25 + cosseno | `crates/zylos-rag` | F22: 8 de 8 ✅ |
+| 8 | Memória semântica local: embeddings ONNX (`multilingual-e5-large` por padrão, `-small` opcional) + reordenador `jina-reranker-v2-base-multilingual`, índice `sqlite-vec`, busca híbrida BM25 + cosseno | `crates/zylos-rag` | F22: 8 de 8 ✅ no TRACKRECORD; auditoria #1 CHANGES_REQUIRED ([f22-audit](evals/audits/f22-audit.md)): 22.8 sem vigia de pasta, reordenador com licença não comercial |
 | 9 | Provedores de IA por "ficha" (`openai_chat`/`anthropic_messages`), locais com chave opcional, `http://` na rede interna por opt-in, descoberta automática | `crates/zylos-pensar` (`provedores.rs`, `descoberta.rs`), rotas `/provedores` | F28A: 6 de 6 ✅; F28B (HTTP genérico, OpenAPI, Composio) ⬜ |
 | 10 | Ferramentas nativas (arquivos, web, navegador, git/PR, memória, documentos, MCP cliente, Android) | `crates/zylos-ferramentas` | v1.0 |
 | 11 | AG-UI por SSE, rastro com spans GenAI e exportação OTLP, custos, datasets e experimentos | `zylos-agente::{agui,rastro,avaliacao}`, rotas `/agui`, `/execucoes/:id/rastro/otlp`, `/custos`, `/datasets` | v1.0 (beta) |
@@ -126,6 +126,8 @@ motivo) e tag `v2.0.0` criada pelo Victor. Em 2026-12-01 não está pronta.
 - **F25** superioridade por concorrente; **F26** qualidade, segurança e release 2.0.
 - **F27** MCP por stdio com aprovação, agentes de código (Claude Code, Codex), ACP e A2A.
 - **F28B** `http.requisitar`, importação de OpenAPI, Composio.
+- Pendências das auditorias isoladas: F17 sem prova do aceite no desktop ([f17-audit](evals/audits/f17-audit.md));
+  F22 com a vigia de pasta da 22.8 ausente e a licença do reordenador sem decisão ([f22-audit](evals/audits/f22-audit.md)).
 - Pendências abertas de fases em andamento: 13.7 (noturno 🟡), 13.11 (migrar `sqlx` 0.9 /
   `rusqlite` 0.41, hoje exceção RUSTSEC-2026-0459 no `deny.toml`), 14.8 🟡, 15.8 ⬜, e no F19:
   19.A3, 19.A4, 19.B7, 19.B8, 19.D5 (macOS sem conta Apple Developer) 🟡.
