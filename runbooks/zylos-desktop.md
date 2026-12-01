@@ -9,6 +9,10 @@
 
 ---
 
+> **Desatualizado desde 2026-11-29 (F19.A1, #59):** a interface SolidJS e o `~/Zylos/desktop-config.json`
+> não existem mais. O app atual (cockpit Leptos, `<dados>/desktop.json`, gateway embutido com token por
+> partida) está em [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md). Os comandos abaixo valem só para o app antigo.
+
 ## 1. Arquitetura
 
 O Zylos Desktop é uma aplicação nativa construída com Tauri v2 (Rust backend) e SolidJS (TypeScript frontend):
