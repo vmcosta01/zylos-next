@@ -208,12 +208,18 @@ pub fn colunas_de_tenant(conn: &rusqlite::Connection, tabela: &str) -> rusqlite:
             ))?
             .exists([])?;
         if !existe {
-            conn.execute(
+            // Dois processos (ou duas lojas no mesmo arquivo) podem migrar ao mesmo tempo:
+            // quem perde a corrida acha a coluna já criada, e isso é sucesso.
+            match conn.execute(
                 &format!(
                     "ALTER TABLE {tabela} ADD COLUMN {coluna} TEXT NOT NULL DEFAULT '{padrao}'"
                 ),
                 [],
-            )?;
+            ) {
+                Ok(_) => {}
+                Err(e) if e.to_string().contains("duplicate column name") => {}
+                Err(e) => return Err(e),
+            }
         }
     }
     conn.execute(
@@ -243,6 +249,29 @@ mod tests {
             roles.iter().map(|r| r.to_string()).collect(),
             60,
         )
+    }
+
+    #[test]
+    fn migrar_ao_mesmo_tempo_nao_falha() {
+        let d = tempfile::tempdir().unwrap();
+        let arq = d.path().join("x.db");
+        rusqlite::Connection::open(&arq)
+            .unwrap()
+            .execute("CREATE TABLE t (id TEXT)", [])
+            .unwrap();
+        let fios: Vec<_> = (0..8)
+            .map(|_| {
+                let arq = arq.clone();
+                std::thread::spawn(move || {
+                    let c = rusqlite::Connection::open(&arq).unwrap();
+                    c.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+                    colunas_de_tenant(&c, "t")
+                })
+            })
+            .collect();
+        for f in fios {
+            f.join().unwrap().unwrap();
+        }
     }
 
     #[test]
