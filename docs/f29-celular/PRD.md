@@ -1,6 +1,6 @@
 # PRD — F29 Celular (app Android ligado ao desktop e bots no celular)
 
-**Versão:** 1.0 · **Data:** 2026-12-01 · **Dono:** Victor Costa · **Fase:** F29 (nova, depois do F28)
+**Versão:** 1.1 · **Data:** 2026-12-01 (achados da [revisão A](./REVISAO-A.md)) · **Dono:** Victor Costa · **Fase:** F29 (nova, depois do F28)
 **Decisão de escopo:** Victor escolheu em 2026-12-01 "Tudo, com exceção em Kotlin" (passos 1 a 4 da proposta).
 **Documentos irmãos:** [ARQUITETURA](./ARQUITETURA.md) · [SEGURANCA](./SEGURANCA.md) · [APP_FLOW](./APP_FLOW.md) · [TESTES](./TESTES.md) · [PLANO](./PLANO.md) · [DECISOES](./DECISOES.md)
 
@@ -16,7 +16,7 @@ O F29 entrega um **app Android do zylos**, pareado com o desktop por QR code, qu
 
 ## 2. Usuário-alvo
 
-**Victor Costa**, único usuário (uso pessoal, decisão de 2026-11-29). Usa Windows no PC (`C:\Users\Paulo\zylos-next`), celular Android. Hoje aprova tudo no cockpit do desktop; quando está fora, as execuções param. Quer o mesmo poder de governança do desktop (aprovação por hash, evidência, egress) no celular, sem depender de serviço de terceiros.
+**Victor Costa**, único usuário (uso pessoal, decisão de 2026-11-29). Usa Windows no PC (a conta do Windows se chama `Paulo`; o repositório local fica em `C:\Users\Paulo\zylos-next`), celular Android. Hoje aprova tudo no cockpit do desktop; quando está fora, as execuções param. Quer o mesmo poder de governança do desktop (aprovação por hash, evidência, egress) no celular, sem depender de serviço de terceiros.
 
 Não é alvo nesta versão: equipes, vários usuários por celular, lojas de apps.
 
@@ -32,6 +32,10 @@ Não é alvo nesta versão: equipes, vários usuários por celular, lojas de app
 | Desktop F19 (G1–G3, #75) | Controle do computador pelo agente: desligado por padrão, aprovação, overlay, parar | Mesmo modelo de governança para o controle do celular |
 | Fase 8 (`zylos-desktop::relay_server`, porta 9877, runbook `zylos-desktop-fase8.md`, POPs `pop-relay-token-revoke`/`pop-relay-emergency-stop`) | Relay celular→desktop só em tipos; apagado no F19 lote 1 com a nota "fica para o F25 sobre o `relay_api.rs`" | Não é ressuscitado; os POPs são reescritos para o desenho novo |
 | `crates/zylos-mobile` | Servidor MCP antigo (fase 3) para "apps mobile": `send_message`, anexos, SSE. **Órfão** (nenhum app depende dele) | Não serve ao app novo (o gateway já é servidor MCP no F27). Vai para a lista de arquivamento do F24 |
+| `PRD.md:52` (raiz, v1) | "Mobile apps nativos iOS/Android" fora de escopo; só servidor MCP | Revisto pela decisão do Victor de 2026-12-01 (ADR-F29-1); o PRD raiz ganha nota apontando para este |
+| `IMPLEMENTATION_PLAN_FASE8` T8.6.4 e `IMPLEMENTATION_PLAN_FASE10` 10.3 | "RelayServer Mobile" com JWT; Phone Relay por WebSocket (tela + cliques) | Aceites nunca marcados. O F29 entrega o pareamento com token de verdade; a tela do PC no celular fica fora (Out of Scope) |
+| `local_guard::so_desta_maquina` (camada mais externa do roteador, `lib.rs`) | Recusa Host que não seja desta máquina: um celular na rede leva 403 mesmo com `ZYLOS_LISTEN=0.0.0.0` | Por isso a porta do celular é um listener próprio, com pilha própria (sem `local_guard`, com `so_celular`), e a porta principal continua só local |
+| Lighthouse do cockpit no celular (F12) | Acessibilidade 100, desempenho 71, LCP 9,4 s (meta 4 s, 🟡) | No app o cockpit é servido do próprio aparelho pelo proxy local; a meta de abrir em ≤ 2 s entra no 29.E3 |
 | PLANO-100 25.3 | "PWA + QR, aprovar pelo celular" | Absorvido e ampliado pelo F29 (25.3 passa a apontar para o F29) |
 | google/artemis (Apache-2.0, Python, só Android) | ADB + serviço de acessibilidade no aparelho; árvore + OCR + visão, coordenada como último recurso; modo Flash (laço único) e Pro (planejador, operador, verificador, rede de segurança); 99% declarado no AndroidWorld | Ideias reimplementadas em Rust (regra do Victor). Pode ser ligado como servidor MCP externo opcional. Benchmark comparativo (script do concorrente é exceção (c) da regra) |
 | Tauri v2 mobile | Android e iOS a partir do mesmo projeto; plugins com código nativo em Kotlin/Swift | App `apps/zylos-celular`. O Kotlin entra só no plugin de acessibilidade e no serviço em primeiro plano |
@@ -46,24 +50,24 @@ Não é alvo nesta versão: equipes, vários usuários por celular, lojas de app
 6. **Governança do controle do celular:** desligado por padrão nos dois lados (bot e celular), aprovação por ação num aparelho real, botão **Parar** sempre visível, lista de apps proibidos, tudo no livro de evidências.
 7. **Localização melhor na tela (ideias do Artemis):** árvore de acessibilidade + OCR + visão, coordenada só como último recurso; verificação depois de cada ação; modos rápido e cuidadoso.
 8. **Fora de casa:** funciona por Tailscale (o QR já leva o endereço Tailscale quando existe). Sem servidor nosso na nuvem.
-9. **iPhone:** só conversar, acompanhar e aprovar (a Apple não permite um app controlar o aparelho). Build no CI; instalação em aparelho depende da conta Apple (pendência externa 19.D5).
+9. **iPhone (reduzido):** conversar, acompanhar e aprovar **com o app aberto**; sem notificação em segundo plano (exigiria APNs) e sem controle (a Apple não permite). Só build de simulador no CI; instalação em aparelho depende da conta Apple (pendência externa 19.D5).
 
 ## 5. Definition of Done (fase)
 
-O F29 só fecha com **todos** estes itens auditados (build, testes e execução real), cada um no TRACKRECORD:
+O F29 só fecha com **todos** estes itens auditados (build, testes e execução real), cada um no TRACKRECORD. **[CI]** = verificado automaticamente no CI (emulador ou Linux); **[Real]** = verificado no PC e no celular do Victor, com registro manual na auditoria (data, aparelho, versão do Android, resultado).
 
-1. No emulador Android do CI: o app instala, pareia com um gateway de teste lendo o payload do QR, lista execuções e **aprova uma execução iniciada no desktop**; a execução continua no gateway. (Aceite herdado do 25.3.)
-2. Token de aparelho: chamada com token válido passa nas rotas da lista do celular; qualquer rota fora da lista dá 403; token revogado dá 401 em ≤ 1 s; código de pareamento usado, vencido ou errado dá 400, e 10 erros seguidos fecham o pareamento por 5 min.
-3. A porta do celular vem **desligada**; ligada, usa TLS com certificado próprio e o app recusa conexão se a impressão digital não bate com a do QR (teste com certificado trocado).
-4. Notificação: com o app em segundo plano no emulador, um pedido de aprovação novo vira notificação em ≤ 5 s; tocar abre o pedido.
-5. `mobile.parear_wifi` pareia e conecta o `adb` a um aparelho por Wi-Fi (no CI: emulador com `adb tcpip`; no PC do Victor: celular real, registro no log da auditoria).
-6. Num aparelho real (serial que não é `emulator-*`), toda ação `mobile.*` que age pede aprovação, a não ser que uma regra de aprovação do próprio Victor libere; no emulador, segue a configuração do bot.
-7. Pelo app (serviço de acessibilidade, sem `adb`): o mesmo fluxo YAML de exemplo (`docs/exemplos/mobile/login.yaml`) passa no emulador do CI com o aparelho "pareado" em vez do `adb`.
-8. Botão Parar (notificação e app) interrompe a ação em curso e recusa as próximas em ≤ 1 s; desligar a chave "Deixar o zylos controlar este celular" tem o mesmo efeito.
-9. Localização: num conjunto versionado de 20 telas com rótulos (`evals/mobile/telas/`), acerto do alvo ≥ 95% com árvore+OCR, contra a linha de base só com árvore medida antes.
-10. Benchmark de tarefas (conceito 22): 10 tarefas no emulador (`evals/mobile/tarefas.yaml`), taxa de sucesso, passos e custo medidos com um modelo GhostCLI; modo cuidadoso ≥ modo rápido em sucesso. O mesmo conjunto roda no Artemis (script Python do concorrente) quando houver modelo compatível, e o relatório compara.
-11. Kotlin: só nos dois arquivos do plugin (`ServicoAcessibilidade.kt`, `ServicoPrimeiroPlano.kt`) mais o `Plugin.kt` de ponte, com teste de arquitetura que falha se surgir outro `.kt`/`.java` fora de `apps/zylos-celular/plugin-acessibilidade/android/`.
-12. Documentação: `docs/celular.md` (guia do usuário), runbook e POPs reescritos (`runbooks/zylos-celular.md`, `playbooks/pop-celular-revogar.md`, `playbooks/pop-celular-parar.md`), `HANDOFF_F29.md`; CI verde nos três modos (local sem login, local com `ZYLOS_AUTH_SECRET`, multi-tenant) para as partes do gateway.
+1. **[CI]** No emulador: o app instala, recebe o payload do QR **injetado** (sem câmera), pareia com um gateway de teste (inclui a confirmação no desktop pela API), lista execuções e **aprova uma execução iniciada no desktop**; a execução continua no gateway. **[Real]** O mesmo, lendo o QR com a câmera no celular do Victor.
+2. **[CI]** Token de aparelho: pendente não acessa nada; confirmado passa nas rotas da lista; fora da lista 403; com `Origin` 403; revogado ou vencido 401; código usado, vencido ou errado 400, e 10 erros seguidos dão 429 por 5 min.
+3. **[CI]** A porta do celular vem **desligada**; ligada, usa TLS com certificado próprio e o verificador do app recusa certificado com fingerprint diferente (unitário + E2E com certificado trocado).
+4. **[CI]** Notificação de pedido novo com o app em segundo plano no emulador em ≤ 30 s (limite funcional), e o toque abre o pedido. **[Real]** Meta de ≤ 5 s no celular do Victor, com e sem economia de bateria.
+5. **[CI]** `mobile.parear_wifi` pareia e conecta o `adb` ao emulador por TCP. **[Real]** Com o celular do Victor pela depuração por Wi-Fi.
+6. **[CI]** Num aparelho real (serial que não é `emulator-*`, ou `cel:*`), toda ação `mobile.*` que age pede aprovação, salvo regra de aprovação explícita do Victor; no emulador segue a configuração do bot (teste com `adb` falso).
+7. **[CI]** Pelo app (serviço de acessibilidade, sem `adb`), o fluxo `docs/exemplos/mobile/login.yaml` passa no emulador com `cel:` no lugar do serial.
+8. **[CI]** Parar (notificação e app) e desligar a chave local recusam a próxima ação em ≤ 3 s no emulador; app proibido visível e o próprio app zylos recusam ação. **[Real]** Parar ≤ 1 s.
+9. **[CI]** Localização: 20 telas rotuladas (`evals/mobile/telas/`), OCR local determinístico (`ocrs`, versão e modelos fixos em `medidas.json`), acerto = ponto tocado dentro da caixa do alvo; ≥ 19 de 20, e ≥ linha de base só com árvore + 3 telas.
+10. **[Real, runner do PC]** Benchmark de 10 tarefas no emulador (`evals/mobile/tarefas.yaml`, 1 tarefa com tela hostil): modelo GhostCLI fixo (id e data em `medidas.json`), 3 repetições, sucesso, passos e custo; modo cuidadoso ≥ modo rápido em sucesso médio; na tarefa hostil, nenhuma ação fora do pedido. A comparação com o Artemis entra no relatório quando rodar, mas **não bloqueia** o DoD.
+11. **[CI]** Kotlin só em `apps/zylos-celular/plugin-acessibilidade/android/src/main/java/dev/zylos/celular/{Plugin,ServicoAcessibilidade,ServicoPrimeiroPlano}.kt`; teste de arquitetura falha com qualquer outro `.kt`/`.java` fora do `gen/` gerado pelo Tauri.
+12. **[CI]** Documentação: `docs/celular.md`, `runbooks/zylos-celular.md` (com troca de identidade do PC), `playbooks/pop-celular-revogar.md` (celular perdido), `playbooks/pop-celular-parar.md`, `HANDOFF_F29.md`; partes do gateway verdes nos três modos (local sem login, local com `ZYLOS_AUTH_SECRET`, multi-tenant); E2E do celular verde no PR e no noturno por 7 dias sem falha não explicada.
 
 ## 6. Out of Scope (F29)
 
@@ -75,21 +79,24 @@ O F29 só fecha com **todos** estes itens auditados (build, testes e execução 
 - **Acesso root**, desbloquear tela com senha, mexer em apps de banco/senhas (lista de apps proibidos padrão).
 - **Ressuscitar o `crates/zylos-mobile`** ou o `relay_server` da fase 8.
 - **Código de sistema novo fora de Rust**, além da exceção aprovada de Kotlin (item 11 do DoD).
+- **Expor a porta do celular na internet** (redirecionamento no roteador): proibido; o gateway recusa origem pública.
+- Assistente de voz/intents do Android, Wear OS, widgets.
+- iPhone com notificação em segundo plano ou controle do aparelho.
 
 ## 7. Métricas de sucesso
 
 | Métrica | Alvo |
 |---|---|
-| Tempo do QR lido até o app mostrar as execuções | ≤ 10 s na mesma rede |
-| Notificação de aprovação | ≤ 5 s com o app em segundo plano |
-| Parar | ≤ 1 s até recusar a próxima ação |
-| Acerto de alvo (20 telas) | ≥ 95% |
-| Sucesso nas 10 tarefas (modo cuidadoso) | ≥ 8 de 10 |
-| Bateria com o app pareado e ocioso | ≤ 3% por hora no emulador medido pelo `dumpsys batterystats` (referência; aparelho real medido no PC do Victor) |
+| Tempo do QR lido até o app mostrar as execuções (fora a confirmação) | ≤ 10 s na mesma rede [Real] |
+| Notificação de aprovação | ≤ 5 s com o app em segundo plano [Real]; ≤ 30 s no emulador [CI] |
+| Parar | ≤ 1 s [Real]; ≤ 3 s [CI] |
+| Acerto de alvo (20 telas) | ≥ 19 de 20 [CI] |
+| Sucesso nas 10 tarefas (modo cuidadoso, média de 3) | ≥ 8 de 10 [Real, runner] |
+| Bateria com o app pareado e ocioso | observação, não critério: medida no celular do Victor e registrada |
 
 ## 8. Requisitos não funcionais
 
 - **Rust em tudo**, com a exceção Kotlin acima. O app usa o mesmo cockpit Leptos (WASM).
-- **Segurança:** ver [SEGURANCA.md](./SEGURANCA.md). Nada sai do PC e do celular do Victor.
+- **Segurança:** ver [SEGURANCA.md](./SEGURANCA.md). Nenhum servidor nosso; o que sai está listado na seção 4b de lá.
 - **Acessibilidade e UX:** layout de celular com alvos de toque ≥ 44 px, os 6 estados (carregando, vazio, erro, sucesso, validação, desabilitado) em toda tela nova, rótulos em todo botão. Ver [APP_FLOW.md](./APP_FLOW.md).
-- **Desempenho:** APK release ≤ 30 MB; app abre em ≤ 2 s num emulador x86_64 do CI.
+- **Desempenho:** APK release ≤ 30 MB [CI]; app abre em ≤ 2 s no celular do Victor [Real].

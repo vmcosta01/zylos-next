@@ -32,5 +32,16 @@
 **Decisão:** notificação local disparada pelo app pareado (SSE), com serviço em primeiro plano.
 **Custo aceito:** sem notificação com o app parado à força; a notificação fixa fica visível enquanto pareado.
 
-## ADR-F29-9 · Uso de modelos GhostCLI no desenvolvimento (2026-12-01, Victor)
-**Decisão:** revisões de juiz, rascunhos e leitura em massa do F29 vão primeiro para modelos da API GhostCLI (chave no PC do Victor, nunca impressa), para poupar tokens da Anthropic.
+## ADR-F29-9 · Pareamento confirmado no desktop (revisão A, achado 1)
+**Decisão:** consumir o código cria aparelho pendente; o desktop confirma com número de conferência.
+**Por quê:** o código fica visível na tela; quem o fotografar não pode virar o dono sem o Victor confirmar no PC.
+
+## ADR-F29-10 · Proxy local com token de sessão (revisão A, achado 3)
+**Decisão:** o proxy do celular exige um token de sessão entregue à WebView por IPC; outros apps do celular não o têm.
+**Alternativa rejeitada:** protocolo próprio do Tauri sem porta (não serve SSE/WebSocket, que o cockpit usa ao vivo).
+
+## ADR-F29-11 · Aprovar pelo celular pede biometria/PIN (revisão A, achado 4)
+**Decisão:** `tauri-plugin-biometric` antes de cada aprovação; token vence com 30 dias sem uso.
+
+## Nota de processo (não é arquitetura)
+Revisões de juiz, rascunhos e leitura em massa do F29 vão primeiro para modelos da API GhostCLI (pedido do Victor em 2026-12-01, para poupar tokens da Anthropic). A chave fica no PC do Victor e nunca é impressa. Só vão documentos e código do repositório e telas sintéticas do emulador.
