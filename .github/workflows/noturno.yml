@@ -7,6 +7,7 @@ name: Noturno (modelo real)
 # Segredo: ZYLOS_TESTE_GHOSTCLI_KEY. A entrada "texto" desliga as ferramentas nativas
 # (suporta_ferramentas = false) e mede o modo por texto do F28.4 com um modelo de verdade.
 # Sem segredo, o job avisa e termina verde.
+# Modelos: todos os de GET /v1/models da GhostCLI (10 em 2026-12-01).
 # Teto: ZYLOS_TETO_CUSTO_USD por execução, com preço pessimista (15/75 USD por milhão de tokens).
 # Segurança (repositório público com runner próprio): o workflow só roda por agenda ou à mão, e
 # PRs de fora precisam de aprovação para rodar qualquer workflow (configuração do repositório).
@@ -23,7 +24,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  ZYLOS_TETO_CUSTO_USD: "0.10"
+  # 0,30: com o preço pessimista, o exemplo 07 (RAG, com os trechos no contexto) passa de
+  # 0,10 mesmo em modelo barato (Hy4 deu 0,12 no run 46554690461).
+  ZYLOS_TETO_CUSTO_USD: "0.30"
 
 jobs:
   ao-vivo:
@@ -49,6 +52,15 @@ jobs:
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
             modelo: gpt-6-astra
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: claude-opus-5-5
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: claude-sonnet-5
+          - provedor: ghostcli
+            variavel_chave: GHOSTCLI_API_KEY
+            modelo: claude-fable-5.2
           - provedor: ghostcli
             variavel_chave: GHOSTCLI_API_KEY
             modelo: tencent/Hy4-preview
@@ -135,7 +147,9 @@ jobs:
             echo "## $e" | tee -a noturno.log
             # O 09 faz 10 execuções seguidas (até 240 s cada); os outros, uma.
             limite=180; [ "$e" = 09_matematica_dez_vezes ] && limite=2400
-            if timeout "$limite" cargo run -q -p zylos-exemplos --example "$e" 2>&1 | tee -a noturno.log; then
+            # Roda o binário já compilado: `cargo run` podia recompilar em paralelo e
+            # cair de novo no erro das rlib (aconteceu no run 46554690461).
+            if timeout "$limite" "$CARGO_TARGET_DIR/debug/examples/$e" 2>&1 | tee -a noturno.log; then
               echo "ok $e" >> resumo.txt
             else
               echo "FALHOU $e" >> resumo.txt
