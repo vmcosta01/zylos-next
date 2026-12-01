@@ -801,36 +801,70 @@ impl Drop for BlocoDeNotas {
 
 /// No `windows-11-arm` o Bloco de Notas novo (da Store) abre um pedido de login da conta
 /// Microsoft (`pickerhost`, janelas "Windows Security" e "Microsoft account"), e o Windows não
-/// deixa nenhum outro app passar na frente dele. Não é coisa do Zylos: o teste encerra esses
-/// pedidos até eles pararem de voltar (3 s seguidos sem nenhum, no máximo 30 s).
-async fn tirar_avisos_do_runner() {
-    const TITULOS: [&str; 3] = [
+/// deixa nenhum outro app passar na frente dele. Não é coisa do Zylos. O workflow remove esse
+/// Bloco de Notas no ARM64; se ainda assim o pedido aparecer, esta guarda o encerra a cada
+/// 400 ms enquanto o cenário roda (para quando é solta).
+struct GuardaDeAvisos {
+    parar: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    fio: Option<std::thread::JoinHandle<()>>,
+}
+
+impl GuardaDeAvisos {
+    const TITULOS: [&'static str; 3] = [
         "Windows Security",
         "Segurança do Windows",
         "Microsoft account",
     ];
-    let fim = Instant::now() + Duration::from_secs(30);
-    let mut quieto = 0;
-    while quieto < 3 && Instant::now() < fim {
+
+    /// Uma passada: encerra o `pickerhost` e tira da frente as janelas dos títulos acima.
+    /// Devolve quantos avisos achou.
+    fn limpar() -> usize {
         let mut pids: Vec<u32> = processos::com_nome("pickerhost");
-        for t in TITULOS {
+        for t in Self::TITULOS {
             pids.extend(janela::tirar_da_frente(t));
         }
         pids.sort_unstable();
         pids.dedup();
-        if pids.is_empty() {
-            quieto += 1;
-        } else {
-            quieto = 0;
-        }
-        for pid in pids {
+        for &pid in &pids {
             let nome = processos::nome(pid).unwrap_or_default();
             println!("(aviso do runner na frente: processo {pid} {nome})");
             if nome == "pickerhost" {
                 processos::matar(pid);
             }
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        pids.len()
+    }
+
+    /// Começa a guarda e espera os avisos pararem de voltar (3 s seguidos sem nenhum, no
+    /// máximo 30 s) antes de devolver.
+    async fn comecar() -> Self {
+        let fim = Instant::now() + Duration::from_secs(30);
+        let mut quieto = 0;
+        while quieto < 3 && Instant::now() < fim {
+            quieto = if Self::limpar() == 0 { quieto + 1 } else { 0 };
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        let parar = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let p = parar.clone();
+        let fio = std::thread::spawn(move || {
+            while !p.load(std::sync::atomic::Ordering::Relaxed) {
+                Self::limpar();
+                std::thread::sleep(Duration::from_millis(400));
+            }
+        });
+        Self {
+            parar,
+            fio: Some(fio),
+        }
+    }
+}
+
+impl Drop for GuardaDeAvisos {
+    fn drop(&mut self) {
+        self.parar.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(f) = self.fio.take() {
+            let _ = f.join();
+        }
     }
 }
 
@@ -840,7 +874,7 @@ async fn tirar_avisos_do_runner() {
 async fn controle_do_computador(c: &Client, pastas: &Pastas) -> Result<String> {
     esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
     let bloco = BlocoDeNotas::abrir()?;
-    tirar_avisos_do_runner().await;
+    let guarda = GuardaDeAvisos::comecar().await;
 
     perguntar(c, "Escreva no bloco de notas").await?;
     esperar_texto(
@@ -908,6 +942,7 @@ async fn controle_do_computador(c: &Client, pastas: &Pastas) -> Result<String> {
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
+    drop(guarda);
     drop(bloco);
     Ok(format!(
         "listar → focar → digitar → capturar escreveu \"{}\" no Bloco de Notas ({prints} prints guardados); Esc parou a execução em {:.1} s e a barra sumiu",

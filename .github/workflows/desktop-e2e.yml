@@ -132,6 +132,18 @@ jobs:
           done
           ls -la "$RUNNER_TEMP"/v1.0.*
 
+      # O Bloco de Notas da Store no `windows-11-arm` abre um pedido de login da conta
+      # Microsoft que fica na frente de tudo; sem ele, `notepad.exe` é o Bloco de Notas clássico.
+      - name: Bloco de Notas clássico
+        shell: pwsh
+        run: |
+          Get-AppxPackage -AllUsers *WindowsNotepad* | ForEach-Object {
+            Write-Host "removendo $($_.PackageFullName)"
+            try { Remove-AppxPackage -AllUsers -Package $_.PackageFullName -ErrorAction Stop }
+            catch { Write-Host "não deu para remover: $_" }
+          }
+          Get-AppxPackage -AllUsers *WindowsNotepad* | Format-Table Name, Version
+
       - name: Rodar o E2E
         shell: bash
         run: |
