@@ -863,6 +863,17 @@ async fn montar(
     };
     let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
         None => None,
+        // A pasta fixa é uma pasta desta máquina, a mesma para toda execução do bot: só o tenant
+        // da instalação a usa (F16, auditoria; senão dois tenants dividiam os arquivos).
+        Some(_) if !crate::identidade::eh_tenant_da_instalacao(tenant) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::FORBIDDEN,
+                "pasta-da-instalacao",
+                "Bot com pasta fixa",
+                "este bot trabalha numa pasta fixa desta máquina; só o tenant da instalação o roda"
+                    .into(),
+            )))
+        }
         Some(p) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
             Ok(p) => Some(p),
             Err(m) => {
@@ -1121,7 +1132,20 @@ pub(crate) async fn iniciar(
         )));
     }
     if let Some(id) = &pedido.id {
-        if st.execucoes.contains_key(id) {
+        // F16: o id escolhido pelo cliente não pode ser o de uma execução que já saiu da
+        // memória (de qualquer tenant): o banco também conta.
+        let no_banco = match st.banco.clone() {
+            Some(b) => {
+                let id = id.clone();
+                tokio::task::spawn_blocking(move || b.existe(&id))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(true)
+            }
+            None => false,
+        };
+        if no_banco || st.execucoes.contains_key(id) {
             return Err(Box::new(problema_simples(
                 StatusCode::CONFLICT,
                 "execucao-repetida",

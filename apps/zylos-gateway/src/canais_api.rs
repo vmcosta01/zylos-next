@@ -50,6 +50,9 @@ enum Pendente {
 struct Conversa {
     historico: Vec<Mensagem>,
     pendente: Option<Pendente>,
+    /// Tenant de quem escreveu por último. Num grupo com pessoas de tenants diferentes, o
+    /// histórico de um não vira contexto das tarefas do outro (F16, auditoria).
+    tenant: Option<String>,
 }
 
 /// O estado dos canais: uma conversa por `canal:id`, com uma trava para as mensagens da
@@ -141,6 +144,10 @@ pub async fn receber(
         return vec![texto(SEM_VINCULO)];
     };
     let eu = vinculo.identidade();
+    if c.tenant.as_deref() != Some(eu.tenant.as_str()) {
+        c.historico.clear();
+        c.tenant = Some(eu.tenant.clone());
+    }
     if msg == "/start" {
         return vec![texto(format!(
             "Olá, {}! Mande sua pergunta ou tarefa.",

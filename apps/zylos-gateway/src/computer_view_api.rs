@@ -468,6 +468,30 @@ fn sem_permissao() -> Response {
     .into_response()
 }
 
+/// Teto de sessões abertas por tenant (`ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT`, padrão 8).
+fn sessoes_por_tenant() -> usize {
+    std::env::var("ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(8)
+}
+
+/// Quantas sessões do tenant seguem abertas (não terminadas).
+fn sessoes_vivas_do_tenant(handle: &ComputerViewHandle, tenant: &str) -> usize {
+    handle
+        .tenant_das_sessoes
+        .iter()
+        .filter(|e| e.value() == tenant)
+        .filter(|e| {
+            handle
+                .manager
+                .get_session(e.key())
+                .is_some_and(|s| s.state != SessionState::Terminated.as_str())
+        })
+        .count()
+}
+
 /// A sessão existe e é local (sem VNC: a tela é a desta máquina)?
 fn eh_local(handle: &ComputerViewHandle, id: &str) -> bool {
     handle
@@ -546,6 +570,18 @@ async fn create_session(
     // Sessão local (sem VNC) mostra a tela desta máquina: só para quem administra a instalação.
     if body.vnc_endpoint.is_none() && !quem.administra_a_instalacao() {
         return tela_da_maquina();
+    }
+    // Teto por tenant (F16, auditoria): um tenant não ocupa todas as vagas do relay.
+    let teto = sessoes_por_tenant();
+    if sessoes_vivas_do_tenant(&handle, &quem.tenant) >= teto {
+        return error_response(
+            StatusCode::TOO_MANY_REQUESTS,
+            "sessoes_do_tenant",
+            Some(format!(
+                "o tenant já tem {teto} sessões abertas (ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT); encerre uma"
+            )),
+        )
+        .into_response();
     }
     let req = CreateSessionRequest {
         bot_id: body.bot_id,
@@ -944,6 +980,63 @@ mod tests {
         // O operador do tenant encerra.
         let (s, _) = como(&app, "acme", "operador", "DELETE", &uma, "").await;
         assert_eq!(s, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn cada_tenant_tem_teto_de_sessoes() {
+        let handle =
+            ComputerViewHandle::new().with_relay(crate::webrtc_relay::WebRtcRelayState::new());
+        let app = app_com_tenants(handle.clone());
+        let vnc = r#"{"bot_id":"b","vnc_endpoint":"vnc://10.0.0.5:5900"}"#;
+        let mut ids = Vec::new();
+        for _ in 0..sessoes_por_tenant() {
+            let (s, v) = como(
+                &app,
+                "acme",
+                "operador",
+                "POST",
+                "/computer-view/sessions",
+                vnc,
+            )
+            .await;
+            assert_eq!(s, StatusCode::CREATED, "{v}");
+            ids.push(v["session"]["id"].as_str().unwrap().to_string());
+        }
+        let (s, v) = como(
+            &app,
+            "acme",
+            "operador",
+            "POST",
+            "/computer-view/sessions",
+            vnc,
+        )
+        .await;
+        assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{v}");
+        // O teto é por tenant: outro tenant segue criando.
+        let (s, _) = como(
+            &app,
+            "beta",
+            "operador",
+            "POST",
+            "/computer-view/sessions",
+            vnc,
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        // Encerrar libera a vaga.
+        let uri = format!("/computer-view/sessions/{}", ids[0]);
+        let (s, _) = como(&app, "acme", "operador", "DELETE", &uri, "").await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        let (s, _) = como(
+            &app,
+            "acme",
+            "operador",
+            "POST",
+            "/computer-view/sessions",
+            vnc,
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
     }
 
     // Regressão: no axum 0.7 `{id}` é texto literal; as rotas por sessão respondiam sempre 404

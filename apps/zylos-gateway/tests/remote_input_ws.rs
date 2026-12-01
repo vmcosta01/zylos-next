@@ -349,7 +349,10 @@ async fn soltar_tecla_passa_depois_da_enxurrada_e_depois_de_perder_o_controle() 
     tecla(&mut ws, "Shift", true).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(registrado(&a).contains(&"tecla Shift true".to_string()));
-    a.handle.manager.release_control(&id, "local:alice").unwrap();
+    a.handle
+        .manager
+        .release_control(&id, "local:alice")
+        .unwrap();
     tecla(&mut ws, "Shift", false).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     let r = registrado(&a);
@@ -511,7 +514,10 @@ async fn so_uma_sessao_por_vez_usa_o_mouse_e_o_teclado_da_maquina() {
     assert_eq!(registrado(&a), vec!["clique 1,1 left".to_string()]);
 
     // Alice larga o controle: a vez passa ao Bob.
-    a.handle.manager.release_control(&s1, "local:alice").unwrap();
+    a.handle
+        .manager
+        .release_control(&s1, "local:alice")
+        .unwrap();
     clicar(&mut ws_b, 3).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(

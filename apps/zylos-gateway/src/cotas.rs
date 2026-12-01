@@ -151,6 +151,25 @@ pub fn uso(st: &ExecucoesState, tenant: &str) -> Uso {
             u.custo_hoje_usd += x.gasto.custo_usd.unwrap_or(0.0);
         }
     }
+    // F16 (auditoria): as execuções de hoje que já saíram da memória (o mapa guarda no máximo
+    // 500, de todos os tenants) também contam; senão bastava rodar muitas baratas para apagar
+    // as caras da conta.
+    if let Some(b) = &st.banco {
+        let inicio = hoje
+            .and_hms_opt(0, 0, 0)
+            .map(|d| d.and_utc())
+            .unwrap_or_else(chrono::Utc::now);
+        match b.custos_desde(tenant, inicio) {
+            Ok(v) => {
+                for (id, custo) in v {
+                    if !st.execucoes.contains_key(&id) {
+                        u.custo_hoje_usd += custo;
+                    }
+                }
+            }
+            Err(e) => tracing::warn!(erro = %e, "custo do dia no banco ilegível"),
+        }
+    }
     u
 }
 

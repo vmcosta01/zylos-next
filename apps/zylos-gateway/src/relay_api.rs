@@ -12,7 +12,6 @@
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::identidade::Identidade;
 use crate::identidade::IdentidadeAdmin;
 use axum::{
     extract::State,
@@ -348,7 +347,8 @@ struct PairRequest {
 
 async fn post_pair(
     State(st): State<RelayState>,
-    _quem: Identidade,
+    // O dispositivo entra na instalação: quem pareia é quem a administra (F16, auditoria).
+    _quem: IdentidadeAdmin,
     Json(req): Json<PairRequest>,
 ) -> Response {
     let name = req.device_name.trim();

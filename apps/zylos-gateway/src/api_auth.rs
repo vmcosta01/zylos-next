@@ -219,6 +219,20 @@ pub(crate) fn eh_admin(c: &Claims) -> bool {
     c.roles.iter().any(|r| r.eq_ignore_ascii_case("admin"))
 }
 
+/// O socket do pedido é de outro computador. Sem `ConnectInfo` é `false` (não há o que saber).
+fn veio_de_fora(req: &Request) -> bool {
+    req.extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|ConnectInfo(a)| !a.ip().is_loopback())
+}
+
+/// `ZYLOS_SEM_LOGIN_NA_REDE=1`: quem sabe o que faz (rede isolada, proxy com a própria
+/// autenticação na frente) deixa o modo local atender outros endereços. Perigoso: quem alcança a
+/// porta vira dono da instalação.
+fn sem_login_na_rede() -> bool {
+    std::env::var("ZYLOS_SEM_LOGIN_NA_REDE").is_ok_and(|v| v == "1")
+}
+
 /// O socket do pedido vem do loopback. Sem `ConnectInfo` (servidor montado sem ele) é `false`.
 fn veio_do_loopback(req: &Request) -> bool {
     req.extensions()
@@ -276,6 +290,17 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     let campo_autoria = rota_admin(req.method(), &path);
 
     let Some(svc) = st.svc.as_ref() else {
+        // F16 (auditoria): sem segredo, quem chega vira o dono da instalação. Isso só vale para
+        // quem está nesta máquina: pedido que chega de outro endereço (gateway em 0.0.0.0, porta
+        // de container publicada) é recusado, porque o `Host: localhost` qualquer um forja.
+        // Sem `ConnectInfo` (roteador montado sem socket, como nos testes) não há o que conferir.
+        if veio_de_fora(&req) && !sem_login_na_rede() {
+            return negar(
+                StatusCode::UNAUTHORIZED,
+                "sem ZYLOS_AUTH_SECRET o gateway só atende esta máquina (127.0.0.1); \
+                 para acessar de outro lugar configure ZYLOS_AUTH_SECRET e faça login",
+            );
+        }
         // F16 16.2: sem segredo, quem chega é o dono do modo local.
         req.extensions_mut()
             .insert(crate::identidade::Identidade::local());
@@ -323,7 +348,15 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
                 "este token foi criado sem login (modo local) e não vale com login; entre e crie outro",
             );
         }
-        let so_le = matches!(*req.method(), Method::GET | Method::HEAD);
+        // O upgrade de WebSocket é um GET, mas nos sockets que escrevem (entrada remota na tela,
+        // edição de documento CRDT) ele não é leitura (F16, auditoria).
+        let socket_que_escreve = req
+            .headers()
+            .get(axum::http::header::UPGRADE)
+            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"websocket"))
+            && (path.starts_with("/api/v1/ws/computer-view/")
+                || path.starts_with("/api/v1/crdt/sync/"));
+        let so_le = matches!(*req.method(), Method::GET | Method::HEAD) && !socket_que_escreve;
         if !so_le && !ficha.pode_escrever() {
             return negar(
                 StatusCode::FORBIDDEN,
@@ -543,12 +576,17 @@ mod tests {
                 .0,
             StatusCode::SERVICE_UNAVAILABLE
         );
-        // De fora (gateway exposto sem segredo): fechado.
+        // De fora (gateway exposto sem segredo): fechado, inclusive as rotas comuns (F16,
+        // auditoria: o `Host: localhost` qualquer um forja; o socket, não).
         let r = de(
             post_json("/api/v1/approval/resolve", None, "{}"),
             "192.168.0.7",
         );
-        assert_eq!(call(a.clone(), r).await.0, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(call(a.clone(), r).await.0, StatusCode::UNAUTHORIZED);
+        let r = de(get("/api/v1/agents", None), "203.0.113.5");
+        assert_eq!(call(a.clone(), r).await.0, StatusCode::UNAUTHORIZED);
+        let r = de(get("/api/v1/agents", None), "127.0.0.1");
+        assert_eq!(call(a.clone(), r).await.0, StatusCode::OK);
         // Desta máquina: passa, e a autoria fica marcada como local.
         let r = de(
             post_json(

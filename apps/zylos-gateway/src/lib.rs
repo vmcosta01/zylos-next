@@ -376,7 +376,10 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         tokio::runtime::Handle::current().block_on(phase2_integration::Phase2State::init())
     });
     let phase2 = match phase2_state {
-        Ok(ps) => phase2_integration::create_phase2_router(ps),
+        // Contagens da instalação inteira (memória, swarm, livro, takeover): só quem a administra.
+        Ok(ps) => phase2_integration::create_phase2_router(ps).route_layer(
+            axum::middleware::from_fn(identidade::so_admin_da_instalacao),
+        ),
         Err(e) => {
             tracing::warn!(error = %e, "Phase2 subsystems failed to init; /phase2/status will be unavailable");
             Router::new()

@@ -1559,6 +1559,26 @@ async fn tokens_pessoais_com_escopo_e_revogacao() {
     )
     .await;
     assert_eq!(s, StatusCode::FORBIDDEN, "escopo ler não executa");
+    // O upgrade de WebSocket é GET, mas nos sockets que escrevem não é leitura (F16, auditoria).
+    for uri in [
+        "/api/v1/ws/computer-view/qualquer",
+        "/api/v1/crdt/sync/doc-1",
+    ] {
+        let r = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .header(header::AUTHORIZATION, format!("Bearer {so_le}"))
+                    .header(header::UPGRADE, "websocket")
+                    .header(header::CONNECTION, "upgrade")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "{uri}");
+    }
 
     let (s, _) = pedir_como(
         &app,
