@@ -15,6 +15,7 @@ pub mod executor;
 pub mod executor_conteiner;
 pub mod executor_wasm;
 pub mod executor_wsl;
+pub mod programa;
 pub mod screen_share;
 pub mod secure_input;
 pub mod testes;

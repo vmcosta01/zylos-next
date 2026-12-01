@@ -15,13 +15,18 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use wasmtime::{Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap, Val};
+use wasmtime::{
+    Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline,
+    Val,
+};
+use wasmtime_wasi::cli::{AsyncStdinStream, AsyncStdoutStream};
 use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 use wasmtime_wasi::preview1::WasiP1Ctx;
 use wasmtime_wasi::{DirPerms, FilePerms, I32Exit, WasiCtxBuilder};
@@ -122,7 +127,11 @@ fn sha256_hex(b: &[u8]) -> String {
 /// Compila (ou lê do cache em memória/disco) um módulo já conferido.
 // O único `unsafe` é ler o cache que este mesmo motor gravou (ver o SAFETY abaixo).
 #[allow(unsafe_code)]
-fn modulo(bytes: &[u8], sha: &str, cache_disco: Option<&Path>) -> Result<Module, ErroExecucao> {
+pub(crate) fn modulo(
+    bytes: &[u8],
+    sha: &str,
+    cache_disco: Option<&Path>,
+) -> Result<Module, ErroExecucao> {
     let m = motor();
     if let Some(md) = m.modulos.lock().ok().and_then(|g| g.get(sha).cloned()) {
         return Ok(md);
@@ -319,11 +328,43 @@ pub fn rodar_modulo(
     tempo: Duration,
     memoria_bytes: u64,
 ) -> Result<SaidaWasm, ErroExecucao> {
+    rodar_modulo_com(md, entrada, pasta_trabalho, env, tempo, memoria_bytes, None)
+}
+
+/// Entrada e saída padrão ligadas ao host (code mode, F30). A saída padrão do WASM vai para
+/// `saida` e a entrada padrão lê de `entrada`; `tempo_host` acumula o tempo que o host gastou
+/// atendendo o programa, que não conta no tempo-limite do WASM. `prazo_total` corta tudo.
+pub(crate) struct StdioHost {
+    pub entrada: AsyncStdinStream,
+    pub saida: AsyncStdoutStream,
+    pub tempo_host: Arc<AtomicU64>,
+    pub prazo_total: Duration,
+}
+
+pub(crate) fn rodar_modulo_com(
+    md: &Module,
+    entrada: &Entrada,
+    pasta_trabalho: Option<&Path>,
+    env: &[(&str, &str)],
+    tempo: Duration,
+    memoria_bytes: u64,
+    host: Option<StdioHost>,
+) -> Result<SaidaWasm, ErroExecucao> {
     let m = motor();
     let out = MemoryOutputPipe::new(CAPACIDADE_PIPE);
     let err = MemoryOutputPipe::new(CAPACIDADE_PIPE);
     let mut b = WasiCtxBuilder::new();
-    b.stdout(out.clone()).stderr(err.clone());
+    b.stderr(err.clone());
+    let mut relogio_host = None;
+    match host {
+        Some(h) => {
+            b.stdin(h.entrada).stdout(h.saida);
+            relogio_host = Some((h.tempo_host, h.prazo_total));
+        }
+        None => {
+            b.stdout(out.clone());
+        }
+    }
     if let Entrada::Programa { argv } = entrada {
         b.args(argv);
     }
@@ -348,6 +389,23 @@ pub fn rodar_modulo(
     store.limiter(|s| &mut s.limites);
     let tiques = (tempo.as_millis() / TIQUE.as_millis()).max(1) as u64 + 1;
     store.set_epoch_deadline(tiques);
+    if let Some((tempo_host, prazo_total)) = relogio_host {
+        // O relógio do programa para enquanto o host executa as ferramentas: no fim de cada
+        // prazo, desconta o tempo do host e dá mais tiques se ainda sobrar.
+        let comeco = Instant::now();
+        store.epoch_deadline_callback(move |_| {
+            let total = comeco.elapsed();
+            let no_host = Duration::from_nanos(tempo_host.load(Ordering::Relaxed));
+            let dentro = total.saturating_sub(no_host);
+            if dentro >= tempo || total >= prazo_total {
+                return Err(Trap::Interrupt.into());
+            }
+            let resta = (tempo - dentro).min(prazo_total - total);
+            Ok(UpdateDeadline::Continue(
+                (resta.as_millis() / TIQUE.as_millis()).max(1) as u64,
+            ))
+        });
+    }
 
     let mut linker: Linker<Estado> = Linker::new(&m.engine);
     wasmtime_wasi::preview1::add_to_linker_sync(&mut linker, |s: &mut Estado| &mut s.wasi)
