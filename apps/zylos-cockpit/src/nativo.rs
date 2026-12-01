@@ -290,7 +290,9 @@ pub fn PartidaDesktop(children: ChildrenFn) -> impl IntoView {
 
     let tentar = move |_| {
         ocupado.set(true);
-        estado.set(Tela::Iniciando(Some("tentando de novo…".into())));
+        estado.set(Tela::Iniciando(Some(
+            crate::t!("tentando de novo…", "trying again…").into(),
+        )));
         leptos::task::spawn_local(async move {
             let _: Result<(), String> = invocar("reiniciar_gateway", serde_json::json!({})).await;
             ocupado.set(false);
@@ -310,8 +312,8 @@ pub fn PartidaDesktop(children: ChildrenFn) -> impl IntoView {
                 view! {
                     <main class="partida-desktop" role="status" aria-live="polite"
                         style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--paper);color:var(--ink);font-family:'Geist',system-ui,sans-serif">
-                        <h1 style="font-size:22px;font-weight:600">"Iniciando o Zylos…"</h1>
-                        <p style="color:var(--ink-2)">"Subindo o gateway neste computador."</p>
+                        <h1 style="font-size:22px;font-weight:600">{crate::t!("Iniciando o Zylos…", "Starting Zylos…")}</h1>
+                        <p style="color:var(--ink-2)">{crate::t!("Subindo o gateway neste computador.", "Starting the gateway on this computer.")}</p>
                         {msg.map(|m| view! { <p style="color:var(--ink-2);font-size:14px">{m}</p> })}
                     </main>
                 }
@@ -323,24 +325,24 @@ pub fn PartidaDesktop(children: ChildrenFn) -> impl IntoView {
                 view! {
                     <main class="partida-desktop erro-partida" role="alert"
                         style="min-height:100vh;max-width:900px;margin:0 auto;padding:32px 24px;display:flex;flex-direction:column;gap:16px;background:var(--paper);color:var(--ink);font-family:'Geist',system-ui,sans-serif">
-                        <h1 style="font-size:22px;font-weight:600;color:var(--err)">"O gateway do Zylos não subiu"</h1>
+                        <h1 style="font-size:22px;font-weight:600;color:var(--err)">{crate::t!("O gateway do Zylos não subiu", "The Zylos gateway did not start")}</h1>
                         <p data-teste="causa">{p.mensagem.clone().unwrap_or_else(|| "causa desconhecida".into())}</p>
                         <p style="color:var(--ink-2);font-size:14px">
-                            "Causas comuns: outra cópia usando a porta, antivírus bloqueando o gateway, banco de dados corrompido. Os logs ficam em "
+                            {crate::t!("Causas comuns: outra cópia usando a porta, antivírus bloqueando o gateway, banco de dados corrompido. Os logs ficam em ", "Common causes: another copy using the port, antivirus blocking the gateway, corrupted database. Logs are in ")}
                             <code>{p.pasta_logs.clone()}</code>"."
                         </p>
                         <div style="display:flex;gap:8px;flex-wrap:wrap">
                             <button class="cta-retry" data-teste="tentar" on:click=tentar disabled=move || ocupado.get()
                                 style="border:1px solid var(--ink);border-radius:6px;padding:10px 20px;background:var(--ink);color:var(--paper);cursor:pointer">
-                                "Tentar de novo"
+                                {crate::t!("Tentar de novo", "Try again")}
                             </button>
                             <button data-teste="logs" on:click=abrir_logs
                                 style="border:1px solid var(--border);border-radius:6px;padding:10px 20px;background:var(--surface);color:var(--ink);cursor:pointer">
-                                "Abrir pasta de logs"
+                                {crate::t!("Abrir pasta de logs", "Open logs folder")}
                             </button>
                         </div>
                         <details open>
-                            <summary>"Fim do log do gateway"</summary>
+                            <summary>{crate::t!("Fim do log do gateway", "End of the gateway log")}</summary>
                             <pre data-teste="log" style="white-space:pre-wrap;font-family:'Geist Mono',monospace;font-size:12px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;max-height:50vh;overflow:auto">{log}</pre>
                         </details>
                     </main>

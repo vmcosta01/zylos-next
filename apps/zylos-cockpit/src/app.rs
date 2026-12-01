@@ -62,7 +62,7 @@ pub fn App() -> impl IntoView {
     // Initialize global contexts
     let _theme_ctx = provide_theme();
     let _toast_ctx = provide_toast_store();
-    let _i18n_ctx = provide_i18n(Locale::PtBr);
+    let _i18n_ctx = provide_i18n(Locale::salvo());
     let stream_ctx = provide_stream(StreamConfig::default());
     stream_ctx.connect(); // abre o SSE em /api/v1/events
     let _spaces_ctx = crate::spaces::provide_spaces();
@@ -209,7 +209,7 @@ pub fn App() -> impl IntoView {
     });
 
     view! {
-        <a href="#main-content" class="skip-link">"Pular para o conteúdo"</a>
+        <a href="#main-content" class="skip-link">{crate::t!("Pular para o conteúdo", "Skip to content")}</a>
         <div class="shell-layout">
             <TranslucentHeader
                 version=version
@@ -268,7 +268,7 @@ pub fn App() -> impl IntoView {
                             let err_msg = msg.clone();
                             view! {
                                 <div class="error-banner" role="alert">
-                                    <p>{format!("Conexão perdida: {}", crate::ui_error::report("health", &err_msg))}</p>
+                                    <p>{crate::tf!("Conexão perdida: {}", "Connection lost: {}", crate::ui_error::report("health", &err_msg))}</p>
                                     <button class="cta-retry" on:click=move |_| {
                                         spawn_local(async move {
                                             match fetch_health().await {
@@ -284,7 +284,7 @@ pub fn App() -> impl IntoView {
                             let r = reason.clone();
                             view! {
                                 <div class="disabled-overlay">
-                                    <p>{format!("System maintenance: {}", r)}</p>
+                                    <p>{crate::tf!("Manutenção do sistema: {}", "System maintenance: {}", r)}</p>
                                 </div>
                             }.into_any()
                         }

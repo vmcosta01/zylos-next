@@ -238,22 +238,34 @@ impl Rascunho {
     /// Liga a porta de saída de `de` à entrada de `para`.
     pub fn ligar(&mut self, de: &str, para: &str, porta: Option<&str>) -> Result<(), String> {
         let (Some(a), Some(b)) = (self.bloco(de), self.bloco(para)) else {
-            return Err("bloco não existe".into());
+            return Err(crate::t!("bloco não existe", "block does not exist").into());
         };
         if de == para {
-            return Err("um bloco não se liga a ele mesmo".into());
+            return Err(crate::t!(
+                "um bloco não se liga a ele mesmo",
+                "a block cannot link to itself"
+            )
+            .into());
         }
         if b.tipo == "entrada" {
-            return Err("nada entra num bloco de entrada".into());
+            return Err(crate::t!(
+                "nada entra num bloco de entrada",
+                "nothing goes into an input block"
+            )
+            .into());
         }
         if !portas(&a.tipo).contains(&porta) {
-            return Err("essa porta não existe".into());
+            return Err(crate::t!("essa porta não existe", "this port does not exist").into());
         }
         if self.arestas.iter().any(|x| x.de == de && x.para == para) {
-            return Err("já estão ligados".into());
+            return Err(crate::t!("já estão ligados", "already linked").into());
         }
         if self.alcanca(para, de) {
-            return Err("essa ligação faria um ciclo".into());
+            return Err(crate::t!(
+                "essa ligação faria um ciclo",
+                "this link would create a cycle"
+            )
+            .into());
         }
         self.arestas.push(Ligacao {
             de: de.into(),
@@ -285,7 +297,11 @@ impl Rascunho {
     pub fn definir_config(&mut self, id: &str, texto: &str) -> Result<(), String> {
         let v: Value = serde_json::from_str(texto).map_err(|e| e.to_string())?;
         if !v.is_object() {
-            return Err("a config precisa ser um objeto JSON".into());
+            return Err(crate::t!(
+                "a config precisa ser um objeto JSON",
+                "the config must be a JSON object"
+            )
+            .into());
         }
         if let Some(b) = self.bloco_mut(id) {
             b.config = v;
@@ -505,7 +521,11 @@ pub fn PainelFluxos() -> impl IntoView {
                 Ok(v) => {
                     gravado.set(true);
                     versao.set(v["versao"].as_u64().unwrap_or(0));
-                    aviso.set(Some(format!("Gravado: versão {}", v["versao"])));
+                    aviso.set(Some(crate::tf!(
+                        "Gravado: versão {}",
+                        "Saved: version {}",
+                        v["versao"]
+                    )));
                     carregar_lista();
                     carregar_extras(r.id.clone());
                 }
@@ -536,7 +556,9 @@ pub fn PainelFluxos() -> impl IntoView {
             {
                 Ok(v) if v["valido"] == true => {
                     falha.set(None);
-                    aviso.set(Some("O fluxo está válido.".into()));
+                    aviso.set(Some(
+                        crate::t!("O fluxo está válido.", "The flow is valid.").into(),
+                    ));
                 }
                 Ok(v) => falha.set(Some(problemas(&v))),
                 Err(e) => falha.set(Some(crate::ui_error::user_message(&e))),
@@ -549,12 +571,21 @@ pub fn PainelFluxos() -> impl IntoView {
         let ent: Value = match serde_json::from_str(&entradas.get_untracked()) {
             Ok(v) => v,
             Err(e) => {
-                falha.set(Some(format!("Entradas não são JSON: {e}")));
+                falha.set(Some(crate::tf!(
+                    "Entradas não são JSON: {e}",
+                    "Inputs are not JSON: {e}"
+                )));
                 return;
             }
         };
         if !gravado.get_untracked() {
-            falha.set(Some("Salve o fluxo antes de executar.".into()));
+            falha.set(Some(
+                crate::t!(
+                    "Salve o fluxo antes de executar.",
+                    "Save the flow before running it."
+                )
+                .into(),
+            ));
             return;
         }
         estados.set(HashMap::new());
@@ -566,7 +597,7 @@ pub fn PainelFluxos() -> impl IntoView {
             {
                 Ok(v) => {
                     let eid = txt(&v["execucao_id"]);
-                    aviso.set(Some(format!("Executando ({eid})…")));
+                    aviso.set(Some(crate::tf!("Executando ({eid})…", "Running ({eid})…")));
                     let id2 = id.clone();
                     if let Err(e) =
                         acompanhar(&id, &eid, estados, move || carregar_extras(id2.clone()))
@@ -630,9 +661,14 @@ pub fn PainelFluxos() -> impl IntoView {
                             .map(|a| a.iter().map(txt).collect())
                             .unwrap_or_default();
                         aviso.set(Some(if av.is_empty() {
-                            "Importado. Revise e salve.".into()
+                            crate::t!("Importado. Revise e salve.", "Imported. Review and save.")
+                                .into()
                         } else {
-                            format!("Importado com avisos: {}", av.join(" · "))
+                            crate::tf!(
+                                "Importado com avisos: {}",
+                                "Imported with warnings: {}",
+                                av.join(" · ")
+                            )
                         }));
                     }
                     Err(e) => falha.set(Some(e)),
@@ -652,7 +688,10 @@ pub fn PainelFluxos() -> impl IntoView {
         while ids.contains(&format!("fluxo-{n}")) {
             n += 1;
         }
-        rascunho.set(Rascunho::novo(&format!("fluxo-{n}"), &format!("Fluxo {n}")));
+        rascunho.set(Rascunho::novo(
+            &format!("fluxo-{n}"),
+            &crate::tf!("Fluxo {n}", "Flow {n}"),
+        ));
         gravado.set(false);
         selecionado.set(None);
         estados.set(HashMap::new());
@@ -669,8 +708,9 @@ pub fn PainelFluxos() -> impl IntoView {
             {
                 Ok(_) => {
                     gravado.set(false);
-                    aviso.set(Some(format!(
-                        "Fluxo {id} apagado (fica em .apagados no gateway)."
+                    aviso.set(Some(crate::tf!(
+                        "Fluxo {id} apagado (fica em .apagados no gateway).",
+                        "Flow {id} deleted (kept in .apagados on the gateway)."
                     )));
                     carregar_lista();
                 }
@@ -798,7 +838,7 @@ pub fn PainelFluxos() -> impl IntoView {
                         <text class="fluxo-bloco-nome" x=format!("{:.0}", x + 12.0) y=format!("{:.0}", y + 40.0)>{titulo}</text>
                         {tem_entrada.then(|| view! {
                             <circle class="fluxo-porta entrada" cx=format!("{ex:.0}") cy=format!("{ey:.0}") r="6">
-                                <title>{format!("entrada de {id_entrada}")}</title>
+                                <title>{crate::tf!("entrada de {id_entrada}", "input of {id_entrada}")}</title>
                             </circle>
                         })}
                         {saidas}
@@ -812,11 +852,11 @@ pub fn PainelFluxos() -> impl IntoView {
         if let Some(i) = aresta_sel.get() {
             return view! {
                 <div class="fluxo-props">
-                    <h3>"Ligação"</h3>
+                    <h3>{crate::t!("Ligação", "Link")}</h3>
                     <button class="btn btn-sm" on:click=move |_| {
                         rascunho.update(|r| r.desligar(i));
                         aresta_sel.set(None);
-                    }>"Remover ligação"</button>
+                    }>{crate::t!("Remover ligação", "Remove link")}</button>
                 </div>
             }
             .into_any();
@@ -824,8 +864,8 @@ pub fn PainelFluxos() -> impl IntoView {
         let Some(id) = selecionado.get() else {
             return view! {
                 <div class="fluxo-props">
-                    <h3>"Propriedades"</h3>
-                    <p class="muted">"Clique num bloco para editar. Arraste para mover; ligue pela bolinha da direita."</p>
+                    <h3>{crate::t!("Propriedades", "Properties")}</h3>
+                    <p class="muted">{crate::t!("Clique num bloco para editar. Arraste para mover; ligue pela bolinha da direita.", "Click a block to edit. Drag to move; link from the dot on the right.")}</p>
                 </div>
             }
             .into_any();
@@ -877,13 +917,13 @@ pub fn PainelFluxos() -> impl IntoView {
             .collect_view();
         view! {
             <div class="fluxo-props">
-                <h3>{format!("Bloco {}", b.id)}</h3>
-                <label class="fluxo-campo">"Rótulo"
+                <h3>{crate::tf!("Bloco {}", "Block {}", b.id)}</h3>
+                <label class="fluxo-campo">{crate::t!("Rótulo", "Label")}
                     <input class="input" prop:value=b.rotulo.clone()
                         on:change=move |ev| { let v = event_target_value(&ev); rascunho.update(|r| r.definir_rotulo(&id_r, &v)); } />
                 </label>
                 {campos_v}
-                <label class="fluxo-campo">"Config (JSON)"
+                <label class="fluxo-campo">{crate::t!("Config (JSON)", "Config (JSON)")}
                     <textarea class="input mono" rows="8" prop:value=move || config_txt.get()
                         on:input=move |ev| config_txt.set(event_target_value(&ev)) />
                 </label>
@@ -893,13 +933,13 @@ pub fn PainelFluxos() -> impl IntoView {
                         let t = config_txt.get_untracked();
                         rascunho.update(|r| erro = r.definir_config(&id_c, &t).err());
                         falha.set(erro);
-                    }>"Aplicar config"</button>
+                    }>{crate::t!("Aplicar config", "Apply config")}</button>
                     <button class="btn btn-sm" on:click=move |_| {
                         rascunho.update(|r| r.remover(&id_x));
                         selecionado.set(None);
-                    }>"Remover bloco"</button>
+                    }>{crate::t!("Remover bloco", "Remove block")}</button>
                 </div>
-                <p class="muted">"Use {{bloco.campo}} para ler a saída de outro bloco e {{entrada.x}} para as entradas."</p>
+                <p class="muted">{crate::t!("Use {{bloco.campo}} para ler a saída de outro bloco e {{entrada.x}} para as entradas.", "Use {{bloco.campo}} to read another block's output and {{entrada.x}} for the inputs.")}</p>
             </div>
         }
         .into_any()
@@ -910,20 +950,20 @@ pub fn PainelFluxos() -> impl IntoView {
             on:keydown=move |ev: web_sys::KeyboardEvent| if ev.key() == "Escape" { ligando.set(None); aviso.set(None); }>
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Fluxos"</h2>
-                    <button class="btn btn-sm" on:click=novo>"Novo"</button>
+                    <h2>{crate::t!("Fluxos", "Flows")}</h2>
+                    <button class="btn btn-sm" on:click=novo>{crate::t!("Novo", "New")}</button>
                 </div>
                 {move || lista.get().into_iter().map(|f| {
                     let id = txt(&f["id"]);
                     view! {
                         <button class="run-item" on:click=move |_| abrir(id.clone(), None)>
                             <strong>{txt(&f["nome"])}</strong>
-                            <span class="muted">{format!("v{} · {} blocos{}", f["versao"], f["blocos"],
-                                f["agenda"].as_str().map(|a| format!(" · agenda {a}")).unwrap_or_default())}</span>
+                            <span class="muted">{crate::tf!("v{} · {} blocos{}", "v{} · {} blocks{}", f["versao"], f["blocos"],
+                                f["agenda"].as_str().map(|a| crate::tf!(" · agenda {a}", " · schedule {a}")).unwrap_or_default())}</span>
                         </button>
                     }
                 }).collect_view()}
-                <h3>"Versões"</h3>
+                <h3>{crate::t!("Versões", "Versions")}</h3>
                 {move || versoes.get().into_iter().map(|v| {
                     let n = v["versao"].as_u64().unwrap_or(0);
                     view! {
@@ -932,7 +972,7 @@ pub fn PainelFluxos() -> impl IntoView {
                         </button>
                     }
                 }).collect_view()}
-                <h3>"Execuções"</h3>
+                <h3>{crate::t!("Execuções", "Runs")}</h3>
                 {move || execucoes.get().into_iter().map(|e| {
                     let eid = txt(&e["id"]);
                     view! {
@@ -947,17 +987,17 @@ pub fn PainelFluxos() -> impl IntoView {
                 {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
                 {move || aviso.get().map(|f| view! { <p class="muted" role="status">{f}</p> })}
                 <div class="timeline-row">
-                    <input class="input input-sm" aria-label="Id do fluxo" title="Id (a-z, 0-9, - e _)"
+                    <input class="input input-sm" aria-label={crate::t!("Id do fluxo", "Flow id")} title={crate::t!("Id (a-z, 0-9, - e _)", "Id (a-z, 0-9, - and _)")}
                         prop:value=move || rascunho.get().id
                         prop:disabled=move || gravado.get()
                         on:change=move |ev| { let v = event_target_value(&ev); rascunho.update(|r| r.id = v.trim().to_string()); } />
-                    <input class="input" aria-label="Nome do fluxo" prop:value=move || rascunho.get().nome
+                    <input class="input" aria-label={crate::t!("Nome do fluxo", "Flow name")} prop:value=move || rascunho.get().nome
                         on:change=move |ev| { let v = event_target_value(&ev); rascunho.update(|r| r.nome = v); } />
                     <span class="muted">{move || if gravado.get() { format!("v{}", versao.get()) } else { "não salvo".into() }}</span>
-                    <button class="btn btn-sm" on:click=validar>"Validar"</button>
-                    <button class="btn btn-primary btn-sm" on:click=salvar>"Salvar"</button>
-                    <button class="btn btn-sm" on:click=exportar>"Exportar TOML"</button>
-                    <button class="btn btn-sm" on:click=apagar>"Apagar"</button>
+                    <button class="btn btn-sm" on:click=validar>{crate::t!("Validar", "Validate")}</button>
+                    <button class="btn btn-primary btn-sm" on:click=salvar>{crate::t!("Salvar", "Save")}</button>
+                    <button class="btn btn-sm" on:click=exportar>{crate::t!("Exportar TOML", "Export TOML")}</button>
+                    <button class="btn btn-sm" on:click=apagar>{crate::t!("Apagar", "Delete")}</button>
                 </div>
                 <div class="timeline-row fluxo-paleta">
                     {TIPOS.iter().map(|(t, nome)| {
@@ -971,22 +1011,22 @@ pub fn PainelFluxos() -> impl IntoView {
                         }
                     }).collect_view()}
                 </div>
-                <svg class="fluxo-tela" viewBox="0 0 1200 640" role="img" aria-label="Desenho do fluxo"
+                <svg class="fluxo-tela" viewBox="0 0 1200 640" role="img" aria-label={crate::t!("Desenho do fluxo", "Flow drawing")}
                     on:mousemove=mover on:mouseup=move |_| soltar() on:mouseleave=move |_| soltar()
                     on:mousedown=move |_| { selecionado.set(None); aresta_sel.set(None); ligando.set(None); }>
                     {ligacoes}
                     {blocos}
                 </svg>
                 <div class="timeline-row">
-                    <textarea class="input mono" rows="2" aria-label="Entradas da execução (JSON)"
+                    <textarea class="input mono" rows="2" aria-label={crate::t!("Entradas da execução (JSON)", "Run inputs (JSON)")}
                         prop:value=move || entradas.get() on:input=move |ev| entradas.set(event_target_value(&ev)) />
-                    <button class="btn btn-primary" on:click=executar>"Executar"</button>
+                    <button class="btn btn-primary" on:click=executar>{crate::t!("Executar", "Run")}</button>
                 </div>
                 <details>
-                    <summary>"Importar (TOML, JSON do zylos ou do langflow)"</summary>
-                    <textarea class="input mono" rows="6" aria-label="Fluxo para importar"
+                    <summary>{crate::t!("Importar (TOML, JSON do zylos ou do langflow)", "Import (TOML, zylos JSON or langflow JSON)")}</summary>
+                    <textarea class="input mono" rows="6" aria-label={crate::t!("Fluxo para importar", "Flow to import")}
                         prop:value=move || importar_txt.get() on:input=move |ev| importar_txt.set(event_target_value(&ev)) />
-                    <button class="btn btn-sm" on:click=importar>"Importar"</button>
+                    <button class="btn btn-sm" on:click=importar>{crate::t!("Importar", "Import")}</button>
                 </details>
                 {move || exportado.get().map(|t| view! {
                     <details open=true><summary>"TOML"</summary><pre class="tool-result">{t}</pre></details>

@@ -226,7 +226,7 @@ fn ToastItem(toast: Toast) -> impl IntoView {
             <span class="toast-message">{message}</span>
             <button
                 class="toast-close"
-                aria-label="Fechar notificação"
+                aria-label={crate::t!("Fechar notificação", "Close notification")}
                 on:click=on_close
             >"×"</button>
         </div>
@@ -240,7 +240,7 @@ pub fn ToastContainer() -> impl IntoView {
     let toasts = store.toasts();
 
     view! {
-        <div class="toast-container" role="region" aria-live="polite" aria-label="Notificações">
+        <div class="toast-container" role="region" aria-live="polite" aria-label={crate::t!("Notificações", "Notifications")}>
             {move || {
                 let items = toasts.get();
                 items.iter().rev().map(|toast| {

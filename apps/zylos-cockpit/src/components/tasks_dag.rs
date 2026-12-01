@@ -70,8 +70,8 @@ pub fn TasksDag() -> impl IntoView {
     view! {
         <div class="tasks-panel">
             <div class="runs-head">
-                <h2>"Tarefas"</h2>
-                <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                <h2>{crate::t!("Tarefas", "Tasks")}</h2>
+                <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
             </div>
             {move || match estado.get() {
                 Estado::Carregando => view! {
@@ -80,25 +80,25 @@ pub fn TasksDag() -> impl IntoView {
                 Estado::Erro(e) => view! {
                     <div class="error-banner" role="alert">
                         <p>{e}</p>
-                        <button class="cta-retry" on:click=move |_| carregar()>"Tentar novamente"</button>
+                        <button class="cta-retry" on:click=move |_| carregar()>{crate::t!("Tentar novamente", "Try again")}</button>
                     </div>
                 }.into_any(),
                 Estado::Pronto { empresas: 0, .. } => view! {
                     <div class="empty-state">
-                        <p>"Nenhuma empresa ainda."</p>
-                        <p class="muted">"As tarefas nascem das metas de uma empresa de agentes. Crie uma na aba Empresas."</p>
+                        <p>{crate::t!("Nenhuma empresa ainda.", "No companies yet.")}</p>
+                        <p class="muted">{crate::t!("As tarefas nascem das metas de uma empresa de agentes. Crie uma na aba Empresas.", "Tasks are born from the goals of an agent company. Create one in the Companies tab.")}</p>
                     </div>
                 }.into_any(),
                 Estado::Pronto { empresas, tarefas } if tarefas.is_empty() => view! {
                     <div class="empty-state">
-                        <p>{format!("Nenhuma tarefa nas {empresas} empresa(s).")}</p>
-                        <p class="muted">"Dê uma meta a uma empresa (aba Empresas) e o chefe planeja as tarefas."</p>
+                        <p>{crate::tf!("Nenhuma tarefa nas {empresas} empresa(s).", "No tasks in the {empresas} company(ies).")}</p>
+                        <p class="muted">{crate::t!("Dê uma meta a uma empresa (aba Empresas) e o chefe planeja as tarefas.", "Give a goal to a company (Companies tab) and the manager plans the tasks.")}</p>
                     </div>
                 }.into_any(),
                 Estado::Pronto { empresas, tarefas } => {
                     let total = tarefas.len();
                     view! {
-                        <p class="muted" role="status">{format!("{total} tarefa(s) em {empresas} empresa(s)")}</p>
+                        <p class="muted" role="status">{crate::tf!("{total} tarefa(s) em {empresas} empresa(s)", "{total} task(s) in {empresas} company(ies)")}</p>
                         <div class="kanban">
                             {colunas(&tarefas).into_iter().map(|(_, nome, ts)| view! {
                                 <section class="kanban-coluna" aria-label=nome>

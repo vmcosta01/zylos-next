@@ -45,8 +45,7 @@ impl BotMetrics {
     pub fn alerts(&self) -> Vec<String> {
         match self.success_rate_pct {
             Some(p) if self.total_actions >= MIN_ACOES_PARA_ALERTA && p < LIMITE_SUCESSO_PCT => {
-                vec![format!(
-                    "Taxa de sucesso {p:.1}% abaixo de {LIMITE_SUCESSO_PCT:.0}% ({} de {} perguntas falharam)",
+                vec![crate::tf!("Taxa de sucesso {p:.1}% abaixo de {LIMITE_SUCESSO_PCT:.0}% ({} de {} perguntas falharam)", "Success rate {p:.1}% below {LIMITE_SUCESSO_PCT:.0}% ({} of {} questions failed)",
                     self.failed_actions, self.total_actions
                 )]
             }
@@ -149,8 +148,9 @@ fn usd(v: Option<f64>) -> String {
 fn custo_do_bot(b: &BotMetrics) -> String {
     let respondidas = respondidas(b);
     match b.cost_usd {
-        Some(_) if b.cost_covered_actions < respondidas => format!(
+        Some(_) if b.cost_covered_actions < respondidas => crate::tf!(
             "{} (parcial: {} de {})",
+            "{} (partial: {} of {})",
             usd(b.cost_usd),
             b.cost_covered_actions,
             respondidas
@@ -188,12 +188,11 @@ pub fn FleetAuditorPanel() -> impl IntoView {
     view! {
         <div class="fleet-auditor-panel">
             <div class="fleet-header">
-                <h3 class="fleet-title"><i class="ph ph-chart-line-up" aria-hidden="true"></i>" Fleet Auditor"</h3>
+                <h3 class="fleet-title"><i class="ph ph-chart-line-up" aria-hidden="true"></i>{crate::t!(" Auditor da frota", " Fleet Auditor")}</h3>
             </div>
             <p class="fleet-scope">
                 {move || match desde.get() {
-                    Some(d) => format!(
-                        "Contadores em memória desde {}; reiniciar o gateway zera. Tokens são os informados pelos provedores; o custo só aparece com a tabela de preços do operador (—: sem preço).",
+                    Some(d) => crate::tf!("Contadores em memória desde {}; reiniciar o gateway zera. Tokens são os informados pelos provedores; o custo só aparece com a tabela de preços do operador (—: sem preço).", "In-memory counters since {}; restarting the gateway resets them. Tokens are those reported by the providers; cost only shows with the operator's price table (—: no price).",
                         d.chars().take(16).collect::<String>().replace('T', " ")
                     ),
                     None => "O custo só aparece com a tabela de preços do operador.".to_string(),
@@ -205,27 +204,27 @@ pub fn FleetAuditorPanel() -> impl IntoView {
                 (!bots.get().is_empty()).then(|| view! {
                     <div class="fleet-ledger-summary">
                         <div class="ledger-card">
-                            <span class="ledger-label">"Perguntas"</span>
+                            <span class="ledger-label">{crate::t!("Perguntas", "Questions")}</span>
                             <span class="ledger-value">{format_with_commas(t.acoes)}</span>
                         </div>
                         <div class="ledger-card">
-                            <span class="ledger-label">"Falhas"</span>
+                            <span class="ledger-label">{crate::t!("Falhas", "Failures")}</span>
                             <span class="ledger-value">{format_with_commas(t.falhas)}</span>
                         </div>
                         <div class="ledger-card">
-                            <span class="ledger-label">"Taxa Sucesso"</span>
+                            <span class="ledger-label">{crate::t!("Taxa Sucesso", "Success rate")}</span>
                             <span class="ledger-value ledger-success">{pct(t.sucesso_pct)}</span>
                         </div>
                         <div class="ledger-card">
-                            <span class="ledger-label">"Latência média"</span>
+                            <span class="ledger-label">{crate::t!("Latência média", "Average latency")}</span>
                             <span class="ledger-value">{ms(t.latencia_ms)}</span>
                         </div>
                         <div class="ledger-card">
-                            <span class="ledger-label">"Tokens"</span>
+                            <span class="ledger-label">{crate::t!("Tokens", "Tokens")}</span>
                             <span class="ledger-value">{tokens(t.tokens)}</span>
                         </div>
                         <div class="ledger-card">
-                            <span class="ledger-label">"Custo"</span>
+                            <span class="ledger-label">{crate::t!("Custo", "Cost")}</span>
                             <span class="ledger-value">
                                 {usd(t.custo_usd)}
                                 {t.custo_parcial.then_some(" (parcial)")}
@@ -242,12 +241,12 @@ pub fn FleetAuditorPanel() -> impl IntoView {
                     view! {
                         <div class="fleet-loading">
                             <span class="spinner"></span>
-                            <span>"Carregando métricas da frota..."</span>
+                            <span>{crate::t!("Carregando métricas da frota...", "Loading fleet metrics...")}</span>
                         </div>
                     }.into_any()
                 } else if bots.get().is_empty() && erro.get().is_none() {
                     view! {
-                        <div class="fleet-empty">"Nenhum bot configurado na pasta de bots do gateway."</div>
+                        <div class="fleet-empty">{crate::t!("Nenhum bot configurado na pasta de bots do gateway.", "No bots configured in the gateway's bots folder.")}</div>
                     }.into_any()
                 } else {
                     view! {
@@ -273,24 +272,24 @@ pub fn FleetAuditorPanel() -> impl IntoView {
                                             </div>
                                             <div class="fleet-bot-metrics">
                                                 <div class="fleet-metric">
-                                                    <span class="metric-label">"Sucesso"</span>
+                                                    <span class="metric-label">{crate::t!("Sucesso", "Success")}</span>
                                                     <span class="metric-value">{pct(bot.success_rate_pct)}</span>
                                                 </div>
                                                 <div class="fleet-metric">
-                                                    <span class="metric-label">"Latência"</span>
+                                                    <span class="metric-label">{crate::t!("Latência", "Latency")}</span>
                                                     <span class="metric-value">{ms(bot.avg_response_ms)}</span>
                                                 </div>
                                                 <div class="fleet-metric">
-                                                    <span class="metric-label">"Tokens"</span>
+                                                    <span class="metric-label">{crate::t!("Tokens", "Tokens")}</span>
                                                     <span class="metric-value">{tokens(bot.total_tokens)}</span>
                                                 </div>
                                                 <div class="fleet-metric">
-                                                    <span class="metric-label">"Custo"</span>
+                                                    <span class="metric-label">{crate::t!("Custo", "Cost")}</span>
                                                     <span class="metric-value">{custo_do_bot(&bot)}</span>
                                                 </div>
                                                 <div class="fleet-metric">
-                                                    <span class="metric-label">"Perguntas"</span>
-                                                    <span class="metric-value">{bot.total_actions}{" ("}{bot.failed_actions}" falhas)"</span>
+                                                    <span class="metric-label">{crate::t!("Perguntas", "Questions")}</span>
+                                                    <span class="metric-value">{bot.total_actions}{" ("}{bot.failed_actions}{crate::t!(" falhas)", " failures)")}</span>
                                                 </div>
                                             </div>
                                             {has_alert.then(|| view! {

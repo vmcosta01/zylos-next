@@ -590,6 +590,43 @@ async fn jornadas(
         erros.push(format!("rastro: {e}"));
     }
 
+    // F23.8: trocar para inglês em Preferências recarrega a tela em inglês (módulo principal
+    // e o `extras`), e voltar deixa tudo em português de novo.
+    let idioma = async {
+        let trocar = |codigo: &'static str| async move {
+            abrir_aba(s, "tab-preferencias").await?;
+            let ok = s
+                .script(
+                    "const sel = [...document.querySelectorAll('select')].find(x => x.querySelector('option[value=\"en-US\"]'));
+                     if (!sel) return false;
+                     sel.value = arguments[0];
+                     sel.dispatchEvent(new Event('change', {bubbles: true}));
+                     return true;",
+                    vec![json!(codigo)],
+                )
+                .await?;
+            if ok != json!(true) {
+                bail!("não achei a escolha de idioma");
+            }
+            // A troca recarrega a página.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            s.esperar(".sidebar-groups", Duration::from_secs(30)).await?;
+            Ok::<(), anyhow::Error>(())
+        };
+        trocar("en-US").await?;
+        abrir_aba(s, "tab-preferencias").await?;
+        esperar_texto(s, "Language", Duration::from_secs(10)).await?;
+        abrir_aba(s, "tab-goals").await?;
+        esperar_texto(s, "Create goal", Duration::from_secs(10)).await?;
+        trocar("pt-BR").await?;
+        abrir_aba(s, "tab-goals").await?;
+        esperar_texto(s, "Criar meta", Duration::from_secs(10)).await?;
+        Ok::<(), anyhow::Error>(())
+    };
+    if let Err(e) = idioma.await {
+        erros.push(format!("idioma: {e}"));
+    }
+
     let console = s.log("browser").await?;
     let rede = requisicoes(&s.log("performance").await?, gateway);
     Ok(Aba {

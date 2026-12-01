@@ -59,8 +59,8 @@ pub fn SentinelPanel() -> impl IntoView {
                 }.into_any(),
                 SentinelState::Empty => view! {
                     <div class="empty-state">
-                        <p>"Nenhum evento de segurança registrado"</p>
-                        <p class="muted">"O Agent Shield e CDP Proxy monitoram automaticamente. Alertas aparecerão aqui quando anomalias forem detectadas."</p>
+                        <p>{crate::t!("Nenhum evento de segurança registrado", "No security events recorded")}</p>
+                        <p class="muted">{crate::t!("O Agent Shield e CDP Proxy monitoram automaticamente. Alertas aparecerão aqui quando anomalias forem detectadas.", "Agent Shield and the CDP Proxy monitor automatically. Alerts show up here when anomalies are detected.")}</p>
                     </div>
                 }.into_any(),
                 SentinelState::Success(stats) => {
@@ -73,23 +73,23 @@ pub fn SentinelPanel() -> impl IntoView {
                         <div class="dashboard-content">
                             <div class="metrics-bar">
                                 <div class="metric-card">
-                                    <span class="metric-label">"Eventos de Auditoria"</span>
+                                    <span class="metric-label">{crate::t!("Eventos de Auditoria", "Audit events")}</span>
                                     <span class="metric-value">{audit}</span>
                                 </div>
                                 <div class="metric-card">
-                                    <span class="metric-label">"Críticos"</span>
+                                    <span class="metric-label">{crate::t!("Críticos", "Critical")}</span>
                                     <span class="metric-value" style="color: var(--accent-red)">{critical}</span>
                                 </div>
                                 <div class="metric-card">
-                                    <span class="metric-label">"Outbound Bloqueados"</span>
+                                    <span class="metric-label">{crate::t!("Outbound Bloqueados", "Outbound blocked")}</span>
                                     <span class="metric-value muted">{blocked}</span>
                                 </div>
                                 <div class="metric-card">
-                                    <span class="metric-label">"CDP Ativas"</span>
+                                    <span class="metric-label">{crate::t!("CDP Ativas", "Active CDP")}</span>
                                     <span class="metric-value muted">{cdp_active}</span>
                                 </div>
                                 <div class="metric-card">
-                                    <span class="metric-label">"CDP Pendentes"</span>
+                                    <span class="metric-label">{crate::t!("CDP Pendentes", "Pending CDP")}</span>
                                     <span class="metric-value muted">{cdp_pending}</span>
                                 </div>
                             </div>
@@ -100,7 +100,7 @@ pub fn SentinelPanel() -> impl IntoView {
                     let err_msg = msg.clone();
                     view! {
                         <div class="error-banner">
-                            <p>{format!("Erro ao carregar sentinel: {}", crate::ui_error::report("Erro ao carregar sentinel", &err_msg))}</p>
+                            <p>{crate::tf!("Erro ao carregar sentinel: {}", "Error loading sentinel: {}", crate::ui_error::report("Erro ao carregar sentinel", &err_msg))}</p>
                             <button class="cta-retry" on:click=move |_| {
                                 spawn_local(async move {
                                     match fetch_sentinel_stats().await {
@@ -112,7 +112,7 @@ pub fn SentinelPanel() -> impl IntoView {
                                         Err(e) => set_state.set(SentinelState::Error(e)),
                                     }
                                 });
-                            }>"Tentar novamente"</button>
+                            }>{crate::t!("Tentar novamente", "Try again")}</button>
                         </div>
                     }.into_any()
                 }
@@ -358,7 +358,7 @@ fn MetricSparkline(
     let anomalies = points.iter().filter(|p| p.anomaly).count();
     let geom = sparkline_geometry(&points, threshold, W, H);
     let body = match geom {
-        None => view! { <text x="8" y="34" class="sparkline-empty">"sem dados"</text> }.into_any(),
+        None => view! { <text x="8" y="34" class="sparkline-empty">{crate::t!("sem dados", "no data")}</text> }.into_any(),
         Some(g) => {
             let th = g.threshold_y.map(|y| {
                 view! { <line x1="0" x2=W.to_string() y1=y.to_string() y2=y.to_string()
@@ -379,7 +379,7 @@ fn MetricSparkline(
     };
     view! {
         <div class="metric-card sentinel-chart" role="img"
-            aria-label=format!("{label}: último valor {last} {unit}, {anomalies} anomalias")>
+            aria-label=crate::tf!("{label}: último valor {last} {unit}, {anomalies} anomalias", "{label}: last value {last} {unit}, {anomalies} anomalies")>
             <div class="sentinel-chart-header">
                 <span class="metric-label">{label}</span>
                 <span class="metric-value">{format!("{last} {unit}")}</span>
@@ -387,7 +387,7 @@ fn MetricSparkline(
             <svg viewBox=format!("0 0 {W} {H}") width="100%" height=H.to_string() preserveAspectRatio="none">
                 {body}
             </svg>
-            <span class="muted">{format!("limite {} {unit} · {anomalies} anomalias", fmt_value(threshold))}</span>
+            <span class="muted">{crate::tf!("limite {} {unit} · {anomalies} anomalias", "limit {} {unit} · {anomalies} anomalies", fmt_value(threshold))}</span>
         </div>
     }
 }
@@ -429,14 +429,21 @@ pub fn SentinelAnomalyCharts() -> impl IntoView {
             .and_then(|r| r.aprovacao_id);
         // Pela caixa única quem decide é o dono do token; o nome só vale na rota antiga.
         if pedido.is_none() && who.trim().is_empty() {
-            set_action_msg.set(Some("Informe o nome do aprovador antes de decidir.".into()));
+            set_action_msg.set(Some(
+                crate::t!(
+                    "Informe o nome do aprovador antes de decidir.",
+                    "Enter the approver's name before deciding."
+                )
+                .into(),
+            ));
             return;
         }
         spawn_local(async move {
             let msg = match post_decision(&id, pedido.as_deref(), &who, approve).await {
                 Ok(()) => format!("{} {}", id, if approve { "aprovada" } else { "rejeitada" }),
-                Err(e) => format!(
+                Err(e) => crate::tf!(
                     "Falha em {id}: {}",
+                    "Failed on {id}: {}",
                     crate::ui_error::report("sentinel decision", &e)
                 ),
             };
@@ -449,11 +456,11 @@ pub fn SentinelAnomalyCharts() -> impl IntoView {
 
     view! {
         <section class="sentinel-live" aria-live="polite">
-            <h3>"Anomalias em tempo real"</h3>
+            <h3>{crate::t!("Anomalias em tempo real", "Real-time anomalies")}</h3>
             {move || match live.get() {
                 None => view! { <div class="skeleton-card pulse"></div> }.into_any(),
                 Some(Err(e)) => view! {
-                    <div class="error-banner"><p>{format!("Métricas do Sentinel indisponíveis: {}", crate::ui_error::report("sentinel metrics", &e))}</p></div>
+                    <div class="error-banner"><p>{crate::tf!("Métricas do Sentinel indisponíveis: {}", "Sentinel metrics unavailable: {}", crate::ui_error::report("sentinel metrics", &e))}</p></div>
                 }.into_any(),
                 Some(Ok(data)) => {
                     let charts = CHART_METRICS
@@ -467,27 +474,27 @@ pub fn SentinelAnomalyCharts() -> impl IntoView {
                     let pending = data.pending_remediations;
                     let alerts = data.alerts.clone();
                     let alerts_view = if alerts.is_empty() {
-                        view! { <li class="muted">"Nenhum alerta recente."</li> }.into_any()
+                        view! { <li class="muted">{crate::t!("Nenhum alerta recente.", "No recent alerts.")}</li> }.into_any()
                     } else {
                         alerts.into_iter().map(|a| view! {
                             <li class="sentinel-alert">
                                 <strong>{a.severity.clone()}</strong>
-                                {format!(" {} — valor {} (limite {})", a.rule_name, fmt_value(a.current_value), fmt_value(a.threshold))}
+                                {crate::tf!(" {} — valor {} (limite {})", " {} — value {} (limit {})", a.rule_name, fmt_value(a.current_value), fmt_value(a.threshold))}
                             </li>
                         }).collect_view().into_any()
                     };
                     view! {
                         <div class="metrics-bar sentinel-charts">{charts}</div>
-                        <p class="muted">{format!("Gate de remediação: {mode} · {pending} pendente(s) de aprovação · atualização a cada {POLL_SECS}s")}</p>
-                        <h4>"Alertas recentes"</h4>
+                        <p class="muted">{crate::tf!("Gate de remediação: {mode} · {pending} pendente(s) de aprovação · atualização a cada {POLL_SECS}s", "Remediation gate: {mode} · {pending} pending approval · refreshes every {POLL_SECS}s")}</p>
+                        <h4>{crate::t!("Alertas recentes", "Recent alerts")}</h4>
                         <ul class="sentinel-alert-list">{alerts_view}</ul>
                     }.into_any()
                 }
             }}
-            <h4>"Remediações (HITL)"</h4>
+            <h4>{crate::t!("Remediações (HITL)", "Remediations (HITL)")}</h4>
             <label>
-                "Aprovador: "
-                <input type="text" placeholder="seu nome / on-call"
+                {crate::t!("Aprovador: ", "Approver: ")}
+                <input type="text" placeholder={crate::t!("seu nome / on-call", "your name / on-call")}
                     prop:value=move || approver.get()
                     on:input=move |ev| set_approver.set(event_target_value(&ev)) />
             </label>
@@ -495,7 +502,7 @@ pub fn SentinelAnomalyCharts() -> impl IntoView {
             {move || {
                 let items = remediations.get();
                 if items.is_empty() {
-                    return view! { <p class="muted">"Nenhuma remediação proposta."</p> }.into_any();
+                    return view! { <p class="muted">{crate::t!("Nenhuma remediação proposta.", "No remediation proposed.")}</p> }.into_any();
                 }
                 items.into_iter().rev().take(10).map(|r| {
                     let pending = r.status == "pending_approval";
@@ -506,8 +513,8 @@ pub fn SentinelAnomalyCharts() -> impl IntoView {
                         <div class="sentinel-remediation">
                             <span>{format!("{} · {} · {} · {}", r.id, r.rule_name, kind, r.status)}</span>
                             <Show when=move || pending>
-                                <button class="cta-approve" on:click={let id = id_a.clone(); move |_| decide(id.clone(), true)}>"Aprovar"</button>
-                                <button class="cta-reject" on:click={let id = id_r.clone(); move |_| decide(id.clone(), false)}>"Rejeitar"</button>
+                                <button class="cta-approve" on:click={let id = id_a.clone(); move |_| decide(id.clone(), true)}>{crate::t!("Aprovar", "Approve")}</button>
+                                <button class="cta-reject" on:click={let id = id_r.clone(); move |_| decide(id.clone(), false)}>{crate::t!("Rejeitar", "Reject")}</button>
                             </Show>
                         </div>
                     }

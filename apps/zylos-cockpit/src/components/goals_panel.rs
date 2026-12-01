@@ -10,14 +10,14 @@ use serde_json::{json, Value};
 /// Estado da meta em português.
 pub fn rotulo_status(s: &str) -> &'static str {
     match s {
-        "draft" => "Rascunho",
-        "active" => "Ativa",
-        "on_track" => "No caminho",
-        "at_risk" => "Em risco",
-        "blocked" => "Bloqueada",
-        "completed" => "Concluída",
-        "cancelled" => "Cancelada",
-        _ => "Outro",
+        "draft" => crate::t!("Rascunho", "Draft"),
+        "active" => crate::t!("Ativa", "Active"),
+        "on_track" => crate::t!("No caminho", "On track"),
+        "at_risk" => crate::t!("Em risco", "At risk"),
+        "blocked" => crate::t!("Bloqueada", "Blocked"),
+        "completed" => crate::t!("Concluída", "Completed"),
+        "cancelled" => crate::t!("Cancelada", "Cancelled"),
+        _ => crate::t!("Outro", "Other"),
     }
 }
 
@@ -25,9 +25,9 @@ pub fn rotulo_status(s: &str) -> &'static str {
 pub fn rotulo_prioridade(p: &str) -> &'static str {
     match p {
         "low" => "baixa",
-        "medium" => "média",
+        "medium" => crate::t!("média", "medium"),
         "high" => "alta",
-        "critical" => "crítica",
+        "critical" => crate::t!("crítica", "critical"),
         _ => "?",
     }
 }
@@ -107,7 +107,9 @@ pub fn GoalsPanel() -> impl IntoView {
     let criar = move |_| {
         let t = titulo.get_untracked();
         if t.trim().is_empty() {
-            falha.set(Some("Dê um título à meta.".into()));
+            falha.set(Some(
+                crate::t!("Dê um título à meta.", "Give the goal a title.").into(),
+            ));
             return;
         }
         enviar(
@@ -121,21 +123,21 @@ pub fn GoalsPanel() -> impl IntoView {
         <div class="runs-panel goals-panel">
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Metas"</h2>
-                    <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                    <h2>{crate::t!("Metas", "Goals")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
                 </div>
-                <input class="input" placeholder="Nova meta (ex.: lançar a versão 2.0)" aria-label="Título da meta"
+                <input class="input" placeholder={crate::t!("Nova meta (ex.: lançar a versão 2.0)", "New goal (e.g.: ship version 2.0)")} aria-label={crate::t!("Título da meta", "Goal title")}
                     prop:value=move || titulo.get() on:input=move |ev| titulo.set(event_target_value(&ev)) />
                 <div class="timeline-row">
-                    <select class="input input-sm" aria-label="Prioridade" on:change=move |ev| prioridade.set(event_target_value(&ev))>
-                        <option value="low">"Prioridade baixa"</option>
-                        <option value="medium" selected=true>"Prioridade média"</option>
-                        <option value="high">"Prioridade alta"</option>
-                        <option value="critical">"Prioridade crítica"</option>
+                    <select class="input input-sm" aria-label={crate::t!("Prioridade", "Priority")} on:change=move |ev| prioridade.set(event_target_value(&ev))>
+                        <option value="low">{crate::t!("Prioridade baixa", "Low priority")}</option>
+                        <option value="medium" selected=true>{crate::t!("Prioridade média", "Medium priority")}</option>
+                        <option value="high">{crate::t!("Prioridade alta", "High priority")}</option>
+                        <option value="critical">{crate::t!("Prioridade crítica", "Critical priority")}</option>
                     </select>
-                    <input class="input input-sm" type="date" aria-label="Prazo"
+                    <input class="input input-sm" type="date" aria-label={crate::t!("Prazo", "Due date")}
                         prop:value=move || prazo.get() on:input=move |ev| prazo.set(event_target_value(&ev)) />
-                    <button class="btn btn-sm btn-primary" on:click=criar>"Criar meta"</button>
+                    <button class="btn btn-sm btn-primary" on:click=criar>{crate::t!("Criar meta", "Create goal")}</button>
                 </div>
                 {move || falha.get().map(|f| view! { <p class="erro" role="alert">{f}</p> })}
                 {move || match lista.get() {
@@ -145,22 +147,22 @@ pub fn GoalsPanel() -> impl IntoView {
                     Lista::Erro(e) => view! {
                         <div class="error-banner" role="alert">
                             <p>{e}</p>
-                            <button class="cta-retry" on:click=move |_| carregar()>"Tentar novamente"</button>
+                            <button class="cta-retry" on:click=move |_| carregar()>{crate::t!("Tentar novamente", "Try again")}</button>
                         </div>
                     }.into_any(),
                     Lista::Pronta(l) if l.is_empty() => view! {
                         <div class="empty-state">
-                            <p>"Nenhuma meta ainda."</p>
-                            <p class="muted">"Crie a primeira acima e acompanhe com resultados-chave."</p>
+                            <p>{crate::t!("Nenhuma meta ainda.", "No goals yet.")}</p>
+                            <p class="muted">{crate::t!("Crie a primeira acima e acompanhe com resultados-chave.", "Create the first one above and track it with key results.")}</p>
                         </div>
                     }.into_any(),
                     Lista::Pronta(l) => l.into_iter().map(|g| {
                         let id = txt(&g["id"]);
-                        let prazo = g["due_date"].as_str().map(|d| format!(" · até {}", &d[..d.len().min(10)])).unwrap_or_default();
+                        let prazo = g["due_date"].as_str().map(|d| crate::tf!(" · até {}", " · due {}", &d[..d.len().min(10)])).unwrap_or_default();
                         view! {
                             <button class="run-item" on:click=move |_| abrir(id.clone())>
                                 <strong>{txt(&g["title"])}</strong>
-                                <span class="muted">{format!("{} · prioridade {}{prazo}",
+                                <span class="muted">{crate::tf!("{} · prioridade {}{prazo}", "{} · priority {}{prazo}",
                                     rotulo_status(g["status"].as_str().unwrap_or("")),
                                     rotulo_prioridade(g["priority"].as_str().unwrap_or("")))}</span>
                             </button>
@@ -170,7 +172,7 @@ pub fn GoalsPanel() -> impl IntoView {
             </div>
             <div class="runs-timeline">
                 {move || match aberta.get() {
-                    None => view! { <p class="muted">"Escolha uma meta para ver os resultados-chave."</p> }.into_any(),
+                    None => view! { <p class="muted">{crate::t!("Escolha uma meta para ver os resultados-chave.", "Choose a goal to see the key results.")}</p> }.into_any(),
                     Some(d) => {
                         let g = d["goal"].clone();
                         let id = txt(&g["id"]);
@@ -179,9 +181,9 @@ pub fn GoalsPanel() -> impl IntoView {
                         let krs = d["krs"].as_array().cloned().unwrap_or_default();
                         view! {
                             <h3>{txt(&g["title"])}</h3>
-                            <p class="muted">{format!("{} · {progresso:.0}% dos resultados-chave", rotulo_status(g["status"].as_str().unwrap_or("")))}</p>
+                            <p class="muted">{crate::tf!("{} · {progresso:.0}% dos resultados-chave", "{} · {progresso:.0}% of the key results", rotulo_status(g["status"].as_str().unwrap_or("")))}</p>
                             <div class="timeline-row">
-                                <select class="input input-sm" aria-label="Estado da meta" on:change=move |ev| {
+                                <select class="input input-sm" aria-label={crate::t!("Estado da meta", "Goal status")} on:change=move |ev| {
                                     let st = event_target_value(&ev);
                                     enviar(format!("/api/v1/goals/{}/status", crate::auth::url_encode(&id_st)), json!({"status": st}));
                                 }>
@@ -200,8 +202,8 @@ pub fn GoalsPanel() -> impl IntoView {
                                     <div class="run-item">
                                         <strong>{txt(&k["title"])}</strong>
                                         <progress max="100" value=pct aria-label=format!("{pct:.0}%")></progress>
-                                        <span class="muted">{format!("{atual} de {alvo} {unidade}")}</span>
-                                        <input class="input input-sm" type="number" min="0" aria-label="Valor atual"
+                                        <span class="muted">{crate::tf!("{atual} de {alvo} {unidade}", "{atual} of {alvo} {unidade}")}</span>
+                                        <input class="input input-sm" type="number" min="0" aria-label={crate::t!("Valor atual", "Current value")}
                                             prop:value=atual.to_string()
                                             on:change=move |ev| {
                                                 if let Ok(v) = event_target_value(&ev).trim().parse::<f64>() {
@@ -211,11 +213,11 @@ pub fn GoalsPanel() -> impl IntoView {
                                     </div>
                                 }
                             }).collect_view()}
-                            <h3>"Novo resultado-chave"</h3>
+                            <h3>{crate::t!("Novo resultado-chave", "New key result")}</h3>
                             <div class="timeline-row">
-                                <input class="input" placeholder="Título" aria-label="Título do resultado-chave"
+                                <input class="input" placeholder={crate::t!("Título", "Title")} aria-label={crate::t!("Título do resultado-chave", "Key result title")}
                                     prop:value=move || kr_titulo.get() on:input=move |ev| kr_titulo.set(event_target_value(&ev)) />
-                                <input class="input input-sm" type="number" min="1" placeholder="Alvo" aria-label="Alvo"
+                                <input class="input input-sm" type="number" min="1" placeholder={crate::t!("Alvo", "Target")} aria-label={crate::t!("Alvo", "Target")}
                                     prop:value=move || kr_alvo.get() on:input=move |ev| kr_alvo.set(event_target_value(&ev)) />
                                 <button class="btn btn-sm" on:click=move |_| {
                                     let alvo: f64 = kr_alvo.get_untracked().trim().parse().unwrap_or(0.0);
@@ -223,7 +225,7 @@ pub fn GoalsPanel() -> impl IntoView {
                                         json!({"titulo": kr_titulo.get_untracked(), "alvo": alvo}));
                                     kr_titulo.set(String::new());
                                     kr_alvo.set(String::new());
-                                }>"Adicionar"</button>
+                                }>{crate::t!("Adicionar", "Add")}</button>
                             </div>
                         }.into_any()
                     }

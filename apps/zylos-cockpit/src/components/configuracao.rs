@@ -85,8 +85,12 @@ pub fn rotulo(nome: &str) -> String {
         "openai-api" => "OpenAI".into(),
         "openrouter" => "OpenRouter".into(),
         "nvidia" => "NVIDIA".into(),
-        "ollama" => "Ollama (neste computador)".into(),
-        "lmstudio" => "LM Studio (neste computador)".into(),
+        "ollama" => crate::t!("Ollama (neste computador)", "Ollama (on this computer)").into(),
+        "lmstudio" => crate::t!(
+            "LM Studio (neste computador)",
+            "LM Studio (on this computer)"
+        )
+        .into(),
         outro => outro.into(),
     }
 }
@@ -253,7 +257,10 @@ pub fn ModeloPadrao() -> impl IntoView {
             }
             Err(e) => msg.set(Some((
                 false,
-                format!("não deu para ler o modelo padrão: {e}"),
+                crate::tf!(
+                    "não deu para ler o modelo padrão: {e}",
+                    "could not read the default model: {e}"
+                ),
             ))),
         }
     });
@@ -282,8 +289,8 @@ pub fn ModeloPadrao() -> impl IntoView {
                     msg.set(Some((
                         true,
                         match &a {
-                            Some(a) => format!("modelo padrão: {a}"),
-                            None => "sem modelo padrão".into(),
+                            Some(a) => crate::tf!("modelo padrão: {a}", "default model: {a}"),
+                            None => crate::t!("sem modelo padrão", "no default model").into(),
                         },
                     )));
                     atual.set(a);
@@ -295,20 +302,20 @@ pub fn ModeloPadrao() -> impl IntoView {
 
     view! {
         <div data-teste="modelo-padrao" style="display:flex;flex-direction:column;gap:8px">
-            <p style="margin:0">"Os bots que seguem o padrão (" <code>"provedor = \"padrao\""</code>
-                ", como o criado pelo assistente inicial) usam este modelo. Trocar aqui muda todos eles."</p>
+            <p style="margin:0">{crate::t!("Os bots que seguem o padrão (", "Bots that follow the default (")} <code>"provedor = \"padrao\""</code>
+                {crate::t!(", como o criado pelo assistente inicial) usam este modelo. Trocar aqui muda todos eles.", ", like the one created by the setup assistant) use this model. Changing it here changes all of them.")}</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                <select class="input" data-teste="padrao-provedor" aria-label="Provedor padrão" style="max-width:220px"
+                <select class="input" data-teste="padrao-provedor" aria-label={crate::t!("Provedor padrão", "Default provider")} style="max-width:220px"
                     prop:value=move || provedor.get()
                     on:change=move |ev| { provedor.set(event_target_value(&ev)); modelo.set(String::new()); }>
-                    <option value="">"(escolha o provedor)"</option>
+                    <option value="">{crate::t!("(escolha o provedor)", "(choose the provider)")}</option>
                     {move || provedores.get().into_iter().map(|p| {
                         let n = p.nome.clone();
                         view! { <option value=n.clone()>{rotulo(&n)}</option> }
                     }).collect_view()}
                 </select>
                 <input class="input" data-teste="padrao-modelo" list="modelos-do-padrao"
-                    placeholder="modelo (vazio = o da ficha)" style="min-width:240px;flex:1"
+                    placeholder={crate::t!("modelo (vazio = o da ficha)", "model (empty = the card's)")} style="min-width:240px;flex:1"
                     prop:value=move || modelo.get()
                     on:input=move |ev| modelo.set(event_target_value(&ev)) />
                 <datalist id="modelos-do-padrao">
@@ -317,10 +324,10 @@ pub fn ModeloPadrao() -> impl IntoView {
                 <button class="btn btn-sm btn-primary" data-teste="salvar-padrao"
                     disabled=move || provedor.get().is_empty()
                     on:click=move |_| salvar(juntar_padrao(&provedor.get_untracked(), &modelo.get_untracked()))>
-                    "Salvar"</button>
+                    {crate::t!("Salvar", "Save")}</button>
                 <button class="btn btn-sm" data-teste="tirar-padrao"
                     disabled=move || atual.get().is_none()
-                    on:click=move |_| salvar(None)>"Tirar"</button>
+                    on:click=move |_| salvar(None)>{crate::t!("Tirar", "Remove")}</button>
             </div>
             {move || msg.get().map(|(ok, t)| view! {
                 <small role="status" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</small>
@@ -345,7 +352,10 @@ pub fn ListaProvedores(escolha: Escolha) -> impl IntoView {
                     lista.set(ordenar(r.provedores));
                     erro.set(None);
                 }
-                Err(e) => erro.set(Some(format!("não deu para ler os provedores: {e}"))),
+                Err(e) => erro.set(Some(crate::tf!(
+                    "não deu para ler os provedores: {e}",
+                    "could not read the providers: {e}"
+                ))),
             }
         });
     });
@@ -367,7 +377,7 @@ pub fn ListaProvedores(escolha: Escolha) -> impl IntoView {
             {visiveis}
             <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button class="btn btn-sm" on:click=move |_| todos.update(|t| *t = !*t)>
-                    {move || if todos.get() { "Mostrar só os principais" } else { "Mostrar todos" }}
+                    {move || if todos.get() { {crate::t!("Mostrar só os principais", "Show only the main ones")} } else { {crate::t!("Mostrar todos", "Show all")} }}
                 </button>
             </div>
             <ServidoresLocais recarregar=recarregar />
@@ -398,12 +408,16 @@ fn LinhaProvedor(p: Provedor, escolha: Escolha, recarregar: Callback<()>) -> imp
                 match get_json_detalhado::<RespModelos>(&url).await {
                     Ok(r) if r.modelos.is_empty() => msg.set(Some((
                         false,
-                        "respondeu, mas sem nenhum modelo; baixe ou carregue um modelo".into(),
+                        crate::t!(
+                            "respondeu, mas sem nenhum modelo; baixe ou carregue um modelo",
+                            "answered, but with no model; download or load a model"
+                        )
+                        .into(),
                     ))),
                     Ok(r) => {
                         msg.set(Some((
                             true,
-                            format!("funciona: {} modelos", r.modelos.len()),
+                            crate::tf!("funciona: {} modelos", "works: {} models", r.modelos.len()),
                         )));
                         escolha.modelos.set(r.modelos);
                         escolha.provedor.set(Some(nome));
@@ -427,13 +441,13 @@ fn LinhaProvedor(p: Provedor, escolha: Escolha, recarregar: Callback<()>) -> imp
                 ocupado.set(true);
                 msg.set(Some((
                     true,
-                    "guardando no cofre e reiniciando o gateway…".into(),
+                    crate::t!("guardando no cofre e reiniciando o gateway…", "saving in the vault and restarting the gateway…").into(),
                 )));
                 leptos::task::spawn_local(async move {
                     match guardar_chave(&n, &v).await {
                         Ok(()) => {
                             valor.set(String::new());
-                            msg.set(Some((true, "chave guardada; agora teste".into())));
+                            msg.set(Some((true, crate::t!("chave guardada; agora teste", "key saved; now test it").into())));
                             recarregar.run(());
                         }
                         Err(e) => msg.set(Some((false, e))),
@@ -445,14 +459,14 @@ fn LinhaProvedor(p: Provedor, escolha: Escolha, recarregar: Callback<()>) -> imp
                 view! {
                     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                         <input class="input" type="password" autocomplete="off" data-teste="chave"
-                            placeholder=format!("cole a {n}")
+                            placeholder=crate::tf!("cole a {n}", "paste {n}")
                             prop:value=move || valor.get()
                             on:input=move |ev| valor.set(event_target_value(&ev))
                             style="min-width:260px;flex:1" />
                         <button class="btn btn-sm" data-teste="guardar-chave" on:click=guardar
-                            disabled=move || ocupado.get()>"Guardar no cofre"</button>
+                            disabled=move || ocupado.get()>{crate::t!("Guardar no cofre", "Save in the vault")}</button>
                     </div>
-                    <small style="color:var(--ink-2)">"A chave fica no cofre do sistema, não em arquivo."</small>
+                    <small style="color:var(--ink-2)">{crate::t!("A chave fica no cofre do sistema, não em arquivo.", "The key stays in the system vault, not in a file.")}</small>
                 }
                 .into_any(),
             )
@@ -460,10 +474,10 @@ fn LinhaProvedor(p: Provedor, escolha: Escolha, recarregar: Callback<()>) -> imp
         Situacao::FaltaChave(n) => Some(
             view! {
                 <small style="color:var(--ink-2)">
-                    "Ponha " <code>{format!("{n}=...")}</code>
-                    " no arquivo de chaves do gateway (o " <code>".env"</code> " do Hermes, em "
-                    <code>"~/.hermes"</code> " ou " <code>"HERMES_HOME"</code>
-                    ") ou numa variável de ambiente do gateway."
+                    {crate::t!("Ponha ", "Put ")} <code>{format!("{n}=...")}</code>
+                    {crate::t!(" no arquivo de chaves do gateway (o ", " in the gateway keys file (Hermes' ")} <code>".env"</code> {crate::t!(" do Hermes, em ", ", in ")}
+                    <code>"~/.hermes"</code> {crate::t!(" ou ", " or ")} <code>"HERMES_HOME"</code>
+                    {crate::t!(") ou numa variável de ambiente do gateway.", ") or in a gateway environment variable.")}
                 </small>
             }
             .into_any(),
@@ -472,9 +486,9 @@ fn LinhaProvedor(p: Provedor, escolha: Escolha, recarregar: Callback<()>) -> imp
     };
 
     let selo = match &sit {
-        Situacao::Pronto => "chave pronta".to_string(),
-        Situacao::Local => "sem chave (local)".to_string(),
-        Situacao::FaltaChave(n) => format!("falta {n}"),
+        Situacao::Pronto => crate::t!("chave pronta", "key ready").to_string(),
+        Situacao::Local => crate::t!("sem chave (local)", "no key (local)").to_string(),
+        Situacao::FaltaChave(n) => crate::tf!("falta {n}", "missing {n}"),
     };
     // O motivo detalhado só quando não é a falta da chave (essa a linha acima já explica).
     let problema = p
@@ -493,7 +507,7 @@ fn LinhaProvedor(p: Provedor, escolha: Escolha, recarregar: Callback<()>) -> imp
                 <code style="color:var(--ink-2);font-size:12px">{p.endereco.clone()}</code>
                 <span style="flex:1"></span>
                 <button class="btn btn-sm" data-teste="testar" on:click=testar
-                    disabled=move || ocupado.get()>"Testar"</button>
+                    disabled=move || ocupado.get()>{crate::t!("Testar", "Test")}</button>
             </div>
             {campo_chave}
             {problema.map(|t| view! { <small style="color:var(--ink-2)">{t}</small> })}
@@ -529,7 +543,7 @@ fn ServidoresLocais(recarregar: Callback<()>) -> impl IntoView {
         achados.get().map(|l| {
             if l.is_empty() {
                 return view! {
-                    <p style="color:var(--ink-2)">"Nenhum servidor local respondeu (Ollama em 11434, LM Studio em 1234...)."</p>
+                    <p style="color:var(--ink-2)">{crate::t!("Nenhum servidor local respondeu (Ollama em 11434, LM Studio em 1234...).", "No local server answered (Ollama on 11434, LM Studio on 1234...).")}</p>
                 }
                 .into_any();
             }
@@ -558,11 +572,11 @@ fn ServidoresLocais(recarregar: Callback<()>) -> impl IntoView {
                         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                             <strong>{a.tipo.clone()}</strong>
                             <code style="font-size:12px">{a.endereco.clone()}</code>
-                            <span style="color:var(--ink-2)">{format!("{} modelos", a.modelos.len())}</span>
+                            <span style="color:var(--ink-2)">{crate::tf!("{} modelos", "{} models", a.modelos.len())}</span>
                             {move || if adicionado.get() {
-                                view! { <span class="badge">"já na lista"</span> }.into_any()
+                                view! { <span class="badge">{crate::t!("já na lista", "already in the list")}</span> }.into_any()
                             } else {
-                                view! { <button class="btn btn-sm" on:click=adicionar.clone()>"Adicionar"</button> }.into_any()
+                                view! { <button class="btn btn-sm" on:click=adicionar.clone()>{crate::t!("Adicionar", "Add")}</button> }.into_any()
                             }}
                         </div>
                     }
@@ -576,7 +590,7 @@ fn ServidoresLocais(recarregar: Callback<()>) -> impl IntoView {
         <div style="display:flex;flex-direction:column;gap:6px">
             <button class="btn btn-sm" data-teste="descobrir" style="align-self:flex-start"
                 on:click=procurar disabled=move || procurando.get()>
-                {move || if procurando.get() { "Procurando…" } else { "Procurar servidores locais" }}
+                {move || if procurando.get() { {crate::t!("Procurando…", "Searching…")} } else { {crate::t!("Procurar servidores locais", "Find local servers")} }}
             </button>
             {linhas}
             {move || msg.get().map(|e| view! { <small style="color:var(--err)">{e}</small> })}
@@ -663,35 +677,35 @@ pub fn ConfigBusca() -> impl IntoView {
         <div class="config-busca" data-teste="busca" style="display:flex;flex-direction:column;gap:8px">
             {move || estado.get().map(|e| {
                 let st = match (e.searxng_ok, e.searxng_erro.clone()) {
-                    (Some(true), _) => view! { <span style="color:var(--ok)" data-teste="searxng-ok">"SearXNG respondeu"</span> }.into_any(),
+                    (Some(true), _) => view! { <span style="color:var(--ok)" data-teste="searxng-ok">{crate::t!("SearXNG respondeu", "SearXNG answered")}</span> }.into_any(),
                     (Some(false), Some(m)) => view! { <span style="color:var(--err)" data-teste="searxng-erro">{m}</span> }.into_any(),
                     _ => view! { <span></span> }.into_any(),
                 };
                 view! {
-                    <p>"Em uso: " <strong>{e.provedores.join(", ")}</strong></p>
-                    {e.searxng_url.map(|u| view! { <p>"SearXNG em " <code>{u}</code> ": " {st}</p> })}
+                    <p>{crate::t!("Em uso: ", "In use: ")} <strong>{e.provedores.join(", ")}</strong></p>
+                    {e.searxng_url.map(|u| view! { <p>{crate::t!("SearXNG em ", "SearXNG at ")} <code>{u}</code> ": " {st}</p> })}
                 }
             })}
             {desktop.then(|| view! {
                 <label style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                    "Endereço do SearXNG"
+                    {crate::t!("Endereço do SearXNG", "SearXNG address")}
                     <input class="input" data-teste="searxng-url" placeholder="http://127.0.0.1:8888"
                         prop:value=move || url.get()
                         on:input=move |ev| url.set(event_target_value(&ev)) style="min-width:260px;flex:1" />
-                    <button class="btn btn-sm" on:click=salvar_url disabled=move || ocupado.get()>"Salvar"</button>
+                    <button class="btn btn-sm" on:click=salvar_url disabled=move || ocupado.get()>{crate::t!("Salvar", "Save")}</button>
                 </label>
                 <label style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                    "Chave do Brave (opcional)"
+                    {crate::t!("Chave do Brave (opcional)", "Brave key (optional)")}
                     <input class="input" type="password" autocomplete="off" placeholder="BRAVE_API_KEY"
                         prop:value=move || brave.get()
                         on:input=move |ev| brave.set(event_target_value(&ev)) style="min-width:220px;flex:1" />
-                    <button class="btn btn-sm" on:click=salvar_brave disabled=move || ocupado.get()>"Guardar no cofre"</button>
+                    <button class="btn btn-sm" on:click=salvar_brave disabled=move || ocupado.get()>{crate::t!("Guardar no cofre", "Save in the vault")}</button>
                 </label>
             })}
             {(!desktop).then(|| view! {
                 <small style="color:var(--ink-2)">
-                    "No gateway, defina " <code>"ZYLOS_SEARXNG_URL"</code> " (padrão " <code>"http://127.0.0.1:8888"</code>
-                    ", com " <code>"json"</code> " em " <code>"search.formats"</code> ") e, se quiser, "
+                    {crate::t!("No gateway, defina ", "On the gateway, set ")} <code>"ZYLOS_SEARXNG_URL"</code> {crate::t!(" (padrão ", " (default ")} <code>"http://127.0.0.1:8888"</code>
+                    {crate::t!(", com ", ", with ")} <code>"json"</code> {crate::t!(" em ", " in ")} <code>"search.formats"</code> {crate::t!(") e, se quiser, ", ") and, if you want, ")}
                     <code>"BRAVE_API_KEY"</code> "."
                 </small>
             })}
@@ -731,7 +745,7 @@ pub fn ConfigExecutores() -> impl IntoView {
     view! {
         <div data-teste="executores" style="display:flex;flex-direction:column;gap:6px">
             {move || match estado.get() {
-                None => view! { <p>"Verificando…"</p> }.into_any(),
+                None => view! { <p>{crate::t!("Verificando…", "Checking…")}</p> }.into_any(),
                 Some(Err(e)) => view! { <p class="error-banner">{e}</p> }.into_any(),
                 Some(Ok(r)) => view! {
                     <p data-teste="recomendacao">{r.recomendacao.clone()}</p>
@@ -739,15 +753,15 @@ pub fn ConfigExecutores() -> impl IntoView {
                         {r.executores.into_iter().map(|e| view! {
                             <li>
                                 <strong>{e.nome.clone()}</strong>": "
-                                {if e.disponivel { "disponível" } else { "indisponível" }}
+                                {if e.disponivel { {crate::t!("disponível", "available")} } else { {crate::t!("indisponível", "unavailable")} }}
                                 {e.ordem.is_none().then_some(" (fora da escada)")}
                                 {(!e.detalhe.is_empty()).then(|| format!(" · {}", e.detalhe))}
-                                {e.como_resolver.filter(|_| !e.disponivel).map(|c| format!(" · para ligar: {c}"))}
+                                {e.como_resolver.filter(|_| !e.disponivel).map(|c| crate::tf!(" · para ligar: {c}", " · to enable: {c}"))}
                             </li>
                         }).collect_view()}
                     </ul>
                     <small style="color:var(--ink-2)">
-                        "Para pacotes nativos (numpy, pandas) e Bash: instale o Docker Desktop ou prepare o WSL; sem eles, o modo leve (WASM) roda Python e JavaScript."
+                        {crate::t!("Para pacotes nativos (numpy, pandas) e Bash: instale o Docker Desktop ou prepare o WSL; sem eles, o modo leve (WASM) roda Python e JavaScript.", "For native packages (numpy, pandas) and Bash: install Docker Desktop or set up WSL; without them, the light mode (WASM) runs Python and JavaScript.")}
                     </small>
                 }.into_any(),
             }}

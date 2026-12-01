@@ -271,21 +271,21 @@ pub fn RastroVisual(
     view! {
         <div class="rastro">
             {move || match dados.get() {
-                None => view! { <p class="muted" aria-busy="true">"Lendo o rastro..."</p> }.into_any(),
+                None => view! { <p class="muted" aria-busy="true">{crate::t!("Lendo o rastro...", "Reading the trace...")}</p> }.into_any(),
                 Some(Err(e)) => view! { <p class="erro" role="alert">{e}</p> }.into_any(),
-                Some(Ok(f)) if f.is_empty() => view! { <p class="muted">"Sem spans."</p> }.into_any(),
+                Some(Ok(f)) if f.is_empty() => view! { <p class="muted">{crate::t!("Sem spans.", "No spans.")}</p> }.into_any(),
                 Some(Ok(f)) => {
                     let pos = escala(&f);
                     let total = f.iter().map(|x| x.inicio_ms + x.duracao_ms).max().unwrap_or(0);
                     let detalhe = f.clone();
                     view! {
-                        <p class="muted">{format!("{} spans em {}", f.len(), duracao(total))}</p>
-                        <ul class="rastro-cascata" role="tree" aria-label="Spans da execução">
+                        <p class="muted">{crate::tf!("{} spans em {}", "{} spans in {}", f.len(), duracao(total))}</p>
+                        <ul class="rastro-cascata" role="tree" aria-label={crate::t!("Spans da execução", "Run spans")}>
                             {f.into_iter().zip(pos).enumerate().map(|(i, (x, (esq, larg)))| {
                                 let tokens = if x.tokens_entrada + x.tokens_saida > 0 {
                                     format!(" · {} → {} tokens", x.tokens_entrada, x.tokens_saida)
                                 } else { String::new() };
-                                let custo = x.custo_usd.map(|c| format!(" · US$ {c:.4}")).unwrap_or_default();
+                                let custo = x.custo_usd.map(|c| crate::tf!(" · US$ {c:.4}", " · US$ {c:.4}")).unwrap_or_default();
                                 view! {
                                     <li role="treeitem" attr:aria-level=(x.nivel + 1).to_string()
                                         class:aberta=move || aberta.get() == Some(i)>
@@ -308,11 +308,11 @@ pub fn RastroVisual(
                             view! {
                                 <div class="rastro-detalhe">
                                     <h4>{x.nome.clone()}</h4>
-                                    <p class="muted">{format!("começou em +{} · durou {}", duracao(x.inicio_ms), duracao(x.duracao_ms))}</p>
+                                    <p class="muted">{crate::tf!("começou em +{} · durou {}", "started at +{} · lasted {}", duracao(x.inicio_ms), duracao(x.duracao_ms))}</p>
                                     <pre class="tool-args">{serde_json::to_string_pretty(&x.atributos).unwrap_or_default()}</pre>
                                     {passo.zip(bifurcar).map(|(p, b)| view! {
                                         <button class="btn btn-sm btn-primary" on:click=move |_| b.run(p)>
-                                            {format!("Bifurcar daqui (passo {p})")}
+                                            {crate::tf!("Bifurcar daqui (passo {p})", "Fork from here (step {p})")}
                                         </button>
                                     })}
                                 </div>
@@ -343,11 +343,11 @@ pub fn ComparacaoExecucoes(a: String, b: String) -> impl IntoView {
     view! {
         <div class="rastro-comparacao">
             {move || match linhas.get() {
-                None => view! { <p class="muted" aria-busy="true">"Comparando..."</p> }.into_any(),
+                None => view! { <p class="muted" aria-busy="true">{crate::t!("Comparando...", "Comparing...")}</p> }.into_any(),
                 Some(Err(e)) => view! { <p class="erro" role="alert">{e}</p> }.into_any(),
                 Some(Ok(l)) => view! {
                     <table class="tabela-comparacao">
-                        <thead><tr><th scope="col">"Métrica"</th><th scope="col">"A"</th><th scope="col">"B"</th><th scope="col">"B − A"</th></tr></thead>
+                        <thead><tr><th scope="col">{crate::t!("Métrica", "Metric")}</th><th scope="col">"A"</th><th scope="col">"B"</th><th scope="col">{crate::t!("B − A", "B − A")}</th></tr></thead>
                         <tbody>
                             {l.into_iter().map(|c| view! {
                                 <tr><th scope="row">{c.metrica}</th><td>{c.a}</td><td>{c.b}</td><td>{c.diferenca}</td></tr>
@@ -357,8 +357,8 @@ pub fn ComparacaoExecucoes(a: String, b: String) -> impl IntoView {
                 }.into_any(),
             }}
             <div class="rastro-lado-a-lado">
-                <section aria-label="Execução A"><h4>"A"</h4><RastroVisual execucao_id=a filhos=Vec::new() /></section>
-                <section aria-label="Execução B"><h4>"B"</h4><RastroVisual execucao_id=b filhos=Vec::new() /></section>
+                <section aria-label={crate::t!("Execução A", "Run A")}><h4>"A"</h4><RastroVisual execucao_id=a filhos=Vec::new() /></section>
+                <section aria-label={crate::t!("Execução B", "Run B")}><h4>"B"</h4><RastroVisual execucao_id=b filhos=Vec::new() /></section>
             </div>
         </div>
     }

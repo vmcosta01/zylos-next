@@ -187,49 +187,64 @@ fn build_static_index() -> Vec<PaletteItem> {
     // Páginas (todas as tabs)
     for tab in Tab::ALL.iter().copied() {
         let label = match tab {
-            Tab::Agents => "Agentes",
-            Tab::Tasks => "Tarefas",
-            Tab::Memory => "Memória",
-            Tab::Goals => "Metas",
-            Tab::Personalities => "Personalidades",
-            Tab::SwarmDag => "DAG do Swarm",
-            Tab::Sentinel => "Sentinela",
+            Tab::Agents => crate::t!("Agentes", "Agents"),
+            Tab::Tasks => crate::t!("Tarefas", "Tasks"),
+            Tab::Memory => crate::t!("Memória", "Memory"),
+            Tab::Goals => crate::t!("Metas", "Goals"),
+            Tab::Personalities => crate::t!("Personalidades", "Personalities"),
+            Tab::SwarmDag => crate::t!("DAG do Swarm", "Swarm DAG"),
+            Tab::Sentinel => crate::t!("Sentinela", "Sentinel"),
             Tab::EvidenceLedger => "Evidence Ledger",
             Tab::HitlApproval => "Approvals HITL",
             Tab::Skills => "Skills / Benchmarks",
             Tab::Logs => "Logs (Event Feed)",
             Tab::Soar => "SOAR Dashboard",
-            Tab::Security => "Segurança",
+            Tab::Security => crate::t!("Segurança", "Security"),
             Tab::Awareness => "Agent Awareness",
             Tab::SkillEvolution => "Skill Evolution",
             Tab::EmployeeGovernance => "Employee Governance",
             Tab::TaskTriage => "Task Triage",
             Tab::Threads => "Threads",
             Tab::Subagents => "Subagentes",
-            Tab::Files => "Arquivos",
-            Tab::Voice => "Voz",
-            Tab::Reactions => "Reações",
-            Tab::Avatars => "Avatares",
-            Tab::Skins => "Temas / Skins",
+            Tab::Files => crate::t!("Arquivos", "Files"),
+            Tab::Voice => crate::t!("Voz", "Voice"),
+            Tab::Reactions => crate::t!("Reações", "Reactions"),
+            Tab::Avatars => crate::t!("Avatares", "Avatars"),
+            Tab::Skins => crate::t!("Temas / Skins", "Themes / Skins"),
             Tab::Fleet => "Fleet Auditor",
-            Tab::Federation => "Federação",
+            Tab::Federation => crate::t!("Federação", "Federation"),
             Tab::Chat => "Chat",
-            Tab::Channels => "Canais",
+            Tab::Channels => crate::t!("Canais", "Channels"),
             Tab::PhoneRelay => "Phone Relay (VNC)",
-            Tab::Integrations => "Integrações",
-            Tab::SwarmTopology => "Topologia do Swarm",
-            Tab::SkillEditor => "Editor de Skills",
+            Tab::Integrations => crate::t!("Integrações", "Integrations"),
+            Tab::SwarmTopology => crate::t!("Topologia do Swarm", "Swarm topology"),
+            Tab::SkillEditor => crate::t!("Editor de Skills", "Skill editor"),
             Tab::Analytics => "Analytics",
-            Tab::Collab => "Colaboração",
+            Tab::Collab => crate::t!("Colaboração", "Collaboration"),
             Tab::Inbox => "Inbox",
             Tab::Activity => "Activity",
-            Tab::Execucoes => "Execuções do agente",
-            Tab::Avaliacoes => "Avaliações (datasets e experimentos)",
-            Tab::Rastreios => "Rastreamento de sites (crawler)",
-            Tab::Fluxos => "Editor visual de fluxos",
-            Tab::Empresas => "Empresa de agentes: organograma, quadro e orçamento",
-            Tab::Documentos => "Documentos e busca por significado (RAG)",
-            Tab::Tokens => "Tokens pessoais e cofre do tenant",
+            Tab::Execucoes => crate::t!("Execuções do agente", "Agent runs"),
+            Tab::Avaliacoes => crate::t!(
+                "Avaliações (datasets e experimentos)",
+                "Evaluations (datasets and experiments)"
+            ),
+            Tab::Rastreios => crate::t!(
+                "Rastreamento de sites (crawler)",
+                "Website crawling (crawler)"
+            ),
+            Tab::Fluxos => crate::t!("Editor visual de fluxos", "Visual flow editor"),
+            Tab::Empresas => crate::t!(
+                "Empresa de agentes: organograma, quadro e orçamento",
+                "Agent company: org chart, board and budget"
+            ),
+            Tab::Documentos => crate::t!(
+                "Documentos e busca por significado (RAG)",
+                "Documents and search by meaning (RAG)"
+            ),
+            Tab::Tokens => crate::t!(
+                "Tokens pessoais e cofre do tenant",
+                "Personal tokens and tenant vault"
+            ),
             Tab::Preferencias => {
                 "Provedores, chaves, busca, atalho, notificações e assistente inicial"
             }
@@ -353,7 +368,10 @@ fn run_command(cmd: &str, env: &CommandEnv, set_active_tab: WriteSignal<Tab>) {
                         notify(
                             &env,
                             ToastVariant::Error,
-                            format!("Não foi possível listar aprovações: {e}"),
+                            crate::tf!(
+                                "Não foi possível listar aprovações: {e}",
+                                "Could not list approvals: {e}"
+                            ),
                         );
                         return;
                     }
@@ -362,15 +380,16 @@ fn run_command(cmd: &str, env: &CommandEnv, set_active_tab: WriteSignal<Tab>) {
                     notify(
                         &env,
                         ToastVariant::Info,
-                        "Nenhuma aprovação pendente".to_string(),
+                        crate::t!("Nenhuma aprovação pendente", "No pending approvals").to_string(),
                     );
                     return;
                 }
                 // Confirmação explícita: aprovar em lote é uma ação de risco.
                 let confirmed = web_sys::window()
                     .and_then(|w| {
-                        w.confirm_with_message(&format!(
-                            "Aprovar {n} ação(ões) pendente(s), uma vez cada?"
+                        w.confirm_with_message(&crate::tf!(
+                            "Aprovar {n} ação(ões) pendente(s), uma vez cada?",
+                            "Approve {n} pending action(s), once each?"
                         ))
                         .ok()
                     })
@@ -382,14 +401,24 @@ fn run_command(cmd: &str, env: &CommandEnv, set_active_tab: WriteSignal<Tab>) {
                     Ok((ok, 0)) => notify(
                         &env,
                         ToastVariant::Success,
-                        format!("{ok} aprovação(ões) concedida(s)"),
+                        crate::tf!(
+                            "{ok} aprovação(ões) concedida(s)",
+                            "{ok} approval(s) granted"
+                        ),
                     ),
                     Ok((ok, failed)) => notify(
                         &env,
                         ToastVariant::Warning,
-                        format!("{ok} aprovada(s), {failed} falharam; tente de novo"),
+                        crate::tf!(
+                            "{ok} aprovada(s), {failed} falharam; tente de novo",
+                            "{ok} approved, {failed} failed; try again"
+                        ),
                     ),
-                    Err(e) => notify(&env, ToastVariant::Error, format!("Falha ao aprovar: {e}")),
+                    Err(e) => notify(
+                        &env,
+                        ToastVariant::Error,
+                        crate::tf!("Falha ao aprovar: {e}", "Failed to approve: {e}"),
+                    ),
                 }
                 if let Some(t) = env.approvals_tick {
                     crate::approvals_sync::bump(t);
@@ -630,7 +659,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                     class="cmd-palette-overlay"
                     role="dialog"
                     aria-modal="true"
-                    aria-label="Command Palette"
+                    aria-label={crate::t!("Paleta de comandos", "Command Palette")}
                     style:transform=move || format!("scale({:.4})", scale_val.get())
                     style:opacity=move || format!("{:.3}", opacity_val.get())
                     on:click=|ev| ev.stop_propagation()
@@ -641,7 +670,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                             node_ref=input_ref
                             type="search"
                             class="cmd-palette-input"
-                            placeholder="Buscar telas, agentes, comandos..."
+                            placeholder={crate::t!("Buscar telas, agentes, comandos...", "Search screens, agents, commands...")}
                             prop:value=move || query.get()
                             on:input=on_input
                             on:keydown=on_keydown
@@ -656,8 +685,8 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                             if groups.is_empty() {
                                 view! {
                                     <div class="cmd-palette-empty">
-                                        <p>"Nenhum resultado encontrado"</p>
-                                        <span class="cmd-palette-hint">"Tente: agentes, tarefas, dag..."</span>
+                                        <p>{crate::t!("Nenhum resultado encontrado", "No results found")}</p>
+                                        <span class="cmd-palette-hint">{crate::t!("Tente: agentes, tarefas, dag...", "Try: agents, tasks, dag...")}</span>
                                     </div>
                                 }.into_any()
                             } else {
@@ -704,7 +733,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                                                                 <kbd class="cmd-palette-item-hint">"⌘"</kbd>
                                                             }.into_any(),
                                                             Category::Recent => view! {
-                                                                <span class="cmd-palette-item-hint">"recente"</span>
+                                                                <span class="cmd-palette-item-hint">{crate::t!("recente", "recent")}</span>
                                                             }.into_any(),
                                                         }}
                                                     </button>
@@ -726,7 +755,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
 
                     <div class="cmd-palette-footer">
                         <span class="cmd-palette-footer-hint">
-                            "↑↓ navegar · ↵ selecionar · esc fechar"
+                            {crate::t!("↑↓ navegar · ↵ selecionar · esc fechar", "↑↓ navigate · ↵ select · esc close")}
                         </span>
                     </div>
                 </div>

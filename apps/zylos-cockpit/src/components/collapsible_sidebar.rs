@@ -82,14 +82,14 @@ pub fn CollapsibleSidebar(
             class="collapsible-sidebar material-translucent"
             style=move || format!("width: {:.1}px; min-width: {:.1}px;", sidebar_width.get(), sidebar_width.get())
             role="navigation"
-            aria-label="Navegação principal"
+            aria-label={crate::t!("Navegação principal", "Main navigation")}
         >
             <div class="sidebar-toggle">
                 <button
                     class="sidebar-toggle-btn"
                     on:click=toggle_sidebar
-                    aria-label=move || if collapsed.get() { "Expandir sidebar" } else { "Recolher sidebar" }
-                    title=move || if collapsed.get() { "Expandir" } else { "Recolher" }
+                    aria-label=move || if collapsed.get() { {crate::t!("Expandir sidebar", "Expand sidebar")} } else { {crate::t!("Recolher sidebar", "Collapse sidebar")} }
+                    title=move || if collapsed.get() { {crate::t!("Expandir", "Expand")} } else { {crate::t!("Recolher", "Collapse")} }
                 >
                     {move || if collapsed.get() { view! { <i class="ph ph-list" aria-hidden="true"></i> } } else { view! { <i class="ph ph-caret-left" aria-hidden="true"></i> } }}
                 </button>
@@ -101,7 +101,7 @@ pub fn CollapsibleSidebar(
             </Show>
 
             <Show when=move || !collapsed.get()>
-                <h2 class="rail-title rail-title-all">"Todas as áreas"</h2>
+                <h2 class="rail-title rail-title-all">{crate::t!("Todas as áreas", "All areas")}</h2>
                 <label class="modo-avancado">
                     <input type="checkbox" prop:checked=move || avancado.get()
                         on:change=move |ev| {
@@ -180,8 +180,8 @@ fn AgentsRail(set_active_tab: WriteSignal<Tab>) -> impl IntoView {
     // Estado ao vivo (SSE); sem ele (testes/preview) vale o da última leitura da lista.
     let live = crate::agent_state::use_agent_states();
     view! {
-        <section class="rail-section" aria-label="Agentes">
-            <h2 class="rail-title">"Agentes"</h2>
+        <section class="rail-section" aria-label={crate::t!("Agentes", "Agents")}>
+            <h2 class="rail-title">{crate::t!("Agentes", "Agents")}</h2>
             <ul class="rail-list" role="list">
                 {move || chat.bots.get().into_iter()
                     .filter(|b| spaces.map(|s| s.allows(&b.name)).unwrap_or(true))

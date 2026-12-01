@@ -83,10 +83,10 @@ pub fn SwarmDagPanel() -> impl IntoView {
     view! {
         <div class="dag-panel">
             <div class="runs-head">
-                <h2>"Árvore de execuções"</h2>
-                <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                <h2>{crate::t!("Árvore de execuções", "Run tree")}</h2>
+                <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
             </div>
-            <p class="muted">"Cada execução com os subagentes que ela criou. Atualiza a cada 10 s."</p>
+            <p class="muted">{crate::t!("Cada execução com os subagentes que ela criou. Atualiza a cada 10 s.", "Each run with the subagents it created. Refreshes every 10 s.")}</p>
             {move || match estado.get() {
                 Estado::Carregando => view! {
                     <div class="skeleton-grid" aria-busy="true"><div class="skeleton-card pulse"></div></div>
@@ -94,19 +94,19 @@ pub fn SwarmDagPanel() -> impl IntoView {
                 Estado::Erro(e) => view! {
                     <div class="error-banner" role="alert">
                         <p>{e}</p>
-                        <button class="cta-retry" on:click=move |_| carregar()>"Tentar novamente"</button>
+                        <button class="cta-retry" on:click=move |_| carregar()>{crate::t!("Tentar novamente", "Try again")}</button>
                     </div>
                 }.into_any(),
                 Estado::Pronto(l) if l.is_empty() => view! {
                     <div class="empty-state">
-                        <p>"Nenhuma execução ainda."</p>
-                        <p class="muted">"Mande uma tarefa a um bot no Chat; quando ele delegar a subagentes, a árvore aparece aqui."</p>
+                        <p>{crate::t!("Nenhuma execução ainda.", "No runs yet.")}</p>
+                        <p class="muted">{crate::t!("Mande uma tarefa a um bot no Chat; quando ele delegar a subagentes, a árvore aparece aqui.", "Send a task to a bot in the Chat; when it delegates to subagents, the tree shows up here.")}</p>
                     </div>
                 }.into_any(),
                 Estado::Pronto(l) => {
                     let subagentes = l.iter().filter(|e| e["pai_id"].is_string()).count();
                     view! {
-                        <p class="muted" role="status">{format!("{} execução(ões), {subagentes} delas de subagente", l.len())}</p>
+                        <p class="muted" role="status">{crate::tf!("{} execução(ões), {subagentes} delas de subagente", "{} run(s), {subagentes} of them from subagents", l.len())}</p>
                         <ul class="dag-arvore" role="tree">
                             {arvore(&l).into_iter().map(|(nivel, e)| {
                                 let id = txt(&e["id"]);

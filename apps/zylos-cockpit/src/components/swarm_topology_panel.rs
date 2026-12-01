@@ -49,9 +49,11 @@ impl NodeType {
     /// Descrição legível para tooltip
     pub fn description(&self) -> &'static str {
         match self {
-            NodeType::Agent => "Agente executor de tarefas",
-            NodeType::Orchestrator => "Orquestrador de workflow",
-            NodeType::Gateway => "Gateway de comunicação",
+            NodeType::Agent => crate::t!("Agente executor de tarefas", "Task executor agent"),
+            NodeType::Orchestrator => {
+                crate::t!("Orquestrador de workflow", "Workflow orchestrator")
+            }
+            NodeType::Gateway => crate::t!("Gateway de comunicação", "Communication gateway"),
         }
     }
 }
@@ -78,7 +80,7 @@ impl NodeStatus {
     pub fn label(&self) -> &'static str {
         match self {
             NodeStatus::Online => "Online",
-            NodeStatus::Degraded => "Degradado",
+            NodeStatus::Degraded => crate::t!("Degradado", "Degraded"),
             NodeStatus::Offline => "Offline",
         }
     }
@@ -288,9 +290,13 @@ fn apply_custom_positions(nodes: &mut [TopologyNode]) {
 /// Texto para a tela a partir do erro de `fetch_json` (a topologia vem de `/api/v1/swarm/topology`).
 fn mensagem_de_falha(e: &str) -> String {
     if e == "HTTP 401" || e == "HTTP 403" {
-        "Sem permissão para ler a topologia: entre de novo no cockpit.".to_string()
+        crate::t!(
+            "Sem permissão para ler a topologia: entre de novo no cockpit.",
+            "No permission to read the topology: sign in to the cockpit again."
+        )
+        .to_string()
     } else {
-        format!("Gateway indisponível: {e}")
+        crate::tf!("Gateway indisponível: {e}", "Gateway unavailable: {e}")
     }
 }
 
@@ -546,7 +552,7 @@ pub fn SwarmTopologyPanel() -> impl IntoView {
                     view! {
                         <div class="topology-loading">
                             <span class="spinner"></span>
-                            <span>"Carregando topologia..."</span>
+                            <span>{crate::t!("Carregando topologia...", "Loading topology...")}</span>
                         </div>
                     }.into_any()
                 } else if let Some(ref err) = error_msg.get() {
@@ -682,25 +688,25 @@ pub fn SwarmTopologyPanel() -> impl IntoView {
                         <>
                             <div class="topology-stats">
                                 <div class="metric-card">
-                                    <span class="metric-label">"N\u{00f3}s Totais"</span>
+                                    <span class="metric-label">{crate::t!("Nós no total", "Total nodes")}</span>
                                     <span class="metric-value">{total_nodes}</span>
                                 </div>
                                 <div class="metric-card">
-                                    <span class="metric-label">"Online"</span>
+                                    <span class="metric-label">{crate::t!("Online", "Online")}</span>
                                     <span class="metric-value success">{online_nodes}</span>
                                 </div>
                                 <div class="metric-card">
-                                    <span class="metric-label">"Conex\u{00f5}es"</span>
+                                    <span class="metric-label">{crate::t!("Conexões", "Connections")}</span>
                                     <span class="metric-value">{total_edges}</span>
                                 </div>
                                 <div class="metric-card">
-                                    <span class="metric-label">"Peso M\u{00e9}dio"</span>
+                                    <span class="metric-label">{crate::t!("Peso médio", "Average weight")}</span>
                                     <span class="metric-value muted">{avg_weight}</span>
                                 </div>
                             </div>
                             <div class="topology-controls">
-                                <button on:click=on_reset_click title="Resetar layout para padrão">
-                                    "\u{21bb} Resetar Layout"
+                                <button on:click=on_reset_click title={crate::t!("Resetar layout para padrão", "Reset layout to default")}>
+                                    {crate::t!("\u{21bb} Restaurar layout", "\u{21bb} Reset layout")}
                                 </button>
                             </div>
                             <svg
@@ -722,7 +728,7 @@ pub fn SwarmTopologyPanel() -> impl IntoView {
                         </>
                     }.into_any()
                 } else {
-                    view! { <div class="topology-empty">"Sem dados de topologia"</div> }.into_any()
+                    view! { <div class="topology-empty">{crate::t!("Sem dados de topologia", "No topology data")}</div> }.into_any()
                 }
             }}
         </div>

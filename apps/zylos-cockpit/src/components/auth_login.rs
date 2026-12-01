@@ -93,19 +93,19 @@ pub fn LoginForm() -> impl IntoView {
 
     view! {
         <div class="auth-container">
-            <h2>"Zylos Login"</h2>
+            <h2>{crate::t!("Entrar no Zylos", "Zylos Login")}</h2>
             {move || {
                 if let Some(t) = token.get() {
                     view! {
                         <div class="auth-success">
-                            <p>"Authenticated successfully"</p>
-                            <p class="token-preview">{format!("Token: {}...", &t[..20.min(t.len())])}</p>
+                            <p>{crate::t!("Autenticado", "Authenticated successfully")}</p>
+                            <p class="token-preview">{crate::tf!("Token: {}...", "Token: {}...", &t[..20.min(t.len())])}</p>
                         </div>
                     }.into_any()
                 } else {
                     view! {
                         <form on:submit=on_submit>
-                            <label for="auth-user-id">"User ID"</label>
+                            <label for="auth-user-id">{crate::t!("ID do usuário", "User ID")}</label>
                             <input
                                 id="auth-user-id"
                                 type="text"
@@ -115,7 +115,7 @@ pub fn LoginForm() -> impl IntoView {
                                 required=true
                             />
 
-                            <label for="auth-tenant">"Tenant"</label>
+                            <label for="auth-tenant">{crate::t!("Tenant", "Tenant")}</label>
                             <input
                                 id="auth-tenant"
                                 type="text"
@@ -125,7 +125,7 @@ pub fn LoginForm() -> impl IntoView {
                                 required=true
                             />
 
-                            <label for="auth-credential">"Access credential"</label>
+                            <label for="auth-credential">{crate::t!("Credencial de acesso", "Access credential")}</label>
                             <input
                                 id="auth-credential"
                                 type="password"
@@ -135,7 +135,7 @@ pub fn LoginForm() -> impl IntoView {
                                 required=true
                             />
 
-                            <label for="auth-name">"Display Name (optional)"</label>
+                            <label for="auth-name">{crate::t!("Nome de exibição (opcional)", "Display Name (optional)")}</label>
                             <input
                                 id="auth-name"
                                 type="text"
@@ -145,7 +145,7 @@ pub fn LoginForm() -> impl IntoView {
                             />
 
                             <button type="submit" disabled=move || is_loading.get()>
-                                {move || if is_loading.get() { "Signing in..." } else { "Sign In" }}
+                                {move || if is_loading.get() { {crate::t!("Entrando...", "Signing in...")} } else { {crate::t!("Entrar", "Sign In")} }}
                             </button>
 
                             {move || {
@@ -182,13 +182,13 @@ pub fn AuthHeaderButton() -> impl IntoView {
                 }
             }
         >
-            {move || if logged_in.get() { "Sair" } else { "Login" }}
+            {move || if logged_in.get() { {crate::t!("Sair", "Sign out")} } else { {crate::t!("Login", "Login")} }}
         </button>
         {move || {
             (open.get() && !logged_in.get()).then(|| view! {
-                <div class="auth-modal" role="dialog" aria-modal="true" aria-label="Login">
+                <div class="auth-modal" role="dialog" aria-modal="true" aria-label={crate::t!("Login", "Login")}>
                     <div class="auth-modal-content">
-                        <button class="auth-modal-close" aria-label="Fechar" on:click=move |_| open.set(false)>"×"</button>
+                        <button class="auth-modal-close" aria-label={crate::t!("Fechar", "Close")} on:click=move |_| open.set(false)>"×"</button>
                         <LoginForm />
                     </div>
                 </div>
@@ -234,11 +234,11 @@ pub fn PresenceIndicator(doc_id: String) -> impl IntoView {
 
     view! {
         <div class="presence-bar">
-            <span class="presence-label">"Editing now:"</span>
+            <span class="presence-label">{crate::t!("Editando agora:", "Editing now:")}</span>
             {move || {
                 let u = users.get();
                 if u.is_empty() {
-                    view! { <span class="presence-empty">"No one else"</span> }.into_any()
+                    view! { <span class="presence-empty">{crate::t!("Ninguém mais", "No one else")}</span> }.into_any()
                 } else {
                     u.iter().map(|(uid, name, color)| {
                         let c = color.clone();
@@ -270,13 +270,13 @@ pub fn ConflictResolver(_doc_id: String) -> impl IntoView {
     view! {
         <div class="conflict-panel" class:hidden=move || !has_conflict.get()>
             <div class="conflict-header">
-                <span>"Merge conflict detected"</span>
+                <span>{crate::t!("Conflito de mesclagem detectado", "Merge conflict detected")}</span>
                 <button on:click=on_resolve disabled=move || resolved.get()>
-                    {move || if resolved.get() { "Resolved" } else { "Accept Auto-Merge" }}
+                    {move || if resolved.get() { {crate::t!("Resolvido", "Resolved")} } else { {crate::t!("Aceitar mesclagem automática", "Accept Auto-Merge")} }}
                 </button>
             </div>
             <p class="conflict-hint">
-                "Multiple editors modified overlapping regions. Review changes above."
+                {crate::t!("Várias pessoas mudaram as mesmas partes. Revise as mudanças acima.", "Multiple editors modified overlapping regions. Review changes above.")}
             </p>
         </div>
     }

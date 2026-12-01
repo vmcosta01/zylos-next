@@ -12,7 +12,10 @@ use serde_json::Value;
 
 /// O texto que vai para o chat ao testar a skill `nome`.
 pub fn pedido_de_teste(nome: &str) -> String {
-    format!("Use a skill \"{nome}\" (leia as instruções com skills.ler) para: ")
+    crate::tf!(
+        "Use a skill \"{nome}\" (leia as instruções com skills.ler) para: ",
+        "Use the skill \"{nome}\" (read the instructions with skills.ler) to: "
+    )
 }
 
 fn txt(v: &Value) -> String {
@@ -80,8 +83,8 @@ pub fn PainelSkills() -> impl IntoView {
         <div class="runs-panel skills-panel">
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Skills dos agentes"</h2>
-                    <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                    <h2>{crate::t!("Skills dos agentes", "Agents' skills")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
                 </div>
                 {move || match instaladas.get() {
                     Lista::Carregando => view! {
@@ -90,12 +93,12 @@ pub fn PainelSkills() -> impl IntoView {
                     Lista::Erro(e) => view! {
                         <div class="error-banner" role="alert">
                             <p>{e}</p>
-                            <button class="cta-retry" on:click=move |_| carregar()>"Tentar novamente"</button>
+                            <button class="cta-retry" on:click=move |_| carregar()>{crate::t!("Tentar novamente", "Try again")}</button>
                         </div>
                     }.into_any(),
                     Lista::Pronta(l) if l.is_empty() => view! {
                         <div class="empty-state">
-                            <p>"Nenhuma skill instalada."</p>
+                            <p>{crate::t!("Nenhuma skill instalada.", "No skills installed.")}</p>
                             <p class="muted">{format!(
                                 "Uma skill é uma pasta com SKILL.md (nome e descrição no cabeçalho). Os agentes procuram em: {}.",
                                 pastas.get().join(", ")
@@ -110,20 +113,20 @@ pub fn PainelSkills() -> impl IntoView {
                                 <strong>{nome}</strong>
                                 <span class="muted">{txt(&s["descricao"])}</span>
                                 <div class="timeline-row">
-                                    <button class="btn btn-sm" on:click=move |_| abrir(n1.clone())>"Ver instruções"</button>
-                                    <button class="btn btn-sm btn-primary" on:click=move |_| testar(n2.clone())>"Testar no chat"</button>
+                                    <button class="btn btn-sm" on:click=move |_| abrir(n1.clone())>{crate::t!("Ver instruções", "See instructions")}</button>
+                                    <button class="btn btn-sm btn-primary" on:click=move |_| testar(n2.clone())>{crate::t!("Testar no chat", "Test in chat")}</button>
                                 </div>
                             </div>
                         }
                     }).collect_view().into_any(),
                 }}
 
-                <div class="runs-head"><h2>"Contratos do Editor de Skills"</h2></div>
+                <div class="runs-head"><h2>{crate::t!("Contratos do Editor de Skills", "Skill Editor contracts")}</h2></div>
                 {move || match contratos.get() {
                     Lista::Carregando => ().into_any(),
                     Lista::Erro(e) => view! { <p class="erro" role="alert">{e}</p> }.into_any(),
                     Lista::Pronta(l) if l.is_empty() => view! {
-                        <p class="muted">"Nenhum contrato salvo. Crie um na aba Editor de Skills."</p>
+                        <p class="muted">{crate::t!("Nenhum contrato salvo. Crie um na aba Editor de Skills.", "No contracts saved. Create one in the Skill Editor tab.")}</p>
                     }.into_any(),
                     Lista::Pronta(l) => l.into_iter().map(|c| view! {
                         <div class="run-item">
@@ -136,7 +139,7 @@ pub fn PainelSkills() -> impl IntoView {
             </div>
             <div class="runs-timeline">
                 {move || match aberta.get() {
-                    None => view! { <p class="muted">"Escolha uma skill para ver as instruções que o agente recebe."</p> }.into_any(),
+                    None => view! { <p class="muted">{crate::t!("Escolha uma skill para ver as instruções que o agente recebe.", "Choose a skill to see the instructions the agent receives.")}</p> }.into_any(),
                     Some(s) => view! {
                         <h3>{txt(&s["nome"])}</h3>
                         <p class="muted">{txt(&s["pasta"])}</p>
