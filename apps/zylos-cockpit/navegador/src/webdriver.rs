@@ -166,6 +166,15 @@ impl Sessao {
         .map(|_| ())
     }
 
+    /// Comando do DevTools do Chrome (`goog/cdp/execute`), como `Emulation.setCPUThrottlingRate`.
+    pub async fn cdp(&self, comando: &str, parametros: Value) -> Result<Value> {
+        self.post(
+            "/goog/cdp/execute",
+            json!({"cmd": comando, "params": parametros}),
+        )
+        .await
+    }
+
     pub async fn tela(&self) -> Result<Vec<u8>> {
         use base64::Engine;
         let v = self.get("/screenshot").await?;

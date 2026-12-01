@@ -114,8 +114,21 @@ fn raiz_do_repo() -> PathBuf {
 async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -> Result<Vec<Aba>> {
     // Primeira visita: o assistente inicial abre sozinho. Marca como feito e recarrega,
     // como quem já passou por ele.
+    // F23.7: tempo até interativo, medido na própria página (`performance.now()` desde a
+    // navegação). Frio = primeira visita, sem cache, até a casca montar; quente = visita
+    // seguinte, até a barra lateral e o painel principal sem esqueleto.
+    // Mede como numa máquina mais fraca: CPU 4x mais lenta e rede de 20 Mbit/s com 40 ms.
+    s.cdp("Emulation.setCPUThrottlingRate", json!({"rate": 4}))
+        .await?;
+    s.cdp("Network.enable", json!({})).await?;
+    s.cdp(
+        "Network.emulateNetworkConditions",
+        json!({"offline": false, "latency": 40,
+               "downloadThroughput": 2_500_000, "uploadThroughput": 1_250_000}),
+    )
+    .await?;
     s.ir(site).await?;
-    s.esperar(".shell-layout", Duration::from_secs(60))
+    let frio = medir_interativo(s, "document.querySelector('.shell-layout')")
         .await
         .context("o cockpit não montou")?;
     // Com o modo avançado, as abas experimentais também aparecem na barra (F23.3).
@@ -128,9 +141,27 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
     )
     .await?;
     s.ir(site).await?;
-    s.esperar(".sidebar-groups", Duration::from_secs(60))
-        .await
-        .context("a barra lateral não apareceu")?;
+    let quente = medir_interativo(
+        s,
+        "(() => { const m = document.querySelector('#main-content');
+                  return document.querySelector('.sidebar-groups') && m && m.children.length
+                    && !m.querySelector('.skeleton-card, .skeleton-grid, [aria-busy=\"true\"]'); })()",
+    )
+    .await
+    .context("a barra lateral e o painel não apareceram")?;
+    let limite_ms: u64 = std::env::var("ZYLOS_NAV_INTERATIVO_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3000);
+    println!("tempo até interativo: frio {frio} ms, quente {quente} ms (limite {limite_ms} ms)");
+    let interativo = frio.max(quente);
+    s.cdp("Emulation.setCPUThrottlingRate", json!({"rate": 1}))
+        .await?;
+    s.cdp(
+        "Network.emulateNetworkConditions",
+        json!({"offline": false, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1}),
+    )
+    .await?;
     esperar_quieto(s).await;
     // O que aconteceu na abertura conta para a primeira aba (o Chat).
     let mut pendentes_console = s.log("browser").await?;
@@ -150,7 +181,21 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
         None => None,
     };
 
-    let mut abas = Vec::new();
+    let mut abas = vec![Aba {
+        classe: "abertura",
+        chave: "tab.chat",
+        erros_console: Vec::new(),
+        requisicoes: Vec::new(),
+        erros_teste: if interativo > limite_ms {
+            vec![format!(
+                "tempo até interativo {interativo} ms passa de {limite_ms} ms"
+            )]
+        } else {
+            Vec::new()
+        },
+        tempo_ms: interativo,
+        texto: String::new(),
+    }];
     for tab in Tab::ALL {
         let classe = tab.css_class();
         if let Some(f) = &filtro {
@@ -279,6 +324,21 @@ async fn parado(s: &Sessao, gateway: &str) -> Result<Aba> {
         tempo_ms: TEMPO_PARADO.as_millis() as u64,
         texto: String::new(),
     })
+}
+
+/// Milissegundos desde a navegação até `condicao` (expressão JS) ficar verdadeira.
+async fn medir_interativo(s: &Sessao, condicao: &str) -> Result<u64> {
+    let js = format!(
+        "const fim = arguments[arguments.length - 1];
+         (function olhar() {{
+           if ({condicao}) {{ fim(Math.round(performance.now())); }}
+           else {{ setTimeout(olhar, 10); }}
+         }})();"
+    );
+    s.script_async(&js, vec![])
+        .await?
+        .as_u64()
+        .context("a medida não voltou um número")
 }
 
 /// Abre a aba pela barra lateral e espera o painel.
