@@ -77,7 +77,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F24 Destino dos crates órfãos | 6 | 0 | ⬜ | — |
 | F25 Superioridade sobre os concorrentes | 16 | 0 | ⬜ | — |
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
-| F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
+| F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | 🔵 | #89 (27.1–27.7) |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
 | **Total** | **199** | **62** | | |
 
@@ -398,13 +398,13 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 27.1 | Núcleo MCP compartilhado | ⬜ | — | — | — |
-| 27.2 | Transporte stdio | ⬜ | — | — | — |
-| 27.3 | Ferramentas que pedem aprovação também | ⬜ | — | — | — |
-| 27.4 | Bots como ferramentas | ⬜ | — | — | — |
-| 27.5 | Recursos e prompts | ⬜ | — | — | — |
-| 27.6 | Identidade no MCP | ⬜ | — | — | — |
-| 27.7 | Ligar o `zylos-hermes-adapter` | ⬜ | — | — | — |
+| 27.1 | Núcleo MCP compartilhado | 🟡 | #89 | `crates/zylos-mcp-servidor` (trait `Backend`, sem HTTP); versões 2025-11-25/06-18/03-26/2024-11-05 negociadas; `tests/protocolo.rs` (compatibilidade, erros, progresso, elicitation, cancelamento) | build+testes+clippy; auditoria isolada pendente; Rust: ok |
+| 27.2 | Transporte stdio | 🟡 | #89 | `zylos-cli mcp` (cliente do gateway, embutido ou `--autonomo` = `zylos-gateway --mcp-stdio`); `tests/mcp_stdio_binario.rs` (binário real), teste da ponte na CLI; Claude Code real: `claude mcp list` → √ Connected | build+testes+clippy; auditoria isolada pendente; Rust: ok |
+| 27.3 | Ferramentas que pedem aprovação também | 🟡 | #89 | pedido avulso na caixa única, progresso a cada 15 s, prazo `ZYLOS_MCP_PRAZO_APROVACAO`, elicitation, egress e livro; `tests/mcp_servidor.rs`, `tests/mcp_prazo.rs` | build+testes+clippy; auditoria isolada pendente; Rust: ok |
+| 27.4 | Bots como ferramentas | 🟡 | #89 | `bot.<nome>` → `{resposta, execucao_id, custo, estado}`, `[mcp] expor_bots` (nenhum por padrão); testes `bot_como_ferramenta`, `bot_parado_pergunta_pelo_elicitation`, `mcp_prazo` | build+testes+clippy; auditoria isolada pendente; Rust: ok |
+| 27.5 | Recursos e prompts | 🟡 | #89 | documentos (com busca por modelo de URI), rastro, memória de bot; personas como prompts; teste `lista_chama_recursos_e_prompts` | build+testes+clippy; auditoria isolada pendente; Rust: ok |
+| 27.6 | Identidade no MCP | 🟡 | #89 | escopos `mcp:ferramentas`/`mcp:bots` (só em `/api/v1/mcp`), OAuth 2.1 (RFC 9728/8414/7591, PKCE S256, rotação), 401 com `WWW-Authenticate`; `tests/oauth_mcp.rs`, `escopos_e_papeis` | build+testes+clippy; auditoria isolada pendente; Rust: ok |
+| 27.7 | Ligar o `zylos-hermes-adapter` | 🟡 | #89 | perfil `hermes` (só admin) com skills, memória, aprovação e orquestração; crate só de configuração apagado (combinado com a F24, #86); teste `perfil_hermes` | build+testes+clippy; auditoria isolada pendente; Rust: ok |
 | 27.8 | Trait `AgenteExterno` | ⬜ | — | — | — |
 | 27.9 | Claude Code | ⬜ | — | — | — |
 | 27.10 | Codex CLI | ⬜ | — | — | — |
@@ -644,3 +644,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - E2E no app instalado, Windows x64 e arm64 (head `e87f43d`, todos os cenários ✅): arrasto OLE de verdade de um arquivo e de uma pasta até o campo do chat, e o diálogo nativo de pasta nas Preferências.
 - Achados do E2E: o shell recusa caminho com `/` (a pasta temporária do runner mistura separadores; o teste troca por `\`); um aviso (toast) do cenário anterior cobria o botão, então o teste clica pela página; o `DoDragDrop` ficava preso para sempre quando o arrasto começava sem botão apertado numa janela própria (o OLE não ganha a captura do mouse e nunca vê o soltar). Agora o arrasto começa numa janelinha de origem, como no Explorer, com prazo de 60 s, desistência da fonte e prazo de 6 min por cenário, para nunca mais prender o job.
 - Falta no F19: 19.A3 (depende do F18.7), 19.A4 (depende do F20) e 19.D5 (assinatura do macOS, conta Apple).
+
+### 2026-12-01 — F27A: servidor MCP completo (#89)
+
+- 27.1 a 27.7 🟡 (entregues, auditoria isolada pendente).
+- Núcleo `zylos-mcp-servidor`, `zylos-cli mcp` (stdio, gateway embutido ou `--autonomo`), ferramentas com aprovação esperando a caixa única, bots como `bot.<nome>`, recursos e prompts, escopos `mcp:*` e OAuth 2.1, perfil Hermes; `zylos-hermes-adapter` apagado.
+- Achado no teste com o Claude Code real: o cliente mata a CLI com sinal e o gateway embutido ficava órfão; agora ele sai quando a entrada fecha (`ZYLOS_SAIR_COM_ENTRADA`, teste `embutido_sai_quando_a_cli_some`).
+- Aceite "Claude Code chama bot e ferramenta com aprovação": conexão conferida aqui (`√ Connected`); a chamada guiada pelo modelo fica para os testes manuais no PC.
