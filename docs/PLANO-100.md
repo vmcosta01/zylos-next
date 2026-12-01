@@ -849,7 +849,7 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 
 **Decisão do Victor (01/12/2026): projeto e Empresa (F9) são uma coisa só.** Um projeto é uma empresa com chat: o coordenador é o chefe geral do organograma, cada conversa é uma tarefa do quadro com a sua execução, o orçamento e os gastos são os da empresa, e o pulso dos cargos também serve para os lembretes. Não há crate novo: tudo entra em `zylos-empresa` (módulo `projeto`), e a aba Empresas do cockpit vira Projetos.
 
-**O que reaproveita.** Execução durável (cada conversa é uma execução com `conversa_id` próprio), `agente.delegar` (orçamento e `Delegador`), `humano.perguntar` com `opcoes` (vira o cartão), a caixa única de aprovações (F15), `plano.escrever`/`plano.atualizar` (vira o checklist), `zylos-brief` (o resumo), Telegram e bandeja do desktop (avisos fora do cockpit), `event_bus` e `agenda::Cron` (acordam o coordenador), `SecaoEspaco` e `ShadowGit` (pasta isolada por conversa), RAG (F22) para a memória, e toda a governança de F14 a F16.
+**O que reaproveita.** Execução durável (cada conversa é uma execução com `conversa_id` próprio), `agente.delegar` (orçamento e `Delegador`), `humano.perguntar` com `opcoes` (vira o cartão), a caixa única de aprovações (F15), `plano.escrever`/`plano.atualizar` (vira o checklist), o resumo próprio do módulo `projeto` (o `zylos-brief` foi arquivado na F24), Telegram e bandeja do desktop (avisos fora do cockpit), `event_bus` e `agenda::Cron` (acordam o coordenador), `SecaoEspaco` e `ShadowGit` (pasta isolada por conversa), RAG (F22) para a memória, e toda a governança de F14 a F16.
 
 **Estados de uma conversa** (`EstadoConversa`): trabalhando, precisa de você, pronta para revisão, concluída, falhou, parada. Saem da `Situacao` da tarefa e do que a execução espera (aprovação, resposta ou cartão aberto).
 
@@ -858,11 +858,11 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 | # | Tarefa |
 |---|---|
 | 31.1 | Núcleo em `zylos-empresa::projeto`: estados da conversa, checklist, chat (`chat.jsonl`), cartões (`cartoes.json`), fila de avisos e resumo (`avisos.json`), memória (`memoria/<assunto>.md`), lembretes |
-| 31.2 | API `/api/v1/projetos/:nome/{chat,conversas,cartoes,memoria,eventos}` (SSE), com tenant (F16) |
+| 31.2 | API `/api/v1/projetos/:nome/{chat,conversas,cartoes,memoria,presenca}` com tenant (F16); eventos ao vivo (SSE) entram com o coordenador (31.3) |
 | 31.3 | Ferramentas do coordenador (`projeto.abrir_conversa`, `projeto.mensagem_conversa`, `projeto.listar_conversas`, `projeto.ler_conversa`, `projeto.decidir`, `projeto.memoria.*`, `projeto.lembrete`, `projeto.concluir`) e laço acordado por evento |
 | 31.4 | Abrir conversa sem esperar (`Delegador::iniciar` sem `esperar`), estado e checklist da conversa ligados à execução |
 | 31.5 | Cartões: `humano.perguntar` com `recomendada`, `consequencia` e `sem_volta`; cartões na caixa única e no Telegram |
-| 31.6 | Presença e resumo quando a pessoa está fora (Brief, Telegram, bandeja) |
+| 31.6 | Presença e resumo quando a pessoa está fora (resumo do `projeto`, Telegram, bandeja) |
 | 31.7 | Cockpit: aba Projetos (chat à esquerda, cartões das conversas à direita, tela da conversa) com testes de navegador |
 | 31.8 | Desktop: contador "precisa de você" na bandeja, link `zylos://projeto/...`, worktree git por conversa |
 | 31.9 | Avaliação do coordenador no noturno (pergunta rápida não abre conversa; pedido grande abre; estado certo; resumo junta avisos) |
