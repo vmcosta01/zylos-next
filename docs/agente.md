@@ -339,7 +339,32 @@ zylos custo --desde 30d
 zylos rastros listar --bot a
 zylos rastros ver <execucao>
 zylos rastros exportar <execucao> > rastro.json
+zylos eval importar casos.jsonl --nome contas      # JSONL (entrada, esperado?, criterios?) ou CSV (entrada,esperado)
+zylos eval comparar <experimento-a> <experimento-b>
 ```
+
+### Otimizador de prompt
+
+`POST /api/v1/otimizacoes {"bot": "a", "dataset": "...", "rodadas": 2, "variacoes": 3, "propositor": "b?", "juiz": "c?"}` melhora a `ALMA.md` do bot no dataset (F25.1e, o equivalente do smithtune). O laço separa os casos em treino e validação (60/40, semente fixa), avalia a ALMA atual no treino, mostra ao modelo propositor (por padrão o do próprio bot) os casos em que ela errou e pede variações; cada variação roda no treino e a melhor vira a atual se ganhar. No fim, a original e a melhor rodam na validação, que o otimizador não viu enquanto escolhia: `ganho_pontos` é a diferença ali, de 0 a 100. `explicacao` diz o que mudou (linhas novas e tiradas, e os casos que melhoraram ou pioraram). Cada avaliação é uma execução normal, com rastro, que troca só a ALMA.
+
+`POST /api/v1/otimizacoes/:id/aplicar` grava a melhor ALMA no bot, só se ela ganhou na validação, e guarda a anterior em `ALMA.md.anterior-<data>` (pede quem administra a instalação).
+
+```bash
+zylos eval otimizar --bot atendente --dataset <id> --rodadas 2 --variacoes 3 --aplicar
+```
+
+Dataset de exemplo e benchmark com modelo de verdade: `evals/otimizador/` e o workflow "Benchmark do otimizador".
+
+### Minerador de skills
+
+`GET /api/v1/skills/sugeridas?minimo=3` lê as execuções do tenant, acha sequências de 2 a 6 ferramentas que se repetem em pelo menos `minimo` execuções diferentes e devolve cada uma com um `SKILL.md` pronto para revisar (passos e tarefas em que apareceu). `zylos eval skills --salvar ./sugeridas` grava os arquivos.
+
+### Rastros em Langfuse, Phoenix e outros
+
+O rastro de cada execução sai em OTLP/HTTP, que o Langfuse, o Phoenix (Arize), o Jaeger, o Tempo e o Honeycomb recebem:
+
+- Ao vivo, para todas as execuções: `ZYLOS_OTLP_ENDPOINT` e `OTEL_EXPORTER_OTLP_HEADERS` no gateway. Langfuse: `ZYLOS_OTLP_ENDPOINT=https://cloud.langfuse.com/api/public/otel` e `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic <base64 de pk:sk>"`. Phoenix: `ZYLOS_OTLP_ENDPOINT=http://localhost:6006`.
+- Uma execução de cada vez, pela CLI: `zylos rastros exportar <execucao> --enviar <endpoint> --cabecalhos "Authorization=Basic ..."`.
 
 ## Plano e subagentes
 

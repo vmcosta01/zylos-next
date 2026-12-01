@@ -1,0 +1,67 @@
+name: Benchmark do otimizador (modelo real)
+
+# F25.1e: mede o otimizador de prompt com um modelo de verdade da GhostCLI, no runner do PC do
+# Victor (rótulo `zylos-noturno`; a chave da GhostCLI só aceita IPs autorizados). Só roda à
+# mão. O aceite do plano é ganho >= 10 pontos na validação de evals/otimizador/formato-50.jsonl.
+# Segredo: ZYLOS_TESTE_GHOSTCLI_KEY (o mesmo do noturno). Sem ele, avisa e termina verde.
+
+on:
+  workflow_dispatch:
+    inputs:
+      modelo:
+        description: "Modelo da GhostCLI do bot otimizado"
+        default: "z-ai/glm-5.3-flash"
+      propositor:
+        description: "Modelo que escreve as variações (vazio = o mesmo)"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  otimizador:
+    if: github.repository == 'vmcosta01/zylos-next'
+    runs-on: [self-hosted, Windows, zylos-noturno]
+    defaults:
+      run:
+        # Mesmo motivo do noturno.yml: `bash` no PC é o lançador do WSL.
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
+    timeout-minutes: 120
+    env:
+      CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
+    steps:
+      - name: Tem chave?
+        id: pronto
+        run: |
+          if [ -z "$CHAVE" ]; then
+            echo "::warning::sem ZYLOS_TESTE_GHOSTCLI_KEY; benchmark pulado."
+            echo "rodar=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "rodar=sim" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.pronto.outputs.rodar == 'sim'
+      - name: Ambiente
+        if: steps.pronto.outputs.rodar == 'sim'
+        run: |
+          ws="$RUNNER_WORKSPACE"
+          command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
+          echo "CARGO_TARGET_DIR=$ws/target-noturno" >> "$GITHUB_ENV"
+          CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
+          CHAVE="${CHAVE//[$'\r\n']/}"
+          echo "::add-mask::$CHAVE"
+          echo "GHOSTCLI_API_KEY=$CHAVE" >> "$GITHUB_ENV"
+      - name: Otimizar
+        if: steps.pronto.outputs.rodar == 'sim'
+        env:
+          ZYLOS_PROPOSITOR_MODELO: ${{ inputs.propositor }}
+        run: |
+          cargo build -q -p zylos-e2e --example bench_otimizador || cargo build -q -j 1 -p zylos-e2e --example bench_otimizador
+          [ -z "$ZYLOS_PROPOSITOR_MODELO" ] && unset ZYLOS_PROPOSITOR_MODELO
+          "$CARGO_TARGET_DIR/debug/examples/bench_otimizador" ghostcli "${{ inputs.modelo }}" evals/otimizador/formato-50.jsonl | tee resultado.json
+          grep -q '"aceite_10_pontos": true' resultado.json
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.pronto.outputs.rodar == 'sim'
+        with:
+          name: bench-otimizador
+          path: resultado.json

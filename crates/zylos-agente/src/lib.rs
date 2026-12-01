@@ -17,6 +17,8 @@ pub mod duravel;
 pub mod economia;
 pub mod ferramentas_texto;
 pub mod governanca;
+pub mod minerador;
+pub mod otimizador;
 mod plano;
 pub mod rastro;
 pub mod subagentes;

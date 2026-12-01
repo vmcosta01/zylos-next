@@ -507,6 +507,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             pai: Some((p.pai_id, p.profundidade)),
             anexos: Vec::new(),
             quem,
+            sistema: None,
         };
         match iniciar(&self.0, &bot, inicio).await {
             Ok((id, _)) => Ok(id),
@@ -624,6 +625,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::documentos_api::rotas())
         .merge(crate::canais_api::rotas())
         .merge(crate::sandboxes_api::rotas())
+        .merge(crate::otimizacoes_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))
@@ -746,6 +748,8 @@ pub(crate) struct Inicio {
     pub(crate) anexos: Vec<crate::files_api::Guardado>,
     /// Quem pediu (F16): a execução fica no tenant e no dono dele.
     pub(crate) quem: Identidade,
+    /// Troca a `ALMA.md` do bot só nesta execução (o otimizador de prompt, F25.1e).
+    pub(crate) sistema: Option<String>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -1004,6 +1008,74 @@ pub(crate) async fn cerebro_do_bot(
     Ok(cerebros_do_bot(st, &pronto, &cofre).0)
 }
 
+/// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
+pub(crate) async fn alma_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Result<String, String> {
+    let cfg = st.cfg.clone();
+    let n = nome.to_string();
+    let cofres = st.cofres.clone();
+    let t = tenant.to_string();
+    tokio::task::spawn_blocking(move || {
+        let cofre = cofres.valores(&t)?;
+        zylos_pensar::preparar_com_cofre(
+            &cfg,
+            &crate::bots_api::ambiente,
+            &|k| cofre.get(k).cloned(),
+            &n,
+        )
+        .map(|p| p.bot.alma)
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// As ferramentas chamadas em cada execução do tenant, para o minerador de skills (F25.1e).
+pub(crate) async fn trilhas_do_tenant(
+    st: &ExecucoesState,
+    tenant: &str,
+) -> Vec<zylos_agente::minerador::Trilha> {
+    use zylos_pensar::conversa::Mensagem;
+    let mut v: Vec<(
+        chrono::DateTime<chrono::Utc>,
+        zylos_agente::minerador::Trilha,
+    )> = st
+        .execucoes
+        .iter()
+        .filter_map(|kv| {
+            let e = kv.value().execucao.lock().ok()?;
+            if e.tenant != tenant || e.pai_id.is_some() {
+                return None;
+            }
+            let ferramentas: Vec<String> = e
+                .mensagens
+                .iter()
+                .flat_map(|m| match m {
+                    Mensagem::Assistente { chamadas, .. } => {
+                        chamadas.iter().map(|c| c.nome.clone()).collect()
+                    }
+                    _ => Vec::new(),
+                })
+                .collect();
+            Some((
+                e.criada_em,
+                zylos_agente::minerador::Trilha {
+                    execucao_id: e.id.clone(),
+                    bot: e.bot.clone(),
+                    tarefa: e.tarefa.clone(),
+                    ferramentas,
+                    concluida: e.estado == EstadoExecucao::Concluida,
+                },
+            ))
+        })
+        .collect();
+    v.sort_by_key(|x| x.0);
+    v.into_iter().map(|x| x.1).collect()
+}
+
 enum ErroMontar {
     Bot(zylos_pensar::ErroPensar),
     Cofre(String),
@@ -1118,7 +1190,10 @@ pub(crate) async fn iniciar(
     }
     let mut execucao = Execucao::nova(PedidoExecucao {
         bot: nome.to_string(),
-        sistema: m.pronto.bot.alma.clone(),
+        sistema: pedido
+            .sistema
+            .clone()
+            .unwrap_or_else(|| m.pronto.bot.alma.clone()),
         tarefa,
         historico: pedido.historico,
         limites,
@@ -1466,6 +1541,7 @@ async fn post_executar(
         pai: None,
         anexos,
         quem,
+        sistema: None,
     };
     match iniciar(&st, &nome, inicio).await {
         Ok((id, _)) => (

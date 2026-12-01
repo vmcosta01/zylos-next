@@ -44,6 +44,7 @@ pub mod mcp_servidor_api;
 pub mod memory_api;
 pub mod notification_router;
 pub mod orchestrate_api;
+pub mod otimizacoes_api;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
