@@ -220,7 +220,7 @@ pub(crate) async fn start_run(
         "/api/v1/bots/{}/executar",
         crate::auth::url_encode(bot_name)
     ))?;
-    let body = serde_json::json!({ "tarefa": task, "anexos": anexos });
+    let body = super::anexos::corpo_executar(task, anexos);
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
         .header("Content-Type", "application/json")
         .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
@@ -418,7 +418,7 @@ pub fn ChatPanel() -> impl IntoView {
     let handle_send = move || {
         let text = input_text.get_untracked();
         let bot = selected_bot.get_untracked();
-        if text.trim().is_empty() || bot.is_none() || anexos.enviando.get_untracked() > 0 {
+        if text.trim().is_empty() || bot.is_none() || anexos.ocupado_agora() {
             return;
         }
         let bot_name = bot.unwrap();

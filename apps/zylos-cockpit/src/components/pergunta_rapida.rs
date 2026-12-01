@@ -147,7 +147,7 @@ pub fn PerguntaRapida() -> impl IntoView {
             erro.set(Some("escolha um bot".into()));
             return;
         };
-        if pergunta.is_empty() || ocupado.get_untracked() || anexos.enviando.get_untracked() > 0 {
+        if pergunta.is_empty() || ocupado.get_untracked() || anexos.ocupado_agora() {
             return;
         }
         let lista_anexos = anexos.tirar();

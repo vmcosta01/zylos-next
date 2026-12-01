@@ -695,16 +695,16 @@ fn PastasLigadas() -> impl IntoView {
                     view! { <option value=b.clone() selected=move || bot.get() == b2>{b.clone()}</option> }
                 }).collect_view()}
             </select>
-            <input class="input" placeholder="pasta do projeto" style="flex:1;min-width:220px"
+            <input class="input" placeholder="pasta do projeto" style="flex:1;min-width:220px" data-teste="caminho-pasta"
                 prop:value=move || caminho.get() on:input=move |ev| caminho.set(event_target_value(&ev)) />
-            <button class="btn btn-sm" on:click=escolher>"Escolher…"</button>
+            <button class="btn btn-sm" data-teste="escolher-pasta" on:click=escolher>"Escolher…"</button>
             <label style="display:flex;gap:4px;align-items:center">
                 <input type="checkbox" prop:checked=move || escrita.get() on:change=move |ev| escrita.set(event_target_checked(&ev)) />
                 "pode escrever"
             </label>
-            <button class="btn btn-sm" on:click=ligar disabled=move || ocupado.get()>"Ligar"</button>
+            <button class="btn btn-sm" data-teste="ligar-pasta" on:click=ligar disabled=move || ocupado.get()>"Ligar"</button>
         </div>
-        {move || msg.get().map(|(ok, t)| view! { <small style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</small> })}
+        {move || msg.get().map(|(ok, t)| view! { <small data-teste="msg-pasta" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</small> })}
     }
 }
 

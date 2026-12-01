@@ -16766,6 +16766,7 @@ dependencies = [
 name = "zylos-cockpit"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "console_error_panic_hook",
  "gloo-net",
@@ -16874,6 +16875,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml_edit 0.22.27",
+ "windows 0.61.3",
+ "windows-core 0.61.2",
  "windows-sys 0.59.0",
 ]
 
