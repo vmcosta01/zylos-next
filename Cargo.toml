@@ -38,6 +38,7 @@ members = [
     "crates/zylos-ferramentas",
     "crates/zylos-rastreador",
     "crates/zylos-fluxos",
+    "crates/zylos-grafo",
     "crates/zylos-empresa",
     "crates/zylos-rag",
     "crates/zylos-agente",
@@ -127,6 +128,7 @@ zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-browser-persistent = { path = "crates/zylos-browser-persistent" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
+zylos-grafo = { path = "crates/zylos-grafo" }
 zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
 zylos-agente = { path = "crates/zylos-agente" }

@@ -17146,6 +17146,7 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-fluxos",
  "zylos-goals",
+ "zylos-grafo",
  "zylos-integrations",
  "zylos-live-comm",
  "zylos-memory-sync",
@@ -17176,6 +17177,25 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "zylos-grafo"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "futures",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "zylos-agente",
+ "zylos-ferramentas",
+ "zylos-pensar",
+ "zylos-rag",
 ]
 
 [[package]]

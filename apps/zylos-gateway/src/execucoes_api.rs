@@ -636,6 +636,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::canais_api::rotas())
         .merge(crate::sandboxes_api::rotas())
         .merge(crate::otimizacoes_api::rotas())
+        .merge(crate::grafos_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))
