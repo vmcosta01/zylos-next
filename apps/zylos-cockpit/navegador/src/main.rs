@@ -281,7 +281,7 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
     }
     if filtro.is_none() {
         abas.push(parado(s, gateway).await?);
-        abas.push(jornadas(s, gateway).await?);
+        abas.push(jornadas(s, gateway, axe.as_deref(), saida).await?);
     }
     Ok(abas)
 }
@@ -380,7 +380,12 @@ async fn esperar_texto(s: &Sessao, texto: &str, tempo: Duration) -> Result<()> {
 
 /// Usos de ponta a ponta pela interface (F23.5): o que a pessoa cria aparece de volta,
 /// vindo do gateway. Cada passo que falha vira um erro do item `jornadas`.
-async fn jornadas(s: &Sessao, gateway: &str) -> Result<Aba> {
+async fn jornadas(
+    s: &Sessao,
+    gateway: &str,
+    axe: Option<&str>,
+    saida: &std::path::Path,
+) -> Result<Aba> {
     let mut erros = Vec::new();
     let _ = s.log("browser").await?;
     let _ = s.log("performance").await?;
@@ -480,6 +485,109 @@ async fn jornadas(s: &Sessao, gateway: &str) -> Result<Aba> {
     };
     if let Err(e) = teclado.await {
         erros.push(format!("aprovação pelo teclado: {e}"));
+    }
+
+    // F23.9: rastro em cascata, bifurcar daqui e comparar duas execuções, numa execução de
+    // verdade (bot com modelo falso: pensa, chama a calculadora, responde).
+    let rastro = async {
+        let http = reqwest::Client::new();
+        let r: Value = http
+            .post(format!(
+                "{gateway}/api/v1/bots/{}/executar",
+                servidores::BOT_DO_TESTE
+            ))
+            .json(&json!({"tarefa": "Quanto é 17 vezes 23?"}))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let id = r["execucao_id"]
+            .as_str()
+            .or_else(|| r["id"].as_str())
+            .context("a execução não voltou o id")?
+            .to_string();
+        let fim = Instant::now() + Duration::from_secs(20);
+        loop {
+            let e: Value = http
+                .get(format!("{gateway}/api/v1/execucoes/{id}"))
+                .send()
+                .await?
+                .json()
+                .await?;
+            match e["estado"].as_str() {
+                Some("concluida") => break,
+                Some("falhou") => bail!("a execução falhou: {}", e["erro"]),
+                _ if Instant::now() >= fim => bail!("a execução não terminou: {}", e["estado"]),
+                _ => tokio::time::sleep(Duration::from_millis(200)).await,
+            }
+        }
+        abrir_aba(s, "tab-execucoes").await?;
+        s.esperar(".runs-list .run-item", Duration::from_secs(10))
+            .await?
+            .clicar()
+            .await?;
+        // Raiz + 3 passos (pensou, calculadora, respondeu).
+        let fim = Instant::now() + Duration::from_secs(10);
+        loop {
+            let n = s
+                .script(
+                    "return document.querySelectorAll('.rastro-cascata li').length",
+                    vec![],
+                )
+                .await?
+                .as_u64()
+                .unwrap_or(0);
+            if n >= 4 {
+                break;
+            }
+            if Instant::now() >= fim {
+                bail!("a cascata mostrou {n} spans (esperava 4)");
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        esperar_texto(
+            s,
+            "execute_tool matematica.calcular",
+            Duration::from_secs(5),
+        )
+        .await?;
+        // Abre o passo 2 (a ferramenta) e bifurca dali.
+        s.achar(".rastro-cascata li:nth-child(3) .rastro-linha")
+            .await?
+            .clicar()
+            .await?;
+        clicar_botao(s, "Bifurcar daqui (passo 2)").await?;
+        esperar_texto(s, "Bifurcada de", Duration::from_secs(15)).await?;
+        // Compara a bifurcada com a original.
+        let ok = s
+            .script(
+                "const sel = document.querySelector('select[aria-label=\"Comparar com outra execução\"]');
+                 if (!sel || sel.options.length < 2) return false;
+                 sel.value = sel.options[1].value;
+                 sel.dispatchEvent(new Event('change', {bubbles: true}));
+                 return true;",
+                vec![],
+            )
+            .await?;
+        if ok != json!(true) {
+            bail!("não achei outra execução para comparar");
+        }
+        s.esperar(".tabela-comparacao", Duration::from_secs(10))
+            .await?;
+        esperar_texto(s, "Tokens de entrada", Duration::from_secs(5)).await?;
+        let _ = std::fs::write(saida.join("rastro.png"), s.tela().await.unwrap_or_default());
+        // A tela com execução aberta, cascata e comparação também passa no axe.
+        if let Some(axe) = axe {
+            let v = acessibilidade(s, axe).await?;
+            if !v.is_empty() {
+                bail!("{}", v.join("; "));
+            }
+        }
+        Ok::<(), anyhow::Error>(())
+    };
+    if let Err(e) = rastro.await {
+        erros.push(format!("rastro: {e}"));
     }
 
     let console = s.log("browser").await?;

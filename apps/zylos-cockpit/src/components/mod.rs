@@ -25,6 +25,7 @@ pub mod logs_do_app;
 pub mod pergunta_rapida;
 pub mod preferencias;
 pub mod rastreios_panel;
+pub mod rastro_visual;
 pub mod spaces_rail;
 pub mod tokens_panel;
 pub use agents_panel::AgentsPanel;

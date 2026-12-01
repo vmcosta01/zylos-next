@@ -29,6 +29,45 @@ async fn esperar_porta(porta: u16, tempo: Duration) -> bool {
     false
 }
 
+/// O bot que o gateway do teste tem (modelo falso).
+pub const BOT_DO_TESTE: &str = "calc";
+
+/// Modelo falso no formato do OpenAI: na 1ª volta pede `matematica.calcular`; com o resultado
+/// da ferramenta, responde em texto. Devolve a URL base.
+async fn subir_modelo_falso() -> Result<String> {
+    use axum::{routing::post, Json, Router};
+    use serde_json::{json, Value};
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(|Json(c): Json<Value>| async move {
+            let ultima = c["messages"]
+                .as_array()
+                .and_then(|m| m.last())
+                .cloned()
+                .unwrap_or_default();
+            if ultima["role"] == "tool" {
+                return Json(json!({
+                    "choices": [{"message": {"content": format!("Dá {}.", ultima["content"].as_str().unwrap_or("?"))}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 120, "completion_tokens": 8}
+                }));
+            }
+            Json(json!({
+                "choices": [{"message": {"content": null, "tool_calls": [{
+                    "id": "c1", "type": "function",
+                    "function": {"name": "matematica__calcular", "arguments": "{\"expressao\":\"17*23\"}"}
+                }]}, "finish_reason": "tool_calls"}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 12}
+            }))
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let end = l.local_addr()?;
+    tokio::spawn(async move {
+        let _ = axum::serve(l, app).await;
+    });
+    Ok(format!("http://{end}"))
+}
+
 /// O gateway rodando numa pasta de dados temporária (some junto com o valor).
 pub struct Gateway {
     pub url: String,
@@ -46,6 +85,26 @@ impl Gateway {
         }
         let dados = tempfile::tempdir()?;
         std::fs::create_dir_all(dados.path().join("data"))?;
+        // Um bot de verdade com um modelo falso (OpenAI-compatível, aqui mesmo): as execuções
+        // do teste geram passos, rastro e custo sem chave nem rede.
+        let modelo = subir_modelo_falso().await?;
+        std::fs::write(
+            dados.path().join("provedores.toml"),
+            format!(
+                "[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{modelo}/v1\"\n\
+                 nome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"
+            ),
+        )?;
+        let hermes = dados.path().join("hermes");
+        std::fs::create_dir_all(&hermes)?;
+        std::fs::write(hermes.join(".env"), "FALSA_KEY=sk-falsa-navegador\n")?;
+        let bot = dados.path().join("bots").join(BOT_DO_TESTE);
+        std::fs::create_dir_all(&bot)?;
+        std::fs::write(
+            bot.join("bot.toml"),
+            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\"]\n",
+        )?;
+        std::fs::write(bot.join("ALMA.md"), "Bot do teste de navegador.")?;
         let porta = porta_livre()?;
         let log = std::fs::File::create(saida.join("gateway.log"))?;
         let filho = Command::new(binario)
@@ -53,6 +112,13 @@ impl Gateway {
             .env("ZYLOS_LISTEN", format!("127.0.0.1:{porta}"))
             .env("ZYLOS_DADOS", dados.path())
             .env("ZYLOS_COCKPIT_DIR", "")
+            // Casa própria: nada do teste vai para o `~/.zylos` de quem roda (execuções,
+            // cofre, evidências, auditoria ficam na pasta temporária).
+            .env("HOME", dados.path())
+            .env("USERPROFILE", dados.path())
+            .env("ZYLOS_BOTS_DIR", dados.path().join("bots"))
+            .env("ZYLOS_PROVEDORES", dados.path().join("provedores.toml"))
+            .env("HERMES_HOME", &hermes)
             .env("ZYLOS_SHUTDOWN_TIMEOUT_SECS", "2")
             .env_remove("ZYLOS_AUTH_SECRET")
             .env("RUST_LOG", "warn")

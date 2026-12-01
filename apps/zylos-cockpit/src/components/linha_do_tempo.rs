@@ -8,6 +8,8 @@
 use leptos::prelude::*;
 use serde_json::{json, Value};
 
+use crate::components::rastro_visual::{ComparacaoExecucoes, RastroVisual};
+
 /// Uma linha da lista de execuções.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resumo {
@@ -16,6 +18,8 @@ pub struct Resumo {
     pub estado: String,
     pub tarefa: String,
     pub custo_usd: f64,
+    /// A execução que criou esta (subagente).
+    pub pai_id: Option<String>,
 }
 
 /// Um passo na linha do tempo.
@@ -78,6 +82,7 @@ pub fn resumos(v: &Value) -> Vec<Resumo> {
                     estado: txt(&e["estado"]),
                     tarefa: txt(&e["tarefa"]),
                     custo_usd: e["gasto"]["custo_usd"].as_f64().unwrap_or(0.0),
+                    pai_id: e["pai_id"].as_str().map(str::to_string),
                 })
                 .collect()
         })
@@ -165,6 +170,8 @@ pub fn PainelExecucoes() -> impl IntoView {
     let custos = RwSignal::new(None::<Value>);
     let datasets = RwSignal::new(Vec::<Value>::new());
     let aviso = RwSignal::new(None::<String>);
+    // F23.9: execução escolhida para comparar com a aberta.
+    let comparar_com = RwSignal::new(None::<String>);
     wasm_bindgen_futures::spawn_local(async move {
         if let Ok(v) = crate::gateway_http::get_json::<Value>("/api/v1/custos?dias=7").await {
             custos.set(Some(v));
@@ -216,6 +223,7 @@ pub fn PainelExecucoes() -> impl IntoView {
             detalhe.set(None);
             return;
         };
+        comparar_com.set(None);
         wasm_bindgen_futures::spawn_local(async move {
             let caminho = format!("/api/v1/execucoes/{}", enc(&id));
             match crate::gateway_http::get_json::<Value>(&caminho).await {
@@ -310,6 +318,20 @@ pub fn PainelExecucoes() -> impl IntoView {
                     });
                     let resposta = e["resposta"].as_str().map(|r| view! { <div class="message agent"><div class="message-bubble">{r.to_string()}</div></div> });
                     let erro = e["erro"].as_str().map(|r| view! { <p class="error-banner">{r.to_string()}</p> });
+                    let id_aberta = escolhida.get_untracked().unwrap_or_default();
+                    let filhos: Vec<String> = lista
+                        .get_untracked()
+                        .into_iter()
+                        .filter(|r| r.pai_id.as_deref() == Some(id_aberta.as_str()))
+                        .map(|r| r.id)
+                        .collect();
+                    let outras: Vec<Resumo> = lista
+                        .get_untracked()
+                        .into_iter()
+                        .filter(|r| r.id != id_aberta)
+                        .collect();
+                    let id_rastro = id_aberta.clone();
+                    let ao_bifurcar = Callback::new(move |p: u32| bifurcar(p));
                     let passos = linhas(&e)
                         .into_iter()
                         .map(|l| {
@@ -334,6 +356,24 @@ pub fn PainelExecucoes() -> impl IntoView {
                             <h3>{txt(&e["tarefa"])}</h3>
                             <p class="muted">{format!("{} · {}", txt(&e["bot"]), txt(&e["estado"]))}</p>
                             {origem}
+                            <h4>"Rastro"</h4>
+                            <RastroVisual execucao_id=id_rastro filhos=filhos bifurcar=ao_bifurcar />
+                            <div class="timeline-row">
+                                <select class="input" aria-label="Comparar com outra execução"
+                                    on:change=move |ev| {
+                                        let v = event_target_value(&ev);
+                                        comparar_com.set((!v.is_empty()).then_some(v));
+                                    }>
+                                    <option value="">"Comparar com..."</option>
+                                    {outras.into_iter().map(|r| view! {
+                                        <option value={r.id.clone()}>{format!("{} · {} · {}", r.bot, r.estado, r.tarefa.chars().take(50).collect::<String>())}</option>
+                                    }).collect_view()}
+                                </select>
+                            </div>
+                            {move || comparar_com.get().map(|b| view! {
+                                <ComparacaoExecucoes a=id_aberta.clone() b=b />
+                            })}
+                            <h4>"Passos"</h4>
                             <ol class="timeline">{passos}</ol>
                             {resposta}
                             {erro}
