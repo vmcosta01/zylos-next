@@ -242,27 +242,50 @@ mod sistema {
     const ES_PASSWORD: i32 = 0x0020;
 
     pub fn focar(j: &Janela) -> Result<(), String> {
+        use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
         let hwnd = j.id as usize as HWND;
         // SAFETY: chamadas Win32 com um HWND vindo da lista de janelas; um HWND velho só faz
-        // as funções falharem.
+        // as funções falharem. O AttachThreadInput é desfeito antes de sair.
         unsafe {
             if IsIconic(hwnd) != 0 {
                 ShowWindow(hwnd, SW_RESTORE);
             }
-            BringWindowToTop(hwnd);
-            if SetForegroundWindow(hwnd) == 0 {
-                // O Windows só deixa trocar o foco depois de uma entrada recente: um Alt
-                // solto destrava (o mesmo truque do Gerenciador de Tarefas).
-                use enigo::{Direction, Key, Keyboard};
-                if let Ok(mut e) = enigo::Enigo::new(&enigo::Settings::default()) {
-                    let _ = e.key(Key::Alt, Direction::Click);
+            let na_frente = || GetForegroundWindow() == hwnd;
+            for tentativa in 0..3 {
+                if na_frente() {
+                    return Ok(());
                 }
-                if SetForegroundWindow(hwnd) == 0 {
-                    return Err(format!("o Windows não deixou focar \"{}\"", j.titulo));
+                // O Windows só deixa um processo em segundo plano trocar o foco se ele dividir
+                // a fila de entrada de quem está na frente, ou logo depois de uma entrada: as
+                // tentativas usam as duas coisas (o Alt solto é o truque do Gerenciador de
+                // Tarefas).
+                if tentativa > 0 {
+                    use enigo::{Direction, Key, Keyboard};
+                    if let Ok(mut e) = enigo::Enigo::new(&enigo::Settings::default()) {
+                        let _ = e.key(Key::Alt, Direction::Click);
+                    }
                 }
+                let frente = GetForegroundWindow();
+                let minha = GetCurrentThreadId();
+                let dela = if frente.is_null() {
+                    0
+                } else {
+                    GetWindowThreadProcessId(frente, std::ptr::null_mut())
+                };
+                let juntou = dela != 0 && dela != minha && AttachThreadInput(minha, dela, 1) != 0;
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+                if juntou {
+                    AttachThreadInput(minha, dela, 0);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            if na_frente() {
+                Ok(())
+            } else {
+                Err(format!("o Windows não deixou focar \"{}\"", j.titulo))
             }
         }
-        Ok(())
     }
 
     pub fn campo_senha_em_foco() -> bool {

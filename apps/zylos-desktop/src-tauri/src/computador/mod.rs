@@ -93,6 +93,9 @@ struct Sessao {
     passos: u32,
     parada: bool,
     ultima: Instant,
+    /// Última janela que o agente focou nesta execução; se o foco sair dela (uma
+    /// notificação, a barra), ela volta antes de digitar.
+    alvo: Option<u32>,
 }
 
 /// O servidor e o estado das sessões.
@@ -221,6 +224,7 @@ impl Controle {
             passos: 0,
             parada: false,
             ultima: Instant::now(),
+            alvo: None,
         });
         if x.parada {
             return Err(Recusa::negada(
@@ -237,6 +241,53 @@ impl Controle {
             .find(|j| j.foco)
             .cloned()
             .ok_or_else(|| Recusa::negada("nenhuma janela em foco; use computador.focar_janela"))
+    }
+
+    fn alvo_da_sessao(&self, execucao: &str) -> Option<u32> {
+        let s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+        s.get(execucao).and_then(|x| x.alvo)
+    }
+
+    fn marcar_alvo(&self, execucao: &str, id: u32) {
+        let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(x) = s.get_mut(execucao) {
+            x.alvo = Some(id);
+        }
+    }
+
+    /// A janela que vai receber o teclado. Se o foco saiu da janela que o agente focou nesta
+    /// execução (uma notificação, outra janela que abriu), ela é focada de novo, desde que
+    /// continue liberada; senão vale a janela em foco, conferida por quem chama.
+    fn janela_para_teclado(
+        &self,
+        regras: &ControleComputador,
+        p: &Pedido,
+        js: &[Janela],
+    ) -> Result<Janela, Recusa> {
+        let foco = js.iter().find(|j| j.foco);
+        if let Some(f) = foco {
+            if regras.alvo(&p.bot, f, self.meu_pid).is_ok() {
+                return Ok(f.clone());
+            }
+        }
+        let alvo = self
+            .alvo_da_sessao(&p.execucao)
+            .and_then(|id| js.iter().find(|j| j.id == id))
+            .filter(|j| regras.alvo(&p.bot, j, self.meu_pid).is_ok());
+        let Some(alvo) = alvo else {
+            return self.janela_em_foco(js);
+        };
+        self.maquina.focar(alvo).map_err(Recusa::falhou)?;
+        std::thread::sleep(Duration::from_millis(300));
+        let js = self.maquina.janelas().map_err(Recusa::falhou)?;
+        js.into_iter()
+            .find(|j| j.id == alvo.id && j.foco)
+            .ok_or_else(|| {
+                Recusa::negada(format!(
+                    "o foco saiu de \"{}\" e não voltou; use computador.focar_janela",
+                    alvo.titulo
+                ))
+            })
     }
 
     /// Atende um pedido. Tudo que mexe no computador roda numa thread bloqueante.
@@ -320,6 +371,7 @@ impl Controle {
                     .alvo(&p.bot, j, self.meu_pid)
                     .map_err(Recusa::negada)?;
                 m.focar(j).map_err(Recusa::falhou)?;
+                self.marcar_alvo(&p.execucao, j.id);
                 std::thread::sleep(Duration::from_millis(300));
                 self.depois(p, passo, format!("Foquei \"{}\".", j.titulo))
             }
@@ -386,7 +438,7 @@ impl Controle {
                 let texto = a["texto"]
                     .as_str()
                     .ok_or_else(|| Recusa::invalida("falta o texto"))?;
-                let foco = self.janela_em_foco(&js)?;
+                let foco = self.janela_para_teclado(regras, p, &js)?;
                 regras
                     .pode_digitar(&p.bot, &foco, self.meu_pid, m.campo_senha_em_foco())
                     .map_err(Recusa::negada)?;
@@ -418,7 +470,7 @@ impl Controle {
                     return Err(Recusa::negada(m));
                 }
                 maquina::tecla_enigo(tecla).map_err(Recusa::invalida)?;
-                let foco = self.janela_em_foco(&js)?;
+                let foco = self.janela_para_teclado(regras, p, &js)?;
                 regras
                     .alvo(&p.bot, &foco, self.meu_pid)
                     .map_err(Recusa::negada)?;
@@ -624,6 +676,11 @@ pub mod barra {
                 // Só a própria página.
                 url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
             });
+            // Mesmos argumentos da janela principal: as janelas dividem a pasta da WebView2, e
+            // argumentos diferentes fazem a WebView2 recusar a segunda.
+            if let Some(args) = crate::depuracao::do_ambiente() {
+                b = b.additional_browser_args(&args);
+            }
             if let Ok(Some(m)) = app.primary_monitor() {
                 let escala = m.scale_factor();
                 let w = m.size().width as f64 / escala;
@@ -660,6 +717,8 @@ mod tests {
     #[derive(Default)]
     struct Falsa {
         foco_titulo: Mutex<String>,
+        /// Janela com o foco (0 = a do Bloco de Notas).
+        foco_em: Mutex<u32>,
         senha: bool,
         feitos: Mutex<Vec<String>>,
     }
@@ -667,6 +726,10 @@ mod tests {
     impl Maquina for Falsa {
         fn janelas(&self) -> Result<Vec<Janela>, String> {
             let t = self.foco_titulo.lock().unwrap().clone();
+            let f = match *self.foco_em.lock().unwrap() {
+                0 => 1,
+                x => x,
+            };
             Ok(vec![
                 Janela {
                     id: 1,
@@ -677,7 +740,7 @@ mod tests {
                     y: 0,
                     largura: 800,
                     altura: 600,
-                    foco: true,
+                    foco: f == 1,
                     minimizada: false,
                     z: 2,
                 },
@@ -690,7 +753,7 @@ mod tests {
                     y: 0,
                     largura: 800,
                     altura: 600,
-                    foco: false,
+                    foco: f == 2,
                     minimizada: false,
                     z: 1,
                 },
@@ -722,6 +785,7 @@ mod tests {
         }
         fn focar(&self, j: &Janela) -> Result<(), String> {
             self.feitos.lock().unwrap().push(format!("focar {}", j.id));
+            *self.foco_em.lock().unwrap() = j.id;
             Ok(())
         }
         fn campo_senha_em_foco(&self) -> bool {
@@ -877,6 +941,35 @@ mod tests {
             .unwrap_err();
         assert!(e.negada, "{e:?}");
         assert!(m.feitos.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn foco_roubado_volta_para_a_janela_do_agente_antes_de_digitar() {
+        let (c, m, _, _d) = montar(false, true);
+        // Sem janela focada pelo agente, o foco no Chrome (não liberado) recusa.
+        *m.foco_em.lock().unwrap() = 2;
+        let e = c
+            .atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "x"})))
+            .await
+            .unwrap_err();
+        assert!(e.negada && e.erro.contains("chrome"), "{e:?}");
+        c.atender(Some(&aut(&c)), pedido("focar_janela", json!({"id": 1})))
+            .await
+            .unwrap();
+        // Algo roubou o foco: o Bloco de Notas é focado de novo e recebe o texto.
+        *m.foco_em.lock().unwrap() = 2;
+        c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "olá"})))
+            .await
+            .unwrap();
+        assert_eq!(
+            *m.feitos.lock().unwrap(),
+            vec!["focar 1", "focar 1", "digitar olá"]
+        );
+        // Outra execução não herda a janela.
+        *m.foco_em.lock().unwrap() = 2;
+        let mut outro = pedido("digitar", json!({"texto": "y"}));
+        outro.execucao = "exec-2".into();
+        assert!(c.atender(Some(&aut(&c)), outro).await.is_err());
     }
 
     #[tokio::test]
