@@ -467,7 +467,7 @@ pub fn SentinelAnomalyCharts() -> impl IntoView {
                     let pending = data.pending_remediations;
                     let alerts = data.alerts.clone();
                     let alerts_view = if alerts.is_empty() {
-                        view! { <p class="muted">"Nenhum alerta recente."</p> }.into_any()
+                        view! { <li class="muted">"Nenhum alerta recente."</li> }.into_any()
                     } else {
                         alerts.into_iter().map(|a| view! {
                             <li class="sentinel-alert">

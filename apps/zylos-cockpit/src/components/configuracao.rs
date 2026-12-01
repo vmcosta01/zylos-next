@@ -298,7 +298,7 @@ pub fn ModeloPadrao() -> impl IntoView {
             <p style="margin:0">"Os bots que seguem o padrão (" <code>"provedor = \"padrao\""</code>
                 ", como o criado pelo assistente inicial) usam este modelo. Trocar aqui muda todos eles."</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                <select class="input" data-teste="padrao-provedor" style="max-width:220px"
+                <select class="input" data-teste="padrao-provedor" aria-label="Provedor padrão" style="max-width:220px"
                     prop:value=move || provedor.get()
                     on:change=move |ev| { provedor.set(event_target_value(&ev)); modelo.set(String::new()); }>
                     <option value="">"(escolha o provedor)"</option>

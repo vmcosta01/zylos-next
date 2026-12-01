@@ -884,7 +884,8 @@ body {
 }
 
 .vnc-fallback-placeholder {
-  color: var(--color-text-tertiary);
+  /* Fundo da tela remota é escuro nos dois temas: texto claro (contraste AA, F23.6). */
+  color: var(--vnc-on-scrim);
   font-size: var(--text-sm);
   text-align: center;
   padding: var(--space-6);
@@ -2109,7 +2110,8 @@ body {
 .timeline-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .timeline-n { font-variant-numeric: tabular-nums; opacity: .6; min-width: 1.5rem; }
 .timeline-row .btn { margin-left: auto; }
-.runs-panel .muted { opacity: .7; font-size: .85rem; }
+/* Sem opacidade: com ela o texto secundário ficava abaixo do contraste AA (F23.6). */
+.runs-panel .muted { color: var(--color-text-secondary); font-size: .85rem; }
 .run-costs { padding: .5rem; border: 1px dashed var(--border, #3335); border-radius: 8px; }
 .run-costs ul { margin: .25rem 0 0; padding-left: 1rem; }
 .eval-table { width: 100%; border-collapse: collapse; margin: .5rem 0; }

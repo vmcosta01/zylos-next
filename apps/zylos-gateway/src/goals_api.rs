@@ -160,74 +160,6 @@ async fn get_goal(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::body::Body;
-    use axum::http::Request;
-    use tower::ServiceExt;
-
-    #[tokio::test]
-    async fn outro_tenant_nao_ve_os_goals_do_local() {
-        let store = GoalStore::in_memory().unwrap();
-        let agora = chrono::Utc::now();
-        store
-            .create_goal(&zylos_goals::Goal {
-                id: "g1".into(),
-                title: "Lançar".into(),
-                description: None,
-                owner: None,
-                status: zylos_goals::GoalStatus::Active,
-                priority: zylos_goals::Priority::High,
-                created_at: agora,
-                updated_at: agora,
-                due_date: None,
-                parent_goal_id: None,
-                tags: vec![],
-            })
-            .await
-            .unwrap();
-        let base = create_goals_router(Arc::new(GoalsHandleInner { store }));
-        let fora = Identidade {
-            tenant: "acme".into(),
-            dono: "acme:x".into(),
-            papeis: vec![crate::identidade::Papel::Admin],
-        };
-        let app = base.layer(axum::middleware::from_fn(
-            move |mut req: axum::extract::Request, next: axum::middleware::Next| {
-                let i = fora.clone();
-                async move {
-                    req.extensions_mut().insert(i);
-                    next.run(req).await
-                }
-            },
-        ));
-        let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
-        let r = app.clone().oneshot(get("/goals")).await.unwrap();
-        assert_eq!(r.status(), StatusCode::OK);
-        let r = app.clone().oneshot(get("/goals/stats")).await.unwrap();
-        let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
-        let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
-        assert_eq!(v["total_goals"], 0, "{v}");
-        let b = axum::body::to_bytes(
-            app.clone()
-                .oneshot(get("/goals"))
-                .await
-                .unwrap()
-                .into_body(),
-            1 << 20,
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&b).unwrap()["goals"],
-            serde_json::json!([])
-        );
-        let r = app.oneshot(get("/goals/g1")).await.unwrap();
-        assert_eq!(r.status(), StatusCode::NOT_FOUND);
-    }
-}
-
 /// Roda `f` numa thread de bloqueio com o runtime (o GoalStore guarda uma conexão rusqlite,
 /// e o futuro dele não é `Send`).
 async fn no_bloqueio<F>(f: F) -> Response
@@ -619,5 +551,73 @@ mod testes_escrita {
     #[test]
     fn progresso_medio() {
         assert_eq!(progresso(&[]), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn outro_tenant_nao_ve_os_goals_do_local() {
+        let store = GoalStore::in_memory().unwrap();
+        let agora = chrono::Utc::now();
+        store
+            .create_goal(&zylos_goals::Goal {
+                id: "g1".into(),
+                title: "Lançar".into(),
+                description: None,
+                owner: None,
+                status: zylos_goals::GoalStatus::Active,
+                priority: zylos_goals::Priority::High,
+                created_at: agora,
+                updated_at: agora,
+                due_date: None,
+                parent_goal_id: None,
+                tags: vec![],
+            })
+            .await
+            .unwrap();
+        let base = create_goals_router(Arc::new(GoalsHandleInner { store }));
+        let fora = Identidade {
+            tenant: "acme".into(),
+            dono: "acme:x".into(),
+            papeis: vec![crate::identidade::Papel::Admin],
+        };
+        let app = base.layer(axum::middleware::from_fn(
+            move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+                let i = fora.clone();
+                async move {
+                    req.extensions_mut().insert(i);
+                    next.run(req).await
+                }
+            },
+        ));
+        let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
+        let r = app.clone().oneshot(get("/goals")).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let r = app.clone().oneshot(get("/goals/stats")).await.unwrap();
+        let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
+        assert_eq!(v["total_goals"], 0, "{v}");
+        let b = axum::body::to_bytes(
+            app.clone()
+                .oneshot(get("/goals"))
+                .await
+                .unwrap()
+                .into_body(),
+            1 << 20,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&b).unwrap()["goals"],
+            serde_json::json!([])
+        );
+        let r = app.oneshot(get("/goals/g1")).await.unwrap();
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
     }
 }

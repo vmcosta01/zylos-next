@@ -240,7 +240,7 @@ pub fn ToastContainer() -> impl IntoView {
     let toasts = store.toasts();
 
     view! {
-        <div class="toast-container" aria-live="polite" aria-label="Notificações">
+        <div class="toast-container" role="region" aria-live="polite" aria-label="Notificações">
             {move || {
                 let items = toasts.get();
                 items.iter().rev().map(|toast| {

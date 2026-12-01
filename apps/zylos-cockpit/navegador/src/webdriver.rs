@@ -153,6 +153,19 @@ impl Sessao {
             .await
     }
 
+    /// Aperta e solta uma tecla no elemento com foco (`\u{E004}` = Tab, `\u{E007}` = Enter).
+    pub async fn tecla(&self, tecla: &str) -> Result<()> {
+        self.post(
+            "/actions",
+            json!({"actions": [{"type": "key", "id": "teclado", "actions": [
+                {"type": "keyDown", "value": tecla},
+                {"type": "keyUp", "value": tecla},
+            ]}]}),
+        )
+        .await
+        .map(|_| ())
+    }
+
     pub async fn tela(&self) -> Result<Vec<u8>> {
         use base64::Engine;
         let v = self.get("/screenshot").await?;

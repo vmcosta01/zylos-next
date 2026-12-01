@@ -324,7 +324,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 23.3 | Reduzir as abas | 🟡 | #88 | `tabs::Area` com 7 áreas (Conversar, Agentes, Trabalho, Conhecimento, Qualidade, Governança, Sistema); 6 experimentais (avatares, temas, reações, voz, colaboração, federação) só com "Modo avançado"; teste `cada_aba_mora_em_uma_area_so` | cockpit `--lib` 253 testes; navegador clica cada aba pela barra; Rust: ok |
 | 23.4 | Teste de navegador por aba | 🟡 | #88 | crate `zylos-cockpit-navegador` (Rust, WebDriver no chromedriver): gateway real com dados vazios, abre cada aba pela barra, falha com erro de console (SEVERE) ou requisição 4xx/5xx/falha de rede, salva captura por aba e relatório; job `navegador` no CI | local 2026-12-01 (Chrome 158): **44 de 44 abas sem erro**; Rust: ok |
 | 23.5 | Remover simulação | 🔵 | #88 | Metas com escrita real (`POST /goals`, `/goals/:id/status`, `/goals/:id/krs`, `/goals/krs/:kr`, `GET /goals/:id/detalhe`; em disco `data/goals.db`) e painel de OKRs; Tarefas = quadro de todas as empresas; DAG do Swarm = árvore real de execuções e subagentes (`pai_id` no resumo da execução); laços de consulta param ao fechar a aba (`components/vivo.rs`); o teste de navegador ganhou "parado no Chat" (pega consulta de aba fechada: falhou no código antigo com `/sentinel/*`, passa no novo) e "jornadas" (cria meta e personalidade pela interface). Falta: SOAR (F21) e a linha do `auth_login.rs` | `goals_api` 4 testes; navegador local: 46 de 46 itens sem erro; Rust: ok |
-| 23.6 | Acessibilidade | ⬜ | — | — | — |
+| 23.6 | Acessibilidade | 🔵 | #88 | axe-core (baixado no teste, conferido por sha256) roda em cada aba do teste de navegador e cada violação WCAG 2.1 A/AA vira erro; corrigidos: `aria-*` proibido no contêiner de avisos, contraste do texto apagado, `select` sem nome, região rolável sem foco, lista com `div`; jornada "aprovação pelo teclado" cria um pedido, vai com Tab até "Permitir uma vez" e aperta Enter, e confere no gateway que não sobrou pendente | navegador local com axe: 46 de 46 sem erro |
 | 23.7 | Desempenho | ⬜ | — | — | — |
 | 23.8 | i18n completa | ⬜ | — | — | — |
 | 23.9 | Rastro visual estilo LangSmith | ⬜ | — | — | — |
@@ -654,6 +654,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 ### 2026-12-01 — F23 lote 2: Metas, Tarefas e DAG com dados reais; consultas que vazavam (#88)
 
+- 23.6 🔵: axe no teste de navegador (sem violação em 46 telas) e aprovação só pelo teclado. O teste de rotas com identidade pegou o módulo de teste no meio do `goals_api.rs` (o leitor corta no primeiro `#[cfg(test)]`); módulo movido para o fim.
 - 23.5 🔵: Metas, Tarefas e DAG do Swarm deixam de ser casca (rotas novas de escrita de metas; quadro das empresas; árvore de execuções). Sentinela, Subagentes, Topologia e Computador no chat param de consultar o gateway quando a aba fecha.
 - Teste de navegador: novo item "parado no Chat" (12 s sem consulta de aba fechada) e "jornadas" (criar meta e personalidade pela interface e ver voltar do gateway). Prova de que morde: com o cockpit do lote 1 o item "parado" falhou com `/sentinel/metrics` e `/sentinel/remediations`.
 - Painéis do módulo `extras` pedem para abrir outra tela por evento da janela (`nativo::pedir_abertura`); o sinal direto não atravessa os dois wasm.

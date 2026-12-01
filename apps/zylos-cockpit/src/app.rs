@@ -224,7 +224,7 @@ pub fn App() -> impl IntoView {
                     <CollapsibleSidebar active_tab=active_tab set_active_tab=set_active_tab />
                 </aside>
 
-                <main id="main-content" class="shell-main" role="main">
+                <main id="main-content" class="shell-main" role="main" tabindex="0">
                     {move || match &*state.read() {
                         DashboardState::Loading => view! {
                             <div class="skeleton-grid">

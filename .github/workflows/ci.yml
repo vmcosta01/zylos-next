@@ -457,8 +457,14 @@ jobs:
           chrome-version: stable
           install-chromedriver: true
       - run: cargo build -p zylos-gateway -p zylos-cockpit-navegador
+      - name: axe-core (acessibilidade, F23.6), versão e hash fixos
+        run: |
+          curl -sSfL -o /tmp/axe.tgz https://registry.npmjs.org/axe-core/-/axe-core-4.10.2.tgz
+          echo "9ea2d2d6917da998122bdacfd3b473e31ead53f4b87146c716a12edf89158100  /tmp/axe.tgz" | sha256sum -c -
+          mkdir -p /tmp/axe && tar xzf /tmp/axe.tgz -C /tmp/axe
       - name: Abrir todas as abas
         env:
+          ZYLOS_NAV_AXE: /tmp/axe/package/axe.min.js
           CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
           CHROMEDRIVER: ${{ steps.chrome.outputs.chromedriver-path }}
         run: ./target/debug/zylos-cockpit-navegador --inventario target/navegador/cockpit-abas.md

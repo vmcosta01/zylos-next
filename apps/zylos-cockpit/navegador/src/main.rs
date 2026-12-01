@@ -141,6 +141,15 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
         .filter(|v| !v.is_empty())
         .map(|v| v.split(',').map(|x| x.trim().to_string()).collect());
 
+    // F23.6: axe-core (WCAG 2 A e AA) em cada aba, se `ZYLOS_NAV_AXE` aponta o `axe.min.js`.
+    let axe = match std::env::var("ZYLOS_NAV_AXE")
+        .ok()
+        .filter(|v| !v.is_empty())
+    {
+        Some(p) => Some(std::fs::read_to_string(&p).with_context(|| format!("ler {p}"))?),
+        None => None,
+    };
+
     let mut abas = Vec::new();
     for tab in Tab::ALL {
         let classe = tab.css_class();
@@ -181,6 +190,12 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
         }
         esperar_quieto(s).await;
         let tempo_ms = inicio.elapsed().as_millis() as u64;
+        if let Some(axe) = &axe {
+            match acessibilidade(s, axe).await {
+                Ok(v) => erros_teste.extend(v),
+                Err(e) => erros_teste.push(format!("acessibilidade: o axe não rodou: {e}")),
+            }
+        }
 
         let png = s.tela().await.unwrap_or_default();
         let slug = classe.trim_start_matches("tab-");
@@ -344,6 +359,69 @@ async fn jornadas(s: &Sessao, gateway: &str) -> Result<Aba> {
         erros.push(format!("personalidades: {e}"));
     }
 
+    // Aprovação só pelo teclado (F23.6): Tab até "Permitir uma vez" e Enter.
+    let teclado = async {
+        let r = reqwest::Client::new()
+            .post(format!("{gateway}/api/v1/approvals"))
+            .json(&json!({
+                "bot_id": "teste-navegador", "tool_name": "arquivos.escrever",
+                "action_category": "low_risk", "summary": "Pedido do teste de teclado",
+            }))
+            .send()
+            .await?;
+        if !r.status().is_success() {
+            bail!("criar o pedido de aprovação: {}", r.status());
+        }
+        abrir_aba(s, "tab-hitl").await?;
+        esperar_texto(s, "Pedido do teste de teclado", Duration::from_secs(10)).await?;
+        s.script(
+            "document.activeElement && document.activeElement.blur(); document.body.focus();",
+            vec![],
+        )
+        .await?;
+        let mut achou = false;
+        for _ in 0..120 {
+            s.tecla("\u{E004}").await?;
+            let no_botao = s
+                .script(
+                    "return !!document.activeElement && document.activeElement.matches('.approval-btn-approve');",
+                    vec![],
+                )
+                .await?
+                .as_bool()
+                .unwrap_or(false);
+            if no_botao {
+                achou = true;
+                break;
+            }
+        }
+        if !achou {
+            bail!("\"Permitir uma vez\" não recebe foco pelo Tab");
+        }
+        s.tecla("\u{E007}").await?;
+        let fim = Instant::now() + Duration::from_secs(10);
+        loop {
+            let v: serde_json::Value = reqwest::Client::new()
+                .get(format!("{gateway}/api/v1/aprovacoes?estado=pendente"))
+                .send()
+                .await?
+                .json()
+                .await?;
+            let pendentes = v["aprovacoes"].as_array().map(|a| a.len()).unwrap_or(0);
+            if pendentes == 0 {
+                break;
+            }
+            if Instant::now() >= fim {
+                bail!("o Enter no botão não decidiu o pedido ({pendentes} pendente)");
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        anyhow::Ok(())
+    };
+    if let Err(e) = teclado.await {
+        erros.push(format!("aprovação pelo teclado: {e}"));
+    }
+
     let console = s.log("browser").await?;
     let rede = requisicoes(&s.log("performance").await?, gateway);
     Ok(Aba {
@@ -401,6 +479,40 @@ async fn esperar_painel(s: &Sessao) -> Result<()> {
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+}
+
+/// Violações WCAG 2 A/AA do axe-core no conteúdo principal e na barra lateral.
+async fn acessibilidade(s: &Sessao, axe: &str) -> Result<Vec<String>> {
+    let tem = s
+        .script("return typeof window.axe !== 'undefined';", vec![])
+        .await?
+        .as_bool()
+        .unwrap_or(false);
+    if !tem {
+        s.script(axe, vec![]).await?;
+    }
+    let js = "const cb = arguments[arguments.length - 1];
+              axe.run(document.querySelector('.shell-body') || document,
+                { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+                  resultTypes: ['violations'] })
+                .then(r => cb(r.violations.map(v => ({ id: v.id, impacto: v.impact, ajuda: v.help,
+                    n: v.nodes.length, alvo: (v.nodes[0] && v.nodes[0].target || []).join(' ') }))))
+                .catch(e => cb([{ id: 'erro-do-axe', ajuda: String(e), n: 0, alvo: '' }]));";
+    let v = s.script_async(js, vec![]).await?;
+    Ok(v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|x| {
+            format!(
+                "acessibilidade: {} ({}, {} elemento(s), ex.: `{}`): {}",
+                x["id"].as_str().unwrap_or(""),
+                x["impacto"].as_str().unwrap_or("?"),
+                x["n"],
+                x["alvo"].as_str().unwrap_or(""),
+                x["ajuda"].as_str().unwrap_or("")
+            )
+        })
+        .collect())
 }
 
 /// Dá tempo às requisições que o painel dispara depois de montar.
