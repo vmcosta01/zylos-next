@@ -57,7 +57,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `documentos.buscar` | leitura | `colecao`, `consulta`*, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. |
+| `documentos.buscar` | leitura | `colecao`, `consulta`*, `limite` | Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas. |
 | `documentos.importar` | escrita local | `caminho`*, `colecao` | Indexa um arquivo ou uma pasta do espaço de trabalho (Markdown, texto, HTML, DOCX, PDF) para buscar depois com documentos.buscar. |
 
 ## git
