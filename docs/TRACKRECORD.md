@@ -366,7 +366,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 25.1l | grok-build: diff revisável, testes no sandbox, laço testa-corrige, delegação; 7 de 10 bugs semeados | ⬜ | — | — | — |
 | 25.1m | rerun: visualizador de capturas/séries por passo, linha do tempo navegável (20 capturas) | ⬜ | — | — | — |
 | 25.1n | hallmark, raven e demais: reler README e encaixar | ⬜ | — | — | — |
-| 25.2 | Eficiência de tokens: tokens por tarefa ≤ LangGraph | ✅ | #PR25A | `crates/zylos-agente/src/economia.rs` (esquema compacto, descrição curta com ajuda completa no erro, nome curto sem ambiguidade, carregamento preguiçoso com `ferramentas.abrir` acima de 16 ferramentas, resultados antigos encurtados, sem `tool_choice: auto` nem `content: null`); `docs/agente.md` | `bench_agente` 30 tarefas contra o `modelo_falso`: **223,4** tokens/tarefa, 30/30 certas; LangGraph 1.2.24 rodado de novo na mesma máquina: 226,0; com `ZYLOS_ECONOMIA_TOKENS=0`: 350,4. 13 ferramentas nativas: esquemas de 5.658 → 3.651 caracteres. Testes de zylos-agente, zylos-pensar, zylos-gateway e zylos-e2e ok; clippy `-D warnings` ok. Rust: ok |
+| 25.2 | Eficiência de tokens: tokens por tarefa ≤ LangGraph | ✅ | #85 | `crates/zylos-agente/src/economia.rs` (esquema compacto, descrição curta com ajuda completa no erro, nome curto sem ambiguidade, carregamento preguiçoso com `ferramentas.abrir` acima de 16 ferramentas, resultados antigos encurtados, sem `tool_choice: auto` nem `content: null`); `docs/agente.md` | `bench_agente` 30 tarefas contra o `modelo_falso`: **223,4** tokens/tarefa, 30/30 certas; LangGraph 1.2.24 rodado de novo na mesma máquina: 226,0; com `ZYLOS_ECONOMIA_TOKENS=0`: 350,4. 13 ferramentas nativas: esquemas de 5.658 → 3.651 caracteres. Testes de zylos-agente, zylos-pensar, zylos-gateway e zylos-e2e ok; clippy `-D warnings` ok. Rust: ok |
 | 25.3 | Celular: PWA + pareamento por QR, aprovar pelo celular | ⬜ | — | — | — |
 
 **Aceite da fase F25** (auditoria com build, testes e execução real):
@@ -645,7 +645,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - Achados do E2E: o shell recusa caminho com `/` (a pasta temporária do runner mistura separadores; o teste troca por `\`); um aviso (toast) do cenário anterior cobria o botão, então o teste clica pela página; o `DoDragDrop` ficava preso para sempre quando o arrasto começava sem botão apertado numa janela própria (o OLE não ganha a captura do mouse e nunca vê o soltar). Agora o arrasto começa numa janelinha de origem, como no Explorer, com prazo de 60 s, desistência da fonte e prazo de 6 min por cenário, para nunca mais prender o job.
 - Falta no F19: 19.A3 (depende do F18.7), 19.A4 (depende do F20) e 19.D5 (assinatura do macOS, conta Apple).
 
-### 2026-12-01 — F25 lote 1: eficiência de tokens (#PR25A)
+### 2026-12-01 — F25 lote 1: eficiência de tokens (#85)
 
 - 25.2 ✅. O zylos mandava 350 tokens por tarefa no benchmark do laço contra 226 do LangGraph; agora manda 223.
 - O que entrou: esquema de ferramenta sem as palavras que só validam, só a primeira frase da descrição (a completa volta no erro de argumentos), nome curto no fio quando não há ambiguidade (o laço traduz de volta; rastro, aprovação e evidência continuam com o nome interno), carregamento preguiçoso por categoria acima de 16 ferramentas, resultado antigo grande encurtado e o pedido OpenAI sem `tool_choice: "auto"` e sem `content: null`. `ZYLOS_ECONOMIA_TOKENS=0` desliga tudo.
