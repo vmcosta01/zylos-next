@@ -1208,3 +1208,74 @@ async fn outro_tenant_nao_ve_nem_mexe_nas_execucoes() {
     let (s, v) = pedir_como(&app, &ana, Method::POST, &format!("{url}/cancelar"), None).await;
     assert_eq!(s, StatusCode::OK, "{v}");
 }
+
+/// Datasets e experimentos ficam no tenant de quem os criou.
+#[tokio::test]
+async fn cada_tenant_tem_os_seus_datasets() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(
+                estado(d.path()).com_avaliacoes(d.path().join("avaliacoes")),
+            ),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["operador"]);
+    let leitor = token("leo", "acme", &["viewer"]);
+    let ze = token("zé", "../outra", &["admin"]);
+
+    let ds = serde_json::json!({"nome": "base", "casos": [{"entrada": "oi"}]});
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/datasets",
+        Some(ds.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let id = v["id"].as_str().unwrap().to_string();
+    let (s, _) = pedir_como(&app, &leitor, Method::POST, "/api/v1/datasets", Some(ds)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (_, v) = pedir_como(&app, &leitor, Method::GET, "/api/v1/datasets", None).await;
+    assert_eq!(v["datasets"].as_array().unwrap().len(), 1, "{v}");
+    let (_, v) = pedir_como(&app, &ze, Method::GET, "/api/v1/datasets", None).await;
+    assert_eq!(v["datasets"], serde_json::json!([]), "{v}");
+    let uri = format!("/api/v1/datasets/{id}");
+    let (s, _) = pedir_como(&app, &ze, Method::GET, &uri, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir_como(&app, &ze, Method::DELETE, &uri, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let exp = serde_json::json!({"dataset": id, "lados": [{"bot": "eco"}]});
+    let (s, _) = pedir_como(&app, &ze, Method::POST, "/api/v1/experimentos", Some(exp)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir_como(&app, &ana, Method::GET, &uri, None).await;
+    assert_eq!(s, StatusCode::OK);
+    // O tenant estranho não escapou da pasta de avaliações.
+    assert!(d.path().join("avaliacoes/.tenants/acme/datasets").is_dir());
+    assert!(!d.path().join("outra").exists());
+}

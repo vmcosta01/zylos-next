@@ -8,6 +8,10 @@
 //! - `GET /api/v1/experimentos`, `GET /api/v1/experimentos/:id`
 //!
 //! Tudo fica em arquivos JSON em `ZYLOS_AVALIACOES_DIR` (senão `~/.zylos/avaliacoes`).
+//!
+//! Tenant (F16): o tenant local usa a pasta como sempre; os outros `.tenants/<tenant>/`. Criar,
+//! mudar, apagar e rodar pedem papel que executa, e as execuções de um experimento nascem no
+//! tenant e no dono de quem o pediu.
 
 use std::path::{Path as Caminho, PathBuf};
 use std::sync::Arc;
@@ -25,6 +29,7 @@ use zylos_agente::avaliacao::{self, Caso, Criterio, Dataset, Juiz, JuizModelo, N
 use zylos_agente::LimitesPedidos;
 
 use crate::execucoes_api::{cancelar, iniciar, problema_simples, ExecucoesState, Inicio};
+use crate::identidade::{pasta_do_tenant, Identidade};
 
 /// Casos rodando ao mesmo tempo num experimento.
 const PARALELO: usize = 3;
@@ -45,8 +50,24 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/experimentos/:id", get(ler_experimento))
 }
 
-fn pasta(st: &ExecucoesState, tipo: &str) -> PathBuf {
-    st.avaliacoes.join(tipo)
+fn pasta(st: &ExecucoesState, tenant: &str, tipo: &str) -> PathBuf {
+    if tenant == zylos_agente::TENANT_LOCAL {
+        st.avaliacoes.join(tipo)
+    } else {
+        st.avaliacoes
+            .join(".tenants")
+            .join(pasta_do_tenant(tenant))
+            .join(tipo)
+    }
+}
+
+fn sem_permissao() -> Response {
+    problema_simples(
+        StatusCode::FORBIDDEN,
+        "sem-permissao",
+        "Sem permissão",
+        "seu papel não pode mudar datasets nem rodar experimentos".into(),
+    )
 }
 
 fn id_valido(id: &str) -> bool {
@@ -139,8 +160,8 @@ struct NovoDataset {
     casos: Vec<Caso>,
 }
 
-async fn listar_datasets(State(st): State<ExecucoesState>) -> Response {
-    let mut l: Vec<Dataset> = todos(&pasta(&st, "datasets"));
+async fn listar_datasets(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
+    let mut l: Vec<Dataset> = todos(&pasta(&st, &quem.tenant, "datasets"));
     l.sort_by(|a, b| a.nome.cmp(&b.nome));
     let itens: Vec<Value> = l
         .iter()
@@ -149,7 +170,14 @@ async fn listar_datasets(State(st): State<ExecucoesState>) -> Response {
     Json(json!({ "datasets": itens })).into_response()
 }
 
-async fn criar_dataset(State(st): State<ExecucoesState>, Json(p): Json<NovoDataset>) -> Response {
+async fn criar_dataset(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Json(p): Json<NovoDataset>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
     if p.nome.trim().is_empty() {
         return ruim("o dataset precisa de nome");
     }
@@ -166,14 +194,18 @@ async fn criar_dataset(State(st): State<ExecucoesState>, Json(p): Json<NovoDatas
         descricao: p.descricao,
         casos,
     };
-    match gravar(&pasta(&st, "datasets"), &d.id, &d) {
+    match gravar(&pasta(&st, &quem.tenant, "datasets"), &d.id, &d) {
         Ok(()) => (StatusCode::CREATED, Json(d)).into_response(),
         Err(e) => erro_interno(e),
     }
 }
 
-async fn ler_dataset(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
-    match ler::<Dataset>(&pasta(&st, "datasets"), &id) {
+async fn ler_dataset(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    match ler::<Dataset>(&pasta(&st, &quem.tenant, "datasets"), &id) {
         Some(d) => Json(d).into_response(),
         None => nao_achou("dataset", &id),
     }
@@ -181,10 +213,14 @@ async fn ler_dataset(State(st): State<ExecucoesState>, Path(id): Path<String>) -
 
 async fn trocar_dataset(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(id): Path<String>,
     Json(p): Json<NovoDataset>,
 ) -> Response {
-    let dir = pasta(&st, "datasets");
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
+    let dir = pasta(&st, &quem.tenant, "datasets");
     if ler::<Dataset>(&dir, &id).is_none() {
         return nao_achou("dataset", &id);
     }
@@ -207,11 +243,18 @@ async fn trocar_dataset(
     }
 }
 
-async fn apagar_dataset(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
+async fn apagar_dataset(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
     if !id_valido(&id) {
         return nao_achou("dataset", &id);
     }
-    match std::fs::remove_file(pasta(&st, "datasets").join(format!("{id}.json"))) {
+    match std::fs::remove_file(pasta(&st, &quem.tenant, "datasets").join(format!("{id}.json"))) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => nao_achou("dataset", &id),
         Err(e) => erro_interno(e),
@@ -234,10 +277,14 @@ struct NovoCaso {
 
 async fn adicionar_caso(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(id): Path<String>,
     Json(p): Json<NovoCaso>,
 ) -> Response {
-    let dir = pasta(&st, "datasets");
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
+    let dir = pasta(&st, &quem.tenant, "datasets");
     let Some(mut d) = ler::<Dataset>(&dir, &id) else {
         return nao_achou("dataset", &id);
     };
@@ -252,10 +299,9 @@ async fn adicionar_caso(
         execucao_id: None,
     };
     if let Some(eid) = p.execucao_id {
-        let Some(e) = st
-            .execucoes
-            .get(&eid)
-            .and_then(|x| x.value().execucao.lock().ok().map(|e| e.clone()))
+        // Só uma execução que quem pede enxerga.
+        let Some(e) = crate::execucoes_api::visivel(&st, &quem, &eid)
+            .and_then(|x| x.execucao.lock().ok().map(|e| e.clone()))
         else {
             return nao_achou("execução", &eid);
         };
@@ -378,9 +424,13 @@ impl Experimento {
 
 async fn criar_experimento(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Json(p): Json<NovoExperimento>,
 ) -> Response {
-    let Some(d) = ler::<Dataset>(&pasta(&st, "datasets"), &p.dataset) else {
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
+    let Some(d) = ler::<Dataset>(&pasta(&st, &quem.tenant, "datasets"), &p.dataset) else {
         return nao_achou("dataset", &p.dataset);
     };
     if d.casos.is_empty() {
@@ -411,12 +461,12 @@ async fn criar_experimento(
         terminado_em: None,
     };
     x.resumo = resumir(&x.pares(), &[]);
-    let dir = pasta(&st, "experimentos");
+    let dir = pasta(&st, &quem.tenant, "experimentos");
     if let Err(e) = gravar(&dir, &x.id, &x) {
         return erro_interno(e);
     }
     let id = x.id.clone();
-    tokio::spawn(rodar(st, x, d.casos, juiz, p.limites));
+    tokio::spawn(rodar(st, quem, x, d.casos, juiz, p.limites));
     (
         StatusCode::ACCEPTED,
         Json(json!({"experimento_id": id, "estado": "rodando"})),
@@ -426,6 +476,7 @@ async fn criar_experimento(
 
 async fn rodar_um(
     st: &ExecucoesState,
+    quem: &Identidade,
     lado: usize,
     bot: &str,
     caso: &Caso,
@@ -440,8 +491,7 @@ async fn rodar_um(
         id: None,
         pai: None,
         anexos: Vec::new(),
-        // F16: ainda no tenant local; o lote 2 passa a identidade de quem pediu.
-        quem: crate::identidade::Identidade::local(),
+        quem: quem.clone(),
     };
     let mut r = Rodada {
         caso_id: caso.id.clone(),
@@ -494,12 +544,13 @@ async fn rodar_um(
 
 async fn rodar(
     st: ExecucoesState,
+    quem: Identidade,
     mut x: Experimento,
     casos: Vec<Caso>,
     juiz: Option<Arc<dyn Juiz>>,
     limites: LimitesPedidos,
 ) {
-    let dir = pasta(&st, "experimentos");
+    let dir = pasta(&st, &quem.tenant, "experimentos");
     let trabalhos: Vec<(usize, String, Caso)> = x
         .lados
         .iter()
@@ -512,7 +563,8 @@ async fn rodar(
             let st = st.clone();
             let juiz = juiz.clone();
             let limites = limites.clone();
-            async move { rodar_um(&st, i, &bot, &caso, juiz.as_deref(), &limites).await }
+            let quem = quem.clone();
+            async move { rodar_um(&st, &quem, i, &bot, &caso, juiz.as_deref(), &limites).await }
         })
         .buffer_unordered(PARALELO);
     while let Some(r) = fluxo.next().await {
@@ -531,8 +583,8 @@ async fn rodar(
     }
 }
 
-async fn listar_experimentos(State(st): State<ExecucoesState>) -> Response {
-    let mut l: Vec<Experimento> = todos(&pasta(&st, "experimentos"));
+async fn listar_experimentos(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
+    let mut l: Vec<Experimento> = todos(&pasta(&st, &quem.tenant, "experimentos"));
     l.sort_by_key(|x| std::cmp::Reverse(x.criado_em));
     let itens: Vec<Value> = l
         .iter()
@@ -547,8 +599,12 @@ async fn listar_experimentos(State(st): State<ExecucoesState>) -> Response {
     Json(json!({ "experimentos": itens })).into_response()
 }
 
-async fn ler_experimento(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
-    match ler::<Experimento>(&pasta(&st, "experimentos"), &id) {
+async fn ler_experimento(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    match ler::<Experimento>(&pasta(&st, &quem.tenant, "experimentos"), &id) {
         Some(x) => Json(x).into_response(),
         None => nao_achou("experimento", &id),
     }

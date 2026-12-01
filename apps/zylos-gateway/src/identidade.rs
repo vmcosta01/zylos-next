@@ -113,6 +113,12 @@ impl Identidade {
     pub fn pode_executar(&self) -> bool {
         self.papel_amplo() || self.tem(Papel::Operador)
     }
+
+    /// Cuida da instalação (provedores, chaves, varredura da rede): dono ou admin do tenant
+    /// local, que é quem está na máquina. Os outros tenants usam o que ele configurou.
+    pub fn administra_a_instalacao(&self) -> bool {
+        self.tenant == TENANT_LOCAL && self.papel_amplo()
+    }
 }
 
 #[async_trait]
@@ -223,6 +229,8 @@ mod tests {
         assert!(!fora.pode_alterar("acme", "acme:ana"));
 
         let local = Identidade::local();
+        assert!(local.administra_a_instalacao());
+        assert!(!admin.administra_a_instalacao());
         assert!(local.pode_alterar(TENANT_LOCAL, DONO_LOCAL));
         assert!(!local.pode_ver("acme"));
     }

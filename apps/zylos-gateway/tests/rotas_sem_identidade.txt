@@ -29,26 +29,6 @@ analytics_api::post_retention
 analytics_api::recommendations
 analytics_api::summary
 analytics_api::timeseries
-# avaliacao_api
-avaliacao_api::adicionar_caso
-avaliacao_api::apagar_dataset
-avaliacao_api::criar_dataset
-avaliacao_api::criar_experimento
-avaliacao_api::ler_dataset
-avaliacao_api::ler_experimento
-avaliacao_api::listar_datasets
-avaliacao_api::listar_experimentos
-avaliacao_api::trocar_dataset
-# bots_api
-bots_api::get_bots
-bots_api::get_descobrir
-bots_api::get_fleet_metrics
-bots_api::get_modelos
-bots_api::get_padrao
-bots_api::get_provedores
-bots_api::post_perguntar
-bots_api::post_provedor
-bots_api::put_padrao
 # canais_api
 canais_api::post_webhook
 # channels_api
@@ -114,8 +94,6 @@ ferramentas_api::get_ferramentas
 ferramentas_api::get_servidores
 ferramentas_api::post_recarregar
 ferramentas_api::post_servidor
-# files_api
-# goals_api
 # hermes_api
 hermes_api::post_dispatch_task
 hermes_api::post_event
@@ -156,7 +134,6 @@ integrations_api::list_status
 integrations_api::test_connection
 # mcp_servidor_api
 mcp_servidor_api::post_mcp
-# memory_api
 # orchestrate_api
 orchestrate_api::post_orchestrate
 # personalities_api
@@ -185,7 +162,6 @@ skills_api::post_contract
 # soar_api
 soar_api::get_soar_playbooks
 soar_api::post_soar_event
-# spaces_api
 # subagents_api
 subagents_api::list_subagents
 # webrtc_relay
