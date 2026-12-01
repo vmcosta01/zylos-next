@@ -806,11 +806,29 @@ async fn controle_do_computador(c: &Client, pastas: &Pastas) -> Result<String> {
     esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
     // O runner arm64 às vezes deixa um aviso "Windows Security" na frente, e o Windows não
     // deixa nenhum outro app passar na frente dele. Não é coisa do Zylos: tira antes de começar.
-    for aviso in ["Windows Security", "Segurança do Windows"] {
-        let n = janela::tirar_da_frente(aviso);
-        if n > 0 {
-            println!("(tirei da frente {n} janela(s) \"{aviso}\" do runner)");
+    // Fechar e minimizar nem sempre basta (a janela volta); então encerra o processo dono,
+    // menos os do próprio Windows que não podem cair.
+    const DO_SISTEMA: [&str; 6] = ["explorer", "csrss", "winlogon", "dwm", "lsass", "services"];
+    let fim = Instant::now() + Duration::from_secs(20);
+    loop {
+        let mut achou = false;
+        for aviso in ["Windows Security", "Segurança do Windows"] {
+            for pid in janela::tirar_da_frente(aviso) {
+                achou = true;
+                let nome = processos::nome(pid).unwrap_or_default();
+                println!(
+                    "(aviso \"{aviso}\" do runner na frente: processo {pid} {nome}; {})",
+                    janela::textos(&[pid]).join(" / ")
+                );
+                if !nome.is_empty() && !DO_SISTEMA.contains(&nome.as_str()) {
+                    processos::matar(pid);
+                }
+            }
         }
+        if !achou || Instant::now() >= fim {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
     let bloco = BlocoDeNotas::abrir()?;
     tokio::time::sleep(Duration::from_secs(2)).await;

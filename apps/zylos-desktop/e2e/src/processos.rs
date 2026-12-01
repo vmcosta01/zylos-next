@@ -20,6 +20,13 @@ fn base(nome: &std::ffi::OsStr) -> String {
     n.strip_suffix(".exe").map(str::to_string).unwrap_or(n)
 }
 
+/// O nome do processo (sem `.exe`), se ele existe.
+pub fn nome(pid: u32) -> Option<String> {
+    sistema()
+        .process(Pid::from_u32(pid))
+        .map(|p| base(p.name()))
+}
+
 /// Processos com esse nome (sem `.exe`; no Linux o nome vem cortado em 15 letras).
 pub fn com_nome(nome: &str) -> Vec<u32> {
     let alvo = nome.to_lowercase();

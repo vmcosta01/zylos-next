@@ -175,22 +175,28 @@ mod imp {
         1
     }
 
-    pub fn tirar_da_frente(prefixo: &str) -> usize {
+    pub fn tirar_da_frente(prefixo: &str) -> Vec<u32> {
         let mut b = Tirar {
             prefixo: prefixo.to_string(),
             achadas: Vec::new(),
         };
         // SAFETY: `b` vive até o fim desta função e o `EnumWindows` só chama `tirar` antes de voltar.
         unsafe { EnumWindows(Some(tirar), &mut b as *mut Tirar as LPARAM) };
+        let mut pids = Vec::new();
         for h in &b.achadas {
-            // SAFETY: as duas chamadas só pedem coisas à janela; uma que sumiu nesse meio-tempo
+            let mut pid = 0u32;
+            // SAFETY: as chamadas só pedem coisas à janela; uma que sumiu nesse meio-tempo
             // faz a chamada falhar, sem tocar memória nossa.
             unsafe {
+                GetWindowThreadProcessId(*h, &mut pid);
                 PostMessageW(*h, WM_CLOSE, 0, 0);
                 ShowWindow(*h, SW_MINIMIZE);
             }
+            if !pids.contains(&pid) {
+                pids.push(pid);
+            }
         }
-        b.achadas.len()
+        pids
     }
 
     pub fn apertar_esc() -> anyhow::Result<()> {
@@ -243,8 +249,8 @@ mod imp {
         false
     }
 
-    pub fn tirar_da_frente(_prefixo: &str) -> usize {
-        0
+    pub fn tirar_da_frente(_prefixo: &str) -> Vec<u32> {
+        Vec::new()
     }
 
     pub fn apertar_esc() -> anyhow::Result<()> {
@@ -275,9 +281,9 @@ pub fn com_titulo(prefixo: &str) -> bool {
 }
 
 /// Fecha (e, se não fechar, minimiza) as janelas visíveis de qualquer processo cujo título
-/// começa assim; devolve quantas achou. Serve para tirar da frente avisos do próprio runner,
+/// começa assim; devolve os processos donos delas. Serve para tirar da frente avisos do próprio runner,
 /// como o "Windows Security", que o Windows não deixa outro app passar na frente.
-pub fn tirar_da_frente(prefixo: &str) -> usize {
+pub fn tirar_da_frente(prefixo: &str) -> Vec<u32> {
     imp::tirar_da_frente(prefixo)
 }
 
