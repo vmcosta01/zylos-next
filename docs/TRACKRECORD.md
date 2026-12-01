@@ -464,8 +464,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 |---|---|---|---|---|---|
 | 30.1 | Ponte JSON-RPC no `executor_wasm` | 🟡 | #87 | `zylos-sandbox/src/programa/mod.rs` (`executar_programa`, `Ponte`, lote paralelo, relógio sem o tempo do host via `epoch_deadline_callback`, `tempo_total`, limite de chamadas, teto de saída); `executor_wasm::rodar_modulo_com`; testes `tests/programa.rs` (10) | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
 | 30.2 | Módulo `zylos` em JavaScript | 🟡 | #87 | `programa/preludio.js` (proxy `zylos.<ns>.<ferramenta>`, lote por tique, `ErroFerramenta` com a pilha do ponto da chamada, `zylos.paralelo`); testes `js_*` | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
-| 30.3 | Caminho único de chamada | ⬜ | — | — | — |
-| 30.4 | Ferramenta `programa.executar` | ⬜ | — | — | — |
+| 30.3 | Caminho único de chamada | 🟡 | #87 | `zylos-agente/src/programa.rs` (`PonteAgente`: internas recusadas → `precisa_aprovacao` → esquema → `governanca.antes` → `Registro::chamar`); passos filhos com `pai` e evidência via `governanca.depois` (`registrar_filhos`); testes `tests/programa.rs` (egress bloqueia segredo, livro com programa + 2 filhos, aprovação `nunca`) | build + clippy -D warnings + testes de zylos-agente e zylos-ferramentas ok (2026-12-01); falta ligar no gateway (30.6) |
+| 30.4 | Ferramenta `programa.executar` | 🟡 | #87 | `zylos-ferramentas/src/programa.rs` (`programa.executar`, `Programas`, `Atendente`, `RelatorioPrograma::para_modelo`), `codigo::ProgramasWasm`, `Agente::com_programas`; resultado com rede de dentro marcado como externo; teste `javascript_de_verdade_no_wasm` | build + clippy -D warnings + testes de zylos-agente e zylos-ferramentas ok (2026-12-01); falta ligar no gateway (30.6) |
 | 30.5 | Declarações tipadas e `programa.api` | ⬜ | — | — | — |
 | 30.6 | `[codigo_modo]` no bot | ⬜ | — | — | — |
 | 30.7 | Cockpit: programa e chamadas filhas | ⬜ | — | — | — |
@@ -671,5 +671,6 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 - F30 entra no plano (pedido do Victor, aprovado com Python desde o início).
 - 30.1, 30.2 e 30.9 🟡: programa em JavaScript ou Python no WASM chamando ferramentas pela ponte JSON-RPC; viram ✅ quando o laço do agente usar a ponte (30.3/30.4).
+- 30.3 e 30.4 🟡 no mesmo PR: `programa.executar` no laço do agente, cada chamada de dentro com egress, esquema e livro, virando passo filho; ferramentas que pedem aprovação ficam fora do programa.
 - Achado: no QuickJS a pilha de um erro rejeitado depois de `await` só mostra o prelúdio; o `ErroFerramenta` agora leva a pilha do ponto da chamada.
 

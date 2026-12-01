@@ -16557,6 +16557,7 @@ dependencies = [
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-pensar",
+ "zylos-sandbox",
 ]
 
 [[package]]

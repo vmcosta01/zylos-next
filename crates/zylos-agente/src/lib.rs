@@ -17,6 +17,7 @@ pub mod duravel;
 pub mod ferramentas_texto;
 pub mod governanca;
 mod plano;
+pub mod programa;
 pub mod rastro;
 pub mod subagentes;
 pub mod tipos;
@@ -143,6 +144,8 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
+    /// Code mode (F30): quem roda `programa.executar`.
+    programas: Option<Arc<dyn zylos_ferramentas::programa::Programas>>,
 }
 
 enum Fim {
@@ -169,7 +172,26 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
+            programas: None,
         }
+    }
+
+    /// Liga o code mode (F30): registra `programa.executar`, que roda em `p`.
+    pub fn com_programas(mut self, p: Arc<dyn zylos_ferramentas::programa::Programas>) -> Self {
+        if self
+            .ferramentas
+            .perfil(zylos_ferramentas::programa::PROGRAMA)
+            .is_none()
+        {
+            let linguagens = p.linguagens();
+            self.ferramentas
+                .registrar(zylos_ferramentas::programa::ProgramaExecutar::novo(
+                    &linguagens,
+                ))
+                .expect("programa.executar é válida");
+        }
+        self.programas = Some(p);
+        self
     }
 
     /// Troca a governança. O padrão é o egress com o `[egress]` padrão e sem segredos
@@ -825,6 +847,11 @@ impl Agente {
                     {
                         self.delegar(&c, foto_ref, orcamento_ref, ctx_ref).await
                     }
+                    None if c.nome == zylos_ferramentas::programa::PROGRAMA
+                        && self.programas.is_some() =>
+                    {
+                        self.rodar_programa(&c, foto_ref, ctx_ref).await
+                    }
                     None => {
                         registro
                             .chamar(&c.nome, c.argumentos.clone(), ctx_ref)
@@ -847,8 +874,18 @@ impl Agente {
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
             // `computador.*`, 19.G2).
             let mut extra_rastro = None;
+            // Code mode: as chamadas de dentro do programa viram passos filhos.
+            let mut filhos: Vec<programa::Filho> = Vec::new();
+            let mut externo = false;
             let (mut partes, erro) = match r {
                 Ok(s) => {
+                    if c.nome == zylos_ferramentas::programa::PROGRAMA {
+                        if let Some(d) = s.dados.as_ref() {
+                            filhos =
+                                serde_json::from_value(d["filhos"].clone()).unwrap_or_default();
+                            externo = d["externo"].as_bool().unwrap_or(false);
+                        }
+                    }
                     extra_rastro = s
                         .dados
                         .as_ref()
@@ -902,7 +939,7 @@ impl Agente {
             let suspeita = injecao.as_ref().is_some_and(|a| a.suspeita());
             if suspeita {
                 marcar_nao_confiavel(&mut partes, &c.nome, injecao.as_ref().unwrap());
-            } else if efeito == Some(Efeito::Rede) && !erro {
+            } else if (efeito == Some(Efeito::Rede) || externo) && !erro {
                 marcar_externo(&mut partes);
             }
             if vezes >= AVISO_REPETICAO {
@@ -921,6 +958,9 @@ impl Agente {
             });
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
+            }
+            if c.nome == zylos_ferramentas::programa::PROGRAMA {
+                detalhe["chamadas_programa"] = json!(filhos.len());
             }
             let decisao = decisoes
                 .remove(&c.id)
@@ -969,6 +1009,7 @@ impl Agente {
                 e.gasto.somar_custo(cf);
             }
             e.fechar_passo(i);
+            self.registrar_filhos(e, numero, filhos).await;
             e.mensagens.push(Mensagem::ResultadoFerramenta {
                 id_chamada: c.id.clone(),
                 partes,
@@ -1015,6 +1056,108 @@ impl Agente {
     }
 
     /// `agente.delegar`: cria a filha, avisa (para o cockpit desenhar a árvore) e espera.
+    /// Roda `programa.executar` (F30): o programa do modelo no sandbox, com cada chamada de
+    /// dentro passando pela [`programa::PonteAgente`].
+    async fn rodar_programa(
+        &self,
+        c: &ChamadaFerramenta,
+        e: &Execucao,
+        ctx: &Contexto,
+    ) -> Result<Saida, ErroFerramenta> {
+        let Some(p) = self.programas.clone() else {
+            return Err(ErroFerramenta::falhou(
+                "o code mode não está ligado neste bot",
+            ));
+        };
+        self.ferramentas.validar(&c.nome, &c.argumentos)?;
+        let pasta = ctx
+            .pasta_trabalho
+            .clone()
+            .unwrap_or_else(|| std::env::temp_dir().join("zylos-programas").join(&e.id));
+        let ponte = Arc::new(programa::PonteAgente {
+            registro: self.ferramentas.clone(),
+            governanca: self.governanca.clone(),
+            ctx: ctx.clone(),
+            execucao_id: e.id.clone(),
+            bot: e.bot.clone(),
+            aprovacao: e.aprovacao.clone(),
+            pai: c.id.clone(),
+            seq: Default::default(),
+            filhos: Default::default(),
+        });
+        let linguagem = c.argumentos["linguagem"].as_str().unwrap_or_default();
+        let codigo = c.argumentos["codigo"].as_str().unwrap_or_default();
+        let r = tokio::select! {
+            biased;
+            _ = ctx.cancelar.cancelled() => return Err(ErroFerramenta::Cancelada),
+            r = p.executar(linguagem, codigo, pasta, ponte.clone()) => r,
+        };
+        let filhos = ponte.tirar_filhos();
+        let r = r.map_err(ErroFerramenta::falhou)?;
+        let externo = filhos
+            .iter()
+            .any(|f| f.efeito == Some(Efeito::Rede) && !f.erro);
+        Ok(
+            Saida::texto(r.para_modelo(e.limites.max_caracteres_resultado)).com_dados(json!({
+                "falhou": !r.ok(),
+                "externo": externo,
+                "filhos": filhos,
+                "programa": {
+                    "linguagem": linguagem,
+                    "codigo": codigo,
+                    "duracao_ms": r.duracao_ms,
+                    "ferramentas_ms": r.ferramentas_ms,
+                    "morto": r.morto,
+                },
+            })),
+        )
+    }
+
+    /// Cada chamada de dentro de um programa vira um passo filho (`pai` = passo do programa),
+    /// com a evidência no livro como uma chamada direta.
+    async fn registrar_filhos(&self, e: &mut Execucao, pai: u32, filhos: Vec<programa::Filho>) {
+        let (id, bot) = (e.id.clone(), e.bot.clone());
+        for f in filhos {
+            e.gasto.chamadas_ferramenta += 1;
+            let mut detalhe = json!({
+                "id_chamada": f.chamada.id,
+                "nome": f.chamada.nome,
+                "argumentos": f.chamada.argumentos,
+                "erro": f.erro,
+                "duracao_s": f.duracao_s,
+                "pai": pai,
+            });
+            if f.decisao.veredito != governanca::Veredito::Liberar || !f.decisao.achados.is_empty()
+            {
+                if matches!(f.decisao.veredito, governanca::Veredito::Bloquear { .. }) {
+                    detalhe["argumentos"] =
+                        governanca::redigir(&f.chamada.argumentos, &f.decisao.achados);
+                }
+                detalhe["egress"] = serde_json::to_value(&f.decisao).unwrap_or(Value::Null);
+            }
+            let j = e.novo_passo(TipoPasso::Ferramenta, detalhe);
+            let feito = governanca::Feito {
+                passo: e.passos[j].numero,
+                partes: &f.partes,
+                erro: f.erro,
+                decisao: &f.decisao,
+                injecao_suspeita: false,
+                aprovacao: None,
+            };
+            let ctx_gov = governanca::CtxGov {
+                execucao_id: &id,
+                bot: &bot,
+            };
+            if let Some(r) = self.governanca.depois(&f.chamada, &feito, &ctx_gov).await {
+                e.passos[j].detalhe["evidencia"] = match r {
+                    Ok(ev) => serde_json::to_value(&ev).unwrap_or(Value::Null),
+                    Err(m) => json!({ "erro": m }),
+                };
+            }
+            e.fechar_passo(j);
+        }
+    }
+
     async fn delegar(
         &self,
         c: &ChamadaFerramenta,

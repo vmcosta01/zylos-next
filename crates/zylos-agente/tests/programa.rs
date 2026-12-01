@@ -1,0 +1,376 @@
+//! Code mode no laço (F30.3, 30.4): `programa.executar` e as chamadas de dentro do programa
+//! passando pela mesma governança das chamadas diretas.
+//!
+//! Os primeiros testes usam um executor de programas falso (o "código" é uma lista JSON de
+//! chamadas); o último roda JavaScript de verdade no WASM.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+use zylos_agente::*;
+use zylos_ferramentas::programa::{Atendente, ChamadaVista, Programas, RelatorioPrograma};
+use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Registro, Saida};
+use zylos_pensar::bots::SecaoAprovacao;
+use zylos_pensar::conversa::{
+    ChamadaFerramenta, DefinicaoFerramenta, Mensagem, MotivoParada, Parte, RespostaConversa,
+    UsoConversa,
+};
+use zylos_pensar::linguas::ErroProvedor;
+
+struct Roteiro(Mutex<VecDeque<RespostaConversa>>);
+
+#[async_trait]
+impl Cerebro for Roteiro {
+    fn provedor(&self) -> &str {
+        "falso"
+    }
+    fn modelo(&self) -> &str {
+        "modelo-falso"
+    }
+    async fn pensar(
+        &self,
+        _: &str,
+        _: &[Mensagem],
+        _: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| texto("fim")))
+    }
+}
+
+fn texto(t: &str) -> RespostaConversa {
+    RespostaConversa {
+        partes: vec![Parte::texto(t)],
+        chamadas: vec![],
+        motivo_parada: MotivoParada::Fim,
+        uso: Some(UsoConversa::default()),
+    }
+}
+
+fn programa(linguagem: &str, codigo: &str) -> RespostaConversa {
+    RespostaConversa {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: "p1".into(),
+            nome: "programa.executar".into(),
+            argumentos: json!({"linguagem": linguagem, "codigo": codigo}),
+        }],
+        motivo_parada: MotivoParada::Ferramenta,
+        uso: Some(UsoConversa::default()),
+    }
+}
+
+fn roteiro(rs: Vec<RespostaConversa>) -> Arc<Roteiro> {
+    Arc::new(Roteiro(Mutex::new(rs.into())))
+}
+
+fn pedido() -> PedidoExecucao {
+    PedidoExecucao {
+        bot: "teste".into(),
+        sistema: "Você é um teste.".into(),
+        tarefa: "faça".into(),
+        historico: vec![],
+        limites: Limites::default(),
+        aprovacao: SecaoAprovacao::default(),
+        conversa_id: None,
+    }
+}
+
+/// `web.eco` (rede: devolve os argumentos como JSON) e `notas.anotar` (escrita externa).
+struct Falsa {
+    perfil: Perfil,
+    feitas: Arc<Mutex<Vec<Value>>>,
+}
+
+#[async_trait]
+impl Ferramenta for Falsa {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        self.feitas.lock().unwrap().push(a.clone());
+        Ok(Saida::texto(json!({"eco": a}).to_string()))
+    }
+}
+
+fn registro() -> (Registro, Arc<Mutex<Vec<Value>>>) {
+    let feitas = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::com_embutidas();
+    for (nome, efeito) in [
+        ("web.eco", Efeito::Rede),
+        ("notas.anotar", Efeito::EscritaExterna),
+    ] {
+        r.registrar(Falsa {
+            perfil: Perfil::novo(
+                nome,
+                "falsa",
+                json!({"type":"object","properties":{"texto":{"type":"string"}},"required":["texto"]}),
+                efeito,
+            ),
+            feitas: feitas.clone(),
+        })
+        .unwrap();
+    }
+    (r, feitas)
+}
+
+/// Executor falso: o código é `[{"nome": ..., "args": ...}, ...]`; o valor é a lista de
+/// respostas (`{"ok": v}` ou `{"erro": m}`).
+struct ProgramasFalsos;
+
+#[async_trait]
+impl Programas for ProgramasFalsos {
+    fn linguagens(&self) -> Vec<&'static str> {
+        vec!["javascript", "python"]
+    }
+    async fn executar(
+        &self,
+        _: &str,
+        codigo: &str,
+        _: PathBuf,
+        at: Arc<dyn Atendente>,
+    ) -> Result<RelatorioPrograma, String> {
+        let lista: Vec<Value> = serde_json::from_str(codigo).map_err(|e| e.to_string())?;
+        let mut valor = Vec::new();
+        let mut chamadas = Vec::new();
+        for c in lista {
+            let nome = c["nome"].as_str().unwrap().to_string();
+            let r = at.chamar(&nome, c["args"].clone()).await;
+            chamadas.push(ChamadaVista {
+                nome,
+                ok: r.is_ok(),
+                ms: 0,
+            });
+            valor.push(match r {
+                Ok(v) => json!({"ok": v}),
+                Err(m) => json!({"erro": m}),
+            });
+        }
+        Ok(RelatorioPrograma {
+            valor: Some(Value::Array(valor)),
+            chamadas,
+            ..Default::default()
+        })
+    }
+}
+
+fn resultado(e: &Execucao, id: &str) -> (String, bool) {
+    e.mensagens
+        .iter()
+        .find_map(|m| match m {
+            Mensagem::ResultadoFerramenta {
+                id_chamada,
+                partes,
+                erro,
+            } if id_chamada == id => Some((
+                partes
+                    .iter()
+                    .filter_map(|p| match p {
+                        Parte::Texto { texto } => Some(texto.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                *erro,
+            )),
+            _ => None,
+        })
+        .expect("resultado do programa")
+}
+
+fn passos_filhos(e: &Execucao) -> Vec<&Passo> {
+    e.passos
+        .iter()
+        .filter(|p| p.detalhe.get("pai").is_some())
+        .collect()
+}
+
+#[tokio::test]
+async fn chamadas_do_programa_viram_passos_filhos() {
+    let (r, feitas) = registro();
+    let codigo = json!([
+        {"nome": "web.eco", "args": {"texto": "a"}},
+        {"nome": "web.eco", "args": {"texto": "b"}},
+    ])
+    .to_string();
+    let a = Agente::novo(
+        roteiro(vec![programa("javascript", &codigo), texto("pronto")]),
+        r,
+    )
+    .com_programas(Arc::new(ProgramasFalsos));
+    assert!(a.ferramentas().perfil("programa.executar").is_some());
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.motivo_fim);
+    assert_eq!(feitas.lock().unwrap().len(), 2);
+    let (t, erro) = resultado(&e, "p1");
+    assert!(!erro, "{t}");
+    assert!(t.contains("\"eco\""), "{t}");
+    // Veio da rede de dentro do programa: marcado como externo.
+    assert!(t.contains("conteudo_externo"), "{t}");
+    let pai = e
+        .passos
+        .iter()
+        .find(|p| p.detalhe["nome"] == "programa.executar")
+        .unwrap();
+    assert_eq!(pai.detalhe["chamadas_programa"], json!(2));
+    let filhos = passos_filhos(&e);
+    assert_eq!(filhos.len(), 2);
+    assert!(filhos.iter().all(|f| f.detalhe["pai"] == json!(pai.numero)));
+    assert_eq!(filhos[0].detalhe["id_chamada"], json!("p1.1"));
+    assert_eq!(e.gasto.chamadas_ferramenta, 3);
+}
+
+#[tokio::test]
+async fn ferramenta_que_pede_aprovacao_nao_roda_no_programa() {
+    let (r, feitas) = registro();
+    let codigo = json!([
+        {"nome": "notas.anotar", "args": {"texto": "x"}},
+        {"nome": "agente.delegar", "args": {"tarefa": "x"}},
+        {"nome": "programa.executar", "args": {"linguagem": "python", "codigo": "1"}},
+        {"nome": "nao.existe", "args": {}},
+        {"nome": "web.eco", "args": {}},
+    ])
+    .to_string();
+    let a = Agente::novo(roteiro(vec![programa("python", &codigo), texto("ok")]), r)
+        .com_programas(Arc::new(ProgramasFalsos));
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(feitas.lock().unwrap().is_empty());
+    let (t, _) = resultado(&e, "p1");
+    assert!(t.contains("pede aprovação humana"), "{t}");
+    assert!(
+        t.contains("agente.delegar não funciona dentro de um programa"),
+        "{t}"
+    );
+    assert!(t.contains("programa.executar não funciona"), "{t}");
+    assert!(t.contains("ferramenta desconhecida: nao.existe"), "{t}");
+    // Esquema conferido: `texto` é obrigatório.
+    assert!(t.contains("texto"), "{t}");
+    // Só a chamada que passou das portas de entrada e falhou no esquema vira passo.
+    assert_eq!(passos_filhos(&e).len(), 1);
+}
+
+#[tokio::test]
+async fn com_aprovacao_nunca_a_ferramenta_roda_no_programa() {
+    let (r, feitas) = registro();
+    let codigo = json!([{"nome": "notas.anotar", "args": {"texto": "x"}}]).to_string();
+    let a = Agente::novo(roteiro(vec![programa("python", &codigo), texto("ok")]), r)
+        .com_programas(Arc::new(ProgramasFalsos));
+    let mut p = pedido();
+    p.aprovacao = SecaoAprovacao {
+        nunca: vec!["notas.anotar".into()],
+        ..Default::default()
+    };
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(feitas.lock().unwrap().len(), 1);
+}
+
+#[derive(Default)]
+struct LivroMemoria(Mutex<Vec<governanca::RegistroChamada>>);
+
+#[async_trait]
+impl governanca::Livro for LivroMemoria {
+    async fn registrar(
+        &self,
+        r: governanca::RegistroChamada,
+    ) -> Result<governanca::Evidencia, String> {
+        let mut v = self.0.lock().unwrap();
+        v.push(r);
+        Ok(governanca::Evidencia {
+            id: format!("ev-{}", v.len()),
+            hash: format!("h{}", v.len()),
+        })
+    }
+}
+
+#[tokio::test]
+async fn egress_bloqueia_segredo_dentro_do_programa_e_tudo_vai_para_o_livro() {
+    let (r, feitas) = registro();
+    let segredo = "chave-do-cofre-0123456789";
+    let codigo = json!([
+        {"nome": "web.eco", "args": {"texto": format!("manda {segredo}")}},
+        {"nome": "web.eco", "args": {"texto": "limpo"}},
+    ])
+    .to_string();
+    let livro = Arc::new(LivroMemoria::default());
+    let gov = governanca::GovernancaEgress::novo(
+        &zylos_pensar::bots::SecaoEgress::default(),
+        Arc::new({
+            let mut s = zylos_egress::varredura::Segredos::novo();
+            s.acrescentar(segredo);
+            s
+        }),
+    )
+    .com_livro(livro.clone());
+    let a = Agente::novo(
+        roteiro(vec![programa("javascript", &codigo), texto("ok")]),
+        r,
+    )
+    .com_governanca(Arc::new(gov))
+    .com_programas(Arc::new(ProgramasFalsos));
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    // Só a chamada limpa saiu.
+    assert_eq!(*feitas.lock().unwrap(), vec![json!({"texto": "limpo"})]);
+    let (t, _) = resultado(&e, "p1");
+    assert!(t.contains("bloqueada pelo egress"), "{t}");
+    assert!(!t.contains(segredo));
+    let filhos = passos_filhos(&e);
+    assert_eq!(filhos.len(), 2);
+    // O segredo não fica no rastro.
+    assert!(!filhos[0].detalhe["argumentos"]
+        .to_string()
+        .contains(segredo));
+    assert!(filhos[0].detalhe["egress"].is_object());
+    assert!(filhos
+        .iter()
+        .all(|f| f.detalhe["evidencia"]["id"].is_string()));
+    // Livro: o programa e as duas chamadas de dentro.
+    let regs = livro.0.lock().unwrap();
+    let nomes: Vec<&str> = regs.iter().map(|r| r.ferramenta.as_str()).collect();
+    assert_eq!(nomes, vec!["programa.executar", "web.eco", "web.eco"]);
+    assert_eq!(regs[1].veredito_egress, "bloquear");
+}
+
+fn pasta_runtimes() -> PathBuf {
+    std::env::var_os("ZYLOS_RUNTIMES_DIR")
+        .map(Into::into)
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("zylos-runtimes"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn javascript_de_verdade_no_wasm() {
+    let (r, feitas) = registro();
+    let codigo = r#"
+const rs = await Promise.all(["a", "b", "c"].map(texto => zylos.web.eco({ texto })));
+let recusada = null;
+try { await zylos.notas.anotar({ texto: "x" }); } catch (e) { recusada = e.name; }
+return { ecos: rs.map(r => r.eco.texto).join(""), recusada };
+"#;
+    let pasta = tempfile::tempdir().unwrap();
+    let a = Agente::novo(
+        roteiro(vec![programa("javascript", codigo), texto("ok")]),
+        r,
+    )
+    .com_pasta_fixa(pasta.path())
+    .com_programas(Arc::new(zylos_ferramentas::codigo::ProgramasWasm::novo(
+        zylos_sandbox::executor_wasm::OpcoesWasm::em(pasta_runtimes()),
+    )));
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let (t, erro) = resultado(&e, "p1");
+    assert!(!erro, "{t}");
+    assert!(t.contains("\"ecos\": \"abc\""), "{t}");
+    assert!(t.contains("\"recusada\": \"ErroFerramenta\""), "{t}");
+    assert_eq!(feitas.lock().unwrap().len(), 3);
+    assert_eq!(passos_filhos(&e).len(), 3);
+}

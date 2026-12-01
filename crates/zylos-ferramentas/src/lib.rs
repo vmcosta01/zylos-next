@@ -22,6 +22,7 @@ pub mod memoria;
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
+pub mod programa;
 pub mod programador;
 pub mod repositorio;
 pub mod skills;
