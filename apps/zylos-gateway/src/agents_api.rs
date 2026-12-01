@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use crate::identidade::IdentidadeAdmin;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::get, Json, Router};
 use serde::{Deserialize, Serialize};
 use zylos_swarm_orchestrator::{AgentTaskSummary, SwarmAgent, SwarmOrchestrator};
@@ -206,7 +207,10 @@ pub fn montar_topologia(
     (nos, arestas)
 }
 
-async fn get_topology(State(swarm): State<Arc<SwarmOrchestrator>>) -> axum::response::Response {
+async fn get_topology(
+    State(swarm): State<Arc<SwarmOrchestrator>>,
+    _quem: IdentidadeAdmin,
+) -> axum::response::Response {
     let agentes = match swarm.list_agents().await {
         Ok(a) => a,
         Err(e) => {
@@ -249,7 +253,10 @@ fn erro(status: StatusCode, msg: impl Into<String>) -> axum::response::Response 
     (status, Json(serde_json::json!({ "error": msg.into() }))).into_response()
 }
 
-async fn list_agents(State(swarm): State<Arc<SwarmOrchestrator>>) -> axum::response::Response {
+async fn list_agents(
+    State(swarm): State<Arc<SwarmOrchestrator>>,
+    _quem: IdentidadeAdmin,
+) -> axum::response::Response {
     let agents = match swarm.list_agents().await {
         Ok(a) => a,
         Err(e) => {
@@ -273,6 +280,7 @@ async fn list_agents(State(swarm): State<Arc<SwarmOrchestrator>>) -> axum::respo
 
 async fn register_agent(
     State(swarm): State<Arc<SwarmOrchestrator>>,
+    _quem: IdentidadeAdmin,
     Json(req): Json<RegisterAgentRequest>,
 ) -> axum::response::Response {
     let name = req.name.trim();
@@ -333,7 +341,8 @@ mod tests {
     #[tokio::test]
     async fn topologia_so_com_o_que_existe() {
         let sw = swarm().await;
-        let app = create_agents_router(sw.clone());
+        let app = create_agents_router(sw.clone())
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         // Sem agentes: só gateway e orquestrador, uma aresta de controle.
         let r = app
             .clone()
@@ -411,7 +420,8 @@ mod tests {
 
     #[tokio::test]
     async fn lista_vazia_sem_agentes() {
-        let app = create_agents_router(swarm().await);
+        let app = create_agents_router(swarm().await)
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let resp = app
             .oneshot(Request::get("/agents").body(Body::empty()).unwrap())
             .await
@@ -423,7 +433,8 @@ mod tests {
     #[tokio::test]
     async fn registra_e_lista_com_contagem_de_tarefas() {
         let s = swarm().await;
-        let app = create_agents_router(s.clone());
+        let app = create_agents_router(s.clone())
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let resp = app
             .clone()
             .oneshot(
@@ -457,7 +468,8 @@ mod tests {
 
     #[tokio::test]
     async fn rejeita_nome_vazio() {
-        let app = create_agents_router(swarm().await);
+        let app = create_agents_router(swarm().await)
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let resp = app
             .oneshot(
                 Request::post("/agents")

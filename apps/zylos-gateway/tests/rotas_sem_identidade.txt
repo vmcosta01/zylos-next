@@ -12,9 +12,6 @@ fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
 
 # Ainda sem filtro por tenant: o restante do 16.3 (lotes seguintes da F16).
 # agents_api
-agents_api::get_topology
-agents_api::list_agents
-agents_api::register_agent
 # analytics_api
 analytics_api::breakdown
 analytics_api::dimensions
@@ -64,17 +61,12 @@ evidence_api::evidence_prova
 evidence_api::evidence_stats
 evidence_api::evidence_verificar
 # execucoes_api
-execucoes_api::get_painel
 # failures_api
-failures_api::list_failures
 # mcp_servidor_api
 mcp_servidor_api::post_mcp
 # orchestrate_api
 orchestrate_api::post_orchestrate
 # reactions_api
-reactions_api::get_reactions
-reactions_api::post_reaction
 # subagents_api
-subagents_api::list_subagents
 # webrtc_relay
 webrtc_relay::ws_computer_view

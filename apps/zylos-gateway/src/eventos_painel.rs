@@ -67,13 +67,17 @@ fn cortar(s: &str, n: usize) -> String {
 }
 
 /// Foto atual das execuções.
-pub fn foto(st: &ExecucoesState) -> Foto {
+/// As execuções que `quem` enxerga (F16: só as do tenant dele).
+pub fn foto(st: &ExecucoesState, quem: &crate::identidade::Identidade) -> Foto {
     let ferramentas = st.ferramentas.read().ok();
     let mut f = Foto::new();
     for kv in st.execucoes.iter() {
         let Ok(e) = kv.value().execucao.lock() else {
             continue;
         };
+        if !quem.pode_ver(&e.tenant) {
+            continue;
+        }
         let pendencias = if e.estado.aguardando() {
             e.pendentes
                 .iter()
@@ -181,15 +185,16 @@ fn evento(seq: u64, v: &Value) -> Event {
 
 pub async fn get_painel(
     State(st): State<ExecucoesState>,
+    quem: crate::identidade::Identidade,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let fluxo = async_stream::stream! {
         let mut seq = 0u64;
-        let mut anterior = foto(&st);
+        let mut anterior = foto(&st, &quem);
         seq += 1;
         yield Ok(evento(seq, &resumo(&anterior)));
         loop {
             tokio::time::sleep(INTERVALO).await;
-            let atual = foto(&st);
+            let atual = foto(&st, &quem);
             for v in diferencas(&anterior, &atual) {
                 seq += 1;
                 yield Ok(evento(seq, &v));
