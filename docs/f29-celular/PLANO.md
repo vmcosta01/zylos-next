@@ -1,0 +1,58 @@
+# Plano de implementação — F29 Celular
+
+**Versão:** 1.0 · **Data:** 2026-12-01 · Uma etapa por vez; a próxima só começa com a anterior auditada (gate). Fatias verticais. Status no [TRACKRECORD](../TRACKRECORD.md#f29--celular).
+
+| Etapa | Entregável verificável | Depende de |
+|---|---|---|
+| A | Documentos (este pacote) revisados por juiz diferente de quem escreveu | — |
+| B | Gateway: pareamento real e porta do celular (sem app ainda; testado com cliente Rust) | A |
+| C | Bots no celular pelo `adb` por Wi-Fi + governança de aparelho real | A |
+| D | Localização e verificação (ideias do Artemis) + conjuntos de avaliação | C |
+| E | App Android (Tauri v2) com conversar, execuções, aprovações e notificação | B |
+| F | Canal de ações + plugin Kotlin (o app executa `mobile.*`) | B, D, E |
+| G | E2E no emulador do CI, APK no release, iOS de simulador, docs finais e handoff | E, F |
+
+## Tarefas
+
+| # | Tarefa | Arquivos | Aceite |
+|---|---|---|---|
+| 29.A1 | Pacote de documentos F29 | `docs/f29-celular/*`, TRACKRECORD, PLANO-100 (25.3 → F29) | Revisão de juiz ≠ autor registrada em `docs/f29-celular/REVISAO-A.md`, achados tratados |
+| 29.B1 | Pareamento guarda a identidade de quem gerou; token `zyl_cel_` | `relay_api.rs` (migração das colunas) | Teste: aparelho herda tenant/dono/papéis; banco antigo migra; token só como hash |
+| 29.B2 | Limite de tentativas do pareamento | `relay_api.rs` | 10 erros → 429 por 5 min; acerto zera |
+| 29.B3 | Certificado próprio e payload do QR com endereços e fingerprint | `celular/tls.rs` (`rcgen`, `rustls`) | Certificado persiste entre reinícios; payload tem `e=` com IPs da LAN e Tailscale e `f=` igual ao SHA-256 do DER |
+| 29.B4 | Porta do celular + camada `so_celular` + `POST /celular/parear` + `GET /celular/eu` | `celular/porta.rs`, `celular/acesso.rs`, `main.rs`, `lib.rs` | Desligada por padrão; com `ZYLOS_CELULAR=1` escuta TLS; varredura do roteador: só a lista passa; 401/403 certos |
+| 29.B5 | `exigir_auth` aceita o aparelho; autoria e aparelho na evidência | `api_auth.rs`, `execucoes_api.rs`/`approvals_api.rs` | Aprovar pelo cliente de teste do celular grava `aparelho` no livro; nos 3 modos |
+| 29.B6 | Desktop e cockpit: preferência Celular, QR, aparelhos online | `apps/zylos-desktop`, `phone_relay_panel.rs` | E2E desktop Windows: liga a chave, QR aparece, cliente de teste pareia e aparece na lista |
+| 29.C1 | Trait `Aparelho` com `AparelhoAdb` (refatoração sem mudar comportamento) | `mobile.rs` | Testes atuais de `mobile.*` e `zylos-cli mobile` iguais |
+| 29.C2 | `mobile.parear_wifi` e aparelhos por Wi-Fi em `mobile.dispositivos` | `mobile.rs`, `docs/mobile.md` | No CI: emulador com `adb tcpip` + `connect` pelo tool; aprovação sempre |
+| 29.C3 | Aprovação por alvo (aparelho real pede) | `mobile.rs`, `zylos-agente` (perfil dinâmico) | `aparelho_real_pede_aprovacao`; emulador segue o bot |
+| 29.D1 | Conjunto de 20 telas rotuladas e linha de base só-árvore | `evals/mobile/telas/` | Medida gravada em `evals/mobile/medidas.json` |
+| 29.D2 | Localização árvore + OCR + coordenada | `mobile.rs`, `zylos-vlm-ocr` | ≥ 95% nas 20 telas |
+| 29.D3 | Verificação depois da ação e modo cuidadoso | `mobile.rs`, `zylos-agente` | Resultado traz `verificacao`; modo cuidadoso roda verificador |
+| 29.D4 | 10 tarefas no emulador + relatório (GhostCLI) + Artemis | `evals/mobile/tarefas.yaml`, `xtask` | Relatório com sucesso/passos/custo; cuidadoso ≥ rápido |
+| 29.E1 | `apps/zylos-celular` (Tauri v2 Android) com proxy local fixando o certificado | `apps/zylos-celular/src-tauri/*` | Build Android x86_64 no CI; teste do verificador TLS (aceita o certo, recusa outro) |
+| 29.E2 | Pareamento no app (QR e código), token no keystore | `pareamento.rs` | E2E emulador: payload injetado pareia |
+| 29.E3 | Cockpit com layout de celular (`--features celular`) | `apps/zylos-cockpit` | Playwright 360×800 e 412×915; 6 estados nas telas novas |
+| 29.E4 | Notificação de aprovação + serviço em primeiro plano | `notificar.rs`, `ServicoPrimeiroPlano.kt` | ≤ 5 s em segundo plano no emulador |
+| 29.F1 | Canal WS de ações no gateway e `AparelhoRemoto` | `celular/canal.rs`, `celular/aparelhos.rs`, `mobile.rs` | Teste com cliente falso: ação vai e volta; queda do canal = erro em ≤ 15 s |
+| 29.F2 | Plugin Kotlin de acessibilidade + ponte Rust | `plugin-acessibilidade/*` | No emulador: árvore, toque, texto, deslizar, tecla, captura |
+| 29.F3 | Travas no celular: chave local, apps proibidos, Parar | `canal.rs` (Rust), notificação | E2E: chave desligada recusa; app proibido recusa; Parar ≤ 1 s |
+| 29.F4 | Fluxo YAML de exemplo pelo app | E2E | `login.yaml` passa com `cel:` no emulador |
+| 29.G1 | E2E completo no emulador (aceite do 25.3) | `.github/workflows/celular.yml`, `tests/celular-e2e/` | Verde 3 vezes seguidas |
+| 29.G2 | APK no release (assinado com segredo, senão debug com aviso) | `release.yml` | APK anexado num release de teste |
+| 29.G3 | iOS de simulador no CI (conversar/aprovar) | workflow | Build verde em `macos-latest` |
+| 29.G4 | Docs do usuário, runbook, POPs, handoff | `docs/celular.md`, `runbooks/zylos-celular.md`, `playbooks/pop-celular-*.md`, `HANDOFF_F29.md`; apagar/atualizar POPs da fase 8 | Revisão de juiz; links conferidos |
+| 29.G5 | Auditoria isolada da fase | `auditorias/f29-audit.md` (pasta do projeto) | Auditor ≠ autor tenta refutar cada item do DoD |
+
+**Definition of Done e Out of Scope:** os do [PRD](./PRD.md#5-definition-of-done-fase).
+
+## Riscos
+
+| Risco | Prob. | Impacto | Mitigação |
+|---|---|---|---|
+| Emulador no CI lento ou sem KVM | Média | Alto | `ubuntu-latest` tem KVM; cache do AVD; repetição automática do job E2E |
+| Android mata o processo em segundo plano | Alta | Médio | Serviço em primeiro plano com notificação fixa; medir bateria |
+| `takeScreenshot` só no Android 11+ | Baixa | Baixo | `minSdk 30`; aparelhos mais velhos ficam só com `adb` |
+| Play Protect avisa sobre serviço de acessibilidade | Média | Baixo | Uso pessoal, APK lateral; texto de divulgação claro na tela de ativação |
+| Tailscale ausente fora de casa | Média | Médio | Docs; o app diz claramente "fora do alcance" |
+| Modelos GhostCLI presos ao IP do PC | Alta | Médio | Benchmark roda no runner do PC (`zylos-noturno`) |

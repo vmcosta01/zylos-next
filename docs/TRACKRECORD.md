@@ -57,6 +57,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Execução sem Docker | F17 | Executar código sem Docker no Windows | F17 no PR #60; 17.6 auditada no Windows com WSL (#63); aceite no desktop depende do F19 |
 | Memória semântica | F22 | Memória semântica local (F22) | 88% no top 5 confirmado no CI; PR #62 |
 | Desktop | F19 (Blocos A, B, C, E primeiro; o que depende de F15/F17/F18 liga quando chegar) | F19 desktop | lote 1 no #59; lotes 2 a 5 no #67 |
+| Celular | F29 | Planejar app celular ligado ao desktop | etapa A (documentos em `docs/f29-celular/`) |
 | Próximas (abrir quando as dependências fecharem) | F27A (após F16), F20 (após F18), F21 (após F15), F23 (após F18), F24, F25, F27B/C | — | — |
 
 ## Resumo por fase
@@ -79,7 +80,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| **Total** | **199** | **62** | | |
+| F29 Celular (app Android + bots no celular) | 27 | 0 | 🔵 | — |
+| **Total** | **226** | **62** | | |
 
 ---
 
@@ -340,7 +342,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 24.1 | Confirmar órfãos com `cargo tree -i` / `cargo udeps` | ⬜ | — | — | — |
 | 24.2a | Ligar: egress, vault, independent-verifier, audit-log, router, panel, browser-persistent, hermes-adapter | ⬜ | — | — | — |
 | 24.2b | Fundir: hitl, ag-ui, model-config, task-durability, templates, spaces, learn/cerebelo, docker→sandbox | ⬜ | — | — | — |
-| 24.2c | Arquivar: bot-system, core, proof, resolver, a2m, brief/triage se sem uso (mover para `arquivo/crates/`) | ⬜ | — | — | — |
+| 24.2c | Arquivar: bot-system, core, proof, resolver, a2m, mobile (ADR-F29-7), brief/triage se sem uso (mover para `arquivo/crates/`) | ⬜ | — | — | — |
 | 24.3 | Teste de arquitetura: nenhum crate do workspace sem dono | ⬜ | — | — | — |
 | 24.4 | Atualizar PROJECT_STRUCTURE.md e ARCHITECTURE.md | ⬜ | — | — | — |
 
@@ -367,13 +369,13 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 25.1m | rerun: visualizador de capturas/séries por passo, linha do tempo navegável (20 capturas) | ⬜ | — | — | — |
 | 25.1n | hallmark, raven e demais: reler README e encaixar | ⬜ | — | — | — |
 | 25.2 | Eficiência de tokens: tokens por tarefa ≤ LangGraph | ⬜ | — | — | — |
-| 25.3 | Celular: PWA + pareamento por QR, aprovar pelo celular | ⬜ | — | — | — |
+| 25.3 | Celular: PWA + pareamento por QR, aprovar pelo celular | ➖ | — | Absorvida e ampliada pela F29 (decisão do Victor, 2026-12-01); o aceite "aprovar pelo celular" virou o 29.G1 | — |
 
 **Aceite da fase F25** (auditoria com build, testes e execução real):
 
 - [ ] Cada linha da tabela 25.1 com seu aceite mensurável cumprido
 - [ ] Tokens por tarefa ≤ LangGraph
-- [ ] Aprovar pelo celular
+- [ ] Aprovar pelo celular (vem do 29.G1)
 
 ### F26 — Qualidade, segurança e release 2.0
 
@@ -456,6 +458,42 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - [ ] Ollama em outro PC da rede sem chave, pelo assistente (fluxo auditado na nuvem com servidor que imita o Ollama; falta confirmar com um Ollama real no PC do Victor)
 - [x] Modelo sem tool calling usa matematica.* em 8/10: exemplo 09 com `suporta_ferramentas = false` (o pedido vai sem `tools`), GLM-5.3-Flash 10/10 e DeepSeek-V4.1-Flash 8/10 pela GhostCLI no PC do Victor (2026-11-30, 4309d66). Falta repetir com um modelo local pequeno no Ollama.
 - [ ] API sem MCP vira ferramenta via OpenAPI sem código
+
+### F29 — Celular
+
+Plano: [docs/f29-celular/PLANO.md](./f29-celular/PLANO.md) · PRD, arquitetura, segurança, fluxo das telas, testes e decisões na mesma pasta. Escopo escolhido pelo Victor em 2026-12-01: tudo, com Kotlin só no plugin de acessibilidade.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 29.A1 | Pacote de documentos F29 com revisão de juiz ≠ autor | 🔵 | — | — | — |
+| 29.B1 | Pareamento guarda a identidade de quem gerou; token `zyl_cel_` | ⬜ | — | — | — |
+| 29.B2 | Limite de tentativas do pareamento | ⬜ | — | — | — |
+| 29.B3 | Certificado próprio e QR com endereços e fingerprint | ⬜ | — | — | — |
+| 29.B4 | Porta do celular + `so_celular` + `/celular/parear` + `/celular/eu` | ⬜ | — | — | — |
+| 29.B5 | `exigir_auth` aceita o aparelho; autoria e aparelho na evidência | ⬜ | — | — | — |
+| 29.B6 | Desktop e cockpit: preferência Celular, QR, aparelhos online | ⬜ | — | — | — |
+| 29.C1 | Trait `Aparelho` com `AparelhoAdb` | ⬜ | — | — | — |
+| 29.C2 | `mobile.parear_wifi` e aparelhos por Wi-Fi | ⬜ | — | — | — |
+| 29.C3 | Aprovação por alvo (aparelho real pede) | ⬜ | — | — | — |
+| 29.D1 | 20 telas rotuladas e linha de base | ⬜ | — | — | — |
+| 29.D2 | Localização árvore + OCR + coordenada (≥ 95%) | ⬜ | — | — | — |
+| 29.D3 | Verificação depois da ação e modo cuidadoso | ⬜ | — | — | — |
+| 29.D4 | 10 tarefas no emulador + relatório + Artemis | ⬜ | — | — | — |
+| 29.E1 | App Tauri v2 Android com proxy local e TLS fixado | ⬜ | — | — | — |
+| 29.E2 | Pareamento no app, token no keystore | ⬜ | — | — | — |
+| 29.E3 | Cockpit com layout de celular | ⬜ | — | — | — |
+| 29.E4 | Notificação de aprovação + serviço em primeiro plano | ⬜ | — | — | — |
+| 29.F1 | Canal WS de ações e `AparelhoRemoto` | ⬜ | — | — | — |
+| 29.F2 | Plugin Kotlin de acessibilidade + ponte Rust | ⬜ | — | — | — |
+| 29.F3 | Travas no celular: chave local, apps proibidos, Parar | ⬜ | — | — | — |
+| 29.F4 | Fluxo YAML de exemplo pelo app | ⬜ | — | — | — |
+| 29.G1 | E2E completo no emulador (aprovar pelo celular) | ⬜ | — | — | — |
+| 29.G2 | APK no release | ⬜ | — | — | — |
+| 29.G3 | iOS de simulador no CI | ⬜ | — | — | — |
+| 29.G4 | Docs do usuário, runbook, POPs, handoff | ⬜ | — | — | — |
+| 29.G5 | Auditoria isolada da fase | ⬜ | — | — | — |
+
+**Aceite da fase F29:** os 12 itens da Definition of Done do [PRD](./f29-celular/PRD.md#5-definition-of-done-fase), cada um com evidência da auditoria no log.
 
 ---
 
@@ -644,3 +682,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - E2E no app instalado, Windows x64 e arm64 (head `e87f43d`, todos os cenários ✅): arrasto OLE de verdade de um arquivo e de uma pasta até o campo do chat, e o diálogo nativo de pasta nas Preferências.
 - Achados do E2E: o shell recusa caminho com `/` (a pasta temporária do runner mistura separadores; o teste troca por `\`); um aviso (toast) do cenário anterior cobria o botão, então o teste clica pela página; o `DoDragDrop` ficava preso para sempre quando o arrasto começava sem botão apertado numa janela própria (o OLE não ganha a captura do mouse e nunca vê o soltar). Agora o arrasto começa numa janelinha de origem, como no Explorer, com prazo de 60 s, desistência da fonte e prazo de 6 min por cenário, para nunca mais prender o job.
 - Falta no F19: 19.A3 (depende do F18.7), 19.A4 (depende do F20) e 19.D5 (assinatura do macOS, conta Apple).
+
+### 2026-12-01 — F29 Celular aberta
+
+- Levantamento do que já havia: `mobile.*` sobre `adb` (F11), pareamento do `relay_api.rs` (token não autenticava nada), painel `phone_relay_panel.rs`, PWA do cockpit, relay da fase 8 apagado no F19 lote 1, `crates/zylos-mobile` órfão, 25.3 não iniciada.
+- Victor escolheu o escopo completo com exceção Kotlin. 25.3 passa a ➖ (absorvida pela F29). Documentos da etapa A em `docs/f29-celular/`; revisão de juiz pela GhostCLI.
