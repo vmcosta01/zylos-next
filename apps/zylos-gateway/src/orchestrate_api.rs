@@ -695,6 +695,18 @@ impl Contexto {
 /// Máximo de itens num nó `laco`.
 pub const MAX_ITENS_LACO: usize = 200;
 
+/// Marca no pedido de um bloco `humano` que só dono ou admin do tenant decide (ele guarda
+/// uma ação que mexe no cofre).
+pub const EXIGE_PAPEL_AMPLO: &str = "exige_papel_amplo";
+
+/// O bloco `humano` `id` é ancestral de alguma `soar.revogar_segredo`?
+fn guarda_revogacao(nodes: &[DagNode], id: &str) -> bool {
+    nodes
+        .iter()
+        .filter(|n| n.subsystem == "ferramenta" && n.action == "soar.revogar_segredo")
+        .any(|n| humanos_ancestrais(nodes, &n.id).iter().any(|h| h == id))
+}
+
 /// Ids dos blocos `humano` dos quais `id` depende, direta ou indiretamente.
 fn humanos_ancestrais(nodes: &[DagNode], id: &str) -> Vec<String> {
     let por_id: HashMap<&str, &DagNode> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
@@ -719,7 +731,12 @@ fn humanos_ancestrais(nodes: &[DagNode], id: &str) -> Vec<String> {
 }
 
 /// Nó `humano`: abre um pedido na caixa de aprovações e espera alguém decidir.
-async fn rodar_humano(motor: &ExecucoesState, rotulo: &str, p: &Value) -> Result<Value, String> {
+async fn rodar_humano(
+    motor: &ExecucoesState,
+    rotulo: &str,
+    p: &Value,
+    quem: Option<&crate::identidade::Identidade>,
+) -> Result<Value, String> {
     let ponte = motor
         .caixa
         .as_ref()
@@ -733,23 +750,32 @@ async fn rodar_humano(motor: &ExecucoesState, rotulo: &str, p: &Value) -> Result
         .get("espera_segundos")
         .and_then(Value::as_u64)
         .unwrap_or(24 * 3600);
-    let id = ponte
-        .store
+    // F21: o pedido nasce no tenant de quem roda o fluxo (outro tenant não vê nem decide),
+    // e o motor marca se ele guarda uma revogação no cofre (só dono ou admin decide).
+    let tenant = quem.map_or(zylos_agente::TENANT_LOCAL, |q| q.tenant.as_str());
+    let store = ponte.store.do_tenant(tenant);
+    let exige = p.get(EXIGE_PAPEL_AMPLO) == Some(&Value::Bool(true));
+    let id = store
         .create(zylos_approval::CreateApprovalRequest {
             bot_id: format!("fluxo:{rotulo}"),
             tool_name: "fluxo.humano".into(),
             action_category: "send_message".into(),
             summary: mensagem.clone(),
-            arguments_json: json!({"fluxo": rotulo, "mensagem": mensagem, "dados": p.get("dados")})
-                .to_string(),
+            arguments_json: json!({
+                "fluxo": rotulo, "mensagem": mensagem, "dados": p.get("dados"),
+                EXIGE_PAPEL_AMPLO: exige,
+            })
+            .to_string(),
             expires_in_seconds: Some(espera),
+            tenant: Some(tenant.to_string()),
+            dono: quem.map(|q| q.dono.clone()),
             ..Default::default()
         })
         .await
         .map_err(|e| e.to_string())?;
     let ate = std::time::Instant::now() + Duration::from_secs(espera);
     loop {
-        let r = ponte.store.get(&id).await.map_err(|e| e.to_string())?;
+        let r = store.get(&id).await.map_err(|e| e.to_string())?;
         if r.status != "pending" {
             let aprovado = r.decision.as_deref().is_some_and(|d| d != "refuse");
             if !aprovado {
@@ -948,7 +974,15 @@ async fn rodar_no(
             _ => deps,
         }),
         "laco" => rodar_laco(state, motor, node, &payload, saidas, ctx).await,
-        "humano" => simples(rodar_humano(motor.ok_or_else(sem_motor)?, rotulo, &payload).await),
+        "humano" => simples(
+            rodar_humano(
+                motor.ok_or_else(sem_motor)?,
+                rotulo,
+                &payload,
+                ctx.quem.as_ref(),
+            )
+            .await,
+        ),
         "memory" => simples(dispatch_memory(&node.action, &payload).await),
         "skills" => {
             simples(dispatch_skills(&node.action, &payload, state.ok_or_else(legado)?).await)
@@ -1119,6 +1153,18 @@ async fn executar(
                 p
             } else {
                 preencher(&n.payload, saidas_agora)
+            };
+            // F21: quem escreve o fluxo não escolhe isto; o motor marca o `humano` que
+            // guarda uma revogação no cofre.
+            let payload = if n.subsystem == "humano" {
+                let mut p = payload;
+                if !p.is_object() {
+                    p = json!({});
+                }
+                p[EXIGE_PAPEL_AMPLO] = json!(guarda_revogacao(nodes, &n.id));
+                p
+            } else {
+                payload
             };
             let deps: serde_json::Map<String, Value> = n
                 .depends_on

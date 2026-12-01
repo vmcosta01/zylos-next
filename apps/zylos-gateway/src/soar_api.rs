@@ -77,7 +77,7 @@ pub struct Incidentes {
 
 type Recente = (std::time::Instant, String, String);
 
-/// Mesmo incidente (origem, categoria, título e ativos) dentro desta janela não abre outro
+/// Mesmo incidente (origem, categoria, título, ativos e dados) dentro desta janela não abre outro
 /// nem roda os playbooks de novo: protege de replay do webhook e de laço (um playbook cujo
 /// agente é barrado de novo pelo egress).
 pub const JANELA_REPETIDO: std::time::Duration = std::time::Duration::from_secs(600);
@@ -105,11 +105,21 @@ impl Incidentes {
 
     /// Confere repetição e limite e, se for novo, reserva a vaga.
     pub fn admitir(&self, tenant: &str, inc: &Value) -> Admissao {
+        // Os dados entram (dois `workflow_run` de ramos diferentes são incidentes
+        // diferentes), menos o que muda a cada repetição de um mesmo fato (o egress barrando
+        // a mesma chave em outra execução do mesmo playbook).
+        let mut dados = inc["dados"].clone();
+        if let Some(o) = dados.as_object_mut() {
+            for k in ["execucao_id", "passo", "recebido_em", "instante"] {
+                o.remove(k);
+            }
+        }
         let chave = zylos_agente::governanca::hash_canonico(&json!([
             inc["origem"],
             inc["categoria"],
             inc["titulo"],
-            inc["ativos"]
+            inc["ativos"],
+            dados
         ]));
         let agora = std::time::Instant::now();
         let mut m = self.recentes.lock().unwrap_or_else(|e| e.into_inner());
@@ -131,7 +141,11 @@ impl Incidentes {
             .iter()
             .filter(|(t, _, _)| agora.duration_since(*t) < std::time::Duration::from_secs(60))
             .count();
-        if no_minuto >= MAX_POR_MINUTO {
+        // As origens do gateway (egress, sentinela) não entram no limite: um monitor
+        // barulhento não pode calar um segredo barrado. O laço delas já é cortado pela
+        // repetição acima.
+        let interna = inc["origem"].as_str().is_some_and(origem_reservada);
+        if no_minuto >= MAX_POR_MINUTO && !interna {
             return Admissao::Limite;
         }
         l.push_back((
@@ -565,10 +579,16 @@ pub fn e_acao(nome: &str) -> bool {
 /// Algum bloco `humano` ancestral desta ação foi aprovado? `humanos` são as saídas dos
 /// blocos `humano` dos quais a ação depende (montadas pelo motor, não pelo chamador), e o
 /// pedido citado tem de estar aprovado na caixa única como `fluxo.humano`.
-async fn aprovado_antes(st: &ExecucoesState, humanos: &[Value]) -> bool {
+async fn aprovado_antes(
+    st: &ExecucoesState,
+    tenant: &str,
+    humanos: &[Value],
+    exige_papel_amplo: bool,
+) -> bool {
     let Some(caixa) = st.caixa.as_ref() else {
         return false;
     };
+    let store = caixa.store.do_tenant(tenant);
     for h in humanos {
         let Some(id) = h["pedido_id"].as_str() else {
             continue;
@@ -576,10 +596,13 @@ async fn aprovado_antes(st: &ExecucoesState, humanos: &[Value]) -> bool {
         if h["aprovado"] != true {
             continue;
         }
-        if let Ok(r) = caixa.store.get(id).await {
+        if let Ok(r) = store.get(id).await {
             let decidido =
                 r.status != "pending" && r.decision.as_deref().is_some_and(|d| d != "refuse");
-            if decidido && r.tool_name == "fluxo.humano" {
+            let marcado = serde_json::from_str::<Value>(&r.arguments_json)
+                .ok()
+                .is_some_and(|a| a[crate::orchestrate_api::EXIGE_PAPEL_AMPLO] == true);
+            if decidido && r.tool_name == "fluxo.humano" && (marcado || !exige_papel_amplo) {
                 return true;
             }
         }
@@ -602,7 +625,7 @@ pub async fn rodar_acao(
     let r = match nome {
         "soar.avisar" => avisar(st, tenant, args).await,
         "soar.revogar_segredo" => {
-            if !aprovado_antes(st, humanos).await {
+            if !aprovado_antes(st, tenant, humanos, true).await {
                 return Err(
                     "soar.revogar_segredo precisa de um bloco humano aprovado antes dele".into(),
                 );
@@ -610,7 +633,7 @@ pub async fn rodar_acao(
             revogar(st, tenant, &quem.dono, args).await
         }
         "soar.abrir_issue" => {
-            if args["sem_aprovacao"] != true && !aprovado_antes(st, humanos).await {
+            if args["sem_aprovacao"] != true && !aprovado_antes(st, tenant, humanos, false).await {
                 return Err(
                     "soar.abrir_issue sai da máquina: ponha um bloco humano aprovado antes, ou \"sem_aprovacao\": true".into(),
                 );
@@ -641,11 +664,12 @@ pub async fn rodar_acao(
 /// valores do cofre do tenant e formatos de chave (`sk-`, `ghp_`...) barram o envio.
 async fn barrar_saida(st: &ExecucoesState, tenant: &str, textos: &[&str]) -> Result<(), String> {
     let (c, t) = (st.cofres.clone(), tenant.to_string());
+    // Falha fechado: sem conseguir ler o cofre, não dá para saber o que é segredo.
     let cofre = tokio::task::spawn_blocking(move || c.valores(&t))
         .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or_default();
+        .map_err(|e| e.to_string())
+        .and_then(|r| r)
+        .map_err(|e| format!("o cofre do tenant não abriu ({e}); o envio foi barrado"))?;
     let mut segredos = (*st.segredos).clone();
     for (nome, v) in cofre.iter() {
         segredos.acrescentar_nomeado(nome, v);
@@ -781,7 +805,11 @@ async fn abrir_issue(st: &ExecucoesState, tenant: &str, args: &Value) -> Result<
         .filter(|t| !t.trim().is_empty())
         .ok_or("soar.abrir_issue precisa de titulo")?;
     let corpo = args["corpo"].as_str().unwrap_or("");
-    barrar_saida(st, tenant, &[titulo, corpo]).await?;
+    let rotulos = args
+        .get("rotulos")
+        .map(Value::to_string)
+        .unwrap_or_default();
+    barrar_saida(st, tenant, &[titulo, corpo, &rotulos]).await?;
     let (c, t) = (st.cofres.clone(), tenant.to_string());
     let do_cofre = tokio::task::spawn_blocking(move || c.valores(&t))
         .await

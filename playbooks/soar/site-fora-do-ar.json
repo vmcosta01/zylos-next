@@ -3,7 +3,7 @@
   "nome": "Site fora do ar",
   "descricao": "Quando um monitor (Uptime Kuma, UptimeRobot, um cron com curl) avisa que um site caiu: o investigador confere a página e o playbook avisa no Telegram com o laudo. Mande {\"titulo\": ..., \"categoria\": \"site_fora\", \"ativos\": [\"https://...\"]} assinado para /api/v1/soar/webhook/monitor.",
   "incidente": {
-    "filtro": "categoria == \"site_fora\" || titulo contem \"fora do ar\" || titulo contem \"down\""
+    "filtro": "categoria == \"site_fora\" || titulo contem \"fora do ar\""
   },
   "nos": [
     {"id": "incidente", "tipo": "entrada", "rotulo": "Incidente", "posicao": {"x": 0, "y": 0}},

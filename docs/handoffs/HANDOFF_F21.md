@@ -63,7 +63,17 @@ aprovação → revogação no cofre) e `incidente_com_login_e_validacao`.
   local. Testes novos em `tests/soar_api.rs`: `com_login_e_dois_tenants`,
   `saidas_passam_pelo_egress_e_telegram_e_da_instalacao`, `webhook_repetido_grande_e_limite` e a aprovação
   forjada em `acoes_que_mexem_no_cofre_pedem_aprovacao_antes`.
-- **Auditoria 2 isolada:** [f21-audit-v2.md](../../evals/audits/f21-audit-v2.md).
+- **Auditoria 2 isolada** ([f21-audit-v2.md](../../evals/audits/f21-audit-v2.md)): REJECTED com 1 alto (N1) e 4
+  médios. Corrigidos: N1 (o motor marca o `humano` ancestral de `soar.revogar_segredo` com
+  `exige_papel_amplo`; `aplicar_decisao` dá 403 a quem não é dono/admin, em todas as rotas de decisão; a ação
+  só aceita pedido marcado), N2 (a chave de repetição inclui os dados, sem `execucao_id`/`passo`), N3 (o pedido
+  do `humano` nasce no tenant e com o dono de quem roda o fluxo), N4 (`egress` e `sentinela` fora do limite
+  por minuto), N5 (TRACKRECORD), N8 (falha fechado sem cofre; `rotulos` varridos) e N9 (filtro sem `down`).
+- **Pendências registradas da auditoria 2 (baixas):** N6 (`sem_aprovacao` deixa operador usar o
+  `GITHUB_TOKEN` do tenant para abrir issue; decisão do Victor), N7 (o webhook responde 404 para origem/tenant
+  desconhecido e 401 para assinatura errada, o que revela origens existentes), o `decidido_por` da caixa ainda
+  vem do corpo da decisão (é do F15; o papel de quem decide já é conferido), replay depois de 10 minutos e
+  ausência de teto de playbooks simultâneos (o limite por minuto segura a entrada).
 - **Achado 14 da auditoria 1 (registrado, não corrigido):** o crate `zylos-soar` ficou como biblioteca; o
   `webhook.rs` dele não tem autenticação, mas não é montado em nenhum binário.
 - **Fora do F21:** o `apps/zylos-daemon` ainda tem um `POST /soar/events` próprio, só atrás do `local_guard`

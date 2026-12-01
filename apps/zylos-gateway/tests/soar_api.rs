@@ -488,6 +488,10 @@ async fn soar_de_ponta_a_ponta() {
     }
     let p = pendente.expect("o playbook devia pedir aprovação");
     assert!(p.summary.contains("SLACK_TOKEN"), "{}", p.summary);
+    // O motor marcou: este `humano` guarda uma revogação, só dono ou admin decide.
+    let args: Value = serde_json::from_str(&p.arguments_json).unwrap();
+    assert_eq!(args["exige_papel_amplo"], true, "{args}");
+    assert_eq!(p.tenant.as_deref(), Some("local"));
     assert!(
         a.st.cofres
             .valores("local")
@@ -703,6 +707,37 @@ async fn webhook_repetido_grande_e_limite() {
     assert_eq!(s, StatusCode::ACCEPTED, "{v2}");
     assert_eq!(v2["repetido"], true);
     assert_eq!(v2["incidente_id"], v1["incidente_id"]);
+    // Mesmo workflow falhando em ramos diferentes: dois incidentes (auditoria v2, N2).
+    let run = |ramo: &str, id: u64| {
+        json!({"action": "completed", "workflow_run": {"id": id, "name": "CI", "conclusion": "failure", "head_branch": ramo},
+               "repository": {"full_name": "acme/loja"}})
+        .to_string()
+    };
+    let (c1, c2) = (run("main", 1), run("feature-x", 2));
+    let (_, r1) = bruto(
+        app,
+        Method::POST,
+        uri,
+        c1.as_bytes(),
+        &[(
+            "x-zylos-assinatura",
+            &soar_api::assinar(&segredo, c1.as_bytes()),
+        )],
+    )
+    .await;
+    let (_, r2) = bruto(
+        app,
+        Method::POST,
+        uri,
+        c2.as_bytes(),
+        &[(
+            "x-zylos-assinatura",
+            &soar_api::assinar(&segredo, c2.as_bytes()),
+        )],
+    )
+    .await;
+    assert_eq!(r2["repetido"], false, "{r1} {r2}");
+    assert_ne!(r1["incidente_id"], r2["incidente_id"]);
     // Corpo acima do limite: recusado antes da assinatura.
     let grande = format!(
         "{{\"titulo\": \"x\", \"descricao\": \"{}\"}}",
@@ -734,6 +769,14 @@ async fn webhook_repetido_grande_e_limite() {
         ultimo = s;
     }
     assert_eq!(ultimo, StatusCode::TOO_MANY_REQUESTS);
+    // Com o balde cheio, um segredo barrado pelo egress ainda abre incidente (auditoria v2, N4).
+    let inc = soar_api::normalizar(
+        "egress",
+        None,
+        &json!({"titulo": "bot tentou mandar segredo", "categoria": "segredo_vazado", "severidade": "critica"}),
+    )
+    .unwrap();
+    assert!(soar_api::receber(&a.st, "local", inc).await.is_ok());
     // Origens do gateway não se forjam (achado 5).
     let (s, _) = pedir(
         app,
