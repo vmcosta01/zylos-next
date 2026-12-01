@@ -4,8 +4,8 @@
 //! os do `zylos-approval` (ADR-014). Aqui só ficam os dois eventos que o gateway
 //! publica para o cockpit, o desktop e os canais acompanharem as aprovações:
 //!
-//! - [`aprovacao_criada`]: um pedido novo esperando uma pessoa;
-//! - [`aprovacao_decidida`]: o pedido foi aprovado, negado, expirou ou uma regra o resolveu.
+//! - [`aprovacao_criada`](crate::approval::aprovacao_criada): um pedido novo esperando uma pessoa;
+//! - [`aprovacao_decidida`](crate::approval::aprovacao_decidida): o pedido foi aprovado, negado, expirou ou uma regra o resolveu.
 //!
 //! O formato no fio é o que o cockpit já lê (`ApprovalRequested` e o evento
 //! customizado `ApprovalResolved`), então nenhum cliente muda.
