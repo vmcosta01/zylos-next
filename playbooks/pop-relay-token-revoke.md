@@ -78,7 +78,7 @@ Se token foi revogado acidentalmente:
 
 - **Runbook:** `runbooks/zylos-desktop.md` §Relay Server
 - **Handoff:** `docs/handoffs/HANDOFF_FASE8.md` §2.8
-- **Código:** `crates/zylos-desktop/src/relay_server.rs`
+- **Código:** `crates/zylos-desktop/src/relay_server.rs` (apagado em 2026-11-29 no F19.A1, #59; o relay do gateway está em `apps/zylos-gateway/src/relay_api.rs` [VERIFICAR se cobre o mesmo token])
 - **POP relacionado:** `playbooks/pop-guardrail-rule-update.md`
 
 ## 8. Histórico
