@@ -59,15 +59,17 @@ async fn um(arquivo: PathBuf, saida: PathBuf) -> bool {
         }
     };
     let roteiro = CerebroRoteiro::novo(|_| Volta::Texto(String::new()));
-    let mut limites = zylos_agente::Limites::default();
-    limites.max_passos = 2;
-    limites.max_segundos = 900;
-    limites.max_custo_usd = Some(
-        std::env::var("ZYLOS_TETO_CUSTO_USD")
-            .ok()
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(3.0),
-    );
+    let limites = zylos_agente::Limites {
+        max_passos: 2,
+        max_segundos: 900,
+        max_custo_usd: Some(
+            std::env::var("ZYLOS_TETO_CUSTO_USD")
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(3.0),
+        ),
+        ..Default::default()
+    };
     let inicio = std::time::Instant::now();
     let e = agente(roteiro, Registro::novo())
         .executar(
