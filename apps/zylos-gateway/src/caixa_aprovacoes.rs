@@ -242,6 +242,18 @@ impl Ponte {
             }
         }
         self.avulsos.insert(id.clone(), tx);
+        // Uma decisão que chegou entre o `create` e o `insert` não achou quem avisar: confere
+        // o estado de novo e avisa daqui.
+        if let Ok(p) = store.get(&id).await {
+            if p.status != "pending" {
+                if let Some((_, tx)) = self.avulsos.remove(&id) {
+                    let _ = tx.send(DecisaoAvulsa {
+                        aprovar: p.status == "approved",
+                        motivo: p.refuse_reason.clone(),
+                    });
+                }
+            }
+        }
         Ok((id, rx))
     }
 

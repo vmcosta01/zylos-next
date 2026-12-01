@@ -15,10 +15,10 @@ O MCP (Model Context Protocol) é o jeito que Claude Code, Claude Desktop, Curso
 | R2 | Versão negociada: `2025-11-25`, `2025-06-18`, `2025-03-26` e `2024-11-05`. Pedido de versão desconhecida recebe a mais nova | Teste de compatibilidade com as quatro: `initialize`, `tools/list`, `tools/call`; campos que a versão não conhece somem |
 | R3 | `zylos-cli mcp` fala MCP por stdio (stdout só protocolo, log no stderr) | Teste de ponta a ponta com o binário: um cliente MCP em Rust sobe `zylos-cli mcp` e chama ferramenta |
 | R4 | Ferramenta que pede aprovação **não é recusada**: abre um pedido na caixa única (F15) e espera a decisão, mandando `notifications/progress` enquanto espera. Prazo `ZYLOS_MCP_PRAZO_APROVACAO` (segundos, padrão 600) | Teste: chamada fica esperando, aprovação pela rota `/api/v1/aprovacoes/:id/decidir` destrava; recusa e prazo vencido devolvem `isError` |
-| R5 | Se o cliente declara `elicitation`, a pergunta "aprovar?" também vai para a tela dele; a resposta é registrada no zylos como decisão do pedido (quem decidiu = dono do token) | Teste com cliente que responde a `elicitation/create` |
+| R5 | Se o cliente declara `elicitation`, a pergunta "aprovar?" também vai para a tela dele e a resposta é registrada no zylos como decisão do pedido (quem decidiu = dono da conexão). Como quem responde é o programa do cliente (que pode estar sob prompt injection), por padrão isso só vale no modo local sem login e sem token pessoal; com login a decisão é sempre da caixa (`ZYLOS_MCP_APROVAR_NO_CLIENTE`) | Teste com cliente que responde a `elicitation/create` |
 | R6 | O egress vale igual: segredo do operador num argumento bloqueia; dado pessoal pede aprovação conforme o `[egress]` padrão | Teste: chamada com segredo bloqueada sem abrir pedido |
 | R7 | Cada chamada vira entrada no livro de evidências (execução `mcp-<sessão>`, bot `mcp`) | Teste confere a entrada |
-| R8 | Bots como ferramentas `bot.<nome>`: entrada `{tarefa, contexto?, arquivos?}`, saída `{resposta, execucao_id, custo}`. A execução é uma execução normal (durável, rastro, aprovações próprias). Nenhum bot por padrão; `[mcp] expor_bots` no `mcp.toml` ou `--bot` | Teste com modelo falso: `bot.calc` responde e a execução aparece em `/execucoes` |
+| R8 | Bots como ferramentas `bot.<nome>`: entrada `{tarefa, contexto?, arquivos?}`, saída `{resposta, execucao_id, custo}`. A execução é uma execução normal (durável, rastro, aprovações próprias). Nenhum bot por padrão; `[mcp] expor_bots` no `mcp.toml`. `--bot X` escolhe um dos expostos (fora deles, só para quem administra a instalação) | Teste com modelo falso: `bot.calc` responde e a execução aparece em `/execucoes` |
 | R9 | Recursos: coleções de documentos (F22), rastros de execução, memória do bot. Prompts: as personas (F9) | Teste: `resources/list`, `resources/read`, `prompts/list`, `prompts/get` |
 | R10 | Identidade: com login, toda chamada leva um token. Token pessoal precisa do escopo `mcp:ferramentas` (ferramentas) ou `mcp:bots` (bots); JWT do login vale para tudo que o papel deixa. Leitor não chama nada que escreve | Testes de escopo e papel |
 | R11 | OAuth 2.1 para clientes remotos (especificação de autorização do MCP): metadados do recurso protegido (RFC 9728) e do servidor de autorização (RFC 8414), registro dinâmico (RFC 7591), código com PKCE S256 | Teste do fluxo completo: registro → autorização → token → chamada MCP |
@@ -46,7 +46,7 @@ zylos-cli mcp --autonomo ──▶ zylos-gateway --mcp-stdio (motor no processo,
 
 1. O egress decide: bloquear (fim, `isError`), exigir aprovação ou liberar.
 2. Se a ferramenta pede aprovação por padrão (efeito `escrita_externa` ou `irreversivel`) ou o egress exigiu, abre um pedido na caixa única: bot `mcp`, categoria pelo efeito, resumo com o nome do cliente MCP e os argumentos. Uma regra "sempre permitir" do bot `mcp` (ou `*`) aprova sozinha.
-3. Espera: progresso a cada 15 s ("aguardando aprovação do pedido …"), pergunta pelo `elicitation/create` se o cliente suporta, até o prazo. Recusa, prazo vencido (o pedido é fechado como recusado, "prazo do MCP venceu") e cancelamento pelo cliente (`notifications/cancelled` ou conexão caída: o pedido é fechado como recusado) não rodam a ferramenta.
+3. Espera: progresso a cada 15 s ("aguardando aprovação do pedido …"), pergunta pelo `elicitation/create` se o cliente suporta e a regra de R5 deixa, até o prazo. Recusa, prazo vencido (o pedido é fechado como recusado, "prazo do MCP venceu") e cancelamento pelo cliente (`notifications/cancelled` ou conexão caída: o pedido é fechado como recusado) não rodam a ferramenta.
 4. Roda a ferramenta no espaço `mcp-<sessão>` do tenant e grava a evidência com quem aprovou.
 
 ### Bots como ferramentas
@@ -78,6 +78,8 @@ expor_bots = ["pesquisador"]     # bots que viram ferramentas (nenhum por padrã
 | `ZYLOS_MCP_PRAZO_APROVACAO` | `600` | Segundos que uma chamada MCP espera a aprovação |
 | `ZYLOS_MCP_PRAZO_BOT` | `1800` | Segundos que `bot.<nome>` espera a execução |
 | `ZYLOS_MCP_TOKEN` | — | Token fixo extra exigido em `POST /api/v1/mcp` (compatibilidade) |
+| `ZYLOS_MCP_APROVAR_NO_CLIENTE` | `local` | Quando a resposta do cliente (elicitation) aprova: `local` = só no modo local sem login e sem token pessoal; `sim` = também com login, para quem pode aprovar; `nao` = nunca (só a caixa) |
+| `ZYLOS_URL_PUBLICA` | — | Endereço de fora do gateway (`https://zylos.exemplo.com`). Com `ZYLOS_AUTH_SECRET`, a trava "só desta máquina" aceita esse `Host`/`Origin`, e é por ele que clientes remotos chegam ao OAuth e ao MCP. Sem login, nada de fora entra |
 
 ## 4. Configurar os clientes
 
@@ -124,18 +126,20 @@ args = ["mcp"]
 
 **Hermes**: `zylos-cli mcp --perfil hermes` ou `http://127.0.0.1:3000/api/v1/mcp?perfil=hermes`.
 
-Opções de `zylos-cli mcp`: `--bot X` (só o bot X), `--ferramentas a,b` (só estas; aceita `prefixo.*`), `--perfil hermes`, `--gateway URL`, `--token T`, `--autonomo`.
+Opções de `zylos-cli mcp`: `--bot X` (só o bot X), `--ferramentas a,b` (só estas; aceita `prefixo.*`), `--perfil hermes`, `--gateway URL` (ou `--gateway-url`), `--token T`, `--autonomo`.
 
 ## 5. Identidade e OAuth
 
 - Sem `ZYLOS_AUTH_SECRET` (modo local): quem chega por 127.0.0.1 é o dono local; o HTTP de fora é recusado pelo gateway como sempre.
+- Clientes remotos: precisam de login (`ZYLOS_AUTH_SECRET`) e de `ZYLOS_URL_PUBLICA` com o endereço pelo qual chegam (atrás de um proxy HTTPS). Outro `Host` continua recusado (proteção contra DNS rebinding).
 - Com login: `Authorization: Bearer` com JWT ou token pessoal. Escopos de token pessoal: `ler`, `escrever`, `mcp:ferramentas`, `mcp:bots`. `mcp:ferramentas` libera as ferramentas, recursos e prompts; `mcp:bots` libera os `bot.*`; `escrever` vale pelos dois. Um token só com escopos `mcp:*` só serve para `/api/v1/mcp` (403 nas outras rotas). O perfil Hermes exige papel admin.
 - OAuth 2.1 (clientes remotos que seguem a especificação de autorização do MCP):
   - `GET /.well-known/oauth-protected-resource` e `/.well-known/oauth-protected-resource/api/v1/mcp` (RFC 9728);
   - `GET /.well-known/oauth-authorization-server` (RFC 8414);
   - `POST /oauth/registrar` (registro dinâmico, RFC 7591; só `redirect_uri` em `https` ou em `http://127.0.0.1`/`localhost`);
   - `GET/POST /oauth/autorizar` (página de consentimento do zylos: com login, a pessoa cola um token do zylos que já tem, JWT ou token pessoal com `escrever`; no modo local, só quem está na própria máquina aperta "Permitir". Código com PKCE `S256` obrigatório, vale 60 s, uso único);
-  - `POST /oauth/token` (`authorization_code` e `refresh_token`). O token de acesso é um token pessoal `mcp:ferramentas mcp:bots` da pessoa que entrou, válido por 30 dias, revogável em `/api/v1/tokens`.
+  - `POST /oauth/token` (`authorization_code` e `refresh_token`). O token de acesso é um token pessoal `mcp:ferramentas mcp:bots` da pessoa que entrou, válido por 30 dias, revogável em `/api/v1/tokens`. O `refresh_token` vale 90 dias e gira a cada uso; se o token de acesso foi revogado, a renovação é recusada (o cliente autoriza de novo). No máximo 500 clientes registrados: um registro novo só tira um cliente sem renovação viva.
+- No máximo 32 sessões MCP abertas por pessoa (a mais parada sai). Recursos e prompts pedem `mcp:ferramentas`; a memória de um bot só aparece para quem pode chamar o bot (ou administra a instalação). As chamadas diretas a `memoria.*` usam uma memória do MCP por tenant.
 - A resposta 401 traz `WWW-Authenticate: Bearer resource_metadata="<url>"`.
 
 ## 6. Diagnóstico

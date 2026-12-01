@@ -717,3 +717,101 @@ async fn perfil_hermes() {
     .await;
     assert!(v[0]["result"]["contents"].is_array());
 }
+
+/// Achados da auditoria isolada: o cliente não abre bot escondido com `?bot=`, um token só
+/// de bots não lê recursos nem prompts, e com token pessoal a resposta do cliente
+/// (elicitation) não aprova nada: a decisão fica na caixa do zylos.
+#[tokio::test]
+async fn cliente_nao_passa_por_cima_da_governanca() {
+    let operador = Identidade {
+        tenant: "acme".into(),
+        dono: "acme:op".into(),
+        papeis: vec![Papel::Operador],
+    };
+    let a = montar(Quem(operador.clone(), Some(vec!["mcp:bots".into()]))).await;
+    let s = iniciar(&a.app, "?bot=calc", json!({})).await;
+    let (_, _, v) = mcp(
+        &a.app,
+        "?bot=calc",
+        Some(&s),
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+        false,
+    )
+    .await;
+    assert_eq!(v[0]["result"]["tools"], json!([]), "{v:?}");
+    let (_, _, v) = mcp(
+        &a.app,
+        "?bot=calc",
+        Some(&s),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
+            "params":{"name":"bot.calc","arguments":{"tarefa":"1+1"}}}),
+        false,
+    )
+    .await;
+    assert!(v[0].get("error").is_some(), "bot fora do expor_bots: {v:?}");
+    for (id, metodo, params) in [
+        (3, "resources/list", json!({})),
+        (4, "prompts/list", json!({})),
+    ] {
+        let (_, _, v) = mcp(
+            &a.app,
+            "",
+            Some(&s),
+            json!({"jsonrpc":"2.0","id":id,"method":metodo,"params":params}),
+            false,
+        )
+        .await;
+        let r = &v[0]["result"];
+        let lista = r["resources"]
+            .as_array()
+            .or(r["prompts"].as_array())
+            .unwrap();
+        assert!(lista.is_empty(), "{metodo} sem mcp:ferramentas: {v:?}");
+    }
+    let (_, _, v) = mcp(
+        &a.app,
+        "",
+        Some(&s),
+        json!({"jsonrpc":"2.0","id":5,"method":"resources/read",
+            "params":{"uri":"zylos://bots/calc/memoria"}}),
+        false,
+    )
+    .await;
+    assert!(v[0].get("error").is_some(), "{v:?}");
+
+    // Token pessoal com elicitation: a pergunta não vai para o cliente; só a caixa decide.
+    let a = montar(Quem(
+        operador,
+        Some(vec!["mcp:ferramentas".into(), "mcp:bots".into()]),
+    ))
+    .await;
+    let s = iniciar(&a.app, "", json!({"elicitation": {}})).await;
+    let chamada = {
+        let (app, s) = (a.app.clone(), s.clone());
+        tokio::spawn(async move {
+            mcp(
+                &app,
+                "",
+                Some(&s),
+                json!({"jsonrpc":"2.0","id":"e","method":"tools/call",
+                "params":{"name":"teste.enviar","arguments":{"para":"ana","texto":"oi"}}}),
+                true,
+            )
+            .await
+        })
+    };
+    let p = pedido_pendente(&a.app).await;
+    pedir(
+        &a.app,
+        Method::POST,
+        &format!("/api/v1/aprovacoes/{}/decidir", p["id"].as_str().unwrap()),
+        Some(json!({"decisao": "negar", "motivo": "teste"})),
+    )
+    .await;
+    let (_, _, msgs) = chamada.await.unwrap();
+    assert!(
+        !msgs.iter().any(|m| m["method"] == "elicitation/create"),
+        "com token pessoal o cliente não aprova: {msgs:?}"
+    );
+    assert_eq!(resultado(&msgs)["result"]["isError"], true);
+}

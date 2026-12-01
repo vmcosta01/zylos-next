@@ -71,7 +71,10 @@ pub fn prazo_bot() -> Duration {
     segundos_do_ambiente("ZYLOS_MCP_PRAZO_BOT", 1800)
 }
 
-/// Sessões HTTP abertas: id → (sessão, dono, último uso).
+/// Sessões abertas ao mesmo tempo por pessoa.
+const SESSOES_POR_DONO: usize = 32;
+
+/// Sessões HTTP abertas (ver `SESSOES_POR_DONO`).
 #[derive(Default)]
 pub struct SessoesMcp(dashmap::DashMap<String, (Arc<Sessao>, String, Instant)>);
 
@@ -89,6 +92,21 @@ impl SessoesMcp {
         let agora = Instant::now();
         self.0
             .retain(|_, v| agora.duration_since(v.2) < SESSAO_OCIOSA);
+        // No máximo SESSOES_POR_DONO abertas por pessoa: a mais parada sai.
+        let mut minhas: Vec<(String, Instant)> = self
+            .0
+            .iter()
+            .filter(|e| e.value().1 == dono)
+            .map(|e| (e.key().clone(), e.value().2))
+            .collect();
+        if minhas.len() >= SESSOES_POR_DONO {
+            minhas.sort_by_key(|(_, t)| *t);
+            for (id, _) in minhas.iter().take(minhas.len() + 1 - SESSOES_POR_DONO) {
+                if let Some((_, (s, _, _))) = self.0.remove(id) {
+                    s.cancelar_tudo();
+                }
+            }
+        }
         let id = uuid::Uuid::new_v4().to_string();
         let s = Sessao::nova(id.clone());
         self.0.insert(id, (s.clone(), dono.to_string(), agora));
@@ -109,7 +127,7 @@ impl SessoesMcp {
 /// O que aparece nesta conexão.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Opcoes {
-    /// Só o bot X (e ele aparece mesmo fora de `expor_bots`).
+    /// Só o bot X (um dos `expor_bots`; fora deles, só para quem administra a instalação).
     #[serde(default)]
     pub bot: Option<String>,
     /// Só estas ferramentas, separadas por vírgula; `prefixo.*` vale.
@@ -167,6 +185,55 @@ impl Zylos {
         self.tem_escopo(ESCOPO_BOTS) && self.quem.pode_executar()
     }
 
+    /// Dono da memória das chamadas diretas (`memoria.*`): um por tenant, para um tenant não
+    /// ler o que outro guardou pelo MCP.
+    fn dono_da_memoria(&self) -> String {
+        if self.quem.tenant == zylos_agente::TENANT_LOCAL {
+            BOT_MCP.to_string()
+        } else {
+            format!("{BOT_MCP}@{}", self.quem.tenant)
+        }
+    }
+
+    /// Bots cuja memória esta conexão pode ler: os que ela pode chamar; todos para quem
+    /// administra a instalação.
+    fn bots_com_memoria_visivel(&self) -> Vec<String> {
+        if !self.pode_ferramentas() {
+            return Vec::new();
+        }
+        if self.quem.administra_a_instalacao() {
+            return zylos_pensar::bots::listar(&self.st.cfg.pasta_bots)
+                .into_iter()
+                .map(|b| b.nome)
+                .collect();
+        }
+        self.bots()
+    }
+
+    /// A resposta do cliente MCP (elicitation) vale como decisão de aprovação?
+    ///
+    /// Quem responde o elicitation é o programa do cliente, não necessariamente uma pessoa:
+    /// um cliente com prompt injection pode "aprovar" a si mesmo. Por isso, por padrão
+    /// (`ZYLOS_MCP_APROVAR_NO_CLIENTE=local`), só vale no modo local sem login e sem token
+    /// pessoal, onde quem está na máquina já decide pela caixa do loopback de qualquer jeito.
+    /// `sim` vale também com login (para quem pode aprovar); `nao` nunca vale.
+    fn aprova_pelo_cliente(&self) -> bool {
+        let modo = std::env::var("ZYLOS_MCP_APROVAR_NO_CLIENTE").unwrap_or_default();
+        let sem_login = std::env::var("ZYLOS_AUTH_SECRET")
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true);
+        match modo.trim() {
+            "nao" | "não" | "0" | "false" => false,
+            "sim" | "1" | "true" => self.quem.pode_aprovar(),
+            _ => {
+                sem_login
+                    && self.escopos.is_none()
+                    && self.quem.tenant == zylos_agente::TENANT_LOCAL
+                    && self.quem.pode_aprovar()
+            }
+        }
+    }
+
     fn nome_cliente(ctx: &Ctx) -> String {
         ctx.sessao
             .nome_cliente()
@@ -205,8 +272,22 @@ impl Zylos {
         if !self.pode_bots() {
             return Vec::new();
         }
+        let expostos = || {
+            let arq = zylos_ferramentas::mcp::caminho_do_ambiente(&|k| std::env::var(k).ok());
+            zylos_ferramentas::mcp::ArquivoMcp::ler(&arq)
+                .map(|a| a.mcp.expor_bots)
+                .unwrap_or_else(|e| {
+                    tracing::warn!(erro = %e, "mcp.toml com problema; nenhum bot exposto");
+                    Vec::new()
+                })
+        };
         let mut nomes: Vec<String> = match &self.opcoes.bot {
-            Some(b) => vec![b.clone()],
+            // `--bot` escolhe um dos expostos; fora da lista, só quem administra a instalação
+            // (o dono no modo local). O `?bot=` vem do cliente: não pode abrir bot escondido.
+            Some(b) if self.quem.administra_a_instalacao() || expostos().contains(b) => {
+                vec![b.clone()]
+            }
+            Some(_) => Vec::new(),
             None if self.opcoes.hermes() => {
                 // O Hermes orquestra qualquer bot (só quem administra a instalação chega aqui).
                 zylos_pensar::bots::listar(&self.st.cfg.pasta_bots)
@@ -214,15 +295,7 @@ impl Zylos {
                     .map(|b| b.nome)
                     .collect()
             }
-            None => {
-                let arq = zylos_ferramentas::mcp::caminho_do_ambiente(&|k| std::env::var(k).ok());
-                zylos_ferramentas::mcp::ArquivoMcp::ler(&arq)
-                    .map(|a| a.mcp.expor_bots)
-                    .unwrap_or_else(|e| {
-                        tracing::warn!(erro = %e, "mcp.toml com problema; nenhum bot exposto");
-                        Vec::new()
-                    })
-            }
+            None => expostos(),
         };
         nomes.retain(|n| {
             zylos_pensar::bots::nome_valido(n) && self.st.cfg.pasta_bots.join(n).is_dir()
@@ -359,7 +432,7 @@ impl Zylos {
             id_execucao: execucao_id.clone(),
             cancelar: ctx.cancelar.clone(),
             pasta_trabalho: Some(pasta),
-            bot: Some(BOT_MCP.to_string()),
+            bot: Some(self.dono_da_memoria()),
         };
         let (partes, erro) = match registro.chamar(nome, args, &contexto).await {
             Ok(s) => (s.partes, false),
@@ -476,8 +549,14 @@ impl Zylos {
             .abrir_avulso(pedido)
             .await
             .map_err(|e| format!("não abri o pedido de aprovação: {e}"))?;
+        let pelo_cliente = ctx.pode_perguntar() && self.aprova_pelo_cliente();
         ctx.progresso(&format!(
-            "aguardando aprovação do pedido {id} no zylos (cockpit, desktop, Telegram ou pela pergunta aqui)"
+            "aguardando aprovação do pedido {id} no zylos (cockpit, desktop, Telegram ou CLI{})",
+            if pelo_cliente {
+                ", ou pela pergunta aqui"
+            } else {
+                ""
+            }
         ));
         let mensagem = format!(
             "O zylos pede sua aprovação: {cliente} quer usar {} com {texto_args}.",
@@ -485,7 +564,7 @@ impl Zylos {
         );
         let pergunta = ctx.perguntar_aprovacao(&mensagem, prazo);
         tokio::pin!(pergunta);
-        let mut perguntando = ctx.pode_perguntar();
+        let mut perguntando = pelo_cliente;
         let ate = tokio::time::Instant::now() + prazo;
         let mut relogio = tokio::time::interval_at(
             tokio::time::Instant::now() + INTERVALO_PROGRESSO,
@@ -745,6 +824,10 @@ impl Zylos {
                 resposta: Some(resposta),
             });
         }
+        // Aprovar pelo cliente segue a mesma regra das ferramentas diretas.
+        if !self.aprova_pelo_cliente() {
+            return None;
+        }
         let chamadas: Vec<String> = e
             .pendentes
             .iter()
@@ -862,43 +945,92 @@ impl Zylos {
     }
 
     /// Roda uma ferramenta nativa do registro como parte do perfil Hermes (sem aprovação:
-    /// só leitura e memória local).
+    /// só leitura e memória local). Com `evidencia`, passa pelo egress antes (um segredo não
+    /// vai parar na memória) e grava no livro depois, como as chamadas diretas.
     async fn nativa_direta(
         &self,
         ctx: &Ctx,
         nome: &str,
         bot: Option<String>,
         args: Value,
+        evidencia: bool,
     ) -> Result<Resultado, ErroMcp> {
         let registro = match self.st.ferramentas.read() {
             Ok(r) => r.clone(),
             Err(_) => return Err(ErroMcp::interno("registro de ferramentas indisponível")),
         };
-        if registro.perfil(nome).is_none() {
+        let Some(perfil) = registro.perfil(nome).cloned() else {
             return Ok(Resultado::falha(format!(
                 "{nome} não está ligada neste zylos"
             )));
+        };
+        let execucao_id = Self::id_execucao(ctx);
+        let chamada = ChamadaFerramenta {
+            id: uuid::Uuid::new_v4().to_string(),
+            nome: nome.to_string(),
+            argumentos: args.clone(),
+        };
+        let cg = CtxGov {
+            execucao_id: &execucao_id,
+            bot: BOT_MCP,
+        };
+        let gov = if evidencia {
+            Some(self.governanca().await)
+        } else {
+            None
+        };
+        let decisao = match &gov {
+            Some(g) => Some(g.antes(&chamada, &perfil, &cg).await),
+            None => None,
+        };
+        if let (Some(g), Some(d)) = (&gov, &decisao) {
+            if let Veredito::Bloquear { motivo } = &d.veredito {
+                let partes = vec![Parte::texto(motivo.clone())];
+                let feito = Feito {
+                    passo: 1,
+                    partes: &partes,
+                    erro: true,
+                    decisao: d,
+                    injecao_suspeita: false,
+                    aprovacao: None,
+                };
+                let _ = g.depois(&chamada, &feito, &cg).await;
+                return Ok(Resultado::falha(format!("bloqueado pelo egress: {motivo}")));
+            }
         }
         let contexto = Contexto {
-            id_execucao: Self::id_execucao(ctx),
+            id_execucao: execucao_id.clone(),
             cancelar: ctx.cancelar.clone(),
             pasta_trabalho: None,
             bot,
         };
-        Ok(match registro.chamar(nome, args, &contexto).await {
-            Ok(s) => Resultado {
-                conteudo: s
-                    .partes
-                    .into_iter()
-                    .map(|p| match p {
-                        Parte::Texto { texto } => Conteudo::Texto(texto),
-                        Parte::Imagem { mime, base64 } => Conteudo::Imagem { mime, base64 },
-                    })
-                    .collect(),
-                estruturado: None,
-                erro: false,
-            },
-            Err(e) => Resultado::falha(e.to_string()),
+        let (partes, erro) = match registro.chamar(nome, args, &contexto).await {
+            Ok(s) => (s.partes, false),
+            Err(e) => (vec![Parte::texto(e.to_string())], true),
+        };
+        if let (Some(g), Some(d)) = (&gov, &decisao) {
+            let feito = Feito {
+                passo: 1,
+                partes: &partes,
+                erro,
+                decisao: d,
+                injecao_suspeita: false,
+                aprovacao: None,
+            };
+            if let Some(Err(e)) = g.depois(&chamada, &feito, &cg).await {
+                tracing::warn!(erro = %e, ferramenta = nome, "evidência da chamada MCP não gravada");
+            }
+        }
+        Ok(Resultado {
+            conteudo: partes
+                .into_iter()
+                .map(|p| match p {
+                    Parte::Texto { texto } => Conteudo::Texto(texto),
+                    Parte::Imagem { mime, base64 } => Conteudo::Imagem { mime, base64 },
+                })
+                .collect(),
+            estruturado: None,
+            erro,
         })
     }
 
@@ -923,11 +1055,18 @@ impl Zylos {
                 if let Some(c) = texto("consulta") {
                     a["consulta"] = json!(c);
                 }
-                self.nativa_direta(ctx, "skills.listar", None, a).await
+                self.nativa_direta(ctx, "skills.listar", None, a, true)
+                    .await
             }
             "hermes.skills.ler" => {
-                self.nativa_direta(ctx, "skills.ler", None, json!({"nome": texto("nome")}))
-                    .await
+                self.nativa_direta(
+                    ctx,
+                    "skills.ler",
+                    None,
+                    json!({"nome": texto("nome")}),
+                    true,
+                )
+                .await
             }
             "hermes.memoria.consultar" => {
                 let Some(bot) = bot_valido(&texto("bot")) else {
@@ -939,6 +1078,7 @@ impl Zylos {
                     "memoria.buscar",
                     Some(bot),
                     json!({"consulta": consulta}),
+                    true,
                 )
                 .await
             }
@@ -954,6 +1094,7 @@ impl Zylos {
                     "memoria.lembrar",
                     Some(bot),
                     json!({"texto": texto("texto")}),
+                    true,
                 )
                 .await
             }
@@ -1062,7 +1203,10 @@ impl Zylos {
 
     async fn ler_memoria(&self, ctx: &Ctx, bot: &str) -> Result<Vec<ConteudoRecurso>, ErroMcp> {
         let uri = format!("zylos://bots/{bot}/memoria");
-        if !zylos_pensar::bots::nome_valido(bot) || !self.st.cfg.pasta_bots.join(bot).is_dir() {
+        if !zylos_pensar::bots::nome_valido(bot)
+            || !self.st.cfg.pasta_bots.join(bot).is_dir()
+            || !self.bots_com_memoria_visivel().iter().any(|b| b == bot)
+        {
             return Err(ErroMcp::recurso_inexistente(&uri));
         }
         let mut texto = String::new();
@@ -1077,6 +1221,7 @@ impl Zylos {
                 "memoria.buscar",
                 Some(bot.to_string()),
                 json!({"consulta": "", "limite": 20}),
+                false,
             )
             .await?;
         if !r.erro {
@@ -1181,6 +1326,10 @@ impl Backend for Zylos {
 
     async fn recursos(&self, _ctx: &Ctx) -> Result<Vec<Recurso>, ErroMcp> {
         let mut v = Vec::new();
+        // Documentos, rastros e memória são do escopo `mcp:ferramentas` (docs/mcp.md §5).
+        if !self.pode_ferramentas() {
+            return Ok(v);
+        }
         if let Ok(i) = self.st.documentos.indice(&self.quem.tenant) {
             for c in i.colecoes().unwrap_or_default() {
                 v.push(Recurso {
@@ -1201,7 +1350,7 @@ impl Backend for Zylos {
             .filter_map(|e| e.value().execucao.lock().ok().map(|g| g.clone()))
             .filter(|e| self.quem.pode_ver(&e.tenant))
             .collect();
-        execucoes.sort_by(|a, b| b.atualizada_em.cmp(&a.atualizada_em));
+        execucoes.sort_by_key(|a| std::cmp::Reverse(a.atualizada_em));
         for e in execucoes.into_iter().take(20) {
             let tarefa: String = e.tarefa.chars().take(80).collect();
             v.push(Recurso {
@@ -1211,10 +1360,10 @@ impl Backend for Zylos {
                 mime_type: Some("application/json".into()),
             });
         }
-        for b in zylos_pensar::bots::listar(&self.st.cfg.pasta_bots) {
+        for b in self.bots_com_memoria_visivel() {
             v.push(Recurso {
-                uri: format!("zylos://bots/{}/memoria", b.nome),
-                name: format!("Memória do bot {}", b.nome),
+                uri: format!("zylos://bots/{b}/memoria"),
+                name: format!("Memória do bot {b}"),
                 description: None,
                 mime_type: Some("text/markdown".into()),
             });
@@ -1249,6 +1398,11 @@ impl Backend for Zylos {
         let Some(resto) = uri.strip_prefix("zylos://") else {
             return Err(ErroMcp::recurso_inexistente(uri));
         };
+        if !self.pode_ferramentas() {
+            return Err(ErroMcp::params(
+                "este token não tem o escopo mcp:ferramentas (recursos)",
+            ));
+        }
         if let Some(r) = resto.strip_prefix("documentos/") {
             return self.ler_documentos(r).await;
         }
@@ -1268,6 +1422,9 @@ impl Backend for Zylos {
     }
 
     async fn prompts(&self, _ctx: &Ctx) -> Result<Vec<Prompt>, ErroMcp> {
+        if !self.pode_ferramentas() {
+            return Ok(Vec::new());
+        }
         Ok(zylos_empresa::personas::PERSONAS
             .iter()
             .map(|p| Prompt {
@@ -1288,6 +1445,11 @@ impl Backend for Zylos {
         nome: &str,
         args: &Map<String, Value>,
     ) -> Result<PromptObtido, ErroMcp> {
+        if !self.pode_ferramentas() {
+            return Err(ErroMcp::params(
+                "este token não tem o escopo mcp:ferramentas (prompts)",
+            ));
+        }
         let p = nome
             .strip_prefix("persona.")
             .and_then(zylos_empresa::personas::buscar)
@@ -1492,7 +1654,10 @@ async fn responder_pedido(b: Arc<Zylos>, sessao: Arc<Sessao>, msg: Value, sse: b
     };
     drop(tx);
     if !(sse && longo) {
-        // JSON: só a resposta final (progresso e perguntas não têm por onde ir).
+        // JSON: só a resposta final (progresso e perguntas não têm por onde ir). Se o cliente
+        // desistir da conexão, o axum solta este futuro e a guarda cancela a chamada (uma
+        // aprovação dada depois não roda a ferramenta para ninguém).
+        let _guarda = CancelarAoSoltar(cancelar);
         let mut ultima = Value::Null;
         while let Some(m) = rx.recv().await {
             if nucleo::tipo(&m) == nucleo::Tipo::Resposta {

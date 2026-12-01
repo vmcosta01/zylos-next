@@ -39,6 +39,8 @@ use crate::tokens_pessoais::TokensPessoais;
 
 const VALIDADE_CODIGO: Duration = Duration::from_secs(60);
 const DIAS_ACESSO: i64 = 30;
+/// Validade de um `refresh_token` (cada troca emite outro com prazo novo).
+const DIAS_RENOVACAO: i64 = 90;
 const MAX_CLIENTES: usize = 500;
 
 fn aleatorio() -> String {
@@ -70,6 +72,9 @@ struct Renovacao {
     papeis: Vec<String>,
     /// Token pessoal emitido por último (revogado na troca).
     token_id: String,
+    /// Quando este `refresh_token` deixa de valer (segundos Unix). 0 = vencido.
+    #[serde(default)]
+    expira_em: i64,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -179,7 +184,9 @@ impl OAuth {
             DIAS_ACESSO,
         )?;
         let renovar = aleatorio();
+        let agora = chrono::Utc::now().timestamp();
         if let Ok(mut d) = self.dados.lock() {
+            d.renovacoes.retain(|_, r| r.expira_em > agora);
             d.renovacoes.insert(
                 hash(&renovar),
                 Renovacao {
@@ -192,6 +199,7 @@ impl OAuth {
                         .map(|p| crate::tokens_pessoais::nome_do_papel(*p).to_string())
                         .collect(),
                     token_id: ficha.id,
+                    expira_em: agora + DIAS_RENOVACAO * 86_400,
                 },
             );
             self.gravar(&d);
@@ -338,7 +346,31 @@ async fn post_registrar(State(o): State<OAuth>, Json(p): Json<PedidoRegistro>) -
     };
     if let Ok(mut d) = o.dados.lock() {
         if d.clientes.len() >= MAX_CLIENTES {
-            d.clientes.remove(0);
+            // Abre espaço só tirando clientes sem nenhuma renovação viva (registros largados);
+            // um registro em massa não derruba quem já autorizou.
+            let agora = chrono::Utc::now().timestamp();
+            let em_uso: std::collections::HashSet<String> = d
+                .renovacoes
+                .values()
+                .filter(|r| r.expira_em > agora)
+                .map(|r| r.client_id.clone())
+                .collect();
+            match d
+                .clientes
+                .iter()
+                .position(|c| !em_uso.contains(&c.client_id))
+            {
+                Some(i) => {
+                    d.clientes.remove(i);
+                }
+                None => {
+                    return erro_oauth(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "temporarily_unavailable",
+                        "limite de clientes registrados atingido",
+                    );
+                }
+            }
         }
         d.clientes.push(c.clone());
         o.gravar(&d);
@@ -377,29 +409,29 @@ struct PedidoAutorizar {
 }
 
 /// Confere o pedido; erro antes de saber o `redirect_uri` não redireciona (RFC 6749 4.1.2.1).
-fn conferir(o: &OAuth, p: &PedidoAutorizar) -> Result<Cliente, Response> {
+fn conferir(o: &OAuth, p: &PedidoAutorizar) -> Result<Cliente, Box<Response>> {
     let Some(c) = o.cliente(&p.client_id) else {
-        return Err(erro_oauth(
+        return Err(Box::new(erro_oauth(
             StatusCode::BAD_REQUEST,
             "invalid_client",
             "client_id desconhecido",
-        ));
+        )));
     };
-    if !c.redirect_uris.iter().any(|r| *r == p.redirect_uri) {
-        return Err(erro_oauth(
+    if !c.redirect_uris.contains(&p.redirect_uri) {
+        return Err(Box::new(erro_oauth(
             StatusCode::BAD_REQUEST,
             "invalid_request",
             "redirect_uri não registrado para este cliente",
-        ));
+        )));
     }
     if p.response_type != "code" {
-        return Err(redirecionar_erro(p, "unsupported_response_type"));
+        return Err(Box::new(redirecionar_erro(p, "unsupported_response_type")));
     }
     if p.code_challenge_method != "S256"
         || p.code_challenge.len() < 43
         || p.code_challenge.len() > 128
     {
-        return Err(redirecionar_erro(p, "invalid_request"));
+        return Err(Box::new(redirecionar_erro(p, "invalid_request")));
     }
     Ok(c)
 }
@@ -445,7 +477,7 @@ async fn get_autorizar(
 ) -> Response {
     let c = match conferir(&o, &p) {
         Ok(c) => c,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let local = o.svc.is_none();
     if local && !do_loopback(addr.as_ref()) {
@@ -525,7 +557,7 @@ async fn post_autorizar(
 ) -> Response {
     let p = f.pedido;
     if let Err(r) = conferir(&o, &p) {
-        return r;
+        return *r;
     }
     if f.decisao != "permitir" {
         return redirecionar_erro(&p, "access_denied");
@@ -683,6 +715,20 @@ async fn post_token(State(o): State<OAuth>, Form(p): Form<PedidoToken>) -> Respo
             let Some(r) = r else {
                 return invalido("refresh_token inválido");
             };
+            if r.expira_em <= chrono::Utc::now().timestamp() {
+                return invalido("refresh_token vencido");
+            }
+            // Revogar o acesso em /api/v1/tokens também corta a renovação.
+            let (tk, velho) = (o.tokens.clone(), r.token_id.clone());
+            let vivo = tokio::task::spawn_blocking(move || tk.ficha(&velho))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .is_some();
+            if !vivo {
+                return invalido("o acesso deste cliente foi revogado; autorize de novo");
+            }
             if p.client_id.as_deref().is_some_and(|c| c != r.client_id) {
                 return invalido("refresh_token de outro cliente");
             }
@@ -732,15 +778,15 @@ mod tests {
         // Exemplo do apêndice B da RFC 7636.
         assert!(pkce_ok(
             "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
-            "E9Melhoe2OwvbuGlxrlrXP9t8-Y0kKV5XJ4EvbQ8ZgY"
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         ));
         assert!(!pkce_ok(
             "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXx",
-            "E9Melhoe2OwvbuGlxrlrXP9t8-Y0kKV5XJ4EvbQ8ZgY"
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         ));
         assert!(!pkce_ok(
             "curto",
-            "E9Melhoe2OwvbuGlxrlrXP9t8-Y0kKV5XJ4EvbQ8ZgY"
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         ));
         assert!(redirect_valido("https://claude.ai/api/mcp/auth_callback"));
         assert!(redirect_valido("http://127.0.0.1:33418/callback"));

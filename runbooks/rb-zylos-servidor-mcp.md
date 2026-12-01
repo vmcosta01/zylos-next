@@ -39,7 +39,7 @@ cliente MCP ──stdio──> zylos-cli mcp --autonomo ──> zylos-gateway --
 | Protocolo num crate sem HTTP (`zylos-mcp-servidor`) com trait `Backend` | Os dois transportes (HTTP e stdio) e o modo autônomo usam o mesmo código; o teste de compatibilidade roda sem gateway |
 | `zylos-cli mcp` é cliente do gateway por padrão | Execução, aprovação, rastro e evidência ficam num lugar só; o cliente MCP não vira um segundo motor |
 | Pedido de aprovação "avulso" na caixa (`Ponte::abrir_avulso`) | A chamada MCP não é uma execução de bot; mesmo assim entra na mesma fila, regras "sempre permitir" e prazo |
-| Elicitation só como atalho | A decisão sempre passa por `decidir_com_regra` no zylos; a tela do cliente não é fonte de verdade |
+| Elicitation só aprova no modo local por padrão (`ZYLOS_MCP_APROVAR_NO_CLIENTE=local`) | Quem responde é o programa do cliente, que pode estar sob prompt injection; com login a decisão é sempre da caixa. Quando vale, passa por `decidir_com_regra` e fica registrada |
 | Token do OAuth é um token pessoal `mcp:*` de 30 dias | Revogável em `/api/v1/tokens`; recusado (403) fora de `/api/v1/mcp` |
 | Gateway embutido sai quando a entrada fecha (`ZYLOS_SAIR_COM_ENTRADA=1`) | Clientes matam a CLI com sinal; sem isso o embutido ficava órfão |
 
@@ -63,7 +63,8 @@ cargo test -p zylos-gateway --test mcp_servidor --test mcp_prazo --test mcp_stdi
 cargo test -p zylos-gateway --lib mcp            # mcp_servidor_api e oauth_mcp
 cargo test -p zylos-gateway --lib tokens_pessoais
 cargo test -p zylos-gateway --lib api_auth
-cargo test -p zylos-cli mcp
+cargo test -p zylos-cli mcp                  # ponte (unidade)
+cargo test -p zylos-cli --test mcp_cli      # binário: anunciado, embutido, --autonomo
 ```
 
 ### 3.2 Configuração
@@ -75,7 +76,8 @@ cargo test -p zylos-cli mcp
 | ambiente | `ZYLOS_MCP_PRAZO_BOT` | 1800 | Segundos esperando um bot |
 | ambiente | `ZYLOS_MCP_TOKEN` | — | Token fixo extra em `POST /api/v1/mcp` (compatibilidade) |
 | ambiente | `ZYLOS_OAUTH_MCP_FILE` | `~/.zylos/oauth-mcp.json` | Clientes OAuth e hashes dos refresh tokens |
-| ambiente | `ZYLOS_URL_PUBLICA` | `Host` do pedido | Base dos metadados OAuth atrás de proxy |
+| ambiente | `ZYLOS_URL_PUBLICA` | `Host` do pedido | Endereço de fora: base dos metadados OAuth e, com login, `Host` aceito pela trava "só desta máquina" (clientes remotos) |
+| ambiente | `ZYLOS_MCP_APROVAR_NO_CLIENTE` | `local` | Quando o elicitation aprova (`local`, `sim`, `nao`) |
 | CLI | `--bot`, `--ferramentas a,b.*`, `--perfil hermes`, `--gateway`, `--token`, `--autonomo` | — | Ver [`docs/mcp.md`](../docs/mcp.md) §4 |
 
 ### 3.3 Rotas
@@ -94,11 +96,14 @@ cargo test -p zylos-cli mcp
 | 403 `só serve ao servidor MCP` | Token do OAuth usado fora do MCP | Esperado. Para a API, use token com `ler`/`escrever` |
 | 403 `o perfil Hermes é de quem administra a instalação` | `--perfil hermes` sem admin | Conta admin do tenant da instalação (`ZYLOS_TENANT_INSTALACAO`) |
 | 404 na sessão | Sessão parada há 6 h, gateway reiniciou ou sessão de outra pessoa | Reconectar (novo `initialize`) |
-| Nenhum `bot.*` em `tools/list` | Nada em `expor_bots`, bot inexistente, `mcp.toml` com erro (aviso no log) ou token sem `mcp:bots` | Corrigir o `mcp.toml` ou usar `--bot` |
+| Nenhum `bot.*` em `tools/list` | Nada em `expor_bots`, bot inexistente, `mcp.toml` com erro (aviso no log), token sem `mcp:bots`, ou `--bot` de um bot não exposto (só admin abre bot fora da lista) | Corrigir o `mcp.toml` |
+| Cliente remoto recebe 403 "Host não é desta máquina" | Falta `ZYLOS_URL_PUBLICA` com o endereço de fora, ou o gateway está sem login | Configurar os dois; o proxy deve repassar o `Host` público |
+| Renovação recusada "o acesso deste cliente foi revogado" | Alguém revogou o token `oauth: <cliente>` ou o refresh passou de 90 dias | O cliente autoriza de novo |
+| A pergunta de aprovação não aparece no cliente | Com login ou token pessoal o elicitation não aprova (padrão) | Aprovar na caixa; ou `ZYLOS_MCP_APROVAR_NO_CLIENTE=sim` se o risco for aceito |
 | `ferramenta desconhecida` | Fora do `--ferramentas`, interna (`humano.perguntar`) ou integração de outro tenant | Conferir o filtro |
 | `ninguém aprovou X em N s; nada foi feito` | Prazo venceu; o pedido sai da fila como recusado | Aprovar mais rápido, aumentar o prazo ou criar regra "sempre permitir" |
 | `X foi recusada no zylos` | Negado, ou egress bloqueou | Motivo no texto; registro no livro com a tag `mcp-<sessão>` |
-| `--autonomo`: ferramenta com aprovação sempre vence o prazo | Sem porta HTTP, ninguém alcança a caixa | Cliente com elicitation, regra "sempre permitir" ou modo normal |
+| `--autonomo`: ferramenta com aprovação vence o prazo | Sem porta HTTP a caixa só é alcançada por quem usa o mesmo banco (outro gateway na mesma pasta) | Cliente com elicitation (vale, é modo local), regra "sempre permitir" ou o modo normal |
 
 ---
 
@@ -144,5 +149,5 @@ curl -s -X POST http://127.0.0.1:3000/api/v1/aprovacoes/<id>/decidir \
 ## 5. Referências Cruzadas
 
 - Código: `crates/zylos-mcp-servidor/src/{lib,stdio}.rs`, `apps/zylos-gateway/src/{mcp_servidor_api,oauth_mcp,api_auth,caixa_aprovacoes,tokens_pessoais}.rs`, `apps/zylos-cli/src/mcp.rs`
-- Testes: `apps/zylos-gateway/tests/{mcp_servidor,mcp_prazo,mcp_stdio_binario,oauth_mcp}.rs`, `crates/zylos-mcp-servidor/tests/protocolo.rs`
+- Testes: `apps/zylos-gateway/tests/{mcp_servidor,mcp_prazo,mcp_stdio_binario,oauth_mcp}.rs`, `apps/zylos-cli/tests/mcp_cli.rs`, `crates/zylos-mcp-servidor/tests/protocolo.rs`
 - Aprovação: [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md) · Egress e livro: [`rb-zylos-governanca-agente.md`](./rb-zylos-governanca-agente.md)

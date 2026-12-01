@@ -43,7 +43,11 @@ fn desafio(v: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(v.as_bytes()))
 }
 
+/// Como no gateway de verdade: login ligado, endereço público configurado e a trava
+/// "só desta máquina" por fora de tudo (ela aceita o endereço público só com login).
 fn app(dir: &std::path::Path) -> Router {
+    std::env::set_var("ZYLOS_AUTH_SECRET", SEGREDO);
+    std::env::set_var("ZYLOS_URL_PUBLICA", "http://zylos.exemplo");
     let tokens = tokens_pessoais::em(dir.join("tokens.db"));
     let oauth = OAuth::novo(dir.join("oauth.json"), tokens.clone(), Some(svc()));
     let auth = ApiAuth::new(Some(svc())).com_tokens(tokens);
@@ -52,6 +56,9 @@ fn app(dir: &std::path::Path) -> Router {
         .route("/api/v1/bots", get(|| async { "bots" }))
         .layer(axum::middleware::from_fn_with_state(auth, exigir_auth))
         .merge(zylos_gateway::oauth_mcp::rotas(oauth))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::local_guard::so_desta_maquina,
+        ))
 }
 
 async fn chamar(a: &Router, req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, String) {
@@ -181,6 +188,13 @@ async fn metadados_e_401_com_www_authenticate() {
     assert_eq!(v["token_endpoint"], "http://zylos.exemplo/oauth/token");
     assert_eq!(v["code_challenge_methods_supported"], json!(["S256"]));
 
+    // Outro domínio apontado para cá (DNS rebinding) continua recusado.
+    let mut r = com_token("GET", "/.well-known/oauth-authorization-server", None);
+    r.headers_mut()
+        .insert(header::HOST, "evil.example".parse().unwrap());
+    let (s, _, _) = chamar(&a, r).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
     let (s, h, _) = chamar(&a, com_token("POST", "/api/v1/mcp", None)).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let w = h.get(header::WWW_AUTHENTICATE).unwrap().to_str().unwrap();
@@ -266,6 +280,26 @@ async fn fluxo_completo_com_pkce_e_renovacao() {
     )
     .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Revogar o acesso em /api/v1/tokens corta também a renovação.
+    let renovar2 = v["refresh_token"].as_str().unwrap();
+    let id = novo
+        .strip_prefix("zyl_pat_")
+        .and_then(|r| r.split('_').next())
+        .unwrap();
+    assert!(tokens_pessoais::em(d.path().join("tokens.db"))
+        .revogar(id)
+        .unwrap());
+    let (s, _, b) = chamar(
+        &a,
+        form(
+            "/oauth/token",
+            &[("grant_type", "refresh_token"), ("refresh_token", renovar2)],
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{b}");
+    assert!(b.contains("revogado"), "{b}");
 }
 
 #[tokio::test]

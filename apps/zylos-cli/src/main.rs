@@ -37,6 +37,7 @@ struct Cli {
     /// Gateway URL (overrides ZYLOS_GATEWAY_URL)
     #[arg(
         long,
+        alias = "gateway",
         global = true,
         env = "ZYLOS_GATEWAY_URL",
         default_value = "http://localhost:3000"
@@ -317,8 +318,12 @@ async fn main() -> Result<()> {
             avaliar::eval(&cli.gateway_url, cli.format == "json", action).await?
         }
         Commands::Mcp(a) => {
-            let explicito = std::env::var_os("ZYLOS_GATEWAY_URL").is_some()
-                || std::env::args().any(|a| a.starts_with("--gateway-url"));
+            let explicito = std::env::var("ZYLOS_GATEWAY_URL").is_ok_and(|v| !v.trim().is_empty())
+                || std::env::args().any(|a| {
+                    a == "--gateway"
+                        || a.starts_with("--gateway=")
+                        || a.starts_with("--gateway-url")
+                });
             let token = cli.token.clone().or_else(login::token_guardado);
             mcp::mcp(a, &cli.gateway_url, explicito, token).await?
         }
