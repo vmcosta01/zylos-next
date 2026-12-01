@@ -172,13 +172,31 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
             .await
         })
     }));
+    // Fase 11.7: runtime do Sentinel (métricas → regras → gate HITL → SOAR/Axiom). As
+    // remediações que esperam uma pessoa entram na caixa única de aprovações (F15.4).
+    let sentinel_rt = std::sync::Arc::new(
+        sentinel_runtime::SentinelRuntime::from_env(Box::new(
+            sentinel_runtime::OrchestratorForwarder(state.soar_orchestrator.clone()),
+        ))
+        .with_event_bus(state.event_bus.clone())
+        .with_aprovacoes(approval_sqlite_store.clone()),
+    );
     // Pausas do agente aparecem na caixa de aprovações (e decidir lá destrava a execução).
     let ponte_aprovacoes = caixa_aprovacoes::Ponte::nova(approval_sqlite_store.clone());
-    let approvals = approvals_api::create_approvals_router(
-        approvals_api::ApprovalsState::new(approval_sqlite_store)
-            .with_event_bus(state.event_bus.clone())
-            .with_ponte(ponte_aprovacoes.clone()),
-    );
+    let approvals_state = approvals_api::ApprovalsState::new(approval_sqlite_store)
+        .with_event_bus(state.event_bus.clone())
+        .with_ponte(ponte_aprovacoes.clone())
+        .with_sentinela(sentinel_rt.clone());
+    // Prazos das aprovações (F15.6): lembrete na metade e expiração. `ZYLOS_APROVACAO_VIGIA_MS`
+    // muda o intervalo (padrão 5 s).
+    approvals_state.iniciar_vigia(std::time::Duration::from_millis(
+        std::env::var("ZYLOS_APROVACAO_VIGIA_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(5_000)
+            .max(50),
+    ));
+    let approvals = approvals_api::create_approvals_router(approvals_state);
     // Spaces: grupos de agentes que filtram Inbox e chat no cockpit (banco próprio, `ZYLOS_SPACES_DB`).
     let spaces_store = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
@@ -324,13 +342,6 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     let personalities = personalities_api::create_personalities_router(handles.personalities);
     let sentinel = sentinel_api::create_sentinel_router(handles.sentinel);
     let evidence = evidence_api::create_evidence_router(handles.evidence);
-    // Fase 11.7: runtime do Sentinel (métricas → regras → gate HITL → SOAR/Axiom)
-    let sentinel_rt = std::sync::Arc::new(
-        sentinel_runtime::SentinelRuntime::from_env(Box::new(
-            sentinel_runtime::OrchestratorForwarder(state.soar_orchestrator.clone()),
-        ))
-        .with_event_bus(state.event_bus.clone()),
-    );
     sentinel_rt.spawn_loop(sentinel_runtime::tick_interval_from_env());
     let sentinel_runtime_routes =
         sentinel_runtime::create_sentinel_runtime_router(sentinel_rt.clone());

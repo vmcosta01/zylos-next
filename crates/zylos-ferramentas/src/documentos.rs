@@ -129,16 +129,48 @@ impl Ferramenta for Buscar {
     async fn executar(&self, a: Value, _ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let consulta = a["consulta"].as_str().unwrap_or_default();
         let limite = a.get("limite").and_then(Value::as_u64).unwrap_or(5) as usize;
-        let col = colecao_de(&a);
-        let achados = self
-            .indice
-            .buscar(&col, consulta, limite)
-            .await
-            .map_err(ErroFerramenta::falhou)?;
-        if achados.is_empty() {
-            return Ok(Saida::texto(format!("Nada encontrado na coleção {col}."))
-                .com_dados(json!({"itens": []})));
+        let pedida = a
+            .get("colecao")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        // Sem coleção, busca em todas as que têm documentos: o modelo não precisa
+        // adivinhar o nome (antes caía na "documentos", vazia, e repetia a busca).
+        let colecoes: Vec<String> = match pedida {
+            Some(c) => vec![c.to_string()],
+            None => self
+                .indice
+                .colecoes()
+                .map_err(ErroFerramenta::falhou)?
+                .into_iter()
+                .filter(|c| c.pedacos > 0)
+                .map(|c| c.nome)
+                .collect(),
+        };
+        let mut com_colecao: Vec<(String, zylos_rag::Achado)> = Vec::new();
+        for c in &colecoes {
+            for x in self
+                .indice
+                .buscar(c, consulta, limite)
+                .await
+                .map_err(ErroFerramenta::falhou)?
+            {
+                com_colecao.push((c.clone(), x));
+            }
         }
+        com_colecao.sort_by(|a, b| b.1.nota.total_cmp(&a.1.nota));
+        com_colecao.truncate(limite.max(1));
+        let col = pedida.map_or_else(|| colecoes.join(", "), str::to_string);
+        if com_colecao.is_empty() {
+            let msg = match (pedida, colecoes.is_empty()) {
+                (_, true) => "Nenhum documento indexado ainda.".to_string(),
+                (Some(c), _) => format!("Nada encontrado na coleção {c}."),
+                (None, _) => format!("Nada encontrado nas coleções {col}."),
+            };
+            return Ok(Saida::texto(msg).com_dados(json!({"itens": []})));
+        }
+        let (cols_dos_achados, achados): (Vec<String>, Vec<zylos_rag::Achado>) =
+            com_colecao.into_iter().unzip();
         let mut t = String::new();
         for (i, x) in achados.iter().enumerate() {
             let onde = onde(x);
@@ -151,9 +183,10 @@ impl Ferramenta for Buscar {
         // As fontes vão para o chat citar (F22.7); o trecho vai curto, o modelo já leu tudo.
         let fontes: Vec<Value> = achados
             .iter()
-            .map(|x| {
+            .zip(&cols_dos_achados)
+            .map(|(x, c)| {
                 json!({
-                    "colecao": col,
+                    "colecao": c,
                     "documento": x.documento,
                     "secao": x.secao,
                     "pagina": x.pagina,
@@ -213,7 +246,7 @@ pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Buscar {
             perfil: Perfil::novo(
                 "documentos.buscar",
-                "Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um.",
+                "Busca nos documentos indexados (por palavras e por significado) e devolve os trechos mais relevantes, com o documento e a seção de cada um. Sem `colecao`, busca em todas.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -290,5 +323,62 @@ mod tests {
             .executar(json!({"caminho": "../fora"}), &ctx)
             .await
             .is_err());
+    }
+
+    fn texto_de(s: &Saida) -> String {
+        s.partes
+            .iter()
+            .filter_map(|p| match p {
+                zylos_pensar::conversa::Parte::Texto { texto } => Some(texto.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn sem_colecao_busca_em_todas() {
+        let ind = Arc::new(Indice::em_memoria(Arc::new(zylos_rag::Hash::default())).unwrap());
+        let ctx = Contexto::default();
+        let fs = ferramentas(ind.clone());
+        let vazio = fs[1]
+            .executar(json!({"consulta": "garantia"}), &ctx)
+            .await
+            .unwrap();
+        assert_eq!(texto_de(&vazio), "Nenhum documento indexado ainda.");
+        ind.adicionar(
+            "manual",
+            "garantia.md",
+            "garantia.md",
+            "# Garantia\n\nGarantia de 18 meses.",
+        )
+        .await
+        .unwrap();
+        ind.adicionar(
+            "rh",
+            "ferias.md",
+            "ferias.md",
+            "# Férias\n\n30 dias de férias por ano.",
+        )
+        .await
+        .unwrap();
+        let s = fs[1]
+            .executar(
+                json!({"consulta": "quanto tempo de garantia", "limite": 1}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let d = s.dados.as_ref().unwrap();
+        assert_eq!(d["itens"][0]["documento"], "garantia.md", "{s:?}");
+        assert_eq!(d["fontes"][0]["colecao"], "manual");
+        // Com a coleção pedida, só ela.
+        let s = fs[1]
+            .executar(
+                json!({"consulta": "garantia", "colecao": "documentos"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        assert_eq!(texto_de(&s), "Nada encontrado na coleção documentos.");
     }
 }

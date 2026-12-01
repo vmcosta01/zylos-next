@@ -23,6 +23,10 @@ pub enum GatewayNotice {
     ApprovalTimeout {
         summary: String,
     },
+    /// O pedido passou da metade do prazo sem decisão (F15.6).
+    ApprovalReminder {
+        summary: String,
+    },
     /// Uma regra "sempre permitir" resolveu o pedido sem perguntar.
     ApprovalAutoResolved {
         bot_id: String,
@@ -45,6 +49,7 @@ impl GatewayNotice {
             Self::ApprovalRequested { .. }
                 | Self::ApprovalResolved { .. }
                 | Self::ApprovalTimeout { .. }
+                | Self::ApprovalReminder { .. }
                 | Self::ApprovalAutoResolved { .. }
         )
     }
@@ -58,6 +63,9 @@ impl GatewayNotice {
             Self::ApprovalRequested { summary } => format!("Nova aprovação pendente: {summary}"),
             Self::ApprovalResolved { status } => format!("Aprovação resolvida ({status})"),
             Self::ApprovalTimeout { summary } => format!("Aprovação expirou: {summary}"),
+            Self::ApprovalReminder { summary } => {
+                format!("Aprovação esperando você (metade do prazo): {summary}")
+            }
             Self::ApprovalAutoResolved { bot_id, summary } => {
                 format!("Regra permitiu sem perguntar ({bot_id}): {summary}")
             }
@@ -78,6 +86,7 @@ impl GatewayNotice {
             Self::ApprovalRequested { .. }
             | Self::ApprovalResolved { .. }
             | Self::ApprovalTimeout { .. }
+            | Self::ApprovalReminder { .. }
             | Self::ApprovalAutoResolved { .. } => ActivityKind::Approval,
             Self::SentinelAlert { .. } => ActivityKind::Alert,
             Self::AgentError { .. } => ActivityKind::Agent,
@@ -90,7 +99,9 @@ impl GatewayNotice {
             Self::ApprovalRequested { .. }
             | Self::ApprovalResolved { .. }
             | Self::ApprovalAutoResolved { .. } => ToastVariant::Info,
-            Self::ApprovalTimeout { .. } | Self::SentinelAlert { .. } => ToastVariant::Warning,
+            Self::ApprovalTimeout { .. }
+            | Self::ApprovalReminder { .. }
+            | Self::SentinelAlert { .. } => ToastVariant::Warning,
             Self::AgentError { .. } => ToastVariant::Error,
         }
     }
@@ -128,6 +139,9 @@ pub fn classify_gateway_event(raw: &str) -> Option<GatewayNotice> {
                     status: text(payload, "status"),
                 }),
                 "ApprovalTimeout" => Some(GatewayNotice::ApprovalTimeout {
+                    summary: text(payload, "summary"),
+                }),
+                "ApprovalReminder" => Some(GatewayNotice::ApprovalReminder {
                     summary: text(payload, "summary"),
                 }),
                 "ApprovalAutoResolved" => Some(GatewayNotice::ApprovalAutoResolved {
@@ -853,6 +867,14 @@ mod tests {
             Some(GatewayNotice::ApprovalTimeout {
                 summary: "Deploy".into()
             })
+        );
+        let lembrete = r#"{"event_type":"Custom","data":{"name":"ApprovalReminder","payload":{"summary":"Deploy"}}}"#;
+        let n = classify_gateway_event(lembrete).unwrap();
+        assert!(n.is_approval());
+        assert_eq!(n.variant(), ToastVariant::Warning);
+        assert_eq!(
+            n.message(),
+            "Aprovação esperando você (metade do prazo): Deploy"
         );
         let alerta = r#"{"event_type":"Custom","data":{"name":"SentinelAlert","payload":{"message":"CPU alta"}}}"#;
         let n = classify_gateway_event(alerta).unwrap();

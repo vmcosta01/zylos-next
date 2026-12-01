@@ -29,7 +29,18 @@ impl ApprovalStore {
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal);
 
-        let pool = SqlitePool::connect_with(options).await?;
+        // Em memória, cada conexão do pool é um banco diferente: uma conexão só,
+        // que nunca é fechada, para a vigia de prazos e as rotas verem as mesmas linhas.
+        let pool = if path.contains(":memory:") {
+            sqlx::sqlite::SqlitePoolOptions::new()
+                .max_connections(1)
+                .idle_timeout(None)
+                .max_lifetime(None)
+                .connect_with(options)
+                .await?
+        } else {
+            SqlitePool::connect_with(options).await?
+        };
 
         Ok(Self { pool })
     }
@@ -111,6 +122,9 @@ impl ApprovalStore {
     pub async fn get_pending(&self, id: &str) -> Result<ApprovalRequest, ApprovalError> {
         let req = self.get(id).await?;
 
+        if req.status == "expired" {
+            return Err(ApprovalError::Expired(id.to_string()));
+        }
         if !req.is_pending() {
             return Err(ApprovalError::AlreadyDecided(id.to_string()));
         }
@@ -138,6 +152,50 @@ impl ApprovalStore {
         .await?;
 
         Ok(rows)
+    }
+
+    /// Pendentes com este hash de equivalência, os mais antigos primeiro (F15.7).
+    pub async fn pendentes_equivalentes(
+        &self,
+        hash: &str,
+    ) -> Result<Vec<ApprovalRequest>, ApprovalError> {
+        Ok(sqlx::query_as::<_, ApprovalRequest>(
+            "SELECT * FROM approval_requests WHERE status = 'pending' AND hash_equivalencia = ? \
+             AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at ASC",
+        )
+        .bind(hash)
+        .bind(chrono::Utc::now().to_rfc3339())
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Pendentes agrupados por hash de equivalência (F15.7): os grupos maiores
+    /// primeiro e, no empate, o que espera há mais tempo. Pedidos sem hash ficam
+    /// cada um no seu grupo.
+    pub async fn grupos_pendentes(&self) -> Result<Vec<GrupoEquivalente>, ApprovalError> {
+        let mut grupos: Vec<GrupoEquivalente> = Vec::new();
+        for p in self.list_pending().await? {
+            let chave = p.hash_equivalencia.clone().unwrap_or_else(|| p.id.clone());
+            match grupos.iter_mut().find(|g| g.hash_equivalencia == chave) {
+                Some(g) => g.ids.push(p.id),
+                None => grupos.push(GrupoEquivalente {
+                    hash_equivalencia: chave,
+                    bot_id: p.bot_id,
+                    tool_name: p.tool_name,
+                    action_category: p.action_category,
+                    summary: p.summary,
+                    mais_antigo: p.created_at,
+                    ids: vec![p.id],
+                }),
+            }
+        }
+        grupos.sort_by(|a, b| {
+            b.ids
+                .len()
+                .cmp(&a.ids.len())
+                .then_with(|| a.mais_antigo.cmp(&b.mais_antigo))
+        });
+        Ok(grupos)
     }
 
     /// Registra decisão do usuário
@@ -171,6 +229,7 @@ impl ApprovalStore {
     }
 
     /// Registra a decisão e quem decidiu. Retorna o instante da decisão.
+    /// `AllowAlways` cria a regra padrão: este bot, esta ferramenta, sem validade.
     pub async fn decidir(
         &self,
         id: &str,
@@ -178,8 +237,23 @@ impl ApprovalStore {
         refuse_reason: Option<String>,
         decidido_por: Option<&str>,
     ) -> Result<String, ApprovalError> {
+        self.decidir_com_regra(id, decision, refuse_reason, decidido_por, None)
+            .await
+    }
+
+    /// Como [`Self::decidir`], com a regra a lembrar (F15.5). Com `AllowAlways` e
+    /// `regra = None`, lembra para este bot e esta ferramenta. Ferramenta e categoria
+    /// da regra vêm sempre do pedido.
+    pub async fn decidir_com_regra(
+        &self,
+        id: &str,
+        decision: ApprovalDecision,
+        refuse_reason: Option<String>,
+        decidido_por: Option<&str>,
+        regra: Option<crate::regras::NovaRegra>,
+    ) -> Result<String, ApprovalError> {
         // Verificar se existe e está pendente
-        let _req = self.get_pending(id).await?;
+        let req = self.get_pending(id).await?;
 
         let now = chrono::Utc::now().to_rfc3339();
         let status = match decision {
@@ -205,32 +279,23 @@ impl ApprovalStore {
 
         // Se allow_always, criar regra persistente
         if decision == ApprovalDecision::AllowAlways {
-            let req = self.get(id).await?;
-            let rule_id = Uuid::new_v4().to_string();
-            let result = sqlx::query(
-                "INSERT OR IGNORE INTO approval_rules (id, bot_id, tool_name, action_category, decision, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, 'user')"
-            )
-            .bind(&rule_id)
-            .bind(&req.bot_id)
-            .bind(&req.tool_name)
-            .bind(&req.action_category)
-            .bind(decision.as_str())
-            .bind(&now)
-            .execute(&self.pool)
-            .await;
-
-            match result {
-                Ok(_) => {
-                    tracing::info!(
-                        rule_id = %rule_id,
-                        bot_id = %req.bot_id,
-                        tool = %req.tool_name,
-                        "Created persistent approval rule"
-                    );
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "Failed to create approval rule (may already exist)");
-                }
+            let mut nova = regra.unwrap_or(crate::regras::NovaRegra {
+                bot_id: Some(req.bot_id.clone()),
+                ..Default::default()
+            });
+            nova.tool_name = req.tool_name.clone();
+            nova.action_category = req.action_category.clone();
+            if nova.criado_por.is_none() {
+                nova.criado_por = decidido_por.map(str::to_string);
+            }
+            match self.criar_regra(&nova).await {
+                Ok(rule_id) => tracing::info!(
+                    rule_id = %rule_id,
+                    bot_id = %req.bot_id,
+                    tool = %req.tool_name,
+                    "Created persistent approval rule"
+                ),
+                Err(e) => tracing::warn!(error = %e, "Failed to create approval rule"),
             }
         }
 
@@ -243,12 +308,40 @@ impl ApprovalStore {
         Ok(now)
     }
 
+    /// Marca como expirados os pedidos pendentes cujo prazo venceu e os devolve
+    /// (F15.6). Cada pedido sai daqui uma vez só: quem chama avisa a execução e o cockpit.
+    pub async fn expirar_vencidos(&self) -> Result<Vec<ApprovalRequest>, ApprovalError> {
+        let agora = chrono::Utc::now().to_rfc3339();
+        Ok(sqlx::query_as::<_, ApprovalRequest>(
+            "UPDATE approval_requests SET status = 'expired', decided_at = ?1, refuse_reason = 'negado por tempo' \
+             WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?1 RETURNING *",
+        )
+        .bind(&agora)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Pedidos pendentes que já passaram da metade do prazo e ainda não tiveram
+    /// lembrete. Marca o lembrete, então cada pedido sai daqui uma vez só (F15.6).
+    pub async fn lembretes_devidos(&self) -> Result<Vec<ApprovalRequest>, ApprovalError> {
+        let agora = chrono::Utc::now().to_rfc3339();
+        Ok(sqlx::query_as::<_, ApprovalRequest>(
+            "UPDATE approval_requests SET lembrete_em = ?1 \
+             WHERE status = 'pending' AND lembrete_em IS NULL AND expires_at IS NOT NULL \
+             AND julianday(?1) >= (julianday(created_at) + julianday(expires_at)) / 2 RETURNING *",
+        )
+        .bind(&agora)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Lista regras persistentes para um bot
     pub async fn list_rules(&self, bot_id: &str) -> Result<Vec<ApprovalRule>, ApprovalError> {
         let rows = sqlx::query_as::<_, ApprovalRule>(
-            "SELECT * FROM approval_rules WHERE bot_id = ? ORDER BY created_at DESC",
+            "SELECT * FROM approval_rules WHERE bot_id = ? AND revogada_em IS NULL AND (expira_em IS NULL OR expira_em > ?) ORDER BY created_at DESC",
         )
         .bind(bot_id)
+        .bind(chrono::Utc::now().to_rfc3339())
         .fetch_all(&self.pool)
         .await?;
 
@@ -262,23 +355,18 @@ impl ApprovalStore {
         tool_name: &str,
         action_category: &str,
     ) -> Result<bool, ApprovalError> {
-        let count: (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM approval_rules WHERE bot_id = ? AND tool_name = ? AND action_category = ? AND decision = 'allow_always'"
-        )
-        .bind(bot_id)
-        .bind(tool_name)
-        .bind(action_category)
-        .fetch_one(&self.pool)
-        .await?;
-
-        Ok(count.0 > 0)
+        Ok(self
+            .find_allow_always_rule(bot_id, tool_name, action_category)
+            .await?
+            .is_some())
     }
 
     /// Lista todas as regras persistentes (tela de permissões do cockpit).
     pub async fn list_all_rules(&self) -> Result<Vec<ApprovalRule>, ApprovalError> {
         let rows = sqlx::query_as::<_, ApprovalRule>(
-            "SELECT * FROM approval_rules ORDER BY created_at DESC",
+            "SELECT * FROM approval_rules WHERE revogada_em IS NULL AND (expira_em IS NULL OR expira_em > ?) ORDER BY created_at DESC",
         )
+        .bind(chrono::Utc::now().to_rfc3339())
         .fetch_all(&self.pool)
         .await?;
         Ok(rows)
@@ -291,15 +379,132 @@ impl ApprovalStore {
         tool_name: &str,
         action_category: &str,
     ) -> Result<Option<ApprovalRule>, ApprovalError> {
-        let row = sqlx::query_as::<_, ApprovalRule>(
-            "SELECT * FROM approval_rules WHERE bot_id = ? AND tool_name = ? AND action_category = ? AND decision = 'allow_always' ORDER BY created_at ASC LIMIT 1",
+        self.regra_que_cobre(bot_id, tool_name, action_category, "{}")
+            .await
+    }
+
+    /// A regra ativa (não revogada, não vencida) que cobre este pedido, se houver:
+    /// do bot ou de todos os bots, mesma ferramenta e categoria, e alvo contido nos
+    /// argumentos (F15.5).
+    pub async fn regra_que_cobre(
+        &self,
+        bot_id: &str,
+        tool_name: &str,
+        action_category: &str,
+        argumentos_json: &str,
+    ) -> Result<Option<ApprovalRule>, ApprovalError> {
+        let agora = chrono::Utc::now().to_rfc3339();
+        let candidatas = sqlx::query_as::<_, ApprovalRule>(
+            "SELECT * FROM approval_rules WHERE (bot_id = ? OR bot_id = ?) AND tool_name = ? AND action_category = ? \
+             AND decision = 'allow_always' AND revogada_em IS NULL AND (expira_em IS NULL OR expira_em > ?) \
+             ORDER BY created_at ASC",
         )
         .bind(bot_id)
+        .bind(crate::regras::TODOS_OS_BOTS)
         .bind(tool_name)
         .bind(action_category)
+        .bind(&agora)
+        .fetch_all(&self.pool)
+        .await?;
+        let args: serde_json::Value =
+            serde_json::from_str(argumentos_json).unwrap_or(serde_json::Value::Null);
+        Ok(candidatas.into_iter().find(|r| {
+            let alvo = r
+                .arguments_pattern
+                .as_deref()
+                .and_then(|p| serde_json::from_str(p).ok())
+                .unwrap_or(serde_json::Value::Null);
+            crate::regras::alvo_cobre(&alvo, &args)
+        }))
+    }
+
+    /// Cria uma regra "sempre permitir". Devolve o id. A mesma regra (bot, ferramenta,
+    /// categoria e alvo) criada de novo volta a valer, com a validade e o criador novos.
+    pub async fn criar_regra(
+        &self,
+        nova: &crate::regras::NovaRegra,
+    ) -> Result<String, ApprovalError> {
+        let agora = chrono::Utc::now();
+        let expira = nova
+            .validade_dias
+            .map(|d| (agora + chrono::Duration::days(i64::from(d))).to_rfc3339());
+        let alvo = nova
+            .alvo
+            .as_ref()
+            .filter(|a| !a.is_null() && a.as_object().is_none_or(|o| !o.is_empty()))
+            .map(|a| a.to_string());
+        let bot = nova
+            .bot_id
+            .clone()
+            .unwrap_or_else(|| crate::regras::TODOS_OS_BOTS.to_string());
+        // Mesmo bot, ferramenta, categoria e alvo: reaproveita a linha (UNIQUE não
+        // pega alvo nulo, então a busca é explícita).
+        let existente: Option<(String,)> = sqlx::query_as(
+            "SELECT id FROM approval_rules WHERE bot_id = ? AND tool_name = ? AND action_category = ? AND arguments_pattern IS ?",
+        )
+        .bind(&bot)
+        .bind(&nova.tool_name)
+        .bind(&nova.action_category)
+        .bind(&alvo)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row)
+        let criado_por = nova.criado_por.clone().unwrap_or_else(|| "user".into());
+        if let Some((id,)) = existente {
+            sqlx::query(
+                "UPDATE approval_rules SET decision = 'allow_always', created_at = ?, created_by = ?, expira_em = ?, revogada_em = NULL, revogada_por = NULL WHERE id = ?",
+            )
+            .bind(agora.to_rfc3339())
+            .bind(&criado_por)
+            .bind(&expira)
+            .bind(&id)
+            .execute(&self.pool)
+            .await?;
+            return Ok(id);
+        }
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO approval_rules (id, bot_id, tool_name, action_category, arguments_pattern, decision, created_at, created_by, expira_em) VALUES (?, ?, ?, ?, ?, 'allow_always', ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(&bot)
+        .bind(&nova.tool_name)
+        .bind(&nova.action_category)
+        .bind(&alvo)
+        .bind(agora.to_rfc3339())
+        .bind(&criado_por)
+        .bind(&expira)
+        .execute(&self.pool)
+        .await?;
+        Ok(id)
+    }
+
+    /// Revoga uma regra: ela para de aprovar, mas fica no histórico com quem revogou.
+    pub async fn revogar_regra(
+        &self,
+        rule_id: &str,
+        revogada_por: Option<&str>,
+    ) -> Result<(), ApprovalError> {
+        let r = sqlx::query(
+            "UPDATE approval_rules SET revogada_em = ?, revogada_por = ? WHERE id = ? AND revogada_em IS NULL",
+        )
+        .bind(chrono::Utc::now().to_rfc3339())
+        .bind(revogada_por)
+        .bind(rule_id)
+        .execute(&self.pool)
+        .await?;
+        if r.rows_affected() == 0 {
+            return Err(ApprovalError::NotFound(format!("rule:{rule_id}")));
+        }
+        Ok(())
+    }
+
+    /// Todas as regras, inclusive revogadas e vencidas (histórico da tela de regras).
+    pub async fn historico_de_regras(&self) -> Result<Vec<ApprovalRule>, ApprovalError> {
+        Ok(sqlx::query_as::<_, ApprovalRule>(
+            "SELECT * FROM approval_rules ORDER BY created_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// Aprova um pedido pendente por causa de uma regra, sem perguntar à pessoa.
@@ -336,16 +541,9 @@ impl ApprovalStore {
 
     /// Remove regra persistente
     pub async fn delete_rule(&self, rule_id: &str) -> Result<(), ApprovalError> {
-        let result = sqlx::query("DELETE FROM approval_rules WHERE id = ?")
-            .bind(rule_id)
-            .execute(&self.pool)
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(ApprovalError::NotFound(format!("rule:{rule_id}")));
-        }
-
-        tracing::info!(rule_id = %rule_id, "Deleted approval rule");
+        // Revogar, não apagar: a regra fica no histórico (F15.5).
+        self.revogar_regra(rule_id, None).await?;
+        tracing::info!(rule_id = %rule_id, "Revoked approval rule");
         Ok(())
     }
 
@@ -397,6 +595,7 @@ impl ApprovalStore {
             ("nivel", "TEXT"),
             ("canal_origem", "TEXT"),
             ("decidido_por", "TEXT"),
+            ("lembrete_em", "TEXT"),
         ] {
             if !existentes.iter().any(|c| c == coluna) {
                 // Dois processos migrando o mesmo banco ao mesmo tempo: o segundo
@@ -464,9 +663,44 @@ impl ApprovalStore {
         .execute(&self.pool)
         .await?;
 
+        // Regras lembradas (F15.5): validade e revogação.
+        let colunas_regras: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('approval_rules')")
+                .fetch_all(&self.pool)
+                .await?;
+        for coluna in ["expira_em", "revogada_em", "revogada_por"] {
+            if !colunas_regras.iter().any(|c| c == coluna) {
+                if let Err(e) = sqlx::query(&format!(
+                    "ALTER TABLE approval_rules ADD COLUMN {coluna} TEXT"
+                ))
+                .execute(&self.pool)
+                .await
+                {
+                    if !e.to_string().contains("duplicate column name") {
+                        return Err(e.into());
+                    }
+                }
+            }
+        }
+
         tracing::info!("Approval migrations applied successfully");
         Ok(())
     }
+}
+
+/// Pedidos pendentes que são "a mesma coisa" (mesmo hash de equivalência) e podem
+/// ser decididos de uma vez (F15.7).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GrupoEquivalente {
+    pub hash_equivalencia: String,
+    pub bot_id: String,
+    pub tool_name: String,
+    pub action_category: String,
+    /// Resumo do pedido mais antigo do grupo.
+    pub summary: String,
+    pub mais_antigo: String,
+    /// Os pedidos do grupo, o mais antigo primeiro.
+    pub ids: Vec<String>,
 }
 
 #[cfg(test)]
@@ -727,5 +961,212 @@ mod tests {
 
         let req = store.get(&id).await.unwrap();
         assert_eq!(req.receipt_json.as_deref(), Some(receipt));
+    }
+
+    #[tokio::test]
+    async fn regra_com_alvo_validade_e_revogacao() {
+        use crate::regras::NovaRegra;
+        let store = setup_test_store().await;
+        let id = store
+            .criar_regra(&NovaRegra {
+                bot_id: Some("bot-1".into()),
+                tool_name: "github.abrir_pr".into(),
+                action_category: "send_message".into(),
+                alvo: Some(serde_json::json!({"repo": "zylos-next"})),
+                validade_dias: Some(30),
+                criado_por: Some("ana".into()),
+            })
+            .await
+            .unwrap();
+        let cobre = |bot: &'static str, args: &'static str| {
+            let store = store.clone();
+            async move {
+                store
+                    .regra_que_cobre(bot, "github.abrir_pr", "send_message", args)
+                    .await
+                    .unwrap()
+                    .map(|r| r.id)
+            }
+        };
+        assert_eq!(
+            cobre("bot-1", r#"{"repo":"zylos-next","titulo":"x"}"#).await,
+            Some(id.clone())
+        );
+        assert_eq!(cobre("bot-1", r#"{"repo":"outro"}"#).await, None);
+        assert_eq!(cobre("bot-2", r#"{"repo":"zylos-next"}"#).await, None);
+        let r = &store.list_all_rules().await.unwrap()[0];
+        assert_eq!(r.created_by, "ana");
+        assert!(r.expira_em.is_some());
+
+        store.revogar_regra(&id, Some("bia")).await.unwrap();
+        assert_eq!(cobre("bot-1", r#"{"repo":"zylos-next"}"#).await, None);
+        assert!(store.list_all_rules().await.unwrap().is_empty());
+        let h = store.historico_de_regras().await.unwrap();
+        assert_eq!(h[0].revogada_por.as_deref(), Some("bia"));
+        assert!(matches!(
+            store.revogar_regra(&id, None).await,
+            Err(ApprovalError::NotFound(_))
+        ));
+        // Criar de novo reativa a mesma linha.
+        let id2 = store
+            .criar_regra(&NovaRegra {
+                bot_id: Some("bot-1".into()),
+                tool_name: "github.abrir_pr".into(),
+                action_category: "send_message".into(),
+                alvo: Some(serde_json::json!({"repo": "zylos-next"})),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(id2, id);
+        assert_eq!(cobre("bot-1", r#"{"repo":"zylos-next"}"#).await, Some(id));
+    }
+
+    #[tokio::test]
+    async fn regra_de_todos_os_bots_e_regra_vencida() {
+        use crate::regras::NovaRegra;
+        let store = setup_test_store().await;
+        store
+            .criar_regra(&NovaRegra {
+                bot_id: None,
+                tool_name: "web.buscar".into(),
+                action_category: "low_risk".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert!(store
+            .regra_que_cobre("qualquer", "web.buscar", "low_risk", "{}")
+            .await
+            .unwrap()
+            .is_some());
+        // Vencida: expira_em no passado.
+        let id = store
+            .criar_regra(&NovaRegra {
+                bot_id: Some("b".into()),
+                tool_name: "arquivo.apagar".into(),
+                action_category: "delete_resource".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        sqlx::query("UPDATE approval_rules SET expira_em = '2000-01-01T00:00:00Z' WHERE id = ?")
+            .bind(&id)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        assert!(store
+            .regra_que_cobre("b", "arquivo.apagar", "delete_resource", "{}")
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn decidir_com_regra_usa_ferramenta_do_pedido() {
+        use crate::regras::NovaRegra;
+        let store = setup_test_store().await;
+        let id = store.create(sample_request()).await.unwrap();
+        store
+            .decidir_com_regra(
+                &id,
+                ApprovalDecision::AllowAlways,
+                None,
+                Some("ana"),
+                Some(NovaRegra {
+                    bot_id: None,
+                    tool_name: "outra".into(),
+                    validade_dias: Some(7),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .unwrap();
+        let r = &store.list_all_rules().await.unwrap()[0];
+        assert_eq!(
+            (r.bot_id.as_str(), r.tool_name.as_str()),
+            ("*", "send_email")
+        );
+        assert_eq!(r.created_by, "ana");
+    }
+
+    #[tokio::test]
+    async fn pedidos_iguais_ficam_no_mesmo_grupo() {
+        let store = ApprovalStore::connect("sqlite::memory:").await.unwrap();
+        store.run_migrations().await.unwrap();
+        let novo = |args: &str| CreateApprovalRequest {
+            bot_id: "b".into(),
+            tool_name: "github.abrir_pr".into(),
+            action_category: "send_message".into(),
+            summary: "Abrir PR".into(),
+            arguments_json: args.into(),
+            ..Default::default()
+        };
+        let mut iguais = Vec::new();
+        for _ in 0..3 {
+            iguais.push(store.create(novo(r#"{"repo":"z","b":1}"#)).await.unwrap());
+        }
+        // A ordem das chaves não muda o hash.
+        iguais.push(store.create(novo(r#"{"b":1,"repo":"z"}"#)).await.unwrap());
+        let outro = store.create(novo(r#"{"repo":"y"}"#)).await.unwrap();
+
+        let grupos = store.grupos_pendentes().await.unwrap();
+        assert_eq!(grupos.len(), 2);
+        assert_eq!(grupos[0].ids, iguais);
+        assert_eq!(grupos[1].ids, vec![outro]);
+        let h = grupos[0].hash_equivalencia.clone();
+        assert_eq!(store.pendentes_equivalentes(&h).await.unwrap().len(), 4);
+        store
+            .decide(&iguais[0], ApprovalDecision::AllowOnce, None)
+            .await
+            .unwrap();
+        assert_eq!(store.pendentes_equivalentes(&h).await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn prazo_da_lembrete_na_metade_e_expira_uma_vez() {
+        let store = setup_test_store().await;
+        let id = store
+            .create(CreateApprovalRequest {
+                expires_in_seconds: Some(3600),
+                ..sample_request()
+            })
+            .await
+            .unwrap();
+        let sem_prazo = store.create(sample_request()).await.unwrap();
+        assert!(store.lembretes_devidos().await.unwrap().is_empty());
+        // Criado há 40 min com prazo de 60: passou da metade.
+        let criado = (chrono::Utc::now() - chrono::Duration::minutes(40)).to_rfc3339();
+        let vence = (chrono::Utc::now() + chrono::Duration::minutes(20)).to_rfc3339();
+        sqlx::query("UPDATE approval_requests SET created_at = ?, expires_at = ? WHERE id = ?")
+            .bind(&criado)
+            .bind(&vence)
+            .bind(&id)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let l = store.lembretes_devidos().await.unwrap();
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].id, id);
+        assert!(store.lembretes_devidos().await.unwrap().is_empty());
+        assert!(store.expirar_vencidos().await.unwrap().is_empty());
+        // Venceu.
+        sqlx::query(
+            "UPDATE approval_requests SET expires_at = '2000-01-01T00:00:00Z' WHERE id = ?",
+        )
+        .bind(&id)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        let x = store.expirar_vencidos().await.unwrap();
+        assert_eq!(x.len(), 1);
+        assert_eq!(x[0].status, "expired");
+        assert_eq!(x[0].refuse_reason.as_deref(), Some("negado por tempo"));
+        assert!(store.expirar_vencidos().await.unwrap().is_empty());
+        assert!(matches!(
+            store.decide(&id, ApprovalDecision::AllowOnce, None).await,
+            Err(ApprovalError::Expired(_))
+        ));
+        assert_eq!(store.get(&sem_prazo).await.unwrap().status, "pending");
     }
 }

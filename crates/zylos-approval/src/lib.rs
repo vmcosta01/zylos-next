@@ -29,9 +29,10 @@
 
 pub mod error;
 pub mod politica;
+pub mod regras;
 pub mod schema;
 pub mod store;
 
 pub use error::ApprovalError;
 pub use schema::*;
-pub use store::ApprovalStore;
+pub use store::{ApprovalStore, GrupoEquivalente};

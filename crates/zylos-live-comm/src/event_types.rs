@@ -156,9 +156,10 @@ pub struct CustomEvent {
 // ---------------------------------------------------------------------------
 
 /// Nomes de eventos `Custom` tratados como aviso pelo cockpit (toast e atualização do HITL).
-pub const NOTICE_EVENT_NAMES: [&str; 4] = [
+pub const NOTICE_EVENT_NAMES: [&str; 5] = [
     "ApprovalResolved",
     "ApprovalTimeout",
+    "ApprovalReminder",
     "ApprovalAutoResolved",
     "SentinelAlert",
 ];

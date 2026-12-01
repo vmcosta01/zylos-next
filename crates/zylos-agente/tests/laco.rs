@@ -996,6 +996,7 @@ fn nunca_aprovar(mut p: PedidoExecucao) -> PedidoExecucao {
     p.aprovacao = SecaoAprovacao {
         sempre: vec![],
         nunca: vec!["notas.anotar".into()],
+        ..Default::default()
     };
     p
 }
