@@ -26,6 +26,7 @@ pub mod pergunta_rapida;
 pub mod preferencias;
 pub mod rastreios_panel;
 pub mod spaces_rail;
+pub mod tokens_panel;
 pub use agents_panel::AgentsPanel;
 pub mod lazy_roster;
 pub mod memory_timeline;

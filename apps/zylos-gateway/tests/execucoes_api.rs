@@ -179,6 +179,7 @@ fn estado(d: &std::path::Path) -> ExecucoesState {
     ExecucoesState::novo(cfg, precos, Registro::com_nativas())
         .com_espacos(d.join("espacos"))
         .com_cofres(zylos_gateway::cofre_tenant::para_teste(&d.join("cofres")))
+        .com_tokens(zylos_gateway::tokens_pessoais::em(d.join("tokens.db")))
 }
 
 async fn pedir(
@@ -1493,4 +1494,138 @@ async fn cada_tenant_usa_as_chaves_do_seu_cofre() {
     )
     .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
+}
+
+/// F16 16.6: tokens pessoais com escopo, papéis no máximo os de quem cria, valor visto uma vez
+/// e revogação.
+#[tokio::test]
+async fn tokens_pessoais_com_escopo_e_revogacao() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let st = estado(d.path());
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st),
+        )
+        .layer(axum::middleware::from_fn_with_state(auth, exigir_auth));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["operador"]);
+    let bia = token("bia", "acme", &["viewer"]);
+    let fora = token("zé", "outra", &["admin"]);
+
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "cli", "escopos": ["ler"]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let so_le = v["token"].as_str().unwrap().to_string();
+    assert!(so_le.starts_with("zyl_pat_"));
+    assert_eq!(v["ficha"]["papeis"], json!(["operador"]));
+    let (s, _) = pedir_como(&app, &so_le, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = pedir_como(
+        &app,
+        &so_le,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "conta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "escopo ler não executa");
+
+    let (s, _) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "x", "papeis": ["admin"]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "papel que ela não tem");
+
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "script", "expira_em_dias": 7})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let escreve = v["token"].as_str().unwrap().to_string();
+    let id = v["ficha"]["id"].as_str().unwrap().to_string();
+    let (s, v) = pedir_como(
+        &app,
+        &escreve,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "conta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let url = format!("/api/v1/execucoes/{}", v["execucao_id"].as_str().unwrap());
+    let (_, v) = pedir_como(&app, &ana, Method::GET, &url, None).await;
+    assert_eq!(v["dono"], "acme:ana", "o token age como a Ana");
+    let (s, _) = pedir_como(
+        &app,
+        &escreve,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "filho"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "token pessoal não cria token");
+
+    let (_, v) = pedir_como(&app, &ana, Method::GET, "/api/v1/tokens", None).await;
+    assert_eq!(v["tokens"].as_array().unwrap().len(), 2);
+    let texto = v.to_string();
+    assert!(
+        !texto.contains(&escreve[escreve.len() - 20..]),
+        "lista sem valor"
+    );
+    assert!(!texto.contains("hash"));
+    let (_, v) = pedir_como(&app, &bia, Method::GET, "/api/v1/tokens", None).await;
+    assert_eq!(v["tokens"], json!([]), "leitor vê só os dele");
+
+    let del = format!("/api/v1/tokens/{id}");
+    let (s, _) = pedir_como(&app, &fora, Method::DELETE, &del, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir_como(&app, &bia, Method::DELETE, &del, None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir_como(&app, &ana, Method::DELETE, &del, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = pedir_como(&app, &escreve, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "revogado");
+    let (s, _) = pedir_como(
+        &app,
+        "zyl_pat_0123456789abcdef_nada",
+        Method::GET,
+        "/api/v1/execucoes",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
 }

@@ -146,6 +146,8 @@ pub struct ExecucoesState {
     pub livro: Option<Arc<crate::livro::LivroGateway>>,
     /// Cofre de cada tenant: chaves de provedor e tokens de integração (F16 16.5).
     pub cofres: Arc<crate::cofre_tenant::Cofres>,
+    /// Tokens pessoais (F16 16.6); o mesmo `Arc` vai para o [`crate::api_auth::ApiAuth`].
+    pub tokens: Arc<crate::tokens_pessoais::TokensPessoais>,
 }
 
 impl ExecucoesState {
@@ -169,6 +171,7 @@ impl ExecucoesState {
             cofres: Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
                 &crate::bots_api::ambiente,
             )),
+            tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -292,6 +295,11 @@ impl ExecucoesState {
 
     pub fn com_avaliacoes(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.avaliacoes = raiz.into();
+        self
+    }
+
+    pub fn com_tokens(mut self, tokens: Arc<crate::tokens_pessoais::TokensPessoais>) -> Self {
+        self.tokens = tokens;
         self
     }
 
@@ -583,6 +591,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::ferramentas_api::rotas())
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::cofre_tenant::rotas())
+        .merge(crate::tokens_pessoais::rotas())
         .merge(crate::agui_api::rotas())
         .merge(crate::rastro_api::rotas())
         .merge(crate::avaliacao_api::rotas())

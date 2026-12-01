@@ -61,6 +61,7 @@ pub mod spaces_api;
 pub mod subagents_api;
 pub mod threads_api;
 pub mod token_processo;
+pub mod tokens_pessoais;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};
@@ -336,6 +337,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         // F11: bots respondendo no Telegram.
         canais_api::ligar(&estado_execucoes);
     }
+    let tokens_pessoais = estado_execucoes.tokens.clone();
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -496,7 +498,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     }
     let computer_view = computer_view_api::create_computer_view_router(computer_view_handle);
     let webrtc_relay = webrtc_relay::create_webrtc_relay_router(relay_state);
-    let api_auth_state = api_auth::ApiAuth::new(auth_state.token_service());
+    let api_auth_state =
+        api_auth::ApiAuth::new(auth_state.token_service()).com_tokens(tokens_pessoais);
     if !api_auth_state.enforced() {
         tracing::warn!(
             "ZYLOS_AUTH_SECRET ausente: /api/v1 sem login (só local); aprovações só por quem está nesta máquina"
