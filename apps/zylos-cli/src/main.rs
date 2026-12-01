@@ -12,13 +12,15 @@
 //! zylos-cli logs --tail 50
 //! ```
 //!
-//! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`.
+//! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`, ou guarde
+//! um token pessoal com `zylos-cli login` (fica em `~/.zylos/cli.toml`).
 
 mod avaliar;
 mod doutor;
 mod evidencias;
 mod executar;
 mod http;
+mod login;
 mod mobile;
 mod rastrear;
 
@@ -56,6 +58,10 @@ struct Cli {
 enum Commands {
     /// Check gateway and subsystem health
     Status,
+    /// Guarda um token pessoal (lido da entrada padrão) em ~/.zylos/cli.toml
+    Login,
+    /// Apaga o token guardado pelo login
+    Logout,
     /// Manage agents
     Agent {
         #[command(subcommand)]
@@ -233,11 +239,13 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
-    http::definir_token(cli.token.clone());
+    http::definir_token(cli.token.clone().or_else(login::token_guardado));
     let client = http::cliente(std::time::Duration::from_secs(30))?;
 
     match cli.command {
         Commands::Status => cmd_status(&client, &cli.gateway_url).await?,
+        Commands::Login => login::login(&cli.gateway_url).await?,
+        Commands::Logout => login::logout()?,
         Commands::Agent { action } => match action {
             AgentAction::List => cmd_agent_list(&client, &cli.gateway_url).await?,
             AgentAction::Inspect { id } => {

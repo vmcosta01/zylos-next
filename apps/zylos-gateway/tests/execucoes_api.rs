@@ -12,7 +12,14 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 use zylos_agente::duravel::Banco;
 use zylos_ferramentas::Registro;
-use zylos_gateway::execucoes_api::{create_execucoes_router, restaurar, ExecucoesState};
+use zylos_gateway::execucoes_api::{restaurar, ExecucoesState};
+
+/// O roteador de execuções com a identidade do modo local (sem o middleware de login).
+fn create_execucoes_router(st: ExecucoesState) -> Router {
+    zylos_gateway::execucoes_api::create_execucoes_router(st).layer(axum::middleware::from_fn(
+        zylos_gateway::identidade::modo_local,
+    ))
+}
 use zylos_gateway::precos::Precos;
 use zylos_pensar::Config;
 
@@ -67,6 +74,18 @@ async fn subir_falso() -> String {
             }),
         )
         .route(
+            "/cofre/chat/completions",
+            post(|cab: axum::http::HeaderMap| async move {
+                // Diz se a chave do cofre da acme chegou, sem repetir o valor.
+                let ok = cab.get("authorization").and_then(|v| v.to_str().ok())
+                    == Some("Bearer sk-do-cofre-acme-123");
+                Json(json!({
+                    "choices": [{"message": {"content": format!("chave do cofre: {}", if ok { "sim" } else { "nao" })}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+                }))
+            }),
+        )
+        .route(
             "/fora/chat/completions",
             post(|| async {
                 (
@@ -107,6 +126,7 @@ async fn pasta() -> tempfile::TempDir {
             "[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"chefe\"\nlingua = \"openai_chat\"\nendereco = \"{end}/chefe\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"fora\"\nlingua = \"openai_chat\"\nendereco = \"{end}/fora\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
+             [[provedor]]\nnome = \"do-tenant\"\nlingua = \"openai_chat\"\nendereco = \"{end}/cofre\"\nnome_chave = \"TENANT_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"lento\"\nlingua = \"openai_chat\"\nendereco = \"{end}/lento\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"
         ),
     )
@@ -130,6 +150,7 @@ async fn pasta() -> tempfile::TempDir {
             "chefe",
             "provedor = \"chefe\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"plano.*\", \"agente.delegar\"]\n",
         ),
+        ("inquilino", "provedor = \"do-tenant\"\nmodelo = \"m\"\n"),
         (
             "lerdo",
             "provedor = \"lento\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"*\"]\n",
@@ -155,7 +176,14 @@ fn estado(d: &std::path::Path) -> ExecucoesState {
         r#"{"modelos": {"m": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0}}}"#,
     )
     .unwrap();
-    ExecucoesState::novo(cfg, precos, Registro::com_nativas()).com_espacos(d.join("espacos"))
+    ExecucoesState::novo(cfg, precos, Registro::com_nativas())
+        .com_espacos(d.join("espacos"))
+        .com_cofres(zylos_gateway::cofre_tenant::para_teste(&d.join("cofres")))
+        .com_tokens(zylos_gateway::tokens_pessoais::em(d.join("tokens.db")))
+        .com_cotas(zylos_gateway::cotas::Cotas::novo(
+            d.join("cotas.json"),
+            Default::default(),
+        ))
 }
 
 async fn pedir(
@@ -615,9 +643,11 @@ async fn com_caixa() -> (tempfile::TempDir, Router) {
     let st = estado(d.path()).com_caixa(ponte.clone());
     let app = Router::new().nest(
         "/api/v1",
-        create_execucoes_router(st).merge(create_approvals_router(
-            ApprovalsState::new(store).with_ponte(ponte),
-        )),
+        create_execucoes_router(st).merge(
+            create_approvals_router(ApprovalsState::new(store).with_ponte(ponte)).layer(
+                axum::middleware::from_fn(zylos_gateway::identidade::modo_local),
+            ),
+        ),
     );
     (d, app)
 }
@@ -1057,4 +1087,801 @@ fn pasta_real_so_leitura_tira_escrita_e_com_escrita_pede_aprovacao() {
     // `sempre` vence o `nunca` do bot: a escrita na pasta real pede aprovação mesmo assim.
     let perfil = com_escrita.perfil("arquivos.escrever").unwrap();
     assert!(zylos_agente::precisa_aprovacao(perfil, &ap));
+}
+
+// ---- F16: identidade e isolamento por tenant ----
+
+async fn pedir_como(
+    app: &Router,
+    token: &str,
+    metodo: Method,
+    uri: &str,
+    corpo: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut b = Request::builder()
+        .method(metodo)
+        .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"));
+    let body = match corpo {
+        Some(c) => {
+            b = b.header(header::CONTENT_TYPE, "application/json");
+            Body::from(c.to_string())
+        }
+        None => Body::empty(),
+    };
+    let r = app.clone().oneshot(b.body(body).unwrap()).await.unwrap();
+    let s = r.status();
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    (s, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+/// O cenário da auditoria: um leitor de outro tenant listava as execuções do admin.
+#[tokio::test]
+async fn outro_tenant_nao_ve_nem_mexe_nas_execucoes() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(estado(d.path())),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["operador"]);
+    let bia = token("bia", "acme", &["viewer"]);
+    let intruso_leitor = token("zé", "outra", &["viewer"]);
+    let intruso_admin = token("zé", "outra", &["admin"]);
+
+    // Sem token nem chega no handler.
+    let (s, _) = pedir(&app, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/bots/cuidadoso/executar",
+        Some(json!({"tarefa": "conta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let url = format!("/api/v1/execucoes/{id}");
+    let mut parada = Value::Null;
+    for _ in 0..200 {
+        let (_, v) = pedir_como(&app, &ana, Method::GET, &url, None).await;
+        if v["estado"] == "aguardando_aprovacao" {
+            parada = v;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(parada["tenant"], "acme");
+    assert_eq!(parada["dono"], "acme:ana");
+
+    for intruso in [&intruso_leitor, &intruso_admin] {
+        let (s, v) = pedir_como(&app, intruso, Method::GET, "/api/v1/execucoes", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["execucoes"], json!([]), "outro tenant não lista nada");
+        for (metodo, caminho, corpo) in [
+            (Method::GET, url.clone(), None),
+            (Method::GET, format!("{url}/eventos"), None),
+            (Method::POST, format!("{url}/cancelar"), None),
+            (
+                Method::POST,
+                format!("{url}/decidir"),
+                Some(json!({"aprovar": true})),
+            ),
+            (
+                Method::POST,
+                format!("{url}/bifurcar"),
+                Some(json!({"passo": 1})),
+            ),
+        ] {
+            let (s, _) = pedir_como(&app, intruso, metodo.clone(), &caminho, corpo).await;
+            // Decidir é rota de admin: o leitor para no middleware (403 para qualquer id,
+            // então não conta nada); o admin de outro tenant chega no handler e leva 404.
+            let esperado = if caminho.ends_with("/decidir") && intruso == &intruso_leitor {
+                StatusCode::FORBIDDEN
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(s, esperado, "{metodo} {caminho}");
+        }
+    }
+
+    // Mesmo tenant: o leitor vê, mas não executa nem cancela a execução da Ana.
+    let (_, v) = pedir_como(&app, &bia, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(v["execucoes"].as_array().unwrap().len(), 1);
+    let (s, _) = pedir_como(&app, &bia, Method::POST, &format!("{url}/cancelar"), None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir_como(
+        &app,
+        &bia,
+        Method::POST,
+        "/api/v1/bots/cuidadoso/executar",
+        Some(json!({"tarefa": "conta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // A dona cancela.
+    let (s, v) = pedir_como(&app, &ana, Method::POST, &format!("{url}/cancelar"), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+/// Datasets e experimentos ficam no tenant de quem os criou.
+#[tokio::test]
+async fn cada_tenant_tem_os_seus_datasets() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(
+                estado(d.path()).com_avaliacoes(d.path().join("avaliacoes")),
+            ),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["operador"]);
+    let leitor = token("leo", "acme", &["viewer"]);
+    let ze = token("zé", "../outra", &["admin"]);
+
+    let ds = serde_json::json!({"nome": "base", "casos": [{"entrada": "oi"}]});
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/datasets",
+        Some(ds.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let id = v["id"].as_str().unwrap().to_string();
+    let (s, _) = pedir_como(&app, &leitor, Method::POST, "/api/v1/datasets", Some(ds)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (_, v) = pedir_como(&app, &leitor, Method::GET, "/api/v1/datasets", None).await;
+    assert_eq!(v["datasets"].as_array().unwrap().len(), 1, "{v}");
+    let (_, v) = pedir_como(&app, &ze, Method::GET, "/api/v1/datasets", None).await;
+    assert_eq!(v["datasets"], serde_json::json!([]), "{v}");
+    let uri = format!("/api/v1/datasets/{id}");
+    let (s, _) = pedir_como(&app, &ze, Method::GET, &uri, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir_como(&app, &ze, Method::DELETE, &uri, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let exp = serde_json::json!({"dataset": id, "lados": [{"bot": "eco"}]});
+    let (s, _) = pedir_como(&app, &ze, Method::POST, "/api/v1/experimentos", Some(exp)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir_como(&app, &ana, Method::GET, &uri, None).await;
+    assert_eq!(s, StatusCode::OK);
+    // O tenant estranho não escapou da pasta de avaliações.
+    assert!(d.path().join("avaliacoes/.tenants/acme/datasets").is_dir());
+    assert!(!d.path().join("outra").exists());
+}
+
+/// F16 16.4: o espaço de trabalho de uma execução fica na raiz do tenant de quem a pediu.
+#[tokio::test]
+async fn espaco_da_execucao_fica_no_tenant() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let arquivos = d.path().join("files");
+    // O anexo da acme mora na pasta de arquivos da acme.
+    let da_acme = arquivos.join(".tenants").join("acme").join("anexos");
+    std::fs::create_dir_all(&da_acme).unwrap();
+    std::fs::write(da_acme.join("notas.csv"), "a,b\n").unwrap();
+    let st = estado(d.path()).com_arquivos(&arquivos);
+    assert_eq!(st.espacos_do_tenant("local"), d.path().join("espacos"));
+    assert_eq!(
+        st.espacos_do_tenant("../fora"),
+        d.path().join("espacos/.tenants/x.2e2e2f666f7261"),
+        "tenant com caractere estranho não sai da raiz"
+    );
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let ana = svc
+        .create_token(&CreateTokenRequest {
+            user_id: "ana".into(),
+            tenant_id: "acme".into(),
+            roles: vec!["operador".into()],
+            name: None,
+        })
+        .unwrap()
+        .access_token;
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({
+            "tarefa": "some a planilha",
+            "anexos": [{"folder": "anexos", "name": "notas.csv"}]
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let no_tenant = d
+        .path()
+        .join("espacos/.tenants/acme")
+        .join(&id)
+        .join("anexos/notas.csv");
+    assert!(no_tenant.exists(), "o espaço da acme fica em .tenants/acme");
+    assert!(
+        !d.path().join("espacos").join(&id).exists(),
+        "nada da acme na raiz do tenant local"
+    );
+}
+
+/// F16 16.5: cada tenant guarda as próprias chaves; a execução usa a do cofre do tenant de
+/// quem pediu, e outro tenant não vê nem usa.
+#[tokio::test]
+async fn cada_tenant_usa_as_chaves_do_seu_cofre() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(estado(d.path())),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let chefe = token("chefe", "acme", &["admin"]);
+    let ana = token("ana", "acme", &["operador"]);
+    let fora = token("zé", "outra", &["admin"]);
+
+    let (s, v) = pedir_como(&app, &chefe, Method::GET, "/api/v1/cofre", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["chaves"], json!([]));
+    let guardar = json!({"valor": "sk-do-cofre-acme-123"});
+    let (s, _) = pedir_como(
+        &app,
+        &ana,
+        Method::PUT,
+        "/api/v1/cofre/TENANT_KEY",
+        Some(guardar.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "operador não mexe no cofre");
+    let (s, _) = pedir_como(
+        &app,
+        &chefe,
+        Method::PUT,
+        "/api/v1/cofre/ZYLOS_SLACK_API_URL",
+        Some(guardar.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "configuração da instalação não");
+    let (s, _) = pedir_como(
+        &app,
+        &chefe,
+        Method::PUT,
+        "/api/v1/cofre/TENANT_KEY",
+        Some(guardar),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, v) = pedir_como(&app, &ana, Method::GET, "/api/v1/cofre", None).await;
+    assert_eq!(v["chaves"][0]["nome"], "TENANT_KEY");
+    assert!(
+        !v.to_string().contains("sk-do-cofre"),
+        "nunca devolve o valor"
+    );
+    assert!(d.path().join("cofres/acme.db").exists());
+
+    // A execução da Ana usa a chave do cofre da acme.
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/bots/inquilino/executar",
+        Some(json!({"tarefa": "oi"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let url = format!("/api/v1/execucoes/{}", v["execucao_id"].as_str().unwrap());
+    let mut fim = Value::Null;
+    for _ in 0..200 {
+        let (_, v) = pedir_como(&app, &ana, Method::GET, &url, None).await;
+        if v["estado"] == "concluida" || v["estado"] == "falhou" {
+            fim = v;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(fim["resposta"], "chave do cofre: sim", "{fim}");
+
+    // Outro tenant: não vê o cofre da acme nem usa a chave dela.
+    let (_, v) = pedir_como(&app, &fora, Method::GET, "/api/v1/cofre", None).await;
+    assert_eq!(v["chaves"], json!([]));
+    let (s, v) = pedir_como(
+        &app,
+        &fora,
+        Method::POST,
+        "/api/v1/bots/inquilino/executar",
+        Some(json!({"tarefa": "oi"})),
+    )
+    .await;
+    assert_ne!(s, StatusCode::ACCEPTED, "sem chave no cofre dele: {v}");
+    assert!(v.to_string().contains("TENANT_KEY"), "{v}");
+    let (s, _) = pedir_como(
+        &app,
+        &fora,
+        Method::DELETE,
+        "/api/v1/cofre/TENANT_KEY",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir_como(
+        &app,
+        &chefe,
+        Method::DELETE,
+        "/api/v1/cofre/TENANT_KEY",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+}
+
+/// F16 16.6: tokens pessoais com escopo, papéis no máximo os de quem cria, valor visto uma vez
+/// e revogação.
+#[tokio::test]
+async fn tokens_pessoais_com_escopo_e_revogacao() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let st = estado(d.path());
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st),
+        )
+        .layer(axum::middleware::from_fn_with_state(auth, exigir_auth));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["operador"]);
+    let bia = token("bia", "acme", &["viewer"]);
+    let fora = token("zé", "outra", &["admin"]);
+
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "cli", "escopos": ["ler"]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let so_le = v["token"].as_str().unwrap().to_string();
+    assert!(so_le.starts_with("zyl_pat_"));
+    assert_eq!(v["ficha"]["papeis"], json!(["operador"]));
+    let (s, _) = pedir_como(&app, &so_le, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = pedir_como(
+        &app,
+        &so_le,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "conta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "escopo ler não executa");
+
+    let (s, _) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "x", "papeis": ["admin"]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "papel que ela não tem");
+
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "script", "expira_em_dias": 7})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let escreve = v["token"].as_str().unwrap().to_string();
+    let id = v["ficha"]["id"].as_str().unwrap().to_string();
+    let (s, v) = pedir_como(
+        &app,
+        &escreve,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "conta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let url = format!("/api/v1/execucoes/{}", v["execucao_id"].as_str().unwrap());
+    let (_, v) = pedir_como(&app, &ana, Method::GET, &url, None).await;
+    assert_eq!(v["dono"], "acme:ana", "o token age como a Ana");
+    let (s, _) = pedir_como(
+        &app,
+        &escreve,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "filho"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "token pessoal não cria token");
+
+    let (_, v) = pedir_como(&app, &ana, Method::GET, "/api/v1/tokens", None).await;
+    assert_eq!(v["tokens"].as_array().unwrap().len(), 2);
+    let texto = v.to_string();
+    assert!(
+        !texto.contains(&escreve[escreve.len() - 20..]),
+        "lista sem valor"
+    );
+    assert!(!texto.contains("hash"));
+    let (_, v) = pedir_como(&app, &bia, Method::GET, "/api/v1/tokens", None).await;
+    assert_eq!(v["tokens"], json!([]), "leitor vê só os dele");
+
+    let del = format!("/api/v1/tokens/{id}");
+    let (s, _) = pedir_como(&app, &fora, Method::DELETE, &del, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir_como(&app, &bia, Method::DELETE, &del, None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir_como(&app, &ana, Method::DELETE, &del, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = pedir_como(&app, &escreve, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "revogado");
+    let (s, _) = pedir_como(
+        &app,
+        "zyl_pat_0123456789abcdef_nada",
+        Method::GET,
+        "/api/v1/execucoes",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+/// F16 16.7: cota de execuções simultâneas e de custo diário por tenant.
+#[tokio::test]
+async fn cota_do_tenant_segura_execucoes_e_custo() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+    use zylos_gateway::cotas::Cota;
+
+    let d = pasta().await;
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let st = estado(d.path());
+    st.cotas
+        .definir(
+            "acme",
+            Cota {
+                max_simultaneas: Some(1),
+                max_custo_diario_usd: None,
+            },
+        )
+        .unwrap();
+    st.cotas
+        .definir(
+            "pobre",
+            Cota {
+                max_simultaneas: None,
+                max_custo_diario_usd: Some(0.000_001),
+            },
+        )
+        .unwrap();
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["admin"]);
+    let beto = token("beto", "pobre", &["operador"]);
+    let outra = token("zé", "outra", &["operador"]);
+    let executar = |t: String, bot: &'static str| {
+        let app = app.clone();
+        async move {
+            pedir_como(
+                &app,
+                &t,
+                Method::POST,
+                &format!("/api/v1/bots/{bot}/executar"),
+                Some(json!({"tarefa": "conta"})),
+            )
+            .await
+        }
+    };
+
+    // Uma por vez na acme: a segunda espera a primeira (lenta) acabar.
+    let (s, v) = executar(ana.clone(), "lerdo").await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let (s, v) = executar(ana.clone(), "calc").await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{v}");
+    assert!(v.to_string().contains("cota"), "{v}");
+    let (_, v) = pedir_como(&app, &ana, Method::GET, "/api/v1/cotas", None).await;
+    assert_eq!(v["cota"]["max_simultaneas"], 1);
+    assert_eq!(v["uso"]["simultaneas"], 1);
+    // Outro tenant não divide a vaga.
+    let (s, v) = executar(outra, "calc").await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    // Mudar cota é de quem administra a instalação, não do admin do tenant.
+    let (s, _) = pedir_como(
+        &app,
+        &ana,
+        Method::PUT,
+        "/api/v1/cotas/acme",
+        Some(json!({"max_simultaneas": 10})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // Custo: a primeira roda com o que sobra de teto e para ao passar; a seguinte é recusada.
+    let (s, v) = executar(beto.clone(), "calc").await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let url = format!("/api/v1/execucoes/{}", v["execucao_id"].as_str().unwrap());
+    let mut fim = Value::Null;
+    for _ in 0..200 {
+        let (_, v) = pedir_como(&app, &beto, Method::GET, &url, None).await;
+        if !matches!(v["estado"].as_str(), Some("pendente" | "rodando")) {
+            fim = v;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(
+        fim["limites"]["max_custo_usd"].as_f64().unwrap() <= 0.000_001,
+        "{fim}"
+    );
+    let (s, v) = executar(beto, "calc").await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{v}");
+    assert!(v.to_string().contains("hoje"), "{v}");
+}
+
+/// F16 16.8: login, tokens e cofre ficam na auditoria de acesso, por tenant, sem segredos.
+#[tokio::test]
+async fn auditoria_registra_acessos_por_tenant() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+    use zylos_gateway::auth_api::{create_auth_router_with, AuthState};
+
+    let d = pasta().await;
+    let segredo = "segredo-de-teste-f16-0123456789abcdef";
+    let svc = TokenService::new(TokenConfig {
+        secret: segredo.into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let auditoria = Arc::new(zylos_gateway::auditoria::Auditoria::novo(
+        d.path().join("auditoria.db"),
+    ));
+    let st = estado(d.path()).com_auditoria(auditoria.clone());
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let bootstrap = "bootstrap-de-teste-0123456789abcdef-xyz";
+    let login = create_auth_router_with(
+        AuthState::new(
+            TokenConfig {
+                secret: segredo.into(),
+                ..TokenConfig::default()
+            },
+            Some(bootstrap.into()),
+        )
+        .com_auditoria(auditoria.clone()),
+    );
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st).merge(login),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            auditoria,
+            zylos_gateway::auditoria::auditar,
+        ))
+        .layer(axum::middleware::from_fn_with_state(auth, exigir_auth));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["admin"]);
+    let bia = token("bia", "acme", &["operador"]);
+    let fora = token("zé", "outra", &["admin"]);
+
+    let corpo = json!({"user_id": "ana", "tenant_id": "acme", "roles": ["admin"]});
+    let (s, _) = pedir_como(
+        &app,
+        "errado",
+        Method::POST,
+        "/api/v1/auth/login",
+        Some(corpo.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _) = pedir_como(
+        &app,
+        bootstrap,
+        Method::POST,
+        "/api/v1/auth/login",
+        Some(corpo),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let valor = json!({"valor": "sk-segredo-auditado-999"});
+    let (s, _) = pedir_como(
+        &app,
+        &ana,
+        Method::PUT,
+        "/api/v1/cofre/OPENAI_API_KEY",
+        Some(valor.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = pedir_como(
+        &app,
+        &bia,
+        Method::PUT,
+        "/api/v1/cofre/OPENAI_API_KEY",
+        Some(valor),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "cli"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+
+    let (s, v) = pedir_como(&app, &ana, Method::GET, "/api/v1/auditoria", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let regs = v["registros"].as_array().unwrap();
+    let tem = |acao: &str, ator: &str, status: u64| {
+        regs.iter()
+            .any(|r| r["acao"] == acao && r["ator"] == ator && r["status"] == status)
+    };
+    assert!(tem("login", "acme:ana", 401), "{v}");
+    assert!(tem("login", "acme:ana", 200), "{v}");
+    assert!(tem("cofre.guardar", "acme:ana", 204), "{v}");
+    assert!(
+        tem("cofre.guardar", "acme:bia", 403),
+        "tentativa negada também: {v}"
+    );
+    assert!(tem("token.criar", "acme:ana", 201), "{v}");
+    assert!(regs.iter().all(|r| r["tenant"] == "acme"));
+    assert!(!v.to_string().contains("sk-segredo-auditado"));
+    let bruto = std::fs::read(d.path().join("auditoria.db")).unwrap_or_default();
+    assert!(
+        !bruto.windows(10).any(|w| w == b"sk-segredo"),
+        "nada de valor no banco"
+    );
+
+    let (s, _) = pedir_como(&app, &bia, Method::GET, "/api/v1/auditoria", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir_como(&app, &ana, Method::GET, "/api/v1/auditoria?todos=1", None).await;
+    assert_eq!(
+        s,
+        StatusCode::FORBIDDEN,
+        "admin do tenant não vê os outros tenants"
+    );
+    let (_, v) = pedir_como(&app, &fora, Method::GET, "/api/v1/auditoria", None).await;
+    assert_eq!(v["registros"], json!([]));
 }

@@ -50,7 +50,11 @@ fn app(d: &std::path::Path) -> Router {
     )
     .com_espacos(d.join("espacos"))
     .com_rastreios(d.join("rastreios"), true);
-    Router::new().nest("/api/v1", create_execucoes_router(st))
+    Router::new()
+        .nest("/api/v1", create_execucoes_router(st))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ))
 }
 
 async fn pedir(app: &Router, m: Method, uri: &str, corpo: Option<Value>) -> (StatusCode, Value) {

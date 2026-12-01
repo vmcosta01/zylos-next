@@ -17058,6 +17058,7 @@ dependencies = [
  "zylos-agente",
  "zylos-analytics",
  "zylos-approval",
+ "zylos-audit-log",
  "zylos-auth",
  "zylos-browser-takeover",
  "zylos-channels",

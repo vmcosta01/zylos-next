@@ -613,3 +613,25 @@ fn ficha_chamada_padrao_e_recusada() {
     let e = zylos_pensar::provedores::Catalogo::carregar(Some(txt)).unwrap_err();
     assert!(e.contains("reservado"), "{e}");
 }
+
+/// F16 16.5: a chave do cofre do tenant vence a da instalação; sem ela no cofre, vale a da
+/// instalação; e o cofre também passa pelas mesmas recusas.
+#[tokio::test]
+async fn cofre_do_tenant_vence_a_chave_da_instalacao() {
+    use zylos_pensar::preparar_com_cofre;
+    let c = cena().await;
+    let cofre = |n: &str| (n == "FALSA_KEY").then(|| " do-cofre \n".to_string());
+    let p = preparar_com_cofre(&c.cfg, &sem_ambiente, &cofre, "vigia").unwrap();
+    assert_eq!(p.chave.expor(), "do-cofre");
+    let vazio = |_: &str| None;
+    let p = preparar_com_cofre(&c.cfg, &sem_ambiente, &vazio, "vigia").unwrap();
+    assert_eq!(p.chave.expor(), CHAVE);
+    // Chave que falta na instalação pode vir só do cofre.
+    let so_no_cofre = |n: &str| (n == "NAO_EXISTE_KEY").then(|| "k".to_string());
+    assert!(preparar_com_cofre(&c.cfg, &sem_ambiente, &so_no_cofre, "sem-chave").is_ok());
+    let expansao = |n: &str| (n == "FALSA_KEY").then(|| "${OUTRA}".to_string());
+    assert!(matches!(
+        preparar_com_cofre(&c.cfg, &sem_ambiente, &expansao, "vigia"),
+        Err(ErroPensar::ChaveInvalida { .. })
+    ));
+}

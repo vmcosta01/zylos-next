@@ -24,6 +24,12 @@ impl Segredo {
         Segredo(String::new())
     }
 
+    /// Um valor que veio de outro lugar (o cofre do tenant, F16 16.5), já sem espaços nas
+    /// pontas.
+    pub fn de_fora(v: &str) -> Self {
+        Segredo(limpar(v))
+    }
+
     /// `true` para [`Segredo::nenhum`].
     pub fn vazio(&self) -> bool {
         self.0.is_empty()

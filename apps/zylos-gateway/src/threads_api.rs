@@ -23,6 +23,8 @@ use axum::{
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::identidade::{colunas_de_tenant, Identidade};
+
 /// Space que enxerga todas as conversas (espelha `spaces_api::GENERAL_ID`).
 const GENERAL_SPACE: &str = "geral";
 
@@ -65,8 +67,10 @@ pub struct MessageView {
 /// Erros do store de threads.
 #[derive(Debug)]
 pub enum ThreadsError {
-    /// Thread inexistente.
+    /// Thread inexistente (ou de outro tenant).
     NotFound,
+    /// Do mesmo tenant, mas quem pediu não pode mexer.
+    Proibido,
     /// Entrada inválida.
     Invalid(String),
     /// Falha do SQLite.
@@ -122,6 +126,8 @@ impl ThreadsStore {
             CREATE INDEX IF NOT EXISTS idx_chat_messages_thread
                 ON chat_messages(thread_id, created_at);"#,
         )?;
+        // F16: cada thread é de um tenant e de um dono.
+        colunas_de_tenant(&conn, "chat_threads")?;
         // Bancos criados antes dos Spaces não têm a coluna.
         let tem_space: bool = conn
             .prepare("SELECT 1 FROM pragma_table_info('chat_threads') WHERE name = 'space_id'")?
@@ -148,27 +154,57 @@ impl ThreadsStore {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn get_with(conn: &Connection, id: &str) -> Result<Option<ThreadView>, ThreadsError> {
+    fn get_with(
+        conn: &Connection,
+        tenant: &str,
+        id: &str,
+    ) -> Result<Option<ThreadView>, ThreadsError> {
         Ok(conn
             .query_row(
                 r#"SELECT t.id, t.name, t.bot_id, t.position, t.created_at,
                       (SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id = t.id),
                       (SELECT MAX(created_at) FROM chat_messages m WHERE m.thread_id = t.id),
                       t.space_id
-               FROM chat_threads t WHERE t.id = ?1"#,
-                params![id],
+               FROM chat_threads t WHERE t.id = ?1 AND t.tenant = ?2"#,
+                params![id, tenant],
                 row_to_thread,
             )
             .optional()?)
     }
 
-    /// Lista as threads por posição (todas).
-    pub fn list(&self) -> Result<Vec<ThreadView>, ThreadsError> {
-        self.list_in_space(None)
+    /// Confere se `quem` pode mexer na thread: de outro tenant (ou inexistente) é
+    /// `NotFound`; do mesmo tenant sem permissão é `Proibido`.
+    fn checar_alteracao(
+        conn: &Connection,
+        quem: &Identidade,
+        id: &str,
+    ) -> Result<(), ThreadsError> {
+        let dono: Option<String> = conn
+            .query_row(
+                "SELECT dono FROM chat_threads WHERE id = ?1 AND tenant = ?2",
+                params![id, quem.tenant],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match dono {
+            None => Err(ThreadsError::NotFound),
+            Some(d) if quem.pode_alterar(&quem.tenant, &d) => Ok(()),
+            Some(_) => Err(ThreadsError::Proibido),
+        }
+    }
+
+    /// Lista as threads do tenant de `quem` por posição (todas).
+    pub fn list(&self, quem: &Identidade) -> Result<Vec<ThreadView>, ThreadsError> {
+        self.list_in_space(quem, None)
     }
 
     /// Lista as threads de um Space; `None` ou `geral` devolve todas (o Geral enxerga tudo).
-    pub fn list_in_space(&self, space: Option<&str>) -> Result<Vec<ThreadView>, ThreadsError> {
+    /// Só as do tenant de `quem`.
+    pub fn list_in_space(
+        &self,
+        quem: &Identidade,
+        space: Option<&str>,
+    ) -> Result<Vec<ThreadView>, ThreadsError> {
         let filtro = space.filter(|s| !s.is_empty() && *s != GENERAL_SPACE);
         let conn = self.lock();
         let mut st = conn.prepare(
@@ -177,21 +213,27 @@ impl ThreadsStore {
                   (SELECT MAX(created_at) FROM chat_messages m WHERE m.thread_id = t.id),
                   t.space_id
            FROM chat_threads t
-           WHERE (?1 IS NULL OR t.space_id = ?1)
+           WHERE (?1 IS NULL OR t.space_id = ?1) AND t.tenant = ?2
            ORDER BY t.position ASC, t.created_at ASC"#,
         )?;
-        let rows = st.query_map(params![filtro], row_to_thread)?;
+        let rows = st.query_map(params![filtro, quem.tenant], row_to_thread)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     /// Cria uma thread no fim da lista, no Space Geral.
-    pub fn create(&self, name: &str, bot_id: &str) -> Result<ThreadView, ThreadsError> {
-        self.create_in_space(name, bot_id, GENERAL_SPACE)
+    pub fn create(
+        &self,
+        quem: &Identidade,
+        name: &str,
+        bot_id: &str,
+    ) -> Result<ThreadView, ThreadsError> {
+        self.create_in_space(quem, name, bot_id, GENERAL_SPACE)
     }
 
-    /// Cria uma thread no fim da lista, dentro de um Space.
+    /// Cria uma thread de `quem` no fim da lista, dentro de um Space.
     pub fn create_in_space(
         &self,
+        quem: &Identidade,
         name: &str,
         bot_id: &str,
         space: &str,
@@ -200,21 +242,32 @@ impl ThreadsStore {
         let space = valid_space(space)?;
         let conn = self.lock();
         let next: i64 = conn.query_row(
-            "SELECT COALESCE(MAX(position) + 1, 0) FROM chat_threads",
-            [],
+            "SELECT COALESCE(MAX(position) + 1, 0) FROM chat_threads WHERE tenant = ?1",
+            params![quem.tenant],
             |r| r.get(0),
         )?;
         let id = uuid::Uuid::new_v4().to_string();
         conn.execute(
-            "INSERT INTO chat_threads (id, name, bot_id, position, created_at, space_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![id, name, bot_id, next, chrono::Utc::now().to_rfc3339(), space],
+            "INSERT INTO chat_threads (id, name, bot_id, position, created_at, space_id, tenant, dono)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                id,
+                name,
+                bot_id,
+                next,
+                chrono::Utc::now().to_rfc3339(),
+                space,
+                quem.tenant,
+                quem.dono
+            ],
         )?;
-        Self::get_with(&conn, &id)?.ok_or(ThreadsError::NotFound)
+        Self::get_with(&conn, &quem.tenant, &id)?.ok_or(ThreadsError::NotFound)
     }
 
     /// Renomeia e/ou move a thread. Ao mover, as demais são renumeradas 0..n.
     pub fn update(
         &self,
+        quem: &Identidade,
         id: &str,
         name: Option<&str>,
         position: Option<i64>,
@@ -222,16 +275,7 @@ impl ThreadsStore {
         let name = name.map(valid_name).transpose()?;
         let mut conn = self.lock();
         let tx = conn.transaction()?;
-        let exists: Option<String> = tx
-            .query_row(
-                "SELECT id FROM chat_threads WHERE id = ?1",
-                params![id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if exists.is_none() {
-            return Err(ThreadsError::NotFound);
-        }
+        Self::checar_alteracao(&tx, quem, id)?;
         if let Some(n) = name {
             tx.execute(
                 "UPDATE chat_threads SET name = ?1 WHERE id = ?2",
@@ -240,9 +284,11 @@ impl ThreadsStore {
         }
         if let Some(pos) = position {
             let mut ids: Vec<String> = {
-                let mut st = tx
-                    .prepare("SELECT id FROM chat_threads ORDER BY position ASC, created_at ASC")?;
-                let r = st.query_map([], |r| r.get::<_, String>(0))?;
+                let mut st = tx.prepare(
+                    "SELECT id FROM chat_threads WHERE tenant = ?1
+                     ORDER BY position ASC, created_at ASC",
+                )?;
+                let r = st.query_map(params![quem.tenant], |r| r.get::<_, String>(0))?;
                 r.collect::<Result<Vec<_>, _>>()?
             };
             ids.retain(|x| x != id);
@@ -256,12 +302,13 @@ impl ThreadsStore {
             }
         }
         tx.commit()?;
-        Self::get_with(&conn, id)?.ok_or(ThreadsError::NotFound)
+        Self::get_with(&conn, &quem.tenant, id)?.ok_or(ThreadsError::NotFound)
     }
 
     /// Apaga a thread (e as mensagens, por cascata).
-    pub fn delete(&self, id: &str) -> Result<(), ThreadsError> {
+    pub fn delete(&self, quem: &Identidade, id: &str) -> Result<(), ThreadsError> {
         let conn = self.lock();
+        Self::checar_alteracao(&conn, quem, id)?;
         conn.execute(
             "DELETE FROM chat_messages WHERE thread_id = ?1",
             params![id],
@@ -275,9 +322,13 @@ impl ThreadsStore {
     }
 
     /// Mensagens da thread em ordem cronológica.
-    pub fn messages(&self, thread_id: &str) -> Result<Vec<MessageView>, ThreadsError> {
+    pub fn messages(
+        &self,
+        quem: &Identidade,
+        thread_id: &str,
+    ) -> Result<Vec<MessageView>, ThreadsError> {
         let conn = self.lock();
-        if Self::get_with(&conn, thread_id)?.is_none() {
+        if Self::get_with(&conn, &quem.tenant, thread_id)?.is_none() {
             return Err(ThreadsError::NotFound);
         }
         let mut st = conn.prepare(
@@ -299,6 +350,7 @@ impl ThreadsStore {
     /// Adiciona uma mensagem à thread.
     pub fn add_message(
         &self,
+        quem: &Identidade,
         thread_id: &str,
         role: &str,
         content: &str,
@@ -314,9 +366,7 @@ impl ThreadsStore {
             ));
         }
         let conn = self.lock();
-        if Self::get_with(&conn, thread_id)?.is_none() {
-            return Err(ThreadsError::NotFound);
-        }
+        Self::checar_alteracao(&conn, quem, thread_id)?;
         let msg = MessageView {
             id: uuid::Uuid::new_v4().to_string(),
             thread_id: thread_id.to_string(),
@@ -415,6 +465,10 @@ pub struct AddMessageRequest {
 fn err_response(e: ThreadsError) -> Response {
     let (status, msg) = match e {
         ThreadsError::NotFound => (StatusCode::NOT_FOUND, "thread não encontrada".to_string()),
+        ThreadsError::Proibido => (
+            StatusCode::FORBIDDEN,
+            "sem permissão para mexer nesta thread".to_string(),
+        ),
         ThreadsError::Invalid(m) => (StatusCode::BAD_REQUEST, m),
         ThreadsError::Db(e) => {
             tracing::error!(error = %e, "falha no store de threads");
@@ -435,8 +489,12 @@ async fn run<T: Send + 'static>(
         .unwrap_or_else(|e| Err(ThreadsError::Invalid(format!("tarefa abortada: {e}"))))
 }
 
-async fn list_threads(State(s): State<ThreadsStore>, Query(q): Query<ListQuery>) -> Response {
-    match run(move || s.list_in_space(q.space.as_deref())).await {
+async fn list_threads(
+    State(s): State<ThreadsStore>,
+    quem: Identidade,
+    Query(q): Query<ListQuery>,
+) -> Response {
+    match run(move || s.list_in_space(&quem, q.space.as_deref())).await {
         Ok(threads) => Json(serde_json::json!({ "threads": threads })).into_response(),
         Err(e) => err_response(e),
     }
@@ -444,11 +502,12 @@ async fn list_threads(State(s): State<ThreadsStore>, Query(q): Query<ListQuery>)
 
 async fn create_thread(
     State(s): State<ThreadsStore>,
+    quem: Identidade,
     Json(req): Json<CreateThreadRequest>,
 ) -> Response {
     let bot = req.bot_id.unwrap_or_default();
     let space = req.space_id.unwrap_or_else(|| GENERAL_SPACE.to_string());
-    match run(move || s.create_in_space(&req.name, &bot, &space)).await {
+    match run(move || s.create_in_space(&quem, &req.name, &bot, &space)).await {
         Ok(t) => (StatusCode::CREATED, Json(t)).into_response(),
         Err(e) => err_response(e),
     }
@@ -456,27 +515,36 @@ async fn create_thread(
 
 async fn update_thread(
     State(s): State<ThreadsStore>,
+    quem: Identidade,
     UrlPath(id): UrlPath<String>,
     Json(req): Json<UpdateThreadRequest>,
 ) -> Response {
     if req.name.is_none() && req.position.is_none() {
         return err_response(ThreadsError::Invalid("informe name e/ou position".into()));
     }
-    match run(move || s.update(&id, req.name.as_deref(), req.position)).await {
+    match run(move || s.update(&quem, &id, req.name.as_deref(), req.position)).await {
         Ok(t) => Json(t).into_response(),
         Err(e) => err_response(e),
     }
 }
 
-async fn delete_thread(State(s): State<ThreadsStore>, UrlPath(id): UrlPath<String>) -> Response {
-    match run(move || s.delete(&id)).await {
+async fn delete_thread(
+    State(s): State<ThreadsStore>,
+    quem: Identidade,
+    UrlPath(id): UrlPath<String>,
+) -> Response {
+    match run(move || s.delete(&quem, &id)).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => err_response(e),
     }
 }
 
-async fn list_messages(State(s): State<ThreadsStore>, UrlPath(id): UrlPath<String>) -> Response {
-    match run(move || s.messages(&id)).await {
+async fn list_messages(
+    State(s): State<ThreadsStore>,
+    quem: Identidade,
+    UrlPath(id): UrlPath<String>,
+) -> Response {
+    match run(move || s.messages(&quem, &id)).await {
         Ok(m) => Json(serde_json::json!({ "messages": m })).into_response(),
         Err(e) => err_response(e),
     }
@@ -484,10 +552,11 @@ async fn list_messages(State(s): State<ThreadsStore>, UrlPath(id): UrlPath<Strin
 
 async fn add_message(
     State(s): State<ThreadsStore>,
+    quem: Identidade,
     UrlPath(id): UrlPath<String>,
     Json(req): Json<AddMessageRequest>,
 ) -> Response {
-    match run(move || s.add_message(&id, &req.role, &req.content)).await {
+    match run(move || s.add_message(&quem, &id, &req.role, &req.content)).await {
         Ok(m) => (StatusCode::CREATED, Json(m)).into_response(),
         Err(e) => err_response(e),
     }
@@ -514,6 +583,7 @@ mod tests {
 
     fn app() -> Router {
         create_threads_router(ThreadsStore::open(":memory:").unwrap())
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local))
     }
 
     async fn call(
@@ -597,7 +667,7 @@ mod tests {
             .unwrap();
         }
         let store = ThreadsStore::open(path.to_str().unwrap()).unwrap();
-        let l = store.list().unwrap();
+        let l = store.list(&Identidade::local()).unwrap();
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].space_id, "geral");
         drop(store);
@@ -710,9 +780,67 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("sub").join("threads.db");
         let s = ThreadsStore::open(p.to_str().unwrap()).unwrap();
-        s.create("x", "").unwrap();
+        s.create(&Identidade::local(), "x", "").unwrap();
         assert!(p.exists());
         let s2 = ThreadsStore::open(p.to_str().unwrap()).unwrap();
-        assert_eq!(s2.list().unwrap().len(), 1);
+        assert_eq!(s2.list(&Identidade::local()).unwrap().len(), 1);
+    }
+
+    fn pessoa(tenant: &str, sub: &str, papel: crate::identidade::Papel) -> Identidade {
+        Identidade {
+            tenant: tenant.into(),
+            dono: format!("{tenant}:{sub}"),
+            papeis: vec![papel],
+        }
+    }
+
+    #[test]
+    fn cada_tenant_ve_e_mexe_so_nas_suas_threads() {
+        use crate::identidade::Papel;
+        let s = ThreadsStore::open(":memory:").unwrap();
+        let ana = pessoa("acme", "ana", Papel::Operador);
+        let bia = pessoa("acme", "bia", Papel::Operador);
+        let chefe = pessoa("acme", "chefe", Papel::Admin);
+        let ze = pessoa("outra", "ze", Papel::Admin);
+
+        let t = s.create(&ana, "da ana", "").unwrap();
+        s.add_message(&ana, &t.id, "user", "oi").unwrap();
+        let antiga = s.create(&Identidade::local(), "local", "").unwrap();
+
+        // Outro tenant: não vê, não lê, não mexe (404).
+        assert!(s.list(&ze).unwrap().is_empty());
+        assert!(matches!(
+            s.messages(&ze, &t.id),
+            Err(ThreadsError::NotFound)
+        ));
+        assert!(matches!(
+            s.add_message(&ze, &t.id, "user", "x"),
+            Err(ThreadsError::NotFound)
+        ));
+        assert!(matches!(
+            s.update(&ze, &t.id, Some("x"), None),
+            Err(ThreadsError::NotFound)
+        ));
+        assert!(matches!(s.delete(&ze, &t.id), Err(ThreadsError::NotFound)));
+
+        // Mesmo tenant: lê; outro dono sem papel amplo não mexe (403); admin mexe.
+        assert_eq!(s.list(&bia).unwrap().len(), 1);
+        assert_eq!(s.messages(&bia, &t.id).unwrap().len(), 1);
+        assert!(matches!(s.delete(&bia, &t.id), Err(ThreadsError::Proibido)));
+        assert_eq!(
+            s.update(&chefe, &t.id, Some("renomeada"), Some(0))
+                .unwrap()
+                .name,
+            "renomeada"
+        );
+
+        // A thread local não aparece no tenant acme, nem a dele no local.
+        assert_eq!(s.list(&Identidade::local()).unwrap().len(), 1);
+        assert!(matches!(
+            s.delete(&ana, &antiga.id),
+            Err(ThreadsError::NotFound)
+        ));
+        s.delete(&ana, &t.id).unwrap();
+        assert!(s.list(&ana).unwrap().is_empty());
     }
 }

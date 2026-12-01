@@ -226,26 +226,38 @@ fn chave_do_provedor(
     cfg: &Config,
     provedor: &Provedor,
     ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+    cofre: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> Result<chaves::Segredo, ErroPensar> {
     let Some(nome_chave) = provedor.nome_chave.as_deref() else {
         return Ok(chaves::Segredo::nenhum());
     };
-    let chave = chaves::ler_chave(&cfg.arquivo_chaves, nome_chave, &|n| ambiente(n)).map_err(
-        |e| match e {
-            ErroChave::Faltando { nome } => ErroPensar::ChaveFaltando {
-                nome,
-                arquivo: cfg.arquivo_chaves.display().to_string(),
-            },
-            ErroChave::ComExpansao { nome } => ErroPensar::ChaveInvalida {
-                nome,
-                motivo: "o valor usa ${...}, e o zylos não expande variáveis".into(),
-            },
-            ErroChave::ArquivoIlegivel { motivo } => ErroPensar::ChaveInvalida {
+    let do_cofre = cofre(nome_chave)
+        .map(|v| chaves::Segredo::de_fora(&v))
+        .filter(|s| !s.vazio());
+    let chave = match do_cofre {
+        Some(s) if s.expor().contains("${") => {
+            return Err(ErroPensar::ChaveInvalida {
                 nome: nome_chave.to_string(),
-                motivo: format!("arquivo de chaves ilegível: {motivo}"),
-            },
+                motivo: "o valor usa ${...}, e o zylos não expande variáveis".into(),
+            })
+        }
+        Some(s) => Ok(s),
+        None => chaves::ler_chave(&cfg.arquivo_chaves, nome_chave, &|n| ambiente(n)),
+    }
+    .map_err(|e| match e {
+        ErroChave::Faltando { nome } => ErroPensar::ChaveFaltando {
+            nome,
+            arquivo: cfg.arquivo_chaves.display().to_string(),
         },
-    )?;
+        ErroChave::ComExpansao { nome } => ErroPensar::ChaveInvalida {
+            nome,
+            motivo: "o valor usa ${...}, e o zylos não expande variáveis".into(),
+        },
+        ErroChave::ArquivoIlegivel { motivo } => ErroPensar::ChaveInvalida {
+            nome: nome_chave.to_string(),
+            motivo: format!("arquivo de chaves ilegível: {motivo}"),
+        },
+    })?;
     if provedor.lingua == Lingua::AnthropicMessages && chave.expor().starts_with("sk-ant-oat") {
         return Err(ErroPensar::ChaveInvalida {
             nome: nome_chave.to_string(),
@@ -288,7 +300,7 @@ pub fn listar_provedores(
         .into_iter()
         .filter_map(|n| catalogo.achar(n))
         .map(|p| {
-            let estado = chave_do_provedor(cfg, p, ambiente);
+            let estado = chave_do_provedor(cfg, p, ambiente, &|_| None);
             InfoProvedor {
                 nome: p.nome.clone(),
                 lingua: p.lingua,
@@ -332,7 +344,7 @@ pub async fn listar_modelos(
             provedor: nome_provedor.to_string(),
             existentes: catalogo.nomes().join(", "),
         })?;
-    let chave = chave_do_provedor(cfg, provedor, ambiente)?;
+    let chave = chave_do_provedor(cfg, provedor, ambiente, &|_| None)?;
     linguas::listar_modelos(cliente, provedor, &chave, cfg.tempo_limite)
         .await
         .map_err(erro_do_provedor)
@@ -377,7 +389,7 @@ pub async fn perguntar(
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
 
-    let chave = chave_do_provedor(cfg, provedor, ambiente)?;
+    let chave = chave_do_provedor(cfg, provedor, ambiente, &|_| None)?;
 
     let inicio = Instant::now();
     let (texto, tokens, uso) = linguas::perguntar(
@@ -421,6 +433,17 @@ pub fn preparar(
     ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
     nome_bot: &str,
 ) -> Result<BotPronto, ErroPensar> {
+    preparar_com_cofre(cfg, ambiente, &|_| None, nome_bot)
+}
+
+/// Como [`preparar`], mas a chave do provedor vem primeiro de `cofre` (o cofre do tenant de
+/// quem pediu, F16 16.5); sem ela lá, vale a da instalação (arquivo de chaves e ambiente).
+pub fn preparar_com_cofre(
+    cfg: &Config,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+    cofre: &(dyn Fn(&str) -> Option<String> + Sync),
+    nome_bot: &str,
+) -> Result<BotPronto, ErroPensar> {
     if !bots::nome_valido(nome_bot) {
         return Err(ErroPensar::NomeInvalido);
     }
@@ -435,7 +458,7 @@ pub fn preparar(
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
     let provedor = provedor.clone();
-    let chave = chave_do_provedor(cfg, &provedor, ambiente)?;
+    let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
     Ok(BotPronto {
         bot,
         provedor,
@@ -453,6 +476,17 @@ pub fn preparar_alvo(
     base: &BotPronto,
     alvo: &str,
 ) -> Result<BotPronto, ErroPensar> {
+    preparar_alvo_com_cofre(cfg, ambiente, &|_| None, base, alvo)
+}
+
+/// [`preparar_alvo`] com a chave vindo primeiro de `cofre` (ver [`preparar_com_cofre`]).
+pub fn preparar_alvo_com_cofre(
+    cfg: &Config,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+    cofre: &(dyn Fn(&str) -> Option<String> + Sync),
+    base: &BotPronto,
+    alvo: &str,
+) -> Result<BotPronto, ErroPensar> {
     let (nome, modelo) = bots::separar_alvo(alvo).ok_or_else(|| ErroPensar::BotMalFeito {
         bot: base.bot.nome.clone(),
         motivo: format!("alvo de modelo vazio: {alvo:?}"),
@@ -460,7 +494,7 @@ pub fn preparar_alvo(
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &nome, modelo.as_deref())?;
     let provedor = provedor.clone();
-    let chave = chave_do_provedor(cfg, &provedor, ambiente)?;
+    let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
     Ok(BotPronto {
         bot: base.bot.clone(),
         provedor,

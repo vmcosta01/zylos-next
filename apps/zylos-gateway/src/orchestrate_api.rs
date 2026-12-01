@@ -29,6 +29,7 @@ use serde_json::{json, Value};
 use zylos_agente::{EstadoExecucao, LimitesPedidos};
 
 use crate::execucoes_api::{esperar_fim, iniciar, ExecucoesState, Inicio};
+use crate::identidade::IdentidadeAdmin;
 use crate::AppState;
 
 // ---------------------------------------------------------------------------
@@ -522,6 +523,7 @@ pub fn avaliar_condicao(p: &Value) -> Result<Value, String> {
 /// Nó `agente`: uma execução do bot `action` com `payload.tarefa`.
 pub(crate) async fn rodar_agente(
     motor: &ExecucoesState,
+    quem: &crate::identidade::Identidade,
     bot: &str,
     p: &Value,
 ) -> Result<Value, (String, Value)> {
@@ -553,6 +555,7 @@ pub(crate) async fn rodar_agente(
         id: None,
         pai: None,
         anexos: Vec::new(),
+        quem: quem.clone(),
     };
     let (id, entrada) = match iniciar(motor, bot, inicio).await {
         Ok(x) => x,
@@ -600,6 +603,7 @@ pub(crate) async fn rodar_agente(
 /// Nó `ferramenta`: chamada direta, só para ferramenta que não pede aprovação.
 async fn rodar_ferramenta(
     motor: &ExecucoesState,
+    tenant: &str,
     nome: &str,
     args: Value,
     rotulo: &str,
@@ -633,7 +637,7 @@ async fn rodar_ferramenta(
         .collect();
     let ctx = zylos_ferramentas::Contexto {
         id_execucao: format!("fluxo-{pasta}"),
-        pasta_trabalho: Some(motor.espacos.join("fluxos").join(pasta)),
+        pasta_trabalho: Some(motor.espacos_do_tenant(tenant).join("fluxos").join(pasta)),
         ..Default::default()
     };
     let s = registro
@@ -671,6 +675,8 @@ pub struct Contexto {
     pub cancelar: Option<tokio_util::sync::CancellationToken>,
     /// Nome usado na pasta de trabalho dos nós `ferramenta`.
     pub rotulo: Option<String>,
+    /// Em nome de quem os nós `agente` rodam (F16); `None` é o tenant local.
+    pub quem: Option<crate::identidade::Identidade>,
 }
 
 impl Contexto {
@@ -848,9 +854,29 @@ async fn rodar_no(
         )
     };
     match node.subsystem.as_str() {
-        "agente" => rodar_agente(motor.ok_or_else(sem_motor)?, &node.action, &payload).await,
+        // F16: no tenant e no dono de quem pediu o fluxo (a orquestração direta é da
+        // instalação e roda no local).
+        "agente" => {
+            let local = crate::identidade::Identidade::local();
+            rodar_agente(
+                motor.ok_or_else(sem_motor)?,
+                ctx.quem.as_ref().unwrap_or(&local),
+                &node.action,
+                &payload,
+            )
+            .await
+        }
         "ferramenta" => simples(
-            rodar_ferramenta(motor.ok_or_else(sem_motor)?, &node.action, payload, rotulo).await,
+            rodar_ferramenta(
+                motor.ok_or_else(sem_motor)?,
+                ctx.quem
+                    .as_ref()
+                    .map_or(zylos_agente::TENANT_LOCAL, |q| q.tenant.as_str()),
+                &node.action,
+                payload,
+                rotulo,
+            )
+            .await,
         ),
         "condicao" => simples(avaliar_condicao(&payload)),
         "entrada" => Ok(ctx
@@ -1123,6 +1149,7 @@ async fn executar(
 /// POST /api/v1/orchestrate — Execute a cross-subsystem DAG.
 async fn post_orchestrate(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     motor: Option<Extension<ExecucoesState>>,
     Json(request): Json<OrchestrateRequest>,
 ) -> axum::response::Response {

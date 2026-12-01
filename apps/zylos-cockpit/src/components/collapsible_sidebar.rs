@@ -85,6 +85,7 @@ impl SidebarGroup {
             ],
             Self::Configuracao => &[
                 Tab::Preferencias,
+                Tab::Tokens,
                 Tab::Personalities,
                 Tab::Avatars,
                 Tab::Skins,
@@ -383,6 +384,7 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::Fluxos => "git-branch",
         Tab::Empresas => "users",
         Tab::Documentos => "books",
+        Tab::Tokens => "lock-key",
         Tab::Preferencias => "gear-six",
     }
 }

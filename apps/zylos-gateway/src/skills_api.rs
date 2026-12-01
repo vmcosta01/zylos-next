@@ -20,6 +20,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::identidade::Identidade;
+use crate::identidade::IdentidadeAdmin;
 use axum::{
     extract::{Path as UrlPath, State},
     http::StatusCode,
@@ -160,7 +162,7 @@ fn guardar_reserva(dir: &Path, nome: &str, atual: &Path) -> Result<(), String> {
     Ok(())
 }
 
-async fn get_contracts(State(st): State<SkillsState>) -> Response {
+async fn get_contracts(State(st): State<SkillsState>, _quem: Identidade) -> Response {
     let dir = st.dir.clone();
     match tokio::task::spawn_blocking(move || listar(&dir)).await {
         Ok(skills) => {
@@ -184,7 +186,11 @@ async fn get_contracts(State(st): State<SkillsState>) -> Response {
     }
 }
 
-async fn get_contract(State(st): State<SkillsState>, UrlPath(nome): UrlPath<String>) -> Response {
+async fn get_contract(
+    State(st): State<SkillsState>,
+    _quem: Identidade,
+    UrlPath(nome): UrlPath<String>,
+) -> Response {
     let dir = st.dir.clone();
     match tokio::task::spawn_blocking(move || ler(&dir, &nome)).await {
         Ok(Some(s)) => Json(s).into_response(),
@@ -192,7 +198,11 @@ async fn get_contract(State(st): State<SkillsState>, UrlPath(nome): UrlPath<Stri
     }
 }
 
-async fn post_contract(State(st): State<SkillsState>, Json(mut s): Json<Skill>) -> Response {
+async fn post_contract(
+    State(st): State<SkillsState>,
+    _quem: IdentidadeAdmin,
+    Json(mut s): Json<Skill>,
+) -> Response {
     if let Err(m) = validar(&s) {
         return problema(StatusCode::UNPROCESSABLE_ENTITY, m);
     }
@@ -256,6 +266,7 @@ async fn post_contract(State(st): State<SkillsState>, Json(mut s): Json<Skill>) 
 
 async fn delete_contract(
     State(st): State<SkillsState>,
+    _quem: IdentidadeAdmin,
     UrlPath(nome): UrlPath<String>,
 ) -> Response {
     let Some(p) = caminho(&st.dir, &nome) else {

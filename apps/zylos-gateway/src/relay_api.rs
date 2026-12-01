@@ -12,6 +12,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::identidade::Identidade;
+use crate::identidade::IdentidadeAdmin;
 use axum::{
     extract::State,
     http::StatusCode,
@@ -312,7 +314,7 @@ fn db_err(e: RelayError) -> Response {
     }
 }
 
-async fn post_pair_code(State(st): State<RelayState>) -> Response {
+async fn post_pair_code(State(st): State<RelayState>, _quem: IdentidadeAdmin) -> Response {
     let (code, expires_at) = match st.store.issue_code(now_secs()) {
         Ok(v) => v,
         Err(e) => return db_err(e),
@@ -344,7 +346,11 @@ struct PairRequest {
     platform: Option<String>,
 }
 
-async fn post_pair(State(st): State<RelayState>, Json(req): Json<PairRequest>) -> Response {
+async fn post_pair(
+    State(st): State<RelayState>,
+    _quem: Identidade,
+    Json(req): Json<PairRequest>,
+) -> Response {
     let name = req.device_name.trim();
     if name.is_empty() || name.len() > 100 {
         return err(StatusCode::BAD_REQUEST, "invalid_device_name");
@@ -369,7 +375,7 @@ async fn post_pair(State(st): State<RelayState>, Json(req): Json<PairRequest>) -
     }
 }
 
-async fn get_devices(State(st): State<RelayState>) -> Response {
+async fn get_devices(State(st): State<RelayState>, _quem: IdentidadeAdmin) -> Response {
     match st.store.list() {
         Ok(devices) => Json(json!({ "total": devices.len(), "devices": devices })).into_response(),
         Err(e) => db_err(e),
@@ -383,7 +389,11 @@ struct RevokeRequest {
     device_id: String,
 }
 
-async fn delete_revoke(State(st): State<RelayState>, Json(req): Json<RevokeRequest>) -> Response {
+async fn delete_revoke(
+    State(st): State<RelayState>,
+    _quem: IdentidadeAdmin,
+    Json(req): Json<RevokeRequest>,
+) -> Response {
     match st.store.revoke(&req.device_id) {
         Ok(()) => Json(json!({ "revoked": true, "device_id": req.device_id })).into_response(),
         Err(e) => db_err(e),
@@ -486,7 +496,8 @@ mod tests {
 
     #[tokio::test]
     async fn rotas_pair_code_pair_devices_revoke() {
-        let app = create_relay_router(RelayState::in_memory());
+        let app = create_relay_router(RelayState::in_memory())
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (st, v) = call(&app, "GET", "/hermes/desktop/relay/devices", None).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(v["total"], 0);

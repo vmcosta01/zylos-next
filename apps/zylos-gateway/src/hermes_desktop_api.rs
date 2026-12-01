@@ -22,6 +22,7 @@ use axum::{
 use serde_json::{json, Value};
 use zylos_live_comm::hermes_bridge::{HermesBridge, HermesEnvelope};
 
+use crate::identidade::IdentidadeAdmin;
 use crate::AppState;
 
 fn chrono_now() -> String {
@@ -51,7 +52,7 @@ fn ok_json(body: Value) -> Response {
 // Workspace Persistence
 // ---------------------------------------------------------------------------
 
-async fn get_workspace_state(State(state): State<AppState>) -> Response {
+async fn get_workspace_state(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "workspace-state-requested", json!({}));
     ok_json(json!({
         "status": "ok",
@@ -60,7 +61,11 @@ async fn get_workspace_state(State(state): State<AppState>) -> Response {
     }))
 }
 
-async fn post_workspace_save(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+async fn post_workspace_save(
+    State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
+    Json(body): Json<Value>,
+) -> Response {
     publish_event(&state, "workspace-state-saved", body.clone());
     ok_json(json!({
         "status": "accepted",
@@ -69,7 +74,7 @@ async fn post_workspace_save(State(state): State<AppState>, Json(body): Json<Val
     }))
 }
 
-async fn post_workspace_reset(State(state): State<AppState>) -> Response {
+async fn post_workspace_reset(State(state): State<AppState>, _quem: IdentidadeAdmin) -> Response {
     publish_event(&state, "workspace-state-reset", json!({}));
     ok_json(json!({
         "status": "accepted",
@@ -81,7 +86,10 @@ async fn post_workspace_reset(State(state): State<AppState>) -> Response {
 // Agent Awareness
 // ---------------------------------------------------------------------------
 
-async fn get_agent_awareness_states(State(state): State<AppState>) -> Response {
+async fn get_agent_awareness_states(
+    State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
+) -> Response {
     publish_event(&state, "awareness-states-requested", json!({}));
     ok_json(json!({
         "status": "ok",
@@ -91,7 +99,10 @@ async fn get_agent_awareness_states(State(state): State<AppState>) -> Response {
     }))
 }
 
-async fn get_agents_requiring_attention(State(state): State<AppState>) -> Response {
+async fn get_agents_requiring_attention(
+    State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
+) -> Response {
     publish_event(&state, "awareness-attention-requested", json!({}));
     ok_json(json!({
         "status": "ok",
@@ -103,6 +114,7 @@ async fn get_agents_requiring_attention(State(state): State<AppState>) -> Respon
 
 async fn post_agent_state_update(
     State(state): State<AppState>,
+    _quem: IdentidadeAdmin,
     Json(body): Json<Value>,
 ) -> Response {
     publish_event(&state, "awareness-state-updated", body.clone());

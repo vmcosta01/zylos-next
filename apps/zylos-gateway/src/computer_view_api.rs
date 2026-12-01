@@ -16,6 +16,7 @@
 //! - Playbook: `playbooks/pb-computer-view-setup.md`
 //! - Runbook: `runbooks/rb-zylos-computer-view.md`
 
+use crate::identidade::Identidade;
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Path, State},
@@ -347,6 +348,7 @@ fn parece_imagem(b: &[u8]) -> bool {
 /// passar por aqui).
 async fn push_frame(
     State(handle): State<ComputerViewHandle>,
+    _quem: Identidade,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
@@ -419,7 +421,10 @@ fn error_response(status: StatusCode, error: &str, detail: Option<String>) -> im
 }
 
 /// `GET /computer-view/sessions` — lista todas as sessões ativas.
-async fn list_sessions(State(handle): State<ComputerViewHandle>) -> impl IntoResponse {
+async fn list_sessions(
+    State(handle): State<ComputerViewHandle>,
+    _quem: Identidade,
+) -> impl IntoResponse {
     let sessions = handle.manager.list_active_sessions();
     Json(serde_json::json!({
         "sessions": sessions,
@@ -430,6 +435,7 @@ async fn list_sessions(State(handle): State<ComputerViewHandle>) -> impl IntoRes
 /// `GET /computer-view/sessions/:id` — detalhes de uma sessão específica.
 async fn get_session(
     State(handle): State<ComputerViewHandle>,
+    _quem: Identidade,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
     match handle.manager.get_session(&id) {
@@ -455,6 +461,7 @@ struct CreateSessionBody {
 /// `POST /computer-view/sessions` — cria uma nova sessão de computer view.
 async fn create_session(
     State(handle): State<ComputerViewHandle>,
+    _quem: Identidade,
     Json(body): Json<CreateSessionBody>,
 ) -> impl IntoResponse {
     let req = CreateSessionRequest {
@@ -478,6 +485,7 @@ async fn create_session(
 /// `DELETE /computer-view/sessions/:id` — encerra uma sessão.
 async fn terminate_session(
     State(handle): State<ComputerViewHandle>,
+    _quem: Identidade,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
     match handle.manager.update_state(&id, SessionState::Terminated) {
@@ -491,6 +499,7 @@ async fn terminate_session(
 /// `POST /computer-view/sessions/:id/control` — solicita controle da sessão (lease).
 async fn take_control(
     State(handle): State<ComputerViewHandle>,
+    _quem: Identidade,
     Path(id): Path<String>,
     Json(req): Json<TakeControlRequest>,
 ) -> impl IntoResponse {
@@ -515,6 +524,7 @@ struct ReleaseControlBody {
 /// `DELETE /computer-view/sessions/:id/control` — libera o controle da sessão.
 async fn release_control(
     State(handle): State<ComputerViewHandle>,
+    _quem: Identidade,
     Path(id): Path<String>,
     Json(body): Json<ReleaseControlBody>,
 ) -> impl IntoResponse {
@@ -530,6 +540,7 @@ async fn release_control(
 /// (`ZYLOS_COMPUTER_VIEW_CAPTURE=1`) e numa sessão que não seja VNC (a tela dela é de outro lugar).
 async fn get_screenshot(
     State(handle): State<ComputerViewHandle>,
+    _quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
     match handle.manager.get_session(&id) {
@@ -625,6 +636,7 @@ mod tests {
     fn test_app() -> Router {
         let handle = ComputerViewHandle::new();
         create_computer_view_router(handle)
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local))
     }
 
     #[tokio::test]
@@ -730,7 +742,8 @@ mod tests {
 
     fn app_com_relay() -> (Router, crate::webrtc_relay::WebRtcRelayState) {
         let relay = crate::webrtc_relay::WebRtcRelayState::new();
-        let app = create_computer_view_router(ComputerViewHandle::new().with_relay(relay.clone()));
+        let app = create_computer_view_router(ComputerViewHandle::new().with_relay(relay.clone()))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         (app, relay)
     }
 

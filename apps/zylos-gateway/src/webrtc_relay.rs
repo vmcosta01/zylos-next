@@ -22,6 +22,7 @@
 //! - Runbook: `runbooks/rb-webrtc-relay.md`
 //! - SOAR: `docs/soar/soar-relay-latency-alert.md`
 
+use crate::identidade::Identidade;
 use axum::{
     extract::{Path, State, WebSocketUpgrade},
     response::IntoResponse,
@@ -243,6 +244,7 @@ async fn ws_computer_view(
     ws: WebSocketUpgrade,
     Path(session_id): Path<String>,
     State(state): State<WebRtcRelayState>,
+    _quem: Identidade,
     auth: Option<axum::Extension<zylos_auth::middleware::AuthContext>>,
 ) -> impl IntoResponse {
     // Quem é, segundo o JWT que o gateway JÁ verificou (nunca um campo mandado pelo cliente).

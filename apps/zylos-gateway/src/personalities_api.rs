@@ -7,6 +7,7 @@
 //! O PersonalityRegistry usa rusqlite::Connection (não Send+Sync), então usamos
 //! wrapper com unsafe impl Send+Sync + spawn_blocking para acesso thread-safe.
 
+use crate::identidade::Identidade;
 use axum::{
     extract::State,
     http::StatusCode,
@@ -42,7 +43,10 @@ pub fn create_personalities_router(handle: PersonalitiesHandle) -> Router {
         .with_state(handle)
 }
 
-async fn personalities_stats(State(handle): State<PersonalitiesHandle>) -> Response {
+async fn personalities_stats(
+    State(handle): State<PersonalitiesHandle>,
+    _quem: Identidade,
+) -> Response {
     let rt = tokio::runtime::Handle::current();
     let result = tokio::task::spawn_blocking(move || rt.block_on(handle.registry.stats())).await;
 
@@ -65,7 +69,10 @@ async fn personalities_stats(State(handle): State<PersonalitiesHandle>) -> Respo
     }
 }
 
-async fn personalities_divisions(State(handle): State<PersonalitiesHandle>) -> Response {
+async fn personalities_divisions(
+    State(handle): State<PersonalitiesHandle>,
+    _quem: Identidade,
+) -> Response {
     let rt = tokio::runtime::Handle::current();
     let result =
         tokio::task::spawn_blocking(move || rt.block_on(handle.registry.list_divisions())).await;

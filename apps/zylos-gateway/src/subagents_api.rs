@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use crate::identidade::IdentidadeAdmin;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::get, Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -102,7 +103,10 @@ pub fn subagent_view(task: &Task, children: &[&Task], now: DateTime<Utc>) -> Sub
     }
 }
 
-async fn list_subagents(State(swarm): State<Arc<SwarmOrchestrator>>) -> axum::response::Response {
+async fn list_subagents(
+    State(swarm): State<Arc<SwarmOrchestrator>>,
+    _quem: IdentidadeAdmin,
+) -> axum::response::Response {
     let tasks = match swarm.list_child_tasks().await {
         Ok(t) => t,
         Err(e) => {
@@ -158,7 +162,11 @@ mod tests {
     async fn vazio_sem_tarefas_filhas() {
         let s = Arc::new(SwarmOrchestrator::open(":memory:").await.unwrap());
         s.add_task(&Task::new("raiz", "sem filhas")).await.unwrap();
-        let v = get_json(create_subagents_router(s)).await;
+        let v = get_json(
+            create_subagents_router(s)
+                .layer(axum::middleware::from_fn(crate::identidade::modo_local)),
+        )
+        .await;
         assert_eq!(v["subagents"], serde_json::json!([]));
     }
 
@@ -174,7 +182,11 @@ mod tests {
         let passo = Task::new("passo", "p").with_parent(sub.id.clone());
         s.add_task(&passo).await.unwrap();
 
-        let v = get_json(create_subagents_router(s)).await;
+        let v = get_json(
+            create_subagents_router(s)
+                .layer(axum::middleware::from_fn(crate::identidade::modo_local)),
+        )
+        .await;
         let arr = v["subagents"].as_array().unwrap();
         assert_eq!(arr.len(), 2);
         let p = arr.iter().find(|x| x["id"] == sub.id.as_str()).unwrap();

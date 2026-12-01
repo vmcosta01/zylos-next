@@ -2,6 +2,11 @@
 //!
 //! Sem token, por decisão do Victor (2026-11-09); fica atrás da trava
 //! só-desta-máquina (`local_guard`), como as outras rotas de ação.
+//!
+//! Tenant (F16): os bots e os provedores são da instalação. Todo tenant lista e usa os bots
+//! (perguntar pede papel que executa), mas os contadores da Frota são por tenant. Cadastrar
+//! provedor, trocar o modelo padrão e varrer a rede pedem quem administra a instalação
+//! (dono ou admin do tenant local); de outro tenant é 403.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -16,6 +21,17 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use zylos_pensar::{Config, ErroPensar};
 
+use crate::identidade::Identidade;
+
+fn sem_permissao(o_que: &str) -> Response {
+    crate::execucoes_api::problema_simples(
+        StatusCode::FORBIDDEN,
+        "sem-permissao",
+        "Sem permissão",
+        format!("seu papel não pode {o_que}"),
+    )
+}
+
 #[derive(Clone)]
 pub struct BotsState {
     pub cfg: Arc<Config>,
@@ -27,8 +43,8 @@ pub struct BotsState {
     /// Quantas perguntas cada bot está respondendo agora. Só em memória: some quando o gateway
     /// reinicia, e o bot volta a `ocioso`.
     pub ativos: Arc<Mutex<HashMap<String, usize>>>,
-    /// Contadores por bot desde que o gateway subiu (só em memória; reiniciar zera).
-    pub metricas: Arc<Mutex<HashMap<String, Metrica>>>,
+    /// Contadores por (tenant, bot) desde que o gateway subiu (só em memória; reiniciar zera).
+    pub metricas: Arc<Mutex<HashMap<(String, String), Metrica>>>,
     /// Quando o gateway subiu: o "desde" dos contadores.
     pub desde: chrono::DateTime<chrono::Utc>,
     /// Preços do operador (`ZYLOS_PRECOS_FILE`); vazia = nenhum custo é calculado.
@@ -341,9 +357,13 @@ pub fn ambiente(n: &str) -> Option<String> {
 
 async fn post_perguntar(
     State(st): State<BotsState>,
+    quem: Identidade,
     Path(nome): Path<String>,
     Json(pedido): Json<PedidoPergunta>,
 ) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("perguntar aos bots");
+    }
     // Só bot que existe vira evento no barramento (a rota aceita qualquer nome na URL).
     let existe = zylos_pensar::bots::nome_valido(&nome) && st.cfg.pasta_bots.join(&nome).is_dir();
     let bus_do_bot = if existe { st.bus.clone() } else { None };
@@ -360,7 +380,7 @@ async fn post_perguntar(
         };
     if contar {
         if let Ok(mut m) = st.metricas.lock() {
-            let e = m.entry(nome.clone()).or_default();
+            let e = m.entry((quem.tenant.clone(), nome.clone())).or_default();
             e.total += 1;
             e.falhas += u64::from(resultado.is_err());
             e.soma_ms += inicio.elapsed().as_millis() as u64;
@@ -420,7 +440,7 @@ fn avisa_falha(st: &BotsState, nome: &str, e: &ErroPensar) {
 }
 
 /// `GET /api/v1/bots` — os bots da pasta de bots (nome, provedor, modelo, estado; nunca a `ALMA.md`).
-async fn get_bots(State(st): State<BotsState>) -> Response {
+async fn get_bots(State(st): State<BotsState>, _quem: Identidade) -> Response {
     let pasta = st.cfg.pasta_bots.clone();
     // Lê o disco fora do executor async.
     match tokio::task::spawn_blocking(move || zylos_pensar::bots::listar(&pasta)).await {
@@ -451,7 +471,7 @@ async fn get_bots(State(st): State<BotsState>) -> Response {
 /// (`usage` da resposta). O custo em dinheiro só existe com a tabela de preços do operador
 /// (`ZYLOS_PRECOS_FILE`, ver `precos.rs`): sem ela, sem o modelo nela ou sem a divisão
 /// entrada/saída no `usage`, `cost_usd` é `null`.
-async fn get_fleet_metrics(State(st): State<BotsState>) -> Response {
+async fn get_fleet_metrics(State(st): State<BotsState>, quem: Identidade) -> Response {
     let pasta = st.cfg.pasta_bots.clone();
     let Ok(bots) = tokio::task::spawn_blocking(move || zylos_pensar::bots::listar(&pasta)).await
     else {
@@ -466,7 +486,10 @@ async fn get_fleet_metrics(State(st): State<BotsState>) -> Response {
         .filter(|b| b.problema.is_none())
         .map(|b| {
             let nome = b.nome_exibicao.clone().unwrap_or_else(|| b.nome.clone());
-            let dado = m.get(&b.nome).cloned().unwrap_or_default();
+            let dado = m
+                .get(&(quem.tenant.clone(), b.nome.clone()))
+                .cloned()
+                .unwrap_or_default();
             metricas_do_bot(b.nome, nome, &dado)
         })
         .collect();
@@ -476,7 +499,7 @@ async fn get_fleet_metrics(State(st): State<BotsState>) -> Response {
 /// `GET /api/v1/provedores` — fichas + se a chave de cada uma está pronta (nunca o valor),
 /// o aviso de tráfego sem criptografia e, por modelo, o resultado das sondagens de chamada de
 /// ferramentas já feitas neste processo (`"ferramentas": "nativo" | "texto"`).
-async fn get_provedores(State(st): State<BotsState>) -> Response {
+async fn get_provedores(State(st): State<BotsState>, _quem: Identidade) -> Response {
     match zylos_pensar::listar_provedores(&st.cfg, &ambiente) {
         Ok(l) => {
             let sondagens = zylos_agente::cerebro::sondagens_feitas();
@@ -506,7 +529,7 @@ async fn get_provedores(State(st): State<BotsState>) -> Response {
 
 /// `GET /api/v1/provedores/padrao` — o modelo padrão global (`"provedor/modelo"`), que os
 /// bots com `provedor = "padrao"` usam; `null` se ninguém escolheu.
-async fn get_padrao(State(st): State<BotsState>) -> Response {
+async fn get_padrao(State(st): State<BotsState>, _quem: Identidade) -> Response {
     match zylos_pensar::modelo_padrao(&st.cfg) {
         Ok(a) => Json(serde_json::json!({ "padrao": a })).into_response(),
         Err(e) => problema(&e, "/api/v1/provedores/padrao".into()),
@@ -523,8 +546,12 @@ struct PedidoPadrao {
 /// `PUT /api/v1/provedores/padrao` — troca o modelo padrão global no `provedores.toml`.
 async fn put_padrao(
     State(st): State<BotsState>,
+    quem: Identidade,
     corpo: Result<Json<PedidoPadrao>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
+    if !quem.administra_a_instalacao() {
+        return sem_permissao("trocar o modelo padrão da instalação");
+    }
     let Json(p) = match corpo {
         Ok(c) => c,
         Err(e) => {
@@ -572,8 +599,12 @@ struct PedidoDescobrir {
 /// modelos e a ficha pronta. `ja_cadastrado` diz se alguma ficha já aponta para o endereço.
 async fn get_descobrir(
     State(st): State<BotsState>,
+    quem: Identidade,
     axum::extract::Query(q): axum::extract::Query<PedidoDescobrir>,
 ) -> Response {
+    if !quem.administra_a_instalacao() {
+        return sem_permissao("procurar provedores nesta máquina ou na rede");
+    }
     let op = zylos_pensar::descoberta::Opcoes {
         rede: q.rede,
         ..Default::default()
@@ -603,11 +634,15 @@ async fn get_descobrir(
 /// valor de uma chave: campo desconhecido é recusado.
 async fn post_provedor(
     State(st): State<BotsState>,
+    quem: Identidade,
     corpo: Result<
         Json<zylos_pensar::provedores::Provedor>,
         axum::extract::rejection::JsonRejection,
     >,
 ) -> Response {
+    if !quem.administra_a_instalacao() {
+        return sem_permissao("cadastrar provedores na instalação");
+    }
     let instancia = "/api/v1/provedores".to_string();
     let Json(ficha) = match corpo {
         Ok(f) => f,
@@ -645,7 +680,11 @@ async fn post_provedor(
 }
 
 /// `GET /api/v1/provedores/:nome/modelos` — pergunta ao provedor quais modelos ele oferece.
-async fn get_modelos(State(st): State<BotsState>, Path(nome): Path<String>) -> Response {
+async fn get_modelos(
+    State(st): State<BotsState>,
+    _quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
     match zylos_pensar::listar_modelos(&st.cfg, &st.cliente, &ambiente, &nome).await {
         Ok(m) => Json(serde_json::json!({ "provedor": nome, "modelos": m })).into_response(),
         Err(e) => problema(&e, format!("/api/v1/provedores/{nome}/modelos")),

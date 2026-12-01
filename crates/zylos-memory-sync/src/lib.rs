@@ -142,6 +142,10 @@ pub struct MemoryQuery {
     pub namespace: Option<String>,
     /// Filter by key prefix (SQL LIKE pattern).
     pub key_prefix: Option<String>,
+    /// Só namespaces que começam com este texto (comparação exata, sem curingas).
+    pub namespace_prefix: Option<String>,
+    /// Deixa de fora os namespaces que começam com este texto (comparação exata).
+    pub sem_namespace_prefix: Option<String>,
     /// Filter by tag substring match.
     pub tag: Option<String>,
     /// Maximum number of results to return.
@@ -351,6 +355,12 @@ impl MemoryStore {
         if q.tag.is_some() {
             conditions.push("tags LIKE ?");
         }
+        if q.namespace_prefix.is_some() {
+            conditions.push("substr(namespace, 1, length(?)) = ?");
+        }
+        if q.sem_namespace_prefix.is_some() {
+            conditions.push("substr(namespace, 1, length(?)) <> ?");
+        }
 
         if !conditions.is_empty() {
             sql.push_str(" AND ");
@@ -373,6 +383,12 @@ impl MemoryStore {
         }
         if let Some(ref tag) = q.tag {
             query = query.bind(format!("%{}%", tag));
+        }
+        for p in [&q.namespace_prefix, &q.sem_namespace_prefix]
+            .into_iter()
+            .flatten()
+        {
+            query = query.bind(p).bind(p);
         }
         if let Some(limit) = q.limit {
             query = query.bind(limit as i64);

@@ -7,6 +7,7 @@
 //! AgentShield usa rusqlite::Connection (não Send+Sync), então usamos
 //! wrapper com unsafe impl Send+Sync + spawn_blocking para acesso thread-safe.
 
+use crate::identidade::IdentidadeAdmin;
 use axum::{
     extract::State,
     http::StatusCode,
@@ -47,7 +48,7 @@ pub fn create_sentinel_router(handle: SentinelHandle) -> Router {
         .with_state(handle)
 }
 
-async fn sentinel_stats(State(handle): State<SentinelHandle>) -> Response {
+async fn sentinel_stats(State(handle): State<SentinelHandle>, _quem: IdentidadeAdmin) -> Response {
     let rt = tokio::runtime::Handle::current();
     let result = tokio::task::spawn_blocking(move || {
         rt.block_on(async {

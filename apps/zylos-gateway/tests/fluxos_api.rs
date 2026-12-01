@@ -29,7 +29,11 @@ fn estado(d: &std::path::Path) -> ExecucoesState {
 }
 
 fn app(st: ExecucoesState) -> Router {
-    Router::new().nest("/api/v1", create_execucoes_router(st))
+    Router::new()
+        .nest("/api/v1", create_execucoes_router(st))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ))
 }
 
 async fn bruto(app: &Router, m: Method, uri: &str, corpo: Option<Value>) -> (StatusCode, String) {
@@ -290,4 +294,194 @@ async fn webhook_agenda_langflow_e_esquemas() {
     )
     .await;
     assert_eq!(v["valido"], false, "{v}");
+}
+
+async fn pedir_como(
+    app: &Router,
+    token: &str,
+    m: Method,
+    uri: &str,
+    corpo: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut b = Request::builder()
+        .method(m)
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"));
+    let body = match corpo {
+        Some(c) => {
+            b = b.header("content-type", "application/json");
+            Body::from(c.to_string())
+        }
+        None => Body::empty(),
+    };
+    let r = app.clone().oneshot(b.body(body).unwrap()).await.unwrap();
+    let s = r.status();
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    (s, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+/// F16: cada tenant tem os seus fluxos; o mesmo id pode existir em dois tenants.
+#[tokio::test]
+async fn cada_tenant_tem_os_seus_fluxos() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = tempfile::tempdir().unwrap();
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let st = estado(d.path());
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st.clone()))
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["operador"]);
+    let bia = token("bia", "acme", &["operador"]);
+    let leitor = token("leo", "acme", &["viewer"]);
+    let chefe = token("chefe", "acme", &["admin"]);
+    let ze = token("zé", "../outra", &["admin"]);
+
+    let (s, v) = pedir_como(&app, &ana, Method::POST, "/api/v1/fluxos", Some(saudacao())).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, _) = pedir_como(
+        &app,
+        &leitor,
+        Method::POST,
+        "/api/v1/fluxos",
+        Some(saudacao()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // Outro tenant: lista vazia e 404 em tudo; e pode criar o mesmo id sem conflito.
+    let (_, v) = pedir_como(&app, &ze, Method::GET, "/api/v1/fluxos", None).await;
+    assert_eq!(v["fluxos"], json!([]));
+    for (m, uri, corpo) in [
+        (Method::GET, "/api/v1/fluxos/saudacao", None),
+        (Method::GET, "/api/v1/fluxos/saudacao/versoes", None),
+        (Method::GET, "/api/v1/fluxos/saudacao/execucoes", None),
+        (Method::PUT, "/api/v1/fluxos/saudacao", Some(saudacao())),
+        (Method::DELETE, "/api/v1/fluxos/saudacao", None),
+        (
+            Method::POST,
+            "/api/v1/fluxos/saudacao/executar",
+            Some(json!({})),
+        ),
+    ] {
+        let (s, v) = pedir_como(&app, &ze, m.clone(), uri, corpo).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{m} {uri}: {v}");
+    }
+    let mut dele = saudacao();
+    dele["nome"] = json!("Do zé");
+    let (s, v) = pedir_como(&app, &ze, Method::POST, "/api/v1/fluxos", Some(dele)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (_, v) = pedir_como(&app, &ana, Method::GET, "/api/v1/fluxos/saudacao", None).await;
+    assert_eq!(v["nome"], "Saudação");
+    // O tenant com `../` não saiu da pasta dos fluxos.
+    assert!(!d.path().join("outra").exists());
+
+    // Mesmo tenant: o leitor vê mas não executa; outro operador não muda; o admin muda.
+    let (s, _) = pedir_como(&app, &leitor, Method::GET, "/api/v1/fluxos/saudacao", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = pedir_como(
+        &app,
+        &leitor,
+        Method::POST,
+        "/api/v1/fluxos/saudacao/executar",
+        Some(json!({"entradas": {"nome": "Ana", "lista": []}, "esperar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir_como(
+        &app,
+        &bia,
+        Method::PUT,
+        "/api/v1/fluxos/saudacao",
+        Some(saudacao()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, v) = pedir_como(
+        &app,
+        &chefe,
+        Method::PUT,
+        "/api/v1/fluxos/saudacao",
+        Some(saudacao()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["versao"], 2);
+
+    // A execução da ana fica no tenant dela.
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/fluxos/saudacao/executar",
+        Some(json!({"entradas": {"nome": "Ana", "lista": []}, "esperar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let eid = v["id"].as_str().unwrap().to_string();
+    let (s, _) = pedir_como(
+        &app,
+        &ze,
+        Method::GET,
+        &format!("/api/v1/fluxos/saudacao/execucoes/{eid}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, v) = pedir_como(
+        &app,
+        &ze,
+        Method::GET,
+        "/api/v1/fluxos/saudacao/execucoes",
+        None,
+    )
+    .await;
+    assert_eq!(v["execucoes"], json!([]));
+
+    // A agenda acha o fluxo do acme e roda no tenant dele, em nome da dona.
+    let mut agendado = saudacao();
+    agendado["id"] = json!("agendado");
+    agendado["agenda"] = json!("* * * * *");
+    agendado["entradas_agenda"] = json!({"nome": "Ana", "lista": []});
+    let (s, v) = pedir_como(&app, &ana, Method::POST, "/api/v1/fluxos", Some(agendado)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let disparados = zylos_gateway::fluxos_api::disparar_agenda(&st, chrono::Local::now());
+    assert_eq!(disparados, vec!["agendado".to_string()]);
+    let mut achou = false;
+    for _ in 0..50 {
+        let (_, v) = pedir_como(
+            &app,
+            &ana,
+            Method::GET,
+            "/api/v1/fluxos/agendado/execucoes",
+            None,
+        )
+        .await;
+        if v["execucoes"].as_array().is_some_and(|l| l.len() == 1) {
+            assert_eq!(v["execucoes"][0]["origem"], "agenda", "{v}");
+            achou = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(achou, "a execução da agenda ficou no tenant do acme");
 }

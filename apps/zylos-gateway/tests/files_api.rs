@@ -6,12 +6,129 @@ use axum::Router;
 use serde_json::Value;
 use tower::ServiceExt;
 use zylos_gateway::files_api::{create_files_router, FilesState, MAX_FILE_BYTES};
+use zylos_gateway::identidade::{Identidade, Papel};
 
 fn app(dir: &std::path::Path) -> Router {
-    Router::new().nest(
-        "/api/v1",
-        create_files_router(FilesState::new(dir.to_path_buf())),
+    Router::new()
+        .nest(
+            "/api/v1",
+            create_files_router(FilesState::new(dir.to_path_buf())),
+        )
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ))
+}
+
+/// O roteador visto por alguém de outro tenant.
+fn app_como(dir: &std::path::Path, tenant: &str, papel: Papel) -> Router {
+    let i = Identidade {
+        tenant: tenant.into(),
+        dono: format!("{tenant}:x"),
+        papeis: vec![papel],
+    };
+    Router::new()
+        .nest(
+            "/api/v1",
+            create_files_router(FilesState::new(dir.to_path_buf())),
+        )
+        .layer(axum::middleware::from_fn(
+            move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+                let i = i.clone();
+                async move {
+                    req.extensions_mut().insert(i);
+                    next.run(req).await
+                }
+            },
+        ))
+}
+
+#[tokio::test]
+async fn cada_tenant_tem_os_seus_arquivos() {
+    let tmp = tempfile::tempdir().unwrap();
+    let local = app(tmp.path());
+    let acme = app_como(tmp.path(), "acme", Papel::Operador);
+    let fora = app_como(tmp.path(), "../fora", Papel::Admin);
+    let leitor = app_como(tmp.path(), "acme", Papel::Leitor);
+
+    let (st, _, _) = chamar(
+        &acme,
+        Method::POST,
+        "/api/v1/files?folder=docs&name=a.txt",
+        b"acme".to_vec(),
     )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (st, _, _) = chamar(
+        &local,
+        Method::POST,
+        "/api/v1/files?folder=docs&name=a.txt",
+        b"local".to_vec(),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "o mesmo nome em outro tenant não colide"
+    );
+    let (st, _, _) = chamar(
+        &leitor,
+        Method::POST,
+        "/api/v1/files?name=b.txt",
+        b"x".to_vec(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    for (a, n) in [(&acme, 1), (&local, 1), (&fora, 0), (&leitor, 1)] {
+        let (_, b, _) = chamar(a, Method::GET, "/api/v1/files", vec![]).await;
+        assert_eq!(
+            json(&b)["files"].as_array().unwrap().len(),
+            n,
+            "{}",
+            json(&b)
+        );
+    }
+    let (_, b, _) = chamar(
+        &leitor,
+        Method::GET,
+        "/api/v1/files/content?folder=docs&name=a.txt",
+        vec![],
+    )
+    .await;
+    assert_eq!(b, b"acme");
+    let (_, b, _) = chamar(
+        &local,
+        Method::GET,
+        "/api/v1/files/content?folder=docs&name=a.txt",
+        vec![],
+    )
+    .await;
+    assert_eq!(b, b"local");
+    let (st, _, _) = chamar(
+        &fora,
+        Method::GET,
+        "/api/v1/files/content?folder=docs&name=a.txt",
+        vec![],
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _, _) = chamar(
+        &fora,
+        Method::DELETE,
+        "/api/v1/files?folder=docs&name=a.txt",
+        vec![],
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    // O tenant estranho fica dentro da raiz, numa pasta com nome seguro.
+    assert!(tmp
+        .path()
+        .join(".tenants")
+        .join("acme")
+        .join("docs")
+        .join("a.txt")
+        .is_file());
+    assert!(!tmp.path().parent().unwrap().join("fora").exists());
 }
 
 async fn chamar(

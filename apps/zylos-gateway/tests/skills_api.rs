@@ -10,7 +10,9 @@ use zylos_gateway::skills_api::{create_skills_router, SkillsState};
 fn app(dir: &std::path::Path) -> Router {
     Router::new().nest(
         "/api/v1",
-        create_skills_router(SkillsState::new(dir.to_path_buf())),
+        create_skills_router(SkillsState::new(dir.to_path_buf())).layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        )),
     )
 }
 

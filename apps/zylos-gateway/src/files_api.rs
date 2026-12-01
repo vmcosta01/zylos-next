@@ -12,6 +12,10 @@
 //! lidos; a criação é atômica (`create_new`), então nunca sobrescreve; o download vai com
 //! `Content-Disposition: attachment`, `nosniff` e tipo de conteúdo de uma lista curta (HTML e
 //! desconhecidos viram `application/octet-stream`).
+//!
+//! Tenant (F16): os arquivos do tenant local ficam na pasta como sempre; os de outro tenant em
+//! `.tenants/<pasta do tenant>/` (nome começando por ponto nunca é pasta válida, então o tenant
+//! local não enxerga essa pasta). Enviar e apagar pedem papel que executa.
 
 use std::path::{Path, PathBuf};
 
@@ -24,6 +28,8 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::identidade::Identidade;
 
 /// Maior arquivo aceito.
 pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
@@ -41,6 +47,19 @@ pub struct FilesState {
 impl FilesState {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self { dir: dir.into() }
+    }
+
+    /// Os arquivos de um tenant (ver o topo do módulo).
+    pub fn do_tenant(&self, tenant: &str) -> Self {
+        if tenant == zylos_agente::TENANT_LOCAL {
+            self.clone()
+        } else {
+            Self::new(
+                self.dir
+                    .join(".tenants")
+                    .join(crate::identidade::pasta_do_tenant(tenant)),
+            )
+        }
     }
 
     /// Pasta de `ZYLOS_FILES_DIR` (padrão `data/files`).
@@ -213,8 +232,8 @@ fn listar(dir: &Path) -> Vec<FileInfo> {
     todos.into_iter().map(|(_, f)| f).collect()
 }
 
-async fn get_files(State(st): State<FilesState>) -> Response {
-    let dir = st.dir.clone();
+async fn get_files(State(st): State<FilesState>, quem: Identidade) -> Response {
+    let dir = st.do_tenant(&quem.tenant).dir;
     match tokio::task::spawn_blocking(move || listar(&dir)).await {
         Ok(files) => Json(serde_json::json!({ "files": files })).into_response(),
         Err(_) => problema(
@@ -226,9 +245,14 @@ async fn get_files(State(st): State<FilesState>) -> Response {
 
 async fn post_file(
     State(st): State<FilesState>,
+    quem: Identidade,
     Query(alvo): Query<Alvo>,
     body: Bytes,
 ) -> Response {
+    if !quem.pode_executar() {
+        return problema(StatusCode::FORBIDDEN, "seu papel não pode enviar arquivos");
+    }
+    let st = st.do_tenant(&quem.tenant);
     let Some(destino) = caminho(&st.dir, alvo.pasta(), &alvo.name) else {
         return problema(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -264,7 +288,12 @@ async fn post_file(
     }
 }
 
-async fn get_content(State(st): State<FilesState>, Query(alvo): Query<Alvo>) -> Response {
+async fn get_content(
+    State(st): State<FilesState>,
+    quem: Identidade,
+    Query(alvo): Query<Alvo>,
+) -> Response {
+    let st = st.do_tenant(&quem.tenant);
     let Some(origem) = caminho(&st.dir, alvo.pasta(), &alvo.name) else {
         return problema(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -303,7 +332,15 @@ async fn get_content(State(st): State<FilesState>, Query(alvo): Query<Alvo>) -> 
     }
 }
 
-async fn delete_file(State(st): State<FilesState>, Query(alvo): Query<Alvo>) -> Response {
+async fn delete_file(
+    State(st): State<FilesState>,
+    quem: Identidade,
+    Query(alvo): Query<Alvo>,
+) -> Response {
+    if !quem.pode_executar() {
+        return problema(StatusCode::FORBIDDEN, "seu papel não pode apagar arquivos");
+    }
+    let st = st.do_tenant(&quem.tenant);
     let Some(origem) = caminho(&st.dir, alvo.pasta(), &alvo.name) else {
         return problema(
             StatusCode::UNPROCESSABLE_ENTITY,

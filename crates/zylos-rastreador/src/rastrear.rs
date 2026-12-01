@@ -345,7 +345,8 @@ impl Rastreador {
         self
     }
 
-    fn pasta(&self, id: &str) -> PathBuf {
+    /// A pasta do rastreamento `id` (estado, páginas e o que mais quem usa quiser guardar).
+    pub fn pasta(&self, id: &str) -> PathBuf {
         self.dir.join(id)
     }
 

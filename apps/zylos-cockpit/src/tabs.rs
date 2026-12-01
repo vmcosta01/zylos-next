@@ -49,12 +49,13 @@ pub enum Tab {
     Fluxos,
     Empresas,
     Documentos,
+    Tokens,
     Preferencias,
 }
 
 impl Tab {
     /// Todas as abas, na ordem exibida na barra de navegação.
-    pub const ALL: [Tab; 43] = [
+    pub const ALL: [Tab; 44] = [
         Tab::Agents,
         Tab::Tasks,
         Tab::Memory,
@@ -97,6 +98,7 @@ impl Tab {
         Tab::Fluxos,
         Tab::Empresas,
         Tab::Documentos,
+        Tab::Tokens,
         Tab::Preferencias,
     ];
 
@@ -144,6 +146,7 @@ impl Tab {
             Tab::Fluxos => "tab-fluxos",
             Tab::Empresas => "tab-empresas",
             Tab::Documentos => "tab-documentos",
+            Tab::Tokens => "tab-tokens",
             Tab::Preferencias => "tab-preferencias",
         }
     }
@@ -192,6 +195,7 @@ impl Tab {
             Tab::Fluxos => "tab.fluxos",
             Tab::Empresas => "tab.empresas",
             Tab::Documentos => "tab.documentos",
+            Tab::Tokens => "tab.tokens",
             Tab::Preferencias => "tab.preferencias",
         }
     }

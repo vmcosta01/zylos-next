@@ -438,6 +438,12 @@ fn TabContent(tab: Tab) -> impl IntoView {
             </div>
         }
         .into_any(),
+        Tab::Tokens => view! {
+            <div class="tab-panel tab-panel-tokens">
+                <crate::components::tokens_panel::PainelTokens />
+            </div>
+        }
+        .into_any(),
         Tab::Documentos => view! {
             <div class="tab-panel tab-panel-documentos">
                 <PainelDocumentos />

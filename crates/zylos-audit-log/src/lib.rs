@@ -26,8 +26,10 @@
 //! - SOAR: [soar-audit-anomaly.md](../../docs/soar/soar-audit-anomaly.md)
 //! - Implementation Plan: [IMPLEMENTATION_PLAN_DETAILED.md](../../docs/IMPLEMENTATION_PLAN_DETAILED.md) §2.4
 
+pub mod acesso;
 pub mod schema;
 pub mod store;
 
+pub use acesso::{AcessoStore, NovoAcesso, RegistroAcesso};
 pub use schema::*;
 pub use store::AuditStore;

@@ -71,7 +71,12 @@ async fn main() {
         Registro::com_embutidas(),
     )
     .com_fluxos(pasta.path().join("fluxos"));
-    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let app = Router::new().nest(
+        "/api/v1",
+        create_execucoes_router(st).layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        )),
+    );
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/api/v1", l.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });

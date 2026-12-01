@@ -27,7 +27,12 @@ pub struct TestServer {
 impl TestServer {
     pub async fn start(store: Option<Arc<CrdtStore>>) -> Self {
         let state = CrdtSyncState::new(store);
-        let app = axum::Router::new().nest("/api/v1", create_crdt_sync_router(state.clone()));
+        let app = axum::Router::new().nest(
+            "/api/v1",
+            create_crdt_sync_router(state.clone()).layer(axum::middleware::from_fn(
+                zylos_gateway::identidade::modo_local,
+            )),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {

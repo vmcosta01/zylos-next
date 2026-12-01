@@ -18,6 +18,7 @@ use zylos_ferramentas::{Contexto, ErroFerramenta};
 use zylos_pensar::conversa::Parte;
 
 use crate::execucoes_api::ExecucoesState;
+use crate::identidade::IdentidadeAdmin;
 
 pub const VERSAO: &str = "2025-06-18";
 
@@ -59,6 +60,7 @@ fn sessao_valida(s: &str) -> bool {
 
 async fn post_mcp(
     State(st): State<ExecucoesState>,
+    _quem: IdentidadeAdmin,
     cab: HeaderMap,
     Json(m): Json<Value>,
 ) -> Response {
@@ -241,7 +243,9 @@ mod tests {
             reg,
         )
         .com_espacos(d.path().join("espacos"));
-        let app = rotas().with_state(st);
+        let app = rotas()
+            .with_state(st)
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (cab, v) = rpc(
             &app,
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
