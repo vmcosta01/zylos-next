@@ -53,6 +53,7 @@ pub mod rate_limit;
 pub mod reactions_api;
 pub mod relay_api;
 pub mod remote_input;
+pub mod sandboxes_api;
 pub mod security_headers;
 pub mod segredos_operador;
 pub mod sentinel_api;
@@ -338,6 +339,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         empresas_api::agendar(estado_execucoes.clone());
         // F11: bots respondendo no Telegram.
         canais_api::ligar(&estado_execucoes);
+        // F25.1f: sandboxes vencidos e sobras de antes são apagados.
+        sandboxes_api::ligar(&estado_execucoes);
     }
     let tokens_pessoais = estado_execucoes.tokens.clone();
     let auditoria = estado_execucoes.auditoria.clone();

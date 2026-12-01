@@ -152,6 +152,8 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
+    /// API pública de sandbox (F25.1f).
+    pub sandboxes: Arc<crate::sandboxes_api::Sandboxes>,
 }
 
 impl ExecucoesState {
@@ -178,6 +180,9 @@ impl ExecucoesState {
             tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
             cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
             auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
+            sandboxes: Arc::new(crate::sandboxes_api::Sandboxes::do_ambiente(
+                &crate::bots_api::ambiente,
+            )),
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -618,6 +623,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::empresas_api::rotas())
         .merge(crate::documentos_api::rotas())
         .merge(crate::canais_api::rotas())
+        .merge(crate::sandboxes_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))

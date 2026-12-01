@@ -10,11 +10,13 @@
 
 pub mod browser_antidetect;
 pub mod browser_profile_store;
+pub mod cliente;
 pub mod docker_sandbox;
 pub mod executor;
 pub mod executor_conteiner;
 pub mod executor_wasm;
 pub mod executor_wsl;
+pub mod sandboxes;
 pub mod screen_share;
 pub mod secure_input;
 pub mod testes;

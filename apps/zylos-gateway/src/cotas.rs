@@ -5,8 +5,11 @@
 //! - `max_custo_diario_usd`: soma do custo das execuções do tenant criadas hoje (UTC),
 //!   subagentes incluídos. Uma execução nova só começa se ainda sobra, e o que sobra vira o
 //!   teto de custo dela.
+//! - `max_sandboxes`: sandboxes da API `/sandboxes` vivos ao mesmo tempo (F25.1f; sem cota,
+//!   vale o limite da instalação, `ZYLOS_SANDBOX_MAX_POR_TENANT`, padrão 5).
 //!
-//! Padrão para todos: `ZYLOS_COTA_SIMULTANEAS` e `ZYLOS_COTA_CUSTO_DIARIO_USD` (sem elas, sem
+//! Padrão para todos: `ZYLOS_COTA_SIMULTANEAS`, `ZYLOS_COTA_CUSTO_DIARIO_USD` e
+//! `ZYLOS_COTA_SANDBOXES` (sem elas, sem
 //! cota). Por tenant: `PUT /api/v1/cotas/:tenant` (quem administra a instalação), guardado em
 //! `ZYLOS_COTAS_ARQUIVO`, senão `~/.zylos/cotas.json`. `GET /api/v1/cotas` mostra ao tenant a
 //! cota e o uso dele.
@@ -36,6 +39,9 @@ pub struct Cota {
     pub max_simultaneas: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_custo_diario_usd: Option<f64>,
+    /// Sandboxes da API `/sandboxes` vivos ao mesmo tempo (F25.1f).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_sandboxes: Option<u32>,
 }
 
 impl Cota {
@@ -44,6 +50,7 @@ impl Cota {
         Cota {
             max_simultaneas: self.max_simultaneas.or(padrao.max_simultaneas),
             max_custo_diario_usd: self.max_custo_diario_usd.or(padrao.max_custo_diario_usd),
+            max_sandboxes: self.max_sandboxes.or(padrao.max_sandboxes),
         }
     }
 }
@@ -98,6 +105,7 @@ impl Cotas {
             max_custo_diario_usd: ambiente("ZYLOS_COTA_CUSTO_DIARIO_USD")
                 .and_then(|v| v.trim().parse().ok())
                 .filter(|n: &f64| n.is_finite() && *n > 0.0),
+            max_sandboxes: ambiente("ZYLOS_COTA_SANDBOXES").and_then(|v| v.trim().parse().ok()),
         };
         Self::novo(arquivo, padrao)
     }
@@ -228,6 +236,7 @@ mod tests {
         let cota = Cota {
             max_simultaneas: Some(2),
             max_custo_diario_usd: Some(1.0),
+            ..Default::default()
         };
         let u = |s, c| Uso {
             simultaneas: s,
@@ -254,6 +263,7 @@ mod tests {
         let padrao = Cota {
             max_simultaneas: Some(5),
             max_custo_diario_usd: None,
+            ..Default::default()
         };
         let c = Cotas::novo(&arq, padrao);
         assert_eq!(c.da("acme"), padrao);
@@ -262,12 +272,14 @@ mod tests {
             Cota {
                 max_simultaneas: None,
                 max_custo_diario_usd: Some(2.0),
+                ..Default::default()
             },
         )
         .unwrap();
         let esperado = Cota {
             max_simultaneas: Some(5),
             max_custo_diario_usd: Some(2.0),
+            ..Default::default()
         };
         assert_eq!(c.da("acme"), esperado);
         assert_eq!(Cotas::novo(&arq, padrao).da("acme"), esperado, "relido");

@@ -357,7 +357,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 25.1c | langgraph: API de grafo explícita, time-travel na UI, store de longo prazo, streaming de estado; 5 exemplos oficiais | ⬜ | — | — | — |
 | 25.1d | deepagents: subagentes com contexto isolado, FS virtual com instantâneos, pesquisa profunda citada (20 fontes) | ⬜ | — | — | — |
 | 25.1e | langsmith/smithtune: otimizador de prompt (+10 pts em 50 casos), minerador de skills, comparação de experimentos, CLI com paridade, export OTLP/Langfuse/Phoenix | ⬜ | — | — | — |
-| 25.1f | vercel/sandbox: API pública `/sandboxes` + SDK Rust/TS, cotas, URL de pré-visualização (< 5 s com Docker) | ⬜ | — | — | — |
+| 25.1f | vercel/sandbox: API pública `/sandboxes` + SDK Rust/TS, cotas, URL de pré-visualização (< 5 s com Docker) | ✅ | #PR25B | `crates/zylos-sandbox/src/sandboxes.rs` (motor sobre o Docker: criar, exec com prazo e em segundo plano, arquivos por tar, instantâneo por commit, tempo de vida, faxina), `apps/zylos-gateway/src/sandboxes_api.rs` (rotas por tenant), `max_sandboxes` na cota, SDK Rust `zylos_sandbox::cliente` e TS `sdk/typescript/sandbox`; `docs/sandbox.md` | `tests/sandboxes_api.rs` com Docker: criar + `pip install six` + escrever site + `http.server` em segundo plano + abrir a URL = **2,4 s** (criar 0,4 s); instantâneo vira sandbox novo com arquivo e pacote; outro tenant 404; cota; sem rede de verdade; prazo; faxina do vencido. SDK Rust contra o gateway em HTTP; SDK TS (`tsc --strict`) rodado com o Node contra o binário `zylos-gateway`. No CI: job Test Docker com `ZYLOS_EXIGIR_DOCKER=1`. Rust: ok (SDK TS é a exceção 7 da regra, cliente fino fora do sistema) |
 | 25.1g | maestro: gravação de fluxo, asserções visuais, paralelo, relatório com vídeo; iOS via simctl (por último) | ⬜ | — | — | — |
 | 25.1h | paperclip/agency-agents/ruflo: catálogo curado, contratar persona em 1 clique, hooks de ciclo de vida, relatório semanal; empresa de 5 agentes cumpre meta | ⬜ | — | — | — |
 | 25.1i | ecc: AGENTS.md/CLAUDE.md lidos pelo agente de código, hooks pré-commit, skills de código; 10 tarefas | ⬜ | — | — | — |
@@ -650,3 +650,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - 25.2 ✅. O zylos mandava 350 tokens por tarefa no benchmark do laço contra 226 do LangGraph; agora manda 223.
 - O que entrou: esquema de ferramenta sem as palavras que só validam, só a primeira frase da descrição (a completa volta no erro de argumentos), nome curto no fio quando não há ambiguidade (o laço traduz de volta; rastro, aprovação e evidência continuam com o nome interno), carregamento preguiçoso por categoria acima de 16 ferramentas, resultado antigo grande encurtado e o pedido OpenAI sem `tool_choice: "auto"` e sem `content: null`. `ZYLOS_ECONOMIA_TOKENS=0` desliga tudo.
 - Auditoria: LangGraph instalado e rodado de novo nesta máquina (226,0), zylos com e sem a economia (223,4 e 350,4), 30/30 respostas certas nos dois.
+
+### 2026-12-01 — F25 lote 2: API pública de sandbox (#PR25B)
+
+- 25.1f ✅. `/api/v1/sandboxes` no estilo do vercel/sandbox, sobre o Docker local: sandbox de vida longa com exec (espera com prazo ou segundo plano), arquivos, instantâneo, portas publicadas em `127.0.0.1` para pré-visualizar, tempo de vida com faxina a cada 30 s, imagens permitidas por lista e cota por tenant (`max_sandboxes`).
+- Aceite medido: criar, instalar pacote, servir e abrir a URL em 2,4 s (limite 5 s).
+- Achado: no contêiner de nuvem desta sessão o proxy troca o certificado; o teste aceita `ZYLOS_TESTE_CA_EXTRA` para o pip confiar na CA. No CI não precisa.

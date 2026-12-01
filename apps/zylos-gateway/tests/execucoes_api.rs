@@ -1711,6 +1711,7 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
             Cota {
                 max_simultaneas: Some(1),
                 max_custo_diario_usd: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1720,6 +1721,7 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
             Cota {
                 max_simultaneas: None,
                 max_custo_diario_usd: Some(0.000_001),
+                ..Default::default()
             },
         )
         .unwrap();
