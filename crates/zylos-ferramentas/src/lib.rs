@@ -7,6 +7,7 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
+pub mod agentes_externos;
 pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
@@ -371,6 +372,11 @@ impl Registro {
         #[cfg(feature = "navegador")]
         for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");
+        }
+        for f in agentes_externos::ferramentas(&agentes_externos::OpcoesAgentes::do_ambiente(
+            ambiente,
+        )) {
+            r.registrar_arc(f).expect("agentes externos são válidos");
         }
         for f in computador::ferramentas(computador::Canal::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("computador é válida");
