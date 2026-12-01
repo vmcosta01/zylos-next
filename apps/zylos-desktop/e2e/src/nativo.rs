@@ -4,10 +4,12 @@
 //! Arrastar:
 //!
 //! É o mesmo caminho do Explorer: o objeto de dados do próprio shell para o item
-//! (`IShellItem::BindToHandler(BHID_DataObject)`) e o `DoDragDrop` do OLE, que entrega o
-//! arrasto ao alvo debaixo do cursor (a WebView2 da janela). Quem solta é a nossa fonte de
-//! arrasto: ela segura o arrasto por um tempo, enquanto outra linha mexe o mouse por cima do
-//! alvo (o OLE só avança com movimento), e depois manda soltar.
+//! (`IShellItem::BindToHandler(BHID_DataObject)`) e o `DoDragDrop` do OLE. Como no Explorer,
+//! o arrasto começa com o botão apertado em cima de uma janela nossa (uma janelinha de
+//! origem): só assim o OLE fica com a captura do mouse e recebe o movimento e o soltar do
+//! botão quando o cursor passa para a janela do app. Outra linha leva o cursor até o alvo,
+//! segura um pouco por cima dele e solta o botão; a fonte responde "soltar" quando o botão
+//! sobe. Se nada disso chegar, a fonte desiste sozinha e a linha manda Esc.
 
 #[cfg(windows)]
 #[allow(unsafe_code, non_snake_case)]
@@ -17,36 +19,40 @@ mod imp {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use windows::core::{implement, BOOL, HRESULT, HSTRING};
+    use windows::core::{implement, w, BOOL, HRESULT, HSTRING};
     use windows::Win32::Foundation::{
-        DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK,
+        DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, LRESULT, S_OK,
     };
     use windows::Win32::System::Com::IDataObject;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Ole::{
         DoDragDrop, IDropSource, IDropSource_Impl, OleInitialize, OleUninitialize, DROPEFFECT,
         DROPEFFECT_COPY, DROPEFFECT_NONE,
     };
-    use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
-    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT,
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+        KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEINPUT,
+        MOUSE_EVENT_FLAGS, VK_ESCAPE,
     };
     use windows::Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName};
-    use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, SetCursorPos, WM_NULL};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, PeekMessageW,
+        RegisterClassW, SetCursorPos, SetForegroundWindow, TranslateMessage, MSG, PM_REMOVE,
+        WM_LBUTTONDOWN, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    };
 
     #[implement(IDropSource)]
     struct Fonte {
-        soltar_em: Instant,
-        /// Passou disto sem conseguir soltar: desiste (o arrasto nunca fica preso).
+        /// Passou disto sem soltar: desiste (o arrasto nunca fica preso).
         desistir_em: Instant,
     }
 
     impl IDropSource_Impl for Fonte_Impl {
-        fn QueryContinueDrag(&self, esc: BOOL, _teclas: MODIFIERKEYS_FLAGS) -> HRESULT {
-            let agora = Instant::now();
-            if esc.as_bool() || agora >= self.desistir_em {
+        fn QueryContinueDrag(&self, esc: BOOL, teclas: MODIFIERKEYS_FLAGS) -> HRESULT {
+            if esc.as_bool() || Instant::now() >= self.desistir_em {
                 DRAGDROP_S_CANCEL
-            } else if agora >= self.soltar_em {
+            } else if (teclas.0 & MK_LBUTTON.0) == 0 {
                 DRAGDROP_S_DROP
             } else {
                 S_OK
@@ -63,7 +69,7 @@ mod imp {
         p.display().to_string().replace('/', "\\")
     }
 
-    fn mexer(dx: i32) {
+    fn mouse(dx: i32, flags: MOUSE_EVENT_FLAGS) {
         let i = INPUT {
             r#type: INPUT_MOUSE,
             Anonymous: INPUT_0 {
@@ -71,7 +77,7 @@ mod imp {
                     dx,
                     dy: 0,
                     mouseData: 0,
-                    dwFlags: MOUSEEVENTF_MOVE,
+                    dwFlags: flags,
                     time: 0,
                     dwExtraInfo: 0,
                 },
@@ -81,42 +87,143 @@ mod imp {
         unsafe { SendInput(&[i], std::mem::size_of::<INPUT>() as i32) };
     }
 
+    fn esc() {
+        let tecla = |flags| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_ESCAPE,
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let i = [tecla(KEYBD_EVENT_FLAGS(0)), tecla(KEYEVENTF_KEYUP)];
+        // SAFETY: idem.
+        unsafe { SendInput(&i, std::mem::size_of::<INPUT>() as i32) };
+    }
+
+    /// A janelinha de origem viu o botão descer (o arrasto pode começar).
+    static APERTOU: AtomicBool = AtomicBool::new(false);
+
+    extern "system" fn proc_origem(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if msg == WM_LBUTTONDOWN {
+            APERTOU.store(true, Ordering::SeqCst);
+        }
+        // SAFETY: repassa a mensagem recebida, como manda o Windows.
+        unsafe { DefWindowProcW(h, msg, w, l) }
+    }
+
+    /// Cria a janelinha de origem (48×48, por cima de tudo) com o canto em (x, y).
+    unsafe fn janela_de_origem(x: i32, y: i32) -> anyhow::Result<HWND> {
+        let modulo = GetModuleHandleW(None)?;
+        let classe = w!("ZylosE2EOrigemDoArrasto");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(proc_origem),
+            hInstance: modulo.into(),
+            lpszClassName: classe,
+            ..Default::default()
+        };
+        // Registrar duas vezes falha sem problema (a classe é a mesma).
+        RegisterClassW(&wc);
+        Ok(CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            classe,
+            w!("origem do arrasto"),
+            WS_POPUP | WS_VISIBLE,
+            x,
+            y,
+            48,
+            48,
+            None,
+            None,
+            Some(modulo.into()),
+            None,
+        )?)
+    }
+
+    /// Atende as mensagens da linha até `fim` ou até `pronto()`.
+    unsafe fn bombear(fim: Instant, pronto: impl Fn() -> bool) {
+        let mut m = MSG::default();
+        while Instant::now() < fim && !pronto() {
+            while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn arrastar(caminho: &Path, x: i32, y: i32, segurar: Duration) -> anyhow::Result<bool> {
-        // SAFETY: o OLE é iniciado e encerrado nesta mesma linha (nova, só para isto); os
-        // objetos COM são soltos antes do `OleUninitialize`.
+        // SAFETY: o OLE e a janelinha são criados e soltos nesta mesma linha (nova, só para
+        // isto); os objetos COM são soltos antes do `OleUninitialize`.
         unsafe {
             OleInitialize(None)?;
             let r = (|| -> anyhow::Result<bool> {
                 let item: IShellItem =
                     SHCreateItemFromParsingName(&HSTRING::from(caminho_do_shell(caminho)), None)?;
                 let dados: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
-                let agora = Instant::now();
-                let fonte: IDropSource = Fonte {
-                    soltar_em: agora + segurar,
-                    desistir_em: agora + segurar + Duration::from_secs(20),
+
+                // A origem fica à esquerda do alvo (ou à direita, se não couber).
+                let ox = if x > 300 { x - 260 } else { x + 260 };
+                let oy = y - 24;
+                let origem = janela_de_origem(ox, oy)?;
+                let _ = SetForegroundWindow(origem);
+                bombear(Instant::now() + Duration::from_millis(300), || false);
+                APERTOU.store(false, Ordering::SeqCst);
+                SetCursorPos(ox + 24, oy + 24)?;
+                mouse(0, MOUSEEVENTF_LEFTDOWN);
+                bombear(Instant::now() + Duration::from_secs(3), || {
+                    APERTOU.load(Ordering::SeqCst)
+                });
+                if !APERTOU.load(Ordering::SeqCst) {
+                    mouse(0, MOUSEEVENTF_LEFTUP);
+                    let _ = DestroyWindow(origem);
+                    anyhow::bail!("a janela de origem não recebeu o botão apertado");
                 }
-                .into();
-                SetCursorPos(x, y)?;
+
+                let desistir_em = Instant::now() + segurar + Duration::from_secs(20);
+                let fonte: IDropSource = Fonte { desistir_em }.into();
                 let parar = Arc::new(AtomicBool::new(false));
                 let p = parar.clone();
-                let linha = GetCurrentThreadId();
-                // O laço do OLE só pergunta à fonte quando chega mensagem na linha dele: além
-                // de mexer o mouse por cima do alvo, um WM_NULL a cada volta garante a
-                // pergunta mesmo se o movimento não chegar (sessão sem entrada de verdade).
-                let mexedor = std::thread::spawn(move || {
+                // Leva o cursor até o alvo aos poucos, segura por cima dele mexendo um pouco
+                // (o alvo só avança com movimento) e solta o botão. Se o OLE não terminar,
+                // solta de novo e manda Esc até ele desistir.
+                let mao = std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(200));
+                    for passo in 1..=20 {
+                        let px = ox + 24 + (x - ox - 24) * passo / 20;
+                        let py = oy + 24 + (y - oy - 24) * passo / 20;
+                        let _ = SetCursorPos(px, py);
+                        mouse(1, MOUSEEVENTF_MOVE);
+                        std::thread::sleep(Duration::from_millis(30));
+                    }
+                    let soltar_em = Instant::now() + segurar;
                     let mut lado = 1;
-                    while !p.load(Ordering::Relaxed) {
-                        std::thread::sleep(Duration::from_millis(50));
-                        mexer(lado);
+                    while Instant::now() < soltar_em && !p.load(Ordering::Relaxed) {
+                        mouse(lado, MOUSEEVENTF_MOVE);
                         lado = -lado;
-                        // Só posta uma mensagem vazia para a linha do arrasto.
-                        let _ = PostThreadMessageW(linha, WM_NULL, WPARAM(0), LPARAM(0));
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    mouse(0, MOUSEEVENTF_LEFTUP);
+                    while !p.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(200));
+                        if Instant::now() >= desistir_em {
+                            mouse(0, MOUSEEVENTF_LEFTUP);
+                            esc();
+                        } else {
+                            mouse(lado, MOUSEEVENTF_MOVE);
+                            lado = -lado;
+                        }
                     }
                 });
                 let mut efeito = DROPEFFECT_NONE;
                 let hr = DoDragDrop(&dados, &fonte, DROPEFFECT_COPY, &mut efeito);
                 parar.store(true, Ordering::Relaxed);
-                let _ = mexedor.join();
+                let _ = mao.join();
+                let _ = DestroyWindow(origem);
                 if hr != DRAGDROP_S_DROP {
                     anyhow::bail!("o arrasto não terminou em soltar ({hr:?})");
                 }
