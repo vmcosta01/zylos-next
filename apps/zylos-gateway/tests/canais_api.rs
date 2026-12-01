@@ -234,7 +234,11 @@ async fn webhook_com_aprovacao_por_mensagem() {
     std::env::set_var("ZYLOS_CANAIS_SEGREDO", "segredo-de-teste-123");
     let end = subir_modelo().await;
     let d = tempfile::tempdir().unwrap();
-    let app = Router::new().nest("/api/v1", create_execucoes_router(estado(d.path(), &end)));
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(estado(d.path(), &end)))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
     let uri = "/api/v1/canais/webhook/cuidadoso";
     let (s, _) = pedir(
         &app,

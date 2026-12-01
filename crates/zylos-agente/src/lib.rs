@@ -77,6 +77,8 @@ impl Execucao {
         Execucao {
             id: uuid::Uuid::new_v4().to_string(),
             bot: p.bot,
+            tenant: TENANT_LOCAL.into(),
+            dono: DONO_LOCAL.into(),
             conversa_id: p.conversa_id,
             tarefa: p.tarefa,
             estado: EstadoExecucao::Pendente,

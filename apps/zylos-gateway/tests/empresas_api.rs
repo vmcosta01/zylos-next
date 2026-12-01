@@ -91,7 +91,11 @@ async fn montar() -> (tempfile::TempDir, ExecucoesState, Router) {
     let st = ExecucoesState::novo(cfg, precos, Registro::com_nativas())
         .com_espacos(d.path().join("espacos"))
         .com_empresas(d.path().join("empresas"));
-    let app = Router::new().nest("/api/v1", create_execucoes_router(st.clone()));
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st.clone()))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
     (d, st, app)
 }
 

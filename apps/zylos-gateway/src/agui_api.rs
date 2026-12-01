@@ -87,11 +87,13 @@ struct Desde {
 
 async fn get_eventos(
     State(st): State<ExecucoesState>,
+    quem: crate::identidade::Identidade,
     Path(id): Path<String>,
     Query(q): Query<Desde>,
     cab: HeaderMap,
 ) -> Response {
-    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+    // F16 16.9: o fluxo só abre para quem pode ver a execução.
+    let Some(entrada) = crate::execucoes_api::visivel(&st, &quem, &id) else {
         return problema_simples(
             StatusCode::NOT_FOUND,
             "execucao-inexistente",
@@ -150,7 +152,20 @@ fn invalido(detalhe: impl Into<String>) -> Response {
     )
 }
 
-async fn rodar(st: ExecucoesState, bot: String, e: EntradaRun) -> Response {
+async fn rodar(
+    st: ExecucoesState,
+    quem: crate::identidade::Identidade,
+    bot: String,
+    e: EntradaRun,
+) -> Response {
+    if !quem.pode_executar() {
+        return problema_simples(
+            StatusCode::FORBIDDEN,
+            "sem-permissao",
+            "Sem permissão",
+            "seu papel não permite executar bots".into(),
+        );
+    }
     let Some(ultima) = e.messages.iter().rposition(|m| m["role"] == "user") else {
         return invalido("messages precisa ter ao menos uma mensagem com role user");
     };
@@ -192,6 +207,7 @@ async fn rodar(st: ExecucoesState, bot: String, e: EntradaRun) -> Response {
             id,
             pai: None,
             anexos: Vec::new(),
+            quem,
         },
     )
     .await
@@ -201,19 +217,24 @@ async fn rodar(st: ExecucoesState, bot: String, e: EntradaRun) -> Response {
     }
 }
 
-async fn post_run(State(st): State<ExecucoesState>, Json(e): Json<EntradaRun>) -> Response {
+async fn post_run(
+    State(st): State<ExecucoesState>,
+    quem: crate::identidade::Identidade,
+    Json(e): Json<EntradaRun>,
+) -> Response {
     let Some(bot) = e.forwarded_props["bot"].as_str().map(str::to_string) else {
         return invalido("diga o bot em forwardedProps.bot ou use /agui/:bot/run");
     };
-    rodar(st, bot, e).await
+    rodar(st, quem, bot, e).await
 }
 
 async fn post_run_bot(
     State(st): State<ExecucoesState>,
+    quem: crate::identidade::Identidade,
     Path(bot): Path<String>,
     Json(e): Json<EntradaRun>,
 ) -> Response {
-    rodar(st, bot, e).await
+    rodar(st, quem, bot, e).await
 }
 
 #[cfg(test)]

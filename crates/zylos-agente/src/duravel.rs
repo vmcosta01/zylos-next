@@ -19,6 +19,8 @@ use zylos_ferramentas::Registro;
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem};
 
 use crate::{EstadoExecucao, EventoAgente, Execucao, Observador, TipoPasso};
+#[cfg(test)]
+use crate::{DONO_LOCAL, TENANT_LOCAL};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ErroBanco {
@@ -58,8 +60,41 @@ CREATE TABLE IF NOT EXISTS eventos (
   corpo_json TEXT NOT NULL,
   PRIMARY KEY (execucao_id, seq)
 );
-PRAGMA user_version = 1;
 ";
+
+/// Versão do esquema. A 2 (fase F16) põe `tenant` e `dono` em cada execução.
+const VERSAO: i64 = 2;
+
+/// Leva um banco de qualquer versão anterior até [`VERSAO`]. Bancos antigos ficam com tudo
+/// no tenant `local` e no dono `local:dono`, que é quem usa o modo local sem login.
+fn migrar(c: &Connection) -> Result<(), rusqlite::Error> {
+    let versao: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if versao >= VERSAO {
+        return Ok(());
+    }
+    let tem = |coluna: &str| -> Result<bool, rusqlite::Error> {
+        c.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('execucoes') WHERE name = ?1",
+            params![coluna],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|n| n > 0)
+    };
+    let tx = c.unchecked_transaction()?;
+    if !tem("tenant")? {
+        tx.execute_batch("ALTER TABLE execucoes ADD COLUMN tenant TEXT NOT NULL DEFAULT 'local';")?;
+    }
+    if !tem("dono")? {
+        tx.execute_batch(
+            "ALTER TABLE execucoes ADD COLUMN dono TEXT NOT NULL DEFAULT 'local:dono';",
+        )?;
+    }
+    tx.execute_batch(&format!(
+        "CREATE INDEX IF NOT EXISTS execucoes_tenant ON execucoes(tenant, criada_em);
+         PRAGMA user_version = {VERSAO};"
+    ))?;
+    tx.commit()
+}
 
 /// Uma execução gravada e os eventos dela.
 pub struct Gravada {
@@ -77,6 +112,7 @@ impl Banco {
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;",
         )?;
         c.execute_batch(ESQUEMA)?;
+        migrar(&c)?;
         Ok(Banco {
             conn: Mutex::new(c),
         })
@@ -85,6 +121,7 @@ impl Banco {
     pub fn em_memoria() -> Result<Banco, ErroBanco> {
         let c = Connection::open_in_memory()?;
         c.execute_batch(ESQUEMA)?;
+        migrar(&c)?;
         Ok(Banco {
             conn: Mutex::new(c),
         })
@@ -102,8 +139,8 @@ impl Banco {
         let c = self.conn();
         let tx = c.unchecked_transaction()?;
         tx.execute(
-            "INSERT INTO execucoes (id, bot, conversa_id, estado, origem_id, origem_passo, corpo_json, criada_em, atualizada_em)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO execucoes (id, bot, conversa_id, estado, origem_id, origem_passo, corpo_json, criada_em, atualizada_em, tenant, dono)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET estado = excluded.estado, corpo_json = excluded.corpo_json,
                atualizada_em = excluded.atualizada_em",
             params![
@@ -116,6 +153,8 @@ impl Banco {
                 corpo,
                 e.criada_em.to_rfc3339(),
                 e.atualizada_em.to_rfc3339(),
+                e.tenant,
+                e.dono,
             ],
         )?;
         tx.execute(
@@ -147,20 +186,44 @@ impl Banco {
 
     /// As `limite` execuções mais recentes, com eventos.
     pub fn carregar(&self, limite: usize) -> Result<Vec<Gravada>, ErroBanco> {
+        self.carregar_onde(None, limite)
+    }
+
+    /// As `limite` execuções mais recentes de um tenant, com eventos.
+    pub fn carregar_do_tenant(
+        &self,
+        tenant: &str,
+        limite: usize,
+    ) -> Result<Vec<Gravada>, ErroBanco> {
+        self.carregar_onde(Some(tenant), limite)
+    }
+
+    fn carregar_onde(
+        &self,
+        tenant: Option<&str>,
+        limite: usize,
+    ) -> Result<Vec<Gravada>, ErroBanco> {
         let c = self.conn();
-        let mut q =
-            c.prepare("SELECT corpo_json FROM execucoes ORDER BY atualizada_em DESC LIMIT ?1")?;
-        let corpos: Vec<String> = q
-            .query_map(params![limite as i64], |r| r.get(0))?
+        let mut q = c.prepare(
+            "SELECT corpo_json, tenant, dono FROM execucoes WHERE ?1 IS NULL OR tenant = ?1
+             ORDER BY atualizada_em DESC LIMIT ?2",
+        )?;
+        let corpos: Vec<(String, String, String)> = q
+            .query_map(params![tenant, limite as i64], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
             .collect::<Result<_, _>>()?;
         let mut ev =
             c.prepare("SELECT corpo_json FROM eventos WHERE execucao_id = ?1 ORDER BY seq")?;
         let mut v = Vec::new();
-        for corpo in corpos {
-            let Ok(execucao) = serde_json::from_str::<Execucao>(&corpo) else {
+        for (corpo, tenant, dono) in corpos {
+            let Ok(mut execucao) = serde_json::from_str::<Execucao>(&corpo) else {
                 tracing::warn!("execução gravada ilegível; ignorada");
                 continue;
             };
+            // As colunas mandam: uma execução gravada antes da v2 não traz os campos no JSON.
+            execucao.tenant = tenant;
+            execucao.dono = dono;
             let eventos = ev
                 .query_map(params![execucao.id], |r| r.get::<_, String>(0))?
                 .filter_map(|s| s.ok().and_then(|s| serde_json::from_str(&s).ok()))
@@ -316,6 +379,77 @@ mod tests {
             nome: nome.into(),
             argumentos: json!({}),
         }
+    }
+
+    #[test]
+    fn banco_v1_de_verdade_migra_para_v2_sem_perder_nada() {
+        let d = tempfile::tempdir().unwrap();
+        let caminho = d.path().join("execucoes.db");
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/execucoes_v1.db");
+        std::fs::copy(&fixture, &caminho).unwrap();
+        {
+            let c = Connection::open(&caminho).unwrap();
+            let v: i64 = c
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(v, 1, "a fixture tem de ser um banco v1");
+        }
+
+        let b = Banco::abrir(&caminho).unwrap();
+        let antigas = b.carregar(10).unwrap();
+        assert_eq!(antigas.len(), 1);
+        let e = &antigas[0].execucao;
+        assert_eq!(e.id, "exec-v1-antiga");
+        assert_eq!(e.resposta.as_deref(), Some("feito"));
+        assert_eq!(
+            (e.tenant.as_str(), e.dono.as_str()),
+            (TENANT_LOCAL, DONO_LOCAL)
+        );
+        assert_eq!(antigas[0].eventos.len(), 1);
+        assert!(b.checkpoint("exec-v1-antiga", 99).unwrap().is_some());
+
+        let c = b.conn();
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, VERSAO);
+        let indice: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'execucoes_tenant'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(indice, 1);
+        drop(c);
+        drop(b);
+        // Abrir de novo não migra duas vezes.
+        assert_eq!(
+            Banco::abrir(&caminho).unwrap().carregar(10).unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn cada_tenant_ve_so_as_suas() {
+        let b = Banco::em_memoria().unwrap();
+        let local = execucao();
+        let mut outra = execucao();
+        outra.tenant = "acme".into();
+        outra.dono = "acme:ana".into();
+        b.salvar(&local).unwrap();
+        b.salvar(&outra).unwrap();
+
+        let acme = b.carregar_do_tenant("acme", 10).unwrap();
+        assert_eq!(acme.len(), 1);
+        assert_eq!(acme[0].execucao.id, outra.id);
+        assert_eq!(acme[0].execucao.dono, "acme:ana");
+        let so_local = b.carregar_do_tenant(TENANT_LOCAL, 10).unwrap();
+        assert_eq!(so_local.len(), 1);
+        assert_eq!(so_local[0].execucao.id, local.id);
+        assert!(b.carregar_do_tenant("ninguem", 10).unwrap().is_empty());
+        assert_eq!(b.carregar(10).unwrap().len(), 2);
     }
 
     #[test]

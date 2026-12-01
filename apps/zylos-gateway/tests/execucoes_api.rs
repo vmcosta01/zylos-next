@@ -12,7 +12,14 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 use zylos_agente::duravel::Banco;
 use zylos_ferramentas::Registro;
-use zylos_gateway::execucoes_api::{create_execucoes_router, restaurar, ExecucoesState};
+use zylos_gateway::execucoes_api::{restaurar, ExecucoesState};
+
+/// O roteador de execuções com a identidade do modo local (sem o middleware de login).
+fn create_execucoes_router(st: ExecucoesState) -> Router {
+    zylos_gateway::execucoes_api::create_execucoes_router(st).layer(axum::middleware::from_fn(
+        zylos_gateway::identidade::modo_local,
+    ))
+}
 use zylos_gateway::precos::Precos;
 use zylos_pensar::Config;
 
@@ -1057,4 +1064,145 @@ fn pasta_real_so_leitura_tira_escrita_e_com_escrita_pede_aprovacao() {
     // `sempre` vence o `nunca` do bot: a escrita na pasta real pede aprovação mesmo assim.
     let perfil = com_escrita.perfil("arquivos.escrever").unwrap();
     assert!(zylos_agente::precisa_aprovacao(perfil, &ap));
+}
+
+// ---- F16: identidade e isolamento por tenant ----
+
+async fn pedir_como(
+    app: &Router,
+    token: &str,
+    metodo: Method,
+    uri: &str,
+    corpo: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut b = Request::builder()
+        .method(metodo)
+        .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"));
+    let body = match corpo {
+        Some(c) => {
+            b = b.header(header::CONTENT_TYPE, "application/json");
+            Body::from(c.to_string())
+        }
+        None => Body::empty(),
+    };
+    let r = app.clone().oneshot(b.body(body).unwrap()).await.unwrap();
+    let s = r.status();
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    (s, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+/// O cenário da auditoria: um leitor de outro tenant listava as execuções do admin.
+#[tokio::test]
+async fn outro_tenant_nao_ve_nem_mexe_nas_execucoes() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(estado(d.path())),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["operador"]);
+    let bia = token("bia", "acme", &["viewer"]);
+    let intruso_leitor = token("zé", "outra", &["viewer"]);
+    let intruso_admin = token("zé", "outra", &["admin"]);
+
+    // Sem token nem chega no handler.
+    let (s, _) = pedir(&app, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/bots/cuidadoso/executar",
+        Some(json!({"tarefa": "conta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let url = format!("/api/v1/execucoes/{id}");
+    let mut parada = Value::Null;
+    for _ in 0..200 {
+        let (_, v) = pedir_como(&app, &ana, Method::GET, &url, None).await;
+        if v["estado"] == "aguardando_aprovacao" {
+            parada = v;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(parada["tenant"], "acme");
+    assert_eq!(parada["dono"], "acme:ana");
+
+    for intruso in [&intruso_leitor, &intruso_admin] {
+        let (s, v) = pedir_como(&app, intruso, Method::GET, "/api/v1/execucoes", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["execucoes"], json!([]), "outro tenant não lista nada");
+        for (metodo, caminho, corpo) in [
+            (Method::GET, url.clone(), None),
+            (Method::GET, format!("{url}/eventos"), None),
+            (Method::POST, format!("{url}/cancelar"), None),
+            (
+                Method::POST,
+                format!("{url}/decidir"),
+                Some(json!({"aprovar": true})),
+            ),
+            (
+                Method::POST,
+                format!("{url}/bifurcar"),
+                Some(json!({"passo": 1})),
+            ),
+        ] {
+            let (s, _) = pedir_como(&app, intruso, metodo.clone(), &caminho, corpo).await;
+            // Decidir é rota de admin: o leitor para no middleware (403 para qualquer id,
+            // então não conta nada); o admin de outro tenant chega no handler e leva 404.
+            let esperado = if caminho.ends_with("/decidir") && intruso == &intruso_leitor {
+                StatusCode::FORBIDDEN
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(s, esperado, "{metodo} {caminho}");
+        }
+    }
+
+    // Mesmo tenant: o leitor vê, mas não executa nem cancela a execução da Ana.
+    let (_, v) = pedir_como(&app, &bia, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(v["execucoes"].as_array().unwrap().len(), 1);
+    let (s, _) = pedir_como(&app, &bia, Method::POST, &format!("{url}/cancelar"), None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir_como(
+        &app,
+        &bia,
+        Method::POST,
+        "/api/v1/bots/cuidadoso/executar",
+        Some(json!({"tarefa": "conta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // A dona cancela.
+    let (s, v) = pedir_como(&app, &ana, Method::POST, &format!("{url}/cancelar"), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
 }

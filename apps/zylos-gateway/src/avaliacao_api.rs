@@ -440,6 +440,8 @@ async fn rodar_um(
         id: None,
         pai: None,
         anexos: Vec::new(),
+        // F16: ainda no tenant local; o lote 2 passa a identidade de quem pediu.
+        quem: crate::identidade::Identidade::local(),
     };
     let mut r = Rodada {
         caso_id: caso.id.clone(),

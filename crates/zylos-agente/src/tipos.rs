@@ -213,11 +213,30 @@ pub struct Origem {
     pub passo: u32,
 }
 
+/// Tenant do modo local, sem login.
+pub const TENANT_LOCAL: &str = "local";
+/// Dono do modo local, sem login.
+pub const DONO_LOCAL: &str = "local:dono";
+
+fn tenant_local() -> String {
+    TENANT_LOCAL.into()
+}
+
+fn dono_local() -> String {
+    DONO_LOCAL.into()
+}
+
 /// Uma execução do agente, do pedido ao fim.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Execucao {
     pub id: String,
     pub bot: String,
+    /// Organização dona da execução (fase F16). No modo local é `local`.
+    #[serde(default = "tenant_local")]
+    pub tenant: String,
+    /// Usuário dono da execução (`sub` do token). No modo local sem login é `local:dono`.
+    #[serde(default = "dono_local")]
+    pub dono: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversa_id: Option<String>,
     pub tarefa: String,

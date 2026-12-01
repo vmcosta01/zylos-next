@@ -553,6 +553,8 @@ pub(crate) async fn rodar_agente(
         id: None,
         pai: None,
         anexos: Vec::new(),
+        // F16: ainda no tenant local; o lote 2 passa a identidade de quem pediu.
+        quem: crate::identidade::Identidade::local(),
     };
     let (id, entrada) = match iniciar(motor, bot, inicio).await {
         Ok(x) => x,

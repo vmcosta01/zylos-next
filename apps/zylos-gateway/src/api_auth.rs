@@ -246,6 +246,9 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     let campo_autoria = rota_admin(req.method(), &path);
 
     let Some(svc) = st.svc.as_ref() else {
+        // F16 16.2: sem segredo, quem chega é o dono do modo local.
+        req.extensions_mut()
+            .insert(crate::identidade::Identidade::local());
         let Some(campo) = campo_autoria else {
             return next.run(req).await; // modo local sem segredo
         };
@@ -290,6 +293,8 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
         };
     }
 
+    req.extensions_mut()
+        .insert(crate::identidade::Identidade::do_token(&claims));
     req.extensions_mut().insert(AuthContext { claims });
     next.run(req).await
 }

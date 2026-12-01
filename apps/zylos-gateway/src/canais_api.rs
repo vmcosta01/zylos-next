@@ -168,6 +168,8 @@ pub async fn receber(
                 id: None,
                 pai: None,
                 anexos: Vec::new(),
+                // F16: ainda no tenant local; o lote 2 passa a identidade de quem pediu.
+                quem: crate::identidade::Identidade::local(),
             };
             match iniciar(st, bot, inicio).await {
                 Ok((_, e)) => {

@@ -29,7 +29,11 @@ fn estado(d: &std::path::Path) -> ExecucoesState {
 }
 
 fn app(st: ExecucoesState) -> Router {
-    Router::new().nest("/api/v1", create_execucoes_router(st))
+    Router::new()
+        .nest("/api/v1", create_execucoes_router(st))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ))
 }
 
 async fn bruto(app: &Router, m: Method, uri: &str, corpo: Option<Value>) -> (StatusCode, String) {

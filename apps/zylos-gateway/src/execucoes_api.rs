@@ -11,6 +11,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::identidade::Identidade;
 use async_trait::async_trait;
 use axum::{
     extract::{Path, Query, State},
@@ -432,6 +433,19 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         p: zylos_agente::subagentes::PedidoDelegacao,
     ) -> Result<String, String> {
         let bot = p.perfil.clone().unwrap_or_else(|| p.bot_pai.clone());
+        // O subagente pertence a quem é dono da execução pai.
+        let quem = self
+            .0
+            .execucoes
+            .get(&p.pai_id)
+            .and_then(|e| {
+                e.value().execucao.lock().ok().map(|x| Identidade {
+                    tenant: x.tenant.clone(),
+                    dono: x.dono.clone(),
+                    papeis: vec![crate::identidade::Papel::Operador],
+                })
+            })
+            .unwrap_or_else(Identidade::local);
         let inicio = Inicio {
             tarefa: p.tarefa,
             historico: Vec::new(),
@@ -440,6 +454,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             id: None,
             pai: Some((p.pai_id, p.profundidade)),
             anexos: Vec::new(),
+            quem,
         };
         match iniciar(&self.0, &bot, inicio).await {
             Ok((id, _)) => Ok(id),
@@ -652,6 +667,8 @@ pub(crate) struct Inicio {
     pub(crate) pai: Option<(String, u32)>,
     /// Arquivos já guardados (`/files`) que vão para `anexos/` no espaço da execução.
     pub(crate) anexos: Vec<crate::files_api::Guardado>,
+    /// Quem pediu (F16): a execução fica no tenant e no dono dele.
+    pub(crate) quem: Identidade,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -948,6 +965,8 @@ pub(crate) async fn iniciar(
     if let Some(id) = pedido.id {
         execucao.id = id;
     }
+    execucao.tenant = pedido.quem.tenant;
+    execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
     let id = execucao.id.clone();
     if !pedido.anexos.is_empty() {
@@ -1093,9 +1112,13 @@ struct PedidoBifurcar {
 /// Cria uma execução nova a partir de um checkpoint de outra ("viagem no tempo").
 async fn post_bifurcar(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(id): Path<String>,
     Json(p): Json<PedidoBifurcar>,
 ) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
     let Some(b) = st.banco.clone() else {
         return problema_simples(
             StatusCode::CONFLICT,
@@ -1124,6 +1147,9 @@ async fn post_bifurcar(
     };
     let mut e = base;
     let passos = e.passos.len() as u32;
+    // A cópia é de quem bifurcou.
+    e.tenant = quem.tenant.clone();
+    e.dono = quem.dono.clone();
     e.origem = Some(zylos_agente::Origem {
         execucao_id: id,
         passo: passos,
@@ -1161,9 +1187,13 @@ async fn post_bifurcar(
 
 async fn post_executar(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(nome): Path<String>,
     Json(pedido): Json<PedidoExecutar>,
 ) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("executar bots");
+    }
     if pedido.anexos.len() > MAX_ANEXOS {
         return problema_simples(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1195,6 +1225,7 @@ async fn post_executar(
         id: None,
         pai: None,
         anexos,
+        quem,
     };
     match iniciar(&st, &nome, inicio).await {
         Ok((id, _)) => (
@@ -1245,8 +1276,50 @@ fn nao_encontrada(id: &str) -> Response {
     )
 }
 
-async fn get_execucao(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
-    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+fn sem_permissao(o_que: &str) -> Response {
+    problema_simples(
+        StatusCode::FORBIDDEN,
+        "sem-permissao",
+        "Sem permissão",
+        format!("seu papel não permite {o_que}"),
+    )
+}
+
+/// A execução, se `quem` pode vê-la. De outro tenant é como se não existisse (404).
+pub(crate) fn visivel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Option<Arc<Entrada>> {
+    let entrada = st.execucoes.get(id).map(|e| e.value().clone())?;
+    let ve = entrada
+        .execucao
+        .lock()
+        .map(|e| quem.pode_ver(&e.tenant))
+        .unwrap_or(false);
+    ve.then_some(entrada)
+}
+
+/// Confere se `quem` pode mexer na execução: 404 se não a vê, 403 se vê mas não pode.
+#[allow(clippy::result_large_err)] // o Err já é a resposta pronta
+fn alteravel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Result<(), Response> {
+    let Some(entrada) = visivel(st, quem, id) else {
+        return Err(nao_encontrada(id));
+    };
+    let pode = entrada
+        .execucao
+        .lock()
+        .map(|e| quem.pode_alterar(&e.tenant, &e.dono))
+        .unwrap_or(false);
+    if pode {
+        Ok(())
+    } else {
+        Err(sem_permissao("mexer em execução de outra pessoa"))
+    }
+}
+
+async fn get_execucao(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
         return nao_encontrada(&id);
     };
     let v = entrada.execucao.lock().map(|e| publica(&e));
@@ -1263,12 +1336,19 @@ struct FiltroLista {
     limite: Option<usize>,
 }
 
-async fn get_execucoes(State(st): State<ExecucoesState>, Query(f): Query<FiltroLista>) -> Response {
+async fn get_execucoes(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Query(f): Query<FiltroLista>,
+) -> Response {
     let mut lista: Vec<(chrono::DateTime<chrono::Utc>, Value)> = st
         .execucoes
         .iter()
         .filter_map(|kv| {
             let e = kv.value().execucao.lock().ok()?;
+            if !quem.pode_ver(&e.tenant) {
+                return None;
+            }
             if f.bot.as_deref().is_some_and(|b| b != e.bot) {
                 return None;
             }
@@ -1284,7 +1364,14 @@ async fn get_execucoes(State(st): State<ExecucoesState>, Query(f): Query<FiltroL
     Json(json!({ "execucoes": itens })).into_response()
 }
 
-async fn post_cancelar(State(st): State<ExecucoesState>, Path(id): Path<String>) -> Response {
+async fn post_cancelar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
     cancelar(&st, &id)
 }
 
@@ -1354,11 +1441,13 @@ struct Resposta {
 /// Atalho para responder a `humano.perguntar`.
 async fn post_responder(
     st: State<ExecucoesState>,
+    quem: Identidade,
     id: Path<String>,
     Json(r): Json<Resposta>,
 ) -> Response {
     post_decidir(
         st,
+        quem,
         id,
         Json(Decisao {
             aprovar: true,
@@ -1372,9 +1461,13 @@ async fn post_responder(
 
 async fn post_decidir(
     State(st): State<ExecucoesState>,
+    quem: Identidade,
     Path(id): Path<String>,
     Json(decisao): Json<Decisao>,
 ) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
     let aprovado = decisao.aprovar;
     let mut resp = match decidir(&st, &id, decisao).await {
         Ok(()) => (
@@ -1485,7 +1578,8 @@ mod tests {
     #[tokio::test]
     async fn bot_inexistente_da_404() {
         let d = tempfile::tempdir().unwrap();
-        let app = create_execucoes_router(estado(d.path()));
+        let app = create_execucoes_router(estado(d.path()))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (s, v) = pedir(&app, "POST", "/bots/nada/executar", json!({"tarefa": "oi"})).await;
         assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
     }
@@ -1493,7 +1587,8 @@ mod tests {
     #[tokio::test]
     async fn tarefa_vazia_da_422() {
         let d = tempfile::tempdir().unwrap();
-        let app = create_execucoes_router(estado(d.path()));
+        let app = create_execucoes_router(estado(d.path()))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (s, _) = pedir(&app, "POST", "/bots/x/executar", json!({"tarefa": " "})).await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     }
@@ -1501,7 +1596,8 @@ mod tests {
     #[tokio::test]
     async fn execucao_inexistente_da_404() {
         let d = tempfile::tempdir().unwrap();
-        let app = create_execucoes_router(estado(d.path()));
+        let app = create_execucoes_router(estado(d.path()))
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (s, _) = pedir(&app, "GET", "/execucoes/abc", Value::Null).await;
         assert_eq!(s, StatusCode::NOT_FOUND);
         let (s, v) = pedir(&app, "GET", "/execucoes", Value::Null).await;

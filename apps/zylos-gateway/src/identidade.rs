@@ -1,0 +1,182 @@
+//! Quem faz o pedido (fase F16, tarefa 16.2).
+//!
+//! O middleware [`crate::api_auth::exigir_auth`] põe uma [`Identidade`] em todo pedido
+//! `/api/v1/*` que não é público: a do token, quando há `ZYLOS_AUTH_SECRET`, ou a do modo
+//! local (tenant `local`, dono `local:dono`, papel `dono_tenant`) quando não há. As rotas de
+//! dados recebem a identidade pelo extrator: sem ela o pedido nem chega no handler (401).
+//!
+//! A regra de visibilidade fica aqui, num lugar só:
+//! - ler: só o que é do mesmo tenant;
+//! - alterar (cancelar, decidir, apagar): mesmo tenant e (papel amplo ou o próprio dono).
+//!
+//! Recurso de outro tenant responde 404, não 403, para não contar que ele existe.
+
+use axum::{
+    async_trait,
+    extract::{FromRequestParts, Request},
+    http::{request::Parts, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::Serialize;
+use zylos_agente::{DONO_LOCAL, TENANT_LOCAL};
+use zylos_auth::Claims;
+
+/// Papel dentro do tenant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Papel {
+    DonoTenant,
+    Admin,
+    /// Executa e aprova.
+    Operador,
+    /// Só aprova.
+    Aprovador,
+    /// Só lê.
+    Leitor,
+}
+
+impl Papel {
+    /// Lê um papel do token. Aceita os nomes em português e os antigos em inglês.
+    pub fn do_texto(s: &str) -> Option<Papel> {
+        Some(match s.trim().to_ascii_lowercase().as_str() {
+            "dono_tenant" | "owner" | "tenant_owner" => Papel::DonoTenant,
+            "admin" => Papel::Admin,
+            "operador" | "operator" => Papel::Operador,
+            "aprovador" | "approver" => Papel::Aprovador,
+            "leitor" | "viewer" | "reader" => Papel::Leitor,
+            _ => return None,
+        })
+    }
+}
+
+/// Quem faz o pedido.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Identidade {
+    pub tenant: String,
+    pub dono: String,
+    pub papeis: Vec<Papel>,
+}
+
+impl Identidade {
+    /// O modo local sem login: a pessoa sentada na máquina é dona de tudo.
+    pub fn local() -> Self {
+        Identidade {
+            tenant: TENANT_LOCAL.into(),
+            dono: DONO_LOCAL.into(),
+            papeis: vec![Papel::DonoTenant],
+        }
+    }
+
+    /// A identidade de um token válido. O dono é `tenant:sub`: o mesmo `sub` em outro
+    /// tenant é outra pessoa. Papel desconhecido é ignorado; sem nenhum, vira leitor.
+    pub fn do_token(c: &Claims) -> Self {
+        let mut papeis: Vec<Papel> = c.roles.iter().filter_map(|r| Papel::do_texto(r)).collect();
+        papeis.sort();
+        papeis.dedup();
+        if papeis.is_empty() {
+            papeis.push(Papel::Leitor);
+        }
+        Identidade {
+            tenant: c.tenant_id.clone(),
+            dono: format!("{}:{}", c.tenant_id, c.sub),
+            papeis,
+        }
+    }
+
+    pub fn tem(&self, p: Papel) -> bool {
+        self.papeis.contains(&p)
+    }
+
+    /// Dono do tenant ou admin: mexe em qualquer recurso do tenant.
+    pub fn papel_amplo(&self) -> bool {
+        self.tem(Papel::DonoTenant) || self.tem(Papel::Admin)
+    }
+
+    /// Pode ler um recurso deste tenant.
+    pub fn pode_ver(&self, tenant: &str) -> bool {
+        self.tenant == tenant
+    }
+
+    /// Pode alterar um recurso deste tenant e deste dono.
+    pub fn pode_alterar(&self, tenant: &str, dono: &str) -> bool {
+        self.pode_ver(tenant) && (self.papel_amplo() || self.dono == dono)
+    }
+
+    /// Pode começar execuções (leitor e aprovador não podem).
+    pub fn pode_executar(&self) -> bool {
+        self.papel_amplo() || self.tem(Papel::Operador)
+    }
+}
+
+#[async_trait]
+impl<S: Send + Sync> FromRequestParts<S> for Identidade {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<Identidade>()
+            .cloned()
+            .ok_or_else(|| {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    Json(serde_json::json!({ "error": "pedido sem identidade" })),
+                )
+                    .into_response()
+            })
+    }
+}
+
+/// Middleware que põe a identidade do modo local quando nenhuma veio. Serve para montar só
+/// um pedaço do roteador (testes, ferramentas embutidas) sem o [`crate::api_auth::exigir_auth`].
+pub async fn modo_local(mut req: Request, next: Next) -> Response {
+    if req.extensions().get::<Identidade>().is_none() {
+        req.extensions_mut().insert(Identidade::local());
+    }
+    next.run(req).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn claims(tenant: &str, sub: &str, roles: &[&str]) -> Claims {
+        Claims::new(
+            sub.into(),
+            tenant.into(),
+            roles.iter().map(|r| r.to_string()).collect(),
+            60,
+        )
+    }
+
+    #[test]
+    fn o_token_vira_identidade_com_dono_por_tenant() {
+        let i = Identidade::do_token(&claims("acme", "ana", &["viewer", "operator", "x"]));
+        assert_eq!(i.tenant, "acme");
+        assert_eq!(i.dono, "acme:ana");
+        assert_eq!(i.papeis, vec![Papel::Operador, Papel::Leitor]);
+        let sem_papel = Identidade::do_token(&claims("acme", "bia", &[]));
+        assert_eq!(sem_papel.papeis, vec![Papel::Leitor]);
+        assert!(!sem_papel.pode_executar());
+    }
+
+    #[test]
+    fn ver_e_alterar_seguem_tenant_e_dono() {
+        let ana = Identidade::do_token(&claims("acme", "ana", &["operador"]));
+        let admin = Identidade::do_token(&claims("acme", "chefe", &["admin"]));
+        let fora = Identidade::do_token(&claims("outra", "ana", &["admin"]));
+
+        assert!(ana.pode_ver("acme"));
+        assert!(ana.pode_alterar("acme", "acme:ana"));
+        assert!(!ana.pode_alterar("acme", "acme:bia"));
+        assert!(admin.pode_alterar("acme", "acme:bia"));
+        assert!(!fora.pode_ver("acme"));
+        assert!(!fora.pode_alterar("acme", "acme:ana"));
+
+        let local = Identidade::local();
+        assert!(local.pode_alterar(TENANT_LOCAL, DONO_LOCAL));
+        assert!(!local.pode_ver("acme"));
+    }
+}
