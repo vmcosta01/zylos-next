@@ -93,11 +93,11 @@ Notas do diagrama, conferidas no código:
 ### 2.2 Crates usados pelos apps
 
 Dependências normais (sem `dev-dependencies`) alcançáveis a partir dos cinco apps, conferidas com
-`cargo metadata` em 82a7f56 (34 crates): `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
+`cargo metadata` em 82a7f56 (34 crates, mais o `zylos-mcp-servidor` da F27.1): `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
 `zylos-analytics`, `zylos-approval`, `zylos-audit-log` (desde o #80), `zylos-auth`, `zylos-browser`, `zylos-browser-takeover`,
 `zylos-channels`, `zylos-computer-view`, `zylos-egress`, `zylos-empresa`,
 `zylos-evidence-ledger`, `zylos-ferramentas`, `zylos-fluxos`, `zylos-goals`,
-`zylos-integrations`, `zylos-live-comm`, `zylos-memory-sync`, `zylos-memory-system`,
+`zylos-integrations`, `zylos-live-comm`, `zylos-mcp-servidor` (F27.1), `zylos-memory-sync`, `zylos-memory-system`,
 `zylos-pensar`, `zylos-personalities`, `zylos-rag`, `zylos-rastreador`, `zylos-sandbox`,
 `zylos-search-mcp`, `zylos-sentinel`, `zylos-skills`, `zylos-soar`, `zylos-swarm-orchestrator`,
 `zylos-vault`, `zylos-verification`, `zylos-vlm-ocr`.
@@ -121,13 +121,13 @@ As peças centrais:
 ### 2.3 Crates sem dono (destino é a F24 ⬜)
 
 Membros do workspace que **nenhum app usa** como dependência normal (mesma conferência com
-`cargo metadata`, 21 crates): `zylos-a2m`, `zylos-ag-ui`, `zylos-bot-system`,
+`cargo metadata`, 20 crates): `zylos-a2m`, `zylos-ag-ui`, `zylos-bot-system`,
 `zylos-brief`, `zylos-browser-persistent`, `zylos-cerebelo`, `zylos-core`, `zylos-docker`,
-`zylos-hermes-adapter`, `zylos-independent-verifier` (tem binário próprio, `zylos-verificar`),
+`zylos-independent-verifier` (tem binário próprio, `zylos-verificar`),
 `zylos-learn`, `zylos-mobile`, `zylos-model-config`, `zylos-panel`, `zylos-proof`,
 `zylos-resolver`, `zylos-router`, `zylos-spaces`, `zylos-task-durability`, `zylos-templates`,
 `zylos-triage`. A F24 decide para cada um: ligar, fundir ou arquivar (tabela 24.2a/b/c do
-TRACKRECORD). `zylos-hitl` já saiu do workspace (F15.2); `zylos-audit-log` deixou de ser órfão
+TRACKRECORD). `zylos-hitl` já saiu do workspace (F15.2); `zylos-hermes-adapter` saiu na F27.7 (o perfil Hermes vive no servidor MCP do gateway, sobre o `zylos-mcp-servidor`); `zylos-audit-log` deixou de ser órfão
 no #80 (o gateway passou a usá-lo na auditoria de acesso).
 
 ### 2.4 Identidade e tenant no gateway (F16, no master desde o #80)

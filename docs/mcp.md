@@ -24,7 +24,7 @@ O MCP (Model Context Protocol) é o jeito que Claude Code, Claude Desktop, Curso
 | R11 | OAuth 2.1 para clientes remotos (especificação de autorização do MCP): metadados do recurso protegido (RFC 9728) e do servidor de autorização (RFC 8414), registro dinâmico (RFC 7591), código com PKCE S256 | Teste do fluxo completo: registro → autorização → token → chamada MCP |
 | R12 | Perfil Hermes (`?perfil=hermes` ou `zylos-cli mcp --perfil hermes`): skills, memória, aprovação e orquestração do Hermes como ferramentas e recursos MCP reais, pelo mesmo núcleo | Teste do perfil |
 
-**Fora do escopo** (F27): delegar a Claude Code/Codex (27.8 a 27.14), ACP (27.15 a 27.28) e A2A (27.17 a 27.19) ficam em outra frente. Não há fluxo SSE "solto" (`GET /api/v1/mcp` responde 405, o que a especificação permite); notificações `list_changed` não são mandadas. Paginação: a lista vem inteira, sem `nextCursor`.
+**Fora do escopo** (F27): delegar a Claude Code/Codex (27.8 a 27.14), ACP (27.15 a 27.28) e A2A (27.17 a 27.19) ficam em outra frente. Não há fluxo SSE "solto" (`GET /api/v1/mcp` responde 405, o que a especificação permite); notificações `list_changed` não são mandadas. Paginação: a lista vem inteira, sem `nextCursor`. O servidor não pede *sampling* nem *roots* ao cliente e não aceita subscrição de recursos (`resources/subscribe`).
 
 **Estados de erro**: método desconhecido → `-32601`; parâmetro ruim ou ferramenta desconhecida → `-32602`; recurso inexistente → `-32002`; falha da ferramenta, recusa, bloqueio do egress e prazo vencido → resultado com `isError: true` e o motivo em texto (o modelo do cliente lê e se ajusta). Sem identidade → HTTP 401 com `WWW-Authenticate` apontando os metadados do OAuth.
 
@@ -140,4 +140,4 @@ Opções de `zylos-cli mcp`: `--bot X` (só o bot X), `--ferramentas a,b` (só e
 
 ## 6. Diagnóstico
 
-Ver `docs/runbooks/mcp-servidor.md`.
+Ver `runbooks/rb-zylos-servidor-mcp.md`.

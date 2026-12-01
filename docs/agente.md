@@ -175,7 +175,7 @@ claude mcp add --transport http zylos http://127.0.0.1:3000/api/v1/mcp   # HTTP
 - Recursos: coleções de documentos, rastros de execução e memória de bot. Prompts: as personas.
 - Identidade: tokens pessoais com `mcp:ferramentas` / `mcp:bots` e OAuth 2.1 para clientes remotos. Perfil `hermes` (só admin) com skills, memória, aprovação e orquestração.
 
-Guia completo, com a configuração de cada cliente: [`docs/mcp.md`](mcp.md). Diagnóstico: [`docs/runbooks/mcp-servidor.md`](runbooks/mcp-servidor.md).
+Guia completo, com a configuração de cada cliente: [`docs/mcp.md`](mcp.md). Diagnóstico: [`runbooks/rb-zylos-servidor-mcp.md`](../runbooks/rb-zylos-servidor-mcp.md).
 
 ## Integrações como ferramentas
 

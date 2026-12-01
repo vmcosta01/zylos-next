@@ -73,23 +73,23 @@ zylos-next/
 Conferido com `cargo metadata --no-deps` (dependências normais, sem `dev-dependencies`) a partir
 dos cinco apps.
 
-**Usados por algum app (34):** `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
+**Usados por algum app (35):** `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
 `zylos-analytics`, `zylos-approval`, `zylos-audit-log` (desde o #80, auditoria de acesso), `zylos-auth`, `zylos-browser`, `zylos-browser-takeover`,
 `zylos-channels`, `zylos-computer-view`, `zylos-egress`, `zylos-empresa`,
 `zylos-evidence-ledger`, `zylos-ferramentas`, `zylos-fluxos`, `zylos-goals`,
-`zylos-integrations`, `zylos-live-comm`, `zylos-memory-sync`, `zylos-memory-system`,
+`zylos-integrations`, `zylos-live-comm`, `zylos-mcp-servidor` (F27.1), `zylos-memory-sync`, `zylos-memory-system`,
 `zylos-pensar`, `zylos-personalities`, `zylos-rag`, `zylos-rastreador`, `zylos-sandbox`,
 `zylos-search-mcp`, `zylos-sentinel`, `zylos-skills`, `zylos-soar`, `zylos-swarm-orchestrator`,
 `zylos-vault`, `zylos-verification`, `zylos-vlm-ocr`.
 
-**Sem dono (21), destino na F24 ⬜:** `zylos-a2m`, `zylos-ag-ui`,
+**Sem dono (20), destino na F24 ⬜:** `zylos-a2m`, `zylos-ag-ui`,
 `zylos-bot-system`, `zylos-brief`, `zylos-browser-persistent`, `zylos-cerebelo`, `zylos-core`,
-`zylos-docker`, `zylos-hermes-adapter`, `zylos-independent-verifier` (mas tem o binário
+`zylos-docker`, `zylos-independent-verifier` (mas tem o binário
 `zylos-verificar`), `zylos-learn`, `zylos-mobile`, `zylos-model-config`, `zylos-panel`,
 `zylos-proof`, `zylos-resolver`, `zylos-router`, `zylos-spaces`, `zylos-task-durability`,
 `zylos-templates`, `zylos-triage`. A tabela 24.2a/b/c do TRACKRECORD propõe ligar, fundir ou
 arquivar cada um (ex.: `zylos-core` e `zylos-bot-system` em "arquivar"). A 24.4 manda atualizar
-este arquivo quando a F24 fechar.
+este arquivo quando a F24 fechar. `zylos-hermes-adapter` saiu na F27.7 (perfil Hermes do servidor MCP).
 
 ## 4. Dependências entre apps e crates (diretas)
 
