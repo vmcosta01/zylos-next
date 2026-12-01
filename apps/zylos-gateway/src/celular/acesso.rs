@@ -1,4 +1,10 @@
-//! Regras de quem pode falar com a porta do celular (29.B2; a camada `so_celular` vem no 29.B4).
+//! Regras de quem pode falar com a porta do celular (29.B2 e 29.B4).
+//!
+//! A porta do celular serve o mesmo roteador da porta principal, mas com a camada
+//! [`so_celular`] por fora de tudo no lugar do `local_guard`: pedido com `Origin` dá 403;
+//! rota fora da [lista do celular](rota_do_celular) dá 403; o resto exige um token de
+//! aparelho ativo (`Bearer zyl_cel_…`, ou `?access_token=` nas rotas de stream). Um
+//! aparelho pendente só consulta `GET /api/v1/celular/eu`.
 //!
 //! O pareamento é a única rota sem token: o código é o segredo. Por isso ele só aceita origem
 //! de rede privada (SEGURANCA E6) e no máximo [`PEDIDOS_POR_MINUTO`] pedidos por minuto por
@@ -8,6 +14,166 @@
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::Mutex;
+
+use axum::{
+    extract::{Request, State},
+    http::{header, Method, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+    Json,
+};
+
+use crate::relay_api::{Autenticacao, RelayState};
+
+/// Única rota da porta do celular que não pede token (o código é o segredo).
+pub const ROTA_PAREAR: &str = "/api/v1/celular/parear";
+/// Rota que o aparelho usa para saber o próprio estado (e, com `DELETE`, desparear).
+pub const ROTA_EU: &str = "/api/v1/celular/eu";
+
+/// Marca posta por [`so_celular`] em todo pedido que passou por ela. Só a porta do celular
+/// a põe; as camadas de dentro (`exigir_auth`, token de processo) confiam nela.
+#[derive(Debug, Clone, Copy)]
+pub struct PelaPortaDoCelular;
+
+/// Aparelho que consumiu o código e espera a confirmação no PC.
+#[derive(Debug, Clone)]
+pub struct AparelhoPendente {
+    pub id: String,
+    pub conferencia: String,
+}
+
+/// Um trecho de caminho que é um id (não vazio, sem `/`).
+fn id(s: &str) -> bool {
+    !s.is_empty() && !s.contains('/')
+}
+
+/// A lista de rotas do celular (ARQUITETURA §2.1). O resto dá 403 na porta do celular: de
+/// propósito ficam de fora provedores, chaves, cofre, regras de aprovação, MCP, federação,
+/// controle do computador, pareamento de outros aparelhos e tudo de administração.
+pub fn rota_do_celular(metodo: &Method, caminho: &str) -> bool {
+    let Some(r) = caminho.strip_prefix("/api/v1/") else {
+        return false;
+    };
+    let get = metodo == Method::GET;
+    let post = metodo == Method::POST;
+    let partes: Vec<&str> = r.split('/').collect();
+    match partes.as_slice() {
+        ["health"] | ["bots"] | ["eventos", "painel"] | ["events"] | ["celular", "canal"] => get,
+        ["bots", n, "perguntar" | "executar"] => post && id(n),
+        ["threads"] => get || post,
+        ["threads", rest @ ..] => (get || post) && rest.iter().all(|p| id(p)),
+        ["execucoes"] => get,
+        ["execucoes", e] => get && id(e),
+        ["execucoes", e, "eventos"] => get && id(e),
+        ["execucoes", e, "cancelar" | "decidir" | "responder"] => post && id(e),
+        ["aprovacoes"] => get,
+        ["aprovacoes", a] => get && id(a) && *a != "regras" && *a != "grupos",
+        ["aprovacoes", a, "decidir"] => post && id(a) && *a != "grupos",
+        ["celular", "eu"] => get || metodo == Method::DELETE,
+        ["celular", "parear"] => post,
+        _ => false,
+    }
+}
+
+/// Rotas de stream que aceitam o token na query (`EventSource`/WebSocket não mandam cabeçalho).
+fn aceita_token_na_query(caminho: &str) -> bool {
+    caminho == "/api/v1/events"
+        || caminho == "/api/v1/eventos/painel"
+        || caminho == "/api/v1/celular/canal"
+        || caminho
+            .strip_prefix("/api/v1/execucoes/")
+            .and_then(|r| r.strip_suffix("/eventos"))
+            .is_some_and(id)
+}
+
+fn token_do_aparelho(req: &Request) -> Option<String> {
+    if let Some(h) = req.headers().get(header::AUTHORIZATION) {
+        let (esquema, t) = h.to_str().ok()?.split_once(' ')?;
+        return esquema
+            .eq_ignore_ascii_case("bearer")
+            .then(|| t.trim().to_string());
+    }
+    if aceita_token_na_query(req.uri().path()) {
+        for par in req.uri().query()?.split('&') {
+            if let Some(v) = par.strip_prefix("access_token=") {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn recusar(status: StatusCode, erro: &str, msg: &str) -> Response {
+    (
+        status,
+        Json(serde_json::json!({ "erro": erro, "error": msg })),
+    )
+        .into_response()
+}
+
+/// Camada mais externa da porta do celular. Ver o comentário do módulo.
+///
+/// O 401 traz `erro: "aparelho"` para o proxy do app distinguir do 401 da sessão local
+/// (APP_FLOW §5: só o 401 do PC desconecta o aparelho).
+pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Next) -> Response {
+    if req.headers().contains_key(header::ORIGIN) {
+        return recusar(
+            StatusCode::FORBIDDEN,
+            "origem",
+            "a porta do celular não atende navegador",
+        );
+    }
+    let caminho = req.uri().path().to_string();
+    if !rota_do_celular(req.method(), &caminho) {
+        return recusar(
+            StatusCode::FORBIDDEN,
+            "rota",
+            "rota fora do que o celular pode usar",
+        );
+    }
+    req.extensions_mut().insert(PelaPortaDoCelular);
+    if caminho == ROTA_PAREAR {
+        return next.run(req).await;
+    }
+    let Some(token) = token_do_aparelho(&req) else {
+        return recusar(
+            StatusCode::UNAUTHORIZED,
+            "aparelho",
+            "token do aparelho ausente",
+        );
+    };
+    let (store, agora) = (st.store.clone(), crate::relay_api::agora());
+    let aut = tokio::task::spawn_blocking(move || store.authenticate(&token, agora))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(Autenticacao::Invalido);
+    match aut {
+        Autenticacao::Ativo(a) => {
+            // O token do aparelho não segue adiante: as camadas de dentro usam a extensão.
+            req.headers_mut().remove(header::AUTHORIZATION);
+            req.extensions_mut().insert(a);
+            next.run(req).await
+        }
+        Autenticacao::Pendente { id, conferencia }
+            if caminho == ROTA_EU && req.method() == Method::GET =>
+        {
+            req.extensions_mut()
+                .insert(AparelhoPendente { id, conferencia });
+            next.run(req).await
+        }
+        Autenticacao::Pendente { .. } => recusar(
+            StatusCode::UNAUTHORIZED,
+            "pendente",
+            "confirme o pareamento no PC antes",
+        ),
+        Autenticacao::Invalido => recusar(
+            StatusCode::UNAUTHORIZED,
+            "aparelho",
+            "token do aparelho inválido, revogado ou vencido",
+        ),
+    }
+}
 
 /// Pedidos de pareamento aceitos por endereço de origem numa janela de 60 s (acerto ou erro).
 pub const PEDIDOS_POR_MINUTO: usize = 5;
@@ -61,6 +227,62 @@ impl LimitePorOrigem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lista_de_rotas_do_celular() {
+        let g = Method::GET;
+        let p = Method::POST;
+        let d = Method::DELETE;
+        for (m, c) in [
+            (&g, "/api/v1/health"),
+            (&g, "/api/v1/bots"),
+            (&p, "/api/v1/bots/calc/perguntar"),
+            (&p, "/api/v1/bots/calc/executar"),
+            (&g, "/api/v1/threads"),
+            (&p, "/api/v1/threads"),
+            (&g, "/api/v1/threads/t1/mensagens"),
+            (&g, "/api/v1/execucoes"),
+            (&g, "/api/v1/execucoes/e1"),
+            (&g, "/api/v1/execucoes/e1/eventos"),
+            (&p, "/api/v1/execucoes/e1/decidir"),
+            (&p, "/api/v1/execucoes/e1/responder"),
+            (&p, "/api/v1/execucoes/e1/cancelar"),
+            (&g, "/api/v1/aprovacoes"),
+            (&g, "/api/v1/aprovacoes/a1"),
+            (&p, "/api/v1/aprovacoes/a1/decidir"),
+            (&g, "/api/v1/eventos/painel"),
+            (&g, "/api/v1/events"),
+            (&g, "/api/v1/celular/eu"),
+            (&d, "/api/v1/celular/eu"),
+            (&g, "/api/v1/celular/canal"),
+            (&p, "/api/v1/celular/parear"),
+        ] {
+            assert!(rota_do_celular(m, c), "{m} {c} devia passar");
+        }
+        for (m, c) in [
+            (&p, "/api/v1/health"),
+            (&d, "/api/v1/threads/t1"),
+            (&Method::PATCH, "/api/v1/threads/t1"),
+            (&p, "/api/v1/execucoes/e1/bifurcar"),
+            (&g, "/api/v1/execucoes/e1/rastro"),
+            (&g, "/api/v1/aprovacoes/regras"),
+            (&g, "/api/v1/aprovacoes/grupos"),
+            (&p, "/api/v1/aprovacoes/regras/r1/revogar"),
+            (&p, "/api/v1/aprovacoes/grupos/h/decidir"),
+            (&p, "/api/v1/hermes/desktop/relay/pair-code"),
+            (&g, "/api/v1/hermes/desktop/relay/devices"),
+            (&g, "/api/v1/provedores"),
+            (&g, "/api/v1/mcp"),
+            (&p, "/api/v1/computer-view/sessions/s/control"),
+            (&g, "/api/v1/ws"),
+            (&g, "/health"),
+            (&g, "/api/v1/bots/calc/perguntar"),
+            (&p, "/api/v1/bots//executar"),
+            (&g, "/api/v1/celular/parear"),
+        ] {
+            assert!(!rota_do_celular(m, c), "{m} {c} devia dar 403");
+        }
+    }
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()

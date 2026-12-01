@@ -257,6 +257,34 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     }
     let campo_autoria = rota_admin(req.method(), &path);
 
+    // F29: pela porta do celular, `so_celular` já conferiu o token do aparelho. Quem fala é o
+    // aparelho, com a identidade de quem o pareou, nos dois modos (com e sem segredo).
+    if req
+        .extensions()
+        .get::<crate::celular::acesso::PelaPortaDoCelular>()
+        .is_some()
+    {
+        let Some(a) = req
+            .extensions()
+            .get::<crate::relay_api::AparelhoAtivo>()
+            .cloned()
+        else {
+            // Só o pareamento e o `/celular/eu` do pendente chegam aqui sem aparelho ativo.
+            return next.run(req).await;
+        };
+        if let Some(campo) = campo_autoria {
+            if !a.identidade.pode_aprovar() {
+                return negar(StatusCode::FORBIDDEN, "este aparelho não pode decidir");
+            }
+            req = match com_autoria(req, campo, Some(a.identidade.dono.clone())).await {
+                Ok(r) => r,
+                Err(r) => return r,
+            };
+        }
+        req.extensions_mut().insert(a.identidade);
+        return next.run(req).await;
+    }
+
     let Some(svc) = st.svc.as_ref() else {
         // F16 16.2: sem segredo, quem chega é o dono do modo local.
         req.extensions_mut()

@@ -18,16 +18,18 @@
 //! vence depois de 30 dias sem uso (cada uso só atualiza `last_seen`). Banco:
 //! `ZYLOS_RELAY_DB` (padrão `data/relay.db`; `:memory:` nos testes).
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::celular::acesso::{AparelhoPendente, PelaPortaDoCelular};
 use crate::identidade::{Identidade, IdentidadeAdmin, Papel};
 use axum::{
-    extract::{Path, State},
+    extract::{ConnectInfo, Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{delete, get, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use rand::Rng;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -160,6 +162,11 @@ impl From<rusqlite::Error> for RelayError {
 
 fn sha256_hex(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
+}
+
+/// Agora, em segundos Unix (o relógio que o store usa).
+pub fn agora() -> u64 {
+    now_secs()
 }
 
 fn now_secs() -> u64 {
@@ -608,7 +615,7 @@ pub struct RelayState {
     pub limite: Arc<crate::celular::acesso::LimitePorOrigem>,
     /// Com a porta do celular ligada: endereços, impressão do certificado e nome do PC que
     /// vão no QR. Desligada, o QR leva só o código.
-    pub qr: Option<Arc<DadosQr>>,
+    pub qr: Arc<std::sync::RwLock<Option<DadosQr>>>,
 }
 
 /// O que o QR leva além do código (29.B3).
@@ -622,7 +629,7 @@ pub struct DadosQr {
 impl RelayState {
     /// Conteúdo do QR para um código.
     pub fn payload(&self, codigo: &str) -> String {
-        match &self.qr {
+        match &*self.qr.read().unwrap_or_else(|p| p.into_inner()) {
             Some(q) => {
                 crate::celular::tls::payload_qr(codigo, &q.enderecos, &q.impressao, &q.nome_pc)
             }
@@ -642,7 +649,7 @@ impl RelayState {
         Self {
             store: Arc::new(store),
             limite: Arc::default(),
-            qr: None,
+            qr: Arc::default(),
         }
     }
 
@@ -651,7 +658,7 @@ impl RelayState {
         Self {
             store: Arc::new(RelayStore::open(":memory:").expect("sqlite em memória")),
             limite: Arc::default(),
-            qr: None,
+            qr: Arc::default(),
         }
     }
 }
@@ -732,7 +739,7 @@ async fn post_pair(
 /// Consome o código e responde `{device, token, conferencia}` (201). Compartilhado com a
 /// rota de pareamento da porta do celular, que passa a `origem`: pública dá 403
 /// (`origem_publica`); mais de 5 pedidos por minuto da mesma origem dá 429.
-pub fn parear(st: &RelayState, origem: Option<std::net::IpAddr>, req: PairRequest) -> Response {
+pub fn parear(st: &RelayState, origem: Option<IpAddr>, req: PairRequest) -> Response {
     if let Some(ip) = origem {
         if !crate::celular::acesso::origem_privada(ip) {
             tracing::warn!(target: "auditoria", %ip, "celular: pareamento de origem pública recusado");
@@ -832,6 +839,62 @@ async fn delete_revoke(
     }
 }
 
+/// `POST /api/v1/celular/parear` — o mesmo pareamento, com a origem do socket quando o
+/// pedido vem pela porta do celular (sem endereço lá, a origem conta como pública: 403).
+async fn post_celular_parear(
+    State(st): State<RelayState>,
+    conexao: Option<ConnectInfo<SocketAddr>>,
+    porta: Option<Extension<PelaPortaDoCelular>>,
+    Json(req): Json<PairRequest>,
+) -> Response {
+    let origem = porta.map(|_| {
+        conexao
+            .map(|ConnectInfo(a)| a.ip())
+            .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+    });
+    parear(&st, origem, req)
+}
+
+/// `GET /api/v1/celular/eu` — o aparelho pergunta o próprio estado (o app consulta a cada
+/// 2 s enquanto pendente). Só existe pela porta do celular.
+async fn get_celular_eu(
+    ativo: Option<Extension<AparelhoAtivo>>,
+    pendente: Option<Extension<AparelhoPendente>>,
+) -> Response {
+    match (ativo, pendente) {
+        (Some(Extension(a)), _) => Json(json!({
+            "id": a.id,
+            "nome": a.nome,
+            "estado": EstadoAparelho::Ativo,
+        }))
+        .into_response(),
+        (None, Some(Extension(p))) => Json(json!({
+            "id": p.id,
+            "estado": EstadoAparelho::Pendente,
+            "conferencia": p.conferencia,
+        }))
+        .into_response(),
+        (None, None) => err(StatusCode::NOT_FOUND, "so_pela_porta_do_celular"),
+    }
+}
+
+/// `DELETE /api/v1/celular/eu` — Desparear pelo celular: revoga o próprio token no PC.
+async fn delete_celular_eu(
+    State(st): State<RelayState>,
+    ativo: Option<Extension<AparelhoAtivo>>,
+) -> Response {
+    let Some(Extension(a)) = ativo else {
+        return err(StatusCode::NOT_FOUND, "so_pela_porta_do_celular");
+    };
+    match st.store.revoke(&a.identidade.tenant, &a.id) {
+        Ok(()) => {
+            tracing::info!(target: "auditoria", aparelho = %a.id, "celular: despareado pelo próprio celular");
+            Json(json!({ "revogado": true, "device_id": a.id })).into_response()
+        }
+        Err(e) => db_err(e),
+    }
+}
+
 /// Router do relay (paths completos sob `/api/v1`).
 pub fn create_relay_router(state: RelayState) -> Router {
     Router::new()
@@ -847,6 +910,8 @@ pub fn create_relay_router(state: RelayState) -> Router {
             post(post_recusar),
         )
         .route("/hermes/desktop/relay/tokens/revoke", delete(delete_revoke))
+        .route("/celular/parear", post(post_celular_parear))
+        .route("/celular/eu", get(get_celular_eu).delete(delete_celular_eu))
         .with_state(state)
 }
 
@@ -1273,13 +1338,13 @@ mod tests {
 
     #[test]
     fn qr_leva_enderecos_e_impressao_com_a_porta_ligada() {
-        let mut st = RelayState::in_memory();
+        let st = RelayState::in_memory();
         assert_eq!(st.payload("ABCD-EFGH"), "zylos://parear?c=ABCD-EFGH");
-        st.qr = Some(Arc::new(DadosQr {
+        *st.qr.write().unwrap() = Some(DadosQr {
             enderecos: vec!["192.168.0.10:3918".parse().unwrap()],
             impressao: "ab".repeat(32),
             nome_pc: "PC".into(),
-        }));
+        });
         let p = st.payload("ABCD-EFGH");
         assert!(
             p.starts_with("zylos://parear?c=ABCD-EFGH&e=192.168.0.10%3A3918&f=abab"),

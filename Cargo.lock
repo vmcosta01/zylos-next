@@ -17035,6 +17035,8 @@ dependencies = [
  "enigo",
  "futures-util",
  "hex",
+ "hyper",
+ "hyper-util",
  "qrcode",
  "rand 0.8.8",
  "rcgen",
