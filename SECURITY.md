@@ -15,7 +15,7 @@ Ver também [ARCHITECTURE.md](./ARCHITECTURE.md), [AGENTS.md](./AGENTS.md), [PRD
 | Modo | Como liga | O que vale |
 |---|---|---|
 | Local sem login (padrão) | sem `ZYLOS_AUTH_SECRET` | Gateway em `127.0.0.1`; `local_guard` recusa `Origin` de outro site e `Host` que não seja desta máquina (anti DNS rebinding). Todo pedido recebe a identidade do dono do tenant `local` (`local:dono`, papel `dono_tenant`); rotas de decisão só pelo loopback, com autoria `local:<nome>`. `ZYLOS_APROVACAO_LOCAL=0` fecha as decisões. Conexão de fora numa rota de decisão recebe 503. Tokens pessoais não são conferidos neste modo |
-| Com login (um ou vários tenants) | `ZYLOS_AUTH_SECRET` ≥ 32 bytes; JWT emitido com `ZYLOS_AUTH_BOOTSTRAP_TOKEN` | Toda rota `/api/v1` exige JWT ou token pessoal `zyl_pat_...`, menos health e `/auth/login`/`/auth/refresh`. A identidade vem do token (`tenant`, dono `tenant:sub`, papéis) e os dados ficam isolados por tenant (§3). Quem administra a instalação é papel amplo do tenant `local` ou de `ZYLOS_TENANT_INSTALACAO` |
+| Com login (um ou vários tenants) | `ZYLOS_AUTH_SECRET` ≥ 32 bytes; JWT emitido com `ZYLOS_AUTH_BOOTSTRAP_TOKEN` | Toda rota `/api/v1` exige JWT ou token pessoal `zyl_pat_...`, menos health e `/auth/login`/`/auth/refresh`. A identidade vem do token (`tenant`, dono `tenant:sub`, papéis). O isolamento por tenant é feito handler a handler e **não está garantido** (exceções conhecidas em §3.0). Quem administra a instalação é papel amplo do tenant `local` ou de `ZYLOS_TENANT_INSTALACAO` |
 | Desktop (gateway embutido) | `ZYLOS_TOKEN_PROCESSO` gerado a cada partida | Além do acima, todo pedido (menos a saúde) precisa do token do processo, que só o app e o cockpit dele conhecem |
 
 ## 2. Threat Model
@@ -27,8 +27,9 @@ Ver também [ARCHITECTURE.md](./ARCHITECTURE.md), [AGENTS.md](./AGENTS.md), [PRD
 | Chave de assinatura do livro | Crítica | `zylos-vault` (AES-256-GCM, Argon2id), item `livro.chave_assinatura`; senha em `ZYLOS_COFRE_SENHA` ou gerada em `~/.zylos/cofre.senha` (0600 no Unix) |
 | Livro de evidências | Alta | Entradas Ed25519 encadeadas por hash, raiz Merkle, SQLite persistente; verificação por terceiro com `zylos-verificar` |
 | Decisões de aprovação | Alta | Só `admin` do mesmo tenant (com segredo) ou loopback (sem segredo); autoria sobrescrita pelo `sub` do token; registradas na auditoria de acesso |
-| Tela, mouse e teclado do usuário | Crítica | Controle do computador desligado de fábrica, aprovação por padrão, regras por bot, `Esc` global (§5) |
-| Execuções, threads, fluxos, documentos e demais dados dos bots | Alta | SQLite com colunas `tenant`/`dono`; leitura só no mesmo tenant, outro tenant recebe 404; espaços de trabalho por tenant (F16, no master desde o #80) |
+| Tela, mouse e teclado do usuário | Crítica | Controle do computador pelo agente: desligado de fábrica, aprovação por padrão, regras por bot, `Esc` global (§5). Computer-view do cockpit (captura e entrada remota da máquina da instalação): **sem isolamento por tenant** (§3.0, item 1) |
+| Execuções, threads, fluxos, documentos e demais dados dos bots | Alta | SQLite com colunas `tenant`/`dono`, conferidas handler a handler; espaços de trabalho por tenant (F16, no master desde o #80). Isolamento **não garantido** até a auditoria da F16 (§3.0) |
+| Eventos do barramento (aprovações, estados de bot, alertas do Sentinela) | Alta | **Sem tenant**: `/api/v1/events` e `/api/v1/ws` entregam tudo a qualquer identidade (§3.0, item 2) |
 | Chaves de provedor e tokens de integração por tenant | Crítica | Cofre `zylos-vault` por tenant (`ZYLOS_COFRES_DIR`, senão `~/.zylos/cofres`), senha derivada por HMAC-SHA256 da senha da instalação e do tenant; `GET /cofre` só devolve nomes |
 | Tokens pessoais | Crítica | `zyl_pat_<id>_<segredo>` mostrado uma vez; só o SHA-256 do segredo em `ZYLOS_TOKENS_DB` (senão `~/.zylos/tokens.db`); validade de 1 a 365 dias (padrão 90); até 50 ativos por pessoa |
 
@@ -63,6 +64,42 @@ Estado do código no `master` 82a7f56 (F16 no master desde o #80). A F16 tem as 
 3 aceites marcados no TRACKRECORD, mas **não está concluída**: falta a dupla auditoria de fase
 (`evals/audits/f16-audit.md` e `f16-audit-v2.md`).
 
+### 3.0 Isolamento por tenant: o que vale e o que não vale
+
+**O isolamento por tenant é feito handler a handler; NÃO está garantido até a
+`evals/audits/f16-audit.md` e a `f16-audit-v2.md` saírem APPROVED.** Não existe uma camada única
+que filtre por tenant: cada handler recebe a `Identidade` e decide. Cada rodada de auditoria
+destes documentos achou um ponto de entrada novo, então a lista abaixo pode estar incompleta.
+
+Exceções conhecidas em 82a7f56 (conferidas no código; comportamento não executado):
+
+1. **Computer-view inteiro, REST e WebSocket.** Os 8 handlers de `/computer-view/sessions`
+   (`computer_view_api.rs`: `push_frame`, `list_sessions`, `get_session`, `create_session`,
+   `terminate_session`, `take_control`, `release_control`, `get_screenshot`) e o WebSocket
+   `/ws/computer-view/:session_id` (`webrtc_relay.rs`: `ws_computer_view`, que repassa os quadros
+   em `handle_ws_socket`) recebem `_quem: Identidade` e não a usam. A captura local e a entrada
+   remota agem **na máquina da instalação**. Para a **entrada** basta `admin` de qualquer tenant:
+   `rota_admin` só confere o papel `admin`, `take_control` não confere tenant, a concessão grava o
+   `tenant:sub` de quem pediu e a entrada só compara esse valor (`remote_input.rs`). Com as três
+   travas ligadas (feature `input-injection`, variável de entrada e captura local), um `admin` de
+   outro tenant digita e clica na máquina da instalação. Para a **tela** basta qualquer identidade
+   (`get_screenshot`, o WS). `DELETE /computer-view/sessions/:id` não está em `rota_admin`: qualquer
+   identidade encerra sessões.
+2. **Barramento global `/api/v1/events` (SSE) e `/api/v1/ws`.** Vêm do crate `zylos-live-comm`
+   (`routes.rs::create_router`, `ws.rs::ws_handler`), montados no gateway por
+   `create_sse_router(state.event_bus)`. Não pedem `Identidade`, e o `EventEnvelope` não tem campo
+   de tenant. O gateway publica nesse barramento eventos de aprovação (`approvals_api.rs`), de
+   estado de bot (`bots_api.rs`) e alertas do Sentinela (`sentinel_runtime.rs`); qualquer token
+   válido de qualquer tenant recebe todos.
+3. **Relay do computer-view.** `WebRtcRelayState::get_or_create_channel` cria canal para qualquer
+   `session_id`, sem conferir se a sessão existe, até o teto `DEFAULT_MAX_RELAY_SESSIONS = 64`;
+   depois disso novas conexões ao WS recebem 503 ("relay session limit reached"). Qualquer
+   identidade esgota o teto com ids inventados.
+
+Fora da F16, para o F20/F26: o `apps/zylos-daemon` abre servidor próprio com `POST /soar/events`
+sem autenticação, só atrás do seu `local_guard` (`apps/zylos-daemon/src/main.rs`, rotas montadas
+com `local_guard::so_desta_maquina` e nenhuma outra camada).
+
 ### 3.1 Papéis definidos
 
 Desde o #80 há duas camadas de papel, e é preciso ler as duas:
@@ -87,14 +124,16 @@ Identidade do dono: `tenant:sub` (o mesmo `sub` em outro tenant é outra pessoa)
 `ZYLOS_TENANT_INSTALACAO`. É o extrator das rotas que mexem na máquina inteira (segurança,
 Sentinela, Hermes, provedores, servidores MCP, dispositivos pareados, integrações, cotas de outro
 tenant); sem identidade é 401, com outro papel ou outro tenant é 403. A lista exata de rotas sai
-de `grep IdentidadeAdmin apps/zylos-gateway/src`.
+de `grep IdentidadeAdmin apps/zylos-gateway/src`. **Exceção:** o computer-view também mexe na
+máquina da instalação (captura e entrada remota) e **não** usa `IdentidadeAdmin` (§3.0, item 1).
 
 ### 3.2 Matriz de permissões
 
 Regra única (`identidade.rs`): **ler** = mesmo tenant; **alterar** (cancelar, decidir, apagar) =
 mesmo tenant e (papel amplo ou o próprio dono); **executar** = `operador` ou papel amplo;
-**aprovar** = `operador`, `aprovador` ou papel amplo. Recurso de outro tenant responde **404**
-(não 403, para não contar que existe).
+**aprovar** = `operador`, `aprovador` ou papel amplo. Nos handlers que aplicam a regra, recurso
+de outro tenant responde **404** (não 403, para não contar que existe). A regra só vale onde o
+handler a aplica; a coluna "outro tenant" abaixo descreve o código lido, não uma garantia (§3.0).
 
 | Operação | `admin` (token) | `leitor` (token `viewer`/`editor`/`service_account`) | dono local (sem segredo, loopback) | sem segredo, conexão que não é loopback | outro tenant |
 |---|---|---|---|---|---|
@@ -105,9 +144,10 @@ mesmo tenant e (papel amplo ou o próprio dono); **executar** = `operador` ou pa
 | Revogar regra lembrada | ✅ | ❌ 403 | ✅ | ❌ 503 | ❌ 404 [VERIFICAR] |
 | Aprovar/recusar/responder pela execução (`/execucoes/:id/decidir`, `/responder`) | ✅ | ❌ 403 | ✅ | ❌ 503 | ❌ 404 |
 | Aprovar/rejeitar remediação do Sentinela (`IdentidadeAdmin`) | ✅ se administra a instalação | ❌ 403 | ✅ | ❌ 503 | ❌ 403 |
-| Assumir/liberar controle de computador remoto (`POST`/`DELETE /computer-view/sessions/:id/control`) | ✅ | ❌ 403 | ✅ | ❌ 503 | **sem filtro de tenant**: `admin` de outro tenant passa |
+| Assumir/liberar controle de computador remoto (`POST`/`DELETE /computer-view/sessions/:id/control`) | ✅ | ❌ 403 | ✅ | ❌ 503 | **sem filtro de tenant**: `admin` de outro tenant assume a concessão e, com as três travas ligadas, digita e clica na máquina da instalação (§3.0, item 1) |
 | Demais rotas de `/computer-view/sessions` (listar, criar, ver, **encerrar com `DELETE /computer-view/sessions/:id`**, print, empurrar quadro) | ✅ | ✅ (o `DELETE` da sessão não está em `rota_admin`) | ✅ | ✅ [^1] | **sem filtro de tenant**: qualquer identidade, inclusive `leitor` de outro tenant, lista e encerra sessões alheias |
-| Assistir à tela de uma sessão pelo WebSocket `/ws/computer-view/:session_id` (`webrtc_relay.rs`; token em `?access_token=`) | ✅ | ✅ | ✅ | ✅ [^1] | **sem filtro de tenant**: `ws_computer_view` recebe `_quem: Identidade` e não a usa, e `handle_ws_socket` repassa os quadros da sessão sem conferir o tenant; qualquer token válido de outro tenant assiste à tela (furo de confidencialidade; a entrada de mouse/teclado continua presa à concessão `tenant:sub`) |
+| Assistir à tela de uma sessão pelo WebSocket `/ws/computer-view/:session_id` (`webrtc_relay.rs`; token em `?access_token=`) | ✅ | ✅ | ✅ | ✅ [^1] | **sem filtro de tenant**: `ws_computer_view` recebe `_quem: Identidade` e não a usa, e `handle_ws_socket` repassa os quadros da sessão sem conferir o tenant; qualquer token válido de outro tenant assiste à tela da máquina da instalação. O WS também cria canal para `session_id` inventado, até o teto de 64; depois, 503 para todos (§3.0, item 3) |
+| Receber o barramento de eventos (`GET /api/v1/events` SSE, `/api/v1/ws`; crate `zylos-live-comm`) | ✅ | ✅ | ✅ | ✅ [^1] | **sem filtro de tenant**: não pedem `Identidade` e o `EventEnvelope` não tem tenant; aprovações, estados de bot e alertas do Sentinela de todos os tenants (§3.0, item 2) |
 | Rotas da instalação (`IdentidadeAdmin`) | ✅ se tenant `local` ou `ZYLOS_TENANT_INSTALACAO` | ❌ 403 | ✅ | ✅ [^1] | ❌ 403 |
 | Criar token pessoal (`POST /tokens`) | ✅ (papéis ≤ os seus) | ✅ (papéis ≤ os seus) | ✅ [^2] | ✅ [^1] [^2] | — |
 | Listar/revogar tokens pessoais | do tenant todo | só os seus | do tenant | do tenant [^1] | ❌ 404 |
@@ -144,15 +184,14 @@ sem ele, revogue os tokens pessoais existentes (`DELETE /tokens/:id`). [lido no 
 executado]
 
 ### 3.3 Boundaries negativos (o que ninguém pode)
-- Ninguém vê nem altera recurso de outro tenant (404), nem `admin`, **exceto no recurso
-  computer-view inteiro, REST e WebSocket**: os 8 handlers de `/computer-view/sessions` em
-  `computer_view_api.rs` (`push_frame`, `list_sessions`, `get_session`, `create_session`,
-  `terminate_session`, `take_control`, `release_control`, `get_screenshot`) e o WebSocket
-  `/ws/computer-view/:session_id` em `webrtc_relay.rs` (`ws_computer_view`, que repassa os quadros
-  por `handle_ws_socket`) recebem `_quem: Identidade` e não a usam. Ali não há isolamento por
-  tenant: outro tenant lista, encerra e assiste às sessões (§3.2); a entrada continua presa à
-  concessão `tenant:sub`. Só quem administra a instalação lê a auditoria de todos
-  (`?todos=1`) e define cotas de outros tenants.
+- **Isolamento entre tenants não é um limite garantido.** É feito handler a handler e não está
+  garantido até a `f16-audit.md` e a `-v2` APPROVED. Exceções conhecidas (detalhe em §3.0):
+  computer-view inteiro, REST e WS (entrada remota e captura agem na máquina da instalação; basta
+  `admin` de qualquer tenant para a entrada e qualquer identidade para a tela); barramento
+  `/api/v1/events` e `/api/v1/ws` sem tenant; relay do computer-view esgotável com `session_id`
+  inventado.
+- Só quem administra a instalação lê a auditoria de todos (`?todos=1`) e define cotas de outros
+  tenants (handlers `get_auditoria` e `put_cota`).
 - Ninguém registra decisão em nome de outra pessoa: o campo de autoria do corpo (`resolved_by`,
   `decidido_por`, `revogada_por`, `revoked_by`, `quem`, `approver`, `user_id`) é sobrescrito com
   o `sub` do token (na concessão de controle remoto, `tenant:sub`), ou com `local:<nome>` no modo local.
@@ -169,14 +208,17 @@ executado]
   → limite de taxa → log → `security_headers` → Sentinela → `token_processo` → `exigir_auth` →
   `auditar` → handler.
 - `exigir_auth` põe a `Identidade` em todo pedido `/api/v1` não público (a do token, ou a do modo
-  local). Os handlers a recebem pelo extrator `Identidade` (sem ela, 401). O teste
-  `apps/zylos-gateway/tests/rotas_com_identidade.rs` lê os módulos do gateway e falha se um
-  handler montado com `.route(...)` não pedir `Identidade` e não estiver em
-  `tests/rotas_sem_identidade.txt`; essa lista tem hoje **6 exceções**, todas sem dados de tenant:
-  `login`, `refresh`, `register`, `logout`, `get_esquemas` e `post_validar` dos fluxos. (O
-  arquivo ainda traz um bloco **comentado** "Ainda sem filtro por tenant" com 14 módulos; como
-  linha comentada não conta para o teste, e esses módulos já usam `Identidade`, o bloco parece
-  sobra de um lote anterior [VERIFICAR e limpar].)
+  local). Os handlers a recebem pelo extrator `Identidade` (sem ela, 401).
+- O teste `apps/zylos-gateway/tests/rotas_com_identidade.rs` lê **só os arquivos de
+  `apps/zylos-gateway/src`** (`read_dir(raiz.join("src"))`) e falha se um handler montado ali com
+  `.route(...)` não pedir `Identidade` e não estiver em `tests/rotas_sem_identidade.txt` (hoje 6
+  exceções: `login`, `refresh`, `register`, `logout`, `get_esquemas` e `post_validar`). Limites:
+  (a) rotas montadas a partir de crates ficam fora do teste, como `/events` e `/ws` do
+  `zylos-live-comm`; (b) o teste confere que o handler **pede** a `Identidade`, não que a **usa**
+  (os 8 handlers de computer-view e o WS do relay passam com `_quem`). Ele não prova isolamento.
+  O arquivo de exceções ainda traz um bloco **comentado** "Ainda sem filtro por tenant" com 14
+  módulos, que o teste não lê; a maioria já usa `IdentidadeAdmin` ou filtra por tenant, e os que
+  ignoram a identidade em dado de tenant são `computer_view_api` e `webrtc_relay` [limpar o bloco].
 - Stores com colunas `tenant`/`dono` (`identidade::colunas_de_tenant`); linhas antigas migram
   para o tenant `local`. Execuções: `user_version = 2` em `zylos-agente::duravel`.
 - Arquivos por tenant: tenants que não são o `local` têm os espaços de trabalho em
@@ -267,14 +309,18 @@ entra como tarefa no plano, não como regra deste arquivo.
 ## 8. Planejado (não pronto)
 - F16 está no master desde o #80, mas **não concluída**: falta a dupla auditoria de fase
   (`evals/audits/f16-audit.md` e `f16-audit-v2.md`). Pontos que a auditoria deve olhar (achados
-  nesta leitura, §3): papéis `operador`/`aprovador` sem caminho de emissão, `editor` caindo em
-  `leitor`; o recurso computer-view inteiro sem filtro de tenant, REST e WebSocket (os 8 handlers
-  de `computer_view_api.rs` e o `/ws/computer-view/:session_id` de `webrtc_relay.rs` ignoram a
-  `Identidade`; `DELETE /computer-view/sessions/:id` fica fora de `rota_admin`; outro tenant
-  assiste à tela pelo WS); token pessoal
-  criado no modo local (`dono_tenant`) que continua válido depois de ligar `ZYLOS_AUTH_SECRET` e
-  abre as rotas de quem administra a instalação ([^2]); bloco comentado em
-  `tests/rotas_sem_identidade.txt`; convivência do `local_guard` com o modo servidor.
+  nesta leitura, §3): (1) a **classe** "isolamento feito handler a handler", não só os pontos já
+  achados: varrer também as rotas montadas a partir de crates e conferir que cada handler **usa**
+  a identidade, não só que a pede (§3.4); (2) as exceções conhecidas do §3.0: computer-view
+  inteiro, REST e WS, com entrada e captura na máquina da instalação (`admin` de qualquer tenant
+  assume a entrada, qualquer identidade vê a tela, `DELETE /computer-view/sessions/:id` fora de
+  `rota_admin`), barramento `/api/v1/events` e `/api/v1/ws` sem tenant, relay esgotável com
+  `session_id` inventado (teto 64); (3) papéis `operador`/`aprovador` sem caminho de emissão e
+  `editor` caindo em `leitor`; (4) token pessoal criado no modo local (`dono_tenant`) que continua
+  válido depois de ligar `ZYLOS_AUTH_SECRET` e abre as rotas de quem administra a instalação
+  ([^2]); (5) bloco comentado em `tests/rotas_sem_identidade.txt`; (6) convivência do
+  `local_guard` com o modo servidor.
+- F20/F26: `POST /soar/events` do `apps/zylos-daemon` sem autenticação, só atrás do `local_guard` (§3.0).
 - 15.8 aprovação fora do cockpit; 14.8 conferência visual do painel do livro.
 - F18.6 cabeçalhos de segurança para o cockpit servido pelo gateway.
 - F21.5 chave de auditoria do SOAR no cofre (hoje `ZYLOS_SOAR_AUDIT_KEY` no ambiente).

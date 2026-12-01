@@ -39,11 +39,14 @@ em benchmarks.
 
 ### Persona 2: equipe pequena que roda o gateway como servidor (3 a 10 pessoas)
 - **Dor:** precisa de vários usuários com papéis, isolamento por tenant e trilha de auditoria.
-- **Comportamento atual:** identidade e isolamento por tenant (F16) estão **no master desde o
-  #80**: tenant e dono em execuções, threads, fluxos e demais stores, arquivos e cofre por tenant,
-  tokens pessoais, cotas e auditoria de acesso (ver [SECURITY.md](./SECURITY.md)). A F16 ainda
-  não está "concluída" pelas regras do AGENTS.md: falta a dupla auditoria
-  (`evals/audits/f16-audit.md` e `f16-audit-v2.md`). Limite que continua valendo: o `local_guard`
+- **Comportamento atual:** a F16 está **no master desde o #80**: identidade em todo pedido,
+  tenant e dono em execuções, threads, fluxos e demais stores, arquivos e cofre por tenant, tokens
+  pessoais, cotas e auditoria de acesso (ver [SECURITY.md](./SECURITY.md) §3.0). **O isolamento
+  por tenant é feito handler a handler; NÃO está garantido até a `f16-audit.md` e a `-v2`
+  APPROVED.** Exceções conhecidas: computer-view inteiro, REST e WS (entrada remota e captura na
+  máquina da instalação; `admin` de qualquer tenant assume a entrada, qualquer identidade vê a
+  tela); `/api/v1/events` e `/api/v1/ws`, barramento global sem tenant; relay do computer-view
+  esgotável com `session_id` inventado. A F16 não está "concluída" pelas regras do AGENTS.md. Limite que continua valendo: o `local_guard`
   recusa `Host` que não seja desta máquina, então o gateway exposto na rede ainda depende de
   como o proxy reescreve o `Host` [VERIFICAR].
 
@@ -57,7 +60,7 @@ Estado conforme o TRACKRECORD em 2026-12-01. Fluxos do usuário: [APP_FLOW.md](.
 | 2 | Execução durável: checkpoint em SQLite a cada passo, retomada após queda, bifurcar | `zylos-agente::duravel`, rotas `/execucoes` | v1.0; testes de caos com `kill -9` (13.8 ✅) |
 | 3 | Governança no laço: trait `Governanca`, egress que varre argumentos de ferramentas que enviam dados para fora, detector de injeção no resultado, livro de evidências Ed25519 persistente, verificador independente (`zylos-verificar`) | `zylos-agente::governanca`, `zylos-egress`, `zylos-evidence-ledger`, `zylos-independent-verifier`, `apps/zylos-gateway/src/livro.rs` | F14: 9 de 10 ✅; 14.8 (painel do livro no cockpit) 🟡 aguarda conferência visual |
 | 4 | Aprovação única: tipo canônico `zylos-approval`, rotas `/api/v1/aprovacoes`, regras lembradas, prazo e escalonamento, lote por equivalência | `crates/zylos-approval`, `caixa_aprovacoes.rs`, `approvals_api.rs` | F15: 8 de 9 ✅; 15.8 (aprovação fora do cockpit) ⬜ |
-| 4b | Identidade e isolamento por tenant: `Identidade { tenant, dono, papeis }` em todo pedido `/api/v1` não público, filtro por tenant nas stores (outro tenant → 404; **exceto** o recurso computer-view inteiro, REST `/computer-view/sessions` e WebSocket `/ws/computer-view/:session_id`, que ignora a identidade: outro tenant lista, encerra e assiste às sessões, ver SECURITY §3.3), arquivos e cofre por tenant, tokens pessoais `zyl_pat_` (`/api/v1/tokens`, `zylos-cli login`), cotas (`/api/v1/cotas`), auditoria de acesso (`/api/v1/auditoria`) | `apps/zylos-gateway/src/{identidade,tokens_pessoais,cofre_tenant,cotas,auditoria}.rs`, `crates/zylos-audit-log/src/acesso.rs` | F16: 9 de 9 ✅ e 3 aceites [x] no master desde o #80; falta a dupla auditoria de fase |
+| 4b | Identidade e tenant: `Identidade { tenant, dono, papeis }` em todo pedido `/api/v1` não público; filtro por tenant aplicado handler a handler, **sem garantia de isolamento até a `f16-audit.md` e a `-v2` APPROVED**. Exceções conhecidas: computer-view inteiro, REST `/computer-view/sessions` e WS `/ws/computer-view/:session_id` (entrada e captura na máquina da instalação; `admin` de qualquer tenant assume a entrada, qualquer identidade vê a tela); `/api/v1/events` e `/api/v1/ws` (`zylos-live-comm`), barramento global sem tenant; relay do computer-view esgotável com `session_id` inventado (SECURITY §3.0). Também: arquivos e cofre por tenant, tokens pessoais `zyl_pat_` (`/api/v1/tokens`, `zylos-cli login`), cotas (`/api/v1/cotas`), auditoria de acesso (`/api/v1/auditoria`) | `apps/zylos-gateway/src/{identidade,tokens_pessoais,cofre_tenant,cotas,auditoria}.rs`, `crates/zylos-audit-log/src/acesso.rs` | F16: 9 de 9 ✅ e 3 aceites [x] no master desde o #80; falta a dupla auditoria de fase |
 | 5 | Execução de código sem Docker: escada `docker,podman,wasm` (Python 3.12 e JavaScript em WASM), `codigo.executar_wsl` com aprovação no Windows | `crates/zylos-sandbox` (`executor*.rs`), `zylos-ferramentas::codigo` | F17: 9 de 9 ✅ (aceite no desktop depende do F19) |
 | 6 | App desktop Tauri v2 com o cockpit Leptos, gateway embutido, bandeja, notificações com ação, deep links `zylos://`, atalhos, cofre do sistema, atualizador assinado, instalador NSIS/MSI, AppImage/.deb, Windows ARM64 | `apps/zylos-desktop/src-tauri` | F19: 36 de 42 ✅ (ver §6) |
 | 7 | Controle do computador pelo agente (`computador.capturar_tela`, `clicar`, `digitar`, `tecla`, `listar_janelas`, `focar_janela`), desligado por padrão, com aprovação, barra de modo assistido e `Esc` global | `zylos-ferramentas::computador`, `apps/zylos-desktop/src-tauri/src/computador/` | 19.G1–G3 ✅ (#75) |

@@ -4,6 +4,10 @@
 > 9 tarefas (16.1 a 16.9) e os 3 aceites estão ✅/[x], mergeados no `master` pelo
 > [#80](https://github.com/vmcosta01/zylos-next/pull/80) (`82a7f56`). Falta a dupla auditoria:
 > `evals/audits/f16-audit.md` e `f16-audit-v2.md`, ambas APPROVED, ainda não existem.
+>
+> **O isolamento por tenant NÃO está garantido até a dupla auditoria.** A leitura do código achou caminhos
+> sem filtro de tenant: controle remoto do computador (REST e WebSocket) e o barramento global de eventos
+> `/api/v1/events` e `/api/v1/ws`. Ver a seção 3.
 
 **Data:** 2026-12-01 · **Base:** `master` em `82a7f56` · **Plano:** [PLANO-100, F16](../PLANO-100.md)
 · **Quadro:** [TASKS.md](../../TASKS.md) · **Memória:** [MEMORY.md](../../MEMORY.md)
@@ -55,21 +59,40 @@ Alterados (entre outros): `crates/zylos-agente/src/duravel.rs` e as APIs do gate
 
 - **Dupla auditoria inexistente** para a fase (nem `f16-audit.md` nem `f16-audit-v2.md`).
 - **Pontos que a `f16-audit.md` deve olhar**, da lista do `SECURITY.md` §8 e da auditoria de documentos
-  [higiene-manifesto-audit-f16.md](../../evals/audits/higiene-manifesto-audit-f16.md). Os dois primeiros são
-  furos de segurança e têm **prioridade**:
-  1. **[PRIORIDADE] Controle remoto do computador sem filtro de tenant:** em
+  [higiene-manifesto-audit-f16.md](../../evals/audits/higiene-manifesto-audit-f16.md) e das versões
+  [v2](../../evals/audits/higiene-manifesto-audit-f16-v2.md) e
+  [v3](../../evals/audits/higiene-manifesto-audit-f16-v3.md). Todos os achados abaixo vêm da leitura do
+  código, sem execução. Os itens marcados [PRIORIDADE] são furos de segurança:
+  1. **[PRIORIDADE] Controle remoto do computador sem filtro de tenant (REST):** em
      `apps/zylos-gateway/src/computer_view_api.rs`, 8 handlers recebem `_quem: Identidade` e não a usam
      (`push_frame`, `list_sessions`, `get_session`, `create_session`, `terminate_session`, `take_control`,
-     `release_control`, `get_screenshot`). Além disso, o `DELETE /computer-view/sessions/:id` não está em
-     `rota_admin`. Pela leitura do código, qualquer identidade, até um `leitor` de outro tenant, lista e
-     encerra sessões alheias (não executado; achado C1 da auditoria de documentos).
-     **1a. O WebSocket `/ws/computer-view/:session_id` também:** `ws_computer_view` em
-     `apps/zylos-gateway/src/webrtc_relay.rs` (l. 243 a 265) recebe `_quem: Identidade` e não usa, e
-     `handle_ws_socket` repassa a tela da sessão sem conferir o tenant. Com login ligado, um token válido de
-     outro tenant (`?access_token=`) assiste à tela de qualquer sessão; o `session_id` aparece no
-     `GET /computer-view/sessions`, que não filtra. É furo de **confidencialidade**: a entrada (mouse e
-     teclado) continua presa à concessão `tenant:sub` (achado C2 da
-     [auditoria v2](../../evals/audits/higiene-manifesto-audit-f16-v2.md), pela leitura do código).
+     `release_control`, `get_screenshot`), e o `DELETE /computer-view/sessions/:id` não está em `rota_admin`.
+     - Qualquer identidade, até um `leitor` de outro tenant, lista e encerra sessões alheias (C1).
+     - Qualquer identidade vê a tela da instalação: `get_screenshot` e a captura local fotografam o monitor
+       da máquina do gateway.
+     - **Qualquer `admin` de qualquer tenant assume o controle e digita na máquina da instalação (C3).**
+       `rota_admin` exige só o papel `admin`, sem olhar o tenant. `take_control` ignora `_quem`. A concessão
+       guarda o `<tenant>:<sub>` de quem pediu, e `Entrada::autorizar` compara só esse valor. A injeção de
+       mouse e teclado vai sempre ao computador do gateway.
+     - É furo de **controle**, não só de confidencialidade, e contradiz a regra de que o que mexe na máquina
+       inteira exige `IdentidadeAdmin`.
+     **1a. O WebSocket `/ws/computer-view/:session_id`:** `ws_computer_view`
+     (`apps/zylos-gateway/src/webrtc_relay.rs`, linhas 243 a 265) recebe `_quem: Identidade` e não usa, e
+     `handle_ws_socket` repassa a tela da sessão sem conferir o tenant. Com login ligado, qualquer token
+     válido de qualquer tenant (por `?access_token=`) assiste à tela de qualquer sessão; o `session_id`
+     aparece no `GET /computer-view/sessions`, que não filtra (C2 e C3).
+     **1b. [PRIORIDADE] Barramento global de eventos sem tenant (C4):** `/api/v1/events` (SSE) e `/api/v1/ws`
+     vêm do crate `zylos-live-comm` (`routes.rs`, `ws.rs`, montados em `apps/zylos-gateway/src/lib.rs`). Eles
+     não pedem `Identidade`, e o `EventEnvelope` não tem tenant. Qualquer token válido de qualquer tenant
+     recebe o barramento inteiro: pedidos e decisões de aprovação, estados de bot (com títulos de erro),
+     alertas do Sentinela e envelopes do Hermes.
+     **1c. WebSocket do computer-view esgota o teto de canais (A7):** o WS cria um canal de relay para
+     qualquer `session_id`, sem conferir se a sessão existe (teto de 64 canais em `webrtc_relay.rs`).
+     Qualquer identidade pode esgotar o teto, e aí o `push_frame` passa a responder 503. Um `Ping` de
+     espectador vira `Quality` difundido a todos.
+  - **Nota sobre o teste `rotas_com_identidade`:** ele só lê os módulos de `apps/zylos-gateway/src`. Rotas
+    montadas a partir de crates (como as do item 1b) escapam dele, e por isso o aceite "nenhuma rota de dados
+    sem Identidade" não cobre essas rotas.
   2. **[PRIORIDADE] Token pessoal criado no modo local vira `dono_tenant` quando a instalação liga
      `ZYLOS_AUTH_SECRET`:** no modo local, `POST /api/v1/tokens` grava o token com `papeis=[dono_tenant]`, e
      `TokensPessoais::validar` não confere em que modo o token nasceu. Com login ligado, esse token passa por
@@ -82,7 +105,8 @@ Alterados (entre outros): `crates/zylos-agente/src/duravel.rs` e as APIs do gate
      módulos e o título "Ainda sem filtro por tenant: o restante do 16.3". Pelo levantamento da
      [auditoria v2](../../evals/audits/higiene-manifesto-audit-f16-v2.md), o título está velho: a maioria
      desses módulos já usa `IdentidadeAdmin` ou filtra por tenant, e só `computer_view_api` e `webrtc_relay`
-     ignoram a identidade em dado de tenant (itens 1 e 1a). Tarefa: limpar o bloco comentado.
+     ignoram a identidade em dado de tenant (itens 1 e 1a); o `zylos-live-comm` (item 1b) fica fora dessa
+     lista porque vem de crate. Tarefa: limpar o bloco comentado.
   6. **Convivência do `local_guard` com o modo servidor** (multi-tenant atrás de proxy).
 - **Desvios do plano registrados no TRACKRECORD:**
   - 16.4: caminho `.tenants/` em vez de `~/.zylos/tenants/<tenant>/espacos/`.
@@ -91,6 +115,8 @@ Alterados (entre outros): `crates/zylos-agente/src/duravel.rs` e as APIs do gate
 - **Testes do plano sem registro no TRACKRECORD:** a "matriz automática" (tenant B tentando ler, alterar e
   apagar recursos do tenant A com cada papel, gerada da lista de rotas) e "CLI com PAT: listar, executar bot,
   aprovar". O que está registrado são testes por store e o teste de roteador que exige `Identidade`. [VERIFICAR]
+- **Fora da F16 (nota N5 da auditoria v3):** o `apps/zylos-daemon` abre servidor próprio com
+  `POST /soar/events` sem autenticação, protegido só pelo `local_guard`. Registrado no TASKS para a F20/F26.
 - **Achado no #80 fora da F16:** 22.9 (modelo local lento em CPU sem AVX-512) entrou como ⬜ no TRACKRECORD.
 
 ## 4. Próximo Passo Esperado
@@ -98,7 +124,7 @@ Alterados (entre outros): `crates/zylos-agente/src/duravel.rs` e as APIs do gate
 1. **Dupla auditoria:** rodar a auditoria adversarial `evals/audits/f16-audit.md` (juiz ≠ gerador, com JWT real
    nos 3 modos: local sem login, local com `ZYLOS_AUTH_SECRET`, multi-tenant). Depois das correções, rodar a
    isolada `f16-audit-v2.md`. A fase só fecha com as duas **APPROVED**, citadas neste handoff. Começar pelos
-   dois itens marcados [PRIORIDADE] na seção 3.
+   itens marcados [PRIORIDADE] na seção 3 (1, 1a, 1b e 2).
 2. Acrescentar ao log do TRACKRECORD a entrada do #80 e corrigir o "Resumo por fase".
 3. Liberado pelo F16: 15.8 (vínculo do canal a um `dono`), F18, F24 e F27A (tokens pessoais para clientes MCP).
 

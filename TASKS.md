@@ -13,7 +13,9 @@ Ligações: [MEMORY.md](MEMORY.md) · [DECISIONS.md](DECISIONS.md) · handoffs e
 Ordem tirada da "ordem de execução recomendada" do PLANO-100 (seção 0) e das dependências (seção 5).
 
 - [ ] **F16 — dupla auditoria:** `f16-audit.md` (adversarial) e, depois das correções, `f16-audit-v2.md`
-      (isolada), as duas APPROVED. Ver [HANDOFF_F16](docs/handoffs/HANDOFF_F16.md).
+      (isolada), as duas APPROVED. O isolamento por tenant não está garantido até lá: há furos achados na
+      leitura do código (controle do computador por REST e WS, barramento `/api/v1/events` e `/api/v1/ws` sem
+      tenant). Ver [HANDOFF_F16](docs/handoffs/HANDOFF_F16.md) §3.
 - [ ] **F15 — fechar a fase:** 15.8 (aprovação fora do cockpit: Telegram com botões e link assinado de uso
       único; o vínculo do usuário do canal a um `dono` usa a identidade do F16, já no `master` pelo #80) e os 2 aceites abertos ("uma fila e
       aliases antigos com Deprecation"; "contador de pendentes igual no cockpit, CLI e desktop"; o subcomando `zylos-cli aprovacoes` não existe e
@@ -97,6 +99,9 @@ Só tarefas ✅ no TRACKRECORD. PRs em `https://github.com/vmcosta01/zylos-next/
       travaram no tract; resolver isso e medir de novo nas 200 perguntas (meta 85%).
 - [!] **13.7 com OpenAI/Anthropic diretos**: as contas estavam sem crédito; o Victor decidiu que Claude e GPT
       vêm pela GhostCLI. Os segredos `ZYLOS_TESTE_*_KEY` ficam opcionais.
+- [!] **Daemon: `POST /soar/events` sem autenticação** em `apps/zylos-daemon`, protegido só pelo `local_guard`
+      (nota N5 de [higiene-manifesto-audit-f16-v3.md](evals/audits/higiene-manifesto-audit-f16-v3.md)). Tratar na
+      **F20** (daemon real) ou na **F26** (revisão de segurança dirigida, 26.4). Depende do F18 (via F20).
 - [!] **F20 — Daemon** (depende do F18) · **F21 — SOAR** (depende de F14 e **F15**) · **F23 — Cockpit sem
       casca** (depende do F18) · **F24 — crates órfãos** (depende de F14 a **F16**).
 - [!] **F27B/C — agentes de código, ACP e A2A**: dependem do F27A. Aceites do F27 exigem testes manuais no PC
