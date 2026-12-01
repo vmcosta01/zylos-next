@@ -295,6 +295,19 @@ impl ExecucoesState {
         self
     }
 
+    /// Raiz dos espaços de trabalho de um tenant (F16, 16.4): o local fica na raiz de sempre;
+    /// os outros, em `<raiz>/.tenants/<pasta_do_tenant>`, para que o caminho canônico de um
+    /// espaço nunca caia na pasta de outro tenant.
+    pub fn espacos_do_tenant(&self, tenant: &str) -> std::path::PathBuf {
+        if tenant == zylos_agente::TENANT_LOCAL {
+            self.espacos.clone()
+        } else {
+            self.espacos
+                .join(".tenants")
+                .join(crate::identidade::pasta_do_tenant(tenant))
+        }
+    }
+
     /// Pasta de `/files` (a mesma do roteador de arquivos; os testes usam uma temporária).
     pub fn com_arquivos(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
         self.arquivos = crate::files_api::FilesState::new(dir);
@@ -751,6 +764,7 @@ pub fn ajustar_para_pasta_real(
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
 async fn montar(
     st: &ExecucoesState,
+    tenant: &str,
     nome: &str,
     profundidade: u32,
 ) -> Result<Montado, Box<Response>> {
@@ -807,7 +821,7 @@ async fn montar(
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
-        .com_espacos(st.espacos.clone());
+        .com_espacos(st.espacos_do_tenant(tenant));
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
     // exemplo "aguardando aprovação" com o motivo do egress) sabe que ele já está no banco e
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).
@@ -941,7 +955,7 @@ pub(crate) async fn iniciar(
         }
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
-    let m = montar(st, nome, profundidade).await?;
+    let m = montar(st, &pedido.quem.tenant, nome, profundidade).await?;
     let mut limites = Limites::default()
         .com_bot(&m.pronto.bot.agente.limites)
         .apertar(&pedido.limites);
@@ -1055,7 +1069,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             continue;
         }
         let prof = profundidade(st, &e);
-        match montar(st, &e.bot.clone(), prof).await {
+        match montar(st, &e.tenant.clone(), &e.bot.clone(), prof).await {
             Ok(m) if interrompida => {
                 lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
@@ -1141,7 +1155,7 @@ async fn post_bifurcar(
         }
     };
     let prof = profundidade(&st, &base);
-    let m = match montar(&st, &base.bot, prof).await {
+    let m = match montar(&st, &base.tenant, &base.bot, prof).await {
         Ok(m) => m,
         Err(r) => return *r,
     };

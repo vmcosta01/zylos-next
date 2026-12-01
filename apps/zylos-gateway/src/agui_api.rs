@@ -136,8 +136,10 @@ fn conteudo(m: &Value) -> String {
     }
 }
 
+/// Id que vira nome de pasta (o espaço de trabalho da execução): começa com letra ou dígito,
+/// então `..` e `.tenants` (a raiz dos outros tenants, F16 16.4) ficam de fora.
 fn id_valido(s: &str) -> bool {
-    !s.is_empty()
+    s.starts_with(|c: char| c.is_ascii_alphanumeric())
         && s.len() <= 100
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
@@ -241,6 +243,15 @@ async fn post_run_bot(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn id_de_execucao_nao_vira_pasta_fora_do_espaco() {
+        assert!(id_valido("run-1"));
+        assert!(id_valido("a.b_c"));
+        for ruim in ["", "..", ".", ".tenants", "-x", "a/b", "a\\b"] {
+            assert!(!id_valido(ruim), "{ruim:?}");
+        }
+    }
 
     #[test]
     fn conteudo_aceita_string_e_partes() {

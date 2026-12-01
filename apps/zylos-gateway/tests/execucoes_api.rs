@@ -1279,3 +1279,71 @@ async fn cada_tenant_tem_os_seus_datasets() {
     assert!(d.path().join("avaliacoes/.tenants/acme/datasets").is_dir());
     assert!(!d.path().join("outra").exists());
 }
+
+/// F16 16.4: o espaço de trabalho de uma execução fica na raiz do tenant de quem a pediu.
+#[tokio::test]
+async fn espaco_da_execucao_fica_no_tenant() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let arquivos = d.path().join("files");
+    // O anexo da acme mora na pasta de arquivos da acme.
+    let da_acme = arquivos.join(".tenants").join("acme").join("anexos");
+    std::fs::create_dir_all(&da_acme).unwrap();
+    std::fs::write(da_acme.join("notas.csv"), "a,b\n").unwrap();
+    let st = estado(d.path()).com_arquivos(&arquivos);
+    assert_eq!(st.espacos_do_tenant("local"), d.path().join("espacos"));
+    assert_eq!(
+        st.espacos_do_tenant("../fora"),
+        d.path().join("espacos/.tenants/x.2e2e2f666f7261"),
+        "tenant com caractere estranho não sai da raiz"
+    );
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let ana = svc
+        .create_token(&CreateTokenRequest {
+            user_id: "ana".into(),
+            tenant_id: "acme".into(),
+            roles: vec!["operador".into()],
+            name: None,
+        })
+        .unwrap()
+        .access_token;
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({
+            "tarefa": "some a planilha",
+            "anexos": [{"folder": "anexos", "name": "notas.csv"}]
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let no_tenant = d
+        .path()
+        .join("espacos/.tenants/acme")
+        .join(&id)
+        .join("anexos/notas.csv");
+    assert!(no_tenant.exists(), "o espaço da acme fica em .tenants/acme");
+    assert!(
+        !d.path().join("espacos").join(&id).exists(),
+        "nada da acme na raiz do tenant local"
+    );
+}

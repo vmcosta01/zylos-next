@@ -603,6 +603,7 @@ pub(crate) async fn rodar_agente(
 /// Nó `ferramenta`: chamada direta, só para ferramenta que não pede aprovação.
 async fn rodar_ferramenta(
     motor: &ExecucoesState,
+    tenant: &str,
     nome: &str,
     args: Value,
     rotulo: &str,
@@ -636,7 +637,7 @@ async fn rodar_ferramenta(
         .collect();
     let ctx = zylos_ferramentas::Contexto {
         id_execucao: format!("fluxo-{pasta}"),
-        pasta_trabalho: Some(motor.espacos.join("fluxos").join(pasta)),
+        pasta_trabalho: Some(motor.espacos_do_tenant(tenant).join("fluxos").join(pasta)),
         ..Default::default()
     };
     let s = registro
@@ -866,7 +867,16 @@ async fn rodar_no(
             .await
         }
         "ferramenta" => simples(
-            rodar_ferramenta(motor.ok_or_else(sem_motor)?, &node.action, payload, rotulo).await,
+            rodar_ferramenta(
+                motor.ok_or_else(sem_motor)?,
+                ctx.quem
+                    .as_ref()
+                    .map_or(zylos_agente::TENANT_LOCAL, |q| q.tenant.as_str()),
+                &node.action,
+                payload,
+                rotulo,
+            )
+            .await,
         ),
         "condicao" => simples(avaliar_condicao(&payload)),
         "entrada" => Ok(ctx
