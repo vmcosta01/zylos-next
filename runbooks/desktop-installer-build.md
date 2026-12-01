@@ -7,6 +7,11 @@
 **Público-alvo:** DevOps / Release Engineer
 **Pré-requisitos:** Tauri CLI v2+, Rust toolchain, Node.js 20+, platform-specific toolchains
 
+> **Correção 2026-12-01 (F19.A1, #59):** o desktop não usa mais Node (nem `npm install`): o cockpit é
+> compilado pelo `trunk` no `beforeBuildCommand` e o app por `cargo tauri build`, com o `zylos-gateway`
+> como sidecar. Fonte atual: `apps/zylos-desktop/README.md`, `.github/workflows/release.yml` e
+> [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md).
+
 ---
 
 ## 1. Objetivo
