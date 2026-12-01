@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [ "main", "master" ]
 
+# Um push novo no mesmo PR cancela a rodada anterior do PR (como no desktop-e2e.yml): com
+# várias conversas abrindo PRs ao mesmo tempo, rodadas velhas seguravam a fila por horas.
+# Push no master tem grupo próprio por rodada e nunca é cancelado.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-Dwarnings"
