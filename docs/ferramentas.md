@@ -8,7 +8,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Família | Ferramentas |
 | --- | --- |
-| [`agente`](#agente) | 1 |
+| [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 6 |
 | [`codigo`](#codigo) | 8 |
 | [`computador`](#computador) | 6 |
@@ -32,6 +32,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `agente.a2a` | rede, sai (egress), pede aprovação | `contexto`, `minutos`, `tarefa`*, `tarefa_id`, `url`* | Delega uma tarefa a um agente remoto pelo protocolo A2A (Agent2Agent): lê o cartão do agente na URL, manda a tarefa e devolve a resposta. A tarefa sai desta máquina. Se o agente pedir mais informação, chame de novo com `tarefa_id`. |
 | `agente.delegar` | leitura | `destino`, `max_passos`, `perfil`, `tarefa`* | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
 
 ## arquivos

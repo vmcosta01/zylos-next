@@ -1391,3 +1391,57 @@ async fn delegar_com_destino_acp_vai_para_o_agente_acp() {
         &[json!({"agente": "gemini", "tarefa": "revise o README", "permissoes": "so_leitura"})]
     );
 }
+
+#[tokio::test]
+async fn progresso_da_ferramenta_vira_evento_ao_vivo() {
+    struct Longa(Perfil);
+    #[async_trait]
+    impl Ferramenta for Longa {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, _: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+            ctx.avisar("passo 1");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            ctx.avisar("passo 2");
+            Ok(Saida::texto("pronto"))
+        }
+    }
+    struct Vistos(Mutex<Vec<(String, String)>>);
+    #[async_trait]
+    impl Observador for Vistos {
+        async fn evento(&self, ev: &EventoAgente, _: &Execucao) {
+            if let EventoAgente::Progresso { id_chamada, texto } = ev {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((id_chamada.clone(), texto.clone()));
+            }
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Longa(Perfil::novo(
+        "remoto.trabalhar",
+        "",
+        json!({"type": "object"}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    let o = Arc::new(Vistos(Mutex::new(vec![])));
+    let c = Roteiro::com(vec![
+        chamadas(&[("l1", "remoto.trabalhar", json!({}))]),
+        texto("ok"),
+    ]);
+    let e = Agente::novo(c, r)
+        .com_observador(o.clone())
+        .executar(pedido("x"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(
+        o.0.lock().unwrap().as_slice(),
+        &[
+            ("l1".into(), "passo 1".into()),
+            ("l1".into(), "passo 2".into())
+        ]
+    );
+}

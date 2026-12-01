@@ -33,6 +33,7 @@ members = [
     "apps/zylos-desktop/e2e",
     "crates/zylos-a2m",
     "crates/zylos-acp",
+    "crates/zylos-a2a",
     "crates/zylos-browser-takeover",
     "crates/zylos-evidence-ledger",
     "crates/zylos-pensar",
@@ -126,6 +127,7 @@ zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
 zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-acp = { path = "crates/zylos-acp" }
+zylos-a2a = { path = "crates/zylos-a2a" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-empresa = { path = "crates/zylos-empresa" }

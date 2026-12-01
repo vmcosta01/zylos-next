@@ -7,6 +7,7 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
+pub mod a2a;
 pub mod agentes_externos;
 pub mod arquivos;
 #[cfg(feature = "codigo")]
@@ -208,6 +209,22 @@ pub struct Contexto {
     pub pasta_trabalho: Option<PathBuf>,
     /// Nome do bot que chama (a memória é por bot).
     pub bot: Option<String>,
+    /// Avisos de progresso de uma chamada longa (ex.: os passos de um agente remoto), que o
+    /// laço mostra ao vivo no chat. `None` fora do laço.
+    pub progresso: Option<Progresso>,
+}
+
+/// Canal de progresso de uma chamada (texto curto por aviso).
+#[derive(Debug, Clone)]
+pub struct Progresso(pub tokio::sync::mpsc::UnboundedSender<String>);
+
+impl Contexto {
+    /// Manda um aviso de progresso (some sem erro quando ninguém escuta).
+    pub fn avisar(&self, texto: impl Into<String>) {
+        if let Some(p) = &self.progresso {
+            let _ = p.0.send(texto.into());
+        }
+    }
 }
 
 /// O que a ferramenta devolve ao modelo.
@@ -372,6 +389,9 @@ impl Registro {
         #[cfg(feature = "navegador")]
         for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");
+        }
+        for f in a2a::ferramentas(ambiente, Arc::new(|k: &str| std::env::var(k).ok())) {
+            r.registrar_arc(f).expect("agentes A2A são válidos");
         }
         for f in
             agentes_externos::ferramentas(&agentes_externos::OpcoesAgentes::do_ambiente(ambiente))

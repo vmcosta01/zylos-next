@@ -750,6 +750,7 @@ impl Agente {
             cancelar: cancelar.clone(),
             pasta_trabalho: self.pasta_da(e),
             bot: Some(e.bot.clone()),
+            progresso: None,
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
@@ -836,9 +837,25 @@ impl Agente {
                         self.delegar(&c, foto_ref, orcamento_ref, ctx_ref).await
                     }
                     None => {
-                        registro
-                            .chamar(&c.nome, c.argumentos.clone(), ctx_ref)
-                            .await
+                        // Progresso ao vivo: cada aviso da ferramenta vira evento enquanto
+                        // ela roda; o canal fecha quando o contexto da chamada some.
+                        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                        let ctx_c = Contexto {
+                            progresso: Some(zylos_ferramentas::Progresso(tx)),
+                            ..ctx_ref.clone()
+                        };
+                        let (nome, args) = (c.nome.clone(), c.argumentos.clone());
+                        let chamar = async move { registro.chamar(&nome, args, &ctx_c).await };
+                        let repassar = async {
+                            while let Some(texto) = rx.recv().await {
+                                let ev = EventoAgente::Progresso {
+                                    id_chamada: c.id.clone(),
+                                    texto,
+                                };
+                                self.avisar(&ev, foto_ref).await;
+                            }
+                        };
+                        tokio::join!(chamar, repassar).0
                     }
                 };
                 (c, r, t.elapsed().as_secs_f64())

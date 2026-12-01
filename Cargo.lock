@@ -16485,6 +16485,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-a2a"
+version = "1.0.0"
+dependencies = [
+ "axum 0.7.9",
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "zylos-a2m"
 version = "1.0.0"
 dependencies = [
@@ -17038,6 +17052,7 @@ dependencies = [
  "tracing",
  "url",
  "walkdir",
+ "zylos-a2a",
  "zylos-acp",
  "zylos-browser",
  "zylos-memory-system",
@@ -17093,6 +17108,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "yrs",
+ "zylos-a2a",
  "zylos-adapters",
  "zylos-agent-shield",
  "zylos-agente",

@@ -88,7 +88,7 @@ pub fn rota_publica(path: &str) -> bool {
     matches!(
         path,
         "/api/v1/health" | "/api/v1/cockpit/health" | "/api/v1/auth/login" | "/api/v1/auth/refresh"
-    )
+    ) || crate::a2a_api::rota_publica(path)
 }
 
 /// Rotas que aceitam `?access_token=` (navegador não envia cabeçalho).
