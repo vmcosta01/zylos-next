@@ -823,12 +823,27 @@ impl GuardaDeAvisos {
         for t in Self::TITULOS {
             pids.extend(janela::tirar_da_frente(t));
         }
+        // A janela da frente pode ser invisível (o `IsWindowVisible` diz que não) e ainda
+        // assim segurar o foco: no ARM64 ficou "Microsoft account" na frente depois de o
+        // `pickerhost` morrer. Essa sai pelo HWND, e o dono morre se não for do sistema.
+        let mut donos = Vec::new();
+        if let Some((h, pid, titulo)) = janela::frente() {
+            if Self::TITULOS.iter().any(|t| titulo.starts_with(t)) {
+                janela::fechar_janela(h);
+                donos.push(pid);
+                pids.push(pid);
+            }
+        }
         pids.sort_unstable();
         pids.dedup();
         for &pid in &pids {
             let nome = processos::nome(pid).unwrap_or_default();
             println!("(aviso do runner na frente: processo {pid} {nome})");
-            if nome == "pickerhost" {
+            let do_sistema = matches!(
+                nome.as_str(),
+                "explorer" | "csrss" | "dwm" | "winlogon" | "lsass" | "svchost" | ""
+            );
+            if nome == "pickerhost" || (donos.contains(&pid) && !do_sistema) {
                 processos::matar(pid);
             }
         }

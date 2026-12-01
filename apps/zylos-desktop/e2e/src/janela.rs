@@ -9,9 +9,9 @@
 mod imp {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumChildWindows, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
-        PostMessageW, SendMessageTimeoutW, ShowWindow, SMTO_ABORTIFHUNG, SW_MINIMIZE, WM_CLOSE,
-        WM_GETTEXT,
+        EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindowTextW,
+        GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SendMessageTimeoutW, ShowWindow,
+        SMTO_ABORTIFHUNG, SW_MINIMIZE, WM_CLOSE, WM_GETTEXT,
     };
 
     struct Busca {
@@ -199,6 +199,28 @@ mod imp {
         pids
     }
 
+    pub fn frente() -> Option<(usize, u32, String)> {
+        // SAFETY: só pede o HWND da frente, o dono e o título; um HWND que sumiu faz as
+        // chamadas falharem sem tocar memória nossa.
+        unsafe {
+            let h = GetForegroundWindow();
+            if h.is_null() {
+                return None;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, &mut pid);
+            Some((h as usize, pid, texto(h)))
+        }
+    }
+
+    pub fn fechar_janela(h: usize) {
+        // SAFETY: mensagens para um HWND que pode ter sumido; aí a chamada só falha.
+        unsafe {
+            PostMessageW(h as HWND, WM_CLOSE, 0, 0);
+            ShowWindow(h as HWND, SW_MINIMIZE);
+        }
+    }
+
     pub fn apertar_esc() -> anyhow::Result<()> {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
             SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_ESCAPE,
@@ -253,6 +275,12 @@ mod imp {
         Vec::new()
     }
 
+    pub fn frente() -> Option<(usize, u32, String)> {
+        None
+    }
+
+    pub fn fechar_janela(_h: usize) {}
+
     pub fn apertar_esc() -> anyhow::Result<()> {
         anyhow::bail!("apertar Esc só está implementado no Windows")
     }
@@ -294,3 +322,13 @@ pub fn apertar_esc() -> anyhow::Result<()> {
 
 /// Dá para fechar pelo X neste sistema?
 pub const SUPORTADO: bool = cfg!(windows);
+
+/// A janela que está na frente agora: HWND, processo dono e título. `None` fora do Windows.
+pub fn frente() -> Option<(usize, u32, String)> {
+    imp::frente()
+}
+
+/// Fecha (e minimiza) uma janela pelo HWND, mesmo invisível. Nada fora do Windows.
+pub fn fechar_janela(h: usize) {
+    imp::fechar_janela(h)
+}
