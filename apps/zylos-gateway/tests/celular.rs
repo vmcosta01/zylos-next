@@ -559,6 +559,126 @@ async fn trocar_identidade_invalida_aparelhos() {
     }
 }
 
+/// Varre todas as rotas declaradas no código do gateway (`.route("…"`) com todos os métodos:
+/// só a lista do celular passa pela porta do celular. Rota nova que entrar na lista sem
+/// querer faz este teste falhar.
+#[tokio::test(flavor = "multi_thread")]
+async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
+    use zylos_gateway::celular::acesso::rota_do_celular;
+    fn arquivos(d: &std::path::Path, v: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                arquivos(&p, v);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                v.push(p);
+            }
+        }
+    }
+    let mut fontes = Vec::new();
+    arquivos(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut fontes,
+    );
+    let mut rotas = std::collections::BTreeSet::new();
+    for f in fontes {
+        let txt = std::fs::read_to_string(&f).unwrap();
+        let mut resto = txt.as_str();
+        while let Some(i) = resto.find(".route(") {
+            resto = &resto[i + 7..];
+            let t = resto.trim_start();
+            if let Some(t) = t.strip_prefix('"') {
+                if let Some(fim) = t.find('"') {
+                    rotas.insert(t[..fim].to_string());
+                }
+            }
+        }
+    }
+    assert!(rotas.len() > 150, "achou só {} rotas", rotas.len());
+
+    let r = roteadores().await;
+    let (id, token, _) = parear(&r).await;
+    chamar(
+        &r.principal,
+        pedido(
+            Method::POST,
+            &format!("/api/v1/hermes/desktop/relay/devices/{id}/confirmar"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    let mut passaram = Vec::new();
+    for rota in &rotas {
+        let caminho = format!(
+            "/api/v1{}",
+            rota.split('/')
+                .map(|p| if p.starts_with(':') || p.starts_with('*') {
+                    "x"
+                } else {
+                    p
+                })
+                .collect::<Vec<_>>()
+                .join("/")
+        );
+        for m in [
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ] {
+            if rota_do_celular(&m, &caminho) {
+                passaram.push(format!("{m} {rota}"));
+                continue;
+            }
+            let (st, v) = chamar(&r.celular, pedido(m.clone(), &caminho, Some(&token), None)).await;
+            assert_eq!(
+                (st, v["erro"].as_str()),
+                (StatusCode::FORBIDDEN, Some("rota")),
+                "{m} {caminho}"
+            );
+        }
+    }
+    passaram.sort();
+    let esperado = [
+        "DELETE /celular/eu",
+        "GET /aprovacoes",
+        "GET /aprovacoes/:id",
+        "GET /bots",
+        "GET /celular/eu",
+        "GET /eventos/painel",
+        "GET /execucoes",
+        "GET /execucoes/:id",
+        "GET /execucoes/:id/eventos",
+        "GET /threads",
+        "GET /threads/:id",
+        "GET /threads/:id/messages",
+        "POST /aprovacoes/:id/decidir",
+        "POST /bots/:nome/executar",
+        "POST /bots/:nome/perguntar",
+        "POST /celular/parear",
+        "POST /execucoes/:id/cancelar",
+        "POST /execucoes/:id/decidir",
+        "POST /execucoes/:id/responder",
+        "POST /threads",
+        "POST /threads/:id",
+        "POST /threads/:id/messages",
+    ];
+    let faltam: Vec<_> = esperado
+        .iter()
+        .filter(|e| !passaram.iter().any(|p| p == *e))
+        .collect();
+    let sobram: Vec<_> = passaram
+        .iter()
+        .filter(|p| !esperado.contains(&p.as_str()))
+        .collect();
+    assert!(
+        faltam.is_empty() && sobram.is_empty(),
+        "faltam {faltam:?}; sobram {sobram:?}"
+    );
+}
+
 mod tls_fixado {
     use super::*;
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
