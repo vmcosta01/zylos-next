@@ -133,23 +133,9 @@ impl TokensPessoais {
                 std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
             }
             let c = Connection::open(&self.arquivo).map_err(|e| e.to_string())?;
-            c.execute_batch(
-                "CREATE TABLE IF NOT EXISTS tokens_pessoais (
-                    id TEXT PRIMARY KEY,
-                    tenant TEXT NOT NULL,
-                    dono TEXT NOT NULL,
-                    nome TEXT NOT NULL,
-                    papeis TEXT NOT NULL,
-                    escopos TEXT NOT NULL,
-                    hash TEXT NOT NULL,
-                    criado_em INTEGER NOT NULL,
-                    expira_em INTEGER NOT NULL,
-                    ultimo_uso INTEGER,
-                    sem_login INTEGER NOT NULL DEFAULT 0
-                );
-                CREATE INDEX IF NOT EXISTS tokens_pessoais_dono ON tokens_pessoais(tenant, dono);",
-            )
-            .map_err(|e| e.to_string())?;
+            zylos_migracoes::aplicar_nomeado(&c, "tokens_pessoais", MIGRACOES)
+                .map(|_| ())
+                .map_err(|e| e.to_string())?;
             migrar_sem_login(&c).map_err(|e| e.to_string())?;
             migrar_origem(&c).map_err(|e| e.to_string())?;
             *g = Some(c);
@@ -536,6 +522,9 @@ fn migrar_sem_login(c: &Connection) -> rusqlite::Result<()> {
 pub fn em(arquivo: impl Into<PathBuf>) -> Arc<TokensPessoais> {
     Arc::new(TokensPessoais::novo(arquivo))
 }
+
+/// F18.3: as migrações do esquema `tokens_pessoais`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/tokens_pessoais/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

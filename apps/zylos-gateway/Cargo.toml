@@ -18,6 +18,7 @@ path = "src/main.rs"
 input-injection = ["dep:enigo"]
 
 [dependencies]
+zylos-migracoes = { workspace = true, features = ["sqlx"] }
 enigo = { version = "0.3", optional = true }
 zylos-memory-system = { workspace = true }
 zylos-live-comm = { workspace = true }

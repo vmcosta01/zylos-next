@@ -135,26 +135,9 @@ impl Vinculos {
                 std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
             }
             let c = Connection::open(&self.arquivo).map_err(|e| e.to_string())?;
-            c.execute_batch(
-                "CREATE TABLE IF NOT EXISTS vinculos_canais (
-                    canal TEXT NOT NULL,
-                    usuario TEXT NOT NULL,
-                    tenant TEXT NOT NULL,
-                    dono TEXT NOT NULL,
-                    papeis TEXT NOT NULL,
-                    criado_em INTEGER NOT NULL,
-                    PRIMARY KEY (canal, usuario)
-                );
-                CREATE INDEX IF NOT EXISTS vinculos_canais_dono ON vinculos_canais(tenant, dono);
-                CREATE TABLE IF NOT EXISTS codigos_vinculo (
-                    hash TEXT PRIMARY KEY,
-                    tenant TEXT NOT NULL,
-                    dono TEXT NOT NULL,
-                    papeis TEXT NOT NULL,
-                    expira_em INTEGER NOT NULL
-                );",
-            )
-            .map_err(|e| e.to_string())?;
+            zylos_migracoes::aplicar_nomeado(&c, "vinculos", MIGRACOES)
+                .map(|_| ())
+                .map_err(|e| e.to_string())?;
             *g = Some(c);
         }
         f(g.as_mut().expect("aberta acima")).map_err(|e| e.to_string())
@@ -383,6 +366,9 @@ async fn delete_vinculo(
 pub fn em(arquivo: impl Into<PathBuf>) -> std::sync::Arc<Vinculos> {
     std::sync::Arc::new(Vinculos::novo(arquivo))
 }
+
+/// F18.3: as migrações do esquema `vinculos`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/vinculos/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

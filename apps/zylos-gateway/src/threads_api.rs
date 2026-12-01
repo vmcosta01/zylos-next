@@ -106,26 +106,8 @@ impl ThreadsStore {
             }
         }
         let conn = Connection::open(path)?;
-        conn.execute_batch(
-            r#"PRAGMA foreign_keys = ON;
-            CREATE TABLE IF NOT EXISTS chat_threads (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                bot_id TEXT NOT NULL DEFAULT '',
-                position INTEGER NOT NULL,
-                created_at TEXT NOT NULL,
-                space_id TEXT NOT NULL DEFAULT 'geral'
-            );
-            CREATE TABLE IF NOT EXISTS chat_messages (
-                id TEXT PRIMARY KEY,
-                thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
-                role TEXT NOT NULL,
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_chat_messages_thread
-                ON chat_messages(thread_id, created_at);"#,
-        )?;
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        zylos_migracoes::aplicar_nomeado(&conn, "threads", MIGRACOES).map(|_| ())?;
         // F16: cada thread é de um tenant e de um dono.
         colunas_de_tenant(&conn, "chat_threads")?;
         // Bancos criados antes dos Spaces não têm a coluna.
@@ -572,6 +554,9 @@ pub fn create_threads_router(store: ThreadsStore) -> Router {
         )
         .with_state(store)
 }
+
+/// F18.3: as migrações do esquema `threads`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/threads_api/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

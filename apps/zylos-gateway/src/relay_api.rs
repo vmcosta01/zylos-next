@@ -128,20 +128,7 @@ impl RelayStore {
             }
             Connection::open(path)?
         };
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS relay_devices (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                platform TEXT NOT NULL,
-                token_hash TEXT NOT NULL UNIQUE,
-                paired_at INTEGER NOT NULL,
-                last_seen INTEGER NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS relay_pair_codes (
-                code_hash TEXT PRIMARY KEY,
-                expires_at INTEGER NOT NULL
-            );",
-        )?;
+        zylos_migracoes::aplicar_nomeado(&conn, "relay", MIGRACOES).map(|_| ())?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -409,6 +396,9 @@ pub fn create_relay_router(state: RelayState) -> Router {
         .route("/hermes/desktop/relay/tokens/revoke", delete(delete_revoke))
         .with_state(state)
 }
+
+/// F18.3: as migrações do esquema `relay`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/relay_api/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {
