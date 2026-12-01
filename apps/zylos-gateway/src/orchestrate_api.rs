@@ -522,6 +522,7 @@ pub fn avaliar_condicao(p: &Value) -> Result<Value, String> {
 /// Nó `agente`: uma execução do bot `action` com `payload.tarefa`.
 pub(crate) async fn rodar_agente(
     motor: &ExecucoesState,
+    quem: &crate::identidade::Identidade,
     bot: &str,
     p: &Value,
 ) -> Result<Value, (String, Value)> {
@@ -553,8 +554,7 @@ pub(crate) async fn rodar_agente(
         id: None,
         pai: None,
         anexos: Vec::new(),
-        // F16: ainda no tenant local; o lote 2 passa a identidade de quem pediu.
-        quem: crate::identidade::Identidade::local(),
+        quem: quem.clone(),
     };
     let (id, entrada) = match iniciar(motor, bot, inicio).await {
         Ok(x) => x,
@@ -850,7 +850,16 @@ async fn rodar_no(
         )
     };
     match node.subsystem.as_str() {
-        "agente" => rodar_agente(motor.ok_or_else(sem_motor)?, &node.action, &payload).await,
+        // F16: a orquestração ainda roda no tenant local (ela ganha identidade num lote seguinte).
+        "agente" => {
+            rodar_agente(
+                motor.ok_or_else(sem_motor)?,
+                &crate::identidade::Identidade::local(),
+                &node.action,
+                &payload,
+            )
+            .await
+        }
         "ferramenta" => simples(
             rodar_ferramenta(motor.ok_or_else(sem_motor)?, &node.action, payload, rotulo).await,
         ),

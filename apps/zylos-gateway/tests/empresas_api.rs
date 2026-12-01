@@ -367,3 +367,124 @@ async fn personas_votacao_e_debate() {
     assert_eq!(v["falas"].as_array().unwrap().len(), 4);
     assert!(v["conclusao"].as_str().unwrap().starts_with("Conclusão"));
 }
+
+/// O roteador visto por alguém de um tenant (por fora do `modo_local`, que então não age).
+fn como(app: &Router, tenant: &str, sub: &str, papel: &str) -> Router {
+    let i = zylos_gateway::identidade::Identidade {
+        tenant: tenant.into(),
+        dono: format!("{tenant}:{sub}"),
+        papeis: vec![zylos_gateway::identidade::Papel::do_texto(papel).unwrap()],
+    };
+    app.clone().layer(axum::middleware::from_fn(
+        move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+            let i = i.clone();
+            async move {
+                req.extensions_mut().insert(i);
+                next.run(req).await
+            }
+        },
+    ))
+}
+
+#[tokio::test]
+async fn cada_tenant_tem_as_suas_empresas() {
+    let (d, st, local) = montar().await;
+    let ana = como(&local, "acme", "ana", "operador");
+    let bia = como(&local, "acme", "bia", "operador");
+    let chefe = como(&local, "acme", "chefe", "admin");
+    let leitor = como(&local, "acme", "leo", "leitor");
+    let ze = como(&local, "../outra", "ze", "admin");
+    let criar = Some(json!({"toml": REDACAO}));
+
+    let (s, _) = pedir(&leitor, Method::POST, "/api/v1/empresas", criar.clone()).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, v) = pedir(&ana, Method::POST, "/api/v1/empresas", criar.clone()).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    // O mesmo nome no tenant local não colide.
+    let (s, _) = pedir(&local, Method::POST, "/api/v1/empresas", criar.clone()).await;
+    assert_eq!(s, StatusCode::CREATED);
+
+    for (app, n) in [(&ana, 1), (&leitor, 1), (&ze, 0), (&local, 1)] {
+        let (_, v) = pedir(app, Method::GET, "/api/v1/empresas", None).await;
+        assert_eq!(v["empresas"].as_array().unwrap().len(), n, "{v}");
+    }
+    for uri in [
+        "/api/v1/empresas/redacao",
+        "/api/v1/empresas/redacao/quadro",
+    ] {
+        let (s, _) = pedir(&ze, Method::GET, uri, None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{uri}");
+    }
+    let (s, _) = pedir(&ze, Method::DELETE, "/api/v1/empresas/redacao", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // Só a dona ou um admin do tenant troca ou apaga a empresa.
+    let (s, _) = pedir(&bia, Method::PUT, "/api/v1/empresas/redacao", criar.clone()).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir(&bia, Method::DELETE, "/api/v1/empresas/redacao", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir(&chefe, Method::PUT, "/api/v1/empresas/redacao", criar).await;
+    assert_eq!(s, StatusCode::OK);
+
+    // A tarefa trabalhada vira uma execução do acme, que o tenant local não vê.
+    let (s, v) = pedir(
+        &ana,
+        Method::POST,
+        "/api/v1/empresas/redacao/tarefas",
+        Some(json!({"titulo": "um", "cargo": "redator"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let id = v["id"].as_u64().unwrap();
+    let uri = format!("/api/v1/empresas/redacao/tarefas/{id}/trabalhar");
+    let (s, _) = pedir(&ze, Method::POST, &uri, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = pedir(&ana, Method::POST, &uri, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let exec = v["execucao_id"].as_str().unwrap().to_string();
+    let (s, _) = pedir(
+        &ana,
+        Method::GET,
+        &format!("/api/v1/execucoes/{exec}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = pedir(
+        &local,
+        Method::GET,
+        &format!("/api/v1/execucoes/{exec}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // O pulso agendado acha a empresa do acme pelo nome do tenant guardado na pasta.
+    assert!(d.path().join("empresas/.tenants/acme/tenant").is_file());
+    assert!(!d.path().join("outra").exists());
+    let com_pulso = REDACAO
+        .replace("nome = \"redacao\"", "nome = \"pulsante\"")
+        .replace(
+            "bot = \"revisor\"\n",
+            "bot = \"revisor\"\npulso = \"* * * * *\"\n",
+        );
+    let (s, v) = pedir(
+        &ana,
+        Method::POST,
+        "/api/v1/empresas",
+        Some(json!({"toml": com_pulso})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let disparados = zylos_gateway::empresas_api::disparar_pulsos(&st, chrono::Local::now());
+    assert_eq!(disparados, vec!["acme|pulsante/revisor".to_string()]);
+
+    // Instalar persona cria bot na instalação: só quem a administra.
+    let (s, _) = pedir(
+        &chefe,
+        Method::POST,
+        "/api/v1/personas/qualquer/instalar",
+        Some(json!({"provedor": "falso", "modelo": "m"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+}

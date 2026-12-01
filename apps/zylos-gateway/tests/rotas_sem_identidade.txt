@@ -57,22 +57,6 @@ crdt_sync::list_versions
 crdt_sync::run_gc
 crdt_sync::ws_sync
 # empresas_api
-empresas_api::delete_empresa
-empresas_api::get_empresa
-empresas_api::get_lista
-empresas_api::get_persona
-empresas_api::get_personas
-empresas_api::get_quadro
-empresas_api::post_debate
-empresas_api::post_decidir
-empresas_api::post_empresa
-empresas_api::post_instalar
-empresas_api::post_meta
-empresas_api::post_pulso
-empresas_api::post_tarefa
-empresas_api::post_trabalhar
-empresas_api::post_votacao
-empresas_api::put_empresa
 # evidence_api
 evidence_api::evidence_chave
 evidence_api::evidence_entries
