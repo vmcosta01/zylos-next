@@ -20,6 +20,16 @@ use std::sync::Arc;
 use zylos_approval::{ApprovalDecision, ApprovalRequest, ApprovalStore, CreateApprovalRequest};
 use zylos_live_comm::{CustomEvent, EventBus, ZylosEvent};
 
+use crate::identidade::Identidade;
+
+fn sem_permissao() -> axum::response::Response {
+    (
+        axum::http::StatusCode::FORBIDDEN,
+        Json(serde_json::json!({ "error": "seu papel não permite decidir aprovações" })),
+    )
+        .into_response()
+}
+
 #[derive(Clone)]
 pub struct ApprovalsState {
     store: Arc<ApprovalStore>,
@@ -38,6 +48,14 @@ impl ApprovalsState {
             ponte: None,
             sentinela: None,
         }
+    }
+
+    /// O mesmo estado preso ao tenant de quem pede (F16): pedidos e regras de outro
+    /// tenant somem.
+    pub fn do_tenant(&self, tenant: &str) -> Self {
+        let mut s = self.clone();
+        s.store = Arc::new(self.store.do_tenant(tenant));
+        s
     }
 
     /// Liga a caixa às execuções do agente (`/api/v1/execucoes`).
@@ -180,8 +198,14 @@ struct CreateResponse {
 /// `POST /approvals` — cria um pedido de aprovação, avisa o cockpit e agenda o aviso de expiração.
 async fn create_approval(
     State(state): State<ApprovalsState>,
+    identidade: Identidade,
     Json(body): Json<CreateBody>,
 ) -> impl IntoResponse {
+    let state = state.do_tenant(&identidade.tenant);
+    if !identidade.pode_executar() {
+        return sem_permissao();
+    }
+
     if body.summary.trim().is_empty() || body.bot_id.trim().is_empty() {
         return axum::http::StatusCode::BAD_REQUEST.into_response();
     }
@@ -331,7 +355,12 @@ struct HandledItem {
 }
 
 /// `GET /approvals/handled` — pedidos que uma regra "sempre permitir" resolveu sem perguntar.
-async fn list_handled(State(state): State<ApprovalsState>) -> impl IntoResponse {
+async fn list_handled(
+    State(state): State<ApprovalsState>,
+    identidade: Identidade,
+) -> impl IntoResponse {
+    let state = state.do_tenant(&identidade.tenant);
+
     match state.store.list_auto_resolved(50).await {
         Ok(rows) => {
             let items: Vec<HandledItem> = rows
@@ -363,7 +392,12 @@ async fn list_handled(State(state): State<ApprovalsState>) -> impl IntoResponse 
 
 /// `GET /approvals/rules` — regras permanentes criadas por "Sempre permitir".
 /// `GET /approvals/rules` — rota antiga; use `GET /aprovacoes/regras`.
-async fn list_rules(State(state): State<ApprovalsState>) -> axum::response::Response {
+async fn list_rules(
+    State(state): State<ApprovalsState>,
+    identidade: Identidade,
+) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+
     let resp = match state.store.list_all_rules().await {
         Ok(rules) => Json(serde_json::json!({ "rules": rules })).into_response(),
         Err(e) => {
@@ -386,8 +420,14 @@ struct RevokeBody {
 /// A regra é revogada (fica no histórico), não apagada.
 async fn revoke_rule(
     State(state): State<ApprovalsState>,
+    identidade: Identidade,
     Json(body): Json<RevokeBody>,
 ) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+    if !identidade.pode_aprovar() {
+        return sem_permissao();
+    }
+
     let resp = match state
         .store
         .revogar_regra(&body.rule_id, body.revoked_by.as_deref())
@@ -409,7 +449,12 @@ async fn revoke_rule(
 }
 
 /// `GET /approvals` — rota antiga; use `GET /aprovacoes?estado=pendente`.
-async fn list_approvals(State(state): State<ApprovalsState>) -> axum::response::Response {
+async fn list_approvals(
+    State(state): State<ApprovalsState>,
+    identidade: Identidade,
+) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+
     depreciada(
         list_approvals_antiga(state).await.into_response(),
         "/aprovacoes?estado=pendente",
@@ -506,8 +551,14 @@ fn depreciada(resp: axum::response::Response, sucessora: &str) -> axum::response
 /// `POST /approvals/resolve` — rota antiga; use `POST /aprovacoes/:id/decidir`.
 async fn resolve_approval(
     State(state): State<ApprovalsState>,
+    identidade: Identidade,
     Json(body): Json<ResolveRequest>,
 ) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+    if !identidade.pode_aprovar() {
+        return sem_permissao();
+    }
+
     let sucessora = format!("/aprovacoes/{}/decidir", body.approval_id);
     let Some(decision) = ApprovalDecision::parse(&body.decision) else {
         return depreciada(
@@ -554,8 +605,14 @@ struct ResolveAgUi {
 /// `POST /approval/resolve` — rota antiga do AG-UI, agora sobre o store canônico.
 async fn resolve_agui(
     State(state): State<ApprovalsState>,
+    identidade: Identidade,
     Json(body): Json<ResolveAgUi>,
 ) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+    if !identidade.pode_aprovar() {
+        return sem_permissao();
+    }
+
     let sucessora = format!("/aprovacoes/{}/decidir", body.approval_id);
     let decision = match body.decision.as_str() {
         "approved" => ApprovalDecision::AllowOnce,
@@ -607,8 +664,11 @@ struct FiltroAprovacoes {
 /// `GET /aprovacoes?estado=pendente` — a lista única de aprovações, no tipo canônico.
 async fn listar_aprovacoes(
     State(state): State<ApprovalsState>,
+    identidade: Identidade,
     axum::extract::Query(f): axum::extract::Query<FiltroAprovacoes>,
 ) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+
     let status = match f.estado.as_deref().unwrap_or("pendente") {
         "pendente" => Some("pending"),
         "aprovada" => Some("approved"),
@@ -633,8 +693,11 @@ async fn listar_aprovacoes(
 /// `GET /aprovacoes/:id` — um pedido, no tipo canônico.
 async fn obter_aprovacao(
     State(state): State<ApprovalsState>,
+    identidade: Identidade,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+
     match state.store.get(&id).await {
         Ok(p) => Json(p).into_response(),
         Err(zylos_approval::ApprovalError::NotFound(_)) => {
@@ -714,9 +777,15 @@ fn decisao_do_corpo(
 /// `POST /aprovacoes/:id/decidir {decisao, motivo, lembrar}` — a rota única de decisão.
 async fn decidir_aprovacao(
     State(state): State<ApprovalsState>,
+    identidade: Identidade,
     axum::extract::Path(id): axum::extract::Path<String>,
     Json(c): Json<CorpoDecidir>,
 ) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+    if !identidade.pode_aprovar() {
+        return sem_permissao();
+    }
+
     let pedido = match state.store.get(&id).await {
         Ok(p) => p,
         Err(zylos_approval::ApprovalError::NotFound(_)) => {
@@ -747,7 +816,12 @@ async fn decidir_aprovacao(
 }
 
 /// `GET /aprovacoes/grupos` — pendentes agrupados por hash de equivalência (F15.7).
-async fn listar_grupos(State(state): State<ApprovalsState>) -> axum::response::Response {
+async fn listar_grupos(
+    State(state): State<ApprovalsState>,
+    identidade: Identidade,
+) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+
     match state.store.grupos_pendentes().await {
         Ok(g) => Json(serde_json::json!({ "grupos": g })).into_response(),
         Err(e) => {
@@ -762,9 +836,15 @@ async fn listar_grupos(State(state): State<ApprovalsState>) -> axum::response::R
 /// recebe a decisão, o evento e o aviso à execução, como se fosse decidido sozinho.
 async fn decidir_grupo(
     State(state): State<ApprovalsState>,
+    identidade: Identidade,
     axum::extract::Path(hash): axum::extract::Path<String>,
     Json(c): Json<CorpoDecidir>,
 ) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+    if !identidade.pode_aprovar() {
+        return sem_permissao();
+    }
+
     let pendentes = match state.store.pendentes_equivalentes(&hash).await {
         Ok(p) if p.is_empty() => return axum::http::StatusCode::NOT_FOUND.into_response(),
         Ok(p) => p,
@@ -810,8 +890,11 @@ struct FiltroRegras {
 /// `GET /aprovacoes/regras` — regras ativas (ou todo o histórico com `historico=true`).
 async fn listar_regras(
     State(state): State<ApprovalsState>,
+    identidade: Identidade,
     axum::extract::Query(f): axum::extract::Query<FiltroRegras>,
 ) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+
     let r = if f.historico {
         state.store.historico_de_regras().await
     } else {
@@ -836,9 +919,15 @@ struct CorpoRevogar {
 /// `POST /aprovacoes/regras/:id/revogar` — a regra para de aprovar e fica no histórico.
 async fn revogar_regra(
     State(state): State<ApprovalsState>,
+    identidade: Identidade,
     axum::extract::Path(id): axum::extract::Path<String>,
     corpo: Option<Json<CorpoRevogar>>,
 ) -> axum::response::Response {
+    let state = state.do_tenant(&identidade.tenant);
+    if !identidade.pode_aprovar() {
+        return sem_permissao();
+    }
+
     let quem = corpo.and_then(|Json(c)| c.revogada_por);
     match state.store.revogar_regra(&id, quem.as_deref()).await {
         Ok(()) => axum::http::StatusCode::NO_CONTENT.into_response(),
@@ -875,6 +964,12 @@ pub fn create_approvals_router(state: ApprovalsState) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O roteador com a identidade do modo local, como o `exigir_auth` faria.
+    fn create_approvals_router(state: ApprovalsState) -> Router {
+        super::create_approvals_router(state)
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local))
+    }
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
@@ -1374,6 +1469,88 @@ mod tests {
             })
             .await
             .unwrap()
+    }
+
+    /// O roteador visto por uma pessoa de um tenant (sem passar pelo login).
+    fn como(state: &ApprovalsState, tenant: &str, sub: &str, papel: &str) -> Router {
+        let i = Identidade {
+            tenant: tenant.into(),
+            dono: format!("{tenant}:{sub}"),
+            papeis: vec![crate::identidade::Papel::do_texto(papel).unwrap()],
+        };
+        super::create_approvals_router(state.clone()).layer(axum::middleware::from_fn(
+            move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+                let i = i.clone();
+                async move {
+                    req.extensions_mut().insert(i);
+                    next.run(req).await
+                }
+            },
+        ))
+    }
+
+    #[tokio::test]
+    async fn outro_tenant_nao_ve_nem_decide_aprovacoes() {
+        let (state, store) = setup().await;
+        let id = pedido_novo(&store.do_tenant("acme"), "b1").await;
+        let ana = como(&state, "acme", "ana", "operador");
+        let leitor = como(&state, "acme", "leo", "leitor");
+        let ze = como(&state, "outra", "ze", "admin");
+
+        let (_, _, v) = pedir_json(&ze, "GET", "/aprovacoes", None).await;
+        assert_eq!(v["aprovacoes"], serde_json::json!([]), "{v}");
+        let (_, _, v) = pedir_json(&ze, "GET", "/aprovacoes/grupos", None).await;
+        assert_eq!(v["grupos"], serde_json::json!([]));
+        let (st, _, _) = pedir_json(&ze, "GET", &format!("/aprovacoes/{id}"), None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let decidir = serde_json::json!({"decisao": "aprovar", "lembrar": "bot"});
+        let (st, _, _) = pedir_json(
+            &ze,
+            "POST",
+            &format!("/aprovacoes/{id}/decidir"),
+            Some(decidir.clone()),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+
+        // Mesmo tenant: o leitor vê mas não decide; a operadora decide e a regra fica no acme.
+        let (_, _, v) = pedir_json(&leitor, "GET", "/aprovacoes", None).await;
+        assert_eq!(v["aprovacoes"].as_array().unwrap().len(), 1);
+        let (st, _, _) = pedir_json(
+            &leitor,
+            "POST",
+            &format!("/aprovacoes/{id}/decidir"),
+            Some(decidir.clone()),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        let (st, _, v) = pedir_json(
+            &ana,
+            "POST",
+            &format!("/aprovacoes/{id}/decidir"),
+            Some(decidir),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let (_, _, v) = pedir_json(&ze, "GET", "/aprovacoes/regras", None).await;
+        assert_eq!(v["regras"], serde_json::json!([]), "{v}");
+        let (_, _, v) = pedir_json(&ana, "GET", "/aprovacoes/regras", None).await;
+        assert_eq!(v["regras"].as_array().unwrap().len(), 1, "{v}");
+
+        // A regra do acme não aprova sozinha o mesmo pedido em outro tenant.
+        let (st, _, v) = pedir_json(
+            &ze,
+            "POST",
+            "/approvals",
+            Some(serde_json::json!({
+                "bot_id": "b1", "tool_name": "github.abrir_pr",
+                "action_category": "send_message", "summary": "Abrir PR",
+                "arguments_json": "{\"repo\":\"z\"}"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+        assert_eq!(v["status"], "pending", "{v}");
     }
 
     #[tokio::test]

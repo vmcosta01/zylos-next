@@ -8,15 +8,39 @@ use crate::schema::*;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+/// Tenant dos pedidos sem tenant e das regras antigas (o modo local, F16).
+pub const TENANT_LOCAL: &str = "local";
+
+/// Filtro SQL de tenant dos pedidos: `?` duas vezes, com o tenant do escopo ou `NULL`.
+const DO_TENANT: &str = "(? IS NULL OR COALESCE(tenant, 'local') = ?)";
+
 /// Store para operações CRUD de approvals e regras
+///
+/// F16: [`ApprovalStore::do_tenant`] devolve o mesmo store preso a um tenant: pedidos e
+/// regras de outro tenant somem (como se não existissem). Sem escopo, os pedidos de todos
+/// os tenants aparecem (a vigia de prazos usa assim) e as regras são as do tenant local.
 #[derive(Clone)]
 pub struct ApprovalStore {
     pool: SqlitePool,
+    tenant: Option<String>,
 }
 
 impl ApprovalStore {
     pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
+        Self { pool, tenant: None }
+    }
+
+    /// O store preso a um tenant.
+    pub fn do_tenant(&self, tenant: &str) -> Self {
+        Self {
+            pool: self.pool.clone(),
+            tenant: Some(tenant.to_string()),
+        }
+    }
+
+    /// O tenant das regras: o do escopo, senão o local.
+    fn tenant_regras(&self) -> &str {
+        self.tenant.as_deref().unwrap_or(TENANT_LOCAL)
     }
 
     /// Conecta ao banco SQLite no path fornecido (ex: `sqlite:data/approvals.db` ou `sqlite::memory:`).
@@ -42,7 +66,7 @@ impl ApprovalStore {
             SqlitePool::connect_with(options).await?
         };
 
-        Ok(Self { pool })
+        Ok(Self { pool, tenant: None })
     }
 
     /// Cria nova requisição de aprovação pendente
@@ -85,7 +109,7 @@ impl ApprovalStore {
         .bind(&req.arguments_json)
         .bind(&now)
         .bind(&expires_at)
-        .bind(&req.tenant)
+        .bind(req.tenant.as_ref().or(self.tenant.as_ref()))
         .bind(&req.dono)
         .bind(&req.execucao_id)
         .bind(req.passo)
@@ -108,12 +132,15 @@ impl ApprovalStore {
 
     /// Busca requisição por ID
     pub async fn get(&self, id: &str) -> Result<ApprovalRequest, ApprovalError> {
-        let row =
-            sqlx::query_as::<_, ApprovalRequest>("SELECT * FROM approval_requests WHERE id = ?")
-                .bind(id)
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or_else(|| ApprovalError::NotFound(id.to_string()))?;
+        let row = sqlx::query_as::<_, ApprovalRequest>(&format!(
+            "SELECT * FROM approval_requests WHERE id = ? AND {DO_TENANT}"
+        ))
+        .bind(id)
+        .bind(&self.tenant)
+        .bind(&self.tenant)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| ApprovalError::NotFound(id.to_string()))?;
 
         Ok(row)
     }
@@ -145,9 +172,11 @@ impl ApprovalStore {
     pub async fn list_pending(&self) -> Result<Vec<ApprovalRequest>, ApprovalError> {
         let now = chrono::Utc::now().to_rfc3339();
         let rows = sqlx::query_as::<_, ApprovalRequest>(
-            "SELECT * FROM approval_requests WHERE status = 'pending' AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at ASC"
+            &format!("SELECT * FROM approval_requests WHERE status = 'pending' AND (expires_at IS NULL OR expires_at > ?) AND {DO_TENANT} ORDER BY created_at ASC")
         )
         .bind(&now)
+        .bind(&self.tenant)
+        .bind(&self.tenant)
         .fetch_all(&self.pool)
         .await?;
 
@@ -159,12 +188,14 @@ impl ApprovalStore {
         &self,
         hash: &str,
     ) -> Result<Vec<ApprovalRequest>, ApprovalError> {
-        Ok(sqlx::query_as::<_, ApprovalRequest>(
+        Ok(sqlx::query_as::<_, ApprovalRequest>(&format!(
             "SELECT * FROM approval_requests WHERE status = 'pending' AND hash_equivalencia = ? \
-             AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at ASC",
-        )
+             AND (expires_at IS NULL OR expires_at > ?) AND {DO_TENANT} ORDER BY created_at ASC"
+        ))
         .bind(hash)
         .bind(chrono::Utc::now().to_rfc3339())
+        .bind(&self.tenant)
+        .bind(&self.tenant)
         .fetch_all(&self.pool)
         .await?)
     }
@@ -219,10 +250,12 @@ impl ApprovalStore {
             return self.list_pending().await;
         }
         let rows = sqlx::query_as::<_, ApprovalRequest>(
-            "SELECT * FROM approval_requests WHERE (?1 IS NULL OR status = ?1) ORDER BY created_at DESC LIMIT ?2",
+            "SELECT * FROM approval_requests WHERE (?1 IS NULL OR status = ?1) \
+             AND (?3 IS NULL OR COALESCE(tenant, 'local') = ?3) ORDER BY created_at DESC LIMIT ?2",
         )
         .bind(status)
         .bind(limite)
+        .bind(&self.tenant)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows)
@@ -288,7 +321,11 @@ impl ApprovalStore {
             if nova.criado_por.is_none() {
                 nova.criado_por = decidido_por.map(str::to_string);
             }
-            match self.criar_regra(&nova).await {
+            let tenant = req
+                .tenant
+                .clone()
+                .unwrap_or_else(|| TENANT_LOCAL.to_string());
+            match self.do_tenant(&tenant).criar_regra(&nova).await {
                 Ok(rule_id) => tracing::info!(
                     rule_id = %rule_id,
                     bot_id = %req.bot_id,
@@ -338,9 +375,10 @@ impl ApprovalStore {
     /// Lista regras persistentes para um bot
     pub async fn list_rules(&self, bot_id: &str) -> Result<Vec<ApprovalRule>, ApprovalError> {
         let rows = sqlx::query_as::<_, ApprovalRule>(
-            "SELECT * FROM approval_rules WHERE bot_id = ? AND revogada_em IS NULL AND (expira_em IS NULL OR expira_em > ?) ORDER BY created_at DESC",
+            "SELECT * FROM approval_rules WHERE bot_id = ? AND tenant = ? AND revogada_em IS NULL AND (expira_em IS NULL OR expira_em > ?) ORDER BY created_at DESC",
         )
         .bind(bot_id)
+        .bind(self.tenant_regras())
         .bind(chrono::Utc::now().to_rfc3339())
         .fetch_all(&self.pool)
         .await?;
@@ -364,8 +402,9 @@ impl ApprovalStore {
     /// Lista todas as regras persistentes (tela de permissões do cockpit).
     pub async fn list_all_rules(&self) -> Result<Vec<ApprovalRule>, ApprovalError> {
         let rows = sqlx::query_as::<_, ApprovalRule>(
-            "SELECT * FROM approval_rules WHERE revogada_em IS NULL AND (expira_em IS NULL OR expira_em > ?) ORDER BY created_at DESC",
+            "SELECT * FROM approval_rules WHERE tenant = ? AND revogada_em IS NULL AND (expira_em IS NULL OR expira_em > ?) ORDER BY created_at DESC",
         )
+        .bind(self.tenant_regras())
         .bind(chrono::Utc::now().to_rfc3339())
         .fetch_all(&self.pool)
         .await?;
@@ -397,13 +436,14 @@ impl ApprovalStore {
         let candidatas = sqlx::query_as::<_, ApprovalRule>(
             "SELECT * FROM approval_rules WHERE (bot_id = ? OR bot_id = ?) AND tool_name = ? AND action_category = ? \
              AND decision = 'allow_always' AND revogada_em IS NULL AND (expira_em IS NULL OR expira_em > ?) \
-             ORDER BY created_at ASC",
+             AND tenant = ? ORDER BY created_at ASC",
         )
         .bind(bot_id)
         .bind(crate::regras::TODOS_OS_BOTS)
         .bind(tool_name)
         .bind(action_category)
         .bind(&agora)
+        .bind(self.tenant_regras())
         .fetch_all(&self.pool)
         .await?;
         let args: serde_json::Value =
@@ -440,12 +480,13 @@ impl ApprovalStore {
         // Mesmo bot, ferramenta, categoria e alvo: reaproveita a linha (UNIQUE não
         // pega alvo nulo, então a busca é explícita).
         let existente: Option<(String,)> = sqlx::query_as(
-            "SELECT id FROM approval_rules WHERE bot_id = ? AND tool_name = ? AND action_category = ? AND arguments_pattern IS ?",
+            "SELECT id FROM approval_rules WHERE bot_id = ? AND tool_name = ? AND action_category = ? AND arguments_pattern IS ? AND tenant = ?",
         )
         .bind(&bot)
         .bind(&nova.tool_name)
         .bind(&nova.action_category)
         .bind(&alvo)
+        .bind(self.tenant_regras())
         .fetch_optional(&self.pool)
         .await?;
         let criado_por = nova.criado_por.clone().unwrap_or_else(|| "user".into());
@@ -463,7 +504,7 @@ impl ApprovalStore {
         }
         let id = Uuid::new_v4().to_string();
         sqlx::query(
-            "INSERT INTO approval_rules (id, bot_id, tool_name, action_category, arguments_pattern, decision, created_at, created_by, expira_em) VALUES (?, ?, ?, ?, ?, 'allow_always', ?, ?, ?)",
+            "INSERT INTO approval_rules (id, bot_id, tool_name, action_category, arguments_pattern, decision, created_at, created_by, expira_em, tenant) VALUES (?, ?, ?, ?, ?, 'allow_always', ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(&bot)
@@ -473,6 +514,7 @@ impl ApprovalStore {
         .bind(agora.to_rfc3339())
         .bind(&criado_por)
         .bind(&expira)
+        .bind(self.tenant_regras())
         .execute(&self.pool)
         .await?;
         Ok(id)
@@ -485,11 +527,12 @@ impl ApprovalStore {
         revogada_por: Option<&str>,
     ) -> Result<(), ApprovalError> {
         let r = sqlx::query(
-            "UPDATE approval_rules SET revogada_em = ?, revogada_por = ? WHERE id = ? AND revogada_em IS NULL",
+            "UPDATE approval_rules SET revogada_em = ?, revogada_por = ? WHERE id = ? AND revogada_em IS NULL AND tenant = ?",
         )
         .bind(chrono::Utc::now().to_rfc3339())
         .bind(revogada_por)
         .bind(rule_id)
+        .bind(self.tenant_regras())
         .execute(&self.pool)
         .await?;
         if r.rows_affected() == 0 {
@@ -501,8 +544,9 @@ impl ApprovalStore {
     /// Todas as regras, inclusive revogadas e vencidas (histórico da tela de regras).
     pub async fn historico_de_regras(&self) -> Result<Vec<ApprovalRule>, ApprovalError> {
         Ok(sqlx::query_as::<_, ApprovalRule>(
-            "SELECT * FROM approval_rules ORDER BY created_at DESC",
+            "SELECT * FROM approval_rules WHERE tenant = ? ORDER BY created_at DESC",
         )
+        .bind(self.tenant_regras())
         .fetch_all(&self.pool)
         .await?)
     }
@@ -531,8 +575,10 @@ impl ApprovalStore {
         limit: i64,
     ) -> Result<Vec<ApprovalRequest>, ApprovalError> {
         let rows = sqlx::query_as::<_, ApprovalRequest>(
-            "SELECT * FROM approval_requests WHERE receipt_json LIKE '%\"auto\":true%' ORDER BY decided_at DESC LIMIT ?",
+            &format!("SELECT * FROM approval_requests WHERE receipt_json LIKE '%\"auto\":true%' AND {DO_TENANT} ORDER BY decided_at DESC LIMIT ?"),
         )
+        .bind(&self.tenant)
+        .bind(&self.tenant)
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
@@ -683,6 +729,57 @@ impl ApprovalStore {
             }
         }
 
+        // F16: regras por tenant. A tabela antiga tinha UNIQUE sem tenant (dois tenants não
+        // poderiam ter a mesma regra), então é refeita com o tenant na chave.
+        let tem_tenant: bool = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM pragma_table_info('approval_rules') WHERE name = 'tenant'",
+        )
+        .fetch_one(&self.pool)
+        .await?
+            > 0;
+        if !tem_tenant {
+            let mut tx = self.pool.begin().await?;
+            sqlx::query(
+                "CREATE TABLE approval_rules_f16 (
+                    id TEXT PRIMARY KEY,
+                    bot_id TEXT NOT NULL,
+                    tool_name TEXT NOT NULL,
+                    action_category TEXT NOT NULL,
+                    arguments_pattern TEXT,
+                    decision TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                    created_by TEXT NOT NULL DEFAULT 'user',
+                    expira_em TEXT,
+                    revogada_em TEXT,
+                    revogada_por TEXT,
+                    tenant TEXT NOT NULL DEFAULT 'local',
+                    UNIQUE(tenant, bot_id, tool_name, action_category, arguments_pattern)
+                )",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO approval_rules_f16 (id, bot_id, tool_name, action_category, arguments_pattern, \
+                 decision, created_at, created_by, expira_em, revogada_em, revogada_por) \
+                 SELECT id, bot_id, tool_name, action_category, arguments_pattern, decision, created_at, \
+                 created_by, expira_em, revogada_em, revogada_por FROM approval_rules",
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("DROP TABLE approval_rules")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("ALTER TABLE approval_rules_f16 RENAME TO approval_rules")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "CREATE INDEX IF NOT EXISTS idx_approval_rules_lookup ON approval_rules(tenant, bot_id, tool_name, action_category)",
+            )
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+        }
+
         tracing::info!("Approval migrations applied successfully");
         Ok(())
     }
@@ -785,6 +882,102 @@ mod tests {
         assert!(r.motivos().is_empty());
         let novo = store.create(sample_request()).await.unwrap();
         assert!(store.get(&novo).await.unwrap().hash_equivalencia.is_some());
+    }
+
+    #[tokio::test]
+    async fn cada_tenant_ve_os_seus_pedidos_e_as_suas_regras() {
+        let raiz = setup_test_store().await;
+        let acme = raiz.do_tenant("acme");
+        let outra = raiz.do_tenant("outra");
+        let id = acme.create(sample_request()).await.unwrap();
+        let antigo = raiz.create(sample_request()).await.unwrap();
+        assert_eq!(acme.get(&id).await.unwrap().tenant.as_deref(), Some("acme"));
+
+        // Outro tenant não acha, não lista e não decide.
+        assert!(matches!(
+            outra.get(&id).await,
+            Err(ApprovalError::NotFound(_))
+        ));
+        assert!(outra.list_pending().await.unwrap().is_empty());
+        assert!(outra.listar(None, 50).await.unwrap().is_empty());
+        assert!(outra.grupos_pendentes().await.unwrap().is_empty());
+        assert!(matches!(
+            outra.decide(&id, ApprovalDecision::AllowOnce, None).await,
+            Err(ApprovalError::NotFound(_))
+        ));
+        // O pedido sem tenant é do local; a raiz vê todos.
+        assert_eq!(
+            raiz.do_tenant("local").list_pending().await.unwrap()[0].id,
+            antigo
+        );
+        assert_eq!(acme.list_pending().await.unwrap().len(), 1);
+        assert_eq!(raiz.list_pending().await.unwrap().len(), 2);
+
+        // "Sempre permitir" no acme cria a regra só no acme.
+        acme.decide(&id, ApprovalDecision::AllowAlways, None)
+            .await
+            .unwrap();
+        let regra = acme.list_all_rules().await.unwrap();
+        assert_eq!(regra.len(), 1);
+        assert_eq!(regra[0].tenant, "acme");
+        assert!(outra.list_all_rules().await.unwrap().is_empty());
+        assert!(raiz.list_all_rules().await.unwrap().is_empty());
+        let args = r#"{"to":"client@example.com","subject":"Test"}"#;
+        assert!(outra
+            .regra_que_cobre("bot-1", "send_email", "send_message", args)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(acme
+            .regra_que_cobre("bot-1", "send_email", "send_message", args)
+            .await
+            .unwrap()
+            .is_some());
+        // A mesma regra pode existir em outro tenant; revogar de fora não acha.
+        let nova = crate::regras::NovaRegra {
+            bot_id: Some("bot-1".into()),
+            tool_name: "send_email".into(),
+            action_category: "send_message".into(),
+            ..Default::default()
+        };
+        outra.criar_regra(&nova).await.unwrap();
+        assert!(matches!(
+            outra.revogar_regra(&regra[0].id, None).await,
+            Err(ApprovalError::NotFound(_))
+        ));
+        assert_eq!(acme.list_all_rules().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn regras_antigas_ficam_no_tenant_local() {
+        let pool = SqlitePool::connect(":memory:").await.unwrap();
+        // Tabela de regras como era antes da F16 (UNIQUE sem tenant).
+        sqlx::query(
+            "CREATE TABLE approval_rules (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, tool_name TEXT NOT NULL, action_category TEXT NOT NULL, arguments_pattern TEXT, decision TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT 'user', expira_em TEXT, revogada_em TEXT, revogada_por TEXT, UNIQUE(bot_id, tool_name, action_category, arguments_pattern))",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO approval_rules (id, bot_id, tool_name, action_category, arguments_pattern, decision, created_at) VALUES ('velha', 'b', 't', 'low_risk', '{\"para\":\"x\"}', 'allow_always', '2026-01-01T00:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let store = ApprovalStore::new(pool);
+        store.run_migrations().await.unwrap();
+        store.run_migrations().await.unwrap();
+        let r = store.list_all_rules().await.unwrap();
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0].id.as_str(), r[0].tenant.as_str()), ("velha", "local"));
+        // A mesma regra (com alvo) agora cabe em outro tenant.
+        let nova = crate::regras::NovaRegra {
+            bot_id: Some("b".into()),
+            tool_name: "t".into(),
+            action_category: "low_risk".into(),
+            alvo: Some(serde_json::json!({"para": "x"})),
+            ..Default::default()
+        };
+        let id = store.do_tenant("acme").criar_regra(&nova).await.unwrap();
+        assert_ne!(id, "velha");
     }
 
     #[tokio::test]

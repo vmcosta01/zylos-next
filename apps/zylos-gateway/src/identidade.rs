@@ -104,6 +104,11 @@ impl Identidade {
         self.pode_ver(tenant) && (self.papel_amplo() || self.dono == dono)
     }
 
+    /// Pode decidir aprovações (leitor não pode).
+    pub fn pode_aprovar(&self) -> bool {
+        self.papel_amplo() || self.tem(Papel::Operador) || self.tem(Papel::Aprovador)
+    }
+
     /// Pode começar execuções (leitor e aprovador não podem).
     pub fn pode_executar(&self) -> bool {
         self.papel_amplo() || self.tem(Papel::Operador)

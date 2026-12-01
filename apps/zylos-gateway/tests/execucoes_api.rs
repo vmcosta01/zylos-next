@@ -622,9 +622,11 @@ async fn com_caixa() -> (tempfile::TempDir, Router) {
     let st = estado(d.path()).com_caixa(ponte.clone());
     let app = Router::new().nest(
         "/api/v1",
-        create_execucoes_router(st).merge(create_approvals_router(
-            ApprovalsState::new(store).with_ponte(ponte),
-        )),
+        create_execucoes_router(st).merge(
+            create_approvals_router(ApprovalsState::new(store).with_ponte(ponte)).layer(
+                axum::middleware::from_fn(zylos_gateway::identidade::modo_local),
+            ),
+        ),
     );
     (d, app)
 }

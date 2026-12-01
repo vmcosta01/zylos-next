@@ -288,6 +288,14 @@ pub struct ApprovalRule {
     pub revogada_em: Option<String>,
     #[sqlx(default)]
     pub revogada_por: Option<String>,
+    /// Tenant da regra (F16): só vale para os pedidos desse tenant.
+    #[sqlx(default)]
+    #[serde(default = "tenant_local")]
+    pub tenant: String,
+}
+
+fn tenant_local() -> String {
+    crate::store::TENANT_LOCAL.to_string()
 }
 
 /// Request body para decidir uma aprovação

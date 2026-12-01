@@ -29,21 +29,6 @@ analytics_api::post_retention
 analytics_api::recommendations
 analytics_api::summary
 analytics_api::timeseries
-# approvals_api
-approvals_api::create_approval
-approvals_api::decidir_aprovacao
-approvals_api::decidir_grupo
-approvals_api::list_approvals
-approvals_api::list_handled
-approvals_api::list_rules
-approvals_api::listar_aprovacoes
-approvals_api::listar_grupos
-approvals_api::listar_regras
-approvals_api::obter_aprovacao
-approvals_api::resolve_agui
-approvals_api::resolve_approval
-approvals_api::revogar_regra
-approvals_api::revoke_rule
 # avaliacao_api
 avaliacao_api::adicionar_caso
 avaliacao_api::apagar_dataset
