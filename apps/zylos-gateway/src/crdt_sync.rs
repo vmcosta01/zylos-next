@@ -319,6 +319,43 @@ fn doc_interno(quem: &Identidade, doc: &str) -> Option<String> {
     }
 }
 
+/// Teto de documentos por tenant (`ZYLOS_CRDT_DOCS_POR_TENANT`, padrão 200).
+fn docs_por_tenant() -> usize {
+    std::env::var("ZYLOS_CRDT_DOCS_POR_TENANT")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(200)
+}
+
+/// Os ids internos de todos os documentos (abertos agora ou guardados).
+fn todos_os_docs(state: &CrdtSyncState) -> std::collections::BTreeSet<String> {
+    let mut v: std::collections::BTreeSet<String> =
+        state.rooms.iter().map(|r| r.key().clone()).collect();
+    if let Some(store) = &state.store {
+        v.extend(store.list_documents().unwrap_or_default());
+    }
+    v
+}
+
+fn doc_existe(state: &CrdtSyncState, interno: &str) -> bool {
+    state.rooms.contains_key(interno)
+        || state.store.as_ref().is_some_and(|s| {
+            s.list_documents()
+                .unwrap_or_default()
+                .iter()
+                .any(|d| d == interno)
+        })
+}
+
+/// Quantos documentos o tenant de `quem` já tem.
+fn docs_do_tenant(state: &CrdtSyncState, quem: &Identidade) -> usize {
+    todos_os_docs(state)
+        .iter()
+        .filter(|d| doc_visivel(quem, d).is_some())
+        .count()
+}
+
 /// O id que `quem` vê para um documento interno, se for do tenant dele.
 fn doc_visivel(quem: &Identidade, interno: &str) -> Option<String> {
     if quem.tenant == zylos_agente::TENANT_LOCAL {
@@ -377,6 +414,17 @@ async fn ws_sync(
     let Some(interno) = doc_interno(&quem, &doc_id) else {
         return nao_achou().into_response();
     };
+    // Teto de documentos por tenant (F16, auditoria): abrir um id novo cria um documento.
+    if !doc_existe(&state, &interno) {
+        let teto = docs_por_tenant();
+        if docs_do_tenant(&state, &quem) >= teto {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("o tenant chegou a {teto} documentos (ZYLOS_CRDT_DOCS_POR_TENANT)"),
+            )
+                .into_response();
+        }
+    }
     ws.max_message_size(MAX_FRAME_BYTES)
         .on_upgrade(move |socket| handle_socket(socket, interno, state))
 }

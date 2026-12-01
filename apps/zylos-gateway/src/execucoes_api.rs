@@ -361,20 +361,37 @@ impl ExecucoesState {
         if self.execucoes.len() <= MAX_GUARDADAS {
             return;
         }
-        let mut terminadas: Vec<(String, chrono::DateTime<chrono::Utc>)> = self
-            .execucoes
-            .iter()
-            .filter_map(|kv| {
-                let ex = kv.value().execucao.lock().ok()?;
-                ex.estado
-                    .terminou()
-                    .then(|| (kv.key().clone(), ex.atualizada_em))
-            })
-            .collect();
-        terminadas.sort_by_key(|(_, t)| *t);
-        let sobra = self.execucoes.len() - MAX_GUARDADAS;
-        for (id, _) in terminadas.into_iter().take(sobra) {
+        // Sai primeiro a terminada mais antiga do tenant que mais ocupa o mapa (F16, auditoria):
+        // um tenant que roda muitas execuções empurra as dele, não as dos outros.
+        let mut por_tenant: std::collections::HashMap<String, usize> = Default::default();
+        let mut terminadas: Vec<(String, String, chrono::DateTime<chrono::Utc>)> = Vec::new();
+        for kv in self.execucoes.iter() {
+            let Ok(ex) = kv.value().execucao.lock() else {
+                continue;
+            };
+            *por_tenant.entry(ex.tenant.clone()).or_default() += 1;
+            if ex.estado.terminou() {
+                terminadas.push((kv.key().clone(), ex.tenant.clone(), ex.atualizada_em));
+            }
+        }
+        terminadas.sort_by_key(|(_, _, t)| *t);
+        let sobra = self.execucoes.len().saturating_sub(MAX_GUARDADAS);
+        for _ in 0..sobra {
+            let Some(i) = (0..terminadas.len()).max_by_key(|&i| {
+                let (_, t, quando) = &terminadas[i];
+                // Mais execuções no mapa primeiro; no empate, a mais antiga.
+                (
+                    por_tenant.get(t).copied().unwrap_or(0),
+                    std::cmp::Reverse(*quando),
+                )
+            }) else {
+                break;
+            };
+            let (id, t, _) = terminadas.remove(i);
             self.execucoes.remove(&id);
+            if let Some(n) = por_tenant.get_mut(&t) {
+                *n = n.saturating_sub(1);
+            }
         }
     }
 }
@@ -1858,6 +1875,48 @@ mod tests {
             &st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap()
         ));
         assert!(acme.perfil("matematica.calcular").is_some());
+    }
+
+    #[test]
+    fn quem_lota_o_mapa_empurra_as_proprias_execucoes() {
+        let d = tempfile::tempdir().unwrap();
+        let st = estado(d.path());
+        let nova = |tenant: &str, minutos: i64| {
+            let mut e = Execucao::nova(PedidoExecucao {
+                bot: "b".into(),
+                sistema: "s".into(),
+                tarefa: "t".into(),
+                historico: vec![],
+                limites: Default::default(),
+                aprovacao: Default::default(),
+                conversa_id: None,
+            });
+            e.tenant = tenant.into();
+            e.estado = EstadoExecucao::Concluida;
+            e.atualizada_em = chrono::Utc::now() - chrono::Duration::minutes(minutos);
+            (
+                e.id.clone(),
+                Arc::new(Entrada::nova(e, None, None, Vec::new())),
+            )
+        };
+        // As do local são as mais antigas; a acme enche o resto do mapa.
+        let mut do_local = Vec::new();
+        for _ in 0..5 {
+            let (id, e) = nova(zylos_agente::TENANT_LOCAL, 10_000);
+            do_local.push(id.clone());
+            st.guardar(id, e);
+        }
+        for i in 0..(MAX_GUARDADAS + 20) {
+            let (id, e) = nova("acme", 1_000 - i as i64);
+            st.guardar(id, e);
+        }
+        assert_eq!(st.execucoes.len(), MAX_GUARDADAS);
+        for id in &do_local {
+            assert!(
+                st.execucoes.contains_key(id),
+                "a acme tirou do mapa uma execução do local"
+            );
+        }
     }
 
     fn estado(pasta: &std::path::Path) -> ExecucoesState {

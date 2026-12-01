@@ -24,7 +24,6 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use zylos_agente::EstadoExecucao;
 
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::{Identidade, IdentidadeAdmin};
@@ -142,9 +141,9 @@ pub fn uso(st: &ExecucoesState, tenant: &str) -> Uso {
         if x.tenant != tenant {
             continue;
         }
-        if x.pai_id.is_none()
-            && matches!(x.estado, EstadoExecucao::Pendente | EstadoExecucao::Rodando)
-        {
+        // As que esperam uma pessoa (aprovação, resposta) também ocupam vaga: senão um tenant
+        // acumula execuções paradas sem teto (F16, auditoria).
+        if x.pai_id.is_none() && !x.estado.terminou() {
             u.simultaneas += 1;
         }
         if x.criada_em.date_naive() == hoje {
