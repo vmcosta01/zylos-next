@@ -926,6 +926,33 @@ async fn montar(
         agente = agente.com_resumidor(r);
     }
     agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
+    // Code mode (F30): o bot pode escrever um programa que chama as ferramentas.
+    let cm = &pronto.bot.agente.codigo_modo;
+    let suporte = pronto
+        .bot
+        .agente
+        .suporta_ferramentas
+        .unwrap_or(pronto.provedor.suporta_ferramentas);
+    let negado = pronto
+        .bot
+        .agente
+        .ferramentas
+        .negadas
+        .iter()
+        .any(|p| zylos_pensar::bots::casa_padrao(p, zylos_ferramentas::programa::PROGRAMA));
+    if !negado && cm.ligado(&pronto.provedor.nome, suporte) {
+        let opcoes =
+            zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&crate::bots_api::ambiente);
+        let mut p = zylos_ferramentas::codigo::ProgramasWasm::novo(opcoes.wasm);
+        p.skills = zylos_ferramentas::skills::raizes_do_ambiente(&crate::bots_api::ambiente);
+        if let Some(t) = cm.tempo_s {
+            p.limites.tempo = std::time::Duration::from_secs(t.clamp(1, 300));
+        }
+        if let Some(n) = cm.max_chamadas {
+            p.limites.max_chamadas = n.clamp(1, 500);
+        }
+        agente = agente.com_programas(Arc::new(p));
+    }
     if let Some(x) = &st.otlp {
         agente = agente.com_observador(Arc::new(PeloOtlp(x.clone())));
     }

@@ -23,6 +23,7 @@ pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod programa;
+pub mod programa_api;
 pub mod programador;
 pub mod repositorio;
 pub mod skills;

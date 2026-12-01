@@ -102,10 +102,30 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                     } else {
                         ""
                     };
-                    (
-                        format!("Ferramenta {}{erro}", txt(&d["nome"])),
-                        Some(d["argumentos"].to_string()),
-                    )
+                    if d["nome"] == "programa.executar" {
+                        // Code mode (F30): mostra o programa, não o JSON dos argumentos.
+                        (
+                            format!(
+                                "Programa em {} com {} chamada(s){erro}",
+                                d["argumentos"]["linguagem"].as_str().unwrap_or("?"),
+                                d["chamadas_programa"].as_u64().unwrap_or(0)
+                            ),
+                            d["argumentos"]["codigo"].as_str().map(str::to_string),
+                        )
+                    } else if let Some(pai) = d["pai"].as_u64() {
+                        (
+                            format!(
+                                "↳ Ferramenta {}{erro} (no programa do passo {pai})",
+                                txt(&d["nome"])
+                            ),
+                            Some(d["argumentos"].to_string()),
+                        )
+                    } else {
+                        (
+                            format!("Ferramenta {}{erro}", txt(&d["nome"])),
+                            Some(d["argumentos"].to_string()),
+                        )
+                    }
                 }
                 "aprovacao" => {
                     let quem = d["quem"].as_str().map(|q| format!(" por {q}"));
@@ -408,6 +428,21 @@ mod tests {
             selos(&json!({"evidencia": {"erro": "x"}})),
             vec!["sem evidência (erro no livro)"]
         );
+    }
+
+    #[test]
+    fn programa_e_chamadas_filhas() {
+        let e = json!({
+            "passos": [
+                {"tipo": "ferramenta", "detalhe": {"nome": "programa.executar", "chamadas_programa": 2,
+                    "argumentos": {"linguagem": "python", "codigo": "x = zylos.web.ler(url=u)"}}},
+                {"tipo": "ferramenta", "detalhe": {"nome": "web.ler", "pai": 1, "argumentos": {"url": "u"}}},
+            ]
+        });
+        let l = linhas(&e);
+        assert_eq!(l[0].titulo, "Programa em python com 2 chamada(s)");
+        assert_eq!(l[0].detalhe.as_deref(), Some("x = zylos.web.ler(url=u)"));
+        assert_eq!(l[1].titulo, "↳ Ferramenta web.ler (no programa do passo 1)");
     }
 
     #[test]

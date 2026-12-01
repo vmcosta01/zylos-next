@@ -184,11 +184,25 @@ impl Agente {
             .is_none()
         {
             let linguagens = p.linguagens();
+            let ns = zylos_ferramentas::programa_api::namespaces(programa::perfis_do_programa(
+                &self.ferramentas,
+                None,
+            ));
             self.ferramentas
                 .registrar(zylos_ferramentas::programa::ProgramaExecutar::novo(
                     &linguagens,
+                    &ns,
                 ))
                 .expect("programa.executar é válida");
+            self.ferramentas
+                .registrar(zylos_ferramentas::programa::ProgramaExecutar::api())
+                .expect("programa.api é válida");
+            let skills = p.skills();
+            if !skills.is_empty() {
+                self.ferramentas
+                    .registrar(zylos_ferramentas::programa::SalvarPrograma::novo(skills))
+                    .expect("programa.salvar é válida");
+            }
         }
         self.programas = Some(p);
         self
@@ -852,6 +866,11 @@ impl Agente {
                     {
                         self.rodar_programa(&c, foto_ref, ctx_ref).await
                     }
+                    None if c.nome == zylos_ferramentas::programa::PROGRAMA_API
+                        && self.programas.is_some() =>
+                    {
+                        programa::api(registro, foto_ref, &c.argumentos)
+                    }
                     None => {
                         registro
                             .chamar(&c.nome, c.argumentos.clone(), ctx_ref)
@@ -1085,8 +1104,34 @@ impl Agente {
             seq: Default::default(),
             filhos: Default::default(),
         });
-        let linguagem = c.argumentos["linguagem"].as_str().unwrap_or_default();
-        let codigo = c.argumentos["codigo"].as_str().unwrap_or_default();
+        let a = &c.argumentos;
+        let (linguagem, codigo) = match a["skill"].as_str().filter(|s| !s.is_empty()) {
+            Some(nome) => {
+                let (l, cod) = zylos_ferramentas::programa::programa_da_skill(&p.skills(), nome)
+                    .map_err(ErroFerramenta::falhou)?;
+                (
+                    a["linguagem"].as_str().map(str::to_string).unwrap_or(l),
+                    cod,
+                )
+            }
+            None => match a["codigo"].as_str().filter(|s| !s.trim().is_empty()) {
+                Some(cod) => (
+                    a["linguagem"].as_str().unwrap_or("javascript").to_string(),
+                    cod.to_string(),
+                ),
+                None => {
+                    return Err(ErroFerramenta::falhou(
+                        "passe `codigo` (com `linguagem`) ou `skill`",
+                    ))
+                }
+            },
+        };
+        let codigo = if a.get("entrada").is_some_and(|v| !v.is_null()) || a["skill"].is_string() {
+            zylos_ferramentas::programa::com_entrada(&linguagem, &codigo, &a["entrada"])
+        } else {
+            codigo
+        };
+        let (linguagem, codigo) = (linguagem.as_str(), codigo.as_str());
         let r = tokio::select! {
             biased;
             _ = ctx.cancelar.cancelled() => return Err(ErroFerramenta::Cancelada),

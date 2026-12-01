@@ -714,6 +714,8 @@ mod tests {
 pub struct ProgramasWasm {
     pub wasm: OpcoesWasm,
     pub limites: zylos_sandbox::programa::LimitesPrograma,
+    /// Pastas de skills para `programa.salvar` e `{ skill }`.
+    pub skills: Vec<PathBuf>,
 }
 
 impl ProgramasWasm {
@@ -721,6 +723,7 @@ impl ProgramasWasm {
         ProgramasWasm {
             wasm,
             limites: Default::default(),
+            skills: Vec::new(),
         }
     }
 }
@@ -738,6 +741,10 @@ impl zylos_sandbox::programa::Ponte for PonteAtendente {
 impl crate::programa::Programas for ProgramasWasm {
     fn linguagens(&self) -> Vec<&'static str> {
         vec!["javascript", "python"]
+    }
+
+    fn skills(&self) -> Vec<PathBuf> {
+        self.skills.clone()
     }
 
     async fn executar(

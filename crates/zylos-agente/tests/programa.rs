@@ -374,3 +374,52 @@ return { ecos: rs.map(r => r.eco.texto).join(""), recusada };
     assert_eq!(feitas.lock().unwrap().len(), 3);
     assert_eq!(passos_filhos(&e).len(), 3);
 }
+
+#[tokio::test]
+async fn programa_api_mostra_so_o_que_o_programa_pode_chamar() {
+    let (r, _) = registro();
+    let chamar_api = |id: &str, a: Value| RespostaConversa {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: id.into(),
+            nome: "programa.api".into(),
+            argumentos: a,
+        }],
+        motivo_parada: MotivoParada::Ferramenta,
+        uso: Some(UsoConversa::default()),
+    };
+    let a = Agente::novo(
+        roteiro(vec![
+            chamar_api("a1", json!({})),
+            chamar_api("a2", json!({"namespace": "web", "linguagem": "python"})),
+            chamar_api("a3", json!({"namespace": "notas"})),
+            texto("ok"),
+        ]),
+        r,
+    )
+    .com_programas(Arc::new(ProgramasFalsos));
+    let desc = &a
+        .ferramentas()
+        .perfil("programa.executar")
+        .unwrap()
+        .descricao;
+    assert!(
+        desc.contains("Namespaces:") && desc.contains("web (1)"),
+        "{desc}"
+    );
+    assert!(!desc.contains("notas"), "{desc}");
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    let (t, _) = resultado(&e, "a1");
+    assert!(
+        t.contains("web (1)") && !t.contains("notas") && !t.contains("agente"),
+        "{t}"
+    );
+    let (t, erro) = resultado(&e, "a2");
+    assert!(!erro);
+    assert!(
+        t.contains("def eco(*, texto: str) -> Any:  # zylos.web.eco(...)"),
+        "{t}"
+    );
+    let (t, erro) = resultado(&e, "a3");
+    assert!(erro, "{t}");
+}

@@ -13,13 +13,16 @@ use std::time::Instant;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use zylos_ferramentas::programa::{valor_para_programa, Atendente, PROGRAMA};
-use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Registro};
+use zylos_ferramentas::programa::{
+    valor_para_programa, Atendente, PROGRAMA, PROGRAMA_API, PROGRAMA_SALVAR,
+};
+use zylos_ferramentas::programa_api;
+use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
 use zylos_pensar::bots::SecaoAprovacao;
 use zylos_pensar::conversa::{ChamadaFerramenta, Parte};
 
 use crate::governanca::{self, Governanca};
-use crate::precisa_aprovacao;
+use crate::{precisa_aprovacao, Execucao};
 
 /// Uma chamada feita de dentro do programa, guardada para virar passo filho.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,7 +37,51 @@ pub struct Filho {
 
 /// O que o programa não pode chamar: o que o laço trata por dentro.
 pub fn proibida_no_programa(nome: &str) -> bool {
-    nome == PROGRAMA || nome == zylos_ferramentas::PERGUNTA || zylos_ferramentas::interna(nome)
+    nome == PROGRAMA
+        || nome == PROGRAMA_API
+        || nome == PROGRAMA_SALVAR
+        || nome == zylos_ferramentas::PERGUNTA
+        || zylos_ferramentas::interna(nome)
+}
+
+/// As ferramentas que um programa pode chamar: não internas e sem aprovação humana (pela
+/// seção `[aprovacao]` do bot; sem ela, pelo padrão do efeito).
+pub fn perfis_do_programa<'a>(
+    r: &'a Registro,
+    aprovacao: Option<&SecaoAprovacao>,
+) -> Vec<&'a Perfil> {
+    let padrao = SecaoAprovacao::default();
+    let cfg = aprovacao.unwrap_or(&padrao);
+    r.nomes()
+        .filter(|n| !proibida_no_programa(n))
+        .filter_map(|n| r.perfil(n))
+        .filter(|p| !precisa_aprovacao(p, cfg))
+        .collect()
+}
+
+/// `programa.api` (30.5): sem `namespace`, a lista; com, as declarações tipadas.
+pub fn api(r: &Registro, e: &Execucao, a: &Value) -> Result<Saida, ErroFerramenta> {
+    r.validar(PROGRAMA_API, a)?;
+    let perfis = perfis_do_programa(r, Some(&e.aprovacao));
+    let linguagem = a["linguagem"].as_str().unwrap_or("javascript");
+    let ns = a["namespace"].as_str().unwrap_or("").trim();
+    if ns.is_empty() {
+        let lista: Vec<String> = programa_api::namespaces(perfis.iter().copied())
+            .into_iter()
+            .map(|(n, q)| format!("{n} ({q})"))
+            .collect();
+        return Ok(Saida::texto(format!(
+            "Namespaces do módulo zylos: {}. Chame programa.api com `namespace` para ver as assinaturas.",
+            lista.join(", ")
+        )));
+    }
+    let t = programa_api::declaracoes(perfis.iter().copied(), ns, linguagem);
+    if t.is_empty() {
+        return Err(ErroFerramenta::falhou(format!(
+            "nenhuma ferramenta no namespace {ns} (ou todas pedem aprovação humana)"
+        )));
+    }
+    Ok(Saida::texto(t))
 }
 
 pub(crate) struct PonteAgente {

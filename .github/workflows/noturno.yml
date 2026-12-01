@@ -41,7 +41,7 @@ jobs:
         # (PROGRA~1 = Program Files): o runner corta o comando no primeiro
         # espaço e não entende caminho entre aspas.
         shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
-    timeout-minutes: 75
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -134,6 +134,7 @@ jobs:
         if: steps.pronto.outputs.rodar == 'sim'
         env:
           ZYLOS_BOT: noturno
+          ZYLOS_BENCH_TAREFAS: "6"
         run: |
           set -o pipefail
           rm -f noturno.log resumo.txt
@@ -143,10 +144,12 @@ jobs:
           # conferido no PC). Se a primeira passada cair, os exemplos vão com -j 1.
           cargo build -q -p zylos-exemplos --examples || cargo build -q -j 1 -p zylos-exemplos --examples
           falhas=0
-          for e in $(sed -n 's/^name = "\(0[0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
+          for e in $(sed -n 's/^name = "\([01][0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
             echo "## $e" | tee -a noturno.log
-            # O 09 faz 10 execuções seguidas (até 240 s cada); os outros, uma.
+            # O 09 faz 10 execuções seguidas (até 240 s cada); o 10 roda 6 tarefas nos
+            # dois modos (direto e programa); os outros, uma.
             limite=180; [ "$e" = 09_matematica_dez_vezes ] && limite=2400
+            [ "$e" = 10_codigo_modo ] && limite=1500
             # Roda o binário já compilado: `cargo run` podia recompilar em paralelo e
             # cair de novo no erro das rlib (aconteceu no run 46554690461).
             if timeout "$limite" "$CARGO_TARGET_DIR/debug/examples/$e" 2>&1 | tee -a noturno.log; then
