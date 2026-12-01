@@ -23,6 +23,7 @@ members = [
     "apps/zylos-cockpit", "crates/zylos-proof", "crates/zylos-resolver", "crates/zylos-panel", "crates/zylos-router", "crates/zylos-cerebelo", "crates/zylos-learn",
     "crates/zylos-task-durability", "crates/zylos-triage", "crates/zylos-sentinel",
     "crates/zylos-hermes-adapter",
+    "crates/zylos-mcp-servidor",
     "crates/zylos-integrations",
     "crates/zylos-browser-persistent",
     "crates/zylos-ag-ui",
@@ -124,6 +125,7 @@ zylos-browser = { path = "crates/zylos-browser" }
 zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
 zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
+zylos-mcp-servidor = { path = "crates/zylos-mcp-servidor" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-empresa = { path = "crates/zylos-empresa" }

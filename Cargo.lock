@@ -17199,6 +17199,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-mcp-servidor"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "zylos-memory-sync"
 version = "0.1.0"
 dependencies = [
