@@ -253,7 +253,13 @@ impl Gateway {
         // F14: o livro de evidências fica ligado como no gateway de verdade.
         let livro = Arc::new(zylos_gateway::livro::LivroGateway::em_memoria().await);
         let st = st.com_livro(livro.clone());
-        let url = servir(Router::new().nest("/api/v1", create_execucoes_router(st))).await;
+        let url = servir(Router::new().nest(
+            "/api/v1",
+            create_execucoes_router(st).layer(axum::middleware::from_fn(
+                zylos_gateway::identidade::modo_local,
+            )),
+        ))
+        .await;
         Gateway {
             url,
             livro,

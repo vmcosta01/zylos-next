@@ -126,7 +126,12 @@ async fn main() {
     .com_espacos(p.join("espacos"));
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
-    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let app = Router::new().nest(
+        "/api/v1",
+        create_execucoes_router(st).layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        )),
+    );
     tokio::spawn(async move { axum::serve(l, app).tcp_nodelay(true).await.unwrap() });
     let http = reqwest::Client::new();
     tokio::time::sleep(Duration::from_millis(200)).await;
