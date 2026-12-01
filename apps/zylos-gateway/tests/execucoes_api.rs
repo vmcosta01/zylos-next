@@ -180,6 +180,10 @@ fn estado(d: &std::path::Path) -> ExecucoesState {
         .com_espacos(d.join("espacos"))
         .com_cofres(zylos_gateway::cofre_tenant::para_teste(&d.join("cofres")))
         .com_tokens(zylos_gateway::tokens_pessoais::em(d.join("tokens.db")))
+        .com_cotas(zylos_gateway::cotas::Cotas::novo(
+            d.join("cotas.json"),
+            Default::default(),
+        ))
 }
 
 async fn pedir(
@@ -1628,4 +1632,118 @@ async fn tokens_pessoais_com_escopo_e_revogacao() {
     )
     .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+/// F16 16.7: cota de execuções simultâneas e de custo diário por tenant.
+#[tokio::test]
+async fn cota_do_tenant_segura_execucoes_e_custo() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+    use zylos_gateway::cotas::Cota;
+
+    let d = pasta().await;
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let st = estado(d.path());
+    st.cotas
+        .definir(
+            "acme",
+            Cota {
+                max_simultaneas: Some(1),
+                max_custo_diario_usd: None,
+            },
+        )
+        .unwrap();
+    st.cotas
+        .definir(
+            "pobre",
+            Cota {
+                max_simultaneas: None,
+                max_custo_diario_usd: Some(0.000_001),
+            },
+        )
+        .unwrap();
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["admin"]);
+    let beto = token("beto", "pobre", &["operador"]);
+    let outra = token("zé", "outra", &["operador"]);
+    let executar = |t: String, bot: &'static str| {
+        let app = app.clone();
+        async move {
+            pedir_como(
+                &app,
+                &t,
+                Method::POST,
+                &format!("/api/v1/bots/{bot}/executar"),
+                Some(json!({"tarefa": "conta"})),
+            )
+            .await
+        }
+    };
+
+    // Uma por vez na acme: a segunda espera a primeira (lenta) acabar.
+    let (s, v) = executar(ana.clone(), "lerdo").await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let (s, v) = executar(ana.clone(), "calc").await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{v}");
+    assert!(v.to_string().contains("cota"), "{v}");
+    let (_, v) = pedir_como(&app, &ana, Method::GET, "/api/v1/cotas", None).await;
+    assert_eq!(v["cota"]["max_simultaneas"], 1);
+    assert_eq!(v["uso"]["simultaneas"], 1);
+    // Outro tenant não divide a vaga.
+    let (s, v) = executar(outra, "calc").await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    // Mudar cota é de quem administra a instalação, não do admin do tenant.
+    let (s, _) = pedir_como(
+        &app,
+        &ana,
+        Method::PUT,
+        "/api/v1/cotas/acme",
+        Some(json!({"max_simultaneas": 10})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // Custo: a primeira roda com o que sobra de teto e para ao passar; a seguinte é recusada.
+    let (s, v) = executar(beto.clone(), "calc").await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let url = format!("/api/v1/execucoes/{}", v["execucao_id"].as_str().unwrap());
+    let mut fim = Value::Null;
+    for _ in 0..200 {
+        let (_, v) = pedir_como(&app, &beto, Method::GET, &url, None).await;
+        if !matches!(v["estado"].as_str(), Some("pendente" | "rodando")) {
+            fim = v;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(
+        fim["limites"]["max_custo_usd"].as_f64().unwrap() <= 0.000_001,
+        "{fim}"
+    );
+    let (s, v) = executar(beto, "calc").await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{v}");
+    assert!(v.to_string().contains("hoje"), "{v}");
 }

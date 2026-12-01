@@ -148,6 +148,8 @@ pub struct ExecucoesState {
     pub cofres: Arc<crate::cofre_tenant::Cofres>,
     /// Tokens pessoais (F16 16.6); o mesmo `Arc` vai para o [`crate::api_auth::ApiAuth`].
     pub tokens: Arc<crate::tokens_pessoais::TokensPessoais>,
+    /// Cotas por tenant: execuções simultâneas e custo do dia (F16 16.7).
+    pub cotas: Arc<crate::cotas::Cotas>,
 }
 
 impl ExecucoesState {
@@ -172,6 +174,7 @@ impl ExecucoesState {
                 &crate::bots_api::ambiente,
             )),
             tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
+            cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -295,6 +298,11 @@ impl ExecucoesState {
 
     pub fn com_avaliacoes(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.avaliacoes = raiz.into();
+        self
+    }
+
+    pub fn com_cotas(mut self, cotas: crate::cotas::Cotas) -> Self {
+        self.cotas = Arc::new(cotas);
         self
     }
 
@@ -592,6 +600,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::tokens_pessoais::rotas())
+        .merge(crate::cotas::rotas())
         .merge(crate::agui_api::rotas())
         .merge(crate::rastro_api::rotas())
         .merge(crate::avaliacao_api::rotas())
@@ -1105,6 +1114,31 @@ pub(crate) async fn iniciar(
                 format!("não deu para pôr os anexos no espaço da execução: {e}"),
             )));
         }
+    }
+    // F16 16.7: confere a cota do tenant e põe a execução no mapa sem outra passar no meio.
+    let _vez = st.cotas.trava.lock().unwrap_or_else(|e| e.into_inner());
+    let uso = crate::cotas::uso(st, &execucao.tenant);
+    match crate::cotas::conferir(
+        st.cotas.da(&execucao.tenant),
+        uso,
+        execucao.pai_id.is_some(),
+    ) {
+        Err(motivo) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::TOO_MANY_REQUESTS,
+                "cota-do-tenant",
+                "Cota do tenant esgotada",
+                motivo,
+            )))
+        }
+        Ok(Some(resta)) => {
+            let teto = execucao
+                .limites
+                .max_custo_usd
+                .map_or(resta, |m| m.min(resta));
+            execucao.limites.max_custo_usd = Some(teto);
+        }
+        Ok(None) => {}
     }
     let entrada = lancar(
         st,

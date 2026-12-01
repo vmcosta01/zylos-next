@@ -15,6 +15,7 @@ pub mod channels_api;
 pub mod cofre_tenant;
 pub mod computer_view_api;
 pub mod config;
+pub mod cotas;
 pub mod crawl_api;
 pub mod crdt_sync;
 pub mod documentos_api;

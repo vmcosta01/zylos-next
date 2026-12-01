@@ -202,6 +202,10 @@ curl -X DELETE .../api/v1/cofre/OPENAI_API_KEY
 
 Para a CLI, scripts e clientes MCP: `POST /api/v1/tokens {"nome": "cli", "escopos": ["ler", "escrever"], "expira_em_dias": 90}` devolve um `zyl_pat_...` uma vez só (só o hash fica em `~/.zylos/tokens.db`, ou `ZYLOS_TOKENS_DB`). O token age como quem o criou (mesmo tenant e dono, no máximo os mesmos papéis); com só `ler`, só faz `GET`. `GET /api/v1/tokens` lista (sem o valor) e `DELETE /api/v1/tokens/:id` revoga. Um token pessoal não cria outro. Na CLI, `zylos-cli login` lê o token da entrada padrão, confere no gateway e grava em `~/.zylos/cli.toml`; `zylos-cli logout` apaga. No cockpit, aba **Tokens e cofre**.
 
+## Cotas por tenant
+
+Além dos limites do bot e da empresa, cada tenant pode ter `max_simultaneas` (execuções de topo pendentes ou rodando; subagentes não ocupam vaga) e `max_custo_diario_usd` (custo das execuções criadas hoje, UTC; uma execução nova só começa se sobra, e o que sobra vira o teto dela). Passou da cota, o pedido leva `429` com o motivo. Padrão para todos: `ZYLOS_COTA_SIMULTANEAS` e `ZYLOS_COTA_CUSTO_DIARIO_USD`; por tenant: `PUT /api/v1/cotas/:tenant {"max_simultaneas": 3, "max_custo_diario_usd": 5}` (quem administra a instalação; fica em `~/.zylos/cotas.json` ou `ZYLOS_COTAS_ARQUIVO`). `GET /api/v1/cotas` mostra ao tenant a cota e o uso dele.
+
 ## Memória
 
 `memoria.lembrar {texto, etiquetas?}` guarda um fato; `memoria.buscar {consulta, etiqueta?, limite?}` procura por palavras (sem acento, por começo de palavra); `memoria.esquecer {id}` apaga. Cada bot tem a sua memória, e um bot não vê nem apaga a de outro. Fica em `~/.zylos/memoria/memoria.db` (ou em `ZYLOS_MEMORIA_DIR`) e sobrevive a reinícios. A busca também acha por significado com o modelo local (`zylos modelos baixar`, ver [documentos.md](documentos.md)): "locação da sala comercial" acha o que foi guardado sobre o aluguel. Só entram lembranças perto da melhor, para não trazer fatos sem relação.
