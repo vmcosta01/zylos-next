@@ -2,7 +2,7 @@
 
 ## Estado Atual (2026-12-01)
 - **Plano em vigor:** [docs/PLANO-100.md](docs/PLANO-100.md) (fases F13 a F28, 198 tarefas). Andamento, evidência e auditoria de cada tarefa: [docs/TRACKRECORD.md](docs/TRACKRECORD.md) (fonte única). Quadro: [TASKS.md](TASKS.md). Base: v1.0.0 (tag `v1.0.0`; plano anterior [docs/PLANO.md](docs/PLANO.md), F0 a F12).
-- **Nenhuma fase do plano 100% está concluída pelo AGENTS.md** (exige `faseN-audit.md` e `faseN-audit-v2.md` APPROVED em `evals/audits/`; os relatórios novos usam o nome curto `fN-audit.md`).
+- **Nenhuma fase do plano 100% está concluída pelo AGENTS.md** (exige `fN-audit.md` e `fN-audit-v2.md` APPROVED em `evals/audits/`).
 - **F22:** as 8 tarefas e os 2 aceites estão ✅ no TRACKRECORD ([#62](https://github.com/vmcosta01/zylos-next/pull/62); 88,0% no top 5), mas a auditoria #1 ([evals/audits/f22-audit.md](evals/audits/f22-audit.md)) deu CHANGES_REQUIRED e falta a v2. Avisos abertos: 22.8 sem vigia de pasta, fatiamento em caracteres e não em tokens, licença não comercial do reordenador jina-v2.
 - **F17:** as 9 tarefas estão ✅, mas falta o aceite no desktop, e a auditoria #1 ([evals/audits/f17-audit.md](evals/audits/f17-audit.md)) deu CHANGES_REQUIRED: C1 aceite sem prova, A1 `expect()` em `executor_wasm.rs`, A2 "12 casos" no WASM que são 11.
 - **Fases com entrega mas ainda abertas:** F13 (9 de 11 ✅; 13.7 🟡, 13.11 ⬜), F14 (9 de 10; 14.8 espera a conferência visual), F15 (8 de 9; falta 15.8 e 2 aceites), F19 (36 de 42; 5 🟡, 19.D4 ➖), F28 (28A 6 de 6; 28B 0 de 4). Handoffs parciais em [docs/handoffs/](docs/handoffs/) (`HANDOFF_F13.md` a `HANDOFF_F28.md`).
