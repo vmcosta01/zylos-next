@@ -543,7 +543,14 @@ mod tests {
 
     #[test]
     fn test_lease_steal_after_expiry() {
-        let store = fast_store();
+        // Lease de 500 ms: com 50 ms (fast_store), a cobertura do CI (código
+        // instrumentado) às vezes levava mais que isso entre os dois claims e o
+        // worker B roubava "antes da hora".
+        let store = TaskStore::new_in_memory(TaskWorkerConfig {
+            lease_duration: Duration::from_millis(500),
+            ..fast_store().config.clone()
+        })
+        .unwrap();
         let id = store.enqueue("payload".into()).unwrap();
 
         // Worker A claims

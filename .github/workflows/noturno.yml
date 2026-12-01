@@ -34,8 +34,10 @@ jobs:
       run:
         # No PC do Victor, `bash` resolve para C:\Windows\System32\bash.exe (o
         # lançador do WSL), mesmo com o Git Bash na frente do .path do runner.
-        # Por isso o Git Bash vai com o caminho completo.
-        shell: '"C:\Program Files\Git\bin\bash.exe" --noprofile --norc -e -o pipefail {0}'
+        # Por isso o Git Bash vai com o caminho completo, no nome curto 8.3
+        # (PROGRA~1 = Program Files): o runner corta o comando no primeiro
+        # espaço e não entende caminho entre aspas.
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -97,6 +99,13 @@ jobs:
           HERMES_HOME="$base/zylos-noturno/hermes"
           echo "ZYLOS_BOTS_DIR=$ZYLOS_BOTS_DIR" >> "$GITHUB_ENV"
           echo "HERMES_HOME=$HERMES_HOME" >> "$GITHUB_ENV"
+          # O checkout limpa a pasta do repositório (git clean -ffdx) a cada job,
+          # o que apagava o target e fazia cada modelo recompilar tudo (~29 min).
+          # O target fica ao lado do checkout e é dividido pelos jobs (que rodam
+          # um de cada vez no mesmo runner).
+          ws="$RUNNER_WORKSPACE"
+          command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
+          echo "CARGO_TARGET_DIR=$ws/target-noturno" >> "$GITHUB_ENV"
           bot="$ZYLOS_BOTS_DIR/noturno"
           rm -rf "$ZYLOS_BOTS_DIR" "$HERMES_HOME" && mkdir -p "$bot" "$HERMES_HOME"
           printf 'provedor = "%s"\nmodelo = "%s"\n' "${{ matrix.provedor }}" "$MODELO" > "$bot/bot.toml"
