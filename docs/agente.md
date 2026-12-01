@@ -115,7 +115,7 @@ Registre com `Registro::registrar`. O nome precisa ter só letras minúsculas, n
 
 ## Espaço de trabalho
 
-Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`). As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.
+Cada execução ganha uma pasta própria em `~/.zylos/espacos/<id>` (ou `ZYLOS_ESPACOS_DIR`); com login, as execuções de outro tenant ficam em `~/.zylos/espacos/.tenants/<tenant>/<id>`. As ferramentas `arquivos.listar`, `arquivos.ler`, `arquivos.escrever`, `arquivos.editar` (troca de trecho exato) e `arquivos.procurar` só enxergam essa pasta: caminho absoluto, `..`, nome reservado do Windows (`CON`, `NUL`...) e link simbólico para fora são recusados.
 
 ## Web
 
@@ -182,6 +182,21 @@ Com o token no ambiente, cada integração vira três ferramentas:
 | `LINEAR_TOKEN` | `integracoes.linear.enviar` (comentário na issue), `.listar_conversas`, `.listar_usuarios` |
 
 `enviar` é escrita externa e pede aprovação; aprovada uma vez, vale para outras mensagens ao mesmo destino na mesma execução. Para dar todas a um bot: `permitidas = ["integracoes.*"]` em `[ferramentas]`.
+
+## Cofre por tenant
+
+Com login (`ZYLOS_AUTH_SECRET`), cada tenant guarda as próprias chaves num cofre só dele (`~/.zylos/cofres/<tenant>.db`, ou `ZYLOS_COFRES_DIR`; AES-256-GCM, com a senha derivada da senha da instalação, `ZYLOS_COFRE_SENHA` ou `~/.zylos/cofre.senha`, e do nome do tenant):
+
+```bash
+curl -X PUT .../api/v1/cofre/OPENAI_API_KEY -d '{"valor": "sk-..."}'   # dono ou admin do tenant
+curl .../api/v1/cofre                                                  # só os nomes, nunca os valores
+curl -X DELETE .../api/v1/cofre/OPENAI_API_KEY
+```
+
+- A chave do provedor vem primeiro do cofre do tenant de quem pediu a execução; sem ela lá, vale a da instalação.
+- Os tokens de integração (`SLACK_BOT_TOKEN`, `NOTION_TOKEN`, `LINEAR_TOKEN`) de outro tenant vêm só do cofre dele: o Slack da instalação não aparece para ele. O tenant local usa os dois.
+- Os valores do cofre entram no egress da execução e nunca saem numa chamada. Nomes com `ZYLOS_` (configuração da instalação) são recusados.
+- `ZYLOS_TENANT_INSTALACAO`: com login, o tenant cujo dono ou admin cuida da instalação (provedores, segurança, Hermes). Sem ela, só o tenant `local`.
 
 ## Memória
 

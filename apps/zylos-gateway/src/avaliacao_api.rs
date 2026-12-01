@@ -441,7 +441,7 @@ async fn criar_experimento(
     }
     let juiz: Option<Arc<dyn Juiz>> = match &p.juiz {
         None => None,
-        Some(b) => match crate::execucoes_api::cerebro_do_bot(&st, b).await {
+        Some(b) => match crate::execucoes_api::cerebro_do_bot(&st, &quem.tenant, b).await {
             Ok(c) => Some(Arc::new(JuizModelo(c))),
             Err(e) => return ruim(format!("o bot juiz {b} não carregou: {e}")),
         },

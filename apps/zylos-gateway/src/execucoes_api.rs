@@ -144,6 +144,8 @@ pub struct ExecucoesState {
     pub segredos: Arc<zylos_egress::varredura::Segredos>,
     /// Livro de evidências: cada chamada de ferramenta vira entrada assinada (F14.4).
     pub livro: Option<Arc<crate::livro::LivroGateway>>,
+    /// Cofre de cada tenant: chaves de provedor e tokens de integração (F16 16.5).
+    pub cofres: Arc<crate::cofre_tenant::Cofres>,
 }
 
 impl ExecucoesState {
@@ -164,6 +166,9 @@ impl ExecucoesState {
         ExecucoesState {
             segredos,
             livro: None,
+            cofres: Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
+                &crate::bots_api::ambiente,
+            )),
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -287,6 +292,11 @@ impl ExecucoesState {
 
     pub fn com_avaliacoes(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.avaliacoes = raiz.into();
+        self
+    }
+
+    pub fn com_cofres(mut self, cofres: crate::cofre_tenant::Cofres) -> Self {
+        self.cofres = Arc::new(cofres);
         self
     }
 
@@ -572,6 +582,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
     Router::new()
         .merge(crate::ferramentas_api::rotas())
         .merge(crate::mcp_servidor_api::rotas())
+        .merge(crate::cofre_tenant::rotas())
         .merge(crate::agui_api::rotas())
         .merge(crate::rastro_api::rotas())
         .merge(crate::avaliacao_api::rotas())
@@ -771,13 +782,33 @@ async fn montar(
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
     let n = nome.to_string();
-    let mut pronto = match tokio::task::spawn_blocking(move || {
-        zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &n)
+    let cofres = st.cofres.clone();
+    let t = tenant.to_string();
+    let pronto = match tokio::task::spawn_blocking(move || {
+        let cofre = cofres.valores(&t).map_err(ErroMontar::Cofre)?;
+        zylos_pensar::preparar_com_cofre(
+            &cfg,
+            &crate::bots_api::ambiente,
+            &|k| cofre.get(k).cloned(),
+            &n,
+        )
+        .map(|p| (p, cofre))
+        .map_err(ErroMontar::Bot)
     })
     .await
     {
         Ok(Ok(p)) => p,
-        Ok(Err(e)) => return Err(Box::new(crate::bots_api::problema(&e, instancia))),
+        Ok(Err(ErroMontar::Bot(e))) => {
+            return Err(Box::new(crate::bots_api::problema(&e, instancia)))
+        }
+        Ok(Err(ErroMontar::Cofre(e))) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "cofre-ilegivel",
+                "Cofre do tenant ilegível",
+                e,
+            )))
+        }
         Err(_) => {
             return Err(Box::new(problema_simples(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -787,8 +818,9 @@ async fn montar(
             )))
         }
     };
+    let (mut pronto, cofre) = pronto;
     let mut ferramentas = match st.ferramentas.read() {
-        Ok(r) => r.para_bot(&pronto.bot.agente.ferramentas),
+        Ok(r) => integracoes_do_tenant(&r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas),
         Err(_) => Registro::novo(),
     };
     let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
@@ -810,11 +842,19 @@ async fn montar(
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let (cerebro, resumidor) = cerebros_do_bot(st, &pronto);
-    let mut governanca = zylos_agente::governanca::GovernancaEgress::novo(
-        &pronto.bot.agente.egress,
-        st.segredos.clone(),
-    );
+    let (cerebro, resumidor) = cerebros_do_bot(st, &pronto, &cofre);
+    // O egress desta execução também conhece os valores do cofre do tenant.
+    let segredos = if cofre.is_empty() {
+        st.segredos.clone()
+    } else {
+        let mut s = (*st.segredos).clone();
+        for v in cofre.values() {
+            s.acrescentar(v);
+        }
+        Arc::new(s)
+    };
+    let mut governanca =
+        zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos);
     if let Some(l) = &st.livro {
         governanca = governanca.com_livro(l.clone());
     }
@@ -888,17 +928,69 @@ where
 /// O modelo de um bot, para usos fora do laço (o juiz das avaliações).
 pub(crate) async fn cerebro_do_bot(
     st: &ExecucoesState,
+    tenant: &str,
     nome: &str,
 ) -> Result<Arc<dyn zylos_agente::Cerebro>, String> {
     let cfg = st.cfg.clone();
     let n = nome.to_string();
-    let pronto = tokio::task::spawn_blocking(move || {
-        zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &n)
+    let cofres = st.cofres.clone();
+    let t = tenant.to_string();
+    let (pronto, cofre) = tokio::task::spawn_blocking(move || {
+        let cofre = cofres.valores(&t)?;
+        zylos_pensar::preparar_com_cofre(
+            &cfg,
+            &crate::bots_api::ambiente,
+            &|k| cofre.get(k).cloned(),
+            &n,
+        )
+        .map(|p| (p, cofre))
+        .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?;
-    Ok(cerebros_do_bot(st, &pronto).0)
+    .map_err(|e| e.to_string())??;
+    Ok(cerebros_do_bot(st, &pronto, &cofre).0)
+}
+
+enum ErroMontar {
+    Bot(zylos_pensar::ErroPensar),
+    Cofre(String),
+}
+
+/// As ferramentas de integração que valem para o tenant (F16 16.5): fora do tenant local, as
+/// da instalação saem (o Slack do dono da máquina não é do tenant) e entram as feitas com os
+/// tokens do cofre do tenant. No local, um token no cofre troca o da instalação.
+fn integracoes_do_tenant(
+    base: &Registro,
+    tenant: &str,
+    cofre: &crate::cofre_tenant::Valores,
+) -> Registro {
+    let local = tenant == zylos_agente::TENANT_LOCAL;
+    let tem_token = crate::cofre_tenant::INTEGRACOES
+        .iter()
+        .any(|(t, _)| cofre.contains_key(*t));
+    if local && !tem_token {
+        return base.clone();
+    }
+    let mut r = base.clone();
+    for (token, servico) in crate::cofre_tenant::INTEGRACOES {
+        if !local || cofre.contains_key(token) {
+            r.remover_prefixo(&format!("integracoes.{servico}."));
+        }
+    }
+    // As URLs (`ZYLOS_*_API_URL`) são da instalação; os tokens, só do cofre.
+    let ambiente = |n: &str| {
+        if n.starts_with("ZYLOS_") {
+            crate::bots_api::ambiente(n)
+        } else {
+            cofre.get(n).cloned()
+        }
+    };
+    for f in crate::ferramentas_integracoes::do_ambiente(&ambiente) {
+        if let Err(e) = r.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta de integração do cofre ignorada");
+        }
+    }
+    r
 }
 
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
@@ -907,12 +999,16 @@ pub(crate) async fn cerebro_do_bot(
 pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
 ) -> (
     Arc<dyn zylos_agente::Cerebro>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
 ) {
     let amb = &crate::bots_api::ambiente;
-    let um = |alvo: &str| match zylos_pensar::preparar_alvo(&st.cfg, amb, pronto, alvo) {
+    let do_cofre = |k: &str| cofre.get(k).cloned();
+    let um = |alvo: &str| match zylos_pensar::preparar_alvo_com_cofre(
+        &st.cfg, amb, &do_cofre, pronto, alvo,
+    ) {
         Ok(p) => Some(CerebroProvedor::novo(st.cliente.clone(), &p).em_arc()),
         Err(e) => {
             tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "modelo de [modelos] ignorado");
@@ -1563,6 +1659,38 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    #[test]
+    fn integracoes_da_instalacao_nao_valem_para_outro_tenant() {
+        let mut base = Registro::com_nativas();
+        for f in crate::ferramentas_integracoes::do_ambiente(&|n| {
+            (n == "SLACK_BOT_TOKEN").then(|| "xoxb-da-instalacao".to_string())
+        }) {
+            base.registrar_arc(f).unwrap();
+        }
+        let tem = |r: &Registro, n: &str| r.perfil(n).is_some();
+        let vazio: crate::cofre_tenant::Valores = Default::default();
+        // Local sem nada no cofre: segue com as da instalação.
+        let local = integracoes_do_tenant(&base, zylos_agente::TENANT_LOCAL, &vazio);
+        assert!(tem(&local, "integracoes.slack.enviar"));
+        // Outro tenant sem token: nada de Slack, mas as nativas continuam.
+        let acme = integracoes_do_tenant(&base, "acme", &vazio);
+        assert!(!tem(&acme, "integracoes.slack.enviar"));
+        assert!(tem(&acme, "matematica.calcular"));
+        // Com token do Notion no cofre: entra o Notion da acme; o Slack da instalação, não.
+        let cofre: crate::cofre_tenant::Valores = Arc::new(
+            [("NOTION_TOKEN".to_string(), "secret_acme".to_string())]
+                .into_iter()
+                .collect(),
+        );
+        let acme = integracoes_do_tenant(&base, "acme", &cofre);
+        assert!(!tem(&acme, "integracoes.slack.enviar"));
+        assert!(tem(&acme, "integracoes.notion.enviar"));
+        // No local, o token do cofre se soma ao que a instalação já tinha.
+        let local = integracoes_do_tenant(&base, zylos_agente::TENANT_LOCAL, &cofre);
+        assert!(tem(&local, "integracoes.slack.enviar"));
+        assert!(tem(&local, "integracoes.notion.enviar"));
+    }
 
     fn estado(pasta: &std::path::Path) -> ExecucoesState {
         let cfg = Config {

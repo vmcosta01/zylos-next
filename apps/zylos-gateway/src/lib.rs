@@ -12,6 +12,7 @@ pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod channels_api;
+pub mod cofre_tenant;
 pub mod computer_view_api;
 pub mod config;
 pub mod crawl_api;

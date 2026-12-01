@@ -74,6 +74,18 @@ async fn subir_falso() -> String {
             }),
         )
         .route(
+            "/cofre/chat/completions",
+            post(|cab: axum::http::HeaderMap| async move {
+                // Diz se a chave do cofre da acme chegou, sem repetir o valor.
+                let ok = cab.get("authorization").and_then(|v| v.to_str().ok())
+                    == Some("Bearer sk-do-cofre-acme-123");
+                Json(json!({
+                    "choices": [{"message": {"content": format!("chave do cofre: {}", if ok { "sim" } else { "nao" })}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+                }))
+            }),
+        )
+        .route(
             "/fora/chat/completions",
             post(|| async {
                 (
@@ -114,6 +126,7 @@ async fn pasta() -> tempfile::TempDir {
             "[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"chefe\"\nlingua = \"openai_chat\"\nendereco = \"{end}/chefe\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"fora\"\nlingua = \"openai_chat\"\nendereco = \"{end}/fora\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
+             [[provedor]]\nnome = \"do-tenant\"\nlingua = \"openai_chat\"\nendereco = \"{end}/cofre\"\nnome_chave = \"TENANT_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"lento\"\nlingua = \"openai_chat\"\nendereco = \"{end}/lento\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"
         ),
     )
@@ -137,6 +150,7 @@ async fn pasta() -> tempfile::TempDir {
             "chefe",
             "provedor = \"chefe\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"plano.*\", \"agente.delegar\"]\n",
         ),
+        ("inquilino", "provedor = \"do-tenant\"\nmodelo = \"m\"\n"),
         (
             "lerdo",
             "provedor = \"lento\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"*\"]\n",
@@ -162,7 +176,9 @@ fn estado(d: &std::path::Path) -> ExecucoesState {
         r#"{"modelos": {"m": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0}}}"#,
     )
     .unwrap();
-    ExecucoesState::novo(cfg, precos, Registro::com_nativas()).com_espacos(d.join("espacos"))
+    ExecucoesState::novo(cfg, precos, Registro::com_nativas())
+        .com_espacos(d.join("espacos"))
+        .com_cofres(zylos_gateway::cofre_tenant::para_teste(&d.join("cofres")))
 }
 
 async fn pedir(
@@ -1346,4 +1362,135 @@ async fn espaco_da_execucao_fica_no_tenant() {
         !d.path().join("espacos").join(&id).exists(),
         "nada da acme na raiz do tenant local"
     );
+}
+
+/// F16 16.5: cada tenant guarda as próprias chaves; a execução usa a do cofre do tenant de
+/// quem pediu, e outro tenant não vê nem usa.
+#[tokio::test]
+async fn cada_tenant_usa_as_chaves_do_seu_cofre() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(estado(d.path())),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            ApiAuth::new(Some(svc.clone())),
+            exigir_auth,
+        ));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let chefe = token("chefe", "acme", &["admin"]);
+    let ana = token("ana", "acme", &["operador"]);
+    let fora = token("zé", "outra", &["admin"]);
+
+    let (s, v) = pedir_como(&app, &chefe, Method::GET, "/api/v1/cofre", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["chaves"], json!([]));
+    let guardar = json!({"valor": "sk-do-cofre-acme-123"});
+    let (s, _) = pedir_como(
+        &app,
+        &ana,
+        Method::PUT,
+        "/api/v1/cofre/TENANT_KEY",
+        Some(guardar.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "operador não mexe no cofre");
+    let (s, _) = pedir_como(
+        &app,
+        &chefe,
+        Method::PUT,
+        "/api/v1/cofre/ZYLOS_SLACK_API_URL",
+        Some(guardar.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "configuração da instalação não");
+    let (s, _) = pedir_como(
+        &app,
+        &chefe,
+        Method::PUT,
+        "/api/v1/cofre/TENANT_KEY",
+        Some(guardar),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, v) = pedir_como(&app, &ana, Method::GET, "/api/v1/cofre", None).await;
+    assert_eq!(v["chaves"][0]["nome"], "TENANT_KEY");
+    assert!(
+        !v.to_string().contains("sk-do-cofre"),
+        "nunca devolve o valor"
+    );
+    assert!(d.path().join("cofres/acme.db").exists());
+
+    // A execução da Ana usa a chave do cofre da acme.
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/bots/inquilino/executar",
+        Some(json!({"tarefa": "oi"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let url = format!("/api/v1/execucoes/{}", v["execucao_id"].as_str().unwrap());
+    let mut fim = Value::Null;
+    for _ in 0..200 {
+        let (_, v) = pedir_como(&app, &ana, Method::GET, &url, None).await;
+        if v["estado"] == "concluida" || v["estado"] == "falhou" {
+            fim = v;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(fim["resposta"], "chave do cofre: sim", "{fim}");
+
+    // Outro tenant: não vê o cofre da acme nem usa a chave dela.
+    let (_, v) = pedir_como(&app, &fora, Method::GET, "/api/v1/cofre", None).await;
+    assert_eq!(v["chaves"], json!([]));
+    let (s, v) = pedir_como(
+        &app,
+        &fora,
+        Method::POST,
+        "/api/v1/bots/inquilino/executar",
+        Some(json!({"tarefa": "oi"})),
+    )
+    .await;
+    assert_ne!(s, StatusCode::ACCEPTED, "sem chave no cofre dele: {v}");
+    assert!(v.to_string().contains("TENANT_KEY"), "{v}");
+    let (s, _) = pedir_como(
+        &app,
+        &fora,
+        Method::DELETE,
+        "/api/v1/cofre/TENANT_KEY",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir_como(
+        &app,
+        &chefe,
+        Method::DELETE,
+        "/api/v1/cofre/TENANT_KEY",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
 }
