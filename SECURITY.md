@@ -1,12 +1,12 @@
 # Segurança Camada Zero — Zylos-Next
 
-Atualizado em 2026-12-01 · base master 69c6add
+Atualizado em 2026-12-01 · base master 82a7f56 (com o #80, F16)
 
 ## Princípio Fundamental
 Segurança é definida **antes** do código (Conceito #12) e a autorização é verificada **no
 servidor** (Conceito #13). Este arquivo separa três coisas que a versão de 2026-11-05 misturava:
-o que **está no código** do `master` 69c6add (conferido lendo o código), o que está **entregue
-mas não mergeado**, e o que é **plano**. Status vem do [TRACKRECORD](docs/TRACKRECORD.md).
+o que **está no código** do `master` 82a7f56 (conferido lendo o código; inclui a F16, no master
+desde o #80), o que está **no código mas sem a auditoria de fase**, e o que é **plano**. Status vem do [TRACKRECORD](docs/TRACKRECORD.md).
 Ver também [ARCHITECTURE.md](./ARCHITECTURE.md), [AGENTS.md](./AGENTS.md), [PRD.md](./PRD.md) e
 [specs/SECURITY-MODEL.md](specs/SECURITY-MODEL.md).
 
@@ -14,10 +14,9 @@ Ver também [ARCHITECTURE.md](./ARCHITECTURE.md), [AGENTS.md](./AGENTS.md), [PRD
 
 | Modo | Como liga | O que vale |
 |---|---|---|
-| Local sem login (padrão) | sem `ZYLOS_AUTH_SECRET` | Gateway em `127.0.0.1`; `local_guard` recusa `Origin` de outro site e `Host` que não seja desta máquina (anti DNS rebinding); rotas comuns abertas; rotas de decisão só pelo loopback, com autoria `local:<nome>`. `ZYLOS_APROVACAO_LOCAL=0` fecha as decisões. Conexão de fora numa rota de decisão recebe 503 |
-| Local/servidor com login | `ZYLOS_AUTH_SECRET` ≥ 32 bytes | Toda rota `/api/v1` exige JWT, menos health e `/auth/login`/`/auth/refresh` |
+| Local sem login (padrão) | sem `ZYLOS_AUTH_SECRET` | Gateway em `127.0.0.1`; `local_guard` recusa `Origin` de outro site e `Host` que não seja desta máquina (anti DNS rebinding). Todo pedido recebe a identidade do dono do tenant `local` (`local:dono`, papel `dono_tenant`); rotas de decisão só pelo loopback, com autoria `local:<nome>`. `ZYLOS_APROVACAO_LOCAL=0` fecha as decisões. Conexão de fora numa rota de decisão recebe 503. Tokens pessoais não são conferidos neste modo |
+| Com login (um ou vários tenants) | `ZYLOS_AUTH_SECRET` ≥ 32 bytes; JWT emitido com `ZYLOS_AUTH_BOOTSTRAP_TOKEN` | Toda rota `/api/v1` exige JWT ou token pessoal `zyl_pat_...`, menos health e `/auth/login`/`/auth/refresh`. A identidade vem do token (`tenant`, dono `tenant:sub`, papéis) e os dados ficam isolados por tenant (§3). Quem administra a instalação é papel amplo do tenant `local` ou de `ZYLOS_TENANT_INSTALACAO` |
 | Desktop (gateway embutido) | `ZYLOS_TOKEN_PROCESSO` gerado a cada partida | Além do acima, todo pedido (menos a saúde) precisa do token do processo, que só o app e o cockpit dele conhecem |
-| Servidor com vários tenants | F16 | **Entregue no PR #80, aguardando CI e merge.** Não existe no `master` 69c6add |
 
 ## 2. Threat Model
 
@@ -27,9 +26,11 @@ Ver também [ARCHITECTURE.md](./ARCHITECTURE.md), [AGENTS.md](./AGENTS.md), [PRD
 | Chaves de provedor e segredos do operador | Crítica | Desktop: cofre do sistema (Credential Manager / Keychain / Secret Service, crate `keyring`), só nomes em `desktop.json`; gateway: `.env`/ambiente; egress varre argumentos atrás delas |
 | Chave de assinatura do livro | Crítica | `zylos-vault` (AES-256-GCM, Argon2id), item `livro.chave_assinatura`; senha em `ZYLOS_COFRE_SENHA` ou gerada em `~/.zylos/cofre.senha` (0600 no Unix) |
 | Livro de evidências | Alta | Entradas Ed25519 encadeadas por hash, raiz Merkle, SQLite persistente; verificação por terceiro com `zylos-verificar` |
-| Decisões de aprovação | Alta | Só `admin` (com segredo) ou loopback (sem segredo); autoria sobrescrita pelo `sub` do token |
+| Decisões de aprovação | Alta | Só `admin` do mesmo tenant (com segredo) ou loopback (sem segredo); autoria sobrescrita pelo `sub` do token; registradas na auditoria de acesso |
 | Tela, mouse e teclado do usuário | Crítica | Controle do computador desligado de fábrica, aprovação por padrão, regras por bot, `Esc` global (§5) |
-| Execuções e memória dos bots | Alta | Arquivos SQLite locais; **sem isolamento por tenant no `master`** (F16, PR #80) |
+| Execuções, threads, fluxos, documentos e demais dados dos bots | Alta | SQLite com colunas `tenant`/`dono`; leitura só no mesmo tenant, outro tenant recebe 404; espaços de trabalho por tenant (F16, no master desde o #80) |
+| Chaves de provedor e tokens de integração por tenant | Crítica | Cofre `zylos-vault` por tenant (`ZYLOS_COFRES_DIR`, senão `~/.zylos/cofres`), senha derivada por HMAC-SHA256 da senha da instalação e do tenant; `GET /cofre` só devolve nomes |
+| Tokens pessoais | Crítica | `zyl_pat_<id>_<segredo>` mostrado uma vez; só o SHA-256 do segredo em `ZYLOS_TOKENS_DB` (senão `~/.zylos/tokens.db`); validade de 1 a 365 dias (padrão 90); até 50 ativos por pessoa |
 
 ### Vetores de ataque e mitigação atual
 1. **Injeção de instruções em resultado de ferramenta** — `zylos-egress::injecao` pontua sinais
@@ -58,64 +59,131 @@ Ver também [ARCHITECTURE.md](./ARCHITECTURE.md), [AGENTS.md](./AGENTS.md), [PRD
 
 ## 3. Regras de Acesso (RBAC)
 
+Estado do código no `master` 82a7f56 (F16 no master desde o #80). A F16 tem as 9 tarefas ✅ e os
+3 aceites marcados no TRACKRECORD, mas **não está concluída**: falta a dupla auditoria de fase
+(`evals/audits/f16-audit.md` e `f16-audit-v2.md`).
+
 ### 3.1 Papéis definidos
 
-Papéis aceitos num token (`zylos-auth::Role` e `KNOWN_ROLES` em `auth_api.rs`); papel
-desconhecido no login dá 400.
+Desde o #80 há duas camadas de papel, e é preciso ler as duas:
 
-| Papel | Descrição | Escopo no `master` hoje |
+1. **Papéis do token JWT** (`/auth/login`): só os de `KNOWN_ROLES` em `auth_api.rs` (`admin`,
+   `editor`, `viewer`, `service_account`); papel desconhecido dá 400.
+2. **Papéis da `Identidade`** (`apps/zylos-gateway/src/identidade.rs`), que são os que os
+   handlers conferem: `dono_tenant`, `admin`, `operador`, `aprovador`, `leitor`.
+   `Identidade::do_token` traduz o token (aceita os nomes antigos `viewer`/`owner`/`operator`/
+   `approver`); papel que não traduz é ignorado e, sem nenhum, a pessoa vira `leitor`.
+
+| Papel da Identidade | Descrição (código) | Como se obtém hoje |
 |---|---|---|
-| `admin` | Decide pedidos humanos | Todas as rotas; únicas que exigem papel são as de decisão (§3.2) |
-| `editor` | Previsto para criar/editar recursos | Igual a qualquer token válido: **nenhuma rota distingue `editor`** ainda |
-| `viewer` | Previsto para leitura | Igual a qualquer token válido: **nenhuma rota restringe `viewer` a leitura** ainda |
-| `service_account` | Conta de serviço | Igual a qualquer token válido |
-| `local:<nome>` (sem token) | Pessoa nesta máquina, modo local | Rotas comuns + decisões pelo loopback |
+| `dono_tenant` | Papel amplo: mexe em tudo do tenant | Modo local sem login (`Identidade::local()`: tenant `local`, dono `local:dono`); não há como emiti-lo pelo `/auth/login` |
+| `admin` | Papel amplo: mexe em tudo do tenant | Token com `admin` |
+| `operador` | Executa e aprova | **Nenhum caminho de emissão encontrado**: o login não aceita `operador`/`operator`, e o token pessoal só carrega papéis que o criador já tem [VERIFICAR se é intencional] |
+| `aprovador` | Só aprova | Idem ao `operador` [VERIFICAR] |
+| `leitor` | Só lê | Token com `viewer`, e também `editor` e `service_account`, que não traduzem para nenhum papel e caem em `leitor` [VERIFICAR se é intencional] |
 
-### 3.2 Matriz de permissões (estado do código em 69c6add)
+Identidade do dono: `tenant:sub` (o mesmo `sub` em outro tenant é outra pessoa).
+**Quem administra a instalação** (`IdentidadeAdmin`): papel amplo **e** tenant `local` ou o de
+`ZYLOS_TENANT_INSTALACAO`. É o extrator das rotas que mexem na máquina inteira (segurança,
+Sentinela, Hermes, provedores, servidores MCP, dispositivos pareados, integrações, cotas de outro
+tenant); sem identidade é 401, com outro papel ou outro tenant é 403. A lista exata de rotas sai
+de `grep IdentidadeAdmin apps/zylos-gateway/src`.
 
-| Operação | admin | editor / viewer / service_account | local (loopback, sem segredo) | conexão externa sem segredo |
-|---|---|---|---|---|
-| Ler e criar recursos comuns (`/bots`, `/execucoes`, `/documentos`...) | ✅ | ✅ | ✅ | ✅ [^1] |
-| Decidir aprovação (`POST /aprovacoes/:id/decidir`, `/aprovacoes/grupos/:hash/decidir`, `/approvals/resolve`, `/approval/resolve`) | ✅ | ❌ 403 | ✅ | ❌ 503 |
-| Revogar regra lembrada (`/aprovacoes/regras/:id/revogar`, `/approvals/rules/revoke`) | ✅ | ❌ 403 | ✅ | ❌ 503 |
-| Aprovar/recusar/responder pela execução (`/execucoes/:id/decidir`, `/responder`) | ✅ | ❌ 403 | ✅ | ❌ 503 |
-| Aprovar/rejeitar remediação do Sentinela | ✅ | ❌ 403 | ✅ | ❌ 503 |
-| Assumir/liberar controle de computador remoto (`/computer-view/sessions/:id/control`) | ✅ | ❌ 403 | ✅ | ❌ 503 |
-| Emitir token (`/auth/login`) | só com `ZYLOS_AUTH_BOOTSTRAP_TOKEN` (≥ 32 bytes) | idem | idem | idem |
-| Registrar usuário (`/auth/register`) | 501 (sem user store) | 501 | 501 | 501 |
+### 3.2 Matriz de permissões
 
-[^1]: O gateway escuta em `127.0.0.1` por padrão; "conexão externa sem segredo" só acontece se
-alguém expuser o gateway com `ZYLOS_LISTEN` sem configurar `ZYLOS_AUTH_SECRET`. Mesmo assim, em
-69c6add o `local_guard` (camada mais externa, sem variável para desligar) responde 403 a todo
-pedido cujo `Host` não seja `localhost`/`127.0.0.1`/`[::1]`; um cliente que não é navegador pode
-mandar `Host: localhost` e passar, por isso a autenticação não deve depender dessa trava. A
-decisão (§3.2) é conferida no endereço do socket, não em cabeçalho. Como o modo servidor convive
-com essa trava: [VERIFICAR].
+Regra única (`identidade.rs`): **ler** = mesmo tenant; **alterar** (cancelar, decidir, apagar) =
+mesmo tenant e (papel amplo ou o próprio dono); **executar** = `operador` ou papel amplo;
+**aprovar** = `operador`, `aprovador` ou papel amplo. Recurso de outro tenant responde **404**
+(não 403, para não contar que existe).
+
+| Operação | `admin` (token) | `leitor` (token `viewer`/`editor`/`service_account`) | dono local (sem segredo, loopback) | sem segredo, conexão que não é loopback | outro tenant |
+|---|---|---|---|---|---|
+| Ler recursos do próprio tenant (`/bots`, `/execucoes`, `/documentos`, `/aprovacoes`...) | ✅ | ✅ | ✅ | ✅ [^1] | ❌ 404 / lista vazia |
+| Executar bot (`POST /bots/:nome/executar`, `/perguntar`) | ✅ | ❌ 403 | ✅ | ✅ [^1] | — |
+| Cancelar execução | ✅ (qualquer do tenant) | ❌ 403 | ✅ | ✅ [^1] | ❌ 404 |
+| Decidir aprovação (`/aprovacoes/:id/decidir`, `/aprovacoes/grupos/:hash/decidir`, `/approvals/resolve`, `/approval/resolve`) | ✅ | ❌ 403 | ✅ | ❌ 503 | ❌ 404 |
+| Revogar regra lembrada | ✅ | ❌ 403 | ✅ | ❌ 503 | ❌ 404 [VERIFICAR] |
+| Aprovar/recusar/responder pela execução (`/execucoes/:id/decidir`, `/responder`) | ✅ | ❌ 403 | ✅ | ❌ 503 | ❌ 404 |
+| Aprovar/rejeitar remediação do Sentinela (`IdentidadeAdmin`) | ✅ se administra a instalação | ❌ 403 | ✅ | ❌ 503 | ❌ 403 |
+| Assumir/liberar controle de computador remoto (`/computer-view/sessions/:id/control`) | ✅ | ❌ 403 | ✅ | ❌ 503 | **sem filtro**: `take_control` recebe `_quem: Identidade` e não a usa, então `admin` de outro tenant passa [VERIFICAR e corrigir] |
+| Rotas da instalação (`IdentidadeAdmin`) | ✅ se tenant `local` ou `ZYLOS_TENANT_INSTALACAO` | ❌ 403 | ✅ | ✅ [^1] | ❌ 403 |
+| Criar token pessoal (`POST /tokens`) | ✅ (papéis ≤ os seus) | ✅ (papéis ≤ os seus) | ✅ [^2] | ✅ [^1] [^2] | — |
+| Listar/revogar tokens pessoais | do tenant todo | só os seus | do tenant | do tenant [^1] | ❌ 404 |
+| Cofre do tenant: listar nomes (`GET /cofre`) / gravar e apagar (`PUT`/`DELETE /cofre/:nome`) | ✅ / ✅ | ✅ / ❌ 403 | ✅ / ✅ | ✅ / ✅ [^1] | só o próprio |
+| Ver a própria cota (`GET /cotas`) / definir cota (`PUT /cotas/:tenant`) | ✅ / só admin da instalação | ✅ / ❌ 403 | ✅ / ✅ | ✅ / ✅ [^1] | — |
+| Ler auditoria (`GET /auditoria`; `?todos=1`) | do tenant; `todos` só admin da instalação | ❌ 403 | ✅ | ✅ [^1] | — |
+| Emitir JWT (`/auth/login`) | só com `ZYLOS_AUTH_BOOTSTRAP_TOKEN` (≥ 32 bytes) | idem | 503 sem `ZYLOS_AUTH_SECRET` | idem | — |
+| Registrar usuário (`/auth/register`) | 501 | 501 | 501 | 501 | 501 |
+
+Observações conferidas no código:
+- As rotas de decisão passam por **duas** travas: o middleware `exigir_auth` exige o texto
+  `admin` nas claims (`eh_admin`), e o handler exige `pode_aprovar()`. Por isso, com login, só
+  `admin` decide; `operador`/`aprovador` seriam barrados no middleware mesmo que existissem.
+- Token pessoal com escopo `ler` só faz `GET`/`HEAD` (403 no resto); token pessoal não cria outro
+  token (403); tokens pessoais só são aceitos quando há `ZYLOS_AUTH_SECRET`.
+
+[^1]: O gateway escuta em `127.0.0.1` por padrão; conexão que não é loopback só existe se alguém
+expuser o gateway com `ZYLOS_LISTEN` sem configurar `ZYLOS_AUTH_SECRET`. Nesse caso a identidade
+dada é a do dono local, o que torna obrigatório configurar o segredo antes de expor. Além disso, o
+`local_guard` (camada mais externa, sem variável para desligar, sem mudança no #80) responde 403 a
+todo pedido cujo `Host` não seja `localhost`/`127.0.0.1`/`[::1]`; um cliente que não é navegador
+pode mandar `Host: localhost` e passar, por isso a autenticação não deve depender dessa trava.
+Como o modo servidor com vários tenants convive com essa trava: [VERIFICAR].
+[^2]: Sem `ZYLOS_AUTH_SECRET` o `exigir_auth` não valida tokens pessoais; criá-los no modo local
+não dá acesso a nada que o modo local já não dê.
 
 ### 3.3 Boundaries negativos (o que ninguém pode)
+- Ninguém vê nem altera recurso de outro tenant (404), nem `admin`; só quem administra a
+  instalação lê a auditoria de todos (`?todos=1`) e define cotas de outros tenants.
 - Ninguém registra decisão em nome de outra pessoa: o campo de autoria do corpo (`resolved_by`,
   `decidido_por`, `revogada_por`, `revoked_by`, `quem`, `approver`, `user_id`) é sobrescrito com
-  o `sub` do token, ou com `local:<nome>` no modo local.
+  o `sub` do token (na concessão de controle remoto, `tenant:sub`), ou com `local:<nome>` no modo local.
+- Token pessoal nunca carrega papel que o criador não tem, nunca cria outro token e, com escopo
+  `ler`, nunca escreve. O valor aparece uma vez; o banco guarda só o SHA-256 do segredo.
+- Um cofre de tenant não abre com a senha de outro (senha derivada por HMAC-SHA256 do tenant).
 - Veredito `Bloquear` da governança não pode ser aprovado por ninguém, nem `admin`.
-- O agente não age nas janelas do próprio Zylos (não aprova o próprio pedido) nem digita em campo
-  de senha ou janela com cara de login (19.G3).
+- O agente não age nas janelas do próprio Zylos nem digita em campo de senha ou janela com cara
+  de login (19.G3); bot sem lista de aplicativos liberados não usa o computador.
 - Sem `ZYLOS_AUTH_SECRET` válido, `/auth/login` responde 503 (sem segredo de reserva).
-- Bot sem lista de aplicativos liberados não usa o computador.
 
 ### 3.4 Enforcement server-side
-- Middleware `api_auth::exigir_auth` (Axum) sobre todo `/api/v1`, depois de `local_guard`, CORS,
-  limite de taxa e `token_processo`. Ordem das camadas em `apps/zylos-gateway/src/lib.rs`.
+- Ordem das camadas (`apps/zylos-gateway/src/lib.rs`, de fora para dentro): `local_guard` → CORS
+  → limite de taxa → log → `security_headers` → Sentinela → `token_processo` → `exigir_auth` →
+  `auditar` → handler.
+- `exigir_auth` põe a `Identidade` em todo pedido `/api/v1` não público (a do token, ou a do modo
+  local). Os handlers a recebem pelo extrator `Identidade` (sem ela, 401). O teste
+  `apps/zylos-gateway/tests/rotas_com_identidade.rs` lê os módulos do gateway e falha se um
+  handler montado com `.route(...)` não pedir `Identidade` e não estiver em
+  `tests/rotas_sem_identidade.txt`; essa lista tem hoje **6 exceções**, todas sem dados de tenant:
+  `login`, `refresh`, `register`, `logout`, `get_esquemas` e `post_validar` dos fluxos. (O
+  arquivo ainda traz um bloco **comentado** "Ainda sem filtro por tenant" com 14 módulos; como
+  linha comentada não conta para o teste, e esses módulos já usam `Identidade`, o bloco parece
+  sobra de um lote anterior [VERIFICAR e limpar].)
+- Stores com colunas `tenant`/`dono` (`identidade::colunas_de_tenant`); linhas antigas migram
+  para o tenant `local`. Execuções: `user_version = 2` em `zylos-agente::duravel`.
+- Arquivos por tenant: tenants que não são o `local` têm os espaços de trabalho em
+  `<espacos>/.tenants/<pasta_do_tenant>/`; `pasta_do_tenant` troca por hexadecimal qualquer nome
+  com caractere fora de `[A-Za-z0-9_-]`.
+- SSE de execução (`/execucoes/:id/eventos`) responde 404 para outro tenant (16.9).
+- Cotas por tenant: `ZYLOS_COTA_SIMULTANEAS`, `ZYLOS_COTA_CUSTO_DIARIO_USD` e `PUT /cotas/:tenant`;
+  passar da cota dá 429 `cota-do-tenant`.
 - JWT HS256 (`jsonwebtoken`), TTL de acesso padrão de 15 min (máximo 24 h), refresh opaco com
   rotação e detecção de reuso, revogação persistente em SQLite (`revocation_store.rs`).
 - Limite de taxa por IP (`ZYLOS_RATE_LIMIT_RPS`, padrão 100), igual para todos os papéis.
-- Logs: JWT recusado gera `warn` ("JWT recusado"). [VERIFICAR] se as recusas 403 (não-admin) e
-  503 (decisão sem loopback) também são registradas.
 
-### 3.5 O que muda com a F16 (PR #80, aguardando CI e merge)
-Tarefas 16.1 a 16.9: migração do banco de execuções, extrator único de identidade, filtro por
-tenant em todas as stores, arquivos e cofre por tenant, tokens pessoais, cotas, auditoria de
-acesso e eventos SSE filtrados. Quando o PR #80 entrar no `master`, esta seção e a matriz 3.2
-precisam ser refeitas a partir do código mergeado (Conceito #17). Nada disso vale no 69c6add.
+### 3.5 Auditoria de acesso (F16.8)
+- `crates/zylos-audit-log/src/acesso.rs` (`AcessoStore`): tenant, ator, ação, alvo (o caminho),
+  status e sucesso; nunca corpo de pedido nem valor de segredo. Banco `ZYLOS_AUDITORIA_DB`,
+  senão `~/.zylos/auditoria.db`.
+- O middleware `auditar` registra criar e revogar token pessoal, decisões de aprovação (rota nova
+  e antigas), revogação de regra, cofre e cotas, inclusive tentativas negadas pelos handlers. O
+  login se registra no próprio handler, com sucesso e falha.
+- Limite: `auditar` fica **por dentro** do `exigir_auth`, então recusas do próprio middleware
+  (401 token inválido, 403 não-admin numa rota de decisão, 503 decisão sem loopback) não chegam à
+  auditoria; delas só fica o `warn` no log ("JWT recusado", "token pessoal recusado")
+  [VERIFICAR se 403/503 do middleware vão para algum log].
+- Leitura: `GET /api/v1/auditoria` (papel amplo do tenant; `?todos=1` só para quem administra a
+  instalação).
 
 ## 4. Secrets Policy (o que o código faz)
 1. Nenhum segredo no repositório; `.env.example` só com nomes.
@@ -124,16 +192,22 @@ precisam ser refeitas a partir do código mergeado (Conceito #17). Nada disso va
    `Authorization`.
 3. Desktop: chaves digitadas vão para o cofre do sistema; a importação do `.env` do Hermes
    confere cada chave lendo de volta antes de apagar o arquivo (19.B9).
-4. Valores guardados no cofre entram na varredura do egress e nunca saem numa chamada.
-5. Mascaramento de senhas em JSON (`password_masking.rs`) e de chaves no texto (chaves curtas
+4. Valores guardados no cofre (o do livro e o do tenant da execução) entram na varredura do egress
+   e nunca saem numa chamada.
+5. Cofre por tenant (F16.5): ao montar o agente, a chave do provedor vem primeiro do cofre do
+   tenant e, sem ela lá, da instalação; os tokens de integração (Slack, Notion, Linear) vêm só do
+   cofre do tenant, fora o tenant `local`, que também usa os da instalação.
+6. Tokens pessoais: só o hash fica guardado; a CLI guarda o seu em `~/.zylos/cli.toml` com
+   `zylos-cli login`.
+7. Mascaramento de senhas em JSON (`password_masking.rs`) e de chaves no texto (chaves curtas
    demais não são trocadas, para não estragar palavras comuns — `zylos-pensar`).
-6. Rotação da chave do livro: entrada `rotacao_chave` com a chave anterior assinando a nova; a
+8. Rotação da chave do livro: entrada `rotacao_chave` com a chave anterior assinando a nova; a
    verificação aceita as duas.
 
 **Não implementado** (estava na versão anterior como regra, mas não existe no código nem no CI):
 vault externo (HashiCorp/AWS) e KMS, rotação automática de 90 dias, `gitleaks` e `trivy` no CI
 ou em pre-commit, criptografia SQLite com SEE, endpoint `/api/v1/gdpr/delete-user`, rate limit por
-papel, lockout após falhas de login, relatórios SOC2/ISO27001. Se algum voltar a ser requisito,
+papel, lockout após falhas de login, relatórios SOC2/ISO27001. (Rate limit por **tenant** existe na forma de cotas de execução e custo, F16.7; por papel, não.) Se algum voltar a ser requisito,
 entra como tarefa no plano, não como regra deste arquivo.
 
 ## 5. Controle do computador e entrada remota
@@ -164,15 +238,20 @@ entra como tarefa no plano, não como regra deste arquivo.
 ## 7. Incident Response
 1. **Detecção:** Sentinela (`/sentinel/*`), notificações do desktop, CLI `zylos-cli doutor` e `logs`.
 2. **Contenção:** `Esc` global para o controle do computador; cancelar execução
-   (`POST /execucoes/:id/cancelar`); revogar regra lembrada; logout revoga o token.
+   (`POST /execucoes/:id/cancelar`); revogar regra lembrada; logout revoga o token; revogar token
+   pessoal (`DELETE /tokens/:id`); baixar a cota do tenant (`PUT /cotas/:tenant`).
 3. **Erradicação e recuperação:** desktop guarda cópia dos bancos antes de trocar a versão do
    gateway (`backup_gateway.rs`, 19.E2). Backup/restauração geral é F18.4 ⬜.
 4. **Evidência:** exportar e verificar o livro (`/evidence/exportar`, `/evidence/verificar`,
-   `zylos-cli evidencias`, `zylos-verificar`).
+   `zylos-cli evidencias`, `zylos-verificar`) e ler a auditoria de acesso (`GET /auditoria`).
 5. **Lições:** registradas em `DECISIONS.md` e no log do TRACKRECORD.
 
 ## 8. Planejado (não pronto)
-- F16 tenants e RBAC por rota — PR #80, aguardando CI e merge.
+- F16 está no master desde o #80, mas **não concluída**: falta a dupla auditoria de fase
+  (`evals/audits/f16-audit.md` e `f16-audit-v2.md`). Pontos que a auditoria deve olhar (achados
+  nesta leitura, §3): papéis `operador`/`aprovador` sem caminho de emissão, `editor` caindo em
+  `leitor`, controle de computador remoto sem filtro de tenant, bloco comentado em
+  `tests/rotas_sem_identidade.txt`, convivência do `local_guard` com o modo servidor.
 - 15.8 aprovação fora do cockpit; 14.8 conferência visual do painel do livro.
 - F18.6 cabeçalhos de segurança para o cockpit servido pelo gateway.
 - F21.5 chave de auditoria do SOAR no cofre (hoje `ZYLOS_SOAR_AUDIT_KEY` no ambiente).

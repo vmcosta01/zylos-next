@@ -1,8 +1,9 @@
 # Architecture — Zylos-Next
 
-Atualizado em 2026-12-01 · base master 69c6add
+Atualizado em 2026-12-01 · base master 82a7f56 (com o #80, F16)
 
-> Descreve o código do `master` em 69c6add. Status de cada peça vem do
+> Descreve o código do `master` em 82a7f56 (69c6add + PR #80, identidade e isolamento por
+> tenant). Status de cada peça vem do
 > [TRACKRECORD](docs/TRACKRECORD.md). A versão de 2026-11-05 descrevia "6 sistemas core
 > soberanos" (BOT_SYSTEM, MEMORY_SYSTEM...) ligados a um gateway por um event bus; o código não é
 > organizado assim: `zylos-bot-system` e `zylos-core`, por exemplo, não são usados por nenhum app
@@ -23,7 +24,8 @@ flowchart LR
   NAV["Cockpit no navegador (Trunk / estático)"]
   EXT["Clientes MCP por HTTP"]
   subgraph GW["zylos-gateway (Axum) — 127.0.0.1:3000 por padrão"]
-    MW["Camadas: local_guard → CORS → rate limit → log → security_headers → sentinel → token_processo → api_auth"]
+    MW["Camadas: local_guard → CORS → rate limit → log → security_headers → sentinel → token_processo → api_auth (põe a Identidade: tenant, dono, papéis) → auditoria"]
+    TEN["Por tenant (F16): identidade.rs, tokens_pessoais.rs, cofre_tenant.rs, cotas.rs, auditoria.rs"]
     API["/api/v1/*: bots, execucoes, aprovacoes, evidence, documentos, fluxos, empresas, provedores, mcp, eventos/painel, sistema/executores ..."]
     LACO["Laço do agente (zylos-agente)"]
     GOV["Governança: GovernancaEgress (zylos-egress) + livro (livro.rs → zylos-evidence-ledger)"]
@@ -35,7 +37,8 @@ flowchart LR
     EVI[("evidencias.db (Ed25519, encadeado)")]
     APDB[("aprovações e regras")]
     RAG[("índice RAG: BM25 + sqlite-vec")]
-    COF[("cofre.db (AES-256-GCM)")]
+    COF[("cofre.db do livro + cofres/<tenant>.db (AES-256-GCM)")]
+    TOK[("tokens.db (SHA-256 do segredo) e auditoria.db")]
   end
   SBX["Executores de código (zylos-sandbox): docker → podman → wasm (wasmtime) ; wsl com aprovação"]
   PROV["Provedores de IA (zylos-pensar): fichas openai_chat / anthropic_messages, locais e remotos"]
@@ -48,6 +51,10 @@ flowchart LR
   NAV --> MW
   EXT --> MW
   MW --> API --> LACO
+  MW --> TEN
+  API --> TEN
+  TEN --> TOK
+  TEN --> COF
   LACO --> GOV
   LACO --> APR
   LACO --> FER
@@ -86,8 +93,8 @@ Notas do diagrama, conferidas no código:
 ### 2.2 Crates usados pelos apps
 
 Dependências normais (sem `dev-dependencies`) alcançáveis a partir dos cinco apps, conferidas com
-`cargo metadata` em 69c6add: `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
-`zylos-analytics`, `zylos-approval`, `zylos-auth`, `zylos-browser`, `zylos-browser-takeover`,
+`cargo metadata` em 82a7f56 (34 crates): `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
+`zylos-analytics`, `zylos-approval`, `zylos-audit-log` (desde o #80), `zylos-auth`, `zylos-browser`, `zylos-browser-takeover`,
 `zylos-channels`, `zylos-computer-view`, `zylos-egress`, `zylos-empresa`,
 `zylos-evidence-ledger`, `zylos-ferramentas`, `zylos-fluxos`, `zylos-goals`,
 `zylos-integrations`, `zylos-live-comm`, `zylos-memory-sync`, `zylos-memory-system`,
@@ -108,18 +115,36 @@ As peças centrais:
 | `zylos-sandbox` | Trait `Executor`; `executor_conteiner` (Docker/Podman), `executor_wasm` (wasmtime 36, Python 3.12 WASI e QuickJS), `executor_wsl` |
 | `zylos-rag` | Embeddings (`Hash`, `Remoto`, ONNX local), fatiamento, índice híbrido BM25 + cosseno com `sqlite-vec`, leitura de MD/HTML/DOCX/PDF |
 | `zylos-vault` | Cofre AES-256-GCM com derivação Argon2id |
-| `zylos-auth` | JWT HS256 com TTL curto, refresh com rotação, revogação persistente, papéis `admin`/`editor`/`viewer`/`service_account` |
+| `zylos-auth` | JWT HS256 com TTL curto, refresh com rotação, revogação persistente; o login aceita os papéis `admin`/`editor`/`viewer`/`service_account` |
+| `zylos-audit-log` | `acesso.rs` (F16.8): `AcessoStore` com tenant, ator, ação, alvo, status e sucesso; nunca corpo nem segredo |
 
 ### 2.3 Crates sem dono (destino é a F24 ⬜)
 
 Membros do workspace que **nenhum app usa** como dependência normal (mesma conferência com
-`cargo metadata`): `zylos-a2m`, `zylos-ag-ui`, `zylos-audit-log`, `zylos-bot-system`,
+`cargo metadata`, 21 crates): `zylos-a2m`, `zylos-ag-ui`, `zylos-bot-system`,
 `zylos-brief`, `zylos-browser-persistent`, `zylos-cerebelo`, `zylos-core`, `zylos-docker`,
 `zylos-hermes-adapter`, `zylos-independent-verifier` (tem binário próprio, `zylos-verificar`),
 `zylos-learn`, `zylos-mobile`, `zylos-model-config`, `zylos-panel`, `zylos-proof`,
 `zylos-resolver`, `zylos-router`, `zylos-spaces`, `zylos-task-durability`, `zylos-templates`,
 `zylos-triage`. A F24 decide para cada um: ligar, fundir ou arquivar (tabela 24.2a/b/c do
-TRACKRECORD). `zylos-hitl` já saiu do workspace (F15.2).
+TRACKRECORD). `zylos-hitl` já saiu do workspace (F15.2); `zylos-audit-log` deixou de ser órfão
+no #80 (o gateway passou a usá-lo na auditoria de acesso).
+
+### 2.4 Identidade e tenant no gateway (F16, no master desde o #80)
+
+| Módulo | O que faz |
+|---|---|
+| `identidade.rs` | `Identidade { tenant, dono, papeis }`, extrator `FromRequestParts` (sem ela, 401) e `IdentidadeAdmin` para rotas da instalação; papéis `dono_tenant`, `admin`, `operador`, `aprovador`, `leitor`; regra única: ler = mesmo tenant, alterar = mesmo tenant e (papel amplo ou o próprio dono); recurso de outro tenant responde 404; `colunas_de_tenant` migra tabelas SQLite antigas para o tenant `local` |
+| `tokens_pessoais.rs` | `/api/v1/tokens`: tokens `zyl_pat_<id>_<segredo>` com escopos `ler`/`escrever`, validade de 1 a 365 dias (padrão 90), no máximo os papéis de quem criou |
+| `cofre_tenant.rs` | `/api/v1/cofre`: um cofre `zylos-vault` por tenant, senha derivada por HMAC-SHA256 da senha da instalação |
+| `cotas.rs` | `/api/v1/cotas`: execuções simultâneas e custo diário por tenant (429 ao passar) |
+| `auditoria.rs` | Middleware `auditar` (por dentro do `exigir_auth`) e `GET /api/v1/auditoria` |
+
+Execuções (`zylos-agente::duravel`, `user_version = 2`) ganharam as colunas `tenant` e `dono`;
+os espaços de trabalho de tenants que não são o `local` ficam em `<espacos>/.tenants/<tenant>/`.
+O teste `apps/zylos-gateway/tests/rotas_com_identidade.rs` falha se aparecer handler sem
+`Identidade` fora da lista `tests/rotas_sem_identidade.txt` (hoje 6 exceções: login, refresh,
+registro, logout, esquemas e validação de fluxo).
 
 ## 3. Fluxo do laço do agente com governança
 
@@ -184,17 +209,19 @@ cofre também entram na varredura do egress (`apps/zylos-gateway/src/livro.rs`).
 | CRDT | `yrs` 0.28 | `/crdt/*` |
 | Observabilidade | `tracing`, `sentry`, rastro com spans GenAI exportável em OTLP (`/execucoes/:id/rastro/otlp`), `/sentinel/metrics` | gateway |
 
-Endpoint Prometheus nativo: não encontrado no gateway em 69c6add (a versão anterior deste
+Endpoint Prometheus nativo: não encontrado no gateway em 82a7f56 (a versão anterior deste
 documento afirmava que existia). [VERIFICAR] se algum crate expõe formato Prometheus.
 
 ## 5. Padrões de API
 
 - **Prefixo e versão:** tudo sob `/api/v1`; fora dele só as sondas `GET /gateway/health`, `GET /gateway/ready` e `GET /gateway/live` (`apps/zylos-gateway/src/lib.rs`).
 - **Autenticação** (`api_auth.rs`): com `ZYLOS_AUTH_SECRET` (≥ 32 bytes) toda rota exige
-  `Authorization: Bearer <jwt>`, exceto `/api/v1/health`, `/api/v1/cockpit/health`,
-  `/auth/login` e `/auth/refresh`; em WebSocket/EventSource o token vale em `?access_token=`.
-  Sem segredo (modo local) as rotas comuns ficam abertas e as de decisão só aceitam loopback.
-  Detalhes e papéis: [SECURITY.md](./SECURITY.md).
+  `Authorization: Bearer <jwt>` ou um token pessoal `zyl_pat_...` (F16.6), exceto
+  `/api/v1/health`, `/api/v1/cockpit/health`, `/auth/login` e `/auth/refresh`; em
+  WebSocket/EventSource o token vale em `?access_token=`. Sem segredo (modo local) todo pedido
+  recebe a identidade do dono do tenant `local` e as rotas de decisão só aceitam loopback.
+  Os handlers recebem `Identidade` e filtram por tenant (outro tenant → 404). Detalhes e
+  papéis: [SECURITY.md](./SECURITY.md).
 - **Desktop:** com `ZYLOS_TOKEN_PROCESSO` (gateway embutido) todo pedido precisa do token do processo.
 - **Streaming:** SSE (`/execucoes/:id/eventos`, `/eventos/painel`, AG-UI em `/agui/run` e
   `/agui/:bot/run`) e WebSocket (`/ws`, `/ws/computer-view/:session_id`).
@@ -212,7 +239,10 @@ documento afirmava que existia). [VERIFICAR] se algum crate expõe formato Prome
 SQLite em arquivos separados por store, com caminho por variável: `ZYLOS_EXECUCOES_DB`,
 `ZYLOS_APPROVALS_DB`, `ZYLOS_EVIDENCIAS_DB` (padrão `~/.zylos/evidencias.db`), `ZYLOS_COFRE_DB`,
 `ZYLOS_MEMORY_DB`, `ZYLOS_CHANNELS_DB` (padrão `sqlite://data/channels.db`), `ZYLOS_CRDT_DB`
-(padrão `data/crdt.db`), entre outros. Vários padrões ainda são relativos ao diretório de trabalho
+(padrão `data/crdt.db`), entre outros. Desde o #80 (F16): `ZYLOS_TOKENS_DB` (padrão
+`~/.zylos/tokens.db`), `ZYLOS_AUDITORIA_DB` (padrão `~/.zylos/auditoria.db`), `ZYLOS_COFRES_DIR`
+(padrão `~/.zylos/cofres`, um arquivo por tenant) e `ZYLOS_COTAS_ARQUIVO` (padrão
+`~/.zylos/cotas.json`); as tabelas das stores ganharam colunas `tenant` e `dono`. Vários padrões ainda são relativos ao diretório de trabalho
 e alguns stores ainda abrem `:memory:` no caminho de produção; o diretório de dados único,
 migrações versionadas e backup são a **F18 ⬜**. O desktop passa a pasta de dados como diretório
 de trabalho do gateway embutido (`gateway.rs`). Modelos ONNX ficam em `ZYLOS_MODELOS_DIR`, senão
@@ -239,8 +269,12 @@ de trabalho do gateway embutido (`gateway.rs`). Modelos ONNX ficam em `ZYLOS_MOD
 - **Hoje:** um gateway por máquina, um usuário. O `local_guard` recusa (403) pedidos cujo `Host`
   não seja desta máquina, mesmo com `ZYLOS_LISTEN=0.0.0.0` (ver [SECURITY.md](./SECURITY.md) §3.2). O desktop sobe um gateway embutido ou usa um
   externo já rodando (19.A4 🟡).
-- **Vários usuários:** depende da F16 (identidade e isolamento por tenant), **entregue no PR #80,
-  aguardando CI e merge**; sem ela não há isolamento de execuções por tenant no `master`.
+- **Vários usuários:** identidade e isolamento por tenant estão **no master desde o #80** (F16:
+  9 de 9 tarefas ✅ e aceites marcados; a fase ainda não está concluída porque falta a dupla
+  auditoria `evals/audits/f16-audit.md` e `-v2`). Cotas por tenant limitam execuções simultâneas
+  e custo diário. O `local_guard` não mudou no #80: o gateway exposto na rede continua recebendo
+  403 quando o `Host` não é desta máquina [VERIFICAR como o modo servidor com vários tenants
+  convive com isso].
 - **Várias réplicas:** F26.5 ⬜. Não há números medidos de agentes simultâneos; as metas antigas
   (50+ agentes, 2400 tasks/s) foram retiradas até a F26.7 medir.
 
@@ -250,7 +284,7 @@ de trabalho do gateway embutido (`gateway.rs`). Modelos ONNX ficam em `ZYLOS_MOD
   `test-docker`, `caos`, `examples`, `executores-windows`, `rag-modelo`, `rag-windows`, `docs`,
   `coverage`, `security-audit` (`cargo deny`, bloqueante), `msrv`, `desktop`, `build-release`,
   `docker`, `wasm-build`, `wasm-size-check`. Também: `desktop-e2e.yml` (E2E do app instalado),
-  `noturno.yml` (modelos reais, 13.7 🟡), `integrations-sandbox.yml`.
+  `noturno.yml` (modelos reais, 13.7 ✅), `integrations-sandbox.yml`.
 - **Release** (`release.yml`, por tag): binários `zylos-gateway` e `zylos-cli` para Linux,
   Windows x64, Windows ARM64 e macOS; instaladores Windows NSIS/MSI (x64) e NSIS (ARM64) com
   gateway embutido; AppImage e `.deb`; `SHA256SUMS.txt`; imagem Docker. Atualização do desktop

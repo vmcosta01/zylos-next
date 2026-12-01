@@ -35,15 +35,16 @@
 ## 3. Blockers Conhecidos
 
 - **15.8** pede Telegram com botões e link assinado de uso único, e exige que o usuário do canal esteja
-  vinculado a um `dono` — isso depende do **F16** (PR #80 aberto, segundo o coordenador; ainda fora do
-  `master`).
+  vinculado a um `dono`. A identidade (`tenant`, `dono`, papéis) do **F16** já está no `master` pelo
+  [#80](https://github.com/vmcosta01/zylos-next/pull/80) (`82a7f56`), então a dependência técnica está
+  resolvida; o F16 ainda não tem a dupla auditoria.
 - **Aceite do contador** envolve o desktop (F19) e a CLI. O plano cita `zylos-cli aprovacoes`, mas **esse
   subcomando não existe**: não está no enum `Commands` de `apps/zylos-cli/src/main.rs`. O aceite exige
   construí-lo. Nada registrado ainda.
 
 ## 4. Próximo Passo Esperado
 
-1. Depois do merge do F16: implementar 15.8 (canais com vínculo a `dono`) com teste de Telegram falso.
+1. Implementar 15.8 sobre a identidade do F16 (canais com vínculo a `dono`) com teste de Telegram falso.
 2. Auditar os 2 aceites abertos com execução real (fila única com aliases; mesmo número de pendentes no
    cockpit, na CLI e no desktop) e registrar no TRACKRECORD.
 3. Construir o subcomando `zylos-cli aprovacoes` (lista e contador de pendentes); sem ele o aceite do
@@ -55,4 +56,4 @@
 ## 5. Perguntas Abertas
 
 - A auditoria dos ✅ do F15 por testes, sem run de CI citado, basta pela regra 2 do TRACKRECORD? [VERIFICAR]
-- 15.8 entra antes do F16 com vínculo provisório, ou espera o F16? (decisão do Victor)
+- Como o usuário de um canal (Telegram, e-mail) se vincula a um `dono` do F16? O plano não detalha. [VERIFICAR]

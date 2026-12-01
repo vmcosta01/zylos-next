@@ -4,7 +4,7 @@ Fonte de verdade: [docs/TRACKRECORD.md](docs/TRACKRECORD.md) (status, PR, evidê
 tarefa do plano [docs/PLANO-100.md](docs/PLANO-100.md), F13 a F28). Este quadro só resume; em caso de
 divergência, vale o TRACKRECORD. Atualize este quadro ao fim de cada PR.
 
-**Última atualização:** 2026-12-01, a partir do TRACKRECORD no `master` em `69c6add` (PR #75).
+**Última atualização:** 2026-12-01, a partir do TRACKRECORD no `master` em `82a7f56` (PR #80).
 Ligações: [MEMORY.md](MEMORY.md) · [DECISIONS.md](DECISIONS.md) · handoffs em
 [docs/handoffs/](docs/handoffs/) (`HANDOFF_F13.md` a `HANDOFF_F28.md`).
 
@@ -12,15 +12,17 @@ Ligações: [MEMORY.md](MEMORY.md) · [DECISIONS.md](DECISIONS.md) · handoffs e
 
 Ordem tirada da "ordem de execução recomendada" do PLANO-100 (seção 0) e das dependências (seção 5).
 
+- [ ] **F16 — dupla auditoria:** `f16-audit.md` (adversarial) e, depois das correções, `f16-audit-v2.md`
+      (isolada), as duas APPROVED. Ver [HANDOFF_F16](docs/handoffs/HANDOFF_F16.md).
 - [ ] **F15 — fechar a fase:** 15.8 (aprovação fora do cockpit: Telegram com botões e link assinado de uso
-      único; o vínculo do usuário do canal a um `dono` depende do F16) e os 2 aceites abertos ("uma fila e
+      único; o vínculo do usuário do canal a um `dono` usa a identidade do F16, já no `master` pelo #80) e os 2 aceites abertos ("uma fila e
       aliases antigos com Deprecation"; "contador de pendentes igual no cockpit, CLI e desktop"; o subcomando `zylos-cli aprovacoes` não existe e
       precisa ser construído).
       Ver [HANDOFF_F15](docs/handoffs/HANDOFF_F15.md).
 - [ ] **F19 — itens 🟡 sem bloqueio externo:** 19.B8 (conferir o diálogo nativo de pasta no Windows) e os
       7 aceites da fase, todos ainda desmarcados no TRACKRECORD. Ver [HANDOFF_F19](docs/handoffs/HANDOFF_F19.md).
 - [ ] **F27A — servidor MCP completo** (27.1 a 27.7) e **F18 — estado persistente e gateway servindo o
-      cockpit** (18.1 a 18.8). F27A depende de F15 e F16; F18 depende do F16.
+      cockpit** (18.1 a 18.8). F27A depende de F15 e F16; F18 depende do F16 (entregue no #80).
 - [ ] **F28B — `http.requisitar`, importar OpenAPI, Composio, testar integração** (28.7 a 28.10).
       O que o 28B usa da F14 (o egress, 14.3) está no `master` desde o #64, mas a F14 segue aberta (14.8 🟡,
       sem dupla auditoria); começar o 28B antes de a F14 fechar é decisão do Victor. Ver [HANDOFF_F28](docs/handoffs/HANDOFF_F28.md).
@@ -34,8 +36,9 @@ Ordem tirada da "ordem de execução recomendada" do PLANO-100 (seção 0) e das
       Ver [HANDOFF_F22](docs/handoffs/HANDOFF_F22.md).
 - [ ] **Auditoria v2 de F17 e F22:** `f17-audit-v2.md` e `f22-audit-v2.md`, isoladas, depois das correções. Só
       com as duas APPROVED essas fases fecham.
-- [ ] **Atualizar o "Resumo por fase" do TRACKRECORD** (diz F15 com 0 e total 56; as linhas somam F15 com 8 e
-      total 85) e acrescentar o log de #77 e #79.
+- [ ] **Atualizar o "Resumo por fase" do TRACKRECORD** (depois do merge do #80 a tabela diz total 62 e o
+      cabeçalho diz 56 de 198; as linhas de tarefa somam 95 ✅ de 199) e acrescentar ao log #77, #79 e #80,
+      que ainda não têm entrada.
 - [ ] **Atualizar `docs/estado.toml`/`docs/estado.md` e a tabela do README** (ainda dizem que F14, F17 e F22 não
       estão feitos).
 - [ ] **19.B7 — pasta grande como coleção de documentos** (dependia do F22, entregue no #62) e conferir o
@@ -43,15 +46,9 @@ Ordem tirada da "ordem de execução recomendada" do PLANO-100 (seção 0) e das
 
 ## In Progress (máx. 3)
 
-- [~] **13.7 — testes ao vivo noturnos** (🟡). Runner `zylos-noturno` no PC do Victor com a GhostCLI; ajustes
-      em #69, #71, #73, #74, #76, #78 e #79. Falta o aceite "noturno.yml rodou com provedor real ou terminou
-      com aviso claro" marcado no TRACKRECORD. Ver [HANDOFF_F13](docs/handoffs/HANDOFF_F13.md).
 - [~] **14.8 — API e cockpit do livro de evidências** (🟡, #64). Falta a conferência visual da aba no
       navegador (aceite "Aba Livro de Evidências mostra entradas após uma execução").
       Ver [HANDOFF_F14](docs/handoffs/HANDOFF_F14.md).
-- [~] **F16 — Identidade e isolamento por tenant** (16.1 a 16.9): **PR #80 aberto, aguardando CI e merge**
-      (informação do coordenador em 2026-12-01; o TRACKRECORD do `master` em `69c6add` ainda mostra 0 de 9).
-      O `HANDOFF_F16.md` só sai depois do merge e da atualização do TRACKRECORD.
 
 ## Completed
 
@@ -59,7 +56,12 @@ Só tarefas ✅ no TRACKRECORD. PRs em `https://github.com/vmcosta01/zylos-next/
 
 - [x] **F13:** 13.1 a 13.6, 13.8 e 13.9 — [#58](https://github.com/vmcosta01/zylos-next/pull/58)
       (CI run 251, merge `1ac21d8`); 13.10 (tudo em Rust, crate `xtask`) —
-      [#61](https://github.com/vmcosta01/zylos-next/pull/61).
+      [#61](https://github.com/vmcosta01/zylos-next/pull/61); 13.7 (noturno) — #58 e ajustes em #69, #71, #73,
+      #74, #76, #78 e #79, fechado em 2026-12-01 pelo run 46595741008 (os 10 modelos da GhostCLI verdes). O
+      aceite do noturno ainda está desmarcado no TRACKRECORD. Ver [HANDOFF_F13](docs/handoffs/HANDOFF_F13.md).
+- [x] **F16:** 16.1 a 16.9 e os 3 aceites ✅ no TRACKRECORD — [#80](https://github.com/vmcosta01/zylos-next/pull/80)
+      (merge `82a7f56`). **A fase não está concluída pelo AGENTS.md** até `f16-audit.md` e `f16-audit-v2.md`
+      saírem APPROVED (ver Next). Ver [HANDOFF_F16](docs/handoffs/HANDOFF_F16.md).
 - [x] **F14:** 14.1 a 14.7, 14.9 e 14.10 — [#64](https://github.com/vmcosta01/zylos-next/pull/64)
       (CI run 270; merge `9742beb` com run 286).
 - [x] **F15:** 15.1 a 15.4 e 15.9 — [#77](https://github.com/vmcosta01/zylos-next/pull/77); 15.4 (Sentinela),

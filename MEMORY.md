@@ -5,11 +5,10 @@
 - **Nenhuma fase do plano 100% está concluída pelo AGENTS.md** (exige `fN-audit.md` e `fN-audit-v2.md` APPROVED em `evals/audits/`).
 - **F22:** as 8 tarefas e os 2 aceites estão ✅ no TRACKRECORD ([#62](https://github.com/vmcosta01/zylos-next/pull/62); 88,0% no top 5), mas a auditoria #1 ([evals/audits/f22-audit.md](evals/audits/f22-audit.md)) deu CHANGES_REQUIRED e falta a v2. Avisos abertos: 22.8 sem vigia de pasta, fatiamento em caracteres e não em tokens, licença não comercial do jina-v2 (mantido por decisão do Victor em 2026-12-01; trocar antes de uso comercial).
 - **F17:** as 9 tarefas estão ✅, mas falta o aceite no desktop, e a auditoria #1 ([evals/audits/f17-audit.md](evals/audits/f17-audit.md)) deu CHANGES_REQUIRED: C1 aceite sem prova, A1 `expect()` em `executor_wasm.rs`, A2 "12 casos" no WASM que são 11.
-- **Fases com entrega mas ainda abertas:** F13 (9 de 11 ✅; 13.7 🟡, 13.11 ⬜), F14 (9 de 10; 14.8 espera a conferência visual), F15 (8 de 9; falta 15.8 e 2 aceites), F19 (36 de 42; 5 🟡, 19.D4 ➖), F28 (28A 6 de 6; 28B 0 de 4). Handoffs parciais em [docs/handoffs/](docs/handoffs/) (`HANDOFF_F13.md` a `HANDOFF_F28.md`).
-- **Fora do `master`:** F16 no PR #80, aberto, aguardando CI e merge (informação do coordenador; o TRACKRECORD em `69c6add` mostra 0 de 9).
-- **Não iniciadas:** F18, F20, F21, F23, F24, F25, F26, F27.
+- **Fases com entrega mas ainda abertas:** F13 (10 de 11 ✅ desde o merge do #80: 13.7 fechou com o run 46595741008 e os 10 modelos da GhostCLI verdes; falta 13.11, e o aceite do noturno segue desmarcado), F14 (9 de 10; 14.8 espera a conferência visual), F15 (8 de 9; falta 15.8 e 2 aceites), F19 (36 de 42; 5 🟡, 19.D4 ➖), F28 (28A 6 de 6; 28B 0 de 4). Handoffs parciais em [docs/handoffs/](docs/handoffs/) (`HANDOFF_F13.md` a `HANDOFF_F28.md`).
+- **F16:** 16.1 a 16.9 e os 3 aceites ✅ no TRACKRECORD, mergeado no `master` pelo [#80](https://github.com/vmcosta01/zylos-next/pull/80) (`82a7f56`). Não está concluída pelo AGENTS.md até `f16-audit.md` e `f16-audit-v2.md` saírem APPROVED. Ver [HANDOFF_F16](docs/handoffs/HANDOFF_F16.md).- **Não iniciadas:** F18, F20, F21, F23, F24, F25, F26, F27.
 - **Regras em vigor:** tudo em Rust ([ADR-044](DECISIONS.md)); ✅ só com auditoria por execução real (regra 2 do TRACKRECORD); as 13 decisões da seção 9 do plano aplicadas pela recomendação (ADR-045 a ADR-057).
-- **Atenção:** o "Resumo por fase" do TRACKRECORD está atrás das linhas de tarefa (diz F15 com 0 e total 56; as linhas somam F15 com 8 e total 85). [`docs/estado.md`](docs/estado.md) ainda descreve F14, F17 e F22 como não feitos. Confira nas linhas de tarefa, não nos resumos.
+- **Atenção:** o "Resumo por fase" do TRACKRECORD está atrás das linhas de tarefa (depois do merge do #80: tabela com total 62, cabeçalho com 56 de 198; as linhas somam 95 ✅ de 199). [`docs/estado.md`](docs/estado.md) ainda descreve F14, F17 e F22 como não feitos. Confira nas linhas de tarefa, não nos resumos.
 - **Histórico:** relatórios, handoffs e auditorias das fases antigas estão em `docs/historico/`. Os relatórios de engenharia reversa de concorrentes comparavam com o CÓRTEX, não com o zylos-next: use só a descrição de cada concorrente.
 
 ## Decisões Tomadas
@@ -121,7 +120,7 @@ rustc --version && cargo --version && wasm-pack --version && wasmtime --version
 ```
 
 ## Issues Conhecidos
-- [ ] **Resumo atrasado no TRACKRECORD:** o "Resumo por fase" diz F15 com 0 e total 56; as linhas de tarefa somam F15 com 8 e total 85. Não há log de #77 e #79.
+- [ ] **Resumo atrasado no TRACKRECORD:** depois do merge do #80, a tabela do resumo diz total 62 e o cabeçalho diz 56 de 198, mas as linhas de tarefa somam 95 ✅ de 199. Não há log de #77, #79 e #80.
 - [ ] **[`docs/estado.md`](docs/estado.md) e a tabela do README desatualizados:** ainda dizem que governança (F14), execução sem Docker (F17) e RAG semântico (F22) não estão feitos.
 - [ ] **Achados da auditoria F17** ([f17-audit.md](evals/audits/f17-audit.md), CHANGES_REQUIRED): C1 aceite no desktop sem prova; A1 `expect()` em produção em `crates/zylos-sandbox/src/executor_wasm.rs`; A2 "12 casos ok" no WASM que são 11; A3 Docker e Podman sem reprodução independente.
 - [ ] **Achados da auditoria F22** ([f22-audit.md](evals/audits/f22-audit.md), CHANGES_REQUIRED): A1 22.8 sem vigia de pasta; A2 fatiamento em caracteres e não em tokens, sem desvio registrado; A3 ajuste feito no próprio conjunto do aceite; A4 licença não comercial do jina-v2 (decidida em 2026-12-01: mantém para uso pessoal).
@@ -133,7 +132,7 @@ Antigos (Fase 0):
 - [ ] Task 0.1.5 (Contrato de comunicação A2A/MCP) adiada para Fase 5 (LIVE_COMMUNICATION)
 
 ## Próximo Passo Imediato
-Seguir a ordem do PLANO-100 (seção 0) a partir do [TASKS.md](TASKS.md): merge do F16 (PR #80) e só então o `HANDOFF_F16.md`; fechar o F15 (15.8 e os 2 aceites); depois F27A e F18. Em paralelo: F28B (começar antes de a F14 fechar é decisão do Victor), 13.11 e os itens 🟡 do F19. Ponto de partida: [docs/handoffs/HANDOFF_F15.md](docs/handoffs/HANDOFF_F15.md).
+Seguir a ordem do PLANO-100 (seção 0) a partir do [TASKS.md](TASKS.md): dupla auditoria da F16 (mergeada no #80; ver [HANDOFF_F16](docs/handoffs/HANDOFF_F16.md)); fechar o F15 (15.8 e os 2 aceites); depois F27A e F18. Em paralelo: F28B (começar antes de a F14 fechar é decisão do Victor), 13.11 e os itens 🟡 do F19. Ponto de partida: [docs/handoffs/HANDOFF_F15.md](docs/handoffs/HANDOFF_F15.md).
 
 ## Referências
 - [Manifesto Conceitos-Desenvolvimento-IA](file:///C:/Users/Paulo/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md)

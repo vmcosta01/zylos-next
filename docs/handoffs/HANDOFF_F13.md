@@ -1,8 +1,9 @@
 # HANDOFF F13 — Fundação contínua
 
-> **Handoff parcial.** A fase não está fechada no [TRACKRECORD](../TRACKRECORD.md): 9 de 11 tarefas ✅ (13.7 🟡, 13.11 ⬜).
-> Faltam **13.7** (🟡, testes ao vivo noturnos), **13.11** (⬜, migração `sqlx`/`rusqlite`) e o aceite
-> "noturno.yml rodou com provedor real ou terminou com aviso claro".
+> **Handoff parcial.** A fase não está fechada no [TRACKRECORD](../TRACKRECORD.md): 10 de 11 tarefas ✅ (13.11 ⬜).
+> O 13.7 virou ✅ em 2026-12-01 (run 46595741008 no master depois do #79, com os 10 modelos da GhostCLI
+> verdes), mas o aceite "noturno.yml rodou com provedor real ou terminou com aviso claro" segue desmarcado.
+> Faltam **13.11** (migração `sqlx`/`rusqlite`), marcar esse aceite e a dupla auditoria.
 
 **Data:** 2026-12-01 · **Base:** `master` em `69c6add` · **Plano:** [PLANO-100, F13](../PLANO-100.md)
 · **Quadro:** [TASKS.md](../../TASKS.md) · **Memória:** [MEMORY.md](../../MEMORY.md)
@@ -40,7 +41,8 @@ Só o que o TRACKRECORD marca como ✅ (auditoria por build, testes e execução
 
 - **13.7:** roda no runner `zylos-noturno` no PC do Victor, só com a GhostCLI ([ADR-059](../../DECISIONS.md)).
   No run 46579959273 (#79) o glm-5.3 fechou os 9 exemplos e o glm-5.3-flash por texto falhou no 04 com
-  argumentos embrulhados duas vezes; o #79 desembrulha. O TRACKRECORD não registra run depois disso.
+  argumentos embrulhados duas vezes; o #79 desembrulha. Depois disso, o run 46595741008 no master teve os
+  10 modelos verdes e fechou o 13.7.
 - **13.7, contas diretas:** OpenAI e Anthropic sem crédito; segredos `ZYLOS_TESTE_*_KEY` são opcionais.
 - **Desvio do plano (13.7):** os "40 testes ao vivo" não existiam; os exemplos fazem esse papel.
 - **13.9/13.11:** exceção do SQLite embutido (RUSTSEC-2026-0459) no `deny.toml` até a migração.
@@ -49,8 +51,7 @@ Só o que o TRACKRECORD marca como ✅ (auditoria por build, testes e execução
 
 ## 4. Próximo Passo Esperado
 
-1. Rodar o `noturno.yml` de novo depois do #79 e registrar o run no TRACKRECORD; se verde (ou aviso claro),
-   marcar 13.7 ✅ e o aceite.
+1. Marcar no TRACKRECORD o aceite do noturno com o run 46595741008 (o 13.7 já está ✅).
 2. 13.11: migrar `sqlx` 0.8 → 0.9 e `rusqlite` → 0.41+, tirar a exceção do `deny.toml`, `cargo deny` verde.
 3. Atualizar o TRACKRECORD (linha de resumo e log).
 4. **Dupla auditoria:** rodar a auditoria adversarial `f13-audit.md` e, depois das correções, a isolada
@@ -58,5 +59,4 @@ Só o que o TRACKRECORD marca como ✅ (auditoria por build, testes e execução
 
 ## 5. Perguntas Abertas
 
-- O 13.7 fecha com a matriz atual da GhostCLI, ou é preciso que todos os modelos passem em todos os exemplos? [VERIFICAR]
 - O Victor quer voltar a ter OpenAI/Anthropic diretos no noturno? (decisão do Victor)

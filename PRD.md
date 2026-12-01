@@ -1,6 +1,6 @@
 # Product Requirements Document — Zylos-Next
 
-Atualizado em 2026-12-01 · base master 69c6add
+Atualizado em 2026-12-01 · base master 82a7f56 (com o #80, F16)
 
 > Este PRD descreve o produto **como ele é hoje** (release v1.0.0 + fases F13 a F28 do
 > [plano 100%](docs/PLANO-100.md)) e o que falta para a 2.0. O andamento de cada tarefa vem do
@@ -39,8 +39,13 @@ em benchmarks.
 
 ### Persona 2: equipe pequena que roda o gateway como servidor (3 a 10 pessoas)
 - **Dor:** precisa de vários usuários com papéis, isolamento por tenant e trilha de auditoria.
-- **Comportamento atual:** ainda não é atendida no `master`: identidade e isolamento por tenant
-  são a F16, entregue no PR #80, **aguardando CI e merge** (ver §6 e [SECURITY.md](./SECURITY.md)).
+- **Comportamento atual:** identidade e isolamento por tenant (F16) estão **no master desde o
+  #80**: tenant e dono em execuções, threads, fluxos e demais stores, arquivos e cofre por tenant,
+  tokens pessoais, cotas e auditoria de acesso (ver [SECURITY.md](./SECURITY.md)). A F16 ainda
+  não está "concluída" pelas regras do AGENTS.md: falta a dupla auditoria
+  (`evals/audits/f16-audit.md` e `f16-audit-v2.md`). Limite que continua valendo: o `local_guard`
+  recusa `Host` que não seja desta máquina, então o gateway exposto na rede ainda depende de
+  como o proxy reescreve o `Host` [VERIFICAR].
 
 ## 3. Features Core
 
@@ -52,10 +57,11 @@ Estado conforme o TRACKRECORD em 2026-12-01. Fluxos do usuário: [APP_FLOW.md](.
 | 2 | Execução durável: checkpoint em SQLite a cada passo, retomada após queda, bifurcar | `zylos-agente::duravel`, rotas `/execucoes` | v1.0; testes de caos com `kill -9` (13.8 ✅) |
 | 3 | Governança no laço: trait `Governanca`, egress que varre argumentos de ferramentas que enviam dados para fora, detector de injeção no resultado, livro de evidências Ed25519 persistente, verificador independente (`zylos-verificar`) | `zylos-agente::governanca`, `zylos-egress`, `zylos-evidence-ledger`, `zylos-independent-verifier`, `apps/zylos-gateway/src/livro.rs` | F14: 9 de 10 ✅; 14.8 (painel do livro no cockpit) 🟡 aguarda conferência visual |
 | 4 | Aprovação única: tipo canônico `zylos-approval`, rotas `/api/v1/aprovacoes`, regras lembradas, prazo e escalonamento, lote por equivalência | `crates/zylos-approval`, `caixa_aprovacoes.rs`, `approvals_api.rs` | F15: 8 de 9 ✅; 15.8 (aprovação fora do cockpit) ⬜ |
+| 4b | Identidade e isolamento por tenant: `Identidade { tenant, dono, papeis }` em todo pedido `/api/v1` não público, filtro por tenant nas stores (outro tenant → 404), arquivos e cofre por tenant, tokens pessoais `zyl_pat_` (`/api/v1/tokens`, `zylos-cli login`), cotas (`/api/v1/cotas`), auditoria de acesso (`/api/v1/auditoria`) | `apps/zylos-gateway/src/{identidade,tokens_pessoais,cofre_tenant,cotas,auditoria}.rs`, `crates/zylos-audit-log/src/acesso.rs` | F16: 9 de 9 ✅ e 3 aceites [x] no master desde o #80; falta a dupla auditoria de fase |
 | 5 | Execução de código sem Docker: escada `docker,podman,wasm` (Python 3.12 e JavaScript em WASM), `codigo.executar_wsl` com aprovação no Windows | `crates/zylos-sandbox` (`executor*.rs`), `zylos-ferramentas::codigo` | F17: 9 de 9 ✅ (aceite no desktop depende do F19) |
 | 6 | App desktop Tauri v2 com o cockpit Leptos, gateway embutido, bandeja, notificações com ação, deep links `zylos://`, atalhos, cofre do sistema, atualizador assinado, instalador NSIS/MSI, AppImage/.deb, Windows ARM64 | `apps/zylos-desktop/src-tauri` | F19: 36 de 42 ✅ (ver §6) |
 | 7 | Controle do computador pelo agente (`computador.capturar_tela`, `clicar`, `digitar`, `tecla`, `listar_janelas`, `focar_janela`), desligado por padrão, com aprovação, barra de modo assistido e `Esc` global | `zylos-ferramentas::computador`, `apps/zylos-desktop/src-tauri/src/computador/` | 19.G1–G3 ✅ (#75) |
-| 8 | Memória semântica local: embeddings ONNX (`multilingual-e5-large` por padrão, `-small` opcional) + reordenador `jina-reranker-v2-base-multilingual`, índice `sqlite-vec`, busca híbrida BM25 + cosseno | `crates/zylos-rag` | F22: 8 de 8 ✅ no TRACKRECORD; auditoria #1 CHANGES_REQUIRED ([f22-audit](evals/audits/f22-audit.md)): 22.8 sem vigia de pasta, reordenador com licença não comercial |
+| 8 | Memória semântica local: embeddings ONNX (`multilingual-e5-large` por padrão, `-small` opcional) + reordenador `jina-reranker-v2-base-multilingual`, índice `sqlite-vec`, busca híbrida BM25 + cosseno | `crates/zylos-rag` | F22: 8 de 9 ✅ no TRACKRECORD (22.9 ⬜, nova no #80); auditoria #1 CHANGES_REQUIRED ([f22-audit](evals/audits/f22-audit.md)): 22.8 sem vigia de pasta, reordenador com licença não comercial |
 | 9 | Provedores de IA por "ficha" (`openai_chat`/`anthropic_messages`), locais com chave opcional, `http://` na rede interna por opt-in, descoberta automática | `crates/zylos-pensar` (`provedores.rs`, `descoberta.rs`), rotas `/provedores` | F28A: 6 de 6 ✅; F28B (HTTP genérico, OpenAPI, Composio) ⬜ |
 | 10 | Ferramentas nativas (arquivos, web, navegador, git/PR, memória, documentos, MCP cliente, Android) | `crates/zylos-ferramentas` | v1.0 |
 | 11 | AG-UI por SSE, rastro com spans GenAI e exportação OTLP, custos, datasets e experimentos | `zylos-agente::{agui,rastro,avaliacao}`, rotas `/agui`, `/execucoes/:id/rastro/otlp`, `/custos`, `/datasets` | v1.0 (beta) |
@@ -93,7 +99,7 @@ depois de auditada com execução real (ler código não basta).
 3. **Teste que falha quando a funcionalidade some** — teste que só confere que uma struct
    existe não conta.
 4. **Funciona nos três modos**: local sem login, local com `ZYLOS_AUTH_SECRET`, e servidor com
-   vários tenants (o terceiro modo depende da F16, PR #80 aguardando CI e merge).
+   vários tenants (o terceiro modo existe desde o #80, F16).
 5. **Funciona no Windows** (job `test-windows` do `.github/workflows/ci.yml`).
 6. **Documentação na mesma PR**, com `docs/ferramentas.md` regenerado quando ferramentas mudam.
 7. **CI verde, sem `#[ignore]` novo sem motivo**; testes que dependem de Docker, rede ou
@@ -115,8 +121,12 @@ motivo) e tag `v2.0.0` criada pelo Victor. Em 2026-12-01 não está pronta.
 - Código de sistema novo em TypeScript, JavaScript ou Python (regra "tudo em Rust").
 - Kubernetes operator e SDKs de nuvem específicos (AWS/GCP/Azure) — mantido da v6.0.
 
-**Ainda não pronto (planejado, não entregue no `master` 69c6add):**
-- **F16** identidade e isolamento por tenant: **entregue no PR #80, aguardando CI e merge**.
+**Ainda não pronto ou não concluído (estado do `master` 82a7f56):**
+- **F16** está no master desde o #80, com as 9 tarefas ✅ e os 3 aceites marcados no TRACKRECORD,
+  mas **não está concluída**: falta a dupla auditoria de fase (`evals/audits/f16-audit.md` e
+  `f16-audit-v2.md`).
+- **22.9** (modelo local rápido em CPU sem AVX-512) ⬜: achado no #80, o e5-large no `tract` ficou
+  cerca de 60 vezes mais lento num runner só com AVX2.
 - **F18** estado persistente em tudo (ainda há stores em memória e caminhos `data/*.db`
   relativos) e gateway servindo o cockpit (hoje quem serve o cockpit é o desktop).
 - **F20** daemon real: `apps/zylos-daemon` ainda não supervisiona o gateway.
@@ -128,7 +138,7 @@ motivo) e tag `v2.0.0` criada pelo Victor. Em 2026-12-01 não está pronta.
 - **F28B** `http.requisitar`, importação de OpenAPI, Composio.
 - Pendências das auditorias isoladas: F17 sem prova do aceite no desktop ([f17-audit](evals/audits/f17-audit.md));
   F22 com a vigia de pasta da 22.8 ausente e o reordenador com licença não comercial (mantido para uso pessoal por decisão do Victor, ADR-058; trocar antes de uso comercial) ([f22-audit](evals/audits/f22-audit.md)).
-- Pendências abertas de fases em andamento: 13.7 (noturno 🟡), 13.11 (migrar `sqlx` 0.9 /
+- Pendências abertas de fases em andamento: 13.11 (migrar `sqlx` 0.9 /
   `rusqlite` 0.41, hoje exceção RUSTSEC-2026-0459 no `deny.toml`), 14.8 🟡, 15.8 ⬜, e no F19:
   19.A3, 19.A4, 19.B7, 19.B8, 19.D5 (macOS sem conta Apple Developer) 🟡.
 

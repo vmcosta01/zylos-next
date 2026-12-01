@@ -1,8 +1,8 @@
 # Estrutura do Projeto — Zylos-Next
 
-Atualizado em 2026-12-01 · base master 69c6add
+Atualizado em 2026-12-01 · base master 82a7f56 (com o #80, F16)
 
-> Mapa do repositório como ele está em 69c6add, conferido com `ls` e `cargo metadata`. A versão
+> Mapa do repositório como ele está em 82a7f56, conferido com `ls` e `cargo metadata`. A versão
 > de 2026-11-05 listava 8 crates e 3 apps; hoje o workspace tem **64 pacotes**: 55 crates em
 > `crates/`, 5 apps (`zylos-gateway`, `zylos-cli`, `zylos-daemon`, `zylos-cockpit`,
 > `zylos-desktop/src-tauri`), o E2E do desktop (`apps/zylos-desktop/e2e`), `tests/zylos-e2e`,
@@ -73,8 +73,8 @@ zylos-next/
 Conferido com `cargo metadata --no-deps` (dependências normais, sem `dev-dependencies`) a partir
 dos cinco apps.
 
-**Usados por algum app (33):** `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
-`zylos-analytics`, `zylos-approval`, `zylos-auth`, `zylos-browser`, `zylos-browser-takeover`,
+**Usados por algum app (34):** `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
+`zylos-analytics`, `zylos-approval`, `zylos-audit-log` (desde o #80, auditoria de acesso), `zylos-auth`, `zylos-browser`, `zylos-browser-takeover`,
 `zylos-channels`, `zylos-computer-view`, `zylos-egress`, `zylos-empresa`,
 `zylos-evidence-ledger`, `zylos-ferramentas`, `zylos-fluxos`, `zylos-goals`,
 `zylos-integrations`, `zylos-live-comm`, `zylos-memory-sync`, `zylos-memory-system`,
@@ -82,7 +82,7 @@ dos cinco apps.
 `zylos-search-mcp`, `zylos-sentinel`, `zylos-skills`, `zylos-soar`, `zylos-swarm-orchestrator`,
 `zylos-vault`, `zylos-verification`, `zylos-vlm-ocr`.
 
-**Sem dono (22), destino na F24 ⬜:** `zylos-a2m`, `zylos-ag-ui`, `zylos-audit-log`,
+**Sem dono (21), destino na F24 ⬜:** `zylos-a2m`, `zylos-ag-ui`,
 `zylos-bot-system`, `zylos-brief`, `zylos-browser-persistent`, `zylos-cerebelo`, `zylos-core`,
 `zylos-docker`, `zylos-hermes-adapter`, `zylos-independent-verifier` (mas tem o binário
 `zylos-verificar`), `zylos-learn`, `zylos-mobile`, `zylos-model-config`, `zylos-panel`,
@@ -119,7 +119,7 @@ propósito; a fonte é o `Cargo.toml` de cada pacote.
 - **Docs:** documentos canônicos do manifesto na raiz; andamento só no `docs/TRACKRECORD.md`.
 
 ## 6. O que falta (planejado)
-- F24: destino dos 22 crates sem dono e teste de arquitetura "nenhum crate sem dono" (24.3).
+- F24: destino dos 21 crates sem dono e teste de arquitetura "nenhum crate sem dono" (24.3).
 - F18.1: diretório de dados único (hoje há caminhos `data/*.db` relativos e `~/.zylos/`).
 - F20: `apps/zylos-daemon` virar serviço do sistema.
 - F27: crate novo `zylos-acp` (27.15) — ainda não existe.
