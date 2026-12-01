@@ -43,6 +43,19 @@
 | `zylos-goals` | [`runbooks/zylos-goals.md`](./zylos-goals.md) | Crate (OKR & Milestones) | ✅ Novo |
 | `zylos-personalities` | [`runbooks/zylos-personalities.md`](./zylos-personalities.md) | Crate (Agent Personalities) | ✅ Novo |
 
+### Runbooks do Plano 100% (F14–F22, desde 2026-11-29)
+
+| Fase | Arquivo | Componentes | POPs | Status |
+|------|---------|-------------|------|--------|
+| **F14** Governança no laço | [`rb-zylos-governanca-agente.md`](./rb-zylos-governanca-agente.md) | `zylos-egress`, `zylos-agente`, livro (`livro.rs`), `zylos-cli evidencias`, `zylos-verificar` | [`pop-evidencias-verificacao-independente.md`](../playbooks/pop-evidencias-verificacao-independente.md) | ✅ (14.8 visual 🟡) |
+| **F15** Aprovação única | [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md) | `zylos-approval`, `/aprovacoes`, regras, prazo, lote, Sentinela | [`pop-approval-decide.md`](../playbooks/pop-approval-decide.md) (atualizado) | 🔵 (15.8 ⬜) |
+| **F17** Código sem Docker | [`rb-zylos-executores-codigo.md`](./rb-zylos-executores-codigo.md) | `zylos-sandbox` (WASM/Podman/WSL), `zylos-cli doutor` | [`pop-executor-wsl-preparar.md`](../playbooks/pop-executor-wsl-preparar.md) | ✅ (aceite no desktop pendente) |
+| **F19** App desktop | [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md) | `apps/zylos-desktop` (Tauri v2), atualizador, logs, diagnóstico, cofre, `computador.*` | [`pop-desktop-atualizacao.md`](../playbooks/pop-desktop-atualizacao.md), [`pop-desktop-controle-computador-emergencia.md`](../playbooks/pop-desktop-controle-computador-emergencia.md) | 🔵 36/42 |
+| **F22** Memória semântica | [`rb-zylos-memoria-semantica.md`](./rb-zylos-memoria-semantica.md) | `zylos-rag` (e5 + reordenador, sqlite-vec, busca híbrida) | [`pop-memoria-trocar-modelo-reindexar.md`](../playbooks/pop-memoria-trocar-modelo-reindexar.md) | ✅ 88% top-5 |
+
+Status de cada tarefa: [`docs/TRACKRECORD.md`](../docs/TRACKRECORD.md). Desenho: [`docs/PLANO-100.md`](../docs/PLANO-100.md).
+Marcados como desatualizados por estas fases (nota no topo): `zylos-desktop.md`, `zylos-desktop-fase8.md`, `desktop-installer-build.md` (F19.A1), `fase7b-task-durability.md`, `fase7c-external-patterns.md` (F15), `rb-zylos-approval.md` (aponta para o F15).
+
 ### Runbooks Específicos de Task
 
 | Task | Arquivo | Tópico | Status |
@@ -124,6 +137,7 @@ Todo runbook segue exatamente esta estrutura:
 | Runbooks de sprint | 3 |
 | Runbooks de crate/app | 6 |
 | Runbooks de task | 1 |
+| Runbooks do plano 100% (F14–F22) | 5 (2026-12-01) |
 | **Total de runbooks** | **18** |
 | Crates documentados | 12/12 |
 | Apps documentados | 1/4 (gateway; cli/daemon/cockpit cobertos por fase6) |

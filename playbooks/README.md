@@ -36,6 +36,12 @@
 | **POP Backup/Restore DB** | [`playbooks/pop-backup-restore.md`](./pop-backup-restore.md) | Backup incremental/full e restore do SQLite WAL | ✅ Novo |
 | **POP Evidence Ledger** | [`playbooks/pop-evidence-ledger-query.md`](./pop-evidence-ledger-query.md) | Consulta, integridade e exportação de evidências | ✅ Novo |
 | **POP Sentinel Alert** | [`playbooks/pop-sentinel-alert-investigation.md`](./pop-sentinel-alert-investigation.md) | Investigação e classificação de alertas AIOps | ✅ Novo |
+| **POP Verificação Independente de Evidências (F14)** | [`playbooks/pop-evidencias-verificacao-independente.md`](./pop-evidencias-verificacao-independente.md) | Exportar o livro e conferir com `zylos-verificar`, sem confiar no gateway | ✅ Novo (2026-12-01) |
+| **POP Executor WSL (F17)** | [`playbooks/pop-executor-wsl-preparar.md`](./pop-executor-wsl-preparar.md) | Preparar e remover a distro `zylos-sandbox` | ✅ Novo (2026-12-01) |
+| **POP Atualização do Desktop (F19)** | [`playbooks/pop-desktop-atualizacao.md`](./pop-desktop-atualizacao.md) | Atualizador assinado, conferência e volta à versão anterior | ✅ Novo (2026-12-01) |
+| **POP Emergência do Controle do Computador (F19.G)** | [`playbooks/pop-desktop-controle-computador-emergencia.md`](./pop-desktop-controle-computador-emergencia.md) | Parar (`Esc`/"Parar"), desligar e preservar evidência | ✅ Novo (2026-12-01) |
+| **POP Trocar Modelo e Reindexar (F22)** | [`playbooks/pop-memoria-trocar-modelo-reindexar.md`](./pop-memoria-trocar-modelo-reindexar.md) | Trocar embeddings/reordenador e reindexar coleções | ✅ Novo (2026-12-01) |
+| **POP Decidir Aprovação** | [`playbooks/pop-approval-decide.md`](./pop-approval-decide.md) | Passos de API atualizados para `/aprovacoes` (F15) | ✅ Atualizado (2026-12-01) |
 
 ---
 
