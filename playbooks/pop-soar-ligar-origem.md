@@ -29,7 +29,7 @@ curl -s -X POST localhost:3000/api/v1/soar/origens \
   -H 'content-type: application/json' -d '{"origem":"github"}' | jq .
 ```
 
-Guarde `segredo` agora: ele fica só no cofre do tenant (`SOAR_ORIGEM_GITHUB`) e não aparece de novo.
+Nome da origem: `a-z`, `0-9` e `_` (`egress` e `sentinela` são do gateway). Guarde `segredo` agora: ele fica só no cofre do tenant (`SOAR_ORIGEM_GITHUB`) e não aparece de novo.
 A resposta traz a `url` (com `?tenant=` fora do modo local).
 
 ### Passo 2: apontar o remetente
@@ -44,7 +44,7 @@ A resposta traz a `url` (com `?tenant=` fora do modo local).
 ### Passo 3: instalar um playbook
 
 ```bash
-curl -s localhost:3000/api/v1/soar/modelos | jq '.[].id'
+curl -s localhost:3000/api/v1/soar/modelos | jq '.modelos[].id'
 curl -s -X POST localhost:3000/api/v1/soar/modelos/soar-ci-falhou/instalar | jq .
 ```
 

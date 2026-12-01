@@ -50,7 +50,7 @@ Sentinela pede remediação            (ParaIncidentes)
 
 ### 2.2 Linguagem de condições
 
-Operadores: `== != < <= > >=`, `contem`/`contém`/`contains`, `em`/`in`, `&&`/`e`/`and`, `||`/`ou`/`or`,
+Operadores: `== != < <= > >=`, `contem`/`contém`/`contains`, `comeca_com`/`começa_com`/`starts_with`, `em`/`in`, `&&`/`e`/`and`, `||`/`ou`/`or`,
 `!`/`nao`/`não`/`not`, parênteses. Caminhos com `.`, `[n]` e `['chave']`. Strings comparam sem
 diferenciar maiúsculas. Severidade ordena: `info < baixa < media < alta < critica` (aceita os nomes em inglês).
 Tipos diferentes dão `falso`, nunca erro em execução.
@@ -63,11 +63,24 @@ anteriores mais o alias `incidente`.
 
 | Ação | Argumentos | Guarda |
 |---|---|---|
-| `soar.avisar` | `texto`, `chat?` | Telegram configurado (`ZYLOS_TELEGRAM_TOKEN`, `ZYLOS_TELEGRAM_BOT`, `ZYLOS_TELEGRAM_CHATS`); o texto passa pelo egress |
-| `soar.revogar_segredo` | `nome` ou `nomes` | Precisa de nó `humano` aprovado antes; apaga do cofre do tenant |
-| `soar.abrir_issue` | `repo` (`dono/nome`), `titulo`, `corpo`, `sem_aprovacao?` | `humano` aprovado antes ou `"sem_aprovacao": true`; `GITHUB_TOKEN` do cofre (ou do ambiente no tenant `local`); `ZYLOS_GITHUB_API` troca a base |
+| `soar.avisar` | `texto`, `chat?` | Telegram da instalação (`ZYLOS_TELEGRAM_TOKEN`, `ZYLOS_TELEGRAM_BOT`, `ZYLOS_TELEGRAM_CHATS`): só o tenant `local`; `chat` tem de estar na lista |
+| `soar.revogar_segredo` | `nome` ou `nomes` | Precisa de um nó `humano` **ancestral** aprovado de verdade na caixa (`fluxo.humano`); entradas e saídas de outros nós não contam; apaga do cofre do tenant |
+| `soar.abrir_issue` | `repo` (`dono/nome`, só letras, dígitos, `-_.`), `titulo`, `corpo`, `sem_aprovacao?` | `humano` ancestral aprovado ou `"sem_aprovacao": true`; `GITHUB_TOKEN` do cofre (ou do ambiente no tenant `local`); `ZYLOS_GITHUB_API` troca a base |
 
-Cada ação grava evidência `soar_acao` com o hash dos argumentos.
+Cada ação grava evidência `soar_acao` com o hash dos argumentos. Texto que sai (Telegram, issue) passa
+pelo egress: segredos do operador, valores do cofre do tenant e formatos de chave (`sk-`, `ghp_`...) barram.
+
+### 2.4 Proteções da entrada
+
+| Proteção | Valor | Onde |
+|---|---|---|
+| Repetição | mesmo `(origem, categoria, título, ativos)` em 10 min devolve o incidente anterior com `repetido: true` e não roda nada | `Incidentes::admitir` (replay do webhook e laço egress → playbook → egress) |
+| Limite | 30 incidentes novos por minuto por tenant; acima, `429` | `MAX_POR_MINUTO` |
+| Corpo do webhook | 256 KiB; acima, `413` | `MAX_CORPO_WEBHOOK` |
+| Origens reservadas | `egress` e `sentinela` só o gateway usa; API, webhook e orquestrador recebem `400` | `ORIGENS_INTERNAS` |
+| Nome da origem | `a-z`, `0-9` e `_` (o `-` colidia com `_` no nome do cofre) | `origem_valida` |
+| `?tenant=` do webhook | até 64 caracteres; tenant sem cofre dá `404` sem entrar no cache | `post_webhook`, `Cofres::valores` |
+| Tenant do egress | vem do registro do livro (`GovernancaEgress::com_tenant`); sem tenant, nada é aberto | `ligar_egress` |
 
 ## 3. Nível Pleno
 
@@ -87,8 +100,8 @@ Cada ação grava evidência `soar_acao` com o hash dos argumentos.
 ### 3.2 Verificações rápidas
 
 ```bash
-curl -s localhost:3000/api/v1/soar/playbooks | jq '.[].id'
-curl -s localhost:3000/api/v1/soar/events | jq '.[0] | {id, severidade, execucoes}'
+curl -s localhost:3000/api/v1/soar/playbooks | jq '.playbooks[].id'
+curl -s localhost:3000/api/v1/soar/events | jq '.incidentes[0] | {id, severidade, execucoes}'
 curl -s localhost:3000/api/v1/evidence/verificar | jq .   # cadeia do livro íntegra
 ```
 
@@ -98,6 +111,9 @@ curl -s localhost:3000/api/v1/evidence/verificar | jq .   # cadeia do livro ínt
 |---|---|---|
 | Webhook devolve 404 | Origem não criada neste tenant | [POP](../playbooks/pop-soar-ligar-origem.md) passo 1; confira `?tenant=` |
 | Webhook devolve 401 | Assinatura errada (corpo alterado, segredo trocado) | Recrie a origem e atualize o segredo no remetente |
+| Webhook devolve 429 | Mais de 30 incidentes por minuto no tenant | Agrupe os alertas no remetente |
+| Resposta com `repetido: true` | O mesmo incidente chegou há menos de 10 min | Nada a fazer: o primeiro já rodou os playbooks |
+| `soar.avisar` falha em outro tenant | O Telegram é da instalação | Use outro canal ou rode no tenant `local` |
 | Incidente sem execuções | Nenhum filtro casou | Veja o filtro em `/soar/playbooks`; teste em `POST /soar/events` |
 | Execução falhou em `soar.revogar_segredo` | Sem `humano` aprovado antes, ou nome fora do cofre | Corrija o fluxo; revogue à mão em `/cofre` |
 | Nada chega no Telegram | Variáveis do Telegram ausentes | Configure e repita pelo painel SOAR → Testar |

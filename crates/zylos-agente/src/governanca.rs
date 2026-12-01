@@ -273,6 +273,8 @@ pub struct GovernancaEgress {
     permitir_dominios: Vec<String>,
     segredos: Arc<Segredos>,
     livro: Option<Arc<dyn Livro>>,
+    /// Tenant da execução, gravado em cada [`RegistroChamada`] (o SOAR abre o incidente nele).
+    tenant: Option<String>,
 }
 
 impl Default for GovernancaEgress {
@@ -296,7 +298,14 @@ impl GovernancaEgress {
                 .collect(),
             segredos,
             livro: None,
+            tenant: None,
         }
+    }
+
+    /// O tenant da execução, para os registros do livro.
+    pub fn com_tenant(mut self, tenant: &str) -> Self {
+        self.tenant = Some(tenant.to_string());
+        self
     }
 
     /// Grava cada chamada neste livro.
@@ -405,7 +414,7 @@ impl Governanca for GovernancaEgress {
             injecao_suspeita: feito.injecao_suspeita,
             aprovacao_passo: feito.aprovacao.map(|(p, _)| p),
             aprovado_por: feito.aprovacao.and_then(|(_, q)| q.map(str::to_string)),
-            tenant: None,
+            tenant: self.tenant.clone(),
             dono: None,
             instante: chrono::Utc::now(),
             segredos: if feito

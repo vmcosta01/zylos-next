@@ -272,10 +272,10 @@ fn Incidentes(incidentes: Vec<Value>) -> impl IntoView {
                         <div class="event-row">
                             <span class=format!("event-severity {}", classe_severidade(&sev))></span>
                             <div class="event-content">
-                                <span class="event-message">{txt(&i["titulo"])}</span>
-                                <span class="event-meta">
+                                <div class="event-message">{txt(&i["titulo"])}</div>
+                                <div class="event-meta">
                                     {format!("{} · {} · {} · {} · evidência {}", txt(&i["id"]), txt(&i["origem"]), sev, txt(&i["recebido_em"]), hash_curto(&i["evidencia"]["hash"]))}
-                                </span>
+                                </div>
                                 <ul>
                                     {if execs.is_empty() {
                                         view! { <li class="muted">"nenhum playbook casou com este incidente"</li> }.into_any()
@@ -348,6 +348,10 @@ where
             match crate::gateway_http::post_json::<Value, Value>("/api/v1/soar/events", &corpo)
                 .await
             {
+                Ok(r) if r["repetido"] == true => aviso.set(format!(
+                    "Igual ao incidente {} dos últimos 10 minutos: nada rodou de novo.",
+                    txt(&r["incidente_id"])
+                )),
                 Ok(r) => aviso.set(format!(
                     "Incidente {} recebido; {} playbook(s) disparado(s).",
                     txt(&r["incidente_id"]),

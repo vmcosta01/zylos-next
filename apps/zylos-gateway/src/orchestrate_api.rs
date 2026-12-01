@@ -226,8 +226,11 @@ async fn dispatch_soar(
                 .or_else(|| payload.get("origem"))
                 .and_then(|s| s.as_str())
                 .unwrap_or("orquestrador");
+            if crate::soar_api::origem_reservada(origem) {
+                return Err(format!("a origem {origem} é do gateway; use outra"));
+            }
             let inc = crate::soar_api::normalizar(origem, None, &corpo)?;
-            let inc = crate::soar_api::receber(motor, zylos_agente::TENANT_LOCAL, inc).await;
+            let inc = crate::soar_api::receber(motor, zylos_agente::TENANT_LOCAL, inc).await?;
             Ok(serde_json::json!({
                 "incidente_id": inc["id"],
                 "execucoes": inc["execucoes"],
@@ -692,6 +695,29 @@ impl Contexto {
 /// Máximo de itens num nó `laco`.
 pub const MAX_ITENS_LACO: usize = 200;
 
+/// Ids dos blocos `humano` dos quais `id` depende, direta ou indiretamente.
+fn humanos_ancestrais(nodes: &[DagNode], id: &str) -> Vec<String> {
+    let por_id: HashMap<&str, &DagNode> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let mut vistos = std::collections::HashSet::new();
+    let mut fila: Vec<&str> = por_id
+        .get(id)
+        .map(|n| n.depends_on.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    let mut humanos = Vec::new();
+    while let Some(a) = fila.pop() {
+        if !vistos.insert(a) {
+            continue;
+        }
+        if let Some(n) = por_id.get(a) {
+            if n.subsystem == "humano" {
+                humanos.push(a.to_string());
+            }
+            fila.extend(n.depends_on.iter().map(String::as_str));
+        }
+    }
+    humanos
+}
+
 /// Nó `humano`: abre um pedido na caixa de aprovações e espera alguém decidir.
 async fn rodar_humano(motor: &ExecucoesState, rotulo: &str, p: &Value) -> Result<Value, String> {
     let ponte = motor
@@ -810,7 +836,17 @@ async fn rodar_laco(
             };
             async move {
                 let p = interno.payload.clone();
-                let r = Box::pin(rodar_no(state, motor, &interno, p, Value::Null, &s, ctx)).await;
+                let r = Box::pin(rodar_no(
+                    state,
+                    motor,
+                    &interno,
+                    p,
+                    Value::Null,
+                    &s,
+                    &[],
+                    ctx,
+                ))
+                .await;
                 match r {
                     Ok(v) => json!({"item": item, "ok": true, "saida": v}),
                     Err((e, v)) => json!({"item": item, "ok": false, "erro": e, "saida": v}),
@@ -836,6 +872,7 @@ async fn rodar_no(
     payload: Value,
     deps: Value,
     saidas: &HashMap<String, Value>,
+    humanos: &[Value],
     ctx: &Contexto,
 ) -> Result<Value, (String, Value)> {
     let rotulo = ctx.rotulo.as_deref().unwrap_or("dag");
@@ -878,6 +915,7 @@ async fn rodar_no(
                     &node.action,
                     &payload,
                     saidas,
+                    humanos,
                 )
                 .await,
             )
@@ -1087,11 +1125,21 @@ async fn executar(
                 .iter()
                 .filter_map(|d| saidas_agora.get(d).map(|v| (d.clone(), v.clone())))
                 .collect();
+            // F21: saídas dos blocos `humano` que são ancestrais deste (só elas valem como
+            // aprovação para as ações do SOAR; entradas e outros blocos não contam).
+            let humanos = if n.subsystem == "ferramenta" && crate::soar_api::e_acao(&n.action) {
+                humanos_ancestrais(nodes, &n.id)
+                    .into_iter()
+                    .filter_map(|id| saidas_agora.get(&id).cloned())
+                    .collect()
+            } else {
+                Vec::new()
+            };
             ctx.avisar(json!({"no": n.id, "estado": "rodando"}));
             async move {
                 let t = std::time::Instant::now();
                 let r = tokio::select! {
-                    r = rodar_no(state, motor, n, payload, Value::Object(deps), saidas_agora, ctx) => r,
+                    r = rodar_no(state, motor, n, payload, Value::Object(deps), saidas_agora, &humanos, ctx) => r,
                     _ = async {
                         match &ctx.cancelar {
                             Some(c) => c.cancelled().await,

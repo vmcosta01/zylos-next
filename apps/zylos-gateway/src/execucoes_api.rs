@@ -911,7 +911,8 @@ async fn montar(
         Arc::new(s)
     };
     let mut governanca =
-        zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos);
+        zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos)
+            .com_tenant(tenant);
     if let Some(l) = &st.livro {
         governanca = governanca.com_livro(l.clone());
     }

@@ -12,8 +12,8 @@
 //! - Valores: textos (`"..."` ou `'...'`), números, `verdadeiro`/`true`, `falso`/`false`,
 //!   `nulo`/`null`, listas (`[1, "a"]`) e caminhos no contexto (`dados.repo.nome`,
 //!   `ativos[0]`). Caminho que não existe vale `nulo`.
-//! - Comparação: `==`, `!=`, `<`, `<=`, `>`, `>=`, `contem` (`contém`, `contains`) e `em`
-//!   (`in`). Lógica: `&&` (`e`, `and`), `||` (`ou`, `or`), `!` (`nao`, `não`, `not`),
+//! - Comparação: `==`, `!=`, `<`, `<=`, `>`, `>=`, `contem` (`contém`, `contains`),
+//!   `comeca_com` (`começa_com`, `starts_with`) e `em` (`in`). Lógica: `&&` (`e`, `and`), `||` (`ou`, `or`), `!` (`nao`, `não`, `not`),
 //!   parênteses.
 //! - Textos comparam sem diferença de maiúsculas. Severidades (`info` < `baixa` < `media` <
 //!   `alta` < `critica`, em português ou inglês) comparam pela ordem. Números comparam como
@@ -63,6 +63,7 @@ enum Op {
     Maior,
     MaiorIgual,
     Contem,
+    ComecaCom,
     Em,
 }
 
@@ -178,6 +179,7 @@ fn palavra(n: &str) -> Option<Ficha> {
         "ou" | "or" => Ficha::Ou,
         "nao" | "não" | "not" => Ficha::Nao,
         "contem" | "contém" | "contains" => Ficha::Op(Op::Contem),
+        "comeca_com" | "começa_com" | "starts_with" => Ficha::Op(Op::ComecaCom),
         "em" | "in" => Ficha::Op(Op::Em),
         _ => return None,
     })
@@ -599,6 +601,12 @@ fn comparar(op: Op, a: &Value, b: &Value) -> bool {
         Op::Maior => ordem(a, b) == Some(Greater),
         Op::MaiorIgual => matches!(ordem(a, b), Some(Greater | Equal)),
         Op::Contem => contem(a, b),
+        Op::ComecaCom => match (a, b) {
+            (Value::String(x), Value::String(y)) => {
+                x.trim_start().to_lowercase().starts_with(&y.to_lowercase())
+            }
+            _ => false,
+        },
         Op::Em => contem(b, a),
     }
 }
@@ -637,6 +645,9 @@ mod tests {
             ("dados.tentativas <= 3", false),
             ("dados.repo.nome == 'ZYLOS'", true),
             ("ativos contem \"api\"", true),
+            ("titulo comeca_com \"build\"", true),
+            ("titulo começa_com \"master\"", false),
+            ("ativos starts_with \"api\"", false),
             ("ativos contém 'banco'", false),
             ("titulo contains 'quebrou'", true),
             ("origem em ['github', 'gitlab']", true),

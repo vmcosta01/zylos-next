@@ -71,6 +71,27 @@ pub const MODELOS: [(&str, &str); 3] = [
 pub struct Incidentes {
     raiz: PathBuf,
     gravando: Mutex<()>,
+    /// Por tenant: `(quando, chave, id)` dos incidentes recentes (repetição e limite).
+    recentes: Mutex<std::collections::HashMap<String, std::collections::VecDeque<Recente>>>,
+}
+
+type Recente = (std::time::Instant, String, String);
+
+/// Mesmo incidente (origem, categoria, título e ativos) dentro desta janela não abre outro
+/// nem roda os playbooks de novo: protege de replay do webhook e de laço (um playbook cujo
+/// agente é barrado de novo pelo egress).
+pub const JANELA_REPETIDO: std::time::Duration = std::time::Duration::from_secs(600);
+/// Incidentes novos por tenant por minuto; acima disso o gateway responde 429.
+pub const MAX_POR_MINUTO: usize = 30;
+/// Corpo máximo do webhook (o do GitHub em `workflow_run` fica bem abaixo).
+pub const MAX_CORPO_WEBHOOK: usize = 256 * 1024;
+
+/// O que fazer com um incidente que chegou.
+pub enum Admissao {
+    Novo,
+    /// Igual a um recente: o id dele.
+    Repetido(String),
+    Limite,
 }
 
 impl Incidentes {
@@ -78,7 +99,47 @@ impl Incidentes {
         Incidentes {
             raiz: raiz.into(),
             gravando: Mutex::new(()),
+            recentes: Mutex::new(Default::default()),
         }
+    }
+
+    /// Confere repetição e limite e, se for novo, reserva a vaga.
+    pub fn admitir(&self, tenant: &str, inc: &Value) -> Admissao {
+        let chave = zylos_agente::governanca::hash_canonico(&json!([
+            inc["origem"],
+            inc["categoria"],
+            inc["titulo"],
+            inc["ativos"]
+        ]));
+        let agora = std::time::Instant::now();
+        let mut m = self.recentes.lock().unwrap_or_else(|e| e.into_inner());
+        // Esquece tenants sem nada recente (o mapa não cresce com tenants inventados).
+        m.retain(|_, l| {
+            while l
+                .front()
+                .is_some_and(|(t, _, _)| agora.duration_since(*t) > JANELA_REPETIDO)
+            {
+                l.pop_front();
+            }
+            !l.is_empty()
+        });
+        let l = m.entry(tenant.to_string()).or_default();
+        if let Some((_, _, id)) = l.iter().rev().find(|(_, c, _)| *c == chave) {
+            return Admissao::Repetido(id.clone());
+        }
+        let no_minuto = l
+            .iter()
+            .filter(|(t, _, _)| agora.duration_since(*t) < std::time::Duration::from_secs(60))
+            .count();
+        if no_minuto >= MAX_POR_MINUTO {
+            return Admissao::Limite;
+        }
+        l.push_back((
+            agora,
+            chave,
+            inc["id"].as_str().unwrap_or_default().to_string(),
+        ));
+        Admissao::Novo
     }
 
     /// `ZYLOS_SOAR_DIR`, senão `~/.zylos/soar`.
@@ -315,7 +376,24 @@ async fn evidencia(st: &ExecucoesState, tipo: &str, actor: &str, desc: &str, p: 
 /// Recebe um incidente já normalizado: guarda, assina no livro e dispara cada playbook
 /// (fluxo do tenant com gatilho de incidente) cujo filtro casa. Devolve o incidente com
 /// as execuções.
-pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Value {
+pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Result<Value, String> {
+    match st.soar.admitir(tenant, &inc) {
+        Admissao::Novo => {}
+        Admissao::Repetido(id) => {
+            let mut v = st
+                .soar
+                .ler(tenant, &id)
+                .unwrap_or_else(|| json!({"id": id, "execucoes": [], "evidencia": null}));
+            v["repetido"] = json!(true);
+            return Ok(v);
+        }
+        Admissao::Limite => {
+            tracing::warn!(tenant, "SOAR: limite de incidentes por minuto");
+            return Err(format!(
+                "limite de {MAX_POR_MINUTO} incidentes por minuto neste tenant"
+            ));
+        }
+    }
     let id = inc["id"].as_str().unwrap_or_default().to_string();
     inc["tenant"] = json!(tenant);
     let hash_dados = zylos_agente::governanca::hash_canonico(&inc["dados"]);
@@ -332,8 +410,20 @@ pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Value
     )
     .await;
     let fl = st.fluxos.do_tenant(tenant);
-    let playbooks: Vec<_> = fl
-        .listar()
+    let todos = fl.listar();
+    // Um filtro inválido (arquivo mexido à mão: a API valida ao salvar) nunca dispara;
+    // avisa no log em vez de calar.
+    for f in &todos {
+        if let Some(Err(e)) = f
+            .incidente
+            .as_ref()
+            .and_then(|g| g.filtro.as_deref())
+            .map(zylos_fluxos::expressao::compilar)
+        {
+            tracing::warn!(fluxo = %f.id, erro = %e, "SOAR: filtro de incidente inválido; o playbook não dispara");
+        }
+    }
+    let playbooks: Vec<_> = todos
         .into_iter()
         .filter(|f| f.casa_incidente(&inc))
         .collect();
@@ -384,15 +474,14 @@ pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Value
             });
         });
     }
-    inc
+    Ok(inc)
 }
 
-/// O tenant de uma execução de agente (o local, se ela não está mais na memória).
-fn tenant_da_execucao(st: &ExecucoesState, execucao_id: &str) -> String {
+/// O tenant de uma execução de agente que ainda está na memória.
+fn tenant_da_execucao(st: &ExecucoesState, execucao_id: &str) -> Option<String> {
     st.execucoes
         .get(execucao_id)
         .and_then(|e| e.execucao.try_lock().ok().map(|x| x.tenant.clone()))
-        .unwrap_or_else(|| TENANT_LOCAL.to_string())
 }
 
 /// Liga o egress ao SOAR: chamada barrada com segredo vira incidente `segredo_vazado`.
@@ -405,10 +494,16 @@ pub fn ligar_egress(st: &ExecucoesState) {
         if tokio::runtime::Handle::try_current().is_err() {
             return;
         }
-        let tenant = r
+        // O registro traz o tenant (F21); sem ele, o da execução. Sem nenhum dos dois o
+        // incidente não é aberto: cair no tenant local mostraria o incidente a outro tenant.
+        let Some(tenant) = r
             .tenant
             .clone()
-            .unwrap_or_else(|| tenant_da_execucao(&st2, &r.execucao_id));
+            .or_else(|| tenant_da_execucao(&st2, &r.execucao_id))
+        else {
+            tracing::warn!(execucao = %r.execucao_id, "SOAR: segredo barrado sem tenant conhecido; incidente não aberto");
+            return;
+        };
         let corpo = json!({
             "titulo": format!("{} tentou mandar um segredo para fora em {}", r.bot, r.ferramenta),
             "descricao": "O egress barrou a chamada; o valor não saiu da máquina.",
@@ -423,7 +518,7 @@ pub fn ligar_egress(st: &ExecucoesState) {
         let st3 = st2.clone();
         tokio::spawn(async move {
             if let Ok(inc) = normalizar("egress", None, &corpo) {
-                receber(&st3, &tenant, inc).await;
+                let _ = receber(&st3, &tenant, inc).await;
             }
         });
     }));
@@ -448,7 +543,7 @@ impl crate::sentinel_runtime::SoarForwarder for ParaIncidentes {
             let st = st.clone();
             tokio::spawn(async move {
                 if let Ok(inc) = normalizar("sentinela", None, &corpo) {
-                    receber(&st, TENANT_LOCAL, inc).await;
+                    let _ = receber(&st, TENANT_LOCAL, inc).await;
                 }
             });
         }
@@ -467,28 +562,47 @@ pub fn e_acao(nome: &str) -> bool {
     )
 }
 
-/// Algum bloco anterior do fluxo é um `humano` aprovado?
-fn aprovado_antes(saidas: &std::collections::HashMap<String, Value>) -> bool {
-    saidas
-        .values()
-        .any(|v| v["aprovado"] == true && v.get("pedido_id").is_some())
+/// Algum bloco `humano` ancestral desta ação foi aprovado? `humanos` são as saídas dos
+/// blocos `humano` dos quais a ação depende (montadas pelo motor, não pelo chamador), e o
+/// pedido citado tem de estar aprovado na caixa única como `fluxo.humano`.
+async fn aprovado_antes(st: &ExecucoesState, humanos: &[Value]) -> bool {
+    let Some(caixa) = st.caixa.as_ref() else {
+        return false;
+    };
+    for h in humanos {
+        let Some(id) = h["pedido_id"].as_str() else {
+            continue;
+        };
+        if h["aprovado"] != true {
+            continue;
+        }
+        if let Ok(r) = caixa.store.get(id).await {
+            let decidido =
+                r.status != "pending" && r.decision.as_deref().is_some_and(|d| d != "refuse");
+            if decidido && r.tool_name == "fluxo.humano" {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Roda uma ação do SOAR dentro de um fluxo. `saidas` são as saídas dos blocos que já
-/// rodaram: ações que mexem no cofre ou saem da máquina pedem um bloco `humano` aprovado
-/// antes (a aprovação é a da caixa única do F15).
+/// rodaram; `humanos`, as dos blocos `humano` ancestrais desta ação. Ações que mexem no
+/// cofre ou saem da máquina pedem um desses aprovado (a caixa única do F15).
 pub async fn rodar_acao(
     st: &ExecucoesState,
     quem: &Identidade,
     nome: &str,
     args: &Value,
     saidas: &std::collections::HashMap<String, Value>,
+    humanos: &[Value],
 ) -> Result<Value, String> {
     let tenant = quem.tenant.as_str();
     let r = match nome {
-        "soar.avisar" => avisar(st, args).await,
+        "soar.avisar" => avisar(st, tenant, args).await,
         "soar.revogar_segredo" => {
-            if !aprovado_antes(saidas) {
+            if !aprovado_antes(st, humanos).await {
                 return Err(
                     "soar.revogar_segredo precisa de um bloco humano aprovado antes dele".into(),
                 );
@@ -496,7 +610,7 @@ pub async fn rodar_acao(
             revogar(st, tenant, &quem.dono, args).await
         }
         "soar.abrir_issue" => {
-            if !aprovado_antes(saidas) && args["sem_aprovacao"] != true {
+            if args["sem_aprovacao"] != true && !aprovado_antes(st, humanos).await {
                 return Err(
                     "soar.abrir_issue sai da máquina: ponha um bloco humano aprovado antes, ou \"sem_aprovacao\": true".into(),
                 );
@@ -523,18 +637,50 @@ pub async fn rodar_acao(
     Ok(r)
 }
 
+/// Texto que vai sair da máquina (Telegram, GitHub) passa pelo egress: segredos do operador,
+/// valores do cofre do tenant e formatos de chave (`sk-`, `ghp_`...) barram o envio.
+async fn barrar_saida(st: &ExecucoesState, tenant: &str, textos: &[&str]) -> Result<(), String> {
+    let (c, t) = (st.cofres.clone(), tenant.to_string());
+    let cofre = tokio::task::spawn_blocking(move || c.valores(&t))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let mut segredos = (*st.segredos).clone();
+    for (nome, v) in cofre.iter() {
+        segredos.acrescentar_nomeado(nome, v);
+    }
+    use zylos_egress::varredura::{tipos_no_texto, Tipo};
+    for texto in textos {
+        let tipos = tipos_no_texto(texto, &segredos);
+        if tipos.contains(&Tipo::Segredo) || tipos.contains(&Tipo::ChaveApi) {
+            return Err("o texto contém um segredo ou uma chave; o egress barrou o envio".into());
+        }
+    }
+    Ok(())
+}
+
 /// `soar.avisar {texto, chat?}`: manda no Telegram configurado (`ZYLOS_TELEGRAM_*`).
-async fn avisar(st: &ExecucoesState, args: &Value) -> Result<Value, String> {
+async fn avisar(st: &ExecucoesState, tenant: &str, args: &Value) -> Result<Value, String> {
     let texto = args["texto"]
         .as_str()
         .filter(|t| !t.trim().is_empty())
         .ok_or("soar.avisar precisa de texto")?;
+    // O Telegram configurado é o da instalação: só o tenant local fala por ele.
+    if tenant != TENANT_LOCAL {
+        return Err(
+            "soar.avisar usa o Telegram da instalação, que só vale para o tenant local".into(),
+        );
+    }
     let Some(tg) = crate::canais_api::Telegram::do_ambiente() else {
         return Err(
             "o Telegram não está configurado (ZYLOS_TELEGRAM_TOKEN, ZYLOS_TELEGRAM_CHATS)".into(),
         );
     };
     let chats: Vec<i64> = match (args["chat"].as_i64(), &tg.chats) {
+        (Some(c), Some(l)) if !l.contains(&c) => {
+            return Err(format!("o chat {c} não está em ZYLOS_TELEGRAM_CHATS"));
+        }
         (Some(c), _) => vec![c],
         (None, Some(l)) => l.clone(),
         (None, None) => {
@@ -542,9 +688,7 @@ async fn avisar(st: &ExecucoesState, args: &Value) -> Result<Value, String> {
         }
     };
     // O texto sai da máquina: passa pelo egress antes.
-    if st.segredos.contido_em(texto) {
-        return Err("o aviso contém um segredo do operador; o egress barrou".into());
-    }
+    barrar_saida(st, tenant, &[texto]).await?;
     let mut enviados = Vec::new();
     for c in chats {
         let ok = crate::canais_api::enviar_texto(&st.cliente, &tg, c, texto).await;
@@ -609,21 +753,35 @@ async fn revogar(
     Ok(json!({"revogados": res}))
 }
 
+/// `dono/nome` do GitHub: letras, dígitos, `-`, `_` e `.`, sem `..`.
+fn repo_valido(r: &str) -> bool {
+    let mut partes = r.split('/');
+    let ok = |p: Option<&str>| {
+        p.is_some_and(|p| {
+            !p.is_empty()
+                && p.len() <= 100
+                && p != "."
+                && !p.contains("..")
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        })
+    };
+    ok(partes.next()) && ok(partes.next()) && partes.next().is_none()
+}
+
 /// `soar.abrir_issue {repo, titulo, corpo}`: abre uma issue no GitHub com o token
 /// `GITHUB_TOKEN` do cofre do tenant (ou do ambiente no tenant local).
 async fn abrir_issue(st: &ExecucoesState, tenant: &str, args: &Value) -> Result<Value, String> {
     let repo = args["repo"]
         .as_str()
-        .filter(|r| r.split('/').count() == 2 && !r.contains(".."))
+        .filter(|r| repo_valido(r))
         .ok_or("soar.abrir_issue precisa de repo no formato dono/nome")?;
     let titulo = args["titulo"]
         .as_str()
         .filter(|t| !t.trim().is_empty())
         .ok_or("soar.abrir_issue precisa de titulo")?;
     let corpo = args["corpo"].as_str().unwrap_or("");
-    if st.segredos.contido_em(titulo) || st.segredos.contido_em(corpo) {
-        return Err("a issue contém um segredo do operador; o egress barrou".into());
-    }
+    barrar_saida(st, tenant, &[titulo, corpo]).await?;
     let (c, t) = (st.cofres.clone(), tenant.to_string());
     let do_cofre = tokio::task::spawn_blocking(move || c.valores(&t))
         .await
@@ -665,7 +823,10 @@ async fn abrir_issue(st: &ExecucoesState, tenant: &str, args: &Value) -> Result<
 
 pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
-        .route("/soar/webhook/:origem", post(post_webhook))
+        .route(
+            "/soar/webhook/:origem",
+            post(post_webhook).layer(axum::extract::DefaultBodyLimit::max(MAX_CORPO_WEBHOOK)),
+        )
         .route("/soar/origens", get(get_origens).post(post_origem))
         .route("/soar/origens/:origem", delete(delete_origem))
         .route("/soar/events", get(get_incidentes).post(post_incidente))
@@ -680,19 +841,26 @@ fn erro(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(json!({ "error": msg.into() }))).into_response()
 }
 
+/// Origens que só o próprio gateway usa: ninguém de fora (webhook, API, orquestrador)
+/// pode abrir incidente em nome delas.
+pub const ORIGENS_INTERNAS: [&str; 2] = ["egress", "sentinela"];
+
+/// `true` se a origem é do gateway (veja [`ORIGENS_INTERNAS`]).
+pub fn origem_reservada(o: &str) -> bool {
+    ORIGENS_INTERNAS.contains(&o)
+}
+
 fn origem_valida(o: &str) -> bool {
     !o.is_empty()
         && o.len() <= 40
+        && !origem_reservada(o)
         && o.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 /// O nome do segredo da origem no cofre (`SOAR_ORIGEM_GITHUB_ACTIONS`).
 pub fn nome_no_cofre(origem: &str) -> String {
-    format!(
-        "SOAR_ORIGEM_{}",
-        origem.to_ascii_uppercase().replace('-', "_")
-    )
+    format!("SOAR_ORIGEM_{}", origem.to_ascii_uppercase())
 }
 
 /// A assinatura HMAC-SHA256 do corpo, no formato `sha256=<hex>`.
@@ -735,7 +903,7 @@ async fn post_webhook(
         .tenant
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| TENANT_LOCAL.to_string());
-    if !origem_valida(&origem) {
+    if !origem_valida(&origem) || tenant.len() > 64 {
         return erro(StatusCode::NOT_FOUND, "origem desconhecida");
     }
     let (c, t, nome) = (st.cofres.clone(), tenant.clone(), nome_no_cofre(&origem));
@@ -770,13 +938,16 @@ async fn post_webhook(
         Ok(i) => i,
         Err(e) => return erro(StatusCode::UNPROCESSABLE_ENTITY, e),
     };
-    let inc = receber(&st, &tenant, inc).await;
-    (StatusCode::ACCEPTED, Json(resposta(&inc))).into_response()
+    match receber(&st, &tenant, inc).await {
+        Ok(inc) => (StatusCode::ACCEPTED, Json(resposta(&inc))).into_response(),
+        Err(e) => erro(StatusCode::TOO_MANY_REQUESTS, e),
+    }
 }
 
 fn resposta(inc: &Value) -> Value {
     json!({
         "incidente_id": inc["id"],
+        "repetido": inc["repetido"] == true,
         "execucoes": inc["execucoes"],
         "evidencia": inc["evidencia"],
     })
@@ -800,7 +971,10 @@ async fn post_origem(
     }
     let origem = p.origem.trim().to_string();
     if !origem_valida(&origem) {
-        return erro(StatusCode::BAD_REQUEST, "origem: a-z, 0-9, - e _, até 40");
+        return erro(
+            StatusCode::BAD_REQUEST,
+            "origem: a-z, 0-9 e _, até 40 (egress e sentinela são do gateway)",
+        );
     }
     let mut b = [0u8; 32];
     rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut b);
@@ -889,20 +1063,28 @@ async fn post_incidente(
     let origem: String = origem
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            if c.is_ascii_alphanumeric() || c == '_' {
                 c.to_ascii_lowercase()
             } else {
-                '-'
+                '_'
             }
         })
         .take(40)
         .collect();
+    if origem_reservada(&origem) {
+        return erro(
+            StatusCode::BAD_REQUEST,
+            format!("a origem {origem} é do gateway; use outra"),
+        );
+    }
     let inc = match normalizar(&origem, None, &corpo) {
         Ok(i) => i,
         Err(e) => return erro(StatusCode::UNPROCESSABLE_ENTITY, e),
     };
-    let inc = receber(&st, &quem.tenant, inc).await;
-    (StatusCode::ACCEPTED, Json(resposta(&inc))).into_response()
+    match receber(&st, &quem.tenant, inc).await {
+        Ok(inc) => (StatusCode::ACCEPTED, Json(resposta(&inc))).into_response(),
+        Err(e) => erro(StatusCode::TOO_MANY_REQUESTS, e),
+    }
 }
 
 #[derive(Deserialize)]
@@ -1101,8 +1283,23 @@ mod tests {
         assert_eq!(g["categoria"], "anomalia");
         assert!(normalizar("x", None, &json!({})).is_err());
         assert_eq!(
-            nome_no_cofre("github-actions"),
+            nome_no_cofre("github_actions"),
             "SOAR_ORIGEM_GITHUB_ACTIONS"
         );
+        // `-` colidia com `_` no nome do cofre; e as origens internas são reservadas.
+        assert!(!origem_valida("github-actions"));
+        assert!(!origem_valida("egress") && !origem_valida("sentinela"));
+        assert!(origem_valida("github_actions"));
+    }
+
+    #[test]
+    fn repo_do_github() {
+        assert!(repo_valido("vmcosta01/zylos-next"));
+        assert!(repo_valido("a.b/c_d"));
+        for r in [
+            "a/b?x=1", "a/b/c", "../b", "a/..", "a/", "/b", "a b/c", "a/b#x", "./b",
+        ] {
+            assert!(!repo_valido(r), "{r}");
+        }
     }
 }

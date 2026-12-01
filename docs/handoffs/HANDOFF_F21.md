@@ -53,7 +53,19 @@ aprovação → revogação no cofre) e `incidente_com_login_e_validacao`.
 
 ## 3. Blockers Conhecidos
 
-- **Auditoria dupla pendente** (ver o topo).
+- **Auditoria 1** ([f21-audit.md](../../evals/audits/f21-audit.md)): REJECTED com 0 críticos, 2 altos, 6 médios e
+  6 baixos. Corrigidos na mesma PR: aprovação forjável pelas entradas (agora só vale bloco `humano` ancestral
+  com pedido aprovado na caixa), texto de saída sem egress completo (agora cofre do tenant + formatos de chave),
+  Telegram da instalação usado por qualquer tenant, cache do cofre crescendo com `?tenant=` inventado, origens
+  `egress`/`sentinela` forjáveis, incidente do egress caindo no tenant `local`, falta de proteção contra
+  repetição/limite/corpo grande, filtro do playbook do site enganável (`comeca_com`), `repo` sem validação,
+  colisão `-`/`_` no nome da origem, filtro inválido silencioso, `jq` errados no runbook, testes só no modo
+  local. Testes novos em `tests/soar_api.rs`: `com_login_e_dois_tenants`,
+  `saidas_passam_pelo_egress_e_telegram_e_da_instalacao`, `webhook_repetido_grande_e_limite` e a aprovação
+  forjada em `acoes_que_mexem_no_cofre_pedem_aprovacao_antes`.
+- **Auditoria 2 isolada:** [f21-audit-v2.md](../../evals/audits/f21-audit-v2.md).
+- **Achado 14 da auditoria 1 (registrado, não corrigido):** o crate `zylos-soar` ficou como biblioteca; o
+  `webhook.rs` dele não tem autenticação, mas não é montado em nenhum binário.
 - **Fora do F21:** o `apps/zylos-daemon` ainda tem um `POST /soar/events` próprio, só atrás do `local_guard`
   (nota N5 da auditoria do F16, registrada para F20/F26).
 - Os YAML antigos (`playbooks/*.yaml`, `docs/soar/runbooks/*.yaml`) não são mais carregados no boot do
@@ -62,9 +74,10 @@ aprovação → revogação no cofre) e `incidente_com_login_e_validacao`.
 
 ## 4. Próximo Passo Esperado
 
-1. Auditoria adversarial `f21-audit.md` com o gateway real: criar origem, mandar webhook assinado, ver o
-   incidente, a execução e a evidência no cockpit; depois a isolada `f21-audit-v2.md`.
-2. Marcar o aceite da F21 no TRACKRECORD só depois das duas APPROVED.
+1. Execução real feita em 2026-12-01: binário do gateway com modelo e Telegram falsos; webhook assinado → `202`,
+   execução `ok` do `soar-site-fora-do-ar`, livro `valida: true`; painel SOAR do cockpit (build `trunk`)
+   mostrando incidentes, execuções e hash da evidência (capturas em `/mnt/project-files/f21-soar/`).
+2. Decidir o achado 14 (apagar o `webhook.rs` do crate ou montar com HMAC) junto com o F20/F26.
 
 ## 5. Perguntas Abertas
 
