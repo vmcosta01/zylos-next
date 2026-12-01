@@ -37,10 +37,11 @@ Ordem tirada da "ordem de execução recomendada" do PLANO-100 (seção 0) e das
 - [ ] **Auditoria v2 de F17 e F22:** `f17-audit-v2.md` e `f22-audit-v2.md`, isoladas, depois das correções. Só
       com as duas APPROVED essas fases fecham.
 - [ ] **Atualizar o "Resumo por fase" do TRACKRECORD** (depois do merge do #80 a tabela diz total 62 e o
-      cabeçalho diz 56 de 198; as linhas de tarefa somam 95 ✅ de 199) e acrescentar ao log #77, #79 e #80,
-      que ainda não têm entrada.
+      cabeçalho diz 56 de 198; as linhas de tarefa somam 95 ✅ de 199); trocar o status da F16 no resumo de ✅
+      para 🔵 até `f16-audit.md` e `f16-audit-v2.md` saírem APPROVED; acrescentar ao log #77, #79 e #80, que
+      ainda não têm entrada.
 - [ ] **Atualizar `docs/estado.toml`/`docs/estado.md` e a tabela do README** (ainda dizem que F14, F17 e F22 não
-      estão feitos).
+      estão feitos e que "execuções não são isoladas por tenant": `README.md:22`, `docs/estado.md:15`).
 - [ ] **19.B7 — pasta grande como coleção de documentos** (dependia do F22, entregue no #62) e conferir o
       soltar nativo no WebView2.
 
@@ -57,7 +58,7 @@ Só tarefas ✅ no TRACKRECORD. PRs em `https://github.com/vmcosta01/zylos-next/
 - [x] **F13:** 13.1 a 13.6, 13.8 e 13.9 — [#58](https://github.com/vmcosta01/zylos-next/pull/58)
       (CI run 251, merge `1ac21d8`); 13.10 (tudo em Rust, crate `xtask`) —
       [#61](https://github.com/vmcosta01/zylos-next/pull/61); 13.7 (noturno) — #58 e ajustes em #69, #71, #73,
-      #74, #76, #78 e #79, fechado em 2026-12-01 pelo run 46595741008 (os 10 modelos da GhostCLI verdes). O
+      #74, #76, #78 e #79, fechado em 2026-12-01 pelo run 46595741008 (os 10 modelos da GhostCLI verdes, em 11 jobs). O
       aceite do noturno ainda está desmarcado no TRACKRECORD. Ver [HANDOFF_F13](docs/handoffs/HANDOFF_F13.md).
 - [x] **F16:** 16.1 a 16.9 e os 3 aceites ✅ no TRACKRECORD — [#80](https://github.com/vmcosta01/zylos-next/pull/80)
       (merge `82a7f56`). **A fase não está concluída pelo AGENTS.md** até `f16-audit.md` e `f16-audit-v2.md`

@@ -119,7 +119,7 @@ documentos < 2 ms p99).
 - A "Matriz de Comparação" de BENCHMARKS.md (Hindsight, Rig, AutoAgents, Mem0, Hermes, com "~80 MB", "~120 ms" …) não
   cita execução nem arquivo de dados. **[VERIFICAR]** antes de usar esses números; não os repita como medições.
 
-## 5. Agente com modelo real (saúde noturna, F13.7 🟡)
+## 5. Agente com modelo real (saúde noturna, F13.7 ✅)
 
 `.github/workflows/noturno.yml`: 03:00 BRT, runner próprio `zylos-noturno`, roda os exemplos de `examples/` contra
 modelos reais com teto de custo `ZYLOS_TETO_CUSTO_USD` (preço pessimista de 15/75 USD por Mtok). O resultado vai como
@@ -128,6 +128,8 @@ artefato e comentário no issue "Saúde noturna". Fonte: TRACKRECORD 13.7:
 - Run 46554690461 (2026-12-01): 3 de 8 jobs verdes. Os 8 modelos fizeram 10/10 no exemplo 09. As falhas foram o teto de
   US$ 0,10 nos exemplos 06 e 07 e a recompilação em paralelo. Corrigido depois: teto de 0,30 e binário já compilado.
 - Run 46579959273 (#79): glm-5.3 passou a fechar os 9 exemplos.
+- Run 46595741008 (master, depois do #79): os 10 modelos da GhostCLI verdes, inclusive o glm-5.3-flash por texto; com
+  isso a 13.7 passou a ✅ no TRACKRECORD.
 - **Não há taxa de sucesso agregada guardada em arquivo** nem série histórica: **não medido** como métrica de
   promoção.
 

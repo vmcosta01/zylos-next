@@ -76,7 +76,7 @@ Desde o #80 há duas camadas de papel, e é preciso ler as duas:
 
 | Papel da Identidade | Descrição (código) | Como se obtém hoje |
 |---|---|---|
-| `dono_tenant` | Papel amplo: mexe em tudo do tenant | Modo local sem login (`Identidade::local()`: tenant `local`, dono `local:dono`); não há como emiti-lo pelo `/auth/login` |
+| `dono_tenant` | Papel amplo: mexe em tudo do tenant | Modo local sem login (`Identidade::local()`: tenant `local`, dono `local:dono`); não há como emiti-lo pelo `/auth/login`. **Mas** um token pessoal criado no modo local herda `dono_tenant` (tenant `local`), e esse token passa a valer se a instalação depois ligar `ZYLOS_AUTH_SECRET` (ver [^2]) |
 | `admin` | Papel amplo: mexe em tudo do tenant | Token com `admin` |
 | `operador` | Executa e aprova | **Nenhum caminho de emissão encontrado**: o login não aceita `operador`/`operator`, e o token pessoal só carrega papéis que o criador já tem [VERIFICAR se é intencional] |
 | `aprovador` | Só aprova | Idem ao `operador` [VERIFICAR] |
@@ -105,7 +105,8 @@ mesmo tenant e (papel amplo ou o próprio dono); **executar** = `operador` ou pa
 | Revogar regra lembrada | ✅ | ❌ 403 | ✅ | ❌ 503 | ❌ 404 [VERIFICAR] |
 | Aprovar/recusar/responder pela execução (`/execucoes/:id/decidir`, `/responder`) | ✅ | ❌ 403 | ✅ | ❌ 503 | ❌ 404 |
 | Aprovar/rejeitar remediação do Sentinela (`IdentidadeAdmin`) | ✅ se administra a instalação | ❌ 403 | ✅ | ❌ 503 | ❌ 403 |
-| Assumir/liberar controle de computador remoto (`/computer-view/sessions/:id/control`) | ✅ | ❌ 403 | ✅ | ❌ 503 | **sem filtro**: `take_control` recebe `_quem: Identidade` e não a usa, então `admin` de outro tenant passa [VERIFICAR e corrigir] |
+| Assumir/liberar controle de computador remoto (`POST`/`DELETE /computer-view/sessions/:id/control`) | ✅ | ❌ 403 | ✅ | ❌ 503 | **sem filtro de tenant**: `admin` de outro tenant passa |
+| Demais rotas de `/computer-view/sessions` (listar, criar, ver, **encerrar com `DELETE /computer-view/sessions/:id`**, print, empurrar quadro) | ✅ | ✅ (o `DELETE` da sessão não está em `rota_admin`) | ✅ | ✅ [^1] | **sem filtro de tenant**: qualquer identidade, inclusive `leitor` de outro tenant, lista e encerra sessões alheias |
 | Rotas da instalação (`IdentidadeAdmin`) | ✅ se tenant `local` ou `ZYLOS_TENANT_INSTALACAO` | ❌ 403 | ✅ | ✅ [^1] | ❌ 403 |
 | Criar token pessoal (`POST /tokens`) | ✅ (papéis ≤ os seus) | ✅ (papéis ≤ os seus) | ✅ [^2] | ✅ [^1] [^2] | — |
 | Listar/revogar tokens pessoais | do tenant todo | só os seus | do tenant | do tenant [^1] | ❌ 404 |
@@ -129,12 +130,25 @@ dada é a do dono local, o que torna obrigatório configurar o segredo antes de 
 todo pedido cujo `Host` não seja `localhost`/`127.0.0.1`/`[::1]`; um cliente que não é navegador
 pode mandar `Host: localhost` e passar, por isso a autenticação não deve depender dessa trava.
 Como o modo servidor com vários tenants convive com essa trava: [VERIFICAR].
-[^2]: Sem `ZYLOS_AUTH_SECRET` o `exigir_auth` não valida tokens pessoais; criá-los no modo local
-não dá acesso a nada que o modo local já não dê.
+[^2]: Sem `ZYLOS_AUTH_SECRET` o `exigir_auth` não valida tokens pessoais, mas `POST /tokens`
+funciona e grava o token com a identidade do modo local: papéis `[dono_tenant]`, tenant `local`
+(`post_token` usa os papéis de quem pede quando o corpo não traz `papeis`). Se a instalação depois
+ligar `ZYLOS_AUTH_SECRET`, `TokensPessoais::validar` só confere o hash e a validade (até 365 dias),
+não o modo em que o token nasceu. O token vira `Identidade` com `dono_tenant` no tenant `local`,
+isto é, **quem administra a instalação** (`administra_a_instalacao()`), e abre as rotas
+`IdentidadeAdmin` (segurança, Sentinela, Hermes, provedores, servidores MCP, dispositivos,
+integrações, cotas de outros tenants). As rotas de decisão continuam fechadas para ele, porque o
+middleware exige o texto `admin` nas claims. Antes de ligar o login numa instalação que já rodou
+sem ele, revogue os tokens pessoais existentes (`DELETE /tokens/:id`). [lido no código, não
+executado]
 
 ### 3.3 Boundaries negativos (o que ninguém pode)
-- Ninguém vê nem altera recurso de outro tenant (404), nem `admin`; só quem administra a
-  instalação lê a auditoria de todos (`?todos=1`) e define cotas de outros tenants.
+- Ninguém vê nem altera recurso de outro tenant (404), nem `admin`, **exceto no módulo
+  `computer_view_api.rs`**: os 8 handlers de `/computer-view/sessions` (`push_frame`,
+  `list_sessions`, `get_session`, `create_session`, `terminate_session`, `take_control`,
+  `release_control`, `get_screenshot`) recebem `_quem: Identidade` e não a usam, então ali não há
+  isolamento por tenant (§3.2). Só quem administra a instalação lê a auditoria de todos
+  (`?todos=1`) e define cotas de outros tenants.
 - Ninguém registra decisão em nome de outra pessoa: o campo de autoria do corpo (`resolved_by`,
   `decidido_por`, `revogada_por`, `revoked_by`, `quem`, `approver`, `user_id`) é sobrescrito com
   o `sub` do token (na concessão de controle remoto, `tenant:sub`), ou com `local:<nome>` no modo local.
@@ -250,8 +264,11 @@ entra como tarefa no plano, não como regra deste arquivo.
 - F16 está no master desde o #80, mas **não concluída**: falta a dupla auditoria de fase
   (`evals/audits/f16-audit.md` e `f16-audit-v2.md`). Pontos que a auditoria deve olhar (achados
   nesta leitura, §3): papéis `operador`/`aprovador` sem caminho de emissão, `editor` caindo em
-  `leitor`, controle de computador remoto sem filtro de tenant, bloco comentado em
-  `tests/rotas_sem_identidade.txt`, convivência do `local_guard` com o modo servidor.
+  `leitor`; o módulo `computer_view_api.rs` inteiro sem filtro de tenant (8 handlers ignoram a
+  `Identidade`, e `DELETE /computer-view/sessions/:id` fica fora de `rota_admin`); token pessoal
+  criado no modo local (`dono_tenant`) que continua válido depois de ligar `ZYLOS_AUTH_SECRET` e
+  abre as rotas de quem administra a instalação ([^2]); bloco comentado em
+  `tests/rotas_sem_identidade.txt`; convivência do `local_guard` com o modo servidor.
 - 15.8 aprovação fora do cockpit; 14.8 conferência visual do painel do livro.
 - F18.6 cabeçalhos de segurança para o cockpit servido pelo gateway.
 - F21.5 chave de auditoria do SOAR no cofre (hoje `ZYLOS_SOAR_AUDIT_KEY` no ambiente).

@@ -1,11 +1,11 @@
 # HANDOFF F13 — Fundação contínua
 
 > **Handoff parcial.** A fase não está fechada no [TRACKRECORD](../TRACKRECORD.md): 10 de 11 tarefas ✅ (13.11 ⬜).
-> O 13.7 virou ✅ em 2026-12-01 (run 46595741008 no master depois do #79, com os 10 modelos da GhostCLI
+> O 13.7 virou ✅ em 2026-12-01 (run 46595741008 no master depois do #79, com os 10 modelos da GhostCLI (11 jobs: o glm-5.3-flash roda em 2 modos)
 > verdes), mas o aceite "noturno.yml rodou com provedor real ou terminou com aviso claro" segue desmarcado.
 > Faltam **13.11** (migração `sqlx`/`rusqlite`), marcar esse aceite e a dupla auditoria.
 
-**Data:** 2026-12-01 · **Base:** `master` em `69c6add` · **Plano:** [PLANO-100, F13](../PLANO-100.md)
+**Data:** 2026-12-01 · **Base:** `master` em `82a7f56` (depois do #80) · **Plano:** [PLANO-100, F13](../PLANO-100.md)
 · **Quadro:** [TASKS.md](../../TASKS.md) · **Memória:** [MEMORY.md](../../MEMORY.md)
 
 ## 1. Contexto Aprovado
@@ -42,7 +42,7 @@ Só o que o TRACKRECORD marca como ✅ (auditoria por build, testes e execução
 - **13.7:** roda no runner `zylos-noturno` no PC do Victor, só com a GhostCLI ([ADR-059](../../DECISIONS.md)).
   No run 46579959273 (#79) o glm-5.3 fechou os 9 exemplos e o glm-5.3-flash por texto falhou no 04 com
   argumentos embrulhados duas vezes; o #79 desembrulha. Depois disso, o run 46595741008 no master teve os
-  10 modelos verdes e fechou o 13.7.
+  10 modelos verdes (11 jobs) e fechou o 13.7.
 - **13.7, contas diretas:** OpenAI e Anthropic sem crédito; segredos `ZYLOS_TESTE_*_KEY` são opcionais.
 - **Desvio do plano (13.7):** os "40 testes ao vivo" não existiam; os exemplos fazem esse papel.
 - **13.9/13.11:** exceção do SQLite embutido (RUSTSEC-2026-0459) no `deny.toml` até a migração.

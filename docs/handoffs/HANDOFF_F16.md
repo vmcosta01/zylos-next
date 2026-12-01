@@ -54,6 +54,27 @@ Alterados (entre outros): `crates/zylos-agente/src/duravel.rs` e as APIs do gate
 ## 3. Blockers Conhecidos
 
 - **Dupla auditoria inexistente** para a fase (nem `f16-audit.md` nem `f16-audit-v2.md`).
+- **Pontos que a `f16-audit.md` deve olhar**, da lista do `SECURITY.md` §8 e da auditoria de documentos
+  [higiene-manifesto-audit-f16.md](../../evals/audits/higiene-manifesto-audit-f16.md). Os dois primeiros são
+  furos de segurança e têm **prioridade**:
+  1. **[PRIORIDADE] Controle remoto do computador sem filtro de tenant:** em
+     `apps/zylos-gateway/src/computer_view_api.rs`, 8 handlers recebem `_quem: Identidade` e não a usam
+     (`push_frame`, `list_sessions`, `get_session`, `create_session`, `terminate_session`, `take_control`,
+     `release_control`, `get_screenshot`). Além disso, o `DELETE /computer-view/sessions/:id` não está em
+     `rota_admin`. Pela leitura do código, qualquer identidade, até um `leitor` de outro tenant, lista e
+     encerra sessões alheias (não executado; achado C1 da auditoria de documentos).
+  2. **[PRIORIDADE] Token pessoal criado no modo local vira `dono_tenant` quando a instalação liga
+     `ZYLOS_AUTH_SECRET`:** no modo local, `POST /api/v1/tokens` grava o token com `papeis=[dono_tenant]`, e
+     `TokensPessoais::validar` não confere em que modo o token nasceu. Com login ligado, esse token passa por
+     `administra_a_instalacao()` e abre as rotas `IdentidadeAdmin` por até 365 dias (achado A1, só pela leitura
+     do código).
+  3. **Papéis `operador` e `aprovador` sem caminho de emissão:** o login só aceita
+     `admin/editor/viewer/service_account` (`auth_api.rs`).
+  4. **`editor` e `service_account` viram `leitor`** na conversão para os papéis novos (`identidade.rs`).
+  5. **Bloco comentado em `apps/zylos-gateway/tests/rotas_sem_identidade.txt`:** 14 módulos listados como
+     "Ainda sem filtro por tenant: o restante do 16.3" (entre eles `computer_view_api`) ficam fora do teste de
+     roteador. Conferir se a lista ainda vale depois dos lotes 2 a 10.
+  6. **Convivência do `local_guard` com o modo servidor** (multi-tenant atrás de proxy).
 - **Desvios do plano registrados no TRACKRECORD:**
   - 16.4: caminho `.tenants/` em vez de `~/.zylos/tenants/<tenant>/espacos/`.
   - 16.6: o `zylos-cli login` não abre o navegador; pede o token criado no cockpit.
@@ -67,7 +88,8 @@ Alterados (entre outros): `crates/zylos-agente/src/duravel.rs` e as APIs do gate
 
 1. **Dupla auditoria:** rodar a auditoria adversarial `evals/audits/f16-audit.md` (juiz ≠ gerador, com JWT real
    nos 3 modos: local sem login, local com `ZYLOS_AUTH_SECRET`, multi-tenant). Depois das correções, rodar a
-   isolada `f16-audit-v2.md`. A fase só fecha com as duas **APPROVED**, citadas neste handoff.
+   isolada `f16-audit-v2.md`. A fase só fecha com as duas **APPROVED**, citadas neste handoff. Começar pelos
+   dois itens marcados [PRIORIDADE] na seção 3.
 2. Acrescentar ao log do TRACKRECORD a entrada do #80 e corrigir o "Resumo por fase".
 3. Liberado pelo F16: 15.8 (vínculo do canal a um `dono`), F18, F24 e F27A (tokens pessoais para clientes MCP).
 

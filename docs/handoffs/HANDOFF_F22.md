@@ -1,7 +1,7 @@
 # HANDOFF F22 — Memória semântica local (ONNX)
 
 > **Handoff parcial. A fase NÃO está concluída pelo AGENTS.md.** No [TRACKRECORD](../TRACKRECORD.md) as
-> 8 tarefas e os 2 aceites estão ✅, mas a auditoria #1
+> 8 de 9 tarefas estão ✅ (22.9 ⬜, modelo local rápido em CPU sem AVX-512, achado no #80) e os 2 aceites marcados, mas a auditoria #1
 > ([evals/audits/f22-audit.md](../../evals/audits/f22-audit.md)) deu **CHANGES_REQUIRED** e falta a
 > `f22-audit-v2.md`. Avisos abertos: 22.8 sem vigia de pasta, unidade do fatiamento (caracteres, não tokens)
 > e licença não comercial do reordenador padrão (mantido por decisão do Victor; ver ADR-058).
