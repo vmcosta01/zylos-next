@@ -682,3 +682,25 @@ async fn mesmo_dono_sem_papel_admin_nao_injeta() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(registrado(&a).is_empty(), "sem papel admin nada é injetado");
 }
+
+#[tokio::test]
+async fn websocket_de_sessao_que_nao_existe_nao_cria_canal() {
+    // Mesmo no modo local (sem tenant), um id inventado não abre WebSocket nem ocupa vaga no
+    // teto de sessões do relay.
+    let a = subir(true, false).await;
+    for i in 0..3 {
+        let r = tokio_tungstenite::connect_async(format!(
+            "{}/api/v1/ws/computer-view/inventada-{i}",
+            a.ws
+        ))
+        .await;
+        match r {
+            Err(tokio_tungstenite::tungstenite::Error::Http(r)) => {
+                assert_eq!(r.status().as_u16(), 404)
+            }
+            outro => panic!("sessão inventada abriu: {:?}", outro.map(|_| ())),
+        }
+    }
+    let relay = a.handle.relay.as_ref().unwrap();
+    assert_eq!(relay.sessions.len(), 0, "nenhum canal criado");
+}

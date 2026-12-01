@@ -80,6 +80,12 @@ impl ComputerViewHandle {
     /// Liga o relay (o mesmo estado do `webrtc_relay`) para a rota de frames funcionar.
     pub fn with_relay(mut self, relay: crate::webrtc_relay::WebRtcRelayState) -> Self {
         self.tenant_das_sessoes = relay.tenant_das_sessoes.clone();
+        let manager = self.manager.clone();
+        let _ = relay.sessao_existe.set(Arc::new(move |id: &str| {
+            manager
+                .get_session(id)
+                .is_some_and(|s| s.state != SessionState::Terminated.as_str())
+        }));
         self.relay = Some(relay);
         self
     }

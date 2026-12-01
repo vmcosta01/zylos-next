@@ -77,6 +77,22 @@ use zylos_live_comm::{
     EventBus,
 };
 use zylos_soar::orchestrator::SoarOrchestrator;
+
+/// Rotas do `zylos-live-comm` que o gateway monta, com as travas da F16. O barramento do
+/// `/events` e do `/ws` é da instalação inteira (aprovações, estados dos bots, alertas) e não tem
+/// tenant: só quem administra a instalação assina. O catálogo de skills pede identidade para ler e
+/// quem administra a instalação para rodar avaliação.
+pub fn rotas_do_barramento(bus: EventBus, skills: SkillsApiState) -> Router {
+    create_sse_router(bus)
+        .route_layer(axum::middleware::from_fn(
+            identidade::so_admin_da_instalacao,
+        ))
+        .merge(
+            create_skills_router(skills).route_layer(axum::middleware::from_fn(
+                identidade::admin_da_instalacao_para_mudar,
+            )),
+        )
+}
 use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 /// Application state shared across all handlers
@@ -256,8 +272,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         federation_api::create_federation_router(federation_api::FederationState::do_ambiente());
     // Arquivos do cockpit: pasta `ZYLOS_FILES_DIR` (padrão `data/files`).
     let files = files_api::create_files_router(files_api::FilesState::do_ambiente());
-    let sse = create_sse_router(state.event_bus.clone());
-    let skills = create_skills_router(state.skills_state.clone());
+    // F16: `/events`, `/ws` e o catálogo de skills do zylos-live-comm, com as travas.
+    let sse = rotas_do_barramento(state.event_bus.clone(), state.skills_state.clone());
     // SOAR router needs AppState — resolve it here so it becomes Router<()> for merging
     let soar = soar_api::create_soar_router().with_state(state.clone());
     let orchestrate = orchestrate_api::create_orchestrate_router().with_state(state.clone());
@@ -531,7 +547,6 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
             api_health
                 .merge(cockpit)
                 .merge(sse)
-                .merge(skills)
                 .merge(soar)
                 .merge(orchestrate)
                 .merge(hermes)

@@ -238,6 +238,41 @@ pub async fn modo_local(mut req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
+/// Middleware (`route_layer`) para roteadores de outros crates, que não conhecem a
+/// [`Identidade`]: só quem administra a instalação passa (401 sem identidade, 403 para os
+/// outros). Usado no `/events` e no `/ws` do `zylos-live-comm`, cujo barramento é da instalação
+/// inteira (aprovações, estados dos bots, alertas) e não tem tenant.
+pub async fn so_admin_da_instalacao(
+    IdentidadeAdmin(_): IdentidadeAdmin,
+    req: Request,
+    next: Next,
+) -> Response {
+    next.run(req).await
+}
+
+/// Como [`so_admin_da_instalacao`], mas só para pedidos que mudam algo: ler segue aberto a
+/// quem tem identidade (catálogos), executar ou gravar pede quem administra a instalação.
+pub async fn admin_da_instalacao_para_mudar(req: Request, next: Next) -> Response {
+    let (mut parts, body) = req.into_parts();
+    let ler = matches!(
+        parts.method,
+        axum::http::Method::GET | axum::http::Method::HEAD
+    );
+    let quem = if ler {
+        Identidade::from_request_parts(&mut parts, &())
+            .await
+            .map(|_| ())
+    } else {
+        IdentidadeAdmin::from_request_parts(&mut parts, &())
+            .await
+            .map(|_| ())
+    };
+    match quem {
+        Ok(()) => next.run(Request::from_parts(parts, body)).await,
+        Err(r) => r,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
