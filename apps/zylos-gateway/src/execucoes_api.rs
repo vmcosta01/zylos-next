@@ -152,6 +152,8 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
+    /// Sessões HTTP do servidor MCP (F27).
+    pub mcp_sessoes: Arc<crate::mcp_servidor_api::SessoesMcp>,
 }
 
 impl ExecucoesState {
@@ -178,6 +180,7 @@ impl ExecucoesState {
             tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
             cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
             auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
+            mcp_sessoes: Default::default(),
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),

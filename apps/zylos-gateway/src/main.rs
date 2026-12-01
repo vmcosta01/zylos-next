@@ -8,7 +8,7 @@ use tokio::net::TcpListener;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
-use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 
 use zylos_agent_shield::{AgentShield, ShieldConfig};
 use zylos_browser_takeover::TakeoverStore;
@@ -33,12 +33,26 @@ use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // `--mcp-stdio` (F27.2): servidor MCP por stdin/stdout, sem porta. A saída padrão é só
+    // do protocolo, então o log vai para o stderr.
+    let mcp_stdio = mcp_stdio_dos_args(std::env::args().skip(1).collect());
+    let camada = tracing_subscriber::fmt::layer().json();
+    let camada = if mcp_stdio.is_some() {
+        camada.with_writer(std::io::stderr).boxed()
+    } else {
+        camada.boxed()
+    };
     tracing_subscriber::registry()
         .with(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,tower_http=debug".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                if mcp_stdio.is_some() {
+                    "warn".into()
+                } else {
+                    "info,tower_http=debug".into()
+                }
+            }),
         )
-        .with(tracing_subscriber::fmt::layer().json())
+        .with(camada)
         .init();
 
     // === Fase 11.4 T11.4.4: Sentry error tracking ===
@@ -193,6 +207,17 @@ async fn main() -> anyhow::Result<()> {
 
     let app = build_router(state, api_handles);
 
+    if let Some(opcoes) = mcp_stdio {
+        let st = zylos_gateway::ESTADO_EXECUCOES
+            .get()
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("estado das execuções não montado"))?;
+        drop(app);
+        ready.store(true, std::sync::atomic::Ordering::Relaxed);
+        zylos_gateway::mcp_servidor_api::servir_stdio(st, opcoes).await?;
+        return Ok(());
+    }
+
     // --- Graceful shutdown via CancellationToken ---
     let shutdown_token = CancellationToken::new();
     let shutdown_clone = shutdown_token.clone();
@@ -263,4 +288,21 @@ async fn main() -> anyhow::Result<()> {
 
     info!("zylos-gateway stopped cleanly");
     Ok(())
+}
+
+/// `--mcp-stdio [--bot X] [--ferramentas a,b] [--perfil hermes]`, se veio.
+fn mcp_stdio_dos_args(args: Vec<String>) -> Option<zylos_gateway::mcp_servidor_api::Opcoes> {
+    if !args.iter().any(|a| a == "--mcp-stdio") {
+        return None;
+    }
+    let valor = |nome: &str| {
+        args.iter()
+            .position(|a| a == nome)
+            .and_then(|i| args.get(i + 1).cloned())
+    };
+    Some(zylos_gateway::mcp_servidor_api::Opcoes {
+        bot: valor("--bot"),
+        ferramentas: valor("--ferramentas"),
+        perfil: valor("--perfil"),
+    })
 }

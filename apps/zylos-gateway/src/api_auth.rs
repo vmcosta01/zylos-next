@@ -83,6 +83,17 @@ fn negar(status: StatusCode, msg: &str) -> Response {
     (status, Json(serde_json::json!({ "error": msg }))).into_response()
 }
 
+/// 401; no servidor MCP com o `WWW-Authenticate` que aponta os metadados do OAuth (F27.6).
+fn sem_token(path: &str, cab: &axum::http::HeaderMap, msg: &str) -> Response {
+    let mut r = negar(StatusCode::UNAUTHORIZED, msg);
+    if path == "/api/v1/mcp" {
+        if let Ok(v) = axum::http::HeaderValue::from_str(&crate::oauth_mcp::www_authenticate(cab)) {
+            r.headers_mut().insert(axum::http::header::WWW_AUTHENTICATE, v);
+        }
+    }
+    r
+}
+
 /// Rotas sem token (caminho completo).
 pub fn rota_publica(path: &str) -> bool {
     matches!(
@@ -278,7 +289,7 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     };
 
     let Some(token) = token_do_pedido(&req) else {
-        return negar(StatusCode::UNAUTHORIZED, "token ausente");
+        return sem_token(&path, req.headers(), "token ausente");
     };
     let mut via_pessoal = None;
     let claims = if token.starts_with(crate::tokens_pessoais::PREFIXO) {
@@ -294,10 +305,19 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
         };
         let Some(ficha) = ficha else {
             tracing::warn!(path = %path, "token pessoal recusado");
-            return negar(StatusCode::UNAUTHORIZED, "token inválido");
+            return sem_token(&path, req.headers(), "token inválido");
         };
         let so_le = matches!(*req.method(), Method::GET | Method::HEAD);
-        if !so_le && !ficha.pode_escrever() {
+        // F27.6: os escopos `mcp:*` valem só no servidor MCP, e lá bastam.
+        let rota_mcp = path == "/api/v1/mcp";
+        if rota_mcp && ficha.pode_mcp() {
+            // segue: o servidor MCP confere qual escopo cada chamada pede
+        } else if !ficha.pode_ler_api() {
+            return negar(
+                StatusCode::FORBIDDEN,
+                "este token pessoal só serve ao servidor MCP (escopos `mcp:*`)",
+            );
+        } else if !so_le && !ficha.pode_escrever() {
             return negar(
                 StatusCode::FORBIDDEN,
                 "este token pessoal só lê (escopo `ler`)",
@@ -313,7 +333,7 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
             Ok(c) => c,
             Err(e) => {
                 tracing::warn!(error = %e, path = %path, "JWT recusado");
-                return negar(StatusCode::UNAUTHORIZED, "token inválido");
+                return sem_token(&path, req.headers(), "token inválido");
             }
         }
     };

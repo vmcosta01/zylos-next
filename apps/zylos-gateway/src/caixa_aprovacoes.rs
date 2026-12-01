@@ -44,6 +44,15 @@ pub struct Ponte {
     rx: Mutex<Option<mpsc::UnboundedReceiver<DecisaoDaCaixa>>>,
     /// pedido → o que fazer quando o prazo vencer (F15.6)
     ao_expirar: DashMap<String, zylos_pensar::bots::AoExpirar>,
+    /// Pedidos avulsos (sem execução), como os do servidor MCP (F27.3): pedido → quem espera.
+    avulsos: DashMap<String, tokio::sync::oneshot::Sender<DecisaoAvulsa>>,
+}
+
+/// A decisão de um pedido avulso.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecisaoAvulsa {
+    pub aprovar: bool,
+    pub motivo: Option<String>,
 }
 
 /// Categoria do `zylos-approval` para um efeito de ferramenta.
@@ -84,6 +93,7 @@ impl Ponte {
             tx,
             rx: Mutex::new(Some(rx)),
             ao_expirar: DashMap::new(),
+            avulsos: DashMap::new(),
         })
     }
 
@@ -203,13 +213,68 @@ impl Ponte {
         false
     }
 
-    /// A caixa decidiu `pedido`. Se ele é de uma execução, avisa a execução.
+    /// Abre um pedido que não é de execução (o `bot_id` diz de onde vem) e devolve por onde a
+    /// decisão chega. Uma regra "sempre permitir" que o cobre aprova na hora.
+    pub async fn abrir_avulso(
+        &self,
+        pedido: CreateApprovalRequest,
+    ) -> Result<(String, tokio::sync::oneshot::Receiver<DecisaoAvulsa>), String> {
+        let tenant = pedido
+            .tenant
+            .clone()
+            .unwrap_or_else(|| zylos_agente::TENANT_LOCAL.to_string());
+        let store = self.store.do_tenant(&tenant);
+        let (bot, ferramenta, cat) = (
+            pedido.bot_id.clone(),
+            pedido.tool_name.clone(),
+            pedido.action_category.clone(),
+        );
+        let args = pedido.arguments_json.clone();
+        let id = store.create(pedido).await.map_err(|e| e.to_string())?;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if let Ok(Some(regra)) = store.regra_que_cobre(&bot, &ferramenta, &cat, &args).await {
+            if store.auto_resolve(&id, &regra.id).await.is_ok() {
+                let _ = tx.send(DecisaoAvulsa {
+                    aprovar: true,
+                    motivo: Some("regra \"sempre permitir\" da caixa".into()),
+                });
+                return Ok((id, rx));
+            }
+        }
+        self.avulsos.insert(id.clone(), tx);
+        Ok((id, rx))
+    }
+
+    /// Quem esperava o pedido avulso desistiu (cancelou ou o prazo venceu): fecha o pedido
+    /// como recusado, com `motivo`, se ainda estiver aberto.
+    pub async fn desistir_avulso(&self, pedido: &str, tenant: &str, motivo: &str) {
+        if self.avulsos.remove(pedido).is_none() {
+            return;
+        }
+        let store = self.store.do_tenant(tenant);
+        if let Err(err) = store
+            .decide(pedido, ApprovalDecision::Refuse, Some(motivo.to_string()))
+            .await
+        {
+            tracing::debug!(erro = %err, pedido, "pedido avulso já estava fechado");
+        }
+    }
+
+    /// A caixa decidiu `pedido`. Se ele é de uma execução, avisa a execução; se é avulso,
+    /// avisa quem espera.
     pub fn decidido_na_caixa(
         &self,
         pedido: &str,
         decisao: ApprovalDecision,
         motivo: Option<String>,
     ) {
+        if let Some((_, tx)) = self.avulsos.remove(pedido) {
+            let _ = tx.send(DecisaoAvulsa {
+                aprovar: decisao != ApprovalDecision::Refuse,
+                motivo,
+            });
+            return;
+        }
         let Some((_, execucao_id)) = self.pedidos.remove(pedido) else {
             return;
         };
@@ -226,6 +291,13 @@ impl Ponte {
     /// O prazo de `pedido` venceu (F15.6). A execução recebe "negado por tempo" ou,
     /// com `ao_expirar = "parar"`, é cancelada. Devolve a execução avisada.
     pub fn expirou(&self, pedido: &str) -> Option<String> {
+        if let Some((_, tx)) = self.avulsos.remove(pedido) {
+            let _ = tx.send(DecisaoAvulsa {
+                aprovar: false,
+                motivo: Some("negado por tempo".into()),
+            });
+            return None;
+        }
         let (_, execucao_id) = self.pedidos.remove(pedido)?;
         self.por_execucao.remove(&execucao_id);
         let politica = self

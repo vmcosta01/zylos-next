@@ -21,6 +21,7 @@ mod evidencias;
 mod executar;
 mod http;
 mod login;
+mod mcp;
 mod mobile;
 mod rastrear;
 
@@ -131,6 +132,8 @@ enum Commands {
         #[command(subcommand)]
         action: doutor::SandboxAcao,
     },
+    /// O zylos como servidor MCP por stdio (Claude Code, Cursor, VS Code, Codex, Zed)
+    Mcp(mcp::ArgsMcp),
     /// Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
     Logs {
         /// Para depois de N eventos (0 = até Ctrl+C)
@@ -236,6 +239,8 @@ async fn main() -> Result<()> {
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn,html5ever=error".into()),
         )
+        // Log no stderr: no `mcp` a saída padrão é só do protocolo.
+        .with_writer(std::io::stderr)
         .init();
 
     let cli = Cli::parse();
@@ -310,6 +315,12 @@ async fn main() -> Result<()> {
         }
         Commands::Eval { action } => {
             avaliar::eval(&cli.gateway_url, cli.format == "json", action).await?
+        }
+        Commands::Mcp(a) => {
+            let explicito = std::env::var_os("ZYLOS_GATEWAY_URL").is_some()
+                || std::env::args().any(|a| a.starts_with("--gateway-url"));
+            let token = cli.token.clone().or_else(login::token_guardado);
+            mcp::mcp(a, &cli.gateway_url, explicito, token).await?
         }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,

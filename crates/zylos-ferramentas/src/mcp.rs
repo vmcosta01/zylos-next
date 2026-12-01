@@ -21,6 +21,13 @@
 //! ```
 //!
 //! Sem classificação, toda ferramenta MCP é `escrita_externa` (pede aprovação).
+//!
+//! O mesmo arquivo diz o que o zylos oferece como servidor MCP (`docs/mcp.md`):
+//!
+//! ```toml
+//! [mcp]
+//! expor_bots = ["pesquisador"]
+//! ```
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -45,6 +52,24 @@ const TEMPO_PEDIDO: Duration = Duration::from_secs(60);
 pub struct ArquivoMcp {
     #[serde(default, rename = "servidor")]
     pub servidores: Vec<ConfigServidor>,
+    /// O zylos como servidor MCP (F27, `docs/mcp.md`).
+    #[serde(default, skip_serializing_if = "SecaoServidorMcp::vazia")]
+    pub mcp: SecaoServidorMcp,
+}
+
+/// `[mcp]` do `mcp.toml`: o que o servidor MCP do zylos oferece.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoServidorMcp {
+    /// Bots que viram ferramentas `bot.<nome>` (nenhum por padrão).
+    #[serde(default)]
+    pub expor_bots: Vec<String>,
+}
+
+impl SecaoServidorMcp {
+    pub fn vazia(&self) -> bool {
+        self.expor_bots.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -618,6 +643,7 @@ for linha in sys.stdin:
         };
         let carga = carregar(&ArquivoMcp {
             servidores: vec![cfg],
+            ..Default::default()
         })
         .await;
         assert!(carga.falhas.is_empty(), "{:?}", carga.falhas);
@@ -715,6 +741,7 @@ for linha in sys.stdin:
                 ligado: true,
                 ..Default::default()
             }],
+            ..Default::default()
         })
         .await;
         assert_eq!(c.falhas.len(), 1);
