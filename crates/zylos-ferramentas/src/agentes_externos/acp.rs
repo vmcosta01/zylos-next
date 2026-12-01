@@ -1,6 +1,6 @@
 //! Agentes ACP como agentes externos (27.11, 27.16, 27.25): um adaptador genérico, sem
 //! código por produto. Cada ficha de `~/.zylos/agentes_acp.toml` (ou de fábrica: Claude
-//! Code, Codex, Gemini CLI pelos adaptadores ACP) vira uma opção de `codigo.delegar_acp`.
+//! Code, Codex, Gemini CLI, Hermes Agent, Antigravity pelos adaptadores ACP) vira uma opção de `codigo.delegar_acp`.
 //!
 //! O zylos é o cliente: abre o agente na pasta da tarefa (a cópia `git worktree` quando há
 //! edição) e atende o que ele pede dentro dessa pasta: arquivos (`fs/*`, escrita só com

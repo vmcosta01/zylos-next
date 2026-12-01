@@ -85,6 +85,28 @@ pub fn de_fabrica() -> Vec<FichaAgente> {
             titulo: Some("Gemini CLI (ACP)".into()),
             herdar_env: vec!["GEMINI_".into(), "GOOGLE_".into()],
         },
+        // Hermes Agent (Nous Research): `hermes acp`, com o extra `acp` instalado. As chaves
+        // ficam em `~/.hermes/.env`, que o próprio Hermes lê.
+        FichaAgente {
+            nome: "hermes".into(),
+            comando: "hermes".into(),
+            args: vec!["acp".into()],
+            env: BTreeMap::new(),
+            pasta: None,
+            titulo: Some("Hermes Agent (ACP)".into()),
+            herdar_env: vec!["HERMES_".into(), "NOUS_".into(), "OPENROUTER_".into()],
+        },
+        // Google Antigravity: a CLI `agy` fala ACP com `agy acp`; o login fica guardado
+        // pela própria CLI (`agy acp --login` uma vez).
+        FichaAgente {
+            nome: "antigravity".into(),
+            comando: "agy".into(),
+            args: vec!["acp".into()],
+            env: BTreeMap::new(),
+            pasta: None,
+            titulo: Some("Google Antigravity (ACP)".into()),
+            herdar_env: vec!["ANTIGRAVITY_".into(), "GEMINI_".into(), "GOOGLE_".into()],
+        },
     ]
 }
 
@@ -162,12 +184,12 @@ env = { MODO = "x" }
         )
         .unwrap();
         let f = carregar(&p).unwrap();
-        assert_eq!(f.len(), 4);
+        assert_eq!(f.len(), 6);
         let c = f.iter().find(|x| x.nome == "claude").unwrap();
         assert_eq!(c.comando, "claude-agent-acp");
         let m = f.iter().find(|x| x.nome == "meu-agente").unwrap();
         assert_eq!(m.env["MODO"], "x");
-        assert_eq!(carregar(&d.path().join("nada.toml")).unwrap().len(), 3);
+        assert_eq!(carregar(&d.path().join("nada.toml")).unwrap().len(), 5);
     }
 
     #[test]
