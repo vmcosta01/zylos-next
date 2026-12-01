@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Zylos: o agente está controlando o computador</title>
+<!-- Barra do modo assistido (19.G2), aberta pelo app desktop. Sem script: o Esc é um atalho
+     global do app e o botão Parar é um link que o app barra e trata como parada. -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  .barra {
+    box-sizing: border-box; height: 100%; display: flex; align-items: center; gap: 12px;
+    padding: 0 10px 0 14px; border-radius: 10px; background: #b42318; color: #fff;
+    font: 600 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    user-select: none; -webkit-user-select: none;
+  }
+  .ponto { width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: pisca 1s infinite; flex: none; }
+  .texto { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  kbd { font: inherit; padding: 1px 6px; border: 1px solid rgba(255,255,255,.7); border-radius: 4px; }
+  a { color: #b42318; background: #fff; text-decoration: none; padding: 6px 12px; border-radius: 6px; flex: none; }
+  @keyframes pisca { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .ponto { animation: none; } }
+</style>
+</head>
+<body>
+  <div class="barra" role="status" aria-live="polite">
+    <span class="ponto" aria-hidden="true"></span>
+    <span class="texto">O agente está controlando seu computador. <kbd>Esc</kbd> para parar</span>
+    <a href="https://parar.zylos.invalid/">Parar</a>
+  </div>
+</body>
+</html>

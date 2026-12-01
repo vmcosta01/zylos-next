@@ -66,7 +66,7 @@ pub fn precisa_aprovacao(perfil: &Perfil, cfg: &SecaoAprovacao) -> bool {
     if cfg.nunca.iter().any(|p| casa_padrao(p, &perfil.nome)) {
         return false;
     }
-    perfil.efeito.pede_aprovacao_por_padrao()
+    perfil.pede_aprovacao_por_padrao()
 }
 
 impl Execucao {
@@ -842,8 +842,16 @@ impl Agente {
             let mut custo_filho = None;
             let mut interface = None;
             let mut fontes = Vec::new();
+            // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
+            // `computador.*`, 19.G2).
+            let mut extra_rastro = None;
             let (mut partes, erro) = match r {
                 Ok(s) => {
+                    extra_rastro = s
+                        .dados
+                        .as_ref()
+                        .map(|d| d["rastro"].clone())
+                        .filter(|v| !v.is_null());
                     interface = s
                         .dados
                         .as_ref()
@@ -909,6 +917,9 @@ impl Agente {
                 "erro": erro,
                 "duracao_s": duracao,
             });
+            if let Some(r) = extra_rastro {
+                detalhe["rastro"] = r;
+            }
             let decisao = decisoes
                 .remove(&c.id)
                 .unwrap_or_else(governanca::Decisao::liberar);

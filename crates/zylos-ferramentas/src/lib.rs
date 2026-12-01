@@ -10,6 +10,7 @@
 pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
+pub mod computador;
 pub mod embutidas;
 pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
 #[cfg(feature = "memoria")]
@@ -94,6 +95,10 @@ pub struct Perfil {
     /// Quais argumentos o egress varre. Vazio = todos.
     #[serde(default)]
     pub campos_sensiveis: Vec<String>,
+    /// Pede aprovação por padrão mesmo sem o efeito pedir (ex.: `computador.*`, que age na
+    /// máquina do usuário). `None` = vale o efeito. A seção `[aprovacao]` do bot vence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aprovacao_por_padrao: Option<bool>,
 }
 
 fn verdadeiro() -> bool {
@@ -116,7 +121,20 @@ impl Perfil {
             campos_equivalencia: Vec::new(),
             envia_para_fora: !matches!(efeito, Efeito::Leitura | Efeito::EscritaLocal),
             campos_sensiveis: Vec::new(),
+            aprovacao_por_padrao: None,
         }
+    }
+
+    /// Força pedir (ou não) aprovação por padrão, independentemente do efeito.
+    pub fn com_aprovacao_por_padrao(mut self, pede: bool) -> Self {
+        self.aprovacao_por_padrao = Some(pede);
+        self
+    }
+
+    /// Sem regra do bot, esta ferramenta pede aprovação humana?
+    pub fn pede_aprovacao_por_padrao(&self) -> bool {
+        self.aprovacao_por_padrao
+            .unwrap_or_else(|| self.efeito.pede_aprovacao_por_padrao())
     }
 
     /// Declara se os argumentos saem da máquina (ver [`Perfil::envia_para_fora`]).
@@ -354,6 +372,9 @@ impl Registro {
         for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");
         }
+        for f in computador::ferramentas(computador::Canal::do_ambiente(ambiente)) {
+            r.registrar_arc(f).expect("computador é válida");
+        }
         for f in skills::ferramentas(skills::raizes_do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("skills é válida");
         }
@@ -555,7 +576,7 @@ pub fn referencia_markdown(reg: &Registro) -> String {
          com `ZYLOS_ATUALIZAR_DOCS=1` o teste reescreve este arquivo). Ative famílias no \
          `[ferramentas] permitidas` do bot, por exemplo `[\"web.*\", \"arquivos.*\"]`.\n\n\
          O efeito decide a aprovação: **escrita externa** e **irreversível** pedem aprovação \
-         humana por padrão; `[aprovacao] sempre` e `nunca` no `bot.toml` mudam isso por ferramenta. \
+         humana por padrão, e as marcadas com **pede aprovação** também; `[aprovacao] sempre` e `nunca` no `bot.toml` mudam isso por ferramenta. \
          Ferramentas de **rede** devolvem conteúdo marcado como não confiável. As marcadas com \
          **sai (egress)** mandam os argumentos para fora: antes de rodar, o egress procura \
          segredos, chaves de API e dados pessoais neles e bloqueia ou pede aprovação conforme o \
@@ -595,10 +616,16 @@ pub fn referencia_markdown(reg: &Registro) -> String {
             s.push_str(&format!(
                 "| `{}` | {} | {} | {} |\n",
                 p.nome,
-                if p.envia_para_fora {
-                    format!("{}, sai (egress)", efeito(p.efeito))
-                } else {
-                    efeito(p.efeito).to_string()
+                {
+                    let mut e = efeito(p.efeito).to_string();
+                    if p.envia_para_fora {
+                        e.push_str(", sai (egress)");
+                    }
+                    if p.aprovacao_por_padrao == Some(true) && !p.efeito.pede_aprovacao_por_padrao()
+                    {
+                        e.push_str(", pede aprovação");
+                    }
+                    e
                 },
                 if args.is_empty() {
                     "—".to_string()

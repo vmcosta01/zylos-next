@@ -11,9 +11,11 @@
 //!    sair pelo app sem sobrar nenhum `zylos-gateway`;
 //! 3. `queda`: mata o gateway no meio de uma execução; o app sobe outro e a execução termina;
 //! 4. `notificacoes`: falha e execução longa concluída com a janela escondida viram notificação;
-//! 5. `atualizacao`: só com `--atualizacao`; serve um `latest.json` local com a versão nova
+//! 5. `controle-do-computador` (só no Windows): o agente escreve no Bloco de Notas pelas
+//!    ferramentas `computador.*` e o Esc para uma execução no meio, com a barra sumindo;
+//! 6. `atualizacao`: só com `--atualizacao`; serve um `latest.json` local com a versão nova
 //!    assinada com a chave de teste, o app baixa, reinicia na versão nova e os dados ficam;
-//! 6. `desinstalar`: só com `--instalador`.
+//! 7. `desinstalar`: só com `--instalador`.
 //!
 //! No fim escreve o relatório (`--relatorio`) com o resultado e as medidas.
 //!
@@ -693,6 +695,23 @@ fn instalar(instalador: &Path, medidas: &mut Medidas) -> Result<PathBuf> {
 
 async fn desinstalar() -> Result<String> {
     let pasta = pasta_instalada()?;
+    // A atualização pode deixar uma instância aberta pelo próprio instalador (fora do
+    // ambiente do teste); com ela viva o executável fica preso e não sai. Quem desinstala
+    // fecha o app antes, como o teste faz aqui.
+    let mut sobrando = Vec::new();
+    for nome in ["zylos-desktop", processos::GATEWAY] {
+        for pid in processos::com_nome(nome) {
+            sobrando.push(format!("{nome} {pid}"));
+            processos::matar(pid);
+        }
+        let _ = processos::esperar_sumir(nome, Duration::from_secs(20)).await;
+    }
+    if !sobrando.is_empty() {
+        eprintln!(
+            "[aviso] antes de desinstalar, encerrados: {}",
+            sobrando.join(", ")
+        );
+    }
     let s = std::process::Command::new(pasta.join("uninstall.exe"))
         .arg("/S")
         .status()?;
@@ -704,11 +723,306 @@ async fn desinstalar() -> Result<String> {
     let fim = Instant::now() + Duration::from_secs(90);
     while exe.exists() {
         if Instant::now() >= fim {
-            bail!("{} continua lá depois de desinstalar", exe.display());
+            let vivos: Vec<String> = ["zylos-desktop", processos::GATEWAY]
+                .iter()
+                .flat_map(|n| {
+                    processos::com_nome(n)
+                        .into_iter()
+                        .map(move |p| format!("{n} {p}"))
+                })
+                .collect();
+            bail!(
+                "{} continua lá depois de desinstalar (processos do Zylos vivos: {})",
+                exe.display(),
+                if vivos.is_empty() {
+                    "nenhum".to_string()
+                } else {
+                    vivos.join(", ")
+                }
+            );
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     Ok("desinstalado em modo silencioso; o executável saiu".into())
+}
+
+// ---------------------------------------------------------------- controle do computador
+
+/// Título da barra que o desktop mostra enquanto o agente controla o computador.
+const TITULO_BARRA: &str = "Zylos: o agente está controlando o computador";
+
+/// Liga o controle do computador no `desktop.json`, liberando o Bloco de Notas para o bot.
+fn ligar_controle(dados: &Path, bot: &str) -> Result<()> {
+    let arq = dados.join("desktop.json");
+    let mut cfg: serde_json::Value = match std::fs::read_to_string(&arq) {
+        Ok(t) => serde_json::from_str(&t)?,
+        Err(_) => serde_json::json!({}),
+    };
+    cfg["controle_computador"] = serde_json::json!({
+        "ligado": true,
+        "apps_por_bot": { bot: ["notepad"] },
+    });
+    std::fs::write(&arq, serde_json::to_string_pretty(&cfg)?)?;
+    Ok(())
+}
+
+/// Dá ao bot as ferramentas `computador.*`, sem cartão de aprovação (quem aprova aqui é o
+/// teste), mantendo o resto do `bot.toml`.
+fn liberar_computador(arquivo: &Path) -> Result<()> {
+    let txt = std::fs::read_to_string(arquivo)
+        .with_context(|| format!("o bot criado não tem {}", arquivo.display()))?;
+    let mut doc: toml_edit::DocumentMut = txt.parse()?;
+    for (secao, chave) in [("ferramentas", "permitidas"), ("aprovacao", "nunca")] {
+        let sec = doc
+            .entry(secao)
+            .or_insert(toml_edit::table())
+            .as_table_mut()
+            .with_context(|| format!("[{secao}] não é tabela"))?;
+        let lista = sec
+            .entry(chave)
+            .or_insert(toml_edit::value(toml_edit::Array::new()))
+            .as_array_mut()
+            .with_context(|| format!("[{secao}] {chave} não é lista"))?;
+        if !lista.iter().any(|v| v.as_str() == Some("computador.*")) {
+            lista.push("computador.*");
+        }
+    }
+    std::fs::write(arquivo, doc.to_string())?;
+    Ok(())
+}
+
+/// Os prints que o desktop guardou em `<dados>/computador/<execução>/`.
+fn prints_do_controle(dados: &Path) -> usize {
+    let Ok(execucoes) = std::fs::read_dir(dados.join("computador")) else {
+        return 0;
+    };
+    execucoes
+        .filter_map(Result::ok)
+        .filter_map(|e| std::fs::read_dir(e.path()).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|f| f.path().extension().is_some_and(|x| x == "png"))
+        .count()
+}
+
+/// Bloco de Notas aberto só durante o cenário.
+struct BlocoDeNotas(std::process::Child);
+
+impl BlocoDeNotas {
+    fn abrir() -> Result<Self> {
+        let filho = std::process::Command::new("notepad.exe")
+            .spawn()
+            .context("não deu para abrir o Bloco de Notas")?;
+        Ok(Self(filho))
+    }
+
+    fn texto(&self) -> String {
+        let mut pids = processos::com_nome("notepad");
+        pids.push(self.0.id());
+        janela::textos(&pids).join("\n")
+    }
+}
+
+impl Drop for BlocoDeNotas {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        for pid in processos::com_nome("notepad") {
+            processos::matar(pid);
+        }
+    }
+}
+
+/// No `windows-11-arm` o Bloco de Notas novo (da Store) abre um pedido de login da conta
+/// Microsoft (`pickerhost`, janelas "Windows Security" e "Microsoft account"), e o Windows não
+/// deixa nenhum outro app passar na frente dele. Não é coisa do Zylos. O workflow remove esse
+/// Bloco de Notas no ARM64; se ainda assim o pedido aparecer, esta guarda o encerra a cada
+/// 400 ms enquanto o cenário roda (para quando é solta).
+struct GuardaDeAvisos {
+    parar: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    fio: Option<std::thread::JoinHandle<()>>,
+}
+
+impl GuardaDeAvisos {
+    const TITULOS: [&'static str; 3] = [
+        "Windows Security",
+        "Segurança do Windows",
+        "Microsoft account",
+    ];
+
+    /// Uma passada: encerra o `pickerhost` e tira da frente as janelas dos títulos acima.
+    /// Devolve quantos avisos achou.
+    fn limpar() -> usize {
+        let mut pids: Vec<u32> = processos::com_nome("pickerhost");
+        for t in Self::TITULOS {
+            pids.extend(janela::tirar_da_frente(t));
+        }
+        // A janela da frente pode ser invisível (o `IsWindowVisible` diz que não) e ainda
+        // assim segurar o foco: no ARM64 ficou "Microsoft account" na frente depois de o
+        // `pickerhost` morrer. Essa sai pelo HWND, e o dono morre se não for do sistema.
+        let mut donos = Vec::new();
+        if let Some((h, pid, titulo)) = janela::frente() {
+            if Self::TITULOS.iter().any(|t| titulo.starts_with(t)) {
+                janela::fechar_janela(h);
+                donos.push(pid);
+                pids.push(pid);
+            }
+        }
+        pids.sort_unstable();
+        pids.dedup();
+        for &pid in &pids {
+            let nome = processos::nome(pid).unwrap_or_default();
+            println!("(aviso do runner na frente: processo {pid} {nome})");
+            let do_sistema = matches!(
+                nome.as_str(),
+                "explorer" | "csrss" | "dwm" | "winlogon" | "lsass" | "svchost" | ""
+            );
+            if nome == "pickerhost" || (donos.contains(&pid) && !do_sistema) {
+                processos::matar(pid);
+            }
+        }
+        pids.len()
+    }
+
+    /// Começa a guarda e espera os avisos pararem de voltar (3 s seguidos sem nenhum, no
+    /// máximo 30 s) antes de devolver. Depois deixa o app na frente com um clique de verdade,
+    /// como quem acabou de escrever no chat (o WebDriver escreve sem dar o foco do sistema):
+    /// no ARM64, ao fechar os avisos, a busca do Windows ("Search") ficava com o foco.
+    async fn comecar(app: Option<u32>) -> Self {
+        let fim = Instant::now() + Duration::from_secs(30);
+        let mut quieto = 0;
+        while quieto < 3 && Instant::now() < fim {
+            quieto = if Self::limpar() == 0 { quieto + 1 } else { 0 };
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        if let Some(pid) = app {
+            for _ in 0..5 {
+                match janela::frente() {
+                    Some((_, dono, _)) if dono == pid => break,
+                    Some((_, dono, titulo)) => {
+                        let nome = processos::nome(dono).unwrap_or_default();
+                        println!(
+                            "(na frente antes de perguntar: {nome} \"{titulo}\"; clicando no app)"
+                        );
+                        // A busca e o Iniciar fecham com Esc; ainda não há execução para o
+                        // Esc parar.
+                        if titulo == "Search" || titulo == "Start" || titulo == "Pesquisar" {
+                            let _ = janela::apertar_esc();
+                            tokio::time::sleep(Duration::from_millis(300)).await;
+                        }
+                        janela::clicar_no_app(pid);
+                    }
+                    None => {
+                        janela::clicar_no_app(pid);
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        }
+        let parar = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let p = parar.clone();
+        let fio = std::thread::spawn(move || {
+            while !p.load(std::sync::atomic::Ordering::Relaxed) {
+                Self::limpar();
+                std::thread::sleep(Duration::from_millis(400));
+            }
+        });
+        Self {
+            parar,
+            fio: Some(fio),
+        }
+    }
+}
+
+impl Drop for GuardaDeAvisos {
+    fn drop(&mut self) {
+        self.parar.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(f) = self.fio.take() {
+            let _ = f.join();
+        }
+    }
+}
+
+/// 19.G1–G3: o agente lista as janelas, foca o Bloco de Notas, digita e captura a tela, com
+/// os prints guardados; depois, numa execução que não acaba, Esc mostra a barra sumindo e a
+/// execução cancelada.
+async fn controle_do_computador(c: &Client, pastas: &Pastas, app: &Path) -> Result<String> {
+    esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
+    let bloco = BlocoDeNotas::abrir()?;
+    let guarda = GuardaDeAvisos::comecar(pid_do_app(app)).await;
+
+    perguntar(c, "Escreva no bloco de notas").await?;
+    esperar_texto(
+        c,
+        ".chat-messages",
+        "Escrevi no Bloco de Notas.",
+        Duration::from_secs(120),
+    )
+    .await?;
+    let fim = Instant::now() + Duration::from_secs(10);
+    while !bloco.texto().contains(modelo::TEXTO_NO_BLOCO) {
+        if Instant::now() >= fim {
+            bail!(
+                "o Bloco de Notas não tem \"{}\": {}",
+                modelo::TEXTO_NO_BLOCO,
+                bloco.texto()
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let prints = prints_do_controle(&pastas.dados);
+    if prints == 0 {
+        bail!(
+            "nenhum print guardado em {}",
+            pastas.dados.join("computador").display()
+        );
+    }
+
+    // Esc para tudo.
+    // A barra da primeira execução fica até 20 s depois da última ação; espera ela sumir
+    // para que a barra vista a seguir seja a da execução lenta (e o Esc pare essa).
+    let fim = Instant::now() + Duration::from_secs(45);
+    while janela::com_titulo(TITULO_BARRA) {
+        if Instant::now() >= fim {
+            bail!("a barra \"{TITULO_BARRA}\" não sumiu sozinha depois da primeira execução");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    perguntar(c, "Escreva devagar no bloco de notas").await?;
+    let fim = Instant::now() + Duration::from_secs(60);
+    while !janela::com_titulo(TITULO_BARRA) {
+        if Instant::now() >= fim {
+            bail!("a barra \"{TITULO_BARRA}\" não apareceu");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    let t_esc = Instant::now();
+    // O Esc que cai logo depois de uma tecla do próprio agente é ignorado; tenta de novo.
+    let fim = Instant::now() + Duration::from_secs(20);
+    while !pastas
+        .log_do_app()
+        .contains("controle do computador parado (Esc)")
+    {
+        if Instant::now() >= fim {
+            bail!("Esc não parou o controle do computador");
+        }
+        janela::apertar_esc()?;
+        tokio::time::sleep(Duration::from_millis(900)).await;
+    }
+    let parou = t_esc.elapsed();
+    let fim = Instant::now() + Duration::from_secs(10);
+    while janela::com_titulo(TITULO_BARRA) {
+        if Instant::now() >= fim {
+            bail!("a barra continuou na tela depois do Esc");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    drop(guarda);
+    drop(bloco);
+    Ok(format!(
+        "listar → focar → digitar → capturar escreveu \"{}\" no Bloco de Notas ({prints} prints guardados); Esc parou a execução em {:.1} s e a barra sumiu",
+        modelo::TEXTO_NO_BLOCO,
+        parou.as_secs_f64()
+    ))
 }
 
 // ---------------------------------------------------------------- execução
@@ -975,6 +1289,25 @@ async fn main() -> Result<()> {
                 })
                 .await;
                 anotar("mover dados, volta (19.C2)", r);
+            }
+
+            if janela::SUPORTADO {
+                let r = pastas.bot().and_then(|bot| {
+                    ligar_controle(&pastas.dados, &bot)?;
+                    liberar_computador(&pastas.bots.join(&bot).join("bot.toml"))
+                });
+                let r = match r {
+                    Ok(()) => {
+                        let (a, p) = (&app, &pastas);
+                        com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
+                            let r = controle_do_computador(&c, p, a).await;
+                            (c, r)
+                        })
+                        .await
+                    }
+                    Err(e) => Err(e),
+                };
+                anotar("controle do computador (19.G1–G3)", r);
             }
 
             if let Some(pasta) = &o.atualizacao {

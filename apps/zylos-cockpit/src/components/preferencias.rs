@@ -121,6 +121,141 @@ struct PastaLigada {
     escrita: bool,
 }
 
+/// Controle do computador pelo agente (19.G): ligar, apps por bot e títulos bloqueados.
+/// Ligar ou desligar reinicia o gateway; o resto vale na hora.
+#[component]
+fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
+    let ligado = RwSignal::new(false);
+    let apps = RwSignal::new(Vec::<(String, String)>::new());
+    let bloqueados = RwSignal::new(String::new());
+    let bots = RwSignal::new(Vec::<String>::new());
+    let novo_bot = RwSignal::new(String::new());
+    let msg = RwSignal::new(None::<(bool, String)>);
+    let ocupado = RwSignal::new(false);
+    let carregado = RwSignal::new(false);
+    Effect::new(move |_| {
+        let v = inicial.get();
+        if v.is_null() || carregado.get_untracked() {
+            return;
+        }
+        carregado.set(true);
+        ligado.set(v["ligado"].as_bool().unwrap_or(false));
+        let mut lista: Vec<(String, String)> = v["apps_por_bot"]
+            .as_object()
+            .map(|m| {
+                m.iter()
+                    .map(|(b, a)| {
+                        let nomes: Vec<&str> = a
+                            .as_array()
+                            .map(|x| x.iter().filter_map(Value::as_str).collect())
+                            .unwrap_or_default();
+                        (b.clone(), nomes.join(", "))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        lista.sort();
+        apps.set(lista);
+        let t: Vec<&str> = v["titulos_bloqueados"]
+            .as_array()
+            .map(|x| x.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        bloqueados.set(t.join(", "));
+    });
+    leptos::task::spawn_local(async move {
+        if let Ok(l) = super::chat_panel::fetch_bots().await {
+            let nomes: Vec<String> = l.into_iter().map(|b| b.name).collect();
+            if let Some(p) = nomes.first() {
+                novo_bot.set(p.clone());
+            }
+            bots.set(nomes);
+        }
+    });
+    let salvar = move || {
+        let por_bot: serde_json::Map<String, Value> = apps
+            .get_untracked()
+            .into_iter()
+            .map(|(b, a)| (b, json!(configuracao::separar_lista(&a))))
+            .collect();
+        let corpo = json!({ "controle": {
+            "ligado": ligado.get_untracked(),
+            "apps_por_bot": por_bot,
+            "titulos_bloqueados": configuracao::separar_lista(&bloqueados.get_untracked()),
+        }});
+        ocupado.set(true);
+        leptos::task::spawn_local(async move {
+            match invocar::<()>("definir_controle_computador", corpo).await {
+                Ok(()) => msg.set(Some((true, "salvo".into()))),
+                Err(e) => msg.set(Some((false, e))),
+            }
+            ocupado.set(false);
+        });
+    };
+    let adicionar = move |_| {
+        let b = novo_bot.get_untracked();
+        if b.is_empty() || apps.with_untracked(|l| l.iter().any(|(x, _)| *x == b)) {
+            return;
+        }
+        apps.update(|l| l.push((b, String::new())));
+    };
+    view! {
+        <p style="margin:4px 0 8px;color:var(--ink-2)">
+            "Deixa um bot usar mouse, teclado e tela deste computador (ferramentas computador.*), só nos aplicativos liberados para ele. "
+            "Cada ferramenta pede sua aprovação na primeira vez em cada execução, uma barra vermelha fica à vista enquanto o agente controla e "
+            <kbd>"Esc"</kbd>" para tudo. Janelas de senha e banco nunca são tocadas."
+        </p>
+        <label style="display:flex;gap:8px;align-items:center">
+            <input type="checkbox" data-teste="controle-ligado" prop:checked=move || ligado.get()
+                on:change=move |ev| { ligado.set(event_target_checked(&ev)); salvar(); } />
+            "Ligar o controle do computador (reinicia o gateway)"
+        </label>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+            <For each=move || apps.get() key=|(b, _)| b.clone() let:item>
+                {
+                    let bot = item.0.clone();
+                    let bot_tirar = bot.clone();
+                    let bot_campo = bot.clone();
+                    view! {
+                        <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                            <strong style="min-width:120px">{bot.clone()}</strong>
+                            <input class="input" style="flex:1;min-width:220px" data-teste=format!("apps-{bot}")
+                                placeholder="aplicativos: notepad, excel, firefox"
+                                prop:value=item.1.clone()
+                                on:change=move |ev| {
+                                    let v = event_target_value(&ev);
+                                    apps.update(|l| if let Some(x) = l.iter_mut().find(|(b, _)| *b == bot_campo) { x.1 = v; });
+                                    salvar();
+                                } />
+                            <button class="btn btn-sm" on:click=move |_| {
+                                apps.update(|l| l.retain(|(b, _)| *b != bot_tirar));
+                                salvar();
+                            }>"Tirar"</button>
+                        </label>
+                    }
+                }
+            </For>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <select class="input" style="max-width:220px" data-teste="controle-bot"
+                    prop:value=move || novo_bot.get() on:change=move |ev| novo_bot.set(event_target_value(&ev))>
+                    {move || bots.get().into_iter().map(|b| view! { <option value=b.clone()>{b.clone()}</option> }).collect_view()}
+                </select>
+                <button class="btn btn-sm" data-teste="controle-adicionar" on:click=adicionar>"Liberar apps para este bot"</button>
+            </div>
+        </div>
+        <label style="display:flex;flex-direction:column;gap:4px;margin-top:8px">
+            "Títulos bloqueados (palavra inteira, sem diferença de maiúsculas e acentos)"
+            <textarea class="input" rows="3" data-teste="controle-bloqueados"
+                prop:value=move || bloqueados.get()
+                on:change=move |ev| { bloqueados.set(event_target_value(&ev)); salvar(); }></textarea>
+        </label>
+        <small style="color:var(--ink-2)">"Os prints de cada passo ficam na pasta de dados, em computador/."</small>
+        {move || ocupado.get().then(|| view! { <small>" salvando…"</small> })}
+        {move || msg.get().map(|(ok, t)| view! {
+            <p role="status" data-teste="msg-controle" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</p>
+        })}
+    }
+}
+
 /// "Mover dados" (19.C2): escolhe a pasta nova, confirma e pede ao desktop para copiar,
 /// conferir e reabrir. A pasta antiga é apagada na partida seguinte.
 #[component]
@@ -330,6 +465,9 @@ fn PreferenciasDoDesktop() -> impl IntoView {
         </Secao>
         <Secao titulo="Chaves no cofre do sistema"><ChavesNoCofre /></Secao>
         <Secao titulo="Pastas de trabalho dos bots"><PastasLigadas /></Secao>
+        <Secao titulo="Controle do computador">
+            <ControleDoComputador inicial=Signal::derive(move || campo("controle_computador", None)) />
+        </Secao>
         <Secao titulo="Gateway">
             <label style="display:flex;gap:8px;align-items:center">
                 <input type="checkbox"

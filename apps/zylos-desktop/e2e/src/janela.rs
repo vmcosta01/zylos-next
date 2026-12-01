@@ -9,8 +9,9 @@
 mod imp {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumChildWindows, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
-        PostMessageW, WM_CLOSE,
+        EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindowTextW,
+        GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SendMessageTimeoutW, ShowWindow,
+        SMTO_ABORTIFHUNG, SW_MINIMIZE, WM_CLOSE, WM_GETTEXT,
     };
 
     struct Busca {
@@ -73,11 +74,35 @@ mod imp {
         achados: Vec<String>,
     }
 
+    /// O texto de um controle de outro processo. O `GetWindowTextW` só lê o título de janelas
+    /// de outros processos; o conteúdo de um campo (o texto do Bloco de Notas) só vem pelo
+    /// `WM_GETTEXT`, mandado com prazo para um processo travado não prender o teste.
+    ///
+    /// SAFETY: `h` é uma janela válida durante a chamada; o buffer é nosso, vive até o fim e
+    /// o tamanho passado é o dele.
+    unsafe fn conteudo(h: HWND) -> String {
+        let mut buf = vec![0u16; 8192];
+        let mut copiados: usize = 0;
+        let ok = SendMessageTimeoutW(
+            h,
+            WM_GETTEXT,
+            buf.len(),
+            buf.as_mut_ptr() as LPARAM,
+            SMTO_ABORTIFHUNG,
+            2000,
+            &mut copiados,
+        );
+        if ok == 0 {
+            return texto(h);
+        }
+        String::from_utf16_lossy(&buf[..copiados.min(buf.len())])
+    }
+
     /// SAFETY: chamada só pelo `EnumChildWindows` de `cada`, com `l` apontando para o
     /// `Vec<String>` vivo durante a enumeração.
     unsafe extern "system" fn filho(h: HWND, l: LPARAM) -> BOOL {
         let v = &mut *(l as *mut Vec<String>);
-        let t = texto(h);
+        let t = conteudo(h);
         if !t.trim().is_empty() {
             v.push(t);
         }
@@ -108,6 +133,172 @@ mod imp {
         unsafe { EnumWindows(Some(cada), &mut b as *mut Textos as LPARAM) };
         b.achados
     }
+
+    struct PorTitulo {
+        prefixo: String,
+        achou: bool,
+    }
+
+    /// SAFETY: chamada só pelo `EnumWindows` de `com_titulo`, com `l` apontando para a
+    /// `PorTitulo` viva durante a enumeração.
+    unsafe extern "system" fn titulo(h: HWND, l: LPARAM) -> BOOL {
+        let b = &mut *(l as *mut PorTitulo);
+        if IsWindowVisible(h) != 0 && texto(h).starts_with(&b.prefixo) {
+            b.achou = true;
+            return 0;
+        }
+        1
+    }
+
+    pub fn com_titulo(prefixo: &str) -> bool {
+        let mut b = PorTitulo {
+            prefixo: prefixo.to_string(),
+            achou: false,
+        };
+        // SAFETY: `b` vive até o fim desta função e o `EnumWindows` só chama `titulo` antes de voltar.
+        unsafe { EnumWindows(Some(titulo), &mut b as *mut PorTitulo as LPARAM) };
+        b.achou
+    }
+
+    struct Tirar {
+        prefixo: String,
+        achadas: Vec<HWND>,
+    }
+
+    /// SAFETY: chamada só pelo `EnumWindows` de `tirar_da_frente`, com `l` apontando para a
+    /// `Tirar` viva durante a enumeração.
+    unsafe extern "system" fn tirar(h: HWND, l: LPARAM) -> BOOL {
+        let b = &mut *(l as *mut Tirar);
+        if IsWindowVisible(h) != 0 && texto(h).starts_with(&b.prefixo) {
+            b.achadas.push(h);
+        }
+        1
+    }
+
+    pub fn tirar_da_frente(prefixo: &str) -> Vec<u32> {
+        let mut b = Tirar {
+            prefixo: prefixo.to_string(),
+            achadas: Vec::new(),
+        };
+        // SAFETY: `b` vive até o fim desta função e o `EnumWindows` só chama `tirar` antes de voltar.
+        unsafe { EnumWindows(Some(tirar), &mut b as *mut Tirar as LPARAM) };
+        let mut pids = Vec::new();
+        for h in &b.achadas {
+            let mut pid = 0u32;
+            // SAFETY: as chamadas só pedem coisas à janela; uma que sumiu nesse meio-tempo
+            // faz a chamada falhar, sem tocar memória nossa.
+            unsafe {
+                GetWindowThreadProcessId(*h, &mut pid);
+                PostMessageW(*h, WM_CLOSE, 0, 0);
+                ShowWindow(*h, SW_MINIMIZE);
+            }
+            if !pids.contains(&pid) {
+                pids.push(pid);
+            }
+        }
+        pids
+    }
+
+    pub fn clicar_no_app(pid: u32) -> bool {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+            MOUSEINPUT,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetCursorPos};
+        let Some((h, _)) = janelas(pid).into_iter().find(|(_, v)| *v) else {
+            return false;
+        };
+        let mut r = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: `r` é nosso; um HWND que sumiu faz a chamada falhar.
+        if unsafe { GetWindowRect(h, &mut r) } == 0 {
+            return false;
+        }
+        // Um ponto da barra de título, longe dos botões de minimizar/fechar.
+        let x = r.left + (r.right - r.left) / 3;
+        let y = r.top + 12;
+        let clique = |flags: u32| INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: 0,
+                    dy: 0,
+                    mouseData: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let entradas = [clique(MOUSEEVENTF_LEFTDOWN), clique(MOUSEEVENTF_LEFTUP)];
+        // SAFETY: entradas nossas com o tamanho certo, como a API pede.
+        unsafe {
+            SetCursorPos(x, y);
+            SendInput(
+                entradas.len() as u32,
+                entradas.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            ) == entradas.len() as u32
+        }
+    }
+
+    pub fn frente() -> Option<(usize, u32, String)> {
+        // SAFETY: só pede o HWND da frente, o dono e o título; um HWND que sumiu faz as
+        // chamadas falharem sem tocar memória nossa.
+        unsafe {
+            let h = GetForegroundWindow();
+            if h.is_null() {
+                return None;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, &mut pid);
+            Some((h as usize, pid, texto(h)))
+        }
+    }
+
+    pub fn fechar_janela(h: usize) {
+        // SAFETY: mensagens para um HWND que pode ter sumido; aí a chamada só falha.
+        unsafe {
+            PostMessageW(h as HWND, WM_CLOSE, 0, 0);
+            ShowWindow(h as HWND, SW_MINIMIZE);
+        }
+    }
+
+    pub fn apertar_esc() -> anyhow::Result<()> {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_ESCAPE,
+        };
+        let tecla = |flags: u32| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_ESCAPE,
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let entradas = [tecla(0), tecla(KEYEVENTF_KEYUP)];
+        // SAFETY: o vetor é nosso, vive durante a chamada, e o tamanho passado é o de `INPUT`.
+        let n = unsafe {
+            SendInput(
+                entradas.len() as u32,
+                entradas.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            )
+        };
+        if n != entradas.len() as u32 {
+            anyhow::bail!("SendInput entregou {n} de {} eventos", entradas.len());
+        }
+        Ok(())
+    }
 }
 
 #[cfg(not(windows))]
@@ -122,6 +313,28 @@ mod imp {
 
     pub fn textos(_pids: &[u32]) -> Vec<String> {
         Vec::new()
+    }
+
+    pub fn com_titulo(_prefixo: &str) -> bool {
+        false
+    }
+
+    pub fn tirar_da_frente(_prefixo: &str) -> Vec<u32> {
+        Vec::new()
+    }
+
+    pub fn clicar_no_app(_pid: u32) -> bool {
+        false
+    }
+
+    pub fn frente() -> Option<(usize, u32, String)> {
+        None
+    }
+
+    pub fn fechar_janela(_h: usize) {}
+
+    pub fn apertar_esc() -> anyhow::Result<()> {
+        anyhow::bail!("apertar Esc só está implementado no Windows")
     }
 }
 
@@ -141,5 +354,39 @@ pub fn textos(pids: &[u32]) -> Vec<String> {
     imp::textos(pids)
 }
 
+/// Há alguma janela visível, de qualquer processo, cujo título começa assim? Sempre `false`
+/// fora do Windows.
+pub fn com_titulo(prefixo: &str) -> bool {
+    imp::com_titulo(prefixo)
+}
+
+/// Fecha (e, se não fechar, minimiza) as janelas visíveis de qualquer processo cujo título
+/// começa assim; devolve os processos donos delas. Serve para tirar da frente avisos do próprio runner,
+/// como o "Windows Security", que o Windows não deixa outro app passar na frente.
+pub fn tirar_da_frente(prefixo: &str) -> Vec<u32> {
+    imp::tirar_da_frente(prefixo)
+}
+
+/// Aperta e solta Esc como o teclado de verdade (`SendInput`), para o atalho global ver.
+pub fn apertar_esc() -> anyhow::Result<()> {
+    imp::apertar_esc()
+}
+
 /// Dá para fechar pelo X neste sistema?
 pub const SUPORTADO: bool = cfg!(windows);
+
+/// A janela que está na frente agora: HWND, processo dono e título. `None` fora do Windows.
+pub fn frente() -> Option<(usize, u32, String)> {
+    imp::frente()
+}
+
+/// Fecha (e minimiza) uma janela pelo HWND, mesmo invisível. Nada fora do Windows.
+pub fn fechar_janela(h: usize) {
+    imp::fechar_janela(h)
+}
+
+/// Clica na barra de título da janela principal do app, como quem acabou de usar o chat:
+/// deixa o app na frente pelo próprio sistema. `false` fora do Windows ou sem janela.
+pub fn clicar_no_app(pid: u32) -> bool {
+    imp::clicar_no_app(pid)
+}

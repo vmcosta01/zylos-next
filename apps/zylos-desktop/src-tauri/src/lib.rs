@@ -12,6 +12,7 @@ pub mod atualizacao;
 pub mod backup_gateway;
 pub mod bandeja;
 pub mod comandos;
+pub mod computador;
 pub mod config;
 pub mod deep_link;
 pub mod depuracao;
@@ -108,6 +109,12 @@ pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
     vars.extend(pastas::ambiente(&cfg.pastas_ligadas));
     if let Some(u) = cfg.searxng_url.as_deref() {
         vars.push(("ZYLOS_SEARXNG_URL".to_string(), u.to_string()));
+    }
+    if cfg.controle_computador.ligado {
+        if let Some((url, token)) = computador::CANAL.get() {
+            vars.push(("ZYLOS_COMPUTADOR_URL".to_string(), url.clone()));
+            vars.push(("ZYLOS_COMPUTADOR_TOKEN".to_string(), token.clone()));
+        }
     }
     vars
 }
@@ -356,6 +363,33 @@ pub fn run() {
             }
             let url = origem.url();
             tracing::info!("gateway do desktop: {url} ({origem:?})");
+            // Controle do computador (19.G): o servidor local sobe sempre (barato); o gateway só
+            // recebe o endereço com o controle ligado nas Preferências.
+            let config = Arc::new(RwLock::new(cfg.clone()));
+            let controle = {
+                let cfg_vivo = config.clone();
+                let regras = move || {
+                    cfg_vivo
+                        .read()
+                        .map(|c| c.controle_computador.clone())
+                        .unwrap_or_default()
+                };
+                Arc::new(computador::Controle::novo(
+                    Arc::new(computador::maquina::Real::default()),
+                    Arc::new(regras),
+                    Arc::new(computador::AvisosTauri {
+                        app: app.handle().clone(),
+                    }),
+                    caminhos.dados.join("computador"),
+                ))
+            };
+            match computador::servir(controle.clone()) {
+                Ok(url) => {
+                    let _ = computador::CANAL.set((url, controle.token.clone()));
+                }
+                Err(e) => tracing::warn!("controle do computador indisponível: {e}"),
+            }
+            app.manage(controle);
             let vars = ambiente_do_gateway(&cfg);
             let controle = GatewayControle::iniciar_com_ambiente(
                 origem,
@@ -375,7 +409,7 @@ pub fn run() {
                 gateway: controle.clone(),
                 ouvinte: ouvinte.clone(),
                 http: http.clone(),
-                config: Arc::new(RwLock::new(cfg)),
+                config,
                 caminhos,
                 token: token.clone(),
             });
@@ -483,6 +517,7 @@ pub fn run() {
             comandos::aplicar_atualizacao,
             comandos::escolher_pasta_dados,
             comandos::mover_dados,
+            comandos::definir_controle_computador,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao montar o app Tauri")

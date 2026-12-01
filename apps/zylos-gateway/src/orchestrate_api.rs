@@ -615,7 +615,7 @@ async fn rodar_ferramenta(
     let perfil = registro
         .perfil(nome)
         .ok_or_else(|| format!("ferramenta desconhecida: {nome}"))?;
-    if perfil.efeito.pede_aprovacao_por_padrao() {
+    if perfil.pede_aprovacao_por_padrao() {
         return Err(format!(
             "{nome} pede aprovação humana; use um nó agente com um bot que tenha a ferramenta"
         ));

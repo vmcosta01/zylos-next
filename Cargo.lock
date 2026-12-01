@@ -4003,6 +4003,7 @@ dependencies = [
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
  "windows 0.58.0",
+ "x11rb",
  "xkbcommon",
  "xkeysym",
 ]
@@ -16826,8 +16827,12 @@ dependencies = [
 name = "zylos-desktop-app"
 version = "1.0.0"
 dependencies = [
+ "axum 0.7.9",
+ "base64 0.22.1",
  "dirs 5.0.1",
+ "enigo",
  "futures-util",
+ "image",
  "keyring",
  "libc",
  "rand 0.8.8",
@@ -16851,6 +16856,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "windows-sys 0.59.0",
+ "xcap",
  "zip",
  "zylos-egress",
 ]
@@ -16999,6 +17005,7 @@ dependencies = [
  "zylos-rag",
  "zylos-sandbox",
  "zylos-search-mcp",
+ "zylos-vlm-ocr",
 ]
 
 [[package]]

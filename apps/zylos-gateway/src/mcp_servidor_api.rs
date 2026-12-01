@@ -140,7 +140,7 @@ async fn post_mcp(
                 ))
                 .into_response();
             };
-            if perfil.efeito.pede_aprovacao_por_padrao() {
+            if perfil.pede_aprovacao_por_padrao() {
                 return Json(resposta(
                     &id,
                     json!({

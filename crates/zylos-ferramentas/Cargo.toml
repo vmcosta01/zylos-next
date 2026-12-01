@@ -28,6 +28,7 @@ texting_robots = "0.2"
 url = "2"
 toml = "0.8"
 tracing = { workspace = true }
+zylos-vlm-ocr = { path = "../zylos-vlm-ocr" }
 zylos-sandbox = { workspace = true, optional = true }
 zylos-memory-system = { workspace = true, optional = true }
 zylos-rag = { workspace = true, optional = true }

@@ -198,6 +198,17 @@ pub async fn gravar_modelo_padrao(alvo: Option<String>) -> Result<Option<String>
 }
 
 /// `"provedor/modelo"` → (provedor, modelo). Só a primeira barra separa.
+/// Lista digitada (vírgula ou linha) → itens sem espaços, vazios e repetidos.
+pub fn separar_lista(texto: &str) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for item in texto.split([',', '\n', ';']).map(str::trim) {
+        if !item.is_empty() && !v.iter().any(|x| x.eq_ignore_ascii_case(item)) {
+            v.push(item.to_string());
+        }
+    }
+    v
+}
+
 pub fn separar_padrao(alvo: &str) -> (String, String) {
     match alvo.split_once('/') {
         Some((p, m)) => (p.trim().to_string(), m.trim().to_string()),
@@ -746,6 +757,16 @@ pub fn ConfigExecutores() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn listas_digitadas_viram_itens_limpos() {
+        assert_eq!(
+            separar_lista(" notepad, Excel\nnotepad ;; firefox "),
+            vec!["notepad", "Excel", "firefox"]
+        );
+        assert!(separar_lista(" , \n").is_empty());
+    }
+
     use super::*;
 
     #[test]

@@ -1,0 +1,385 @@
+//! Regras do controle do computador (19.G3), sem nada de sistema: dá para testar tudo.
+//!
+//! - Cada bot só age em janelas dos aplicativos liberados para ele (`apps_por_bot`).
+//!   Bot sem lista não usa o computador.
+//! - Janelas cujo título casa com `titulos_bloqueados` (senha, banco, gerenciador de senhas)
+//!   nunca recebem clique, tecla nem texto, e com uma delas em foco não há captura.
+//! - Texto nunca vai para campo de senha (o sistema diz quando dá para saber) nem para uma
+//!   janela com cara de login.
+//! - As janelas do próprio Zylos nunca são alvo: o agente não aprova o próprio pedido.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Preferências do controle do computador, em `desktop.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ControleComputador {
+    /// Desligado de fábrica: o gateway nem recebe as ferramentas.
+    pub ligado: bool,
+    /// Bot → aplicativos que ele pode usar (nome do executável ou do app, sem diferença de
+    /// maiúsculas e sem `.exe`: `notepad`, `excel`, `firefox`).
+    pub apps_por_bot: BTreeMap<String, Vec<String>>,
+    /// Pedaços de título que bloqueiam a janela (sem diferença de maiúsculas e acentos).
+    pub titulos_bloqueados: Vec<String>,
+}
+
+/// Bloqueados de fábrica: senhas e bancos mais comuns no Brasil e fora.
+pub const BLOQUEADOS_PADRAO: &[&str] = &[
+    "senha",
+    "password",
+    "1password",
+    "bitwarden",
+    "keepass",
+    "lastpass",
+    "dashlane",
+    "gerenciador de credenciais",
+    "credential manager",
+    "banco",
+    "bank",
+    "internet banking",
+    "itau",
+    "bradesco",
+    "santander",
+    "nubank",
+    "caixa economica",
+    "banco do brasil",
+    "inter&co",
+    "c6 bank",
+    "btg pactual",
+    "paypal",
+    "mercado pago",
+    "picpay",
+    "pix",
+];
+
+/// Títulos em que não se digita (telas de entrada), além dos bloqueados.
+const SEM_DIGITAR: &[&str] = &[
+    "login",
+    "entrar",
+    "sign in",
+    "signin",
+    "log in",
+    "autenticacao",
+    "authentication",
+    "2fa",
+    "verificacao em duas etapas",
+    "codigo de verificacao",
+];
+
+impl Default for ControleComputador {
+    fn default() -> Self {
+        Self {
+            ligado: false,
+            apps_por_bot: BTreeMap::new(),
+            titulos_bloqueados: BLOQUEADOS_PADRAO.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+}
+
+/// Uma janela como o sistema mostra.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Janela {
+    pub id: u32,
+    pub pid: u32,
+    pub app: String,
+    pub titulo: String,
+    pub x: i32,
+    pub y: i32,
+    pub largura: u32,
+    pub altura: u32,
+    pub foco: bool,
+    pub minimizada: bool,
+    /// Maior = mais na frente.
+    pub z: i32,
+}
+
+impl Janela {
+    pub fn contem(&self, x: i32, y: i32) -> bool {
+        !self.minimizada
+            && x >= self.x
+            && y >= self.y
+            && x < self.x + self.largura as i32
+            && y < self.y + self.altura as i32
+    }
+}
+
+/// Minúsculas, sem acento e sem `.exe`.
+pub fn normalizar(s: &str) -> String {
+    let t: String = s
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            outro => outro,
+        })
+        .collect();
+    t.strip_suffix(".exe").map(str::to_string).unwrap_or(t)
+}
+
+/// `texto` contém `pedaco` como palavra inteira (sem letra ou número colado dos lados):
+/// "pix" casa "Pagar com Pix" mas não "pixel".
+fn contem_palavra(texto: &str, pedaco: &str) -> bool {
+    let colado = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    texto.match_indices(pedaco).any(|(i, _)| {
+        !colado(texto[..i].chars().next_back()) && !colado(texto[i + pedaco.len()..].chars().next())
+    })
+}
+
+/// O app da janela casa com algum nome da lista? (igual, ou o nome do app começa com ele:
+/// `notepad` libera `notepad` e `Notepad.exe`; `excel` libera `EXCEL`).
+fn app_casa(app: &str, lista: &[String]) -> bool {
+    let a = normalizar(app);
+    !a.is_empty()
+        && lista
+            .iter()
+            .map(|l| normalizar(l))
+            .any(|l| !l.is_empty() && (a == l || a.starts_with(&l)))
+}
+
+impl ControleComputador {
+    pub fn apps_do_bot(&self, bot: &str) -> &[String] {
+        self.apps_por_bot.get(bot).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// O título é de uma janela bloqueada? Devolve o pedaço que casou.
+    pub fn bloqueio(&self, titulo: &str) -> Option<String> {
+        let t = normalizar(titulo);
+        self.titulos_bloqueados
+            .iter()
+            .map(|b| normalizar(b))
+            .find(|b| !b.is_empty() && contem_palavra(&t, b))
+    }
+
+    /// A janela pode ser alvo deste bot? `Err` diz por quê, para o modelo.
+    pub fn alvo(&self, bot: &str, j: &Janela, meu_pid: u32) -> Result<(), String> {
+        if j.pid == meu_pid {
+            return Err("as janelas do próprio Zylos não podem ser controladas".into());
+        }
+        if let Some(b) = self.bloqueio(&j.titulo) {
+            return Err(format!(
+                "a janela \"{}\" está bloqueada (título com \"{b}\")",
+                j.titulo
+            ));
+        }
+        if !app_casa(&j.app, self.apps_do_bot(bot)) {
+            return Err(format!(
+                "o aplicativo \"{}\" não está liberado para o bot {bot} (Preferências → Controle do computador)",
+                j.app
+            ));
+        }
+        Ok(())
+    }
+
+    /// Dá para digitar nesta janela?
+    pub fn pode_digitar(
+        &self,
+        bot: &str,
+        j: &Janela,
+        meu_pid: u32,
+        campo_senha: bool,
+    ) -> Result<(), String> {
+        self.alvo(bot, j, meu_pid)?;
+        if campo_senha {
+            return Err("o campo em foco é de senha: o agente nunca digita senha".into());
+        }
+        let t = normalizar(&j.titulo);
+        if let Some(p) = SEM_DIGITAR.iter().find(|p| contem_palavra(&t, p)) {
+            return Err(format!(
+                "a janela \"{}\" parece uma tela de entrada (\"{p}\"): o agente não digita nela",
+                j.titulo
+            ));
+        }
+        Ok(())
+    }
+
+    /// As janelas que o bot pode ver em `listar_janelas`.
+    pub fn visiveis<'a>(&self, bot: &str, js: &'a [Janela], meu_pid: u32) -> Vec<&'a Janela> {
+        js.iter()
+            .filter(|j| !j.titulo.trim().is_empty() && self.alvo(bot, j, meu_pid).is_ok())
+            .collect()
+    }
+}
+
+/// A janela na frente que contém o ponto (para conferir o alvo de um clique).
+pub fn janela_no_ponto(js: &[Janela], x: i32, y: i32) -> Option<&Janela> {
+    js.iter().filter(|j| j.contem(x, y)).max_by_key(|j| j.z)
+}
+
+/// Escala da imagem que o modelo vê: telas largas encolhem para no máximo 1568 px de largura
+/// (o tamanho que os modelos de visão aproveitam). A mesma conta volta as coordenadas.
+pub const LARGURA_MAXIMA: u32 = 1568;
+
+pub fn escala(largura_tela: u32) -> f64 {
+    if largura_tela > LARGURA_MAXIMA {
+        LARGURA_MAXIMA as f64 / largura_tela as f64
+    } else {
+        1.0
+    }
+}
+
+/// Ponto da imagem → ponto da tela (somando a origem do monitor).
+pub fn ponto_na_tela(x: u32, y: u32, largura_tela: u32, origem: (i32, i32)) -> (i32, i32) {
+    let e = escala(largura_tela);
+    (
+        origem.0 + (x as f64 / e).round() as i32,
+        origem.1 + (y as f64 / e).round() as i32,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn janela(app: &str, titulo: &str) -> Janela {
+        Janela {
+            id: 1,
+            pid: 100,
+            app: app.into(),
+            titulo: titulo.into(),
+            x: 0,
+            y: 0,
+            largura: 800,
+            altura: 600,
+            foco: true,
+            minimizada: false,
+            z: 1,
+        }
+    }
+
+    fn regras() -> ControleComputador {
+        let mut r = ControleComputador {
+            ligado: true,
+            ..Default::default()
+        };
+        r.apps_por_bot.insert(
+            "escritor".into(),
+            vec!["notepad".into(), "Excel.exe".into()],
+        );
+        r
+    }
+
+    #[test]
+    fn so_apps_liberados_para_o_bot() {
+        let r = regras();
+        assert!(r
+            .alvo(
+                "escritor",
+                &janela("Notepad.exe", "Sem título - Bloco de Notas"),
+                1
+            )
+            .is_ok());
+        assert!(r.alvo("escritor", &janela("EXCEL", "Pasta1"), 1).is_ok());
+        let e = r
+            .alvo("escritor", &janela("firefox", "Notícias"), 1)
+            .unwrap_err();
+        assert!(e.contains("não está liberado"), "{e}");
+        // Bot sem lista não usa nada.
+        assert!(r.alvo("outro", &janela("notepad", "x"), 1).is_err());
+        // O próprio Zylos nunca.
+        let mut z = janela("notepad", "x");
+        z.pid = 1;
+        assert!(r
+            .alvo("escritor", &z, 1)
+            .unwrap_err()
+            .contains("próprio Zylos"));
+    }
+
+    #[test]
+    fn senhas_e_bancos_bloqueados_pelo_titulo() {
+        let r = regras();
+        for t in [
+            "Itaú - Internet Banking",
+            "Bitwarden",
+            "Digite sua SENHA",
+            "Banco do Brasil",
+            "Pagar com Pix",
+        ] {
+            let e = r.alvo("escritor", &janela("notepad", t), 1).unwrap_err();
+            assert!(e.contains("bloqueada"), "{t}: {e}");
+        }
+        assert!(r
+            .alvo("escritor", &janela("notepad", "relatorio.txt"), 1)
+            .is_ok());
+        // Palavra inteira: "pixel" e "bankruptcy" não bloqueiam.
+        assert!(r
+            .alvo("escritor", &janela("notepad", "pixel art.txt"), 1)
+            .is_ok());
+        assert!(r
+            .alvo("escritor", &janela("notepad", "bankruptcy.txt"), 1)
+            .is_ok());
+    }
+
+    #[test]
+    fn nunca_digita_em_senha_nem_em_tela_de_entrada() {
+        let r = regras();
+        let j = janela("notepad", "notas.txt");
+        assert!(r.pode_digitar("escritor", &j, 1, false).is_ok());
+        assert!(r
+            .pode_digitar("escritor", &j, 1, true)
+            .unwrap_err()
+            .contains("senha"));
+        let login = janela("notepad", "Entrar na sua conta");
+        assert!(r
+            .pode_digitar("escritor", &login, 1, false)
+            .unwrap_err()
+            .contains("entrada"));
+    }
+
+    #[test]
+    fn lista_so_o_que_o_bot_pode_ver() {
+        let r = regras();
+        let js = vec![
+            janela("notepad", "a.txt"),
+            janela("chrome", "Gmail"),
+            janela("notepad", "senha.txt"),
+            janela("notepad", ""),
+        ];
+        let v: Vec<_> = r
+            .visiveis("escritor", &js, 1)
+            .iter()
+            .map(|j| j.titulo.clone())
+            .collect();
+        assert_eq!(v, vec!["a.txt"]);
+    }
+
+    #[test]
+    fn clique_cai_na_janela_da_frente() {
+        let mut a = janela("notepad", "a");
+        a.z = 1;
+        let mut b = janela("chrome", "b");
+        b.z = 2;
+        b.x = 100;
+        b.largura = 100;
+        let js = vec![a, b];
+        assert_eq!(janela_no_ponto(&js, 150, 10).unwrap().titulo, "b");
+        assert_eq!(janela_no_ponto(&js, 50, 10).unwrap().titulo, "a");
+        assert!(janela_no_ponto(&js, 5000, 10).is_none());
+    }
+
+    #[test]
+    fn coordenadas_da_imagem_voltam_para_a_tela() {
+        assert_eq!(escala(1280), 1.0);
+        assert_eq!(ponto_na_tela(10, 20, 1280, (0, 0)), (10, 20));
+        // 4K encolhe para 1568: o ponto 784 da imagem é o 1920 da tela.
+        assert_eq!(ponto_na_tela(784, 100, 3840, (0, 0)), (1920, 245));
+        // Monitor à direita.
+        assert_eq!(ponto_na_tela(0, 0, 1280, (1920, 0)), (1920, 0));
+    }
+
+    #[test]
+    fn padrao_vem_desligado_e_com_bloqueios() {
+        let r = ControleComputador::default();
+        assert!(!r.ligado);
+        assert!(r.titulos_bloqueados.iter().any(|t| t == "senha"));
+        let lido: ControleComputador = serde_json::from_str("{}").unwrap();
+        assert_eq!(lido, r);
+    }
+}

@@ -69,7 +69,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F16 Identidade e isolamento por tenant | 9 | 0 | ⬜ | — |
 | F17 Executar código sem Docker | 9 | 9 | 🔵 | #60, #63 |
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 0 | ⬜ | — |
-| F19 App desktop completo | 42 | 33 | 🔵 | #59, #67, #68, #70, #72 |
+| F19 App desktop completo | 42 | 36 | 🔵 | #59, #67, #68, #70, #72, #75 |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
 | F21 SOAR real | 7 | 0 | ⬜ | — |
 | F22 Memória semântica local (ONNX) | 8 | 8 | ✅ | #62 |
@@ -250,9 +250,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 19.F3 | Teste de atualização | ✅ | #70 | O CI monta os instaladores 1.0.0 e 1.0.1 com uma chave só do teste e serve o `latest.json` em 127.0.0.1 (só esses instaladores aceitam http; a assinatura continua conferida). O E2E clica "Procurar agora" e "Reiniciar agora" | Windows: a 1.0.1 subiu com o bot e os bancos de antes, e a cópia `antes-de-1.0.1-*` foi feita. O teste achou dois defeitos de produto, corrigidos: o atualizador do Windows sai com `std::process::exit` sem passar pelo `RunEvent::Exit`, o gateway embutido ficava rodando e o instalador não conseguia trocar o `zylos-gateway.exe` (agora "Reiniciar agora" encerra o gateway antes); e o seletor de idioma do NSIS parava a atualização. O instalador reabre o app com o ambiente do Explorer, então o teste reabre a versão nova com a pasta de dados dele. Rust: ok |
 | 19.F4 | Teste de queda | ✅ | #70 | O E2E mata o gateway no meio de uma execução e confere que outro sobe e a execução termina | Windows: novo gateway em 1,3 s e a execução terminou. Linux local: mesmo resultado. Rust: ok |
 | 19.F5 | Medidas | ✅ | #70 | O E2E mede o instalador, a partida e a memória da árvore de processos (app, WebView2 e gateway). No Windows a meta vale para a memória privada de cada processo (`GetProcessMemoryInfo`); a soma do working set conta mais de uma vez as páginas divididas entre os processos da WebView2 e vai no relatório só como informação | Windows: instalador 25,2 MB (meta < 40 MB), chat utilizável 0,9 a 2,4 s depois de abrir (meta < 3 s), memória privada 162 a 164 MB parada (meta < 250 MB; working set somado 428 a 435 MB), primeira partida até o assistente 8 a 12 s. Linux local: assistente em 1,5 s, chat em 1,5 a 2,7 s, cerca de 210 MB residentes. Rust: ok |
-| 19.G1 | Ferramentas `computador.*` | ⬜ | — | — | — |
-| 19.G2 | Modo assistido | ⬜ | — | — | — |
-| 19.G3 | Regras | ⬜ | — | — | — |
+| 19.G1 | Ferramentas `computador.*` | ✅ | #75 | `zylos-ferramentas/src/computador.rs`: `computador.listar_janelas`, `focar_janela`, `capturar_tela`, `clicar`, `digitar` e `tecla`, registradas só quando o gateway recebe `ZYLOS_COMPUTADOR_URL` e `ZYLOS_COMPUTADOR_TOKEN` (o desktop passa os dois só com o controle ligado). Cada chamada vai ao servidor local do desktop (127.0.0.1, token por processo), que faz a ação com `xcap` (janelas e prints) e `enigo` (mouse e teclado). Todas pedem aprovação por padrão; cada print fica em `dados/computador/<execução>/` e entra no rastro da execução | Testes do crate (todas pedem aprovação; sem o canal nenhuma é registrada) e do desktop com máquina falsa (15 no `computador`): clique mapeado da imagem para a tela e conferido na janela, digitar respeita senha e títulos, foco roubado volta para a janela do agente antes de digitar, nomes de pasta seguros. E2E no Windows x64 e arm64 (#75): listar → focar → digitar → capturar escreveu "Olá do Zylos" no Bloco de Notas, 3 prints guardados. Rust: ok |
+| 19.G2 | Modo assistido | ✅ | #75 | Barra no topo "Zylos: o agente está controlando o computador" (janela sem foco, sempre na frente) enquanto há ação nos últimos 20 s; Esc global (ou o botão Parar da barra) para todas as sessões, cancela a execução no gateway e avisa por notificação; ações seguintes da execução parada são recusadas. O Esc que cai logo depois de uma tecla do próprio agente é ignorado | Teste: parar recusa as ações seguintes da mesma execução e não as de outra. E2E Windows x64 e arm64: numa execução que aperta `a` a cada 2 s, o Esc parou em 0,9 s e a barra sumiu. Rust: ok |
+| 19.G3 | Regras | ✅ | #75 | Desligado por padrão (`controle_computador.ligado` no `desktop.json`), tela "Controle do computador" nas Preferências, apps permitidos por bot (`apps_por_bot`, casando nome do processo ou título), nunca as janelas do próprio Zylos, títulos bloqueados por padrão (senhas, bancos, Pix) e nada de digitar em telas de login ou verificação; o bot ainda precisa liberar `computador.*` no `bot.toml` | 7 testes de regras: padrão desligado e com bloqueios, só apps liberados para o bot, senhas e bancos bloqueados pelo título, nunca digita em senha nem em tela de entrada, lista só o que o bot pode ver, clique cai na janela da frente, coordenadas da imagem voltam para a tela. No E2E o bot só tinha `notepad` liberado. Rust: ok |
 
 **Aceite da fase F19** (auditoria com build, testes e execução real):
 
@@ -625,3 +625,13 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - Mover a pasta de dados com cópia conferida, endereço na pasta padrão e limpeza na partida seguinte; o E2E do Windows faz ida e volta.
 - Menu da aplicação no macOS, com Editar (copiar e colar na WebView); o CI do desktop roda no macOS.
 - Windows ARM64: release e E2E do app instalado no runner `windows-11-arm`.
+
+### 2026-12-01 — F19 lote 9: controle do computador (#75)
+
+- 19.G1, 19.G2 e 19.G3 ✅ (F19: 36 de 42).
+- Ferramentas `computador.*` no gateway, servidor local no desktop (`xcap` + `enigo`), barra com Esc global, regras por bot e tela nas Preferências; desligado por padrão.
+- E2E no Windows x64 e arm64 (head `a5aecc3`, todos os cenários ✅): o agente escreveu no Bloco de Notas com 3 prints guardados e o Esc parou a execução em 0,9 s nos dois.
+- Achados do E2E corrigidos no produto: a barra precisava dos mesmos argumentos da WebView2 da janela principal; o foco no Windows precisa de `AttachThreadInput`, Alt e minimizar/restaurar quando outro app está na frente; o foco roubado volta para a janela do agente antes de digitar; no macOS o `Enigo` não é `Send` (um por ação).
+- No `windows-11-arm` o Bloco de Notas da Store abre um login da conta Microsoft (`pickerhost`) que o Windows deixa na frente; o workflow troca pelo Bloco de Notas clássico e o teste mantém uma guarda que fecha avisos do runner (`pickerhost`, a janela invisível "Microsoft account" do `wwahost`). Depois disso a busca do Windows (`searchhost`) ficava na frente; o teste aperta Esc e clica na barra do Zylos antes de pedir, como um usuário que acabou de digitar no chat.
+- O instalador da atualização reabre o app fora do ambiente do teste; o cenário de desinstalar agora encerra esse Zylos que sobrou antes do `uninstall.exe /S`.
+- Flake conhecido: `nsis_tauri_utils` com "hash mismatch" no x64 (rodar de novo).

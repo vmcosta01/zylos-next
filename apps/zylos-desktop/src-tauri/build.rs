@@ -35,6 +35,7 @@ const COMANDOS: &[&str] = &[
     "aplicar_atualizacao",
     "escolher_pasta_dados",
     "mover_dados",
+    "definir_controle_computador",
 ];
 
 fn main() {
