@@ -24,6 +24,7 @@
 //!     [--versao-nova <x.y.z>] [--driver-nativo <msedgedriver>] [--pasta <dir>] [--relatorio <md>]
 //! ```
 
+mod celular;
 mod driver;
 mod janela;
 mod modelo;
@@ -104,6 +105,20 @@ impl Pastas {
             (
                 "WEBVIEW2_USER_DATA_FOLDER".to_string(),
                 texto(&self.raiz.join("webview2")),
+            ),
+            // 29.B6: a porta do celular (desligada até a chave) só no loopback e com o
+            // certificado na pasta do teste.
+            (
+                "ZYLOS_CELULAR_ENDERECO".to_string(),
+                PORTA_CELULAR.to_string(),
+            ),
+            (
+                "ZYLOS_CELULAR_ENDERECOS".to_string(),
+                "127.0.0.1".to_string(),
+            ),
+            (
+                "ZYLOS_CELULAR_DIR".to_string(),
+                texto(&self.raiz.join("celular")),
             ),
         ];
         v.extend(extra.iter().map(|(k, x)| (k.to_string(), x.clone())));
@@ -1223,6 +1238,120 @@ async fn pasta_pelo_dialogo(c: &Client, pastas: &Pastas, app: &Path) -> Result<S
     ))
 }
 
+/// Onde a porta do celular escuta no E2E.
+const PORTA_CELULAR: &str = "127.0.0.1:39181";
+
+/// 29.B6: liga "Permitir acesso do celular", gera o QR, um cliente de teste pareia pela porta
+/// do celular com a impressão fixada, o PC confirma pelo número e o aparelho fica ligado.
+async fn celular_pareia(c: &Client, pastas: &Pastas) -> Result<String> {
+    esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
+    esperar(c, "body", Duration::from_secs(5))
+        .await?
+        .send_keys("\u{E009},\u{E000}")
+        .await?;
+    clicar(c, "[data-teste=chave-celular]", Duration::from_secs(30)).await?;
+    // A chave reinicia o gateway com a porta; o Parear habilita quando ela ligou.
+    let fim = Instant::now() + Duration::from_secs(120);
+    loop {
+        let v = js(
+            c,
+            "const b = document.querySelector('[data-teste=parear]'); return !!b && !b.disabled;",
+        )
+        .await?;
+        if v.as_bool() == Some(true) {
+            break;
+        }
+        if Instant::now() >= fim {
+            bail!("o botão Parear não habilitou depois de ligar a chave do celular");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    clicar(c, "[data-teste=parear]", Duration::from_secs(5)).await?;
+    esperar(c, ".qr-svg svg", Duration::from_secs(15)).await?;
+    let codigo = esperar(c, ".qr-code", Duration::from_secs(5))
+        .await?
+        .text()
+        .await?;
+
+    let der = std::fs::read(pastas.raiz.join("celular").join("certificado.der"))
+        .context("o gateway não gravou o certificado do celular")?;
+    let impressao = celular::impressao(&der);
+    let addr: std::net::SocketAddr = PORTA_CELULAR.parse()?;
+    let (st, v) = celular::pedir(
+        addr,
+        &impressao,
+        "POST",
+        "/api/v1/celular/parear",
+        None,
+        Some(&serde_json::json!({"codigo": codigo, "nome": "Celular de teste", "plataforma": "android"})),
+    )
+    .await?;
+    if st != 201 {
+        bail!("parear deu {st}: {v}");
+    }
+    let token = v["token"].as_str().context("sem token")?.to_string();
+    let conferencia = v["conferencia"].as_str().context("sem número")?.to_string();
+    let (st, _) = celular::pedir(
+        addr,
+        &impressao,
+        "GET",
+        "/api/v1/execucoes",
+        Some(&token),
+        None,
+    )
+    .await?;
+    if st != 401 {
+        bail!("pendente acessou /execucoes ({st})");
+    }
+
+    esperar_texto(
+        c,
+        "[data-teste=aparelho-pendente]",
+        &conferencia,
+        Duration::from_secs(30),
+    )
+    .await?;
+    clicar(c, "[data-teste=confirmar]", Duration::from_secs(5)).await?;
+    esperar_texto(
+        c,
+        ".device-list",
+        "Celular de teste",
+        Duration::from_secs(30),
+    )
+    .await?;
+    esperar_texto(c, ".device-list", "Ligado", Duration::from_secs(30)).await?;
+    let (st, v) = celular::pedir(
+        addr,
+        &impressao,
+        "GET",
+        "/api/v1/celular/eu",
+        Some(&token),
+        None,
+    )
+    .await?;
+    if st != 200 || v["estado"] != "ativo" {
+        bail!("depois de confirmar, /celular/eu deu {st}: {v}");
+    }
+    let outra = "0".repeat(64);
+    if celular::pedir(
+        addr,
+        &outra,
+        "GET",
+        "/api/v1/celular/eu",
+        Some(&token),
+        None,
+    )
+    .await
+    .is_ok()
+    {
+        bail!("o cliente aceitou um certificado com outra impressão");
+    }
+    Ok(format!(
+        "chave ligada, QR na tela, o cliente fixado em {}… pareou, o PC confirmou o número {conferencia} e o aparelho ficou ligado",
+        &impressao[..12]
+    ))
+}
+
 // ---------------------------------------------------------------- execução
 
 /// Print e HTML da página quando um cenário falha (o CI guarda a pasta).
@@ -1504,6 +1633,14 @@ async fn main() -> Result<()> {
                 })
                 .await;
                 anotar("pasta de trabalho pelo diálogo nativo (19.B8)", r);
+
+                let p = &pastas;
+                let r = com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
+                    let r = com_prazo(celular_pareia(&c, p)).await;
+                    (c, r)
+                })
+                .await;
+                anotar("celular: chave, QR, pareia e confirma (29.B6)", r);
 
                 let r = pastas.bot().and_then(|bot| {
                     ligar_controle(&pastas.dados, &bot)?;

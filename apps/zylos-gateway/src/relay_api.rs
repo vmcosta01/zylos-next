@@ -593,6 +593,14 @@ impl RelayStore {
         }
     }
 
+    /// Apaga todos os aparelhos e códigos (troca de identidade do PC). Devolve quantos
+    /// aparelhos saíram.
+    pub fn revogar_todos(&self) -> Result<usize, RelayError> {
+        let c = self.conn();
+        c.execute("DELETE FROM relay_pair_codes", [])?;
+        Ok(c.execute("DELETE FROM relay_devices", [])?)
+    }
+
     /// Revoga o aparelho do tenant (o token deixa de valer).
     pub fn revoke(&self, tenant: &str, device_id: &str) -> Result<(), RelayError> {
         let n = self.conn().execute(
@@ -616,6 +624,8 @@ pub struct RelayState {
     /// Com a porta do celular ligada: endereços, impressão do certificado e nome do PC que
     /// vão no QR. Desligada, o QR leva só o código.
     pub qr: Arc<std::sync::RwLock<Option<DadosQr>>>,
+    /// Por que a porta do celular não ligou (porta ocupada, certificado), para o painel.
+    pub erro_porta: Arc<std::sync::RwLock<Option<String>>>,
 }
 
 /// O que o QR leva além do código (29.B3).
@@ -650,6 +660,7 @@ impl RelayState {
             store: Arc::new(store),
             limite: Arc::default(),
             qr: Arc::default(),
+            erro_porta: Arc::default(),
         }
     }
 
@@ -659,6 +670,7 @@ impl RelayState {
             store: Arc::new(RelayStore::open(":memory:").expect("sqlite em memória")),
             limite: Arc::default(),
             qr: Arc::default(),
+            erro_porta: Arc::default(),
         }
     }
 }
@@ -895,6 +907,53 @@ async fn delete_celular_eu(
     }
 }
 
+/// `GET /hermes/desktop/relay/celular` — estado da porta do celular para o painel do PC.
+async fn get_estado_celular(State(st): State<RelayState>, _quem: IdentidadeAdmin) -> Response {
+    let qr = st.qr.read().unwrap_or_else(|p| p.into_inner()).clone();
+    let erro = st
+        .erro_porta
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    Json(json!({
+        "ligada": qr.is_some(),
+        "enderecos": qr.as_ref().map(|q| q.enderecos.iter().map(|a| a.to_string()).collect::<Vec<_>>()).unwrap_or_default(),
+        "impressao": qr.as_ref().map(|q| q.impressao.clone()),
+        "nome_pc": qr.as_ref().map(|q| q.nome_pc.clone()),
+        "erro": erro,
+    }))
+    .into_response()
+}
+
+/// `POST /hermes/desktop/relay/trocar-identidade` — gera certificado novo e desfaz todos os
+/// pareamentos (SEGURANCA E5). O certificado novo vale depois que o gateway reinicia (o
+/// desktop reinicia em seguida); até lá nenhum aparelho antigo entra, porque os tokens
+/// sumiram.
+async fn post_trocar_identidade(
+    State(st): State<RelayState>,
+    IdentidadeAdmin(quem): IdentidadeAdmin,
+) -> Response {
+    let pasta = crate::celular::tls::pasta_padrao();
+    let nome = crate::celular::tls::nome_do_pc();
+    let store = st.store.clone();
+    let r = tokio::task::spawn_blocking(move || {
+        let n = store.revogar_todos()?;
+        let id = crate::celular::tls::IdentidadeTls::trocar(&pasta, &nome)
+            .map_err(|e| RelayError::Db(e.to_string()))?;
+        Ok::<_, RelayError>((n, id.impressao))
+    })
+    .await;
+    match r {
+        Ok(Ok((n, impressao))) => {
+            tracing::warn!(target: "auditoria", por = %quem.dono, aparelhos = n, "celular: identidade do PC trocada");
+            Json(json!({ "impressao": impressao, "aparelhos_revogados": n, "reiniciar": true }))
+                .into_response()
+        }
+        Ok(Err(e)) => db_err(e),
+        Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "relay_store_error"),
+    }
+}
+
 /// Router do relay (paths completos sob `/api/v1`).
 pub fn create_relay_router(state: RelayState) -> Router {
     Router::new()
@@ -910,6 +969,11 @@ pub fn create_relay_router(state: RelayState) -> Router {
             post(post_recusar),
         )
         .route("/hermes/desktop/relay/tokens/revoke", delete(delete_revoke))
+        .route("/hermes/desktop/relay/celular", get(get_estado_celular))
+        .route(
+            "/hermes/desktop/relay/trocar-identidade",
+            post(post_trocar_identidade),
+        )
         .route("/celular/parear", post(post_celular_parear))
         .route("/celular/eu", get(get_celular_eu).delete(delete_celular_eu))
         .with_state(state)

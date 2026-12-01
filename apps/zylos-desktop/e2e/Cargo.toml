@@ -4,13 +4,17 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "E2E do app desktop instalado (19.F2 a 19.F5, 19.B4, 19.B7, 19.B8, 19.C2 e 19.G): WebDriver pelo tauri-driver, provedor falso e processos de verdade"
+description = "E2E do app desktop instalado (19.F2 a 19.F5, 19.B4, 19.B7, 19.B8, 19.C2, 19.G e 29.B6): WebDriver pelo tauri-driver, provedor falso e processos de verdade"
 
 [dependencies]
 anyhow = { workspace = true }
 axum = { workspace = true }
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# 29.B6: cliente de teste da porta do celular (TLS fixado pela impressão).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+sha2 = { workspace = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 serde_json = { workspace = true }
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 tokio = { workspace = true, features = ["full"] }

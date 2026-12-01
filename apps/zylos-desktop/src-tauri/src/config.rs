@@ -51,6 +51,9 @@ pub struct ConfigDesktop {
     pub canal_atualizacao: CanalAtualizacao,
     /// Controle do computador pelo agente (19.G), desligado de fábrica.
     pub controle_computador: crate::computador::regras::ControleComputador,
+    /// "Permitir acesso do celular" (F29): liga a porta do celular no gateway embutido
+    /// (`ZYLOS_CELULAR=1`, porta 3918). Desligado de fábrica.
+    pub celular: bool,
 }
 
 /// Canal das atualizações: o estável recebe só as versões finais; o beta recebe também as
@@ -78,6 +81,7 @@ impl Default for ConfigDesktop {
             procurar_atualizacoes: true,
             canal_atualizacao: CanalAtualizacao::Estavel,
             controle_computador: Default::default(),
+            celular: false,
         }
     }
 }
@@ -217,6 +221,7 @@ mod tests {
                 apps_por_bot: [("escritor".to_string(), vec!["notepad".to_string()])].into(),
                 titulos_bloqueados: vec!["senha".into()],
             },
+            celular: true,
         };
         cfg.salvar(&arq).unwrap();
         assert_eq!(ConfigDesktop::carregar(&arq), cfg);

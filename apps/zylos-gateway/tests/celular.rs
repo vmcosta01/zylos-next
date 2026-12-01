@@ -38,6 +38,10 @@ use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 async fn roteadores() -> zylos_gateway::Roteadores {
     std::env::set_var("ZYLOS_RELAY_DB", ":memory:");
+    std::env::set_var(
+        "ZYLOS_CELULAR_DIR",
+        std::env::temp_dir().join(format!("zylos-celular-cert-{}", std::process::id())),
+    );
     // Auditoria num arquivo do teste (o padrão é ~/.zylos); o mesmo para todos deste arquivo.
     std::env::set_var(
         "ZYLOS_AUDITORIA_DB",
@@ -398,8 +402,10 @@ async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
             Method::POST,
             "/api/v1/approvals",
             None,
-            Some(json!({"bot_id": "bot-celular", "tool_name": "shell", "action_category": "deploy",
-                        "summary": format!("teste do celular {id}")})),
+            Some(
+                json!({"bot_id": "bot-celular", "tool_name": "shell", "action_category": "deploy",
+                        "summary": format!("teste do celular {id}")}),
+            ),
         ),
     )
     .await;
@@ -467,6 +473,90 @@ async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
     )
     .await;
     assert!(serde_json::to_string(&v).unwrap().contains(&id));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trocar_identidade_invalida_aparelhos() {
+    let r = roteadores().await;
+    let (id, token, _) = parear(&r).await;
+    chamar(
+        &r.principal,
+        pedido(
+            Method::POST,
+            &format!("/api/v1/hermes/desktop/relay/devices/{id}/confirmar"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    let (st, _) = chamar(
+        &r.celular,
+        pedido(Method::GET, "/api/v1/celular/eu", Some(&token), None),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let (st, v) = chamar(
+        &r.principal,
+        pedido(
+            Method::GET,
+            "/api/v1/hermes/desktop/relay/celular",
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(
+        (st, v["ligada"].as_bool()),
+        (StatusCode::OK, Some(false)),
+        "{v}"
+    );
+
+    let (st, v) = chamar(
+        &r.principal,
+        pedido(
+            Method::POST,
+            "/api/v1/hermes/desktop/relay/trocar-identidade",
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["reiniciar"], true);
+    assert_eq!(v["impressao"].as_str().map(str::len), Some(64));
+    let (st, _) = chamar(
+        &r.celular,
+        pedido(Method::GET, "/api/v1/celular/eu", Some(&token), None),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::UNAUTHORIZED,
+        "o aparelho antigo precisa de QR novo"
+    );
+    let (_, v) = chamar(
+        &r.principal,
+        pedido(
+            Method::GET,
+            "/api/v1/hermes/desktop/relay/devices",
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(v["total"], 0);
+    // Pela porta do celular, nem o estado nem a troca existem.
+    for (m, uri) in [
+        (Method::GET, "/api/v1/hermes/desktop/relay/celular"),
+        (
+            Method::POST,
+            "/api/v1/hermes/desktop/relay/trocar-identidade",
+        ),
+    ] {
+        let (st, _) = chamar(&r.celular, pedido(m, uri, Some(&token), None)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
 }
 
 mod tls_fixado {

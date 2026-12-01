@@ -206,15 +206,22 @@ async fn main() -> anyhow::Result<()> {
         let nome = tls::nome_do_pc();
         let pronto = tls::IdentidadeTls::carregar_ou_criar(&tls::pasta_padrao(), &nome)
             .and_then(|id| Ok((id.config_servidor()?, id.impressao)));
+        let anotar = |msg: String| {
+            tracing::error!("celular: {msg}");
+            *roteadores
+                .relay
+                .erro_porta
+                .write()
+                .unwrap_or_else(|p| p.into_inner()) = Some(msg);
+        };
         match pronto {
-            Err(e) => {
-                tracing::error!(erro = %e, "celular: sem certificado, porta do celular desligada")
-            }
+            Err(e) => anotar(format!("sem certificado ({e}); porta do celular desligada")),
             Ok((cfg_tls, impressao)) => match TcpListener::bind(endereco).await {
-                Err(e) => tracing::error!(
-                    %endereco, erro = %e,
-                    "celular: a porta {} está em uso por outro programa", endereco.port()
-                ),
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => anotar(format!(
+                    "a porta {} está em uso por outro programa",
+                    endereco.port()
+                )),
+                Err(e) => anotar(format!("não deu para abrir {endereco}: {e}")),
                 Ok(l) => {
                     let enderecos = tls::enderecos_para_qr(endereco.port());
                     info!(%endereco, ?enderecos, %impressao, "porta do celular ligada (TLS)");

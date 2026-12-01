@@ -74,6 +74,12 @@ pub fn PainelPreferencias() -> impl IntoView {
             <Secao titulo="Busca na web"><ConfigBusca /></Secao>
             <Secao titulo="Execução de código"><ConfigExecutores /></Secao>
             {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
+            {desktop.then(|| view! {
+                <Secao titulo="Celular">
+                    <super::phone_relay_panel::ChaveDoCelular />
+                    <super::phone_relay_panel::PhoneRelayPanel />
+                </Secao>
+            })}
             <Secao titulo="Privacidade">
                 <p>"O Zylos não envia telemetria. Os dados ficam neste computador (ou no seu gateway)."</p>
             </Secao>
