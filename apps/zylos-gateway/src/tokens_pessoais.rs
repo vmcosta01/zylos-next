@@ -60,6 +60,9 @@ pub struct Ficha {
     pub criado_em: i64,
     pub expira_em: i64,
     pub ultimo_uso: Option<i64>,
+    /// Criado no modo local, sem login. Um token assim só vale enquanto o gateway não tem login:
+    /// ligar `ZYLOS_AUTH_SECRET` não pode transformar o "dono da máquina" em admin de um tenant.
+    pub criado_sem_login: bool,
 }
 
 /// O banco dos tokens. Só abre (e cria) o arquivo no primeiro uso.
@@ -141,11 +144,13 @@ impl TokensPessoais {
                     hash TEXT NOT NULL,
                     criado_em INTEGER NOT NULL,
                     expira_em INTEGER NOT NULL,
-                    ultimo_uso INTEGER
+                    ultimo_uso INTEGER,
+                    sem_login INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS tokens_pessoais_dono ON tokens_pessoais(tenant, dono);",
             )
             .map_err(|e| e.to_string())?;
+            migrar_sem_login(&c).map_err(|e| e.to_string())?;
             *g = Some(c);
         }
         f(g.as_ref().expect("aberta acima")).map_err(|e| e.to_string())
@@ -159,6 +164,7 @@ impl TokensPessoais {
         papeis: &[Papel],
         escopos: &[String],
         dias: i64,
+        sem_login: bool,
     ) -> Result<(String, Ficha), String> {
         let id = aleatorio_hex(8);
         let segredo = aleatorio_hex(32);
@@ -178,6 +184,7 @@ impl TokensPessoais {
             criado_em,
             expira_em,
             ultimo_uso: None,
+            criado_sem_login: sem_login,
         };
         let ativos = self.com_conn(|c| {
             c.query_row(
@@ -192,8 +199,8 @@ impl TokensPessoais {
         self.com_conn(|c| {
             c.execute(
                 "INSERT INTO tokens_pessoais
-                 (id, tenant, dono, nome, papeis, escopos, hash, criado_em, expira_em)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                 (id, tenant, dono, nome, papeis, escopos, hash, criado_em, expira_em, sem_login)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     id,
                     quem.tenant,
@@ -203,7 +210,8 @@ impl TokensPessoais {
                     escopos.join(","),
                     hash(&segredo),
                     criado_em,
-                    expira_em
+                    expira_em,
+                    sem_login
                 ],
             )
         })?;
@@ -227,6 +235,7 @@ impl TokensPessoais {
             criado_em: r.get(6)?,
             expira_em: r.get(7)?,
             ultimo_uso: r.get(8)?,
+            criado_sem_login: r.get::<_, i64>(9)? != 0,
         })
     }
 
@@ -234,7 +243,7 @@ impl TokensPessoais {
     pub fn listar(&self, tenant: &str, dono: Option<&str>) -> Result<Vec<Ficha>, String> {
         self.com_conn(|c| {
             let mut st = c.prepare(
-                "SELECT id, tenant, dono, nome, papeis, escopos, criado_em, expira_em, ultimo_uso
+                "SELECT id, tenant, dono, nome, papeis, escopos, criado_em, expira_em, ultimo_uso, sem_login
                  FROM tokens_pessoais WHERE tenant = ?1 AND (?2 IS NULL OR dono = ?2)
                  ORDER BY criado_em DESC",
             )?;
@@ -248,7 +257,7 @@ impl TokensPessoais {
     pub fn ficha(&self, id: &str) -> Result<Option<Ficha>, String> {
         self.com_conn(|c| {
             c.query_row(
-                "SELECT id, tenant, dono, nome, papeis, escopos, criado_em, expira_em, ultimo_uso
+                "SELECT id, tenant, dono, nome, papeis, escopos, criado_em, expira_em, ultimo_uso, sem_login
                  FROM tokens_pessoais WHERE id = ?1",
                 params![id],
                 Self::ficha_da_linha,
@@ -272,10 +281,10 @@ impl TokensPessoais {
         let (ficha, guardado) = self
             .com_conn(|c| {
                 c.query_row(
-                    "SELECT id, tenant, dono, nome, papeis, escopos, criado_em, expira_em, ultimo_uso, hash
+                    "SELECT id, tenant, dono, nome, papeis, escopos, criado_em, expira_em, ultimo_uso, sem_login, hash
                      FROM tokens_pessoais WHERE id = ?1",
                     params![id],
-                    |r| Ok((Self::ficha_da_linha(r)?, r.get::<_, String>(9)?)),
+                    |r| Ok((Self::ficha_da_linha(r)?, r.get::<_, String>(10)?)),
                 )
                 .optional()
             })
@@ -340,8 +349,11 @@ async fn post_token(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     via: Option<axum::Extension<ViaTokenPessoal>>,
+    login: Option<axum::Extension<zylos_auth::middleware::AuthContext>>,
     Json(p): Json<NovoToken>,
 ) -> Response {
+    // Sem login (modo local) o token nasce marcado: deixa de valer quando o login for ligado.
+    let sem_login = login.is_none();
     if via.is_some() {
         return erro(
             StatusCode::FORBIDDEN,
@@ -393,7 +405,10 @@ async fn post_token(
         );
     }
     let t = st.tokens.clone();
-    match tokio::task::spawn_blocking(move || t.criar(&quem, &nome, &papeis, &escopos, dias)).await
+    match tokio::task::spawn_blocking(move || {
+        t.criar(&quem, &nome, &papeis, &escopos, dias, sem_login)
+    })
+    .await
     {
         Ok(Ok((token, ficha))) => (
             StatusCode::CREATED,
@@ -448,6 +463,31 @@ async fn delete_token(
     }
 }
 
+/// Bancos antigos não têm a coluna `sem_login`. Ao criá-la, os tokens que já existiam do dono
+/// do modo local ficam marcados como criados sem login (é de onde eles vieram).
+fn migrar_sem_login(c: &Connection) -> rusqlite::Result<()> {
+    let tem = c
+        .prepare("SELECT 1 FROM pragma_table_info('tokens_pessoais') WHERE name = 'sem_login'")?
+        .exists([])?;
+    if tem {
+        return Ok(());
+    }
+    match c.execute(
+        "ALTER TABLE tokens_pessoais ADD COLUMN sem_login INTEGER NOT NULL DEFAULT 0",
+        [],
+    ) {
+        Ok(_) => {}
+        // Outro processo criou a coluna entre a conferência e o ALTER.
+        Err(e) if e.to_string().contains("duplicate column") => return Ok(()),
+        Err(e) => return Err(e),
+    }
+    c.execute(
+        "UPDATE tokens_pessoais SET sem_login = 1 WHERE tenant = ?1 AND dono = ?2",
+        params![zylos_agente::TENANT_LOCAL, zylos_agente::DONO_LOCAL],
+    )?;
+    Ok(())
+}
+
 /// O banco num arquivo dado (testes).
 pub fn em(arquivo: impl Into<PathBuf>) -> Arc<TokensPessoais> {
     Arc::new(TokensPessoais::novo(arquivo))
@@ -467,7 +507,7 @@ mod tests {
             papeis: vec![Papel::Operador],
         };
         let (token, f) = t
-            .criar(&ana, "cli", &[Papel::Operador], &["ler".into()], 1)
+            .criar(&ana, "cli", &[Papel::Operador], &["ler".into()], 1, false)
             .unwrap();
         assert!(token.starts_with("zyl_pat_"));
         let v = t.validar(&token).unwrap();
@@ -497,5 +537,51 @@ mod tests {
         assert!(t.validar(&token).is_none());
         assert!(t.revogar(&f.id).unwrap());
         assert!(t.listar("acme", None).unwrap().is_empty());
+    }
+
+    /// Banco de antes da coluna `sem_login`: os tokens do dono do modo local passam a ser
+    /// marcados como criados sem login; os de um tenant de verdade, não.
+    #[test]
+    fn banco_antigo_marca_os_tokens_do_modo_local() {
+        let d = tempfile::tempdir().unwrap();
+        let arq = d.path().join("tokens.db");
+        {
+            let c = Connection::open(&arq).unwrap();
+            c.execute_batch(
+                "CREATE TABLE tokens_pessoais (
+                    id TEXT PRIMARY KEY, tenant TEXT NOT NULL, dono TEXT NOT NULL,
+                    nome TEXT NOT NULL, papeis TEXT NOT NULL, escopos TEXT NOT NULL,
+                    hash TEXT NOT NULL, criado_em INTEGER NOT NULL, expira_em INTEGER NOT NULL,
+                    ultimo_uso INTEGER);",
+            )
+            .unwrap();
+            let fim = agora() + 86_400;
+            for (id, tenant, dono) in [
+                (
+                    "0123456789abcdef",
+                    zylos_agente::TENANT_LOCAL,
+                    zylos_agente::DONO_LOCAL,
+                ),
+                ("fedcba9876543210", "acme", "acme:ana"),
+            ] {
+                c.execute(
+                    "INSERT INTO tokens_pessoais VALUES (?1, ?2, ?3, 'x', 'dono_tenant', 'escrever', ?4, 1, ?5, NULL)",
+                    params![id, tenant, dono, hash("segredo"), fim],
+                )
+                .unwrap();
+            }
+        }
+        let t = TokensPessoais::novo(&arq);
+        let local = t.validar("zyl_pat_0123456789abcdef_segredo").unwrap();
+        assert!(local.criado_sem_login);
+        let acme = t.validar("zyl_pat_fedcba9876543210_segredo").unwrap();
+        assert!(!acme.criado_sem_login);
+        // Abrir de novo não migra outra vez.
+        let t2 = TokensPessoais::novo(&arq);
+        assert!(
+            !t2.validar("zyl_pat_fedcba9876543210_segredo")
+                .unwrap()
+                .criado_sem_login
+        );
     }
 }

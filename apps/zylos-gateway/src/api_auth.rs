@@ -314,6 +314,15 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
             tracing::warn!(path = %path, "token pessoal recusado");
             return negar(StatusCode::UNAUTHORIZED, "token inválido");
         };
+        // Um token criado no modo local (sem login) não vale depois que o login é ligado: o
+        // "dono da máquina" de antes não vira dono de um tenant só por ter guardado o token.
+        if ficha.criado_sem_login {
+            tracing::warn!(path = %path, token = %ficha.id, "token pessoal do modo local recusado com login ligado");
+            return negar(
+                StatusCode::UNAUTHORIZED,
+                "este token foi criado sem login (modo local) e não vale com login; entre e crie outro",
+            );
+        }
         let so_le = matches!(*req.method(), Method::GET | Method::HEAD);
         if !so_le && !ficha.pode_escrever() {
             return negar(

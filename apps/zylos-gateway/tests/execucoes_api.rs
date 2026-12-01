@@ -1634,6 +1634,84 @@ async fn tokens_pessoais_com_escopo_e_revogacao() {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
 
+/// Achado da auditoria da F16: um token pessoal criado no modo local (sem login, como dono da
+/// máquina) não pode continuar valendo quando o login é ligado; o de quem entrou continua.
+#[tokio::test]
+async fn token_do_modo_local_nao_vale_depois_do_login() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let st = estado(d.path());
+    // Antes: gateway sem ZYLOS_AUTH_SECRET.
+    let local = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st.clone()),
+        )
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let (s, v) = pedir_como(
+        &local,
+        "qualquer",
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "script", "expira_em_dias": 365})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["ficha"]["criado_sem_login"], true);
+    assert_eq!(v["ficha"]["papeis"], json!(["dono_tenant"]));
+    let antigo = v["token"].as_str().unwrap().to_string();
+
+    // Depois: o login é ligado, com o mesmo banco de tokens.
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st),
+        )
+        .layer(axum::middleware::from_fn_with_state(auth, exigir_auth));
+    for (metodo, url) in [
+        (Method::GET, "/api/v1/execucoes"),
+        (Method::GET, "/api/v1/tokens"),
+    ] {
+        let (s, v) = pedir_como(&app, &antigo, metodo, url, None).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{url}: {v}");
+    }
+
+    // Um token criado com login continua valendo.
+    let ana = svc
+        .create_token(&CreateTokenRequest {
+            user_id: "ana".into(),
+            tenant_id: "acme".into(),
+            roles: vec!["operador".into()],
+            name: None,
+        })
+        .unwrap()
+        .access_token;
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "cli"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["ficha"]["criado_sem_login"], false);
+    let novo = v["token"].as_str().unwrap().to_string();
+    let (s, _) = pedir_como(&app, &novo, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::OK);
+}
+
 /// F16 16.7: cota de execuções simultâneas e de custo diário por tenant.
 #[tokio::test]
 async fn cota_do_tenant_segura_execucoes_e_custo() {
