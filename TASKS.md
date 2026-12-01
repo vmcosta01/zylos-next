@@ -1,21 +1,111 @@
 # Task Board — Zylos-Next
 
-Fonte de verdade: [docs/PLANO.md](docs/PLANO.md). Atualize este quadro ao fim de cada PR.
+Fonte de verdade: [docs/TRACKRECORD.md](docs/TRACKRECORD.md) (status, PR, evidência e auditoria de cada
+tarefa do plano [docs/PLANO-100.md](docs/PLANO-100.md), F13 a F28). Este quadro só resume; em caso de
+divergência, vale o TRACKRECORD. Atualize este quadro ao fim de cada PR.
 
-## Em andamento
-- Publicar a tag `v1.0.0` (o workflow `release.yml` gera binários, instalador do Windows,
-  imagem Docker e pacote Helm a partir dela).
+**Última atualização:** 2026-12-01, a partir do TRACKRECORD no `master` em `69c6add` (PR #75).
+Ligações: [MEMORY.md](MEMORY.md) · [DECISIONS.md](DECISIONS.md) · handoffs em
+[docs/handoffs/](docs/handoffs/) (`HANDOFF_F13.md` a `HANDOFF_F28.md`).
 
-## Próximas (fora da 1.0, ver "Ficou para depois" no [CHANGELOG](CHANGELOG.md))
-- Renderização no servidor (SSR) do cockpit.
-- iOS nos testes de app móvel.
-- Clientes nativos de Discord, WhatsApp e Feishu (hoje pelo webhook genérico).
-- Otimizador de prompt e minerador de skills sobre os rastros.
-- Sessões com login no rastreador de sites.
-- E2E noturno contra provedores reais (hoje as jornadas usam um provedor roteirizado).
-- Encurtar o prompt de sistema e os esquemas de ferramenta (o Zylos manda mais tokens que o
-  LangGraph por tarefa, ver [docs/benchmarks](docs/benchmarks/README.md)).
+## Next (priorizado)
 
-## Concluídas
-- **F0 a F12** do [plano](docs/PLANO.md): ver o [CHANGELOG](CHANGELOG.md), versão 1.0.0.
-- Fases 0 a 7C da numeração antiga: ver `docs/historico/`.
+Ordem tirada da "ordem de execução recomendada" do PLANO-100 (seção 0) e das dependências (seção 5).
+
+- [ ] **F15 — fechar a fase:** 15.8 (aprovação fora do cockpit: Telegram com botões e link assinado de uso
+      único; o vínculo do usuário do canal a um `dono` depende do F16) e os 2 aceites abertos ("uma fila e
+      aliases antigos com Deprecation"; "contador de pendentes igual no cockpit, CLI e desktop"; o subcomando `zylos-cli aprovacoes` não existe e
+      precisa ser construído).
+      Ver [HANDOFF_F15](docs/handoffs/HANDOFF_F15.md).
+- [ ] **F19 — itens 🟡 sem bloqueio externo:** 19.B8 (conferir o diálogo nativo de pasta no Windows) e os
+      7 aceites da fase, todos ainda desmarcados no TRACKRECORD. Ver [HANDOFF_F19](docs/handoffs/HANDOFF_F19.md).
+- [ ] **F27A — servidor MCP completo** (27.1 a 27.7) e **F18 — estado persistente e gateway servindo o
+      cockpit** (18.1 a 18.8). F27A depende de F15 e F16; F18 depende do F16.
+- [ ] **F28B — `http.requisitar`, importar OpenAPI, Composio, testar integração** (28.7 a 28.10). A
+      dependência (F14) fechou no #64. Ver [HANDOFF_F28](docs/handoffs/HANDOFF_F28.md).
+- [ ] **13.11 — migrar `sqlx` 0.8 → 0.9 e `rusqlite` → 0.41+** (SQLite 3.54, RUSTSEC-2026-0459) e tirar a
+      exceção do `deny.toml`. Sem dependência.
+- [ ] **F17 — corrigir a auditoria #1** ([f17-audit.md](evals/audits/f17-audit.md)): C1 aceite "média com
+      Python" no desktop com prova (cenário no E2E do desktop, Windows sem Docker); A1 tirar os `expect()` de
+      `executor_wasm.rs`; A2 contagem real de casos no WASM (11, não 12). Ver [HANDOFF_F17](docs/handoffs/HANDOFF_F17.md).
+- [ ] **F22 — corrigir a auditoria #1** ([f22-audit.md](evals/audits/f22-audit.md)): 22.8 sem vigia de pasta
+      (implementar ou registrar a dependência do F19.B8); registrar o fatiamento em caracteres e o desvio.
+      Ver [HANDOFF_F22](docs/handoffs/HANDOFF_F22.md).
+- [ ] **Auditoria v2 de F17 e F22:** `f17-audit-v2.md` e `f22-audit-v2.md`, isoladas, depois das correções. Só
+      com as duas APPROVED essas fases fecham.
+- [ ] **Atualizar o "Resumo por fase" do TRACKRECORD** (diz F15 com 0 e total 56; as linhas somam F15 com 8 e
+      total 85) e acrescentar o log de #77 e #79.
+- [ ] **Atualizar `docs/estado.toml`/`docs/estado.md` e a tabela do README** (ainda dizem que F14, F17 e F22 não
+      estão feitos).
+- [ ] **19.B7 — pasta grande como coleção de documentos** (dependia do F22, entregue no #62) e conferir o
+      soltar nativo no WebView2.
+
+## In Progress (máx. 3)
+
+- [~] **13.7 — testes ao vivo noturnos** (🟡). Runner `zylos-noturno` no PC do Victor com a GhostCLI; ajustes
+      em #69, #71, #73, #74, #76, #78 e #79. Falta o aceite "noturno.yml rodou com provedor real ou terminou
+      com aviso claro" marcado no TRACKRECORD. Ver [HANDOFF_F13](docs/handoffs/HANDOFF_F13.md).
+- [~] **14.8 — API e cockpit do livro de evidências** (🟡, #64). Falta a conferência visual da aba no
+      navegador (aceite "Aba Livro de Evidências mostra entradas após uma execução").
+      Ver [HANDOFF_F14](docs/handoffs/HANDOFF_F14.md).
+- [~] **F16 — Identidade e isolamento por tenant** (16.1 a 16.9): **PR #80 aberto, aguardando CI e merge**
+      (informação do coordenador em 2026-12-01; o TRACKRECORD do `master` em `69c6add` ainda mostra 0 de 9).
+      O `HANDOFF_F16.md` só sai depois do merge e da atualização do TRACKRECORD.
+
+## Completed
+
+Só tarefas ✅ no TRACKRECORD. PRs em `https://github.com/vmcosta01/zylos-next/pull/<n>`.
+
+- [x] **F13:** 13.1 a 13.6, 13.8 e 13.9 — [#58](https://github.com/vmcosta01/zylos-next/pull/58)
+      (CI run 251, merge `1ac21d8`); 13.10 (tudo em Rust, crate `xtask`) —
+      [#61](https://github.com/vmcosta01/zylos-next/pull/61).
+- [x] **F14:** 14.1 a 14.7, 14.9 e 14.10 — [#64](https://github.com/vmcosta01/zylos-next/pull/64)
+      (CI run 270; merge `9742beb` com run 286).
+- [x] **F15:** 15.1 a 15.4 e 15.9 — [#77](https://github.com/vmcosta01/zylos-next/pull/77); 15.4 (Sentinela),
+      15.5, 15.6 e 15.7 — [#79](https://github.com/vmcosta01/zylos-next/pull/79).
+- [x] **F17:** 17.1 a 17.9 — [#60](https://github.com/vmcosta01/zylos-next/pull/60); 17.6 auditada no Windows
+      com WSL — [#63](https://github.com/vmcosta01/zylos-next/pull/63). (Aceite do desktop ainda aberto;
+      [f17-audit.md](evals/audits/f17-audit.md) deu CHANGES_REQUIRED.)
+- [x] **F19:** 36 de 42 — lote 1 [#59](https://github.com/vmcosta01/zylos-next/pull/59), lotes 2 a 5
+      [#67](https://github.com/vmcosta01/zylos-next/pull/67), lote 6 [#68](https://github.com/vmcosta01/zylos-next/pull/68),
+      E2E no Windows [#70](https://github.com/vmcosta01/zylos-next/pull/70), lote 8
+      [#72](https://github.com/vmcosta01/zylos-next/pull/72), controle do computador
+      [#75](https://github.com/vmcosta01/zylos-next/pull/75).
+- [x] **F22:** 22.1 a 22.8 e os 2 aceites ✅ no TRACKRECORD —
+      [#62](https://github.com/vmcosta01/zylos-next/pull/62) (88,0% no top 5;
+      [evals/rag/RESULTADO.md](evals/rag/RESULTADO.md)). **A fase não está concluída pelo AGENTS.md:**
+      [f22-audit.md](evals/audits/f22-audit.md) deu CHANGES_REQUIRED e falta a v2 (ver Next).
+- [x] **F28A:** 28.1 a 28.6 — [#57](https://github.com/vmcosta01/zylos-next/pull/57).
+- [x] **Base:** F0 a F12 do plano anterior ([docs/PLANO.md](docs/PLANO.md)) = versão 1.0.0 (tag `v1.0.0`),
+      ver o [CHANGELOG](CHANGELOG.md); fases 0 a 7C da numeração antiga em `docs/historico/`.
+
+## Blocked
+
+- [!] **19.A3 — ciclo de vida do sidecar** (🟡): falta a rota `POST /sistema/encerrar`. Depende do **F18.7**.
+- [!] **19.A4 — usar gateway já em execução** (🟡): falta o arquivo escrito pelo serviço. Depende do **F20**.
+- [!] **19.D5 — macOS assinado e notarizado** (🟡): depende da **conta Apple Developer** (não comprada).
+- [!] **19.E1 — segredo do atualizador**: a tarefa está ✅, mas o Victor precisa salvar a chave privada como
+      segredo `TAURI_SIGNING_PRIVATE_KEY` e apagar o arquivo entregue. Depende do **Victor**.
+- [!] **F28 — aceite "Ollama em outro PC da rede sem chave"**: falta confirmar com um Ollama real no PC do
+      Victor (o Hugging Face e o registro do Ollama são bloqueados no ambiente de nuvem). Depende do **Victor**.
+- [!] **Licença do reordenador jina-v2 (CC-BY-NC-4.0, não comercial):** decidir se continua como padrão do
+      F22. Achado A4 da [f22-audit.md](evals/audits/f22-audit.md). Depende de **decisão do Victor**.
+- [!] **13.7 com OpenAI/Anthropic diretos**: as contas estavam sem crédito; o Victor decidiu que Claude e GPT
+      vêm pela GhostCLI. Os segredos `ZYLOS_TESTE_*_KEY` ficam opcionais.
+- [!] **F20 — Daemon** (depende do F18) · **F21 — SOAR** (depende de F14 e **F15**) · **F23 — Cockpit sem
+      casca** (depende do F18) · **F24 — crates órfãos** (depende de F14 a **F16**).
+- [!] **F27B/C — agentes de código, ACP e A2A**: dependem do F27A. Aceites do F27 exigem testes manuais no PC
+      do Victor (Claude Code, Codex, Zed reais).
+- [!] **26.9 — Release 2.0 (tag `v2.0.0`)**: a sessão não consegue enviar tags; fica para o Victor, no fim.
+
+## Backlog
+
+- [ ] **F25 — Superioridade sobre os concorrentes** (25.1a a 25.1n, 25.2, 25.3). Depende de F14 a F19.
+      Inclui o que o CHANGELOG da 1.0 deixou para depois: sessões com login no rastreador (25.1a), otimizador
+      de prompt e minerador de skills (25.1e), iOS nos testes de app (25.1g, por último), Discord e WhatsApp
+      nativos (25.1k) e tokens por tarefa ≤ LangGraph (25.2).
+- [ ] **F26 — Qualidade, segurança e release 2.0** (26.1 a 26.9). Depende de todas.
+- [ ] **19.D4 — assinatura de código no Windows** (➖): fora do escopo por decisão do Victor (2026-11-29) até
+      o sistema deixar de ser só para ele ([ADR-045](DECISIONS.md)).
+- [ ] **Fora do plano** (PLANO-100, seção 8): SSR do cockpit (reavaliar se o tempo até interativo do 23.7
+      não bater a meta); clientes nativos de Feishu e WeChat (webhook genérico até haver pedido).
