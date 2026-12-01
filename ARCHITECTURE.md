@@ -129,7 +129,7 @@ hoje em [arquivo/README.md](arquivo/README.md)):
   `zylos-spaces`, `zylos-task-durability`, `zylos-templates`, `zylos-triage`. Também 7 módulos
   simulados sem uso de `zylos-browser` e `zylos-sandbox` (em `arquivo/modulos/`).
 - **Reservados**, ainda no workspace e sem dono, com tarefa que vai ligá-los (4): `zylos-router`
-  (25.1k), `zylos-panel` (25.1e), `zylos-hermes-adapter` (27.7), `zylos-mobile` (F29).
+  (25.1k), `zylos-panel` (25.1e), `zylos-hermes-adapter` (27.7), `zylos-mobile` (25.3 e F29).
 - `zylos-independent-verifier` tem dono: é o binário `zylos-verificar` (14.10).
 
 O teste `examples/tests/arquitetura.rs` falha se aparecer crate sem dono fora da lista de reservados.

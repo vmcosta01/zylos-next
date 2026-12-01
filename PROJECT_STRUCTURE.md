@@ -84,7 +84,7 @@ dos cinco apps.
 `zylos-vault`, `zylos-verification`, `zylos-vlm-ocr`.
 
 **Reservados (4), sem dono mas com tarefa que vai ligá-los:** `zylos-router` (25.1k),
-`zylos-panel` (25.1e), `zylos-hermes-adapter` (27.7), `zylos-mobile` (F29).
+`zylos-panel` (25.1e), `zylos-hermes-adapter` (27.7), `zylos-mobile` (25.3 e F29).
 `zylos-independent-verifier` tem dono por ser o binário `zylos-verificar` (14.10).
 
 **Arquivados (16) na F24:** em `arquivo/crates/`, fora do workspace: `zylos-a2m`, `zylos-ag-ui`,

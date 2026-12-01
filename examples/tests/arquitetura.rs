@@ -33,8 +33,8 @@ const RESERVADOS: &[(&str, &str, &str)] = &[
     ),
     (
         "zylos-mobile",
-        "F29",
-        "app Android pareado com o desktop (decisão do Victor, 2026-12-01)",
+        "25.3",
+        "celular: PWA e pareamento (25.3) e o app Android pareado com o desktop (F29, decisão do Victor de 2026-12-01)",
     ),
 ];
 
@@ -74,9 +74,9 @@ fn workspace() -> BTreeMap<String, Pacote> {
     let mut ws = BTreeMap::new();
     for p in m["packages"].as_array().unwrap() {
         let manifesto = PathBuf::from(p["manifest_path"].as_str().unwrap());
-        let caminho = manifesto
-            .parent()
-            .unwrap()
+        // canonicalize dos dois lados: no Windows ele devolve `\\?\C:\...` e o metadata não.
+        let pasta = manifesto.parent().unwrap().canonicalize().unwrap();
+        let caminho = pasta
             .strip_prefix(&r)
             .unwrap()
             .to_string_lossy()
@@ -191,23 +191,44 @@ fn nenhum_crate_sem_dono() {
     assert!(erros.is_empty(), "arquitetura:\n{}", erros.join("\n"));
 }
 
+fn pastas_com_manifesto(dir: &std::path::Path, saida: &mut Vec<PathBuf>) {
+    let Ok(ls) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in ls.flatten() {
+        let p = e.path();
+        let nome = e.file_name().to_string_lossy().to_string();
+        if !p.is_dir() || matches!(nome.as_str(), "target" | "node_modules" | "dist" | ".git") {
+            continue;
+        }
+        if p.join("Cargo.toml").is_file() {
+            saida.push(p.clone());
+        }
+        pastas_com_manifesto(&p, saida);
+    }
+}
+
 #[test]
 fn toda_pasta_de_crate_e_membro() {
     let ws = workspace();
     let membros: BTreeSet<&str> = ws.values().map(|p| p.caminho.as_str()).collect();
-    let mut soltos = Vec::new();
-    for base in ["crates", "apps"] {
-        for e in std::fs::read_dir(raiz().join(base)).unwrap().flatten() {
-            let p = e.path();
-            if !p.join("Cargo.toml").is_file() {
-                continue;
-            }
-            let rel = format!("{base}/{}", e.file_name().to_string_lossy());
-            if !membros.contains(rel.as_str()) {
-                soltos.push(rel);
-            }
-        }
+    let r = raiz();
+    let mut achadas = Vec::new();
+    for base in ["crates", "apps", "tests"] {
+        pastas_com_manifesto(&r.join(base), &mut achadas);
     }
+    let soltos: Vec<String> = achadas
+        .iter()
+        .map(|p| {
+            p.canonicalize()
+                .unwrap()
+                .strip_prefix(&r)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .filter(|rel| !membros.contains(rel.as_str()))
+        .collect();
     assert!(
         soltos.is_empty(),
         "pastas com Cargo.toml fora do workspace (mover para arquivo/crates/ ou incluir): {soltos:?}"

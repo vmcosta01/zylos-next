@@ -55,4 +55,4 @@ para a F24.
 ## Ficaram no workspace sem dono, reservados
 
 Ver `RESERVADOS` em `examples/tests/arquitetura.rs`: `zylos-router` (25.1k), `zylos-panel`
-(25.1e), `zylos-hermes-adapter` (27.7) e `zylos-mobile` (F29).
+(25.1e), `zylos-hermes-adapter` (27.7) e `zylos-mobile` (25.3 e F29).
