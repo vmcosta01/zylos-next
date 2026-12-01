@@ -157,3 +157,32 @@ O pacote deve retornar para revisão tratando o fallback da biometria e ajustand
 | 23 | Aceito. Ordem de partida definida (sessão → proxy → WebView com initialization script); 401 local x 401 do PC distintos | ARQUITETURA 2.3, APP_FLOW 5 |
 | 24 | Aceito. 5 pedidos/min por origem no pareamento | SEGURANCA S2, 29.B2 |
 | 25 | Aceito. Renovar = atualizar `last_seen`; segredo não muda | SEGURANCA T2, ARQUITETURA 2.1 |
+
+
+---
+
+# Rodada 3 — juiz gpt-6-astra (GhostCLI), sobre a v1.2
+
+# Parecer do Juiz Adversarial — Rodada 3 (F29 zylos)
+
+## 1. Reavaliação dos Achados 21 a 25
+
+| # | Status | Prova nos documentos v1.2 |
+|---|---|---|
+| **21** | **RESOLVIDO** | `SEGURANCA.md T2`: "Aprovar pelo celular pede biometria forte (classe 3) ou o PIN do zylos... nunca o PIN de desbloqueio do Android: o `DEVICE_CREDENTIAL` fica desligado. 5 PINs errados seguidos travam... Sem bloqueio de tela, o PIN do zylos continua valendo." `APP_FLOW.md §3` documenta os estados de erro na UI ("E biometria falhou: oferece o PIN", "E 5 PINs errados: ...travadas"). |
+| **22** | **RESOLVIDO** | `SEGURANCA.md E6`: "as rotas com token aceitam qualquer origem, porque a defesa real é TLS fixado + token (filtrar IP ali quebraria redes legítimas, como IPv6 global). O painel avisa quando um aparelho conecta de endereço público". Filtro de rede privada restrito ao pareamento (`S2`). |
+| **23** | **RESOLVIDO** | `ARQUITETURA.md §2.3`: "Ordem de partida (sem corrida): no `setup` do Tauri, o Rust cria o token de sessão, sobe o proxy e só então cria a WebView, com um *initialization script* que grava `{gateway, sessao}` antes de qualquer script da página rodar... A WASM nunca dispara pedido sem sessão; se mesmo assim faltar, mostra 'Abrindo…' e não trata como 401 do PC." |
+| **24** | **RESOLVIDO** | `SEGURANCA.md S2`: "além disso, no máximo 5 pedidos de pareamento por minuto por endereço de origem (acerto ou erro)". |
+| **25** | **RESOLVIDO** | `SEGURANCA.md T2`: "cada pedido válido só atualiza o `last_seen` no gateway, o segredo não muda (sem regravar o keystore)." `ARQUITETURA.md §2.1` reflete o mesmo. |
+
+## 2. Achados Novos (CRÍTICO ou ALTO)
+
+Nenhum achado novo de severidade CRÍTICA ou ALTA foi identificado na leitura cruzada dos documentos v1.2. As correções aplicadas são coerentes entre si e não introduziram novas contradições arquiteturais.
+
+## 3. Veredito
+
+**APROVADO**
+
+Todos os 5 achados da rodada anterior foram tratados de forma completa, documentada e consistente nos quatro arquivos avaliados.
+
+**Resultado da etapa A:** pacote v1.2 aprovado pelo juiz. Gate liberado para a etapa B.

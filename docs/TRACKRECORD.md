@@ -80,8 +80,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| F29 Celular (app Android + bots no celular) | 27 | 0 | 🔵 | — |
-| **Total** | **226** | **62** | | |
+| F29 Celular (app Android + bots no celular) | 27 | 1 | 🔵 | — |
+| **Total** | **226** | **63** | | |
 
 ---
 
@@ -465,7 +465,7 @@ Plano: [docs/f29-celular/PLANO.md](./f29-celular/PLANO.md) · PRD, arquitetura, 
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 29.A1 | Pacote de documentos F29 com revisão de juiz ≠ autor | 🔵 | — | — | — |
+| 29.A1 | Pacote de documentos F29 com revisão de juiz ≠ autor | ✅ | (este PR) | `docs/f29-celular/` v1.2: PRD, ARQUITETURA, SEGURANCA, APP_FLOW, TESTES, PLANO, DECISOES | 3 rodadas de juiz pela GhostCLI ([REVISAO-A](./f29-celular/REVISAO-A.md)): GLM-5.3 reprovou a v1.0 (20 achados, 3 críticos), GPT-6-Astra reprovou a v1.1 (5 novos, 1 crítico), GPT-6-Astra aprovou a v1.2. Rust: ok (só documentos) |
 | 29.B1 | Pareamento guarda a identidade de quem gerou; token `zyl_cel_` | ⬜ | — | — | — |
 | 29.B2 | Limite de tentativas do pareamento | ⬜ | — | — | — |
 | 29.B3 | Certificado próprio e QR com endereços e fingerprint | ⬜ | — | — | — |
@@ -687,3 +687,4 @@ Plano: [docs/f29-celular/PLANO.md](./f29-celular/PLANO.md) · PRD, arquitetura, 
 
 - Levantamento do que já havia: `mobile.*` sobre `adb` (F11), pareamento do `relay_api.rs` (token não autenticava nada), painel `phone_relay_panel.rs`, PWA do cockpit, relay da fase 8 apagado no F19 lote 1, `crates/zylos-mobile` órfão, 25.3 não iniciada.
 - Victor escolheu o escopo completo com exceção Kotlin. 25.3 passa a ➖ (absorvida pela F29). Documentos da etapa A em `docs/f29-celular/`; revisão de juiz pela GhostCLI.
+- 29.A1 ✅: documentos v1.2 aprovados pelo juiz na rodada 3 (GPT-6-Astra pela GhostCLI). Etapa B liberada.
