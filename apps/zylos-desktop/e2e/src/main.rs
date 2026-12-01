@@ -799,39 +799,48 @@ impl Drop for BlocoDeNotas {
     }
 }
 
+/// No `windows-11-arm` o Bloco de Notas novo (da Store) abre um pedido de login da conta
+/// Microsoft (`pickerhost`, janelas "Windows Security" e "Microsoft account"), e o Windows não
+/// deixa nenhum outro app passar na frente dele. Não é coisa do Zylos: o teste encerra esses
+/// pedidos até eles pararem de voltar (3 s seguidos sem nenhum, no máximo 30 s).
+async fn tirar_avisos_do_runner() {
+    const TITULOS: [&str; 3] = [
+        "Windows Security",
+        "Segurança do Windows",
+        "Microsoft account",
+    ];
+    let fim = Instant::now() + Duration::from_secs(30);
+    let mut quieto = 0;
+    while quieto < 3 && Instant::now() < fim {
+        let mut pids: Vec<u32> = processos::com_nome("pickerhost");
+        for t in TITULOS {
+            pids.extend(janela::tirar_da_frente(t));
+        }
+        pids.sort_unstable();
+        pids.dedup();
+        if pids.is_empty() {
+            quieto += 1;
+        } else {
+            quieto = 0;
+        }
+        for pid in pids {
+            let nome = processos::nome(pid).unwrap_or_default();
+            println!("(aviso do runner na frente: processo {pid} {nome})");
+            if nome == "pickerhost" {
+                processos::matar(pid);
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
 /// 19.G1–G3: o agente lista as janelas, foca o Bloco de Notas, digita e captura a tela, com
 /// os prints guardados; depois, numa execução que não acaba, Esc mostra a barra sumindo e a
 /// execução cancelada.
 async fn controle_do_computador(c: &Client, pastas: &Pastas) -> Result<String> {
     esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
-    // O runner arm64 às vezes deixa um aviso "Windows Security" na frente, e o Windows não
-    // deixa nenhum outro app passar na frente dele. Não é coisa do Zylos: tira antes de começar.
-    // Fechar e minimizar nem sempre basta (a janela volta); então encerra o processo dono,
-    // menos os do próprio Windows que não podem cair.
-    const DO_SISTEMA: [&str; 6] = ["explorer", "csrss", "winlogon", "dwm", "lsass", "services"];
-    let fim = Instant::now() + Duration::from_secs(20);
-    loop {
-        let mut achou = false;
-        for aviso in ["Windows Security", "Segurança do Windows"] {
-            for pid in janela::tirar_da_frente(aviso) {
-                achou = true;
-                let nome = processos::nome(pid).unwrap_or_default();
-                println!(
-                    "(aviso \"{aviso}\" do runner na frente: processo {pid} {nome}; {})",
-                    janela::textos(&[pid]).join(" / ")
-                );
-                if !nome.is_empty() && !DO_SISTEMA.contains(&nome.as_str()) {
-                    processos::matar(pid);
-                }
-            }
-        }
-        if !achou || Instant::now() >= fim {
-            break;
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
     let bloco = BlocoDeNotas::abrir()?;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tirar_avisos_do_runner().await;
 
     perguntar(c, "Escreva no bloco de notas").await?;
     esperar_texto(
