@@ -319,10 +319,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 23.1 | Inventário das abas | 🟡 | #PR | `docs/cockpit-abas.md` gerado pelo teste de navegador (`--inventario`): rotas que cada aba chamou de verdade, status e o que aparece | local 2026-12-01: 44 abas, todas as rotas 2xx; Rust: ok |
-| 23.2 | Consertar as três conhecidas | 🟡 | #PR | Personalidades: `GET/POST /personalities`, `GET/DELETE /personalities/:slug`, registro em disco (`data/personalities.db`) com as padrão; painel lista, filtra, cria e apaga, sem "Sprint". Skills: `GET /skills/instaladas(/:nome)` (as mesmas pastas de `skills.listar`), painel com instruções e "Testar no chat"; o painel de benchmark falso (`benchmarks.rs`) saiu. Documentos já sem 404 desde o F22 | `personalities_api` 3 testes; navegador: Personalidades mostrou as 6 padrão, Skills e Documentos 2xx; Rust: ok |
-| 23.3 | Reduzir as abas | 🟡 | #PR | `tabs::Area` com 7 áreas (Conversar, Agentes, Trabalho, Conhecimento, Qualidade, Governança, Sistema); 6 experimentais (avatares, temas, reações, voz, colaboração, federação) só com "Modo avançado"; teste `cada_aba_mora_em_uma_area_so` | cockpit `--lib` 253 testes; navegador clica cada aba pela barra; Rust: ok |
-| 23.4 | Teste de navegador por aba | 🟡 | #PR | crate `zylos-cockpit-navegador` (Rust, WebDriver no chromedriver): gateway real com dados vazios, abre cada aba pela barra, falha com erro de console (SEVERE) ou requisição 4xx/5xx/falha de rede, salva captura por aba e relatório; job `navegador` no CI | local 2026-12-01 (Chrome 158): **44 de 44 abas sem erro**; Rust: ok |
+| 23.1 | Inventário das abas | 🟡 | #88 | `docs/cockpit-abas.md` gerado pelo teste de navegador (`--inventario`): rotas que cada aba chamou de verdade, status e o que aparece | local 2026-12-01: 44 abas, todas as rotas 2xx; Rust: ok |
+| 23.2 | Consertar as três conhecidas | 🟡 | #88 | Personalidades: `GET/POST /personalities`, `GET/DELETE /personalities/:slug`, registro em disco (`data/personalities.db`) com as padrão; painel lista, filtra, cria e apaga, sem "Sprint". Skills: `GET /skills/instaladas(/:nome)` (as mesmas pastas de `skills.listar`), painel com instruções e "Testar no chat"; o painel de benchmark falso (`benchmarks.rs`) saiu. Documentos já sem 404 desde o F22 | `personalities_api` 3 testes; navegador: Personalidades mostrou as 6 padrão, Skills e Documentos 2xx; Rust: ok |
+| 23.3 | Reduzir as abas | 🟡 | #88 | `tabs::Area` com 7 áreas (Conversar, Agentes, Trabalho, Conhecimento, Qualidade, Governança, Sistema); 6 experimentais (avatares, temas, reações, voz, colaboração, federação) só com "Modo avançado"; teste `cada_aba_mora_em_uma_area_so` | cockpit `--lib` 253 testes; navegador clica cada aba pela barra; Rust: ok |
+| 23.4 | Teste de navegador por aba | 🟡 | #88 | crate `zylos-cockpit-navegador` (Rust, WebDriver no chromedriver): gateway real com dados vazios, abre cada aba pela barra, falha com erro de console (SEVERE) ou requisição 4xx/5xx/falha de rede, salva captura por aba e relatório; job `navegador` no CI | local 2026-12-01 (Chrome 158): **44 de 44 abas sem erro**; Rust: ok |
 | 23.5 | Remover simulação | ⬜ | — | — | — |
 | 23.6 | Acessibilidade | ⬜ | — | — | — |
 | 23.7 | Desempenho | ⬜ | — | — | — |
@@ -645,7 +645,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - Achados do E2E: o shell recusa caminho com `/` (a pasta temporária do runner mistura separadores; o teste troca por `\`); um aviso (toast) do cenário anterior cobria o botão, então o teste clica pela página; o `DoDragDrop` ficava preso para sempre quando o arrasto começava sem botão apertado numa janela própria (o OLE não ganha a captura do mouse e nunca vê o soltar). Agora o arrasto começa numa janelinha de origem, como no Explorer, com prazo de 60 s, desistência da fonte e prazo de 6 min por cenário, para nunca mais prender o job.
 - Falta no F19: 19.A3 (depende do F18.7), 19.A4 (depende do F20) e 19.D5 (assinatura do macOS, conta Apple).
 
-### 2026-12-01 — F23 lote 1: teste de navegador, inventário, Personalidades, Skills e 7 áreas (#PR)
+### 2026-12-01 — F23 lote 1: teste de navegador, inventário, Personalidades, Skills e 7 áreas (#88)
 
 - 23.1 a 23.4 🟡 (aguardam o CI e a auditoria isolada).
 - Teste de navegador em Rust (`apps/zylos-cockpit/navegador`): o gateway de verdade, o `dist/` do Trunk e o Chrome sem janela; para cada aba, clica na barra, espera o painel e confere console e rede. Local: 44 de 44 abas sem erro. Gera `docs/cockpit-abas.md`.
