@@ -2,8 +2,10 @@
 //!
 //! - Tokens: cria (o valor aparece uma vez), lista e revoga `/api/v1/tokens`.
 //! - Cofre: guarda e apaga chaves em `/api/v1/cofre` (a lista só traz os nomes).
+//! - Canais (F15 15.8): gera o código para `/vincular` no Telegram, lista e desfaz vínculos.
 //!
-//! [`validade`] e [`escopos_do_formulario`] são puras e testadas fora do navegador.
+//! [`validade`], [`escopos_do_formulario`] e [`comando_vincular`] são puras e testadas fora
+//! do navegador.
 
 use leptos::prelude::*;
 use serde_json::{json, Value};
@@ -32,6 +34,17 @@ pub fn escopos_do_formulario(so_le: bool) -> Vec<&'static str> {
     }
 }
 
+/// O que mandar no canal com o código: `/vincular ABCD EFGH` (em dois blocos, para ler).
+pub fn comando_vincular(codigo: &str) -> String {
+    let c: String = codigo.chars().filter(|c| !c.is_whitespace()).collect();
+    if c.chars().count() == 8 {
+        let (a, b) = c.split_at(c.char_indices().nth(4).map(|(i, _)| i).unwrap_or(0));
+        format!("/vincular {a} {b}")
+    } else {
+        format!("/vincular {c}")
+    }
+}
+
 fn agora() -> i64 {
     (js_sys::Date::now() / 1000.0) as i64
 }
@@ -46,6 +59,8 @@ pub fn PainelTokens() -> impl IntoView {
     let novo = RwSignal::new(None::<String>);
     let chave_nome = RwSignal::new(String::new());
     let chave_valor = RwSignal::new(String::new());
+    let vinculos = RwSignal::new(Vec::<Value>::new());
+    let codigo = RwSignal::new(None::<(String, i64)>);
     let falha = RwSignal::new(None::<String>);
     let aviso = RwSignal::new(None::<String>);
     let msg = |e: String| crate::ui_error::user_message(&e);
@@ -58,6 +73,10 @@ pub fn PainelTokens() -> impl IntoView {
             }
             match crate::gateway_http::get_json::<Value>("/api/v1/cofre").await {
                 Ok(v) => chaves.set(v["chaves"].as_array().cloned().unwrap_or_default()),
+                Err(e) => falha.set(Some(msg(e))),
+            }
+            match crate::gateway_http::get_json::<Value>("/api/v1/canais/vinculos").await {
+                Ok(v) => vinculos.set(v["vinculos"].as_array().cloned().unwrap_or_default()),
                 Err(e) => falha.set(Some(msg(e))),
             }
         });
@@ -126,6 +145,43 @@ pub fn PainelTokens() -> impl IntoView {
                     chave_valor.set(String::new());
                 }
                 Err(e) => falha.set(Some(e)),
+            }
+            carregar();
+        });
+    };
+
+    let gerar_codigo = move |_| {
+        falha.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::post_json_detalhado::<Value, Value>(
+                "/api/v1/canais/vinculos/codigo",
+                &json!({}),
+            )
+            .await
+            {
+                Ok(v) => codigo.set(Some((
+                    txt(&v["codigo"]),
+                    v["expira_em"].as_i64().unwrap_or(0),
+                ))),
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    };
+
+    let desvincular = move |canal: String, usuario: String| {
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::delete_json::<Value, Value>(
+                &format!(
+                    "/api/v1/canais/vinculos/{}/{}",
+                    crate::auth::url_encode(&canal),
+                    crate::auth::url_encode(&usuario)
+                ),
+                &json!({}),
+            )
+            .await
+            {
+                Ok(_) => aviso.set(Some("Vínculo desfeito.".into())),
+                Err(e) => falha.set(Some(msg(e))),
             }
             carregar();
         });
@@ -203,6 +259,30 @@ pub fn PainelTokens() -> impl IntoView {
                         </div>
                     }
                 }).collect_view()}
+                <div class="runs-head">
+                    <h2>"Telegram e outros canais"</h2>
+                </div>
+                <p class="muted">"Para aprovar e mandar tarefas pelo Telegram, vincule a sua conta: gere um código e mande a linha abaixo no chat do bot. O código vale 10 minutos e uma vez só."</p>
+                <button class="btn btn-sm btn-primary" on:click=gerar_codigo>"Vincular Telegram"</button>
+                {move || codigo.get().map(|(c, exp)| view! {
+                    <div class="aviso" role="status">
+                        <strong>"Mande no chat do bot:"</strong>
+                        <code class="token-novo">{comando_vincular(&c)}</code>
+                        <span class="muted">{format!(" ({} min)", ((exp - agora()).max(0) + 59) / 60)}</span>
+                        <button class="btn btn-sm" on:click=move |_| { codigo.set(None); carregar(); }>"Pronto"</button>
+                    </div>
+                })}
+                {move || vinculos.get().into_iter().map(|v| {
+                    let (canal, usuario) = (txt(&v["canal"]), txt(&v["usuario"]));
+                    let (c2, u2) = (canal.clone(), usuario.clone());
+                    view! {
+                        <div class="run-item">
+                            <strong>{format!("{canal} {usuario}")}</strong>
+                            <span class="muted">{txt(&v["dono"])}</span>
+                            <button class="btn btn-sm btn-danger" on:click=move |_| desvincular(c2.clone(), u2.clone())>"Desvincular"</button>
+                        </div>
+                    }
+                }).collect_view()}
                 {move || falha.get().map(|f| view! { <p class="erro" role="alert">{f}</p> })}
                 {move || aviso.get().map(|a| view! { <p class="muted" role="status">{a}</p> })}
             </div>
@@ -224,6 +304,12 @@ mod tests {
             validade(agora + 12 * 86_400 + 10, agora),
             "vence em 12 dias"
         );
+    }
+
+    #[test]
+    fn comando_para_o_canal() {
+        assert_eq!(comando_vincular("ABCDEFGH"), "/vincular ABCD EFGH");
+        assert_eq!(comando_vincular(" XY "), "/vincular XY");
     }
 
     #[test]

@@ -16,13 +16,10 @@ ZYLOS_TELEGRAM_BOT=assistente        # a pasta do bot em ~/.zylos/bots
 ZYLOS_TELEGRAM_CHATS=111111,222222   # quem pode falar com o bot; * libera todos
 ```
 
-4. Vincule a sua conta do Telegram a você no zylos (uma vez por conta):
-
-```bash
-zylos canais vincular        # mostra um código de 8 letras, válido por 10 minutos
-```
-
-   e mande no chat do bot: `/vincular CÓDIGO`.
+4. Vincule a sua conta do Telegram a você no zylos (uma vez por conta): no cockpit ou no app
+   desktop, aba **Tokens**, toque em **Vincular Telegram** (ou rode `zylos canais vincular`) e
+   mande no chat do bot a linha que aparece, `/vincular CÓDIGO`. O código tem 8 letras e vale
+   10 minutos.
 
 O gateway busca as mensagens por *long polling*, então não precisa de endereço público nem
 de HTTPS. Sem `ZYLOS_TELEGRAM_CHATS` o Telegram não liga: um bot com ferramentas aberto a

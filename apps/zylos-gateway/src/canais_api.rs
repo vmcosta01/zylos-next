@@ -298,8 +298,9 @@ pub async fn receber(
     }
 }
 
-const SEM_VINCULO: &str = "Esta conta ainda não está ligada a ninguém no zylos. Gere um código \
-com `zylos canais vincular` (ou POST /api/v1/canais/vinculos/codigo) e mande aqui: /vincular CÓDIGO";
+const SEM_VINCULO: &str = "Esta conta ainda não está ligada a ninguém no zylos. No cockpit ou no \
+app, aba Tokens, toque em \"Vincular Telegram\" (ou rode `zylos canais vincular`) e mande aqui: \
+/vincular CÓDIGO";
 
 /// O tenant de uma execução em memória.
 fn tenant_da_execucao(st: &ExecucoesState, id: &str) -> Option<String> {
