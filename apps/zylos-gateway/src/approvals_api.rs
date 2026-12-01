@@ -3,7 +3,8 @@
 //! Endpoints:
 //! - `GET  /api/v1/approvals` — list pending approval requests
 //! - `POST /api/v1/approvals` — create an approval request (agents / services); publishes
-//!   `ApprovalRequested` on the SSE bus and schedules an `ApprovalTimeout` notice
+//!   `ApprovalRequested` on the SSE bus; the deadline watcher (`iniciar_vigia`) sends
+//!   `ApprovalReminder` halfway and `ApprovalTimeout` when it expires
 //! - `POST /api/v1/approvals/resolve` — resolve an approval; publishes `ApprovalResolved`
 //! - `GET  /api/v1/approvals/rules` — regras "sempre permitir" ativas
 //! - `POST /api/v1/approvals/rules/revoke` — revoga uma regra (admin)
@@ -53,6 +54,67 @@ impl ApprovalsState {
             if let Err(e) = bus.publish(topic, event, 1).await {
                 tracing::warn!(error = %e, topic, "failed to publish approval event");
             }
+        }
+    }
+
+    /// Vigia os prazos (F15.6): a cada `intervalo`, manda o lembrete dos pedidos que
+    /// passaram da metade do prazo e expira os vencidos, avisando a execução parada
+    /// neles ("negado por tempo" ou cancelamento, conforme `[aprovacao] ao_expirar`).
+    pub fn iniciar_vigia(&self, intervalo: std::time::Duration) {
+        let st = self.clone();
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(intervalo);
+            t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                t.tick().await;
+                st.vigiar_uma_vez().await;
+            }
+        });
+    }
+
+    /// Uma passada da vigia de prazos.
+    pub async fn vigiar_uma_vez(&self) {
+        match self.store.lembretes_devidos().await {
+            Ok(l) => {
+                for p in l {
+                    self.notify_custom(
+                        "approvals.reminder",
+                        "ApprovalReminder",
+                        serde_json::json!({
+                            "approval_id": p.id, "summary": p.summary, "expires_at": p.expires_at
+                        }),
+                    )
+                    .await;
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "lembretes de aprovação falharam"),
+        }
+        match self.store.expirar_vencidos().await {
+            Ok(x) => {
+                for p in x {
+                    if let Some(ponte) = &self.ponte {
+                        ponte.expirou(&p.id);
+                    }
+                    self.notify_custom(
+                        "approvals.timeout",
+                        "ApprovalTimeout",
+                        serde_json::json!({ "approval_id": p.id, "summary": p.summary }),
+                    )
+                    .await;
+                    let d = zylos_live_comm::approval::AprovacaoDecidida {
+                        approval_id: p.id,
+                        status: "expired".into(),
+                        decidido_por: None,
+                        motivo: Some("negado por tempo".into()),
+                    };
+                    self.notify(
+                        zylos_live_comm::approval::TOPICO_DECIDIDA,
+                        zylos_live_comm::approval::aprovacao_decidida(&d),
+                    )
+                    .await;
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "expiração de aprovações falhou"),
         }
     }
 
@@ -169,29 +231,7 @@ async fn create_approval(
             .await;
     }
 
-    if let Some(secs) = body.expires_in_seconds {
-        let (st, aid, summary) = (state.clone(), id.clone(), body.summary);
-        tokio::spawn(async move {
-            // Margem de 250 ms: `get_pending` só marca expirada depois de `expires_at`.
-            tokio::time::sleep(
-                std::time::Duration::from_secs(secs) + std::time::Duration::from_millis(250),
-            )
-            .await;
-            // Só avisa se ninguém decidiu: `get_pending` marca como expirada.
-            if matches!(
-                st.store.get_pending(&aid).await,
-                Err(zylos_approval::ApprovalError::Expired(_))
-            ) {
-                st.notify_custom(
-                    "approvals.timeout",
-                    "ApprovalTimeout",
-                    serde_json::json!({ "approval_id": aid, "summary": summary }),
-                )
-                .await;
-            }
-        });
-    }
-
+    // O prazo é vigiado por `iniciar_vigia` (lembrete na metade, expiração no fim).
     (
         axum::http::StatusCode::CREATED,
         Json(CreateResponse {
@@ -1082,20 +1122,34 @@ mod tests {
     #[tokio::test]
     async fn aprovacao_sem_decisao_publica_approval_timeout() {
         let (state, bus) = setup_with_bus().await;
+        state.iniciar_vigia(std::time::Duration::from_millis(100));
         let mut rx = bus.subscribe_legacy();
         assert_eq!(
             post_json(state, "/approvals", new_body(Some(1))).await,
             StatusCode::CREATED
         );
-        // 1º evento: ApprovalRequested; 2º (após ~1,25 s): ApprovalTimeout.
+        // ApprovalRequested; na metade do prazo, ApprovalReminder; no fim,
+        // ApprovalTimeout e ApprovalResolved "expired".
         let _requested = next_envelope(&mut rx).await;
-        match next_envelope(&mut rx).await.payload {
-            ZylosEvent::Custom(c) => {
-                assert_eq!(c.name, "ApprovalTimeout");
-                assert_eq!(c.payload["summary"], "Publicar gateway 2.1.0");
+        let mut nomes = Vec::new();
+        while nomes.len() < 3 {
+            match next_envelope(&mut rx).await.payload {
+                ZylosEvent::Custom(c) => {
+                    if c.name != "ApprovalResolved" {
+                        assert_eq!(c.payload["summary"], "Publicar gateway 2.1.0");
+                    } else {
+                        assert_eq!(c.payload["status"], "expired");
+                        assert_eq!(c.payload["motivo"], "negado por tempo");
+                    }
+                    nomes.push(c.name);
+                }
+                outro => panic!("esperava evento customizado, veio {outro:?}"),
             }
-            outro => panic!("esperava ApprovalTimeout, veio {outro:?}"),
         }
+        assert_eq!(
+            nomes,
+            ["ApprovalReminder", "ApprovalTimeout", "ApprovalResolved"]
+        );
     }
 
     async fn pedir_json(

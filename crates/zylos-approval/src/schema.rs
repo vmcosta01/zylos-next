@@ -225,6 +225,9 @@ pub struct ApprovalRequest {
     /// Quem decidiu (o `sub` do token de quem aprovou ou negou).
     #[sqlx(default)]
     pub decidido_por: Option<String>,
+    /// Quando saiu o lembrete da metade do prazo (F15.6).
+    #[sqlx(default)]
+    pub lembrete_em: Option<String>,
 }
 
 impl ApprovalRequest {

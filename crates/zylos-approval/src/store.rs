@@ -29,7 +29,18 @@ impl ApprovalStore {
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal);
 
-        let pool = SqlitePool::connect_with(options).await?;
+        // Em memória, cada conexão do pool é um banco diferente: uma conexão só,
+        // que nunca é fechada, para a vigia de prazos e as rotas verem as mesmas linhas.
+        let pool = if path.contains(":memory:") {
+            sqlx::sqlite::SqlitePoolOptions::new()
+                .max_connections(1)
+                .idle_timeout(None)
+                .max_lifetime(None)
+                .connect_with(options)
+                .await?
+        } else {
+            SqlitePool::connect_with(options).await?
+        };
 
         Ok(Self { pool })
     }
@@ -111,6 +122,9 @@ impl ApprovalStore {
     pub async fn get_pending(&self, id: &str) -> Result<ApprovalRequest, ApprovalError> {
         let req = self.get(id).await?;
 
+        if req.status == "expired" {
+            return Err(ApprovalError::Expired(id.to_string()));
+        }
         if !req.is_pending() {
             return Err(ApprovalError::AlreadyDecided(id.to_string()));
         }
@@ -248,6 +262,33 @@ impl ApprovalStore {
         );
 
         Ok(now)
+    }
+
+    /// Marca como expirados os pedidos pendentes cujo prazo venceu e os devolve
+    /// (F15.6). Cada pedido sai daqui uma vez só: quem chama avisa a execução e o cockpit.
+    pub async fn expirar_vencidos(&self) -> Result<Vec<ApprovalRequest>, ApprovalError> {
+        let agora = chrono::Utc::now().to_rfc3339();
+        Ok(sqlx::query_as::<_, ApprovalRequest>(
+            "UPDATE approval_requests SET status = 'expired', decided_at = ?1, refuse_reason = 'negado por tempo' \
+             WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?1 RETURNING *",
+        )
+        .bind(&agora)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Pedidos pendentes que já passaram da metade do prazo e ainda não tiveram
+    /// lembrete. Marca o lembrete, então cada pedido sai daqui uma vez só (F15.6).
+    pub async fn lembretes_devidos(&self) -> Result<Vec<ApprovalRequest>, ApprovalError> {
+        let agora = chrono::Utc::now().to_rfc3339();
+        Ok(sqlx::query_as::<_, ApprovalRequest>(
+            "UPDATE approval_requests SET lembrete_em = ?1 \
+             WHERE status = 'pending' AND lembrete_em IS NULL AND expires_at IS NOT NULL \
+             AND julianday(?1) >= (julianday(created_at) + julianday(expires_at)) / 2 RETURNING *",
+        )
+        .bind(&agora)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// Lista regras persistentes para um bot
@@ -510,6 +551,7 @@ impl ApprovalStore {
             ("nivel", "TEXT"),
             ("canal_origem", "TEXT"),
             ("decidido_por", "TEXT"),
+            ("lembrete_em", "TEXT"),
         ] {
             if !existentes.iter().any(|c| c == coluna) {
                 // Dois processos migrando o mesmo banco ao mesmo tempo: o segundo
@@ -987,5 +1029,52 @@ mod tests {
             ("*", "send_email")
         );
         assert_eq!(r.created_by, "ana");
+    }
+
+    #[tokio::test]
+    async fn prazo_da_lembrete_na_metade_e_expira_uma_vez() {
+        let store = setup_test_store().await;
+        let id = store
+            .create(CreateApprovalRequest {
+                expires_in_seconds: Some(3600),
+                ..sample_request()
+            })
+            .await
+            .unwrap();
+        let sem_prazo = store.create(sample_request()).await.unwrap();
+        assert!(store.lembretes_devidos().await.unwrap().is_empty());
+        // Criado há 40 min com prazo de 60: passou da metade.
+        let criado = (chrono::Utc::now() - chrono::Duration::minutes(40)).to_rfc3339();
+        let vence = (chrono::Utc::now() + chrono::Duration::minutes(20)).to_rfc3339();
+        sqlx::query("UPDATE approval_requests SET created_at = ?, expires_at = ? WHERE id = ?")
+            .bind(&criado)
+            .bind(&vence)
+            .bind(&id)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let l = store.lembretes_devidos().await.unwrap();
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].id, id);
+        assert!(store.lembretes_devidos().await.unwrap().is_empty());
+        assert!(store.expirar_vencidos().await.unwrap().is_empty());
+        // Venceu.
+        sqlx::query(
+            "UPDATE approval_requests SET expires_at = '2000-01-01T00:00:00Z' WHERE id = ?",
+        )
+        .bind(&id)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        let x = store.expirar_vencidos().await.unwrap();
+        assert_eq!(x.len(), 1);
+        assert_eq!(x[0].status, "expired");
+        assert_eq!(x[0].refuse_reason.as_deref(), Some("negado por tempo"));
+        assert!(store.expirar_vencidos().await.unwrap().is_empty());
+        assert!(matches!(
+            store.decide(&id, ApprovalDecision::AllowOnce, None).await,
+            Err(ApprovalError::Expired(_))
+        ));
+        assert_eq!(store.get(&sem_prazo).await.unwrap().status, "pending");
     }
 }

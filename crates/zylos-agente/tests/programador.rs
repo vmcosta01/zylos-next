@@ -184,6 +184,7 @@ async fn corrige_bug_semeado_testa_e_abre_pr() {
                 "git.enviar".into(),
                 "github.abrir_pr".into(),
             ],
+            ..Default::default()
         },
         conversa_id: None,
     };

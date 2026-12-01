@@ -21,6 +21,8 @@ pub struct DecisaoDaCaixa {
     pub execucao_id: String,
     pub aprovar: bool,
     pub motivo: Option<String>,
+    /// O prazo venceu com `[aprovacao] ao_expirar = "parar"`: a execução é cancelada.
+    pub parar: bool,
 }
 
 /// O que aconteceu ao abrir o pedido.
@@ -40,6 +42,8 @@ pub struct Ponte {
     por_execucao: DashMap<String, String>,
     tx: mpsc::UnboundedSender<DecisaoDaCaixa>,
     rx: Mutex<Option<mpsc::UnboundedReceiver<DecisaoDaCaixa>>>,
+    /// pedido → o que fazer quando o prazo vencer (F15.6)
+    ao_expirar: DashMap<String, zylos_pensar::bots::AoExpirar>,
 }
 
 /// Categoria do `zylos-approval` para um efeito de ferramenta.
@@ -79,6 +83,7 @@ impl Ponte {
             por_execucao: DashMap::new(),
             tx,
             rx: Mutex::new(Some(rx)),
+            ao_expirar: DashMap::new(),
         })
     }
 
@@ -133,7 +138,7 @@ impl Ponte {
                 action_category: cat.to_string(),
                 summary: resumo,
                 arguments_json: args.to_string(),
-                expires_in_seconds: None,
+                expires_in_seconds: e.aprovacao.prazo_minutos.map(|m| m.saturating_mul(60)),
                 execucao_id: Some(e.id.clone()),
                 ..Default::default()
             })
@@ -159,6 +164,7 @@ impl Ponte {
         if let Some((_, velho)) = self.por_execucao.remove(&e.id) {
             self.pedidos.remove(&velho);
         }
+        self.ao_expirar.insert(id.clone(), e.aprovacao.ao_expirar);
         self.pedidos.insert(id.clone(), e.id.clone());
         self.por_execucao.insert(e.id.clone(), id.clone());
         Ok(Aberto::Pendente(id))
@@ -194,11 +200,32 @@ impl Ponte {
             return;
         };
         self.por_execucao.remove(&execucao_id);
+        self.ao_expirar.remove(pedido);
         let _ = self.tx.send(DecisaoDaCaixa {
             execucao_id,
             aprovar: decisao != ApprovalDecision::Refuse,
             motivo,
+            parar: false,
         });
+    }
+
+    /// O prazo de `pedido` venceu (F15.6). A execução recebe "negado por tempo" ou,
+    /// com `ao_expirar = "parar"`, é cancelada. Devolve a execução avisada.
+    pub fn expirou(&self, pedido: &str) -> Option<String> {
+        let (_, execucao_id) = self.pedidos.remove(pedido)?;
+        self.por_execucao.remove(&execucao_id);
+        let politica = self
+            .ao_expirar
+            .remove(pedido)
+            .map(|(_, p)| p)
+            .unwrap_or_default();
+        let _ = self.tx.send(DecisaoDaCaixa {
+            execucao_id: execucao_id.clone(),
+            aprovar: false,
+            motivo: Some("negado por tempo".into()),
+            parar: politica == zylos_pensar::bots::AoExpirar::Parar,
+        });
+        Some(execucao_id)
     }
 
     /// A execução foi decidida por outro caminho: fecha o pedido na caixa.
@@ -323,6 +350,53 @@ mod tests {
         assert!(p2.religar("ex-1").await);
         assert!(p2.pedido_de("ex-1").is_some());
         assert!(!p2.religar("ex-2").await);
+    }
+
+    #[tokio::test]
+    async fn prazo_do_bot_vira_expiracao_e_parar_cancela() {
+        let p = Ponte::nova(store().await);
+        let mut rx = p.receber().unwrap();
+        let mut e = execucao();
+        e.aprovacao.prazo_minutos = Some(30);
+        e.aprovacao.ao_expirar = zylos_pensar::bots::AoExpirar::Parar;
+        let Aberto::Pendente(id) = p
+            .abrir(&e, &[chamada("email.enviar")], |_| None)
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
+        let pedido = p.store.get(&id).await.unwrap();
+        let criado = chrono::DateTime::parse_from_rfc3339(&pedido.created_at).unwrap();
+        let vence =
+            chrono::DateTime::parse_from_rfc3339(pedido.expires_at.as_deref().unwrap()).unwrap();
+        assert_eq!((vence - criado).num_minutes(), 30);
+
+        assert_eq!(p.expirou(&id).as_deref(), Some("ex-1"));
+        let d = rx.recv().await.unwrap();
+        assert!(!d.aprovar && d.parar);
+        assert_eq!(d.motivo.as_deref(), Some("negado por tempo"));
+        assert!(p.pedido_de("ex-1").is_none());
+        // Uma segunda expiração do mesmo pedido não avisa de novo.
+        assert!(p.expirou(&id).is_none());
+    }
+
+    #[tokio::test]
+    async fn sem_politica_expirar_so_nega() {
+        let p = Ponte::nova(store().await);
+        let mut rx = p.receber().unwrap();
+        let e = execucao();
+        let Aberto::Pendente(id) = p
+            .abrir(&e, &[chamada("email.enviar")], |_| None)
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert!(p.store.get(&id).await.unwrap().expires_at.is_none());
+        p.expirou(&id);
+        let d = rx.recv().await.unwrap();
+        assert!(!d.aprovar && !d.parar);
     }
 
     #[tokio::test]

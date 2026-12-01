@@ -215,6 +215,10 @@ impl ExecucoesState {
             let st = self.clone();
             h.spawn(async move {
                 while let Some(d) = rx.recv().await {
+                    if d.parar {
+                        let _ = cancelar(&st, &d.execucao_id);
+                        continue;
+                    }
                     let decisao = Decisao {
                         aprovar: d.aprovar,
                         motivo: d.motivo,

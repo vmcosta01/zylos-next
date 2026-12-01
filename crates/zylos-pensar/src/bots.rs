@@ -111,6 +111,31 @@ pub struct SecaoAprovacao {
     pub sempre: Vec<String>,
     #[serde(default)]
     pub nunca: Vec<String>,
+    /// Prazo para uma pessoa decidir, em minutos (F15.6). Sem prazo, o pedido espera
+    /// para sempre. Na metade do prazo sai um lembrete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prazo_minutos: Option<u64>,
+    /// O que fazer quando o prazo vence: `negar` (o agente recebe "negado por tempo" e
+    /// segue) ou `parar` (a execução é cancelada).
+    #[serde(default, skip_serializing_if = "AoExpirar::e_padrao")]
+    pub ao_expirar: AoExpirar,
+}
+
+/// `[aprovacao] ao_expirar`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AoExpirar {
+    /// O agente recebe a negação e decide o que fazer.
+    #[default]
+    Negar,
+    /// A execução para.
+    Parar,
+}
+
+impl AoExpirar {
+    fn e_padrao(&self) -> bool {
+        *self == Self::Negar
+    }
 }
 
 /// `[egress]` do `bot.toml`: o que fazer quando os argumentos de uma ferramenta que manda

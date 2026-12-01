@@ -40,6 +40,7 @@ async fn main() {
                     aprovacao: SecaoAprovacao {
                         sempre: vec!["matematica.calcular".into()],
                         nunca: vec![],
+                        ..Default::default()
                     },
                     conversa_id: None,
                 },
