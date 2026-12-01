@@ -1747,3 +1747,141 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{v}");
     assert!(v.to_string().contains("hoje"), "{v}");
 }
+
+/// F16 16.8: login, tokens e cofre ficam na auditoria de acesso, por tenant, sem segredos.
+#[tokio::test]
+async fn auditoria_registra_acessos_por_tenant() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+    use zylos_gateway::auth_api::{create_auth_router_with, AuthState};
+
+    let d = pasta().await;
+    let segredo = "segredo-de-teste-f16-0123456789abcdef";
+    let svc = TokenService::new(TokenConfig {
+        secret: segredo.into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let auditoria = Arc::new(zylos_gateway::auditoria::Auditoria::novo(
+        d.path().join("auditoria.db"),
+    ));
+    let st = estado(d.path()).com_auditoria(auditoria.clone());
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let bootstrap = "bootstrap-de-teste-0123456789abcdef-xyz";
+    let login = create_auth_router_with(
+        AuthState::new(
+            TokenConfig {
+                secret: segredo.into(),
+                ..TokenConfig::default()
+            },
+            Some(bootstrap.into()),
+        )
+        .com_auditoria(auditoria.clone()),
+    );
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st).merge(login),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            auditoria,
+            zylos_gateway::auditoria::auditar,
+        ))
+        .layer(axum::middleware::from_fn_with_state(auth, exigir_auth));
+    let token = |user: &str, tenant: &str, papeis: &[&str]| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: user.into(),
+            tenant_id: tenant.into(),
+            roles: papeis.iter().map(|r| r.to_string()).collect(),
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let ana = token("ana", "acme", &["admin"]);
+    let bia = token("bia", "acme", &["operador"]);
+    let fora = token("zé", "outra", &["admin"]);
+
+    let corpo = json!({"user_id": "ana", "tenant_id": "acme", "roles": ["admin"]});
+    let (s, _) = pedir_como(
+        &app,
+        "errado",
+        Method::POST,
+        "/api/v1/auth/login",
+        Some(corpo.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _) = pedir_como(
+        &app,
+        bootstrap,
+        Method::POST,
+        "/api/v1/auth/login",
+        Some(corpo),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let valor = json!({"valor": "sk-segredo-auditado-999"});
+    let (s, _) = pedir_como(
+        &app,
+        &ana,
+        Method::PUT,
+        "/api/v1/cofre/OPENAI_API_KEY",
+        Some(valor.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = pedir_como(
+        &app,
+        &bia,
+        Method::PUT,
+        "/api/v1/cofre/OPENAI_API_KEY",
+        Some(valor),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "cli"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+
+    let (s, v) = pedir_como(&app, &ana, Method::GET, "/api/v1/auditoria", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let regs = v["registros"].as_array().unwrap();
+    let tem = |acao: &str, ator: &str, status: u64| {
+        regs.iter()
+            .any(|r| r["acao"] == acao && r["ator"] == ator && r["status"] == status)
+    };
+    assert!(tem("login", "acme:ana", 401), "{v}");
+    assert!(tem("login", "acme:ana", 200), "{v}");
+    assert!(tem("cofre.guardar", "acme:ana", 204), "{v}");
+    assert!(
+        tem("cofre.guardar", "acme:bia", 403),
+        "tentativa negada também: {v}"
+    );
+    assert!(tem("token.criar", "acme:ana", 201), "{v}");
+    assert!(regs.iter().all(|r| r["tenant"] == "acme"));
+    assert!(!v.to_string().contains("sk-segredo-auditado"));
+    let bruto = std::fs::read(d.path().join("auditoria.db")).unwrap_or_default();
+    assert!(
+        !bruto.windows(10).any(|w| w == b"sk-segredo"),
+        "nada de valor no banco"
+    );
+
+    let (s, _) = pedir_como(&app, &bia, Method::GET, "/api/v1/auditoria", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = pedir_como(&app, &ana, Method::GET, "/api/v1/auditoria?todos=1", None).await;
+    assert_eq!(
+        s,
+        StatusCode::FORBIDDEN,
+        "admin do tenant não vê os outros tenants"
+    );
+    let (_, v) = pedir_como(&app, &fora, Method::GET, "/api/v1/auditoria", None).await;
+    assert_eq!(v["registros"], json!([]));
+}

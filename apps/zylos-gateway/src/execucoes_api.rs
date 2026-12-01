@@ -150,6 +150,8 @@ pub struct ExecucoesState {
     pub tokens: Arc<crate::tokens_pessoais::TokensPessoais>,
     /// Cotas por tenant: execuções simultâneas e custo do dia (F16 16.7).
     pub cotas: Arc<crate::cotas::Cotas>,
+    /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
+    pub auditoria: Arc<crate::auditoria::Auditoria>,
 }
 
 impl ExecucoesState {
@@ -175,6 +177,7 @@ impl ExecucoesState {
             )),
             tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
             cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
+            auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -298,6 +301,11 @@ impl ExecucoesState {
 
     pub fn com_avaliacoes(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.avaliacoes = raiz.into();
+        self
+    }
+
+    pub fn com_auditoria(mut self, a: Arc<crate::auditoria::Auditoria>) -> Self {
+        self.auditoria = a;
         self
     }
 
@@ -601,6 +609,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
+        .merge(crate::auditoria::rotas())
         .merge(crate::agui_api::rotas())
         .merge(crate::rastro_api::rotas())
         .merge(crate::avaliacao_api::rotas())

@@ -5,6 +5,7 @@ pub mod agui_api;
 pub mod analytics_api;
 pub mod api_auth;
 pub mod approvals_api;
+pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
 pub mod axiom_logging;
@@ -339,6 +340,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         canais_api::ligar(&estado_execucoes);
     }
     let tokens_pessoais = estado_execucoes.tokens.clone();
+    let auditoria = estado_execucoes.auditoria.clone();
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -506,7 +508,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
             "ZYLOS_AUTH_SECRET ausente: /api/v1 sem login (só local); aprovações só por quem está nesta máquina"
         );
     }
-    let auth = auth_api::create_auth_router_with(auth_state.clone());
+    let auth =
+        auth_api::create_auth_router_with(auth_state.clone().com_auditoria(auditoria.clone()));
     let integrations = integrations_api::create_integrations_router(
         integrations_api::IntegrationsState::from_env(),
     );
@@ -568,6 +571,11 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                     reactions_api::ReactionsState::from_env(),
                 )),
         )
+        // F16 16.8: por dentro do exigir_auth, para já ver a identidade.
+        .layer(axum::middleware::from_fn_with_state(
+            auditoria,
+            auditoria::auditar,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             api_auth_state,
             api_auth::exigir_auth,
