@@ -9,6 +9,11 @@ Este runbook cobre a operação e manutenção dos módulos implementados na Fas
 - **zylos-live-comm/approval** — HITL Approval Cards com storage server-side
 - **zylos-live-comm/task_durability** — Task Durability via SQL Leases (legacy, being migrated to zylos-task-durability)
 
+> **Correção 2026-12-01 (F15, #77, merge de 2026-12-01):** `zylos-task-durability/approval_hash` foi removido (15.9; o hash é
+> `zylos_approval::politica::hash_equivalencia`) e o store em memória de `zylos-live-comm/approval` saiu (15.3;
+> o módulo só publica `ApprovalRequested`/`ApprovalResolved`). O comando `cargo test -p zylos-task-durability approval_hash`
+> não testa mais nada. Operação atual: [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md).
+
 **Total de testes:** 74 novos testes em Fase 7C implementable tasks (18 approval_hash + 20 triage_message + 15 outcome + 21 sentinel), todos passando.
 
 ---

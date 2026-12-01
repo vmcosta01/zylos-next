@@ -1,128 +1,96 @@
-# Estratégia de Testes — Zylos-Next v6.0
+Atualizado em 2026-12-01 · base 69c6add; F16 e 13.7 atualizados em 82a7f56
 
-## Filosofia TDD com IA
-Testes são escritos **ANTES ou EM PARALELO** ao código, nunca depois. O ciclo é:
-```
-Understand → Plan → Implement → Test → Review → Fix → Commit
-```
-Teste verde do caminho feliz **NÃO basta** — ataque bordas, round-trip, isca real.
+# TESTING — Zylos-Next
 
-## Checklist Estruturado por Tipo de Teste
+Conceito #6 do [manifesto](./docs/CONCEITOS-DESENVOLVIMENTO-IA.md): o teste nasce antes do código ou junto com ele.
+Caminho feliz verde **não basta**. Toda correção passa pela mordida: reverta o conserto, a suíte tem de ficar
+vermelha na asserção certa, e o conserto volta.
 
-### Unit Tests (por crate)
-| Checklist | Status | Ferramenta |
-|-----------|--------|------------|
-| Happy Path: função retorna valor esperado | ☐ | `#[test]` |
-| Validação: inputs inválidos retornam Error | ☐ | `assert!(matches!(...))` |
-| Erro: falhas recuperáveis tratadas | ☐ | `thiserror` assertions |
-| Edge Cases: empty, null, overflow, unicode | ☐ | `proptest` |
-| Concorrência: race conditions, deadlocks | ☐ | `tokio::test` + `loom` |
-| Performance: hot path < threshold | ☐ | `criterion` |
-| Regressão: bugs fixados têm teste | ☐ | Regression test suite |
+Este arquivo diz o que **existe e roda hoje** (código e `.github/workflows/`). O de 2026-11-05 descrevia uma árvore
+`tests/{unit,integration,e2e,fixtures,benchmarks}` com `bot_system.rs`, `docker-compose.test.yml`, `proptest`, `loom` e
+matriz RBAC com cobertura ≥ 95%, e nada disso existe. Hoje não há nenhum uso de `proptest!` nem de `loom::` no
+workspace. O checklist do cockpit v2 está em
+[docs/cockpit-v2-redesign/TESTING.md](./docs/cockpit-v2-redesign/TESTING.md) (T1 a T8, de 2026-11-18). Ele é o plano
+daquela fase: onde ele e este arquivo divergem, vale este, que foi conferido no código.
 
-### Integration Tests (cross-crate)
-| Checklist | Status | Ferramenta |
-|-----------|--------|------------|
-| BOT_SYSTEM: spawn → execute → result | ☐ | `tests/bot_integration.rs` |
-| MEMORY_SYSTEM: write → query → rerank | ☐ | SQLite in-memory |
-| LIVE_COMMUNICATION: WS connect → stream → disconnect | ☐ | `axum::test` |
-| VERIFICATION_PROOF: claim → guardrail → ground | ☐ | Mock LLM |
-| SANDBOX_ISOLATION: WASM load → exec → snapshot | ☐ | `wasmtime` test harness |
-| SKILLS_REGISTRY: discover → validate → load | ☐ | Temp dir fixtures |
-| End-to-End: request → all systems → response | ☐ | Docker compose test |
+---
 
-### Property-Based Tests (grafos/DAGs)
-| Checklist | Status | Ferramenta |
-|-----------|--------|------------|
-| DAG acíclico após qualquer mutação | ☐ | `proptest` + petgraph |
-| Context Graph consistency após insert/delete | ☐ | State machine testing |
-| VectorStore similarity monotonicidade | ☐ | Float comparison epsilon |
-| Shadow-Git rollback idempotência | ☐ | Random operation sequences |
-| P2P message delivery guarantee | ☐ | Channel stress test |
+## 1. Os 8 tipos (status real)
 
-### Benchmarks (performance regression)
-| Metric | Target | Tool |
-|--------|--------|------|
-| Cold start time | <180ms | `criterion` |
-| Agent spawn latency | <10ms | `criterion` |
-| Memory query p95 | <1ms | `criterion` |
-| WASM snapshot time | <100ms | `criterion` |
-| Guardrail check p95 | <1ms | `criterion` |
-| Throughput (tasks/sec) | >2400 | Custom benchmark |
-| RAM per idle agent | <30MB | `/proc/self/status` |
+Status: ✅ coberto por teste ou job citado · 🟡 parcial · ❌ **lacuna**.
 
-### Security Tests
-| Checklist | Status | Tool |
-|-----------|--------|------|
-| SQL injection prevention | ☐ | rusqlite prepared statements |
-| Path traversal blocked | ☐ | Canonical path validation |
-| Secret detection in code | ☐ | `gitleaks` pre-commit |
-| Dependency vulnerabilities | ☐ | `cargo audit` CI job |
-| WASM sandbox escape | ☐ | wasmtime fuzzing |
-| Authorization bypass | ☐ | Role-based test matrix |
+| Tipo | Status | O que cobre hoje (teste ou job) | Lacuna |
+|---|---|---|---|
+| **Happy path** | ✅ | Job `examples` (os 8 exemplos de `examples/` rodam e conferem o próprio resultado, F13.4). Jornadas E2E do gateway em `tests/zylos-e2e/src/jornadas.rs`: 11 jornadas, nº de passos de ferramenta = nº de evidências (TRACKRECORD 14.5). E2E do **app instalado** no Windows x64 e ARM64 (`apps/zylos-desktop/e2e`, `desktop-e2e.yml`), com os cenários de `e2e/src/main.rs`: instalar, primeira vez, queda do gateway, notificações de falha e conclusão, mover dados (ida e volta), controle do computador, atualização e desinstalar. RAG com modelo real: `rag-modelo` (Linux) e `rag-windows` | Nenhuma jornada do **cockpit no navegador** (F23.4 planejado) |
+| **Validação** | 🟡 | Gateway: `criar_rejeita_categoria_invalida_e_resumo_vazio`, `resolve_approval_refuse_and_invalid_decision` (`apps/zylos-gateway/src/approvals_api.rs`). Desktop: `deep_link.rs::recusa_o_que_nao_e_rota_simples` (17 links ruins); atalho inválido recusado ao salvar (19.B6). Cockpit: `tabs.rs::shortcut_tests`, `assistente_inicial::pode_avancar` | Formulários do cockpit sem validação inline nem teste (ver [APP_FLOW.md](./APP_FLOW.md), coluna Validation) |
+| **Erro** | ✅ | Job `caos` (`apps/zylos-gateway/tests/caos.rs`: binário real, `kill -9` em 5 pontos, 10 repetições, F13.8). Teste de queda no E2E desktop: mata o gateway no meio da execução e outro sobe (19.F4). `test-docker` com a prova de que falha sem Docker (`DOCKER_HOST` inválido, F13.3). Cockpit: `ui_error.rs` (2 testes), transições de `nativo.rs` (tela de erro de partida) | Estados de erro de cada aba do cockpit não são exercitados no navegador |
+| **Permissões** | 🟡 | `apps/zylos-gateway/src/api_auth.rs`: `sem_token_recusa_e_health_passa`, `token_revogado_recusa`, `aprovacao_exige_admin_e_sobrescreve_autoria`, `classifica_rotas_admin`, `assumir_e_liberar_controle_sao_de_admin_e_o_dono_vem_do_token`. `token_processo.rs::sem_o_token_so_a_saude_responde` (19.D3). Desktop: `tests/capabilities.rs::cada_janela_so_alcanca_o_que_a_capability_lista` (19.D2). Regras do controle do computador: 7 testes em `src-tauri/src/computador/regras.rs` (19.G3). Egress: detector e injeção em `crates/zylos-egress` (14.3, 14.7) | **Isolamento por tenant** é o F16 ⬜ (16.1 a 16.9). Não há teste de papel `viewer`, de acesso entre tenants nem de rate limit por papel |
+| **Responsividade** | ❌ | Nenhum teste automático. Conferência manual em 375px registrada na [DESIGN_SYSTEM_v2.1 §11](./docs/cockpit-v2-redesign/DESIGN_SYSTEM_v2.1.md) (2026-11-19) | **lacuna**: entra no teste de navegador por aba (F23.4, planejado) |
+| **Acessibilidade** | ❌ | Lighthouse Accessibility 100 medido à mão em 2026-11-21 ([PERFORMANCE_WASM.md](./docs/cockpit-v2-redesign/PERFORMANCE_WASM.md)); não roda no CI | **lacuna**: axe-core por aba é o F23.6 (planejado) |
+| **Regressão** | ✅ | `Test Suite` (`cargo test --workspace --all-features`, Linux) e `Test Suite (Windows)` (7 crates, `--no-fail-fast`, F13.1). `examples/tests/regras.rs::sem_simulacao_escondida` (F13.5) e `examples/tests/estado.rs::readme_e_estado_md_batem_com_o_toml` (F13.6). `crates/zylos-approval/tests/arquitetura.rs::so_existe_um_approval_request` (F15). Teste de atualização 1.0.0 → 1.0.1 mantendo os dados (19.F3). `clippy -D warnings`, `rustfmt`, `cargo deny`, MSRV 1.82 | O job `E2E Tests (Chrome Headless)` do cockpit só confere o ambiente WASM e a serialização (`uuid`, `js_sys::Date`, `RwSignal`, `gloo_net`); não abre telas |
+| **Performance** | 🟡 | `WASM Size Check`: cada `_bg.wasm` < 5 MB gzip e o principal < 1 MB gzip (`ci.yml`). E2E desktop mede instalador < 40 MB, chat utilizável < 3 s e memória privada parada < 250 MB (19.F5). `crates/zylos-rag/tests/avaliacao.rs` falha abaixo de 85% no top 5 (F22.6) | Os benches Criterion (`crates/{zylos-live-comm,zylos-memory-system,zylos-sandbox,zylos-verification}/benches`) **não rodam no CI** e os de sandbox e verification são placeholders ([docs/BENCHMARKS.md](./docs/BENCHMARKS.md)). O tempo até interativo do cockpit (F23.7) não está no CI |
 
-## Checklist de Testes de Permissões e Autorização
+## 2. Jobs de CI (`.github/workflows/ci.yml`, em todo push e PR)
 
-| Cenário | Status | Método de Verificação |
-|---------|--------|----------------------|
-| Usuário sem role acessa endpoint protegido | ☐ | HTTP 403 em integração test |
-| Role `viewer` tenta write operation | ☐ | HTTP 403 + audit log entry |
-| Role `admin` executa operação privilegiada | ☐ | HTTP 200 + success audit |
-| Token expirado rejeitado | ☐ | HTTP 401 com mensagem clara |
-| Cross-tenant access bloqueado | ☐ | Tenant isolation test suite |
-| API key revogada não autentica | ☐ | Revocation propagation <5s |
-| Rate limit por role respeitado | ☐ | Load test com múltiplos roles |
-| RBAC matrix cobre todos os endpoints | ☐ | Coverage report ≥95% |
-| Secrets nunca aparecem em logs/respostas | ☐ | Log scrubbing validation |
-| Permission cache invalidation correta | ☐ | Cache bust após role change |
+| Job | Comando | Para quê |
+|---|---|---|
+| `check` | `cargo check --workspace --all-targets --exclude zylos-desktop-app` | Compila |
+| `fmt` · `clippy` | `cargo fmt --all -- --check` · `cargo clippy … -- -D warnings` | Estilo e lint |
+| `test` | `cargo test --workspace --all-features --exclude zylos-desktop-app` | Suíte inteira no Linux (inclui os testes puros do cockpit) |
+| `test-windows` | `cargo test --no-fail-fast -p zylos-pensar -p zylos-agente -p zylos-ferramentas -p zylos-sandbox -p zylos-gateway -p zylos-cli -p zylos-daemon` | Windows (F13.1) |
+| `test-docker` | `ZYLOS_EXIGIR_DOCKER=1 cargo test -p zylos-sandbox --lib docker_sandbox` e `-p zylos-ferramentas --all-features --lib codigo`, e a prova de falha sem Docker | Docker de verdade (F13.3) |
+| `caos` | `cargo test -p zylos-gateway --test caos` | `kill -9` (F13.8) |
+| `examples` | Roda `examples/0*.rs` | Caminho feliz (F13.4) |
+| `rag-modelo` · `rag-windows` | Baixa o modelo; `cargo test --release -p zylos-rag …` | Memória semântica com modelo real (F22) |
+| `executores-windows` | `cargo test -p zylos-sandbox --test executores`, `codigo::` e `zylos-cli doutor` | Código sem Docker no Windows (F17) |
+| `desktop` (ubuntu e windows) | `cargo clippy` e `cargo test -p zylos-desktop-app --features teste` | App desktop (19.F1) |
+| `wasm-build` · `wasm-size-check` | `trunk build --release`; confere `extras.js` e `extras_bg.wasm` e os limites de tamanho | Cockpit |
+| `e2e-tests` | `wasm-pack test --headless --chrome` em `apps/zylos-cockpit/tests/*.rs` | Ambiente WASM (ver Regressão) |
+| `security-audit` | `cargo deny check licenses advisories bans sources` | Dependências (F13.9) |
+| `coverage` | `cargo llvm-cov` → Codecov (`fail_ci_if_error: false`) | Informativo: **não há limite mínimo de cobertura** |
+| `docs` · `msrv` · `build-release` · `docker` | `cargo doc`, check com Rust 1.82, build release, imagem Docker | |
 
-## Estrutura de Diretórios de Testes
-```
-tests/
-├── unit/               # Unit tests por crate (no próprio crate/src/)
-├── integration/        # Cross-crate integration tests
-│   ├── bot_system.rs
-│   ├── memory_system.rs
-│   ├── live_comm.rs
-│   ├── verification.rs
-│   ├── sandbox.rs
-│   └── skills_registry.rs
-├── e2e/                # End-to-end com Docker
-│   ├── docker-compose.test.yml
-│   └── scenarios/
-├── fixtures/           # Dados de teste versionados
-│   ├── skills/
-│   ├── graphs/
-│   └── workflows/
-└── benchmarks/         # Criterion benchmarks
-    ├── bot_bench.rs
-    ├── memory_bench.rs
-    └── sandbox_bench.rs
-```
+Outros workflows: `desktop-e2e.yml` (app instalado, Windows x64 e ARM64, F19.F2 e 19.E8), `noturno.yml` (03:00 BRT,
+`cron "0 6 * * *"`, runner próprio `zylos-noturno` no Windows, exemplos com modelos reais, F13.7 ✅), `release.yml`,
+`deploy-preview.yml`, `deploy-prod.yml`, `integrations-sandbox.yml`.
 
-## Convenções de Nomenclatura
-- **Unit:** `test_<function>_<scenario>` (ex: `test_spawn_agent_with_invalid_config`)
-- **Integration:** `test_<system>_<flow>` (ex: `test_memory_write_query_rerank`)
-- **Benchmark:** `bench_<operation>` (ex: `bench_agent_spawn_latency`)
-- **Property:** `prop_<invariant>` (ex: `prop_dag_acyclic_after_mutation`)
+## 3. Onde os testes moram
 
-## Cobertura Mínima
-- **Código de produção:** >80% line coverage
-- **Funções públicas:** 100% devem ter pelo menos 1 teste
-- **Error paths:** Todos os variants de erro devem ser exercitados
-- **Hot paths:** Benchmark obrigatório com baseline versionado
+| Lugar | O que tem |
+|---|---|
+| `#[cfg(test)]` dentro de cada crate | Testes de unidade (padrão do repositório) |
+| `apps/zylos-gateway/tests/` | Rotas por área (`bots_api.rs`, `documentos_api.rs`, `execucoes_api.rs`, `fluxos_api.rs`, `skills_api.rs` …), `caos.rs`, `local_guard.rs`, `referencia_ferramentas.rs`, CRDT e relay |
+| `tests/zylos-e2e/` | Jornadas E2E (`src/jornadas.rs`), provedor falso (`examples/modelo_falso.rs`) e bench do agente (`examples/bench_agente.rs`) |
+| `examples/` + `examples/tests/` | Exemplos executáveis e regras do repositório (simulação escondida, estado do README) |
+| `apps/zylos-cockpit/src/**` (`#[cfg(test)]`) | Testes puros: atalhos, abas, `ui_error`, risco da aprovação, fontes F22, transições da partida |
+| `apps/zylos-cockpit/tests/` | `wasm-bindgen-test` no Chrome headless |
+| `apps/zylos-desktop/src-tauri/tests/` | `capabilities.rs`, `ciclo_gateway.rs` |
+| `apps/zylos-desktop/e2e/` | E2E do app instalado (WebDriver por HTTP, Rust) |
+| `crates/zylos-rag/tests/` | `avaliacao.rs` (200 perguntas), `busca.rs`, `modelo_local.rs`, `reordenador.rs` |
+| `evals/rag/` | Corpus (25 documentos) e `perguntas.jsonl` (200), ver [EVALUATION.md](./EVALUATION.md) |
 
-## Ferramentas Obrigatórias
-| Ferramenta | Uso | Config |
-|------------|-----|--------|
-| `cargo test` | Runner padrão | `--all-features --workspace` |
-| `proptest` | Property-based | 1000 cases default |
-| `criterion` | Benchmarks | HTML reports em `target/criterion/` |
-| `cargo-llvm-cov` | Coverage | LCOV output para Codecov |
-| `cargo-audit` | Security | Fail on critical vulnerabilities |
-| `loom` | Concurrency model checking | Apenas para crates async core |
+## 4. Regras do repositório
+
+1. **Tudo em Rust** (TRACKRECORD, regra 7): testes e ferramentas também. Exceções: código que os bots executam,
+   `sw.js` e `extras-loader.js`, e os scripts que rodam os concorrentes nos benchmarks.
+2. **Teste que depende de ambiente pula com mensagem**, e o modo obrigatório falha (`ZYLOS_EXIGIR_DOCKER=1`, F13.2).
+   Nenhum `#[ignore]` novo sem motivo.
+3. **Sem simulação escondida:** `sem_simulacao_escondida` falha com ocorrência nova fora de
+   `scripts/simulados_permitidos.txt`.
+4. **Tarefa só vira ✅ com execução real** (app rodando, rota chamada, interface aberta) registrada no
+   [TRACKRECORD](./docs/TRACKRECORD.md) (regra 2).
+5. **Mordida:** a suíte tem de ficar vermelha na asserção certa. Antes de concluir, confira o sha256 do alvo antes e
+   depois.
+
+## 5. Lacunas abertas (ordem sugerida)
+
+1. Teste de navegador por aba do cockpit: abre, sem erro no console, sem 4xx/5xx e com captura (F23.4, planejado).
+2. Acessibilidade (axe-core) e responsividade no mesmo teste (F23.6).
+3. Isolamento por tenant e matriz de papéis (F16).
+4. Job de benchmark Criterion com baseline e bloqueio por regressão ([EVALUATION.md](./EVALUATION.md) §4).
+5. Mensagens de 409 e 410 nas aprovações (hoje só "HTTP 409/410", [APP_FLOW.md](./APP_FLOW.md) §3.3) e o teste delas.
 
 ## Referências
-- [Manifesto Conceito #6](file:///C:/Users/Paulo/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md)
-- [AGENTS.md](./AGENTS.md) para convenções de código
-- [EVALUATION.md](./EVALUATION.md) para métricas de benchmark
+
+- [APP_FLOW.md](./APP_FLOW.md) · [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md) · [EVALUATION.md](./EVALUATION.md) · [AGENTS.md](./AGENTS.md)
+- [docs/cockpit-v2-redesign/TESTING.md](./docs/cockpit-v2-redesign/TESTING.md) (plano da fase v2) · [docs/TRACKRECORD.md](./docs/TRACKRECORD.md) · [docs/PLANO-100.md](./docs/PLANO-100.md)
