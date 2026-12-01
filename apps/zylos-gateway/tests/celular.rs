@@ -38,6 +38,11 @@ use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 async fn roteadores() -> zylos_gateway::Roteadores {
     std::env::set_var("ZYLOS_RELAY_DB", ":memory:");
+    // Auditoria num arquivo do teste (o padrão é ~/.zylos); o mesmo para todos deste arquivo.
+    std::env::set_var(
+        "ZYLOS_AUDITORIA_DB",
+        std::env::temp_dir().join(format!("zylos-celular-auditoria-{}.db", std::process::id())),
+    );
     let event_bus = EventBus::new(64, None);
     let soar_state = OrchestratorState::new(
         EventRouter::new(),
@@ -370,6 +375,98 @@ async fn pareamento_de_origem_publica_ou_sem_endereco_da_403_e_formulario_415() 
         .insert(ConnectInfo(CELULAR.parse::<SocketAddr>().unwrap()));
     let (st, _) = chamar(&r.celular, req).await;
     assert_eq!(st, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
+    let r = roteadores().await;
+    let (id, token, _) = parear(&r).await;
+    chamar(
+        &r.principal,
+        pedido(
+            Method::POST,
+            &format!("/api/v1/hermes/desktop/relay/devices/{id}/confirmar"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    // Um pedido de aprovação criado no PC.
+    let (st, v) = chamar(
+        &r.principal,
+        pedido(
+            Method::POST,
+            "/api/v1/approvals",
+            None,
+            Some(json!({"bot_id": "bot-celular", "tool_name": "shell", "action_category": "deploy",
+                        "summary": format!("teste do celular {id}")})),
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{v}");
+    let pedido_id = v["id"].as_str().unwrap().to_string();
+
+    // O celular vê e aprova; o corpo tenta assinar como outra pessoa.
+    let (st, v) = chamar(
+        &r.celular,
+        pedido(
+            Method::GET,
+            &format!("/api/v1/aprovacoes/{pedido_id}"),
+            Some(&token),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, v) = chamar(
+        &r.celular,
+        pedido(
+            Method::POST,
+            &format!("/api/v1/aprovacoes/{pedido_id}/decidir"),
+            Some(&token),
+            Some(json!({"decisao": "aprovar", "decidido_por": "intruso"})),
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let decidido = serde_json::to_string(&v).unwrap();
+    assert!(
+        decidido.contains("local:dono"),
+        "autoria = quem pareou: {decidido}"
+    );
+    assert!(!decidido.contains("intruso"));
+
+    // A auditoria (lida no PC) tem a decisão com o aparelho.
+    let (st, v) = chamar(
+        &r.principal,
+        pedido(
+            Method::GET,
+            "/api/v1/auditoria?acao=aprovacao.decidir&limite=500",
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let todos = serde_json::to_string(&v).unwrap();
+    assert!(
+        todos.contains(&format!(
+            "/api/v1/aprovacoes/{pedido_id}/decidir [aparelho {id}]"
+        )),
+        "{todos}"
+    );
+    // E o pareamento também ficou registrado.
+    let (_, v) = chamar(
+        &r.principal,
+        pedido(
+            Method::GET,
+            "/api/v1/auditoria?acao=celular.confirmar&limite=500",
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert!(serde_json::to_string(&v).unwrap().contains(&id));
 }
 
 mod tls_fixado {

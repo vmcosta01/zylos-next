@@ -128,6 +128,15 @@ pub fn acao(metodo: &Method, caminho: &str) -> Option<&'static str> {
         ("PUT", ["cofre", _]) => "cofre.guardar",
         ("DELETE", ["cofre", _]) => "cofre.apagar",
         ("PUT", ["cotas", _]) => "cota.definir",
+        // F29: pareamento de celulares.
+        ("POST", ["hermes", "desktop", "relay", "pair-code"]) => "celular.codigo",
+        ("POST", ["hermes", "desktop", "relay", "pair"]) | ("POST", ["celular", "parear"]) => {
+            "celular.parear"
+        }
+        ("POST", ["hermes", "desktop", "relay", "devices", _, "confirmar"]) => "celular.confirmar",
+        ("POST", ["hermes", "desktop", "relay", "devices", _, "recusar"]) => "celular.recusar",
+        ("DELETE", ["hermes", "desktop", "relay", "tokens", "revoke"]) => "celular.revogar",
+        ("DELETE", ["celular", "eu"]) => "celular.desparear",
         _ => return None,
     })
 }
@@ -137,7 +146,11 @@ pub async fn auditar(State(a): State<Arc<Auditoria>>, req: Request, next: Next) 
     let Some(nome) = acao(req.method(), req.uri().path()) else {
         return next.run(req).await;
     };
-    let caminho = req.uri().path().to_string();
+    let mut caminho = req.uri().path().to_string();
+    // F29: pedido feito pelo celular leva o aparelho junto (autoria = quem pareou).
+    if let Some(a) = req.extensions().get::<crate::relay_api::AparelhoAtivo>() {
+        caminho = format!("{caminho} [aparelho {}]", a.id);
+    }
     let quem = req.extensions().get::<Identidade>().cloned();
     let resp = next.run(req).await;
     let (tenant, ator) = quem

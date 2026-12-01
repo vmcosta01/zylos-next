@@ -382,6 +382,115 @@ mod tests {
 
     const SECRET: &str = "api-auth-test-secret-0123456789abcdef";
 
+    /// Roteador com o `exigir_auth` e, por fora, o que `so_celular` põe num pedido de
+    /// aparelho ativo. O handler devolve a identidade vista e a autoria gravada no corpo.
+    fn app_do_celular(
+        svc: Option<TokenService>,
+        aparelho: crate::relay_api::AparelhoAtivo,
+    ) -> axum::Router {
+        async fn eco(
+            quem: crate::identidade::Identidade,
+            axum::Json(c): axum::Json<serde_json::Value>,
+        ) -> axum::Json<serde_json::Value> {
+            axum::Json(serde_json::json!({"tenant": quem.tenant, "dono": quem.dono, "corpo": c}))
+        }
+        axum::Router::new()
+            .route("/api/v1/aprovacoes/:id/decidir", post(eco))
+            .route("/api/v1/bots/:n/executar", post(eco))
+            .layer(axum::middleware::from_fn_with_state(
+                ApiAuth::new(svc),
+                exigir_auth,
+            ))
+            .layer(axum::middleware::from_fn(
+                move |mut req: Request, next: axum::middleware::Next| {
+                    let a = aparelho.clone();
+                    async move {
+                        req.extensions_mut()
+                            .insert(crate::celular::acesso::PelaPortaDoCelular);
+                        req.extensions_mut().insert(a);
+                        next.run(req).await
+                    }
+                },
+            ))
+    }
+
+    fn aparelho(
+        tenant: &str,
+        dono: &str,
+        papeis: &[crate::identidade::Papel],
+    ) -> crate::relay_api::AparelhoAtivo {
+        crate::relay_api::AparelhoAtivo {
+            id: "dev-1".into(),
+            nome: "Pixel".into(),
+            identidade: crate::identidade::Identidade {
+                tenant: tenant.into(),
+                dono: dono.into(),
+                papeis: papeis.to_vec(),
+            },
+        }
+    }
+
+    async fn decidir_pelo_celular(
+        app: &axum::Router,
+        uri: &str,
+    ) -> (StatusCode, serde_json::Value) {
+        let req = axum::http::Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            // O corpo tenta se passar por outra pessoa; o gateway sobrescreve.
+            .body(Body::from(
+                r#"{"decisao":"aprovar","decidido_por":"outra-pessoa"}"#,
+            ))
+            .unwrap();
+        let r = app.clone().oneshot(req).await.unwrap();
+        let st = r.status();
+        let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        (st, serde_json::from_slice(&b).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn aparelho_decide_com_a_identidade_de_quem_pareou_nos_3_modos() {
+        use crate::identidade::Papel;
+        let uri = "/api/v1/aprovacoes/a1/decidir";
+        // Modo local (sem segredo) e com ZYLOS_AUTH_SECRET: o aparelho do dono local.
+        for svc in [None, Some(svc())] {
+            let com_segredo = svc.is_some();
+            let app = app_do_celular(svc, aparelho("local", "local:dono", &[Papel::DonoTenant]));
+            let (st, v) = decidir_pelo_celular(&app, uri).await;
+            assert_eq!(st, StatusCode::OK, "segredo={com_segredo}: {v}");
+            assert_eq!(v["dono"], "local:dono");
+            assert_eq!(
+                v["corpo"]["decidido_por"], "local:dono",
+                "a autoria não vem do corpo"
+            );
+        }
+        // Multi-tenant: o aparelho de uma aprovadora de outro tenant fica no tenant dela.
+        let app = app_do_celular(
+            Some(svc()),
+            aparelho("acme", "acme:ana", &[Papel::Aprovador]),
+        );
+        let (st, v) = decidir_pelo_celular(&app, uri).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(
+            (v["tenant"].as_str(), v["corpo"]["decidido_por"].as_str()),
+            (Some("acme"), Some("acme:ana"))
+        );
+    }
+
+    #[tokio::test]
+    async fn aparelho_de_leitor_nao_decide() {
+        use crate::identidade::Papel;
+        for svc in [None, Some(svc())] {
+            let app = app_do_celular(svc, aparelho("acme", "acme:leo", &[Papel::Leitor]));
+            let (st, _) = decidir_pelo_celular(&app, "/api/v1/aprovacoes/a1/decidir").await;
+            assert_eq!(st, StatusCode::FORBIDDEN);
+            // Rota que não é de decisão passa com a identidade do aparelho (o handler decide).
+            let (st, v) = decidir_pelo_celular(&app, "/api/v1/bots/calc/executar").await;
+            assert_eq!((st, v["dono"].as_str()), (StatusCode::OK, Some("acme:leo")));
+        }
+    }
+
     fn svc() -> TokenService {
         TokenService::new(TokenConfig {
             secret: SECRET.into(),
