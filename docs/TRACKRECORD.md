@@ -68,7 +68,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F15 Aprovação única | 9 | 9 | 🔵 | #77, #79, (15.8) |
 | F16 Identidade e isolamento por tenant | 9 | 9 | ✅ | #80 |
 | F17 Executar código sem Docker | 9 | 9 | 🔵 | #60, #63 |
-| F18 Estado persistente e gateway servindo o cockpit | 8 | 0 | ⬜ | — |
+| F18 Estado persistente e gateway servindo o cockpit | 8 | 7 | 🟡 | #PR |
 | F19 App desktop completo | 42 | 38 | 🔵 | #59, #67, #68, #70, #72, #75, #81 |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
 | F21 SOAR real | 7 | 0 | ⬜ | — |
@@ -195,19 +195,19 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 18.1 | Diretório de dados único | ⬜ | — | — | — |
-| 18.2 | Trocar todos os `":memory:"` | ⬜ | — | — | — |
-| 18.3 | Migrações versionadas | ⬜ | — | — | — |
-| 18.4 | Backup e restauração | ⬜ | — | — | — |
-| 18.5 | Gateway serve o cockpit | ⬜ | — | — | — |
-| 18.6 | Cabeçalhos de segurança para o cockpit servido | ⬜ | — | — | — |
-| 18.7 | Encerramento limpo | ⬜ | — | — | — |
-| 18.8 | Saúde detalhada | ⬜ | — | — | — |
+| 18.1 | Diretório de dados único | ✅ | #PR | `zylos_pensar::casa_zylos` lê `ZYLOS_DADOS` primeiro (padrão `~/.zylos`, `%APPDATA%\Zylos`); `dados.rs` no gateway (`caminho`, `caminho_ou`, `sqlite_ou`). Todos os padrões `data/...` relativos ao diretório atual viraram arquivos na pasta de dados: aprovacoes, enxame, metas, memoria, personalidades, sentinela, takeover, espacos, falhas, crdt, canais, analytics, reacoes, relay, threads, revogados, `arquivos/`, `contratos-skills/`. Dockerfile com `ZYLOS_DADOS=/var/lib/zylos/data`; noturno também | `dados::testes::tudo_vai_para_a_pasta_de_dados`. Gateway real com pasta temporária: 18 `.db` criados lá e nenhum `data/` no diretório atual. Rust: ok |
+| 18.2 | Trocar todos os `":memory:"` | ✅ | #PR | `dados::abrir_bancos()` abre swarm, metas, memória, personalidades, sentinela, takeover e o livro em arquivo; `phase2_integration` também. `:memory:` só em testes (reações caem para memória só se o arquivo não abre, com aviso no log) | `tests/reinicio_persiste.rs`: cria meta, personalidade e tarefa do enxame, fecha, reabre: tudo lá, a chave do livro igual e os arquivos existem. Rust: ok |
+| 18.3 | Migrações versionadas | 🟡 | #PR | Crate novo `zylos-migracoes`: `aplicar` (rusqlite) e `aplicar_sqlx` rodam as migrações que faltam pela `PRAGMA user_version`, cada uma numa transação com a nova versão; banco de versão mais nova é recusado (pede atualizar ou restaurar backup). `migracoes/001_inicial.sql` (o esquema de antes) em metas, takeover, personalidades, enxame, memória e sentinela. `execucoes.db` já tinha `user_version` (F16) e aprovações tem a migração por coluna (F15/F16), ficam como estão. **Falta:** os outros stores (~30, fora do caminho do gateway principal) | Testes do crate: banco antigo sem versão sobe e guarda os dados, falha no meio volta para a versão anterior, banco mais novo é recusado, e o mesmo com sqlx. Um teste "banco da versão anterior abre na nova" em cada um dos 6 stores. Rust: ok |
+| 18.4 | Backup e restauração | ✅ | #PR | `backup.rs`: `VACUUM INTO` de cada `.db` num `.zip` com `manifesto.json` (formato, versão do Zylos, data, bancos com `user_version`, arquivos); deixa fora modelos, runtimes, espaços, backups, logs e `-wal/-shm`. Restaurar recusa formato ou versão mais nova (downgrade) e caminho para fora da pasta, extrai ao lado e troca no fim (a pasta antiga vira `<pasta>.antes-<data>`). Rota `POST /api/v1/sistema/backup` (só quem administra a instalação) e `zylos-gateway dados backup [saida.zip]` / `dados restaurar <zip>`. Desvio: o subcomando fica no binário do gateway e não no `zylos-cli`, porque a CLI não depende do gateway | 4 testes de unidade (ida e volta entre duas pastas, recusa de versão mais nova, recusa de `../`, comparação de versões) e `tests/backup_rota.rs` (401, 403 para admin de outro tenant e leitor, 201 com o arquivo em `backups/`). Binário real: backup, apagar o banco, restaurar: os dados voltaram e a pasta anterior ficou guardada. Rust: ok |
+| 18.5 | Gateway serve o cockpit | ✅ | #PR | `cockpit_servido.rs`: pasta de `ZYLOS_COCKPIT_DIR` (vazia desliga), senão `cockpit/` ao lado do binário, senão `/usr/share/zylos/cockpit`. Rotas do navegador caem no `index.html`; `/api/...` que não existe segue 404. O meta `zylos-gateway-url` vazio vira `mesma-origem` e `gateway_config.rs` usa `window.location.origin`. Dockerfile compila o cockpit com Trunk e copia para `/usr/share/zylos/cockpit`. Desvio: a feature `embutir-cockpit` (cockpit dentro do binário) ficou de fora; o desktop serve pelo Tauri e o Docker pela pasta | Teste de rotas (página, rota do navegador, arquivo com hash, API 404 sem HTML, `../` não vaza) e `mesma_origem_usa_a_origem_da_pagina` no cockpit. Gateway real: `/` devolveu o cockpit com o meta trocado. Rust: ok |
+| 18.6 | Cabeçalhos de segurança para o cockpit servido | ✅ | #PR | CSP só com a própria origem e o `sha256` de cada `<script>` embutido do `index.html` (calculado na carga, nada de `unsafe-inline` para script), `wasm-unsafe-eval`, `frame-ancestors 'none'`; `zylos-cockpit-*` com cache de 1 ano imutável, ícones e fontes 7 dias, o resto `no-cache` | Testes: hash de cada script, cache por tipo de arquivo, CSP e `x-frame-options: DENY` na página. Gateway real: cabeçalhos conferidos com curl. Rust: ok |
+| 18.7 | Encerramento limpo | ✅ | #PR | `encerramento.rs`: Ctrl+C, SIGTERM e `POST /api/v1/sistema/encerrar` (só quem administra a instalação; com `ZYLOS_TOKEN_PROCESSO` só o app chega) disparam o mesmo sinal; o servidor para de aceitar, espera as conexões até `shutdown_timeout_secs` e sai; antes, `PRAGMA wal_checkpoint(TRUNCATE)` em cada banco. Antes o encerramento esperava o prazo inteiro servindo | `checkpoint_esvazia_o_wal`. Gateway real: `POST /sistema/encerrar` → saiu em 1,5 s com "checkpoint dos bancos feito" e nenhum `-wal` sobrou. Rust: ok |
+| 18.8 | Saúde detalhada | ✅ | #PR | `GET /api/v1/health/detalhada` (o `/health` público segue curto): versão, uptime, pasta de dados, cada banco aberto só para leitura (`ok` ou `erro: ...`), diagnóstico dos executores, provedores com chave (só o nome) e aprovações pendentes. Só quem administra a instalação | `banco_bom_e_banco_quebrado` e `tests/saude_detalhada.rs` (401, 403, 403, 200 com os campos). Gateway real: 18 bancos `ok` e os executores. Rust: ok |
 
 **Aceite da fase F18** (auditoria com build, testes e execução real):
 
-- [ ] Sem `:memory:` no gateway fora de testes
-- [ ] `http://localhost:3000/` no gateway puro mostra o cockpit
+- [x] Sem `:memory:` no gateway fora de testes (só a queda das reações, com aviso)
+- [x] `http://localhost:3000/` no gateway puro mostra o cockpit (binário real com a pasta do cockpit)
 
 ### F19 — App desktop completo
 
