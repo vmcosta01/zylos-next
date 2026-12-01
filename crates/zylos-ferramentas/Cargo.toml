@@ -10,6 +10,7 @@ description = "Ferramentas que o agente do zylos pode usar: contrato, perfil de 
 zylos-pensar = { workspace = true }
 zylos-acp = { workspace = true }
 zylos-a2a = { workspace = true }
+uuid = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

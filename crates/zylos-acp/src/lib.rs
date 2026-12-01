@@ -83,3 +83,60 @@ pub fn texto_dos_blocos(blocos: &[serde_json::Value]) -> String {
     }
     partes.join("\n\n")
 }
+
+/// Tira do ambiente herdado por um agente externo as variáveis com cara de segredo
+/// (`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*SENHA*`, `*CREDENTIAL*`), a não ser as
+/// que começam com um dos prefixos de `manter` (as do próprio agente, ex. `ANTHROPIC_`).
+/// O agente não precisa das chaves do zylos nem das de outros provedores.
+pub fn segredos_a_tirar(nomes: impl Iterator<Item = String>, manter: &[String]) -> Vec<String> {
+    const SINAIS: [&str; 6] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "SENHA", "CREDENTIAL"];
+    nomes
+        .filter(|n| {
+            let m = n.to_ascii_uppercase();
+            SINAIS.iter().any(|s| m.contains(s))
+                && !manter
+                    .iter()
+                    .any(|p| m.starts_with(&p.to_ascii_uppercase()))
+        })
+        .collect()
+}
+
+/// Aplica [`segredos_a_tirar`] num comando, com o ambiente deste processo.
+pub fn limpar_ambiente(c: &mut tokio::process::Command, manter: &[String]) {
+    for n in segredos_a_tirar(
+        std::env::vars_os().filter_map(|(k, _)| k.into_string().ok()),
+        manter,
+    ) {
+        c.env_remove(n);
+    }
+}
+
+#[cfg(test)]
+mod testes_ambiente {
+    use super::*;
+
+    #[test]
+    fn tira_segredos_alheios_e_mantem_os_do_agente() {
+        let nomes = [
+            "PATH",
+            "HOME",
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "ZYLOS_TOKEN",
+            "GHOSTCLI_API_KEY",
+            "ZYLOS_FALSO_ARGS",
+            "github_token",
+        ]
+        .map(String::from);
+        let t = segredos_a_tirar(nomes.into_iter(), &["ANTHROPIC_".into()]);
+        assert_eq!(
+            t,
+            [
+                "OPENAI_API_KEY",
+                "ZYLOS_TOKEN",
+                "GHOSTCLI_API_KEY",
+                "github_token"
+            ]
+        );
+    }
+}

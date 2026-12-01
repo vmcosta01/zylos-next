@@ -7,7 +7,7 @@
 //! `session/prompt` longo não trava o `session/cancel` que chega depois).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -68,6 +68,39 @@ impl ErroRpc {
     }
 }
 
+/// Lê uma linha sem guardar mais que [`MAX_LINHA`] bytes. `None` no fim do fluxo;
+/// `Some(false)` quando a linha passou do limite (e foi descartada até o `\n`).
+async fn ler_linha<L: tokio::io::AsyncBufRead + Unpin>(
+    l: &mut L,
+    buf: &mut Vec<u8>,
+) -> std::io::Result<Option<bool>> {
+    let mut cabe = true;
+    loop {
+        let pedaco = l.fill_buf().await?;
+        if pedaco.is_empty() {
+            return Ok(if buf.is_empty() && cabe {
+                None
+            } else {
+                Some(cabe)
+            });
+        }
+        let (fim, achou) = match pedaco.iter().position(|b| *b == b'\n') {
+            Some(i) => (i + 1, true),
+            None => (pedaco.len(), false),
+        };
+        if cabe && buf.len() + fim <= MAX_LINHA + 1 {
+            buf.extend_from_slice(&pedaco[..fim]);
+        } else {
+            cabe = false;
+            buf.clear();
+        }
+        l.consume(fim);
+        if achou {
+            return Ok(Some(cabe));
+        }
+    }
+}
+
 /// Quem atende o que chega do outro lado.
 #[async_trait]
 pub trait Tratador: Send + Sync + 'static {
@@ -88,6 +121,8 @@ pub struct Conexao {
     saida: mpsc::UnboundedSender<String>,
     pendentes: Pendentes,
     proximo: Arc<AtomicI64>,
+    /// A leitura acabou: ninguém mais vai responder.
+    fechada: Arc<AtomicBool>,
 }
 
 impl Conexao {
@@ -107,6 +142,7 @@ impl Conexao {
             saida: tx,
             pendentes: Arc::new(Mutex::new(HashMap::new())),
             proximo: Arc::new(AtomicI64::new(0)),
+            fechada: Arc::new(AtomicBool::new(false)),
         };
         let mut escritor = escritor;
         tokio::spawn(async move {
@@ -122,18 +158,19 @@ impl Conexao {
         let c = conexao.clone();
         let leitura = tokio::spawn(async move {
             let mut linhas = BufReader::new(leitor);
-            let mut buf = String::new();
+            let mut buf = Vec::new();
             loop {
                 buf.clear();
-                match linhas.read_line(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
+                match ler_linha(&mut linhas, &mut buf).await {
+                    Ok(None) | Err(_) => break,
+                    Ok(Some(false)) => {
+                        tracing::warn!("linha ACP grande demais, ignorada");
+                        continue;
+                    }
+                    Ok(Some(true)) => {}
                 }
-                if buf.len() > MAX_LINHA {
-                    tracing::warn!(bytes = buf.len(), "linha ACP grande demais, ignorada");
-                    continue;
-                }
-                let l = buf.trim();
+                let texto = String::from_utf8_lossy(&buf);
+                let l = texto.trim();
                 if l.is_empty() {
                     continue;
                 }
@@ -152,7 +189,8 @@ impl Conexao {
                     }
                 }
             }
-            // Ninguém mais vai responder: solta quem espera.
+            // Ninguém mais vai responder: solta quem espera (e quem chegar depois vê a marca).
+            c.fechada.store(true, Ordering::SeqCst);
             let pend: Vec<_> = c
                 .pendentes
                 .lock()
@@ -216,6 +254,12 @@ impl Conexao {
         if let Ok(mut p) = self.pendentes.lock() {
             p.insert(id, tx);
         }
+        if self.fechada.load(Ordering::SeqCst) {
+            if let Ok(mut p) = self.pendentes.lock() {
+                p.remove(&id);
+            }
+            return Err(ErroRpc::desconectado());
+        }
         self.enviar(json!({"jsonrpc": "2.0", "id": id, "method": metodo, "params": params}))?;
         rx.await.unwrap_or_else(|_| Err(ErroRpc::desconectado()))
     }
@@ -223,5 +267,44 @@ impl Conexao {
     /// Manda uma notificação (sem resposta).
     pub fn notificar(&self, metodo: &str, params: Value) -> Result<(), ErroRpc> {
         self.enviar(json!({"jsonrpc": "2.0", "method": metodo, "params": params}))
+    }
+}
+
+#[cfg(test)]
+mod testes_rpc {
+    use super::*;
+
+    struct Nada;
+    #[async_trait]
+    impl Tratador for Nada {
+        async fn pedido(&self, _: &Conexao, m: &str, _: Value) -> Result<Value, ErroRpc> {
+            Err(ErroRpc::metodo_desconhecido(m))
+        }
+        async fn notificacao(&self, _: &Conexao, _: &str, _: Value) {}
+    }
+
+    #[tokio::test]
+    async fn pedido_depois_do_fim_nao_trava() {
+        let (c, leitura) = Conexao::iniciar(tokio::io::empty(), tokio::io::sink(), Arc::new(Nada));
+        leitura.await.unwrap();
+        let r = tokio::time::timeout(std::time::Duration::from_secs(2), c.pedir("x", Value::Null))
+            .await
+            .expect("pedir travou depois do EOF");
+        assert_eq!(r.unwrap_err(), ErroRpc::desconectado());
+    }
+
+    #[tokio::test]
+    async fn linha_gigante_e_descartada_e_a_seguinte_e_lida() {
+        let mut dados = vec![b'x'; MAX_LINHA + 50];
+        dados.extend_from_slice(b"\nok\n");
+        let mut l = BufReader::new(&dados[..]);
+        let mut buf = Vec::new();
+        assert_eq!(ler_linha(&mut l, &mut buf).await.unwrap(), Some(false));
+        assert!(buf.is_empty());
+        buf.clear();
+        assert_eq!(ler_linha(&mut l, &mut buf).await.unwrap(), Some(true));
+        assert_eq!(buf, b"ok\n");
+        buf.clear();
+        assert_eq!(ler_linha(&mut l, &mut buf).await.unwrap(), None);
     }
 }

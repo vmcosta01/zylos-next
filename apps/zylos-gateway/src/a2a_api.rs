@@ -341,8 +341,30 @@ async fn post_rpc(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     Path(bot): Path<String>,
+    cab: HeaderMap,
     corpo: axum::body::Bytes,
 ) -> Response {
+    // Seção 3.6 da especificação: sem cabeçalho vale a versão atual; outra versão é recusada.
+    if let Some(v) = cab.get("A2A-Version").and_then(|v| v.to_str().ok()) {
+        let v = v.trim();
+        if !v.is_empty() && v != zylos_a2a::VERSAO && v != "1" {
+            let id = serde_json::from_slice::<Value>(&corpo)
+                .ok()
+                .and_then(|p| p.get("id").cloned())
+                .unwrap_or(Value::Null);
+            return Json(zylos_a2a::resposta_erro(
+                &id,
+                &erro(
+                    codigos::VERSAO_NAO_SUPORTADA,
+                    format!(
+                        "versão A2A {v} não suportada; este agente fala {}",
+                        zylos_a2a::VERSAO
+                    ),
+                ),
+            ))
+            .into_response();
+        }
+    }
     let pedido: Value = match serde_json::from_slice(&corpo) {
         Ok(v) => v,
         Err(e) => {
@@ -464,13 +486,18 @@ fn listar(st: &ExecucoesState, quem: &Identidade, bot: &str, p: &Value) -> Resul
         _ => None,
     };
     let tamanho = p["pageSize"].as_u64().unwrap_or(50).clamp(1, 100) as usize;
+    // Filtra com a trava na mão e só copia as execuções que entram na lista.
     let mut todas: Vec<Execucao> = st
         .execucoes
         .iter()
-        .filter_map(|x| foto(x.value()))
-        .filter(|e| e.bot == bot && quem.pode_ver(&e.tenant))
-        .filter(|e| contexto_pedido.is_none_or(|c| contexto(e) == c))
-        .filter(|e| estado.is_none_or(|s| estado_a2a(e.estado) == s))
+        .filter_map(|x| {
+            let e = x.value().execucao.lock().ok()?;
+            let entra = e.bot == bot
+                && quem.pode_ver(&e.tenant)
+                && contexto_pedido.is_none_or(|c| contexto(&e) == c)
+                && estado.is_none_or(|s| estado_a2a(e.estado) == s);
+            entra.then(|| e.clone())
+        })
         .collect();
     todas.sort_by_key(|a| std::cmp::Reverse(a.atualizada_em));
     let total = todas.len();

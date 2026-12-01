@@ -64,6 +64,7 @@ async fn zylos_abre_zylos_pelo_acp() {
         env: [("HOME".to_string(), pasta.path().display().to_string())].into(),
         pasta: None,
         titulo: Some("zylos (calc)".into()),
+        herdar_env: vec![],
     };
     let agente = AgenteAcp::novo(ficha);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

@@ -282,7 +282,11 @@ async fn ida_e_volta_completa_com_permissao_arquivo_e_terminal() {
     assert_eq!(c.cliente.info["protocolVersion"], 1);
     assert_eq!(
         c.cliente.info["agentCapabilities"]["promptCapabilities"]["image"],
-        true
+        false
+    );
+    assert_eq!(
+        c.cliente.info["agentCapabilities"]["mcpCapabilities"]["http"],
+        false
     );
     assert!(c.cliente.carrega_sessoes());
     let mcp = vec![json!({"name": "fs", "command": "/bin/mcp-fs", "args": [], "env": []})];
@@ -463,6 +467,16 @@ async fn anfitriao_nao_deixa_sair_da_pasta() {
         std::os::unix::fs::symlink("/etc", pasta.path().join("link")).unwrap();
         assert!(a
             .dentro(&pasta.path().join("link/passwd").to_string_lossy())
+            .is_err());
+        // Link quebrado: escrever por ele criaria o arquivo fora da pasta.
+        let alvo = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(
+            alvo.path().join("nao-existe.txt"),
+            pasta.path().join("quebrado"),
+        )
+        .unwrap();
+        assert!(a
+            .dentro(&pasta.path().join("quebrado").to_string_lossy())
             .is_err());
     }
 }

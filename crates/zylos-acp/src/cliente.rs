@@ -128,6 +128,7 @@ impl ClienteAcp {
         anfitriao: Arc<dyn Anfitriao>,
     ) -> Result<Self, ErroRpc> {
         let mut c = Command::new(&ficha.comando);
+        crate::limpar_ambiente(&mut c, &ficha.herdar_env);
         c.args(&ficha.args)
             .envs(&ficha.env)
             .current_dir(ficha.pasta.as_deref().unwrap_or(pasta))
@@ -333,24 +334,7 @@ impl AnfitriaoPasta {
 
     /// O caminho pedido, se estiver dentro da pasta (sem `..`, sem fuga por link).
     pub fn dentro(&self, caminho: &str) -> Result<PathBuf, ErroRpc> {
-        let p = Path::new(caminho);
-        let fora = || ErroRpc::parametros(format!("{caminho} está fora da pasta permitida"));
-        if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(fora());
-        }
-        let mut existente = p;
-        while !existente.exists() {
-            existente = existente.parent().ok_or_else(fora)?;
-        }
-        let canon = existente.canonicalize().map_err(|_| fora())?;
-        if !canon.starts_with(&self.raiz) {
-            return Err(fora());
-        }
-        // `join("")` poria uma barra no fim ("arquivo/"), que o sistema lê como pasta.
-        match p.strip_prefix(existente) {
-            Ok(resto) if !resto.as_os_str().is_empty() => Ok(canon.join(resto)),
-            _ => Ok(canon),
-        }
+        dentro_de(&self.raiz, caminho)
     }
 
     fn terminal_id(&self, p: &Value) -> Result<String, ErroRpc> {
@@ -358,6 +342,34 @@ impl AnfitriaoPasta {
             .as_str()
             .map(str::to_string)
             .ok_or_else(|| ErroRpc::parametros("terminalId faltando"))
+    }
+}
+
+/// `caminho` resolvido, se estiver dentro de `raiz` (já canônica): sem `..`, sem fuga por
+/// link, nem por link quebrado.
+pub fn dentro_de(raiz: &Path, caminho: &str) -> Result<PathBuf, ErroRpc> {
+    let p = Path::new(caminho);
+    let fora = || ErroRpc::parametros(format!("{caminho} está fora da pasta permitida"));
+    if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(fora());
+    }
+    let mut existente = p;
+    loop {
+        match std::fs::symlink_metadata(existente) {
+            // Link quebrado: escrever nele criaria o alvo, que pode estar fora.
+            Ok(_) if !existente.exists() => return Err(fora()),
+            Ok(_) => break,
+            Err(_) => existente = existente.parent().ok_or_else(fora)?,
+        }
+    }
+    let canon = existente.canonicalize().map_err(|_| fora())?;
+    if !canon.starts_with(raiz) {
+        return Err(fora());
+    }
+    // `join("")` poria uma barra no fim ("arquivo/"), que o sistema lê como pasta.
+    match p.strip_prefix(existente) {
+        Ok(resto) if !resto.as_os_str().is_empty() => Ok(canon.join(resto)),
+        _ => Ok(canon),
     }
 }
 

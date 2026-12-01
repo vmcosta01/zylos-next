@@ -846,16 +846,25 @@ impl Agente {
                         };
                         let (nome, args) = (c.nome.clone(), c.argumentos.clone());
                         let chamar = async move { registro.chamar(&nome, args, &ctx_c).await };
-                        let repassar = async {
-                            while let Some(texto) = rx.recv().await {
-                                let ev = EventoAgente::Progresso {
-                                    id_chamada: c.id.clone(),
-                                    texto,
-                                };
-                                self.avisar(&ev, foto_ref).await;
+                        let mut chamar = std::pin::pin!(chamar);
+                        let progresso = |texto| EventoAgente::Progresso {
+                            id_chamada: c.id.clone(),
+                            texto,
+                        };
+                        // A chamada manda no fim: uma ferramenta que guarde o canal depois de
+                        // responder não prende o laço.
+                        let r = loop {
+                            tokio::select! {
+                                r = &mut chamar => break r,
+                                Some(texto) = rx.recv() => {
+                                    self.avisar(&progresso(texto), foto_ref).await;
+                                }
                             }
                         };
-                        tokio::join!(chamar, repassar).0
+                        while let Ok(texto) = rx.try_recv() {
+                            self.avisar(&progresso(texto), foto_ref).await;
+                        }
+                        r
                     }
                 };
                 (c, r, t.elapsed().as_secs_f64())

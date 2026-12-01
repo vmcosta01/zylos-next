@@ -51,8 +51,7 @@ pub fn argumentos(p: &PedidoAgente) -> Vec<String> {
         sandbox(p.permissoes).into(),
     ];
     if let Some(m) = &p.modelo {
-        a.push("--model".into());
-        a.push(m.clone());
+        a.push(format!("--model={m}"));
     }
     if let Some(s) = &p.retomar {
         a.push("resume".into());
@@ -206,6 +205,7 @@ impl AgenteExterno for Codex {
         cancelar: CancellationToken,
     ) -> Result<ResultadoAgente, String> {
         let mut c = Command::new(&self.programa);
+        zylos_acp::limpar_ambiente(&mut c, &["OPENAI_".into(), "CODEX_".into()]);
         c.args(argumentos(pedido)).current_dir(&pedido.pasta);
         rodar_jsonl(c, pedido.orcamento_tempo, cancelar, eventos, ler_linha).await
     }

@@ -207,6 +207,18 @@ async fn zylos_fala_a2a_com_zylos() {
     )
     .await;
     assert_eq!(r["error"]["code"], -32601, "nomes da 0.3 não valem na 1.0");
+    let r: Value = reqwest::Client::new()
+        .post(format!("{base}/api/v1/a2a/calc"))
+        .header("A2A-Version", "0.3")
+        .json(&json!({"jsonrpc": "2.0", "id": 8, "method": "GetTask", "params": {"id": t.id}}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r["error"]["code"], -32009, "{r}");
+    assert_eq!(r["id"], 8);
 
     // SendStreamingMessage: a tarefa, a ferramenta usada, o artefato e o fim.
     let mut itens = Vec::new();
@@ -275,7 +287,18 @@ async fn zylos_fala_a2a_com_zylos() {
     assert_eq!(c.status.state, EstadoTarefa::Cancelada);
 
     // A ferramenta agente.a2a de um zylos chamando outro, com progresso ao vivo (27.19).
-    let amb: zylos_ferramentas::a2a::Ambiente = Arc::new(|_| None);
+    // Sem liberar a rede interna, a URL de loopback vinda do modelo é barrada (SSRF).
+    let fechado = zylos_ferramentas::a2a::AgenteA2a::generico(Arc::new(|_| None));
+    let e = fechado
+        .executar(
+            json!({"url": format!("{base}/api/v1/a2a/calc"), "tarefa": "oi"}),
+            &Contexto::default(),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("SSRF"), "{e}");
+    let amb: zylos_ferramentas::a2a::Ambiente =
+        Arc::new(|k| (k == "ZYLOS_WEB_PERMITIR_PRIVADOS").then(|| "1".to_string()));
     let f = zylos_ferramentas::a2a::AgenteA2a::generico(amb);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let ctx = Contexto {

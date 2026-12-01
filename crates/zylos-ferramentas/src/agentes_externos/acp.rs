@@ -10,6 +10,7 @@
 //! permissões): leitura e busca passam; edição só com `edicao`; comandos só com
 //! `edicao_com_comandos`. Cada decisão entra nos passos do resultado.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -39,10 +40,33 @@ impl AgenteAcp {
     }
 }
 
-/// A permissão aprovada decide o pedido do agente pelo `kind` da ferramenta.
-pub struct PorPermissoes(pub Permissoes);
+/// Quanto tempo o agente tem para responder ao `initialize` e abrir a sessão.
+const TEMPO_ABERTURA: std::time::Duration = std::time::Duration::from_secs(120);
 
-pub fn permitido(p: Permissoes, tool_call: &Value) -> bool {
+/// A permissão aprovada decide o pedido do agente pelo `kind` da ferramenta, e nada que
+/// aponte para fora da pasta passa (nem leitura).
+pub struct PorPermissoes {
+    pub permissoes: Permissoes,
+    /// A pasta da tarefa, canônica.
+    pub raiz: PathBuf,
+}
+
+/// Todos os `locations[].path` do pedido ficam dentro de `raiz`?
+pub fn locais_dentro(raiz: &Path, tool_call: &Value) -> bool {
+    tool_call["locations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .all(|l| match l["path"].as_str() {
+            Some(c) => zylos_acp::cliente::dentro_de(raiz, c).is_ok(),
+            None => true,
+        })
+}
+
+pub fn permitido(p: Permissoes, raiz: &Path, tool_call: &Value) -> bool {
+    if !locais_dentro(raiz, tool_call) {
+        return false;
+    }
     match tool_call["kind"].as_str().unwrap_or("other") {
         "read" | "search" | "think" | "fetch" => true,
         "edit" | "delete" | "move" => p.edita(),
@@ -51,10 +75,29 @@ pub fn permitido(p: Permissoes, tool_call: &Value) -> bool {
     }
 }
 
+impl AgenteAcp {
+    async fn sessao(cliente: &ClienteAcp, pedido: &PedidoAgente) -> Result<String, String> {
+        match &pedido.retomar {
+            Some(id) if cliente.carrega_sessoes() => {
+                cliente
+                    .carregar_sessao(id, &pedido.pasta, vec![])
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok(id.clone())
+            }
+            _ => Ok(cliente
+                .nova_sessao(&pedido.pasta, vec![])
+                .await
+                .map_err(|e| e.to_string())?
+                .0),
+        }
+    }
+}
+
 #[async_trait]
 impl Decisor for PorPermissoes {
     async fn decidir(&self, _sessao: &str, tool_call: &Value) -> Option<bool> {
-        Some(permitido(self.0, tool_call))
+        Some(permitido(self.permissoes, &self.raiz, tool_call))
     }
 }
 
@@ -184,7 +227,13 @@ impl AgenteExterno for AgenteAcp {
             &pedido.pasta,
             pedido.permissoes.edita(),
             pedido.permissoes == Permissoes::EdicaoComComandos,
-            Arc::new(PorPermissoes(pedido.permissoes)),
+            Arc::new(PorPermissoes {
+                permissoes: pedido.permissoes,
+                raiz: pedido
+                    .pasta
+                    .canonicalize()
+                    .map_err(|e| format!("pasta {}: {e}", pedido.pasta.display()))?,
+            }),
             tx,
         )?;
         let resultado = Arc::new(Mutex::new((ResultadoAgente::default(), String::new())));
@@ -201,24 +250,25 @@ impl AgenteExterno for AgenteAcp {
         });
 
         let trabalho = async {
-            let cliente = ClienteAcp::abrir(&self.ficha, &pedido.pasta, Arc::new(anfitriao))
-                .await
-                .map_err(|e| e.to_string())?;
-            let sessao = match &pedido.retomar {
-                Some(id) if cliente.carrega_sessoes() => {
-                    cliente
-                        .carregar_sessao(id, &pedido.pasta, vec![])
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    id.clone()
-                }
-                _ => {
-                    cliente
-                        .nova_sessao(&pedido.pasta, vec![])
-                        .await
-                        .map_err(|e| e.to_string())?
-                        .0
-                }
+            // Abrir o agente e a sessão também respeita o tempo e o cancelamento: um agente
+            // que nunca responde ao `initialize` não pode prender a ferramenta (o processo
+            // morre junto com o cliente, que é solto aqui).
+            let preparo = async {
+                let cliente = ClienteAcp::abrir(&self.ficha, &pedido.pasta, Arc::new(anfitriao))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let sessao = Self::sessao(&cliente, pedido).await?;
+                Ok::<_, String>((cliente, sessao))
+            };
+            let limite = pedido.orcamento_tempo.min(TEMPO_ABERTURA);
+            let (cliente, sessao) = tokio::select! {
+                r = tokio::time::timeout(limite, preparo) => match r {
+                    Ok(r) => r?,
+                    Err(_) => return Err(format!(
+                        "o agente {} não abriu a sessão em {} s", self.ficha.nome, limite.as_secs()
+                    )),
+                },
+                _ = cancelar.cancelled() => return Err("cancelada".to_string()),
             };
             if let Ok(mut g) = resultado.lock() {
                 g.0.juntar(&EventoAgente::Inicio {
@@ -270,13 +320,31 @@ mod tests {
 
     #[test]
     fn permissoes_por_tipo() {
+        let pasta = tempfile::tempdir().unwrap();
+        let raiz = pasta.path().canonicalize().unwrap();
+        let r = raiz.as_path();
         let k = |t: &str| json!({"kind": t});
-        assert!(permitido(Permissoes::SoLeitura, &k("read")));
-        assert!(!permitido(Permissoes::SoLeitura, &k("edit")));
-        assert!(permitido(Permissoes::Edicao, &k("edit")));
-        assert!(!permitido(Permissoes::Edicao, &k("execute")));
-        assert!(permitido(Permissoes::EdicaoComComandos, &k("execute")));
-        assert!(!permitido(Permissoes::Edicao, &json!({})));
+        assert!(permitido(Permissoes::SoLeitura, r, &k("read")));
+        assert!(!permitido(Permissoes::SoLeitura, r, &k("edit")));
+        assert!(permitido(Permissoes::Edicao, r, &k("edit")));
+        assert!(!permitido(Permissoes::Edicao, r, &k("execute")));
+        assert!(permitido(Permissoes::EdicaoComComandos, r, &k("execute")));
+        assert!(!permitido(Permissoes::Edicao, r, &json!({})));
+        // Ler fora da pasta não passa, mesmo sendo `read`.
+        let ler = |c: &str| json!({"kind": "read", "locations": [{"path": c}]});
+        assert!(!permitido(Permissoes::SoLeitura, r, &ler("/etc/passwd")));
+        let dentro = raiz.join("a.txt");
+        assert!(permitido(
+            Permissoes::SoLeitura,
+            r,
+            &ler(&dentro.to_string_lossy())
+        ));
+        let fuga = raiz.join("../x");
+        assert!(!permitido(
+            Permissoes::EdicaoComComandos,
+            r,
+            &ler(&fuga.to_string_lossy())
+        ));
     }
 
     #[test]

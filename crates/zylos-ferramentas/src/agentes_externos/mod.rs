@@ -45,6 +45,8 @@ use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 const MAX_PASSOS: usize = 300;
 /// Mais caracteres do diff no texto que volta ao modelo (o diff inteiro fica guardado).
 const MAX_DIFF_TEXTO: usize = 20_000;
+/// Mais caracteres do diff nos dados da chamada (rastro e interface).
+const MAX_DIFF_DADOS: usize = 200_000;
 /// Mais caracteres da saída de erro guardados para a mensagem de falha.
 const MAX_STDERR: usize = 4_000;
 /// Tempo padrão de uma delegação, em minutos.
@@ -436,10 +438,25 @@ static CONTADOR: AtomicU64 = AtomicU64::new(0);
 fn novo_id(agente: &str) -> String {
     let n = CONTADOR.fetch_add(1, Ordering::Relaxed);
     format!(
-        "{agente}-{}-{}-{n}",
+        "{agente}-{}-{}-{n}-{}",
         chrono::Utc::now().format("%Y%m%d%H%M%S"),
-        std::process::id()
+        std::process::id(),
+        sufixo_aleatorio()
     )
+}
+
+/// `modelo` e `retomar` vão para a linha de comando do agente: só um nome simples, sem
+/// começar com `-` (senão viram opção, ex. `--dangerously-bypass-approvals-and-sandbox`).
+pub fn valor_de_opcao_seguro(v: &str) -> bool {
+    v.len() <= 200
+        && v.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:/@".contains(c))
+}
+
+/// Um id que ninguém adivinha (a pasta das delegações é da máquina toda).
+fn sufixo_aleatorio() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
 fn id_valido(id: &str) -> bool {
@@ -457,6 +474,9 @@ struct Meta {
     /// Repositório, relativo ao espaço de trabalho da execução.
     repositorio: String,
     execucao: String,
+    /// Bot que delegou: só ele aplica.
+    #[serde(default)]
+    bot: Option<String>,
     arquivos: Vec<String>,
     aplicada: bool,
 }
@@ -606,7 +626,7 @@ impl DelegarCodigo {
         // A tarefa vai para o provedor do agente externo (sai da máquina).
         .com_envio_para_fora(true)
         .com_campos_sensiveis(&["tarefa"])
-        .com_equivalencia(&["tarefa", "caminho", "permissoes"])
+        .com_equivalencia(&["tarefa", "caminho", "permissoes", "modelo", "retomar"])
         .com_tempo_limite(Duration::from_secs(MINUTOS_MAX * 60 + 120));
         DelegarCodigo {
             agentes,
@@ -614,6 +634,16 @@ impl DelegarCodigo {
             pasta_delegacoes,
             perfil,
         }
+    }
+}
+
+fn opcao(a: &Value, campo: &str) -> Result<Option<String>, ErroFerramenta> {
+    match a[campo].as_str().map(str::trim).filter(|v| !v.is_empty()) {
+        None => Ok(None),
+        Some(v) if valor_de_opcao_seguro(v) => Ok(Some(v.to_string())),
+        Some(v) => Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "{campo} {v:?} inválido (letras, números e - _ . : / @, sem começar com -)"
+        ))),
     }
 }
 
@@ -728,17 +758,24 @@ impl Ferramenta for DelegarCodigo {
             pasta: pasta_agente,
             permissoes,
             orcamento_tempo: Duration::from_secs(minutos * 60),
-            modelo: a["modelo"].as_str().map(str::to_string),
-            retomar: a["retomar"].as_str().map(str::to_string),
+            modelo: opcao(&a, "modelo")?,
+            retomar: opcao(&a, "retomar")?,
         };
         let (tx, mut rx) = mpsc::unbounded_channel();
         // Os passos chegam ao rastro pelo log enquanto rodam; o resultado leva todos.
+        // Também viram progresso ao vivo no chat (a cópia do canal some quando o agente
+        // termina, antes de a chamada voltar).
         let nome_agente = agente.nome().to_string();
         let execucao = ctx.id_execucao.clone();
+        let progresso = Contexto {
+            progresso: ctx.progresso.clone(),
+            ..Default::default()
+        };
         let registro = tokio::spawn(async move {
             while let Some(ev) = rx.recv().await {
                 if let EventoAgente::Ferramenta { nome, .. } = &ev {
                     tracing::info!(agente = %nome_agente, execucao = %execucao, ferramenta = %nome, "agente externo");
+                    progresso.avisar(format!("{nome_agente}: {nome}"));
                 }
             }
         });
@@ -805,6 +842,7 @@ impl Ferramenta for DelegarCodigo {
                     agente: agente.nome().into(),
                     repositorio: rel_repo,
                     execucao: ctx.id_execucao.clone(),
+                    bot: ctx.bot.clone(),
                     arquivos: arquivos.clone(),
                     aplicada: false,
                 };
@@ -821,7 +859,8 @@ impl Ferramenta for DelegarCodigo {
                 ));
                 dados["delegacao_id"] = json!(id);
                 dados["arquivos"] = json!(arquivos);
-                dados["diff"] = json!(diff);
+                // O diff inteiro fica no arquivo; no rastro vai até um limite.
+                dados["diff"] = json!(cortar(&diff, MAX_DIFF_DADOS));
             }
         }
         Ok(Saida::texto(texto).com_dados(dados))
@@ -879,6 +918,11 @@ impl Ferramenta for AplicarDelegacao {
         if meta.aplicada {
             return Err(ErroFerramenta::falhou(format!(
                 "a delegação {id} já foi aplicada"
+            )));
+        }
+        if meta.bot.is_some() && meta.bot != ctx.bot {
+            return Err(ErroFerramenta::falhou(format!(
+                "a delegação {id} é de outro bot"
             )));
         }
         let raiz = raiz(ctx)?;

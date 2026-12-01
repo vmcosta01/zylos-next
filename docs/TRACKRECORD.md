@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 56 de 198 tarefas auditadas
+**Status geral:** 🟡 EM ANDAMENTO — 61 de 198 tarefas auditadas
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -405,27 +405,27 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 27.5 | Recursos e prompts | ⬜ | — | — | — |
 | 27.6 | Identidade no MCP | ⬜ | — | — | — |
 | 27.7 | Ligar o `zylos-hermes-adapter` | ⬜ | — | — | — |
-| 27.8 | Trait `AgenteExterno` | ⬜ | — | — | — |
-| 27.9 | Claude Code | ⬜ | — | — | — |
-| 27.10 | Codex CLI | ⬜ | — | — | — |
-| 27.11 | Antigravity e outros | ⬜ | — | — | — |
-| 27.12 | Ferramentas `codigo.delegar_*` | ⬜ | — | — | — |
-| 27.13 | "Assinatura como cérebro" | ⬜ | — | — | — |
-| 27.14 | Detecção e diagnóstico | ⬜ | — | — | — |
-| 27.15 | ACP como agente (núcleo: `zylos-acp`, `zylos acp`, initialize/authenticate) | ⬜ | — | — | — |
-| 27.16 | ACP como cliente (núcleo; fichas Claude Code, Codex, Gemini CLI) | ⬜ | — | — | — |
-| 27.17 | A2A como servidor | ⬜ | — | — | — |
-| 27.18 | A2A como cliente | ⬜ | — | — | — |
-| 27.19 | Ponte para AG-UI | ⬜ | — | — | — |
-| 27.20 | Sessões ACP (new, load, cancel, set_mode) | ⬜ | — | — | — |
-| 27.21 | Turno de prompt ACP (blocos de conteúdo, session/update, plan, diffs) | ⬜ | — | — | — |
-| 27.22 | Permissões ACP = aprovação do F15 (regras, evidência) | ⬜ | — | — | — |
-| 27.23 | Arquivos e terminal do editor como backend das ferramentas | ⬜ | — | — | — |
-| 27.24 | Servidores MCP vindos do editor | ⬜ | — | — | — |
-| 27.25 | Cliente ACP servindo fs/terminal/permissão do agente externo | ⬜ | — | — | — |
-| 27.26 | Agentes ACP como subagentes e como cérebro (`lingua = "agente_acp"`) | ⬜ | — | — | — |
-| 27.27 | Configuração dos editores (Zed, JetBrains, Neovim, Emacs) e `docs/acp.md` | ⬜ | — | — | — |
-| 27.28 | Conformidade ACP (cliente e agente falsos em Rust, ida e volta) | ⬜ | — | — | — |
+| 27.8 | Trait `AgenteExterno` | ✅ | #91 | `agentes_externos/mod.rs`: `AgenteExterno` (disponível, executar com eventos e cancelamento), `PedidoAgente`, `Permissoes`, worktree, diff e id com parte aleatória preso ao bot | `cargo test -p zylos-ferramentas --test agentes_externos` (10) com agentes falsos de verdade (processos); outro bot não aplica a delegação; `modelo`/`retomar` não viram opção da CLI. Auditoria isolada (agente separado, só leitura): 0 críticos, 10 importantes, todos tratados no #91 ou escritos como limite em `docs/acp.md`/`docs/a2a.md`. Rust: ok |
+| 27.9 | Claude Code | 🟡 | #91 | `claude.rs`: `claude -p --output-format stream-json`, permissões viram `--allowedTools`, `--model=`/`--resume=`, ambiente sem segredos alheios | Teste com binário falso que fala o mesmo stream-json. **Falta:** rodar com o `claude` logado no PC do Victor. Limite escrito: em só leitura o Claude Code ainda lê fora da pasta. Rust: ok |
+| 27.10 | Codex CLI | 🟡 | #91 | `codex.rs`: `codex exec --json`, sandbox por permissão, `--model=`, ambiente limpo | Teste com binário falso. **Falta:** rodar com o `codex` logado no PC do Victor. Rust: ok |
+| 27.11 | Antigravity e outros | 🟡 | #91 | Adaptador ACP genérico (`agentes_externos/acp.rs`) com fichas `claude`, `codex`, `gemini` e fichas do usuário (`~/.zylos/agentes_acp.toml`); Antigravity: sem CLI/ACP público conferido, fica fora até ter | `acp_ida_e_volta.rs`: o adaptador abre o `zylos-cli acp` de verdade (processo) contra um gateway falso. **Falta:** agentes reais (Gemini CLI, adaptadores npx) no PC do Victor. Rust: ok |
+| 27.12 | Ferramentas `codigo.delegar_*` | 🟡 | #91 | `codigo.delegar_claude`, `_codex`, `_acp` e `codigo.aplicar_delegacao` (segundo aceite); pedem aprovação, contam como egress; progresso ao vivo de cada passo do agente | Testes de ponta a ponta com agentes falsos (worktree, diff, aplicar). **Falta:** um agente real. Hash do patch no `aplicar` não feito (limite escrito). Rust: ok |
+| 27.13 | "Assinatura como cérebro" | 🟡 | #91 | `Lingua::AgenteCli`/`AgenteAcp`, `CerebroAgente` (só leitura, pasta vazia por bot, ferramentas do zylos descritas em texto); desligado sem `ZYLOS_ASSINATURA_COMO_CEREBRO=1`, com aviso dos termos de uso | `tests/cerebro_agente.rs` no gateway: desligado recusa sem abrir o agente; ligado, o bot termina com chamada de ferramenta (teste de mutação conferido). Diferente do plano: as ferramentas vão em texto, não por MCP (o MCP é de outra frente). **Falta:** assinatura real. Rust: ok |
+| 27.14 | Detecção e diagnóstico | 🟡 | #91 | `zylos-cli doutor` lista `claude`, `codex` e agentes ACP com versão | Rodado no ambiente da nuvem. **Falta:** a oferta no assistente inicial (F19.C1). Rust: ok |
+| 27.15 | ACP como agente (núcleo: `zylos-acp`, `zylos acp`, initialize/authenticate) | 🟡 | #91 | Crate `zylos-acp` (JSON-RPC simétrico por stdio, linha limitada a 16 MiB sem ler tudo, pedidos depois do fim não travam) e `zylos-cli acp --bot`; não anuncia imagem nem MCP HTTP | `conformidade.rs` validando as mensagens contra `agent-client-protocol-schema` 1.22.0; `acp_ida_e_volta.rs` com o processo real. **Falta:** editor real. Rust: ok |
+| 27.16 | ACP como cliente (núcleo; fichas Claude Code, Codex, Gemini CLI) | 🟡 | #91 | `ClienteAcp`, fichas de fábrica com versões fixas e `herdar_env`; abrir e sessão com prazo de 2 min e cancelamento | Conformidade com agente falso em Rust. **Falta:** os adaptadores reais. Rust: ok |
+| 27.17 | A2A como servidor | ✅ | #91 | Crate `zylos-a2a` (A2A 1.0, ProtoJSON) e `a2a_api.rs`: cartões públicos (sem ALMA), JSON-RPC com login, `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`; `INPUT_REQUIRED` e `AUTH_REQUIRED`; `A2A-Version` diferente vira `-32009` | `cargo test -p zylos-gateway --test a2a`: zylos → zylos numa porta de verdade, com bots reais do gateway (calc, curioso, cuidadoso), fluxo SSE, aprovação e cancelamento. **Falta:** um SDK A2A de terceiros (teste manual). Rust: ok |
+| 27.18 | A2A como cliente | ✅ | #91 | `ClienteA2a` e ferramentas `agente.a2a` (aprovação sempre) e `agente.a2a.<nome>` (`agentes_a2a.toml`, lista de confiança); sem redirecionamento, interface na mesma origem do cartão, token só por https ou localhost, bloqueio de rede interna na URL do modelo, SSE sem corte de 60 s | Mesmo teste de ponta a ponta, mais testes de origem trocada, SSRF e evento SSE grande. Rust: ok |
+| 27.19 | Ponte para AG-UI | ✅ | #91 | `Contexto::avisar` → `EventoAgente::Progresso` → `CUSTOM zylos.progresso`; vale para A2A e para as delegações | Teste do laço `progresso_da_ferramenta_vira_evento_ao_vivo` e o teste A2A conferindo os avisos ao vivo. Rust: ok |
+| 27.20 | Sessões ACP (new, load, cancel, set_mode) | 🟡 | #91 | `session/new`, `session/load` (arquivo por sessão), `session/cancel`, `session/set_mode` (perguntar/editar/autonomo) | Conformidade e teste do `zylos-cli acp`. **Falta:** editor real. Rust: ok |
+| 27.21 | Turno de prompt ACP (blocos de conteúdo, session/update, plan, diffs) | 🟡 | #91 | Blocos de texto, recurso e link; `tool_call`, `tool_call_update` com diff, `plan`, mensagens sem repetir | Conformidade e teste do `zylos-cli acp`. **Falta:** editor real. Rust: ok |
+| 27.22 | Permissões ACP = aprovação do F15 (regras, evidência) | 🟡 | #91 | Cada aprovação vira `session/request_permission` (uma vez, sempre, recusar); lote de chamadas é uma pergunta só; o motivo registra `acp:<editor>` | Testes `bot_no_editor_pede_permissao_e_guarda_a_conversa` e `lote_de_chamadas_e_decidido_uma_vez` (a auditoria achou que uma recusa no lote era ignorada; corrigido). **Falta:** editor real. Rust: ok |
+| 27.23 | Arquivos e terminal do editor como backend das ferramentas | 🔵 | #91 | O lado cliente serve `fs/*` e `terminal/*` (27.25); o lado agente negocia as capacidades do editor | **Falta:** as ferramentas do bot ainda rodam no gateway, não nos arquivos e no terminal do editor. Rust: ok |
+| 27.24 | Servidores MCP vindos do editor | 🔵 | #91 | Os servidores MCP mandados na sessão são ignorados com aviso, e o agente não anuncia MCP | **Falta:** ligar ao MCP (outra frente do F27). Rust: ok |
+| 27.25 | Cliente ACP servindo fs/terminal/permissão do agente externo | 🟡 | #91 | `AnfitriaoPasta`: arquivos só dentro da pasta (sem `..`, sem fuga por link nem por link quebrado), terminal com lista de comandos; permissão por tipo e pelos caminhos (`locations`) do pedido | Conformidade (`anfitriao_nao_deixa_sair_da_pasta` com link quebrado) e teste de permissão por caminho. **Falta:** agente real. Rust: ok |
+| 27.26 | Agentes ACP como subagentes e como cérebro (`lingua = "agente_acp"`) | 🟡 | #91 | `agente.delegar` com `destino = "acp:<ficha>"` vira `codigo.delegar_acp` só leitura; `lingua = "agente_acp"` como cérebro (desligado por padrão) | Teste do laço `delegar_com_destino_acp_vai_para_o_agente_acp` e `cerebro_agente.rs`. **Falta:** agente real. Rust: ok |
+| 27.27 | Configuração dos editores (Zed, JetBrains, Neovim, Emacs) e `docs/acp.md` | 🟡 | #91 | `docs/acp.md`: Zed e JetBrains conferidos na documentação oficial em 2026-12-01; Neovim e Emacs marcados como não conferidos; limites de segurança escritos | **Falta:** abrir em cada editor real no PC do Victor. Rust: ok |
+| 27.28 | Conformidade ACP (cliente e agente falsos em Rust, ida e volta) | ✅ | #91 | `crates/zylos-acp/tests/conformidade.rs` e `apps/zylos-cli/tests/acp_ida_e_volta.rs` | Rodados localmente (5 + 1) e no CI do #91; mensagens validadas contra o esquema oficial. Rust: ok |
 
 **Aceite da fase F27** (auditoria com build, testes e execução real):
 
@@ -644,3 +644,11 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - E2E no app instalado, Windows x64 e arm64 (head `e87f43d`, todos os cenários ✅): arrasto OLE de verdade de um arquivo e de uma pasta até o campo do chat, e o diálogo nativo de pasta nas Preferências.
 - Achados do E2E: o shell recusa caminho com `/` (a pasta temporária do runner mistura separadores; o teste troca por `\`); um aviso (toast) do cenário anterior cobria o botão, então o teste clica pela página; o `DoDragDrop` ficava preso para sempre quando o arrasto começava sem botão apertado numa janela própria (o OLE não ganha a captura do mouse e nunca vê o soltar). Agora o arrasto começa numa janelinha de origem, como no Explorer, com prazo de 60 s, desistência da fonte e prazo de 6 min por cenário, para nunca mais prender o job.
 - Falta no F19: 19.A3 (depende do F18.7), 19.A4 (depende do F20) e 19.D5 (assinatura do macOS, conta Apple).
+
+### 2026-12-01 — F27 agentes: delegação, ACP e A2A (#91)
+
+- 27.8, 27.17, 27.18, 27.19 e 27.28 ✅; 27.9 a 27.16, 27.20 a 27.22 e 27.25 a 27.27 🟡 (falta rodar com agentes e editores reais no PC do Victor); 27.23 e 27.24 🔵. As tarefas 27.1 a 27.7 (MCP) são de outra frente.
+- Bots usam agentes de código (Claude Code, Codex, qualquer agente ACP) como ferramenta, como subagente (`destino = "acp:<ficha>"`) e como cérebro (desligado por padrão, `ZYLOS_ASSINATURA_COMO_CEREBRO=1`); cada bot vira agente ACP no editor (`zylos-cli acp --bot`) e agente A2A 1.0 na rede (`ZYLOS_A2A_BOTS`).
+- Auditoria isolada (agente separado, só leitura): 0 críticos, 10 importantes. Corrigidos com teste: `modelo`/`retomar` virando opção da CLI; token A2A indo para outra origem, por http ou para a rede interna; SSE cortado em 60 s; recusa no lote de aprovações do editor ignorada; leitura ACP fora da pasta pelos `locations`; delegação aplicável por outro bot, id previsível e diff sem limite; fuga por link quebrado; segredos do zylos herdados pelos agentes; abertura ACP sem prazo e pedido depois do fim travando. Também: linha ACP lida sem limite, `A2A-Version`, capacidades anunciadas sem uso.
+- Limites que ficam, escritos em `docs/acp.md` e `docs/a2a.md`: em só leitura o Claude Code e o Codex ainda leem fora da pasta; a worktree divide `.git` com o repositório; processos netos não são encerrados; o cérebro por agente não interrompe uma volta já em andamento; a conferência de SSRF não cobre DNS que muda de endereço; no modo local sem login o `POST` do A2A também fica sem login.
+

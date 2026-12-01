@@ -212,69 +212,108 @@ impl MotorGateway {
             .filter(|a| a["execucao_id"] == exec_id)
             .cloned()
             .collect();
+        if pendentes.is_empty() {
+            return Ok(());
+        }
+        // Um lote de chamadas é uma decisão só no zylos (a aprovação canônica pode juntar
+        // várias ferramentas). Então o editor decide o lote inteiro de uma vez, vendo todas
+        // as ferramentas, e a mesma decisão vale para cada aprovação desta execução: uma
+        // recusa nunca fica para trás enquanto outra decisão libera o lote.
         let canal = s.editor.canal_origem();
-        for (i, p) in pendentes.iter().enumerate() {
-            let nome = p["nome"].as_str().unwrap_or("?");
-            let call_id = p["id"]
+        let nomes: Vec<&str> = pendentes
+            .iter()
+            .map(|p| p["nome"].as_str().unwrap_or("?"))
+            .collect();
+        let tipos: HashSet<&str> = nomes.iter().map(|n| tipo_da_ferramenta(n)).collect();
+        let tipo = if tipos.len() == 1 {
+            tipos.into_iter().next().unwrap_or("other")
+        } else {
+            "other"
+        };
+        let mut lugares: Vec<String> = pendentes
+            .iter()
+            .flat_map(|p| locais(&p["argumentos"], &s.cwd))
+            .collect();
+        lugares.dedup();
+        let call_id = match pendentes.as_slice() {
+            [um] => um["id"]
                 .as_str()
                 .map(str::to_string)
-                .unwrap_or_else(|| format!("{exec_id}-{i}"));
-            let decisao = match s.modo().as_str() {
-                "perguntar" => Permissao::Recusada,
-                "autonomo" => Permissao::UmaVez,
-                _ => {
-                    s.pedir_permissao(json!({
-                        "toolCallId": call_id,
-                        "title": format!("{nome} (pede aprovação)"),
-                        "kind": tipo_da_ferramenta(nome),
-                        "status": "pending",
-                        "rawInput": p["argumentos"],
-                        "locations": locais(&p["argumentos"], &s.cwd).iter()
-                            .map(|l| json!({"path": l})).collect::<Vec<_>>(),
-                    }))
-                    .await
-                }
-            };
-            let motivo = format!("decidido no editor ({canal}, modo {})", s.modo());
-            let canonica = canonicas
-                .iter()
-                .find(|a| a["tool_name"] == nome)
-                .or(canonicas.get(i))
-                .and_then(|a| a["id"].as_str());
-            let corpo = match decisao {
-                Permissao::UmaVez => json!({"decisao": "aprovar", "motivo": motivo}),
-                Permissao::Sempre => {
-                    json!({"decisao": "aprovar", "lembrar": "bot", "motivo": motivo})
-                }
-                Permissao::Recusada | Permissao::Cancelada => {
-                    json!({"decisao": "negar", "motivo": motivo})
-                }
-            };
-            let r = match canonica {
-                Some(id) => {
+                .unwrap_or_else(|| format!("{exec_id}-0")),
+            _ => format!("{exec_id}-lote"),
+        };
+        let entrada = match pendentes.as_slice() {
+            [um] => um["argumentos"].clone(),
+            _ => Value::Array(
+                pendentes
+                    .iter()
+                    .map(|p| json!({"ferramenta": p["nome"], "argumentos": p["argumentos"]}))
+                    .collect(),
+            ),
+        };
+        let titulo = if nomes.len() == 1 {
+            format!("{} (pede aprovação)", nomes[0])
+        } else {
+            format!(
+                "{} chamadas juntas: {} (pedem aprovação)",
+                nomes.len(),
+                nomes.join(", ")
+            )
+        };
+        let decisao = match s.modo().as_str() {
+            "perguntar" => Permissao::Recusada,
+            "autonomo" => Permissao::UmaVez,
+            _ => {
+                s.pedir_permissao(json!({
+                    "toolCallId": call_id,
+                    "title": titulo,
+                    "kind": tipo,
+                    "status": "pending",
+                    "rawInput": entrada,
+                    "locations": lugares.iter().map(|l| json!({"path": l})).collect::<Vec<_>>(),
+                }))
+                .await
+            }
+        };
+        let motivo = format!("decidido no editor ({canal}, modo {})", s.modo());
+        let corpo = match decisao {
+            Permissao::UmaVez => json!({"decisao": "aprovar", "motivo": motivo}),
+            Permissao::Sempre => {
+                json!({"decisao": "aprovar", "lembrar": "bot", "motivo": motivo})
+            }
+            Permissao::Recusada | Permissao::Cancelada => {
+                json!({"decisao": "negar", "motivo": motivo})
+            }
+        };
+        let ids: Vec<&str> = canonicas.iter().filter_map(|a| a["id"].as_str()).collect();
+        let resultados = if ids.is_empty() {
+            // Gateway sem a caixa única: a rota antiga decide a execução inteira.
+            vec![
+                self.pedir(
+                    self.http
+                        .post(url(&self.base, &format!("execucoes/{exec_id}/decidir")))
+                        .json(&json!({"aprovar": decisao.aprovada(), "motivo": motivo})),
+                )
+                .await,
+            ]
+        } else {
+            let mut v = Vec::new();
+            for id in ids {
+                v.push(
                     self.pedir(
                         self.http
                             .post(url(&self.base, &format!("aprovacoes/{id}/decidir")))
                             .json(&corpo),
                     )
-                    .await
-                }
-                // Gateway sem a caixa única: a rota antiga da execução.
-                None => {
-                    self.pedir(
-                        self.http
-                            .post(url(&self.base, &format!("execucoes/{exec_id}/decidir")))
-                            .json(&json!({"aprovar": decisao.aprovada(), "motivo": motivo})),
-                    )
-                    .await
-                }
-            };
-            // Alguém já decidiu por outro canal: quem decidiu primeiro vence.
+                    .await,
+                );
+            }
+            v
+        };
+        // Alguém já decidiu por outro canal: quem decidiu primeiro vence.
+        for r in resultados {
             if let Err(e) = r {
                 tracing::info!(erro = %e, "decisão do editor não aplicada");
-            }
-            if canonica.is_none() {
-                break;
             }
         }
         Ok(())
@@ -716,6 +755,99 @@ mod tests {
         cli.carregar_sessao(&sid, pasta.path(), vec![])
             .await
             .unwrap();
+    }
+
+    /// Duas chamadas pendentes numa aprovação canônica só (`tool_name` "a, b"): o editor
+    /// decide o lote uma vez, vendo as duas, e a recusa vale para o lote inteiro.
+    #[tokio::test]
+    async fn lote_de_chamadas_e_decidido_uma_vez() {
+        #[derive(Default)]
+        struct Lote {
+            decisoes: Mutex<Vec<(String, Value)>>,
+        }
+        type L = Arc<Lote>;
+        async fn executar(Json(_c): Json<Value>) -> Json<Value> {
+            Json(json!({"execucao_id": "e2"}))
+        }
+        async fn execucao(State(f): State<L>, Path(_id): Path<String>) -> Json<Value> {
+            if f.decisoes.lock().unwrap().is_empty() {
+                let pend = json!([
+                    {"id": "c1", "nome": "arquivos.escrever", "argumentos": {"caminho": "a.txt", "conteudo": "1"}},
+                    {"id": "c2", "nome": "shell.executar", "argumentos": {"comando": "rm -rf x"}}]);
+                return Json(json!({"id": "e2", "estado": "aguardando_aprovacao",
+                    "mensagens": [], "pendentes": pend}));
+            }
+            Json(
+                json!({"id": "e2", "estado": "concluida", "resposta": "Não fiz.",
+                "mensagens": [{"papel": "assistente", "partes": [{"tipo": "texto", "texto": "Não fiz."}], "chamadas": []}],
+                "pendentes": []}),
+            )
+        }
+        async fn aprovacoes() -> Json<Value> {
+            Json(json!({"aprovacoes": [
+                {"id": "lote1", "execucao_id": "e2", "tool_name": "arquivos.escrever, shell.executar"}]}))
+        }
+        async fn decidir(
+            State(f): State<L>,
+            Path(id): Path<String>,
+            Json(c): Json<Value>,
+        ) -> Json<Value> {
+            f.decisoes.lock().unwrap().push((id, c));
+            Json(json!({}))
+        }
+        struct Recusa(Mutex<Vec<Value>>);
+        #[async_trait]
+        impl Anfitriao for Recusa {
+            fn capacidades(&self) -> Value {
+                json!({})
+            }
+            fn atualizacao(&self, _s: &str, _u: &Value) {}
+            async fn permissao(&self, _s: &str, t: &Value, o: &[Value]) -> Option<String> {
+                self.0.lock().unwrap().push(t.clone());
+                opcao_por_tipo(o, &["reject_once"])
+            }
+        }
+
+        let f: L = Arc::default();
+        let app = Router::new()
+            .route("/api/v1/bots", get(bots))
+            .route("/api/v1/bots/:nome/executar", post(executar))
+            .route("/api/v1/execucoes/:id", get(execucao))
+            .route("/api/v1/aprovacoes", get(aprovacoes))
+            .route("/api/v1/aprovacoes/:id/decidir", post(decidir))
+            .with_state(f.clone());
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        let pasta = tempfile::tempdir().unwrap();
+        let motor = Arc::new(
+            MotorGateway::novo(&base, "programador", pasta.path().join("sessoes"))
+                .unwrap()
+                .com_intervalo(Duration::from_millis(20)),
+        );
+        let (a, b) = tokio::io::duplex(1 << 16);
+        let (la, ea) = tokio::io::split(a);
+        let (lb, eb) = tokio::io::split(b);
+        tokio::spawn(servir(motor, la, ea));
+        let editor = Arc::new(Recusa(Mutex::new(vec![])));
+        let cli = ClienteAcp::conectar(lb, eb, editor.clone()).await.unwrap();
+        let (sid, _) = cli.nova_sessao(pasta.path(), vec![]).await.unwrap();
+        cli.prompt(&sid, vec![json!({"type": "text", "text": "faça"})])
+            .await
+            .unwrap();
+
+        let p = editor.0.lock().unwrap().clone();
+        assert_eq!(p.len(), 1, "o lote é uma pergunta só: {p:?}");
+        let titulo = p[0]["title"].as_str().unwrap();
+        assert!(
+            titulo.contains("arquivos.escrever") && titulo.contains("shell.executar"),
+            "{titulo}"
+        );
+        assert_eq!(p[0]["rawInput"].as_array().unwrap().len(), 2);
+        let d = f.decisoes.lock().unwrap().clone();
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].0, "lote1");
+        assert_eq!(d[0].1["decisao"], "negar");
     }
 
     #[test]

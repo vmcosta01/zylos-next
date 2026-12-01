@@ -265,6 +265,15 @@ impl Ferramenta for AgenteA2a {
                         "url precisa começar com http:// ou https://".into(),
                     ));
                 }
+                // Proteção contra SSRF, como em `web.ler`: a URL vem do modelo.
+                let alvo = reqwest::Url::parse(&zylos_a2a::cliente::url_do_cartao(&u))
+                    .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("url: {e}")))?;
+                let op = crate::web::OpcoesWeb {
+                    permitir_privados: (self.ambiente)("ZYLOS_WEB_PERMITIR_PRIVADOS").as_deref()
+                        == Some("1"),
+                    ..Default::default()
+                };
+                crate::web::resolver_seguro(&alvo, &op).await?;
                 (u.clone(), None, u)
             }
         };

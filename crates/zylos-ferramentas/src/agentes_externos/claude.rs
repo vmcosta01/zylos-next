@@ -56,12 +56,10 @@ pub fn argumentos(p: &PedidoAgente) -> Vec<String> {
         ferramentas_liberadas(p.permissoes).into(),
     ];
     if let Some(m) = &p.modelo {
-        a.push("--model".into());
-        a.push(m.clone());
+        a.push(format!("--model={m}"));
     }
     if let Some(s) = &p.retomar {
-        a.push("--resume".into());
-        a.push(s.clone());
+        a.push(format!("--resume={s}"));
     }
     a
 }
@@ -204,6 +202,7 @@ impl AgenteExterno for ClaudeCode {
         cancelar: CancellationToken,
     ) -> Result<ResultadoAgente, String> {
         let mut c = Command::new(&self.programa);
+        zylos_acp::limpar_ambiente(&mut c, &["ANTHROPIC_".into(), "CLAUDE_".into()]);
         c.args(argumentos(pedido)).current_dir(&pedido.pasta);
         rodar_jsonl(c, pedido.orcamento_tempo, cancelar, eventos, ler_linha).await
     }
@@ -232,8 +231,8 @@ mod tests {
         let i = a.iter().position(|x| x == "--allowedTools").unwrap();
         assert_eq!(a[i + 1], "Read,Glob,Grep,LS");
         assert!(a.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]));
-        assert!(a.windows(2).any(|w| w == ["--model", "sonnet"]));
-        assert!(a.windows(2).any(|w| w == ["--resume", "abc"]));
+        assert!(a.iter().any(|x| x == "--model=sonnet"));
+        assert!(a.iter().any(|x| x == "--resume=abc"));
         let b = argumentos(&pedido(Permissoes::Edicao));
         assert!(!b.iter().any(|x| x.contains("Bash")));
         let c = argumentos(&pedido(Permissoes::EdicaoComComandos));

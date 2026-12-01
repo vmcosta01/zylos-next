@@ -23,7 +23,9 @@ Cada pedido de aprovação do bot vira um pedido de permissão do editor, com tr
 | "Sempre" | aprova e lembra a regra para o bot |
 | "Recusar" | nega |
 
-A decisão fica registrada com a origem `acp:<editor>`.
+O motivo da decisão registra o editor (`decidido no editor (acp:<editor>, modo ...)`).
+
+Quando o bot pede várias ferramentas juntas, o editor recebe uma pergunta só, com todas listadas, e a resposta vale para o lote inteiro.
 
 Os modos de sessão são três:
 
@@ -31,7 +33,7 @@ Os modos de sessão são três:
 | --- | --- |
 | `perguntar` | recusa tudo que precisa de aprovação |
 | `editar` (padrão) | pergunta ao editor |
-| `autonomo` | aprova sozinho |
+| `autonomo` | aprova sozinho tudo que estiver pendente, inclusive o que sai da máquina (egress) |
 
 As variáveis usadas são:
 - `ZYLOS_GATEWAY_URL` (ou `--gateway-url`): o endereço do gateway (padrão `http://localhost:3000`);
@@ -112,7 +114,7 @@ Permissões (`permissoes`):
 - `edicao` (padrão): o agente trabalha numa cópia `git worktree`. O resultado traz o diff e um id, e nada muda na pasta real sem `codigo.aplicar_delegacao`.
 - `edicao_com_comandos`: além de editar, o agente pode rodar comandos.
 
-No ACP, cada `session/request_permission` do agente é decidido por essas permissões:
+No ACP, cada `session/request_permission` do agente é decidido por essas permissões. Antes do tipo, o zylos confere os caminhos do pedido (`locations`): qualquer caminho fora da pasta é recusado, até para leitura.
 
 | Tipo do pedido | Quando passa |
 | --- | --- |
@@ -121,6 +123,19 @@ No ACP, cada `session/request_permission` do agente é decidido por essas permis
 | o resto (`execute` e outros) | só com comandos |
 
 Cada decisão aparece nos passos do resultado.
+
+Outras proteções:
+- **Ambiente limpo.** O agente não herda as variáveis com cara de segredo (`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*SENHA*`, `*CREDENTIAL*`) do zylos. Só passam as do próprio agente: `ANTHROPIC_`/`CLAUDE_` no Claude, `OPENAI_`/`CODEX_` no Codex e `GEMINI_`/`GOOGLE_` no Gemini. Numa ficha, `herdar_env = ["PREFIXO_"]` escolhe quais passam.
+- **Opções seguras.** `modelo` e `retomar` só aceitam letras, números e `-_.:/@`, e nunca começam com `-`. Assim não viram outra opção da linha de comando.
+- **Delegação presa ao bot.** O id da delegação tem uma parte aleatória, e só o bot que delegou pode aplicá-la com `codigo.aplicar_delegacao`. O diff guardado nos dados é cortado em 200 KB.
+- **Abertura com prazo.** Abrir o agente ACP e a sessão tem até 2 minutos e respeita o cancelamento.
+
+Limites que continuam (confira antes de usar com dados sensíveis):
+- Em `so_leitura`, o Claude Code e o Codex podem **ler** fora da pasta, porque as ferramentas de leitura deles não têm limite de caminho. Só a escrita e os comandos ficam travados.
+- Um agente ACP que pede permissão sem informar `locations` não passa pela conferência de caminho.
+- A cópia `git worktree` divide a pasta `.git` (e os hooks) com o repositório real.
+- O `codigo.aplicar_delegacao` aplica o diff guardado, sem conferir um hash dele.
+- Processos netos que o agente deixar para trás não são encerrados.
 
 **Como subagente:** `agente.delegar` com `destino = "acp:claude"` (ou `acp:codex`, `acp:gemini`, ou outra ficha) vira uma chamada de `codigo.delegar_acp` só leitura. O bot precisa ter `codigo.delegar_acp` entre as ferramentas permitidas.
 
@@ -183,4 +198,6 @@ Como funciona:
 - **As limitações** são três:
   - não há streaming por token nem controle fino de tokens;
   - o custo aparece só em uso (tokens informados pelo agente), não em dinheiro;
-  - cada volta abre o agente de novo, o que é mais lento que uma API.
+  - cada volta abre o agente de novo, o que é mais lento que uma API;
+  - cancelar a execução não interrompe a volta que o agente já está pensando;
+  - a conversa vai inteira na linha de comando, então conversas muito longas podem passar do limite do sistema.

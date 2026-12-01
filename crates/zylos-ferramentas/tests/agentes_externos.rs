@@ -89,6 +89,7 @@ fn ctx(c: &Cena) -> Contexto {
     Contexto {
         id_execucao: "exec-1".into(),
         pasta_trabalho: Some(c.espaco.clone()),
+        bot: Some("dev".into()),
         ..Default::default()
     }
 }
@@ -124,10 +125,7 @@ async fn claude_edita_na_copia_e_so_aplica_no_segundo_aceite() {
         .filter_map(|l| serde_json::from_str::<Vec<String>>(l).ok())
         .find(|a| a.iter().any(|x| x == "edite o projeto"))
         .unwrap();
-    assert!(
-        args.windows(2).any(|w| w == ["--model", "sonnet"]),
-        "{args:?}"
-    );
+    assert!(args.iter().any(|x| x == "--model=sonnet"), "{args:?}");
     assert!(args
         .windows(2)
         .any(|w| w == ["--permission-mode", "dontAsk"]));
@@ -135,6 +133,19 @@ async fn claude_edita_na_copia_e_so_aplica_no_segundo_aceite() {
     let id = d["delegacao_id"].as_str().unwrap().to_string();
     assert!(!c.delegacoes.join(&id).join("arvore").exists());
     assert!(c.delegacoes.join(&id).join("mudancas.patch").is_file());
+
+    // Outro bot não aplica a delegação deste.
+    let outro = Contexto {
+        bot: Some("intruso".into()),
+        ..ctx(&c)
+    };
+    let e = c
+        .reg
+        .chamar("codigo.aplicar_delegacao", json!({"id": id}), &outro)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("outro bot"), "{e}");
+    assert!(!c.espaco.join("repo/falso.txt").exists());
 
     // Segundo aceite.
     let s = c
@@ -340,4 +351,26 @@ async fn acp_so_leitura_nao_escreve_e_agente_desconhecido_e_recusado() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("não configurado"), "{e}");
+}
+
+#[tokio::test]
+async fn retomar_e_modelo_nao_viram_opcao_da_cli() {
+    let c = cena(true);
+    for (campo, valor) in [
+        ("retomar", "--dangerously-bypass-approvals-and-sandbox"),
+        ("retomar", "-x"),
+        ("modelo", "--permission-mode=bypassPermissions"),
+        ("modelo", "a b"),
+    ] {
+        let e = c
+            .reg
+            .chamar(
+                "codigo.delegar_codex",
+                json!({"tarefa": "oi", "caminho": "repo", "permissoes": "so_leitura", campo: valor}),
+                &ctx(&c),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("inválido"), "{campo}={valor}: {e}");
+    }
 }

@@ -9,6 +9,8 @@ auth_api::register_handler  # cria a conta; o tenant vem do pedido
 auth_api::logout_handler  # só revoga o token de quem chama
 fluxos_api::get_esquemas  # esquemas fixos dos blocos
 fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
+a2a_api::get_cartao  # cartão A2A público por definição (diz como entrar); sem ALMA, só bots de ZYLOS_A2A_BOTS
+a2a_api::get_cartao_raiz  # o mesmo cartão em /.well-known/agent-card.json
 
 # Ainda sem filtro por tenant: o restante do 16.3 (lotes seguintes da F16).
 # agents_api

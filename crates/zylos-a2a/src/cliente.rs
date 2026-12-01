@@ -32,6 +32,29 @@ pub struct ClienteA2a {
     pub cartao: Cartao,
     url: String,
     token: Option<String>,
+    /// Limite de cada pedido comum; o fluxo SSE só tem o limite de conexão.
+    tempo: Duration,
+}
+
+/// Tamanho máximo de um evento SSE (o agente remoto não pode encher a memória).
+pub const MAX_EVENTO_SSE: usize = 4 * 1024 * 1024;
+
+fn host_de_loopback(u: &reqwest::Url) -> bool {
+    let Some(h) = u.host_str() else { return false };
+    let h = h.trim_start_matches('[').trim_end_matches(']');
+    h.eq_ignore_ascii_case("localhost")
+        || h.parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+/// O token só viaja por https, ou por http dentro da própria máquina.
+fn conferir_transporte(u: &reqwest::Url, com_token: bool) -> Result<(), ErroCliente> {
+    if com_token && u.scheme() != "https" && !host_de_loopback(u) {
+        return Err(ErroCliente::Protocolo(format!(
+            "{u}: o token só vai por https (ou http em localhost)"
+        )));
+    }
+    Ok(())
 }
 
 /// O endereço do cartão a partir do que a pessoa deu (base do agente ou o próprio cartão).
@@ -46,8 +69,10 @@ pub fn url_do_cartao(base: &str) -> String {
 
 fn http(tempo: Duration) -> Result<reqwest::Client, ErroCliente> {
     // Sem seguir redirecionamentos: o token não pode ir parar em outro endereço.
+    // Só o tempo de conexão vale para tudo; o limite total fica em cada pedido comum,
+    // para um fluxo SSE longo não ser cortado no meio.
     reqwest::Client::builder()
-        .timeout(tempo)
+        .connect_timeout(tempo)
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(ErroCliente::from)
@@ -55,15 +80,27 @@ fn http(tempo: Duration) -> Result<reqwest::Client, ErroCliente> {
 
 impl ClienteA2a {
     /// Lê o cartão e escolhe a interface JSON-RPC. `tempo` vale para cada pedido (o fluxo
-    /// SSE não tem limite total aqui: quem chama controla).
+    /// SSE não tem limite total aqui: quem chama controla). A interface precisa ficar na
+    /// mesma origem do cartão, para o token não ir para outro endereço.
     pub async fn descobrir(
         base: &str,
         token: Option<String>,
         tempo: Duration,
     ) -> Result<Self, ErroCliente> {
         let url_cartao = url_do_cartao(base);
+        let origem = reqwest::Url::parse(&url_cartao)
+            .map_err(|e| ErroCliente::Protocolo(format!("URL do cartão: {e}")))?;
+        if !matches!(origem.scheme(), "http" | "https") {
+            return Err(ErroCliente::Protocolo(
+                "o cartão precisa de http ou https".into(),
+            ));
+        }
+        conferir_transporte(&origem, token.is_some())?;
         let cliente = http(tempo)?;
-        let mut r = cliente.get(&url_cartao).header("A2A-Version", VERSAO);
+        let mut r = cliente
+            .get(origem.clone())
+            .timeout(tempo)
+            .header("A2A-Version", VERSAO);
         if let Some(t) = &token {
             r = r.bearer_auth(t);
         }
@@ -86,15 +123,21 @@ impl ClienteA2a {
                 )
             })?
             .to_string();
-        let url = reqwest::Url::parse(&url_cartao)
-            .and_then(|b| b.join(&url))
-            .map_err(|e| ErroCliente::Protocolo(format!("URL da interface: {e}")))?
-            .to_string();
+        let url = origem
+            .join(&url)
+            .map_err(|e| ErroCliente::Protocolo(format!("URL da interface: {e}")))?;
+        if url.origin() != origem.origin() {
+            return Err(ErroCliente::Protocolo(format!(
+                "o cartão aponta a interface para outra origem ({}); recusado",
+                url.origin().ascii_serialization()
+            )));
+        }
         Ok(ClienteA2a {
             http: cliente,
             cartao,
-            url,
+            url: url.to_string(),
             token,
+            tempo,
         })
     }
 
@@ -119,7 +162,7 @@ impl ClienteA2a {
         metodo: &str,
         params: Value,
     ) -> Result<T, ErroCliente> {
-        let r = self.post(metodo, params).send().await?;
+        let r = self.post(metodo, params).timeout(self.tempo).send().await?;
         let status = r.status();
         let v: Value = r.json().await.map_err(|e| {
             ErroCliente::Protocolo(format!("{metodo}: HTTP {status} sem JSON ({e})"))
@@ -242,6 +285,11 @@ where
     while let Some(pedaco) = corpo.next().await {
         let pedaco = pedaco.map_err(|e| ErroCliente::Rede(e.to_string()))?;
         buf.push_str(&String::from_utf8_lossy(pedaco.as_ref()));
+        if buf.len() + dados.len() > MAX_EVENTO_SSE {
+            return Err(ErroCliente::Protocolo(format!(
+                "evento SSE maior que {MAX_EVENTO_SSE} bytes"
+            )));
+        }
         while let Some(fim) = buf.find('\n') {
             let linha = buf[..fim].trim_end_matches('\r').to_string();
             buf.drain(..=fim);
@@ -285,6 +333,54 @@ where
 mod tests {
     use super::*;
     use crate::EstadoTarefa;
+
+    #[test]
+    fn token_so_vai_por_https_ou_localhost() {
+        let u = |s: &str| reqwest::Url::parse(s).unwrap();
+        assert!(conferir_transporte(&u("http://exemplo.dev/a"), true).is_err());
+        assert!(conferir_transporte(&u("http://exemplo.dev/a"), false).is_ok());
+        assert!(conferir_transporte(&u("https://exemplo.dev/a"), true).is_ok());
+        assert!(conferir_transporte(&u("http://127.0.0.1:9/a"), true).is_ok());
+        assert!(conferir_transporte(&u("http://[::1]:9/a"), true).is_ok());
+        assert!(conferir_transporte(&u("http://localhost/a"), true).is_ok());
+    }
+
+    #[tokio::test]
+    async fn interface_em_outra_origem_e_recusada() {
+        use axum::{routing::get, Json, Router};
+        let app = Router::new().route(
+            CAMINHO_CARTAO,
+            get(|| async {
+                Json(json!({
+                    "name": "x", "description": "x", "version": "1",
+                    "supportedInterfaces": [{"url": "http://outro.exemplo:9/rpc",
+                        "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}],
+                    "capabilities": {}, "defaultInputModes": [], "defaultOutputModes": [],
+                    "skills": []
+                }))
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let end = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        let e = ClienteA2a::descobrir(
+            &format!("http://{end}"),
+            Some("segredo".into()),
+            Duration::from_secs(5),
+        )
+        .await
+        .err()
+        .expect("devia recusar");
+        assert!(e.to_string().contains("outra origem"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn evento_sse_grande_demais_e_recusado() {
+        let enorme = format!("data: {}", "x".repeat(MAX_EVENTO_SSE + 10));
+        let corpo = futures_util::stream::iter(vec![Ok::<_, std::io::Error>(enorme.into_bytes())]);
+        let e = ler_sse(corpo, |_| {}).await.unwrap_err();
+        assert!(e.to_string().contains("maior que"), "{e}");
+    }
 
     #[tokio::test]
     async fn le_fluxo_sse_em_pedacos_quebrados() {

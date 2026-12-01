@@ -1040,9 +1040,6 @@ fn integracoes_do_tenant(
     r
 }
 
-/// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
-/// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
-/// fora com um aviso no log: a execução não deve parar por causa da reserva.
 /// O cérebro de um provedor: HTTP, ou um agente externo logado na assinatura (27.13/27.26,
 /// só com `ZYLOS_ASSINATURA_COMO_CEREBRO=1`, conferido no `preparar`). O agente roda numa
 /// pasta vazia própria do bot, com permissão só de leitura.
@@ -1075,6 +1072,9 @@ fn cerebro_de(st: &ExecucoesState, p: &zylos_pensar::BotPronto) -> Arc<dyn zylos
     }
 }
 
+/// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
+/// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
+/// fora com um aviso no log: a execução não deve parar por causa da reserva.
 pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,

@@ -35,6 +35,10 @@ pub struct FichaAgente {
     /// Nome para pessoas.
     #[serde(default)]
     pub titulo: Option<String>,
+    /// Prefixos de variáveis secretas do ambiente que o agente pode herdar (as outras com
+    /// cara de segredo são tiradas). Ex.: `["GEMINI_", "GOOGLE_"]`.
+    #[serde(default)]
+    pub herdar_env: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -61,6 +65,7 @@ pub fn de_fabrica() -> Vec<FichaAgente> {
             env: BTreeMap::new(),
             pasta: None,
             titulo: Some("Claude Code (ACP)".into()),
+            herdar_env: vec!["ANTHROPIC_".into(), "CLAUDE_".into()],
         },
         FichaAgente {
             nome: "codex".into(),
@@ -69,6 +74,7 @@ pub fn de_fabrica() -> Vec<FichaAgente> {
             env: BTreeMap::new(),
             pasta: None,
             titulo: Some("Codex (ACP)".into()),
+            herdar_env: vec!["OPENAI_".into(), "CODEX_".into()],
         },
         FichaAgente {
             nome: "gemini".into(),
@@ -77,6 +83,7 @@ pub fn de_fabrica() -> Vec<FichaAgente> {
             env: BTreeMap::new(),
             pasta: None,
             titulo: Some("Gemini CLI (ACP)".into()),
+            herdar_env: vec!["GEMINI_".into(), "GOOGLE_".into()],
         },
     ]
 }

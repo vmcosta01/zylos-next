@@ -437,8 +437,10 @@ impl Tratador for Agente {
                     "protocolVersion": VERSAO_PROTOCOLO,
                     "agentCapabilities": {
                         "loadSession": self.motor.carrega_sessoes(),
-                        "promptCapabilities": {"image": true, "audio": false, "embeddedContext": true},
-                        "mcpCapabilities": {"http": true, "sse": false},
+                        // Imagem vira só "[imagem]" e servidores MCP do editor não são
+                        // usados: não anunciamos o que não fazemos.
+                        "promptCapabilities": {"image": false, "audio": false, "embeddedContext": true},
+                        "mcpCapabilities": {"http": false, "sse": false},
                     },
                     "authMethods": self.motor.metodos_autenticacao(),
                     "agentInfo": self.motor.info(),
