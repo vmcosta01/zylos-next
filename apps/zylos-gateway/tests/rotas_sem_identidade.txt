@@ -9,6 +9,13 @@ auth_api::register_handler  # cria a conta; o tenant vem do pedido
 auth_api::logout_handler  # só revoga o token de quem chama
 fluxos_api::get_esquemas  # esquemas fixos dos blocos
 fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
+mcp_servidor_api::get_mcp  # só responde 405 (sem fluxo SSE solto), não lê nada
+oauth_mcp::get_recurso  # metadados públicos do recurso (RFC 9728)
+oauth_mcp::get_servidor  # metadados públicos do servidor de autorização (RFC 8414)
+oauth_mcp::post_registrar  # registro dinâmico de cliente (RFC 7591): ainda não há identidade
+oauth_mcp::get_autorizar  # tela de consentimento; a identidade vem do login da própria tela
+oauth_mcp::post_autorizar  # confere o login no corpo antes de emitir o código
+oauth_mcp::post_token  # troca código/renovação; a identidade vem do próprio código
 
 # Ainda sem filtro por tenant: o restante do 16.3 (lotes seguintes da F16).
 # agents_api
