@@ -29,6 +29,7 @@ O motor do agente (fase F1 de `docs/PLANO.md`) precisa pausar e retomar execuç�
 - Rotas únicas `/api/v1/aprovacoes`; as antigas mandam `Deprecation`.
 - Regras lembradas (15.5): escopo de um bot ou de todos (`*`), alvo, validade e revogação com histórico (`GET /aprovacoes/regras`, `POST /aprovacoes/regras/:id/revogar`).
 - Prazo (15.6): `[aprovacao] prazo_minutos` e `ao_expirar` no bot; a vigia do gateway manda `ApprovalReminder` na metade e expira com "negado por tempo" no fim.
+- Sentinela (15.4): remediações que esperam aprovação entram na caixa como pedidos do bot `sentinel`; as rotas `/sentinel/remediations/:id/approve|reject` são aliases depreciados.
 - Lote (15.7): `GET /aprovacoes/grupos` agrupa os pendentes pelo hash de equivalência, e `POST /aprovacoes/grupos/:hash/decidir` decide todos de uma vez. Na caixa das execuções, o hash usa só bot, ferramentas e argumentos, então a mesma chamada em execuções diferentes é "igual".
 - `crates/zylos-approval/tests/arquitetura.rs` falha se aparecer um segundo `struct ApprovalRequest`.
 - A remoção dos duplicados acontece num PR próprio, depois que o agente estiver usando `zylos-approval`.

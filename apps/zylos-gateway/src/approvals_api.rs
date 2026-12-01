@@ -26,6 +26,8 @@ pub struct ApprovalsState {
     bus: Option<EventBus>,
     /// Pedidos abertos por execuções do agente: decidir aqui destrava a execução.
     ponte: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
+    /// Remediações do Sentinela esperando uma pessoa: decidir aqui decide no gate (F15.4).
+    sentinela: Option<crate::sentinel_runtime::SentinelRuntimeHandle>,
 }
 
 impl ApprovalsState {
@@ -34,6 +36,7 @@ impl ApprovalsState {
             store,
             bus: None,
             ponte: None,
+            sentinela: None,
         }
     }
 
@@ -41,6 +44,27 @@ impl ApprovalsState {
     pub fn with_ponte(mut self, p: Arc<crate::caixa_aprovacoes::Ponte>) -> Self {
         self.ponte = Some(p);
         self
+    }
+
+    /// Liga o Sentinela: as remediações que esperam aprovação são decididas por aqui.
+    pub fn with_sentinela(mut self, rt: crate::sentinel_runtime::SentinelRuntimeHandle) -> Self {
+        self.sentinela = Some(rt);
+        self
+    }
+
+    /// Passa a decisão de um pedido do Sentinela para o gate de remediação.
+    fn avisar_sentinela(
+        &self,
+        pedido: &zylos_approval::ApprovalRequest,
+        aprovar: bool,
+        quem: Option<&str>,
+        motivo: Option<&str>,
+    ) {
+        if let Some(rt) = &self.sentinela {
+            if let Some(Err(e)) = rt.decidido_na_caixa(pedido, aprovar, quem, motivo) {
+                tracing::warn!(pedido = %pedido.id, error = %e, "gate do Sentinela não aceitou a decisão");
+            }
+        }
     }
 
     /// Liga o barramento de eventos: o cockpit recebe aprovações em tempo real pelo SSE.
@@ -95,6 +119,7 @@ impl ApprovalsState {
                     if let Some(ponte) = &self.ponte {
                         ponte.expirou(&p.id);
                     }
+                    self.avisar_sentinela(&p, false, None, Some("negado por tempo"));
                     self.notify_custom(
                         "approvals.timeout",
                         "ApprovalTimeout",
@@ -431,6 +456,16 @@ async fn aplicar_decisao(
     };
     if let Some(p) = &state.ponte {
         p.decidido_na_caixa(id, decision, motivo.clone());
+    }
+    if state.sentinela.is_some() {
+        if let Ok(p) = state.store.get(id).await {
+            state.avisar_sentinela(
+                &p,
+                decision != ApprovalDecision::Refuse,
+                quem,
+                motivo.as_deref(),
+            );
+        }
     }
     let decidida = zylos_live_comm::approval::AprovacaoDecidida {
         approval_id: id.to_string(),
@@ -1299,6 +1334,32 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn decidir_pedido_do_sentinela_executa_a_remediacao() {
+        let store = Arc::new(ApprovalStore::connect("sqlite::memory:").await.unwrap());
+        store.run_migrations().await.unwrap();
+        let rt = crate::sentinel_runtime::para_testes_com_caixa(store.clone());
+        rt.tick(1_000_000);
+        let rem = rt.remediations_view().proposals[0].id.clone();
+        let pedido = crate::sentinel_runtime::tests::pedido_na_caixa(&rt, &rem).await;
+        let app = create_approvals_router(ApprovalsState::new(store).with_sentinela(rt.clone()));
+        let (st, _, v) = pedir_json(
+            &app,
+            "POST",
+            &format!("/aprovacoes/{pedido}/decidir"),
+            Some(serde_json::json!({"decisao": "aprovar", "decidido_por": "ana"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["status"], "approved");
+        let r = &rt.remediations_view().proposals[0];
+        assert_eq!(
+            r.status,
+            zylos_sentinel::remediation::RemediationStatus::Executed
+        );
+        assert_eq!(r.decided_by.as_deref(), Some("ana"));
     }
 
     async fn pedido_novo(store: &ApprovalStore, bot: &str) -> String {

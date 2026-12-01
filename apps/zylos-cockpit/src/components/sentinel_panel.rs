@@ -246,6 +246,22 @@ pub struct RemediationItem {
     pub status: String,
     #[serde(default)]
     pub detail: Option<String>,
+    /// Pedido na caixa única de aprovações (F15.4), quando a remediação espera alguém.
+    #[serde(default)]
+    pub aprovacao_id: Option<String>,
+}
+
+/// Lê `GET /sentinel/remediations` e liga cada remediação ao seu pedido na caixa.
+fn remediacoes_da_resposta(v: &serde_json::Value) -> Result<Vec<RemediationItem>, String> {
+    let mut itens: Vec<RemediationItem> =
+        serde_json::from_value(v.get("proposals").cloned().unwrap_or_default())
+            .map_err(|e| e.to_string())?;
+    for item in &mut itens {
+        item.aprovacao_id = v["aprovacoes"][item.id.as_str()]
+            .as_str()
+            .map(str::to_string);
+    }
+    Ok(itens)
 }
 
 /// Métricas exibidas: (chave, rótulo, unidade, limite de alerta padrão).
@@ -408,12 +424,18 @@ pub fn SentinelAnomalyCharts() -> impl IntoView {
 
     let decide = move |id: String, approve: bool| {
         let who = approver.get_untracked();
-        if who.trim().is_empty() {
+        let pedido = remediations
+            .get_untracked()
+            .into_iter()
+            .find(|r| r.id == id)
+            .and_then(|r| r.aprovacao_id);
+        // Pela caixa única quem decide é o dono do token; o nome só vale na rota antiga.
+        if pedido.is_none() && who.trim().is_empty() {
             set_action_msg.set(Some("Informe o nome do aprovador antes de decidir.".into()));
             return;
         }
         spawn_local(async move {
-            let msg = match post_decision(&id, &who, approve).await {
+            let msg = match post_decision(&id, pedido.as_deref(), &who, approve).await {
                 Ok(()) => format!("{} {}", id, if approve { "aprovada" } else { "rejeitada" }),
                 Err(e) => format!(
                     "Falha em {id}: {}",
@@ -519,21 +541,39 @@ async fn fetch_remediations() -> Result<Vec<RemediationItem>, String> {
         return Err(format!("HTTP {}", resp.status()));
     }
     let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    serde_json::from_value(v.get("proposals").cloned().unwrap_or_default())
-        .map_err(|e| e.to_string())
+    remediacoes_da_resposta(&v)
 }
 
-async fn post_decision(id: &str, approver: &str, approve: bool) -> Result<(), String> {
-    let verb = if approve { "approve" } else { "reject" };
-    let body = serde_json::json!({ "approver": approver, "reason": "decidido no cockpit" });
-    let resp = crate::auth::authed(gloo_net::http::Request::post(&sentinel_api(&format!(
-        "/remediations/{id}/{verb}"
-    ))?))
-    .json(&body)
-    .map_err(|e| e.to_string())?
-    .send()
-    .await
-    .map_err(|e| e.to_string())?;
+/// Decide pela caixa única quando a remediação tem pedido (quem decide é o dono do
+/// token); sem pedido, usa a rota antiga do Sentinela.
+async fn post_decision(
+    id: &str,
+    aprovacao_id: Option<&str>,
+    approver: &str,
+    approve: bool,
+) -> Result<(), String> {
+    let (url, body) = match aprovacao_id {
+        Some(pedido) => (
+            crate::gateway_http::api_url(&format!("/api/v1/aprovacoes/{pedido}/decidir"))?,
+            serde_json::json!({
+                "decisao": if approve { "aprovar" } else { "negar" },
+                "motivo": "decidido no cockpit",
+            }),
+        ),
+        None => (
+            sentinel_api(&format!(
+                "/remediations/{id}/{}",
+                if approve { "approve" } else { "reject" }
+            ))?,
+            serde_json::json!({ "approver": approver, "reason": "decidido no cockpit" }),
+        ),
+    };
+    let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
+        .json(&body)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
     if resp.ok() {
         Ok(())
     } else {
@@ -554,6 +594,27 @@ mod chart_tests {
                 anomaly: *a,
             })
             .collect()
+    }
+
+    #[test]
+    fn remediacao_ganha_o_pedido_da_caixa() {
+        let v = serde_json::json!({
+            "mode": "require_approval",
+            "proposals": [
+                {"id": "rem-1", "rule_name": "cpu-spike", "action": {"kind": "restart_service"}, "status": "pending_approval"},
+                {"id": "rem-2", "rule_name": "x", "action": {}, "status": "executed"}
+            ],
+            "audit": [],
+            "aprovacoes": {"rem-1": "p-9"}
+        });
+        let itens = remediacoes_da_resposta(&v).unwrap();
+        assert_eq!(itens[0].aprovacao_id.as_deref(), Some("p-9"));
+        assert!(itens[1].aprovacao_id.is_none());
+        // Gateway antigo, sem o mapa.
+        let velho = serde_json::json!({"proposals": [{"id": "rem-1", "rule_name": "r", "action": {}, "status": "pending_approval"}]});
+        assert!(remediacoes_da_resposta(&velho).unwrap()[0]
+            .aprovacao_id
+            .is_none());
     }
 
     #[test]

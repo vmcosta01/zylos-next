@@ -307,7 +307,15 @@ pub struct SentinelRuntime {
     soar: Box<dyn SoarForwarder>,
     /// Barramento SSE: cada alerta disparado vira um aviso `SentinelAlert` no cockpit.
     bus: Option<zylos_live_comm::EventBus>,
+    /// Caixa única de aprovações (F15.4): cada remediação que espera uma pessoa vira um
+    /// pedido lá, e decidir o pedido decide a remediação.
+    aprovacoes: Option<Arc<zylos_approval::ApprovalStore>>,
+    /// remediação → pedido na caixa.
+    pedidos: Arc<dashmap::DashMap<String, String>>,
 }
+
+/// Bot dono dos pedidos de remediação na caixa de aprovações.
+pub const BOT_SENTINELA: &str = "sentinel";
 
 /// Handle compartilhado.
 pub type SentinelRuntimeHandle = Arc<SentinelRuntime>;
@@ -336,7 +344,85 @@ impl SentinelRuntime {
             sink,
             soar,
             bus: None,
+            aprovacoes: None,
+            pedidos: Arc::new(dashmap::DashMap::new()),
         }
+    }
+
+    /// Liga a caixa única de aprovações (F15.4).
+    pub fn with_aprovacoes(mut self, store: Arc<zylos_approval::ApprovalStore>) -> Self {
+        self.aprovacoes = Some(store);
+        self
+    }
+
+    /// O pedido da caixa aberto para esta remediação, se houver.
+    pub fn pedido_de(&self, remediacao_id: &str) -> Option<String> {
+        self.pedidos.get(remediacao_id).map(|v| v.clone())
+    }
+
+    /// Abre na caixa um pedido para cada remediação que espera aprovação.
+    fn abrir_pedidos(&self, propostas: Vec<PendingRemediation>) {
+        let Some(store) = self.aprovacoes.clone() else {
+            return;
+        };
+        let propostas: Vec<PendingRemediation> = propostas
+            .into_iter()
+            .filter(|p| p.status == zylos_sentinel::remediation::RemediationStatus::PendingApproval)
+            .collect();
+        if propostas.is_empty() {
+            return;
+        }
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let bus = self.bus.clone();
+        let pedidos = self.pedidos.clone();
+        handle.spawn(async move {
+            for p in propostas {
+                match store.create(pedido_da_remediacao(&p)).await {
+                    Ok(id) => {
+                        pedidos.insert(p.id.clone(), id.clone());
+                        if let (Some(bus), Ok(criado)) = (&bus, store.get(&id).await) {
+                            let _ = bus
+                                .publish(
+                                    zylos_live_comm::approval::TOPICO_CRIADA,
+                                    zylos_live_comm::approval::aprovacao_criada(&criado),
+                                    1,
+                                )
+                                .await;
+                        }
+                    }
+                    Err(e) => {
+                        warn!(remediacao = %p.id, error = %e, "remediação não entrou na caixa")
+                    }
+                }
+            }
+        });
+    }
+
+    /// A caixa decidiu `pedido` (aprovar, negar ou expirar). Se é de uma remediação,
+    /// decide a remediação no gate. Devolve a remediação decidida.
+    pub fn decidido_na_caixa(
+        &self,
+        pedido: &zylos_approval::ApprovalRequest,
+        aprovar: bool,
+        quem: Option<&str>,
+        motivo: Option<&str>,
+    ) -> Option<Result<PendingRemediation, String>> {
+        if pedido.bot_id != BOT_SENTINELA {
+            return None;
+        }
+        let rem = serde_json::from_str::<Value>(&pedido.arguments_json)
+            .ok()?
+            .get("remediacao_id")?
+            .as_str()?
+            .to_string();
+        self.pedidos.remove(&rem);
+        let body = DecisionBody {
+            approver: quem.unwrap_or("caixa").to_string(),
+            reason: motivo.map(str::to_string),
+        };
+        Some(self.decide(&rem, &body, aprovar))
     }
 
     /// Liga o barramento de eventos para publicar `SentinelAlert` a cada alerta disparado.
@@ -421,7 +507,7 @@ impl SentinelRuntime {
     pub fn tick(&self, timestamp_ms: u64) -> (usize, usize, usize) {
         let now_secs = timestamp_ms / 1000;
         let depth = self.in_flight.load(Ordering::Relaxed).max(0) as f64;
-        let (events, soar_events, counts, alert_messages) = {
+        let (events, soar_events, counts, alert_messages, novas) = {
             let mut g = self.lock();
             let inner = &mut *g;
             inner.collector.set_queue_depth(depth);
@@ -452,6 +538,7 @@ impl SentinelRuntime {
             }
             inner.last = Some(snap);
             let counts = (anomalies.len(), alerts.len(), proposals.len());
+            let novas = proposals.clone();
             let alert_messages: Vec<String> = alerts
                 .iter()
                 .map(|a| {
@@ -466,9 +553,11 @@ impl SentinelRuntime {
                 inner.gate.drain_soar_events(),
                 counts,
                 alert_messages,
+                novas,
             )
         };
         self.publish_alerts(alert_messages);
+        self.abrir_pedidos(novas);
         self.sink.push(events);
         if !soar_events.is_empty() {
             self.soar.forward(soar_events);
@@ -499,6 +588,11 @@ impl SentinelRuntime {
             mode: g.gate.mode(),
             proposals: g.gate.proposals().to_vec(),
             audit: g.gate.audit().to_vec(),
+            aprovacoes: self
+                .pedidos
+                .iter()
+                .map(|e| (e.key().clone(), e.value().clone()))
+                .collect(),
         }
     }
 
@@ -542,6 +636,34 @@ impl SentinelRuntime {
     }
 }
 
+/// O pedido da caixa para uma remediação: o Sentinela é o bot, a ação é a ferramenta.
+fn pedido_da_remediacao(p: &PendingRemediation) -> zylos_approval::CreateApprovalRequest {
+    use zylos_sentinel::remediation::RemediationAction;
+    let categoria = match p.action {
+        RemediationAction::NotifyOncall { .. } => "send_message",
+        _ => "deploy",
+    };
+    zylos_approval::CreateApprovalRequest {
+        bot_id: BOT_SENTINELA.into(),
+        tool_name: "sentinel.remediacao".into(),
+        action_category: categoria.into(),
+        summary: format!(
+            "O Sentinela quer {} (regra {}, valor {:.1})",
+            p.action.label(),
+            p.rule_name,
+            p.current_value
+        ),
+        arguments_json: json!({
+            "remediacao_id": p.id,
+            "acao": p.action,
+            "regra": p.rule_name,
+            "valor": p.current_value,
+        })
+        .to_string(),
+        ..Default::default()
+    }
+}
+
 /// Resposta de `GET /sentinel/remediations`.
 #[derive(Debug, Serialize)]
 pub struct RemediationsView {
@@ -551,6 +673,8 @@ pub struct RemediationsView {
     pub proposals: Vec<PendingRemediation>,
     /// Auditoria.
     pub audit: Vec<RemediationAuditEntry>,
+    /// Remediação → pedido na caixa única: decida por `/aprovacoes/:id/decidir` (F15.4).
+    pub aprovacoes: std::collections::BTreeMap<String, String>,
 }
 
 /// Corpo de aprovação/rejeição.
@@ -601,20 +725,82 @@ fn decision_response(r: Result<PendingRemediation, String>) -> Response {
     }
 }
 
+/// Rotas antigas de decisão (F15.4): decidem no gate como antes, fecham o pedido na
+/// caixa única e avisam com `Deprecation` que a rota nova é `/aprovacoes/:id/decidir`.
+async fn decidir_pela_rota_antiga(
+    rt: SentinelRuntimeHandle,
+    id: String,
+    body: DecisionBody,
+    aprovar: bool,
+) -> Response {
+    let pedido = rt.pedidos.remove(&id).map(|(_, p)| p);
+    let r = rt.decide(&id, &body, aprovar);
+    if r.is_err() {
+        // A remediação não mudou: o pedido continua aberto.
+        if let Some(p) = &pedido {
+            rt.pedidos.insert(id.clone(), p.clone());
+        }
+    } else if let (Some(p), Some(store)) = (&pedido, &rt.aprovacoes) {
+        let decisao = if aprovar {
+            zylos_approval::ApprovalDecision::AllowOnce
+        } else {
+            zylos_approval::ApprovalDecision::Refuse
+        };
+        match store
+            .decidir(p, decisao, body.reason.clone(), Some(&body.approver))
+            .await
+        {
+            Ok(_) => {
+                if let Some(bus) = &rt.bus {
+                    let d = zylos_live_comm::approval::AprovacaoDecidida {
+                        approval_id: p.clone(),
+                        status: if aprovar { "approved" } else { "refused" }.into(),
+                        decidido_por: Some(body.approver.clone()),
+                        motivo: body.reason.clone(),
+                    };
+                    let _ = bus
+                        .publish(
+                            zylos_live_comm::approval::TOPICO_DECIDIDA,
+                            zylos_live_comm::approval::aprovacao_decidida(&d),
+                            1,
+                        )
+                        .await;
+                }
+            }
+            Err(e) => warn!(pedido = %p, error = %e, "pedido da remediação já estava fechado"),
+        }
+    }
+    let mut resp = decision_response(r);
+    let h = resp.headers_mut();
+    h.insert("deprecation", axum::http::HeaderValue::from_static("true"));
+    let sucessora = match &pedido {
+        Some(p) => format!("/api/v1/aprovacoes/{p}/decidir"),
+        None => "/api/v1/aprovacoes".to_string(),
+    };
+    if let Ok(v) =
+        axum::http::HeaderValue::from_str(&format!("<{sucessora}>; rel=\"successor-version\""))
+    {
+        h.insert(axum::http::header::LINK, v);
+    }
+    resp
+}
+
+/// `POST /sentinel/remediations/:id/approve` — rota antiga; use `/aprovacoes/:id/decidir`.
 async fn approve(
     State(rt): State<SentinelRuntimeHandle>,
     Path(id): Path<String>,
     Json(body): Json<DecisionBody>,
 ) -> Response {
-    decision_response(rt.decide(&id, &body, true))
+    decidir_pela_rota_antiga(rt, id, body, true).await
 }
 
+/// `POST /sentinel/remediations/:id/reject` — rota antiga; use `/aprovacoes/:id/decidir`.
 async fn reject(
     State(rt): State<SentinelRuntimeHandle>,
     Path(id): Path<String>,
     Json(body): Json<DecisionBody>,
 ) -> Response {
-    decision_response(rt.decide(&id, &body, false))
+    decidir_pela_rota_antiga(rt, id, body, false).await
 }
 
 /// Router do runtime do Sentinel.
@@ -637,8 +823,35 @@ pub fn tick_interval_from_env() -> Duration {
     Duration::from_secs(secs)
 }
 
+/// Sentinela de teste com CPU em 95% (dispara `cpu-spike`), gate exigindo aprovação,
+/// executor que só registra e a caixa de aprovações ligada.
 #[cfg(test)]
-mod tests {
+pub(crate) fn para_testes_com_caixa(
+    store: Arc<zylos_approval::ApprovalStore>,
+) -> SentinelRuntimeHandle {
+    Arc::new(
+        SentinelRuntime::new(
+            Box::new(zylos_sentinel::metrics::StaticProbe {
+                cpu: Some(95.0),
+                memory: Some(40.0),
+            }),
+            AlertRulesEngine::load_from_yaml(DEFAULT_RULES_YAML).unwrap(),
+            RemediationGate::new(
+                GateConfig {
+                    mode: GateMode::RequireApproval,
+                    approval_ttl_secs: u64::MAX / 4,
+                },
+                Box::new(zylos_sentinel::remediation::RecordingExecutor::default()),
+            ),
+            Box::new(NoopSink),
+            Box::new(MemoryForwarder::default()),
+        )
+        .with_aprovacoes(store),
+    )
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::Request as HttpRequest;
@@ -682,6 +895,92 @@ mod tests {
             Box::new(SharedFwd(fwd.clone())),
         );
         (Arc::new(rt), sink, fwd)
+    }
+
+    async fn runtime_com_caixa() -> (SentinelRuntimeHandle, Arc<zylos_approval::ApprovalStore>) {
+        let store = zylos_approval::ApprovalStore::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        store.run_migrations().await.unwrap();
+        let store = Arc::new(store);
+        (para_testes_com_caixa(store.clone()), store)
+    }
+
+    /// Espera o pedido da remediação aparecer na caixa (é criado numa tarefa).
+    pub(crate) async fn pedido_na_caixa(rt: &SentinelRuntime, rem: &str) -> String {
+        for _ in 0..100 {
+            if let Some(p) = rt.pedido_de(rem) {
+                return p;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("a remediação {rem} não entrou na caixa");
+    }
+
+    #[tokio::test]
+    async fn remediacao_vira_pedido_e_decidir_na_caixa_executa() {
+        let (rt, store) = runtime_com_caixa().await;
+        rt.tick(now_ms());
+        let rem = rt.remediations_view().proposals[0].id.clone();
+        let pedido_id = pedido_na_caixa(&rt, &rem).await;
+        let pedido = store.get(&pedido_id).await.unwrap();
+        assert_eq!(pedido.bot_id, BOT_SENTINELA);
+        assert_eq!(pedido.action_category, "deploy");
+        assert!(pedido.summary.contains("cpu-spike"), "{}", pedido.summary);
+
+        // Decidir pela rota única (o gateway chama isto depois de gravar a decisão).
+        store
+            .decidir(
+                &pedido_id,
+                zylos_approval::ApprovalDecision::AllowOnce,
+                None,
+                Some("ana"),
+            )
+            .await
+            .unwrap();
+        let p = store.get(&pedido_id).await.unwrap();
+        let r = rt
+            .decidido_na_caixa(&p, true, Some("ana"), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.status, RemediationStatus::Executed);
+        assert_eq!(r.decided_by.as_deref(), Some("ana"));
+        assert!(rt.pedido_de(&rem).is_none());
+        // Pedido de outro bot não é do Sentinela.
+        let mut outro = p.clone();
+        outro.bot_id = "calc".into();
+        assert!(rt.decidido_na_caixa(&outro, true, None, None).is_none());
+    }
+
+    #[tokio::test]
+    async fn rota_antiga_fecha_o_pedido_e_avisa_que_e_depreciada() {
+        let (rt, store) = runtime_com_caixa().await;
+        rt.tick(now_ms());
+        let rem = rt.remediations_view().proposals[0].id.clone();
+        let pedido_id = pedido_na_caixa(&rt, &rem).await;
+        let app = create_sentinel_runtime_router(rt.clone());
+        let resp = app
+            .oneshot(
+                HttpRequest::post(format!("/sentinel/remediations/{rem}/reject"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"approver":"sre","reason":"falso alarme"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()["deprecation"], "true");
+        assert!(resp.headers()["link"]
+            .to_str()
+            .unwrap()
+            .contains(&format!("/api/v1/aprovacoes/{pedido_id}/decidir")));
+        let p = store.get(&pedido_id).await.unwrap();
+        assert_eq!(p.status, "refused");
+        assert_eq!(p.refuse_reason.as_deref(), Some("falso alarme"));
+        assert_eq!(
+            rt.remediations_view().proposals[0].status,
+            RemediationStatus::Rejected
+        );
     }
 
     #[test]
