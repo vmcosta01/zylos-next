@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "E2E do app desktop instalado (19.F2 a 19.F5 e 19.B4): WebDriver pelo tauri-driver, provedor falso e processos de verdade"
+description = "E2E do app desktop instalado (19.F2 a 19.F5, 19.B4, 19.B7, 19.B8, 19.C2 e 19.G): WebDriver pelo tauri-driver, provedor falso e processos de verdade"
 
 [dependencies]
 anyhow = { workspace = true }
@@ -20,6 +20,8 @@ toml_edit = "0.22"
 tempfile = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows-core = "0.61"
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [lints]

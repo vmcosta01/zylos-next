@@ -27,6 +27,7 @@
 mod driver;
 mod janela;
 mod modelo;
+mod nativo;
 mod processos;
 
 use std::path::{Path, PathBuf};
@@ -1025,6 +1026,180 @@ async fn controle_do_computador(c: &Client, pastas: &Pastas, app: &Path) -> Resu
     ))
 }
 
+/// Centro do campo do chat na tela, em pixels de verdade.
+async fn ponto_do_campo(c: &Client, janela: usize) -> Result<(i32, i32)> {
+    let v = js(
+        c,
+        "const r = document.querySelector('.chat-textarea').getBoundingClientRect(); \
+         return [r.left + r.width / 2, r.top + r.height / 2, window.devicePixelRatio];",
+    )
+    .await?;
+    let n = |i: usize| v[i].as_f64().context("a página não deu a posição do campo");
+    let (cx, cy, dpr) = (n(0)?, n(1)?, n(2)?);
+    let (ox, oy) = nativo::origem(janela).context("sem a posição da janela do app")?;
+    Ok((
+        ox + (cx * dpr).round() as i32,
+        oy + (cy * dpr).round() as i32,
+    ))
+}
+
+/// Arrasta `caminho` para o campo do chat e solta (numa linha à parte: o OLE bloqueia).
+async fn soltar_no_campo(c: &Client, janela: usize, caminho: &Path) -> Result<bool> {
+    let (x, y) = ponto_do_campo(c, janela).await?;
+    let p = caminho.to_path_buf();
+    tokio::task::spawn_blocking(move || nativo::soltar(&p, x, y, Duration::from_millis(1500)))
+        .await?
+}
+
+/// 19.B7 no Windows: arrasta um arquivo e depois uma pasta de verdade (o arrasto do OLE, o
+/// mesmo do Explorer) e solta em cima do campo do chat. O arquivo vira anexo; a pasta, com 9
+/// arquivos, pergunta se indexa e vira a coleção com os 8 que o índice lê.
+async fn soltar_de_verdade(c: &Client, pastas: &Pastas, app: &Path) -> Result<String> {
+    esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
+    let base = pastas.raiz.join("soltar");
+    let arquivo = base.join("relatório de vendas.csv");
+    let manual = base.join("Manual do Produto");
+    std::fs::create_dir_all(manual.join("imagens"))?;
+    std::fs::create_dir_all(manual.join(".git"))?;
+    std::fs::write(&arquivo, "mes,total\njan,10\nfev,12\n")?;
+    for i in 1..=8 {
+        std::fs::write(
+            manual.join(format!("capitulo {i}.md")),
+            format!("# Capítulo {i}\n\nComo usar a parte {i} do produto.\n"),
+        )?;
+    }
+    std::fs::write(
+        manual.join("imagens").join("tela.png"),
+        [0x89, b'P', b'N', b'G', 0, 0],
+    )?;
+    std::fs::write(manual.join(".git").join("config"), "[core]\n")?;
+
+    let pid = pid_do_app(app).context("o app não está rodando")?;
+    let janela = janela::principal(pid).context("sem a janela do app")?;
+    nativo::ciente_de_dpi();
+    let guarda = GuardaDeAvisos::comecar(Some(pid)).await;
+
+    let aceitou = soltar_no_campo(c, janela, &arquivo).await?;
+    esperar_texto(
+        c,
+        "[data-teste=anexos]",
+        "relatório de vendas.csv",
+        Duration::from_secs(30),
+    )
+    .await
+    .with_context(|| {
+        format!(
+            "o arquivo solto não virou anexo (o alvo {} o arrasto)",
+            if aceitou { "aceitou" } else { "recusou" }
+        )
+    })?;
+
+    soltar_no_campo(c, janela, &manual).await?;
+    let pergunta = esperar_texto(
+        c,
+        "[data-teste=pergunta-pasta]",
+        "Manual do Produto",
+        Duration::from_secs(60),
+    )
+    .await?;
+    if !pergunta.contains("9 arquivos (8 dá para indexar)") {
+        bail!("a pergunta da pasta não contou certo: {pergunta}");
+    }
+    esperar(c, "[data-teste=indexar-pasta]", Duration::from_secs(5))
+        .await?
+        .click()
+        .await?;
+    esperar_texto(
+        c,
+        "[data-teste=anexos]",
+        "coleção Manual do Produto (8 documentos)",
+        Duration::from_secs(180),
+    )
+    .await?;
+    drop(guarda);
+    Ok("um CSV arrastado do disco virou anexo; a pasta com 9 arquivos (mais um .git) perguntou e virou a coleção com os 8 que o índice lê".into())
+}
+
+/// Título do diálogo de pasta do 19.B8 (o mesmo do `escolher_pasta` do app).
+const TITULO_DIALOGO_PASTA: &str = "Escolha a pasta de trabalho do bot";
+
+/// 19.B8 no Windows: "Escolher…" abre o diálogo nativo, a pasta escolhida nele volta para a
+/// tela, "Ligar" escreve o `[espaco]` no `bot.toml` e "Desligar" tira.
+async fn pasta_pelo_dialogo(c: &Client, pastas: &Pastas, app: &Path) -> Result<String> {
+    esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
+    let projeto = pastas.raiz.join("projeto do bot");
+    std::fs::create_dir_all(&projeto)?;
+    std::fs::write(projeto.join("LEIAME.md"), "# Projeto\n")?;
+    let bot = pastas.bot()?;
+    let toml = pastas.bots.join(&bot).join("bot.toml");
+
+    esperar(c, "body", Duration::from_secs(5))
+        .await?
+        .send_keys("\u{E009},\u{E000}")
+        .await?;
+    esperar(c, "[data-teste=escolher-pasta]", Duration::from_secs(30))
+        .await?
+        .click()
+        .await?;
+    let pid = pid_do_app(app).context("o app não está rodando")?;
+    let p = projeto.clone();
+    tokio::task::spawn_blocking(move || {
+        nativo::escolher_no_dialogo(pid, TITULO_DIALOGO_PASTA, &p, Duration::from_secs(30))
+    })
+    .await??;
+
+    let esperado = std::fs::canonicalize(&projeto)?;
+    let fim = Instant::now() + Duration::from_secs(15);
+    let escolhido = loop {
+        let v = js(
+            c,
+            "return document.querySelector('[data-teste=caminho-pasta]').value;",
+        )
+        .await?;
+        let v = v.as_str().unwrap_or_default().to_string();
+        if !v.is_empty() && std::fs::canonicalize(&v).ok().as_ref() == Some(&esperado) {
+            break v;
+        }
+        if Instant::now() >= fim {
+            bail!(
+                "o campo da pasta ficou com {v:?}; esperava {}",
+                projeto.display()
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    };
+
+    esperar(c, "[data-teste=ligar-pasta]", Duration::from_secs(5))
+        .await?
+        .click()
+        .await?;
+    esperar_texto(
+        c,
+        "[data-teste=pastas]",
+        "projeto do bot",
+        Duration::from_secs(90),
+    )
+    .await?;
+    let conteudo = std::fs::read_to_string(&toml)?;
+    if !conteudo.contains("[espaco]") {
+        bail!("o bot.toml de {bot} ficou sem [espaco]: {conteudo}");
+    }
+    botao(c, "Desligar", Duration::from_secs(5))
+        .await?
+        .click()
+        .await?;
+    let fim = Instant::now() + Duration::from_secs(90);
+    while std::fs::read_to_string(&toml)?.contains("[espaco]") {
+        if Instant::now() >= fim {
+            bail!("\"Desligar\" não tirou o [espaco] do bot.toml de {bot}");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Ok(format!(
+        "o diálogo nativo escolheu {escolhido}; \"Ligar\" escreveu o [espaco] no bot.toml de {bot} e \"Desligar\" tirou"
+    ))
+}
+
 // ---------------------------------------------------------------- execução
 
 /// Print e HTML da página quando um cenário falha (o CI guarda a pasta).
@@ -1292,6 +1467,21 @@ async fn main() -> Result<()> {
             }
 
             if janela::SUPORTADO {
+                let (a, p) = (&app, &pastas);
+                let r = com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
+                    let r = soltar_de_verdade(&c, p, a).await;
+                    (c, r)
+                })
+                .await;
+                anotar("arrastar arquivo e pasta do disco (19.B7)", r);
+
+                let r = com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
+                    let r = pasta_pelo_dialogo(&c, p, a).await;
+                    (c, r)
+                })
+                .await;
+                anotar("pasta de trabalho pelo diálogo nativo (19.B8)", r);
+
                 let r = pastas.bot().and_then(|bot| {
                     ligar_controle(&pastas.dados, &bot)?;
                     liberar_computador(&pastas.bots.join(&bot).join("bot.toml"))

@@ -5,8 +5,13 @@
 //! Ao mandar a mensagem, a lista vai junto em `executar` (`anexos`), e o gateway copia os
 //! arquivos para `anexos/` no espaço da execução. Funciona igual no navegador e no desktop
 //! (no desktop o arrastar nativo do Tauri fica desligado para o soltar chegar à página).
-//! Pastas ainda não: a página avisa para soltar os arquivos (indexar uma pasta inteira como
-//! coleção de documentos depende do F22).
+//!
+//! Pastas: uma pasta pequena (até 5 arquivos, todos dentro do limite) vira anexos, um por
+//! arquivo. Uma pasta maior pergunta "indexar como coleção de documentos?": os arquivos que o
+//! índice lê (texto, Markdown, HTML, DOCX, PDF, código) vão para
+//! `POST /api/v1/documentos/colecoes/<pasta>/documentos`, e a coleção vira uma etiqueta que
+//! segue com a mensagem em `executar` (`colecoes`), para o agente buscar com
+//! `documentos.buscar`.
 
 use leptos::prelude::*;
 use serde::Serialize;
@@ -18,6 +23,12 @@ pub const MAX_BYTES: f64 = 10.0 * 1024.0 * 1024.0;
 /// Mais anexos numa mensagem (o mesmo limite do gateway).
 pub const MAX_ANEXOS: usize = 20;
 const MAX_NOME: usize = 80;
+/// Pasta com até tantos arquivos vira anexos; mais que isso pergunta se indexa.
+pub const PASTA_PEQUENA: usize = 5;
+/// Mais entradas lidas de uma pasta solta (o resto fica de fora, com aviso).
+pub const MAX_ITENS_PASTA: usize = 2000;
+/// Maior documento que o índice aceita (o mesmo limite do gateway).
+pub const MAX_DOC_BYTES: f64 = 30.0 * 1024.0 * 1024.0;
 
 /// Um arquivo já guardado no gateway, pronto para ir com a mensagem.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -27,6 +38,164 @@ pub struct Anexo {
     /// Nome que a pessoa vê (o original, com acentos).
     #[serde(skip)]
     pub original: String,
+    /// `Some(documentos)`: não é arquivo, é a coleção de documentos `name`, já indexada.
+    #[serde(skip)]
+    pub colecao: Option<usize>,
+}
+
+impl Anexo {
+    pub fn arquivo(name: String, original: String) -> Self {
+        Anexo {
+            folder: PASTA.into(),
+            name,
+            original,
+            colecao: None,
+        }
+    }
+
+    pub fn colecao(nome: String, documentos: usize) -> Self {
+        Anexo {
+            folder: String::new(),
+            name: nome.clone(),
+            original: nome,
+            colecao: Some(documentos),
+        }
+    }
+}
+
+/// Corpo do `executar`: os arquivos em `anexos` e as coleções em `colecoes` (só quando há,
+/// para um gateway sem coleções continuar aceitando o pedido).
+pub fn corpo_executar(tarefa: &str, lista: &[Anexo]) -> serde_json::Value {
+    let arquivos: Vec<&Anexo> = lista.iter().filter(|a| a.colecao.is_none()).collect();
+    let colecoes: Vec<&str> = lista
+        .iter()
+        .filter(|a| a.colecao.is_some())
+        .map(|a| a.name.as_str())
+        .collect();
+    let mut corpo = serde_json::json!({ "tarefa": tarefa, "anexos": arquivos });
+    if !colecoes.is_empty() {
+        corpo["colecoes"] = serde_json::json!(colecoes);
+    }
+    corpo
+}
+
+/// Subpastas que nunca entram (escondidas, dependências e saídas de build).
+pub fn pular_pasta(nome: &str) -> bool {
+    nome.starts_with('.')
+        || matches!(
+            nome,
+            "node_modules" | "target" | "__pycache__" | "dist" | "build" | "venv" | "vendor"
+        )
+}
+
+/// O índice de documentos lê este arquivo? (pela extensão)
+pub fn indexavel(nome: &str) -> bool {
+    let Some((_, ext)) = nome.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "md" | "markdown"
+            | "txt"
+            | "text"
+            | "rst"
+            | "adoc"
+            | "org"
+            | "html"
+            | "htm"
+            | "xhtml"
+            | "docx"
+            | "pdf"
+            | "csv"
+            | "tsv"
+            | "json"
+            | "xml"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "ini"
+            | "log"
+            | "rs"
+            | "py"
+            | "js"
+            | "ts"
+            | "tsx"
+            | "jsx"
+            | "go"
+            | "java"
+            | "kt"
+            | "c"
+            | "h"
+            | "cpp"
+            | "hpp"
+            | "cs"
+            | "rb"
+            | "php"
+            | "sh"
+            | "ps1"
+            | "sql"
+            | "css"
+            | "swift"
+    )
+}
+
+/// O que fazer com uma pasta solta, dados os arquivos (caminho relativo, bytes).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Decisao {
+    /// Pequena: cada arquivo vira um anexo.
+    Anexar,
+    /// Grande: pergunta se indexa os `indexaveis` como coleção.
+    Perguntar { indexaveis: usize },
+    /// Nada a fazer; o aviso diz por quê.
+    Nada(String),
+}
+
+pub fn decidir(pasta: &str, arquivos: &[(String, f64)], ja_tem: usize) -> Decisao {
+    if arquivos.is_empty() {
+        return Decisao::Nada(format!("a pasta {pasta} está vazia"));
+    }
+    if arquivos.len() <= PASTA_PEQUENA
+        && ja_tem + arquivos.len() <= MAX_ANEXOS
+        && arquivos.iter().all(|(_, b)| *b <= MAX_BYTES)
+    {
+        return Decisao::Anexar;
+    }
+    let indexaveis = arquivos
+        .iter()
+        .filter(|(n, b)| indexavel(n) && *b <= MAX_DOC_BYTES)
+        .count();
+    if indexaveis == 0 {
+        return Decisao::Nada(format!(
+            "a pasta {pasta} tem {} arquivos, mas nenhum que o índice de documentos leia (texto, Markdown, HTML, DOCX, PDF ou código)",
+            arquivos.len()
+        ));
+    }
+    Decisao::Perguntar { indexaveis }
+}
+
+/// Nome da coleção para a pasta: o nome dela, sem caracteres de controle, até 100 letras.
+pub fn nome_colecao(pasta: &str) -> String {
+    let limpo: String = pasta
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(100)
+        .collect();
+    let limpo = limpo.trim();
+    if limpo.is_empty() {
+        "pasta".into()
+    } else {
+        limpo.to_string()
+    }
+}
+
+/// Pasta grande à espera da resposta da pessoa.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PastaSolta {
+    pub nome: String,
+    pub total: usize,
+    pub indexaveis: usize,
+    /// A leitura parou em [`MAX_ITENS_PASTA`].
+    pub cortada: bool,
 }
 
 /// Nome aceito pelo `/files` (letras sem acento, dígitos, `.`, `_`, `-`, espaço), com um
@@ -94,7 +263,13 @@ pub fn checar(nome: &str, bytes: f64, ja_tem: usize) -> Result<(), String> {
 /// Texto que fica na conversa junto da mensagem.
 pub fn linha_na_conversa(lista: &[Anexo]) -> Option<String> {
     (!lista.is_empty()).then(|| {
-        let nomes: Vec<&str> = lista.iter().map(|a| a.original.as_str()).collect();
+        let nomes: Vec<String> = lista
+            .iter()
+            .map(|a| match a.colecao {
+                Some(d) => format!("coleção {} ({d} documentos)", a.original),
+                None => a.original.clone(),
+            })
+            .collect();
         format!("Anexos: {}", nomes.join(", "))
     })
 }
@@ -106,6 +281,12 @@ pub struct Anexos {
     pub avisos: RwSignal<Vec<String>>,
     pub enviando: RwSignal<usize>,
     pub por_cima: RwSignal<bool>,
+    /// Pasta grande esperando "indexar?".
+    pub pasta: RwSignal<Option<PastaSolta>>,
+    /// Indexando: (feitos, total).
+    pub indexando: RwSignal<Option<(usize, usize)>>,
+    #[cfg(target_arch = "wasm32")]
+    arquivos_pasta: StoredValue<Vec<(String, web_sys::File)>, leptos::prelude::LocalStorage>,
 }
 
 impl Anexos {
@@ -115,7 +296,23 @@ impl Anexos {
             avisos: RwSignal::new(Vec::new()),
             enviando: RwSignal::new(0),
             por_cima: RwSignal::new(false),
+            pasta: RwSignal::new(None),
+            indexando: RwSignal::new(None),
+            #[cfg(target_arch = "wasm32")]
+            arquivos_pasta: StoredValue::new_local(Vec::new()),
         }
+    }
+
+    /// Ainda enviando ou indexando (a mensagem espera).
+    pub fn ocupado_agora(&self) -> bool {
+        self.enviando.get_untracked() > 0 || self.indexando.get_untracked().is_some()
+    }
+
+    /// "Agora não" na pergunta da pasta.
+    pub fn esquecer_pasta(&self) {
+        self.pasta.set(None);
+        #[cfg(target_arch = "wasm32")]
+        self.arquivos_pasta.set_value(Vec::new());
     }
 
     /// Tira a lista para mandar com a mensagem (e limpa os avisos).
@@ -125,7 +322,7 @@ impl Anexos {
     }
 
     pub fn ocupado(&self) -> bool {
-        self.enviando.get() > 0
+        self.enviando.get() > 0 || self.indexando.get().is_some()
     }
 
     /// `dragover`/`dragenter`: aceita o soltar e acende a zona.
@@ -148,38 +345,58 @@ impl Anexos {
 
     #[cfg(target_arch = "wasm32")]
     fn soltou_navegador(&self, ev: &web_sys::DragEvent) {
+        use wasm_bindgen::JsCast;
         let Some(dt) = ev.data_transfer() else { return };
         let itens = dt.items();
-        let mut pastas = 0usize;
+        let mut pastas = Vec::new();
         let mut arquivos = Vec::new();
         for i in 0..itens.length() {
             let Some(item) = itens.get(i) else { continue };
             if item.kind() != "file" {
                 continue;
             }
-            if item
+            if let Some(e) = item
                 .webkit_get_as_entry()
                 .ok()
                 .flatten()
-                .is_some_and(|e| e.is_directory())
+                .filter(|e| e.is_directory())
             {
-                pastas += 1;
+                pastas.push(e.unchecked_into::<web_sys::FileSystemDirectoryEntry>());
                 continue;
             }
             if let Ok(Some(f)) = item.get_as_file() {
-                arquivos.push(f);
+                let nome = f.name();
+                arquivos.push((nome, f));
             }
         }
         let mut avisos = Vec::new();
-        if pastas > 0 {
-            avisos.push(
-                "Pastas ainda não podem ser anexadas: abra a pasta e solte os arquivos.".into(),
-            );
+        if pastas.len() > 1 {
+            avisos.push("Solte uma pasta por vez.".to_string());
+        } else if let Some(p) = pastas.pop() {
+            if self.pasta.get_untracked().is_some() || self.indexando.get_untracked().is_some() {
+                avisos.push("Espere a pasta anterior terminar.".to_string());
+            } else {
+                let me = *self;
+                me.enviando.update(|n| *n += 1);
+                leptos::task::spawn_local(async move {
+                    me.pasta_solta(p).await;
+                    me.enviando.update(|n| *n = n.saturating_sub(1));
+                });
+            }
         }
+        avisos.extend(self.anexar_arquivos(arquivos));
+        if !avisos.is_empty() {
+            self.avisos.update(|v| v.extend(avisos));
+        }
+    }
+
+    /// Envia cada arquivo como anexo; devolve os avisos do que ficou de fora.
+    #[cfg(target_arch = "wasm32")]
+    fn anexar_arquivos(&self, arquivos: Vec<(String, web_sys::File)>) -> Vec<String> {
         let me = *self;
+        let mut avisos = Vec::new();
         let mut fila = 0;
-        for f in arquivos {
-            let nome = f.name();
+        for (nome, f) in arquivos {
             let ja = self.lista.with_untracked(Vec::len) + self.enviando.get_untracked() + fila;
             if let Err(a) = checar(&nome, f.size(), ja) {
                 avisos.push(a);
@@ -188,15 +405,208 @@ impl Anexos {
             fila += 1;
             me.enviando.update(|n| *n += 1);
             leptos::task::spawn_local(async move {
-                match enviar(f).await {
+                match enviar(f, nome.clone()).await {
                     Ok(a) => me.lista.update(|l| l.push(a)),
                     Err(e) => me.avisos.update(|v| v.push(format!("{nome}: {e}"))),
                 }
                 me.enviando.update(|n| *n = n.saturating_sub(1));
             });
         }
-        if !avisos.is_empty() {
-            self.avisos.update(|v| v.extend(avisos));
+        avisos
+    }
+
+    /// Lê a pasta solta e decide: anexa (pequena), pergunta (grande) ou avisa.
+    #[cfg(target_arch = "wasm32")]
+    async fn pasta_solta(&self, raiz: web_sys::FileSystemDirectoryEntry) {
+        use wasm_bindgen::JsCast;
+        let nome = raiz.unchecked_ref::<web_sys::FileSystemEntry>().name();
+        let (arquivos, cortada) = match percorrer(raiz).await {
+            Ok(r) => r,
+            Err(e) => {
+                self.avisos
+                    .update(|v| v.push(format!("não deu para ler a pasta {nome}: {e}")));
+                return;
+            }
+        };
+        let tamanhos: Vec<(String, f64)> = arquivos
+            .iter()
+            .map(|(n, f)| (n.clone(), f.size()))
+            .collect();
+        let ja = self.lista.with_untracked(Vec::len);
+        match decidir(&nome, &tamanhos, ja) {
+            Decisao::Anexar => {
+                let com_pasta = arquivos
+                    .into_iter()
+                    .map(|(n, f)| (format!("{nome}/{n}"), f))
+                    .collect();
+                let avisos = self.anexar_arquivos(com_pasta);
+                if !avisos.is_empty() {
+                    self.avisos.update(|v| v.extend(avisos));
+                }
+            }
+            Decisao::Perguntar { indexaveis } => {
+                let total = arquivos.len();
+                self.arquivos_pasta.set_value(arquivos);
+                self.pasta.set(Some(PastaSolta {
+                    nome,
+                    total,
+                    indexaveis,
+                    cortada,
+                }));
+            }
+            Decisao::Nada(aviso) => self.avisos.update(|v| v.push(aviso)),
+        }
+    }
+
+    /// "Indexar" na pergunta da pasta: manda os arquivos que o índice lê para a coleção e
+    /// deixa a coleção como etiqueta da mensagem.
+    pub fn indexar_pasta(&self) {
+        let Some(p) = self.pasta.get_untracked() else {
+            return;
+        };
+        self.pasta.set(None);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let arquivos: Vec<(String, web_sys::File)> = self
+                .arquivos_pasta
+                .try_update_value(std::mem::take)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(n, f)| indexavel(n) && f.size() <= MAX_DOC_BYTES)
+                .collect();
+            let me = *self;
+            let col = nome_colecao(&p.nome);
+            let total = arquivos.len();
+            me.indexando.set(Some((0, total)));
+            leptos::task::spawn_local(async move {
+                let mut ok = 0usize;
+                let mut falhas = Vec::new();
+                for (i, (nome, f)) in arquivos.into_iter().enumerate() {
+                    match indexar(&col, &nome, f).await {
+                        Ok(()) => ok += 1,
+                        Err(e) => falhas.push(format!("{nome}: {e}")),
+                    }
+                    me.indexando.set(Some((i + 1, total)));
+                }
+                if ok > 0 {
+                    me.lista.update(|l| l.push(Anexo::colecao(col.clone(), ok)));
+                }
+                if !falhas.is_empty() {
+                    let mut aviso = format!(
+                        "{} de {total} arquivos não entraram na coleção {col}",
+                        falhas.len()
+                    );
+                    for f in falhas.iter().take(3) {
+                        aviso.push_str(&format!("; {f}"));
+                    }
+                    me.avisos.update(|v| v.push(aviso));
+                }
+                me.indexando.set(None);
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = p;
+    }
+}
+
+/// Promessa de uma API com callbacks de sucesso e erro.
+#[cfg(target_arch = "wasm32")]
+async fn prometido(
+    chamar: impl FnOnce(&js_sys::Function, &js_sys::Function) -> Result<(), wasm_bindgen::JsValue>,
+) -> Result<wasm_bindgen::JsValue, String> {
+    let mut chamar = Some(chamar);
+    let p = js_sys::Promise::new(&mut |ok, erro| {
+        if let Some(c) = chamar.take() {
+            if let Err(e) = c(&ok, &erro) {
+                let _ = erro.call1(&wasm_bindgen::JsValue::NULL, &e);
+            }
+        }
+    });
+    wasm_bindgen_futures::JsFuture::from(p)
+        .await
+        .map_err(|e| format!("{e:?}"))
+}
+
+/// Arquivos da pasta (caminho relativo, arquivo), sem as subpastas de [`pular_pasta`], até
+/// [`MAX_ITENS_PASTA`] entradas; `true` = parou no limite.
+#[cfg(target_arch = "wasm32")]
+async fn percorrer(
+    raiz: web_sys::FileSystemDirectoryEntry,
+) -> Result<(Vec<(String, web_sys::File)>, bool), String> {
+    use wasm_bindgen::JsCast;
+    let mut pilha = vec![(String::new(), raiz)];
+    let mut arquivos = Vec::new();
+    let mut vistos = 0usize;
+    while let Some((prefixo, dir)) = pilha.pop() {
+        let leitor = dir.create_reader();
+        loop {
+            let lote =
+                prometido(|ok, erro| leitor.read_entries_with_callback_and_callback(ok, erro))
+                    .await?;
+            let lote = js_sys::Array::from(&lote);
+            if lote.length() == 0 {
+                break;
+            }
+            for e in lote.iter() {
+                vistos += 1;
+                if vistos > MAX_ITENS_PASTA {
+                    return Ok((arquivos, true));
+                }
+                let e: web_sys::FileSystemEntry = e.unchecked_into();
+                let nome = e.name();
+                if e.is_directory() {
+                    if !pular_pasta(&nome) {
+                        pilha.push((format!("{prefixo}{nome}/"), e.unchecked_into()));
+                    }
+                } else if e.is_file() && !nome.starts_with('.') {
+                    let fe: web_sys::FileSystemFileEntry = e.unchecked_into();
+                    let f = prometido(|ok, erro| {
+                        fe.file_with_callback_and_callback(ok, erro);
+                        Ok(())
+                    })
+                    .await?;
+                    arquivos.push((format!("{prefixo}{nome}"), f.unchecked_into()));
+                }
+            }
+        }
+    }
+    Ok((arquivos, false))
+}
+
+/// Manda um arquivo para a coleção `col` do índice de documentos.
+#[cfg(target_arch = "wasm32")]
+async fn indexar(col: &str, nome: &str, f: web_sys::File) -> Result<(), String> {
+    use base64::Engine;
+    let buf = wasm_bindgen_futures::JsFuture::from(f.array_buffer())
+        .await
+        .map_err(|e| format!("não deu para ler: {e:?}"))?;
+    let bytes = js_sys::Uint8Array::new(&buf).to_vec();
+    let corpo = serde_json::json!({
+        "nome": nome,
+        "base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+        "origem": "soltar",
+    });
+    let enc = |t: &str| String::from(js_sys::encode_uri_component(t));
+    let url = crate::gateway_http::api_url(&format!(
+        "/api/v1/documentos/colecoes/{}/documentos",
+        enc(col)
+    ))?;
+    let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
+        .header("Content-Type", "application/json")
+        .body(corpo.to_string())
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| format!("sem conexão com o gateway: {e}"))?;
+    match resp.status() {
+        200 | 201 => Ok(()),
+        401 | 403 => Err("sem permissão".into()),
+        s => {
+            let v: serde_json::Value = resp.json().await.unwrap_or_default();
+            Err(v["detail"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("erro {s}")))
         }
     }
 }
@@ -208,8 +618,7 @@ impl Default for Anexos {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn enviar(f: web_sys::File) -> Result<Anexo, String> {
-    let original = f.name();
+async fn enviar(f: web_sys::File, original: String) -> Result<Anexo, String> {
     let name = nome_seguro(&original, js_sys::Date::now() as u64);
     let enc = |t: &str| String::from(js_sys::encode_uri_component(t));
     let url = crate::gateway_http::api_url(&format!(
@@ -224,11 +633,7 @@ async fn enviar(f: web_sys::File) -> Result<Anexo, String> {
         .await
         .map_err(|e| format!("sem conexão com o gateway: {e}"))?;
     match resp.status() {
-        201 => Ok(Anexo {
-            folder: PASTA.into(),
-            name,
-            original,
-        }),
+        201 => Ok(Anexo::arquivo(name, original)),
         413 => Err("passa de 10 MB".into()),
         401 | 403 => Err("sem permissão: entre de novo no cockpit".into()),
         s => Err(format!("o gateway recusou (erro {s})")),
@@ -243,8 +648,14 @@ pub fn ListaAnexos(estado: Anexos) -> impl IntoView {
             {move || estado.lista.get().into_iter().enumerate().map(|(i, a)| view! {
                 <span class="anexo" data-teste="anexo"
                     style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid var(--border);border-radius:9999px;font-size:12px;background:var(--surface)">
-                    <i class="ph ph-paperclip" aria-hidden="true"></i>
-                    {a.original.clone()}
+                    {match a.colecao {
+                        Some(_) => view! { <i class="ph ph-books" aria-hidden="true"></i> }.into_any(),
+                        None => view! { <i class="ph ph-paperclip" aria-hidden="true"></i> }.into_any(),
+                    }}
+                    {match a.colecao {
+                        Some(d) => format!("coleção {} ({d} documentos)", a.original),
+                        None => a.original.clone(),
+                    }}
                     <button class="btn btn-sm" aria-label=format!("Tirar {}", a.original)
                         style="padding:0 4px;border:none;background:none;cursor:pointer"
                         on:click=move |_| estado.lista.update(|l| { if i < l.len() { l.remove(i); } })>
@@ -252,6 +663,25 @@ pub fn ListaAnexos(estado: Anexos) -> impl IntoView {
                     </button>
                 </span>
             }).collect_view()}
+            {move || estado.pasta.get().map(|p| view! {
+                <div class="pergunta-pasta" data-teste="pergunta-pasta" role="group"
+                    style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:13px">
+                    <i class="ph ph-folder" aria-hidden="true"></i>
+                    <span>{format!(
+                        "A pasta {} tem {}{} arquivos ({} dá para indexar). Indexar como coleção de documentos?",
+                        p.nome,
+                        if p.cortada { "mais de " } else { "" },
+                        p.total,
+                        p.indexaveis
+                    )}</span>
+                    <button class="btn btn-sm btn-primary" data-teste="indexar-pasta"
+                        on:click=move |_| estado.indexar_pasta()>"Indexar"</button>
+                    <button class="btn btn-sm" on:click=move |_| estado.esquecer_pasta()>"Agora não"</button>
+                </div>
+            })}
+            {move || estado.indexando.get().map(|(feitos, total)| view! {
+                <span style="font-size:12px;color:var(--ink-2)" data-teste="indexando">{format!("indexando {feitos} de {total}…")}</span>
+            })}
             {move || (estado.enviando.get() > 0).then(|| view! {
                 <span style="font-size:12px;color:var(--ink-2)">{format!("enviando {}…", estado.enviando.get())}</span>
             })}
@@ -305,15 +735,74 @@ mod tests {
 
     #[test]
     fn linha_na_conversa_lista_os_nomes_originais() {
-        let a = |o: &str| Anexo {
-            folder: PASTA.into(),
-            name: "x".into(),
-            original: o.into(),
-        };
+        let a = |o: &str| Anexo::arquivo("x".into(), o.into());
         assert_eq!(linha_na_conversa(&[]), None);
         assert_eq!(
             linha_na_conversa(&[a("notas.csv"), a("relatório.pdf")]).unwrap(),
             "Anexos: notas.csv, relatório.pdf"
         );
+        assert_eq!(
+            linha_na_conversa(&[a("notas.csv"), Anexo::colecao("Manual".into(), 12)]).unwrap(),
+            "Anexos: notas.csv, coleção Manual (12 documentos)"
+        );
+    }
+
+    #[test]
+    fn corpo_separa_arquivos_e_colecoes() {
+        let arq = Anexo::arquivo("1-a.csv".into(), "a.csv".into());
+        let c = corpo_executar("x", std::slice::from_ref(&arq));
+        assert_eq!(
+            c,
+            serde_json::json!({"tarefa": "x", "anexos": [{"folder": "anexos", "name": "1-a.csv"}]})
+        );
+        let c = corpo_executar("x", &[arq, Anexo::colecao("Manual do Produto".into(), 3)]);
+        assert_eq!(c["anexos"].as_array().unwrap().len(), 1);
+        assert_eq!(c["colecoes"], serde_json::json!(["Manual do Produto"]));
+    }
+
+    #[test]
+    fn pasta_pequena_anexa_grande_pergunta_e_sem_texto_avisa() {
+        let f = |n: &str, b: f64| (n.to_string(), b);
+        let pequena = [f("a.csv", 10.0), f("sub/b.png", 20.0)];
+        assert_eq!(decidir("p", &pequena, 0), Decisao::Anexar);
+        // Pequena, mas não cabe com o que já está anexado: vira pergunta.
+        assert_eq!(
+            decidir("p", &pequena, MAX_ANEXOS - 1),
+            Decisao::Perguntar { indexaveis: 1 }
+        );
+        // Pequena com um arquivo grande demais para anexo.
+        assert_eq!(
+            decidir("p", &[f("manual.pdf", MAX_BYTES + 1.0)], 0),
+            Decisao::Perguntar { indexaveis: 1 }
+        );
+        let grande: Vec<(String, f64)> = (0..8)
+            .map(|i| f(&format!("docs/{i}.md"), 100.0))
+            .chain([f("foto.jpg", 100.0), f("enorme.txt", MAX_DOC_BYTES + 1.0)])
+            .collect();
+        assert_eq!(
+            decidir("p", &grande, 0),
+            Decisao::Perguntar { indexaveis: 8 }
+        );
+        let fotos: Vec<(String, f64)> = (0..9).map(|i| f(&format!("{i}.jpg"), 1.0)).collect();
+        assert!(matches!(decidir("fotos", &fotos, 0), Decisao::Nada(a) if a.contains("nenhum")));
+        assert!(matches!(decidir("vazia", &[], 0), Decisao::Nada(a) if a.contains("vazia")));
+    }
+
+    #[test]
+    fn extensoes_pastas_puladas_e_nome_da_colecao() {
+        for n in ["a.md", "B.PDF", "c.docx", "d.rs", "e.html", "f.csv"] {
+            assert!(indexavel(n), "{n}");
+        }
+        for n in ["a.png", "b.zip", "sem_extensao", "c.exe"] {
+            assert!(!indexavel(n), "{n}");
+        }
+        for n in [".git", "node_modules", "target", ".venv"] {
+            assert!(pular_pasta(n), "{n}");
+        }
+        assert!(!pular_pasta("docs"));
+        assert_eq!(nome_colecao("  Manual do Produto "), "Manual do Produto");
+        assert_eq!(nome_colecao("a\u{7}b"), "ab");
+        assert_eq!(nome_colecao("   "), "pasta");
+        assert_eq!(nome_colecao(&"x".repeat(300)).chars().count(), 100);
     }
 }

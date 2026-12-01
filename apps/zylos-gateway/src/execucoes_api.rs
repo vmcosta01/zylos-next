@@ -574,10 +574,30 @@ struct PedidoExecutar {
     /// Arquivos enviados antes por `POST /files` (o cockpit manda o que foi solto no chat).
     #[serde(default)]
     anexos: Vec<crate::files_api::Referencia>,
+    /// Coleções de documentos já indexadas (o cockpit indexa a pasta solta no chat).
+    #[serde(default)]
+    colecoes: Vec<String>,
 }
 
 /// Mais anexos aceitos numa execução.
 pub const MAX_ANEXOS: usize = 20;
+/// Mais coleções de documentos citadas numa execução.
+pub const MAX_COLECOES: usize = 5;
+
+/// Linha que vai no fim da tarefa para o agente saber das coleções (nome, documentos).
+pub fn nota_colecoes(colecoes: &[(String, usize)]) -> Option<String> {
+    if colecoes.is_empty() {
+        return None;
+    }
+    let lista = colecoes
+        .iter()
+        .map(|(n, d)| format!("\"{n}\" ({d} documentos)"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "\n\n[Coleções de documentos indicadas pela pessoa: {lista}. Use documentos.buscar com `colecao` para consultar.]"
+    ))
+}
 
 /// Linha que vai no fim da tarefa para o agente saber dos anexos.
 pub fn nota_anexos(anexos: &[crate::files_api::Guardado]) -> Option<String> {
@@ -1159,6 +1179,48 @@ async fn post_bifurcar(
         .into_response()
 }
 
+/// Confere que as coleções pedidas existem no índice de documentos; devolve (nome, documentos).
+fn colecoes_citadas(
+    st: &ExecucoesState,
+    pedidas: &[String],
+) -> Result<Vec<(String, usize)>, Box<Response>> {
+    if pedidas.len() > MAX_COLECOES {
+        return Err(Box::new(problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "colecoes-demais",
+            "Coleções demais",
+            format!("no máximo {MAX_COLECOES} coleções por execução"),
+        )));
+    }
+    let existentes = st
+        .documentos
+        .indice()
+        .and_then(|i| i.colecoes())
+        .map_err(|e| {
+            Box::new(problema_simples(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "indice-indisponivel",
+                "Índice de documentos indisponível",
+                e,
+            ))
+        })?;
+    let mut citadas = Vec::with_capacity(pedidas.len());
+    for nome in pedidas {
+        match existentes.iter().find(|c| &c.nome == nome) {
+            Some(c) => citadas.push((c.nome.clone(), c.documentos)),
+            None => {
+                return Err(Box::new(problema_simples(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "colecao-inexistente",
+                    "Coleção não encontrada",
+                    format!("a coleção {nome:?} não existe no índice de documentos"),
+                )))
+            }
+        }
+    }
+    Ok(citadas)
+}
+
 async fn post_executar(
     State(st): State<ExecucoesState>,
     Path(nome): Path<String>,
@@ -1187,8 +1249,15 @@ async fn post_executar(
             }
         }
     }
+    let mut tarefa = pedido.tarefa;
+    if !pedido.colecoes.is_empty() {
+        match colecoes_citadas(&st, &pedido.colecoes) {
+            Ok(c) => tarefa.push_str(&nota_colecoes(&c).unwrap_or_default()),
+            Err(r) => return *r,
+        }
+    }
     let inicio = Inicio {
-        tarefa: pedido.tarefa,
+        tarefa,
         historico: Vec::new(),
         conversa_id: pedido.conversa_id,
         limites: pedido.limites,
