@@ -50,6 +50,18 @@ jobs:
         run: |
           lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c1-300
           free -m
+      # Tarefa 22.9: tempo por trecho com e sem a troca dos pesos u8 por i8 e com o tract
+      # escolhendo núcleos como em outra CPU. Só mede; a avaliação abaixo decide.
+      - name: Perfil do modelo local
+        run: |
+          cargo build --release -p zylos-rag --example perfil_modelo
+          p=target/release/examples/perfil_modelo
+          $p
+          ZYLOS_RAG_PESOS_U8=1 $p
+          TRACT_X86_KIND=other $p
+          ZYLOS_RAG_PESOS_U8=1 TRACT_X86_KIND=other $p
+        timeout-minutes: 30
+        continue-on-error: true
       - run: |
           # vmstat a cada minuto: mostra roubo de CPU (st) e troca de memória (si/so)
           # quando o runner fica lento.
