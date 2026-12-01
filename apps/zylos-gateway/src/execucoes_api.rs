@@ -163,20 +163,23 @@ impl ExecucoesState {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
-        let rastreios = Arc::new(crate::crawl_api::Rastreios::novo(
-            crate::crawl_api::rastreador(
-                crate::crawl_api::pasta_do_ambiente(),
-                cfg.clone(),
-                cliente.clone(),
-            ),
+        let cofres = Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
+            &crate::bots_api::ambiente,
         ));
+        let documentos = crate::documentos_api::padrao();
+        let rastreios = crate::crawl_api::Rastreios::do_gateway(
+            crate::crawl_api::pasta_do_ambiente(),
+            cfg.clone(),
+            cliente.clone(),
+            false,
+            cofres.clone(),
+            Some(documentos.embeddings()),
+        );
         let segredos = Arc::new(crate::segredos_operador::do_processo(&cfg));
         ExecucoesState {
             segredos,
             livro: None,
-            cofres: Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
-                &crate::bots_api::ambiente,
-            )),
+            cofres,
             tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
             cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
             auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
@@ -185,7 +188,7 @@ impl ExecucoesState {
             )),
             rastreios,
             empresas: crate::empresas_api::padrao(),
-            documentos: crate::documentos_api::padrao(),
+            documentos,
             canais: Default::default(),
             fluxos: Arc::new(crate::fluxos_api::Fluxos::novo(
                 crate::fluxos_api::pasta_do_ambiente(),
@@ -276,10 +279,14 @@ impl ExecucoesState {
 
     /// Outra pasta de rastreamentos (testes); a rede local fica liberada só se `privados`.
     pub fn com_rastreios(mut self, raiz: impl Into<std::path::PathBuf>, privados: bool) -> Self {
-        let mut r =
-            crate::crawl_api::rastreador(raiz.into(), self.cfg.clone(), self.cliente.clone());
-        r.op.permitir_privados = privados;
-        self.rastreios = Arc::new(crate::crawl_api::Rastreios::novo(r));
+        self.rastreios = crate::crawl_api::Rastreios::do_gateway(
+            raiz.into(),
+            self.cfg.clone(),
+            self.cliente.clone(),
+            privados,
+            self.cofres.clone(),
+            Some(self.documentos.embeddings()),
+        );
         self
     }
 
@@ -301,6 +308,8 @@ impl ExecucoesState {
             raiz,
             Arc::new(zylos_rag::Hash::default()),
         ));
+        self.rastreios
+            .ligar_embeddings(Some(self.documentos.embeddings()));
         self
     }
 
@@ -326,6 +335,7 @@ impl ExecucoesState {
 
     pub fn com_cofres(mut self, cofres: crate::cofre_tenant::Cofres) -> Self {
         self.cofres = Arc::new(cofres);
+        self.rastreios.ligar_cofres(self.cofres.clone());
         self
     }
 

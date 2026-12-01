@@ -32,7 +32,17 @@ Crate `zylos-rastreador`, usado de três jeitos:
   - Com `consulta`, o Markdown **ajustado**: só os parágrafos sobre o assunto, por BM25.
 - **Extração estruturada**:
   - `{"tipo": "seletores", "base": "div.produto", "campos": {"nome": {"seletor": ".nome"}, "link": {"seletor": "a", "atributo": "href"}}}` usa CSS e nenhum LLM.
+  - XPath no mesmo esquema (F25.1a): um seletor que começa com `/`, `./` ou `(` é XPath, ou use `"xpath"` no campo. Com `"base": "//div[@class='produto']"`, os campos relativos (`./a/@href`) são lidos em cada item. Vale atributo (`/@href`), texto e valores (`count(//li)`). Não misture CSS e XPath no mesmo esquema.
+  - `"esquema"` (JSON Schema) junto dos seletores: textos viram número, inteiro ou booleano quando o esquema pede (`"R$ 1.234,50"` vira `1234.5`), e o resultado é validado. Se não passar, a página fica com `erro_extracao` dizendo o caminho e o motivo.
   - `{"tipo": "llm", "esquema": {...JSON Schema...}, "bot": "extrator"}` usa o modelo de um bot. A resposta é validada contra o esquema e, se falhar, volta ao modelo com os erros, até 3 tentativas. Sem `bot`, vale `ZYLOS_RASTREIO_BOT`.
+- **Sessão com login** (F25.1a), em `"sessao"`:
+  - `{"perfil": "loja"}`: um perfil criado em `POST /api/v1/crawl/perfis`. Se o login foi pelo navegador, as páginas abrem no perfil do Chrome logado; os cookies dele também vão nas buscas sem navegador.
+  - `{"cofre": "COOKIES_LOJA"}`: cookies guardados no cofre do tenant (lista JSON exportada do navegador ou `a=1; b=2`), lidos na hora de rodar e nunca gravados no estado.
+  - `{"cookies": [{"nome": "s", "valor": "...", "dominio": ".loja.com"}]}`: na hora (ficam no estado; para segredo, use o cofre).
+  - Cookie sem domínio só vai para o host da URL pedida, inclusive depois de redirecionamentos. Com sessão, o cache em disco não é usado.
+- **Ações antes de ler** (F25.1a), em `"acoes"`, na ordem: `rolar` (rolagem infinita, para quando a página para de crescer), `clicar` (com `vezes` para "carregar mais"; da segunda vez em diante, ou com `opcional`, a falta do botão encerra o passo), `digitar`, `tecla`, `esperar` (seletor ou milissegundos) e `js`. Com ações, toda página abre no navegador, numa aba isolada.
+- **Filtro de relevância** (F25.1a), `"filtro": {"consulta"?, "minimo": 0.25, "peso_embedding": 0.5}`: a nota de 0 a 1 junta as palavras da consulta presentes na página (título conta mais) com a similaridade por embeddings do F22 (o limiar do modelo vira 0). Página abaixo do mínimo sai com `relevante: false` e os links dela não são seguidos. Com embeddings por hashing, vale só a parte das palavras.
+- **Rastreamento fundo com orçamento** (F25.1a): `"orcamento": {"segundos"?, "bytes"?, "irrelevantes_seguidas"?}` para no que vier primeiro, somando as retomadas; `"nota_minima_link"` deixa fora da fila os links sem palavras da consulta.
 - **Páginas que precisam de JavaScript**: a heurística olha para pouco texto, raiz vazia de framework, `<noscript>` e muitos scripts com o corpo vazio. Essas páginas são abertas no navegador do F2 quando há um Chrome disponível.
 - **Cache condicional**: guarda ETag e Last-Modified de cada URL. Na próxima vez manda `If-None-Match` e `If-Modified-Since`; um 304 reaproveita a cópia salva e conta em `do_cache`.
 - **Retomada**: o estado (fila e URLs vistas) e cada página vão para o disco antes da próxima. Se o gateway cair no meio, o rastreamento continua sozinho quando ele sobe, sem buscar de novo o que já leu. Na CLI, use `--retomar <id>`.
@@ -47,10 +57,40 @@ Crate `zylos-rastreador`, usado de três jeitos:
 | `GET /api/v1/crawl/:id?desde=1&limite=50` | Progresso e as páginas. |
 | `GET /api/v1/crawl/:id/eventos` | SSE com `estado`, `inicio`, `sitemap`, `pagina`, `erro` e `fim`. |
 | `POST /api/v1/crawl/:id/cancelar` | Cancela o rastreamento. |
+| `POST /api/v1/crawl/perfis` | `{nome, url, acoes, verificar}` faz login num perfil do Chrome e confere que o seletor `verificar` apareceu; `texto` de `digitar` aceita `{{cofre:NOME}}`. `{nome, cookies}` só guarda cookies. Login que falha não deixa perfil. |
+| `GET /api/v1/crawl/perfis` | Os perfis do tenant (nome, datas, se tem navegador, quantos cookies; nunca os valores). |
+| `DELETE /api/v1/crawl/perfis/:nome` | Fecha o navegador do perfil e apaga a pasta. |
+
+Perfis ficam no `zylos-browser-persistent` dentro da pasta de rastreamentos (`perfis.db` e `perfis/`), um por `(tenant, nome)`.
+
+Exemplo de login com senha do cofre e rastreamento da área logada:
+
+```json
+POST /api/v1/crawl/perfis
+{"nome": "loja", "url": "https://loja.exemplo/entrar", "verificar": "#minha-conta",
+ "acoes": [{"tipo": "digitar", "seletor": "#email", "texto": "ana@exemplo.com"},
+           {"tipo": "digitar", "seletor": "#senha", "texto": "{{cofre:SENHA_LOJA}}"},
+           {"tipo": "clicar", "seletor": "button[type=submit]"}]}
+
+POST /api/v1/crawl
+{"url": "https://loja.exemplo/pedidos", "sessao": {"perfil": "loja"},
+ "acoes": [{"tipo": "rolar", "vezes": 5}], "profundidade": 1}
+```
 
 Os rastreamentos ficam em `ZYLOS_RASTREIOS_DIR` (padrão `~/.zylos/rastreios`). No cockpit, a aba **Rastreamentos** começa um rastreamento, acompanha o progresso e mostra cada página.
 
+## Benchmark com páginas reais
+
+`evals/rastreador/paginas-50.txt` tem 50 páginas reais (documentação, enciclopédia, notícias e
+blogs, lojas e SPAs). `docs/benchmarks/scripts/real_50.py` usa o trafilatura como referência
+do texto principal (um terceiro, que não é nenhum dos dois) e mede F1 por palavras, páginas
+por minuto e pico de memória da árvore de processos (com o Chromium) do Zylos
+(`bench_rastreador`) e do crawl4AI. Roda no PC pelo workflow "Benchmark do rastreador";
+página que o trafilatura não lê sai da conta. O Zylos respeita o `robots.txt` e o crawl4AI,
+por padrão, não: página bloqueada conta 0 para o Zylos.
+
 ## Ainda não
 
-- O benchmark contra o crawl4AI com 50 páginas fixas fica para o F12, junto dos outros benchmarks.
-- Login com perfil persistente e credenciais do cofre ainda não existem no rastreador. Hoje o caminho é o agente usar o navegador (`navegador.*`) com o perfil de `ZYLOS_NAVEGADOR_PERFIL`.
+- A medida das 50 páginas reais roda no runner do PC (a nuvem do CI não acessa sites
+  quaisquer); o resultado entra no `docs/TRACKRECORD.md`.
+- Ações com segredo (`{{cofre:...}}`) só no login do perfil, não nas `acoes` do rastreamento.

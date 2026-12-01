@@ -111,6 +111,26 @@ pub fn ajustado(markdown: &str, consulta: &str, max_chars: usize) -> String {
     s
 }
 
+/// Quanto do texto fala da consulta (0 a 1): para cada palavra da consulta, até 3 aparições
+/// contam (1/3 cada); a nota é a média. Rápida e sem modelo, serve de filtro de relevância.
+pub fn cobertura(consulta: &[String], texto: &[String]) -> f64 {
+    if consulta.is_empty() {
+        return 0.0;
+    }
+    let mut conta: HashMap<&str, usize> = HashMap::new();
+    for p in texto {
+        *conta.entry(p.as_str()).or_default() += 1;
+    }
+    let mut unicas: Vec<&String> = consulta.iter().collect();
+    unicas.sort();
+    unicas.dedup();
+    unicas
+        .iter()
+        .map(|q| (conta.get(q.as_str()).copied().unwrap_or(0).min(3) as f64) / 3.0)
+        .sum::<f64>()
+        / unicas.len() as f64
+}
+
 /// Nota de um link para a consulta: palavras da consulta no texto do link e no caminho.
 pub fn nota_link(url: &str, texto: &str, consulta: &[String]) -> f64 {
     if consulta.is_empty() {

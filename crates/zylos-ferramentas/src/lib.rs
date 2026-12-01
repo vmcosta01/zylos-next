@@ -24,6 +24,7 @@ pub mod mobile;
 pub mod navegador;
 pub mod programador;
 pub mod repositorio;
+pub mod roteiro;
 pub mod skills;
 pub mod web;
 

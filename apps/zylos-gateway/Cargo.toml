@@ -34,6 +34,7 @@ zylos-browser-takeover = { workspace = true }
 zylos-goals = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-rastreador = { workspace = true }
+zylos-browser-persistent = { workspace = true }
 zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-empresa = { workspace = true }
@@ -81,5 +82,6 @@ rand = { workspace = true }
 base64 = "0.22"
 
 [dev-dependencies]
+zylos-browser = { workspace = true }
 tempfile = { workspace = true }
 tokio-tungstenite = "0.24"

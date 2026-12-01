@@ -17,7 +17,9 @@ tempfile = { workspace = true }
 futures = { workspace = true }
 zylos-gateway = { path = "../../apps/zylos-gateway" }
 zylos-evidence-ledger = { workspace = true }
-zylos-ferramentas = { workspace = true, features = ["memoria"] }
+zylos-ferramentas = { workspace = true, features = ["memoria", "navegador"] }
+zylos-rastreador = { workspace = true }
+tokio-util = "0.7"
 zylos-pensar = { workspace = true }
 zylos-rag = { workspace = true }
 axum = { workspace = true }

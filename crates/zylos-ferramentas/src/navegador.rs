@@ -14,8 +14,9 @@
 //!   `ZYLOS_CHROME`. Com janela: `ZYLOS_NAVEGADOR_JANELA=1`.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -24,6 +25,7 @@ use url::Url;
 use zylos_browser::cdp::{Aba, ErroCdp, Navegador, OpcoesNavegador};
 use zylos_pensar::conversa::Parte;
 
+use crate::roteiro::{AcaoPagina, CookieSimples, Roteiro};
 use crate::web::{html_para_markdown, resolver_seguro, OpcoesWeb};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -49,7 +51,12 @@ pub struct Sessoes {
     web: OpcoesWeb,
     navegador: Mutex<Option<Navegador>>,
     abas: Mutex<HashMap<String, (Arc<Aba>, Instant)>>,
+    /// Um navegador por pasta de perfil (login guardado), aberto quando preciso.
+    perfis: Mutex<HashMap<PathBuf, Arc<Navegador>>>,
 }
+
+/// Navegadores de perfil abertos ao mesmo tempo; o mais antigo fecha quando passa disto.
+const MAX_PERFIS: usize = 3;
 
 impl Sessoes {
     pub fn nova(opcoes: OpcoesNavegador, web: OpcoesWeb) -> Arc<Self> {
@@ -58,10 +65,16 @@ impl Sessoes {
             web,
             navegador: Mutex::new(None),
             abas: Mutex::new(HashMap::new()),
+            perfis: Mutex::new(HashMap::new()),
         })
     }
 
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<Self> {
+        Self::do_ambiente_com(ambiente, OpcoesWeb::do_ambiente(ambiente))
+    }
+
+    /// Navegador do ambiente com outras regras de rede (por exemplo, rede local liberada).
+    pub fn do_ambiente_com(ambiente: &dyn Fn(&str) -> Option<String>, web: OpcoesWeb) -> Arc<Self> {
         let v = |n: &str| ambiente(n).filter(|s| !s.trim().is_empty());
         Self::nova(
             OpcoesNavegador {
@@ -70,7 +83,7 @@ impl Sessoes {
                 sem_janela: v("ZYLOS_NAVEGADOR_JANELA").as_deref() != Some("1"),
                 ..Default::default()
             },
-            OpcoesWeb::do_ambiente(ambiente),
+            web,
         )
     }
 
@@ -146,6 +159,129 @@ impl Sessoes {
         aba.html().await.map_err(falha)
     }
 
+    /// O navegador de um perfil (abre na primeira vez; reabre se caiu).
+    async fn do_perfil(&self, perfil: &Path) -> Result<Arc<Navegador>, ErroFerramenta> {
+        let mut m = self.perfis.lock().await;
+        if let Some(n) = m.get(perfil) {
+            if n.versao().await.is_ok() {
+                return Ok(n.clone());
+            }
+            m.remove(perfil);
+        }
+        if m.len() >= MAX_PERFIS {
+            if let Some(k) = m.keys().next().cloned() {
+                m.remove(&k);
+            }
+        }
+        let op = OpcoesNavegador {
+            perfil: Some(perfil.to_path_buf()),
+            ..self.opcoes.clone()
+        };
+        let n = Arc::new(Navegador::abrir(&op).await.map_err(falha)?);
+        m.insert(perfil.to_path_buf(), n.clone());
+        Ok(n)
+    }
+
+    /// Uma aba isolada no navegador compartilhado.
+    async fn aba_isolada(&self) -> Result<Aba, ErroFerramenta> {
+        let mut nav = self.navegador.lock().await;
+        let vivo = match nav.as_ref() {
+            Some(n) => n.versao().await.is_ok(),
+            None => false,
+        };
+        if !vivo {
+            self.abas.lock().await.clear();
+            *nav = Some(Navegador::abrir(&self.opcoes).await.map_err(falha)?);
+        }
+        nav.as_ref()
+            .expect("acabou de abrir")
+            .nova_aba_isolada()
+            .await
+            .map_err(falha)
+    }
+
+    /// Abre `url` com o roteiro: no perfil pedido (login guardado) ou numa aba isolada com
+    /// os cookies dados; faz as ações (rolar, clicar, digitar...) e devolve o HTML final. A
+    /// URL pedida e a final passam pela mesma proteção contra endereços internos.
+    pub async fn html_com_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, ErroFerramenta> {
+        let u = self.checar_url(url).await?;
+        let aba = match &r.perfil {
+            Some(p) => self.do_perfil(p).await?.nova_aba().await.map_err(falha)?,
+            None => self.aba_isolada().await?,
+        };
+        let resultado = async {
+            aba.definir_cookies(cookies_cdp(&r.cookies, &u))
+                .await
+                .map_err(falha)?;
+            aba.navegar(u.as_str()).await.map_err(falha)?;
+            self.conferir_final(&aba).await?;
+            fazer_acoes(&aba, &r.acoes).await?;
+            self.conferir_final(&aba).await?;
+            aba.html().await.map_err(falha)
+        }
+        .await;
+        let _ = aba.fechar().await;
+        resultado
+    }
+
+    /// Faz login no perfil: abre `url`, faz as ações (digitar usuário e senha, clicar em
+    /// entrar), confere que `verificar` (um seletor que só existe logado) apareceu e devolve
+    /// a URL final e os cookies do perfil. O próprio perfil guarda a sessão para depois.
+    pub async fn entrar(
+        &self,
+        perfil: &Path,
+        url: &str,
+        acoes: &[AcaoPagina],
+        verificar: Option<&str>,
+    ) -> Result<(String, Vec<CookieSimples>), ErroFerramenta> {
+        let u = self.checar_url(url).await?;
+        let nav = self.do_perfil(perfil).await?;
+        let aba = nav.nova_aba().await.map_err(falha)?;
+        let resultado = async {
+            aba.navegar(u.as_str()).await.map_err(falha)?;
+            self.conferir_final(&aba).await?;
+            fazer_acoes(&aba, acoes).await?;
+            if let Some(sel) = verificar {
+                if !esperar_seletor(&aba, sel, Duration::from_secs(15)).await? {
+                    return Err(ErroFerramenta::falhou(format!(
+                        "o login não se confirmou: {sel} não apareceu"
+                    )));
+                }
+            }
+            let final_ = self.conferir_final(&aba).await?;
+            let cookies = nav.cookies().await.map_err(falha)?;
+            Ok((final_, cookies_simples(&cookies)))
+        }
+        .await;
+        let _ = aba.fechar().await;
+        resultado
+    }
+
+    /// Os cookies guardados num perfil (para mandar também nas buscas sem navegador).
+    pub async fn cookies_do_perfil(
+        &self,
+        perfil: &Path,
+    ) -> Result<Vec<CookieSimples>, ErroFerramenta> {
+        let nav = self.do_perfil(perfil).await?;
+        Ok(cookies_simples(&nav.cookies().await.map_err(falha)?))
+    }
+
+    /// Fecha o navegador do perfil (antes de apagar a pasta, por exemplo).
+    pub async fn fechar_perfil(&self, perfil: &Path) {
+        self.perfis.lock().await.remove(perfil);
+    }
+
+    async fn conferir_final(&self, aba: &Aba) -> Result<String, ErroFerramenta> {
+        let final_ = aba.url().await.map_err(falha)?;
+        if final_.starts_with("http") {
+            if let Err(e) = self.checar_url(&final_).await {
+                let _ = aba.navegar("about:blank").await;
+                return Err(e);
+            }
+        }
+        Ok(final_)
+    }
+
     /// Título e Markdown da página atual, conferindo a URL final.
     async fn ler(&self, aba: &Aba) -> Result<Saida, ErroFerramenta> {
         let url = aba.url().await.map_err(falha)?;
@@ -174,6 +310,117 @@ impl Sessoes {
         Ok(Saida::texto(format!("# {titulo}\n{url}\n\n{md}"))
             .com_dados(json!({"url": url, "titulo": titulo})))
     }
+}
+
+/// Cookies simples no formato do `Network.setCookies`.
+fn cookies_cdp(cs: &[CookieSimples], u: &Url) -> Vec<Value> {
+    cs.iter()
+        .map(|c| {
+            let mut v = json!({"name": c.nome, "value": c.valor, "path": c.caminho});
+            match &c.dominio {
+                Some(d) => v["domain"] = json!(d),
+                None => {
+                    v["url"] = json!(format!("{}{}", u.origin().ascii_serialization(), c.caminho))
+                }
+            }
+            v
+        })
+        .collect()
+}
+
+fn cookies_simples(cs: &[Value]) -> Vec<CookieSimples> {
+    cs.iter()
+        .filter_map(|c| {
+            Some(CookieSimples {
+                nome: c["name"].as_str()?.to_string(),
+                valor: c["value"].as_str().unwrap_or_default().to_string(),
+                dominio: c["domain"].as_str().map(str::to_string),
+                caminho: c["path"].as_str().unwrap_or("/").to_string(),
+            })
+        })
+        .collect()
+}
+
+async fn esperar_seletor(aba: &Aba, sel: &str, limite: Duration) -> Result<bool, ErroFerramenta> {
+    let inicio = Instant::now();
+    loop {
+        if aba.existe(sel).await.map_err(falha)? {
+            return Ok(true);
+        }
+        if inicio.elapsed() >= limite {
+            return Ok(false);
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
+/// Faz as ações na ordem. Erro numa ação obrigatória para tudo.
+async fn fazer_acoes(aba: &Aba, acoes: &[AcaoPagina]) -> Result<(), ErroFerramenta> {
+    for (i, a) in acoes.iter().enumerate() {
+        let n = i + 1;
+        match a {
+            AcaoPagina::Rolar { vezes, espera_ms } => {
+                let mut paradas = 0;
+                for _ in 0..(*vezes).min(50) {
+                    let (antes, _) = aba.rolar_ate_o_fim().await.map_err(falha)?;
+                    tokio::time::sleep(Duration::from_millis((*espera_ms).min(10_000))).await;
+                    // Duas rolagens seguidas sem a página crescer: acabou o conteúdo.
+                    if aba.altura().await.map_err(falha)? <= antes {
+                        paradas += 1;
+                        if paradas >= 2 {
+                            break;
+                        }
+                    } else {
+                        paradas = 0;
+                    }
+                }
+            }
+            AcaoPagina::Clicar {
+                seletor,
+                vezes,
+                espera_ms,
+                opcional,
+            } => {
+                for k in 0..(*vezes).clamp(1, 100) {
+                    match aba.localizar(Some(seletor), None).await {
+                        Ok(el) => aba.clicar(&el).await.map_err(falha)?,
+                        Err(_) if k > 0 || *opcional => break,
+                        Err(e) => {
+                            return Err(ErroFerramenta::falhou(format!(
+                                "ação {n} (clicar {seletor}): {e}"
+                            )))
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis((*espera_ms).min(10_000))).await;
+                }
+            }
+            AcaoPagina::Digitar { seletor, texto } => {
+                let el = aba.localizar(Some(seletor), None).await.map_err(|e| {
+                    ErroFerramenta::falhou(format!("ação {n} (digitar em {seletor}): {e}"))
+                })?;
+                aba.digitar(&el, texto, true).await.map_err(falha)?;
+            }
+            AcaoPagina::Tecla { tecla } => aba.tecla(tecla).await.map_err(falha)?,
+            AcaoPagina::Esperar { seletor, ms } => {
+                if let Some(sel) = seletor {
+                    if !esperar_seletor(aba, sel, Duration::from_secs(15)).await? {
+                        return Err(ErroFerramenta::falhou(format!(
+                            "ação {n}: {sel} não apareceu em 15 s"
+                        )));
+                    }
+                }
+                if let Some(ms) = ms {
+                    tokio::time::sleep(Duration::from_millis((*ms).min(30_000))).await;
+                }
+            }
+            AcaoPagina::Js { codigo } => {
+                aba.avaliar(codigo)
+                    .await
+                    .map_err(|e| ErroFerramenta::falhou(format!("ação {n} (js): {e}")))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]

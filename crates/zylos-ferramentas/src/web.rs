@@ -145,8 +145,22 @@ pub async fn baixar_condicional(
     etag: Option<&str>,
     modificado: Option<&str>,
 ) -> Result<Pagina, ErroFerramenta> {
+    baixar_com_cookies(url, op, max_bytes, etag, modificado, &[]).await
+}
+
+/// Como [`baixar_condicional`], mandando os `cookies` que valem para cada URL do caminho
+/// (inclusive depois de um redirecionamento; cookie sem domínio só vai ao host pedido).
+pub async fn baixar_com_cookies(
+    url: &str,
+    op: &OpcoesWeb,
+    max_bytes: usize,
+    etag: Option<&str>,
+    modificado: Option<&str>,
+    cookies: &[crate::roteiro::CookieSimples],
+) -> Result<Pagina, ErroFerramenta> {
     let mut atual = Url::parse(url)
         .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("URL inválida: {e}")))?;
+    let host_pedido = atual.host_str().unwrap_or_default().to_string();
     for _ in 0..=op.max_redirecionamentos {
         if !matches!(atual.scheme(), "http" | "https") {
             return Err(ErroFerramenta::ArgumentosInvalidos(format!(
@@ -177,6 +191,9 @@ pub async fn baixar_condicional(
         }
         if let Some(m) = modificado {
             pedido = pedido.header(reqwest::header::IF_MODIFIED_SINCE, m);
+        }
+        if let Some(c) = crate::roteiro::cabecalho_cookie(cookies, &atual, &host_pedido) {
+            pedido = pedido.header(reqwest::header::COOKIE, c);
         }
         let mut r = pedido
             .send()

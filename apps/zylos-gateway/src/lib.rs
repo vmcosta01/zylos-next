@@ -18,6 +18,7 @@ pub mod computer_view_api;
 pub mod config;
 pub mod cotas;
 pub mod crawl_api;
+pub mod crawl_perfis;
 pub mod crdt_sync;
 pub mod documentos_api;
 pub mod empresas_api;
