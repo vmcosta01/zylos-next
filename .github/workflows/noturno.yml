@@ -17,6 +17,12 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      alvo:
+        description: "O que rodar (tudo = modelos reais; sandbox-nativo = só as fugas do F17.10 no PC)"
+        type: choice
+        default: tudo
+        options: [tudo, sandbox-nativo]
 
 permissions:
   contents: read
@@ -29,9 +35,45 @@ env:
   ZYLOS_TETO_CUSTO_USD: "0.30"
 
 jobs:
+  sandbox-nativo:
+    # F17.10: o executor nativo (AppContainer + Job Object) no Windows de verdade do Victor,
+    # com o Python e o Node que ele usa. Roda toda noite junto e à mão com alvo=sandbox-nativo.
+    # Sem segredos: nenhuma chave entra neste job.
+    name: Sandbox nativo (PC do Victor)
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    runs-on: [self-hosted, Windows, zylos-noturno]
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    env:
+      ZYLOS_EXIGIR_NATIVO: "1"
+      ZYLOS_TESTE_EXECUTORES: "nativo,wasm"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Target fora do checkout (o checkout apaga a pasta a cada job)
+        run: Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_DIR=$env:RUNNER_WORKSPACE\target-noturno"
+      - name: Python, Node e Windows do PC
+        run: |
+          python -c "import sys; print(sys.version, sys.executable)"
+          node --version
+          cargo --version
+          [System.Environment]::OSVersion.VersionString
+      - name: 12 casos do F17 (nativo e WASM)
+        run: cargo test -j 1 -p zylos-sandbox --test executores -- --nocapture
+      - name: Fugas do sandbox nativo
+        run: cargo test -j 1 -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
+      - name: Testes de unidade do nativo
+        run: cargo test -j 1 -p zylos-sandbox --lib nativo -- --nocapture
+      - name: codigo.executar pelo nativo
+        run: cargo test -j 1 -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
+
   ao-vivo:
     name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
-    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo'
     runs-on: [self-hosted, Windows, zylos-noturno]
     defaults:
       run:

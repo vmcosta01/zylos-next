@@ -1,8 +1,10 @@
 # Execução de código (com e sem Docker)
 
 O agente executa código com `codigo.executar`. Desde a F17 ele não depende mais do Docker:
-o zylos escolhe o primeiro **executor** disponível numa escada configurável. Num Windows sem
-Docker, Python e JavaScript rodam em WebAssembly sem instalar nada.
+o zylos escolhe o primeiro **executor** disponível numa escada configurável. Sem Docker, o
+executor `nativo` (F17.10 a 17.12) roda o Python e o Node já instalados dentro das travas do
+próprio sistema (AppContainer no Windows, Landlock + seccomp no Linux, Seatbelt no macOS);
+sem nada disso, Python e JavaScript rodam em WebAssembly sem instalar nada.
 
 ## A escada
 
@@ -10,10 +12,11 @@ Docker, Python e JavaScript rodam em WebAssembly sem instalar nada.
 |---|---|---|---|
 | `docker` | o daemon responde e está no modo de contêineres **Linux** | forte: contêiner sem rede, sistema de arquivos só leitura, `/tmp` em memória, sem capacidades, `no-new-privileges`, memória, CPU e processos limitados | Python, Node, Bash, pacotes nativos |
 | `podman` | `podman` no PATH e `podman info` responde (no Windows/macOS, `podman machine start`) | igual ao Docker, rootless quando possível | igual |
+| `nativo` | Python/Node instalados e o teste de fumaça passa (a sandbox não alcança `127.0.0.1` nem lê um arquivo de prova fora da pasta) | forte: Windows com AppContainer sem capacidades de rede + Job Object; Linux com Landlock + seccomp + rlimits; macOS com Seatbelt; só a pasta de trabalho gravável; tempo, memória e processos cortados; ambiente montado do zero. Detalhes e riscos em [sandbox-nativo.md](sandbox-nativo.md) | Python e Node do computador, com os pacotes instalados neles (numpy, pandas...); sem Bash |
 | `wsl` | Windows com a distro `zylos-sandbox` (veja abaixo) | **fraco**: VM do WSL compartilhada; sem rede (namespace próprio), sem discos do Windows, usuário sem privilégio | Python, Node, Bash, pacotes instalados na distro |
 | `wasm` | sempre | forte: WebAssembly/WASI sem sockets; só `/work` visível; memória e tempo cortados | Python 3.12 (só biblioteca padrão), JavaScript (QuickJS, sem módulos do Node) |
 
-Ordem padrão: `ZYLOS_CODIGO_EXECUTORES=docker,podman,wasm`. O resultado de cada chamada diz
+Ordem padrão: `ZYLOS_CODIGO_EXECUTORES=docker,podman,nativo,wasm`. O resultado de cada chamada diz
 qual executor rodou (`executor: wasm`).
 
 O `wsl` **não** entra na escada padrão porque o isolamento é mais fraco. No Windows ele vira
@@ -86,7 +89,10 @@ memória com `prlimit` (fora do Node) e o tempo com `timeout -s KILL`.
 
 | Variável | Padrão | Para quê |
 |---|---|---|
-| `ZYLOS_CODIGO_EXECUTORES` | `docker,podman,wasm` | ordem da escada (`docker`, `podman`, `wsl`, `wasm`) |
+| `ZYLOS_CODIGO_EXECUTORES` | `docker,podman,nativo,wasm` | ordem da escada (`docker`, `podman`, `nativo`, `wsl`, `wasm`) |
+| `ZYLOS_NATIVO_PYTHON` / `ZYLOS_NATIVO_NODE` | procurados no PATH | caminho do interpretador que o `nativo` usa |
+| `ZYLOS_EXIGIR_NATIVO` | desligado | só nos testes: `1` faz falhar em vez de pular quando o `nativo` não está disponível |
+| `ZYLOS_TESTE_EXECUTORES` | todos os disponíveis | só nos testes: lista de executores que `tests/executores.rs` exercita |
 | `ZYLOS_CODIGO_IMAGEM_PYTHON` / `_NODE` / `_BASH` | `python:3.12-slim`, `node:22-slim` | imagens do Docker/Podman |
 | `ZYLOS_CODIGO_MEMORIA_MB` | `512` | memória por execução |
 | `ZYLOS_CODIGO_MAX_ARTEFATO_MB` | `50` | arquivos maiores aparecem marcados na lista de artefatos |
