@@ -248,12 +248,44 @@ pub fn id_curto() -> String {
 
 /// Grava o código em `<pasta>/.zylos/run-<id>.<ext>` e devolve o caminho relativo a `/work`.
 pub fn gravar_codigo(pedido: &PedidoExecucao, id: &str) -> Result<String, ErroExecucao> {
-    let pasta = pedido.pasta_trabalho.join(".zylos");
-    std::fs::create_dir_all(&pasta).map_err(|e| ErroExecucao::Falha(e.to_string()))?;
+    let falha = |e: std::io::Error| ErroExecucao::Falha(e.to_string());
+    let pasta = pasta_zylos_segura(&pedido.pasta_trabalho).map_err(falha)?;
     let nome = format!("run-{id}.{}", pedido.linguagem.extensao());
-    std::fs::write(pasta.join(&nome), &pedido.codigo)
-        .map_err(|e| ErroExecucao::Falha(e.to_string()))?;
+    // create_new = O_EXCL: não segue um link que o código de uma execução anterior tenha
+    // deixado com este nome.
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(pasta.join(&nome))
+        .map_err(falha)?;
+    std::io::Write::write_all(&mut f, pedido.codigo.as_bytes()).map_err(falha)?;
     Ok(format!(".zylos/{nome}"))
+}
+
+/// `.zylos` dentro da pasta de trabalho, garantidamente uma pasta de verdade.
+///
+/// O código de uma execução anterior pode ter trocado `.zylos` por um link (symlink ou
+/// junção) para fora da pasta; o zylos, que roda sem sandbox, gravaria e apagaria lá. Se
+/// não for uma pasta comum, o link é removido (só o link) e a pasta é recriada.
+pub fn pasta_zylos_segura(trabalho: &std::path::Path) -> std::io::Result<PathBuf> {
+    let pasta = trabalho.join(".zylos");
+    match std::fs::symlink_metadata(&pasta) {
+        Ok(m) if m.file_type().is_dir() && !m.file_type().is_symlink() => {}
+        Ok(_) => {
+            if std::fs::remove_file(&pasta).is_err() {
+                // junção ou link de pasta no Windows
+                std::fs::remove_dir(&pasta)?;
+            }
+            std::fs::create_dir(&pasta)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(&pasta)?,
+        Err(e) => return Err(e),
+    }
+    let m = std::fs::symlink_metadata(&pasta)?;
+    if !m.file_type().is_dir() || m.file_type().is_symlink() {
+        return Err(std::io::Error::other(".zylos não é uma pasta comum"));
+    }
+    Ok(pasta)
 }
 
 /// Caminho sem o prefixo `\\?\` que o `canonicalize` põe no Windows (Docker, Podman e
