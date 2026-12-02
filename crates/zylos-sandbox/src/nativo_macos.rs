@@ -3,9 +3,10 @@
 //! Veja `docs/sandbox-nativo.md` (seção macOS). O `sandbox-exec` é marcado como obsoleto
 //! pela Apple, mas é o mesmo mecanismo que o Codex e o Gemini CLI usam e continua no
 //! sistema. Memória: o macOS não aplica `RLIMIT_DATA`/`RLIMIT_AS`, então o zylos mede a
-//! memória física de cada processo do grupo (`phys_footprint`, a mesma do Monitor de
-//! Atividade, que conta páginas comprimidas) a cada 15 ms e mata o grupo inteiro quando a
-//! soma passa do limite.
+//! memória física de cada processo acompanhado (`phys_footprint`, a mesma do Monitor de
+//! Atividade, que conta páginas comprimidas) a cada 15 ms e mata todos quando a soma passa
+//! do limite. Como o Seatbelt não impede `setsid`, os processos são acompanhados pelo grupo
+//! e pela árvore de descendentes, não só pelo grupo.
 #![allow(unsafe_code)]
 
 use std::io::Read;
@@ -46,7 +47,6 @@ pub fn perfil(l: &Lancamento) -> String {
         "/private/etc",
         "/etc",
         "/opt",
-        "/dev",
         "/private/var/db/dyld",
         "/Applications/Xcode.app",
     ]
@@ -67,6 +67,8 @@ pub fn perfil(l: &Lancamento) -> String {
          (allow sysctl-read)\n\
          (allow file-read-metadata)\n\
          (allow file-read* (literal \"/\") {le} (subpath {pasta}))\n\
+         (allow file-read* (literal \"/dev/null\") (literal \"/dev/zero\") \
+         (literal \"/dev/urandom\") (literal \"/dev/random\") (literal \"/dev/dtracehelper\"))\n\
          (allow file-write* (subpath {pasta}) (subpath {tmp}) (literal \"/dev/null\"))\n\
          (allow file-ioctl (literal \"/dev/null\"))\n\
          (deny network*)\n",
@@ -88,6 +90,73 @@ extern "C" {
         flavor: libc::c_int,
         buffer: *mut libc::c_void,
     ) -> libc::c_int;
+    fn proc_listchildpids(
+        ppid: libc::pid_t,
+        buffer: *mut libc::c_void,
+        buffersize: libc::c_int,
+    ) -> libc::c_int;
+}
+
+/// Lê uma lista de pids da libproc num buffer zerado (o valor de retorno muda entre
+/// versões, bytes ou quantidade; os pids vazios ficam em 0).
+fn listar(f: impl Fn(*mut libc::c_void, libc::c_int) -> libc::c_int) -> Vec<libc::pid_t> {
+    let mut pids: [libc::pid_t; 512] = [0; 512];
+    let tam = std::mem::size_of_val(&pids) as libc::c_int;
+    let _ = f(pids.as_mut_ptr().cast(), tam);
+    pids.into_iter().filter(|&p| p > 0).collect()
+}
+
+/// Acrescenta a `vistos` os processos do grupo e os descendentes de quem já está lá.
+///
+/// O Seatbelt não impede `setsid`/`setpgid`: um filho pode sair do grupo e escapar do
+/// `killpg`. Por isso o zylos guarda todo descendente que já viu (a cada 15 ms) e mata
+/// cada um no fim, além do grupo.
+fn acompanhar(lider: libc::pid_t, vistos: &mut Vec<libc::pid_t>) {
+    // SAFETY (nas duas chamadas): `listar` passa um buffer válido do tamanho informado.
+    for p in listar(|b, t| unsafe { proc_listpgrppids(lider, b, t) }) {
+        if !vistos.contains(&p) {
+            vistos.push(p);
+        }
+    }
+    let mut i = 0;
+    while i < vistos.len() && vistos.len() < 4096 {
+        let pai = vistos[i];
+        for p in listar(|b, t| unsafe { proc_listchildpids(pai, b, t) }) {
+            if !vistos.contains(&p) {
+                vistos.push(p);
+            }
+        }
+        i += 1;
+    }
+}
+
+/// Quantos processos do usuário existem agora (o RLIMIT_NPROC do macOS é por usuário).
+fn processos_do_usuario() -> Option<u64> {
+    let uid = unsafe { libc::getuid() };
+    let o = Command::new("/bin/ps")
+        .args(["-U", &uid.to_string(), "-o", "pid="])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !o.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&o.stdout).lines().count() as u64)
+}
+
+/// Espera a thread de leitura por até `prazo`. Um processo que escapou e segura o tubo
+/// não pode travar o zylos para sempre: passado o prazo, a saída fica vazia.
+fn juntar(h: std::thread::JoinHandle<Vec<u8>>, prazo: Duration) -> Vec<u8> {
+    let fim = Instant::now() + prazo;
+    while !h.is_finished() && Instant::now() < fim {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if h.is_finished() {
+        h.join().unwrap_or_default()
+    } else {
+        Vec::new()
+    }
 }
 
 /// `phys_footprint` de um processo, em bytes (0 se ele já saiu).
@@ -105,17 +174,10 @@ fn memoria_do_processo(pid: libc::pid_t) -> u64 {
     }
 }
 
-/// Soma a memória de todos os processos do grupo (o líder sempre entra).
-fn memoria_do_grupo(pgid: libc::pid_t) -> u64 {
-    let mut pids: [libc::pid_t; 512] = [0; 512];
-    let tam = std::mem::size_of_val(&pids) as libc::c_int;
-    // SAFETY: o buffer tem `tam` bytes; ele começa zerado, então pids vazios ficam em 0.
-    let _ = unsafe { proc_listpgrppids(pgid, pids.as_mut_ptr().cast(), tam) };
-    let mut total = memoria_do_processo(pgid);
-    for &p in pids.iter().filter(|&&p| p > 0 && p != pgid) {
-        total = total.saturating_add(memoria_do_processo(p));
-    }
-    total
+/// Soma a memória de todos os processos acompanhados.
+fn memoria_de(pids: &[libc::pid_t]) -> u64 {
+    pids.iter()
+        .fold(0u64, |t, &p| t.saturating_add(memoria_do_processo(p)))
 }
 
 fn ler_em_thread<R: Read + Send + 'static>(mut r: R) -> std::thread::JoinHandle<Vec<u8>> {
@@ -137,6 +199,9 @@ fn ler_em_thread<R: Read + Send + 'static>(mut r: R) -> std::thread::JoinHandle<
 }
 
 pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
+    let nproc = processos_do_usuario()
+        .map(|n| n + u64::from(super::MAX_PROCESSOS))
+        .unwrap_or(u64::from(super::MAX_PROCESSOS) * 8);
     let mut c = Command::new(SANDBOX_EXEC);
     c.arg("-p")
         .arg(perfil(l))
@@ -150,7 +215,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         .stderr(Stdio::piped());
     // SAFETY: só chamadas de sistema diretas entre fork e exec.
     unsafe {
-        c.pre_exec(|| {
+        c.pre_exec(move || {
             if libc::setsid() < 0 {
                 return Err(std::io::Error::last_os_error());
             }
@@ -163,7 +228,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
             };
             lim(libc::RLIMIT_FSIZE, MAX_ARQUIVO_BYTES);
             lim(libc::RLIMIT_CORE, 0);
-            lim(libc::RLIMIT_NPROC, u64::from(super::MAX_PROCESSOS) * 8);
+            lim(libc::RLIMIT_NPROC, nproc);
             Ok(())
         });
     }
@@ -174,7 +239,9 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let fim = Instant::now() + l.tempo_limite;
     let mut morto_tempo = false;
     let mut morto_memoria = false;
+    let mut vistos: Vec<libc::pid_t> = vec![pid];
     loop {
+        acompanhar(pid, &mut vistos);
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let r = unsafe {
             libc::waitid(
@@ -191,16 +258,21 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
             morto_tempo = true;
             break;
         }
-        if memoria_do_grupo(pid) > l.memoria_bytes {
+        if memoria_de(&vistos) > l.memoria_bytes {
             morto_memoria = true;
             break;
         }
         std::thread::sleep(Duration::from_millis(15));
     }
+    // O líder ainda não foi colhido: o pid dele e do grupo seguem reservados.
+    acompanhar(pid, &mut vistos);
     unsafe { libc::killpg(pid, libc::SIGKILL) };
+    for &p in vistos.iter().filter(|&&p| p != pid) {
+        unsafe { libc::kill(p, libc::SIGKILL) };
+    }
     let status = filho.wait().map_err(|e| e.to_string())?;
-    let saida = le_saida.join().unwrap_or_default();
-    let erros = le_erros.join().unwrap_or_default();
+    let saida = juntar(le_saida, Duration::from_secs(2));
+    let erros = juntar(le_erros, Duration::from_secs(2));
     let codigo = match (status.code(), status.signal()) {
         (Some(c), _) => i64::from(c),
         (None, Some(s)) => 128 + i64::from(s),

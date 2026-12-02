@@ -299,10 +299,14 @@ O `codigo.executar` passa a escolher o primeiro executor disponível, na ordem c
 | 17.7 | Escolha e aviso | `codigo.rs` | O resultado informa qual executor rodou. Se o código pede um pacote nativo e só o WASM existe, a ferramenta devolve erro claro para o modelo ("numpy não está disponível neste executor; instale o Docker Desktop ou rode `zylos-cli sandbox preparar-wsl`") em vez de falhar de forma confusa |
 | 17.8 | Diagnóstico | `zylos-cli doutor`, rota `GET /sistema/executores` | Lista os executores, se estão disponíveis e por quê. O desktop mostra isso no assistente inicial (F19.6) |
 | 17.9 | Arquivos de entrada e saída | `codigo.rs` | Igual para todos os executores: arquivos que o agente cria em `/work` voltam para o espaço de trabalho; tamanho máximo configurável |
+| 17.10 | Sandbox nativo no Windows (item 32.5) | `crates/zylos-sandbox/src/nativo_windows.rs`, `executor_nativo.rs` | Sem Docker nem WSL: AppContainer sem capacidades de rede (bloqueia também `127.0.0.1`), SID de capacidade por pasta de trabalho com ACE de escrita, Job Object (memória do job, 32 processos, mata tudo ao fechar), ambiente montado do zero, handles herdados só os da lista. Executor `nativo` entra na escada antes do WASM |
+| 17.11 | Sandbox nativo no Linux | `nativo_linux.rs` | Landlock (só a pasta gravável; sistema e interpretador só leitura), seccomp em BPF (sem `socket` de rede, sem `ptrace`, sinais só para o próprio grupo), rlimits, `setsid` + `killpg`, `PDEATHSIG`, `NO_NEW_PRIVS` |
+| 17.12 | Sandbox nativo no macOS | `nativo_macos.rs` | Seatbelt (`sandbox-exec` com perfil gerado, `deny default`, `deny network*`); memória medida pelo zylos (`phys_footprint` do grupo) porque o macOS ignora `RLIMIT_DATA` |
 
 ### Testes
 - Os mesmos 12 casos de teste rodam contra cada executor disponível (Python soma, Python lê arquivo, Python sem rede tenta `urllib` e falha, loop infinito é cortado, memória excessiva é cortada, Node `console.log`, Bash `echo`, gravação fora de `/work` recusada...).
 - No job `test-windows` (sem Docker), o executor WASM roda os casos de Python e JS: é o teste que prova o objetivo da fase.
+- 17.10 a 17.12: os mesmos 12 casos rodam também no `nativo`, e `tests/sandbox_nativo.rs` tenta as fugas (arquivo fora da pasta, pasta de outro agente, `127.0.0.1` e internet por TCP e UDP, segredo do ambiente, processo que sobrevive, fork bomb) nos três sistemas sem Docker: Linux e macOS no CI, Windows no CI e no PC do Victor.
 - Hash errado do runtime baixado → recusa e mensagem clara.
 
 ### Critérios de aceite

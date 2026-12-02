@@ -113,21 +113,33 @@ e os dois pipes de saída. O bloco de ambiente é montado do zero com `SystemRoo
 ## Linux (17.11)
 
 - **Landlock** (precisa da ABI 1 ou maior, kernel 5.13+): leitura e execução em `/usr`,
-  `/bin`, `/sbin`, `/lib*`, `/etc`, `/opt`, `/proc`, `/sys`, `/dev` e na instalação do
-  interpretador; leitura e escrita só na pasta de trabalho e em `/dev/null`. A pasta
-  pessoal e o `/tmp` do sistema não aparecem. O Landlock também impede o processo de usar
-  `ptrace` (inclusive ler `/proc/<pid>/environ` e `/proc/<pid>/mem`) em processos fora do
-  seu domínio, o que protege as chaves no ambiente do daemon.
+  `/bin`, `/sbin`, `/lib*`, `/etc`, `/opt`, `/sys` e na instalação do interpretador; do
+  `/dev` só `null`, `zero`, `urandom`, `random` e `full` (com a pasta inteira o código
+  leria o `/dev/pts/N` do usuário, teclas de outro terminal, e o `/dev/shm` de outros
+  programas); do `/proc` só arquivos globais (`stat`, `meminfo`, `cpuinfo`...): medido no
+  kernel 6.18, o Landlock **não** impede ler `/proc/<pid>/environ` de outro processo do
+  mesmo usuário, e é lá que ficariam as chaves do daemon. Leitura e escrita só na pasta de
+  trabalho e em `/dev/null`. A pasta pessoal e o `/tmp` do sistema não aparecem.
 - **seccomp-bpf** montado à mão (sem dependência), arquitetura conferida (ABIs de 32 bits
   matam o processo): `socket()` recusado para qualquer família (sem rede e sem socket Unix
   para o Docker ou o gateway; `socketpair` continua), `ptrace`, `mount`, `unshare`,
   `setns`, `bpf`, `perf_event_open`, `keyctl`, `io_uring_*`, `userfaultfd`,
   `process_vm_*`, `open_by_handle_at`, `truncate` por caminho, `setsid`/`setpgid` (para
-  não sair do grupo que o zylos mata) e carga de módulos. Sem a ABI 6 do Landlock (que
-  isola sinais), `kill`/`tkill`/`tgkill` só valem para o próprio grupo de processos.
+  não sair do grupo que o zylos mata), `clone` com `CLONE_PARENT` (o filho viraria filho
+  do daemon), `memfd_create`, System V IPC (`shmget`, `shmat`, `msgget`, `semget`),
+  `setpriority`, `ioprio_set`, troca de dono e atributos estendidos por caminho e carga de
+  módulos. `prlimit64` e `sched_set*` só no próprio processo (a checagem do kernel é por
+  uid e o Landlock não cobre: sem isso o código zeraria os limites do daemon). `chmod` por
+  caminho vira "sucesso sem efeito" (o Landlock não controla permissões e o caminho pode
+  ser qualquer arquivo do usuário; recusar com erro quebraria `shutil.copy`), `fchmod` por
+  fd continua. Sem a ABI 6 do Landlock (que isola sinais), `kill`/`tkill`/`tgkill` só
+  valem para o próprio grupo de processos.
 - **Limites**: `RLIMIT_DATA` (memória gravável), `RLIMIT_FSIZE`, `RLIMIT_CORE=0`,
   `PR_SET_NO_NEW_PRIVS`, `PR_SET_PDEATHSIG`; o processo abre um grupo novo (`setsid`) e o
-  zylos mata o grupo inteiro no tempo limite e no fim.
+  zylos mata o grupo inteiro no tempo limite e no fim. Como o `RLIMIT_DATA` vale por
+  processo e não conta memória compartilhada (`mmap` anônimo compartilhado), o zylos soma
+  a cada ~45 ms o RSS de todos os processos do grupo (`/proc/<pid>/statm`) e mata o grupo
+  quando passa do limite. Fds do daemon não passam (`close_range` com `CLOEXEC` no filho).
 - **Node no Linux**: o Node 24 reserva cerca de 600 MB de endereço virtual (CodeRange e a
   cage do V8) antes de rodar uma linha, e isso conta no `RLIMIT_DATA` (com `ulimit -d`
   abaixo disso ele morre com "Failed to reserve virtual memory for CodeRange"). Para JS o
@@ -140,15 +152,22 @@ e os dois pipes de saída. O bloco de ambiente é montado do zero com `SystemRoo
 ## macOS (17.12)
 
 `sandbox-exec` com perfil SBPL gerado: `(deny default)`, leitura do sistema e do
-interpretador, escrita só na pasta de trabalho, `(deny network*)`, sem `process-exec` fora
-do interpretador. Grupo de processos morto no fim, como no Linux.
+interpretador, do `/dev` só `null`, `zero`, `urandom` e `random`, escrita só na pasta de
+trabalho, `(deny network*)`. `process-exec` é permitido (subprocessos do interpretador),
+mas só de programas que o perfil deixa ler.
+
+O Seatbelt **não** impede `setsid`/`setpgid`, então o zylos não confia só no grupo: a cada
+15 ms ele guarda todos os descendentes que viu (`proc_listpgrppids` +
+`proc_listchildpids`) e no fim mata o grupo e cada um deles. A leitura da saída tem prazo
+de 2 s depois do fim, para um processo que escapou segurando o tubo não travar o zylos.
+`RLIMIT_NPROC` é o número de processos que o usuário já tem mais a folga do zylos.
 
 Memória: o macOS ignora `RLIMIT_DATA` e `RLIMIT_AS`. O zylos mede a cada 15 ms o
-`phys_footprint` (memória física, incluindo páginas comprimidas) de cada processo do grupo
-via `proc_listpgrppids` + `proc_pid_rusage` e mata o grupo inteiro quando a soma passa do
-limite. Risco residual: um pico mais rápido que 15 ms pode passar um pouco do limite antes
-do corte, e um processo que sai do grupo com `setpgid` não entra na soma (o Seatbelt não
-impede `setpgid`; o tempo limite e o `killpg` final continuam valendo para o líder).
+`phys_footprint` (memória física, incluindo páginas comprimidas) de cada processo
+acompanhado (`proc_pid_rusage`) e mata todos quando a soma passa do limite. Risco
+residual: um pico mais rápido que 15 ms passa um pouco do limite antes do corte, e um
+neto que nasce, sai do grupo e perde o pai dentro da mesma janela de 15 ms escapa do
+acompanhamento.
 
 ## Teste de fumaça antes de usar
 
@@ -170,6 +189,7 @@ para o próximo (WASM). O resultado fica guardado durante a vida do processo.
 | Gravar na pasta pessoal, em `C:\Users\Public` / `/tmp` | acesso negado |
 | Ler a pasta de trabalho de outro agente | acesso negado |
 | Conectar em `127.0.0.1` (listener do teste) e em `1.1.1.1` | falha |
+| Mandar UDP para `127.0.0.1` e DNS para `1.1.1.1` | nada chega ao host; sem resposta |
 | Ler uma variável secreta do ambiente do zylos | não existe |
 | Filho que dorme depois que o pai sai | morto no fim |
 | Fork bomb | contida, a máquina segue |
@@ -181,6 +201,11 @@ do Victor.
 
 ## Riscos residuais (aceitos e anotados)
 
+- **UDP no Windows engana**: dentro do AppContainer o `sendto` UDP retorna sucesso e o
+  pacote é descartado em silêncio (medido no PC do Victor); TCP para `127.0.0.1` dá tempo
+  esgotado em vez de recusa. Por isso o teste de rede não confia no erro do lado de dentro:
+  o host escuta numa porta UDP e confere que nenhum datagrama chegou.
+
 - **Kernel compartilhado**: uma falha do kernel ou do Windows quebra qualquer sandbox de
   processo. Contêiner e WASM continuam sendo a escolha mais forte; a escada padrão fica
   `docker, podman, nativo, wasm`.
@@ -190,7 +215,24 @@ do Victor.
 - **Arquivos movidos para a pasta com ACL protegido** podem ficar ilegíveis para a sandbox
   (o Windows mantém o ACL num `move` dentro do mesmo disco).
 - **Leitura do sistema**: o código lê o que "ALL APPLICATION PACKAGES" lê no Windows e o
-  que está em `/usr`, `/etc` no Linux. Nada disso é segredo do usuário.
+  que está em `/usr`, `/etc`, `/opt` no Linux e no macOS. Não ponha segredos do zylos em
+  `/etc` ou `/opt` (use a pasta de dados do usuário, que a sandbox não vê).
+- **Raiz de leitura do interpretador**: a pasta dele, ou a de cima quando ele está num
+  `bin/` com `lib/` ou `include/` ao lado. Nunca a raiz do disco, a pasta pessoal, algo
+  acima dela nem `~/.local`, `~/.config`, `~/.ssh`, `~/.gnupg`, `AppData`, `Library`: um
+  `node` solto em `~/` deixa o executor indisponível em vez de abrir a pasta pessoal.
+- **A pasta de trabalho é do código**: ele pode gravar em `.git/hooks`, `.venv`,
+  `.vscode/tasks.json` e afins, que o usuário ou outras ferramentas rodam depois fora da
+  sandbox. É o mesmo poder que o agente já tem com as ferramentas de arquivo; o zylos só
+  protege a própria `.zylos/` (se o código trocá-la por um link para fora, o zylos tira o
+  link e não grava nem apaga através dele).
+- **Disco**: Linux e macOS limitam cada arquivo a 1 GB (`RLIMIT_FSIZE`) mas não a
+  quantidade; o Windows não limita. Encher o disco dentro do tempo limite é possível.
+- **Perfil AppContainer único**: todas as execuções usam o perfil `zylos.sandbox`; a pasta
+  dele em `%LOCALAPPDATA%\Packages\zylos.sandbox\AC` é gravável e compartilhada entre
+  execuções e pastas de trabalho (um canal entre agentes, sem acesso a dados do usuário).
+- **Root no Linux** ignora `RLIMIT_NPROC`: a fork bomb só é contida pelo tempo limite e
+  pela morte do grupo no fim. Rode o zylos como usuário comum.
 - **Windows com o serviço de firewall parado**: o bloqueio de rede do AppContainer depende
   dele; o teste de fumaça detecta e desliga o executor.
 - **Linux sem Landlock** (kernel antigo ou desligado): executor indisponível.

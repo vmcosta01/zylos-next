@@ -99,7 +99,13 @@ const LEITURA_SISTEMA: &[&str] = &[
     "/etc",
     "/opt",
     "/sys",
-    "/dev",
+    // Do /dev, só os dispositivos inofensivos: com a pasta inteira o código leria o próprio
+    // /dev/pts/N do usuário (teclas digitadas em outro terminal) e o /dev/shm de outros
+    // programas.
+    "/dev/zero",
+    "/dev/urandom",
+    "/dev/random",
+    "/dev/full",
     "/nix/store",
     // Do /proc, só arquivos globais. A pasta inteira não entra: o Landlock não impede ler
     // /proc/<pid>/environ de outro processo do mesmo usuário (medido no kernel 6.18), e é lá
@@ -286,9 +292,45 @@ fn proibidas() -> Vec<libc::c_long> {
         SYS_fspick,
         SYS_mount_setattr,
         SYS_personality,
+        // Memória que o RLIMIT_DATA não conta e que não aparece no RSS antes de mapeada.
+        SYS_memfd_create,
+        // System V IPC alcança segmentos de outros processos do mesmo usuário.
+        SYS_shmget,
+        SYS_shmat,
+        SYS_msgget,
+        SYS_semget,
+        // Prioridade de outros processos do usuário (inclusive PRIO_USER = todos).
+        SYS_setpriority,
+        SYS_ioprio_set,
+        // Dono e atributos estendidos por caminho: o Landlock não cobre metadados e o
+        // caminho pode estar fora da pasta.
+        SYS_fchownat,
+        SYS_setxattr,
+        SYS_lsetxattr,
+        SYS_removexattr,
+        SYS_lremovexattr,
     ];
     #[cfg(target_arch = "x86_64")]
-    v.extend([SYS_uselib, SYS_iopl, SYS_ioperm, SYS_modify_ldt]);
+    v.extend([
+        SYS_uselib,
+        SYS_iopl,
+        SYS_ioperm,
+        SYS_modify_ldt,
+        SYS_chown,
+        SYS_lchown,
+    ]);
+    v
+}
+
+/// `chmod` por caminho vira "sucesso sem efeito": o Landlock não controla permissões e o
+/// caminho pode ser qualquer arquivo do usuário (`chmod 000 ~/.ssh`). Recusar com erro
+/// quebraria `shutil.copy` (que copia o modo); o `fchmod` (por fd, que o Landlock já
+/// controlou ao abrir) continua valendo.
+fn chmod_por_caminho() -> Vec<libc::c_long> {
+    #[allow(unused_mut)]
+    let mut v = vec![libc::SYS_fchmodat, 452 /* fchmodat2 */];
+    #[cfg(target_arch = "x86_64")]
+    v.push(libc::SYS_chmod);
     v
 }
 
@@ -324,6 +366,10 @@ pub(crate) fn montar_filtro(isolar_sinais: bool) -> Filtro {
         p.push(ins(BPF_JEQ_K, 0, 1, nr as u32));
         p.push(ins(BPF_RET_K, 0, 0, errno));
     }
+    for nr in chmod_por_caminho() {
+        p.push(ins(BPF_JEQ_K, 0, 1, nr as u32));
+        p.push(ins(BPF_RET_K, 0, 0, RET_ERRNO)); // errno 0 = "deu certo"
+    }
     // clone3 recebe uma struct (não dá para olhar as flags): ENOSYS faz a glibc usar clone.
     p.push(ins(BPF_JEQ_K, 0, 1, libc::SYS_clone3 as u32));
     p.push(ins(BPF_RET_K, 0, 0, RET_ERRNO | libc::ENOSYS as u32));
@@ -334,7 +380,9 @@ pub(crate) fn montar_filtro(isolar_sinais: bool) -> Filtro {
         | libc::CLONE_NEWPID
         | libc::CLONE_NEWIPC
         | libc::CLONE_NEWUTS
-        | libc::CLONE_NEWCGROUP) as u32;
+        | libc::CLONE_NEWCGROUP
+        // CLONE_PARENT: o filho viraria irmão, filho do daemon do zylos (zumbis no daemon).
+        | libc::CLONE_PARENT) as u32;
     p.push(ins(BPF_JEQ_K, 0, 4, libc::SYS_clone as u32));
     p.push(ins(BPF_LD_W_ABS, 0, 0, off_arg(0)));
     p.push(ins(BPF_JSET_K, 0, 1, novos_ns));
@@ -346,6 +394,25 @@ pub(crate) fn montar_filtro(isolar_sinais: bool) -> Filtro {
     p.push(ins(BPF_JEQ_K, 0, 1, libc::TIOCSTI as u32));
     p.push(ins(BPF_RET_K, 0, 0, errno));
     p.push(ins(BPF_LD_W_ABS, 0, 0, OFF_NR));
+    // prlimit64 e sched_*: só no próprio processo (0 ou o pid). A checagem do kernel é por
+    // uid, não por ptrace, e o Landlock não cobre: sem isto o código zeraria os limites do
+    // daemon do zylos.
+    for nr in [
+        libc::SYS_prlimit64,
+        libc::SYS_sched_setaffinity,
+        libc::SYS_sched_setscheduler,
+        libc::SYS_sched_setparam,
+        libc::SYS_sched_setattr,
+    ] {
+        p.push(ins(BPF_JEQ_K, 0, 6, nr as u32));
+        p.push(ins(BPF_LD_W_ABS, 0, 0, off_arg(0)));
+        p.push(ins(BPF_JEQ_K, 2, 0, 0));
+        lugares.push((p.len(), false));
+        p.push(ins(BPF_JEQ_K, 1, 0, 0));
+        p.push(ins(BPF_RET_K, 0, 0, errno));
+        p.push(ins(BPF_RET_K, 0, 0, RET_ALLOW));
+        p.push(ins(BPF_LD_W_ABS, 0, 0, OFF_NR));
+    }
     if !isolar_sinais {
         // kill(pid): só 0, o próprio pid e o próprio grupo (-pid).
         p.push(ins(BPF_JEQ_K, 0, 6, libc::SYS_kill as u32));
@@ -455,6 +522,41 @@ fn processos_do_usuario() -> u64 {
     n
 }
 
+/// Soma do RSS (inclui memória compartilhada já tocada) dos processos do grupo `pgid`.
+fn memoria_do_grupo(pgid: i32) -> u64 {
+    let pagina = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
+    let Ok(d) = std::fs::read_dir("/proc") else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for e in d.flatten() {
+        let nome = e.file_name();
+        if !nome.as_bytes().iter().all(u8::is_ascii_digit) {
+            continue;
+        }
+        let Ok(stat) = std::fs::read_to_string(e.path().join("stat")) else {
+            continue;
+        };
+        // Campos depois do nome (que pode ter espaços e parênteses): estado ppid pgrp ...
+        let Some(resto) = stat.rsplit_once(')').map(|(_, r)| r) else {
+            continue;
+        };
+        let grupo = resto
+            .split_whitespace()
+            .nth(2)
+            .and_then(|g| g.parse::<i32>().ok());
+        if grupo != Some(pgid) {
+            continue;
+        }
+        let rss = std::fs::read_to_string(e.path().join("statm"))
+            .ok()
+            .and_then(|m| m.split_whitespace().nth(1)?.parse::<u64>().ok())
+            .unwrap_or(0);
+        total = total.saturating_add(rss.saturating_mul(pagina));
+    }
+    total
+}
+
 pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let abi = abi_landlock();
     if abi == 0 {
@@ -485,6 +587,14 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
                 return Err(erro());
             }
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            // Nenhum fd do daemon passa para o filho, mesmo um aberto sem O_CLOEXEC
+            // (0, 1 e 2 já são os tubos). Em kernel sem close_range (< 5.11) falha e segue.
+            libc::syscall(
+                libc::SYS_close_range,
+                3u32,
+                u32::MAX,
+                4u32, /* CLOSE_RANGE_CLOEXEC */
+            );
             let limite = |r, v: u64| {
                 let lim = libc::rlimit {
                     rlim_cur: v as libc::rlim_t,
@@ -535,11 +645,20 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
 
     let fim = Instant::now() + l.tempo_limite;
     let mut morto_tempo = false;
+    let mut morto_memoria = false;
+    let mut volta = 0u32;
     while !saiu_sem_colher(pid) {
         if Instant::now() >= fim {
             morto_tempo = true;
             break;
         }
+        // O RLIMIT_DATA vale por processo e não conta memória compartilhada; a cada ~45 ms
+        // o zylos soma o RSS do grupo inteiro (o filtro impede sair do grupo).
+        if volta % 3 == 0 && memoria_do_grupo(pid) > l.memoria_bytes {
+            morto_memoria = true;
+            break;
+        }
+        volta = volta.wrapping_add(1);
         std::thread::sleep(Duration::from_millis(15));
     }
     // No tempo limite e sempre no fim: o grupo inteiro morre (o filtro impede sair dele).
@@ -553,12 +672,17 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         _ => (-1, None),
     };
     Ok(SaidaBruta {
-        codigo: if morto_tempo { 137 } else { codigo },
+        codigo: if morto_tempo || morto_memoria {
+            137
+        } else {
+            codigo
+        },
         saida,
         erros,
         morto_tempo,
-        // SIGKILL sem ter sido o zylos = OOM killer.
-        morto_memoria: !morto_tempo && sinal == Some(libc::SIGKILL),
+        // SIGKILL sem ter sido o zylos no tempo limite = corte de memória (do zylos ou do
+        // OOM killer).
+        morto_memoria: morto_memoria || (!morto_tempo && sinal == Some(libc::SIGKILL)),
     })
 }
 
@@ -573,11 +697,11 @@ mod tests {
         assert_eq!(f.prog[1].k, ARCH);
         assert_eq!(f.prog[2].k, RET_KILL_PROCESS);
         assert_eq!(f.prog.last().unwrap().k, RET_ALLOW);
-        // kill: 2 lugares (pid e -pid); tkill/tgkill/sigqueue: 4.
-        assert_eq!(f.lugares_pid.len(), 6);
+        // prlimit64/sched_*: 5; kill: 2 lugares (pid e -pid); tkill/tgkill/sigqueue: 4.
+        assert_eq!(f.lugares_pid.len(), 11);
         assert!(f.prog.len() < 4096);
         let f6 = montar_filtro(true);
-        assert!(f6.lugares_pid.is_empty());
+        assert_eq!(f6.lugares_pid.len(), 5);
     }
 
     #[test]

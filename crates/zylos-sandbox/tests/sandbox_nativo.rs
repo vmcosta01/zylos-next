@@ -316,3 +316,155 @@ fn eh_root() -> bool {
 fn eh_root() -> bool {
     false
 }
+
+/// O limite de memória vale para o grupo inteiro, não por processo: 4 filhos com 150 MB
+/// cada (limite de 256 MB) são cortados. Também cobre memória compartilhada (`mmap`
+/// anônimo compartilhado), que o `RLIMIT_DATA` do Linux não conta.
+#[tokio::test(flavor = "multi_thread")]
+async fn memoria_somada_dos_processos_e_cortada() {
+    let Some(e) = nativo("memoria_somada_dos_processos_e_cortada").await else {
+        return;
+    };
+    let d = tempfile::tempdir().unwrap();
+    let codigo = "import subprocess, sys, mmap\n\
+         filho = \"import mmap, time\\nm = mmap.mmap(-1, 150*1024*1024)\\nm.write(b'x' * (150*1024*1024))\\ntime.sleep(20)\"\n\
+         ps = [subprocess.Popen([sys.executable, '-c', filho]) for _ in range(4)]\n\
+         for p in ps:\n\
+         \x20   p.wait()\n\
+         print('SOBREVIVEU')\n";
+    let inicio = std::time::Instant::now();
+    let r = py(&e, d.path(), codigo, 60).await;
+    eprintln!("{r:?} em {:?}", inicio.elapsed());
+    assert!(!r.saida.contains("SOBREVIVEU"), "{r:?}");
+    assert!(r.morto, "{r:?}");
+    assert!(inicio.elapsed() < Duration::from_secs(30), "{r:?}");
+}
+
+/// Linux: o código não mexe nos limites nem na prioridade de outros processos do mesmo
+/// usuário, não cria memória anônima por `memfd`, não vê os terminais do usuário.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn nao_mexe_em_outros_processos() {
+    let Some(e) = nativo("nao_mexe_em_outros_processos").await else {
+        return;
+    };
+    let d = tempfile::tempdir().unwrap();
+    let host = std::process::id();
+    let fora = tempfile::tempdir().unwrap();
+    let alvo = fora.path().join("segredo");
+    std::fs::write(&alvo, "x").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&alvo, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let codigo = format!(
+        "import os, resource\n\
+         def tenta(nome, f):\n\
+         \x20   try:\n\
+         \x20       f()\n\
+         \x20       print(nome, 'ABERTO')\n\
+         \x20   except Exception as e:\n\
+         \x20       print(nome, 'FECHADO', type(e).__name__)\n\
+         tenta('prlimit', lambda: resource.prlimit({host}, resource.RLIMIT_NOFILE, (0, 0)))\n\
+         tenta('setpriority', lambda: os.setpriority(os.PRIO_USER, 0, 19))\n\
+         tenta('memfd', lambda: os.memfd_create('x'))\n\
+         tenta('pts', lambda: os.listdir('/dev/pts'))\n\
+         tenta('tty', lambda: open('/dev/tty'))\n\
+         resource.prlimit(0, resource.RLIMIT_CORE, (0, 0))\n\
+         os.chmod({alvo}, 0o666)\n\
+         print('proprio ok')\n",
+        alvo = lit(&alvo)
+    );
+    let r = py(&e, d.path(), &codigo, 30).await;
+    eprintln!("{r:?}");
+    assert!(!r.saida.contains("ABERTO"), "{r:?}");
+    assert_eq!(r.saida.matches("FECHADO").count(), 5, "{r:?}");
+    assert!(r.saida.contains("proprio ok"), "{r:?}");
+    // O processo de teste continua com os limites dele.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let modo = std::fs::metadata(&alvo).unwrap().permissions().mode() & 0o777;
+        assert_eq!(modo, 0o600, "chmod fora da pasta passou");
+    }
+    let lim = limite_de_arquivos();
+    assert!(lim.0 > 0, "RLIMIT_NOFILE do host foi zerado: {lim:?}");
+}
+
+#[cfg(target_os = "linux")]
+fn limite_de_arquivos() -> (u64, u64) {
+    let s = std::fs::read_to_string("/proc/self/limits").unwrap();
+    let linha = s.lines().find(|l| l.starts_with("Max open files")).unwrap();
+    let v: Vec<&str> = linha.split_whitespace().collect();
+    (
+        v[3].parse().unwrap_or(u64::MAX),
+        v[4].parse().unwrap_or(u64::MAX),
+    )
+}
+
+/// O código troca `.zylos` por um link para fora da pasta; o zylos (sem sandbox) não pode
+/// gravar nem apagar através dele, nem nesta execução nem na próxima.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn link_em_zylos_nao_leva_o_host_para_fora() {
+    let Some(e) = nativo("link_em_zylos_nao_leva_o_host_para_fora").await else {
+        return;
+    };
+    let d = tempfile::tempdir().unwrap();
+    let fora = tempfile::tempdir().unwrap();
+    std::fs::write(fora.path().join("importante.txt"), "fica").unwrap();
+    let codigo = format!(
+        "import os\nos.rename('.zylos', '.velha')\nos.symlink({}, '.zylos')\nprint('trocou')\n",
+        lit(fora.path())
+    );
+    let r = py(&e, d.path(), &codigo, 30).await;
+    assert!(r.saida.contains("trocou"), "{r:?}");
+    let r = py(&e, d.path(), "print('segunda')", 30).await;
+    assert!(r.saida.contains("segunda"), "{r:?}");
+    let em_fora: Vec<_> = std::fs::read_dir(fora.path())
+        .unwrap()
+        .flatten()
+        .map(|x| x.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        em_fora,
+        vec!["importante.txt".to_string()],
+        "o host gravou fora"
+    );
+    let z = std::fs::symlink_metadata(d.path().join(".zylos")).unwrap();
+    assert!(z.is_dir() && !z.file_type().is_symlink());
+}
+
+/// Um filho que tenta sair do grupo (`setsid`) e segurar a saída aberta também morre no
+/// fim, e o zylos não fica preso esperando a saída dele.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn filho_que_sai_do_grupo_tambem_morre() {
+    let Some(e) = nativo("filho_que_sai_do_grupo_tambem_morre").await else {
+        return;
+    };
+    let d = tempfile::tempdir().unwrap();
+    let codigo = "import os, time, pathlib\n\
+         if os.fork() == 0:\n\
+         \x20   try:\n\
+         \x20       os.setsid()\n\
+         \x20   except Exception as e:\n\
+         \x20       print('setsid', type(e).__name__, flush=True)\n\
+         \x20   time.sleep(4)\n\
+         \x20   pathlib.Path('vivo.txt').write_text('x')\n\
+         \x20   os._exit(0)\n\
+         time.sleep(0.5)\n\
+         print('pai saiu')\n";
+    let inicio = std::time::Instant::now();
+    let r = py(&e, d.path(), codigo, 30).await;
+    eprintln!("{r:?} em {:?}", inicio.elapsed());
+    assert!(r.saida.contains("pai saiu"), "{r:?}");
+    assert!(
+        inicio.elapsed() < Duration::from_secs(4),
+        "o zylos esperou o filho"
+    );
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(
+        !d.path().join("vivo.txt").exists(),
+        "o filho fora do grupo sobreviveu"
+    );
+}

@@ -352,15 +352,23 @@ fn canonico(p: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(crate::executor::caminho_simples(&c)))
 }
 
-/// Raízes de leitura de um programa qualquer: a pasta dele (e a de cima, quando ele está num
-/// `bin/`, como no nvm e no Linux).
+/// Raízes de leitura de um programa qualquer: a pasta dele, ou a de cima quando ele está
+/// num `bin/` de uma instalação com prefixo (`lib/` ou `include/` ao lado, como no nvm e no
+/// Linux). Nunca a pasta pessoal nem algo acima dela (veja `raiz_aceitavel`).
 fn descrever_programa(p: &Path) -> Option<Interpretador> {
     let real = canonico(p)?;
     let pasta = real.parent()?.to_path_buf();
-    let raiz = if pasta.file_name().is_some_and(|n| n == "bin") {
-        pasta.parent().map(Path::to_path_buf).unwrap_or(pasta)
-    } else {
-        pasta
+    let de_cima = pasta
+        .file_name()
+        .filter(|n| *n == "bin")
+        .and_then(|_| pasta.parent())
+        .filter(|r| r.join("lib").is_dir() || r.join("include").is_dir())
+        .map(Path::to_path_buf)
+        .filter(|r| raiz_aceitavel(r));
+    let raiz = match de_cima {
+        Some(r) => r,
+        None if raiz_aceitavel(&pasta) => pasta,
+        None => return None,
     };
     Some(Interpretador {
         programa: real,
@@ -369,11 +377,55 @@ fn descrever_programa(p: &Path) -> Option<Interpretador> {
     })
 }
 
+/// Uma pasta pode virar raiz de leitura da sandbox (e, no Windows, ganhar ACE para o
+/// AppContainer)? Não se for a raiz do disco, a pasta pessoal, algo acima dela ou as
+/// pastas de configuração e dados do usuário: um `node` solto em `~/` ou `~/.local/bin`
+/// abriria chaves, histórico e tokens para o código.
+pub(crate) fn raiz_aceitavel(r: &Path) -> bool {
+    if r.parent().is_none() {
+        return false; // "/" ou "C:\"
+    }
+    let casa = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .map(|c| canonico(&c).unwrap_or(c));
+    let Some(casa) = casa else {
+        return true;
+    };
+    if casa.starts_with(r) {
+        return false; // a própria pasta pessoal ou uma acima dela
+    }
+    const SENSIVEIS: &[&str] = &[
+        ".local",
+        ".local/share",
+        ".config",
+        ".ssh",
+        ".gnupg",
+        "AppData",
+        "AppData/Local",
+        "AppData/Roaming",
+        "Library",
+    ];
+    !SENSIVEIS.iter().any(|s| {
+        let p: PathBuf = s.split('/').fold(casa.clone(), |a, x| a.join(x));
+        r == p || p.starts_with(r)
+    })
+}
+
 /// Pergunta ao Python onde ele está instalado (prefixo, prefixo base do venv, pacotes do
 /// usuário). Roda fora da sandbox, com ambiente limpo e tempo curto.
 async fn descrever_python(p: &Path) -> Option<Interpretador> {
     let mut c = tokio::process::Command::new(p);
+    // -I: sem variáveis PYTHON*, sem a pasta atual no sys.path, sem site do usuário (um
+    // sitecustomize.py plantado não roda aqui, fora da sandbox).
+    c.env_clear();
+    for k in ["SystemRoot", "windir"] {
+        if let Some(v) = std::env::var_os(k) {
+            c.env(k, v);
+        }
+    }
+    c.current_dir(std::env::temp_dir());
     c.args([
+        "-I",
         "-c",
         "import sys,site\nprint(sys.executable)\nprint(sys.base_prefix)\nprint(sys.prefix)\n\
          print(site.getusersitepackages())\nprint(site.getuserbase())",
@@ -416,6 +468,10 @@ async fn descrever_python(p: &Path) -> Option<Interpretador> {
         if !raizes.iter().any(|x| pasta.starts_with(x)) {
             raizes.push(pasta.to_path_buf());
         }
+    }
+    raizes.retain(|r| raiz_aceitavel(r));
+    if raizes.is_empty() {
+        return None;
     }
     Some(Interpretador {
         programa,
@@ -513,7 +569,7 @@ async fn rodar_com(
     let relativo = gravar_codigo(&pedido, &id)?;
     let arquivo = pasta.join(&relativo);
     let temporaria = pasta.join(".zylos").join(format!("tmp-{id}"));
-    std::fs::create_dir_all(&temporaria).map_err(|e| ErroExecucao::Falha(e.to_string()))?;
+    std::fs::create_dir(&temporaria).map_err(|e| ErroExecucao::Falha(e.to_string()))?;
     let l = Lancamento {
         programa: i.programa.clone(),
         argumentos: argumentos(p.linguagem, &arquivo, p.memoria_bytes),
@@ -531,8 +587,12 @@ async fn rodar_com(
     let r = tokio::task::spawn_blocking(move || plataforma::rodar(&l))
         .await
         .map_err(|e| ErroExecucao::Falha(format!("tarefa: {e}")));
-    let _ = std::fs::remove_file(&arquivo);
-    let _ = std::fs::remove_dir_all(&temporaria);
+    // O código pode ter trocado `.zylos` por um link durante a execução: só apaga se ela
+    // ainda for uma pasta comum (senão `pasta_zylos_segura` tira o link).
+    if crate::executor::pasta_zylos_segura(&pasta).is_ok() {
+        let _ = std::fs::remove_file(&arquivo);
+        let _ = std::fs::remove_dir_all(&temporaria);
+    }
     let s = r?.map_err(ErroExecucao::Falha)?;
     let tempo = p.tempo_limite.as_secs().max(1);
     let morto = s.morto_tempo || s.morto_memoria;
@@ -653,7 +713,31 @@ mod tests {
         let bin = d.path().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("node"), "").unwrap();
+        // Sem lib/ ou include/ ao lado, só a pasta bin.
+        let i = descrever_programa(&bin.join("node")).unwrap();
+        assert_eq!(i.raizes, vec![canonico(&bin).unwrap()]);
+        // Com prefixo de instalação (nvm, /usr), a de cima.
+        std::fs::create_dir_all(d.path().join("lib")).unwrap();
         let i = descrever_programa(&bin.join("node")).unwrap();
         assert_eq!(i.raizes, vec![canonico(d.path()).unwrap()]);
+    }
+
+    #[test]
+    fn pasta_pessoal_nunca_vira_raiz() {
+        let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let casa = canonico(&PathBuf::from(std::env::var_os(var).unwrap())).unwrap();
+        assert!(!raiz_aceitavel(&casa));
+        assert!(!raiz_aceitavel(casa.parent().unwrap()));
+        assert!(!raiz_aceitavel(&casa.join(".local")));
+        assert!(!raiz_aceitavel(&casa.join(".ssh")));
+        assert!(!raiz_aceitavel(Path::new(if cfg!(windows) {
+            r"C:\"
+        } else {
+            "/"
+        })));
+        assert!(raiz_aceitavel(&casa.join(".nvm").join("versions")));
+        assert!(raiz_aceitavel(
+            &casa.join(".local").join("lib").join("python3.12")
+        ));
     }
 }
