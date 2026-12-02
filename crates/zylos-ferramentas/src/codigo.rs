@@ -146,6 +146,14 @@ impl OpcoesCodigo {
         })
     }
 
+    /// N1: se o WASM está na escada, começa a baixar e compilar os runtimes em segundo
+    /// plano, para a primeira execução de Python não esperar minutos. Chame dentro do tokio.
+    pub fn preparar_runtimes_em_segundo_plano(&self) {
+        if self.executores.iter().any(|n| n == "wasm") {
+            ExecutorWasm::novo(self.wasm.clone()).preparar_em_segundo_plano();
+        }
+    }
+
     pub fn escada(&self) -> Escada {
         Escada::nova(
             self.executores
@@ -566,6 +574,17 @@ mod tests {
         }
     }
 
+    /// Com os runtimes já baixados e compilados: o preparo conta no tempo limite (N1) e
+    /// leva minutos na primeira vez.
+    async fn op_wasm_pronto(d: &Path) -> OpcoesCodigo {
+        let op = op_wasm(d);
+        ExecutorWasm::novo(op.wasm.clone())
+            .preparar()
+            .await
+            .expect("runtimes wasm");
+        op
+    }
+
     fn texto(s: &Saida) -> String {
         match &s.partes[0] {
             crate::Parte::Texto { texto } => texto.clone(),
@@ -659,7 +678,7 @@ mod tests {
             pasta_trabalho: Some(d.path().join("e")),
             ..Default::default()
         };
-        let f = Executar::novo(op_wasm(d.path()));
+        let f = Executar::novo(op_wasm_pronto(d.path()).await);
         let s = f
             .executar(
                 json!({"linguagem": "python", "codigo": "import statistics\nv=[4,8,15,16,23,42]\nm=statistics.mean(v)\nopen('media.txt','w').write(str(m))\nprint('média', m)"}),
@@ -703,7 +722,7 @@ mod tests {
             pasta_trabalho: Some(d.path().join("e")),
             ..Default::default()
         };
-        let f = Executar::novo(op_wasm(d.path()));
+        let f = Executar::novo(op_wasm_pronto(d.path()).await);
         for (ling, codigo, saida) in [
             ("python", "raise ValueError('quebrou')", 1),
             ("python", "import sys\nsys.exit(1)", 1),
