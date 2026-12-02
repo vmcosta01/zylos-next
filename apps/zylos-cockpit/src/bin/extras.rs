@@ -4,6 +4,7 @@
 //! Ao abrir uma aba secundária, `ExtraHost` carrega `extras.js` + `extras_bg.wasm` (uma vez) e chama
 //! `mount_extra`, que monta o painel num elemento da página com um runtime Leptos próprio.
 //! Contextos (tema, toast, i18n) são recriados aqui; o estilo é o mesmo CSS global da página.
+#![recursion_limit = "256"]
 
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
@@ -126,7 +127,7 @@ fn panel_for(key: &str) -> AnyView {
         .into_any(),
         "tab-reactions" => view! {
         <div class="tab-panel tab-panel-reactions">
-        <p class="panel-subtitle">"Reaja às mensagens reais dos canais (persistidas no gateway)."</p>
+        <p class="panel-subtitle">{zylos_cockpit::t!("Reaja às mensagens reais dos canais (persistidas no gateway).", "React to the real channel messages (stored on the gateway).")}</p>
         <ChannelPanel />
         </div>
         }
@@ -197,7 +198,7 @@ fn panel_for(key: &str) -> AnyView {
         </div>
         }
         .into_any(),
-        other => view! { <p class="muted">{format!("Aba desconhecida: {other}")}</p> }.into_any(),
+        other => view! { <p class="muted">{zylos_cockpit::tf!("Aba desconhecida: {other}", "Unknown tab: {other}")}</p> }.into_any(),
     }
 }
 
@@ -215,7 +216,7 @@ pub fn mount_extra(key: &str, parent: web_sys::HtmlElement) -> ExtraHandle {
     let handle = leptos::mount::mount_to(parent, move || {
         let _ = provide_theme();
         let _ = provide_toast_store();
-        let _ = provide_i18n(Locale::PtBr);
+        let _ = provide_i18n(Locale::salvo());
         view! {
             {panel_for(&key)}
             <ToastContainer />

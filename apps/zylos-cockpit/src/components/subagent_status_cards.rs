@@ -161,22 +161,17 @@ pub fn SubagentStatusCards() -> impl IntoView {
     Effect::new(move |_| load());
 
     // Auto-refresh a cada 5 segundos (só substitui em caso de sucesso).
-    Effect::new(move |_| {
-        spawn_local(async move {
-            loop {
-                gloo_timers::future::sleep(std::time::Duration::from_secs(5)).await;
-                if let Ok(v) = fetch_subagents().await {
-                    data.set(Some(Ok(v)));
-                }
-            }
-        });
+    super::vivo::repetir(std::time::Duration::from_secs(5), move || async move {
+        if let Ok(v) = fetch_subagents().await {
+            data.set(Some(Ok(v)));
+        }
     });
 
     view! {
         <div class="subagent-cards-panel">
             <div class="subagent-panel-header">
-                <h3 class="subagent-panel-title"><i class="ph ph-robot" aria-hidden="true"></i>" Subagentes"</h3>
-                <button class="subagent-refresh-btn" on:click=move |_| load() title="Atualizar">
+                <h3 class="subagent-panel-title"><i class="ph ph-robot" aria-hidden="true"></i>{crate::t!(" Subagentes", " Subagents")}</h3>
+                <button class="subagent-refresh-btn" on:click=move |_| load() title={crate::t!("Atualizar", "Refresh")}>
                     <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
                 </button>
             </div>
@@ -185,17 +180,17 @@ pub fn SubagentStatusCards() -> impl IntoView {
                 None => view! {
                     <div class="subagent-loading">
                         <span class="spinner"></span>
-                        <span>"Carregando subagentes..."</span>
+                        <span>{crate::t!("Carregando subagentes...", "Loading subagents...")}</span>
                     </div>
                 }.into_any(),
                 Some(Err(msg)) => view! {
                     <div class="error-banner" role="alert">
                         <p>{msg}</p>
-                        <button class="cta-retry" on:click=move |_| load()>"Tentar novamente"</button>
+                        <button class="cta-retry" on:click=move |_| load()>{crate::t!("Tentar novamente", "Try again")}</button>
                     </div>
                 }.into_any(),
                 Some(Ok(agents)) if agents.is_empty() => view! {
-                    <div class="subagent-empty">"Nenhum subagente no momento."</div>
+                    <div class="subagent-empty">{crate::t!("Nenhum subagente no momento.", "No subagents right now.")}</div>
                 }.into_any(),
                 Some(Ok(agents)) => view! {
                     <div class="subagent-grid">
@@ -223,15 +218,15 @@ fn subagent_card(agent: SubagentInfo) -> impl IntoView {
 
             <div class="subagent-stats">
                 <div class="subagent-stat">
-                    <span class="subagent-stat-label">"Steps"</span>
+                    <span class="subagent-stat-label">{crate::t!("Passos", "Steps")}</span>
                     <span class="subagent-stat-value">{agent.formatted_steps()}</span>
                 </div>
                 <div class="subagent-stat">
-                    <span class="subagent-stat-label">"Tokens"</span>
+                    <span class="subagent-stat-label">{crate::t!("Tokens", "Tokens")}</span>
                     <span class="subagent-stat-value">{agent.formatted_tokens()}</span>
                 </div>
                 <div class="subagent-stat">
-                    <span class="subagent-stat-label">"Duração"</span>
+                    <span class="subagent-stat-label">{crate::t!("Duração", "Duration")}</span>
                     <span class="subagent-stat-value">{agent.formatted_duration()}</span>
                 </div>
             </div>

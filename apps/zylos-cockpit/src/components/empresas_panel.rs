@@ -37,9 +37,21 @@ pub fn uso_orcamento(gasto: f64, orcamento: Option<f64>) -> (f64, String) {
     match orcamento {
         Some(o) if o > 0.0 => {
             let p = (gasto / o * 100.0).clamp(0.0, 100.0);
-            (p, format!("US$ {gasto:.4} de US$ {o:.2} no mês ({p:.0}%)"))
+            (
+                p,
+                crate::tf!(
+                    "US$ {gasto:.4} de US$ {o:.2} no mês ({p:.0}%)",
+                    "US$ {gasto:.4} of US$ {o:.2} this month ({p:.0}%)"
+                ),
+            )
         }
-        _ => (0.0, format!("US$ {gasto:.4} no mês, sem limite")),
+        _ => (
+            0.0,
+            crate::tf!(
+                "US$ {gasto:.4} no mês, sem limite",
+                "US$ {gasto:.4} this month, no limit"
+            ),
+        ),
     }
 }
 
@@ -148,10 +160,9 @@ pub fn PainelEmpresas() -> impl IntoView {
                         .map(|a| a.iter().map(txt).collect::<Vec<_>>())
                         .unwrap_or_default();
                     aviso.set(Some(if faltam.is_empty() {
-                        "Empresa criada.".into()
+                        crate::t!("Empresa criada.", "Company created.").into()
                     } else {
-                        format!(
-                            "Empresa criada. Faltam os bots: {} (instale do catálogo abaixo).",
+                        crate::tf!("Empresa criada. Faltam os bots: {} (instale do catálogo abaixo).", "Company created. Missing bots: {} (install them from the catalog below).",
                             faltam.join(", ")
                         )
                     }));
@@ -159,8 +170,7 @@ pub fn PainelEmpresas() -> impl IntoView {
                     carregar();
                     abrir(txt(&v["nome"]));
                 }
-                Err(e) => falha.set(Some(format!(
-                    "{}: confira o TOML (um cargo sem chefe, chefes que existem, ids a-z).",
+                Err(e) => falha.set(Some(crate::tf!("{}: confira o TOML (um cargo sem chefe, chefes que existem, ids a-z).", "{}: check the TOML (one role without a manager, managers that exist, ids a-z).",
                     msg(e)
                 ))),
             }
@@ -171,8 +181,8 @@ pub fn PainelEmpresas() -> impl IntoView {
         <div class="runs-panel">
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Empresas"</h2>
-                    <button class="btn btn-sm" on:click=move |_| atualizar()>"Atualizar"</button>
+                    <h2>{crate::t!("Empresas", "Companies")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| atualizar()>{crate::t!("Atualizar", "Refresh")}</button>
                 </div>
                 {move || lista.get().into_iter().map(|e| {
                     let nome = txt(&e["nome"]);
@@ -180,21 +190,21 @@ pub fn PainelEmpresas() -> impl IntoView {
                     view! {
                         <button class="run-item" on:click=move |_| abrir(nome.clone())>
                             <strong>{txt(&e["nome"])}</strong>
-                            <span class="muted">{format!("{} cargos · {uso}", e["cargos"])}</span>
+                            <span class="muted">{crate::tf!("{} cargos · {uso}", "{} roles · {uso}", e["cargos"])}</span>
                         </button>
                     }
                 }).collect_view()}
                 <details>
-                    <summary>"Nova empresa (TOML)"</summary>
+                    <summary>{crate::t!("Nova empresa (TOML)", "New company (TOML)")}</summary>
                     <textarea class="input mono" rows="12" aria-label="empresa.toml"
                         prop:value=move || nova_toml.get() on:input=move |ev| nova_toml.set(event_target_value(&ev)) />
-                    <button class="btn btn-sm btn-primary" on:click=criar>"Criar"</button>
+                    <button class="btn btn-sm btn-primary" on:click=criar>{crate::t!("Criar", "Create")}</button>
                 </details>
-                <h3>"Personas"</h3>
+                <h3>{crate::t!("Personas", "Personas")}</h3>
                 <div class="timeline-row">
-                    <input class="input input-sm" aria-label="Provedor" title="Provedor dos bots instalados"
+                    <input class="input input-sm" aria-label={crate::t!("Provedor", "Provider")} title={crate::t!("Provedor dos bots instalados", "Provider of the installed bots")}
                         prop:value=move || provedor.get() on:input=move |ev| provedor.set(event_target_value(&ev)) />
-                    <input class="input" placeholder="Modelo" aria-label="Modelo"
+                    <input class="input" placeholder={crate::t!("Modelo", "Model")} aria-label={crate::t!("Modelo", "Model")}
                         prop:value=move || modelo.get() on:input=move |ev| modelo.set(event_target_value(&ev)) />
                 </div>
                 {move || personas.get().into_iter().map(|p| {
@@ -207,7 +217,7 @@ pub fn PainelEmpresas() -> impl IntoView {
                                 let c = format!("/api/v1/personas/{}/instalar", crate::auth::url_encode(&id));
                                 let corpo = json!({"provedor": provedor.get_untracked(), "modelo": modelo.get_untracked()});
                                 acao(c, corpo, "Bot instalado em ~/.zylos/bots.");
-                            }>"Instalar como bot"</button>
+                            }>{crate::t!("Instalar como bot", "Install as bot")}</button>
                         </div>
                     }
                 }).collect_view()}
@@ -225,24 +235,24 @@ pub fn PainelEmpresas() -> impl IntoView {
                             view! {
                                 <div class="kanban-cartao">
                                     <strong>{format!("#{id} {}", txt(&t["titulo"]))}</strong>
-                                    <span class="muted">{format!("{} · US$ {:.4}", txt(&t["cargo"]), t["custo_usd"].as_f64().unwrap_or(0.0))}</span>
+                                    <span class="muted">{crate::tf!("{} · US$ {:.4}", "{} · US$ {:.4}", txt(&t["cargo"]), t["custo_usd"].as_f64().unwrap_or(0.0))}</span>
                                     {t["erro"].as_str().map(|e| view! { <span class="error-text">{e.to_string()}</span> })}
                                     {t["resultado"].as_str().map(|r| view! {
-                                        <details><summary>"Resultado"</summary><pre class="tool-result">{r.to_string()}</pre></details>
+                                        <details><summary>{crate::t!("Resultado", "Result")}</summary><pre class="tool-result">{r.to_string()}</pre></details>
                                     })}
                                     {aberta_ou_falhou.then(|| view! {
                                         <button class="btn btn-sm" prop:disabled=move || ocupado.get() on:click=move |_| {
                                             if let Some(c) = caminho(&format!("/tarefas/{id}/trabalhar")) { acao(c, json!({}), "Tarefa trabalhada."); }
-                                        }>"Trabalhar"</button>
+                                        }>{crate::t!("Trabalhar", "Work")}</button>
                                     })}
                                     {(s == "aguardando").then(|| view! {
                                         <div class="timeline-row">
                                             <button class="btn btn-sm btn-primary" on:click=move |_| {
                                                 if let Some(c) = caminho(&format!("/tarefas/{id}/decidir")) { acao(c, json!({"aprovar": true}), "Aprovada."); }
-                                            }>"Aprovar"</button>
+                                            }>{crate::t!("Aprovar", "Approve")}</button>
                                             <button class="btn btn-sm" on:click=move |_| {
                                                 if let Some(c) = caminho(&format!("/tarefas/{id}/decidir")) { acao(c, json!({"aprovar": false}), "Recusada."); }
-                                            }>"Recusar"</button>
+                                            }>{crate::t!("Recusar", "Reject")}</button>
                                         </div>
                                     })}
                                 </div>
@@ -259,19 +269,19 @@ pub fn PainelEmpresas() -> impl IntoView {
                             <p class="muted">{uso}</p>
                             <ul class="org-arvore">{arvore(&q["organograma"])}</ul>
                             <div class="timeline-row">
-                                <input class="input" placeholder="Meta (o chefe quebra em tarefas)" aria-label="Meta"
+                                <input class="input" placeholder={crate::t!("Meta (o chefe quebra em tarefas)", "Goal (the manager splits it into tasks)")} aria-label={crate::t!("Meta", "Goal")}
                                     prop:value=move || meta.get() on:input=move |ev| meta.set(event_target_value(&ev)) />
                                 <button class="btn btn-primary" prop:disabled=move || ocupado.get() on:click=move |_| {
                                     if let Some(c) = caminho("/metas") {
                                         acao(c, json!({"texto": meta.get_untracked()}), "O chefe planejou as tarefas.");
                                         meta.set(String::new());
                                     }
-                                }>"Dar a meta"</button>
+                                }>{crate::t!("Dar a meta", "Give the goal")}</button>
                                 <button class="btn" prop:disabled=move || ocupado.get() on:click=move |_| {
                                     if let Some(c) = caminho("/pulso") { acao(c, json!({"ate_acabar": true}), "Pulso terminado."); }
-                                }>"Pulso"</button>
+                                }>{crate::t!("Pulso", "Pulse")}</button>
                             </div>
-                            {move || ocupado.get().then(|| view! { <p class="muted">"Trabalhando…"</p> })}
+                            {move || ocupado.get().then(|| view! { <p class="muted">{crate::t!("Trabalhando…", "Working…")}</p> })}
                             <div class="kanban">{cols}</div>
                         </div>
                     }

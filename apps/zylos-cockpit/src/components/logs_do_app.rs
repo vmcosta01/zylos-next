@@ -36,18 +36,18 @@ pub fn LogsDoApp() -> impl IntoView {
     view! {
         <section class="card" data-teste="logs-do-app" style="margin-bottom:16px">
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
-                <strong>"Logs do app"</strong>
-                <select class="input" data-teste="fonte-log" aria-label="Qual log"
+                <strong>{crate::t!("Logs do app", "App logs")}</strong>
+                <select class="input" data-teste="fonte-log" aria-label={crate::t!("Qual log", "Which log")}
                     on:change=move |ev| { fonte.set(event_target_value(&ev)); carregar(); }>
-                    <option value="gateway" selected>"Gateway"</option>
-                    <option value="desktop">"Desktop"</option>
+                    <option value="gateway" selected>{crate::t!("Gateway", "Gateway")}</option>
+                    <option value="desktop">{crate::t!("Desktop", "Desktop")}</option>
                 </select>
-                <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
                 <button class="btn btn-sm" on:click=move |_| leptos::task::spawn_local(async {
                     let _: Result<(), String> = invocar("abrir_pasta_logs", json!({})).await;
-                })>"Abrir a pasta"</button>
+                })>{crate::t!("Abrir a pasta", "Open the folder")}</button>
                 <span class="muted" style="font-size:12px">
-                    {move || format!("últimas {} linhas, mais novas primeiro; chaves e tokens mascarados", linhas.get().len())}
+                    {move || crate::tf!("últimas {} linhas, mais novas primeiro; chaves e tokens mascarados", "last {} lines, newest first; keys and tokens masked", linhas.get().len())}
                 </span>
             </div>
             {move || erro.get().map(|e| view! { <p role="alert" style="color:var(--err)">{e}</p> })}

@@ -40,11 +40,11 @@ pub enum VoicePhase {
 impl VoicePhase {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Idle => "Aguardando",
-            Self::Listening => "Ouvindo...",
-            Self::Processing => "Processando...",
-            Self::Speaking => "Falando...",
-            Self::Error => "Erro",
+            Self::Idle => crate::t!("Aguardando", "Waiting"),
+            Self::Listening => crate::t!("Ouvindo...", "Listening..."),
+            Self::Processing => crate::t!("Processando...", "Processing..."),
+            Self::Speaking => crate::t!("Falando...", "Speaking..."),
+            Self::Error => crate::t!("Erro", "Error"),
         }
     }
 
@@ -194,9 +194,15 @@ fn speak(text: &str, rate: f32) -> Result<web_sys::SpeechSynthesisUtterance, Str
     let synth = web_sys::window()
         .ok_or("sem window")?
         .speech_synthesis()
-        .map_err(|_| "speechSynthesis indisponível".to_string())?;
+        .map_err(|_| {
+            crate::t!(
+                "speechSynthesis indisponível",
+                "speechSynthesis unavailable"
+            )
+            .to_string()
+        })?;
     let u = web_sys::SpeechSynthesisUtterance::new_with_text(text)
-        .map_err(|_| "falha ao criar fala".to_string())?;
+        .map_err(|_| crate::t!("falha ao criar fala", "failed to create speech").to_string())?;
     u.set_lang("pt-BR");
     u.set_rate(rate);
     synth.cancel();
@@ -216,31 +222,45 @@ async fn start_waveform(
     bars: RwSignal<Vec<u8>>,
 ) -> Result<(), String> {
     let window = web_sys::window().ok_or("sem window")?;
-    let devices = window
-        .navigator()
-        .media_devices()
-        .map_err(|_| "microfone indisponível neste navegador".to_string())?;
+    let devices = window.navigator().media_devices().map_err(|_| {
+        crate::t!(
+            "microfone indisponível neste navegador",
+            "microphone unavailable in this browser"
+        )
+        .to_string()
+    })?;
     let constraints = web_sys::MediaStreamConstraints::new();
     constraints.set_audio(&JsValue::TRUE);
     let promise = devices
         .get_user_media_with_constraints(&constraints)
-        .map_err(|_| "microfone indisponível".to_string())?;
+        .map_err(|_| crate::t!("microfone indisponível", "microphone unavailable").to_string())?;
     let stream: web_sys::MediaStream = wasm_bindgen_futures::JsFuture::from(promise)
         .await
-        .map_err(|_| "permissão de microfone negada".to_string())?
+        .map_err(|_| {
+            crate::t!(
+                "permissão de microfone negada",
+                "microphone permission denied"
+            )
+            .to_string()
+        })?
         .unchecked_into();
-    let audio =
-        web_sys::AudioContext::new().map_err(|_| "AudioContext indisponível".to_string())?;
-    let source = audio
-        .create_media_stream_source(&stream)
-        .map_err(|_| "falha ao ler o microfone".to_string())?;
-    let analyser = audio
-        .create_analyser()
-        .map_err(|_| "AnalyserNode indisponível".to_string())?;
+    let audio = web_sys::AudioContext::new().map_err(|_| {
+        crate::t!("AudioContext indisponível", "AudioContext unavailable").to_string()
+    })?;
+    let source = audio.create_media_stream_source(&stream).map_err(|_| {
+        crate::t!("falha ao ler o microfone", "failed to read the microphone").to_string()
+    })?;
+    let analyser = audio.create_analyser().map_err(|_| {
+        crate::t!("AnalyserNode indisponível", "AnalyserNode unavailable").to_string()
+    })?;
     analyser.set_fft_size(256);
-    source
-        .connect_with_audio_node(&analyser)
-        .map_err(|_| "falha ao conectar o analisador".to_string())?;
+    source.connect_with_audio_node(&analyser).map_err(|_| {
+        crate::t!(
+            "falha ao conectar o analisador",
+            "failed to connect the analyser"
+        )
+        .to_string()
+    })?;
 
     let running = {
         let mut s = session.borrow_mut();
@@ -376,7 +396,10 @@ pub fn VoicePanel() -> impl IntoView {
         let on_error = Closure::<dyn FnMut(JsValue)>::new(move |ev: JsValue| {
             let code = get_prop(&ev, "error").as_string().unwrap_or_default();
             if code != "aborted" && code != "no-speech" {
-                fail(format!("reconhecimento de voz: {code}"));
+                fail(crate::tf!(
+                    "reconhecimento de voz: {code}",
+                    "voice recognition: {code}"
+                ));
             }
         });
         let on_end = Closure::<dyn FnMut(JsValue)>::new(move |_| {
@@ -391,7 +414,13 @@ pub fn VoicePanel() -> impl IntoView {
 
         if let Ok(f) = get_prop(&rec, "start").dyn_into::<js_sys::Function>() {
             if f.call0(&rec).is_err() {
-                return fail("não foi possível iniciar o reconhecimento".into());
+                return fail(
+                    crate::t!(
+                        "não foi possível iniciar o reconhecimento",
+                        "could not start recognition"
+                    )
+                    .into(),
+                );
             }
         }
         let shared = session.get_value();
@@ -418,7 +447,7 @@ pub fn VoicePanel() -> impl IntoView {
     view! {
         <div class="voice-panel">
             <div class="voice-panel-header">
-                <h3 class="voice-panel-title"><i class="ph ph-microphone" aria-hidden="true"></i>" Painel de Voz"</h3>
+                <h3 class="voice-panel-title"><i class="ph ph-microphone" aria-hidden="true"></i>{crate::t!(" Painel de Voz", " Voice panel")}</h3>
             </div>
 
             {(!supported).then(|| view! {
@@ -439,10 +468,10 @@ pub fn VoicePanel() -> impl IntoView {
             </div>
 
             <label class="voice-bot">
-                "Bot (opcional): "
+                {crate::t!("Bot (opcional): ", "Bot (optional): ")}
                 <input
                     type="text"
-                    placeholder="nome do bot para responder"
+                    placeholder={crate::t!("nome do bot para responder", "bot name to answer")}
                     prop:value=move || bot.get()
                     on:input=move |ev| bot.set(event_target_value(&ev))
                 />
@@ -452,7 +481,7 @@ pub fn VoicePanel() -> impl IntoView {
                 {move || {
                     let t = transcript.get();
                     if t.is_empty() {
-                        view! { <span class="voice-transcript-empty">"Nenhuma transcrição ainda."</span> }.into_any()
+                        view! { <span class="voice-transcript-empty">{crate::t!("Nenhuma transcrição ainda.", "No transcription yet.")}</span> }.into_any()
                     } else {
                         view! { <span class="voice-transcript-text">{t}</span> }.into_any()
                     }
@@ -468,17 +497,17 @@ pub fn VoicePanel() -> impl IntoView {
                     class="voice-btn voice-btn-primary"
                     on:click=move |_| start_listening()
                     disabled=move || !supported || matches!(phase.get(), VoicePhase::Listening | VoicePhase::Processing)
-                    title="Iniciar escuta"
+                    title={crate::t!("Iniciar escuta", "Start listening")}
                 >
-                    <i class="ph ph-microphone" aria-hidden="true"></i>" Ouvir"
+                    <i class="ph ph-microphone" aria-hidden="true"></i>{crate::t!(" Ouvir", " Listen")}
                 </button>
                 <button
                     class="voice-btn voice-btn-danger"
                     on:click=move |_| interrupt()
                     disabled=move || matches!(phase.get(), VoicePhase::Idle | VoicePhase::Error)
-                    title="Interromper"
+                    title={crate::t!("Interromper", "Interrupt")}
                 >
-                    "⏹ Parar"
+                    {crate::t!("⏹ Parar", "⏹ Stop")}
                 </button>
                 <button
                     class="voice-btn"
@@ -488,11 +517,11 @@ pub fn VoicePanel() -> impl IntoView {
                             cancel_speech();
                         }
                     }
-                    title="Mudo"
+                    title={crate::t!("Mudo", "Mute")}
                 >
-                    {move || if muted.get() { "Ativar som" } else { "Mudo" }}
+                    {move || if muted.get() { {crate::t!("Ativar som", "Unmute")} } else { {crate::t!("Mudo", "Mute")} }}
                 </button>
-                <button class="voice-btn" on:click=move |_| speed.update(|s| *s = s.next()) title="Velocidade">
+                <button class="voice-btn" on:click=move |_| speed.update(|s| *s = s.next()) title={crate::t!("Velocidade", "Speed")}>
                     {move || speed.get().label().to_string()}
                 </button>
             </div>

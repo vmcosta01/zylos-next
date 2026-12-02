@@ -1,0 +1,21 @@
+[package]
+name = "zylos-cockpit-navegador"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Teste de navegador do cockpit (F23.4): abre cada aba no Chrome contra o gateway de verdade e falha com erro de console ou requisição 4xx/5xx"
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tower-http = { workspace = true, features = ["fs"] }
+zylos-cockpit = { path = ".." }
+
+[lints]
+workspace = true
