@@ -1,0 +1,207 @@
+# Deriva conhecida entre documento e código (cargo xtask deriva --base).
+# Cada linha é documento|tipo|referência. A catraca falha quando aparece erro
+# que não está aqui; corrigir um documento tira a linha na próxima --base.
+ARCHITECTURE.md|caminho|evals/audits/f16-audit.md
+PRD.md|caminho|evals/audits/f16-audit.md
+SECURITY.md|caminho|evals/audits/f16-audit.md
+crates/zylos-live-comm/README.md|caminho|docs/COCKPIT.md
+crates/zylos-live-comm/README.md|caminho|docs/SECURITY.md
+docs/CONTRIBUTING.md|caminho|docs/update-deployment-guide
+docs/CONTRIBUTING.md|caminho|tests/memory_integration.rs
+docs/DEPLOYMENT.md|caminho|apps/v1
+docs/ONBOARDING_OPERATORS.md|caminho|docs/DOC_VALIDATION_REPORT.md
+docs/playbooks/capacity-planning.md|caminho|docs/postmortems
+docs/playbooks/stakeholder-communication.md|caminho|docs/templates/comms
+docs/runbooks/monitoring-observability.md|caminho|docs/dashboards
+docs/runbooks/zylos-cli.md|caminho|docs/architecture/phase3-agent-orchestration.md
+docs/runbooks/zylos-cockpit.md|caminho|docs/architecture/adr-042-leptos-wasm.md
+docs/runbooks/zylos-daemon.md|caminho|docs/architecture/phase3-agent-orchestration.md
+docs/soar/runbooks/cortex-patterns.runbook.yaml|binário|zylos-panel --bin judge
+docs/soar/runbooks/cortex-patterns.runbook.yaml|pacote|zylos-cerebelo
+docs/soar/runbooks/cortex-patterns.runbook.yaml|pacote|zylos-learn
+docs/soar/runbooks/cortex-patterns.runbook.yaml|pacote|zylos-proof
+docs/soar/runbooks/cortex-patterns.runbook.yaml|pacote|zylos-resolver
+docs/soar/runbooks/cortex-patterns.runbook.yaml|referência|../../playbooks/adversarial-audit.md
+docs/soar/runbooks/cortex-patterns.runbook.yaml|referência|../../runbooks/cerebelo-orchestration.md
+docs/soar/runbooks/cortex-patterns.runbook.yaml|referência|../playbooks/adversarial-audit.md
+docs/soar/runbooks/dag-execution.runbook.yaml|pacote|zylos-bot-system
+docs/soar/runbooks/dag-execution.runbook.yaml|pacote|zylos-resolver
+docs/soar/runbooks/dag-execution.runbook.yaml|referência|../../playbooks/workflow-orchestration.md
+docs/soar/runbooks/dag-execution.runbook.yaml|referência|../../runbooks/cerebelo-orchestration.md
+docs/soar/runbooks/dag-execution.runbook.yaml|referência|../playbooks/incident-response.md
+docs/soar/runbooks/deploy-cicd.runbook.yaml|referência|../../playbooks/deploy-release.md
+docs/soar/runbooks/deploy-cicd.runbook.yaml|referência|../../runbooks/desktop-installer-build.md
+docs/soar/runbooks/deploy-cicd.runbook.yaml|referência|../../runbooks/helm-hardened-deployment.md
+docs/soar/runbooks/deploy-cicd.runbook.yaml|referência|../playbooks/disaster-recovery.md
+docs/soar/runbooks/deploy-cicd.runbook.yaml|referência|../playbooks/stakeholder-communication.md
+docs/soar/runbooks/deploy-cicd.runbook.yaml|referência|../playbooks/vendor-dependency-pivot.md
+docs/soar/runbooks/dev-onboarding-offboarding.runbook.yaml|referência|../../playbooks/onboarding-devs.md
+docs/soar/runbooks/dev-onboarding-offboarding.runbook.yaml|referência|../playbooks/security-incident-response.md
+docs/soar/runbooks/dev-onboarding-offboarding.runbook.yaml|referência|../playbooks/stakeholder-communication.md
+docs/soar/runbooks/forensic-evidence-collection.runbook.yaml|referência|../../playbooks/evidence-chain-of-custody.md
+docs/soar/runbooks/forensic-evidence-collection.runbook.yaml|referência|../../runbooks/evidence-ledger.md
+docs/soar/runbooks/forensic-evidence-collection.runbook.yaml|referência|../../runbooks/proof-verification.md
+docs/soar/runbooks/forensic-evidence-collection.runbook.yaml|referência|../playbooks/disaster-recovery.md
+docs/soar/runbooks/forensic-evidence-collection.runbook.yaml|referência|../playbooks/security-incident-response.md
+docs/soar/runbooks/hitl-approval.runbook.yaml|pacote|zylos-hitl
+docs/soar/runbooks/hitl-approval.runbook.yaml|referência|../../playbooks/conflict-resolution.md
+docs/soar/runbooks/hitl-approval.runbook.yaml|referência|../../runbooks/resolver-conflicts.md
+docs/soar/runbooks/hitl-approval.runbook.yaml|referência|../playbooks/incident-response.md
+docs/soar/runbooks/live-comm-gateway.runbook.yaml|binário|zylos-live-comm --bin gateway
+docs/soar/runbooks/live-comm-gateway.runbook.yaml|binário|zylos-live-comm --bin gateway-status
+docs/soar/runbooks/live-comm-gateway.runbook.yaml|referência|../../playbooks/incident-response.md
+docs/soar/runbooks/live-comm-gateway.runbook.yaml|referência|../../runbooks/zylos-gateway.md
+docs/soar/runbooks/live-comm-gateway.runbook.yaml|referência|../playbooks/incident-response.md
+docs/soar/runbooks/memory-consolidation.runbook.yaml|binário|zylos-memory-system --bin consolidate
+docs/soar/runbooks/memory-consolidation.runbook.yaml|binário|zylos-memory-system --bin validate
+docs/soar/runbooks/memory-consolidation.runbook.yaml|referência|../../playbooks/aiops-anomaly-response.md
+docs/soar/runbooks/memory-consolidation.runbook.yaml|referência|../../runbooks/sentinel-aiops.md
+docs/soar/runbooks/memory-consolidation.runbook.yaml|referência|../playbooks/adversarial-audit.md
+docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin device-list
+docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin disconnect
+docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin register
+docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin resolve-conflicts
+docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin restore
+docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin sync
+docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin sync-status
+docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin verify-integrity
+docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin verify-sync
+docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-search-mcp --bin health-check
+docs/soar/runbooks/mobile-mcp.runbook.yaml|referência|../../playbooks/deploy-release.md
+docs/soar/runbooks/mobile-mcp.runbook.yaml|referência|../../runbooks/zylos-mobile.md
+docs/soar/runbooks/mobile-mcp.runbook.yaml|referência|../playbooks/incident-response.md
+docs/soar/runbooks/monitoring-observability.runbook.yaml|referência|../../playbooks/aiops-anomaly-response.md
+docs/soar/runbooks/monitoring-observability.runbook.yaml|referência|../../runbooks/sentinel-aiops.md
+docs/soar/runbooks/monitoring-observability.runbook.yaml|referência|../playbooks/capacity-planning.md
+docs/soar/runbooks/monitoring-observability.runbook.yaml|referência|../playbooks/disaster-recovery.md
+docs/soar/runbooks/monitoring-observability.runbook.yaml|referência|../playbooks/security-incident-response.md
+docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin audit-escapes
+docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin check-limits
+docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin cleanup
+docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin kill-all
+docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin pool-status
+docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin spawn
+docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin verify-isolation
+docs/soar/runbooks/sandbox-management.runbook.yaml|referência|../../playbooks/deploy-release.md
+docs/soar/runbooks/sandbox-management.runbook.yaml|referência|../playbooks/security-incident-response.md
+docs/soar/runbooks/skills-registry.runbook.yaml|binário|zylos-skills --bin debt-report
+docs/soar/runbooks/skills-registry.runbook.yaml|binário|zylos-skills --bin eval-runner
+docs/soar/runbooks/skills-registry.runbook.yaml|binário|zylos-skills --bin eval-summary
+docs/soar/runbooks/skills-registry.runbook.yaml|binário|zylos-skills --bin export
+docs/soar/runbooks/skills-registry.runbook.yaml|binário|zylos-skills --bin registry
+docs/soar/runbooks/skills-registry.runbook.yaml|referência|../../playbooks/workflow-orchestration.md
+docs/soar/runbooks/skills-registry.runbook.yaml|referência|../../runbooks/finance-csv-skill.md
+docs/soar/runbooks/skills-registry.runbook.yaml|referência|../../runbooks/web-research-adapters.md
+docs/soar/runbooks/skills-registry.runbook.yaml|referência|../playbooks/onboarding-devs.md
+docs/soar/runbooks/task-durability.runbook.yaml|pacote|zylos-task-durability
+docs/soar/runbooks/task-durability.runbook.yaml|referência|../../playbooks/workflow-orchestration.md
+docs/soar/runbooks/task-durability.runbook.yaml|referência|../../runbooks/cerebelo-orchestration.md
+docs/soar/runbooks/task-durability.runbook.yaml|referência|../playbooks/incident-response.md
+docs/soar/runbooks/verification-proof.runbook.yaml|binário|zylos-panel --bin adversarial-judge
+docs/soar/runbooks/verification-proof.runbook.yaml|pacote|zylos-proof
+docs/soar/runbooks/verification-proof.runbook.yaml|referência|../../playbooks/evidence-chain-of-custody.md
+docs/soar/runbooks/verification-proof.runbook.yaml|referência|../../runbooks/evidence-ledger.md
+docs/soar/runbooks/verification-proof.runbook.yaml|referência|../../runbooks/proof-verification.md
+docs/soar/runbooks/verification-proof.runbook.yaml|referência|../playbooks/adversarial-audit.md
+docs/soar/runbooks/zylos-cli.runbook.yaml|referência|../../playbooks/deploy-release.md
+docs/soar/runbooks/zylos-cli.runbook.yaml|referência|../playbooks/disaster-recovery.md
+docs/soar/runbooks/zylos-cli.runbook.yaml|referência|../playbooks/stakeholder-communication.md
+docs/soar/runbooks/zylos-cockpit.runbook.yaml|caminho|apps/zylos-cockpit/dist.bak
+docs/soar/runbooks/zylos-cockpit.runbook.yaml|referência|../../playbooks/deploy-release.md
+docs/soar/runbooks/zylos-cockpit.runbook.yaml|referência|../playbooks/disaster-recovery.md
+docs/soar/runbooks/zylos-cockpit.runbook.yaml|referência|../playbooks/stakeholder-communication.md
+docs/soar/runbooks/zylos-daemon.runbook.yaml|referência|../../playbooks/incident-response.md
+docs/soar/runbooks/zylos-daemon.runbook.yaml|referência|../playbooks/capacity-planning.md
+docs/soar/runbooks/zylos-daemon.runbook.yaml|referência|../playbooks/disaster-recovery.md
+docs/soar/runbooks/zylos-daemon.runbook.yaml|referência|../playbooks/security-incident-response.md
+docs/soar/runbooks/zylos-desktop.runbook.yaml|referência|../../playbooks/deploy-release.md
+docs/soar/runbooks/zylos-desktop.runbook.yaml|referência|../../runbooks/desktop-installer-build.md
+docs/soar/runbooks/zylos-gateway.runbook.yaml|referência|../../playbooks/deploy-release.md
+docs/soar/runbooks/zylos-gateway.runbook.yaml|referência|../../playbooks/incident-response.md
+docs/soar/runbooks/zylos-gateway.runbook.yaml|referência|../../runbooks/zylos-gateway.md
+docs/soar/soar-audit-anomaly.md|caminho|skills/rules
+docs/soar/soar-auth-breach.md|caminho|skills/documentos
+playbooks/pb-approval-gate-setup.md|caminho|apps/zylos-gateway/config.yaml
+playbooks/pb-morning-brief-config.md|caminho|apps/zylos-gateway/config.yaml
+playbooks/pop-backup-restore.md|caminho|docs/soar/runbooks/data-recovery.runbook.yaml
+playbooks/pop-backup-restore.md|caminho|scripts/backup-full.sh
+playbooks/pop-backup-restore.md|caminho|scripts/backup-incremental.sh
+playbooks/pop-backup-restore.md|caminho|scripts/restore-full.sh
+playbooks/pop-docker-sandbox.md|caminho|docs/soar/runbooks/container-isolation.runbook.yaml
+playbooks/pop-relay-token-revoke.md|caminho|crates/zylos-desktop/src/relay_server.rs
+playbooks/pop-relay-token-revoke.md|caminho|docs/incidents
+playbooks/pop-sentinel-alert-investigation.md|caminho|docs/soar/runbooks/sentinel-auto-triage.runbook.yaml
+playbooks/pop-skill-contract-validation.md|caminho|runbooks/zylos-skills.md
+playbooks/skill-evolution-lifecycle.md|caminho|runbooks/zylos-skills.md
+runbooks/README.md|caminho|crates/apps
+runbooks/cerebelo-orchestration.md|caminho|crates/zylos-cerebelo/src/lib.rs
+runbooks/fase0-3-foundation.md|pacote|zylos-cerebelo
+runbooks/fase0-3-foundation.md|pacote|zylos-core
+runbooks/fase0-3-foundation.md|pacote|zylos-learn
+runbooks/fase0-3-foundation.md|pacote|zylos-memory
+runbooks/fase0-3-foundation.md|pacote|zylos-proof
+runbooks/fase0-3-foundation.md|pacote|zylos-resolver
+runbooks/fase0-core-foundation.md|caminho|crates/zylos-core
+runbooks/fase0-core-foundation.md|caminho|crates/zylos-core/src/lib.rs
+runbooks/fase0-core-foundation.md|caminho|crates/zylos-new-system
+runbooks/fase0-foundation.md|caminho|crates/zylos-bot-system
+runbooks/fase1-bot-system.md|caminho|crates/zylos-bot-system/examples/simple_pipeline.rs
+runbooks/fase1-bot-system.md|pacote|zylos-bot-system
+runbooks/fase2-bot-system.md|caminho|crates/zylos-bot-system/src
+runbooks/fase2-bot-system.md|caminho|crates/zylos-bot-system/src/lib.rs
+runbooks/fase2-bot-system.md|pacote|zylos-bot-system
+runbooks/fase2-memory-system.md|caminho|crates/zylos-memory-system/examples/memory_demo.rs
+runbooks/fase2-memory-system.md|caminho|evals/audits/fase2-audit-v2.md
+runbooks/fase2-memory-system.md|caminho|evals/audits/fase2-audit.md
+runbooks/fase3-live-comm.md|caminho|crates/zylos-live-comm/examples/sse_demo.rs
+runbooks/fase3-live-comm.md|caminho|crates/zylos-live-comm/src/routes/agui.rs
+runbooks/fase3-verification-proof.md|caminho|crates/zylos-verification/examples/proof_demo.rs
+runbooks/fase3-verification-proof.md|caminho|evals/audits/fase3-audit-v2.md
+runbooks/fase3-verification-proof.md|caminho|evals/audits/fase3-audit.md
+runbooks/fase4-7b-sandbox-skills-cortex.md|pacote|zylos-cerebelo
+runbooks/fase4-7b-sandbox-skills-cortex.md|pacote|zylos-learn
+runbooks/fase4-7b-sandbox-skills-cortex.md|pacote|zylos-proof
+runbooks/fase4-7b-sandbox-skills-cortex.md|pacote|zylos-resolver
+runbooks/fase4-sandbox-isolation.md|caminho|crates/zylos-docker/src
+runbooks/fase4-sandbox-isolation.md|pacote|zylos-docker
+runbooks/fase5-skills-registry.md|caminho|skills/my-new-skill
+runbooks/fase5-skills-registry.md|caminho|skills/my-new-skill/SKILL.md
+runbooks/fase6-soar-orchestration.md|binário|zylos-soar --bin validate-runbooks
+runbooks/fase6-soar-orchestration.md|caminho|docs/soar/runbooks/my-runbook.yaml
+runbooks/fase7a-proof-verification.md|caminho|crates/zylos-proof/src
+runbooks/fase7a-proof-verification.md|caminho|crates/zylos-proof/src/lib.rs
+runbooks/fase7a-proof-verification.md|pacote|zylos-proof
+runbooks/fase7b-task-durability.md|caminho|crates/zylos-task-durability/src
+runbooks/fase7b-task-durability.md|caminho|crates/zylos-task-durability/src/lib.rs
+runbooks/fase7b-task-durability.md|pacote|zylos-task-durability
+runbooks/fase7c-external-patterns.md|caminho|crates/zylos-task-durability/src
+runbooks/fase7c-external-patterns.md|pacote|zylos-task-durability
+runbooks/proof-verification.md|caminho|crates/zylos-proof/src/lib.rs
+runbooks/rb-accessibility-audit.md|caminho|apps/zylos-cockpit/style.css
+runbooks/rb-zylos-aprovacao-unica.md|caminho|crates/zylos-hitl
+runbooks/rb-zylos-aprovacao-unica.md|caminho|crates/zylos-task-durability/src/approval_hash.rs
+runbooks/rb-zylos-brief.md|pacote|zylos-brief
+runbooks/rb-zylos-desktop-app.md|caminho|crates/zylos-desktop
+runbooks/rb-zylos-model-config.md|pacote|zylos-model-config
+runbooks/rb-zylos-spaces.md|pacote|zylos-spaces
+runbooks/resolver-conflicts.md|caminho|crates/zylos-resolver/src/lib.rs
+runbooks/vlm-ocr-sidecar.md|caminho|crates/zylos-vlm-ocr/examples/svg_demo.rs
+runbooks/vlm-ocr-sidecar.md|caminho|crates/zylos-vlm-ocr/src/png.rs
+runbooks/vlm-ocr-sidecar.md|caminho|evals/audits/vlm-ocr-audit.md
+runbooks/vlm-ocr-sidecar.md|caminho|tests/png_tests.rs
+runbooks/zylos-cockpit.md|caminho|runbooks/fase6-cockpit-wasm.md
+runbooks/zylos-core.md|caminho|crates/zylos-core
+runbooks/zylos-core.md|caminho|crates/zylos-core/src/lib.rs
+runbooks/zylos-core.md|pacote|zylos-core
+runbooks/zylos-daemon.md|caminho|runbooks/monitoring-observability.md
+runbooks/zylos-desktop-fase8.md|caminho|crates/zylos-desktop
+runbooks/zylos-desktop-fase8.md|caminho|crates/zylos-desktop/src
+runbooks/zylos-docker.md|caminho|crates/zylos-docker
+runbooks/zylos-docker.md|caminho|crates/zylos-docker/src
+runbooks/zylos-docker.md|pacote|zylos-docker
+runbooks/zylos-goals.md|caminho|docs/soar/runbooks/goal-tracking.runbook.yaml
+runbooks/zylos-personalities.md|caminho|docs/soar/runbooks/personality-matching.runbook.yaml
+runbooks/zylos-swarm-orchestrator.md|caminho|docs/soar/runbooks/multi-agent-orchestration.runbook.yaml
+specs/GOAL-CONTRACT.md|caminho|specs/schemas/agent-config.json
+specs/GOAL-CONTRACT.md|caminho|specs/schemas/meta-schema.json
+specs/SECURITY-MODEL.md|caminho|evals/audits/fase0-security-review.md

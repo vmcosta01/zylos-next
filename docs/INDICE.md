@@ -2,7 +2,22 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-471 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+479 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+
+## Famílias do manifesto
+
+Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (crate `zylos-documentos`, também em `GET /api/v1/documentos`). Operacionais e memória do projeto o zylos corrige sozinho depois do portão; contratos, plano e prova e o manifesto só com aprovação. Os runbooks YAML do SOAR e os playbooks SOAR em JSON entram nas contas.
+
+| Família | Documentos | Tipos |
+|---|---|---|
+| Operacionais | 200 | runbook 77, runbook YAML 19, playbook 37, playbook SOAR (fluxo) 3, SOP 2, POP 38, POT 7, SOAR 17 |
+| Memória do projeto | 29 | tarefas 1, decisões (ADR) 5, memória 1, changelog 1, handoff 21 |
+| Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
+| Plano e prova | 60 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 4, auditoria 34 |
+| Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
+| Referência (fora das famílias) | 164 | guias, README de pacote, pesquisa, histórico |
+
+Obrigatórios da camada 5: todos presentes.
 
 ## Seções
 
@@ -12,17 +27,17 @@ Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (8)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (66)
-- [Operação: runbooks](#operação-runbooks) (82)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (70)
+- [Operação: runbooks](#operação-runbooks) (83)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (40)
-- [Operação: POPs e POTs](#operação-pops-e-pots) (39)
-- [Operação: SOAR](#operação-soar) (14)
+- [Operação: POPs e POTs](#operação-pops-e-pots) (40)
+- [Operação: SOAR](#operação-soar) (15)
 - [Guias por tema](#guias-por-tema) (16)
 - [Skills documentais](#skills-documentais) (32)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (37)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (13)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
-- [Histórico (arquivado)](#histórico-arquivado) (43)
+- [Histórico (arquivado)](#histórico-arquivado) (44)
 
 ## Manifesto e regras do agente
 
@@ -129,6 +144,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [HANDOFF F16 — Identidade e isolamento por tenant](handoffs/HANDOFF_F16.md) · `docs/handoffs/HANDOFF_F16.md`
 - [HANDOFF F17 — Executar código sem Docker](handoffs/HANDOFF_F17.md) · `docs/handoffs/HANDOFF_F17.md`
 - [HANDOFF F19 — App desktop completo](handoffs/HANDOFF_F19.md) · `docs/handoffs/HANDOFF_F19.md`
+- [HANDOFF F21 — SOAR real de ponta a ponta](handoffs/HANDOFF_F21.md) · `docs/handoffs/HANDOFF_F21.md`
 - [HANDOFF F22 — Memória semântica local (ONNX)](handoffs/HANDOFF_F22.md) · `docs/handoffs/HANDOFF_F22.md`
 - [HANDOFF F28 — Provedores locais e integrações abertas](handoffs/HANDOFF_F28.md) · `docs/handoffs/HANDOFF_F28.md`
 - [Handoff Fase 10 — Evolução do Cockpit v2 (Completa)](handoffs/HANDOFF_FASE10.md) · `docs/handoffs/HANDOFF_FASE10.md`
@@ -140,6 +156,9 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria 2: verificação pós-correção (índice, links e skills)](../evals/audits/docs-indice-audit-v2.md) · `evals/audits/docs-indice-audit-v2.md`
 - [Auditoria 1: índice, checagem de links e skills documentais](../evals/audits/docs-indice-audit.md) · `evals/audits/docs-indice-audit.md`
 - [Auditoria adversarial — F17 Executar código sem Docker](../evals/audits/f17-audit.md) · `evals/audits/f17-audit.md`
+- [Auditoria isolada da F21 (SOAR real de ponta a ponta), segunda rodada](../evals/audits/f21-audit-v2.md) · `evals/audits/f21-audit-v2.md`
+- [Auditoria F21 v3 (juiz isolado, sem ter escrito o código)](../evals/audits/f21-audit-v3.md) · `evals/audits/f21-audit-v3.md`
+- [Auditoria adversarial da F21 (SOAR real de ponta a ponta)](../evals/audits/f21-audit.md) · `evals/audits/f21-audit.md`
 - [Auditoria adversarial — F22 Memória semântica local (ONNX)](../evals/audits/f22-audit.md) · `evals/audits/f22-audit.md`
 - [Auditoria F23 "Cockpit sem casca", segunda auditoria independente (v2)](../evals/audits/f23-audit-v2.md) · `evals/audits/f23-audit-v2.md`
 - [Auditoria F23 "Cockpit sem casca" (juiz independente)](../evals/audits/f23-audit.md) · `evals/audits/f23-audit.md`
@@ -249,6 +268,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
 - [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](../runbooks/rb-zylos-memoria-semantica.md) · `runbooks/rb-zylos-memoria-semantica.md`
 - [RB-zylos-model-config: Runbook Operacional](../runbooks/rb-zylos-model-config.md) · `runbooks/rb-zylos-model-config.md`
+- [RB-zylos-soar: SOAR como fluxo com gatilho de incidente (F21)](../runbooks/rb-zylos-soar.md) · `runbooks/rb-zylos-soar.md`
 - [RB-zylos-spaces: Runbook Operacional](../runbooks/rb-zylos-spaces.md) · `runbooks/rb-zylos-spaces.md`
 - [Runbook: Zylos Resolver — Resolução de Conflitos Multi-Agente](../runbooks/resolver-conflicts.md) · `runbooks/resolver-conflicts.md`
 - [Runbook: Zylos Sentinel — AIOps e Detecção de Anomalias](../runbooks/sentinel-aiops.md) · `runbooks/sentinel-aiops.md`
@@ -351,6 +371,7 @@ POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operac
 - [POP — Investigação de Alertas do Sentinel (Procedimento Operacional Padrão)](../playbooks/pop-sentinel-alert-investigation.md) · `playbooks/pop-sentinel-alert-investigation.md`
 - [POP — Integração Sentinel → Axiom (Ingestão de Métricas em Tempo Real)](../playbooks/pop-sentinel-axiom-integration.md) · `playbooks/pop-sentinel-axiom-integration.md`
 - [POP-Skill-Contract-Validation — Validação de Skill Contracts (T8.4.1)](../playbooks/pop-skill-contract-validation.md) · `playbooks/pop-skill-contract-validation.md`
+- [POP — Ligar uma origem de incidentes ao SOAR (F21)](../playbooks/pop-soar-ligar-origem.md) · `playbooks/pop-soar-ligar-origem.md`
 - [POP-008: Recuperação de Página Deletada em Spaces](../playbooks/pop-space-page-recovery.md) · `playbooks/pop-space-page-recovery.md`
 - [POP: Resetar Layout da Topologia do Swarm](../playbooks/pop-topology-reset-layout.md) · `playbooks/pop-topology-reset-layout.md`
 - [POT: Benchmark de Performance do Analytics](../playbooks/pot-analytics-performance-benchmark.md) · `playbooks/pot-analytics-performance-benchmark.md`
@@ -378,6 +399,7 @@ Orquestração de resposta a incidentes: arquitetura, fluxos e runbooks em YAML.
 - [SOAR: Relay Latency Alert Response](soar/soar-relay-latency-alert.md) · `docs/soar/soar-relay-latency-alert.md`
 - [SOAR — Auto-Remediação Gated do Sentinel](soar/soar-sentinel-auto-remediation.md) · `docs/soar/soar-sentinel-auto-remediation.md`
 - [SOAR: Test-Run (Dry-Run) de Runbooks](soar/test-run-documentation.md) · `docs/soar/test-run-documentation.md`
+- [Playbooks SOAR de exemplo (F21.7)](../playbooks/soar/README.md) · `playbooks/soar/README.md`
 
 ## Guias por tema
 
@@ -553,6 +575,7 @@ Documentos de fases antigas, mantidos para consulta.
 - [zylos-task-durability](../arquivo/crates/zylos-task-durability/README.md) · `arquivo/crates/zylos-task-durability/README.md`
 - [zylos-templates](../arquivo/crates/zylos-templates/README.md) · `arquivo/crates/zylos-templates/README.md`
 - [zylos-triage](../arquivo/crates/zylos-triage/README.md) · `arquivo/crates/zylos-triage/README.md`
+- [ALMA.md](exemplos/bots/investigador/ALMA.md) · `docs/exemplos/bots/investigador/ALMA.md`
 - [ALMA.md](exemplos/bots/programador/ALMA.md) · `docs/exemplos/bots/programador/ALMA.md`
 - [ALMA.md](exemplos/bots/testador-mobile/ALMA.md) · `docs/exemplos/bots/testador-mobile/ALMA.md`
 - [Analytics — Benchmark de Performance (T11.10.8)](fase11-reports/analytics-benchmark.md) · `docs/fase11-reports/analytics-benchmark.md`

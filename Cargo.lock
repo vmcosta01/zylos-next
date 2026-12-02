@@ -15936,6 +15936,7 @@ dependencies = [
  "wasmparser 0.236.1",
  "woff2-patched",
  "zylos-browser",
+ "zylos-documentos",
  "zylos-skills",
 ]
 
@@ -16757,6 +16758,26 @@ dependencies = [
  "windows 0.61.3",
  "windows-core 0.61.2",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "zylos-documentos"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "hex",
+ "jsonschema",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "toml 0.8.23",
+ "tracing",
+ "zylos-evidence-ledger",
+ "zylos-soar",
 ]
 
 [[package]]

@@ -4,6 +4,7 @@
 //! JavaScript; `cargo xtask ajuda` lista todos.
 
 mod capturas;
+mod deriva;
 mod docs;
 mod icones;
 mod skills;
@@ -39,6 +40,11 @@ cargo xtask <comando>
   indice [--conferir]
       Gera docs/INDICE.md com todos os documentos do repositório, por seção. Com --conferir,
       falha se o índice estiver desatualizado.
+
+  deriva [--base] [--relatorio ARQ.md] [--json ARQ.json]
+      Auditor de deriva entre documento e código (F33, 33.16): caminhos, linhas, pacotes,
+      binários, comandos do xtask, rotas do gateway e referências dos runbooks YAML. Falha se
+      aparecer erro que não está em docs/deriva/base.txt; --base regrava a linha de base.
 
   ajuda
       Mostra esta lista.
@@ -89,6 +95,7 @@ fn main() -> Result<()> {
         "wasm-peso" => wasm_peso::rodar(args),
         "links" => docs::rodar_links(args),
         "indice" => docs::rodar_indice(args),
+        "deriva" => deriva::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),
