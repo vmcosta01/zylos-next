@@ -126,7 +126,7 @@
             (function () {
                 var m = document.querySelector('meta[name="zylos-gateway-url"]');
                 var u = m && m.content.trim();
-                if (u) {
+                if (u && u !== 'mesma-origem') {
                     var l = document.createElement('link');
                     l.rel = 'preconnect'; l.href = u; l.crossOrigin = 'anonymous';
                     document.head.appendChild(l);

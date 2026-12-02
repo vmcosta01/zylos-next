@@ -113,32 +113,13 @@ impl BriefStore {
 
     /// Aplica migrations SQL (statements individuais para sqlx SQLite)
     pub async fn run_migrations(&self) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS morning_briefs (
-                id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                date TEXT NOT NULL,
-                content_json TEXT NOT NULL,
-                delivered_at TEXT NOT NULL,
-                read_at TEXT,
-                items_count INTEGER NOT NULL DEFAULT 0,
-                needs_you_count INTEGER NOT NULL DEFAULT 0,
-                UNIQUE(user_id, date)
-            )",
-        )
-        .execute(&self.pool)
-        .await?;
-
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_brief_user_date ON morning_briefs(user_id, date DESC)",
-        )
-        .execute(&self.pool)
-        .await?;
-
-        tracing::info!("Morning brief migrations applied successfully");
+        zylos_migracoes::aplicar_sqlx_nomeado(&self.pool, "brief", MIGRACOES).await?;
         Ok(())
     }
 }
+
+/// F18.3: as migrações do esquema `brief`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/brief/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

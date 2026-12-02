@@ -15,6 +15,9 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
+/// F18.3: as migrações do banco, em ordem (a versão é a `PRAGMA user_version`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/001_inicial.sql")];
+
 // ---------------------------------------------------------------------------
 // Domain Types
 // ---------------------------------------------------------------------------
@@ -437,77 +440,7 @@ impl GoalStore {
     }
 
     fn run_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
-        conn.execute_batch(
-            "
-            CREATE TABLE IF NOT EXISTS goals (
-                id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                description TEXT,
-                owner TEXT,
-                status TEXT NOT NULL DEFAULT 'draft',
-                priority TEXT NOT NULL DEFAULT 'medium',
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                due_date TEXT,
-                parent_goal_id TEXT REFERENCES goals(id),
-                tags TEXT NOT NULL DEFAULT '[]'
-            );
-
-            CREATE TABLE IF NOT EXISTS key_results (
-                id TEXT PRIMARY KEY,
-                goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
-                title TEXT NOT NULL,
-                metric_type TEXT NOT NULL,
-                target_value REAL NOT NULL,
-                current_value REAL NOT NULL DEFAULT 0.0,
-                unit TEXT,
-                status TEXT NOT NULL DEFAULT 'not_started',
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS milestones (
-                id TEXT PRIMARY KEY,
-                goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
-                title TEXT NOT NULL,
-                description TEXT,
-                due_date TEXT NOT NULL,
-                completed_at TEXT,
-                status TEXT NOT NULL DEFAULT 'pending',
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS progress_watchers (
-                id TEXT PRIMARY KEY,
-                key_result_id TEXT NOT NULL REFERENCES key_results(id) ON DELETE CASCADE,
-                cron_expr TEXT NOT NULL,
-                source_type TEXT NOT NULL,
-                source_config TEXT NOT NULL DEFAULT '{}',
-                enabled INTEGER NOT NULL DEFAULT 1,
-                last_run_at TEXT,
-                last_result REAL,
-                last_error TEXT,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS goal_audit_log (
-                id TEXT PRIMARY KEY,
-                entity_type TEXT NOT NULL,
-                entity_id TEXT NOT NULL,
-                action TEXT NOT NULL,
-                old_value TEXT,
-                new_value TEXT,
-                actor TEXT,
-                timestamp TEXT NOT NULL
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_goals_parent ON goals(parent_goal_id);
-            CREATE INDEX IF NOT EXISTS idx_kr_goal ON key_results(goal_id);
-            CREATE INDEX IF NOT EXISTS idx_milestones_goal ON milestones(goal_id);
-            CREATE INDEX IF NOT EXISTS idx_watchers_kr ON progress_watchers(key_result_id);
-            CREATE INDEX IF NOT EXISTS idx_audit_entity ON goal_audit_log(entity_type, entity_id);
-            ",
-        )?;
+        zylos_migracoes::aplicar(conn, MIGRACOES)?;
         Ok(())
     }
 
@@ -1449,5 +1382,31 @@ mod tests {
             let parsed = WatcherSourceType::from_str(s).unwrap();
             assert_eq!(parsed.to_string(), *s);
         }
+    }
+
+    /// F18.3: um banco criado antes do padrão de migrações (versão 0) abre e ganha a versão 1.
+    #[tokio::test]
+    async fn banco_da_versao_anterior_abre_na_nova() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("metas.db");
+        {
+            let c = Connection::open(&p).unwrap();
+            c.execute_batch(MIGRACOES[0]).unwrap();
+            c.execute(
+                "INSERT INTO goals (id, title, status, priority, created_at, updated_at, tags)
+                 VALUES ('g-antiga', 'Antiga', 'active', 'high', ?1, ?1, '[]')",
+                params![Utc::now().to_rfc3339()],
+            )
+            .unwrap();
+        }
+        let store = GoalStore::open(&p).unwrap();
+        assert_eq!(store.get_goal("g-antiga").await.unwrap().title, "Antiga");
+        let v: i64 = store
+            .conn
+            .read()
+            .await
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, MIGRACOES.len() as i64);
     }
 }
