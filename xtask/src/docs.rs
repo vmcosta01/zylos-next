@@ -251,7 +251,7 @@ fn familias(raiz: &Path) -> String {
     let mut s = String::from(
         "## Famílias do manifesto\n\n\
          Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (crate \
-         `zylos-documentos`, também em `GET /api/v1/documentos`). Operacionais e memória do projeto \
+         `zylos-documentos`, também em `GET /api/v1/manifesto/documentos`). Operacionais e memória do projeto \
          o zylos corrige sozinho depois do portão; contratos, plano e prova e o manifesto só com \
          aprovação. Os runbooks YAML do SOAR e os playbooks SOAR em JSON entram nas contas.\n\n\
          | Família | Documentos | Tipos |\n|---|---|---|\n",

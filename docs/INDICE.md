@@ -2,20 +2,20 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-479 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+482 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
-Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (crate `zylos-documentos`, também em `GET /api/v1/documentos`). Operacionais e memória do projeto o zylos corrige sozinho depois do portão; contratos, plano e prova e o manifesto só com aprovação. Os runbooks YAML do SOAR e os playbooks SOAR em JSON entram nas contas.
+Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (crate `zylos-documentos`, também em `GET /api/v1/manifesto/documentos`). Operacionais e memória do projeto o zylos corrige sozinho depois do portão; contratos, plano e prova e o manifesto só com aprovação. Os runbooks YAML do SOAR e os playbooks SOAR em JSON entram nas contas.
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 200 | runbook 77, runbook YAML 19, playbook 37, playbook SOAR (fluxo) 3, SOP 2, POP 38, POT 7, SOAR 17 |
-| Memória do projeto | 29 | tarefas 1, decisões (ADR) 5, memória 1, changelog 1, handoff 21 |
+| Operacionais | 201 | runbook 78, runbook YAML 19, playbook 37, playbook SOAR (fluxo) 3, SOP 2, POP 38, POT 7, SOAR 17 |
+| Memória do projeto | 30 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 21 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 60 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 4, auditoria 34 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 164 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 165 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,16 +28,17 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (8)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (70)
-- [Operação: runbooks](#operação-runbooks) (83)
+- [Operação: runbooks](#operação-runbooks) (84)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (40)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (40)
 - [Operação: SOAR](#operação-soar) (15)
 - [Guias por tema](#guias-por-tema) (16)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (37)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (38)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (13)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (44)
+- [Outros documentos](#outros-documentos) (1)
 
 ## Manifesto e regras do agente
 
@@ -263,6 +264,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: zylos-channels](../runbooks/rb-zylos-channels.md) · `runbooks/rb-zylos-channels.md`
 - [RB-zylos-computer-view: Runbook Operacional](../runbooks/rb-zylos-computer-view.md) · `runbooks/rb-zylos-computer-view.md`
 - [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../runbooks/rb-zylos-desktop-app.md) · `runbooks/rb-zylos-desktop-app.md`
+- [Runbook: documentos do manifesto, deriva e correção (F33 trilha C)](../runbooks/rb-zylos-documentos.md) · `runbooks/rb-zylos-documentos.md`
 - [RB-zylos-egress: Runbook Operacional](../runbooks/rb-zylos-egress.md) · `runbooks/rb-zylos-egress.md`
 - [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md) · `runbooks/rb-zylos-executores-codigo.md`
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
@@ -477,6 +479,7 @@ README de cada pacote do workspace.
 - [zylos-browser](../crates/zylos-browser/README.md) · `crates/zylos-browser/README.md`
 - [zylos-channels](../crates/zylos-channels/README.md) · `crates/zylos-channels/README.md`
 - [zylos-computer-view](../crates/zylos-computer-view/README.md) · `crates/zylos-computer-view/README.md`
+- [zylos-documentos](../crates/zylos-documentos/README.md) · `crates/zylos-documentos/README.md`
 - [zylos-egress](../crates/zylos-egress/README.md) · `crates/zylos-egress/README.md`
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
@@ -602,3 +605,9 @@ Documentos de fases antigas, mantidos para consulta.
 - [Engenharia Reversa: Macro (macro-inc/macro)](historico/macro-reverse-engineering-report.md) · `docs/historico/macro-reverse-engineering-report.md`
 - [Zylos v1.0.0](release-notes/v1.0.0.md) · `docs/release-notes/v1.0.0.md`
 - [Zylos-Next Training Materials](training/TRAINING-MATERIALS.md) · `docs/training/TRAINING-MATERIALS.md`
+
+## Outros documentos
+
+Arquivos que ainda não têm seção própria.
+
+- [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`

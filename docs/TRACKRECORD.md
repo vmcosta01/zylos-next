@@ -80,6 +80,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
+| F33 Evolução, aprendizado e correção (trilha C em andamento) | 17 | 0 | 🔵 | #PRC |
 | **Total** | **208** | **118** | | |
 
 ---
@@ -486,6 +487,18 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - [ ] Memória gravada numa conversa aparece no começo da próxima
 - [ ] Empresa da F9 sem os campos novos abre como projeto sem migração manual
 
+
+### F33 — Evolução, aprendizado e correção (trilha C: corrigir pelos documentos)
+
+Trilhas A e B têm frentes próprias. Esta tabela traz as linhas da trilha C; as outras trilhas adicionam as delas.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 33.14 | Índice dos documentos do manifesto em 5 famílias | 🟡 | #PRC | Crate `zylos-documentos` (`familia`, `indice`, `catalogo` que veio do `xtask` do #97). `docs/INDICE.md` ganhou a tabela das famílias: 200 operacionais (77 runbooks, 19 runbooks YAML, 37 playbooks, 3 playbooks SOAR, 2 SOPs, 38 POPs, 7 POTs, 17 SOAR), 29 memória, 13 contratos, 60 plano e prova, 35 manifesto; os 15 obrigatórios da camada 5 presentes. Pares `.md` ↔ `.runbook.yaml` pelo nome. Rota `GET /api/v1/manifesto/documentos` | `cargo test -p zylos-documentos` (familias, pares, obrigatórios) e `apps/zylos-gateway/tests/manifesto_api.rs` contra os documentos reais. Rust: ok |
+| 33.15 | Ciclo de correção pelos documentos com o pacote de método (34.9) | 🔵 | #PRC | Núcleo pronto: `correcao` (achar, executar, verificar, corrigir com até 2 novas tentativas, portão, ensaio, aplicar por autonomia, pós-incidente em `docs/pos-incidentes/`), `portao` (só o documento e os pares, `.md` e `.yaml` juntos, esquema `docs/soar/runbook-schema.yaml` + carga como `RunbookSpec` do SOAR, sem deriva nova), `metodo` (interrogate e log de decisões TSV assinado no livro como `metodo_decisao`). PRD, arquitetura, segurança, plano e manifesto nunca mudam sozinhos. O SOAR já anexa a cada incidente os 3 documentos que combinam (`documentos`). **Falta (lote 2):** ligar no gateway o executor real (fluxo do SOAR ou runbook YAML no sandbox), o juiz e o redator por modelo, o ensaio no sandbox e o cartão de aprovação na caixa única para o nível 2 | 5 testes em `crates/zylos-documentos/tests/ciclo.rs`: runbook que falhou vira correção do `.md` e do `.yaml` juntos que passa no esquema, com pós-incidente e decisão em todas as fases; documento que funcionou não muda; ensaio que falha não grava; sem documento vira lacuna; PRD fica esperando aprovação. Livro real: decisões assinadas e cadeia válida. Rust: ok |
+| 33.16 | Auditor noturno de deriva entre documento e código | 🟡 | #PRC | `deriva`: caminhos, linha além do fim, pacote, binário (`--bin`), `cargo xtask`, rotas do gateway e referências dos runbooks YAML, só em documentos que descrevem o sistema de hoje. `cargo xtask deriva` com catraca (`docs/deriva/base.txt`, 205 erros conhecidos) e o teste `repositorio_sem_deriva_nova` no CI; job "Deriva entre documento e código" no `noturno.yml`; rota `GET /api/v1/manifesto/deriva`. Achado principal: 19 runbooks YAML do SOAR chamam binários e pacotes que não existem (ex.: `zylos-sandbox --bin pool-status`, `zylos-cerebelo`) | 4 testes de unidade (cada tipo de deriva, YAML sem par, catraca, rota). A catraca pegou deriva no próprio runbook novo deste PR (`docs/pos-incidentes` ainda não existia). Pendente: o job do noturno rodar uma vez. Rust: ok |
+| 33.17 | Skills de documentos do Hermes como primeiro lote do assimilador | ⏸️ | — | As 28 skills documentais já estão no repositório (#97). Converter para Rust/WASM depende do assimilador da trilha B (33.9 a 33.11) | — |
+
 ---
 
 ## Log cronológico
@@ -729,3 +742,11 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - Achados da F34 (PR #98, seção 5) incorporados: portão = laço da 34.18, poda com contadores `use` e `view`, fixtures e contrato offline da 34.2 (o `gate` do Tracely não é offline), memória em três camadas da 34.20, portão diferencial da 34.4, skills via `--help` da 34.8 e pacote de método da 34.9. Estimativa caiu de 22-30 para 18-26 dias.
 - Victor aprovou os 25 itens da F34 (02/12); refinamentos dos artigos para 34.18 e 34.20 (§4.6–4.16 do `artigos-harness-report.md`) incorporados ao portão e à memória da F33.
 - A 32.6 (PR #94) fica absorvida pela 33.3. Implementação ainda não começou.
+
+### 2026-12-02 — F33 trilha C, lote 1: índice, deriva e ciclo de correção
+
+- Crate novo `zylos-documentos` (33.14 a 33.16). O catálogo do índice saiu do `xtask` (#97) para o crate, e o `xtask indice` usa o mesmo código que o gateway.
+- O auditor de deriva achou 205 erros e 63 avisos em 275 documentos; os erros viraram a linha de base da catraca, que só pode diminuir. O pior grupo são os runbooks YAML do SOAR (`docs/soar/runbooks/`): 19 arquivos com binários e pacotes que nunca existiram ou saíram.
+- O ciclo de correção está completo como biblioteca, com executor, juiz, redator e ensaio como traits; o lote 2 liga as peças reais no gateway (33.15 fica 🔵).
+- A revisão pela GhostCLI não rodou: o `delegar.yml` só existe no PR #82 e o GitHub só despacha workflow que está no `master`.
+

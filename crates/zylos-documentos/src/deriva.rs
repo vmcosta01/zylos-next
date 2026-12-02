@@ -522,7 +522,7 @@ pub fn auditar_texto(raiz: &Path, codigo: &Codigo, doc: &Documento, texto: &str)
                                 linha,
                                 TipoDeriva::Linha,
                                 Gravidade::Erro,
-                                &m.as_str().to_string(),
+                                m.as_str(),
                                 format!("o arquivo tem {total} linhas"),
                             ),
                             &mut v,

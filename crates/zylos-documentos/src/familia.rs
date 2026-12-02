@@ -225,6 +225,9 @@ pub fn tipo(rel: &str) -> Tipo {
     if comeca(&["docs/ADR-", "docs/DECISIONS_", "docs/adr/"]) {
         return Decisoes;
     }
+    if comeca(&["docs/pos-incidentes/"]) {
+        return Memoria;
+    }
     if comeca(&["docs/handoffs/"]) || (baixo.starts_with("handoff") && !rel.contains("skills/")) {
         return Handoff;
     }
