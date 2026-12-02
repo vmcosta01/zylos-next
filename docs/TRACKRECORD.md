@@ -532,6 +532,29 @@ Aprovadas pelo Victor em 2026-12-02 (todas as 12). Origem e detalhes: `docs/reve
 | 35.11 | Quarentena de dependências novas (menos de 72 h) no CI | ⬜ | — | — | — |
 | 35.12 | Integração Android: assistente padrão, alvo de compartilhamento e tile | ⬜ | — | — | — |
 
+### Itens do CÓRTEX (distribuídos nas fases)
+
+Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada no `PLANO-100.md` (seção "Itens do CÓRTEX distribuídos nas fases"). Origem: `analises/cortex-2026-12-01.md`.
+
+| # | Fase | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| C0 | avulso | 🟡 | — | `orchestrate_api.rs`: `ground` obrigatório, `refuted` = voto inválido; testes `painel_*` | — |
+| C1, C3, C6, C15 | F32.3 | ⬜ | — | — | — |
+| C2 | F15 / F27.12 | ⬜ | — | — | — |
+| C4, C5 | F25.2 | ⬜ | — | — | — |
+| C7, C8 | F32.6 | ⬜ | — | — | — |
+| C9 | F13.5 | ⬜ | — | — | — |
+| C10 | F31 / F20 | ⬜ | — | — | — |
+| C11 | F32.7 / F20 | ⬜ | — | — | — |
+| C12, C13 | F32.16 | ⬜ | — | — | — |
+| C14 | F22.7 | ⬜ | — | — | — |
+| C16 | F32.8 | ⬜ | — | — | — |
+| C17 | F20 | ⬜ | — | — | — |
+| C18 | F25.1e | ⬜ | — | — | — |
+| C19 | condicional | ⬜ | — | — | — |
+| C20 | F23.4 | ⬜ | — | — | — |
+| C22 | F27.12 | ⬜ | — | — | — |
+
 ## Log cronológico
 
 ### 2026-11-29 — Início
@@ -762,3 +785,7 @@ Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 
 
 ### 2026-12-02 — F35 aprovada
 Rodada de 17 concorrentes: 11 repositórios pelo espectro (rascunho pela GhostCLI), o rerun-build lido na nuvem e 5 produtos fechados pela web. O Victor aprovou os 12 itens como tarefas (PR #94).
+
+### 2026-12-02 — Itens do CÓRTEX entram nas fases (#99)
+
+Análise do harness do Victor (`~/.claude`) com duas auditorias contexto-zero (`evals/audits/cortex-analise-audit.md` e `-v2.md`). Victor aprovou distribuir os 22 itens nas fases abertas. C21 fora (colide com C16). C0 vai em PR próprio.
