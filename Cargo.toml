@@ -4,6 +4,7 @@ members = [
     "examples",
     "apps/zylos-cli",
     "apps/zylos-cockpit",
+    "apps/zylos-cockpit/navegador",
     "apps/zylos-daemon",
     "apps/zylos-desktop/e2e",
     "apps/zylos-desktop/src-tauri",

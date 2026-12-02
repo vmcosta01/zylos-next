@@ -8,9 +8,15 @@
 //!
 //! Tudo fica em texto numa pasta por empresa ([`Loja`]): `empresa.toml`, `quadro.json` e
 //! `gastos.json`.
+//!
+//! Desde a F31 uma empresa também é um **projeto** ([`projeto`]): o chefe geral é o
+//! coordenador que conversa com a pessoa no chat do projeto, cada tarefa do quadro é uma
+//! conversa com seu estado e checklist, e a pasta ganha `chat.jsonl`, `cartoes.json`,
+//! `avisos.json` e `memoria/`.
 
 pub mod enxame;
 pub mod personas;
+pub mod projeto;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -49,6 +55,12 @@ pub struct Empresa {
     pub orcamento_mensal_usd: Option<f64>,
     #[serde(default)]
     pub cargos: Vec<Cargo>,
+    /// Instruções permanentes do projeto: valem para o coordenador e para toda conversa.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub instrucoes: String,
+    /// Pastas (ou repositórios clonados) ligadas ao projeto.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pastas: Vec<PathBuf>,
 }
 
 /// O mês de uma data, como os gastos são somados (`AAAA-MM`).
@@ -198,6 +210,8 @@ pub enum Situacao {
     Feita,
     Falhou,
     Recusada,
+    /// Deixada para depois (volta em [`Tarefa::lembrar_em`], se houver).
+    Parada,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -225,6 +239,12 @@ pub struct Tarefa {
     pub custo_usd: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub erro: Option<String>,
+    /// O checklist de progresso da conversa (o plano da execução, como a pessoa vê).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checklist: Vec<projeto::ItemChecklist>,
+    /// Quando uma conversa parada volta a aparecer (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lembrar_em: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -319,6 +339,8 @@ impl Quadro {
             execucao_id: None,
             custo_usd: 0.0,
             erro: None,
+            checklist: Vec::new(),
+            lembrar_em: None,
         });
         Ok(id)
     }
@@ -384,6 +406,7 @@ impl Quadro {
                 Situacao::Feita => "feita",
                 Situacao::Falhou => "falhou",
                 Situacao::Recusada => "recusada",
+                Situacao::Parada => "parada",
             };
             *m.entry(k).or_default() += 1;
         }

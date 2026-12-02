@@ -48,9 +48,11 @@ const MAX_RODADAS: usize = 50;
 pub struct Empresas {
     pub loja: Loja,
     /// Serializa leitura e gravação do quadro e dos gastos.
-    trava: tokio::sync::Mutex<()>,
+    pub(crate) trava: tokio::sync::Mutex<()>,
     /// Último minuto em que o pulso de cada `empresa/cargo` disparou.
     pulsos: DashMap<String, String>,
+    /// Último acesso de cada pessoa a cada projeto (F31), para juntar avisos.
+    pub(crate) presencas: DashMap<String, chrono::DateTime<chrono::Utc>>,
 }
 
 impl Empresas {
@@ -59,6 +61,7 @@ impl Empresas {
             loja: Loja::nova(raiz),
             trava: tokio::sync::Mutex::new(()),
             pulsos: DashMap::new(),
+            presencas: DashMap::new(),
         }
     }
 
@@ -105,7 +108,7 @@ impl Empresas {
 }
 
 /// Quem criou a empresa (`local:dono` para as de antes do F16).
-fn dono_da_empresa(loja: &Loja, nome: &str) -> String {
+pub(crate) fn dono_da_empresa(loja: &Loja, nome: &str) -> String {
     zylos_fluxos::id_valido(nome)
         .then(|| std::fs::read_to_string(loja.raiz.join(nome).join("dono")).ok())
         .flatten()
@@ -113,7 +116,7 @@ fn dono_da_empresa(loja: &Loja, nome: &str) -> String {
         .unwrap_or_else(|| zylos_agente::DONO_LOCAL.to_string())
 }
 
-fn sem_permissao(o_que: &str) -> Response {
+pub(crate) fn sem_permissao(o_que: &str) -> Response {
     problema_simples(
         StatusCode::FORBIDDEN,
         "sem-permissao",
@@ -130,21 +133,21 @@ pub fn pasta_do_ambiente() -> PathBuf {
         .unwrap_or_else(|| zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("empresas"))
 }
 
-fn mes() -> String {
+pub(crate) fn mes() -> String {
     zylos_empresa::mes_de(chrono::Utc::now())
 }
 
-type Erro = (StatusCode, String, String);
+pub(crate) type Erro = (StatusCode, String, String);
 
-fn erro(s: StatusCode, tipo: &str, m: impl Into<String>) -> Erro {
+pub(crate) fn erro(s: StatusCode, tipo: &str, m: impl Into<String>) -> Erro {
     (s, tipo.to_string(), m.into())
 }
 
-fn resposta_erro((s, tipo, m): Erro) -> Response {
+pub(crate) fn resposta_erro((s, tipo, m): Erro) -> Response {
     problema_simples(s, &tipo, "Não deu", m)
 }
 
-fn nao_achou(nome: &str) -> Erro {
+pub(crate) fn nao_achou(nome: &str) -> Erro {
     erro(
         StatusCode::NOT_FOUND,
         "empresa-inexistente",

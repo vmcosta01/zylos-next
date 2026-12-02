@@ -31,14 +31,32 @@ pub fn user_message(raw: &str) -> String {
     let t = raw.trim();
     if let Some(code) = t.strip_prefix("HTTP ").and_then(|c| c.parse::<u16>().ok()) {
         return match code {
-            401 | 403 => "Acesso negado. Faça login.".to_string(),
-            404 => "Recurso não encontrado no gateway (HTTP 404).".to_string(),
-            500..=599 => format!("O gateway falhou (HTTP {code}). Tente novamente."),
-            _ => format!("O gateway respondeu HTTP {code}."),
+            401 | 403 => crate::t!(
+                "Acesso negado. Faça login.",
+                "Access denied. Please log in."
+            )
+            .to_string(),
+            404 => crate::t!(
+                "Recurso não encontrado no gateway (HTTP 404).",
+                "Resource not found on the gateway (HTTP 404)."
+            )
+            .to_string(),
+            500..=599 => crate::tf!(
+                "O gateway falhou (HTTP {code}). Tente novamente.",
+                "The gateway failed (HTTP {code}). Try again."
+            ),
+            _ => crate::tf!(
+                "O gateway respondeu HTTP {code}.",
+                "The gateway answered HTTP {code}."
+            ),
         };
     }
     if t.contains("Failed to fetch") || t.contains("NetworkError") || t.contains("fetch error") {
-        return "Gateway indisponível. Verifique a conexão.".to_string();
+        return crate::t!(
+            "Gateway indisponível. Verifique a conexão.",
+            "Gateway unavailable. Check the connection."
+        )
+        .to_string();
     }
     if t.is_empty() || looks_technical(t) || t.chars().count() > MAX_LEN {
         return GENERIC_MSG.to_string();

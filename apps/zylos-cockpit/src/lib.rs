@@ -4,6 +4,7 @@
 //! no Cargo.toml e expor a função de hidratação/mount ao JavaScript via
 //! wasm-bindgen. A lógica real da UI vive em `main.rs` e nos componentes
 //! Leptos; este arquivo re-exporta o necessário para o build WASM funcionar.
+#![recursion_limit = "256"]
 
 // Sem `#[wasm_bindgen(start)]` aqui: o binário (`main.rs`) importa esta lib e,
 // se a lib tivesse um start, o wasm-bindgen o usaria NO LUGAR de `main()` — o
