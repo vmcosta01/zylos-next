@@ -3,7 +3,11 @@
 Vários bots trabalham como uma equipe. Cada cargo tem um bot e um chefe. O chefe
 quebra metas em tarefas, os cargos fazem as tarefas na ordem certa e cada execução
 desconta do orçamento do mês. O que sai da empresa espera aprovação humana. No
-cockpit, a aba **Empresas** mostra o organograma, o quadro e o orçamento.
+cockpit, a aba **Projetos** mostra cada empresa como projeto: o chat com o coordenador,
+a barra de conversas com o estado de cada uma (precisa de você, pronta para revisão,
+trabalhando, falhou, parada, concluída) e o checklist, os cartões de decisão com a opção
+recomendada marcada com ★ e o resumo do que aconteceu enquanto você estava fora. Logo
+abaixo, em "Empresas", ficam o organograma, o quadro e o orçamento.
 
 ## Organograma
 

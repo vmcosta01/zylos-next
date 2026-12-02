@@ -13,6 +13,7 @@ use crate::components::documentos_panel::PainelDocumentos;
 use crate::components::empresas_panel::PainelEmpresas;
 use crate::components::fluxos_panel::PainelFluxos;
 use crate::components::linha_do_tempo::PainelExecucoes;
+use crate::components::projetos_panel::PainelProjetos;
 use crate::components::rastreios_panel::PainelRastreios;
 use crate::components::{
     provide_chat, provide_theme, provide_toast_store, ActivityPanel, AgentsPanel, ChatPanel,
@@ -457,7 +458,11 @@ fn TabContent(tab: Tab) -> impl IntoView {
         .into_any(),
         Tab::Empresas => view! {
             <div class="tab-panel tab-panel-empresas">
-                <PainelEmpresas />
+                <PainelProjetos />
+                <details class="projetos-empresas">
+                    <summary>{crate::t!("Empresas: organograma, quadro e orçamento", "Companies: org chart, board and budget")}</summary>
+                    <PainelEmpresas />
+                </details>
             </div>
         }
         .into_any(),

@@ -1,0 +1,576 @@
+//! Projetos com coordenador (fase F31, item 31.7; barra de conversas da F32 32.10).
+//!
+//! Cada projeto tem um chat principal com o coordenador, conversas paralelas com estado
+//! (trabalhando, precisa de você, pronta para revisão, concluída, falhou, parada) e cartões
+//! de decisão com uma opção recomendada. Ao abrir um projeto o painel avisa o gateway que a
+//! pessoa voltou (`/presenca`) e mostra o resumo do que aconteceu enquanto ela estava fora.
+//!
+//! Fala com `/api/v1/projetos`. As funções puras ([`ordenar_conversas`], [`progresso`],
+//! [`nome_do_autor`], [`botoes_do_cartao`], [`selo_do_projeto`]) são testadas fora do navegador.
+
+use leptos::prelude::*;
+use serde_json::{json, Value};
+
+/// De quanto em quanto tempo o painel aberto se atualiza.
+const PERIODO_SEGUNDOS: u64 = 3;
+
+/// Ordem da barra de conversas: primeiro o que espera a pessoa, por último o que acabou.
+pub const ORDEM_ESTADOS: [&str; 6] = [
+    "precisa_de_voce",
+    "pronta_para_revisao",
+    "trabalhando",
+    "falhou",
+    "parada",
+    "concluida",
+];
+
+fn txt(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+fn posicao_do_estado(e: &str) -> usize {
+    ORDEM_ESTADOS
+        .iter()
+        .position(|x| *x == e)
+        .unwrap_or(ORDEM_ESTADOS.len())
+}
+
+/// As conversas na ordem da barra: por estado e, dentro dele, a mais recente primeiro.
+pub fn ordenar_conversas(cs: &[Value]) -> Vec<Value> {
+    let mut v = cs.to_vec();
+    v.sort_by(|a, b| {
+        posicao_do_estado(a["estado"].as_str().unwrap_or_default())
+            .cmp(&posicao_do_estado(b["estado"].as_str().unwrap_or_default()))
+            .then_with(|| txt(&b["atualizada_em"]).cmp(&txt(&a["atualizada_em"])))
+    });
+    v
+}
+
+/// Classe CSS do selo de estado.
+pub fn classe_do_estado(e: &str) -> &'static str {
+    match e {
+        "precisa_de_voce" => "projeto-estado projeto-estado-voce",
+        "pronta_para_revisao" => "projeto-estado projeto-estado-revisao",
+        "trabalhando" => "projeto-estado projeto-estado-trabalhando",
+        "falhou" => "projeto-estado projeto-estado-falhou",
+        "concluida" => "projeto-estado projeto-estado-concluida",
+        _ => "projeto-estado",
+    }
+}
+
+/// (feitos, total) do checklist de uma conversa.
+pub fn progresso(checklist: &Value) -> (usize, usize) {
+    let itens = checklist.as_array().map(Vec::as_slice).unwrap_or_default();
+    let feitos = itens.iter().filter(|i| i["passo"] == "feito").count();
+    (feitos, itens.len())
+}
+
+/// O checklist em linhas com ✓ feito, ✱ fazendo e ○ pendente.
+pub fn linhas_do_checklist(checklist: &Value) -> Vec<String> {
+    checklist
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|i| {
+            let marca = match i["passo"].as_str() {
+                Some("feito") => '✓',
+                Some("fazendo") => '✱',
+                _ => '○',
+            };
+            format!("{marca} {}", txt(&i["texto"]))
+        })
+        .collect()
+}
+
+/// Quem escreveu a mensagem, como aparece no chat.
+pub fn nome_do_autor(autor: &Value) -> String {
+    match autor["tipo"].as_str() {
+        Some("pessoa") => {
+            let n = txt(&autor["nome"]);
+            if n.is_empty() {
+                crate::t!("Você", "You").into()
+            } else {
+                n
+            }
+        }
+        Some("coordenador") => crate::t!("Coordenador", "Coordinator").into(),
+        Some("conversa") => crate::tf!(
+            "Conversa #{}",
+            "Conversation #{}",
+            autor["tarefa"].as_u64().unwrap_or(0)
+        ),
+        _ => "zylos".into(),
+    }
+}
+
+/// Um botão de opção do cartão.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Botao {
+    pub indice: usize,
+    pub rotulo: String,
+    pub consequencia: String,
+    pub recomendada: bool,
+}
+
+/// Os botões do cartão; a recomendada leva ★ no rótulo.
+pub fn botoes_do_cartao(c: &Value) -> Vec<Botao> {
+    let rec = c["recomendada"].as_u64().unwrap_or(0) as usize;
+    c["opcoes"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            let r = txt(&o["rotulo"]);
+            Botao {
+                indice: i,
+                rotulo: if i == rec { format!("★ {r}") } else { r },
+                consequencia: txt(&o["consequencia"]),
+                recomendada: i == rec,
+            }
+        })
+        .collect()
+}
+
+/// Selo do projeto na lista: quantas conversas precisam da pessoa e cartões abertos.
+pub fn selo_do_projeto(p: &Value) -> Option<String> {
+    let voce = p["conversas"]["precisa_de_voce"].as_u64().unwrap_or(0);
+    let cartoes = p["cartoes_abertos"].as_u64().unwrap_or(0);
+    let mut partes = Vec::new();
+    if voce > 0 {
+        partes.push(crate::tf!(
+            "{voce} precisa(m) de você",
+            "{voce} need(s) you"
+        ));
+    }
+    if cartoes > 0 {
+        partes.push(crate::tf!("{cartoes} cartão(ões)", "{cartoes} card(s)"));
+    }
+    (!partes.is_empty()).then(|| partes.join(" · "))
+}
+
+/// O filtro do chat no formato que o gateway espera.
+fn filtro_do_chat(f: Option<u64>) -> String {
+    f.map(|n| n.to_string())
+        .unwrap_or_else(|| "principal".into())
+}
+
+#[component]
+pub fn PainelProjetos() -> impl IntoView {
+    let lista = RwSignal::new(Vec::<Value>::new());
+    let aberto = RwSignal::new(None::<String>);
+    let detalhe = RwSignal::new(None::<Value>);
+    let mensagens = RwSignal::new(Vec::<Value>::new());
+    let conversa = RwSignal::new(None::<u64>);
+    let texto = RwSignal::new(String::new());
+    let resumo = RwSignal::new(None::<String>);
+    let falha = RwSignal::new(None::<String>);
+    let ocupado = RwSignal::new(false);
+
+    let msg = |e: String| crate::ui_error::user_message(&e);
+    let base = move || {
+        aberto
+            .get_untracked()
+            .map(|n| format!("/api/v1/projetos/{}", crate::auth::url_encode(&n)))
+    };
+
+    let carregar_lista = move || {
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::get_json::<Value>("/api/v1/projetos").await {
+                Ok(v) => lista.set(v["projetos"].as_array().cloned().unwrap_or_default()),
+                Err(e) => falha.set(Some(msg(e))),
+            }
+        });
+    };
+
+    let carregar_projeto = move || {
+        let Some(b) = base() else { return };
+        let f = filtro_do_chat(conversa.get_untracked());
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::get_json::<Value>(&b).await {
+                Ok(v) => detalhe.set(Some(v)),
+                Err(e) => falha.set(Some(msg(e))),
+            }
+            if let Ok(v) =
+                crate::gateway_http::get_json::<Value>(&format!("{b}/chat?conversa={f}")).await
+            {
+                mensagens.set(v["mensagens"].as_array().cloned().unwrap_or_default());
+            }
+        });
+    };
+
+    carregar_lista();
+    super::vivo::repetir(
+        std::time::Duration::from_secs(PERIODO_SEGUNDOS),
+        move || async move {
+            carregar_lista();
+            if aberto.get_untracked().is_some() {
+                carregar_projeto();
+            }
+        },
+    );
+
+    let abrir = move |nome: String| {
+        aberto.set(Some(nome.clone()));
+        conversa.set(None);
+        resumo.set(None);
+        detalhe.set(None);
+        mensagens.set(Vec::new());
+        falha.set(None);
+        let b = format!("/api/v1/projetos/{}", crate::auth::url_encode(&nome));
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(v) =
+                crate::gateway_http::post_json::<Value, Value>(&format!("{b}/presenca"), &json!({}))
+                    .await
+            {
+                if let Some(r) = v["resumo"].as_str() {
+                    resumo.set(Some(r.to_string()));
+                }
+            }
+        });
+        carregar_projeto();
+    };
+
+    // Ações que mudam o projeto: recarregam no fim.
+    let acao = move |resto: String, corpo: Value| {
+        let Some(b) = base() else { return };
+        ocupado.set(true);
+        falha.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(e) =
+                crate::gateway_http::post_json::<Value, Value>(&format!("{b}{resto}"), &corpo).await
+            {
+                falha.set(Some(msg(e)));
+            }
+            ocupado.set(false);
+            carregar_projeto();
+            carregar_lista();
+        });
+    };
+
+    let enviar = move || {
+        let t = texto.get_untracked();
+        if t.trim().is_empty() {
+            return;
+        }
+        let mut corpo = json!({"texto": t});
+        if let Some(n) = conversa.get_untracked() {
+            corpo["conversa"] = json!(n);
+        }
+        texto.set(String::new());
+        acao("/chat".into(), corpo);
+    };
+
+    let escolher_conversa = move |c: Option<u64>| {
+        conversa.set(c);
+        carregar_projeto();
+    };
+
+    let barra = move || {
+        let d = detalhe.get()?;
+        let cs = ordenar_conversas(
+            d["conversas"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+        );
+        let itens = cs
+            .into_iter()
+            .map(|c| {
+                let id = c["id"].as_u64().unwrap_or(0);
+                let estado = txt(&c["estado"]);
+                let (feitos, total) = progresso(&c["checklist"]);
+                let parada = estado == "parada";
+                let terminou = estado == "concluida" || estado == "falhou";
+                view! {
+                    <div class="projeto-conversa" class:selecionada=move || conversa.get() == Some(id)>
+                        <button class="run-item" on:click=move |_| escolher_conversa(Some(id))>
+                            <strong>{format!("#{id} {}", txt(&c["titulo"]))}</strong>
+                            <span class=classe_do_estado(&estado)>{txt(&c["rotulo"])}</span>
+                            {(total > 0).then(|| view! { <span class="muted">{format!("{feitos}/{total}")}</span> })}
+                        </button>
+                        {(!terminou).then(|| if parada {
+                            view! {
+                                <button class="btn btn-sm" prop:disabled=move || ocupado.get()
+                                    on:click=move |_| acao(format!("/conversas/{id}/retomar"), json!({}))>
+                                    {crate::t!("Retomar", "Resume")}
+                                </button>
+                            }.into_any()
+                        } else {
+                            view! {
+                                <button class="btn btn-sm" prop:disabled=move || ocupado.get()
+                                    title={crate::t!("Parar e lembrar daqui a 1 hora", "Stop and remind me in 1 hour")}
+                                    on:click=move |_| {
+                                        let em = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+                                        acao(format!("/conversas/{id}/parar"), json!({"lembrar_em": em}));
+                                    }>
+                                    {crate::t!("Parar", "Stop")}
+                                </button>
+                            }.into_any()
+                        })}
+                    </div>
+                }
+            })
+            .collect_view();
+        Some(view! {
+            <nav class="projeto-barra" aria-label={crate::t!("Conversas", "Conversations")}>
+                <button class="run-item" class:selecionada=move || conversa.get().is_none()
+                    on:click=move |_| escolher_conversa(None)>
+                    <strong>{crate::t!("Chat do projeto", "Project chat")}</strong>
+                    <span class="muted">{d["coordenador"].as_str().map(|c| crate::tf!("coordenador: {c}", "coordinator: {c}"))}</span>
+                </button>
+                {itens}
+            </nav>
+        })
+    };
+
+    let detalhe_da_conversa = move || {
+        let id = conversa.get()?;
+        let d = detalhe.get()?;
+        let c = d["conversas"]
+            .as_array()?
+            .iter()
+            .find(|c| c["id"].as_u64() == Some(id))?
+            .clone();
+        let linhas = linhas_do_checklist(&c["checklist"]);
+        Some(view! {
+            <div class="projeto-conversa-topo">
+                <h3>{format!("#{id} {}", txt(&c["titulo"]))} " " <span class=classe_do_estado(&txt(&c["estado"]))>{txt(&c["rotulo"])}</span></h3>
+                <p class="muted">{crate::tf!("{} · US$ {:.4}", "{} · US$ {:.4}", txt(&c["cargo"]), c["custo_usd"].as_f64().unwrap_or(0.0))}</p>
+                {(!linhas.is_empty()).then(|| view! {
+                    <ul class="projeto-checklist">{linhas.into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul>
+                })}
+                {c["erro"].as_str().map(|e| view! { <p class="error-text">{e.to_string()}</p> })}
+                {c["resultado"].as_str().map(|r| view! {
+                    <details><summary>{crate::t!("Resultado", "Result")}</summary><pre class="tool-result">{r.to_string()}</pre></details>
+                })}
+            </div>
+        })
+    };
+
+    let cartoes = move || {
+        let d = detalhe.get()?;
+        let abertos = d["cartoes_abertos"].as_array()?.clone();
+        if abertos.is_empty() {
+            return None;
+        }
+        let vistos = abertos
+            .into_iter()
+            .map(|c| {
+                let id = c["id"].as_u64().unwrap_or(0);
+                let botoes = botoes_do_cartao(&c)
+                    .into_iter()
+                    .map(|b| {
+                        let classe = if b.recomendada { "btn btn-sm btn-primary" } else { "btn btn-sm" };
+                        let i = b.indice;
+                        view! {
+                            <button class=classe title=b.consequencia prop:disabled=move || ocupado.get()
+                                on:click=move |_| acao(format!("/cartoes/{id}/escolher"), json!({"opcao": i}))>
+                                {b.rotulo}
+                            </button>
+                        }
+                    })
+                    .collect_view();
+                view! {
+                    <div class="kanban-cartao projeto-cartao">
+                        <strong>{txt(&c["pergunta"])}</strong>
+                        {c["tarefa"].as_u64().map(|t| view! { <span class="muted">{crate::tf!("conversa #{t}", "conversation #{t}")}</span> })}
+                        {c["sem_volta"].as_bool().unwrap_or(false).then(|| view! {
+                            <span class="badge">{crate::t!("sem volta: o agente espera", "cannot be undone: the agent waits")}</span>
+                        })}
+                        {(!txt(&c["motivo"]).is_empty()).then(|| view! { <span class="muted">{txt(&c["motivo"])}</span> })}
+                        <div class="timeline-row">
+                            {botoes}
+                            <button class="btn btn-sm btn-ghost" prop:disabled=move || ocupado.get()
+                                title={crate::t!("A pergunta deixou de importar", "The question no longer matters")}
+                                on:click=move |_| acao(format!("/cartoes/{id}/fechar"), json!({}))>
+                                {crate::t!("Retirar", "Withdraw")}
+                            </button>
+                        </div>
+                    </div>
+                }
+            })
+            .collect_view();
+        Some(view! {
+            <section class="projeto-cartoes" aria-label={crate::t!("Decisões", "Decisions")}>
+                <h3>{crate::t!("Decisões esperando você", "Decisions waiting for you")}</h3>
+                {vistos}
+            </section>
+        })
+    };
+
+    let chat = move || {
+        mensagens
+            .get()
+            .into_iter()
+            .map(|m| {
+                let classe = if m["autor"]["tipo"] == "pessoa" {
+                    "projeto-msg projeto-msg-pessoa"
+                } else {
+                    "projeto-msg"
+                };
+                view! {
+                    <div class=classe>
+                        <span class="projeto-msg-autor">{nome_do_autor(&m["autor"])}</span>
+                        <span class="muted">{txt(&m["em"]).get(11..16).unwrap_or_default().to_string()}</span>
+                        <p>{txt(&m["texto"])}</p>
+                    </div>
+                }
+            })
+            .collect_view()
+    };
+
+    view! {
+        <div class="runs-panel projetos-panel">
+            <div class="runs-list">
+                <div class="runs-head">
+                    <h2>{crate::t!("Projetos", "Projects")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| { carregar_lista(); carregar_projeto(); }>
+                        {crate::t!("Atualizar", "Refresh")}
+                    </button>
+                </div>
+                {move || {
+                    let l = lista.get();
+                    if l.is_empty() {
+                        return view! {
+                            <p class="muted">{crate::t!(
+                                "Nenhum projeto ainda. Crie uma empresa abaixo: cada empresa é um projeto, e o cargo sem chefe é o coordenador.",
+                                "No projects yet. Create a company below: each company is a project, and the role without a manager is the coordinator."
+                            )}</p>
+                        }.into_any();
+                    }
+                    l.into_iter().map(|p| {
+                        let nome = txt(&p["nome"]);
+                        let n2 = nome.clone();
+                        view! {
+                            <button class="run-item" class:selecionada=move || aberto.get().as_deref() == Some(n2.as_str())
+                                on:click=move |_| abrir(nome.clone())>
+                                <strong>{txt(&p["nome"])}</strong>
+                                <span class="muted">{txt(&p["missao"])}</span>
+                                {selo_do_projeto(&p).map(|s| view! { <span class="badge projeto-estado-voce">{s}</span> })}
+                            </button>
+                        }
+                    }).collect_view().into_any()
+                }}
+                {barra}
+            </div>
+            <div class="runs-timeline">
+                {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
+                {move || resumo.get().map(|r| view! {
+                    <div class="success-banner projeto-resumo" role="status">
+                        <strong>{crate::t!("Enquanto você estava fora", "While you were away")}</strong>
+                        <pre>{r}</pre>
+                        <button class="btn btn-sm" on:click=move |_| resumo.set(None)>{crate::t!("Ok", "Ok")}</button>
+                    </div>
+                })}
+                {move || aberto.get().map(|n| view! { <h2>{n}</h2> })}
+                {cartoes}
+                {detalhe_da_conversa}
+                {move || aberto.get().is_some().then(|| view! {
+                    <div class="projeto-chat" aria-live="polite">{chat}</div>
+                    <div class="timeline-row">
+                        <textarea class="input" rows="2"
+                            placeholder=move || if conversa.get().is_some() {
+                                crate::t!("Escreva para esta conversa", "Write to this conversation")
+                            } else {
+                                crate::t!("Peça algo ao coordenador", "Ask the coordinator")
+                            }
+                            aria-label={crate::t!("Mensagem", "Message")}
+                            prop:value=move || texto.get()
+                            on:input=move |ev| texto.set(event_target_value(&ev))
+                            on:keydown=move |ev: web_sys::KeyboardEvent| {
+                                if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) {
+                                    ev.prevent_default();
+                                    enviar();
+                                }
+                            } />
+                        <button class="btn btn-primary" prop:disabled=move || ocupado.get() on:click=move |_| enviar()>
+                            {crate::t!("Enviar", "Send")}
+                        </button>
+                    </div>
+                })}
+            </div>
+        </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conversas_ficam_na_ordem_da_barra() {
+        let cs = vec![
+            json!({"id": 1, "estado": "concluida", "atualizada_em": "2026-12-02T10:00:00Z"}),
+            json!({"id": 2, "estado": "trabalhando", "atualizada_em": "2026-12-02T09:00:00Z"}),
+            json!({"id": 3, "estado": "precisa_de_voce", "atualizada_em": "2026-12-02T08:00:00Z"}),
+            json!({"id": 4, "estado": "trabalhando", "atualizada_em": "2026-12-02T11:00:00Z"}),
+        ];
+        let ids: Vec<u64> = ordenar_conversas(&cs)
+            .iter()
+            .map(|c| c["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(ids, vec![3, 4, 2, 1]);
+        assert!(classe_do_estado("precisa_de_voce").contains("voce"));
+        assert_eq!(classe_do_estado("parada"), "projeto-estado");
+    }
+
+    #[test]
+    fn checklist_e_autor() {
+        let c = json!([
+            {"texto": "ler", "passo": "feito"},
+            {"texto": "escrever", "passo": "fazendo"},
+            {"texto": "revisar", "passo": "pendente"}
+        ]);
+        assert_eq!(progresso(&c), (1, 3));
+        assert_eq!(progresso(&Value::Null), (0, 0));
+        assert_eq!(
+            linhas_do_checklist(&c),
+            vec!["✓ ler", "✱ escrever", "○ revisar"]
+        );
+        assert_eq!(
+            nome_do_autor(&json!({"tipo": "pessoa", "nome": "Ana"})),
+            "Ana"
+        );
+        assert_eq!(
+            nome_do_autor(&json!({"tipo": "coordenador"})),
+            "Coordenador"
+        );
+        assert_eq!(
+            nome_do_autor(&json!({"tipo": "conversa", "tarefa": 7})),
+            "Conversa #7"
+        );
+        assert_eq!(nome_do_autor(&json!({"tipo": "sistema"})), "zylos");
+    }
+
+    #[test]
+    fn cartao_marca_a_recomendada_e_o_selo_conta() {
+        let c = json!({
+            "id": 1, "pergunta": "Qual banco?", "recomendada": 1,
+            "opcoes": [
+                {"rotulo": "SQLite", "consequencia": "Arquivo local."},
+                {"rotulo": "Postgres", "consequencia": "Servidor à parte."}
+            ]
+        });
+        let b = botoes_do_cartao(&c);
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[0].rotulo, "SQLite");
+        assert!(!b[0].recomendada);
+        assert_eq!(b[1].rotulo, "★ Postgres");
+        assert_eq!(b[1].consequencia, "Servidor à parte.");
+        assert!(b[1].recomendada);
+
+        assert_eq!(
+            selo_do_projeto(&json!({"conversas": {}, "cartoes_abertos": 0})),
+            None
+        );
+        let s =
+            selo_do_projeto(&json!({"conversas": {"precisa_de_voce": 2}, "cartoes_abertos": 1}))
+                .unwrap();
+        assert!(s.contains('2') && s.contains('1'), "{s}");
+        assert_eq!(filtro_do_chat(None), "principal");
+        assert_eq!(filtro_do_chat(Some(4)), "4");
+    }
+}
