@@ -528,7 +528,7 @@ impl PersonalityRegistry {
             sql.push_str(" OFFSET ?");
         }
 
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
         if let Some(ref div) = q.division {
             query = query.bind(div.to_string());
         }

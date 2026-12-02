@@ -28,7 +28,7 @@ utoipa = { version = "5", features = ["axum_extras", "yaml", "chrono"] }
 sha2 = "0.10"
 blake3 = "1"
 hex = "0.4"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 tokio-util = "0.7"
 
 [dev-dependencies]

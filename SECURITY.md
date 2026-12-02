@@ -50,8 +50,8 @@ Ver também [ARCHITECTURE.md](./ARCHITECTURE.md), [AGENTS.md](./AGENTS.md), [PRD
 5. **SSRF pelas ferramentas web/navegador** — tratado em `zylos-ferramentas` (`web.rs`,
    `navegador.rs`). [VERIFICAR] a lista exata de destinos bloqueados.
 6. **Cadeia de suprimentos** — `cargo deny` bloqueante no CI (13.9 ✅). Exceções em `deny.toml`
-   com motivo: RUSTSEC-2026-0459 (pendente 13.11, migrar `sqlx` 0.9 / `rusqlite` 0.41),
-   RUSTSEC-2026-0543 (rever no F24), RUSTSEC-2026-0620 (não se aplica em stable).
+   com motivo: RUSTSEC-2026-0543 (rever no F24), RUSTSEC-2026-0620 (não se aplica em stable). A RUSTSEC-2026-0459
+   (SQLite < 3.54) saiu na 13.11: `sqlx` 0.9.1 e `rusqlite` 0.43 embutem o SQLite 3.54.
 7. **Token vazando em log** — a camada de log não grava a query string (onde vai o
    `?access_token=`); há teste para isso em `apps/zylos-gateway/src/lib.rs`.
 8. **Execução de comandos no desktop pelo webview** — CSP real (`tauri.conf.json`:
