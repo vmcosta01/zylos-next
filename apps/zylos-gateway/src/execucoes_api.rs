@@ -605,6 +605,8 @@ async fn abrir_na_caixa(
 pub fn create_execucoes_router(st: ExecucoesState) -> Router {
     Router::new()
         .merge(crate::ferramentas_api::rotas())
+        .merge(crate::apis_api::rotas())
+        .merge(crate::composio_api::rotas())
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::tokens_pessoais::rotas())
@@ -868,7 +870,11 @@ async fn montar(
     };
     let (mut pronto, cofre) = pronto;
     let mut ferramentas = match st.ferramentas.read() {
-        Ok(r) => integracoes_do_tenant(&r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas),
+        Ok(r) => {
+            let mut base = integracoes_do_tenant(&r, tenant, &cofre);
+            crate::composio_api::acrescentar(&mut base, tenant, &cofre);
+            base.para_bot(&pronto.bot.agente.ferramentas)
+        }
         Err(_) => Registro::novo(),
     };
     let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
@@ -908,6 +914,8 @@ async fn montar(
     }
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_governanca(Arc::new(governanca))
+        .com_segredos(segredos_da_execucao(tenant, &cofre))
+        .com_politica_http(pronto.bot.agente.http.clone())
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_espacos(st.espacos_do_tenant(tenant));
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
@@ -997,6 +1005,23 @@ pub(crate) async fn cerebro_do_bot(
     .await
     .map_err(|e| e.to_string())??;
     Ok(cerebros_do_bot(st, &pronto, &cofre).0)
+}
+
+/// De onde vem `{{cofre:NOME}}` numa execução (F28.7): o cofre do tenant e, só no tenant
+/// local, as variáveis da instalação. Quem decide para onde cada segredo pode ir é o `[http]`
+/// do bot (ou a API importada, para o segredo dela).
+pub(crate) fn segredos_da_execucao(
+    tenant: &str,
+    cofre: &crate::cofre_tenant::Valores,
+) -> zylos_ferramentas::http::Segredos {
+    let cofre = cofre.clone();
+    let local = tenant == zylos_agente::TENANT_LOCAL;
+    zylos_ferramentas::http::Segredos::de(move |n| {
+        cofre
+            .get(n)
+            .cloned()
+            .or_else(|| local.then(|| crate::bots_api::ambiente(n)).flatten())
+    })
 }
 
 enum ErroMontar {

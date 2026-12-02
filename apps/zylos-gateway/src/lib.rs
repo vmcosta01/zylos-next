@@ -4,6 +4,7 @@ pub mod agents_api;
 pub mod agui_api;
 pub mod analytics_api;
 pub mod api_auth;
+pub mod apis_api;
 pub mod approvals_api;
 pub mod auditoria;
 pub mod auth_api;
@@ -14,6 +15,7 @@ pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod channels_api;
 pub mod cofre_tenant;
+pub mod composio_api;
 pub mod computer_view_api;
 pub mod config;
 pub mod cotas;
@@ -308,6 +310,11 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
     // enxergava as ferramentas dele e respondia "ferramenta desconhecida" (achado pelos
     // testes de caos, F13.8).
+    // F28.8: APIs importadas por OpenAPI voltam como ferramentas `api.*`.
+    let apis = apis_api::carregar(&estado_execucoes);
+    if apis > 0 {
+        tracing::info!(apis, "APIs importadas ligadas");
+    }
     if let Ok(h) = tokio::runtime::Handle::try_current() {
         let e = estado_execucoes.clone();
         h.spawn(async move {

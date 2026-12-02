@@ -36,6 +36,82 @@ struct BotToml {
     suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     #[serde(default)]
     egress: SecaoEgress,
+    #[serde(default)]
+    http: SecaoHttp,
+}
+
+/// `[http]` do `bot.toml`: o que `http.ler` e `http.requisitar` podem fazer (F28.7).
+///
+/// ```toml
+/// [http]
+/// hosts = ["api.github.com", "*.minhaempresa.com"]
+/// segredos = ["GITHUB_TOKEN"]
+/// ```
+///
+/// Sem `hosts`, as ferramentas alcançam qualquer endereço público, sem segredo nenhum. Com
+/// `hosts`, só esses (`*.dominio` casa os subdomínios), e `{{cofre:NOME}}` passa a valer para
+/// os nomes de `segredos` (`"*"` = todos os do cofre), sempre por HTTPS.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoHttp {
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    #[serde(default)]
+    pub segredos: Vec<String>,
+}
+
+impl SecaoHttp {
+    fn validar(&self) -> Result<(), String> {
+        for h in &self.hosts {
+            let h = h.trim();
+            let resto = h.strip_prefix("*.").unwrap_or(h);
+            if resto.is_empty()
+                || resto.contains('*')
+                || !resto
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b':')
+            {
+                return Err(format!(
+                    "[http]: host inválido {h:?} (use \"api.exemplo.com\" ou \"*.exemplo.com\")"
+                ));
+            }
+        }
+        for n in &self.segredos {
+            let n = n.trim();
+            if n != "*"
+                && (n.is_empty()
+                    || !n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    || n.as_bytes()[0].is_ascii_digit())
+            {
+                return Err(format!("[http]: nome de segredo inválido {n:?}"));
+            }
+        }
+        if !self.segredos.is_empty() && self.hosts.is_empty() {
+            return Err(
+                "[http]: `segredos` exige `hosts` (um segredo só vai para host listado)".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// `host` casa algum dos `hosts`?
+    pub fn host_permitido(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        self.hosts.iter().any(|p| {
+            let p = p.trim().to_ascii_lowercase();
+            match p.strip_prefix("*.") {
+                Some(d) => host.ends_with(&format!(".{d}")),
+                None => host == p,
+            }
+        })
+    }
+
+    /// O bot pode mandar o segredo `nome`?
+    pub fn segredo_permitido(&self, nome: &str) -> bool {
+        self.segredos
+            .iter()
+            .any(|s| s.trim() == "*" || s.trim() == nome)
+    }
 }
 
 /// `[modelos]` do `bot.toml`: outros modelos além do principal.
@@ -219,6 +295,7 @@ pub struct ConfigAgente {
     /// `suporta_ferramentas` do `bot.toml`; `None` = vale o da ficha do provedor.
     pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     pub egress: SecaoEgress,
+    pub http: SecaoHttp,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -317,6 +394,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
     let cfg: BotToml = toml::from_str(&txt)
         .map_err(|e| ErroBot::MalFeito(format!("bot.toml inválido: {}", e.message())))?;
     cfg.egress.validar().map_err(ErroBot::MalFeito)?;
+    cfg.http.validar().map_err(ErroBot::MalFeito)?;
     let alma = ler_arquivo(&pasta.join("ALMA.md"), LIMITE_ALMA, "ALMA.md")?;
     let modelo = cfg
         .modelo
@@ -336,6 +414,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             modelos: cfg.modelos,
             suporta_ferramentas: cfg.suporta_ferramentas,
             egress: cfg.egress,
+            http: cfg.http,
         },
     })
 }

@@ -12,6 +12,7 @@ pub mod arquivos;
 pub mod codigo;
 pub mod computador;
 pub mod embutidas;
+pub mod http;
 pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
 #[cfg(feature = "memoria")]
 pub mod documentos;
@@ -22,6 +23,7 @@ pub mod memoria;
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
+pub mod openapi;
 pub mod programador;
 pub mod repositorio;
 pub mod skills;
@@ -207,6 +209,11 @@ pub struct Contexto {
     pub pasta_trabalho: Option<PathBuf>,
     /// Nome do bot que chama (a memória é por bot).
     pub bot: Option<String>,
+    /// Segredos que `{{cofre:NOME}}` pode usar nesta execução (cofre do tenant e, no
+    /// tenant local, os da instalação). Vazio fora de uma execução de bot.
+    pub segredos: http::Segredos,
+    /// `[http]` do `bot.toml`: hosts que `http.*` alcança e segredos que pode mandar.
+    pub http: http::PoliticaHttp,
 }
 
 /// O que a ferramenta devolve ao modelo.
@@ -349,6 +356,9 @@ impl Registro {
         let mut r = Self::com_nativas();
         for f in web::todas_do_ambiente(ambiente) {
             r.registrar_arc(f).expect("web é válida");
+        }
+        for f in http::ferramentas(http::OpcoesHttp::do_ambiente(ambiente)) {
+            r.registrar_arc(f).expect("http é válida");
         }
         for f in programador::todas() {
             r.registrar_arc(f).expect("programador é válida");
