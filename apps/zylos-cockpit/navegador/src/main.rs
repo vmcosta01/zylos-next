@@ -131,12 +131,19 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
     let frio = medir_interativo(s, "document.querySelector('.shell-layout')")
         .await
         .context("o cockpit não montou")?;
-    // Com o modo avançado, as abas experimentais também aparecem na barra (F23.3).
+    // Com todas as áreas da lateral abertas, cada tela fica a um clique (as experimentais
+    // também, com a marca "beta").
+    let areas: Vec<Value> = zylos_cockpit::tabs::Area::ALL
+        .iter()
+        .map(|a| json!(zylos_cockpit::components::collapsible_sidebar::chave_area_aberta(*a)))
+        .collect();
     s.script(
-        "localStorage.setItem(arguments[0], '1'); localStorage.setItem(arguments[1], 'true');",
+        "localStorage.setItem(arguments[0], '1'); localStorage.setItem(arguments[1], 'true');
+         for (const k of arguments[2]) localStorage.setItem(k, 'true');",
         vec![
             json!(zylos_cockpit::components::assistente_inicial::CHAVE_FEITO),
             json!(zylos_cockpit::tabs::CHAVE_MODO_AVANCADO),
+            json!(areas),
         ],
     )
     .await?;

@@ -103,87 +103,54 @@ pub fn SkillEvolutionPanel() -> impl IntoView {
         });
     });
 
+    let estado = |ok: bool| {
+        if ok {
+            ("estado estado-ok", crate::t!("Disponível", "Available"))
+        } else {
+            (
+                "estado estado-off",
+                crate::t!("Indisponível", "Unavailable"),
+            )
+        }
+    };
     view! {
-        <div class="skill-evolution-panel p-4 space-y-4">
-            <h2 class="text-xl font-bold text-[var(--foreground)]"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i>{crate::t!(" Evolução de skills", " Skill Evolution")}</h2>
-
+        <div class="skill-evolution-panel pagina">
+            <header class="pagina-cabeca">
+                <div>
+                    <h1>{crate::t!("Evolução", "Evolution")}</h1>
+                    <p>{crate::t!("Skills que os agentes aprenderam com o uso, como se ligam e o que está rodando para minerar mais.", "Skills the agents learned from use, how they connect and what is running to mine more.")}</p>
+                </div>
+            </header>
             {move || {
                 if loading.get() {
-                    view! { <div class="text-[var(--muted-foreground)]">{crate::t!("Carregando a evolução das skills...", "Loading skill evolution data...")}</div> }.into_any()
+                    view! { <p class="muted">{crate::t!("Carregando a evolução das skills...", "Loading skill evolution data...")}</p> }.into_any()
                 } else if let Some(err) = error_msg.get() {
-                    view! { <div class="text-[var(--color-error)]">{err}</div> }.into_any()
+                    view! { <p class="error-text">{err}</p> }.into_any()
                 } else {
                     let s = state.get();
+                    let (mc, mt) = estado(s.miner_status == "available");
+                    let (tc, tt) = estado(s.trajectory_status == "available");
                     view! {
-                        <div class="space-y-4">
-                            // Tier distribution
-                            <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">{crate::t!("Hierarquia de skills (", "Skill Hierarchy (")}{s.total_contracts}{crate::t!(" contratos)", " contracts)")}</h3>
-                                <div class="grid grid-cols-3 gap-2">
-                                    <div class="text-center p-2 rounded bg-[var(--accent)] bg-opacity-20">
-                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-target" aria-hidden="true"></i>{crate::t!(" Planejamento", " Planning")}</div>
-                                        <div class="text-lg font-bold">{s.planning_tier}</div>
-                                    </div>
-                                    <div class="text-center p-2 rounded bg-[var(--accent)] bg-opacity-20">
-                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-gear" aria-hidden="true"></i>{crate::t!(" Funcional", " Functional")}</div>
-                                        <div class="text-lg font-bold">{s.functional_tier}</div>
-                                    </div>
-                                    <div class="text-center p-2 rounded bg-[var(--accent)] bg-opacity-20">
-                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-wrench" aria-hidden="true"></i>{crate::t!(" Atômica", " Atomic")}</div>
-                                        <div class="text-lg font-bold">{s.atomic_tier}</div>
-                                    </div>
-                                </div>
-                            </div>
+                        <h2 class="secao-titulo">{crate::tf!("Hierarquia de skills · {} contratos", "Skill hierarchy · {} contracts", s.total_contracts)}</h2>
+                        <div class="numeros">
+                            <div class="numero"><span class="numero-rotulo"><i class="ph ph-target" aria-hidden="true"></i>{crate::t!("Planejamento", "Planning")}</span><span class="numero-valor">{s.planning_tier}</span></div>
+                            <div class="numero"><span class="numero-rotulo"><i class="ph ph-gear" aria-hidden="true"></i>{crate::t!("Funcional", "Functional")}</span><span class="numero-valor">{s.functional_tier}</span></div>
+                            <div class="numero"><span class="numero-rotulo"><i class="ph ph-wrench" aria-hidden="true"></i>{crate::t!("Atômica", "Atomic")}</span><span class="numero-valor">{s.atomic_tier}</span></div>
+                        </div>
 
-                            // Evolution graph summary
-                            <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">{crate::t!("Grafo de evolução", "Evolution Graph")}</h3>
-                                <div class="flex gap-4 text-sm">
-                                    <div>
-                                        <span class="text-[var(--muted-foreground)]">{crate::t!("Nós: ", "Nodes: ")}</span>
-                                        <span class="font-bold">{s.graph_nodes}</span>
-                                    </div>
-                                    <div>
-                                        <span class="text-[var(--muted-foreground)]">{crate::t!("Arestas: ", "Edges: ")}</span>
-                                        <span class="font-bold">{s.graph_edges}</span>
-                                    </div>
-                                </div>
-                                {if !s.edge_types.is_empty() {
-                                    view! {
-                                        <div class="mt-2 flex flex-wrap gap-1">
-                                            {s.edge_types.iter().map(|et| {
-                                                let label = et.clone();
-                                                view! {
-                                                    <span class="px-2 py-0.5 text-xs rounded bg-[var(--accent)] bg-opacity-30 text-[var(--foreground)]">
-                                                        {label}
-                                                    </span>
-                                                }
-                                            }).collect_view()}
-                                        </div>
-                                    }.into_any()
-                                } else {
-                                    ().into_any()
-                                }}
+                        <h2 class="secao-titulo">{crate::t!("Grafo de evolução", "Evolution graph")}</h2>
+                        <div class="lista-ajustes">
+                            <div class="ajuste"><span>{crate::t!("Nós", "Nodes")}</span><strong>{s.graph_nodes}</strong></div>
+                            <div class="ajuste"><span>{crate::t!("Arestas", "Edges")}</span><strong>{s.graph_edges}</strong></div>
+                            <div class="ajuste"><span>{crate::t!("Tipos de ligação", "Link types")}</span>
+                                <span class="etiquetas">{s.edge_types.iter().map(|et| view! { <span class="etiqueta">{et.clone()}</span> }).collect_view()}</span>
                             </div>
+                        </div>
 
-                            // Pipeline status
-                            <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">{crate::t!("Estado do pipeline", "Pipeline Status")}</h3>
-                                <div class="space-y-1 text-sm">
-                                    <div class="flex justify-between">
-                                        <span class="text-[var(--muted-foreground)]">{crate::t!("Minerador de skills", "Skill Miner")}</span>
-                                        <span class={if s.miner_status == "available" { "text-[var(--color-success)]" } else { "text-[var(--color-warning)]" }}>
-                                            {if s.miner_status == "available" { {crate::t!("Disponível", "Available")} } else { {crate::t!("Indisponível", "Unavailable")} }}
-                                        </span>
-                                    </div>
-                                    <div class="flex justify-between">
-                                        <span class="text-[var(--muted-foreground)]">{crate::t!("Compilador de trajetórias", "Trajectory Compiler")}</span>
-                                        <span class={if s.trajectory_status == "available" { "text-[var(--color-success)]" } else { "text-[var(--color-warning)]" }}>
-                                            {if s.trajectory_status == "available" { {crate::t!("Disponível", "Available")} } else { {crate::t!("Indisponível", "Unavailable")} }}
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
+                        <h2 class="secao-titulo">{crate::t!("O que está rodando", "What is running")}</h2>
+                        <div class="lista-ajustes">
+                            <div class="ajuste"><span>{crate::t!("Minerador de skills", "Skill miner")}</span><span class=mc>{mt}</span></div>
+                            <div class="ajuste"><span>{crate::t!("Compilador de trajetórias", "Trajectory compiler")}</span><span class=tc>{tt}</span></div>
                         </div>
                     }.into_any()
                 }

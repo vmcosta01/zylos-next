@@ -151,6 +151,11 @@ impl Tab {
         }
     }
 
+    /// A aba cuja [`Tab::i18n_key`] é `chave` (pedidos de abrir tela vindos dos comandos).
+    pub fn por_chave(chave: &str) -> Option<Tab> {
+        Tab::ALL.into_iter().find(|t| t.i18n_key() == chave)
+    }
+
     pub fn i18n_key(&self) -> &'static str {
         match self {
             Tab::Agents => "tab.agents",
@@ -355,6 +360,8 @@ pub enum Shortcut {
     Recarregar,
     /// Ctrl/Cmd+, — preferências.
     Preferencias,
+    /// Ctrl/Cmd+/ — painel com todos os atalhos e comandos.
+    Atalhos,
 }
 
 /// Interpreta um keydown. `in_editable` = foco em input/textarea/contenteditable
@@ -377,6 +384,7 @@ pub fn shortcut_for(
         (true, "a" | "A") => return Some(Shortcut::Aprovacoes),
         (false, "n" | "N") => return Some(Shortcut::NovaConversa),
         (false, ",") => return Some(Shortcut::Preferencias),
+        (_, "/" | "?") => return Some(Shortcut::Atalhos),
         _ => {}
     }
     if shift || in_editable {
@@ -456,6 +464,20 @@ mod shortcut_tests {
     }
 
     #[test]
+    fn ctrl_barra_abre_os_atalhos() {
+        assert_eq!(
+            shortcut_for(true, false, false, "/", true),
+            Some(Shortcut::Atalhos)
+        );
+        // Em teclados onde "/" pede Shift (ABNT2 numérico, US com "?").
+        assert_eq!(
+            shortcut_for(true, false, true, "?", false),
+            Some(Shortcut::Atalhos)
+        );
+        assert_eq!(shortcut_for(false, false, false, "/", false), None);
+    }
+
+    #[test]
     fn ignora_quando_digitando() {
         assert_eq!(shortcut_for(true, false, false, "k", true), None);
         assert_eq!(shortcut_for(true, false, false, "3", true), None);
@@ -476,6 +498,14 @@ mod tests {
         css.sort();
         css.dedup();
         assert_eq!(css.len(), Tab::ALL.len());
+    }
+
+    #[test]
+    fn por_chave_volta_a_mesma_aba() {
+        for t in Tab::ALL {
+            assert_eq!(Tab::por_chave(t.i18n_key()), Some(t));
+        }
+        assert_eq!(Tab::por_chave("tab.nao_existe"), None);
     }
 
     #[test]
