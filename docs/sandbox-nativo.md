@@ -137,6 +137,13 @@ e os dois pipes de saída. O bloco de ambiente é montado do zero com `SystemRoo
 interpretador, escrita só na pasta de trabalho, `(deny network*)`, sem `process-exec` fora
 do interpretador. Grupo de processos morto no fim, como no Linux.
 
+Memória: o macOS ignora `RLIMIT_DATA` e `RLIMIT_AS`. O zylos mede a cada 15 ms o
+`phys_footprint` (memória física, incluindo páginas comprimidas) de cada processo do grupo
+via `proc_listpgrppids` + `proc_pid_rusage` e mata o grupo inteiro quando a soma passa do
+limite. Risco residual: um pico mais rápido que 15 ms pode passar um pouco do limite antes
+do corte, e um processo que sai do grupo com `setpgid` não entra na soma (o Seatbelt não
+impede `setpgid`; o tempo limite e o `killpg` final continuam valendo para o líder).
+
 ## Teste de fumaça antes de usar
 
 `verificar()` não confia só na versão do sistema. Ele roda o interpretador dentro da

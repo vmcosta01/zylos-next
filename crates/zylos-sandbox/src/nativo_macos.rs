@@ -2,8 +2,10 @@
 //!
 //! Veja `docs/sandbox-nativo.md` (seção macOS). O `sandbox-exec` é marcado como obsoleto
 //! pela Apple, mas é o mesmo mecanismo que o Codex e o Gemini CLI usam e continua no
-//! sistema. Memória: o macOS não aplica `RLIMIT_DATA`/`RLIMIT_AS`, então o limite de
-//! memória aqui é só o do heap do Node; o tempo e o grupo de processos valem.
+//! sistema. Memória: o macOS não aplica `RLIMIT_DATA`/`RLIMIT_AS`, então o zylos mede a
+//! memória física de cada processo do grupo (`phys_footprint`, a mesma do Monitor de
+//! Atividade, que conta páginas comprimidas) a cada 15 ms e mata o grupo inteiro quando a
+//! soma passa do limite.
 #![allow(unsafe_code)]
 
 use std::io::Read;
@@ -74,6 +76,48 @@ pub fn perfil(l: &Lancamento) -> String {
     )
 }
 
+// libproc (parte da libSystem): não estão no crate `libc`.
+extern "C" {
+    fn proc_listpgrppids(
+        pgrpid: libc::pid_t,
+        buffer: *mut libc::c_void,
+        buffersize: libc::c_int,
+    ) -> libc::c_int;
+    fn proc_pid_rusage(
+        pid: libc::c_int,
+        flavor: libc::c_int,
+        buffer: *mut libc::c_void,
+    ) -> libc::c_int;
+}
+
+/// `phys_footprint` de um processo, em bytes (0 se ele já saiu).
+fn memoria_do_processo(pid: libc::pid_t) -> u64 {
+    // RUSAGE_INFO_V0: uuid (16 bytes) e depois u64: user, system, pkg_idle_wkups,
+    // interrupt_wkups, pageins, wired_size, resident_size, phys_footprint, ...
+    // O buffer sobra de propósito; phys_footprint fica no u64 de índice 9.
+    let mut buf = [0u64; 32];
+    // SAFETY: o buffer é maior que rusage_info_v0 e fica vivo durante a chamada.
+    let r = unsafe { proc_pid_rusage(pid, 0, buf.as_mut_ptr().cast()) };
+    if r == 0 {
+        buf[9]
+    } else {
+        0
+    }
+}
+
+/// Soma a memória de todos os processos do grupo (o líder sempre entra).
+fn memoria_do_grupo(pgid: libc::pid_t) -> u64 {
+    let mut pids: [libc::pid_t; 512] = [0; 512];
+    let tam = std::mem::size_of_val(&pids) as libc::c_int;
+    // SAFETY: o buffer tem `tam` bytes; ele começa zerado, então pids vazios ficam em 0.
+    let _ = unsafe { proc_listpgrppids(pgid, pids.as_mut_ptr().cast(), tam) };
+    let mut total = memoria_do_processo(pgid);
+    for &p in pids.iter().filter(|&&p| p > 0 && p != pgid) {
+        total = total.saturating_add(memoria_do_processo(p));
+    }
+    total
+}
+
 fn ler_em_thread<R: Read + Send + 'static>(mut r: R) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut v = Vec::new();
@@ -129,6 +173,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let le_erros = ler_em_thread(filho.stderr.take().ok_or("sem stderr")?);
     let fim = Instant::now() + l.tempo_limite;
     let mut morto_tempo = false;
+    let mut morto_memoria = false;
     loop {
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let r = unsafe {
@@ -146,6 +191,10 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
             morto_tempo = true;
             break;
         }
+        if memoria_do_grupo(pid) > l.memoria_bytes {
+            morto_memoria = true;
+            break;
+        }
         std::thread::sleep(Duration::from_millis(15));
     }
     unsafe { libc::killpg(pid, libc::SIGKILL) };
@@ -158,10 +207,14 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         _ => -1,
     };
     Ok(SaidaBruta {
-        codigo: if morto_tempo { 137 } else { codigo },
+        codigo: if morto_tempo || morto_memoria {
+            137
+        } else {
+            codigo
+        },
         saida,
         erros,
         morto_tempo,
-        morto_memoria: false,
+        morto_memoria,
     })
 }
