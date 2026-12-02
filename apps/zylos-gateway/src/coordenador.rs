@@ -33,7 +33,9 @@ use zylos_empresa::projeto::{
     pedido_do_coordenador, Autor, Aviso, CartaoNovo, ConversaVista, Espera, Mensagem, Opcao,
     MEMORIA_DO_COORDENADOR,
 };
+use zylos_empresa::projeto::{foto_pr, PrConversa};
 use zylos_empresa::{Loja, Situacao, Tarefa, TarefaNova};
+use zylos_ferramentas::repositorio::OpcoesGithub;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 use crate::empresas_api::{bots_faltando, mes};
@@ -59,6 +61,23 @@ pub struct Coordenacao {
     /// Conversas travadas já avisadas ao coordenador (`tenant␟projeto␟id` -> marca), para
     /// avisar uma vez por travamento.
     travadas: DashMap<String, String>,
+    /// PRs sendo olhados agora (`tenant␟projeto␟conversa`), para não olhar duas vezes.
+    olhando_pr: DashMap<String, ()>,
+    /// Como falar com o GitHub (padrão: `ZYLOS_GITHUB_TOKEN` e `ZYLOS_GITHUB_API`).
+    github: std::sync::OnceLock<OpcoesGithub>,
+}
+
+/// Troca o GitHub que o relógio consulta (testes apontam para um servidor falso). Só vale
+/// antes da primeira consulta.
+pub fn usar_github(st: &ExecucoesState, op: OpcoesGithub) {
+    let _ = st.empresas.coordenacao.github.set(op);
+}
+
+fn github(st: &ExecucoesState) -> &OpcoesGithub {
+    st.empresas
+        .coordenacao
+        .github
+        .get_or_init(|| OpcoesGithub::do_ambiente(&|k| std::env::var(k).ok()))
 }
 
 /// Quem espera o fim da volta que levar o seu motivo (o relógio dos despertares).
@@ -276,6 +295,24 @@ fn vistas(st: &ExecucoesState, loja: &Loja, nome: &str) -> Vec<ConversaVista> {
             titulo: t.titulo.clone(),
             cargo: t.cargo.clone(),
             estado: estado_de(st, t, &abertos),
+        })
+        .collect()
+}
+
+/// Os projetos de quem pede que têm algo esperando a pessoa (conversas que precisam dela ou
+/// cartões abertos), para a bandeja do desktop.
+pub(crate) fn projetos_esperando(st: &ExecucoesState, quem: &Identidade) -> Vec<Value> {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    loja.listar()
+        .into_iter()
+        .filter_map(|e| {
+            let voce = vistas(st, &loja, &e.nome)
+                .iter()
+                .filter(|c| c.estado == zylos_empresa::projeto::EstadoConversa::PrecisaDeVoce)
+                .count();
+            let cartoes = loja.cartoes(&e.nome).abertos(None).len();
+            (voce + cartoes > 0)
+                .then(|| json!({"nome": e.nome, "precisa_de_voce": voce, "cartoes": cartoes}))
         })
         .collect()
 }
@@ -665,6 +702,11 @@ async fn anotar(p: &Projeto, id: u64, e: &zylos_agente::Execucao) -> Option<Tare
     if t.execucao_id.as_deref() != Some(e.id.as_str()) {
         return None;
     }
+    if let Some(pr) = pr_aberto_na_execucao(&e.mensagens) {
+        if t.pr.as_ref().map(|x| x.url.as_str()) != Some(pr.url.as_str()) {
+            t.pr = Some(pr);
+        }
+    }
     if !e.plano.is_empty() {
         t.checklist = checklist_do_plano(
             e.plano
@@ -699,6 +741,37 @@ async fn anotar(p: &Projeto, id: u64, e: &zylos_agente::Execucao) -> Option<Tare
         tracing::warn!(projeto = %p.nome, erro = %m, "conversa não anotada");
     }
     Some(t)
+}
+
+/// O último PR que a execução abriu com `github.abrir_pr` (resultado sem erro).
+pub(crate) fn pr_aberto_na_execucao(
+    mensagens: &[zylos_pensar::conversa::Mensagem],
+) -> Option<PrConversa> {
+    use zylos_pensar::conversa::{Mensagem as M, Parte};
+    let ids: Vec<&str> = mensagens
+        .iter()
+        .flat_map(|m| match m {
+            M::Assistente { chamadas, .. } => chamadas
+                .iter()
+                .filter(|c| c.nome == "github.abrir_pr")
+                .map(|c| c.id.as_str())
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
+        .collect();
+    mensagens.iter().rev().find_map(|m| match m {
+        M::ResultadoFerramenta {
+            id_chamada,
+            partes,
+            erro: false,
+        } if ids.contains(&id_chamada.as_str()) => partes.iter().find_map(|p| match p {
+            Parte::Texto { texto } => texto
+                .split_whitespace()
+                .find_map(|w| PrConversa::da_url(w.trim_end_matches(['.', ',', ')']))),
+            _ => None,
+        }),
+        _ => None,
+    })
 }
 
 async fn guardar_aviso(
@@ -757,6 +830,7 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
             };
             n += lembretes(st, &loja, &quem, &e.nome, agora).await;
             n += travadas(st, &loja, &quem, &e.nome, agora);
+            n += prs(st, &loja, &quem, &e.nome, agora);
             n += despertares(st, &loja, &tenant, &e.nome, agora).await;
             resumo_de_fora(st, &loja, &quem, &e.nome, agora).await;
         }
@@ -854,6 +928,150 @@ fn travadas(
         n += 1;
     }
     n
+}
+
+/// Minutos entre duas olhadas no mesmo PR (`ZYLOS_PR_INTERVALO_MIN`, padrão 5).
+fn pr_intervalo_min() -> i64 {
+    std::env::var("ZYLOS_PR_INTERVALO_MIN")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|m: &i64| *m > 0)
+        .unwrap_or(5)
+}
+
+/// Olha os PRs das conversas que estão na hora (lote 8). Cada olhada roda à parte; o número
+/// devolvido é de olhadas começadas.
+fn prs(
+    st: &ExecucoesState,
+    loja: &Loja,
+    quem: &Identidade,
+    nome: &str,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> usize {
+    let intervalo = chrono::Duration::minutes(pr_intervalo_min());
+    let mut n = 0;
+    for t in loja.quadro(nome).tarefas {
+        let Some(pr) = t.pr.clone() else { continue };
+        if pr.encerrado() {
+            continue;
+        }
+        let na_hora = pr
+            .visto_em
+            .as_deref()
+            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+            .is_none_or(|v| agora - v.with_timezone(&chrono::Utc) >= intervalo);
+        if !na_hora {
+            continue;
+        }
+        let chave_t = format!("{}\u{1f}{nome}\u{1f}{}", quem.tenant, t.id);
+        if st
+            .empresas
+            .coordenacao
+            .olhando_pr
+            .insert(chave_t.clone(), ())
+            .is_some()
+        {
+            continue;
+        }
+        n += 1;
+        let p = Projeto::novo(st, quem, nome);
+        let quando = agora.to_rfc3339();
+        tokio::spawn(async move {
+            olhar_pr(&p, t.id, pr, &quando).await;
+            p.st.empresas.coordenacao.olhando_pr.remove(&chave_t);
+        });
+    }
+    n
+}
+
+/// Pede ao GitHub o PR, os checks do último commit e as revisões.
+async fn foto_do_github(
+    op: &OpcoesGithub,
+    pr: &PrConversa,
+) -> Result<zylos_empresa::projeto::FotoPr, String> {
+    let cliente = reqwest::Client::builder()
+        .user_agent("zylos-projetos")
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let api = op.api.trim_end_matches('/');
+    let base = format!("{api}/repos/{}/{}", pr.dono, pr.repo);
+    let pedir = |url: String| {
+        let mut r = cliente
+            .get(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28");
+        if let Some(t) = &op.token {
+            r = r.bearer_auth(t);
+        }
+        async move {
+            let r = r
+                .send()
+                .await
+                .map_err(|e| format!("GitHub fora do ar: {e}"))?;
+            let s = r.status();
+            if !s.is_success() {
+                return Err(format!("o GitHub respondeu {s}"));
+            }
+            r.json::<Value>().await.map_err(|e| e.to_string())
+        }
+    };
+    let pull = pedir(format!("{base}/pulls/{}", pr.numero)).await?;
+    let sha = pull["head"]["sha"].as_str().unwrap_or_default().to_string();
+    let checks = if sha.is_empty() {
+        Value::Null
+    } else {
+        pedir(format!("{base}/commits/{sha}/check-runs?per_page=100"))
+            .await
+            .unwrap_or(Value::Null)
+    };
+    let revisoes = pedir(format!("{base}/pulls/{}/reviews?per_page=100", pr.numero))
+        .await
+        .unwrap_or(Value::Null);
+    Ok(foto_pr(&pull, &checks, &revisoes))
+}
+
+async fn olhar_pr(p: &Arc<Projeto>, id: u64, pr: PrConversa, agora: &str) {
+    let foto = match foto_do_github(github(&p.st), &pr).await {
+        Ok(f) => f,
+        Err(m) => {
+            // Sem rede ou sem acesso: marca a olhada para não insistir a cada batida.
+            tracing::debug!(projeto = %p.nome, pr = %pr.url, erro = %m, "PR não olhado");
+            let _ = mudar_situacao(p, id, |t| {
+                if let Some(x) = t.pr.as_mut().filter(|x| x.url == pr.url) {
+                    x.visto_em = Some(agora.to_string());
+                }
+                Ok(t.situacao)
+            })
+            .await;
+            return;
+        }
+    };
+    let mut novidade = None;
+    let t = mudar_situacao(p, id, |t| {
+        if let Some(x) = t.pr.as_mut().filter(|x| x.url == pr.url) {
+            novidade = x.atualizar(foto, agora);
+        }
+        Ok(t.situacao)
+    })
+    .await;
+    let (Ok(t), Some(novidade)) = (t, novidade) else {
+        return;
+    };
+    let texto = format!("PR #{}: {novidade}.", pr.numero);
+    let _ = p.postar(Autor::Sistema, &texto, Some(id), None);
+    if rodando(&p.st, &t) {
+        orientar_conversa(&p.st, &t, &format!("do projeto: o seu {texto}"));
+    }
+    acordar(
+        &p.st,
+        &p.quem,
+        &p.nome,
+        format!(
+            "O PR #{} ({}) da conversa #{id} ({}) {novidade}. CI vermelho ou mudanças pedidas: mande a conversa consertar (projeto.mensagem_conversa). Fundido: conclua a conversa.",
+            pr.numero, pr.url, t.titulo
+        ),
+    );
 }
 
 async fn lembretes(
@@ -1061,6 +1279,7 @@ enum Acao {
     RenomearConversa,
     FalarComCoordenador,
     FalarComConversa,
+    AcompanharPr,
 }
 
 struct FerramentaProjeto {
@@ -1128,6 +1347,18 @@ pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn 
                     "texto": {"type": "string", "minLength": 1, "maxLength": 4000}
                 },
                 "required": ["conversa", "texto"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
+            Acao::AcompanharPr,
+            "projeto.acompanhar_pr",
+            "Liga um pull request do GitHub a esta conversa (o que você abriu com github.abrir_pr entra sozinho). O projeto passa a olhar CI, revisão e merge e acorda o coordenador quando algo pede ação.",
+            json!({
+                "type": "object",
+                "properties": {"url": {"type": "string", "minLength": 20, "maxLength": 300}},
+                "required": ["url"],
                 "additionalProperties": false
             }),
             Efeito::EscritaLocal,
@@ -1575,6 +1806,28 @@ impl FerramentaProjeto {
                     "Entregue ao coordenador. Siga no seu trabalho; se ele responder, a resposta entra no seu próximo passo.",
                 ))
             }
+            Acao::AcompanharPr => {
+                let de = self
+                    .de
+                    .ok_or_else(|| ErroFerramenta::falhou("só uma conversa acompanha um PR"))?;
+                let pr = PrConversa::da_url(texto_arg(&a, "url")).ok_or_else(|| {
+                    ErroFerramenta::ArgumentosInvalidos(
+                        "url deve ser https://github.com/<dono>/<repo>/pull/<número>".into(),
+                    )
+                })?;
+                let url = pr.url.clone();
+                mudar_situacao(p, de, |t| {
+                    if t.pr.as_ref().map(|x| &x.url) != Some(&url) {
+                        t.pr = Some(pr);
+                    }
+                    Ok(t.situacao)
+                })
+                .await
+                .map_err(ErroFerramenta::falhou)?;
+                Ok(Saida::texto(format!(
+                    "Acompanhando {url}: o coordenador fica sabendo de CI, revisão e merge."
+                )))
+            }
             Acao::FalarComConversa => {
                 let de = self
                     .de
@@ -1876,6 +2129,39 @@ pub(crate) async fn escolha_para_a_conversa(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pr_aberto_vem_do_resultado_sem_erro_do_abrir_pr() {
+        use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem as M, Parte};
+        let chamada = |id: &str, nome: &str| M::Assistente {
+            partes: vec![],
+            chamadas: vec![ChamadaFerramenta {
+                id: id.into(),
+                nome: nome.into(),
+                argumentos: json!({}),
+            }],
+        };
+        let resultado = |id: &str, texto: &str, erro: bool| M::ResultadoFerramenta {
+            id_chamada: id.into(),
+            partes: vec![Parte::texto(texto)],
+            erro,
+        };
+        let m = vec![
+            chamada("a", "web.ler"),
+            resultado("a", "veja https://github.com/x/y/pull/1", false),
+            chamada("b", "github.abrir_pr"),
+            resultado("b", "o GitHub recusou https://github.com/x/y/pull/2", true),
+        ];
+        assert_eq!(pr_aberto_na_execucao(&m), None);
+        let mut m = m;
+        m.push(chamada("c", "github.abrir_pr"));
+        m.push(resultado(
+            "c",
+            "Abri o pull request #3 (f → main): https://github.com/x/y/pull/3.",
+            false,
+        ));
+        assert_eq!(pr_aberto_na_execucao(&m).unwrap().numero, 3);
+    }
 
     #[test]
     fn travada_so_quando_fazendo_sem_novidade_ou_sem_execucao() {

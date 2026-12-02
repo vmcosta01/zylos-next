@@ -247,6 +247,9 @@ pub struct Tarefa {
     /// Quando uma conversa parada volta a aparecer (RFC 3339).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lembrar_em: Option<String>,
+    /// O pull request que a conversa acompanha (F31 lote 8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<projeto::PrConversa>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -343,6 +346,7 @@ impl Quadro {
             erro: None,
             checklist: Vec::new(),
             lembrar_em: None,
+            pr: None,
         });
         Ok(id)
     }

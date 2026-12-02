@@ -195,6 +195,7 @@ pub fn App() -> impl IntoView {
             }
             // Os painéis consomem o pedido e mostram o item.
             "fluxo" => set_active_tab.set(Tab::Fluxos),
+            "projeto" => set_active_tab.set(Tab::Empresas),
             _ => set_active_tab.set(Tab::Execucoes),
         }
     });

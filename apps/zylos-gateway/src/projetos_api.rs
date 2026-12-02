@@ -137,6 +137,7 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
         "erro": t.erro,
         "custo_usd": t.custo_usd,
         "lembrar_em": t.lembrar_em,
+        "pr": t.pr,
         "atualizada_em": t.atualizada_em,
     })
 }

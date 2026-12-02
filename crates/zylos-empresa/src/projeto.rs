@@ -991,6 +991,185 @@ impl Loja {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Pull request da conversa (lote 8)
+// ---------------------------------------------------------------------------
+
+/// O pull request que uma conversa acompanha e o que se viu dele da última vez.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrConversa {
+    pub url: String,
+    pub dono: String,
+    pub repo: String,
+    pub numero: u64,
+    /// `aberto`, `rascunho`, `fundido` ou `fechado`; vazio antes da primeira olhada.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub estado: String,
+    /// `verde`, `vermelho`, `rodando` ou `sem_ci`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ci: String,
+    /// `aprovado` ou `mudancas` (alguém pediu mudanças e não aprovou depois).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub revisao: String,
+    /// Os checks que falharam, pelo nome.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub falhas: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visto_em: Option<String>,
+}
+
+impl PrConversa {
+    /// Lê `https://github.com/<dono>/<repo>/pull/<n>` (com ou sem o resto do caminho).
+    pub fn da_url(url: &str) -> Option<Self> {
+        let u = url.trim();
+        let resto = u
+            .strip_prefix("https://github.com/")
+            .or_else(|| u.strip_prefix("http://github.com/"))?;
+        let mut partes = resto.split(['/', '?', '#']);
+        let dono = partes.next()?;
+        let repo = partes.next()?;
+        if partes.next()? != "pull" {
+            return None;
+        }
+        let numero: u64 = partes.next()?.parse().ok()?;
+        let ok = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 100
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        };
+        if !ok(dono) || !ok(repo) || numero == 0 {
+            return None;
+        }
+        Some(PrConversa {
+            url: format!("https://github.com/{dono}/{repo}/pull/{numero}"),
+            dono: dono.to_string(),
+            repo: repo.to_string(),
+            numero,
+            ..Default::default()
+        })
+    }
+
+    /// Aplica uma olhada nova e devolve a novidade que vale acordar alguém, se houver.
+    pub fn atualizar(&mut self, f: FotoPr, agora: &str) -> Option<String> {
+        let novidade = novidade_pr(self, &f);
+        self.estado = f.estado;
+        self.ci = f.ci;
+        self.revisao = f.revisao;
+        self.falhas = f.falhas;
+        self.visto_em = Some(agora.to_string());
+        novidade
+    }
+
+    /// Terminou (fundido ou fechado): não precisa mais olhar.
+    pub fn encerrado(&self) -> bool {
+        matches!(self.estado.as_str(), "fundido" | "fechado")
+    }
+}
+
+/// O que o GitHub diz de um PR agora.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FotoPr {
+    pub estado: String,
+    pub ci: String,
+    pub revisao: String,
+    pub falhas: Vec<String>,
+}
+
+/// Monta a foto a partir das respostas do GitHub: o PR (`/pulls/n`), os check runs do último
+/// commit (`/commits/<sha>/check-runs`) e as revisões (`/pulls/n/reviews`). Check cancelado não
+/// conta como falha (a fila de merge cancela execuções velhas).
+pub fn foto_pr(
+    pull: &serde_json::Value,
+    checks: &serde_json::Value,
+    revisoes: &serde_json::Value,
+) -> FotoPr {
+    let estado = if pull["merged"].as_bool() == Some(true) || !pull["merged_at"].is_null() {
+        "fundido"
+    } else if pull["state"] == "closed" {
+        "fechado"
+    } else if pull["draft"].as_bool() == Some(true) {
+        "rascunho"
+    } else {
+        "aberto"
+    };
+    let runs = checks["check_runs"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let mut falhas: Vec<String> = runs
+        .iter()
+        .filter(|r| {
+            matches!(
+                r["conclusion"].as_str(),
+                Some("failure" | "timed_out" | "action_required" | "startup_failure")
+            )
+        })
+        .filter_map(|r| r["name"].as_str().map(str::to_string))
+        .collect();
+    falhas.sort();
+    falhas.dedup();
+    let ci = if !falhas.is_empty() {
+        "vermelho"
+    } else if runs.is_empty() {
+        "sem_ci"
+    } else if runs.iter().any(|r| r["status"] != "completed") {
+        "rodando"
+    } else {
+        "verde"
+    };
+    // A última revisão de cada pessoa que aprovou ou pediu mudanças.
+    let mut ultima: std::collections::BTreeMap<String, String> = Default::default();
+    for r in revisoes.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let quem = r["user"]["login"].as_str().unwrap_or("?").to_string();
+        if let Some(e @ ("APPROVED" | "CHANGES_REQUESTED" | "DISMISSED")) = r["state"].as_str() {
+            ultima.insert(quem, e.to_string());
+        }
+    }
+    let revisao = if ultima.values().any(|e| e == "CHANGES_REQUESTED") {
+        "mudancas"
+    } else if ultima.values().any(|e| e == "APPROVED") {
+        "aprovado"
+    } else {
+        ""
+    };
+    FotoPr {
+        estado: estado.into(),
+        ci: ci.into(),
+        revisao: revisao.into(),
+        falhas,
+    }
+}
+
+/// O que mudou e merece acordar o coordenador (ou a conversa). Na primeira olhada só conta o
+/// que pede ação: CI vermelho, mudanças pedidas, fundido ou fechado.
+pub fn novidade_pr(antes: &PrConversa, f: &FotoPr) -> Option<String> {
+    let primeira = antes.estado.is_empty();
+    let mut v = Vec::new();
+    if f.estado != antes.estado {
+        match f.estado.as_str() {
+            "fundido" => v.push("foi fundido".to_string()),
+            "fechado" => v.push("foi fechado sem fundir".to_string()),
+            _ => {}
+        }
+    }
+    if f.ci != antes.ci || (f.ci == "vermelho" && f.falhas != antes.falhas) {
+        match f.ci.as_str() {
+            "vermelho" => v.push(format!("o CI falhou ({})", f.falhas.join(", "))),
+            "verde" if antes.ci == "vermelho" => v.push("o CI voltou a passar".into()),
+            _ => {}
+        }
+    }
+    if f.revisao != antes.revisao {
+        match f.revisao.as_str() {
+            "mudancas" => v.push("pediram mudanças na revisão".into()),
+            "aprovado" if !primeira => v.push("foi aprovado na revisão".into()),
+            _ => {}
+        }
+    }
+    (!v.is_empty()).then(|| v.join("; "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1479,5 +1658,67 @@ mod tests {
         let r = f.voltou().unwrap();
         assert!(r.contains("c1") && r.contains("c2"), "{r}");
         assert_eq!(f.ja_resumidos, 0);
+    }
+
+    #[test]
+    fn pr_da_url_e_novidades() {
+        let mut p = PrConversa::da_url("https://github.com/ana/app/pull/12/files").unwrap();
+        assert_eq!(
+            (p.dono.as_str(), p.repo.as_str(), p.numero),
+            ("ana", "app", 12)
+        );
+        assert_eq!(p.url, "https://github.com/ana/app/pull/12");
+        assert!(PrConversa::da_url("https://github.com/ana/app/issues/12").is_none());
+        assert!(PrConversa::da_url("https://gitlab.com/ana/app/pull/12").is_none());
+        assert!(PrConversa::da_url("https://github.com/a/b/pull/0").is_none());
+
+        let pull = serde_json::json!({"state": "open", "draft": true, "merged": false});
+        let rodando = serde_json::json!({"check_runs": [
+            {"name": "testes", "status": "in_progress", "conclusion": null},
+            {"name": "velho", "status": "completed", "conclusion": "cancelled"}
+        ]});
+        let f = foto_pr(&pull, &rodando, &serde_json::json!([]));
+        assert_eq!((f.estado.as_str(), f.ci.as_str()), ("rascunho", "rodando"));
+        // Primeira olhada sem nada para fazer: não acorda ninguém.
+        assert_eq!(p.atualizar(f, "t1"), None);
+
+        let vermelho = serde_json::json!({"check_runs": [
+            {"name": "testes", "status": "completed", "conclusion": "failure"},
+            {"name": "fmt", "status": "completed", "conclusion": "success"}
+        ]});
+        let n = p.atualizar(foto_pr(&pull, &vermelho, &serde_json::json!([])), "t2");
+        assert_eq!(n.as_deref(), Some("o CI falhou (testes)"));
+        // A mesma falha não repete.
+        assert_eq!(
+            p.atualizar(foto_pr(&pull, &vermelho, &serde_json::json!([])), "t3"),
+            None
+        );
+
+        let verde = serde_json::json!({"check_runs": [
+            {"name": "testes", "status": "completed", "conclusion": "success"}
+        ]});
+        let revisoes = serde_json::json!([
+            {"user": {"login": "bia"}, "state": "CHANGES_REQUESTED"},
+            {"user": {"login": "bia"}, "state": "COMMENTED"}
+        ]);
+        let n = p
+            .atualizar(foto_pr(&pull, &verde, &revisoes), "t4")
+            .unwrap();
+        assert!(
+            n.contains("voltou a passar") && n.contains("pediram mudanças"),
+            "{n}"
+        );
+
+        let aprovou = serde_json::json!([
+            {"user": {"login": "bia"}, "state": "CHANGES_REQUESTED"},
+            {"user": {"login": "bia"}, "state": "APPROVED"}
+        ]);
+        let n = p.atualizar(foto_pr(&pull, &verde, &aprovou), "t5");
+        assert_eq!(n.as_deref(), Some("foi aprovado na revisão"));
+        let fundido = serde_json::json!({"state": "closed", "merged": true});
+        let n = p.atualizar(foto_pr(&fundido, &verde, &aprovou), "t6");
+        assert_eq!(n.as_deref(), Some("foi fundido"));
+        assert!(p.encerrado());
+        assert_eq!(p.visto_em.as_deref(), Some("t6"));
     }
 }

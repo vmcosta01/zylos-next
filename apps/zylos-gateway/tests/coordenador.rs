@@ -62,6 +62,18 @@ async fn subir_falso() -> String {
                     };
                     return resposta(&format!("Feito. {r}{recado}"));
                 }
+                if primeiro.contains("o CI falhou (testes)") {
+                    return resposta("Vou pedir o conserto do CI.");
+                }
+                if primeiro.contains("O PR #7") && primeiro.contains("foi fundido") {
+                    return resposta("PR fundido; vou concluir.");
+                }
+                if primeiro.contains("escreveu no chat: Abra o PR") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "PR do login", "tarefa": "Abra o PR do login.", "cargo": "dev"}),
+                    );
+                }
                 if primeiro.contains("parece travada") {
                     return resposta("Vou destravar a #2.");
                 }
@@ -121,6 +133,17 @@ async fn subir_falso() -> String {
             );
             for n in ["projeto__abrir_conversa", "projeto__decidir", "projeto__concluir", "projeto__memoria__gravar"] {
                 assert!(!nomes.iter().any(|x| x == n), "a conversa não deveria ver {n}");
+            }
+            if primeiro.contains("Abra o PR do login") {
+                let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
+                return if ferramentas == 0 {
+                    chamada(
+                        "projeto__acompanhar_pr",
+                        json!({"url": "https://github.com/ana/app/pull/7"}),
+                    )
+                } else {
+                    resposta("PR ligado.")
+                };
             }
             if primeiro.contains("Faça a API") {
                 let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
@@ -911,5 +934,107 @@ async fn conversas_falam_com_o_coordenador_e_entre_si_e_o_relogio_destrava() {
         zylos_gateway::coordenador::relogio(&st, chrono::Utc::now()).await,
         0,
         "a mesma trava não acorda de novo"
+    );
+}
+
+/// GitHub falso: o PR #7 de ana/app com CI vermelho; depois de `fundir`, fundido e verde.
+async fn subir_github() -> (String, std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    use axum::routing::get;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let fundido = std::sync::Arc::new(AtomicBool::new(false));
+    let (f1, f2) = (fundido.clone(), fundido.clone());
+    let app = Router::new()
+        .route(
+            "/repos/ana/app/pulls/7",
+            get(move || {
+                let f = f1.load(Ordering::SeqCst);
+                async move {
+                    Json(
+                        json!({"number": 7, "state": if f {"closed"} else {"open"}, "merged": f,
+                        "draft": false, "head": {"sha": if f {"bbb"} else {"aaa"}}}),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/repos/ana/app/commits/:sha/check-runs",
+            get(move || {
+                let f = f2.load(Ordering::SeqCst);
+                async move {
+                    Json(
+                        json!({"check_runs": [{"name": "testes", "status": "completed",
+                        "conclusion": if f {"success"} else {"failure"}}]}),
+                    )
+                }
+            }),
+        )
+        .route(
+            "/repos/ana/app/pulls/7/reviews",
+            get(|| async { Json(json!([])) }),
+        );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    (end, fundido)
+}
+
+async fn pr_da_conversa(app: &Router, id: u64) -> Value {
+    let (_, p) = pedir(app, Method::GET, "/api/v1/projetos/site", None).await;
+    p["conversas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .map(|c| c["pr"].clone())
+        .unwrap_or(Value::Null)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pr_da_conversa_acorda_o_coordenador_no_ci_vermelho_e_no_merge() {
+    let (_d, app, st) = montar_tudo(false).await;
+    let (gh, fundido) = subir_github().await;
+    zylos_gateway::coordenador::usar_github(
+        &st,
+        zylos_ferramentas::repositorio::OpcoesGithub {
+            token: None,
+            api: gh,
+            qualquer_servidor: false,
+        },
+    );
+    criar(&app).await;
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Abra o PR do login"})),
+    )
+    .await;
+    let ate = Instant::now() + Duration::from_secs(20);
+    while pr_da_conversa(&app, 1).await["url"] != "https://github.com/ana/app/pull/7" {
+        assert!(Instant::now() < ate, "o PR não foi ligado à conversa");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let agora = chrono::Utc::now();
+    assert!(zylos_gateway::coordenador::relogio(&st, agora).await >= 1);
+    esperar_no_chat(&app, "1", "PR #7: o CI falhou (testes).").await;
+    esperar_no_chat(&app, "principal", "Vou pedir o conserto do CI.").await;
+    assert_eq!(pr_da_conversa(&app, 1).await["ci"], "vermelho");
+    // Dentro do intervalo, a próxima batida não olha de novo.
+    assert_eq!(zylos_gateway::coordenador::relogio(&st, agora).await, 0);
+
+    fundido.store(true, std::sync::atomic::Ordering::SeqCst);
+    let depois = agora + chrono::Duration::minutes(10);
+    assert!(zylos_gateway::coordenador::relogio(&st, depois).await >= 1);
+    esperar_no_chat(&app, "principal", "PR fundido; vou concluir.").await;
+    let ate = Instant::now() + Duration::from_secs(10);
+    while pr_da_conversa(&app, 1).await["estado"] != "fundido" {
+        assert!(Instant::now() < ate, "o PR não ficou fundido");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    // Fundido: não olha mais.
+    assert_eq!(
+        zylos_gateway::coordenador::relogio(&st, depois + chrono::Duration::minutes(10)).await,
+        0
     );
 }

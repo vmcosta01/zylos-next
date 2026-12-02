@@ -37,8 +37,16 @@ pub fn id_pendencia(tipo: &str, execucao_id: &str) -> String {
     format!("pend:{destino}:{execucao_id}")
 }
 
-/// Lê `pend:<destino>:<execucao_id>`.
+/// Identificador do item de menu de um projeto: `proj:<nome>`.
+pub fn id_projeto(nome: &str) -> String {
+    format!("proj:{nome}")
+}
+
+/// Lê `pend:<destino>:<execucao_id>` ou `proj:<nome>` (este vira `("projeto", nome)`).
 pub fn ler_id_pendencia(id: &str) -> Option<(&str, &str)> {
+    if let Some(nome) = id.strip_prefix("proj:").filter(|n| !n.is_empty()) {
+        return Some(("projeto", nome));
+    }
     let resto = id.strip_prefix("pend:")?;
     let (destino, execucao) = resto.split_once(':')?;
     matches!(destino, "execucao" | "aprovacoes").then_some((destino, execucao))
@@ -123,9 +131,35 @@ fn menu<R: Runtime>(app: &AppHandle<R>, painel: &Painel) -> tauri::Result<Menu<R
         n > 0,
         &refs,
     )?;
+    let total: usize = painel.projetos.iter().map(|p| p.total()).sum();
+    let itens_proj: Vec<MenuItem<R>> = painel
+        .projetos
+        .iter()
+        .take(8)
+        .map(|p| {
+            MenuItem::with_id(
+                app,
+                id_projeto(&p.nome),
+                format!("{} ({})", p.nome, p.total()),
+                true,
+                None::<&str>,
+            )
+        })
+        .collect::<tauri::Result<_>>()?;
+    let refs_proj: Vec<&dyn IsMenuItem<R>> =
+        itens_proj.iter().map(|i| i as &dyn IsMenuItem<R>).collect();
+    let projetos = Submenu::with_id_and_items(
+        app,
+        "projetos",
+        format!("Projetos esperando você ({total})"),
+        total > 0,
+        &refs_proj,
+    )?;
     Menu::with_items(
         app,
-        &[&abrir, &rapida, &pendentes, &sep1, &iniciar, &dados, &sair],
+        &[
+            &abrir, &rapida, &pendentes, &projetos, &sep1, &iniciar, &dados, &sair,
+        ],
     )
 }
 
@@ -221,6 +255,11 @@ mod tests {
         );
         assert_eq!(ler_id_pendencia("pend:outra:x"), None);
         assert_eq!(ler_id_pendencia("sair"), None);
+        assert_eq!(
+            ler_id_pendencia(&id_projeto("site")),
+            Some(("projeto", "site"))
+        );
+        assert_eq!(ler_id_pendencia("proj:"), None);
     }
 
     #[test]

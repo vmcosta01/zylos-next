@@ -104,6 +104,48 @@ pub fn nome_do_autor(autor: &Value) -> String {
     }
 }
 
+/// O selo do PR da conversa: texto e classe (a cor segue o que pede ação).
+pub fn selo_do_pr(pr: &Value) -> Option<(String, &'static str)> {
+    let n = pr["numero"].as_u64()?;
+    let (extra, classe) = match (
+        pr["estado"].as_str().unwrap_or_default(),
+        pr["ci"].as_str().unwrap_or_default(),
+        pr["revisao"].as_str().unwrap_or_default(),
+    ) {
+        ("fundido", _, _) => (
+            crate::t!("fundido", "merged"),
+            "projeto-estado projeto-estado-concluida",
+        ),
+        ("fechado", _, _) => (crate::t!("fechado", "closed"), "projeto-estado"),
+        (_, "vermelho", _) => (
+            crate::t!("CI vermelho", "CI red"),
+            "projeto-estado projeto-estado-falhou",
+        ),
+        (_, _, "mudancas") => (
+            crate::t!("pediram mudanças", "changes requested"),
+            "projeto-estado projeto-estado-voce",
+        ),
+        (_, "rodando", _) => (
+            crate::t!("CI rodando", "CI running"),
+            "projeto-estado projeto-estado-trabalhando",
+        ),
+        (_, "verde", "aprovado") => (
+            crate::t!("aprovado", "approved"),
+            "projeto-estado projeto-estado-concluida",
+        ),
+        (_, "verde", _) => (
+            crate::t!("CI verde", "CI green"),
+            "projeto-estado projeto-estado-revisao",
+        ),
+        _ => ("", "projeto-estado"),
+    };
+    Some(if extra.is_empty() {
+        (format!("PR #{n}"), classe)
+    } else {
+        (format!("PR #{n} · {extra}"), classe)
+    })
+}
+
 /// A conversa já parou e pode ser resolvida pela pessoa?
 pub fn pode_concluir(estado: &str) -> bool {
     matches!(estado, "pronta_para_revisao" | "falhou" | "parada")
@@ -239,6 +281,17 @@ pub fn PainelProjetos() -> impl IntoView {
         carregar_projeto();
     };
 
+    // Desktop: `zylos://projeto/<nome>`, a bandeja e a notificação abrem o projeto.
+    Effect::new(move |_| {
+        let pedido = crate::nativo::pedido_abrir();
+        if let Some((destino, id)) = pedido.get() {
+            if destino == "projeto" && !id.is_empty() {
+                pedido.set(None);
+                abrir(id);
+            }
+        }
+    });
+
     // Ações que mudam o projeto: recarregam no fim.
     let acao = move |resto: String, corpo: Value| {
         let Some(b) = base() else { return };
@@ -296,6 +349,7 @@ pub fn PainelProjetos() -> impl IntoView {
                             <strong>{format!("#{id} {}", txt(&c["titulo"]))}</strong>
                             <span class=classe_do_estado(&estado)>{txt(&c["rotulo"])}</span>
                             {(total > 0).then(|| view! { <span class="muted">{format!("{feitos}/{total}")}</span> })}
+                            {selo_do_pr(&c["pr"]).map(|(t, classe)| view! { <span class=classe>{t}</span> })}
                         </button>
                         {(!terminou).then(|| if parada {
                             view! {
@@ -355,6 +409,9 @@ pub fn PainelProjetos() -> impl IntoView {
                 <p class="muted">{crate::tf!("{} · US$ {:.4}", "{} · US$ {:.4}", txt(&c["cargo"]), c["custo_usd"].as_f64().unwrap_or(0.0))}</p>
                 {(!linhas.is_empty()).then(|| view! {
                     <ul class="projeto-checklist">{linhas.into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul>
+                })}
+                {selo_do_pr(&c["pr"]).map(|(t, classe)| view! {
+                    <p><a href=txt(&c["pr"]["url"]) target="_blank" rel="noopener noreferrer"><span class=classe>{t}</span></a></p>
                 })}
                 {c["erro"].as_str().map(|e| view! { <p class="error-text">{e.to_string()}</p> })}
                 {c["resultado"].as_str().map(|r| view! {
@@ -604,6 +661,20 @@ mod tests {
         assert_eq!(filtro_do_chat(None), "principal");
         assert!(pode_concluir("pronta_para_revisao") && pode_concluir("falhou"));
         assert!(!pode_concluir("trabalhando") && !pode_concluir("concluida"));
+        assert_eq!(selo_do_pr(&Value::Null), None);
+        assert_eq!(
+            selo_do_pr(&json!({"numero": 7, "estado": "aberto", "ci": "vermelho"}))
+                .unwrap()
+                .0,
+            "PR #7 · CI vermelho"
+        );
+        assert_eq!(
+            selo_do_pr(&json!({"numero": 7, "estado": "fundido", "ci": "vermelho"}))
+                .unwrap()
+                .0,
+            "PR #7 · fundido"
+        );
+        assert_eq!(selo_do_pr(&json!({"numero": 8})).unwrap().0, "PR #8");
         assert_eq!(filtro_do_chat(Some(4)), "4");
     }
 }

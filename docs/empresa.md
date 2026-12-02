@@ -195,10 +195,21 @@ A cada 20 segundos o gateway confere os projetos:
   ou que está sem novidade há 30 minutos (`ZYLOS_CONVERSA_TRAVADA_MIN`) acorda o
   coordenador, uma vez por travamento, para ele destravar (mensagem, cartão ou concluir).
   Esperar uma pessoa não conta como travada.
+- **PRs das conversas**: quando uma conversa abre um PR (`github.abrir_pr`) ou liga um com
+  `projeto.acompanhar_pr {url}`, o relógio olha o PR no GitHub a cada 5 minutos
+  (`ZYLOS_PR_INTERVALO_MIN`; token em `ZYLOS_GITHUB_TOKEN` ou `GITHUB_TOKEN`). CI que
+  falhou, CI que voltou a passar, mudanças pedidas, aprovação, fundido e fechado viram uma
+  linha no chat da conversa e acordam o coordenador, que manda consertar ou conclui. A
+  conversa mostra o selo do PR na aba Projetos.
 - **Resumo de quem está fora**: com o Telegram ligado (`ZYLOS_TELEGRAM_CHATS` listando os
   chats), os avisos que esperam viram um resumo no Telegram depois de 10 minutos sem aviso
   novo (`ZYLOS_RESUMO_QUIETO_MIN`). Cada aviso vai uma vez; quando você volta ao projeto, o
   resumo completo continua em `POST /presenca`.
+
+No **desktop**, o ícone da bandeja acende quando algum projeto espera você (conversas que
+precisam de você mais cartões abertos), o menu ganha "Projetos esperando você" e chega uma
+notificação quando esse número cresce. Tudo abre o projeto na aba Projetos, assim como o
+link `zylos://projeto/<nome>`.
 
 Todo cartão aberto também vai para a **caixa única de aprovações** (ferramenta
 `projeto.cartao`, "bot" `projeto <nome>`). Lá, aprovar escolhe a opção recomendada, ou a de
