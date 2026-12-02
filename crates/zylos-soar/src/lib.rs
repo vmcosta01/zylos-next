@@ -5,6 +5,7 @@
 /// Módulo audit.
 pub mod audit;
 /// Módulo error.
+pub mod ci_repair;
 pub mod error;
 /// Módulo event.
 pub mod event;

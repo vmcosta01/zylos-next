@@ -643,6 +643,8 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::fluxos_api::rotas())
         .merge(crate::gatilhos_api::router())
         .merge(crate::planos_api::router())
+        .merge(crate::desempenho_api::router())
+        .merge(crate::ci_api::router())
         .merge(crate::empresas_api::rotas())
         .merge(crate::projetos_api::rotas())
         .merge(crate::documentos_api::rotas())

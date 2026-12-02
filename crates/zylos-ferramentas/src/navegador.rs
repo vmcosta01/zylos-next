@@ -43,6 +43,17 @@ fn falha(e: ErroCdp) -> ErroFerramenta {
     }
 }
 
+/// Registro global de instâncias vivas para inspeção e limpeza (F34.13).
+static TODAS: std::sync::Mutex<Vec<std::sync::Weak<Sessoes>>> = std::sync::Mutex::new(Vec::new());
+
+/// Devolve as sessões ainda vivas e remove as que já foram liberadas (F34.13).
+pub fn todas() -> Vec<Arc<Sessoes>> {
+    let mut guarda = TODAS.lock().expect("mutex global envenenado");
+    let vivas: Vec<Arc<Sessoes>> = guarda.iter().filter_map(std::sync::Weak::upgrade).collect();
+    *guarda = vivas.iter().map(Arc::downgrade).collect();
+    vivas
+}
+
 /// O navegador compartilhado e as abas por execução.
 pub struct Sessoes {
     opcoes: OpcoesNavegador,
@@ -55,13 +66,17 @@ pub struct Sessoes {
 
 impl Sessoes {
     pub fn nova(opcoes: OpcoesNavegador, web: OpcoesWeb) -> Arc<Self> {
-        Arc::new(Sessoes {
+        let sessao = Arc::new(Sessoes {
             opcoes,
             web,
             navegador: Mutex::new(None),
             abas: Mutex::new(HashMap::new()),
             refs: Mutex::new(HashMap::new()),
-        })
+        });
+        if let Ok(mut guarda) = TODAS.lock() {
+            guarda.push(Arc::downgrade(&sessao));
+        }
+        sessao
     }
 
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Arc<Self> {
@@ -469,6 +484,40 @@ pub fn ferramentas(sessoes: Arc<Sessoes>) -> Vec<Arc<dyn Ferramenta>> {
     ]
 }
 
+impl Sessoes {
+    /// Lista abas abertas com id da execução e segundos desde o último uso,
+    /// ordenadas por id (F34.13).
+    pub async fn abas(&self) -> Vec<(String, u64)> {
+        let agora = Instant::now();
+        let guarda = self.abas.lock().await;
+        let mut lista: Vec<(String, u64)> = guarda
+            .iter()
+            .map(|(id, (_, ultimo))| {
+                let secs = agora.saturating_duration_since(*ultimo).as_secs();
+                (id.clone(), secs)
+            })
+            .collect();
+        lista.sort_by(|a, b| a.0.cmp(&b.0));
+        lista
+    }
+
+    /// Remove a aba do mapa e a fecha; referências da execução permanecem e
+    /// a próxima chamada recria a aba. Retorna true se havia aba (F34.13).
+    pub async fn hibernar(&self, id: &str) -> bool {
+        let opt = {
+            let mut guarda = self.abas.lock().await;
+            guarda.remove(id)
+        };
+        if let Some((aba, _)) = opt {
+            // Ignora erro de fechamento: a aba já pode ter sido encerrada.
+            let _ = aba.fechar().await;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,5 +655,30 @@ mod tests {
             .await
             .unwrap();
         assert!(f("navegador.ler").executar(json!({}), &ctx).await.is_err());
+    }
+}
+
+#[cfg(test)]
+mod testes_hibernacao {
+    use super::*;
+    use crate::web::OpcoesWeb;
+    use zylos_browser::cdp::OpcoesNavegador;
+
+    #[tokio::test]
+    async fn hibernar_inexistente_e_abas_vazias() {
+        let sessao = Sessoes::nova(OpcoesNavegador::default(), OpcoesWeb::default());
+        assert!(!sessao.hibernar("nao-existe").await);
+        assert!(sessao.abas().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn todas_contem_instancia_e_some_apos_drop() {
+        let sessao = Sessoes::nova(OpcoesNavegador::default(), OpcoesWeb::default());
+        let durante = todas();
+        assert!(durante.iter().any(|s| Arc::ptr_eq(s, &sessao)));
+        let ptr = Arc::as_ptr(&sessao);
+        drop(durante);
+        drop(sessao);
+        assert!(todas().iter().all(|s| !std::ptr::eq(Arc::as_ptr(s), ptr)));
     }
 }

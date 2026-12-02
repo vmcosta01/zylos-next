@@ -14,6 +14,7 @@ pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod channels_api;
+pub mod ci_api;
 pub mod cockpit_servido;
 pub mod cofre_tenant;
 pub mod computer_view_api;
@@ -22,6 +23,7 @@ pub mod cotas;
 pub mod crawl_api;
 pub mod crdt_sync;
 pub mod dados;
+pub mod desempenho_api;
 pub mod documentos_api;
 pub mod empresas_api;
 pub mod encerramento;
@@ -361,6 +363,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         fluxos_api::agendar(estado_execucoes.clone());
         // F34.12: gatilhos do projeto (.zylos/gatilhos.toml nas pastas aprovadas).
         gatilhos_api::ligar(estado_execucoes.clone());
+        desempenho_api::ligar();
         // F9: cargos com pulso acordam sozinhos.
         empresas_api::agendar(estado_execucoes.clone());
         // F11: bots respondendo no Telegram.

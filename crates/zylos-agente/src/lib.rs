@@ -18,6 +18,7 @@ pub mod cerebro;
 pub mod duravel;
 pub mod ferramentas_texto;
 pub mod governanca;
+pub mod hibernacao;
 mod plano;
 pub mod programa;
 pub mod rastro;
