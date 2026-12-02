@@ -29,8 +29,8 @@ use windows_sys::Win32::Security::Isolation::{
 use windows_sys::Win32::Security::{
     AclSizeInformation, CopySid, DeriveCapabilitySidsFromName, EqualSid, FreeSid, GetAce,
     GetAclInformation, GetLengthSid, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION,
-    CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE, PSECURITY_DESCRIPTOR,
-    PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES,
+    CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, OBJECT_INHERIT_ACE,
+    PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES,
     SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
@@ -227,8 +227,11 @@ pub fn tem_ace(caminho: &Path, sid: &Sid, mascara: u32) -> bool {
                 }
                 let a = &*(ace as *const ACCESS_ALLOWED_ACE);
                 let sid_ace = &a.SidStart as *const u32 as PSID;
-                let herda = u32::from(cab.AceFlags) & (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)
-                    == (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE);
+                let flags = u32::from(cab.AceFlags);
+                // Herdável por tudo e valendo também para a própria pasta (sem INHERIT_ONLY).
+                let herda = flags & (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)
+                    == (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)
+                    && flags & INHERIT_ONLY_ACE == 0;
                 if EqualSid(sid_ace, sid.ptr()) != 0 && a.Mask & mascara == mascara && herda {
                     achou = true;
                     break;
@@ -266,6 +269,12 @@ pub fn conceder(caminho: &Path, sid: &Sid, mascara: u32) -> Result<(), String> {
                 caminho.display(),
                 std::io::Error::from_raw_os_error(e as i32)
             ));
+        }
+        if dacl.is_null() {
+            // DACL nula = acesso livre para todos. Trocá-la por uma com só a nossa ACE
+            // trancaria o dono para fora; não há o que conceder.
+            LocalFree(sd as _);
+            return Ok(());
         }
         let ea = EXPLICIT_ACCESS_W {
             grfAccessPermissions: mascara,
