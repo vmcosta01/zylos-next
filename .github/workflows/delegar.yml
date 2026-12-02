@@ -23,6 +23,10 @@ on:
         description: "Modelo da GhostCLI"
         required: false
         default: "claude-sonnet-5-5"
+      no_log:
+        description: "sim = também imprime as respostas no log do job (threads na nuvem não baixam artefatos: o armazenamento deles fica fora do proxy)"
+        required: false
+        default: "nao"
       paralelo:
         description: "Pedidos ao mesmo tempo"
         required: false
@@ -105,6 +109,16 @@ jobs:
         run: |
           cargo build -q -p zylos-exemplos --example delegar || cargo build -q -j 1 -p zylos-exemplos --example delegar
           "$CARGO_TARGET_DIR/debug/examples/delegar" 2>&1 | tee "$SAIDA/log.txt"
+      - name: Respostas no log
+        if: always() && inputs.no_log == 'sim'
+        run: |
+          for f in "$SAIDA"/*.resposta.md "$SAIDA"/*.erro.txt; do
+            [ -f "$f" ] || continue
+            echo "=====INICIO $(basename "$f")====="
+            cat "$f"
+            echo
+            echo "=====FIM $(basename "$f")====="
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
