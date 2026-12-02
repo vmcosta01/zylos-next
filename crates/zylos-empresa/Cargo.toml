@@ -10,8 +10,10 @@ description = "Empresa de agentes do zylos: organograma com cargos e chefes, qua
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = "0.8"
+toml_edit = "0.22"
 chrono = { workspace = true }
 zylos-fluxos = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+zylos-pensar = { workspace = true }
