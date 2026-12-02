@@ -1,5 +1,7 @@
 # zylos-browser
 
+> **F24 (#86):** os módulos simulados e sem uso foram para `arquivo/modulos/zylos-browser/` (headless, fingerprint, context). O que segue abaixo sobre eles é histórico.
+
 Anti-detect browser context manager with WebMCP compliance for Zylos agents.
 
 ## Architecture
