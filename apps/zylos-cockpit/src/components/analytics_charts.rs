@@ -148,7 +148,7 @@ fn empty_chart(title: String) -> AnyView {
     view! {
         <figure class="an-chart an-empty">
             <figcaption>{title}</figcaption>
-            <p class="an-empty-msg">"Sem dados para o filtro atual."</p>
+            <p class="an-empty-msg">{crate::t!("Sem dados para o filtro atual.", "No data for the current filter.")}</p>
         </figure>
     }
     .into_any()
@@ -321,7 +321,7 @@ pub fn Heatmap(#[prop(into)] title: String, cells: Vec<HeatCell>) -> impl IntoVi
         .map(|hr| {
             view! {
                 <text x=format!("{:.1}", left + hr as f64 * cw + cw / 2.0) y="11"
-                    text-anchor="middle" class="an-axis">{format!("{hr:02}h")}</text>
+                    text-anchor="middle" class="an-axis">{crate::tf!("{hr:02}h", "{hr:02}h")}</text>
             }
         })
         .collect_view();
@@ -334,7 +334,7 @@ pub fn Heatmap(#[prop(into)] title: String, cells: Vec<HeatCell>) -> impl IntoVi
                 {rects}
             </svg>
             <p class="an-legend-note">
-                "Intensidade = volume · vermelho = sucesso < 70% · horas em UTC"
+                {crate::t!("Intensidade = volume · vermelho = sucesso < 70% · horas em UTC", "Intensity = volume · red = success < 70% · hours in UTC")}
             </p>
         </figure>
     }

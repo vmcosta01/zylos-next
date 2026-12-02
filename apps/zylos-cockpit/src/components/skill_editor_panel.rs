@@ -64,10 +64,10 @@ pub enum StepType {
 impl StepType {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Action => "Action",
-            Self::Condition => "Condition",
-            Self::Validate => "Validate",
-            Self::Transform => "Transform",
+            Self::Action => crate::t!("Ação", "Action"),
+            Self::Condition => crate::t!("Condição", "Condition"),
+            Self::Validate => crate::t!("Validação", "Validate"),
+            Self::Transform => crate::t!("Transformação", "Transform"),
         }
     }
 
@@ -398,15 +398,25 @@ fn parse_skill_yaml(yaml: &str) -> Result<YamlLido, String> {
 fn validate_yaml_preview(yaml: &str) -> Vec<String> {
     let mut errors = Vec::new();
     if yaml.trim().is_empty() {
-        errors.push("YAML vazio".to_string());
+        errors.push(crate::t!("YAML vazio", "Empty YAML").to_string());
         return errors;
     }
     if !yaml.contains("name:") {
-        errors.push("L1: campo 'name' obrigatório".to_string());
+        errors.push(
+            crate::t!(
+                "L1: campo 'name' obrigatório",
+                "L1: field 'name' is required"
+            )
+            .to_string(),
+        );
     }
     for (i, line) in yaml.lines().enumerate() {
         if line.contains('\t') {
-            errors.push(format!("L{}: tabulação não permitida, use espaços", i + 1));
+            errors.push(crate::tf!(
+                "L{}: tabulação não permitida, use espaços",
+                "L{}: tabs are not allowed, use spaces",
+                i + 1
+            ));
         }
     }
     errors
@@ -456,13 +466,17 @@ pub fn SkillEditorPanel() -> impl IntoView {
                     skills.set(mapped);
                 } else {
                     error_msg.set(Some(
-                        "O gateway respondeu sem a lista de skills (campo `contracts`): atualize o gateway."
+                        crate::t!("O gateway respondeu sem a lista de skills (campo `contracts`): atualize o gateway.", "The gateway answered without the skills list (`contracts` field): update the gateway.")
                             .into(),
                     ));
                 }
             }
             Err(e) => {
-                error_msg.set(Some(format!("Gateway indisponível: {}", e)));
+                error_msg.set(Some(crate::tf!(
+                    "Gateway indisponível: {}",
+                    "Gateway unavailable: {}",
+                    e
+                )));
             }
         }
         loading.set(false);
@@ -507,7 +521,10 @@ pub fn SkillEditorPanel() -> impl IntoView {
                     Some(y) => parse_skill_yaml(y),
                     None => Err("a resposta não tem o campo yaml".to_string()),
                 },
-                Err(e) => Err(format!("não consegui ler a skill no gateway ({e})")),
+                Err(e) => Err(crate::tf!(
+                    "não consegui ler a skill no gateway ({e})",
+                    "could not read the skill on the gateway ({e})"
+                )),
             };
             match lido {
                 Ok(l) => {
@@ -647,10 +664,15 @@ pub fn SkillEditorPanel() -> impl IntoView {
                 if salva_do_gateway && !carregadas.get_untracked().contains(&skill.name) {
                     let motivo = bloqueadas.get_untracked().get(&skill.name).cloned();
                     status.set(Some(match motivo {
-                        Some(m) => format!(
-                            "Save desligado: os passos desta skill não puderam ser lidos ({m})"
+                        Some(m) => crate::tf!(
+                            "Save desligado: os passos desta skill não puderam ser lidos ({m})",
+                            "Save off: the steps of this skill could not be read ({m})"
                         ),
-                        None => "Aguarde: os passos desta skill ainda estão carregando".into(),
+                        None => crate::t!(
+                            "Aguarde: os passos desta skill ainda estão carregando",
+                            "Wait: the steps of this skill are still loading"
+                        )
+                        .into(),
                     }));
                     spawn_local(async move {
                         gloo_timers::future::TimeoutFuture::new(4000).await;
@@ -664,7 +686,11 @@ pub fn SkillEditorPanel() -> impl IntoView {
                     // Validação local antes de enviar
                     let errs = validate_yaml_preview(&yaml);
                     if !errs.is_empty() {
-                        status.set(Some(format!("Validação falhou: {}", errs[0])));
+                        status.set(Some(crate::tf!(
+                            "Validação falhou: {}",
+                            "Validation failed: {}",
+                            errs[0]
+                        )));
                         gloo_timers::future::TimeoutFuture::new(3000).await;
                         status.set(None);
                         return;
@@ -694,7 +720,9 @@ pub fn SkillEditorPanel() -> impl IntoView {
                         .await
                     {
                         Ok(resp) if resp.ok() => {
-                            status.set(Some("Salvo com sucesso".into()));
+                            status.set(Some(
+                                crate::t!("Salvo com sucesso", "Saved successfully").into(),
+                            ));
                             // Skill nova que acabou de ir para o gateway passa a ser uma skill
                             // salva comum: o nome deixa de ser editável e os passos já são os atuais.
                             if !salva_do_gateway {
@@ -708,8 +736,16 @@ pub fn SkillEditorPanel() -> impl IntoView {
                                 });
                             }
                         }
-                        Ok(resp) => status.set(Some(format!("Erro HTTP {}", resp.status()))),
-                        Err(e) => status.set(Some(format!("Falha de conexão: {:?}", e))),
+                        Ok(resp) => status.set(Some(crate::tf!(
+                            "Erro HTTP {}",
+                            "HTTP error {}",
+                            resp.status()
+                        ))),
+                        Err(e) => status.set(Some(crate::tf!(
+                            "Falha de conexão: {:?}",
+                            "Connection failure: {:?}",
+                            e
+                        ))),
                     }
                     gloo_timers::future::TimeoutFuture::new(3000).await;
                     status.set(None);
@@ -722,8 +758,8 @@ pub fn SkillEditorPanel() -> impl IntoView {
         <div class="skill-editor-panel">
             <div class="skill-list-pane">
                 <div class="skill-list-header">
-                    {"Skills "}
-                    <button class="skill-toolbar-btn" on:click=move |_| nova_skill()>{"+ Nova skill"}</button>
+                    {{crate::t!("Skills ", "Skills ")}}
+                    <button class="skill-toolbar-btn" on:click=move |_| nova_skill()>{{crate::t!("+ Nova skill", "+ New skill")}}</button>
                 </div>
                 <div class="skill-list-items">
                     <For
@@ -762,7 +798,7 @@ pub fn SkillEditorPanel() -> impl IntoView {
                         <input
                             class="skill-name-input"
                             type="text"
-                            aria-label="Nome da skill"
+                            aria-label={crate::t!("Nome da skill", "Skill name")}
                             maxlength="100"
                             prop:value=move || {
                                 selected_idx
@@ -773,10 +809,10 @@ pub fn SkillEditorPanel() -> impl IntoView {
                             on:input=move |ev| renomear(event_target_value(&ev))
                         />
                     })}
-                    <button class="skill-toolbar-btn" on:click=move |_| add_step()>{"+ Add Step"}</button>
-                    <button class="skill-toolbar-btn" on:click=move |_| undo()>{"↩ Undo"}</button>
-                    <button class="skill-toolbar-btn" on:click=move |_| redo()>{"↪ Redo"}</button>
-                    <button class="skill-toolbar-btn skill-toolbar-btn-primary" on:click=move |_| save_to_backend()><i class="ph ph-floppy-disk" aria-hidden="true"></i>" Save to Backend"</button>
+                    <button class="skill-toolbar-btn" on:click=move |_| add_step()>{{crate::t!("+ Adicionar passo", "+ Add Step")}}</button>
+                    <button class="skill-toolbar-btn" on:click=move |_| undo()>{{crate::t!("↩ Desfazer", "↩ Undo")}}</button>
+                    <button class="skill-toolbar-btn" on:click=move |_| redo()>{{crate::t!("↪ Refazer", "↪ Redo")}}</button>
+                    <button class="skill-toolbar-btn skill-toolbar-btn-primary" on:click=move |_| save_to_backend()><i class="ph ph-floppy-disk" aria-hidden="true"></i>{crate::t!(" Salvar no gateway", " Save to Backend")}</button>
                     {move || {
                         if let Some(msg) = save_status.get() {
                             view! { <span class="save-status">{msg}</span> }.into_any()
@@ -791,7 +827,7 @@ pub fn SkillEditorPanel() -> impl IntoView {
                         view! {
                             <div class="skill-editor-empty">
                                 <span class="spinner"></span>
-                                <span>{"Carregando skills..."}</span>
+                                <span>{{crate::t!("Carregando skills...", "Loading skills...")}}</span>
                             </div>
                         }.into_any()
                     } else if let Some(err) = error_msg.get() {
@@ -804,7 +840,7 @@ pub fn SkillEditorPanel() -> impl IntoView {
                     } else if selected_idx.get().is_none() {
                         view! {
                             <div class="skill-editor-empty">
-                                {"Selecione uma skill na lista à esquerda ou crie uma com + Nova skill"}
+                                {{crate::t!("Selecione uma skill na lista à esquerda ou crie uma com + Nova skill", "Select a skill in the list on the left or create one with + New skill")}}
                             </div>
                         }.into_any()
                     } else {
@@ -862,7 +898,7 @@ pub fn SkillEditorPanel() -> impl IntoView {
             </div>
 
             <div class="skill-preview-pane">
-                <div class="skill-preview-header">{"YAML Preview"}</div>
+                <div class="skill-preview-header">{{crate::t!("Prévia do YAML", "YAML Preview")}}</div>
                 <div class="skill-preview-content" inner_html=move || highlighted_html.get()>
                 </div>
             </div>
@@ -1012,10 +1048,14 @@ mod tests {
 
     #[test]
     fn test_step_type_labels() {
+        assert_eq!(StepType::Action.label(), "Ação");
+        assert_eq!(StepType::Condition.label(), "Condição");
+        assert_eq!(StepType::Validate.label(), "Validação");
+        assert_eq!(StepType::Transform.label(), "Transformação");
+        crate::i18n::definir_ingles(true);
         assert_eq!(StepType::Action.label(), "Action");
-        assert_eq!(StepType::Condition.label(), "Condition");
-        assert_eq!(StepType::Validate.label(), "Validate");
         assert_eq!(StepType::Transform.label(), "Transform");
+        crate::i18n::definir_ingles(false);
     }
 
     #[test]

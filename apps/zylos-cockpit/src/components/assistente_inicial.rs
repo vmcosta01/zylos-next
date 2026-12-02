@@ -33,14 +33,14 @@ pub enum Passo {
 impl Passo {
     pub fn titulo(self) -> &'static str {
         match self {
-            Passo::BoasVindas => "Boas-vindas",
-            Passo::Provedor => "Provedor de modelos",
-            Passo::Modelo => "Modelo padrão",
-            Passo::Execucao => "Execução de código",
-            Passo::Busca => "Busca na web",
-            Passo::PrimeiroBot => "Primeiro bot",
-            Passo::Desktop => "Neste computador",
-            Passo::PrimeiraPergunta => "Primeira pergunta",
+            Passo::BoasVindas => crate::t!("Boas-vindas", "Welcome"),
+            Passo::Provedor => crate::t!("Provedor de modelos", "Model provider"),
+            Passo::Modelo => crate::t!("Modelo padrão", "Default model"),
+            Passo::Execucao => crate::t!("Execução de código", "Code execution"),
+            Passo::Busca => crate::t!("Busca na web", "Web search"),
+            Passo::PrimeiroBot => crate::t!("Primeiro bot", "First bot"),
+            Passo::Desktop => crate::t!("Neste computador", "On this computer"),
+            Passo::PrimeiraPergunta => crate::t!("Primeira pergunta", "First question"),
         }
     }
 }
@@ -252,12 +252,24 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
     let instalar = move |_| {
         let (Some(prov), Some(m)) = (escolha.provedor.get_untracked(), modelo.get_untracked())
         else {
-            erro.set(Some("teste um provedor e escolha o modelo antes".into()));
+            erro.set(Some(
+                crate::t!(
+                    "teste um provedor e escolha o modelo antes",
+                    "test a provider and choose the model first"
+                )
+                .into(),
+            ));
             return;
         };
         let nome = nome_bot.get_untracked().trim().to_string();
         if !nome_de_bot_ok(&nome) {
-            erro.set(Some("nome do bot: use a-z, 0-9, - e _".into()));
+            erro.set(Some(
+                crate::t!(
+                    "nome do bot: use a-z, 0-9, - e _",
+                    "bot name: use a-z, 0-9, - and _"
+                )
+                .into(),
+            ));
             return;
         }
         let id = persona.get_untracked();
@@ -273,7 +285,10 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
         erro.set(None);
         leptos::task::spawn_local(async move {
             if let Err(e) = super::configuracao::gravar_modelo_padrao(Some(padrao)).await {
-                erro.set(Some(format!("não deu para gravar o modelo padrão: {e}")));
+                erro.set(Some(crate::tf!(
+                    "não deu para gravar o modelo padrão: {e}",
+                    "could not save the default model: {e}"
+                )));
                 return;
             }
             let url = format!("/api/v1/personas/{id}/instalar");
@@ -297,19 +312,19 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
             match passo() {
             Passo::BoasVindas => view! { <BoasVindas /> }.into_any(),
             Passo::Provedor => view! {
-                <p>"Escolha onde o Zylos vai pensar. Aperte " <strong>"Testar"</strong>
-                   " no provedor que você usa; com chave, guarde-a primeiro."</p>
+                <p>{crate::t!("Escolha onde o Zylos vai pensar. Aperte ", "Choose where Zylos will think. Press ")} <strong>{crate::t!("Testar", "Test")}</strong>
+                   {crate::t!(" no provedor que você usa; com chave, guarde-a primeiro.", " on the provider you use; with a key, save it first.")}</p>
                 <ListaProvedores escolha=escolha />
             }
             .into_any(),
             Passo::Modelo => view! { <EscolherModelo escolha=escolha modelo=modelo barato=barato /> }.into_any(),
             Passo::Execucao => view! {
-                <p>"Onde o código que os bots escrevem vai rodar:"</p>
+                <p>{crate::t!("Onde o código que os bots escrevem vai rodar:", "Where the code the bots write will run:")}</p>
                 <ConfigExecutores />
             }
             .into_any(),
             Passo::Busca => view! {
-                <p>"A busca na web usa o SearXNG (sem chave, roda na sua máquina). O Brave é opcional."</p>
+                <p>{crate::t!("A busca na web usa o SearXNG (sem chave, roda na sua máquina). O Brave é opcional.", "Web search uses SearXNG (no key, runs on your machine). Brave is optional.")}</p>
                 <ConfigBusca />
             }
             .into_any(),
@@ -318,7 +333,7 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
                 <button class="btn btn-primary" data-teste="criar-bot" style="align-self:flex-start"
                     on:click=instalar disabled=move || bot_criado.get().is_some()>
                     {move || match bot_criado.get() {
-                        Some(b) => format!("Bot {b} criado"),
+                        Some(b) => crate::tf!("Bot {b} criado", "Bot {b} created"),
                         None => "Criar o bot".to_string(),
                     }}
                 </button>
@@ -328,10 +343,10 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
             Passo::PrimeiraPergunta => {
                 let exemplo = pergunta_exemplo(&persona.get_untracked());
                 view! {
-                    <p>"Tudo pronto. Comece com uma pergunta que usa as ferramentas do bot:"</p>
+                    <p>{crate::t!("Tudo pronto. Comece com uma pergunta que usa as ferramentas do bot:", "All set. Start with a question that uses the bot's tools:")}</p>
                     <blockquote data-teste="exemplo" style="margin:0;padding:10px 12px;border-left:3px solid var(--accent-blue);background:var(--paper)">{exemplo}</blockquote>
                     <button class="btn btn-primary" data-teste="perguntar" style="align-self:flex-start"
-                        on:click=terminar_perguntando>"Fazer a primeira pergunta"</button>
+                        on:click=terminar_perguntando>{crate::t!("Fazer a primeira pergunta", "Ask the first question")}</button>
                 }
                 .into_any()
             }
@@ -364,19 +379,19 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
                             move || titulo().titulo()
                         }</h2>
                         <span style="color:var(--ink-2);font-size:13px" data-teste="passo">
-                            {move || format!("{} de {}", indice.get() + 1, n_passos)}
+                            {move || crate::tf!("{} de {}", "{} of {}", indice.get() + 1, n_passos)}
                         </span>
-                        <button class="btn btn-sm" data-teste="pular" on:click=move |_| fechar()>"Pular"</button>
+                        <button class="btn btn-sm" data-teste="pular" on:click=move |_| fechar()>{crate::t!("Pular", "Skip")}</button>
                     </header>
                     <div style="padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:10px;flex:1">
                         {corpo.clone()}
                         {move || erro.get().map(|e| view! { <p class="error-banner" role="alert">{e}</p> })}
                     </div>
                     <footer style="padding:12px 20px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:space-between">
-                        <button class="btn" on:click=voltar disabled=move || indice.get() == 0>"Voltar"</button>
+                        <button class="btn" on:click=voltar disabled=move || indice.get() == 0>{crate::t!("Voltar", "Back")}</button>
                         <button class="btn btn-primary" data-teste="avancar" on:click=avancar.clone()
                             style=move || if ultimo() { "visibility:hidden" } else { "" }
-                            disabled={let pode = pode.clone(); move || !pode()}>"Continuar"</button>
+                            disabled={let pode = pode.clone(); move || !pode()}>{crate::t!("Continuar", "Continue")}</button>
                     </footer>
                 </section>
             </div>
@@ -389,10 +404,10 @@ fn BoasVindas() -> impl IntoView {
     let i18n = use_i18n();
     let idioma = i18n.locale();
     view! {
-        <p>"O Zylos roda agentes de IA que usam ferramentas de verdade: buscam na web, leem arquivos, rodam código e pedem sua aprovação antes de fazer algo sensível."</p>
-        <p>"Em poucos passos você liga um provedor de modelos, cria o primeiro bot e faz a primeira pergunta."</p>
+        <p>{crate::t!("O Zylos roda agentes de IA que usam ferramentas de verdade: buscam na web, leem arquivos, rodam código e pedem sua aprovação antes de fazer algo sensível.", "Zylos runs AI agents that use real tools: they search the web, read files, run code and ask for your approval before doing anything sensitive.")}</p>
+        <p>{crate::t!("Em poucos passos você liga um provedor de modelos, cria o primeiro bot e faz a primeira pergunta.", "In a few steps you connect a model provider, create the first bot and ask the first question.")}</p>
         <label style="display:flex;gap:8px;align-items:center">
-            "Idioma da interface"
+            {crate::t!("Idioma da interface", "Interface language")}
             <select class="input" data-teste="idioma" style="max-width:200px"
                 on:change=move |ev| i18n.set_locale(if event_target_value(&ev) == "en-US" { Locale::EnUs } else { Locale::PtBr })>
                 <option value="pt-BR" selected=move || idioma.get() == Locale::PtBr>"Português (Brasil)"</option>
@@ -411,7 +426,7 @@ fn EscolherModelo(
     let opcoes = move |atual: RwSignal<Option<String>>, com_nenhum: bool| {
         let mut v: Vec<AnyView> = Vec::new();
         if com_nenhum {
-            v.push(view! { <option value="" selected=move || atual.get().is_none()>"(o mesmo do bot)"</option> }.into_any());
+            v.push(view! { <option value="" selected=move || atual.get().is_none()>{crate::t!("(o mesmo do bot)", "(same as the bot)")}</option> }.into_any());
         }
         for m in escolha.modelos.get() {
             let m2 = m.clone();
@@ -423,15 +438,15 @@ fn EscolherModelo(
         v
     };
     view! {
-        <p>{move || format!("Provedor: {}", escolha.provedor.get().map(|p| configuracao::rotulo(&p)).unwrap_or_default())}</p>
+        <p>{move || crate::tf!("Provedor: {}", "Provider: {}", escolha.provedor.get().map(|p| configuracao::rotulo(&p)).unwrap_or_default())}</p>
         <label style="display:flex;flex-direction:column;gap:4px">
-            "Modelo padrão do bot"
+            {crate::t!("Modelo padrão do bot", "Bot's default model")}
             <select class="input" data-teste="modelo" on:change=move |ev| modelo.set(Some(event_target_value(&ev)))>
                 {move || opcoes(modelo, false)}
             </select>
         </label>
         <label style="display:flex;flex-direction:column;gap:4px">
-            "Modelo barato para resumir o contexto (opcional)"
+            {crate::t!("Modelo barato para resumir o contexto (opcional)", "Cheap model to summarize the context (optional)")}
             <select class="input" data-teste="barato" on:change=move |ev| {
                 let v = event_target_value(&ev);
                 barato.set((!v.is_empty()).then_some(v));
@@ -439,7 +454,7 @@ fn EscolherModelo(
                 {move || opcoes(barato, true)}
             </select>
         </label>
-        <small style="color:var(--ink-2)">"Conversas longas são resumidas com o modelo barato, que custa menos."</small>
+        <small style="color:var(--ink-2)">{crate::t!("Conversas longas são resumidas com o modelo barato, que custa menos.", "Long conversations are summarized with the cheap model, which costs less.")}</small>
     }
 }
 
@@ -463,7 +478,7 @@ fn PrimeiroBot(
         }
     };
     view! {
-        <p>"Escolha um modelo para o primeiro bot:"</p>
+        <p>{crate::t!("Escolha um modelo para o primeiro bot:", "Choose a model for the first bot:")}</p>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px">
             {MODELOS_DE_BOT.iter().map(|(id, titulo, desc, _)| {
                 let id = *id;
@@ -480,7 +495,7 @@ fn PrimeiroBot(
             }).collect_view()}
         </div>
         <button class="btn btn-sm" style="align-self:flex-start" on:click=move |_| ver_todas.update(|v| *v = !*v)>
-            {move || if ver_todas.get() { "Esconder a biblioteca" } else { "Ver a biblioteca de personas" }}
+            {move || if ver_todas.get() { {crate::t!("Esconder a biblioteca", "Hide the library")} } else { {crate::t!("Ver a biblioteca de personas", "See the persona library")} }}
         </button>
         <Show when=move || ver_todas.get()>
             <select class="input" data-teste="biblioteca" on:change=move |ev| {
@@ -495,7 +510,7 @@ fn PrimeiroBot(
             </select>
         </Show>
         <label style="display:flex;gap:8px;align-items:center">
-            "Nome do bot"
+            {crate::t!("Nome do bot", "Bot name")}
             <input class="input" data-teste="nome-bot" style="max-width:240px"
                 prop:value=move || nome_bot.get()
                 on:input=move |ev| nome_bot.set(event_target_value(&ev))
@@ -632,16 +647,16 @@ fn NesteComputador() -> impl IntoView {
         </label>
         <label style="display:flex;gap:8px;align-items:center">
             <input type="checkbox" data-teste="notificacoes" prop:checked=move || notif.get() on:change=trocar_notif />
-            "Avisar quando um bot pedir aprovação, fizer uma pergunta, terminar ou falhar"
+            {crate::t!("Avisar quando um bot pedir aprovação, fizer uma pergunta, terminar ou falhar", "Notify when a bot asks for approval, asks a question, finishes or fails")}
         </label>
         {move || achado.get().filter(|e| !e.chaves_hermes.is_empty() || !e.bots_para_importar.is_empty() || e.gateway_antigo.is_some()).map(|e| view! {
             <div class="card" data-teste="importar" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px">
-                <strong>"Achei uma configuração antiga"</strong>
-                {(!e.chaves_hermes.is_empty()).then(|| view! { <span>{format!("Chaves do Hermes: {}", e.chaves_hermes.join(", "))}</span> })}
-                {(!e.bots_para_importar.is_empty()).then(|| view! { <span>{format!("Bots do desktop antigo: {}", e.bots_para_importar.join(", "))}</span> })}
-                {e.gateway_antigo.clone().map(|g| view! { <span>"Gateway antigo: " <code>{g}</code> " (dá para ligar nas preferências)"</span> })}
-                <button class="btn btn-sm" style="align-self:flex-start" on:click=importar disabled=move || ocupado.get()>"Importar"</button>
-                <small style="color:var(--ink-2)">"O .env do Hermes fica onde está; as chaves passam a valer do cofre do sistema."</small>
+                <strong>{crate::t!("Achei uma configuração antiga", "I found an old configuration")}</strong>
+                {(!e.chaves_hermes.is_empty()).then(|| view! { <span>{crate::tf!("Chaves do Hermes: {}", "Hermes keys: {}", e.chaves_hermes.join(", "))}</span> })}
+                {(!e.bots_para_importar.is_empty()).then(|| view! { <span>{crate::tf!("Bots do desktop antigo: {}", "Bots from the old desktop: {}", e.bots_para_importar.join(", "))}</span> })}
+                {e.gateway_antigo.clone().map(|g| view! { <span>{crate::t!("Gateway antigo: ", "Old gateway: ")} <code>{g}</code> {crate::t!(" (dá para ligar nas preferências)", " (can be enabled in preferences)")}</span> })}
+                <button class="btn btn-sm" style="align-self:flex-start" on:click=importar disabled=move || ocupado.get()>{crate::t!("Importar", "Import")}</button>
+                <small style="color:var(--ink-2)">{crate::t!("O .env do Hermes fica onde está; as chaves passam a valer do cofre do sistema.", "Hermes' .env stays where it is; the keys now come from the system vault.")}</small>
             </div>
         })}
         {move || msg.get().map(|(ok, t)| view! { <p role="status" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</p> })}

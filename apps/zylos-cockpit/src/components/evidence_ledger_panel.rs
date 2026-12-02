@@ -46,7 +46,9 @@ pub fn entradas(v: &Value) -> Vec<Entrada> {
             let p = &e["payload"];
             let mut selos = Vec::new();
             match p["veredito_egress"].as_str() {
-                Some("bloquear") => selos.push("bloqueada pelo egress".to_string()),
+                Some("bloquear") => {
+                    selos.push(crate::t!("bloqueada pelo egress", "blocked by egress").to_string())
+                }
                 Some("exigir_aprovacao") => {
                     let a: Vec<&str> = p["achados"]
                         .as_array()
@@ -54,21 +56,25 @@ pub fn entradas(v: &Value) -> Vec<Entrada> {
                         .flatten()
                         .filter_map(Value::as_str)
                         .collect();
-                    selos.push(format!("dados sensíveis: {}", a.join(", ")));
+                    selos.push(crate::tf!(
+                        "dados sensíveis: {}",
+                        "sensitive data: {}",
+                        a.join(", ")
+                    ));
                 }
                 _ => {}
             }
             if p["injecao_suspeita"] == true {
-                selos.push("possível injeção".into());
+                selos.push(crate::t!("possível injeção", "possible injection").into());
             }
             if let Some(q) = p["aprovado_por"].as_str() {
-                selos.push(format!("aprovada por {q}"));
+                selos.push(crate::tf!("aprovada por {q}", "approved by {q}"));
             }
             if p["erro"] == true {
                 selos.push("erro".into());
             }
             if e["evidence_type"] == "rotacao_chave" {
-                selos.push("troca de chave".into());
+                selos.push(crate::t!("troca de chave", "key change").into());
             }
             Entrada {
                 sequencia: e["sequence"].as_u64().unwrap_or_default(),
@@ -90,7 +96,10 @@ pub fn resumo_verificacao(v: &Value) -> (bool, String) {
     if v["valida"] == true {
         return (
             true,
-            format!("Cadeia íntegra: {total} entradas conferidas."),
+            crate::tf!(
+                "Cadeia íntegra: {total} entradas conferidas.",
+                "Chain intact: {total} entries checked."
+            ),
         );
     }
     let ruins: Vec<String> = v["invalidas"]
@@ -114,8 +123,9 @@ pub fn resumo_verificacao(v: &Value) -> (bool, String) {
         .collect();
     (
         false,
-        format!(
+        crate::tf!(
             "Problema: {} de {total} entradas não conferem: {}",
+            "Problem: {} of {total} entries do not match: {}",
             ruins.len(),
             ruins.join("; ")
         ),
@@ -157,7 +167,10 @@ pub fn EvidenceLedgerPanel() -> impl IntoView {
     Effect::new(move |_| carregar());
 
     let verificar = move |_| {
-        verificacao.set(Some((true, "Conferindo...".into())));
+        verificacao.set(Some((
+            true,
+            crate::t!("Conferindo...", "Checking...").into(),
+        )));
         spawn_local(async move {
             match crate::gateway_http::get_json::<Value>("/api/v1/evidence/verificar").await {
                 Ok(v) => verificacao.set(Some(resumo_verificacao(&v))),
@@ -182,30 +195,30 @@ pub fn EvidenceLedgerPanel() -> impl IntoView {
         <div class="evidence-ledger-panel">
             <div class="metrics-bar">
                 <div class="metric-card">
-                    <span class="metric-label">"Entradas"</span>
+                    <span class="metric-label">{crate::t!("Entradas", "Entries")}</span>
                     <span class="metric-value">{move || stats.get().map(|s| s["total_entries"].to_string()).unwrap_or_else(|| "—".into())}</span>
                 </div>
                 <div class="metric-card">
-                    <span class="metric-label">"Raiz Merkle"</span>
+                    <span class="metric-label">{crate::t!("Raiz Merkle", "Merkle root")}</span>
                     <span class="metric-value muted">{move || stats.get().map(|s| curto(s["merkle_root"].as_str().unwrap_or(""))).unwrap_or_default()}</span>
                 </div>
                 <div class="metric-card">
-                    <span class="metric-label">"Chave pública (Ed25519)"</span>
+                    <span class="metric-label">{crate::t!("Chave pública (Ed25519)", "Public key (Ed25519)")}</span>
                     <span class="metric-value muted" title=move || stats.get().map(|s| txt(&s["chave_publica"])).unwrap_or_default()>
                         {move || stats.get().map(|s| curto(s["chave_publica"].as_str().unwrap_or(""))).unwrap_or_default()}
                     </span>
                 </div>
             </div>
             <div class="timeline-row">
-                <input class="input" placeholder="Filtrar por execução (id)" aria-label="Filtrar por execução"
+                <input class="input" placeholder={crate::t!("Filtrar por execução (id)", "Filter by run (id)")} aria-label={crate::t!("Filtrar por execução", "Filter by run")}
                     prop:value=move || filtro.get()
                     on:input=move |ev| filtro.set(event_target_value(&ev))
                     on:keydown=move |ev| if ev.key() == "Enter" { carregar() } />
-                <button class="btn btn-sm" on:click=move |_| carregar()>"Filtrar"</button>
-                <button class="btn btn-sm" on:click=verificar>"Verificar cadeia"</button>
-                <button class="btn btn-sm" on:click=exportar>"Exportar JSONL"</button>
+                <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Filtrar", "Filter")}</button>
+                <button class="btn btn-sm" on:click=verificar>{crate::t!("Verificar cadeia", "Verify chain")}</button>
+                <button class="btn btn-sm" on:click=exportar>{crate::t!("Exportar JSONL", "Export JSONL")}</button>
                 {move || exportado.get().map(|href| view! {
-                    <a class="btn btn-sm" href={href} download="evidencias.jsonl">"Baixar"</a>
+                    <a class="btn btn-sm" href={href} download="evidencias.jsonl">{crate::t!("Baixar", "Download")}</a>
                 })}
             </div>
             {move || verificacao.get().map(|(ok, t)| view! {
@@ -222,8 +235,8 @@ pub fn EvidenceLedgerPanel() -> impl IntoView {
                 if l.is_empty() {
                     return view! {
                         <div class="empty-state">
-                            <p>"Nenhuma entrada"</p>
-                            <p class="muted">"Cada chamada de ferramenta de um bot vira uma entrada assinada aqui."</p>
+                            <p>{crate::t!("Nenhuma entrada", "No entries")}</p>
+                            <p class="muted">{crate::t!("Cada chamada de ferramenta de um bot vira uma entrada assinada aqui.", "Every tool call from a bot becomes a signed entry here.")}</p>
                         </div>
                     }.into_any();
                 }
@@ -240,12 +253,12 @@ pub fn EvidenceLedgerPanel() -> impl IntoView {
                                         {e.selos.into_iter().map(|s| view! { <span class="badge">{s}</span> }).collect_view()}
                                     </div>
                                     <div class="muted" title={e.hash.clone()}>
-                                        {format!("hash {} · ", curto(&e.hash))}
+                                        {crate::tf!("hash {} · ", "hash {} · ", curto(&e.hash))}
                                         {(!ex.is_empty()).then(|| {
                                             let ex2 = ex.clone();
                                             view! {
                                                 <a href="#" on:click=move |ev| { ev.prevent_default(); filtro.set(ex2.clone()); carregar(); }>
-                                                    {format!("execução {}", curto(&ex))}
+                                                    {crate::tf!("execução {}", "run {}", curto(&ex))}
                                                 </a>
                                             }
                                         })}
