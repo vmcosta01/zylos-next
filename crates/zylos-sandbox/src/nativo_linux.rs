@@ -463,7 +463,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let ruleset = criar_ruleset(abi, l)?;
     let ruleset_fd = ruleset.as_raw_fd();
     let mut filtro = montar_filtro(abi >= 6);
-    let memoria = l.memoria_bytes;
+    let memoria = l.memoria_bytes.saturating_add(l.reserva_virtual_bytes);
     // O RLIMIT_NPROC conta todos os processos do usuário: o teto é o que ele já tem mais a
     // folga do zylos (contém fork bomb sem travar quem já tem muitos processos abertos).
     let nproc = processos_do_usuario() + u64::from(MAX_PROCESSOS);

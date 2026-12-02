@@ -66,6 +66,13 @@ pub(crate) struct Lancamento {
     /// No macOS o sistema não aplica limite de memória por processo; lá o zylos mede e
     /// mata o grupo (veja `nativo_macos`).
     pub memoria_bytes: u64,
+    /// Folga de endereço virtual somada ao `RLIMIT_DATA` no Linux. O Node 24 reserva cerca
+    /// de 600 MB (CodeRange, cage do V8) antes de rodar uma linha; essas reservas contam no
+    /// `RLIMIT_DATA` mas não usam memória. O heap do JS continua preso no
+    /// `--max-old-space-size`. Windows (memória confirmada) e macOS (memória física) não
+    /// precisam dela.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub reserva_virtual_bytes: u64,
 }
 
 /// O que volta da plataforma.
@@ -463,6 +470,9 @@ fn ambiente(pasta: &Path, temporaria: &Path, i: &Interpretador) -> Vec<(OsString
     v
 }
 
+/// Medido com Node 24.22 no Linux: com `ulimit -d` abaixo de ~600 MB ele nem inicia.
+const RESERVA_VIRTUAL_NODE: u64 = 768 * 1024 * 1024;
+
 fn argumentos(l: Linguagem, arquivo: &Path, memoria_bytes: u64) -> Vec<OsString> {
     match l {
         Linguagem::Python => vec!["-B".into(), arquivo.into()],
@@ -513,6 +523,10 @@ async fn rodar_com(
         leitura: i.raizes.clone(),
         tempo_limite: p.tempo_limite.max(Duration::from_secs(1)),
         memoria_bytes: p.memoria_bytes,
+        reserva_virtual_bytes: match p.linguagem {
+            Linguagem::Javascript => RESERVA_VIRTUAL_NODE,
+            _ => 0,
+        },
     };
     let r = tokio::task::spawn_blocking(move || plataforma::rodar(&l))
         .await

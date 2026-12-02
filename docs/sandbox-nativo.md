@@ -128,6 +128,12 @@ e os dois pipes de saída. O bloco de ambiente é montado do zero com `SystemRoo
 - **Limites**: `RLIMIT_DATA` (memória gravável), `RLIMIT_FSIZE`, `RLIMIT_CORE=0`,
   `PR_SET_NO_NEW_PRIVS`, `PR_SET_PDEATHSIG`; o processo abre um grupo novo (`setsid`) e o
   zylos mata o grupo inteiro no tempo limite e no fim.
+- **Node no Linux**: o Node 24 reserva cerca de 600 MB de endereço virtual (CodeRange e a
+  cage do V8) antes de rodar uma linha, e isso conta no `RLIMIT_DATA` (com `ulimit -d`
+  abaixo disso ele morre com "Failed to reserve virtual memory for CodeRange"). Para JS o
+  `RLIMIT_DATA` é o limite mais 768 MB de folga; o heap continua preso pelo
+  `--max-old-space-size`. Risco residual: um `Buffer` fora do heap pode passar do limite
+  até essa folga.
 - Tudo é preparado no processo pai; depois do `fork`, o filho só faz chamadas de sistema
   diretas (sem alocar memória), como pede o `pre_exec`.
 
