@@ -93,3 +93,39 @@ operações. Cada perfil tem:
 | `POST /api/v1/enxame/debate` | `{tema, a: {bot, lado}, b: {bot, lado}, juiz, rodadas}`: os dois lados se respondem por 1 a 4 rodadas e o juiz conclui. |
 
 As duas respostas trazem o custo total.
+
+## Projeto: a empresa com chat (F31, em construção)
+
+Desde a F31 toda empresa também é um projeto, no jeito dos projetos do Claude Code. O chefe
+geral é o **coordenador**: conversa com você no chat do projeto, responde sozinho o que é
+rápido e abre **conversas** (tarefas do quadro, cada uma com sua execução) para o que dá
+trabalho. Cada conversa mostra um estado: trabalhando, precisa de você, pronta para revisão,
+concluída, falhou ou parada.
+
+Arquivos novos na pasta da empresa (o núcleo já está em `zylos-empresa::projeto`; a API, as
+ferramentas do coordenador e a aba Projetos chegam nos próximos lotes):
+
+| Arquivo | O que guarda |
+|---|---|
+| `empresa.toml` | Ganha `instrucoes` (valem para toda conversa) e `pastas` (pastas e repositórios ligados) |
+| `chat.jsonl` | O chat do projeto e de cada conversa, uma mensagem por linha |
+| `cartoes.json` | Cartões de decisão: pergunta, 2 a 4 opções, uma recomendada; só a pessoa escolhe |
+| `avisos.json` | Avisos que esperam enquanto você está fora; viram um só resumo quando você volta |
+| `memoria/<assunto>.md` | Memória do projeto, um arquivo por assunto, até 4 KB cada |
+
+Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais.
+
+### API dos projetos
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/v1/projetos` | Os projetos, com as conversas contadas por estado e os cartões abertos |
+| `GET /api/v1/projetos/:nome` | O projeto, as conversas (estado e checklist), os cartões abertos e o índice da memória |
+| `GET/POST /api/v1/projetos/:nome/chat` | Mensagens; `?conversa=principal` (padrão), `todas` ou o número da conversa |
+| `GET/POST /api/v1/projetos/:nome/cartoes` | Cartões; `?abertos=true`; abrir pede papel que executa |
+| `POST /api/v1/projetos/:nome/cartoes/:id/escolher` | `{opcao}`; só a pessoa, com papel que aprova, e uma vez só |
+| `POST /api/v1/projetos/:nome/cartoes/:id/fechar` | Retira o cartão, ou registra `{opcao}` dita em palavras |
+| `POST /api/v1/projetos/:nome/conversas/:id/parar` | `{lembrar_em?}` (RFC 3339): a conversa volta sozinha na hora marcada |
+| `POST /api/v1/projetos/:nome/conversas/:id/retomar` | Volta a conversa parada |
+| `GET /api/v1/projetos/:nome/memoria`, `GET/PUT/DELETE .../memoria/:assunto` | Memória do projeto, um arquivo por assunto |
+| `POST /api/v1/projetos/:nome/presenca` | Marca que você está olhando; se estava fora há 30 minutos ou mais, devolve o resumo dos avisos |

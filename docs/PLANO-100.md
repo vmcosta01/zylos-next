@@ -843,6 +843,43 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 
 ---
 
+## F31. Projetos com coordenador (a Empresa vira projeto) (12 a 16 dias)
+
+**Objetivo.** Dar ao zylos o mesmo jeito de trabalhar dos "projetos" do Claude Code: um chat do projeto onde um coordenador recebe os pedidos, responde sozinho o que é rápido, abre conversas paralelas (cada uma um agente com seu trabalho, pasta e ferramentas), acompanha o estado de cada uma, traz decisões em cartões com uma opção recomendada, junta os avisos num resumo quando a pessoa está fora e mantém uma memória do projeto. Proposta completa: [F31 — Projetos com coordenador](https://claude.ai/artifact/8RHEZ2548Hi4vhSuZd5Shy).
+
+**Decisão do Victor (01/12/2026): projeto e Empresa (F9) são uma coisa só.** Um projeto é uma empresa com chat: o coordenador é o chefe geral do organograma, cada conversa é uma tarefa do quadro com a sua execução, o orçamento e os gastos são os da empresa, e o pulso dos cargos também serve para os lembretes. Não há crate novo: tudo entra em `zylos-empresa` (módulo `projeto`), e a aba Empresas do cockpit vira Projetos.
+
+**O que reaproveita.** Execução durável (cada conversa é uma execução com `conversa_id` próprio), `agente.delegar` (orçamento e `Delegador`), `humano.perguntar` com `opcoes` (vira o cartão), a caixa única de aprovações (F15), `plano.escrever`/`plano.atualizar` (vira o checklist), o resumo próprio do módulo `projeto` (o `zylos-brief` foi arquivado na F24), Telegram e bandeja do desktop (avisos fora do cockpit), `event_bus` e `agenda::Cron` (acordam o coordenador), `SecaoEspaco` e `ShadowGit` (pasta isolada por conversa), RAG (F22) para a memória, e toda a governança de F14 a F16.
+
+**Estados de uma conversa** (`EstadoConversa`): trabalhando, precisa de você, pronta para revisão, concluída, falhou, parada. Saem da `Situacao` da tarefa e do que a execução espera (aprovação, resposta ou cartão aberto).
+
+**Regras.** Só a pessoa escolhe num cartão ou aprova; texto de outro agente nunca vale como aprovação. Enquanto ninguém escolhe, o agente segue na opção recomendada, a não ser que o passo não tenha volta. Memória: um arquivo markdown por assunto, até 4 KB.
+
+| # | Tarefa |
+|---|---|
+| 31.1 | Núcleo em `zylos-empresa::projeto`: estados da conversa, checklist, chat (`chat.jsonl`), cartões (`cartoes.json`), fila de avisos e resumo (`avisos.json`), memória (`memoria/<assunto>.md`), lembretes |
+| 31.2 | API `/api/v1/projetos/:nome/{chat,conversas,cartoes,memoria,presenca}` com tenant (F16); eventos ao vivo (SSE) entram com o coordenador (31.3) |
+| 31.3 | Ferramentas do coordenador (`projeto.abrir_conversa`, `projeto.mensagem_conversa`, `projeto.listar_conversas`, `projeto.ler_conversa`, `projeto.decidir`, `projeto.memoria.*`, `projeto.lembrete`, `projeto.concluir`) e laço acordado por evento |
+| 31.4 | Abrir conversa sem esperar (`Delegador::iniciar` sem `esperar`), estado e checklist da conversa ligados à execução |
+| 31.5 | Cartões: `humano.perguntar` com `recomendada`, `consequencia` e `sem_volta`; cartões na caixa única e no Telegram |
+| 31.6 | Presença e resumo quando a pessoa está fora (resumo do `projeto`, Telegram, bandeja) |
+| 31.7 | Cockpit: aba Projetos (chat à esquerda, cartões das conversas à direita, tela da conversa) com testes de navegador |
+| 31.8 | Desktop: contador "precisa de você" na bandeja, link `zylos://projeto/...`, worktree git por conversa |
+| 31.9 | Avaliação do coordenador no noturno (pergunta rápida não abre conversa; pedido grande abre; estado certo; resumo junta avisos) |
+
+### Aceite
+- [ ] Uma pergunta rápida no chat do projeto é respondida sem abrir conversa; um pedido com trabalho abre uma conversa que aparece com estado e checklist
+- [ ] Uma conversa que pede aprovação aparece como "precisa de você" na caixa única, no cockpit e na bandeja; a aprovação dada lá destrava a conversa
+- [ ] Um cartão com recomendação deixa o agente seguir na recomendada; um cartão sem volta faz o agente esperar
+- [ ] Com a pessoa fora 30 minutos, cinco mudanças de estado viram uma só mensagem de resumo
+- [ ] A memória gravada numa conversa aparece no começo da próxima
+- [ ] Uma empresa da F9 sem os campos novos abre como projeto sem migração manual
+
+### Estimativa
+12 a 16 dias, em 7 PRs: núcleo (31.1), API (31.2), coordenador (31.3, 31.4), cartões (31.5), resumo (31.6), cockpit (31.7), desktop e avaliação (31.8, 31.9). Depende de F15, F16 e F18; 31.8 usa o que a F19 já entregou.
+
+---
+
 ## 4. Sequência de PRs (pequenos e revisáveis)
 
 Convenção do projeto: um PR por bloco, título e descrição em português, branch `feat/...`, `fix/...`, `test/...`; CI verde antes do merge; `cargo fmt --all` antes de cada push; `CARGO_INCREMENTAL=0` no ambiente de nuvem.
