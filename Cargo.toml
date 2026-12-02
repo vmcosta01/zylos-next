@@ -23,6 +23,7 @@ members = [
     "crates/zylos-egress",
     "crates/zylos-empresa",
     "crates/zylos-evidence-ledger",
+    "crates/zylos-evolucao",
     "crates/zylos-ferramentas",
     "crates/zylos-fluxos",
     "crates/zylos-goals",

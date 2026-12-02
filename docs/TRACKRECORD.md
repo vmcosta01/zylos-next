@@ -712,3 +712,12 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - Também saíram 7 módulos simulados e sem uso de crates vivos (navegador "headless" de mentira, anti-detecção, VNC com `echo`, digitação de credencial simulada), que o detector 13.5 marcava para a F24; `simulados_permitidos.txt` perdeu as 10 linhas da F24.
 - Teste novo `examples/tests/arquitetura.rs` (prova negativa: tirar um reservado da lista faz o teste apontar o crate sem dono).
 - 24.4 feita depois que o #83 (que reescreveu ARCHITECTURE.md e PROJECT_STRUCTURE.md) entrou.
+
+### 2026-12-02 — F33 trilha A, lote 1: crate `zylos-evolucao`
+
+- 33.1 🟡: crate novo `zylos-evolucao` com o conhecimento em git (`~/.zylos/conhecimento/`, camadas bruto, wiki, memória, skills e arquivo). Cada mudança é um commit com metadados e uma entrada no livro de evidências (trait `LivroEvolucao`; o gateway liga o `zylos-evidence-ledger` no lote 2). Caminho fora das camadas é recusado antes de escrever qualquer coisa; não há operação de apagar.
+- 33.8 🟡: níveis de autonomia (0 observa, 1 sozinho com resumo, 2 pede, piso nunca) e orçamento diário de US$ 0,30 por reserva; teste de propriedade mostra que o gasto do dia não passa do teto.
+- 33.3 🟡 (parte do curador, absorve a 32.6): contadores `usos`/`vistas`, só skills da própria evolução, parada com 14 dias, arquivada com 30 dias sem uso e sem vista; teste mostra que skill lida e não chamada não é arquivada.
+- 33.7 🟡 (parte do resumo): `ResumoDiario` com o que mudou sozinho, aprovado, desfeito, pendentes e gasto.
+- Aceite "tudo que mudou sozinho volta atrás com um comando": `desfazer_automaticas(desde)` testado com git de verdade (desfaz as automáticas, poupa a da pessoa, não desfaz duas vezes).
+- Falta para ✅: ligar no gateway e na CLI (lote 2), revisores (33.2, 33.3), aba no cockpit (33.7), portão (33.4) sobre a 34.2.
