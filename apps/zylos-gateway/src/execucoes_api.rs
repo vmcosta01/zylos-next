@@ -915,6 +915,8 @@ async fn montar(
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).
     if let Some(b) = &st.banco {
         agente = agente.com_observador(Arc::new(Gravador(b.clone())));
+        // F32.4: a reivindicação dos efeitos externos fica no mesmo SQLite do checkpoint.
+        agente = agente.com_efeitos(b.clone());
     }
     agente = agente.com_observador(Arc::new(Espelho(vaga.clone())));
     if st.caixa.is_some() {

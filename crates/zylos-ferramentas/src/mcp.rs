@@ -137,6 +137,23 @@ pub struct FerramentaAnunciada {
     pub description: Option<String>,
     #[serde(default, rename = "inputSchema")]
     pub input_schema: Option<Value>,
+    /// Dicas do servidor (`readOnlyHint`, `idempotentHint`...). Só `idempotentHint` é usada:
+    /// liga [`Perfil::idempotente`] (F32.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<Value>,
+}
+
+/// Chave de idempotência no `_meta` do `tools/call` (F32.4). Servidores que deduplicam leem
+/// daqui; os outros ignoram o `_meta`, como manda o protocolo.
+pub const META_CHAVE_IDEMPOTENCIA: &str = "io.zylos/idempotency-key";
+
+/// Parâmetros do `tools/call`, com a chave de idempotência da chamada quando houver.
+pub fn parametros_chamada(nome: &str, argumentos: Value, chave: Option<String>) -> Value {
+    let mut p = json!({"name": nome, "arguments": argumentos});
+    if let Some(k) = chave {
+        p["_meta"] = json!({ META_CHAVE_IDEMPOTENCIA: k });
+    }
+    p
 }
 
 type Pendentes = Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>;
@@ -390,7 +407,10 @@ impl ClienteMcp {
     /// `tools/call` → partes de texto e imagem.
     pub async fn chamar(&self, nome: &str, argumentos: Value) -> Result<Saida, ErroFerramenta> {
         let r = self
-            .pedir("tools/call", json!({"name": nome, "arguments": argumentos}))
+            .pedir(
+                "tools/call",
+                parametros_chamada(nome, argumentos, crate::idempotencia::chave_atual()),
+            )
             .await?;
         let mut partes = Vec::new();
         for c in r
@@ -481,6 +501,12 @@ pub async fn ferramentas_do_servidor(
             .copied()
             .or(cfg.efeito)
             .unwrap_or(Efeito::EscritaExterna);
+        let idempotente = a
+            .annotations
+            .as_ref()
+            .and_then(|x| x.get("idempotentHint"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let mut esquema = a.input_schema.unwrap_or_else(|| json!({"type": "object"}));
         if esquema.get("type").is_none() {
             esquema["type"] = json!("object");
@@ -496,6 +522,7 @@ pub async fn ferramentas_do_servidor(
             )
             // Os argumentos vão para outro processo ou servidor, qualquer que seja o efeito.
             .com_envio_para_fora(true)
+            .com_idempotencia(idempotente)
             .com_tempo_limite(TEMPO_PEDIDO + Duration::from_secs(5)),
             nome_original: a.name,
             cliente: cliente.clone(),
@@ -719,5 +746,24 @@ for linha in sys.stdin:
         .await;
         assert_eq!(c.falhas.len(), 1);
         assert!(c.ferramentas.is_empty());
+    }
+
+    #[test]
+    fn chave_de_idempotencia_vai_no_meta() {
+        let p = parametros_chamada("enviar", json!({"a": 1}), Some("k9".into()));
+        assert_eq!(p["_meta"][META_CHAVE_IDEMPOTENCIA], "k9");
+        assert_eq!(p["arguments"]["a"], 1);
+        assert!(parametros_chamada("enviar", json!({}), None)
+            .get("_meta")
+            .is_none());
+    }
+
+    #[test]
+    fn idempotent_hint_e_lido() {
+        let a: FerramentaAnunciada = serde_json::from_value(json!({
+            "name": "x", "annotations": {"idempotentHint": true}
+        }))
+        .unwrap();
+        assert_eq!(a.annotations.unwrap()["idempotentHint"], true);
     }
 }
