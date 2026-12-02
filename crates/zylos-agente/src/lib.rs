@@ -12,6 +12,7 @@
 
 pub mod agui;
 pub mod avaliacao;
+pub mod capturas;
 pub mod cerebro;
 pub mod cliente;
 pub mod duravel;
@@ -175,6 +176,8 @@ pub struct Agente {
     governanca: Arc<dyn governanca::Governanca>,
     /// Onde guardar os instantâneos do espaço por passo (F25.1d). `None` = desligado.
     instantaneos: Option<std::path::PathBuf>,
+    /// Onde guardar as imagens que as ferramentas devolvem (F25.1m). `None` = desligado.
+    capturas: Option<std::path::PathBuf>,
 }
 
 enum Fim {
@@ -202,12 +205,19 @@ impl Agente {
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
             instantaneos: None,
+            capturas: None,
         }
     }
 
     /// Guarda instantâneos do espaço de trabalho por passo nesta pasta (ver [`instantaneos`]).
     pub fn com_instantaneos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.instantaneos = Some(raiz.into());
+        self
+    }
+
+    /// Guarda as imagens devolvidas pelas ferramentas nesta pasta (ver [`capturas`]).
+    pub fn com_capturas(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.capturas = Some(raiz.into());
         self
     }
 
@@ -1408,6 +1418,13 @@ impl Agente {
                 .flatten();
             let i = e.novo_passo(TipoPasso::Ferramenta, detalhe);
             let numero = e.passos[i].numero;
+            // F25.1m: as imagens viram quadros do visor.
+            if let Some(raiz) = &self.capturas {
+                let nomes = capturas::guardar(raiz, &e.id, numero, &partes);
+                if !nomes.is_empty() {
+                    e.passos[i].detalhe["capturas"] = json!(nomes);
+                }
+            }
             let feito = governanca::Feito {
                 passo: numero,
                 partes: &partes,

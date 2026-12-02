@@ -54,6 +54,7 @@ pub mod personalities_api;
 pub mod phase2_integration;
 pub mod precos;
 pub mod projetos_api;
+pub mod quadros_api;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;

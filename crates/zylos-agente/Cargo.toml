@@ -25,6 +25,7 @@ rusqlite = { workspace = true }
 regex = "1"
 sha2 = { workspace = true }
 jsonschema = { workspace = true }
+base64 = "0.22"
 
 [dev-dependencies]
 axum = { workspace = true }

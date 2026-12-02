@@ -370,6 +370,7 @@ pub fn PainelExecucoes() -> impl IntoView {
                         .filter(|r| r.id != id_aberta)
                         .collect();
                     let id_rastro = id_aberta.clone();
+                    let id_quadros = id_aberta.clone();
                     let ao_bifurcar = Callback::new(move |p: u32| bifurcar(p));
                     let passos = linhas(&e)
                         .into_iter()
@@ -400,6 +401,7 @@ pub fn PainelExecucoes() -> impl IntoView {
                             {origem}
                             <h4>{crate::t!("Rastro", "Trace")}</h4>
                             <RastroVisual execucao_id=id_rastro filhos=filhos bifurcar=ao_bifurcar />
+                            <crate::components::quadros::Quadros execucao_id=id_quadros />
                             <div class="timeline-row">
                                 <select class="input" aria-label={crate::t!("Comparar com outra execução", "Compare with another run")}
                                     on:change=move |ev| {

@@ -660,6 +660,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/responder", post(post_responder))
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
         .merge(crate::instantaneos_api::rotas())
+        .merge(crate::quadros_api::rotas())
         .with_state(st)
 }
 
@@ -959,7 +960,8 @@ async fn montar(
         .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_espacos(st.espacos_do_tenant(tenant))
-        .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"));
+        .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"))
+        .com_capturas(st.espacos_do_tenant(tenant).join(".capturas"));
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
     // exemplo "aguardando aprovação" com o motivo do egress) sabe que ele já está no banco e
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).

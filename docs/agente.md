@@ -445,6 +445,22 @@ O conteúdo fica uma vez só (por sha256) em `<espaços>/.instantaneos`, e o pas
   execução parada). Apaga o que não existia, a não ser que o instantâneo tenha passado de 5.000
   arquivos.
 
+### Capturas quadro a quadro
+
+Toda imagem que uma ferramenta devolve (tela do navegador, do computador ou do celular) vai
+para um arquivo em `<espaços>/.capturas/<execução>/`, e o passo ganha `capturas` com os nomes.
+Imagens acima de 8 MB, tipos que não são PNG, JPEG, WebP ou GIF e o que passar de 2.000 quadros
+por execução ficam só na conversa.
+
+- `GET /api/v1/execucoes/{id}/quadros`: os quadros em ordem (passo, ferramenta, instante desde o
+  começo, arquivo) e as métricas de cada passo no mesmo eixo (duração e tokens).
+- `GET /api/v1/execucoes/{id}/quadros/{arquivo}`: a imagem.
+
+No cockpit, a execução aberta mostra o visor embaixo do rastro: um quadro por vez (botões,
+barra deslizante e setas do teclado) e a linha do tempo dos passos, com a altura de cada passo
+igual ao total de tokens e uma linha no instante do quadro. Clicar num passo pula para o quadro
+dele.
+
 ## Fluxos no orquestrador (`POST /api/v1/orchestrate`)
 
 O DAG declarativo roda no mesmo motor das execuções. Tipos de nó novos:
