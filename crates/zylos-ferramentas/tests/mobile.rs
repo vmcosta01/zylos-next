@@ -23,7 +23,7 @@ case "$1 $2" in
   "connect "*)
     case "$2" in 192.168.*) echo "connected to $2" ;; *) echo "failed to connect to $2" ;; esac ;;
   "devices ")
-    printf 'List of devices attached\nemulator-5554\tdevice\n' ;;
+    if [ -f "$D/devices" ]; then printf 'List of devices attached\n'; cat "$D/devices"; else printf 'List of devices attached\nemulator-5554\tdevice\n'; fi ;;
   "exec-out uiautomator")
     cat "$D/tela-$(cat "$D/atual").xml"
     echo "UI hierchary dumped to: /dev/tty" ;;
@@ -322,4 +322,64 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("serial"), "{e}");
+}
+
+/// Revisão do juiz (REVISAO-C #2): sem serial, o alvo fica fixo, e um celular de verdade só
+/// recebe ação pelo argumento `aparelho` (o mesmo que a aprovação mostrou).
+#[tokio::test]
+async fn sem_serial_o_alvo_fica_fixo_e_celular_real_precisa_do_argumento() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path()).com_serial(None);
+    std::fs::write(d.path().join("atual"), "login").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: None,
+        bot: None,
+    };
+    // Só o emulador: a ação vai com o serial dele, fixo.
+    reg.chamar("mobile.tocar", json!({"x": 5, "y": 6}), &ctx)
+        .await
+        .unwrap();
+    let log = std::fs::read_to_string(d.path().join("log")).unwrap();
+    assert!(
+        log.contains("-s emulator-5554 shell input tap 5 6"),
+        "{log}"
+    );
+
+    // Só um celular de verdade: ler pode; agir sem `aparelho` não.
+    std::fs::write(d.path().join("devices"), "R58M123ABC\tdevice\n").unwrap();
+    reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    let e = reg
+        .chamar("mobile.tocar", json!({"x": 5, "y": 6}), &ctx)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("aparelho: \"R58M123ABC\""), "{e}");
+    reg.chamar(
+        "mobile.tocar",
+        json!({"x": 7, "y": 8, "aparelho": "R58M123ABC"}),
+        &ctx,
+    )
+    .await
+    .unwrap();
+    let log = std::fs::read_to_string(d.path().join("log")).unwrap();
+    assert!(log.contains("-s R58M123ABC exec-out uiautomator"), "{log}");
+    assert!(!log.contains("input tap 5 6\n-s R58M"), "{log}");
+    assert!(log.contains("-s R58M123ABC shell input tap 7 8"), "{log}");
+
+    // Dois ligados: pede para escolher.
+    std::fs::write(
+        d.path().join("devices"),
+        "R58M123ABC\tdevice\nemulator-5554\tdevice\n",
+    )
+    .unwrap();
+    let e = reg
+        .chamar("mobile.tela", json!({}), &ctx)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("2 aparelhos"), "{e}");
 }

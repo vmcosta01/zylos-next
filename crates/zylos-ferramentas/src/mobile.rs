@@ -508,7 +508,7 @@ pub fn endereco_privado(s: &str) -> Result<String, ErroFerramenta> {
     };
     if !local || e.port() == 0 {
         return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-            "{s}: só endereços da rede local (192.168.x, 10.x, 172.16-31.x)"
+            "{s}: só endereços da rede local (192.168.x, 10.x, 172.16-31.x, 169.254.x, IPv6 fc00::/7 ou fe80::/10)"
         )));
     }
     Ok(e.to_string())
@@ -1360,7 +1360,7 @@ impl Ferramenta for Tela {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a)?;
+        let ap = escolher(&self.d, &a, false, &ctx.cancelar).await?;
         let tela = ap.tela(&ctx.cancelar).await?;
         let filtro = a
             .get("contendo")
@@ -1392,9 +1392,46 @@ impl Ferramenta for Tela {
 
 /// O aparelho do pedido: o argumento `aparelho` (serial do adb) ou o padrão do ambiente.
 /// `cel:<id>` é o app Zylos no celular, que chega na 29.F.
-fn escolher(d: &Arc<Dispositivo>, a: &Value) -> Result<Arc<dyn Aparelho>, ErroFerramenta> {
+///
+/// Sem serial no pedido nem no ambiente, o aparelho fica fixo no único ligado (o `adb` não
+/// troca de alvo no meio de um fluxo). Para uma ação (`acao`), esse único só vale se for
+/// emulador: um celular de verdade precisa vir no argumento `aparelho`, que é o que a
+/// aprovação mostrou. Assim o alvo aprovado e o executado são o mesmo (sem corrida entre
+/// conferir e agir).
+async fn escolher(
+    d: &Arc<Dispositivo>,
+    a: &Value,
+    acao: bool,
+    c: &Cancelamento,
+) -> Result<Arc<dyn Aparelho>, ErroFerramenta> {
     match a.get("aparelho").and_then(Value::as_str).map(str::trim) {
-        None | Some("") => Ok(d.clone()),
+        None | Some("") if d.serial.is_some() => Ok(d.clone()),
+        None | Some("") => {
+            let ligados: Vec<String> = d
+                .dispositivos(c)
+                .await?
+                .into_iter()
+                .filter(|(_, e)| e == "device")
+                .map(|(s, _)| s)
+                .collect();
+            match ligados.as_slice() {
+                [s] if acao && aparelho_real(s) => Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                    "o aparelho ligado ({s}) é um celular de verdade: diga aparelho: \"{s}\" para a ação passar pela aprovação"
+                ))),
+                [s] => Ok(Arc::new(Dispositivo {
+                    serial: Some(s.clone()),
+                    ..(**d).clone()
+                })),
+                [] => Err(ErroFerramenta::falhou(
+                    "nenhum aparelho ligado. Abra um emulador ou ligue o celular (USB ou mobile.parear_wifi).",
+                )),
+                v => Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                    "há {} aparelhos ligados ({}): diga qual em aparelho",
+                    v.len(),
+                    v.join(", ")
+                ))),
+            }
+        }
         Some(s) if s.starts_with("cel:") => Err(ErroFerramenta::falhou(
             "controle pelo app Zylos no celular ainda não chegou (29.F); use o serial do adb",
         )),
@@ -1470,7 +1507,7 @@ impl Ferramenta for Tocar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a)?;
+        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
         let alvo = alvo_obrigatorio(&a)?;
         let espera = duracao(
             a.get("esperar").and_then(Value::as_f64),
@@ -1494,7 +1531,7 @@ impl Ferramenta for Digitar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a)?;
+        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
         let texto = a["valor"].as_str().unwrap_or_default();
         if let Some(alvo) = Alvo::de_json(&a) {
             let (x, y) = ap
@@ -1522,7 +1559,7 @@ impl Ferramenta for Deslizar {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a)?;
+        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
         let d = a["direcao"].as_str().unwrap_or("cima");
         ap.deslizar_para(d, &ctx.cancelar).await?;
         Ok(Saida::texto(format!("Deslizei para {d}.")))
@@ -1538,7 +1575,7 @@ impl Ferramenta for Tecla {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a)?;
+        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
         let t = a["tecla"].as_str().unwrap_or_default();
         let cod = codigo_tecla(t).ok_or_else(|| {
             ErroFerramenta::ArgumentosInvalidos(format!(
@@ -1559,7 +1596,7 @@ impl Ferramenta for Abrir {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a)?;
+        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
         let c = &ctx.cancelar;
         if let Some(u) = a.get("url").and_then(Value::as_str) {
             ap.abrir_url(u, c).await?;
@@ -1584,7 +1621,7 @@ impl Ferramenta for Captura {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a)?;
+        let ap = escolher(&self.d, &a, false, &ctx.cancelar).await?;
         let png = ap.captura(&ctx.cancelar).await?;
         Ok(Saida {
             partes: vec![Parte::Imagem {
@@ -1605,7 +1642,7 @@ impl Ferramenta for RodarFluxo {
         exigencia_do_alvo(&self.d, a, c).await
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let ap = escolher(&self.d, &a)?;
+        let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
         let (texto, base) = match (
             a.get("fluxo").and_then(Value::as_str),
             a.get("caminho").and_then(Value::as_str),
