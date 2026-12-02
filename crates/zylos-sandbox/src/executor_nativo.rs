@@ -468,7 +468,15 @@ fn argumentos(l: Linguagem, arquivo: &Path, memoria_bytes: u64) -> Vec<OsString>
             // O heap do V8 abaixo do limite do processo, para virar erro de memória do JS
             // em vez de morte sem mensagem.
             let mb = (memoria_bytes / (1024 * 1024)).saturating_sub(64).max(32);
-            vec![format!("--max-old-space-size={mb}").into(), arquivo.into()]
+            // Sem resolver links no caminho do script e dos módulos: o `realpath` do Node
+            // faz `lstat` em cada pasta acima (C:\, C:\Users...), que o AppContainer nega
+            // com EPERM. Medido no PC do Victor (Node 24).
+            vec![
+                format!("--max-old-space-size={mb}").into(),
+                "--preserve-symlinks".into(),
+                "--preserve-symlinks-main".into(),
+                arquivo.into(),
+            ]
         }
         Linguagem::Bash => vec!["--noprofile".into(), "--norc".into(), arquivo.into()],
     }
@@ -618,6 +626,7 @@ mod tests {
     fn node_tem_heap_abaixo_do_limite() {
         let a = argumentos(Linguagem::Javascript, Path::new("a.js"), 256 * 1024 * 1024);
         assert_eq!(a[0], OsString::from("--max-old-space-size=192"));
+        assert!(a.contains(&OsString::from("--preserve-symlinks-main")));
         let a = argumentos(Linguagem::Python, Path::new("a.py"), 1);
         assert_eq!(a, vec![OsString::from("-B"), OsString::from("a.py")]);
     }
