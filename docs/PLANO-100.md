@@ -1,6 +1,6 @@
 # Plano para o zylos-next ficar 100%: governança completa, app desktop de verdade e superioridade sobre os concorrentes
 
-29/11/2026 (revisado em 29/11 com as lacunas de integração e em 30/11 com o ACP completo) · baseado no `master` em `36f3b76` (release v1.0.0) e conferido em `caf7c22` (PR #55, com as 5 travas corrigidas) · entradas: [auditoria de hoje](auditoria-zylos-next-2026-11-29.md), `docs/PLANO.md` (F0 a F12) e leitura direta do código, inclusive de `apps/zylos-desktop`
+29/11/2026 (revisado em 29/11 com as lacunas de integração e em 30/11 com o ACP completo) · baseado no `master` em `36f3b76` (release v1.0.0) e conferido em `caf7c22` (PR #55, com as 5 travas corrigidas) · entradas: auditoria de 29/11 (relatório fora do repositório), `docs/PLANO.md` (F0 a F12) e leitura direta do código, inclusive de `apps/zylos-desktop`
 
 Este documento continua a numeração do `docs/PLANO.md`: as fases novas vão de **F13 a F28**. F27 e F28 entraram na revisão para cobrir as lacunas de integração (MCP, agentes de código, ACP, A2A, provedores locais, HTTP/OpenAPI/Composio); estão numeradas no fim, mas entram cedo na ordem de execução (seção 4). Nada foi alterado no repositório para escrevê-lo.
 

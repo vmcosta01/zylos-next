@@ -99,8 +99,8 @@ cargo test -p zylos-brief
 
 ## Related Documents
 
-- **Playbook:** [pb-morning-brief-config.md](../../playbooks/pb-morning-brief-config.md)
-- **Runbook:** [rb-zylos-brief.md](../../runbooks/rb-zylos-brief.md)
-- **POP:** [pop-brief-regenerate.md](../../playbooks/pop-brief-regenerate.md)
-- **Implementation Plan:** [IMPLEMENTATION_PLAN_DETAILED.md](../../docs/IMPLEMENTATION_PLAN_DETAILED.md) §3.1
-- **Document Compliance:** [DOCUMENT_COMPLIANCE_FASE9.md](../../docs/DOCUMENT_COMPLIANCE_FASE9.md)
+- **Playbook:** [pb-morning-brief-config.md](../../../playbooks/pb-morning-brief-config.md)
+- **Runbook:** [rb-zylos-brief.md](../../../runbooks/rb-zylos-brief.md)
+- **POP:** [pop-brief-regenerate.md](../../../playbooks/pop-brief-regenerate.md)
+- **Implementation Plan:** [IMPLEMENTATION_PLAN_DETAILED.md](../../../docs/IMPLEMENTATION_PLAN_DETAILED.md) §3.1
+- **Document Compliance:** [DOCUMENT_COMPLIANCE_FASE9.md](../../../docs/DOCUMENT_COMPLIANCE_FASE9.md)

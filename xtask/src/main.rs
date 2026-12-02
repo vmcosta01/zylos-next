@@ -4,6 +4,7 @@
 //! JavaScript; `cargo xtask ajuda` lista todos.
 
 mod capturas;
+mod docs;
 mod icones;
 mod skills;
 mod wasm_peso;
@@ -31,6 +32,13 @@ cargo xtask <comando>
   capturas [--url URL] [--saida PASTA] [--api URL] [--saude-falsa] [--navegador CAMINHO]
       Capturas de tela do cockpit pelo Chrome (CDP): uma sem gateway e uma por aba.
       Substitui docs/assets/screenshots/capture-cockpit-screenshots.js.
+
+  links
+      Procura links relativos quebrados em todos os .md (também roda em `cargo test -p xtask`).
+
+  indice [--conferir]
+      Gera docs/INDICE.md com todos os documentos do repositório, por seção. Com --conferir,
+      falha se o índice estiver desatualizado.
 
   ajuda
       Mostra esta lista.
@@ -79,6 +87,8 @@ fn main() -> Result<()> {
         "migrar-skills" => skills::rodar(args),
         "icones" => icones::rodar(args),
         "wasm-peso" => wasm_peso::rodar(args),
+        "links" => docs::rodar_links(args),
+        "indice" => docs::rodar_indice(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),

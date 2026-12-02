@@ -113,5 +113,5 @@ Iniciar implementação do `LifecycleManager` no crate `zylos-bot-system`:
 ## Referências
 - [Master Plan v3.0](file:///C:/Users/Paulo/AppData/Local/hermes/cache/scratch/zylos-next-master-plan.md)
 - [Manifesto Conceitos-Desenvolvimento-IA](file:///C:/Users/Paulo/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md)
-- [DECISIONS.md](./DECISIONS.md) para ADRs completos
-- [MEMORY.md](./MEMORY.md) para estado atual e lições aprendidas
+- [DECISIONS.md](../../DECISIONS.md) para ADRs completos
+- [MEMORY.md](../../MEMORY.md) para estado atual e lições aprendidas

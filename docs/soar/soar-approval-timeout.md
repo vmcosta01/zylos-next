@@ -66,11 +66,11 @@ Alternativamente, `get_pending()` retorna `ApprovalError::Expired` quando cockpi
 
 ## Bound POPs
 
-- [pop-approval-decide.md](../playbooks/pop-approval-decide.md) — quando usuário decide antes do timeout
+- [pop-approval-decide.md](../../playbooks/pop-approval-decide.md) — quando usuário decide antes do timeout
 
 ## Bound Runbooks
 
-- [rb-zylos-approval.md](../runbooks/rb-zylos-approval.md) — troubleshooting de approval system
+- [rb-zylos-approval.md](../../runbooks/rb-zylos-approval.md) — troubleshooting de approval system
 
 ## Metrics
 
