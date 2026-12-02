@@ -35,9 +35,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: runner-zylos-noturno-delegar
-  cancel-in-progress: false
+# Sem grupo de concorrência: o GitHub guarda só UM disparo pendente por grupo e cancela os
+# outros, e várias frentes disparam ao mesmo tempo. O runner zylos-noturno roda um job por vez,
+# então os disparos já esperam na fila dele sem se cancelar.
 
 jobs:
   delegar:
