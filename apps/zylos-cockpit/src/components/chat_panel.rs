@@ -771,7 +771,10 @@ pub fn ChatPanel() -> impl IntoView {
                                 let _ = el.style().set_property("height", &format!("{}px", el.scroll_height()));
                             }
                             on:keydown=handle_keydown
-                            disabled={move || selected_bot.get().is_none() || matches!(state.get(), ChatState::Loading)}
+                            // Sem agente escolhido o campo continua ativo: dá para digitar, usar
+                            // os comandos com barra e soltar arquivos (um campo desativado recusa
+                            // o arrasto do disco). Enviar é que espera o agente.
+                            disabled={move || matches!(state.get(), ChatState::Loading)}
                         />
                         <div class="chat2-acoes">
                             <label class="chat2-agente-escolha">
