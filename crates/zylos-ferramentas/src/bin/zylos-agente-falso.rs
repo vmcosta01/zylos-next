@@ -20,7 +20,11 @@ fn main() {
             .append(true)
             .open(p)
         {
-            let _ = writeln!(f, "{}", serde_json::to_string(&args).unwrap_or_default());
+            // Uma escrita só por linha: vários falsos escrevem no mesmo arquivo ao mesmo
+            // tempo, e `writeln!` pode partir a linha em duas escritas (no Windows elas se
+            // misturavam e a linha virava JSON inválido).
+            let linha = format!("{}\n", serde_json::to_string(&args).unwrap_or_default());
+            let _ = f.write_all(linha.as_bytes());
         }
     }
     if args.first().map(String::as_str) == Some("acp") {
