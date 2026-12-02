@@ -488,6 +488,29 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 
 ---
 
+### Itens do CÓRTEX (distribuídos nas fases)
+
+Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada no `PLANO-100.md` (seção "Itens do CÓRTEX distribuídos nas fases"). Origem: `analises/cortex-2026-12-01.md`.
+
+| # | Fase | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| C0 | avulso | 🟡 | — | `orchestrate_api.rs`: `ground` obrigatório, `refuted` = voto inválido; testes `painel_*` | — |
+| C1, C3, C6, C15 | F32.3 | ⬜ | — | — | — |
+| C2 | F15 / F27.12 | ⬜ | — | — | — |
+| C4, C5 | F25.2 | ⬜ | — | — | — |
+| C7, C8 | F32.6 | ⬜ | — | — | — |
+| C9 | F13.5 | ⬜ | — | — | — |
+| C10 | F31 / F20 | ⬜ | — | — | — |
+| C11 | F32.7 / F20 | ⬜ | — | — | — |
+| C12, C13 | F32.16 | ⬜ | — | — | — |
+| C14 | F22.7 | ⬜ | — | — | — |
+| C16 | F32.8 | ⬜ | — | — | — |
+| C17 | F20 | ⬜ | — | — | — |
+| C18 | F25.1e | ⬜ | — | — | — |
+| C19 | condicional | ⬜ | — | — | — |
+| C20 | F23.4 | ⬜ | — | — | — |
+| C22 | F27.12 | ⬜ | — | — | — |
+
 ## Log cronológico
 
 ### 2026-11-29 — Início
@@ -723,3 +746,7 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - 31.5 🟡 (parte) e 32.11 (parte de projeto) no mesmo #93: cartão com recomendação não para o agente; a escolha e qualquer mensagem numa conversa trabalhando entram no próximo passo dela. Achado no teste: a conversa podia abrir o cartão antes de ficar registrada no projeto (corrida); agora o id da execução é gerado antes de ela começar.
 - 31.5 completo no #93 (lote 4b): o cartão vai para a caixa única (`Ponte::abrir_cartao`; os dados do cartão ficam nos argumentos do pedido, então a ligação sobrevive a reiniciar) e para o Telegram com um botão por opção. Toda resposta passa por `projetos_api::responder_cartao`, que fecha o pedido na caixa. Cartão não vira regra "sempre permitir". CI do #93 tinha falhado por `docs/ferramentas.md` velho e por links da doc para itens privados; corrigido.
 - 31.6 🟡 e 32.7 no #93 (lote 5): relógio dos projetos com despertares do coordenador que sobrevivem a reiniciar e recuam até 4 h, lembretes das conversas que voltam sozinhos e resumo de quem está fora no Telegram. A fila do coordenador agora devolve o resultado da volta a quem espera (`acordar_e_esperar`), que é como o despertar sabe se precisa tentar de novo.
+
+### 2026-12-02 — Itens do CÓRTEX entram nas fases (#99)
+
+Análise do harness do Victor (`~/.claude`) com duas auditorias contexto-zero (`evals/audits/cortex-analise-audit.md` e `-v2.md`). Victor aprovou distribuir os 22 itens nas fases abertas. C21 fora (colide com C16). C0 vai em PR próprio.
