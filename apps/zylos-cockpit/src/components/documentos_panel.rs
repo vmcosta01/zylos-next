@@ -12,7 +12,7 @@ pub fn como_veio(item: &Value) -> &'static str {
         item["por_palavras"].is_u64(),
         item["por_significado"].is_u64(),
     ) {
-        (true, true) => "palavras e significado",
+        (true, true) => crate::t!("palavras e significado", "words and meaning"),
         (true, false) => "palavras",
         (false, true) => "significado",
         _ => "",
@@ -108,9 +108,11 @@ pub fn PainelDocumentos() -> impl IntoView {
             match crate::gateway_http::post_json::<Value, Value>(&caminho, &corpo).await {
                 Ok(v) => {
                     let extra = if v["indexadas"].is_u64() {
-                        format!(
+                        crate::tf!(
                             " {} páginas novas, {} sem mudança.",
-                            v["indexadas"], v["sem_mudanca"]
+                            " {} new pages, {} unchanged.",
+                            v["indexadas"],
+                            v["sem_mudanca"]
                         )
                     } else {
                         String::new()
@@ -126,7 +128,13 @@ pub fn PainelDocumentos() -> impl IntoView {
     let enviar = move |_| {
         let (n, t) = (nome.get_untracked(), texto.get_untracked());
         if n.trim().is_empty() || t.trim().is_empty() {
-            falha.set(Some("Dê um nome (como manual.md) e cole o texto.".into()));
+            falha.set(Some(
+                crate::t!(
+                    "Dê um nome (como manual.md) e cole o texto.",
+                    "Give it a name (like manual.md) and paste the text."
+                )
+                .into(),
+            ));
             return;
         }
         postar(
@@ -162,10 +170,10 @@ pub fn PainelDocumentos() -> impl IntoView {
         <div class="runs-panel">
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Documentos"</h2>
-                    <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                    <h2>{crate::t!("Documentos", "Documents")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
                 </div>
-                <p class="muted">{move || format!("Embeddings: {}", modelo.get())}</p>
+                <p class="muted">{move || crate::tf!("Embeddings: {}", "Embeddings: {}", modelo.get())}</p>
                 {move || colecoes.get().into_iter().map(|c| {
                     let n = txt(&c["nome"]);
                     let n2 = n.clone();
@@ -173,45 +181,45 @@ pub fn PainelDocumentos() -> impl IntoView {
                         <button class="run-item" class:ativo=move || aberta.get() == n2
                             on:click=move |_| { aberta.set(n.clone()); achados.set(Vec::new()); carregar(); }>
                             <strong>{txt(&c["nome"])}</strong>
-                            <span class="muted">{format!("{} documentos · {} pedaços", c["documentos"], c["pedacos"])}</span>
+                            <span class="muted">{crate::tf!("{} documentos · {} pedaços", "{} documents · {} chunks", c["documentos"], c["pedacos"])}</span>
                         </button>
                     }
                 }).collect_view()}
-                <label class="muted">"Coleção"
-                    <input class="input" aria-label="Coleção" prop:value=move || aberta.get()
+                <label class="muted">{crate::t!("Coleção", "Collection")}
+                    <input class="input" aria-label={crate::t!("Coleção", "Collection")} prop:value=move || aberta.get()
                         on:change=move |ev| { aberta.set(event_target_value(&ev)); carregar(); } />
                 </label>
                 <details>
-                    <summary>"Adicionar documento"</summary>
-                    <input class="input" placeholder="manual.md" aria-label="Nome do documento"
+                    <summary>{crate::t!("Adicionar documento", "Add document")}</summary>
+                    <input class="input" placeholder="manual.md" aria-label={crate::t!("Nome do documento", "Document name")}
                         prop:value=move || nome.get() on:input=move |ev| nome.set(event_target_value(&ev)) />
-                    <textarea class="input" rows="8" aria-label="Texto do documento" placeholder="Markdown, texto ou HTML"
+                    <textarea class="input" rows="8" aria-label={crate::t!("Texto do documento", "Document text")} placeholder={crate::t!("Markdown, texto ou HTML", "Markdown, text or HTML")}
                         prop:value=move || texto.get() on:input=move |ev| texto.set(event_target_value(&ev)) />
-                    <button class="btn btn-sm btn-primary" on:click=enviar>"Indexar"</button>
+                    <button class="btn btn-sm btn-primary" on:click=enviar>{crate::t!("Indexar", "Index")}</button>
                 </details>
                 <details>
-                    <summary>"Importar um rastreamento"</summary>
-                    <input class="input" placeholder="id do rastreamento" aria-label="Id do rastreamento"
+                    <summary>{crate::t!("Importar um rastreamento", "Import a crawl")}</summary>
+                    <input class="input" placeholder={crate::t!("id do rastreamento", "crawl id")} aria-label={crate::t!("Id do rastreamento", "Crawl id")}
                         prop:value=move || crawl.get() on:input=move |ev| crawl.set(event_target_value(&ev)) />
                     <button class="btn btn-sm" on:click=move |_| postar(
                         format!("{}/importar-rastreio", base(&aberta.get_untracked())),
                         json!({"crawl_id": crawl.get_untracked().trim()}),
                         "Rastreamento importado.",
-                    )>"Importar"</button>
+                    )>{crate::t!("Importar", "Import")}</button>
                 </details>
-                <button class="btn btn-sm" title="Refaz os vetores com o modelo de embeddings atual"
+                <button class="btn btn-sm" title={crate::t!("Refaz os vetores com o modelo de embeddings atual", "Rebuilds the vectors with the current embeddings model")}
                     on:click=move |_| postar(format!("{}/reindexar", base(&aberta.get_untracked())), json!({}), "Coleção reindexada.")>
-                    "Reindexar"
+                    {crate::t!("Reindexar", "Reindex")}
                 </button>
             </div>
             <div class="runs-detail">
                 {move || falha.get().map(|f| view! { <div class="alert alert-error" role="alert">{f}</div> })}
                 {move || aviso.get().map(|a| view! { <div class="alert" role="status">{a}</div> })}
                 <div class="timeline-row">
-                    <input class="input" placeholder="Pergunte aos documentos" aria-label="Busca"
+                    <input class="input" placeholder={crate::t!("Pergunte aos documentos", "Ask the documents")} aria-label={crate::t!("Busca", "Search")}
                         prop:value=move || consulta.get() on:input=move |ev| consulta.set(event_target_value(&ev))
                         on:keydown=move |ev| if ev.key() == "Enter" { buscar(()) } />
-                    <button class="btn btn-primary" on:click=move |_| buscar(())>"Buscar"</button>
+                    <button class="btn btn-primary" on:click=move |_| buscar(())>{crate::t!("Buscar", "Search")}</button>
                 </div>
                 <ol class="doc-achados">
                     {move || achados.get().into_iter().map(|a| {
@@ -224,10 +232,10 @@ pub fn PainelDocumentos() -> impl IntoView {
                         }
                     }).collect_view()}
                 </ol>
-                <h3>{move || format!("Documentos em {}", aberta.get())}</h3>
+                <h3>{move || crate::tf!("Documentos em {}", "Documents in {}", aberta.get())}</h3>
                 <ul>
                     {move || documentos.get().into_iter().map(|d| view! {
-                        <li>{txt(&d["nome"])} " " <span class="muted">{format!("{} pedaços · {}", d["pedacos"], txt(&d["origem"]))}</span></li>
+                        <li>{txt(&d["nome"])} " " <span class="muted">{crate::tf!("{} pedaços · {}", "{} chunks · {}", d["pedacos"], txt(&d["origem"]))}</span></li>
                     }).collect_view()}
                 </ul>
             </div>

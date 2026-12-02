@@ -99,11 +99,11 @@ pub fn SecurityPanel() -> impl IntoView {
 
     view! {
         <div class="security-panel p-4 space-y-4">
-            <h2 class="text-xl font-bold text-[var(--foreground)]"><i class="ph ph-shield-check" aria-hidden="true"></i>" Security Dashboard"</h2>
+            <h2 class="text-xl font-bold text-[var(--foreground)]"><i class="ph ph-shield-check" aria-hidden="true"></i>{crate::t!(" Painel de segurança", " Security Dashboard")}</h2>
 
             {move || {
                 if loading.get() {
-                    view! { <div class="text-[var(--muted-foreground)]">"Loading security stats..."</div> }.into_any()
+                    view! { <div class="text-[var(--muted-foreground)]">{crate::t!("Carregando dados de segurança...", "Loading security stats...")}</div> }.into_any()
                 } else if let Some(err) = error_msg.get() {
                     view! { <div class="text-[var(--color-error)]">{err}</div> }.into_any()
                 } else {
@@ -111,23 +111,23 @@ pub fn SecurityPanel() -> impl IntoView {
                     view! {
                         <div class="grid grid-cols-2 gap-4">
                             <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <div class="text-sm text-[var(--muted-foreground)]">"Guardrails Active"</div>
+                                <div class="text-sm text-[var(--muted-foreground)]">{crate::t!("Proteções ativas", "Guardrails Active")}</div>
                                 <div class="text-2xl font-bold text-[var(--foreground)]">{s.guardrails_active}</div>
                             </div>
                             <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <div class="text-sm text-[var(--muted-foreground)]">"Blocked Decisions"</div>
+                                <div class="text-sm text-[var(--muted-foreground)]">{crate::t!("Decisões bloqueadas", "Blocked Decisions")}</div>
                                 <div class="text-2xl font-bold text-[var(--color-error)]">{s.guardrails_blocked}</div>
                             </div>
                             <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <div class="text-sm text-[var(--muted-foreground)]">"Capability Tokens"</div>
+                                <div class="text-sm text-[var(--muted-foreground)]">{crate::t!("Tokens de capacidade", "Capability Tokens")}</div>
                                 <div class="text-2xl font-bold text-[var(--foreground)]">{s.capability_tokens_active}</div>
                             </div>
                             <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <div class="text-sm text-[var(--muted-foreground)]">"Egress Rules"</div>
+                                <div class="text-sm text-[var(--muted-foreground)]">{crate::t!("Regras de saída", "Egress Rules")}</div>
                                 <div class="text-2xl font-bold text-[var(--foreground)]">{s.egress_rules_count}</div>
                             </div>
                             <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <div class="text-sm text-[var(--muted-foreground)]">"Sanitizer Rules"</div>
+                                <div class="text-sm text-[var(--muted-foreground)]">{crate::t!("Regras de limpeza", "Sanitizer Rules")}</div>
                                 <div class="text-2xl font-bold text-[var(--foreground)]">{s.sanitizer_rules_count}</div>
                             </div>
                         </div>

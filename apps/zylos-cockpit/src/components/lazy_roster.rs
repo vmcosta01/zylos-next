@@ -150,30 +150,30 @@ pub fn LazyRoster(agents: Vec<AgentInfo>, #[prop(optional)] max_visible: usize) 
                 <input
                     type="text"
                     class="roster-search"
-                    aria-label="Buscar agentes"
-                    placeholder="Buscar agentes..."
+                    aria-label={crate::t!("Buscar agentes", "Search agents")}
+                    placeholder={crate::t!("Buscar agentes...", "Search agents...")}
                     on:input=on_search_input
                 />
                 <div class="roster-filters">
                     <button
                         class="filter-btn"
                         on:click=move |_| on_status_filter(None)
-                    >"Todos"</button>
+                    >{crate::t!("Todos", "All")}</button>
                     <button
                         class="filter-btn"
                         on:click=move |_| on_status_filter(Some(AgentStatus::Running))
-                    >"Running"</button>
+                    >{crate::t!("Rodando", "Running")}</button>
                     <button
                         class="filter-btn"
                         on:click=move |_| on_status_filter(Some(AgentStatus::Idle))
-                    >"Idle"</button>
+                    >{crate::t!("Ocioso", "Idle")}</button>
                     <button
                         class="filter-btn"
                         on:click=move |_| on_status_filter(Some(AgentStatus::Blocked))
-                    >"Blocked"</button>
+                    >{crate::t!("Bloqueado", "Blocked")}</button>
                 </div>
                 <span class="roster-count">
-                    {move || format!("{} agentes", total_count.get())}
+                    {move || crate::tf!("{} agentes", "{} agents", total_count.get())}
                 </span>
             </div>
 
@@ -184,7 +184,7 @@ pub fn LazyRoster(agents: Vec<AgentInfo>, #[prop(optional)] max_visible: usize) 
                         view! {
                             <EmptyState
                                 icon=empty_state::icons::SEARCH
-                                title="Nenhum agente encontrado".to_string()
+                                title=crate::t!("Nenhum agente encontrado", "No agents found").to_string()
                                 description="Tente ajustar os filtros ou buscar por outro termo.".to_string()
                             />
                         }.into_any()
@@ -218,7 +218,7 @@ pub fn LazyRoster(agents: Vec<AgentInfo>, #[prop(optional)] max_visible: usize) 
                     view! {
                         <div class="roster-load-more">
                             <button class="cta-secondary" on:click=load_more>
-                                "Carregar mais"
+                                {crate::t!("Carregar mais", "Load more")}
                             </button>
                         </div>
                     }.into_any()

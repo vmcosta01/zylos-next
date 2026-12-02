@@ -5,7 +5,7 @@
 
 ## Descrição
 
-Security Orchestration, Automation and Response (SOAR) engine com two-stage message triage, event routing e playbook execution. Integra-se com zylos-task-durability para approval hashing e outcome tracking.
+Security Orchestration, Automation and Response (SOAR) engine com two-stage message triage, event routing e playbook execution.
 
 ## Módulos
 
@@ -22,7 +22,7 @@ Security Orchestration, Automation and Response (SOAR) engine com two-stage mess
 ### Event Routing
 - `EventRouter` — Routes events to appropriate handlers based on type + priority
 - `PlaybookExecutor` — Executes multi-step playbooks with rollback support
-- Integration com zylos-task-durability para lease-based task execution
+- (o `zylos-task-durability` foi arquivado na F24; ver `arquivo/README.md`)
 
 ## Design Decisions
 

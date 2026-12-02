@@ -33,9 +33,15 @@ const MAX_CONTENT: usize = 8_000;
 pub fn clean_note(s: &str) -> Result<String, &'static str> {
     let t = s.trim();
     if t.is_empty() {
-        Err("Escreva a nota antes de salvar.")
+        Err(crate::t!(
+            "Escreva a nota antes de salvar.",
+            "Write the note before saving."
+        ))
     } else if t.chars().count() > MAX_CONTENT {
-        Err("A nota passa de 8.000 caracteres.")
+        Err(crate::t!(
+            "A nota passa de 8.000 caracteres.",
+            "The note is over 8,000 characters."
+        ))
     } else {
         Ok(t.to_string())
     }
@@ -102,10 +108,11 @@ pub fn MemoryTimeline() -> impl IntoView {
     };
 
     let heading = if space == crate::spaces::GENERAL_ID {
-        "Memória de todos os Spaces".to_string()
+        crate::t!("Memória de todos os Spaces", "Memory of all Spaces").to_string()
     } else {
-        format!(
+        crate::tf!(
             "Memória do Space {}",
+            "Memory of Space {}",
             crate::spaces::stored_space_name(&space)
         )
     };
@@ -118,16 +125,16 @@ pub fn MemoryTimeline() -> impl IntoView {
                 <input
                     class="memory-title-input"
                     type="text"
-                    aria-label="Título da nota (opcional)"
-                    placeholder="Título (opcional)"
+                    aria-label={crate::t!("Título da nota (opcional)", "Note title (optional)")}
+                    placeholder={crate::t!("Título (opcional)", "Title (optional)")}
                     maxlength="120"
                     prop:value=move || title.get()
                     on:input=move |ev| title.set(event_target_value(&ev))
                 />
                 <textarea
                     class="memory-note-input"
-                    aria-label="Nova nota"
-                    placeholder="O que este Space deve lembrar?"
+                    aria-label={crate::t!("Nova nota", "New note")}
+                    placeholder={crate::t!("O que este Space deve lembrar?", "What should this Space remember?")}
                     rows="3"
                     prop:value=move || content.get()
                     on:input=move |ev| content.set(event_target_value(&ev))
@@ -140,12 +147,12 @@ pub fn MemoryTimeline() -> impl IntoView {
                         let on_save = on_save.clone();
                         move |_| on_save()
                     }
-                >"Salvar nota"</button>
+                >{crate::t!("Salvar nota", "Save note")}</button>
             </div>
 
             {move || match notes.get() {
                 None => view! {
-                    <div class="skeleton-grid" role="status" aria-label="Carregando notas">
+                    <div class="skeleton-grid" role="status" aria-label={crate::t!("Carregando notas", "Loading notes")}>
                         <div class="skeleton-card pulse"></div>
                         <div class="skeleton-card pulse"></div>
                     </div>
@@ -155,14 +162,14 @@ pub fn MemoryTimeline() -> impl IntoView {
                     view! {
                         <div class="error-banner" role="alert">
                             <p>{msg}</p>
-                            <button class="cta-retry" on:click=move |_| load()>"Tentar novamente"</button>
+                            <button class="cta-retry" on:click=move |_| load()>{crate::t!("Tentar novamente", "Try again")}</button>
                         </div>
                     }.into_any()
                 }
                 Some(Ok(list)) if list.is_empty() => view! {
                     <div class="empty-state">
-                        <p>"Nenhuma nota neste Space ainda."</p>
-                        <p class="muted">"Escreva acima o que os agentes deste Space devem lembrar."</p>
+                        <p>{crate::t!("Nenhuma nota neste Space ainda.", "No notes in this Space yet.")}</p>
+                        <p class="muted">{crate::t!("Escreva acima o que os agentes deste Space devem lembrar.", "Write above what the agents of this Space should remember.")}</p>
                     </div>
                 }.into_any(),
                 Some(Ok(list)) => {
@@ -179,7 +186,7 @@ pub fn MemoryTimeline() -> impl IntoView {
                                             <span class="muted">{format!("{} · {}", crate::spaces::stored_space_name(&n.space_id), short_date(&n.updated_at))}</span>
                                             <button
                                                 class="memory-note-delete"
-                                                aria-label="Apagar nota"
+                                                aria-label={crate::t!("Apagar nota", "Delete note")}
                                                 on:click=move |_| {
                                                     let (key, space, load) = (key.clone(), note_space.clone(), load.clone());
                                                     spawn_local(async move {
@@ -189,7 +196,7 @@ pub fn MemoryTimeline() -> impl IntoView {
                                                         load();
                                                     });
                                                 }
-                                            >"Apagar"</button>
+                                            >{crate::t!("Apagar", "Delete")}</button>
                                         </div>
                                         <p class="memory-note-body">{n.content.clone()}</p>
                                     </li>
