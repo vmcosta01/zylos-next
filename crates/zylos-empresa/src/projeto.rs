@@ -527,6 +527,141 @@ fn primeira_linha(t: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// Coordenador
+// ---------------------------------------------------------------------------
+
+/// Quantas mensagens do chat principal o coordenador recebe a cada vez que acorda.
+pub const CHAT_DO_COORDENADOR: usize = 20;
+
+/// Quanto da memória do projeto entra no pedido do coordenador.
+pub const MEMORIA_DO_COORDENADOR: usize = 8 * 1024;
+
+/// Uma linha da lista de conversas que o coordenador vê.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversaVista {
+    pub id: u64,
+    pub titulo: String,
+    pub cargo: String,
+    pub estado: EstadoConversa,
+}
+
+fn quem_falou(a: &Autor) -> String {
+    match a {
+        Autor::Pessoa { nome } => format!("{nome} (pessoa)"),
+        Autor::Coordenador => "você (coordenador)".into(),
+        Autor::Conversa { tarefa } => format!("conversa #{tarefa}"),
+        Autor::Sistema => "zylos".into(),
+    }
+}
+
+/// O pedido de uma volta do coordenador. Ele acorda por eventos (`motivos`: a pessoa
+/// escreveu, uma conversa mudou de estado, um cartão foi respondido) e recebe o que precisa
+/// para decidir sem perguntar de novo: instruções do projeto, memória, conversas e o fim do
+/// chat principal. A resposta final dele vai para o chat como mensagem do coordenador.
+pub fn pedido_do_coordenador(
+    e: &crate::Empresa,
+    motivos: &[String],
+    conversas: &[ConversaVista],
+    chat: &[Mensagem],
+    memoria: &str,
+) -> String {
+    let mut s = format!(
+        "Você coordena o projeto {}. A pessoa conversa com você no chat do projeto.",
+        e.nome
+    );
+    if !e.missao.is_empty() {
+        s.push_str(&format!(" Objetivo: {}.", e.missao));
+    }
+    s.push_str(
+        "\n\nComo trabalhar:\n\
+         - Pergunta rápida você responde sozinho, na resposta final.\n\
+         - Trabalho de verdade vira uma conversa: use projeto.abrir_conversa com a tarefa \
+         completa, com todo o contexto. Ela roda em paralelo; você não espera por ela.\n\
+         - Decisão que muda o objetivo da pessoa, ou passo sem volta, vira cartão: \
+         projeto.decidir com 2 a 4 opções e uma recomendada.\n\
+         - O que valer para as próximas conversas, grave com projeto.memoria.gravar \
+         (um assunto por arquivo).\n\
+         - Responda curto, em frases completas, começando pelo resultado ou pelo pedido. \
+         Se não houver nada a dizer à pessoa, responda só \"(sem resposta)\".",
+    );
+    if !e.instrucoes.trim().is_empty() {
+        s.push_str(&format!(
+            "\n\nInstruções do projeto (valem sempre):\n{}",
+            e.instrucoes.trim()
+        ));
+    }
+    let outros: Vec<_> = e.cargos.iter().filter(|c| c.chefe.is_some()).collect();
+    if !outros.is_empty() {
+        s.push_str("\n\nCargos que podem levar uma conversa:");
+        for c in outros {
+            s.push_str(&format!("\n- {} ({})", c.id, c.titulo));
+        }
+    }
+    if !memoria.trim().is_empty() {
+        s.push_str(&format!("\n\nMemória do projeto:\n{}", memoria.trim()));
+    }
+    if conversas.is_empty() {
+        s.push_str("\n\nConversas: nenhuma ainda.");
+    } else {
+        s.push_str("\n\nConversas:");
+        for c in conversas {
+            s.push_str(&format!(
+                "\n- #{} {} [{}] ({})",
+                c.id,
+                c.titulo,
+                c.estado.rotulo(),
+                c.cargo
+            ));
+        }
+    }
+    let inicio = chat.len().saturating_sub(CHAT_DO_COORDENADOR);
+    if inicio < chat.len() {
+        s.push_str("\n\nFim do chat do projeto:");
+        for m in &chat[inicio..] {
+            let texto: String = m.texto.chars().take(2_000).collect();
+            s.push_str(&format!("\n[{}] {texto}", quem_falou(&m.autor)));
+        }
+    }
+    s.push_str("\n\nO que aconteceu agora:");
+    for m in motivos {
+        s.push_str(&format!("\n- {m}"));
+    }
+    s
+}
+
+/// O pedido de uma conversa: o de trabalho da empresa mais as instruções do projeto.
+pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> String {
+    let mut s = crate::pedido_de_trabalho(e, q, t);
+    if !e.instrucoes.trim().is_empty() {
+        s.push_str(&format!(
+            "\n\nInstruções do projeto (valem sempre):\n{}",
+            e.instrucoes.trim()
+        ));
+    }
+    s
+}
+
+/// A frase que o coordenador e a pessoa recebem quando uma conversa muda de estado.
+pub fn frase_de_mudanca(t: &Tarefa, estado: EstadoConversa) -> String {
+    let detalhe = match estado {
+        EstadoConversa::Falhou => t.erro.as_deref().map(primeira_linha),
+        _ => t.resultado.as_deref().map(primeira_linha),
+    }
+    .filter(|d| !d.is_empty())
+    .map(|d| format!(": {d}"))
+    .unwrap_or_default();
+    let verbo = match estado {
+        EstadoConversa::Trabalhando => "voltou a trabalhar",
+        EstadoConversa::PrecisaDeVoce => "precisa de você",
+        EstadoConversa::ProntaParaRevisao => "está pronta para revisão",
+        EstadoConversa::Concluida => "está concluída",
+        EstadoConversa::Falhou => "falhou",
+        EstadoConversa::Parada => "está parada",
+    };
+    format!("A conversa #{} ({}) {verbo}{detalhe}", t.id, t.titulo)
+}
+
+// ---------------------------------------------------------------------------
 // Arquivos na pasta do projeto
 // ---------------------------------------------------------------------------
 
@@ -1027,5 +1162,81 @@ mod tests {
         )
         .unwrap();
         assert!(t.checklist.is_empty() && t.lembrar_em.is_none());
+    }
+
+    #[test]
+    fn pedido_do_coordenador_tem_o_que_ele_precisa() {
+        let mut e = crate::tests::redacao();
+        e.instrucoes = "Responda em português.".into();
+        let conversas = vec![ConversaVista {
+            id: 3,
+            titulo: "Escrever o post".into(),
+            cargo: "redator".into(),
+            estado: EstadoConversa::PrecisaDeVoce,
+        }];
+        let chat: Vec<Mensagem> = (1..=30)
+            .map(|i| Mensagem {
+                id: i,
+                autor: if i % 2 == 0 {
+                    Autor::Coordenador
+                } else {
+                    Autor::Pessoa { nome: "ana".into() }
+                },
+                texto: format!("msg {i}"),
+                em: "x".into(),
+                tarefa: None,
+                cartao: None,
+            })
+            .collect();
+        let p = pedido_do_coordenador(
+            &e,
+            &["ana escreveu no chat: e o post?".into()],
+            &conversas,
+            &chat,
+            "## estilo\nCurto.",
+        );
+        assert!(p.starts_with(&format!("Você coordena o projeto {}", e.nome)));
+        assert!(p.contains("Responda em português."));
+        assert!(p.contains("#3 Escrever o post [precisa de você] (redator)"));
+        assert!(p.contains("## estilo"));
+        // Só as últimas mensagens do chat entram.
+        assert!(p.contains("[ana (pessoa)] msg 29"));
+        assert!(p.contains("[você (coordenador)] msg 30"));
+        assert!(!p.contains("] msg 10\n"));
+        assert!(p.ends_with("- ana escreveu no chat: e o post?"));
+        // Os cargos abaixo do topo aparecem para abrir conversa.
+        assert!(p.contains("Cargos que podem levar uma conversa:"));
+    }
+
+    #[test]
+    fn pedido_da_conversa_leva_as_instrucoes() {
+        let mut e = crate::tests::redacao();
+        let t = tarefa(Situacao::Fazendo);
+        let q = Quadro::default();
+        assert!(!pedido_da_conversa(&e, &q, &t).contains("Instruções do projeto"));
+        e.instrucoes = "Sem emojis.".into();
+        let p = pedido_da_conversa(&e, &q, &t);
+        assert!(p.contains("Tarefa #1: Escrever o post"));
+        assert!(p.ends_with("Instruções do projeto (valem sempre):\nSem emojis."));
+    }
+
+    #[test]
+    fn frase_de_mudanca_usa_resultado_ou_erro() {
+        let mut t = tarefa(Situacao::Feita);
+        t.resultado = Some("# Post pronto\ncorpo".into());
+        assert_eq!(
+            frase_de_mudanca(&t, EstadoConversa::Concluida),
+            "A conversa #1 (Escrever o post) está concluída: Post pronto"
+        );
+        t.erro = Some("sem orçamento".into());
+        assert_eq!(
+            frase_de_mudanca(&t, EstadoConversa::Falhou),
+            "A conversa #1 (Escrever o post) falhou: sem orçamento"
+        );
+        t.resultado = None;
+        assert_eq!(
+            frase_de_mudanca(&t, EstadoConversa::PrecisaDeVoce),
+            "A conversa #1 (Escrever o post) precisa de você"
+        );
     }
 }

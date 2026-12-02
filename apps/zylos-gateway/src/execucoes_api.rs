@@ -826,6 +826,7 @@ async fn montar(
     tenant: &str,
     nome: &str,
     profundidade: u32,
+    extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
 ) -> Result<Montado, Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
@@ -888,6 +889,12 @@ async fn montar(
     if pasta_fixa.is_some() {
         let so_le = pronto.bot.agente.espaco.somente_leitura;
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
+    }
+    // Ferramentas de quem chama (o coordenador do projeto, F31): valem além das do bot.
+    for f in extras {
+        if let Err(e) = ferramentas.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta extra não registrada");
+        }
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let (cerebro, resumidor) = cerebros_do_bot(st, &pronto, &cofre);
@@ -1075,6 +1082,16 @@ pub(crate) async fn iniciar(
     nome: &str,
     pedido: Inicio,
 ) -> Result<(String, Arc<Entrada>), Box<Response>> {
+    iniciar_com(st, nome, pedido, Vec::new()).await
+}
+
+/// Como [`iniciar`], com ferramentas a mais só para esta execução.
+pub(crate) async fn iniciar_com(
+    st: &ExecucoesState,
+    nome: &str,
+    pedido: Inicio,
+    extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
+) -> Result<(String, Arc<Entrada>), Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     if pedido.tarefa.trim().is_empty() {
         return Err(Box::new(crate::bots_api::problema(
@@ -1099,7 +1116,7 @@ pub(crate) async fn iniciar(
         }
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
-    let m = montar(st, &pedido.quem.tenant, nome, profundidade).await?;
+    let m = montar(st, &pedido.quem.tenant, nome, profundidade, extras).await?;
     let mut limites = Limites::default()
         .com_bot(&m.pronto.bot.agente.limites)
         .apertar(&pedido.limites);
@@ -1238,7 +1255,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             continue;
         }
         let prof = profundidade(st, &e);
-        match montar(st, &e.tenant.clone(), &e.bot.clone(), prof).await {
+        match montar(st, &e.tenant.clone(), &e.bot.clone(), prof, Vec::new()).await {
             Ok(m) if interrompida => {
                 lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
@@ -1324,7 +1341,7 @@ async fn post_bifurcar(
         }
     };
     let prof = profundidade(&st, &base);
-    let m = match montar(&st, &base.tenant, &base.bot, prof).await {
+    let m = match montar(&st, &base.tenant, &base.bot, prof, Vec::new()).await {
         Ok(m) => m,
         Err(r) => return *r,
     };

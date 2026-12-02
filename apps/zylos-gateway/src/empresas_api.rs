@@ -53,6 +53,8 @@ pub struct Empresas {
     pulsos: DashMap<String, String>,
     /// Último acesso de cada pessoa a cada projeto (F31), para juntar avisos.
     pub(crate) presencas: DashMap<String, chrono::DateTime<chrono::Utc>>,
+    /// Fila do coordenador e eventos ao vivo de cada projeto (F31).
+    pub(crate) coordenacao: crate::coordenador::Coordenacao,
 }
 
 impl Empresas {
@@ -62,6 +64,7 @@ impl Empresas {
             trava: tokio::sync::Mutex::new(()),
             pulsos: DashMap::new(),
             presencas: DashMap::new(),
+            coordenacao: Default::default(),
         }
     }
 
@@ -420,7 +423,7 @@ pub fn rotas() -> Router<ExecucoesState> {
 }
 
 /// Bots do organograma que ainda não existem (aviso, não erro: dá para criar depois).
-fn bots_faltando(st: &ExecucoesState, e: &Empresa) -> Vec<String> {
+pub(crate) fn bots_faltando(st: &ExecucoesState, e: &Empresa) -> Vec<String> {
     let mut v: Vec<String> = e
         .cargos
         .iter()

@@ -79,7 +79,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
+| F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84, #93 |
 | **Total** | **208** | **62** | | |
 
 ---
@@ -466,8 +466,8 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 |---|---|---|---|---|---|
 | 31.1 | Núcleo `zylos-empresa::projeto` (estados, checklist, chat, cartões, avisos e resumo, memória, lembretes) | 🟡 | #84 | `crates/zylos-empresa/src/projeto.rs`; `Empresa.instrucoes`/`pastas`, `Tarefa.checklist`/`lembrar_em`, `Situacao::Parada`; 10 testes (`estados_da_conversa`, `so_a_pessoa_escolhe_e_uma_vez`, `fora_os_avisos_viram_um_resumo`, `memoria_um_arquivo_por_assunto`, `empresa_antiga_continua_lendo`...) | `cargo test -p zylos-empresa` 18/18 e clippy `-D warnings` limpos; ✅ quando a API (31.2) usar o núcleo de ponta a ponta |
 | 31.2 | API `/api/v1/projetos/:nome/...` com tenant (SSE vai com 31.3) | 🟡 | #84 | `apps/zylos-gateway/src/projetos_api.rs`: lista, projeto com conversas e estado, chat (principal, todas, por conversa), cartões (abrir, escolher só com papel que aprova, fechar), parar com lembrete e retomar, memória por assunto, presença com resumo; testes `tests/projetos_api.rs` (5) | `cargo test -p zylos-gateway --test projetos_api` 5/5 e `--test empresas_api` 4/4; clippy do gateway limpo; ✅ quando o cockpit (31.7) usar as rotas |
-| 31.3 | Ferramentas do coordenador e laço acordado por evento | ⬜ | — | — | — |
-| 31.4 | Abrir conversa sem esperar; estado e checklist ligados à execução | ⬜ | — | — | — |
+| 31.3 | Ferramentas do coordenador e laço acordado por evento | 🟡 | #93 | `apps/zylos-gateway/src/coordenador.rs`: 9 ferramentas `projeto.*` (abrir_conversa, mensagem_conversa, listar_conversas, ler_conversa, decidir, memoria.ler, memoria.gravar, lembrete, concluir) só na execução do coordenador (`iniciar_com` com ferramentas extras); fila por projeto que acorda com a mensagem da pessoa, a mudança de estado de conversa e o cartão respondido, uma volta por vez; resposta vai para o chat; SSE `GET /projetos/:nome/eventos`; testes `tests/coordenador.rs` (2) e 3 de unidade no núcleo | `cargo test -p zylos-gateway --test coordenador` 2/2, `--test projetos_api` 5/5, `--test empresas_api` 4/4, `-p zylos-empresa` verde; clippy limpo; ✅ com o modelo real no noturno (31.9) |
+| 31.4 | Abrir conversa sem esperar; estado e checklist ligados à execução | 🟡 | #93 | `abrir_conversa` cria a tarefa, põe a execução para rodar e volta na hora; um vigia por conversa copia o plano para o checklist, o resultado, o custo e a situação, guarda o aviso (resumo de quem está fora) e acorda o coordenador; mensagem da pessoa numa conversa parada abre outra execução com o histórico | teste `pessoa_pede_coordenador_abre_conversa_e_responde_quando_ela_termina` cobre abrir, terminar, acordar, retomar com histórico e o resumo; vigia não volta depois de reiniciar o gateway (limite anotado no módulo) |
 | 31.5 | Cartões com recomendação no `humano.perguntar`, caixa única e Telegram | ⬜ | — | — | — |
 | 31.6 | Presença e resumo quando a pessoa está fora | ⬜ | — | — | — |
 | 31.7 | Cockpit: aba Projetos com testes de navegador | ⬜ | — | — | — |
@@ -677,3 +677,10 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - 31.1 🟡: módulo `projeto` em `zylos-empresa`. Arquivos novos na pasta da empresa: `chat.jsonl`, `cartoes.json`, `avisos.json`, `memoria/`. Empresas antigas continuam lendo (teste).
 - 31.2 🟡: rotas `/api/v1/projetos` em `projetos_api.rs` sobre o núcleo. O resumo de quando a pessoa volta é o do módulo `projeto` (o `zylos-brief` foi arquivado pela F24, #86).
 - O #84 traz o conserto do #82 (`indice(tenant)`, commit 6c18d5e) para o CI rodar; o merge com o #82 fica sem conflito.
+
+### 2026-12-02 — F31 lote 3: o coordenador acorda por evento
+
+- #84 (lotes 1 e 2) com CI verde e mesclado no `master` (`19e1dcc`).
+- 31.3 🟡 e 31.4 🟡 no #93: módulo `coordenador.rs` no gateway. O coordenador é o bot do chefe geral; não fica rodando, acorda por evento e junta os eventos que chegam enquanto trabalha numa volta só.
+- As ferramentas `projeto.*` entram só na execução do coordenador, por `iniciar_com` (o `montar` agora aceita ferramentas extras). As conversas não veem essas ferramentas (o teste confere).
+- Achado: a delegação para a GhostCLI pelo workflow `delegar` ainda não existe no `master`, então este lote foi feito sem ela.

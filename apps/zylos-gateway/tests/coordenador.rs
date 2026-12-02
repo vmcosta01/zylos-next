@@ -1,0 +1,346 @@
+//! O coordenador dos projetos (F31, 31.3 e 31.4) contra um modelo falso nesta máquina:
+//! a pessoa escreve, o coordenador abre uma conversa sem esperar, a conversa termina, o
+//! coordenador acorda e responde; cartão respondido acorda o coordenador; mensagem numa
+//! conversa parada faz ela voltar; e tudo sai no SSE do projeto.
+
+use std::time::{Duration, Instant};
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use axum::{routing::post, Json, Router};
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use zylos_ferramentas::Registro;
+use zylos_gateway::execucoes_api::{create_execucoes_router, ExecucoesState};
+use zylos_gateway::precos::Precos;
+use zylos_pensar::Config;
+
+fn resposta(texto: &str) -> Json<Value> {
+    Json(json!({
+        "choices": [{"message": {"content": texto}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 10}
+    }))
+}
+
+fn chamada(nome: &str, args: Value) -> Json<Value> {
+    Json(json!({
+        "choices": [{"message": {"content": null, "tool_calls": [{
+            "id": "c1", "type": "function",
+            "function": {"name": nome, "arguments": args.to_string()}
+        }]}, "finish_reason": "tool_calls"}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 10}
+    }))
+}
+
+/// O coordenador abre uma conversa quando a pessoa pede trabalho e responde aos eventos;
+/// o dev responde à tarefa e, numa segunda volta, à mensagem nova.
+async fn subir_falso() -> String {
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(|Json(c): Json<Value>| async move {
+            let msgs = c["messages"].as_array().cloned().unwrap_or_default();
+            let primeiro = msgs
+                .iter()
+                .find(|m| m["role"] == "user")
+                .and_then(|m| m["content"].as_str())
+                .unwrap_or_default()
+                .to_string();
+            let ultima = msgs.last().cloned().unwrap_or(Value::Null);
+            if primeiro.contains("Você coordena o projeto") {
+                // O coordenador vê as ferramentas do projeto (e só ele).
+                let tem = c["tools"]
+                    .as_array()
+                    .is_some_and(|t| t.iter().any(|x| x["function"]["name"] == "projeto__abrir_conversa"));
+                assert!(tem, "o coordenador deveria ter projeto.abrir_conversa");
+                if ultima["role"] == "tool" {
+                    let r = ultima["content"].as_str().unwrap_or_default();
+                    return resposta(&format!("Feito. {r}"));
+                }
+                if primeiro.contains("escreveu no chat: Corrija o rodapé") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "Corrigir o rodapé", "tarefa": "Corrija o rodapé do site.", "cargo": "dev"}),
+                    );
+                }
+                if primeiro.contains("escolheu \"Seguir\"") {
+                    return resposta("Vou seguir, como você escolheu.");
+                }
+                if primeiro.contains("está concluída") {
+                    return resposta("Pronto: o rodapé foi corrigido.");
+                }
+                return resposta("(sem resposta)");
+            }
+            let tem_projeto = c["tools"]
+                .as_array()
+                .is_some_and(|t| t.iter().any(|x| x["function"]["name"].as_str().is_some_and(|n| n.starts_with("projeto__"))));
+            assert!(!tem_projeto, "a conversa não deveria ver as ferramentas do projeto");
+            let quantos = msgs.iter().filter(|m| m["role"] == "user").count();
+            if quantos > 1 {
+                resposta("Cabeçalho também corrigido.")
+            } else {
+                resposta("Rodapé corrigido.")
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    end
+}
+
+async fn montar() -> (tempfile::TempDir, Router) {
+    let end = subir_falso().await;
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("provedores.toml"),
+        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"),
+    )
+    .unwrap();
+    std::fs::write(d.path().join(".env"), "FALSA_KEY=sk-falsa\n").unwrap();
+    for nome in ["coordenador", "dev"] {
+        let b = d.path().join("bots").join(nome);
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("bot.toml"), "provedor = \"falso\"\nmodelo = \"m\"\n").unwrap();
+        std::fs::write(b.join("ALMA.md"), format!("Você é {nome}.")).unwrap();
+    }
+    let cfg = Config {
+        pasta_bots: d.path().join("bots"),
+        arquivo_chaves: d.path().join(".env"),
+        provedores_extra: Some(d.path().join("provedores.toml")),
+        tempo_limite: Duration::from_secs(30),
+    };
+    let precos = Precos::de_json(
+        r#"{"modelos": {"m": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0}}}"#,
+    )
+    .unwrap();
+    let st = ExecucoesState::novo(cfg, precos, Registro::com_nativas())
+        .com_espacos(d.path().join("espacos"))
+        .com_empresas(d.path().join("empresas"));
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    (d, app)
+}
+
+async fn pedir(app: &Router, m: Method, uri: &str, corpo: Option<Value>) -> (StatusCode, Value) {
+    let mut b = Request::builder().method(m).uri(uri);
+    let body = match corpo {
+        Some(c) => {
+            b = b.header("content-type", "application/json");
+            Body::from(c.to_string())
+        }
+        None => Body::empty(),
+    };
+    let r = app.clone().oneshot(b.body(body).unwrap()).await.unwrap();
+    let s = r.status();
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    (s, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+const SITE: &str = r#"
+nome = "site"
+missao = "Manter o site no ar"
+instrucoes = "Responda em português."
+
+[[cargos]]
+id = "coordenador"
+titulo = "Coordenador"
+bot = "coordenador"
+
+[[cargos]]
+id = "dev"
+titulo = "Dev"
+bot = "dev"
+chefe = "coordenador"
+"#;
+
+async fn criar(app: &Router) {
+    let (s, v) = pedir(
+        app,
+        Method::POST,
+        "/api/v1/empresas",
+        Some(json!({"toml": SITE})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+fn textos(v: &Value) -> Vec<String> {
+    v["mensagens"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|m| {
+                    format!(
+                        "{}: {}",
+                        m["autor"]["tipo"].as_str().unwrap_or("?"),
+                        m["texto"].as_str().unwrap_or("")
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Espera o chat (`conversa`) ter uma mensagem com `trecho`.
+async fn esperar_no_chat(app: &Router, conversa: &str, trecho: &str) -> Vec<String> {
+    let ate = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (_, v) = pedir(
+            app,
+            Method::GET,
+            &format!("/api/v1/projetos/site/chat?conversa={conversa}"),
+            None,
+        )
+        .await;
+        let t = textos(&v);
+        if t.iter().any(|m| m.contains(trecho)) {
+            return t;
+        }
+        assert!(
+            Instant::now() < ate,
+            "não chegou \"{trecho}\" no chat {conversa}: {t:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pessoa_pede_coordenador_abre_conversa_e_responde_quando_ela_termina() {
+    let (_d, app) = montar().await;
+    criar(&app).await;
+
+    // O SSE do projeto, aberto antes de tudo.
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/projetos/site/eventos")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let mut fluxo = r.into_body().into_data_stream();
+    let sse = tokio::spawn(async move {
+        let mut visto = String::new();
+        let ate = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < ate {
+            match tokio::time::timeout(Duration::from_secs(1), fluxo.next()).await {
+                Ok(Some(Ok(b))) => {
+                    visto.push_str(&String::from_utf8_lossy(&b));
+                    if visto.contains("event: conversa") && visto.contains("Pronto: o rodapé") {
+                        break;
+                    }
+                }
+                Ok(_) => break,
+                Err(_) => continue,
+            }
+        }
+        visto
+    });
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Corrija o rodapé"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+
+    // O coordenador abriu a conversa sem esperar e, quando ela terminou, respondeu.
+    let principal = esperar_no_chat(&app, "principal", "Pronto: o rodapé foi corrigido.").await;
+    assert!(
+        principal[0].starts_with("pessoa: Corrija o rodapé"),
+        "{principal:#?}"
+    );
+    assert!(
+        principal
+            .iter()
+            .any(|m| m.starts_with("coordenador: Feito. Conversa #1 (Corrigir o rodapé) aberta")),
+        "{principal:#?}"
+    );
+    let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+    let c = &p["conversas"][0];
+    assert_eq!(c["id"], 1);
+    assert_eq!(c["estado"], "concluida", "{c}");
+    assert_eq!(c["resultado"], "Rodapé corrigido.");
+    assert_eq!(c["cargo"], "dev");
+    // Ninguém estava olhando: o aviso esperou para o resumo.
+    assert!(p["avisos_esperando"].as_u64().unwrap() >= 1, "{p}");
+
+    let conversa = esperar_no_chat(&app, "1", "Rodapé corrigido.").await;
+    assert!(
+        conversa[0].starts_with("coordenador: Corrija o rodapé do site."),
+        "{conversa:#?}"
+    );
+
+    let visto = sse.await.unwrap();
+    assert!(visto.contains("event: mensagem"), "{visto}");
+    assert!(visto.contains("event: conversa"), "{visto}");
+
+    // A pessoa fala com a conversa parada: ela volta a trabalhar com o histórico.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Agora o cabeçalho", "conversa": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    esperar_no_chat(&app, "1", "Cabeçalho também corrigido.").await;
+    let ate = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+        if p["conversas"][0]["resultado"] == "Cabeçalho também corrigido." {
+            assert_eq!(p["conversas"][0]["estado"], "concluida");
+            break;
+        }
+        assert!(Instant::now() < ate, "{p}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // Quem volta recebe um resumo só.
+    let (_, r) = pedir(&app, Method::POST, "/api/v1/projetos/site/presenca", None).await;
+    assert_eq!(r["estava_fora"], true);
+    assert!(
+        r["resumo"].as_str().unwrap().contains("Corrigir o rodapé"),
+        "{r}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cartao_respondido_acorda_o_coordenador() {
+    let (_d, app) = montar().await;
+    criar(&app).await;
+    let (s, c) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/cartoes",
+        Some(json!({
+            "pergunta": "Publicar a versão nova?",
+            "opcoes": [
+                {"rotulo": "Seguir", "consequencia": "Publica hoje."},
+                {"rotulo": "Esperar", "consequencia": "Fica para amanhã."}
+            ],
+            "recomendada": 0
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    let id = c["id"].as_u64().unwrap();
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/cartoes/{id}/escolher"),
+        Some(json!({"opcao": 0})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    esperar_no_chat(&app, "principal", "Vou seguir, como você escolheu.").await;
+}

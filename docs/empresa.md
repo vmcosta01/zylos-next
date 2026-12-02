@@ -102,8 +102,9 @@ rápido e abre **conversas** (tarefas do quadro, cada uma com sua execução) pa
 trabalho. Cada conversa mostra um estado: trabalhando, precisa de você, pronta para revisão,
 concluída, falhou ou parada.
 
-Arquivos novos na pasta da empresa (o núcleo já está em `zylos-empresa::projeto`; a API, as
-ferramentas do coordenador e a aba Projetos chegam nos próximos lotes):
+Arquivos novos na pasta da empresa (o núcleo está em `zylos-empresa::projeto`, a API em
+`/api/v1/projetos` e o coordenador em `zylos-gateway::coordenador`; a aba Projetos chega
+num próximo lote):
 
 | Arquivo | O que guarda |
 |---|---|
@@ -129,3 +130,30 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | `POST /api/v1/projetos/:nome/conversas/:id/retomar` | Volta a conversa parada |
 | `GET /api/v1/projetos/:nome/memoria`, `GET/PUT/DELETE .../memoria/:assunto` | Memória do projeto, um arquivo por assunto |
 | `POST /api/v1/projetos/:nome/presenca` | Marca que você está olhando; se estava fora há 30 minutos ou mais, devolve o resumo dos avisos |
+| `GET /api/v1/projetos/:nome/eventos` | SSE: `mensagem`, `cartao`, `conversa`, `aviso` e `memoria` assim que mudam |
+
+### O coordenador
+
+O coordenador é o bot do cargo no topo. Ele não fica rodando: acorda quando você escreve no
+chat principal, quando uma conversa muda de estado (precisa de você, terminou, falhou) e
+quando você responde um cartão. O que chega enquanto ele trabalha entra junto na volta
+seguinte; nunca há dois coordenadores do mesmo projeto ao mesmo tempo. A resposta final de
+cada volta aparece no chat (se ele responder só `(sem resposta)`, nada aparece).
+
+A cada volta ele recebe as instruções do projeto, a memória, a lista de conversas com o
+estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
+
+| Ferramenta | O que faz |
+|---|---|
+| `projeto.abrir_conversa` | Cria a conversa (tarefa do quadro) com um cargo e põe para rodar, sem esperar |
+| `projeto.mensagem_conversa` | Manda mensagem a uma conversa que já parou; ela volta com o histórico |
+| `projeto.listar_conversas`, `projeto.ler_conversa` | Estado, checklist, resultado e últimas mensagens |
+| `projeto.decidir` | Abre um cartão: 2 a 4 opções, uma recomendada; só você escolhe |
+| `projeto.memoria.ler`, `projeto.memoria.gravar` | Memória do projeto, um arquivo por assunto |
+| `projeto.lembrete` | Põe a conversa de lado até uma data |
+| `projeto.concluir` | Marca a conversa como concluída |
+
+Cada conversa tem um vigia: ele copia o plano da execução para o checklist e, no fim, o
+resultado, o custo e a situação para a tarefa. Se você está fora, o aviso espera para o
+resumo. Escrever numa conversa que já parou faz ela voltar a trabalhar. Os gastos do
+coordenador e das conversas entram no orçamento do cargo de cada um.
