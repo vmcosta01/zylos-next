@@ -461,6 +461,24 @@ barra deslizante e setas do teclado) e a linha do tempo dos passos, com a altura
 igual ao total de tokens e uma linha no instante do quadro. Clicar num passo pula para o quadro
 dele.
 
+### Trajetórias para ajuste fino
+
+As execuções que deram certo viram exemplos de treino no formato de chat com ferramentas da
+OpenAI (`{"messages": [...], "tools": [...]}`, uma linha por exemplo), que Fireworks, Together,
+OpenAI e o `trl` leem. É o primeiro passo do smithtune (dataset → triagem → preparo), sem sair
+do zylos e sem mandar nada para fora. O treino em si não roda aqui.
+
+- `GET /api/v1/trajetorias?bot=&validacao=0.1&semente=&aceitar_erros=&limite=`: devolve
+  `treino`, `validacao`, `manifesto` (de onde veio cada exemplo) e `descartadas` (com o motivo).
+- `zylos-cli rastros trajetorias --saida pasta [--bot b] [--validacao 0.1] [--semente s]`
+  grava `treino.jsonl`, `validacao.jsonl` e `manifesto.json`.
+
+Fica de fora: execução não concluída ou com aprovação pendente, histórico compactado no meio
+(a conversa guardada não é a que o modelo viu), egress que achou segredo ou dado pessoal ou
+suspeita de injeção, e ferramenta que falhou (a não ser com `aceitar_erros`). Imagens viram
+`[imagem]`. A divisão treino/validação é pelo hash do id com a semente: a mesma execução cai
+sempre do mesmo lado.
+
 ## Fluxos no orquestrador (`POST /api/v1/orchestrate`)
 
 O DAG declarativo roda no mesmo motor das execuções. Tipos de nó novos:
@@ -581,6 +599,28 @@ bloquear = true
 - Nos argumentos, `{{ferramenta}}` vira o nome da chamada e `{{resposta}}` a resposta final.
 - Cada passo guarda os ganchos que rodaram em `detalhe.ganchos`; os de conclusão ganham um
   passo `ganchos.ao_concluir`. No máximo 16 ganchos por bot.
+
+### Piso de design (`design.conferir`)
+
+`design.conferir` confere as páginas HTML/CSS do espaço, na linha do Hallmark, em três níveis:
+
+- **Piso** (nunca se libera): contraste abaixo de 4,5:1, foco invisível (`outline: none` sem
+  `:focus-visible`), animação sem `prefers-reduced-motion`, página sem viewport ou sem `lang`,
+  imagem sem `alt`, campo sem rótulo.
+- **Reflexo** (vícios de página gerada por IA): gradiente roxo-azul, caixa alta espaçada,
+  `transition: all`, formulário sem envio, `width: 100vw`.
+- **Acabamento**: cores soltas sem tokens (`--cor`).
+
+Reflexo e acabamento se liberam com `ignorar: [{regra, motivo}]`. A saída traz `passou` e os
+achados com arquivo e linha, então a ferramenta serve de gancho que barra a resposta:
+
+```toml
+[[ganchos]]
+quando = "ao_concluir"
+executar = "design.conferir"
+argumentos = { caminho = "site" }
+bloquear = true
+```
 
 ### Laço "testa, corrige, testa" e revisão do diff
 

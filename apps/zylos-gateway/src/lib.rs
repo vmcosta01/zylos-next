@@ -73,6 +73,7 @@ pub mod telemetria_api;
 pub mod threads_api;
 pub mod token_processo;
 pub mod tokens_pessoais;
+pub mod trajetorias_api;
 pub mod webrtc_relay;
 
 use axum::{routing::get, Router};

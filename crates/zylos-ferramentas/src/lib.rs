@@ -11,6 +11,7 @@ pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
+pub mod design;
 pub mod diff;
 pub mod embutidas;
 pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
@@ -342,6 +343,9 @@ impl Registro {
         }
         for f in interface::todas() {
             r.registrar_arc(f).expect("interface é válida");
+        }
+        for f in design::todas() {
+            r.registrar_arc(f).expect("design é válida");
         }
         r
     }

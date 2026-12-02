@@ -12,6 +12,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`arquivos`](#arquivos) | 6 |
 | [`codigo`](#codigo) | 4 |
 | [`computador`](#computador) | 6 |
+| [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 1 |
@@ -64,6 +65,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
 | `computador.listar_janelas` | leitura, pede aprovação | — | Lista as janelas abertas dos aplicativos que este bot pode usar (id, aplicativo, título, posição e se está em foco). |
 | `computador.tecla` | escrita local, pede aprovação | `modificadores`, `tecla`* | Aperta uma tecla, com modificadores (ex.: tecla "s" com ["ctrl"] salva). Teclas: letras, números, enter, tab, esc, backspace, delete, espaco, cima, baixo, esquerda, direita, home, end, pageup, pagedown, f1 a f12. |
+
+## design
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `design.conferir` | leitura | `caminho`, `ignorar` | Confere páginas HTML/CSS do espaço contra o piso de design e acessibilidade (contraste, foco, movimento, viewport, alt, rótulos) e os vícios de página gerada por IA (gradiente roxo-azul, caixa alta espaçada, transition: all, formulário que não envia). Devolve `passou` e os achados com arquivo e linha. |
 
 ## documentos
 

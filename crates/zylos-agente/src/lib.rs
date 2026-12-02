@@ -29,6 +29,7 @@ pub mod regras;
 pub mod roteador;
 pub mod subagentes;
 pub mod tipos;
+pub mod trajetorias;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

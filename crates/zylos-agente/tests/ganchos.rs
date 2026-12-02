@@ -273,3 +273,50 @@ async fn ao_concluir_devolve_a_resposta_ate_a_verificacao_passar() {
         .collect();
     assert_eq!(passos, vec![true, false]);
 }
+
+fn pagina(id: &str, html: &str) -> RespostaConversa {
+    RespostaConversa {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: id.into(),
+            nome: "arquivos.escrever".into(),
+            argumentos: json!({"caminho": "site/index.html", "conteudo": html}),
+        }],
+        motivo_parada: MotivoParada::Ferramenta,
+        uso: None,
+    }
+}
+
+/// F25.1n: o `design.conferir` (piso do Hallmark em Rust) como gancho de conclusão: a página
+/// com gradiente roxo-azul e sem `viewport` volta para o modelo; a corrigida passa.
+#[tokio::test]
+async fn design_conferir_como_gancho_barra_a_pagina_com_vicio() {
+    let d = tempfile::tempdir().unwrap();
+    let ruim = "<!doctype html><html><head><style>.hero { background: linear-gradient(90deg, #7c3aed, #3b82f6); }</style></head><body><h1>Oi</h1></body></html>";
+    let boa = "<!doctype html><html lang=\"pt\"><head><meta name=\"viewport\" content=\"width=device-width\"><style>:root { --fundo: #f4efe6; } .hero { background: var(--fundo); }</style></head><body><h1>Oi</h1></body></html>";
+    let c = roteiro(vec![
+        pagina("p1", ruim),
+        texto("Página pronta."),
+        pagina("p2", boa),
+        texto("Página corrigida."),
+    ]);
+    let (a, _) = agente(c.clone(), d.path());
+    let g = Gancho {
+        quando: QuandoGancho::AoConcluir,
+        ferramentas: vec![],
+        executar: Some("design.conferir".into()),
+        argumentos: Some(json!({"caminho": "site"})),
+        aviso: None,
+        bloquear: true,
+    };
+    let mut e = execucao(vec![g]);
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Página corrigida."));
+    let m = c.vistos.lock().unwrap();
+    let pedido = serde_json::to_string(m[2].last().unwrap()).unwrap();
+    assert!(
+        pedido.contains("gradiente-roxo-azul") && pedido.contains("sem-viewport"),
+        "{pedido}"
+    );
+}

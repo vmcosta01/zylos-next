@@ -661,6 +661,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
         .merge(crate::instantaneos_api::rotas())
         .merge(crate::quadros_api::rotas())
+        .merge(crate::trajetorias_api::rotas())
         .with_state(st)
 }
 

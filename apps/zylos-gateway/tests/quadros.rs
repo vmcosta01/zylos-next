@@ -255,4 +255,22 @@ async fn execucao_com_20_capturas_e_navegavel_quadro_a_quadro() {
     )
     .await;
     assert_eq!(s, 404);
+
+    // F25.1n: a mesma execução vira um exemplo de ajuste fino (formato de chat com ferramentas).
+    let t = json_de(&app, Method::GET, "/api/v1/trajetorias?validacao=0", None).await;
+    assert_eq!(t["descartadas"], json!([]), "{t}");
+    let ex = &t["treino"][0];
+    let msgs = ex["messages"].as_array().unwrap();
+    assert_eq!(msgs.iter().filter(|m| m["role"] == "tool").count(), 20);
+    assert_eq!(msgs.last().unwrap()["content"], "Tirei as 20 fotos.");
+    assert!(
+        msgs.iter()
+            .all(|m| !m.to_string().contains("iVBOR") && !m.to_string().contains("quadro-")),
+        "sem imagem no treino"
+    );
+    assert_eq!(
+        ex["tools"][0]["function"]["description"],
+        "Tira uma foto da tela."
+    );
+    assert_eq!(t["manifesto"][0]["execucao"]["id"], id);
 }

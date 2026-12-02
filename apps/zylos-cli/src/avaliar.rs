@@ -88,6 +88,33 @@ pub enum RastrosAcao {
         #[arg(long, env = "OTEL_EXPORTER_OTLP_HEADERS")]
         cabecalhos: Option<String>,
     },
+    /// As execuções concluídas como dados de ajuste fino (formato de chat com ferramentas):
+    /// grava `treino.jsonl`, `validacao.jsonl` e `manifesto.json` na pasta
+    Trajetorias {
+        /// Pasta de saída
+        #[arg(long, default_value = "trajetorias")]
+        saida: std::path::PathBuf,
+        #[arg(long)]
+        bot: Option<String>,
+        /// Fração para validação (0 a 0,5)
+        #[arg(long, default_value = "0.1")]
+        validacao: f64,
+        /// Semente da divisão (a mesma semente mantém cada execução do mesmo lado)
+        #[arg(long, default_value = "")]
+        semente: String,
+        /// Inclui execuções em que alguma ferramenta falhou
+        #[arg(long)]
+        aceitar_erros: bool,
+    },
+}
+
+/// Uma linha JSON por exemplo.
+pub fn jsonl(v: &Value) -> String {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|x| format!("{x}\n"))
+        .collect()
 }
 
 fn url(base: &str, caminho: &str) -> String {
@@ -637,13 +664,78 @@ pub async fn rastros(base: &str, json_saida: bool, acao: RastrosAcao) -> Result<
                 }
             }
         }
+        RastrosAcao::Trajetorias {
+            saida,
+            bot,
+            validacao,
+            semente,
+            aceitar_erros,
+        } => {
+            let mut c = format!(
+                "trajetorias?validacao={validacao}&aceitar_erros={aceitar_erros}&semente={}",
+                url_cod(&semente)
+            );
+            if let Some(b) = bot {
+                c.push_str(&format!("&bot={}", url_cod(&b)));
+            }
+            let v = get(base, &c).await?;
+            std::fs::create_dir_all(&saida)?;
+            std::fs::write(saida.join("treino.jsonl"), jsonl(&v["treino"]))?;
+            std::fs::write(saida.join("validacao.jsonl"), jsonl(&v["validacao"]))?;
+            std::fs::write(
+                saida.join("manifesto.json"),
+                serde_json::to_string_pretty(
+                    &serde_json::json!({"exemplos": v["manifesto"], "descartadas": v["descartadas"]}),
+                )?,
+            )?;
+            let n = |k: &str| v[k].as_array().map_or(0, Vec::len);
+            if json_saida {
+                println!(
+                    "{}",
+                    serde_json::json!({"treino": n("treino"), "validacao": n("validacao"), "descartadas": v["descartadas"]})
+                );
+            } else {
+                println!(
+                    "{} exemplos de treino e {} de validação em {}; {} execução(ões) ficaram de fora (motivos em manifesto.json)",
+                    n("treino"),
+                    n("validacao"),
+                    saida.display(),
+                    n("descartadas")
+                );
+            }
+        }
     }
     Ok(())
+}
+
+fn url_cod(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trajetorias_em_jsonl() {
+        let v = serde_json::json!([{"messages": [{"role": "user", "content": "a\nb"}]}, {"messages": []}]);
+        let t = jsonl(&v);
+        assert_eq!(t.lines().count(), 2);
+        assert!(
+            t.starts_with("{\"messages\":[{\"content\":\"a\\nb\""),
+            "{t}"
+        );
+        assert_eq!(jsonl(&Value::Null), "");
+        assert_eq!(url_cod("a b&c"), "a%20b%26c");
+    }
 
     #[test]
     fn casos_de_jsonl_e_csv() {
