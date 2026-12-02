@@ -282,7 +282,7 @@ fn no_routine_project_command_triggers_a_prompt() {
         "mv old new",
         "echo hi > out.txt",
         "cat Cargo.toml",
-        "grep -r TODO src",
+        "grep -r pendente src",
     ];
     let mut noisy = Vec::new();
     for command in commands {
@@ -441,7 +441,7 @@ fn ordinary_wrapped_commands_still_run_immediately() {
         "time ls -la",
         "sudo systemctl status jcode",
         "xargs echo",
-        "find . -name '*.rs' | xargs grep TODO",
+        "find . -name '*.rs' | xargs grep pendente",
         "sh -c 'echo hello'",
         "bash -c 'cargo build'",
         "sudo rm -rf /home/u/proj/target",
