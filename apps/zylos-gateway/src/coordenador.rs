@@ -1123,7 +1123,6 @@ async fn mudar_situacao(
 /// Abre um cartão, põe no chat e avisa o SSE. Usado pela API e pelo coordenador.
 pub(crate) async fn abrir_cartao(p: &Projeto, c: CartaoNovo) -> Result<u64, String> {
     let loja = p.loja();
-    let pergunta = c.pergunta.clone();
     let tarefa = c.tarefa;
     let (id, cartao) = {
         let _g = p.st.empresas.trava.lock().await;
@@ -1137,9 +1136,47 @@ pub(crate) async fn abrir_cartao(p: &Projeto, c: CartaoNovo) -> Result<u64, Stri
         loja.gravar_cartoes(&p.nome, &cs)?;
         (id, cs.cartao(id).cloned())
     };
-    let _ = p.postar(Autor::Sistema, &pergunta, tarefa, Some(id));
-    publicar(&p.st, &p.quem.tenant, &p.nome, "cartao", json!(cartao));
+    if let Some(c) = &cartao {
+        cartao_aberto(&p.st, &p.quem, &p.nome, c);
+    }
     Ok(id)
+}
+
+/// Um cartão acabou de abrir: aparece no chat (principal ou da conversa), sai no SSE e vai
+/// para a caixa única de aprovações e para o Telegram (31.5), onde também pode ser
+/// respondido.
+pub(crate) fn cartao_aberto(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    c: &zylos_empresa::projeto::Cartao,
+) {
+    let _ = postar(
+        st,
+        &quem.tenant,
+        nome,
+        Autor::Sistema,
+        &c.pergunta,
+        c.tarefa,
+        Some(c.id),
+    );
+    publicar(st, &quem.tenant, nome, "cartao", json!(c));
+    if tokio::runtime::Handle::try_current().is_err() {
+        return;
+    }
+    let (st, quem, nome, c) = (st.clone(), quem.clone(), nome.to_string(), c.clone());
+    tokio::spawn(async move {
+        if let Some(p) = st.caixa.clone() {
+            let bot = format!("projeto {nome}");
+            if let Err(e) = p
+                .abrir_cartao(&quem.tenant, &quem.dono, &nome, &bot, &c)
+                .await
+            {
+                tracing::warn!(erro = %e, projeto = %nome, "cartão não entrou na caixa");
+            }
+        }
+        crate::canais_api::cartao_no_telegram(&st, &quem, &nome, &c).await;
+    });
 }
 
 // ---------------------------------------------------------------------------

@@ -164,3 +164,11 @@ Quando o agente de uma conversa pergunta com `humano.perguntar` dando opções
 na recomendada; se você escolher outra, a escolha chega a ele no próximo passo. Com
 `sem_volta`, ele espera: o cartão sai marcado e a sua escolha responde a pergunta. Os gastos do
 coordenador e das conversas entram no orçamento do cargo de cada um.
+
+Todo cartão aberto também vai para a **caixa única de aprovações** (ferramenta
+`projeto.cartao`, "bot" `projeto <nome>`). Lá, aprovar escolhe a opção recomendada, ou a de
+`{"decisao": "aprovar", "opcao": N}` em `POST /api/v1/aprovacoes/:id/decidir`, e negar retira
+o cartão. Se o Telegram estiver ligado com `ZYLOS_TELEGRAM_CHATS` listando os chats, o cartão
+chega lá com um botão por opção (a recomendada com ★), e tocar num botão responde o cartão.
+Respondido num lugar, o pedido sai da caixa. O Telegram só recebe cartões da instalação
+(tenant local), e com `*` não manda cartão a ninguém.

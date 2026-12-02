@@ -263,6 +263,30 @@ impl ExecucoesState {
                 }
             });
         }
+        // Cartões de projeto respondidos na caixa voltam ao projeto (F31 31.5).
+        if let (Some(mut rx), Ok(h)) = (p.receber_cartoes(), tokio::runtime::Handle::try_current())
+        {
+            let st = self.clone();
+            h.spawn(async move {
+                while let Some(c) = rx.recv().await {
+                    let quem = crate::identidade::Identidade {
+                        tenant: c.tenant.clone(),
+                        dono: c.por.clone().unwrap_or_else(|| c.dono.clone()),
+                        papeis: vec![crate::identidade::Papel::Aprovador],
+                    };
+                    let r = match c.opcao {
+                        Some(o) => crate::projetos_api::RespostaCartao::Escolher(o),
+                        None => crate::projetos_api::RespostaCartao::Fechar(None),
+                    };
+                    if let Err(e) =
+                        crate::projetos_api::responder_cartao(&st, &quem, &c.projeto, c.cartao, r)
+                            .await
+                    {
+                        tracing::warn!(projeto = %c.projeto, cartao = c.cartao, erro = ?e, "resposta da caixa não chegou ao cartão");
+                    }
+                }
+            });
+        }
         self
     }
 

@@ -378,8 +378,6 @@ async fn post_cartao(
         }
     }
     let mut cs = loja.cartoes(&nome);
-    let pergunta = c.pergunta.clone();
-    let tarefa = c.tarefa;
     let id = match cs.abrir(c) {
         Ok(id) => id,
         Err(m) => {
@@ -389,17 +387,10 @@ async fn post_cartao(
     if let Err(m) = loja.gravar_cartoes(&nome, &cs) {
         return resposta_erro(gravacao(m));
     }
-    // O cartão aparece no chat (principal ou da conversa) para a pessoa responder.
-    let _ = coordenador::postar(
-        &st,
-        &quem.tenant,
-        &nome,
-        Autor::Sistema,
-        &pergunta,
-        tarefa,
-        Some(id),
-    );
-    coordenador::publicar(&st, &quem.tenant, &nome, "cartao", json!(cs.cartao(id)));
+    drop(_g);
+    if let Some(c) = cs.cartao(id) {
+        coordenador::cartao_aberto(&st, &quem, &nome, c);
+    }
     (StatusCode::CREATED, Json(json!(cs.cartao(id)))).into_response()
 }
 
@@ -414,32 +405,72 @@ async fn post_escolher(
     Path((nome, id)): Path<(String, u64)>,
     Json(p): Json<Escolha>,
 ) -> Response {
-    let loja = match loja_com(&st, &quem, &nome) {
-        Ok(l) => l,
-        Err(e) => return resposta_erro(e),
-    };
+    if let Err(e) = loja_com(&st, &quem, &nome) {
+        return resposta_erro(e);
+    }
     if !quem.pode_aprovar() {
         return sem_permissao("escolher nos cartões");
     }
-    let _g = st.empresas.trava.lock().await;
-    let mut cs = loja.cartoes(&nome);
-    let pessoa = Autor::Pessoa {
-        nome: quem.dono.clone(),
+    match responder_cartao(&st, &quem, &nome, id, RespostaCartao::Escolher(p.opcao)).await {
+        Ok(c) => ok(json!(c)),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// Como a pessoa respondeu um cartão.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum RespostaCartao {
+    /// A pessoa escolheu a opção (no cockpit, na caixa ou no Telegram).
+    Escolher(usize),
+    /// O coordenador fechou: com a opção que a pessoa deu em palavras, ou retirado.
+    Fechar(Option<usize>),
+}
+
+/// Responde o cartão `id`, grava, avisa o SSE, acorda o coordenador, leva a escolha à
+/// conversa e fecha o pedido na caixa única. É o caminho de toda resposta (31.5).
+pub(crate) async fn responder_cartao(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    id: u64,
+    r: RespostaCartao,
+) -> Result<zylos_empresa::projeto::Cartao, Erro> {
+    let loja = loja_com(st, quem, nome)?;
+    let g = st.empresas.trava.lock().await;
+    let mut cs = loja.cartoes(nome);
+    let feito = match r {
+        RespostaCartao::Escolher(o) => cs.escolher(
+            id,
+            o,
+            &Autor::Pessoa {
+                nome: quem.dono.clone(),
+            },
+        ),
+        RespostaCartao::Fechar(o) => cs.fechar(id, o, &quem.dono),
     };
-    if let Err(m) = cs.escolher(id, p.opcao, &pessoa) {
+    if let Err(m) = feito {
         let s = if cs.cartao(id).is_none() {
             StatusCode::NOT_FOUND
         } else {
             StatusCode::CONFLICT
         };
-        return resposta_erro(erro(s, "cartao-nao-escolhido", m));
+        let codigo = match r {
+            RespostaCartao::Escolher(_) => "cartao-nao-escolhido",
+            RespostaCartao::Fechar(_) => "cartao-nao-fechado",
+        };
+        return Err(erro(s, codigo, m));
     }
-    if let Err(m) = loja.gravar_cartoes(&nome, &cs) {
-        return resposta_erro(gravacao(m));
-    }
-    drop(_g);
-    respondido(&st, &quem, &nome, cs.cartao(id));
-    ok(json!(cs.cartao(id)))
+    loja.gravar_cartoes(nome, &cs).map_err(gravacao)?;
+    drop(g);
+    let c = cs.cartao(id).cloned().ok_or_else(|| {
+        erro(
+            StatusCode::NOT_FOUND,
+            "cartao-inexistente",
+            format!("não há o cartão {id}"),
+        )
+    })?;
+    respondido(st, quem, nome, Some(&c));
+    Ok(c)
 }
 
 /// Um cartão foi respondido (ou retirado): avisa o SSE e acorda o coordenador.
@@ -461,7 +492,19 @@ fn respondido(
         None => format!("O cartão #{} ({}) foi retirado", c.id, c.pergunta),
     };
     coordenador::acordar(st, quem, nome, motivo);
-    if c.tarefa.is_some() && tokio::runtime::Handle::try_current().is_ok() {
+    if tokio::runtime::Handle::try_current().is_err() {
+        return;
+    }
+    if let Some(p) = st.caixa.clone() {
+        let (tenant, nome, id, escolhido) = (
+            quem.tenant.clone(),
+            nome.to_string(),
+            c.id,
+            c.opcao_em_vigor().is_some(),
+        );
+        tokio::spawn(async move { p.cartao_respondido(&tenant, &nome, id, escolhido).await });
+    }
+    if c.tarefa.is_some() {
         let (st, quem, nome, c) = (st.clone(), quem.clone(), nome.to_string(), c.clone());
         tokio::spawn(async move {
             coordenador::escolha_para_a_conversa(&st, &quem, &nome, &c).await;
@@ -485,27 +528,11 @@ async fn post_fechar(
     if !quem.pode_executar() {
         return sem_permissao("fechar cartões");
     }
-    let loja = match loja_com(&st, &quem, &nome) {
-        Ok(l) => l,
-        Err(e) => return resposta_erro(e),
-    };
     let opcao = corpo.and_then(|c| c.0.opcao);
-    let _g = st.empresas.trava.lock().await;
-    let mut cs = loja.cartoes(&nome);
-    if let Err(m) = cs.fechar(id, opcao, &quem.dono) {
-        let s = if cs.cartao(id).is_none() {
-            StatusCode::NOT_FOUND
-        } else {
-            StatusCode::CONFLICT
-        };
-        return resposta_erro(erro(s, "cartao-nao-fechado", m));
+    match responder_cartao(&st, &quem, &nome, id, RespostaCartao::Fechar(opcao)).await {
+        Ok(c) => ok(json!(c)),
+        Err(e) => resposta_erro(e),
     }
-    if let Err(m) = loja.gravar_cartoes(&nome, &cs) {
-        return resposta_erro(gravacao(m));
-    }
-    drop(_g);
-    respondido(&st, &quem, &nome, cs.cartao(id));
-    ok(json!(cs.cartao(id)))
 }
 
 #[derive(Deserialize, Default)]

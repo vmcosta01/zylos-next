@@ -271,3 +271,101 @@ async fn webhook_com_aprovacao_por_mensagem() {
     let (_, v) = pedir(&app, uri, seg, json!({"conversa": "c1", "texto": "não"})).await;
     assert_eq!(v["respostas"][0]["tipo"], "texto", "{v}");
 }
+
+/// F31 31.5: o cartão de um projeto chega ao Telegram com um botão por opção, e tocar
+/// num botão responde o cartão no projeto.
+#[tokio::test]
+async fn cartao_do_projeto_chega_ao_telegram_e_o_botao_responde() {
+    let end = subir_modelo().await;
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path(), &end).com_empresas(d.path().join("empresas"));
+    let falso = FalsoTg::default();
+    let api = subir_telegram(falso.clone()).await;
+    telegram(
+        st.clone(),
+        Telegram {
+            token: "TOKEN".into(),
+            bot: "calc".into(),
+            chats: Some(vec![44]),
+            api,
+        },
+    );
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let api_json = |m: Method, uri: &str, corpo: Option<Value>| {
+        let app = app.clone();
+        let uri = uri.to_string();
+        async move {
+            let mut b = Request::builder().method(m).uri(uri);
+            let body = match corpo {
+                Some(c) => {
+                    b = b.header("content-type", "application/json");
+                    Body::from(c.to_string())
+                }
+                None => Body::empty(),
+            };
+            let r = app.oneshot(b.body(body).unwrap()).await.unwrap();
+            let s = r.status();
+            let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            (
+                s,
+                serde_json::from_slice::<Value>(&b).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let (s, v) = api_json(
+        Method::POST,
+        "/api/v1/empresas",
+        Some(json!({"toml": "nome = \"loja\"\nmissao = \"Vender\"\n\n[[cargos]]\nid = \"chefe\"\ntitulo = \"Chefe\"\nbot = \"calc\"\n"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, c) = api_json(
+        Method::POST,
+        "/api/v1/projetos/loja/cartoes",
+        Some(json!({
+            "pergunta": "Baixar o preço?",
+            "opcoes": [
+                {"rotulo": "Sim", "consequencia": "Vende mais."},
+                {"rotulo": "Não", "consequencia": "Mantém a margem."}
+            ],
+            "recomendada": 1,
+            "motivo": "a margem já é baixa"
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+
+    let v = esperar_envio(&falso, 1).await;
+    assert_eq!(v[0]["chat_id"], 44);
+    let texto = v[0]["text"].as_str().unwrap();
+    assert!(texto.contains("Projeto loja: Baixar o preço?"), "{texto}");
+    assert!(texto.contains("Recomendada: Não"), "{texto}");
+    let teclado = &v[0]["reply_markup"]["inline_keyboard"];
+    assert_eq!(teclado[1][0]["text"], "★ Não");
+    let dado = teclado[0][0]["callback_data"].as_str().unwrap().to_string();
+
+    falso.fila.lock().unwrap().push_back(json!({
+        "update_id": 10,
+        "callback_query": {"id": "q9", "data": dado, "from": {"id": 7}, "message": {"chat": {"id": 44}}}
+    }));
+    let v = esperar_envio(&falso, 2).await;
+    assert_eq!(v[1]["text"], "Anotado no projeto loja: \"Sim\".");
+    let (_, v) = api_json(Method::GET, "/api/v1/projetos/loja/cartoes", None).await;
+    assert_eq!(v["cartoes"][0]["escolha"]["opcao"], 0, "{v}");
+
+    // O mesmo botão de novo: o cartão já foi respondido.
+    falso.fila.lock().unwrap().push_back(json!({
+        "update_id": 11,
+        "callback_query": {"id": "q10", "data": dado, "from": {"id": 7}, "message": {"chat": {"id": 44}}}
+    }));
+    let v = esperar_envio(&falso, 3).await;
+    let t = v[2]["text"].as_str().unwrap();
+    assert!(
+        t.starts_with("Não deu:") && t.contains("já foi decidido"),
+        "{t}"
+    );
+}

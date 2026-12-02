@@ -484,6 +484,19 @@ async fn aplicar_decisao(
     quem: Option<&str>,
     regra: Option<zylos_approval::regras::NovaRegra>,
 ) -> Result<String, axum::http::StatusCode> {
+    aplicar_decisao_com(state, id, decision, motivo, quem, regra, None).await
+}
+
+/// Como [`aplicar_decisao`], com a opção escolhida quando o pedido é um cartão de projeto.
+async fn aplicar_decisao_com(
+    state: &ApprovalsState,
+    id: &str,
+    decision: ApprovalDecision,
+    motivo: Option<String>,
+    quem: Option<&str>,
+    regra: Option<zylos_approval::regras::NovaRegra>,
+    opcao: Option<usize>,
+) -> Result<String, axum::http::StatusCode> {
     use axum::http::StatusCode;
     let decided_at = match state
         .store
@@ -501,6 +514,9 @@ async fn aplicar_decisao(
     };
     if let Some(p) = &state.ponte {
         p.decidido_na_caixa(id, decision, motivo.clone());
+        if let Ok(pedido) = state.store.get(id).await {
+            p.cartao_decidido_na_caixa(&pedido, decision, opcao, quem);
+        }
     }
     if state.sentinela.is_some() {
         if let Ok(p) = state.store.get(id).await {
@@ -743,6 +759,10 @@ struct CorpoDecidir {
     /// `{"repo": "zylos-next"}` ("neste repositório").
     #[serde(default)]
     alvo: Option<serde_json::Value>,
+    /// Num cartão de projeto (F31 31.5): a opção escolhida ao aprovar (padrão: a
+    /// recomendada). Negar retira o cartão.
+    #[serde(default)]
+    opcao: Option<usize>,
 }
 
 /// Lê o corpo de decisão: a decisão e, com `lembrar: bot|sempre`, a regra a criar.
@@ -793,17 +813,31 @@ async fn decidir_aprovacao(
         }
         Err(_) => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    let (decision, regra) = match decisao_do_corpo(&c, &pedido.bot_id) {
+    let (decision, mut regra) = match decisao_do_corpo(&c, &pedido.bot_id) {
         Ok(d) => d,
         Err(st) => return st.into_response(),
     };
-    match aplicar_decisao(
+    if crate::caixa_aprovacoes::cartao_do_pedido(&pedido).is_some() {
+        // Cartão não vira regra "sempre permitir", e a opção precisa existir.
+        regra = None;
+        let n = serde_json::from_str::<serde_json::Value>(&pedido.arguments_json)
+            .ok()
+            .and_then(|v| v["opcoes"].as_array().map(Vec::len))
+            .unwrap_or(0);
+        if c.opcao.is_some_and(|o| o >= n) {
+            return axum::http::StatusCode::UNPROCESSABLE_ENTITY.into_response();
+        }
+    } else if c.opcao.is_some() {
+        return axum::http::StatusCode::BAD_REQUEST.into_response();
+    }
+    match aplicar_decisao_com(
         &state,
         &id,
         decision,
         c.motivo,
         c.decidido_por.as_deref(),
         regra,
+        c.opcao,
     )
     .await
     {

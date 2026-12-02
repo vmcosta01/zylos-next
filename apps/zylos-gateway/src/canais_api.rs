@@ -57,6 +57,12 @@ struct Conversa {
 #[derive(Default)]
 pub struct Canais {
     conversas: DashMap<String, Arc<tokio::sync::Mutex<Conversa>>>,
+    /// O Telegram ligado, para mandar os cartões de projeto (F31 31.5).
+    telegram: std::sync::OnceLock<Telegram>,
+    /// Cartões mandados ao Telegram: número curto do botão → (quem, projeto, cartão). O
+    /// `callback_data` do Telegram tem 64 bytes, então o botão leva só o número.
+    cartoes: DashMap<u64, (crate::identidade::Identidade, String, u64)>,
+    proximo_cartao: std::sync::atomic::AtomicU64,
 }
 
 /// Uma resposta para mandar de volta.
@@ -408,8 +414,10 @@ async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
     }
 }
 
-/// Liga o Telegram por long polling. Roda até o processo acabar.
+/// Liga o Telegram por long polling. Roda até o processo acabar. O primeiro Telegram
+/// ligado também recebe os cartões dos projetos (F31 31.5).
 pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()> {
+    let _ = st.canais.telegram.set(tg.clone());
     tokio::spawn(async move {
         let cli = reqwest::Client::builder()
             .timeout(Duration::from_secs(60))
@@ -437,8 +445,10 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
             }
             for u in lista {
                 offset = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
+                let mut cartao = None;
                 let (chat, quem, texto) = if let Some(cb) = u.get("callback_query") {
                     let dado = cb["data"].as_str().unwrap_or("");
+                    cartao = botao_do_cartao(dado);
                     let _ = cli
                         .post(tg.url("answerCallbackQuery"))
                         .json(&json!({"callback_query_id": cb["id"]}))
@@ -470,6 +480,13 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                     }
                 }
                 let (st, tg, cli) = (st.clone(), tg.clone(), cli.clone());
+                if let Some((n, o)) = cartao {
+                    tokio::spawn(async move {
+                        let texto = escolher_pelo_telegram(&st, n, o).await;
+                        enviar(&cli, &tg, chat, &Resposta::Texto { texto }).await;
+                    });
+                    continue;
+                }
                 tokio::spawn(async move {
                     let _ = cli
                         .post(tg.url("sendChatAction"))
@@ -494,6 +511,114 @@ pub fn ligar(st: &ExecucoesState) {
     }
 }
 
+/// Texto e teclado do cartão no Telegram: um botão por opção, a recomendada com ★.
+fn mensagem_do_cartao(
+    projeto: &str,
+    c: &zylos_empresa::projeto::Cartao,
+    numero: u64,
+) -> (String, Value) {
+    let mut t = format!("Projeto {projeto}: {}", c.pergunta);
+    if let Some(o) = c.opcoes.get(c.recomendada) {
+        t.push_str(&format!("\n\nRecomendada: {}", o.rotulo));
+        if !c.motivo.is_empty() {
+            t.push_str(&format!(" ({})", c.motivo));
+        }
+    }
+    for o in &c.opcoes {
+        if !o.consequencia.is_empty() {
+            t.push_str(&format!("\n• {}: {}", o.rotulo, o.consequencia));
+        }
+    }
+    if c.sem_volta {
+        t.push_str("\n\nO trabalho espera a sua escolha.");
+    }
+    let linhas: Vec<Vec<Value>> = c
+        .opcoes
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            let rotulo = if i == c.recomendada {
+                format!("★ {}", o.rotulo)
+            } else {
+                o.rotulo.clone()
+            };
+            vec![json!({"text": rotulo, "callback_data": format!("c:{numero}:{i}")})]
+        })
+        .collect();
+    (t, json!({ "inline_keyboard": linhas }))
+}
+
+/// Lê o botão de um cartão: `c:<número>:<opção>`.
+fn botao_do_cartao(dado: &str) -> Option<(u64, usize)> {
+    let mut p = dado.strip_prefix("c:")?.splitn(2, ':');
+    Some((p.next()?.parse().ok()?, p.next()?.parse().ok()?))
+}
+
+/// Manda o cartão para os chats do Telegram (31.5). Só os cartões da instalação (tenant
+/// local) e só para chats listados em `ZYLOS_TELEGRAM_CHATS`: com `*` não há a quem mandar.
+pub(crate) async fn cartao_no_telegram(
+    st: &ExecucoesState,
+    quem: &crate::identidade::Identidade,
+    projeto: &str,
+    c: &zylos_empresa::projeto::Cartao,
+) {
+    let Some(tg) = st.canais.telegram.get() else {
+        return;
+    };
+    let Some(chats) = tg.chats.as_ref().filter(|c| !c.is_empty()) else {
+        return;
+    };
+    if quem.tenant != zylos_agente::TENANT_LOCAL || c.opcoes.is_empty() {
+        return;
+    }
+    let n = st
+        .canais
+        .proximo_cartao
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        + 1;
+    st.canais
+        .cartoes
+        .insert(n, (quem.clone(), projeto.to_string(), c.id));
+    let (texto, teclado) = mensagem_do_cartao(projeto, c, n);
+    let cli = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .unwrap_or_default();
+    for chat in chats {
+        let corpo = json!({"chat_id": chat, "text": texto, "reply_markup": teclado});
+        if let Err(e) = cli.post(tg.url("sendMessage")).json(&corpo).send().await {
+            tracing::warn!(erro = %e.without_url(), "telegram: cartão não foi");
+        }
+    }
+}
+
+/// A pessoa tocou num botão de cartão no Telegram: responde o cartão no projeto.
+async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) -> String {
+    let Some((quem, projeto, id)) = st.canais.cartoes.get(&numero).map(|v| v.clone()) else {
+        return "Esse cartão não está mais aqui (o gateway reiniciou?). Responda no projeto."
+            .into();
+    };
+    match crate::projetos_api::responder_cartao(
+        st,
+        &quem,
+        &projeto,
+        id,
+        crate::projetos_api::RespostaCartao::Escolher(opcao),
+    )
+    .await
+    {
+        Ok(c) => {
+            let r = c
+                .opcoes
+                .get(opcao)
+                .map(|o| o.rotulo.clone())
+                .unwrap_or_default();
+            format!("Anotado no projeto {projeto}: \"{r}\".")
+        }
+        Err((_, _, m)) => format!("Não deu: {m}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,6 +637,40 @@ mod tests {
         let p = partir(&t);
         assert_eq!(p.len(), 3);
         assert_eq!(p[2].len(), 1000);
+    }
+
+    #[test]
+    fn cartao_vira_botoes_com_a_recomendada_marcada() {
+        use zylos_empresa::projeto::{Cartao, Opcao};
+        let c = Cartao {
+            id: 3,
+            pergunta: "Qual cor?".into(),
+            opcoes: vec![
+                Opcao {
+                    rotulo: "Azul".into(),
+                    consequencia: "fica igual ao logo".into(),
+                },
+                Opcao {
+                    rotulo: "Verde".into(),
+                    consequencia: String::new(),
+                },
+            ],
+            recomendada: 0,
+            motivo: "combina".into(),
+            tarefa: None,
+            sem_volta: false,
+            criado_em: String::new(),
+            escolha: None,
+        };
+        let (t, k) = mensagem_do_cartao("site", &c, 7);
+        assert!(t.starts_with("Projeto site: Qual cor?"));
+        assert!(t.contains("Recomendada: Azul (combina)"));
+        assert!(t.contains("• Azul: fica igual ao logo"));
+        assert_eq!(k["inline_keyboard"][0][0]["text"], "★ Azul");
+        assert_eq!(k["inline_keyboard"][1][0]["callback_data"], "c:7:1");
+        assert_eq!(botao_do_cartao("c:7:1"), Some((7, 1)));
+        assert_eq!(botao_do_cartao("sim:abc"), None);
+        assert_eq!(botao_do_cartao("c:x:1"), None);
     }
 
     #[test]

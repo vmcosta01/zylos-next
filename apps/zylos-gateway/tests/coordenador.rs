@@ -125,6 +125,11 @@ async fn subir_falso() -> String {
 }
 
 async fn montar() -> (tempfile::TempDir, Router) {
+    montar_com(false).await
+}
+
+/// Com `caixa`, liga a caixa única de aprovações (e a rota dela) ao estado.
+async fn montar_com(caixa: bool) -> (tempfile::TempDir, Router) {
     let end = subir_falso().await;
     let d = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -153,15 +158,51 @@ async fn montar() -> (tempfile::TempDir, Router) {
         r#"{"modelos": {"m": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0}}}"#,
     )
     .unwrap();
-    let st = ExecucoesState::novo(cfg, precos, Registro::com_nativas())
+    let mut st = ExecucoesState::novo(cfg, precos, Registro::com_nativas())
         .com_espacos(d.path().join("espacos"))
         .com_empresas(d.path().join("empresas"));
+    let mut rotas = Router::new();
+    if caixa {
+        use zylos_gateway::approvals_api::{create_approvals_router, ApprovalsState};
+        let store = zylos_approval::ApprovalStore::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        store.run_migrations().await.unwrap();
+        let store = std::sync::Arc::new(store);
+        let ponte = zylos_gateway::caixa_aprovacoes::Ponte::nova(store.clone());
+        st = st.com_caixa(ponte.clone());
+        rotas = create_approvals_router(ApprovalsState::new(store).with_ponte(ponte));
+    }
     let app = Router::new()
-        .nest("/api/v1", create_execucoes_router(st))
+        .nest("/api/v1", create_execucoes_router(st).merge(rotas))
         .layer(axum::middleware::from_fn(
             zylos_gateway::identidade::modo_local,
         ));
     (d, app)
+}
+
+/// Os cartões de projeto pendentes na caixa única.
+async fn cartoes_na_caixa(app: &Router) -> Vec<Value> {
+    let (_, v) = pedir(app, Method::GET, "/api/v1/approvals", None).await;
+    v["approvals"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a["tool_name"] == "projeto.cartao")
+        .collect()
+}
+
+async fn esperar_na_caixa(app: &Router, n: usize) -> Vec<Value> {
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let l = cartoes_na_caixa(app).await;
+        if l.len() == n {
+            return l;
+        }
+        assert!(Instant::now() < ate, "a caixa tem {l:#?}, esperava {n}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
 }
 
 async fn pedir(app: &Router, m: Method, uri: &str, corpo: Option<Value>) -> (StatusCode, Value) {
@@ -473,5 +514,137 @@ async fn cartao_da_conversa_nao_para_e_a_escolha_entra_no_proximo_passo() {
         }
         assert!(Instant::now() < ate, "{p}");
         tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cartao_vai_para_a_caixa_e_responder_la_ou_no_projeto_fecha_o_outro() {
+    let (_d, app) = montar_com(true).await;
+    criar(&app).await;
+    let novo = |pergunta: &str| {
+        json!({
+            "pergunta": pergunta,
+            "opcoes": [
+                {"rotulo": "Seguir", "consequencia": "Publica hoje."},
+                {"rotulo": "Esperar", "consequencia": "Fica para amanhã."}
+            ],
+            "recomendada": 0,
+            "motivo": "os testes passaram"
+        })
+    };
+    let (s, c) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/cartoes",
+        Some(novo("Publicar a versão nova?")),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    let id = c["id"].as_u64().unwrap();
+
+    // O cartão aparece na caixa, do "bot" projeto site, com as opções no resumo.
+    let l = esperar_na_caixa(&app, 1).await;
+    assert_eq!(l[0]["bot_id"], "projeto site");
+    let resumo = l[0]["summary"].as_str().unwrap();
+    assert!(resumo.contains("Publicar a versão nova?"), "{resumo}");
+    assert!(resumo.contains("recomendada: Seguir"), "{resumo}");
+
+    // Opção que não existe: recusada antes de decidir.
+    let pedido = l[0]["id"].as_str().unwrap().to_string();
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/aprovacoes/{pedido}/decidir"),
+        Some(json!({"decisao": "aprovar", "opcao": 5})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Aprovar na caixa com a opção 1 escolhe "Esperar" no projeto.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/aprovacoes/{pedido}/decidir"),
+        Some(json!({"decisao": "aprovar", "opcao": 1})),
+    )
+    .await;
+    assert!(s.is_success(), "{s} {v}");
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/cartoes", None).await;
+        let c = v["cartoes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"].as_u64() == Some(id))
+            .cloned()
+            .unwrap();
+        if !c["escolha"].is_null() {
+            assert_eq!(c["escolha"]["opcao"], 1, "{c}");
+            break;
+        }
+        assert!(Instant::now() < ate, "a escolha da caixa não chegou: {c}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    esperar_na_caixa(&app, 0).await;
+
+    // Respondido no projeto, o pedido sai da caixa.
+    let (_, c2) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/cartoes",
+        Some(novo("Avisar os clientes?")),
+    )
+    .await;
+    esperar_na_caixa(&app, 1).await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/cartoes/{}/escolher", c2["id"]),
+        Some(json!({"opcao": 0})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    esperar_na_caixa(&app, 0).await;
+
+    // Negar na caixa retira o cartão.
+    let (_, c3) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/cartoes",
+        Some(novo("Trocar o logo?")),
+    )
+    .await;
+    let l = esperar_na_caixa(&app, 1).await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!(
+            "/api/v1/aprovacoes/{}/decidir",
+            l[0]["id"].as_str().unwrap()
+        ),
+        Some(json!({"decisao": "negar"})),
+    )
+    .await;
+    assert!(s.is_success());
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, v) = pedir(
+            &app,
+            Method::GET,
+            "/api/v1/projetos/site/cartoes?abertos=true",
+            None,
+        )
+        .await;
+        let aberto = v["cartoes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == c3["id"]);
+        if !aberto {
+            break;
+        }
+        assert!(Instant::now() < ate, "negar na caixa não retirou o cartão");
+        tokio::time::sleep(Duration::from_millis(30)).await;
     }
 }
