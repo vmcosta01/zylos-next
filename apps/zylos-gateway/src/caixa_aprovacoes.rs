@@ -25,6 +25,9 @@ pub struct DecisaoDaCaixa {
     pub parar: bool,
 }
 
+/// Decisão (aprovar, motivo) que chegou enquanto o pedido era aberto.
+type DecisaoCedo = (bool, Option<String>);
+
 /// O que aconteceu ao abrir o pedido.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Aberto {
@@ -44,6 +47,10 @@ pub struct Ponte {
     rx: Mutex<Option<mpsc::UnboundedReceiver<DecisaoDaCaixa>>>,
     /// pedido → o que fazer quando o prazo vencer (F15.6)
     ao_expirar: DashMap<String, zylos_pensar::bots::AoExpirar>,
+    /// Execuções com o pedido sendo aberto agora → decisão que chegou nesse meio tempo.
+    /// O pedido já aparece na caixa antes de ser ligado à execução; sem isto, decidir pela
+    /// execução nessa janela deixava o pedido aberto para sempre.
+    em_curso: Mutex<std::collections::HashMap<String, Option<DecisaoCedo>>>,
 }
 
 /// Categoria do `zylos-approval` para um efeito de ferramenta.
@@ -84,6 +91,7 @@ impl Ponte {
             tx,
             rx: Mutex::new(Some(rx)),
             ao_expirar: DashMap::new(),
+            em_curso: Mutex::new(Default::default()),
         })
     }
 
@@ -100,6 +108,22 @@ impl Ponte {
     /// Cria o pedido na caixa para as chamadas pendentes da execução.
     /// `efeito` diz o efeito de cada ferramenta (as desconhecidas contam como irreversíveis).
     pub async fn abrir(
+        &self,
+        e: &Execucao,
+        chamadas: &[ChamadaFerramenta],
+        efeito: impl Fn(&str) -> Option<Efeito>,
+    ) -> Result<Aberto, String> {
+        if let Ok(mut g) = self.em_curso.lock() {
+            g.insert(e.id.clone(), None);
+        }
+        let r = self.abrir_dentro(e, chamadas, efeito).await;
+        if let Ok(mut g) = self.em_curso.lock() {
+            g.remove(&e.id);
+        }
+        r
+    }
+
+    async fn abrir_dentro(
         &self,
         e: &Execucao,
         chamadas: &[ChamadaFerramenta],
@@ -174,13 +198,37 @@ impl Ponte {
                 }
             }
         }
-        // Um pedido antigo da mesma execução (não deveria haver) sai da frente.
-        if let Some((_, velho)) = self.por_execucao.remove(&e.id) {
-            self.pedidos.remove(&velho);
+        // Liga o pedido à execução sob a mesma trava de `decidido_na_execucao`: ou a
+        // decisão acha o pedido ligado, ou deixa o recado em `em_curso` e fechamos aqui.
+        let cedo = {
+            let mut g = self
+                .em_curso
+                .lock()
+                .map_err(|_| "trava envenenada".to_string())?;
+            match g.remove(&e.id).flatten() {
+                Some(d) => Some(d),
+                None => {
+                    // Um pedido antigo da mesma execução (não deveria haver) sai da frente.
+                    if let Some((_, velho)) = self.por_execucao.remove(&e.id) {
+                        self.pedidos.remove(&velho);
+                    }
+                    self.ao_expirar.insert(id.clone(), e.aprovacao.ao_expirar);
+                    self.pedidos.insert(id.clone(), e.id.clone());
+                    self.por_execucao.insert(e.id.clone(), id.clone());
+                    None
+                }
+            }
+        };
+        if let Some((aprovar, motivo)) = cedo {
+            let d = if aprovar {
+                ApprovalDecision::AllowOnce
+            } else {
+                ApprovalDecision::Refuse
+            };
+            if let Err(err) = store.decide(&id, d, motivo).await {
+                tracing::debug!(erro = %err, pedido = %id, "pedido da caixa já estava fechado");
+            }
         }
-        self.ao_expirar.insert(id.clone(), e.aprovacao.ao_expirar);
-        self.pedidos.insert(id.clone(), e.id.clone());
-        self.por_execucao.insert(e.id.clone(), id.clone());
         Ok(Aberto::Pendente(id))
     }
 
@@ -249,8 +297,20 @@ impl Ponte {
         aprovar: bool,
         motivo: Option<String>,
     ) {
-        let Some((_, pedido)) = self.por_execucao.remove(execucao_id) else {
-            return;
+        let pedido = {
+            let Ok(mut g) = self.em_curso.lock() else {
+                return;
+            };
+            match self.por_execucao.remove(execucao_id) {
+                Some((_, p)) => p,
+                None => {
+                    // O pedido ainda está sendo aberto: quem abre fecha com esta decisão.
+                    if let Some(slot) = g.get_mut(execucao_id) {
+                        *slot = Some((aprovar, motivo));
+                    }
+                    return;
+                }
+            }
         };
         self.pedidos.remove(&pedido);
         let d = if aprovar {
