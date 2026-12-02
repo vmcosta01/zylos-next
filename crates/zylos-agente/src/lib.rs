@@ -899,7 +899,11 @@ impl Agente {
             };
             cortar_partes(&mut partes, e.limites.max_caracteres_resultado);
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
-            let injecao = (!erro).then(|| zylos_egress::injecao::avaliar(&texto_de(&partes)));
+            // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
+            // mensagem de erro (um cabeçalho ou corpo de resposta pode vir dentro dela).
+            let externo = efeito == Some(Efeito::Rede) || c.nome.starts_with("mcp.");
+            let injecao =
+                (!erro || externo).then(|| zylos_egress::injecao::avaliar(&texto_de(&partes)));
             let suspeita = injecao.as_ref().is_some_and(|a| a.suspeita());
             let marcador_cerca = if suspeita {
                 Some(marcar_nao_confiavel(
@@ -907,7 +911,7 @@ impl Agente {
                     &c.nome,
                     injecao.as_ref().unwrap(),
                 ))
-            } else if efeito == Some(Efeito::Rede) && !erro {
+            } else if externo {
                 Some(marcar_externo(&mut partes, &c.nome))
             } else {
                 None

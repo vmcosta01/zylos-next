@@ -137,7 +137,7 @@ jobs:
         run: |
           set -o pipefail
           rm -f noturno.log resumo.txt
-          # As dependências compilam em paralelo; a ligação dos 9 exemplos com até
+          # As dependências compilam em paralelo; a ligação dos exemplos com até
           # 12 rustc ao mesmo tempo falha no PC com "crate X required to be
           # available in rlib format" (o crate muda a cada vez; com -j 1 passa,
           # conferido no PC). Se a primeira passada cair, os exemplos vão com -j 1.
