@@ -734,7 +734,6 @@ impl Agente {
         }
     }
 
-    /// Executa as chamadas de uma volta e põe os resultados no histórico.
     /// Roda uma ferramenta. As com efeito externo ganham a chave de idempotência (F32.4) e,
     /// com o livro ligado, só rodam se reivindicarem a chave.
     async fn chamar_com_livro(
@@ -795,6 +794,7 @@ impl Agente {
         }
     }
 
+    /// Executa as chamadas de uma volta e põe os resultados no histórico.
     async fn executar_chamadas(
         &self,
         e: &mut Execucao,
