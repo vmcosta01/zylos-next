@@ -884,12 +884,12 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 
 **Objetivo.** O zylos aprende, lembra, corrige e pesquisa sozinho, sem esperar pedido, no estilo do Hermes Agent mas com portão de avaliação, registro e volta atrás. Também converte skills, plugins, conectores e repositórios de fora em funções nativas em Rust e os melhora. Proposta completa: [F33 — Zylos que evolui, aprende, corrige e assimila o que é de fora](https://claude.ai/artifact/BFew7PFsF2UuYzei3tynho).
 
-**Decisões do Victor (02/12/2026).** Nível 1 de autonomia ligado, com resumo diário. Teto de US$ 0,30 por dia. Código convertido vira plugin Rust/WASM isolado; só entra no núcleo por PR aprovado. A implementação espera os achados da F34 (PR #98), já incorporados na proposta.
+**Decisões do Victor (02/12/2026).** Nível 1 de autonomia ligado, com resumo diário. Teto de US$ 0,30 por dia. Código convertido vira plugin Rust/WASM isolado; só entra no núcleo por PR aprovado. Os 25 itens da F34 (PR #98) foram aprovados no mesmo dia; os que a F33 usa estão incorporados na proposta.
 
 **Níveis de autonomia.** 0 observa. 1 faz sozinho e conta no resumo diário (memória e skills próprias, arquivar). 2 pede aprovação (`ALMA.md`, skills de fora, plugins, permissões, PRs de código). Piso, nunca sozinho: cofre, políticas, orçamentos, apagar.
 
 **Trilhas.**
-- **A, aprender sozinho** (crate `zylos-evolucao`): `~/.zylos/conhecimento/` versionado em git, em três camadas (rastro bruto, wiki por tópico, skills promovidas; a wiki nunca tem recall top-5 pior que o bruto, item 34.20). Revisor de memória e de skills depois de cada conversa, curador ocioso com contadores `use` e `view` (34.18), minerador de erros que vira fixture e contrato rodados por `zylos portao` sem rede (32.3, 34.2), pesquisador (32.1, 32.7). O portão é o laço da 34.18: um módulo por vez, zero regressão num `heldout` fora da área gravável, juiz diferente do proponente.
+- **A, aprender sozinho** (crate `zylos-evolucao`): `~/.zylos/conhecimento/` versionado em git, em três camadas (rastro bruto, wiki por tópico, skills promovidas; a wiki nunca tem recall top-5 pior que o bruto, item 34.20). Revisor de memória e de skills depois de cada conversa, curador ocioso com contadores `use` e `view` (34.18), minerador de erros que vira fixture e contrato rodados por `zylos portao` sem rede (32.3, 34.2), pesquisador (32.1, 32.7). O portão é o laço da 34.18: um módulo por vez, zero regressão num `heldout` fora da área gravável, juiz diferente do proponente. Refinamentos dos artigos (`docs/reverse-engineering/artigos-harness-report.md` §4.6–4.16): separar falha do harness de falha do modelo, portão com e sem raciocínio, filtro de ruído empírico, parada por taxa de melhoria, superfície editável declarativa (inclui hooks de ciclo de vida); quem executa não lê a wiki, o proponente lê a auditoria de impacto das skills, e um auditor avisa se a mutação da memória deixar de ser determinística.
 - **B, assimilador**: entrada segura (32.9), gravação do comportamento no sandbox, porte para Rust como plugin `wasm32-wasip2` (WIT) carregado pelo wasmtime do `zylos-sandbox`, testes diferenciais 100% com o portão e o self-test de 5 portes errados da 34.4, cartão de aprovação, promoção ao núcleo só por PR. Primeiro lote: CLIs via `--help` (34.8) e as skills de documentos do Hermes.
 - **C, corrigir pelos documentos**: índice de todos os documentos do manifesto (`docs/CONCEITOS-DESENVOLVIMENTO-IA.md`) em 5 famílias (operacionais com runbooks, playbooks, SOPs, POPs, POTs e SOAR; memória do projeto; contratos; plano e prova; o manifesto). Ciclo: achar o documento, executar pelo SOAR (F21), conferir com o juiz, escrever pós-incidente, corrigir `.md` e `.yaml` juntos, portão de esquema e ensaio no sandbox. Pacote de método da 34.9 (arena, interrogate, log de decisões assinado no ledger). Auditor noturno de deriva.
 
@@ -924,7 +924,7 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 - [ ] Tudo que mudou sozinho volta atrás com um comando
 
 ### Estimativa
-18 a 26 dias, em 10 PRs nas três trilhas. Depende de F14, F21, F22 e dos itens 34.2, 34.4, 34.8, 34.9, 34.18 e 34.20 da F34 (PR #98); se algum desses for recusado, a F33 volta ao desenho próprio naquele ponto. Absorve a 32.6 da F32 (PR #94).
+18 a 26 dias, em 10 PRs nas três trilhas. Depende de F14, F21, F22 e dos itens 34.2, 34.4, 34.8, 34.9, 34.18 e 34.20 da F34 (PR #98) (todos aprovados em 02/12/2026). Absorve a 32.6 da F32 (PR #94).
 
 ---
 
