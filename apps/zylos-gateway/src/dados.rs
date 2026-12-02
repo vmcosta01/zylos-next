@@ -44,6 +44,74 @@ pub fn sqlite_ou(var: &str, nome: &str) -> String {
     sqlite_ou_em(&crate::bots_api::ambiente, var, nome)
 }
 
+/// Nomes antigos (em `data/`, relativo ao diretório de onde o gateway subia) e os novos, na
+/// pasta de dados. Metas, personalidades, sentinela, takeover e livro ficavam em memória.
+pub const LEGADO: &[(&str, &str)] = &[
+    ("analytics.db", "analytics.db"),
+    ("revoked.db", "revogados.db"),
+    ("files", "arquivos"),
+    ("approvals.db", "aprovacoes.db"),
+    ("spaces.db", "spaces.db"),
+    ("failures.db", "falhas.db"),
+    ("channels.db", "canais.db"),
+    ("crdt.db", "crdt.db"),
+    ("memory.db", "memoria.db"),
+    ("swarm.db", "enxame.db"),
+    ("reactions.db", "reacoes.db"),
+    ("relay.db", "relay.db"),
+    ("skills", "contratos-skills"),
+    ("threads.db", "threads.db"),
+];
+
+fn mover(de: &std::path::Path, para: &std::path::Path) -> std::io::Result<()> {
+    if let Some(mae) = para.parent() {
+        std::fs::create_dir_all(mae)?;
+    }
+    std::fs::rename(de, para)
+}
+
+/// F18.1: traz os bancos de instalações antigas (`<antiga>/<nome antigo>`) para a pasta de
+/// dados com o nome novo, uma vez. Nada é sobrescrito: se o novo já existe, o antigo fica onde
+/// está. Os `-wal`/`-shm` do SQLite vão junto. Devolve os nomes novos que foram movidos.
+pub fn migrar_legado(antiga: &std::path::Path, dados: &std::path::Path) -> Vec<String> {
+    let mut movidos = Vec::new();
+    for (velho, novo) in LEGADO {
+        let de = antiga.join(velho);
+        let para = dados.join(novo);
+        if !de.exists() || para.exists() || de == para {
+            continue;
+        }
+        match mover(&de, &para) {
+            Ok(()) => {
+                for sufixo in ["-wal", "-shm"] {
+                    let de_x = antiga.join(format!("{velho}{sufixo}"));
+                    if de_x.exists() {
+                        let _ = mover(&de_x, &dados.join(format!("{novo}{sufixo}")));
+                    }
+                }
+                movidos.push((*novo).to_string());
+            }
+            Err(e) => {
+                tracing::warn!(de = %de.display(), erro = %e, "não deu para mover banco antigo")
+            }
+        }
+    }
+    movidos
+}
+
+/// [`migrar_legado`] a partir de `./data` (onde as versões antigas guardavam), para a pasta de
+/// dados atual. O `main` chama antes de abrir qualquer banco.
+pub fn migrar_legado_do_ambiente() {
+    let dados = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let Ok(cwd) = std::env::current_dir() else {
+        return;
+    };
+    let movidos = migrar_legado(&cwd.join("data"), &dados);
+    if !movidos.is_empty() {
+        tracing::info!(?movidos, pasta = %dados.display(), "bancos da versão antiga trazidos para a pasta de dados");
+    }
+}
+
 /// Abre os bancos do gateway na pasta de dados (F18.2: nenhum em memória). O `main` usa isto, e
 /// o teste de reinício abre duas vezes para conferir que nada some.
 pub async fn abrir_bancos() -> anyhow::Result<(
@@ -153,5 +221,51 @@ mod testes {
         // Sem ZYLOS_DADOS, a casa de sempre.
         let so_home = |k: &str| (k == "HOME").then(|| raiz.clone());
         assert_eq!(caminho_em(&so_home, "a"), d.path().join(".zylos/a"));
+    }
+
+    #[test]
+    fn bancos_antigos_vem_para_a_pasta_de_dados_sem_sobrescrever() {
+        let d = tempfile::tempdir().unwrap();
+        let antiga = d.path().join("data");
+        let dados = d.path().join("novos");
+        std::fs::create_dir_all(antiga.join("skills")).unwrap();
+        std::fs::write(antiga.join("memory.db"), "notas").unwrap();
+        std::fs::write(antiga.join("memory.db-wal"), "wal").unwrap();
+        std::fs::write(antiga.join("skills/a.json"), "{}").unwrap();
+        std::fs::write(antiga.join("approvals.db"), "velho").unwrap();
+        std::fs::create_dir_all(&dados).unwrap();
+        std::fs::write(dados.join("aprovacoes.db"), "novo").unwrap();
+
+        let mut movidos = migrar_legado(&antiga, &dados);
+        movidos.sort();
+        assert_eq!(movidos, ["contratos-skills", "memoria.db"]);
+        assert_eq!(
+            std::fs::read_to_string(dados.join("memoria.db")).unwrap(),
+            "notas"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dados.join("memoria.db-wal")).unwrap(),
+            "wal"
+        );
+        assert!(dados.join("contratos-skills/a.json").is_file());
+        // O novo já existia: fica, e o antigo não some.
+        assert_eq!(
+            std::fs::read_to_string(dados.join("aprovacoes.db")).unwrap(),
+            "novo"
+        );
+        assert!(antiga.join("approvals.db").exists());
+        // Segunda vez não faz nada.
+        assert!(migrar_legado(&antiga, &dados).is_empty());
+    }
+
+    #[test]
+    fn legado_na_mesma_pasta_renomeia_no_lugar() {
+        // Docker: ZYLOS_DADOS=/var/lib/zylos/data e o diretório é /var/lib/zylos.
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("swarm.db"), "x").unwrap();
+        std::fs::write(d.path().join("crdt.db"), "y").unwrap();
+        assert_eq!(migrar_legado(d.path(), d.path()), ["enxame.db"]);
+        assert!(d.path().join("enxame.db").is_file());
+        assert!(d.path().join("crdt.db").is_file());
     }
 }

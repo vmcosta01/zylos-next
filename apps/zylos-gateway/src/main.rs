@@ -40,6 +40,9 @@ async fn main() -> anyhow::Result<()> {
         .with(tracing_subscriber::fmt::layer().json())
         .init();
 
+    // F18.1: bancos de versões antigas (`./data/<nome antigo>`) vêm para a pasta de dados.
+    zylos_gateway::dados::migrar_legado_do_ambiente();
+
     // === Fase 11.4 T11.4.4: Sentry error tracking ===
     let _sentry_guard = std::env::var("SENTRY_DSN")
         .ok()
