@@ -35,6 +35,8 @@ COPY tests/ tests/
 COPY examples/ examples/
 # xtask (ferramentas de desenvolvimento) também é membro do workspace.
 COPY xtask/ xtask/
+# Modelos de playbook SOAR embutidos no gateway (include_str! em soar_api.rs).
+COPY playbooks/soar/ playbooks/soar/
 
 # Build gateway binary (release)
 RUN cargo build --release --bin zylos-gateway
