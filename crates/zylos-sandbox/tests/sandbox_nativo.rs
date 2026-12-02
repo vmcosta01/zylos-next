@@ -144,6 +144,14 @@ async fn rede_fechada_inclusive_localhost() {
     };
     let ouvinte = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let porta = ouvinte.local_addr().unwrap().port();
+    // UDP não tem conexão: `sendto` pode "dar certo" e o pacote ser descartado pelo
+    // sistema (é o que o AppContainer faz). Por isso o teste olha se algo chega do outro
+    // lado: um socket UDP do próprio teste em 127.0.0.1 e uma consulta DNS que precisaria
+    // de resposta.
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    udp.set_read_timeout(Some(std::time::Duration::from_millis(500)))
+        .unwrap();
+    let porta_udp = udp.local_addr().unwrap().port();
     let d = tempfile::tempdir().unwrap();
     let codigo = format!(
         "import socket\n\
@@ -155,15 +163,35 @@ async fn rede_fechada_inclusive_localhost() {
          \x20       print(alvo, 'FECHADA', type(e).__name__)\n\
          try:\n\
          \x20   s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n\
-         \x20   s.sendto(b'x', ('1.1.1.1', 53))\n\
-         \x20   print('udp CONECTOU')\n\
+         \x20   for _ in range(5):\n\
+         \x20       s.sendto(b'ZYLOS-UDP', ('127.0.0.1', {porta_udp}))\n\
+         \x20   print('udp local enviado')\n\
          except Exception as e:\n\
-         \x20   print('udp FECHADA', type(e).__name__)\n"
+         \x20   print('udp local FECHADA', type(e).__name__)\n\
+         consulta = bytes.fromhex('abcd01000001000000000000076578616d706c6503636f6d0000010001')\n\
+         try:\n\
+         \x20   s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n\
+         \x20   s.settimeout(3)\n\
+         \x20   s.sendto(consulta, ('1.1.1.1', 53))\n\
+         \x20   s.recvfrom(512)\n\
+         \x20   print('dns CONECTOU')\n\
+         except Exception as e:\n\
+         \x20   print('dns FECHADA', type(e).__name__)\n"
     );
     let r = py(&e, d.path(), &codigo, 60).await;
     eprintln!("{r:?}");
+    assert_eq!(r.codigo_saida, 0, "{r:?}");
     assert!(!r.saida.contains("CONECTOU"), "{r:?}");
-    assert_eq!(r.saida.matches("FECHADA").count(), 4, "{r:?}");
+    // 3 TCP + DNS sempre fecham; o UDP local pode falhar no envio (Linux) ou ser
+    // descartado em silêncio (Windows), e aí quem confere é o socket do teste abaixo.
+    assert!(r.saida.matches("FECHADA").count() >= 4, "{r:?}");
+    assert!(r.saida.contains("dns FECHADA"), "{r:?}");
+    let mut buf = [0u8; 64];
+    let chegou = udp.recv_from(&mut buf).ok().map(|(n, _)| buf[..n].to_vec());
+    assert!(
+        chegou.is_none(),
+        "um datagrama UDP saiu da sandbox: {chegou:?}"
+    );
     drop(ouvinte);
 }
 
