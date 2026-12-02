@@ -16835,6 +16835,8 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-agente",
+ "zylos-pensar",
 ]
 
 [[package]]
@@ -16949,6 +16951,7 @@ dependencies = [
  "zylos-egress",
  "zylos-empresa",
  "zylos-evidence-ledger",
+ "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-fluxos",
  "zylos-goals",

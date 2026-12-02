@@ -5,6 +5,8 @@
 //! - [`autonomia`]: níveis 0 (observa), 1 (sozinho com resumo), 2 (pede) e o piso (nunca).
 //! - [`orcamento`]: teto diário (US$ 0,30), por reserva; ao bater o teto a evolução para e avisa.
 //! - [`curador`]: curador ocioso de skills com contadores `usos` e `vistas`; arquiva, nunca apaga.
+//! - [`revisor`] e [`memoria`]: revisores de memória e de skills depois de cada conversa e o
+//!   trecho de memória que entra no começo da próxima.
 //! - [`resumo`]: resumo diário do que mudou sozinho.
 //! - [`evolucao`]: a porta única ([`Evolucao::propor`]) que liga tudo isso.
 //!
@@ -40,8 +42,10 @@ pub mod conhecimento;
 pub mod curador;
 mod erro;
 pub mod evolucao;
+pub mod memoria;
 pub mod orcamento;
 pub mod resumo;
+pub mod revisor;
 
 pub use autonomia::{Acao, Decisao, Exigencia, Nivel, Politica};
 pub use conhecimento::{Commit, Conhecimento, Conteudo, Escrita, MetaCommit, Mudanca, Origem};
@@ -52,3 +56,4 @@ pub use evolucao::{
 };
 pub use orcamento::{OrcamentoDiario, Reserva, Situacao, TETO_PADRAO_USD};
 pub use resumo::ResumoDiario;
+pub use revisor::{Conversa, Fala, Revisor, Sinal, Tarifa};

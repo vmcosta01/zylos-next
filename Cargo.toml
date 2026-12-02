@@ -127,6 +127,7 @@ zylos-goals = { path = "crates/zylos-goals" }
 zylos-browser-takeover = { path = "crates/zylos-browser-takeover" }
 zylos-browser = { path = "crates/zylos-browser" }
 zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
+zylos-evolucao = { path = "crates/zylos-evolucao" }
 zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }

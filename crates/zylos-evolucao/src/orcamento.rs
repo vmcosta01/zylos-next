@@ -3,8 +3,8 @@
 //! Funciona por reserva: antes de chamar um modelo, o componente reserva o custo máximo
 //! possível (tokens máximos × preço); depois confirma o custo real, que devolve a sobra.
 //! Assim o gasto do dia não passa do teto mesmo com várias chamadas ao mesmo tempo.
-//! Quando a reserva não cabe, a evolução para e avisa uma vez por dia
-//! ([`Situacao::esgotou_agora`]).
+//! Quando uma reserva não cabe, a evolução para até o dia virar (nenhuma outra reserva
+//! passa, nem menor) e avisa uma vez ([`Situacao::esgotou_agora`]).
 //!
 //! O estado mora num JSON (`~/.zylos/evolucao/orcamento.json`) e vira a cada dia local.
 
@@ -29,6 +29,9 @@ struct EstadoDia {
     reservado_usd: f64,
     /// Já avisou que esgotou hoje.
     avisado: bool,
+    /// Uma reserva não coube: a evolução parou até o dia virar.
+    #[serde(default)]
+    parado: bool,
 }
 
 impl EstadoDia {
@@ -38,6 +41,7 @@ impl EstadoDia {
             gasto_usd: 0.0,
             reservado_usd: 0.0,
             avisado: false,
+            parado: false,
         }
     }
 }
@@ -106,7 +110,9 @@ impl OrcamentoDiario {
         };
         let mut g = self.estado.lock().unwrap_or_else(|e| e.into_inner());
         let e = do_dia(&mut g, hoje);
-        if e.gasto_usd + e.reservado_usd + valor > self.teto_usd + EPS {
+        if e.parado || e.gasto_usd + e.reservado_usd + valor > self.teto_usd + EPS {
+            // Não coube: a evolução para até amanhã (não fica tentando chamadas menores).
+            e.parado = true;
             let gasto = e.gasto_usd + e.reservado_usd;
             self.salvar(&g)?;
             return Err(ErroEvolucao::OrcamentoEsgotado {
@@ -168,7 +174,7 @@ impl OrcamentoDiario {
     fn situacao_de(&self, e: &mut EstadoDia) -> Situacao {
         let usado = e.gasto_usd + e.reservado_usd;
         // Esgotado = não cabe nem um centésimo de centavo.
-        let esgotado = usado + 1e-4 > self.teto_usd;
+        let esgotado = e.parado || usado + 1e-4 > self.teto_usd;
         let esgotou_agora = esgotado && !e.avisado;
         if esgotado {
             e.avisado = true;
@@ -221,7 +227,7 @@ mod testes {
     }
 
     #[test]
-    fn recusa_quando_nao_cabe_e_avisa_uma_vez() {
+    fn recusa_quando_nao_cabe_para_o_dia_e_avisa_uma_vez() {
         let (_t, o) = orcamento();
         let r = o.reservar(0.20, dia(2)).unwrap_or_else(|e| panic!("{e}"));
         let s = o
@@ -233,13 +239,13 @@ mod testes {
             o.reservar(0.13, dia(2)),
             Err(ErroEvolucao::OrcamentoEsgotado { .. })
         ));
-        let r = o.reservar(0.12, dia(2)).unwrap_or_else(|e| panic!("{e}"));
-        let s = o
-            .confirmar(r, 0.12, dia(2))
-            .unwrap_or_else(|e| panic!("{e}"));
+        // Parou: nem uma reserva menor passa até o dia virar.
+        assert!(o.reservar(0.01, dia(2)).is_err());
+        let s = o.situacao(dia(2)).unwrap_or_else(|e| panic!("{e}"));
         assert!(s.esgotado && s.esgotou_agora);
         let s = o.situacao(dia(2)).unwrap_or_else(|e| panic!("{e}"));
         assert!(s.esgotado && !s.esgotou_agora);
+        assert!(o.reservar(0.01, dia(3)).is_ok());
     }
 
     #[test]
@@ -261,10 +267,9 @@ mod testes {
     #[test]
     fn cancelar_devolve() {
         let (_t, o) = orcamento();
-        let r = o.reservar(0.30, dia(2)).unwrap_or_else(|e| panic!("{e}"));
-        assert!(o.reservar(0.01, dia(2)).is_err());
+        let r = o.reservar(0.20, dia(2)).unwrap_or_else(|e| panic!("{e}"));
         o.cancelar(r, dia(2)).unwrap_or_else(|e| panic!("{e}"));
-        assert!(o.reservar(0.01, dia(2)).is_ok());
+        assert!(o.reservar(0.30, dia(2)).is_ok());
     }
 
     #[test]

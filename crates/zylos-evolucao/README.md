@@ -8,6 +8,8 @@ F33, trilha A: o zylos aprende sozinho, com registro, limite de gasto e volta at
 | `autonomia` | 33.8 | Nível 0 (observa), 1 (sozinho, com resumo diário), 2 (pede) e o piso (cofre, políticas, orçamentos e apagar: nunca). |
 | `orcamento` | 33.8 | Teto diário de US$ 0,30 por reserva: reserva o máximo da chamada, confirma o real. Ao bater o teto, recusa e avisa uma vez. |
 | `curador` | 33.3 | Contadores `usos` (chamada) e `vistas` (leitura). Só mexe nas skills que a evolução escreveu. 14 dias sem uso: parada; 30 dias sem uso e sem vista: arquivada. Roda ocioso (2 h) e no máximo a cada 7 dias. |
+| `revisor` | 33.2, 33.3 | Depois de cada execução: grava o rastro bruto; se a pessoa corrigiu, disse preferência ou a execução usou 3+ ferramentas com sucesso, chama o modelo do bot uma vez (dentro do teto) e grava memórias e, se houver, uma skill nova (nunca sobrescreve). |
+| `memoria` | 33.2 | `memoria/<tenant>/memorias.md`, recusa o que parece segredo, e o trecho que entra no fim da mensagem de sistema da próxima execução. |
 | `resumo` | 33.7 | Resumo diário do que mudou sozinho, do que foi aprovado e desfeito, propostas pendentes e gasto. |
 | `evolucao` | — | A porta única: `Evolucao::propor(acao, mudanca)` decide, grava, registra no livro de evidências (F14) ou guarda proposta. |
 

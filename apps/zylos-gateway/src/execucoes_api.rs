@@ -152,6 +152,8 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
+    /// Evolução (F33): memória no começo da execução e revisão no fim. `None` = desligada.
+    pub evolucao: Option<Arc<crate::evolucao_api::EvolucaoGateway>>,
 }
 
 impl ExecucoesState {
@@ -172,6 +174,7 @@ impl ExecucoesState {
         ExecucoesState {
             segredos,
             livro: None,
+            evolucao: None,
             cofres: Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
                 &crate::bots_api::ambiente,
             )),
@@ -221,6 +224,12 @@ impl ExecucoesState {
         s.juntar(&livro.segredos_do_cofre);
         self.segredos = Arc::new(s);
         self.livro = Some(livro);
+        self
+    }
+
+    /// Liga a evolução (F33).
+    pub fn com_evolucao(mut self, e: Option<Arc<crate::evolucao_api::EvolucaoGateway>>) -> Self {
+        self.evolucao = e;
         self
     }
 
@@ -962,14 +971,42 @@ where
     let cancelar = entrada.cancelar.clone();
     let e2 = entrada.clone();
     let agente = m.agente;
+    let st2 = st.clone();
     tokio::spawn(async move {
         let _vez = e2.vez.lock().await;
         let fim = tarefa(agente, execucao, cancelar).await;
+        revisar_se_terminou(&st2, &fim).await;
         if let Ok(mut g) = e2.execucao.lock() {
             *g = fim;
         }
     });
     entrada
+}
+
+/// F33: execução de primeiro nível que terminou (concluída ou com falha) vai para o revisor
+/// da evolução, em segundo plano. Subexecuções e as que esperam uma pessoa ficam de fora.
+async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
+    let Some(evo) = st.evolucao.clone() else {
+        return;
+    };
+    if fim.pai_id.is_some()
+        || !matches!(
+            fim.estado,
+            zylos_agente::tipos::EstadoExecucao::Concluida
+                | zylos_agente::tipos::EstadoExecucao::Falhou
+        )
+    {
+        return;
+    }
+    match cerebro_do_bot(st, &fim.tenant, &fim.bot).await {
+        Ok(cerebro) => crate::evolucao_api::revisar_em_segundo_plano(
+            evo,
+            cerebro,
+            st.precos.clone(),
+            crate::evolucao_api::conversa_da(fim),
+        ),
+        Err(e) => tracing::debug!(erro = %e, bot = %fim.bot, "revisão sem modelo"),
+    }
 }
 
 /// Carrega o bot, monta o agente e começa a execução em segundo plano.
@@ -1111,9 +1148,16 @@ pub(crate) async fn iniciar(
     if let Some(nota) = nota_anexos(&pedido.anexos) {
         tarefa.push_str(&nota);
     }
+    // F33: o que a evolução aprendeu com este tenant entra no fim da mensagem de sistema.
+    let mut sistema = m.pronto.bot.alma.clone();
+    if let Some(evo) = &st.evolucao {
+        if let Some(t) = crate::evolucao_api::trecho_de_memoria(evo, &pedido.quem.tenant) {
+            sistema.push_str(&t);
+        }
+    }
     let mut execucao = Execucao::nova(PedidoExecucao {
         bot: nome.to_string(),
-        sistema: m.pronto.bot.alma.clone(),
+        sistema,
         tarefa,
         historico: pedido.historico,
         limites,
