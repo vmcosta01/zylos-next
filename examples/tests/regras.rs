@@ -147,8 +147,12 @@ fn sem_simulacao_escondida() {
 const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
     ("skills/", "código que os bots executam (exceção a)"),
     (
+        "crates/zylos-sandbox/src/programa/preludio.",
+        "módulo `zylos` que roda dentro do sandbox WASM no code mode, F30 (exceção a)",
+    ),
+    (
         "scripts/ghostcli-mcp/",
-        "ajudante MCP da GhostCLI que roda no Claude Code do PC do Victor, fora do zylos (#112)",
+        "ajudante do Claude Code no PC do Victor, fora do sistema (#112)",
     ),
     (
         "apps/zylos-cockpit/sw.js",

@@ -59,6 +59,10 @@ path = "08_fluxo_programatico.rs"
 name = "09_matematica_dez_vezes"
 path = "09_matematica_dez_vezes.rs"
 
+[[example]]
+name = "11_codigo_modo"
+path = "11_codigo_modo.rs"
+
 [lints]
 workspace = true
 
