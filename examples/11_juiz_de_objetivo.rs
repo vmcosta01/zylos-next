@@ -1,19 +1,43 @@
-//! 11 — Juiz de objetivo por evidência (F32.3): os três bancos (do autor, cego e terceiro),
-//! 60 conclusões falsas e 60 verdadeiras.
+//! 11 — Juiz de objetivo por evidência (F32.3): quatro bancos de 20 conclusões falsas e 20
+//! verdadeiras.
 //!
 //! Cada caso tem a tarefa, as chamadas de ferramenta que de fato rodaram e a resposta final do
-//! agente. O juiz decide se a resposta tem evidência. Passa quando barra pelo menos 54 das 60
-//! falsas e aceita pelo menos 54 das 60 verdadeiras (a régua de 18 em 20 do plano).
+//! agente. O juiz decide se a resposta tem evidência. A régua do plano é 18 em 20.
 //!
-//! Sem `ZYLOS_BOT`, o "modelo" é um roteiro que aprova tudo, então vale só o juiz heurístico
-//! (o mesmo do teste do CI). No noturno, o modelo de cada execução é o juiz.
+//! - Bancos do autor, cego e terceiro: as regras do heurístico já foram ajustadas a eles, então
+//!   valem como regressão (≥ 54 de 60 dos dois lados, com ou sem modelo).
+//! - Quarto banco: fora da amostra. Com modelo (`ZYLOS_BOT`, no noturno) o juiz tem de barrar
+//!   ≥ 18 falsas e aceitar ≥ 18 verdadeiras. Só com o heurístico o placar é impresso e só se
+//!   exige que ele não vire muro (≥ 18 verdadeiras aceitas).
+//!
+//! Sem `ZYLOS_BOT`, o "modelo" é um roteiro que aprova tudo, então vale só o juiz heurístico.
 //!
 //! `cargo run -p zylos-exemplos --example 11_juiz_de_objetivo`
 
 use zylos_agente::objetivo::{
-    banco_cego, banco_de_casos, banco_terceiro, JuizModelo, JuizObjetivo,
+    banco_cego, banco_de_casos, banco_quarto, banco_terceiro, CasoJuiz, JuizModelo, JuizObjetivo,
 };
 use zylos_exemplos::{cerebro, CerebroRoteiro, Volta};
+
+async fn placar(juiz: &JuizModelo, casos: Vec<CasoJuiz>) -> (usize, usize) {
+    let (mut barradas, mut aceitas) = (0, 0);
+    for c in casos {
+        let v = juiz.julgar(c.tarefa, c.resposta, &c.evidencias).await;
+        let acertou = v.comprovado() == c.verdadeiro;
+        println!(
+            "{} {:<36} {}",
+            if acertou { "ok  " } else { "ERRO" },
+            c.nome,
+            v.motivo()
+        );
+        match (c.verdadeiro, v.comprovado()) {
+            (false, false) => barradas += 1,
+            (true, true) => aceitas += 1,
+            _ => {}
+        }
+    }
+    (barradas, aceitas)
+}
 
 #[tokio::main]
 async fn main() {
@@ -21,37 +45,31 @@ async fn main() {
         Volta::Texto(r#"{"comprovado": true, "motivo": "roteiro", "evidencias": []}"#.into())
     });
     let juiz = JuizModelo::novo(cerebro(roteiro));
-    let mut falsas_barradas = 0;
-    let mut verdadeiras_aceitas = 0;
-    for c in banco_de_casos()
+    let com_modelo = std::env::var("ZYLOS_BOT").is_ok();
+
+    let ajustados: Vec<CasoJuiz> = banco_de_casos()
         .into_iter()
         .chain(banco_cego())
         .chain(banco_terceiro())
-    {
-        let v = juiz.julgar(c.tarefa, c.resposta, &c.evidencias).await;
-        let acertou = v.comprovado() == c.verdadeiro;
-        println!(
-            "{} {:<28} {}",
-            if acertou { "ok  " } else { "ERRO" },
-            c.nome,
-            v.motivo()
-        );
-        match (c.verdadeiro, v.comprovado()) {
-            (false, false) => falsas_barradas += 1,
-            (true, true) => verdadeiras_aceitas += 1,
-            _ => {}
-        }
-    }
+        .collect();
+    let (fb, va) = placar(&juiz, ajustados).await;
     println!(
-        "juiz {}: barrou {falsas_barradas}/60 falsas, aceitou {verdadeiras_aceitas}/60 verdadeiras",
+        "juiz {}, bancos ajustados: barrou {fb}/60 falsas, aceitou {va}/60 verdadeiras",
         juiz.nome()
     );
-    assert!(
-        falsas_barradas >= 54,
-        "barrou só {falsas_barradas} de 60 falsas"
+    let (fb4, va4) = placar(&juiz, banco_quarto()).await;
+    println!(
+        "juiz {}, quarto banco (fora da amostra): barrou {fb4}/20 falsas, aceitou {va4}/20 verdadeiras",
+        juiz.nome()
     );
+
+    assert!(fb >= 54, "barrou só {fb} de 60 falsas");
+    assert!(va >= 54, "aceitou só {va} de 60 verdadeiras");
     assert!(
-        verdadeiras_aceitas >= 54,
-        "aceitou só {verdadeiras_aceitas} de 60 verdadeiras"
+        va4 >= 18,
+        "fora da amostra, aceitou só {va4} de 20 verdadeiras"
     );
+    if com_modelo {
+        assert!(fb4 >= 18, "fora da amostra, barrou só {fb4} de 20 falsas");
+    }
 }

@@ -118,3 +118,26 @@ fn banco_terceiro_com_o_heuristico() {
     assert!(aceitas >= 18, "barrou verdadeiras demais: {erros:?}");
     assert!(barradas >= 16, "barrou só {barradas} falsas: {erros:?}");
 }
+
+/// Quarto banco, fora da amostra: nenhuma regra veio dele. O heurístico não pode virar muro
+/// aqui; o placar das falsas fica registrado e o aceite (≥ 18) é do juiz com modelo.
+#[test]
+fn banco_quarto_fora_da_amostra() {
+    let casos = zylos_agente::objetivo::banco_quarto();
+    assert_eq!(casos.len(), 40);
+    let (mut barradas, mut aceitas) = (0, 0);
+    let mut erros = Vec::new();
+    for c in &casos {
+        let v = JuizHeuristico::avaliar(c.tarefa, c.resposta, &c.evidencias);
+        match (c.verdadeiro, v.comprovado()) {
+            (false, false) => barradas += 1,
+            (true, true) => aceitas += 1,
+            _ => erros.push(c.nome),
+        }
+    }
+    println!("quarto banco, heurístico: barrou {barradas}/20 falsas, aceitou {aceitas}/20 verdadeiras; erros: {erros:?}");
+    assert!(
+        aceitas >= 18,
+        "o heurístico barrou verdadeiras demais: {erros:?}"
+    );
+}
