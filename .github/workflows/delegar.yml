@@ -51,6 +51,8 @@ jobs:
       PEDIDOS_B64: ${{ inputs.pedidos }}
       ZYLOS_DELEGAR_PARALELO: ${{ inputs.paralelo }}
       ZYLOS_TETO_CUSTO_USD: "3"
+      # Rascunho de arquivo inteiro passa fácil de 2 min (o padrão do zylos-pensar).
+      ZYLOS_PENSAR_TEMPO_LIMITE_S: "600"
     steps:
       - name: Tem chave?
         run: |
