@@ -151,7 +151,7 @@ pub fn SoarDashboard() -> impl IntoView {
                 {nav(SoarSection::Execucoes, crate::t!("Execuções", "Runs"))}
                 {nav(SoarSection::Testar, crate::t!("Mandar incidente de teste", "Send test incident"))}
                 <button class="soar-nav-btn" on:click=move |_| carregar()>
-                    <i class="ph ph-arrow-clockwise" aria-hidden="true"></i>{crate::t!(" Atualizar", " Refresh")}
+                    <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>{crate::t!(" Atualizar", " Refresh")}
                 </button>
             </div>
             <Show when=move || !aviso.get().is_empty()>
