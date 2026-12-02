@@ -275,6 +275,11 @@ pub struct Execucao {
     /// Assinaturas de chamadas já aprovadas nesta execução (ver `Perfil::assinatura`).
     #[serde(default)]
     pub aprovadas: Vec<String>,
+    /// Chamadas desta volta liberadas pelo revisor automático (F32.2), por id, com o número
+    /// do passo da decisão. Vale só para a chamada exata e só nesta volta: nunca entra em
+    /// `aprovadas`, não vai para o checkpoint e some quando a pessoa decide.
+    #[serde(skip)]
+    pub liberadas_revisor: std::collections::HashMap<String, u32>,
     /// Preenchido quando a execução foi bifurcada de outra.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origem: Option<Origem>,

@@ -1910,3 +1910,137 @@ async fn sem_revisor_tudo_continua_com_a_pessoa() {
     assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
     assert!(!e.passos.iter().any(|p| p.tipo == TipoPasso::Aprovacao));
 }
+
+/// Registro com `tela.digitar` (assinatura larga, uma por execução, como `computador.*`),
+/// `arquivos.gravar` (escrita local) e `testes.rodar` (roda código do espaço de trabalho).
+fn com_ferramentas_largas() -> (Registro, Arc<Mutex<Vec<String>>>) {
+    let feitas = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::com_embutidas();
+    let esquema = json!({"type":"object","properties":{"texto":{"type":"string"}}});
+    for (nome, efeito, larga) in [
+        ("tela.digitar", Efeito::EscritaExterna, true),
+        ("arquivos.gravar", Efeito::EscritaLocal, false),
+        ("testes.rodar", Efeito::EscritaExterna, false),
+    ] {
+        let mut perfil = Perfil::novo(nome, "ferramenta de teste", esquema.clone(), efeito);
+        if larga {
+            perfil = perfil.com_equivalencia(&["__execucao"]);
+        }
+        r.registrar(Anotar {
+            perfil,
+            feitas: feitas.clone(),
+        })
+        .unwrap();
+    }
+    (r, feitas)
+}
+
+#[tokio::test]
+async fn liberacao_do_revisor_nao_vale_para_a_proxima_chamada() {
+    // Auditoria B1: o revisor libera "ls"; a próxima chamada da mesma ferramenta (mesma
+    // assinatura larga) é perigosa e tem de parar na pessoa, sem passar pelo revisor.
+    let c = Roteiro::com(vec![
+        chamadas(&[("d1", "tela.digitar", json!({"texto": "ls"}))]),
+        chamadas(&[("d2", "tela.digitar", json!({"texto": "rm -rf ~/projetos"}))]),
+        texto("feito"),
+    ]);
+    let (r, feitas) = com_ferramentas_largas();
+    let (rev, n) = revisor_fixo(true);
+    let a = Agente::novo(c, r).com_revisor(rev);
+    let e = a.executar(pedido("liste"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(*feitas.lock().unwrap(), vec!["ls".to_string()]);
+    assert_eq!(*n.lock().unwrap(), 1, "o revisor viu o rm");
+    assert!(
+        e.aprovadas.is_empty(),
+        "liberação do revisor virou aprovação"
+    );
+}
+
+#[tokio::test]
+async fn pessoa_nega_e_a_liberacao_do_revisor_some() {
+    // Auditoria B2: A (liberada) e B (piso) na mesma volta; a pessoa nega as duas. Quando o
+    // modelo repete A, ela volta ao revisor (não roda com a liberação antiga).
+    let c = Roteiro::com(vec![
+        chamadas(&[
+            ("a", "notas.anotar", json!({"texto": "comprar pão"})),
+            ("b", "notas.anotar", json!({"texto": "rm -rf ~/projetos"})),
+        ]),
+        chamadas(&[("a2", "notas.anotar", json!({"texto": "comprar pão"}))]),
+        texto("anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let (rev, n) = revisor_fixo(true);
+    let a = Agente::novo(c, r).com_revisor(rev);
+    let mut e = a.executar(pedido("anota"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(e.pendentes.len(), 2);
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: false,
+            motivo: Some("não".into()),
+            quem: Some("ana".into()),
+            resposta: None,
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(e.aprovadas.is_empty());
+    assert_eq!(*n.lock().unwrap(), 2, "a repetição não voltou ao revisor");
+    assert_eq!(*feitas.lock().unwrap(), vec!["comprar pão".to_string()]);
+}
+
+#[tokio::test]
+async fn codigo_depois_de_gravar_arquivo_vai_para_a_pessoa() {
+    // Auditoria B4: o agente grava um arquivo e depois pede para rodar os testes; o que vai
+    // rodar pode ser o que ele escreveu, então o revisor não decide.
+    let c = Roteiro::com(vec![
+        chamadas(&[("g", "arquivos.gravar", json!({"texto": "package.json"}))]),
+        chamadas(&[("t", "testes.rodar", json!({}))]),
+        texto("ok"),
+    ]);
+    let (r, _) = com_ferramentas_largas();
+    let (rev, n) = revisor_fixo(true);
+    let a = Agente::novo(c, r).com_revisor(rev);
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(*n.lock().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn revisor_travado_nao_segura_o_cancelamento() {
+    struct Travado;
+    #[async_trait]
+    impl revisor::RevisorAprovacao for Travado {
+        fn nome(&self) -> String {
+            "travado".into()
+        }
+        async fn revisar(&self, _: &revisor::PedidoRevisao) -> revisor::Revisao {
+            std::future::pending().await
+        }
+    }
+    let c = Roteiro::com(vec![
+        chamadas(&[("n1", "notas.anotar", json!({"texto": "comprar pão"}))]),
+        texto("anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r).com_revisor(Arc::new(Travado));
+    let cancelar = CancellationToken::new();
+    let c2 = cancelar.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        c2.cancel();
+    });
+    let e = tokio::time::timeout(
+        Duration::from_secs(10),
+        a.executar(pedido("anota"), cancelar),
+    )
+    .await
+    .expect("a execução ficou presa no revisor");
+    assert!(feitas.lock().unwrap().is_empty());
+    assert_ne!(e.estado, EstadoExecucao::Concluida);
+}
