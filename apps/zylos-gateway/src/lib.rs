@@ -5,6 +5,7 @@ pub mod agui_api;
 pub mod analytics_api;
 pub mod api_auth;
 pub mod approvals_api;
+pub mod assimilador_api;
 pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
