@@ -20,6 +20,7 @@ pub mod governanca;
 mod plano;
 pub mod programa;
 pub mod rastro;
+mod resumo;
 pub mod subagentes;
 pub mod tipos;
 
@@ -60,6 +61,14 @@ pub enum ErroAgente {
 /// Quantas repetições seguidas da mesma chamada geram aviso e quantas param a execução.
 pub const AVISO_REPETICAO: u32 = 3;
 pub const LIMITE_REPETICAO: u32 = 5;
+
+/// Quantas vezes o laço lembra o modelo que a resposta veio vazia antes de desistir (B3).
+pub const LIMITE_VAZIAS: u32 = 1;
+
+/// O lembrete quando a resposta final vem vazia.
+const AVISO_VAZIA: &str = "[aviso do zylos] Sua última resposta veio vazia. Escreva agora a \
+     resposta final para a pessoa: o resultado do que você fez ou, se não conseguiu, o que \
+     faltou. Não afirme ter feito algo que nenhuma ferramenta confirmou.";
 
 /// A ferramenta precisa de aprovação humana? `sempre` vence `nunca`; sem regra, vale o efeito.
 pub fn precisa_aprovacao(perfil: &Perfil, cfg: &SecaoAprovacao) -> bool {
@@ -538,8 +547,23 @@ impl Agente {
                 MotivoFim::Repeticao => {
                     format!("repetiu a mesma chamada {LIMITE_REPETICAO} vezes seguidas")
                 }
+                MotivoFim::RespostaVazia => {
+                    "o modelo terminou sem escrever uma resposta".to_string()
+                }
                 _ => "falhou".to_string(),
             });
+        }
+        // B6: quem parou no meio (tempo, passos, orçamento) não volta de mãos vazias.
+        if matches!(
+            motivo,
+            MotivoFim::LimiteTempo
+                | MotivoFim::LimitePassos
+                | MotivoFim::Orcamento
+                | MotivoFim::Repeticao
+                | MotivoFim::RespostaVazia
+        ) && e.resposta.as_deref().is_none_or(|r| r.trim().is_empty())
+        {
+            e.resposta = Some(resumo::parcial(e));
         }
         self.emitir(
             &EventoAgente::Terminou {
@@ -563,6 +587,7 @@ impl Agente {
         let inicio = Instant::now();
         let base = e.gasto.segundos_ativos;
         let definicoes = self.ferramentas.definicoes();
+        let mut vazias = 0u32;
         loop {
             e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
             if cancelar.is_cancelled() {
@@ -661,6 +686,28 @@ impl Agente {
             let gasto = e.gasto.clone();
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
 
+            if resposta.chamadas.is_empty()
+                && texto.trim().is_empty()
+                && resposta.motivo_parada != MotivoParada::Recusa
+            {
+                // B3: resposta vazia não é "concluída". Lembra o modelo uma vez; se vier
+                // vazia de novo, falha com o resumo do que foi feito.
+                // A volta vazia fica com um texto curto: alguns provedores recusam uma
+                // mensagem do assistente sem conteúdo, e a alternância precisa continuar.
+                e.mensagens.pop();
+                e.mensagens.push(Mensagem::Assistente {
+                    partes: vec![Parte::texto("(sem resposta)")],
+                    chamadas: vec![],
+                });
+                if vazias < LIMITE_VAZIAS {
+                    vazias += 1;
+                    e.mensagens.push(Mensagem::usuario(AVISO_VAZIA));
+                    continue;
+                }
+                return self
+                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::RespostaVazia)
+                    .await;
+            }
             if resposta.chamadas.is_empty() {
                 e.resposta = Some(texto);
                 let motivo = if resposta.motivo_parada == MotivoParada::Recusa {

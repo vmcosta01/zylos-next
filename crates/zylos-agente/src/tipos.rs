@@ -121,6 +121,8 @@ pub enum MotivoFim {
     ErroProvedor,
     /// O modelo recusou a tarefa.
     Recusa,
+    /// O modelo terminou sem escrever resposta, mesmo depois de lembrado.
+    RespostaVazia,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

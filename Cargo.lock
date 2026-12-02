@@ -16876,6 +16876,7 @@ dependencies = [
  "url",
  "walkdir",
  "zylos-browser",
+ "zylos-egress",
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-rag",

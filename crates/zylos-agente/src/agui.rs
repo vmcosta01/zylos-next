@@ -226,6 +226,7 @@ impl Tradutor {
                         Some(MotivoFim::Repeticao) => "repeticao",
                         Some(MotivoFim::ErroProvedor) => "erro_provedor",
                         Some(MotivoFim::Recusa) => "recusa",
+                        Some(MotivoFim::RespostaVazia) => "resposta_vazia",
                         _ => "falhou",
                     };
                     v.push(json!({

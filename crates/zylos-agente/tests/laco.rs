@@ -21,6 +21,8 @@ struct Roteiro {
     respostas: Mutex<VecDeque<Result<RespostaConversa, ErroProvedor>>>,
     vistos: Mutex<Vec<Vec<Mensagem>>>,
     demora: Option<Duration>,
+    /// Quantas chamadas respondem na hora antes de a `demora` valer.
+    rapidas: usize,
 }
 
 impl Roteiro {
@@ -46,8 +48,12 @@ impl Cerebro for Roteiro {
         mensagens: &[Mensagem],
         _ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor> {
-        self.vistos.lock().unwrap().push(mensagens.to_vec());
-        if let Some(d) = self.demora {
+        let n = {
+            let mut v = self.vistos.lock().unwrap();
+            v.push(mensagens.to_vec());
+            v.len()
+        };
+        if let Some(d) = self.demora.filter(|_| n > self.rapidas) {
             tokio::time::sleep(d).await;
         }
         self.respostas
@@ -311,6 +317,88 @@ async fn limite_de_tempo() {
     let e = a.executar(p, CancellationToken::new()).await;
     assert!(t.elapsed() < Duration::from_secs(3));
     assert_eq!(e.motivo_fim, Some(MotivoFim::LimiteTempo));
+}
+
+/// B6 (rodada 2): o limite de tempo deixava a resposta vazia, sem dizer o que foi feito.
+#[tokio::test]
+async fn limite_de_tempo_devolve_resumo_parcial() {
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(VecDeque::from([Ok(RespostaConversa {
+            partes: vec![Parte::texto("Vou calcular primeiro.")],
+            ..chamadas(&[("c1", "matematica.calcular", json!({"expressao": "6*7"}))])
+        })])),
+        demora: Some(Duration::from_secs(30)),
+        rapidas: 1,
+        ..Default::default()
+    });
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut p = pedido("x");
+    p.limites.max_segundos = 1;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::LimiteTempo));
+    let r = e.resposta.expect("resposta parcial");
+    assert!(
+        r.starts_with("Não terminei: chegou ao limite de 1 segundos"),
+        "{r}"
+    );
+    assert!(r.contains("Vou calcular primeiro."), "{r}");
+    assert!(r.contains("matematica.calcular (1 vez)"), "{r}");
+    assert!(r.contains("42"), "{r}");
+}
+
+#[tokio::test]
+async fn limite_de_passos_tambem_resume() {
+    let rs = (0..10)
+        .map(|i| {
+            chamadas(&[(
+                "x",
+                "matematica.calcular",
+                json!({"expressao": format!("{i}+1")}),
+            )])
+        })
+        .collect();
+    let a = Agente::novo(Roteiro::com(rs), Registro::com_embutidas());
+    let mut p = pedido("conta");
+    p.limites.max_passos = 2;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::LimitePassos));
+    let r = e.resposta.unwrap();
+    assert!(r.contains("matematica.calcular (2 vezes)"), "{r}");
+}
+
+/// B3 (rodada 2): resposta final vazia era aceita como "concluída".
+#[tokio::test]
+async fn resposta_vazia_nao_conclui() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("c1", "matematica.calcular", json!({"expressao": "2+2"}))]),
+        texto(""),
+        texto("   "),
+    ]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::RespostaVazia));
+    assert!(e.erro.as_deref().unwrap().contains("sem escrever"));
+    let r = e.resposta.unwrap();
+    assert!(r.contains("matematica.calcular (1 vez)"), "{r}");
+    // O modelo foi lembrado uma vez, e nenhuma mensagem do assistente ficou sem conteúdo.
+    let vistos = c.vistos.lock().unwrap();
+    assert_eq!(vistos.len(), 3);
+    let ultima = vistos[2].last().unwrap();
+    assert!(
+        matches!(ultima, Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains("veio vazia"))),
+        "{ultima:?}"
+    );
+    assert!(vistos[2].iter().all(|m| !matches!(m, Mensagem::Assistente { partes, chamadas } if partes.is_empty() && chamadas.is_empty())));
+}
+
+#[tokio::test]
+async fn resposta_vazia_lembrada_e_corrigida_conclui() {
+    let c = Roteiro::com(vec![texto(""), texto("São 4.")]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.resposta.as_deref(), Some("São 4."));
 }
 
 #[tokio::test]
