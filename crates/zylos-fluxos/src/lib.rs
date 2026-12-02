@@ -6,6 +6,7 @@
 //! [`langflow`] importa fluxos simples do langflow.
 
 pub mod agenda;
+pub mod expressao;
 pub mod langflow;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -125,6 +126,45 @@ pub struct Fluxo {
     /// Liga o gatilho por webhook (`POST /api/v1/fluxos/:id/gatilho/:segredo`).
     #[serde(default)]
     pub webhook: bool,
+    /// F21: o fluxo é um playbook SOAR e roda quando chega um incidente que casa com o
+    /// filtro. O incidente entra como `{{entrada.incidente.*}}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incidente: Option<GatilhoIncidente>,
+}
+
+/// Gatilho de incidente (F21): playbook SOAR = fluxo com este gatilho.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GatilhoIncidente {
+    /// Condição sobre o incidente ([`expressao`]); sem filtro, todo incidente dispara.
+    /// Ex.: `severidade >= "alta" && origem == "github"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filtro: Option<String>,
+}
+
+/// Os campos de um incidente que um filtro pode ler.
+pub const CAMPOS_INCIDENTE: [&str; 9] = [
+    "id",
+    "origem",
+    "severidade",
+    "categoria",
+    "titulo",
+    "descricao",
+    "ativos",
+    "dados",
+    "recebido_em",
+];
+
+impl Fluxo {
+    /// `true` se o fluxo tem gatilho de incidente e o filtro casa com este incidente.
+    pub fn casa_incidente(&self, incidente: &Value) -> bool {
+        match &self.incidente {
+            None => false,
+            Some(GatilhoIncidente { filtro: None }) => true,
+            Some(GatilhoIncidente { filtro: Some(f) }) => expressao::compilar(f)
+                .map(|e| e.avaliar(incidente))
+                .unwrap_or(false),
+        }
+    }
 }
 
 /// Um problema encontrado na validação.
@@ -170,7 +210,8 @@ pub fn esquemas() -> Value {
             "ferramenta": texto("Nome da ferramenta (ex.: web.rastrear)"),
             "argumentos": {"type": "object", "description": "Argumentos; aceitam {{no.campo}}"}
         }},
-        "condicao": {"type": "object", "required": ["valor"], "properties": {
+        "condicao": {"type": "object", "properties": {
+            "expressao": texto("Condição na linguagem dos playbooks; ex.: entrada.incidente.severidade >= \"alta\" && revisor.resposta contem \"ok\""),
             "valor": texto("O que comparar; ex.: {{revisor.resposta}}"),
             "contem": texto("Verdadeiro se o valor contém este texto"),
             "igual": {"description": "Verdadeiro se igual"},
@@ -230,11 +271,16 @@ fn validar_config(tipo: TipoNo, c: &Value, no: &str, out: &mut Vec<Problema>) {
                 out.push(problema(Some(no), "argumentos precisa ser um objeto"));
             }
         }
-        TipoNo::Condicao => {
-            if c.get("valor").is_none() {
-                falta("valor", out);
+        TipoNo::Condicao => match campo_texto(c, "expressao") {
+            // F21.1: a expressão é conferida aqui, não na execução.
+            Some(e) => {
+                if let Err(erro) = expressao::compilar(e) {
+                    out.push(problema(Some(no), format!("expressao: {erro}")));
+                }
             }
-        }
+            None if c.get("valor").is_none() => falta("valor (ou expressao)", out),
+            None => {}
+        },
         TipoNo::Laco => {
             if c.get("lista").is_none() {
                 falta("lista", out);
@@ -357,6 +403,27 @@ pub fn validar(f: &Fluxo) -> Vec<Problema> {
     if let Some(a) = &f.agenda {
         if let Err(e) = agenda::Cron::ler(a) {
             out.push(problema(None, format!("agenda: {e}")));
+        }
+    }
+    if let Some(GatilhoIncidente {
+        filtro: Some(filtro),
+    }) = &f.incidente
+    {
+        match expressao::compilar(filtro) {
+            Err(e) => out.push(problema(None, format!("incidente.filtro: {e}"))),
+            Ok(e) => {
+                for r in e.raizes() {
+                    if !CAMPOS_INCIDENTE.contains(&r.as_str()) {
+                        out.push(problema(
+                            None,
+                            format!(
+                                "incidente.filtro lê {r:?}, que não é campo do incidente (use {})",
+                                CAMPOS_INCIDENTE.join(", ")
+                            ),
+                        ));
+                    }
+                }
+            }
         }
     }
     out
@@ -510,6 +577,7 @@ pub fn resumo(f: &Fluxo) -> Value {
         "por_tipo": por_tipo,
         "agenda": f.agenda,
         "webhook": f.webhook,
+        "incidente": f.incidente,
     })
 }
 
@@ -631,5 +699,58 @@ mod tests {
         assert!(validar(&sem_porta)
             .iter()
             .any(|p| p.mensagem.contains("precisa da porta")));
+    }
+
+    #[test]
+    fn gatilho_de_incidente_valida_e_filtra() {
+        let mut f = exemplo();
+        f.incidente = Some(GatilhoIncidente {
+            filtro: Some(r#"severidade >= "alta" && origem == "github""#.into()),
+        });
+        assert!(validar(&f).is_empty(), "{:?}", validar(&f));
+        let alta = json!({"origem": "github", "severidade": "critica"});
+        let baixa = json!({"origem": "github", "severidade": "baixa"});
+        assert!(f.casa_incidente(&alta));
+        assert!(!f.casa_incidente(&baixa));
+        // Sem gatilho, nunca; sem filtro, sempre.
+        assert!(!exemplo().casa_incidente(&alta));
+        f.incidente = Some(GatilhoIncidente { filtro: None });
+        assert!(f.casa_incidente(&baixa));
+        // Erro de escrita e campo que não existe aparecem na validação.
+        f.incidente = Some(GatilhoIncidente {
+            filtro: Some("severidade = 'alta'".into()),
+        });
+        assert!(validar(&f)[0].mensagem.starts_with("incidente.filtro:"));
+        f.incidente = Some(GatilhoIncidente {
+            filtro: Some("sevridade >= 'alta'".into()),
+        });
+        assert!(validar(&f)[0].mensagem.contains("sevridade"));
+        // E o gatilho volta igual do TOML.
+        f.incidente = Some(GatilhoIncidente {
+            filtro: Some("origem == 'github'".into()),
+        });
+        assert_eq!(
+            de_toml(&para_toml(&f).unwrap()).unwrap().incidente,
+            f.incidente
+        );
+    }
+
+    #[test]
+    fn condicao_com_expressao_e_validada() {
+        let mut f = exemplo();
+        f.nos.push(
+            serde_json::from_value(json!({
+                "id": "grave", "tipo": "condicao",
+                "config": {"expressao": "entrada.incidente.severidade >= 'alta'"}
+            }))
+            .unwrap(),
+        );
+        assert!(validar(&f).is_empty(), "{:?}", validar(&f));
+        f.nos.last_mut().unwrap().config = json!({"expressao": "a == (1"});
+        let p = validar(&f);
+        assert_eq!(p[0].no.as_deref(), Some("grave"));
+        assert!(p[0].mensagem.starts_with("expressao:"));
+        f.nos.last_mut().unwrap().config = json!({});
+        assert!(validar(&f)[0].mensagem.contains("falta o campo valor"));
     }
 }

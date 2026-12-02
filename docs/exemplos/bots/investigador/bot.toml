@@ -1,0 +1,11 @@
+# Bot dos playbooks SOAR de exemplo (playbooks/soar/). Copie para ~/.zylos/bots/investigador/
+# e ajuste provedor e modelo. Ele só lê: investiga e escreve um laudo curto.
+provedor = "anthropic"
+modelo = "escolha-um-modelo-rapido"
+nome_exibicao = "Investigador de incidentes"
+
+[ferramentas]
+permitidas = ["web.ler", "web.buscar", "relogio.agora"]
+
+[limites]
+max_passos = 12

@@ -23,7 +23,6 @@ zylos-memory-system = { workspace = true }
 zylos-live-comm = { workspace = true }
 zylos-verification = { workspace = true }
 zylos-skills = { workspace = true }
-zylos-soar = { path = "../../crates/zylos-soar" }
 zylos-adapters = { workspace = true }
 zylos-memory-sync = { workspace = true }
 zylos-agent-shield = { workspace = true }
@@ -75,6 +74,7 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 sha2 = { workspace = true }
+hmac = "0.12"
 hex = { workspace = true }
 rand = { workspace = true }
 base64 = "0.22"

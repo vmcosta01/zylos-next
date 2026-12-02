@@ -375,6 +375,31 @@ fn partir(t: &str) -> Vec<String> {
     cs.chunks(4000).map(|c| c.iter().collect()).collect()
 }
 
+/// Manda um texto simples num chat (o SOAR usa para avisar). `true` se o Telegram aceitou.
+pub(crate) async fn enviar_texto(
+    cli: &reqwest::Client,
+    tg: &Telegram,
+    chat: i64,
+    texto: &str,
+) -> bool {
+    let mut ok = true;
+    for parte in partir(texto) {
+        let corpo = serde_json::json!({"chat_id": chat, "text": parte});
+        match cli.post(tg.url("sendMessage")).json(&corpo).send().await {
+            Ok(r) if r.status().is_success() => {}
+            Ok(r) => {
+                tracing::warn!(status = %r.status(), "telegram: sendMessage recusado");
+                ok = false;
+            }
+            Err(e) => {
+                tracing::warn!(erro = %e.without_url(), "telegram: sendMessage falhou");
+                ok = false;
+            }
+        }
+    }
+    ok
+}
+
 async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
     let (t, teclado) = match r {
         Resposta::Texto { texto } => (texto.clone(), None),
