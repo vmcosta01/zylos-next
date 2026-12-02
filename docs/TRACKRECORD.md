@@ -712,3 +712,12 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - Também saíram 7 módulos simulados e sem uso de crates vivos (navegador "headless" de mentira, anti-detecção, VNC com `echo`, digitação de credencial simulada), que o detector 13.5 marcava para a F24; `simulados_permitidos.txt` perdeu as 10 linhas da F24.
 - Teste novo `examples/tests/arquitetura.rs` (prova negativa: tirar um reservado da lista faz o teste apontar o crate sem dono).
 - 24.4 feita depois que o #83 (que reescreveu ARCHITECTURE.md e PROJECT_STRUCTURE.md) entrou.
+
+### 2026-12-02 — F34.3 e F34.19: coordenação de agentes e sessão longa
+
+- 34.3 🟡: quadro de coordenação no `zylos-agente` (`coordenacao.rs`), ligado em todo agente do gateway. Aviso com diff quando outro agente grava um arquivo lido; gravação sobre versão velha ou sem ler o que outro gravou é recusada; trava por arquivo; `agentes.listar` e `agentes.mensagem` (com briefing contexto/motivo/checkpoint); passo `coordenacao` na linha do tempo do cockpit. Testes no laço real: aviso na caixa em menos de 1 s, 4 agentes no mesmo arquivo sem perder edição (3 gravações velhas barradas). O painel com worktree (32.10) fica na F31, lotes 7 e 8, para não duplicar.
+- 34.19 🟡: protocolo de sessão longa (`sessao_longa.rs`): `funcionalidades.json` só muda `passa` e só por `sessao.marcar_pronta`, trava de sessão, `sessao.iniciar` com progresso + git log + próxima funcionalidade, `sessao.encerrar` valida a lista contra o começo da sessão e faz o commit. Teste de 30 funcionalidades em 10 sessões com commit por sessão.
+- Doc: `docs/coordenacao-e-sessao-longa.md`. Rust: ok.
+- Falta para ✅: o aceite com modelo real (34.19: 30 funcionalidades em 10 sessões sem a pessoa) no PC do Victor. As linhas 34.x da tabela entram com o #98.
+- A revisão por GhostCLI não rodou: o workflow `delegar` não está registrado no GitHub (não está no master), e este thread não tem o PC ligado.
+

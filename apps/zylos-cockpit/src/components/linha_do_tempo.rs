@@ -139,6 +139,30 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                         d["motivo"].as_str().map(str::to_string),
                     )
                 }
+                "coordenacao" => {
+                    let avisos = d["avisos"].as_array().cloned().unwrap_or_default();
+                    let detalhe = avisos
+                        .iter()
+                        .map(|a| match a["tipo"].as_str() {
+                            Some("arquivo_mudou") => crate::tf!(
+                                "{} mudou {}",
+                                "{} changed {}",
+                                txt(&a["autor"]),
+                                txt(&a["caminho"])
+                            ),
+                            _ => crate::tf!("{}: {}", "{}: {}", txt(&a["de"]), txt(&a["texto"])),
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    (
+                        crate::tf!(
+                            "Aviso de outros agentes ({})",
+                            "Notice from other agents ({})",
+                            avisos.len()
+                        ),
+                        Some(detalhe).filter(|s| !s.is_empty()),
+                    )
+                }
                 "compactacao" => (
                     crate::tf!(
                         "Conversa compactada ({} mensagens)",

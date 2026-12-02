@@ -1941,3 +1941,20 @@ async fn auditoria_registra_acessos_por_tenant() {
     let (_, v) = pedir_como(&app, &fora, Method::GET, "/api/v1/auditoria", None).await;
     assert_eq!(v["registros"], json!([]));
 }
+
+/// F34.3 e F34.19: `agentes.*` e `sessao.*` estão no registro, mas só para quem permitir.
+#[test]
+fn coordenacao_e_sessao_longa_ficam_no_registro() {
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path());
+    let r = st.ferramentas.read().unwrap();
+    for n in [
+        "agentes.listar",
+        "agentes.mensagem",
+        "sessao.iniciar",
+        "sessao.marcar_pronta",
+        "sessao.encerrar",
+    ] {
+        assert!(r.perfil(n).is_some(), "{n}");
+    }
+}
