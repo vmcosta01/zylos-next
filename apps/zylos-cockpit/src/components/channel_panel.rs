@@ -171,9 +171,13 @@ pub fn ChannelPanel() -> impl IntoView {
                     channels.update(|c| c.push(created.channel));
                     active_channel_id.set(id);
                 }
-                Err(e) if e == "HTTP 409" => {
-                    error.set(Some("Já existe um canal com esse nome.".into()))
-                }
+                Err(e) if e == "HTTP 409" => error.set(Some(
+                    crate::t!(
+                        "Já existe um canal com esse nome.",
+                        "A channel with this name already exists."
+                    )
+                    .into(),
+                )),
                 Err(e) => show_err(e),
             }
         });
@@ -194,20 +198,28 @@ pub fn ChannelPanel() -> impl IntoView {
                 Ok(_) => {
                     error.set(None);
                     notice.set(Some(if action == "join" {
-                        "Você entrou no canal.".into()
+                        crate::t!("Você entrou no canal.", "You joined the channel.").into()
                     } else {
-                        "Você saiu do canal.".into()
+                        crate::t!("Você saiu do canal.", "You left the channel.").into()
                     }));
                     if let Ok(resp) = get_json::<ChannelsResponse>("/api/v1/channels").await {
                         channels.set(resp.channels);
                     }
                 }
-                Err(e) if e == "HTTP 409" => {
-                    notice.set(Some("Você já é membro deste canal.".into()))
-                }
-                Err(e) if e == "HTTP 404" && action == "leave" => {
-                    notice.set(Some("Você não é membro deste canal.".into()))
-                }
+                Err(e) if e == "HTTP 409" => notice.set(Some(
+                    crate::t!(
+                        "Você já é membro deste canal.",
+                        "You are already a member of this channel."
+                    )
+                    .into(),
+                )),
+                Err(e) if e == "HTTP 404" && action == "leave" => notice.set(Some(
+                    crate::t!(
+                        "Você não é membro deste canal.",
+                        "You are not a member of this channel."
+                    )
+                    .into(),
+                )),
                 Err(e) => show_err(e),
             }
         });
@@ -216,7 +228,7 @@ pub fn ChannelPanel() -> impl IntoView {
     view! {
         <div class="channel-panel">
             <aside class="channel-sidebar">
-                <h3>{"Canais"}</h3>
+                <h3>{{crate::t!("Canais", "Channels")}}</h3>
                 <div class="channel-list">
                     <For
                         each=move || channels.get()
@@ -249,7 +261,7 @@ pub fn ChannelPanel() -> impl IntoView {
                                         <span class="channel-unread-badge">{ch_unread}</span>
                                     })}
                                     <span class="channel-meta">
-                                        {"\u{2022}"}{format!(" {} membros", ch_members)}
+                                        {"\u{2022}"}{crate::tf!(" {} membros", " {} members", ch_members)}
                                     </span>
                                 </div>
                             }
@@ -260,8 +272,8 @@ pub fn ChannelPanel() -> impl IntoView {
                     <input
                         class="channel-input"
                         type="text"
-                        aria-label="Nome do novo canal"
-                        placeholder="Novo canal..."
+                        aria-label={crate::t!("Nome do novo canal", "New channel name")}
+                        placeholder={crate::t!("Novo canal...", "New channel...")}
                         prop:value=move || new_channel_name.get()
                         on:input=move |ev| new_channel_name.set(event_target_value(&ev))
                         on:keydown=move |ev| {
@@ -271,7 +283,7 @@ pub fn ChannelPanel() -> impl IntoView {
                         }
                     />
                     <button class="channel-action-btn" on:click=move |_| create_channel()>
-                        {"Criar"}
+                        {{crate::t!("Criar", "Create")}}
                     </button>
                 </div>
             </aside>
@@ -283,14 +295,14 @@ pub fn ChannelPanel() -> impl IntoView {
                     if loading.get() {
                         return view! {
                             <div class="channel-loading">
-                                <p>{"Carregando canais..."}</p>
+                                <p>{{crate::t!("Carregando canais...", "Loading channels...")}}</p>
                             </div>
                         }.into_any();
                     }
                     if channels.with(|c| c.is_empty()) {
                         return view! {
                             <div class="channel-empty">
-                                <p>{"Nenhum canal ainda. Crie o primeiro ao lado."}</p>
+                                <p>{{crate::t!("Nenhum canal ainda. Crie o primeiro ao lado.", "No channels yet. Create the first one on the side.")}}</p>
                             </div>
                         }.into_any();
                     }
@@ -299,7 +311,7 @@ pub fn ChannelPanel() -> impl IntoView {
                     let Some(ch) = active_channel else {
                         return view! {
                             <div class="channel-empty">
-                                <p>{"Selecione um canal para começar."}</p>
+                                <p>{{crate::t!("Selecione um canal para começar.", "Select a channel to start.")}}</p>
                             </div>
                         }.into_any();
                     };
@@ -309,19 +321,19 @@ pub fn ChannelPanel() -> impl IntoView {
                             <p class="channel-description">{ch.description.clone()}</p>
                             <div class="channel-actions">
                                 <button class="channel-action-btn" on:click=move |_| member_action("join")>
-                                    {"Entrar"}
+                                    {{crate::t!("Entrar", "Join")}}
                                 </button>
                                 <button
                                     class="channel-action-btn channel-action-leave"
                                     on:click=move |_| member_action("leave")
                                 >
-                                    {"Sair"}
+                                    {{crate::t!("Sair", "Sign out")}}
                                 </button>
                             </div>
                         </div>
                         <div class="channel-messages">
                             {move || messages.with(|m| m.is_empty()).then(|| view! {
-                                <p class="channel-empty">{"Nenhuma mensagem neste canal ainda."}</p>
+                                <p class="channel-empty">{{crate::t!("Nenhuma mensagem neste canal ainda.", "No messages in this channel yet.")}}</p>
                             })}
                             <For
                                 each=move || messages.get()
@@ -343,8 +355,8 @@ pub fn ChannelPanel() -> impl IntoView {
                             <input
                                 class="channel-input"
                                 type="text"
-                                aria-label="Mensagem do canal"
-                                placeholder="Digite sua mensagem..."
+                                aria-label={crate::t!("Mensagem do canal", "Channel message")}
+                                placeholder={crate::t!("Digite sua mensagem...", "Type your message...")}
                                 prop:value=move || new_message_text.get()
                                 on:input=move |ev| new_message_text.set(event_target_value(&ev))
                                 on:keydown=move |ev| {
@@ -354,7 +366,7 @@ pub fn ChannelPanel() -> impl IntoView {
                                 }
                             />
                             <button class="channel-send-btn" on:click=move |_| send_message()>
-                                {"Enviar"}
+                                {{crate::t!("Enviar", "Send")}}
                             </button>
                         </div>
                     }.into_any()

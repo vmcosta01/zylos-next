@@ -25,12 +25,12 @@ struct SessionsResp {
 /// Rótulo legível do estado da sessão.
 fn state_label(state: &str) -> &'static str {
     match state {
-        "connecting" => "Conectando",
-        "active" | "live" => "Ao vivo",
-        "controlled" | "human_control" => "Você está no controle",
-        "paused" => "Pausado",
-        "closed" | "terminated" => "Encerrado",
-        _ => "Disponível",
+        "connecting" => crate::t!("Conectando", "Connecting"),
+        "active" | "live" => crate::t!("Ao vivo", "Live"),
+        "controlled" | "human_control" => crate::t!("Você está no controle", "You are in control"),
+        "paused" => crate::t!("Pausado", "Paused"),
+        "closed" | "terminated" => crate::t!("Encerrado", "Ended"),
+        _ => crate::t!("Disponível", "Available"),
     }
 }
 
@@ -63,8 +63,9 @@ pub fn InlineComputers() -> impl IntoView {
         });
     };
     reload();
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::callback::Interval::new(10_000, reload).forget();
+    super::vivo::repetir(std::time::Duration::from_secs(10), move || async move {
+        reload()
+    });
 
     view! {
         <div class="chat-inline-computers">
@@ -81,10 +82,10 @@ pub fn InlineComputers() -> impl IntoView {
                         let id_view = s.id.clone();
                         let state_id = s.id.clone();
                         view! {
-                            <section class="computer-mini" aria-label=format!("Computador de {}", s.bot_id)>
+                            <section class="computer-mini" aria-label=crate::tf!("Computador de {}", "{}'s computer", s.bot_id)>
                                 <header class="computer-mini-head">
                                     <i class="ph ph-device-mobile" aria-hidden="true"></i>
-                                    <strong>{format!("Computador de {}", s.bot_id)}</strong>
+                                    <strong>{crate::tf!("Computador de {}", "{}'s computer", s.bot_id)}</strong>
                                     <span class="computer-mini-state">{move || {
                                         let id = state_id.clone();
                                         sessions.get().iter().find(|x| x.id == id).map(|x| state_label(&x.state)).unwrap_or("")
@@ -102,7 +103,7 @@ pub fn InlineComputers() -> impl IntoView {
                                         }
                                     >
                                         <i class="ph ph-arrows-out-simple" aria-hidden="true"></i>
-                                        {move || if is_open.get() { "Recolher" } else { "Expandir" }}
+                                        {move || if is_open.get() { {crate::t!("Recolher", "Collapse")} } else { {crate::t!("Expandir", "Expand")} }}
                                     </button>
                                 </header>
                                 {move || is_open.get().then(|| {

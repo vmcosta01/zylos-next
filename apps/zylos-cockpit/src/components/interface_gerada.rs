@@ -107,7 +107,11 @@ pub fn svg_grafico(spec: &Value) -> Result<String, String> {
         }
         let total: f64 = somas.iter().map(|x| x.1).sum();
         if total <= 0.0 {
-            return Err("pizza sem valores positivos".into());
+            return Err(crate::t!(
+                "pizza sem valores positivos",
+                "pie chart without positive values"
+            )
+            .into());
         }
         let (cx, cy, r) = (180.0, A / 2.0 + 8.0, 110.0);
         let mut ang = -std::f64::consts::FRAC_PI_2;
@@ -159,7 +163,7 @@ pub fn svg_grafico(spec: &Value) -> Result<String, String> {
         }
     }
     if series.is_empty() {
-        return Err("nenhum valor numérico em y".into());
+        return Err(crate::t!("nenhum valor numérico em y", "no numeric value in y").into());
     }
     let quantitativo = tx == "quantitative" && marca != "bar";
     // Categorias de x (na ordem em que aparecem; datas ISO ordenadas).
@@ -368,14 +372,22 @@ pub fn valores_do_formulario(
                         json!(n)
                     }
                 }
-                _ => return Err(format!("{rotulo}: precisa ser um número")),
+                _ => {
+                    return Err(crate::tf!(
+                        "{rotulo}: precisa ser um número",
+                        "{rotulo}: must be a number"
+                    ))
+                }
             },
             "escolha" => {
                 let ok = c["opcoes"]
                     .as_array()
                     .is_none_or(|o| o.iter().any(|x| x.as_str() == Some(bruto)));
                 if !ok {
-                    return Err(format!("{rotulo}: escolha uma das opções"));
+                    return Err(crate::tf!(
+                        "{rotulo}: escolha uma das opções",
+                        "{rotulo}: choose one of the options"
+                    ));
                 }
                 json!(bruto)
             }
@@ -384,7 +396,7 @@ pub fn valores_do_formulario(
         m.insert(nome.to_string(), v);
     }
     if !faltam.is_empty() {
-        return Err(format!("Preencha: {}", faltam.join(", ")));
+        return Err(crate::tf!("Preencha: {}", "Fill in: {}", faltam.join(", ")));
     }
     Ok(Value::Object(m))
 }
@@ -396,7 +408,7 @@ pub fn ComponenteGerado(componente: Value) -> impl IntoView {
         "grafico" => match svg_grafico(&componente["vega_lite"]) {
             Ok(svg) => view! { <div class="gen-ui gen-grafico" inner_html=svg></div> }.into_any(),
             Err(e) => {
-                view! { <p class="muted">{format!("Gráfico que não deu para desenhar: {e}")}</p> }
+                view! { <p class="muted">{crate::tf!("Gráfico que não deu para desenhar: {e}", "Chart that could not be drawn: {e}")}</p> }
                     .into_any()
             }
         },
@@ -424,7 +436,7 @@ pub fn ComponenteGerado(componente: Value) -> impl IntoView {
                             }).collect_view()}
                         </tbody>
                     </table>
-                    {(mais > 0).then(|| view! { <p class="muted">{format!("e mais {mais} linhas")}</p> })}
+                    {(mais > 0).then(|| view! { <p class="muted">{crate::tf!("e mais {mais} linhas", "and {mais} more lines")}</p> })}
                 </div>
             }
             .into_any()
@@ -502,7 +514,7 @@ pub fn FormularioGerado(campos: Vec<Value>, ao_enviar: Callback<String>) -> impl
         <form class="gen-ui gen-formulario" on:submit=enviar>
             {linhas}
             {move || erro.get().map(|e| view! { <p class="error-banner" role="status">{e}</p> })}
-            <button class="btn btn-primary" type="submit">"Enviar"</button>
+            <button class="btn btn-primary" type="submit">{crate::t!("Enviar", "Send")}</button>
         </form>
     }
 }
