@@ -12,7 +12,7 @@ use leptos::prelude::*;
 #[component]
 pub fn ErrorBoundary(
     /// Fallback message prefix
-    #[prop(default = "Algo deu errado".to_string())]
+    #[prop(default = crate::t!("Algo deu errado", "Something went wrong").to_string())]
     fallback_title: String,
     /// Children to render
     children: ChildrenFn,
@@ -47,7 +47,7 @@ pub fn ErrorBoundary(
                         <h3 class="error-boundary-title">{title}</h3>
                         <p class="error-boundary-message">{msg}</p>
                         <button class="cta-retry" on:click=on_retry>
-                            "Tentar novamente"
+                            {crate::t!("Tentar novamente", "Try again")}
                         </button>
                     </div>
                 }.into_any()

@@ -152,7 +152,10 @@ pub enum Decisao {
 
 pub fn decidir(pasta: &str, arquivos: &[(String, f64)], ja_tem: usize) -> Decisao {
     if arquivos.is_empty() {
-        return Decisao::Nada(format!("a pasta {pasta} está vazia"));
+        return Decisao::Nada(crate::tf!(
+            "a pasta {pasta} está vazia",
+            "the folder {pasta} is empty"
+        ));
     }
     if arquivos.len() <= PASTA_PEQUENA
         && ja_tem + arquivos.len() <= MAX_ANEXOS
@@ -165,8 +168,7 @@ pub fn decidir(pasta: &str, arquivos: &[(String, f64)], ja_tem: usize) -> Decisa
         .filter(|(n, b)| indexavel(n) && *b <= MAX_DOC_BYTES)
         .count();
     if indexaveis == 0 {
-        return Decisao::Nada(format!(
-            "a pasta {pasta} tem {} arquivos, mas nenhum que o índice de documentos leia (texto, Markdown, HTML, DOCX, PDF ou código)",
+        return Decisao::Nada(crate::tf!("a pasta {pasta} tem {} arquivos, mas nenhum que o índice de documentos leia (texto, Markdown, HTML, DOCX, PDF ou código)", "the folder {pasta} has {} files, but none that the document index reads (text, Markdown, HTML, DOCX, PDF or code)",
             arquivos.len()
         ));
     }
@@ -247,13 +249,15 @@ fn sem_acento(c: char) -> char {
 /// O arquivo pode ir? `Err` traz o aviso em palavras.
 pub fn checar(nome: &str, bytes: f64, ja_tem: usize) -> Result<(), String> {
     if ja_tem >= MAX_ANEXOS {
-        return Err(format!(
-            "{nome}: no máximo {MAX_ANEXOS} anexos por mensagem"
+        return Err(crate::tf!(
+            "{nome}: no máximo {MAX_ANEXOS} anexos por mensagem",
+            "{nome}: at most {MAX_ANEXOS} attachments per message"
         ));
     }
     if bytes > MAX_BYTES {
-        return Err(format!(
+        return Err(crate::tf!(
             "{nome} tem {:.1} MB; o limite é 10 MB por arquivo",
+            "{nome} has {:.1} MB; the limit is 10 MB per file",
             bytes / (1024.0 * 1024.0)
         ));
     }
@@ -266,11 +270,15 @@ pub fn linha_na_conversa(lista: &[Anexo]) -> Option<String> {
         let nomes: Vec<String> = lista
             .iter()
             .map(|a| match a.colecao {
-                Some(d) => format!("coleção {} ({d} documentos)", a.original),
+                Some(d) => crate::tf!(
+                    "coleção {} ({d} documentos)",
+                    "collection {} ({d} documents)",
+                    a.original
+                ),
                 None => a.original.clone(),
             })
             .collect();
-        format!("Anexos: {}", nomes.join(", "))
+        crate::tf!("Anexos: {}", "Attachments: {}", nomes.join(", "))
     })
 }
 
@@ -371,10 +379,18 @@ impl Anexos {
         }
         let mut avisos = Vec::new();
         if pastas.len() > 1 {
-            avisos.push("Solte uma pasta por vez.".to_string());
+            avisos.push(
+                crate::t!("Solte uma pasta por vez.", "Drop one folder at a time.").to_string(),
+            );
         } else if let Some(p) = pastas.pop() {
             if self.pasta.get_untracked().is_some() || self.indexando.get_untracked().is_some() {
-                avisos.push("Espere a pasta anterior terminar.".to_string());
+                avisos.push(
+                    crate::t!(
+                        "Espere a pasta anterior terminar.",
+                        "Wait for the previous folder to finish."
+                    )
+                    .to_string(),
+                );
             } else {
                 let me = *self;
                 me.enviando.update(|n| *n += 1);
@@ -423,8 +439,12 @@ impl Anexos {
         let (arquivos, cortada) = match percorrer(raiz).await {
             Ok(r) => r,
             Err(e) => {
-                self.avisos
-                    .update(|v| v.push(format!("não deu para ler a pasta {nome}: {e}")));
+                self.avisos.update(|v| {
+                    v.push(crate::tf!(
+                        "não deu para ler a pasta {nome}: {e}",
+                        "could not read the folder {nome}: {e}"
+                    ))
+                });
                 return;
             }
         };
@@ -492,8 +512,9 @@ impl Anexos {
                     me.lista.update(|l| l.push(Anexo::colecao(col.clone(), ok)));
                 }
                 if !falhas.is_empty() {
-                    let mut aviso = format!(
+                    let mut aviso = crate::tf!(
                         "{} de {total} arquivos não entraram na coleção {col}",
+                        "{} of {total} files did not get into the collection {col}",
                         falhas.len()
                     );
                     for f in falhas.iter().take(3) {
@@ -579,7 +600,7 @@ async fn indexar(col: &str, nome: &str, f: web_sys::File) -> Result<(), String> 
     use base64::Engine;
     let buf = wasm_bindgen_futures::JsFuture::from(f.array_buffer())
         .await
-        .map_err(|e| format!("não deu para ler: {e:?}"))?;
+        .map_err(|e| crate::tf!("não deu para ler: {e:?}", "could not read: {e:?}"))?;
     let bytes = js_sys::Uint8Array::new(&buf).to_vec();
     let corpo = serde_json::json!({
         "nome": nome,
@@ -597,16 +618,21 @@ async fn indexar(col: &str, nome: &str, f: web_sys::File) -> Result<(), String> 
         .map_err(|e| e.to_string())?
         .send()
         .await
-        .map_err(|e| format!("sem conexão com o gateway: {e}"))?;
+        .map_err(|e| {
+            crate::tf!(
+                "sem conexão com o gateway: {e}",
+                "no connection to the gateway: {e}"
+            )
+        })?;
     match resp.status() {
         200 | 201 => Ok(()),
-        401 | 403 => Err("sem permissão".into()),
+        401 | 403 => Err(crate::t!("sem permissão", "no permission").into()),
         s => {
             let v: serde_json::Value = resp.json().await.unwrap_or_default();
             Err(v["detail"]
                 .as_str()
                 .map(str::to_string)
-                .unwrap_or_else(|| format!("erro {s}")))
+                .unwrap_or_else(|| crate::tf!("erro {s}", "error {s}")))
         }
     }
 }
@@ -628,15 +654,27 @@ async fn enviar(f: web_sys::File, original: String) -> Result<Anexo, String> {
     ))?;
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
         .body(f)
-        .map_err(|e| format!("não deu para enviar: {e}"))?
+        .map_err(|e| crate::tf!("não deu para enviar: {e}", "could not send: {e}"))?
         .send()
         .await
-        .map_err(|e| format!("sem conexão com o gateway: {e}"))?;
+        .map_err(|e| {
+            crate::tf!(
+                "sem conexão com o gateway: {e}",
+                "no connection to the gateway: {e}"
+            )
+        })?;
     match resp.status() {
         201 => Ok(Anexo::arquivo(name, original)),
-        413 => Err("passa de 10 MB".into()),
-        401 | 403 => Err("sem permissão: entre de novo no cockpit".into()),
-        s => Err(format!("o gateway recusou (erro {s})")),
+        413 => Err(crate::t!("passa de 10 MB", "over 10 MB").into()),
+        401 | 403 => Err(crate::t!(
+            "sem permissão: entre de novo no cockpit",
+            "no permission: sign in to the cockpit again"
+        )
+        .into()),
+        s => Err(crate::tf!(
+            "o gateway recusou (erro {s})",
+            "the gateway refused (error {s})"
+        )),
     }
 }
 
@@ -653,10 +691,10 @@ pub fn ListaAnexos(estado: Anexos) -> impl IntoView {
                         None => view! { <i class="ph ph-paperclip" aria-hidden="true"></i> }.into_any(),
                     }}
                     {match a.colecao {
-                        Some(d) => format!("coleção {} ({d} documentos)", a.original),
+                        Some(d) => crate::tf!("coleção {} ({d} documentos)", "collection {} ({d} documents)", a.original),
                         None => a.original.clone(),
                     }}
-                    <button class="btn btn-sm" aria-label=format!("Tirar {}", a.original)
+                    <button class="btn btn-sm" aria-label=crate::tf!("Tirar {}", "Remove {}", a.original)
                         style="padding:0 4px;border:none;background:none;cursor:pointer"
                         on:click=move |_| estado.lista.update(|l| { if i < l.len() { l.remove(i); } })>
                         <i class="ph ph-x" aria-hidden="true"></i>
@@ -667,23 +705,22 @@ pub fn ListaAnexos(estado: Anexos) -> impl IntoView {
                 <div class="pergunta-pasta" data-teste="pergunta-pasta" role="group"
                     style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:13px">
                     <i class="ph ph-folder" aria-hidden="true"></i>
-                    <span>{format!(
-                        "A pasta {} tem {}{} arquivos ({} dá para indexar). Indexar como coleção de documentos?",
+                    <span>{crate::tf!("A pasta {} tem {}{} arquivos ({} dá para indexar). Indexar como coleção de documentos?", "The folder {} has {}{} files ({} can be indexed). Index as a document collection?",
                         p.nome,
-                        if p.cortada { "mais de " } else { "" },
+                        if p.cortada { {crate::t!("mais de ", "more than ")} } else { "" },
                         p.total,
                         p.indexaveis
                     )}</span>
                     <button class="btn btn-sm btn-primary" data-teste="indexar-pasta"
-                        on:click=move |_| estado.indexar_pasta()>"Indexar"</button>
-                    <button class="btn btn-sm" on:click=move |_| estado.esquecer_pasta()>"Agora não"</button>
+                        on:click=move |_| estado.indexar_pasta()>{crate::t!("Indexar", "Index")}</button>
+                    <button class="btn btn-sm" on:click=move |_| estado.esquecer_pasta()>{crate::t!("Agora não", "Not now")}</button>
                 </div>
             })}
             {move || estado.indexando.get().map(|(feitos, total)| view! {
-                <span style="font-size:12px;color:var(--ink-2)" data-teste="indexando">{format!("indexando {feitos} de {total}…")}</span>
+                <span style="font-size:12px;color:var(--ink-2)" data-teste="indexando">{crate::tf!("indexando {feitos} de {total}…", "indexing {feitos} of {total}…")}</span>
             })}
             {move || (estado.enviando.get() > 0).then(|| view! {
-                <span style="font-size:12px;color:var(--ink-2)">{format!("enviando {}…", estado.enviando.get())}</span>
+                <span style="font-size:12px;color:var(--ink-2)">{crate::tf!("enviando {}…", "uploading {}…", estado.enviando.get())}</span>
             })}
             {move || estado.avisos.get().into_iter().map(|a| view! {
                 <span class="aviso-anexo" role="status" style="font-size:12px;color:var(--err)">{a}</span>
@@ -699,7 +736,7 @@ pub fn SoltarAqui(estado: Anexos) -> impl IntoView {
         estado.por_cima.get().then(|| view! {
             <div class="soltar-aqui" aria-hidden="true"
                 style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, var(--paper) 80%, transparent);border:2px dashed var(--ink);border-radius:8px;pointer-events:none;z-index:50;font-weight:600">
-                "Solte para anexar"
+                {crate::t!("Solte para anexar", "Drop to attach")}
             </div>
         })
     }
