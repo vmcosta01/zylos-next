@@ -939,7 +939,7 @@ async fn montar(
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let (cerebro, resumidor) = cerebros_do_bot(st, &pronto, &cofre);
+    let (cerebro, resumidor, juiz) = cerebros_do_bot(st, &pronto, &cofre);
     // O egress desta execução também conhece os valores do cofre do tenant.
     let segredos = if cofre.is_empty() {
         st.segredos.clone()
@@ -984,6 +984,12 @@ async fn montar(
     if !ajudantes.is_empty() {
         agente = agente.com_ajudantes(ajudantes);
     }
+    // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
+    // modelo (de preferência outro, não o que agiu) confere depois do heurístico.
+    agente = agente.com_juiz_objetivo(match juiz {
+        Some(j) => Arc::new(zylos_agente::objetivo::JuizModelo::novo(j)),
+        None => Arc::new(zylos_agente::objetivo::JuizHeuristico),
+    });
     agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
     // Code mode (F30): o bot pode escrever um programa que chama as ferramentas.
     let cm = &pronto.bot.agente.codigo_modo;
@@ -1171,14 +1177,18 @@ fn integracoes_do_tenant(
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
 /// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
 /// fora com um aviso no log: a execução não deve parar por causa da reserva.
+/// Principal (com reservas), resumidor e juiz de objetivo do bot.
+pub(crate) type CerebrosDoBot = (
+    Arc<dyn zylos_agente::Cerebro>,
+    Option<Arc<dyn zylos_agente::Cerebro>>,
+    Option<Arc<dyn zylos_agente::Cerebro>>,
+);
+
 pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
     cofre: &crate::cofre_tenant::Valores,
-) -> (
-    Arc<dyn zylos_agente::Cerebro>,
-    Option<Arc<dyn zylos_agente::Cerebro>>,
-) {
+) -> CerebrosDoBot {
     let amb = &crate::bots_api::ambiente;
     let do_cofre = |k: &str| cofre.get(k).cloned();
     let um = |alvo: &str| match zylos_pensar::preparar_alvo_com_cofre(
@@ -1194,7 +1204,12 @@ pub(crate) fn cerebros_do_bot(
     let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto).em_arc()];
     todos.extend(modelos.reserva.iter().filter_map(|a| um(a)));
     let resumidor = modelos.resumo.as_deref().and_then(um);
-    (zylos_agente::CerebroComReserva::ou_unico(todos), resumidor)
+    let juiz = modelos.juiz.as_deref().and_then(um);
+    (
+        zylos_agente::CerebroComReserva::ou_unico(todos),
+        resumidor,
+        juiz,
+    )
 }
 
 /// Os modelos de `[modelos] ajudantes`. Alvo mal configurado fica de fora com um aviso.

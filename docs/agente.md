@@ -261,6 +261,15 @@ curl -N localhost:3000/api/v1/agui/calc/run -H 'content-type: application/json' 
 
 Por enquanto o texto do modelo chega inteiro em um `TEXT_MESSAGE_CONTENT` por volta (o streaming pedaço a pedaço do provedor vem depois).
 
+## Juiz de objetivo por evidência (F32.3)
+
+O modelo dizer "terminei" não basta. Antes de uma execução virar `concluida`, um juiz confere a resposta final contra as chamadas de ferramenta que de fato rodaram (nome, argumentos, se deram erro e o começo do resultado):
+
+- **Heurístico** (sempre ligado no gateway, `zylos_agente::objetivo::JuizHeuristico`): procura afirmações de ação e exige uma chamada bem-sucedida do tipo certo. "Os testes passaram" pede uma ferramenta de código que rodou sem falha no resultado; "criei `src/a.rs`" pede uma escrita bem-sucedida que cite o arquivo; "enviei" pede escrita externa; "acessei a página" pede leitura de rede; "rodei/instalei" pede código; "terminei" numa tarefa de ação pede ao menos uma ferramenta bem-sucedida. Afirmação negada ("não rodei os testes") não conta, e resposta só informativa passa.
+- **Com modelo** (`[modelos] juiz = "provedor/modelo"` no `bot.toml`, de preferência outro modelo, não o que agiu): depois do heurístico, um modelo lê tarefa, resposta e evidências e responde se cada afirmação tem evidência. Se o juiz cair, vale o heurístico.
+
+Sem evidência, o modelo recebe "[verificação do zylos] Sua resposta não foi aceita como conclusão: motivo..." e segue; na 2ª recusa a execução termina `falhou` com `motivo_fim = sem_evidencia`. Cada julgamento vira um passo `verificacao` com o juiz e o veredito. O banco de 20 conclusões falsas e 20 verdadeiras (`objetivo::banco_de_casos`) roda no CI com o heurístico (`tests/juiz_objetivo.rs`) e no noturno com cada modelo como juiz (exemplo `11_juiz_de_objetivo`).
+
 ## Execução durável
 
 O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.
