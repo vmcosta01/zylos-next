@@ -312,7 +312,9 @@ jobs:
       - name: 12 casos do F17 no nativo
         run: cargo test -p zylos-sandbox --test executores -- --nocapture
       - name: Fugas do sandbox nativo
-        run: cargo test -p zylos-sandbox --test sandbox_nativo --lib -- --nocapture --test-threads 1
+        run: |
+          cargo test -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
+          cargo test -p zylos-sandbox --lib nativo -- --nocapture
 
   docs:
     name: Documentation

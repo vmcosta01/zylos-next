@@ -65,7 +65,9 @@ jobs:
       - name: 12 casos do F17 (nativo e WASM)
         run: cargo test -j 1 -p zylos-sandbox --test executores -- --nocapture
       - name: Fugas do sandbox nativo
-        run: cargo test -j 1 -p zylos-sandbox --test sandbox_nativo --lib -- --nocapture --test-threads 1
+        run: cargo test -j 1 -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
+      - name: Testes de unidade do nativo
+        run: cargo test -j 1 -p zylos-sandbox --lib nativo -- --nocapture
       - name: codigo.executar pelo nativo
         run: cargo test -j 1 -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
 

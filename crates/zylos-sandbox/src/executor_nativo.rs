@@ -638,6 +638,6 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("node"), "").unwrap();
         let i = descrever_programa(&bin.join("node")).unwrap();
-        assert_eq!(i.raizes, vec![std::fs::canonicalize(d.path()).unwrap()]);
+        assert_eq!(i.raizes, vec![canonico(d.path()).unwrap()]);
     }
 }
