@@ -17264,6 +17264,7 @@ dependencies = [
  "criterion",
  "futures-util",
  "hex",
+ "libc",
  "proptest",
  "rand 0.8.8",
  "reqwest 0.12.28",
@@ -17278,6 +17279,7 @@ dependencies = [
  "uuid",
  "wasmtime",
  "wasmtime-wasi",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
