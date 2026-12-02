@@ -1,0 +1,15 @@
+[Unit]
+Description=Zylos (gateway)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=@DAEMON@ rodar
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+Environment=ZYLOS_DADOS=@HOME@/.zylos
+
+[Install]
+WantedBy=default.target

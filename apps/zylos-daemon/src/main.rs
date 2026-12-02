@@ -1,340 +1,426 @@
-//! zylos-daemon — Background service for Zylos-Next agent lifecycle management.
+//! zylos-daemon — serviço do sistema que mantém o `zylos-gateway` vivo.
 //!
-//! Runs as a system service (systemd/launchd/Windows Service) and manages:
-//! - Agent process spawning and supervision
-//! - Health monitoring and auto-restart
-//! - Log aggregation and rotation
-//! - Graceful shutdown coordination
+//! O daemon NÃO reimplementa o gateway; ele apenas supervisiona. Ele sobe o
+//! binário `zylos-gateway`, monitora `GET /api/v1/health` em um intervalo,
+//! reinicia quando o processo cai, limita a quantidade de reinícios por
+//! janela de tempo e pede encerramento limpo (`POST /api/v1/sistema/encerrar`)
+//! quando o próprio daemon é parado.
 //!
-//! # Architecture
+//! O daemon também expõe, em `127.0.0.1:<porta_estado>`, um único endpoint
+//! `GET /estado` protegido pela trava "só desta máquina"
+//! (`local_guard::so_desta_maquina`), que devolve o estado do supervisor e a
+//! versão do daemon. Esse endpoint é consumido por `zylos-daemon estado`
+//! para saber, de fora, se o daemon em execução está saudável.
 //!
-//! ```text
-//! zylos-daemon
-//!   +-- supervisor       # Process tree management
-//!   +-- health_monitor   # Periodic health checks
-//!   +-- log_aggregator   # Structured log collection
-//!   +-- shutdown_coord   # SIGTERM/SIGINT handling
-//! ```
+//! Roda em três modos:
+//! - `zylos-daemon rodar` (padrão): primeiro plano, SIGTERM/SIGINT param.
+//! - `zylos-daemon servico-windows`: modo oculto invocado pelo SCM do Windows.
+//! - `zylos-daemon instalar/remover/iniciar/parar/estado`: subcomandos de
+//!   gerenciamento do serviço do sistema.
 
 mod local_guard;
+mod servico;
+#[cfg(windows)]
+mod servico_windows;
+mod supervisor;
 
 use anyhow::{Context, Result};
-use axum::{extract::State, response::Json};
-use clap::Parser;
+use axum::{extract::State, response::Json, routing::get, Router};
+use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Arc;
-use tokio::signal;
-use tokio::sync::RwLock;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
-/// Zylos-Next Daemon — background agent lifecycle manager.
-#[derive(Parser)]
-#[command(name = "zylos-daemon", version, about = "Zylos-Next Daemon")]
-struct Args {
-    /// Path to daemon configuration (TOML)
-    #[arg(
-        long,
-        env = "ZYLOS_DAEMON_CONFIG",
-        default_value = "/etc/zylos/daemon.toml"
-    )]
-    config: PathBuf,
+use supervisor::{ConfigSupervisor, EstadoCompartilhado};
 
-    /// Run in foreground (don't daemonize)
-    #[arg(long)]
-    foreground: bool,
+// ---------------------------------------------------------------------------
+// CLI
+// ---------------------------------------------------------------------------
 
-    /// Override listen address for health endpoint
-    #[arg(long, env = "ZYLOS_DAEMON_HEALTH_ADDR")]
-    health_addr: Option<String>,
+/// zylos-daemon — supervisor do zylos-gateway em modo serviço.
+#[derive(Parser, Debug)]
+#[command(name = "zylos-daemon", version, about = "Supervisor do zylos-gateway")]
+struct Cli {
+    /// Caminho do arquivo de configuração TOML (padrão: <dados>/daemon.toml).
+    #[arg(long, env = "ZYLOS_DAEMON_CONFIG")]
+    config: Option<PathBuf>,
+
+    #[command(subcommand)]
+    comando: Option<Comando>,
 }
 
-/// Daemon configuration loaded from TOML.
+#[derive(Subcommand, Debug, Clone)]
+enum Comando {
+    /// Roda o daemon em primeiro plano (padrão quando nenhum subcomando é dado).
+    Rodar,
+
+    /// Modo oculto, chamado pelo SCM do Windows.
+    #[command(hide = true, name = "servico-windows")]
+    ServicoWindows,
+
+    /// Instala o daemon como serviço do sistema.
+    Instalar {
+        /// Lê a senha da conta do Windows da entrada padrão, sem prompt.
+        #[arg(long = "senha-da-entrada")]
+        senha_da_entrada: bool,
+        /// Só Windows: conta que roda o serviço (padrão: você). Ex.: `.\\maria`.
+        #[arg(long)]
+        conta: Option<String>,
+    },
+
+    /// Remove o serviço instalado.
+    Remover,
+
+    /// Inicia o serviço instalado.
+    Iniciar,
+
+    /// Para o serviço instalado.
+    Parar,
+
+    /// Mostra o estado do serviço e, se o daemon estiver de pé, o estado do supervisor.
+    Estado {
+        /// Saída em JSON (um único objeto com `servico`, `supervisor` e `gateway_json`).
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+// ---------------------------------------------------------------------------
+// Configuração
+// ---------------------------------------------------------------------------
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct DaemonConfig {
-    /// Address for the internal health/metrics HTTP server
-    #[serde(default = "default_health_addr")]
-    health_addr: String,
+    #[serde(default = "padrao_porta_estado")]
+    porta_estado: u16,
 
-    /// How often to check agent health (seconds)
-    #[serde(default = "default_health_interval")]
-    health_interval_secs: u64,
+    #[serde(default = "padrao_porta_gateway")]
+    porta_gateway: u16,
 
-    /// Maximum restart attempts before marking agent as failed
-    #[serde(default = "default_max_restarts")]
-    max_restarts: u32,
+    /// Caminho do binário do gateway. Se ausente, usa ZYLOS_GATEWAY_BIN ou
+    /// `zylos-gateway`(`.exe`) ao lado do executável do daemon.
+    binario_gateway: Option<PathBuf>,
 
-    /// Directory containing agent specifications
-    #[serde(default = "default_agents_dir")]
-    agents_dir: PathBuf,
+    #[serde(default = "padrao_intervalo_saude_s")]
+    intervalo_saude_s: u64,
 
-    /// Directory for daemon state persistence
-    #[serde(default = "default_state_dir")]
-    state_dir: PathBuf,
+    #[serde(default = "padrao_limite_reinicios")]
+    limite_reinicios: u32,
+
+    #[serde(default = "padrao_janela_reinicios_min")]
+    janela_reinicios_min: u64,
+
+    #[serde(default = "padrao_dias_de_log")]
+    dias_de_log: usize,
 }
 
-fn default_health_addr() -> String {
-    "127.0.0.1:9090".into()
+fn padrao_porta_estado() -> u16 {
+    3916
 }
-fn default_health_interval() -> u64 {
-    30
+fn padrao_porta_gateway() -> u16 {
+    3917
 }
-fn default_max_restarts() -> u32 {
+fn padrao_intervalo_saude_s() -> u64 {
+    10
+}
+fn padrao_limite_reinicios() -> u32 {
     5
 }
-fn default_agents_dir() -> PathBuf {
-    PathBuf::from("/var/lib/zylos/agents")
+fn padrao_janela_reinicios_min() -> u64 {
+    10
 }
-fn default_state_dir() -> PathBuf {
-    PathBuf::from("/var/lib/zylos/daemon")
+fn padrao_dias_de_log() -> usize {
+    14
 }
 
 impl Default for DaemonConfig {
     fn default() -> Self {
         Self {
-            health_addr: default_health_addr(),
-            health_interval_secs: default_health_interval(),
-            max_restarts: default_max_restarts(),
-            agents_dir: default_agents_dir(),
-            state_dir: default_state_dir(),
+            porta_estado: padrao_porta_estado(),
+            porta_gateway: padrao_porta_gateway(),
+            binario_gateway: None,
+            intervalo_saude_s: padrao_intervalo_saude_s(),
+            limite_reinicios: padrao_limite_reinicios(),
+            janela_reinicios_min: padrao_janela_reinicios_min(),
+            dias_de_log: padrao_dias_de_log(),
         }
     }
 }
 
-/// Runtime state of a managed agent process.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct AgentState {
-    id: String,
-    pid: Option<u32>,
-    status: AgentStatus,
-    restart_count: u32,
-    last_health_check_ms: u64,
-    spec_path: PathBuf,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum AgentStatus {
-    Stopped,
-    Starting,
-    Running,
-    Unhealthy,
-    Failed,
-    ShuttingDown,
-}
-
-/// Shared daemon state protected by RwLock.
-type SharedState = Arc<RwLock<HashMap<String, AgentState>>>;
-
-#[tokio::main]
-async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .json()
-        .init();
-
-    let args = Args::parse();
-
-    let config = load_config(&args.config).unwrap_or_else(|e| {
-        warn!(
-            "Failed to load config from {:?}: {}. Using defaults.",
-            args.config, e
-        );
-        DaemonConfig::default()
-    });
-
-    let health_addr = args.health_addr.as_deref().unwrap_or(&config.health_addr);
-
-    info!("zylos-daemon starting");
-    info!("health endpoint: {}", health_addr);
-    info!("agents dir: {:?}", config.agents_dir);
-    info!("state dir: {:?}", config.state_dir);
-
-    let state: SharedState = Arc::new(RwLock::new(HashMap::new()));
-
-    // Spawn health monitor
-    let health_state = state.clone();
-    let health_interval = config.health_interval_secs;
-    let max_restarts = config.max_restarts;
-    let health_handle = tokio::spawn(async move {
-        health_monitor_loop(health_state, health_interval, max_restarts).await;
-    });
-
-    // Spawn metrics/health HTTP server
-    let metrics_state = state.clone();
-    let addr = health_addr.to_string();
-    let http_handle = tokio::spawn(async move {
-        if let Err(e) = run_health_server(&addr, metrics_state).await {
-            error!("Health server failed: {}", e);
-        }
-    });
-
-    // Wait for shutdown signal
-    shutdown_signal().await;
-    info!("Shutdown signal received, draining...");
-
-    // Cancel background tasks
-    health_handle.abort();
-    http_handle.abort();
-
-    // Graceful shutdown of managed agents
-    graceful_shutdown(state).await;
-
-    info!("zylos-daemon stopped");
-    Ok(())
-}
-
-fn load_config(path: &PathBuf) -> Result<DaemonConfig> {
-    let content =
-        std::fs::read_to_string(path).with_context(|| format!("Cannot read config: {:?}", path))?;
-    let config: DaemonConfig = toml::from_str(&content).context("Invalid TOML in daemon config")?;
-    Ok(config)
-}
-
-async fn health_monitor_loop(state: SharedState, interval_secs: u64, max_restarts: u32) {
-    let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(interval_secs));
-
-    loop {
-        interval.tick().await;
-
-        let agents = state.read().await;
-        for (id, agent) in agents.iter() {
-            if agent.status == AgentStatus::Running {
-                info!(agent_id = %id, pid = ?agent.pid, "health check OK");
-            } else if agent.status == AgentStatus::Unhealthy {
-                if agent.restart_count < max_restarts {
-                    warn!(agent_id = %id, restart = agent.restart_count + 1, "restarting unhealthy agent");
-                } else {
-                    error!(agent_id = %id, "agent exceeded max restarts, marking failed");
-                }
-            }
+/// Resolve a pasta de dados: `ZYLOS_DADOS` ou `~/.zylos`.
+fn pasta_dados() -> Result<PathBuf> {
+    if let Ok(v) = std::env::var("ZYLOS_DADOS") {
+        if !v.is_empty() {
+            return Ok(PathBuf::from(v));
         }
     }
+    let home = dirs::home_dir().context("não foi possível descobrir a pasta do usuário (HOME)")?;
+    Ok(home.join(".zylos"))
 }
 
-/// As rotas do servidor de saúde, SEM a trava. Rota nova entra aqui: `app()` embrulha
-/// tudo isto na trava, então nenhuma rota acrescentada escapa dela.
-fn rotas(state: SharedState) -> axum::Router {
-    use axum::routing::{get, post};
-    use axum::Router;
-
-    Router::new()
-        .route("/health", get(health_handler))
-        .route("/agents", get(agents_handler))
-        .route("/soar/playbooks", get(soar_list_playbooks))
-        .route("/soar/events", post(soar_submit_event))
-        .with_state(state)
-}
-
-/// O roteador que roda em produção: `rotas()` dentro da trava "só desta máquina".
-/// Os testes usam esta mesma função.
-fn app(state: SharedState) -> axum::Router {
-    rotas(state).layer(axum::middleware::from_fn(local_guard::so_desta_maquina))
-}
-
-async fn run_health_server(addr: &str, state: SharedState) -> Result<()> {
-    let app = app(state);
-
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .with_context(|| format!("Cannot bind health server to {}", addr))?;
-
-    info!("Health server listening on {}", addr);
-    axum::serve(listener, app)
-        .await
-        .context("Health server error")?;
-    Ok(())
-}
-
-async fn health_handler() -> &'static str {
-    "OK"
-}
-
-async fn agents_handler(State(state): State<SharedState>) -> Json<HashMap<String, AgentState>> {
-    let agents = state.read().await;
-    Json(agents.clone())
-}
-
-/// List available SOAR playbooks (delegates to gateway or local registry)
-async fn soar_list_playbooks() -> Json<serde_json::Value> {
-    // In production, this would query the local RunbookRegistry
-    // For now, return a placeholder indicating the endpoint is active
-    Json(serde_json::json!({
-        "playbooks": [],
-        "note": "SOAR integration active — playbooks loaded via zylos-gateway"
-    }))
-}
-
-/// Accept a SOAR event for processing
-/// Variável com o token que `POST /soar/events` exige (16 caracteres ou mais). Sem ela, a rota
-/// fica desligada: a trava "só desta máquina" protege do navegador, não de outro processo local.
-const TOKEN_ENV: &str = "ZYLOS_DAEMON_TOKEN";
-
-/// O pedido traz `Authorization: Bearer <ZYLOS_DAEMON_TOKEN>`? Comparação em tempo constante.
-fn token_confere(
-    headers: &axum::http::HeaderMap,
-) -> Result<(), (axum::http::StatusCode, &'static str)> {
-    use axum::http::StatusCode;
-    let Some(esperado) = std::env::var(TOKEN_ENV).ok().filter(|t| t.len() >= 16) else {
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "defina ZYLOS_DAEMON_TOKEN (16 caracteres ou mais) para ligar esta rota",
-        ));
-    };
-    let veio = headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .unwrap_or("");
-    let (a, b) = (veio.as_bytes(), esperado.as_bytes());
-    let mut dif = (a.len() ^ b.len()) as u8;
-    for (i, x) in b.iter().enumerate() {
-        dif |= x ^ a.get(i).copied().unwrap_or(0);
+/// Resolve o caminho efetivo do TOML: argumento > env > `<dados>/daemon.toml`.
+fn caminho_config(cli: &Cli, dados: &Path) -> PathBuf {
+    if let Some(p) = cli.config.clone() {
+        return p;
     }
-    if dif == 0 && a.len() == b.len() {
-        Ok(())
+    if let Ok(v) = std::env::var("ZYLOS_DAEMON_CONFIG") {
+        if !v.is_empty() {
+            return PathBuf::from(v);
+        }
+    }
+    dados.join("daemon.toml")
+}
+
+fn carregar_config(cli: &Cli, dados: &Path) -> Result<DaemonConfig> {
+    let caminho = caminho_config(cli, dados);
+    if !caminho.exists() {
+        // arquivo ausente = padrões, sem aviso
+        return Ok(DaemonConfig::default());
+    }
+    let texto = std::fs::read_to_string(&caminho)
+        .with_context(|| format!("não consegui ler o arquivo de configuração {:?}", caminho))?;
+    let cfg: DaemonConfig =
+        toml::from_str(&texto).with_context(|| format!("TOML inválido em {:?}", caminho))?;
+    Ok(cfg)
+}
+
+/// Resolve o binário do gateway: config > ZYLOS_GATEWAY_BIN > ao lado do exe.
+fn resolver_binario_gateway(cfg: &DaemonConfig) -> Result<PathBuf> {
+    if let Some(ref b) = cfg.binario_gateway {
+        return Ok(b.clone());
+    }
+    if let Ok(v) = std::env::var("ZYLOS_GATEWAY_BIN") {
+        if !v.is_empty() {
+            return Ok(PathBuf::from(v));
+        }
+    }
+    let exe = std::env::current_exe().context("não consegui descobrir o caminho do daemon")?;
+    let dir = exe
+        .parent()
+        .context("executável do daemon sem diretório pai")?;
+    let nome = if cfg!(windows) {
+        "zylos-gateway.exe"
     } else {
-        Err((
-            StatusCode::UNAUTHORIZED,
-            "token do daemon ausente ou errado",
-        ))
+        "zylos-gateway"
+    };
+    Ok(dir.join(nome))
+}
+
+// ---------------------------------------------------------------------------
+// Log (tracing-appender + stderr quando em primeiro plano)
+// ---------------------------------------------------------------------------
+
+struct GuardaLog {
+    // o `WorkerGuard` precisa ficar vivo enquanto houver logs
+    _guard: tracing_appender::non_blocking::WorkerGuard,
+}
+
+fn configurar_log(dados: &Path, dias_de_log: usize, stderr: bool) -> Result<GuardaLog> {
+    use tracing_appender::rolling::{RollingFileAppender, Rotation};
+
+    let pasta_logs = dados.join("logs");
+    std::fs::create_dir_all(&pasta_logs)
+        .with_context(|| format!("não consegui criar a pasta de logs {:?}", pasta_logs))?;
+
+    let file_appender = RollingFileAppender::builder()
+        .rotation(Rotation::DAILY)
+        .filename_prefix("daemon")
+        .filename_suffix("log")
+        .max_log_files(dias_de_log)
+        .build(&pasta_logs)
+        .context("não consegui criar o appender de arquivo do daemon")?;
+
+    let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
+
+    let filtro = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+
+    if stderr {
+        // primeiro plano: arquivo + stderr (texto legível, sem JSON)
+        tracing_subscriber::fmt()
+            .with_env_filter(filtro)
+            .with_writer(move || {
+                // multiplex: stderr + arquivo
+                // usamos um wrapper simples escrevendo em ambos
+                let nb = non_blocking.clone();
+                DupWriter {
+                    stderr: std::io::stderr(),
+                    arquivo: nb,
+                }
+            })
+            .with_ansi(true)
+            .init();
+    } else {
+        // modo serviço: só arquivo
+        tracing_subscriber::fmt()
+            .with_env_filter(filtro)
+            .with_writer(non_blocking)
+            .with_ansi(false)
+            .init();
+    }
+
+    Ok(GuardaLog { _guard: guard })
+}
+
+/// Writer que duplica a saída para stderr e para o arquivo não-bloqueante.
+struct DupWriter {
+    stderr: std::io::Stderr,
+    arquivo: tracing_appender::non_blocking::NonBlocking,
+}
+
+impl std::io::Write for DupWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        // escreve nos dois; o tamanho reportado é o do arquivo (o principal)
+        let _ = self.stderr.write(buf);
+        self.arquivo.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let _ = self.stderr.flush();
+        self.arquivo.flush()
     }
 }
 
-async fn soar_submit_event(
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<serde_json::Value>,
-) -> axum::response::Response {
-    use axum::response::IntoResponse;
-    if let Err(e) = token_confere(&headers) {
-        return e.into_response();
-    }
-    // Só o tamanho no log: o corpo vem de fora e não deve forjar linhas de log.
-    info!(
-        bytes = payload.to_string().len(),
-        "SOAR event received by daemon"
-    );
-    Json(serde_json::json!({
-        "status": "accepted",
-        "event": payload
-    }))
-    .into_response()
+// ---------------------------------------------------------------------------
+// Servidor local: GET /estado
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+struct RespostaEstado {
+    daemon_versao: String,
+    #[serde(flatten)]
+    supervisor: serde_json::Value,
 }
 
-async fn shutdown_signal() {
+/// Roteador com as rotas do daemon. Separada para testes.
+fn rotas(estado: EstadoCompartilhado) -> Router {
+    Router::new()
+        .route("/estado", get(handler_estado))
+        .with_state(estado)
+}
+
+/// Roteador de produção, embrulhado na trava "só desta máquina".
+fn app(estado: EstadoCompartilhado) -> Router {
+    rotas(estado).layer(axum::middleware::from_fn(local_guard::so_desta_maquina))
+}
+
+async fn handler_estado(State(estado): State<EstadoCompartilhado>) -> Json<RespostaEstado> {
+    let snap = estado.read().await.clone();
+    let valor = serde_json::to_value(snap).unwrap_or_else(|_| serde_json::json!({}));
+    Json(RespostaEstado {
+        daemon_versao: env!("CARGO_PKG_VERSION").to_string(),
+        supervisor: valor,
+    })
+}
+
+/// Toca o servidor local. Se a porta estiver ocupada, apenas avisa e devolve
+/// `Ok(None)` — o supervisor é o que realmente importa.
+async fn subir_servidor_local(
+    porta: u16,
+    estado: EstadoCompartilhado,
+) -> Result<Option<tokio::task::JoinHandle<()>>> {
+    let addr: SocketAddr = ([127, 0, 0, 1], porta).into();
+    let listener = match tokio::net::TcpListener::bind(addr).await {
+        Ok(l) => l,
+        Err(e) => {
+            warn!(
+                porta = porta,
+                "não consegui ligar o servidor local do daemon ({}); seguindo sem ele", e
+            );
+            return Ok(None);
+        }
+    };
+    info!(%addr, "servidor local do daemon no ar");
+    let rota = app(estado);
+    let handle = tokio::spawn(async move {
+        if let Err(e) = axum::serve(listener, rota).await {
+            error!("servidor local do daemon caiu: {}", e);
+        }
+    });
+    Ok(Some(handle))
+}
+
+// ---------------------------------------------------------------------------
+// Fluxo principal de `rodar`
+// ---------------------------------------------------------------------------
+
+fn montar_supervisor(cfg: &DaemonConfig, dados: &Path) -> Result<ConfigSupervisor> {
+    let binario = resolver_binario_gateway(cfg)?;
+    let mut s = ConfigSupervisor::padrao(binario, dados.to_path_buf());
+    s.porta_preferida = cfg.porta_gateway;
+    s.intervalo_saude = Duration::from_secs(cfg.intervalo_saude_s);
+    s.limite_reinicios = cfg.limite_reinicios;
+    s.janela_reinicios = Duration::from_secs(cfg.janela_reinicios_min * 60);
+    // arquivo de anúncio sempre na casa do usuário, independente de ZYLOS_DADOS
+    if let Some(home) = dirs::home_dir() {
+        s.arquivo_anuncio = home.join(".zylos").join("gateway.json");
+    } else {
+        s.arquivo_anuncio = dados.join("gateway.json");
+    }
+    Ok(s)
+}
+
+/// Bloco executado pelo modo de primeiro plano e pelo `servico-windows`
+/// (que cria o runtime por conta própria). Recebe um canal de parada que é
+/// acionado por Ctrl+C/SIGTERM (no modo rodar) ou pelo SCM (no modo serviço).
+async fn rodar_bloqueante(
+    cfg_supervisor: ConfigSupervisor,
+    porta_estado: u16,
+    parar_rx: tokio::sync::watch::Receiver<bool>,
+) -> Result<()> {
+    let estado = supervisor::estado_inicial();
+
+    let servidor = subir_servidor_local(porta_estado, estado.clone()).await?;
+
+    // o supervisor usa o mesmo canal de parada; quando `parar` fica true,
+    // ele encerra o gateway e retorna.
+    // Quando `parar` vira true, o supervisor encerra o gateway limpo e devolve.
+    let resultado = supervisor::rodar(cfg_supervisor, estado.clone(), parar_rx).await;
+    if let Some(h) = servidor {
+        h.abort();
+    }
+    match &resultado {
+        Ok(()) => info!("zylos-daemon parou"),
+        Err(e) => error!("zylos-daemon parou com erro: {e:#}"),
+    }
+    resultado
+}
+
+async fn rodar_em_primeiro_plano(cli: &Cli) -> Result<()> {
+    let dados = pasta_dados()?;
+    let cfg = carregar_config(cli, &dados)?;
+    let _guarda = configurar_log(&dados, cfg.dias_de_log, true)?;
+
+    info!("zylos-daemon iniciando em primeiro plano");
+    info!(pasta_dados = ?dados, "pasta de dados");
+
+    let cfg_sup = montar_supervisor(&cfg, &dados)?;
+
+    let (parar_tx, parar_rx) = tokio::sync::watch::channel(false);
+
+    // dispara o sinal de parada em Ctrl+C / SIGTERM
+    tokio::spawn(async move {
+        crate::sinal_parada().await;
+        info!("sinal de encerramento recebido");
+        let _ = parar_tx.send(true);
+        // Mantém o canal aberto até o processo sair.
+        std::future::pending::<()>().await;
+    });
+    rodar_bloqueante(cfg_sup, cfg.porta_estado, parar_rx).await
+}
+
+async fn sinal_parada() {
     let ctrl_c = async {
-        signal::ctrl_c()
-            .await
-            .expect("failed to install Ctrl+C handler");
+        let _ = tokio::signal::ctrl_c().await;
     };
 
     #[cfg(unix)]
     let terminate = async {
-        signal::unix::signal(signal::unix::SignalKind::terminate())
-            .expect("failed to install SIGTERM handler")
-            .recv()
-            .await;
+        let mut s = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("falha ao registrar SIGTERM");
+        s.recv().await;
     };
 
     #[cfg(not(unix))]
@@ -346,83 +432,331 @@ async fn shutdown_signal() {
     }
 }
 
-async fn graceful_shutdown(state: SharedState) {
-    let mut agents = state.write().await;
-    for (id, agent) in agents.iter_mut() {
-        if agent.status == AgentStatus::Running {
-            info!(agent_id = %id, "sending shutdown signal");
-            agent.status = AgentStatus::ShuttingDown;
+// ---------------------------------------------------------------------------
+// Subcomandos de serviço
+// ---------------------------------------------------------------------------
+
+fn cmd_instalar(senha_da_entrada: bool, conta: Option<String>) -> Result<()> {
+    let exe = std::env::current_exe().context("não consegui descobrir o executável do daemon")?;
+    let argumentos = if cfg!(windows) {
+        vec!["servico-windows".to_string()]
+    } else {
+        vec!["rodar".to_string()]
+    };
+
+    let senha = if senha_da_entrada {
+        // Para scripts: lê uma linha da entrada padrão, sem pergunta.
+        ler_linha(false)?
+    } else if cfg!(windows) {
+        eprint!(
+            "Digite a senha da sua conta do Windows (fica guardada pelo Windows, não pelo zylos): "
+        );
+        let s = ler_linha(true)?;
+        eprintln!();
+        s
+    } else {
+        None
+    };
+
+    let opcoes = servico::OpcoesInstalar {
+        executavel: exe,
+        argumentos,
+        senha_windows: senha,
+        conta_windows: conta,
+    };
+    let frase = servico::instalar(&opcoes)?;
+    println!("{}", frase);
+    Ok(())
+}
+
+/// Lê uma linha da entrada padrão (sem o fim de linha). `sem_eco`: no Windows, o que se digita
+/// não aparece na tela.
+fn ler_linha(sem_eco: bool) -> Result<Option<String>> {
+    let _eco = if sem_eco { SemEco::ligar() } else { None };
+    let mut linha = String::new();
+    std::io::stdin()
+        .read_line(&mut linha)
+        .context("não consegui ler a senha")?;
+    let linha = linha.trim_end_matches(['\r', '\n']).to_string();
+    Ok((!linha.is_empty()).then_some(linha))
+}
+
+/// Desliga o eco do console enquanto existir (só Windows; nos outros não faz nada).
+struct SemEco {
+    #[cfg(windows)]
+    modo_antes: u32,
+}
+
+impl SemEco {
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn ligar() -> Option<Self> {
+        use windows_sys::Win32::System::Console::{
+            GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
+        };
+        // SAFETY: chamadas de console sobre o handle da entrada padrão do próprio processo.
+        unsafe {
+            let h = GetStdHandle(STD_INPUT_HANDLE);
+            let mut modo = 0u32;
+            if GetConsoleMode(h, &mut modo) == 0 {
+                return None; // não é um console (entrada redirecionada)
+            }
+            SetConsoleMode(h, modo & !ENABLE_ECHO_INPUT);
+            Some(Self { modo_antes: modo })
         }
     }
 
-    tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
-    info!("All agents shut down");
+    #[cfg(not(windows))]
+    fn ligar() -> Option<Self> {
+        None
+    }
 }
+
+impl Drop for SemEco {
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Console::{GetStdHandle, SetConsoleMode, STD_INPUT_HANDLE};
+        // SAFETY: devolve o modo que estava antes.
+        unsafe {
+            SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), self.modo_antes);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn drop(&mut self) {}
+}
+
+fn cmd_remover() -> Result<()> {
+    println!("{}", servico::remover()?);
+    Ok(())
+}
+fn cmd_iniciar() -> Result<()> {
+    println!("{}", servico::iniciar()?);
+    Ok(())
+}
+fn cmd_parar() -> Result<()> {
+    println!("{}", servico::parar()?);
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+struct SaidaEstado {
+    servico: servico::EstadoServico,
+    supervisor: Option<serde_json::Value>,
+    gateway_json: Option<serde_json::Value>,
+}
+
+async fn cmd_estado(mostrar_json: bool) -> Result<()> {
+    let dados = pasta_dados()?;
+    let estado_srv = servico::estado().unwrap_or_else(|e| servico::EstadoServico {
+        instalado: false,
+        rodando: false,
+        detalhe: format!("erro ao consultar o serviço: {e}"),
+    });
+
+    // tenta descobrir a porta do daemon a partir da config (padrão 3916)
+    let cli_dummy = Cli {
+        config: None,
+        comando: None,
+    };
+    let cfg = carregar_config(&cli_dummy, &dados).unwrap_or_default();
+    let porta = cfg.porta_estado;
+
+    let supervisor: Option<serde_json::Value> =
+        tokio::time::timeout(Duration::from_secs(2), consultar_estado_local(porta))
+            .await
+            .ok()
+            .flatten();
+
+    let gateway_json: Option<serde_json::Value> = {
+        let caminho = if let Some(home) = dirs::home_dir() {
+            home.join(".zylos").join("gateway.json")
+        } else {
+            dados.join("gateway.json")
+        };
+        std::fs::read_to_string(&caminho)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    };
+
+    if mostrar_json {
+        let saida = SaidaEstado {
+            servico: estado_srv,
+            supervisor,
+            gateway_json,
+        };
+        let txt = serde_json::to_string_pretty(&saida).context("falha ao serializar o estado")?;
+        println!("{}", txt);
+    } else {
+        println!(
+            "Serviço: instalado={}, rodando={} ({})",
+            estado_srv.instalado, estado_srv.rodando, estado_srv.detalhe
+        );
+        match &supervisor {
+            Some(v) => println!("Supervisor (via GET /estado): {}", v),
+            None => println!("Supervisor: daemon não respondeu em 127.0.0.1:{porta} (timeout 2s)"),
+        }
+        match &gateway_json {
+            Some(v) => println!("gateway.json: {}", v),
+            None => println!("gateway.json: ausente ou inválido"),
+        }
+    }
+    Ok(())
+}
+
+async fn consultar_estado_local(porta: u16) -> Option<serde_json::Value> {
+    let url = format!("http://127.0.0.1:{porta}/estado");
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .ok()?;
+    let resp = client.get(&url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    resp.json::<serde_json::Value>().await.ok()
+}
+
+// ---------------------------------------------------------------------------
+// main
+// ---------------------------------------------------------------------------
+
+/// Corpo do serviço do Windows: o SCM chama numa thread própria e manda o sinal de parada.
+#[cfg(windows)]
+fn rodar_servico_windows(parar_rx: tokio::sync::watch::Receiver<bool>) -> Result<()> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("não deu para criar o runtime do serviço")?;
+    rt.block_on(async move {
+        let cli = Cli::parse();
+        let dados = pasta_dados()?;
+        let cfg = carregar_config(&cli, &dados)?;
+        let _guarda = configurar_log(&dados, cfg.dias_de_log, false)?;
+        info!("zylos-daemon iniciando como serviço do Windows");
+        let cfg_sup = montar_supervisor(&cfg, &dados)?;
+        rodar_bloqueante(cfg_sup, cfg.porta_estado, parar_rx).await
+    })
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("não deu para criar o runtime")
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let cmd = cli.comando.clone().unwrap_or(Comando::Rodar);
+
+    match cmd {
+        Comando::Rodar => {
+            if let Err(e) = runtime()?.block_on(rodar_em_primeiro_plano(&cli)) {
+                eprintln!("zylos-daemon: {e:#}");
+                std::process::exit(1);
+            }
+        }
+        Comando::ServicoWindows => {
+            #[cfg(windows)]
+            servico_windows::rodar_como_servico(rodar_servico_windows)?;
+            #[cfg(not(windows))]
+            anyhow::bail!("o subcomando `servico-windows` só existe no Windows");
+        }
+        Comando::Instalar {
+            senha_da_entrada,
+            conta,
+        } => cmd_instalar(senha_da_entrada, conta)?,
+        Comando::Remover => cmd_remover()?,
+        Comando::Iniciar => cmd_iniciar()?,
+        Comando::Parar => cmd_parar()?,
+        Comando::Estado { json } => runtime()?.block_on(cmd_estado(json))?,
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Testes
+// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn default_config_values() {
-        let config = DaemonConfig::default();
-        assert_eq!(config.health_addr, "127.0.0.1:9090");
-        assert_eq!(config.health_interval_secs, 30);
-        assert_eq!(config.max_restarts, 5);
-    }
-
-    #[test]
-    fn agent_status_serialization() {
-        let status = AgentStatus::Running;
-        let json = serde_json::to_string(&status).unwrap();
-        assert_eq!(json, "\"Running\"");
-    }
-
-    #[test]
-    fn agent_state_roundtrip() {
-        let state = AgentState {
-            id: "test-agent".into(),
-            pid: Some(12345),
-            status: AgentStatus::Running,
-            restart_count: 0,
-            last_health_check_ms: 1700000000000,
-            spec_path: PathBuf::from("/etc/zylos/agents/test.yaml"),
-        };
-        let json = serde_json::to_string(&state).unwrap();
-        let deserialized: AgentState = serde_json::from_str(&json).unwrap();
-        assert_eq!(deserialized.id, "test-agent");
-        assert_eq!(deserialized.pid, Some(12345));
-        assert_eq!(deserialized.status, AgentStatus::Running);
-    }
-
-    #[test]
-    fn parse_cli_defaults() {
-        let args = Args::try_parse_from(["zylos-daemon"]).unwrap();
-        assert!(!args.foreground);
-        assert!(args.health_addr.is_none());
-    }
-
-    #[test]
-    fn parse_cli_foreground() {
-        let args = Args::try_parse_from(["zylos-daemon", "--foreground"]).unwrap();
-        assert!(args.foreground);
-    }
-
-    #[test]
-    fn parse_cli_health_override() {
-        let args = Args::try_parse_from(["zylos-daemon", "--health-addr", "0.0.0.0:8080"]).unwrap();
-        assert_eq!(args.health_addr.as_deref(), Some("0.0.0.0:8080"));
-    }
-
-    // --- trava "só desta máquina": o servidor de saúde recebe pedidos de navegador ---
-
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
 
-    /// Manda um pedido ao roteador real e devolve só o status.
+    fn estado_vazio() -> EstadoCompartilhado {
+        supervisor::estado_inicial()
+    }
+
+    // --- parse da CLI ---
+
+    #[test]
+    fn cli_sem_subcomando_e_rodar() {
+        let cli = Cli::try_parse_from(["zylos-daemon"]).unwrap();
+        assert!(
+            cli.comando.is_none(),
+            "sem subcomando vira None, tratado como Rodar no main"
+        );
+    }
+
+    #[test]
+    fn cli_rodar_explicito() {
+        let cli = Cli::try_parse_from(["zylos-daemon", "rodar"]).unwrap();
+        matches!(cli.comando, Some(Comando::Rodar));
+    }
+
+    #[test]
+    fn cli_instalar_com_senha_da_entrada() {
+        let cli = Cli::try_parse_from(["zylos-daemon", "instalar", "--senha-da-entrada"]).unwrap();
+        match cli.comando {
+            Some(Comando::Instalar {
+                senha_da_entrada, ..
+            }) => assert!(senha_da_entrada),
+            other => panic!("esperado Instalar, veio {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cli_estado_json() {
+        let cli = Cli::try_parse_from(["zylos-daemon", "estado", "--json"]).unwrap();
+        match cli.comando {
+            Some(Comando::Estado { json }) => assert!(json),
+            other => panic!("esperado Estado, veio {other:?}"),
+        }
+    }
+
+    // --- config TOML parcial ---
+
+    #[test]
+    fn config_toml_parcial_preenche_padroes() {
+        let texto = r#"
+            porta_estado = 4000
+            limite_reinicios = 9
+        "#;
+        let cfg: DaemonConfig = toml::from_str(texto).unwrap();
+        assert_eq!(cfg.porta_estado, 4000);
+        assert_eq!(cfg.limite_reinicios, 9);
+        assert_eq!(cfg.porta_gateway, padrao_porta_gateway());
+        assert_eq!(cfg.intervalo_saude_s, padrao_intervalo_saude_s());
+        assert_eq!(cfg.janela_reinicios_min, padrao_janela_reinicios_min());
+        assert_eq!(cfg.dias_de_log, padrao_dias_de_log());
+        assert!(cfg.binario_gateway.is_none());
+    }
+
+    #[test]
+    fn config_vazia_usa_padroes() {
+        let cfg: DaemonConfig = toml::from_str("").unwrap();
+        assert_eq!(cfg.porta_estado, padrao_porta_estado());
+        assert_eq!(cfg.porta_gateway, padrao_porta_gateway());
+    }
+
+    // --- servidor local: GET /estado e a trava "só desta máquina" ---
+
     async fn status(metodo: &str, caminho: &str, cabecalhos: &[(&str, &str)]) -> StatusCode {
-        let state: SharedState = Arc::new(RwLock::new(HashMap::new()));
+        let estado = estado_vazio();
         let mut req = Request::builder().method(metodo).uri(caminho);
         for (k, v) in cabecalhos {
             req = req.header(*k, *v);
@@ -432,7 +766,7 @@ mod tests {
         } else {
             Body::empty()
         };
-        app(state)
+        app(estado)
             .oneshot(req.body(corpo).unwrap())
             .await
             .unwrap()
@@ -442,14 +776,28 @@ mod tests {
     const JSON: (&str, &str) = ("content-type", "application/json");
 
     #[tokio::test]
-    async fn post_de_site_de_fora_e_recusado() {
+    async fn get_estado_local_sem_origin_passa() {
+        let s = status("GET", "/estado", &[("host", "127.0.0.1:3916")]).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn post_estado_e_recusado_com_405_ou_403() {
+        let s = status("POST", "/estado", &[("host", "127.0.0.1:3916"), JSON]).await;
+        assert!(
+            s == StatusCode::METHOD_NOT_ALLOWED || s == StatusCode::FORBIDDEN,
+            "POST /estado deveria ser 405 ou 403, veio {s}"
+        );
+    }
+
+    #[tokio::test]
+    async fn get_estado_com_origin_de_fora_e_recusado() {
         let s = status(
-            "POST",
-            "/soar/events",
+            "GET",
+            "/estado",
             &[
-                ("host", "127.0.0.1:9090"),
+                ("host", "127.0.0.1:3916"),
                 ("origin", "https://evil.example"),
-                JSON,
             ],
         )
         .await;
@@ -457,162 +805,111 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn post_com_origin_null_e_recusado() {
+    async fn get_estado_com_origin_null_e_recusado() {
         let s = status(
-            "POST",
-            "/soar/events",
-            &[("host", "127.0.0.1:9090"), ("origin", "null"), JSON],
+            "GET",
+            "/estado",
+            &[("host", "127.0.0.1:3916"), ("origin", "null")],
         )
         .await;
         assert_eq!(s, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
-    async fn dns_rebinding_e_recusado_em_post_e_em_get() {
-        let post = status(
-            "POST",
-            "/soar/events",
-            &[("host", "evil.example:9090"), JSON],
-        )
-        .await;
-        assert_eq!(post, StatusCode::FORBIDDEN);
-        let get = status("GET", "/agents", &[("host", "evil.example:9090")]).await;
-        assert_eq!(get, StatusCode::FORBIDDEN);
-    }
-
-    #[tokio::test]
-    async fn toda_rota_atual_recusa_host_de_fora() {
-        // Rota nova entra em `rotas()` e `app()` a embrulha, então não escapa; este
-        // laço confere as rotas de hoje, inclusive o 404 de rota que não existe.
-        for (metodo, caminho) in [
-            ("GET", "/health"),
-            ("GET", "/agents"),
-            ("GET", "/soar/playbooks"),
-            ("POST", "/soar/events"),
-            ("GET", "/nao-existe"),
-        ] {
-            let s = status(metodo, caminho, &[("host", "evil.example"), JSON]).await;
-            assert_eq!(s, StatusCode::FORBIDDEN, "{metodo} {caminho} passou");
-        }
+    async fn dns_rebinding_recusa_estado() {
+        let s = status("GET", "/estado", &[("host", "evil.example:3916")]).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
     async fn uri_absoluta_de_fora_sem_host_e_recusada() {
-        // sem cabeçalho Host, a autoridade da URI decide
-        let state: SharedState = Arc::new(RwLock::new(HashMap::new()));
+        let estado = estado_vazio();
         let req = Request::builder()
             .method("GET")
-            .uri("http://evil.example:9090/agents")
+            .uri("http://evil.example:3916/estado")
             .body(Body::empty())
             .unwrap();
-        let s = app(state).oneshot(req).await.unwrap().status();
+        let s = app(estado).oneshot(req).await.unwrap().status();
         assert_eq!(s, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
-    async fn cabecalho_que_nao_e_texto_e_recusado() {
-        // bytes fora do ASCII visível: `to_str()` falha e a guarda tem de recusar, não deixar passar
+    async fn cabecalho_host_nao_utf8_e_recusado() {
         use axum::http::HeaderValue;
-        for (nome, valor) in [
-            ("host", &b"localhost\xff"[..]),
-            ("origin", &b"http://localhost\xff"[..]),
-        ] {
-            let state: SharedState = Arc::new(RwLock::new(HashMap::new()));
-            let mut req = Request::builder().method("GET").uri("/agents");
-            if nome == "origin" {
-                req = req.header("host", "127.0.0.1:9090");
-            }
-            let req = req
-                .header(nome, HeaderValue::from_bytes(valor).unwrap())
-                .body(Body::empty())
-                .unwrap();
-            let s = app(state).oneshot(req).await.unwrap().status();
-            assert_eq!(s, StatusCode::FORBIDDEN, "{nome} não-UTF8 passou");
-        }
+        let estado = estado_vazio();
+        let req = Request::builder()
+            .method("GET")
+            .uri("/estado")
+            .header("host", HeaderValue::from_bytes(b"127.0.0.1\xff").unwrap())
+            .body(Body::empty())
+            .unwrap();
+        let s = app(estado).oneshot(req).await.unwrap().status();
+        assert_eq!(s, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
     async fn sem_host_nem_autoridade_nao_e_navegador_e_passa() {
-        // HTTP/1.0 sem Host e URI só com caminho: navegador não faz isso; a guarda deixa passar.
-        let state: SharedState = Arc::new(RwLock::new(HashMap::new()));
+        let estado = estado_vazio();
         let req = Request::builder()
             .method("GET")
-            .uri("/health")
+            .uri("/estado")
             .body(Body::empty())
             .unwrap();
-        let s = app(state).oneshot(req).await.unwrap().status();
+        let s = app(estado).oneshot(req).await.unwrap().status();
         assert_eq!(s, StatusCode::OK);
-    }
-
-    #[tokio::test]
-    async fn get_com_origin_de_fora_e_recusado() {
-        let s = status(
-            "GET",
-            "/agents",
-            &[
-                ("host", "127.0.0.1:9090"),
-                ("origin", "https://evil.example"),
-            ],
-        )
-        .await;
-        assert_eq!(s, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
     async fn cliente_local_sem_origin_continua_passando() {
-        // curl, zylos-cli, healthcheck de systemd/Docker: sem Origin, Host local.
-        let h = status("GET", "/health", &[("host", "127.0.0.1:9090")]).await;
-        assert_eq!(h, StatusCode::OK);
-        let p = status(
-            "POST",
-            "/soar/events",
-            &[("host", "localhost:9090"), JSON, com_token()],
-        )
-        .await;
-        assert_eq!(p, StatusCode::OK);
-    }
-
-    const TOKEN_TESTE: &str = "token-do-daemon-de-teste";
-
-    /// Liga a rota com um token de teste (mesmo valor em todos os testes) e devolve o cabeçalho.
-    fn com_token() -> (&'static str, &'static str) {
-        std::env::set_var(TOKEN_ENV, TOKEN_TESTE);
-        ("authorization", "Bearer token-do-daemon-de-teste")
-    }
-
-    #[tokio::test]
-    async fn post_local_sem_token_ou_com_token_errado_e_recusado() {
-        let _ = com_token();
-        let sem = status("POST", "/soar/events", &[("host", "localhost:9090"), JSON]).await;
-        assert_eq!(sem, StatusCode::UNAUTHORIZED);
-        let errado = status(
-            "POST",
-            "/soar/events",
-            &[
-                ("host", "localhost:9090"),
-                JSON,
-                ("authorization", "Bearer token-do-daemon-de-testX"),
-            ],
-        )
-        .await;
-        assert_eq!(errado, StatusCode::UNAUTHORIZED);
+        let s = status("GET", "/estado", &[("host", "127.0.0.1:3916")]).await;
+        assert_eq!(s, StatusCode::OK);
     }
 
     #[tokio::test]
     async fn origem_local_passa() {
-        // testa o predicado da trava; hoje nenhum navegador consegue um POST JSON local
-        // até o daemon (sem CORS, o preflight falha), então não é um cliente real.
         let s = status(
-            "POST",
-            "/soar/events",
+            "GET",
+            "/estado",
             &[
-                ("host", "127.0.0.1:9090"),
+                ("host", "127.0.0.1:3916"),
                 ("origin", "http://localhost:3001"),
-                JSON,
-                com_token(),
             ],
         )
         .await;
         assert_eq!(s, StatusCode::OK);
+    }
+
+    // rotas antigas devem devolver 404
+    #[tokio::test]
+    async fn agents_e_soar_devolvem_404() {
+        for caminho in ["/agents", "/soar/events", "/soar/playbooks"] {
+            let s = status("GET", caminho, &[("host", "127.0.0.1:3916")]).await;
+            // a trava pode bater antes (FORBIDDEN) se host/origin estiverem ruins;
+            // aqui host é local, então esperamos NOT_FOUND.
+            assert_eq!(s, StatusCode::NOT_FOUND, "rota {caminho} não virou 404");
+        }
+    }
+
+    // --- resposta de /estado traz daemon_versao ---
+    #[tokio::test]
+    async fn resposta_estado_tem_daemon_versao() {
+        let estado = estado_vazio();
+        let req = Request::builder()
+            .method("GET")
+            .uri("/estado")
+            .header("host", "127.0.0.1:3916")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(estado).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(
+            v.get("daemon_versao").is_some(),
+            "faltou daemon_versao: {v}"
+        );
+        assert!(!v["daemon_versao"].as_str().unwrap().is_empty());
     }
 }
