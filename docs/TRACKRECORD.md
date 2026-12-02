@@ -80,7 +80,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
-| **Total** | **208** | **120** | | |
+| F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
+| F34 Ideias dos repositórios urgentes (02/12) | 25 | 0 | ⬜ | #98 (plano) |
+| **Total** | **243** | **120** | | |
 
 ---
 
@@ -463,6 +465,27 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - [x] Modelo sem tool calling usa matematica.* em 8/10: exemplo 09 com `suporta_ferramentas = false` (o pedido vai sem `tools`), GLM-5.3-Flash 10/10 e DeepSeek-V4.1-Flash 8/10 pela GhostCLI no PC do Victor (2026-11-30, 4309d66). Falta repetir com um modelo local pequeno no Ollama.
 - [ ] API sem MCP vira ferramenta via OpenAPI sem código
 
+### F30 — Code mode
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 30.1 | Ponte JSON-RPC no `executor_wasm` | 🟡 | #87 | `zylos-sandbox/src/programa/mod.rs` (`executar_programa`, `Ponte`, lote paralelo, relógio sem o tempo do host via `epoch_deadline_callback`, `tempo_total`, limite de chamadas, teto de saída); `executor_wasm::rodar_modulo_com`; testes `tests/programa.rs` (10) | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
+| 30.2 | Módulo `zylos` em JavaScript | 🟡 | #87 | `programa/preludio.js` (proxy `zylos.<ns>.<ferramenta>`, lote por tique, `ErroFerramenta` com a pilha do ponto da chamada, `zylos.paralelo`); testes `js_*` | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
+| 30.3 | Caminho único de chamada | 🟡 | #87 | `zylos-agente/src/programa.rs` (`PonteAgente`: internas recusadas → `precisa_aprovacao` → esquema → `governanca.antes` → `Registro::chamar`); passos filhos com `pai` e evidência via `governanca.depois` (`registrar_filhos`); testes `tests/programa.rs` (egress bloqueia segredo, livro com programa + 2 filhos, aprovação `nunca`) | build + clippy -D warnings + testes de zylos-agente e zylos-ferramentas ok (2026-12-01); falta ligar no gateway (30.6) |
+| 30.4 | Ferramenta `programa.executar` | 🟡 | #87 | `zylos-ferramentas/src/programa.rs` (`programa.executar`, `Programas`, `Atendente`, `RelatorioPrograma::para_modelo`), `codigo::ProgramasWasm`, `Agente::com_programas`; resultado com rede de dentro marcado como externo; teste `javascript_de_verdade_no_wasm` | build + clippy -D warnings + testes de zylos-agente e zylos-ferramentas ok (2026-12-01); falta ligar no gateway (30.6) |
+| 30.5 | Declarações tipadas e `programa.api` | 🟡 | #87 | `zylos-ferramentas/src/programa_api.rs` (esquema JSON → TypeScript e stub Python, por namespace; `mcp.<servidor>` incluso); `programa.api` no laço mostra só o que o programa pode chamar; testes `typescript`, `python`, `programa_api_mostra_so_o_que_o_programa_pode_chamar` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.6 | `[codigo_modo]` no bot | 🟡 | #87 | `zylos-pensar/src/bots.rs` (`SecaoCodigoModo`, `auto` liga com ferramentas nativas e provedor não local); gateway liga `ProgramasWasm` em `execucoes_api.rs` (`tempo_s` 1–300, `max_chamadas` 1–500, `programa.*` negado desliga); teste `codigo_modo` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.7 | Cockpit: programa e chamadas filhas | 🟡 | #87 | `linha_do_tempo.rs`: passo do programa mostra linguagem, número de chamadas e o código; filhos com "↳ … (no programa do passo N)"; teste `programa_e_chamadas_filhas` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.8 | Programa vira skill | 🟡 | #87 | `programa.salvar` (pede aprovação; grava `SKILL.md` + `programa.js`/`.py` na pasta de skills) e `programa.executar {skill, entrada}`; teste `salva_e_acha_o_programa` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.9 | Módulo `zylos` em Python | 🟡 | #87 | `programa/preludio.py` (`zylos.x.y(...)`, `.pedido()` + `zylos.paralelo`, `resultado`/`zylos.responder`, traceback só com `programa.py`); testes `python_*` | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
+| 30.10 | Benchmark e `docs/codigo-modo.md` | 🟡 | #87 | `examples/11_codigo_modo.rs` (20 tarefas, direto × programa, medianas por grupo), `docs/codigo-modo.md`, seção 3 de `docs/benchmarks/README.md`, noturno roda 6 tarefas | sem modelo: roteiro confere os dois modos (2026-12-01); falta a medida com modelos reais no noturno |
+
+**Aceite da fase F30** (auditoria com build, testes e execução real):
+
+- [ ] Vários passos e dados grandes: tokens de entrada −50% ou mais, turnos −30% ou mais, tempo −25% ou mais, com acerto igual ou maior (3 modelos pela GhostCLI)
+- [ ] Um passo em `auto`: no máximo +10% de tokens
+- [ ] Nenhuma chamada de dentro do programa escapa da governança (egress, aprovação, livro)
+
 ### F31 — Projetos com coordenador (a Empresa vira projeto)
 
 Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo em `zylos-empresa`.
@@ -487,6 +510,43 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - [ ] Com a pessoa fora 30 minutos, cinco mudanças de estado viram um só resumo
 - [ ] Memória gravada numa conversa aparece no começo da próxima
 - [ ] Empresa da F9 sem os campos novos abre como projeto sem migração manual
+
+### F34 — Ideias dos repositórios urgentes e concorrentes de 02/12
+
+Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item em `docs/reverse-engineering/rodada-urgentes-2026-12-02.md` (seções 3 e 5).
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ⬜ | — | — | — |
+| 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | ⬜ | — | — | — |
+| 34.3 | (P0) Coordenação de agentes no mesmo repositório: quem leu um arquivo é avisado com o diff quando outro o edita; briefing estruturado entre subagentes (junto do 32.10) | ⬜ | — | — | — |
+| 34.4 | (P1) Portão diferencial do assimilador (F33 trilha B): gravar o comportamento do original, diff, fuzz e autoteste com portes errados | ⬜ | — | — | — |
+| 34.5 | (P1) Investigador de CI vermelho (playbook SOAR) e modo GitHub (`@zylos` em PR e issue) | ⬜ | — | — | — |
+| 34.6 | (P1) Operações de leitura aprendidas para sites sem API, no `zylos-rastreador`, com classificador de injeção por pedaços sobrepostos | ⬜ | — | — | — |
+| 34.7 | (P1) RAG multimodal: figuras, tabelas e equações ligadas à seção, com pipeline de layout e ordem de leitura reimplementado (F22) | ⬜ | — | — | — |
+| 34.8 | (P1) Skill gerada a partir do `--help` de uma CLI instalada, verificada por execução (F33 trilha B) | ⬜ | — | — | — |
+| 34.9 | (P1) Pacote de método de engenharia (pstack, Caldo, grill-me, 100x) como skills (F33 trilha C) | ⬜ | — | — | — |
+| 34.10 | (P1) Resiliência de turno: hora de reset da cota, um cartão de status só, fila durável com veto terminal, retomada em lote | ⬜ | — | — | — |
+| 34.11 | (P1) Conselho multiprovedor com quórum, limite por provedor e divergência registrada | ⬜ | — | — | — |
+| 34.12 | (P1) Gatilhos por evento em `.zylos/gatilhos.toml` (arquivo, GitHub, horário, webhook com safe wrap, bot terminou) | ⬜ | — | — | — |
+| 34.13 | (P1) Meta de RAM e latência por sessão com hibernação de sessões ociosas e teste de velocidade no desktop | ⬜ | — | — | — |
+| 34.14 | (P2) Modo autodesenvolvimento (editar, compilar, testar e recarregar o próprio binário); aceite a definir com o Victor antes de começar | ⬜ | — | — | — |
+| 34.15 | (P2) Lacunas do Octop: bypass de aprovação por sessão, fila ACP serializada, allowlist do túnel, bloqueio de link-local, chave de sessão de canal | ⬜ | — | — | — |
+| 34.16 | (P2) Busca instantânea de arquivos no Windows lendo MFT e USN do NTFS | ⬜ | — | — | — |
+| 34.17 | (P2) Upload retomável TUS 1.0 no gateway e no celular | ⬜ | — | — | — |
+| 34.17b | (P2) Detectar o hardware e sugerir o modelo local que cabe (F28A) | ⬜ | — | — | — |
+| 34.18 | (P0) Laço de melhoria do próprio harness com portão: um módulo por vez, teto de tokens, zero regressão (F33 trilha A) | ⬜ | — | — | — |
+| 34.19 | (P0) Protocolo de sessão longa: lista de funcionalidades em JSON (só `passa` gravável), arquivo de progresso e teste de sanidade antes de cada sessão | ⬜ | — | — | — |
+| 34.20 | (P1) Memória em três camadas (rastro bruto, wiki, skills) com baseline de RAG cru e auditorias de mutação | ⬜ | — | — | — |
+| 34.21 | (P1) Índice de ferramentas e skills só por nome, esquema sob demanda (25.2) | ⬜ | — | — | — |
+| 34.22 | (P1) Modelo forte planeja, barato executa, com plano autocontido como contrato | ⬜ | — | — | — |
+| 34.23 | (P1) Sandbox persistente entre turnos com hibernação em níveis e segredo injetado só no proxy de saída | ⬜ | — | — | — |
+| 34.24 | (P1) Página como árvore de acessibilidade com refs (@e1), motor leve opcional e fase de exploração que gera o manual do app | ⬜ | — | — | — |
+
+**Aceite da fase F34** (auditoria com build, testes e execução real):
+
+- [ ] Cada item cumpre o aceite mensurável da seção 3 do documento da rodada
+- [ ] Comando catastrófico negado por caminho (34.1); rastro com falha vira teste no CI sem chave (34.2); laço de melhoria só aceita mudança com zero regressão (34.18)
 
 ---
 
@@ -699,6 +759,25 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - Achados do E2E: o shell recusa caminho com `/` (a pasta temporária do runner mistura separadores; o teste troca por `\`); um aviso (toast) do cenário anterior cobria o botão, então o teste clica pela página; o `DoDragDrop` ficava preso para sempre quando o arrasto começava sem botão apertado numa janela própria (o OLE não ganha a captura do mouse e nunca vê o soltar). Agora o arrasto começa numa janelinha de origem, como no Explorer, com prazo de 60 s, desistência da fonte e prazo de 6 min por cenário, para nunca mais prender o job.
 - Falta no F19: 19.A3 (depende do F18.7), 19.A4 (depende do F20) e 19.D5 (assinatura do macOS, conta Apple).
 
+### 2026-12-02 — F30: modelos ajudantes (GhostCLI) de dentro do programa (#87)
+
+- Pergunta do Victor: dá para usar a GhostCLI no code mode? Como cérebro do bot já dava (provedor `ghostcli` chama ferramentas, então `auto` liga o code mode; teste `ghostcli_liga_o_code_mode_e_serve_de_ajudante`). Faltava o programa poder chamar um modelo.
+- Ferramenta nova `modelo.perguntar` + `[modelos] ajudantes` no `bot.toml`: pergunta de uma volta só a um modelo liberado, direto ou de dentro do programa (várias em paralelo). Tokens e custo entram no gasto da execução e contam no `max_custo_usd`. Testes `ghostcli_de_dentro_do_programa_com_gasto_na_execucao` e `ghostcli_direto_e_modelo_nao_liberado`.
+- O exemplo do benchmark virou `11_codigo_modo` (o 10 ficou com `10_pagina_que_forja_a_cerca`, do #95).
+
+### 2026-12-01 — F30 lotes 3 e 4: API tipada, bot.toml, cockpit, skills e benchmark (#87)
+
+- 30.5 a 30.8 🟡: `programa.api` com declarações TypeScript e Python, `[codigo_modo]` no bot e no gateway, programa e chamadas filhas na linha do tempo, `programa.salvar` e `programa.executar {skill, entrada}`.
+- 30.10 🟡: exemplo `11_codigo_modo` com 20 tarefas e a meta da F30; a medida com modelos reais sai do teste noturno.
+- Achado: o master não compila desde o #81 (`indice()` sem tenant); o conserto está no #82, e o #87 espera por ele.
+
+### 2026-12-01 — F30 lote 1: ponte do code mode no sandbox (#87)
+
+- F30 entra no plano (pedido do Victor, aprovado com Python desde o início).
+- 30.1, 30.2 e 30.9 🟡: programa em JavaScript ou Python no WASM chamando ferramentas pela ponte JSON-RPC; viram ✅ quando o laço do agente usar a ponte (30.3/30.4).
+- 30.3 e 30.4 🟡 no mesmo PR: `programa.executar` no laço do agente, cada chamada de dentro com egress, esquema e livro, virando passo filho; ferramentas que pedem aprovação ficam fora do programa.
+- Achado: no QuickJS a pilha de um erro rejeitado depois de `await` só mostra o prelúdio; o `ErroFerramenta` agora leva a pilha do ponto da chamada.
+
 ### 2026-12-01 — F23 lote 1: teste de navegador, inventário, Personalidades, Skills e 7 áreas (#88)
 
 - 23.1 a 23.4 🟡 (aguardam o CI e a auditoria isolada).
@@ -737,6 +816,11 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - Também saíram 7 módulos simulados e sem uso de crates vivos (navegador "headless" de mentira, anti-detecção, VNC com `echo`, digitação de credencial simulada), que o detector 13.5 marcava para a F24; `simulados_permitidos.txt` perdeu as 10 linhas da F24.
 - Teste novo `examples/tests/arquitetura.rs` (prova negativa: tirar um reservado da lista faz o teste apontar o crate sem dono).
 - 24.4 feita depois que o #83 (que reescreveu ARCHITECTURE.md e PROJECT_STRUCTURE.md) entrou.
+
+### 2026-12-02 — F34 aprovada: ideias dos repositórios urgentes e concorrentes (#98)
+
+- Rodada sobre cerca de 75 links (repositórios urgentes, artigos de harness e concorrentes); 51 relatórios lidos no código em `docs/reverse-engineering/` pelo método espectro com GhostCLI, âncoras `arquivo:linha` conferidas por script.
+- Victor aprovou os 25 itens (34.1 a 34.24 e 34.17b). P0: 34.1, 34.2, 34.3, 34.18 e 34.19. O 34.14 só começa depois do aceite combinado com ele.
 
 ### 2026-12-02 — Itens do CÓRTEX entram nas fases (#99)
 

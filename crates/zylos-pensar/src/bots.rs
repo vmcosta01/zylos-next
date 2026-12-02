@@ -36,6 +36,59 @@ struct BotToml {
     suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     #[serde(default)]
     egress: SecaoEgress,
+    #[serde(default)]
+    codigo_modo: SecaoCodigoModo,
+}
+
+/// `[codigo_modo]` do `bot.toml` (F30): o bot pode escrever um programa que chama as
+/// ferramentas (`programa.executar`) em vez de chamar uma por uma.
+///
+/// ```toml
+/// [codigo_modo]
+/// modo = "auto"        # "auto" (padrão), "sempre" ou "nunca"
+/// tempo_s = 30         # tempo do programa, sem contar as ferramentas
+/// max_chamadas = 50    # chamadas de ferramenta por programa
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoCodigoModo {
+    #[serde(default)]
+    pub modo: ModoCodigo,
+    #[serde(default)]
+    pub tempo_s: Option<u64>,
+    #[serde(default)]
+    pub max_chamadas: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModoCodigo {
+    /// Liga quando o modelo chama ferramentas de forma nativa e não é um provedor local
+    /// (modelos pequenos escrevem programas ruins; o benchmark da F30 ajusta esta regra).
+    #[default]
+    Auto,
+    Sempre,
+    Nunca,
+}
+
+/// Provedores que costumam servir modelos pequenos na máquina do usuário.
+pub const PROVEDORES_LOCAIS: [&str; 7] = [
+    "ollama", "llamacpp", "lmstudio", "jan", "localai", "vllm", "gpt4all",
+];
+
+impl SecaoCodigoModo {
+    /// O code mode fica ligado para este bot? `suporte` é o `suporta_ferramentas` que vale
+    /// (bot ou ficha do provedor).
+    pub fn ligado(&self, provedor: &str, suporte: crate::provedores::SuporteFerramentas) -> bool {
+        match self.modo {
+            ModoCodigo::Sempre => true,
+            ModoCodigo::Nunca => false,
+            ModoCodigo::Auto => {
+                suporte != crate::provedores::SuporteFerramentas::Nao
+                    && !PROVEDORES_LOCAIS.contains(&provedor.trim().to_ascii_lowercase().as_str())
+            }
+        }
+    }
 }
 
 /// `[modelos]` do `bot.toml`: outros modelos além do principal.
@@ -46,6 +99,7 @@ struct BotToml {
 /// [modelos]
 /// reserva = ["openrouter/anthropic/claude-sonnet", "ollama/llama3.1"]
 /// resumo = "openai/gpt-4o-mini"
+/// ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash"]
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +110,10 @@ pub struct SecaoModelos {
     /// Modelo barato para resumir o que sai do contexto.
     #[serde(default)]
     pub resumo: Option<String>,
+    /// Modelos que o bot pode consultar com `modelo.perguntar` (direto ou de dentro de um
+    /// programa do code mode). O primeiro é o padrão.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ajudantes: Vec<String>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
@@ -219,6 +277,7 @@ pub struct ConfigAgente {
     /// `suporta_ferramentas` do `bot.toml`; `None` = vale o da ficha do provedor.
     pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     pub egress: SecaoEgress,
+    pub codigo_modo: SecaoCodigoModo,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -336,6 +395,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             modelos: cfg.modelos,
             suporta_ferramentas: cfg.suporta_ferramentas,
             egress: cfg.egress,
+            codigo_modo: cfg.codigo_modo,
         },
     })
 }
@@ -639,5 +699,55 @@ mod testes_agente {
             carregar(d.path(), "ag"),
             Err(ErroBot::MalFeito(_))
         ));
+    }
+
+    #[test]
+    fn ghostcli_liga_o_code_mode_e_serve_de_ajudante() {
+        let cat = crate::provedores::Catalogo::carregar(None).unwrap();
+        let g = cat.achar("ghostcli").unwrap();
+        assert!(SecaoCodigoModo::default().ligado("ghostcli", g.suporta_ferramentas));
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("g");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"ghostcli\"\n[modelos]\najudantes = [\"ghostcli/zai-org/GLM-5.3-Flash\"]\n",
+        )
+        .unwrap();
+        let bot = carregar(d.path(), "g").unwrap();
+        assert_eq!(
+            bot.agente.modelos.ajudantes,
+            vec!["ghostcli/zai-org/GLM-5.3-Flash".to_string()]
+        );
+    }
+
+    #[test]
+    fn codigo_modo() {
+        use crate::provedores::SuporteFerramentas as S;
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("cm");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(b.join("bot.toml"), "provedor = \"x\"\n").unwrap();
+        let bot = carregar(d.path(), "cm").unwrap();
+        assert_eq!(bot.agente.codigo_modo.modo, ModoCodigo::Auto);
+        assert!(bot.agente.codigo_modo.ligado("anthropic", S::Auto));
+        assert!(!bot.agente.codigo_modo.ligado("ollama", S::Sim));
+        assert!(!bot.agente.codigo_modo.ligado("openai", S::Nao));
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[codigo_modo]\nmodo = \"sempre\"\nmax_chamadas = 9\n",
+        )
+        .unwrap();
+        let bot = carregar(d.path(), "cm").unwrap();
+        assert!(bot.agente.codigo_modo.ligado("ollama", S::Nao));
+        assert_eq!(bot.agente.codigo_modo.max_chamadas, Some(9));
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[codigo_modo]\nmodo = \"talvez\"\n",
+        )
+        .unwrap();
+        assert!(carregar(d.path(), "cm").is_err());
     }
 }
