@@ -24,7 +24,7 @@ Plataforma de agentes em Rust: gateway HTTP (Axum), cockpit web (Leptos), daemon
 | Rastreador de sites | 🟡 beta | BFS/DFS, robots, sitemap, cache; sem login, sem XPath; benchmark em corpus sintético | F25 do [plano](docs/PLANO-100.md) |
 | Documentos (RAG) | 🟡 beta | Busca híbrida; embeddings locais são por trigramas, não semânticos | F22 do [plano](docs/PLANO-100.md) |
 | Fluxos visuais | 🟢 estável | Editor, versões, webhook, agenda, importação do langflow | — |
-| Empresa de bots | 🟡 beta | Organograma, metas, orçamento, 31 personas | F25 do [plano](docs/PLANO-100.md) |
+| Empresa de bots | 🟡 beta | Organograma, metas, orçamento, 50 personas | F25 do [plano](docs/PLANO-100.md) |
 | Canais | 🟡 beta | Telegram nativo; os demais só por webhook genérico | F25 do [plano](docs/PLANO-100.md) |
 | SOAR | 🟠 experimental | Condições não avaliadas, webhook descartado, painel com dados inventados | F21 do [plano](docs/PLANO-100.md) |
 | Cockpit web | 🟡 beta | 41 abas; algumas são casca (Skills, Personalidades, SOAR) | F23 do [plano](docs/PLANO-100.md) |
@@ -52,7 +52,7 @@ Exemplos de uso como biblioteca, que compilam e rodam no CI: [examples/](example
 | Rastreador de sites | BFS/DFS/melhor primeiro, robots, sitemap, cache, retomada, extração por CSS ou LLM | [rastreador.md](docs/rastreador.md) |
 | Documentos (RAG) | Busca híbrida BM25 + vetores, PDF/DOCX/HTML, embeddings locais ou remotos | [documentos.md](docs/documentos.md) |
 | Fluxos visuais | Editor de blocos, versões, webhook, agenda, importação do langflow | [fluxos.md](docs/fluxos.md) |
-| Empresa de bots | Organograma, metas, quadro de tarefas, orçamento mensal, 31 personas, votação e debate | [empresa.md](docs/empresa.md) |
+| Empresa de bots | Organograma, metas, quadro de tarefas, orçamento mensal, 50 personas, votação e debate | [empresa.md](docs/empresa.md) |
 | Canais | Telegram com aprovação por botão, webhook para outros serviços | [canais.md](docs/canais.md) |
 | Testes de app | Android pelo `adb`, explorado pelo agente ou repetido por fluxos YAML na CI | [mobile.md](docs/mobile.md) |
 | Segurança | Só esta máquina por padrão, JWT, espaço de trabalho preso, SSRF bloqueado, conteúdo externo marcado (egress e livro de evidências no laço chegam no F14) | [seguranca.md](docs/seguranca.md) |

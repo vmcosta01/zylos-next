@@ -89,6 +89,7 @@ pub fn PainelEmpresas() -> impl IntoView {
     let ocupado = RwSignal::new(false);
     let provedor = RwSignal::new("anthropic".to_string());
     let modelo = RwSignal::new(String::new());
+    let relatorio = RwSignal::new(None::<String>);
 
     let msg = |e: String| crate::ui_error::user_message(&e);
 
@@ -209,6 +210,7 @@ pub fn PainelEmpresas() -> impl IntoView {
                 </div>
                 {move || personas.get().into_iter().map(|p| {
                     let id = txt(&p["id"]);
+                    let id2 = id.clone();
                     view! {
                         <div class="run-item">
                             <strong>{txt(&p["titulo"])}</strong>
@@ -216,8 +218,25 @@ pub fn PainelEmpresas() -> impl IntoView {
                             <button class="btn btn-sm" on:click=move |_| {
                                 let c = format!("/api/v1/personas/{}/instalar", crate::auth::url_encode(&id));
                                 let corpo = json!({"provedor": provedor.get_untracked(), "modelo": modelo.get_untracked()});
-                                acao(c, corpo, "Bot instalado em ~/.zylos/bots.");
+                                acao(c, corpo, crate::t!("Bot instalado em ~/.zylos/bots.", "Bot installed in ~/.zylos/bots."));
                             }>{crate::t!("Instalar como bot", "Install as bot")}</button>
+                            {
+                                let id = id2.clone();
+                                move || aberta.get().is_some().then(|| {
+                                    let id = id.clone();
+                                    view! {
+                                        <button class="btn btn-sm btn-primary" title={crate::t!("Cria o bot (se faltar) e o cargo na empresa aberta", "Creates the bot (if missing) and the role in the open company")}
+                                            on:click=move |_| {
+                                                // Sem modelo, o bot segue o modelo padrão da instalação.
+                                                let m = modelo.get_untracked();
+                                                let prov = if m.trim().is_empty() { "padrao".to_string() } else { provedor.get_untracked() };
+                                                if let Some(c) = caminho("/contratar") {
+                                                    acao(c, json!({"persona": id.clone(), "provedor": prov, "modelo": m}), crate::t!("Contratada.", "Hired."));
+                                                }
+                                            }>{crate::t!("Contratar", "Hire")}</button>
+                                    }
+                                })
+                            }
                         </div>
                     }
                 }).collect_view()}
@@ -280,7 +299,20 @@ pub fn PainelEmpresas() -> impl IntoView {
                                 <button class="btn" prop:disabled=move || ocupado.get() on:click=move |_| {
                                     if let Some(c) = caminho("/pulso") { acao(c, json!({"ate_acabar": true}), "Pulso terminado."); }
                                 }>{crate::t!("Pulso", "Pulse")}</button>
+                                <button class="btn" on:click=move |_| {
+                                    if let Some(c) = caminho("/relatorio") {
+                                        wasm_bindgen_futures::spawn_local(async move {
+                                            match crate::gateway_http::get_json::<Value>(&c).await {
+                                                Ok(v) => relatorio.set(Some(txt(&v["markdown"]))),
+                                                Err(e) => falha.set(Some(msg(e))),
+                                            }
+                                        });
+                                    }
+                                }>{crate::t!("Relatório da semana", "Weekly report")}</button>
                             </div>
+                            {move || relatorio.get().map(|r| view! {
+                                <details open=true><summary>{crate::t!("Relatório da semana", "Weekly report")}</summary><pre class="tool-result">{r}</pre></details>
+                            })}
                             {move || ocupado.get().then(|| view! { <p class="muted">{crate::t!("Trabalhando…", "Working…")}</p> })}
                             <div class="kanban">{cols}</div>
                         </div>

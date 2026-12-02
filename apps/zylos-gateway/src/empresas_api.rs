@@ -22,7 +22,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -343,6 +343,7 @@ pub fn agendar(st: ExecucoesState) {
         loop {
             t.tick().await;
             disparar_pulsos(&st, chrono::Local::now());
+            gravar_relatorios_da_semana(&st, chrono::Local::now());
         }
     });
 }
@@ -412,6 +413,9 @@ pub fn rotas() -> Router<ExecucoesState> {
         )
         .route("/empresas/:nome/tarefas/:id/decidir", post(post_decidir))
         .route("/empresas/:nome/pulso", post(post_pulso))
+        .route("/empresas/:nome/contratar", post(post_contratar))
+        .route("/empresas/:nome/relatorio", get(get_relatorio))
+        .route("/empresas/:nome/relatorios", get(get_relatorios))
         .route("/personas", get(get_personas))
         .route("/personas/:id", get(get_persona))
         .route("/personas/:id/instalar", post(post_instalar))
@@ -865,6 +869,207 @@ async fn post_instalar(
             .into_response(),
         Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "instalacao", m)),
     }
+}
+
+/// "Contratar" uma persona do catálogo num clique (F25.1h): cria o bot (se ainda não
+/// existe, com o modelo padrão da instalação) e o cargo na empresa, abaixo do chefe geral.
+#[derive(Deserialize)]
+struct PedidoContratar {
+    persona: String,
+    /// Id do cargo (padrão: o id da persona, com sufixo se já houver).
+    #[serde(default)]
+    cargo: Option<String>,
+    #[serde(default)]
+    titulo: Option<String>,
+    /// Padrão: o chefe geral (ou nenhum, se a empresa ainda não tem cargos).
+    #[serde(default)]
+    chefe: Option<String>,
+    #[serde(default)]
+    pulso: Option<String>,
+    #[serde(default)]
+    orcamento_mensal_usd: Option<f64>,
+    /// Nome do bot (padrão: o id da persona). Um bot que já existe é reaproveitado.
+    #[serde(default)]
+    bot: Option<String>,
+    /// Padrão `padrao`: o modelo padrão da instalação.
+    #[serde(default)]
+    provedor: Option<String>,
+    #[serde(default)]
+    modelo: String,
+}
+
+async fn post_contratar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Json(p): Json<PedidoContratar>,
+) -> Response {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    let Some(mut e) = loja.ler(&nome) else {
+        return resposta_erro(nao_achou(&nome));
+    };
+    if !quem.pode_alterar(&quem.tenant, &dono_da_empresa(&loja, &nome)) {
+        return sem_permissao("mudar uma empresa de outra pessoa");
+    }
+    let Some(persona) = personas::buscar(&p.persona) else {
+        return persona_inexistente(&p.persona);
+    };
+    let bot = p.bot.clone().unwrap_or_else(|| persona.id.to_string());
+    let novo_bot = !st.cfg.pasta_bots.join(&bot).join("bot.toml").exists();
+    if novo_bot {
+        if !quem.administra_a_instalacao() {
+            return sem_permissao("instalar bots na instalação");
+        }
+        let provedor = p.provedor.clone().unwrap_or_else(|| "padrao".into());
+        if let Err(m) = personas::instalar(persona, &st.cfg.pasta_bots, &bot, &provedor, &p.modelo)
+        {
+            return resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "instalacao", m));
+        }
+    }
+    let base = p.cargo.clone().unwrap_or_else(|| persona.id.to_string());
+    let mut id = base.clone();
+    let mut n = 2;
+    while e.cargo(&id).is_some() {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    let chefe = p
+        .chefe
+        .clone()
+        .or_else(|| e.chefe_geral().map(|c| c.id.clone()));
+    e.cargos.push(zylos_empresa::Cargo {
+        id: id.clone(),
+        titulo: p
+            .titulo
+            .clone()
+            .unwrap_or_else(|| persona.titulo.to_string()),
+        bot: bot.clone(),
+        chefe,
+        descricao: persona.resumo.to_string(),
+        pulso: p.pulso.clone(),
+        orcamento_mensal_usd: p.orcamento_mensal_usd,
+    });
+    let r = gravar_empresa(&st, &quem, e, false).await;
+    if r.status() != StatusCode::OK {
+        return r;
+    }
+    let corpo = axum::body::to_bytes(r.into_body(), 1 << 20)
+        .await
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .unwrap_or_default();
+    (
+        StatusCode::CREATED,
+        Json(json!({
+            "empresa": corpo,
+            "cargo": id,
+            "bot": bot,
+            "bot_criado": novo_bot,
+            "persona": persona.id,
+        })),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct Ate {
+    /// Fim do período (RFC 3339); padrão: agora. O relatório cobre os 7 dias até aqui.
+    #[serde(default)]
+    ate: Option<String>,
+}
+
+/// Relatório semanal da empresa (F25.1h), em JSON com o `markdown` pronto.
+async fn get_relatorio(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Query(q): Query<Ate>,
+) -> Response {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    let Some(e) = loja.ler(&nome) else {
+        return resposta_erro(nao_achou(&nome));
+    };
+    let fim = match q.ate.as_deref().map(chrono::DateTime::parse_from_rfc3339) {
+        None => chrono::Utc::now(),
+        Some(Ok(d)) => d.with_timezone(&chrono::Utc),
+        Some(Err(_)) => {
+            return resposta_erro(erro(
+                StatusCode::BAD_REQUEST,
+                "data",
+                "`ate` precisa ser uma data RFC 3339",
+            ))
+        }
+    };
+    Json(zylos_empresa::relatorio::relatorio(
+        &e,
+        &loja.quadro(&nome),
+        &loja.gastos(&nome),
+        fim,
+    ))
+    .into_response()
+}
+
+/// Os relatórios semanais já gravados (`relatorios/AAAA-Wss.md`), do mais novo ao mais velho.
+async fn get_relatorios(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    if !loja.existe(&nome) {
+        return resposta_erro(nao_achou(&nome));
+    }
+    let pasta = loja.raiz.join(&nome).join("relatorios");
+    let mut l: Vec<Value> = std::fs::read_dir(&pasta)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|x| {
+            let n = x.file_name().into_string().ok()?;
+            let semana = n.strip_suffix(".md")?.to_string();
+            let texto = std::fs::read_to_string(x.path()).ok()?;
+            Some(json!({"semana": semana, "markdown": texto}))
+        })
+        .collect();
+    l.sort_by(|a, b| b["semana"].as_str().cmp(&a["semana"].as_str()));
+    Json(json!({"relatorios": l})).into_response()
+}
+
+/// Às segundas, a partir das 8h, grava o relatório da semana que passou em cada empresa
+/// (uma vez por semana). Devolve as empresas que ganharam relatório.
+pub fn gravar_relatorios_da_semana<T: chrono::Datelike + chrono::Timelike>(
+    st: &ExecucoesState,
+    t: T,
+) -> Vec<String> {
+    if t.weekday() != chrono::Weekday::Mon || t.hour() < 8 {
+        return vec![];
+    }
+    let agora = chrono::Utc::now();
+    let semana = zylos_empresa::relatorio::semana_de(agora - chrono::Duration::days(1));
+    let mut out = vec![];
+    for (_, loja) in st.empresas.todos_os_tenants() {
+        for e in loja.listar() {
+            let arq = loja
+                .raiz
+                .join(&e.nome)
+                .join("relatorios")
+                .join(format!("{semana}.md"));
+            if arq.exists() {
+                continue;
+            }
+            let r = zylos_empresa::relatorio::relatorio(
+                &e,
+                &loja.quadro(&e.nome),
+                &loja.gastos(&e.nome),
+                agora,
+            );
+            let _ = std::fs::create_dir_all(arq.parent().unwrap_or(&loja.raiz));
+            if std::fs::write(&arq, r["markdown"].as_str().unwrap_or_default()).is_ok() {
+                out.push(e.nome.clone());
+            }
+        }
+    }
+    out
 }
 
 #[derive(Deserialize)]

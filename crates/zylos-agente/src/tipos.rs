@@ -315,6 +315,12 @@ pub struct Execucao {
     /// A última conferência das citações e quantas vezes o relatório voltou ao modelo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub citacoes: Option<crate::pesquisa::Conferencia>,
+    /// `[[ganchos]]` do bot (F25.1h): ações antes/depois de ferramenta e ao concluir.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ganchos: Vec<zylos_pensar::bots::Gancho>,
+    /// Quantas vezes um gancho `ao_concluir` devolveu a resposta ao modelo.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rodadas_ganchos: u32,
 }
 
 /// Estado do laço "testa, corrige, testa" (F25.1l).
@@ -416,4 +422,8 @@ pub enum EventoAgente {
         estado: EstadoExecucao,
         motivo: Option<MotivoFim>,
     },
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }

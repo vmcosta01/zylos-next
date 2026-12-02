@@ -501,6 +501,39 @@ precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); s
 recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
 
+### Ganchos do ciclo de vida
+
+`[[ganchos]]` no `bot.toml` roda uma ação antes ou depois de cada ferramenta e quando o
+modelo diz que terminou, como os hooks do ruflo e do ecc:
+
+```toml
+[[ganchos]]
+quando = "depois_ferramenta"          # antes_ferramenta | depois_ferramenta | ao_concluir
+ferramentas = ["arquivos.*"]          # só estas (vazio = todas); não vale em ao_concluir
+executar = "testes.rodar_isolado"
+argumentos = { comando = "cargo fmt --check" }
+bloquear = true
+
+[[ganchos]]
+quando = "antes_ferramenta"
+ferramentas = ["git.push"]
+aviso = "Nunca faça push direto; abra um PR."
+bloquear = true
+```
+
+- O gancho chama uma ferramenta **do próprio bot**, com as permissões dele. Ferramenta que
+  pede aprovação não roda por gancho (conta como falha, com o motivo), e a governança do
+  egress vale igual. Um gancho só com `aviso` falha quando tem `bloquear`: é assim que se
+  proíbe uma chamada.
+- A ferramenta do gancho falha quando dá erro ou devolve `passou: false` / `falhou: true`.
+- Com `bloquear`: antes, a falha impede a chamada e o motivo volta ao modelo; depois, a saída
+  do gancho vai junto do resultado e o resultado conta como erro; ao concluir, a resposta
+  volta ao modelo com a saída (até 3 vezes). Sem `bloquear`, a falha só vai junto do
+  resultado e fica no passo.
+- Nos argumentos, `{{ferramenta}}` vira o nome da chamada e `{{resposta}}` a resposta final.
+- Cada passo guarda os ganchos que rodaram em `detalhe.ganchos`; os de conclusão ganham um
+  passo `ganchos.ao_concluir`. No máximo 16 ganchos por bot.
+
 ### Laço "testa, corrige, testa" e revisão do diff
 
 A seção `[programador]` do `bot.toml` liga o laço e a revisão:

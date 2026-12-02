@@ -1283,6 +1283,8 @@ pub(crate) async fn iniciar(
     if pesq.min_fontes.is_some() {
         execucao.pesquisa = Some(pesq.clone());
     }
+    // F25.1h: os ganchos do ciclo de vida vão com a execução.
+    execucao.ganchos = m.pronto.bot.agente.ganchos.clone();
     execucao.estado_cliente = pedido.cliente.estado;
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;

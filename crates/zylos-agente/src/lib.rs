@@ -127,6 +127,8 @@ impl Execucao {
             pesquisa: None,
             fontes_lidas: Default::default(),
             citacoes: None,
+            ganchos: Vec::new(),
+            rodadas_ganchos: 0,
         }
     }
 
@@ -759,6 +761,53 @@ impl Agente {
                     e.citacoes = Some(c);
                 }
             }
+            // F25.1h: ganchos `ao_concluir` com `bloquear` devolvem a resposta ao modelo.
+            if resposta.chamadas.is_empty()
+                && resposta.motivo_parada != MotivoParada::Recusa
+                && e.rodadas_ganchos < zylos_pensar::bots::MAX_RODADAS_GANCHOS
+                && e.ganchos
+                    .iter()
+                    .any(|g| g.quando == zylos_pensar::bots::QuandoGancho::AoConcluir)
+            {
+                let ctx = Contexto {
+                    id_execucao: e.id.clone(),
+                    cancelar: cancelar.clone(),
+                    pasta_trabalho: self.pasta_da(e),
+                    bot: Some(e.bot.clone()),
+                };
+                let ganchos: Vec<_> = e
+                    .ganchos
+                    .iter()
+                    .filter(|g| g.quando == zylos_pensar::bots::QuandoGancho::AoConcluir)
+                    .cloned()
+                    .collect();
+                let mut falhas = Vec::new();
+                let mut registro = Vec::new();
+                for g in &ganchos {
+                    let (falhou, saida, det) = self.rodar_gancho(e, g, "", &texto, &ctx).await;
+                    registro.push(det);
+                    if falhou && g.bloquear {
+                        falhas.push(saida);
+                    }
+                }
+                let i = e.novo_passo(
+                    TipoPasso::Ferramenta,
+                    json!({"nome": "ganchos.ao_concluir", "gancho": "ao_concluir",
+                           "ganchos": registro, "erro": !falhas.is_empty()}),
+                );
+                e.fechar_passo(i);
+                if !falhas.is_empty() {
+                    e.rodadas_ganchos += 1;
+                    let max = zylos_pensar::bots::MAX_RODADAS_GANCHOS;
+                    e.mensagens.push(Mensagem::usuario(format!(
+                        "Antes de entregar, os ganchos de conclusão do bot falharam (rodada {} de \
+                         {max}):\n- {}\nCorrija e entregue a resposta de novo.",
+                        e.rodadas_ganchos,
+                        falhas.join("\n- ")
+                    )));
+                    continue;
+                }
+            }
             if resposta.chamadas.is_empty() {
                 e.resposta = Some(texto);
                 let motivo = if resposta.motivo_parada == MotivoParada::Recusa {
@@ -969,6 +1018,48 @@ impl Agente {
             }
             decisoes.insert(c.id.clone(), d);
         }
+        // F25.1h: ganchos antes da ferramenta (um que bloqueia impede a chamada).
+        let mut ganchos_do_passo: std::collections::HashMap<String, Vec<Value>> =
+            std::collections::HashMap::new();
+        let mut notas_dos_ganchos: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        let mut barradas_por_gancho = std::collections::HashSet::new();
+        if !e.ganchos.is_empty() {
+            for c in &chamadas {
+                if prontos.contains_key(&c.id) {
+                    continue;
+                }
+                let antes: Vec<_> = e
+                    .ganchos
+                    .iter()
+                    .filter(|g| {
+                        g.quando == zylos_pensar::bots::QuandoGancho::AntesFerramenta
+                            && g.casa(&c.nome)
+                    })
+                    .cloned()
+                    .collect();
+                for g in &antes {
+                    let (falhou, saida, det) = self.rodar_gancho(e, g, &c.nome, "", &ctx).await;
+                    ganchos_do_passo.entry(c.id.clone()).or_default().push(det);
+                    if falhou && g.bloquear {
+                        prontos.insert(
+                            c.id.clone(),
+                            Err(ErroFerramenta::falhou(format!(
+                                "Não executada: o gancho antes_ferramenta do bot barrou a chamada: {saida}"
+                            ))),
+                        );
+                        barradas_por_gancho.insert(c.id.clone());
+                        break;
+                    }
+                    if !saida.is_empty() && (falhou || g.executar.is_none()) {
+                        notas_dos_ganchos
+                            .entry(c.id.clone())
+                            .or_default()
+                            .push(format!("Gancho antes_ferramenta: {saida}"));
+                    }
+                }
+            }
+        }
         let mut plano_mudou = false;
         for c in &chamadas {
             if c.nome == economia::ABRIR && self.ferramentas.perfil(&c.nome).is_none() {
@@ -1071,7 +1162,7 @@ impl Agente {
             let mut diff = None;
             let mut lida = None;
             let mut lidas_filha: Vec<String> = Vec::new();
-            let (mut partes, erro) = match r {
+            let (mut partes, mut erro) = match r {
                 Ok(s) => {
                     passou = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
                     lida = s
@@ -1153,6 +1244,33 @@ impl Agente {
                 Err(err) => (vec![Parte::texto(err.to_string())], true),
             };
             cortar_partes(&mut partes, e.limites.max_caracteres_resultado);
+            // F25.1h: ganchos depois da ferramenta (só se ela rodou).
+            let mut ganchos_registro = ganchos_do_passo.remove(&c.id).unwrap_or_default();
+            let mut notas = notas_dos_ganchos.remove(&c.id).unwrap_or_default();
+            if !barradas_por_gancho.contains(&c.id) && !cancelada {
+                let depois: Vec<_> = e
+                    .ganchos
+                    .iter()
+                    .filter(|g| {
+                        g.quando == zylos_pensar::bots::QuandoGancho::DepoisFerramenta
+                            && g.casa(&c.nome)
+                    })
+                    .cloned()
+                    .collect();
+                for g in &depois {
+                    let (falhou, saida, det) = self.rodar_gancho(e, g, &c.nome, "", &ctx).await;
+                    ganchos_registro.push(det);
+                    if falhou {
+                        notas.push(format!("O gancho depois_ferramenta do bot falhou: {saida}"));
+                        erro |= g.bloquear;
+                    } else if g.executar.is_none() && !saida.is_empty() {
+                        notas.push(format!("Gancho depois_ferramenta: {saida}"));
+                    }
+                }
+            }
+            for n in notas {
+                partes.push(Parte::texto(n));
+            }
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
             // mensagem de erro (um cabeçalho ou corpo de resposta pode vir dentro dela).
@@ -1187,6 +1305,9 @@ impl Agente {
             });
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
+            }
+            if !ganchos_registro.is_empty() {
+                detalhe["ganchos"] = Value::Array(ganchos_registro);
             }
             // F25.1l: o diff da edição vai para a tela; o veredito dos testes, para o laço.
             if let Some(d) = diff {
@@ -1315,6 +1436,78 @@ impl Agente {
             return Fim::Para;
         }
         Fim::Continua
+    }
+
+    /// Roda um gancho do ciclo de vida (F25.1h). Devolve (falhou, saída, registro).
+    ///
+    /// O gancho só chama ferramenta do próprio bot que não peça aprovação e que a governança
+    /// libere; senão conta como falha, com o motivo. Um gancho de só aviso falha quando
+    /// `bloquear` (é assim que se proíbe uma chamada).
+    async fn rodar_gancho(
+        &self,
+        e: &Execucao,
+        g: &zylos_pensar::bots::Gancho,
+        chamada: &str,
+        resposta: &str,
+        ctx: &Contexto,
+    ) -> (bool, String, Value) {
+        let quando = serde_json::to_value(g.quando).unwrap_or(Value::Null);
+        let aviso = g.aviso.clone().unwrap_or_default();
+        let Some(nome) = g.executar.clone() else {
+            let det = json!({"quando": quando, "aviso": aviso, "falhou": g.bloquear});
+            return (g.bloquear, aviso, det);
+        };
+        let resultado: Result<(bool, String), String> = async {
+            let p = self
+                .ferramentas
+                .perfil(&nome)
+                .ok_or_else(|| format!("o gancho chama {nome}, que este bot não tem"))?;
+            if precisa_aprovacao(p, &e.aprovacao) {
+                return Err(format!(
+                    "o gancho chama {nome}, que pede aprovação; ganchos só rodam ferramentas sem aprovação"
+                ));
+            }
+            let args = preencher_gancho(
+                g.argumentos.clone().unwrap_or_else(|| json!({})),
+                chamada,
+                resposta,
+            );
+            let c = ChamadaFerramenta {
+                id: format!("zylos-gancho-{}", e.passos.len() + 1),
+                nome: nome.clone(),
+                argumentos: args.clone(),
+            };
+            if let governanca::Veredito::Bloquear { motivo } = self.governar(e, &c).await.veredito {
+                return Err(format!("o egress barrou o gancho: {motivo}"));
+            }
+            match self.ferramentas.chamar(&nome, args, ctx).await {
+                Ok(s) => {
+                    let d = s.dados.as_ref();
+                    let falhou = d.and_then(|d| d["passou"].as_bool()) == Some(false)
+                        || d.and_then(|d| d["falhou"].as_bool()) == Some(true);
+                    Ok((falhou, texto_de(&s.partes)))
+                }
+                Err(err) => Err(err.to_string()),
+            }
+        }
+        .await;
+        let (falhou, mut saida) = match resultado {
+            Ok(x) => x,
+            Err(m) => (true, m),
+        };
+        if saida.chars().count() > 2000 {
+            saida = saida.chars().take(2000).collect::<String>() + "…";
+        }
+        if !aviso.is_empty() {
+            saida = format!("{aviso}\n{saida}");
+        }
+        let det = json!({
+            "quando": quando,
+            "executar": nome,
+            "falhou": falhou,
+            "saida": saida.chars().take(500).collect::<String>(),
+        });
+        (falhou, saida, det)
     }
 
     /// Guarda o instantâneo do espaço no `passo` (F25.1d). `so_se_vazio`: só o primeiro (o
@@ -1565,6 +1758,27 @@ fn cortar_partes(partes: &mut [Parte], max: usize) {
 }
 
 /// Conteúdo vindo da rede é dado, não instrução.
+/// Troca `{{ferramenta}}` e `{{resposta}}` nos textos dos argumentos de um gancho.
+fn preencher_gancho(v: Value, chamada: &str, resposta: &str) -> Value {
+    match v {
+        Value::String(s) => Value::String(
+            s.replace("{{ferramenta}}", chamada)
+                .replace("{{resposta}}", resposta),
+        ),
+        Value::Array(l) => Value::Array(
+            l.into_iter()
+                .map(|x| preencher_gancho(x, chamada, resposta))
+                .collect(),
+        ),
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .map(|(k, x)| (k, preencher_gancho(x, chamada, resposta)))
+                .collect(),
+        ),
+        outro => outro,
+    }
+}
+
 fn texto_de(partes: &[Parte]) -> String {
     let mut s = String::new();
     for p in partes {

@@ -40,6 +40,97 @@ struct BotToml {
     programador: SecaoProgramador,
     #[serde(default)]
     pesquisa: SecaoPesquisa,
+    #[serde(default)]
+    ganchos: Vec<Gancho>,
+}
+
+/// Quando um gancho roda (F25.1h).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuandoGancho {
+    /// Antes de cada chamada de ferramenta que casa com `ferramentas`.
+    AntesFerramenta,
+    /// Depois de cada chamada que casa com `ferramentas`.
+    DepoisFerramenta,
+    /// Quando o modelo diz que terminou, antes de a resposta ser aceita.
+    AoConcluir,
+}
+
+/// Mais ganchos que isto no `bot.toml` é erro.
+pub const MAX_GANCHOS: usize = 16;
+
+/// `[[ganchos]]` do `bot.toml` (F25.1h): ações do ciclo de vida do agente, como os hooks do
+/// ruflo e do ecc. Um gancho chama uma ferramenta do próprio bot (com as permissões dele) ou
+/// só dá um aviso.
+///
+/// ```toml
+/// [[ganchos]]
+/// quando = "depois_ferramenta"          # antes_ferramenta | depois_ferramenta | ao_concluir
+/// ferramentas = ["arquivos.*"]          # só estas (vazio = todas); não vale em ao_concluir
+/// executar = "testes.rodar_isolado"     # a ferramenta do gancho
+/// argumentos = { comando = "cargo fmt --check" }
+/// bloquear = true
+///
+/// [[ganchos]]
+/// quando = "antes_ferramenta"
+/// ferramentas = ["git.push"]
+/// aviso = "Nunca faça push direto; abra um PR."
+/// bloquear = true
+/// ```
+///
+/// Com `bloquear`: antes, uma falha impede a chamada e o motivo volta ao modelo; depois, a
+/// falha vai junto do resultado como erro; ao concluir, a falha devolve a resposta ao modelo
+/// (até [`MAX_RODADAS_GANCHOS`] vezes). Sem `bloquear`, o gancho só fica registrado no passo
+/// (e o aviso vai junto do resultado). Nos argumentos, `{{ferramenta}}` vira o nome da
+/// chamada e `{{resposta}}` a resposta final (só em `ao_concluir`).
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gancho {
+    pub quando: QuandoGancho,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ferramentas: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argumentos: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aviso: Option<String>,
+    #[serde(default)]
+    pub bloquear: bool,
+}
+
+/// Quantas vezes um gancho `ao_concluir` com `bloquear` devolve a resposta ao modelo.
+pub const MAX_RODADAS_GANCHOS: u32 = 3;
+
+impl Gancho {
+    /// O gancho vale para a chamada `nome`?
+    pub fn casa(&self, nome: &str) -> bool {
+        self.ferramentas.is_empty() || self.ferramentas.iter().any(|p| casa_padrao(p, nome))
+    }
+
+    fn validar(&self, i: usize) -> Result<(), String> {
+        let n = i + 1;
+        if self.executar.is_none() && self.aviso.is_none() {
+            return Err(format!("gancho {n}: diga `executar` ou `aviso`"));
+        }
+        if self.quando == QuandoGancho::AoConcluir && !self.ferramentas.is_empty() {
+            return Err(format!(
+                "gancho {n}: `ferramentas` não vale em `ao_concluir`"
+            ));
+        }
+        if self.argumentos.as_ref().is_some_and(|a| !a.is_object()) {
+            return Err(format!("gancho {n}: `argumentos` precisa ser uma tabela"));
+        }
+        Ok(())
+    }
+}
+
+/// Confere a lista de ganchos do `bot.toml`.
+pub fn validar_ganchos(g: &[Gancho]) -> Result<(), String> {
+    if g.len() > MAX_GANCHOS {
+        return Err(format!("no máximo {MAX_GANCHOS} ganchos"));
+    }
+    g.iter().enumerate().try_for_each(|(i, x)| x.validar(i))
 }
 
 /// `[pesquisa]` do `bot.toml` (F25.1d): o relatório final só é aceito com as citações
@@ -273,6 +364,8 @@ pub struct ConfigAgente {
     pub egress: SecaoEgress,
     pub programador: SecaoProgramador,
     pub pesquisa: SecaoPesquisa,
+    /// `[[ganchos]]` do ciclo de vida (F25.1h).
+    pub ganchos: Vec<Gancho>,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -371,6 +464,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
     let cfg: BotToml = toml::from_str(&txt)
         .map_err(|e| ErroBot::MalFeito(format!("bot.toml inválido: {}", e.message())))?;
     cfg.egress.validar().map_err(ErroBot::MalFeito)?;
+    validar_ganchos(&cfg.ganchos).map_err(ErroBot::MalFeito)?;
     let alma = ler_arquivo(&pasta.join("ALMA.md"), LIMITE_ALMA, "ALMA.md")?;
     let modelo = cfg
         .modelo
@@ -392,6 +486,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             egress: cfg.egress,
             programador: cfg.programador,
             pesquisa: cfg.pesquisa,
+            ganchos: cfg.ganchos,
         },
     })
 }
@@ -480,6 +575,47 @@ mod testes {
         assert_eq!(l[0].problema, None);
         assert!(l[1].problema.as_deref().unwrap().contains("ALMA.md"));
         assert_eq!(l[2].modelo.as_deref(), Some("m"));
+    }
+
+    #[test]
+    fn ganchos_lidos_e_conferidos() {
+        let t = tempfile::tempdir().unwrap();
+        bot(
+            t.path(),
+            "dev",
+            "provedor = \"openai\"\n\n[[ganchos]]\nquando = \"depois_ferramenta\"\nferramentas = [\"arquivos.*\"]\nexecutar = \"testes.rodar_isolado\"\nargumentos = { comando = \"cargo fmt --check\" }\nbloquear = true\n\n[[ganchos]]\nquando = \"antes_ferramenta\"\nferramentas = [\"git.push\"]\naviso = \"abra um PR\"\nbloquear = true\n",
+            Some(b"a"),
+        );
+        let b = carregar(t.path(), "dev").unwrap();
+        let g = &b.agente.ganchos;
+        assert_eq!(g.len(), 2);
+        assert_eq!(g[0].quando, QuandoGancho::DepoisFerramenta);
+        assert!(g[0].casa("arquivos.escrever") && !g[0].casa("web.ler"));
+        assert_eq!(
+            g[0].argumentos.as_ref().unwrap()["comando"],
+            "cargo fmt --check"
+        );
+        assert!(g[1].casa("git.push") && g[1].bloquear);
+        for (toml, erro) in [
+            ("[[ganchos]]\nquando = \"ao_concluir\"\n", "executar"),
+            (
+                "[[ganchos]]\nquando = \"ao_concluir\"\nferramentas = [\"x\"]\naviso = \"a\"\n",
+                "ferramentas",
+            ),
+            (
+                "[[ganchos]]\nquando = \"nunca\"\naviso = \"a\"\n",
+                "inválido",
+            ),
+        ] {
+            bot(
+                t.path(),
+                "ruim",
+                &format!("provedor = \"openai\"\n{toml}"),
+                Some(b"a"),
+            );
+            let e = carregar(t.path(), "ruim").unwrap_err();
+            assert!(format!("{e:?}").contains(erro), "{toml}: {e:?}");
+        }
     }
 
     fn bot(pasta: &Path, nome: &str, toml: &str, alma: Option<&[u8]>) {

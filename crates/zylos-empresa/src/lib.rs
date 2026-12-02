@@ -17,6 +17,7 @@
 pub mod enxame;
 pub mod personas;
 pub mod projeto;
+pub mod relatorio;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
