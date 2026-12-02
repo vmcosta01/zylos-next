@@ -1324,9 +1324,99 @@ impl Agente {
     }
 
     /// Ao passar de 80% do contexto, troca os resultados de ferramenta mais antigos por um aviso.
+    /// Camada 1 do F35.8: poda os resultados grandes fora das 4 últimas mensagens.
+    async fn podar_resultados_velhos(&self, e: &mut Execucao) {
+        let ate = e.mensagens.len().saturating_sub(4);
+        let mut podar: Vec<(usize, String)> = Vec::new();
+        for (i, m) in e.mensagens.iter().enumerate().take(ate) {
+            if let Mensagem::ResultadoFerramenta { partes, .. } = m {
+                if let [Parte::Texto { texto }] = partes.as_slice() {
+                    if texto.chars().count() > PODA_ACIMA_DE
+                        && !texto.contains(PODADO)
+                        && texto != COMPACTADO
+                        && !texto.starts_with(RESUMIDO)
+                    {
+                        podar.push((i, texto.clone()));
+                    }
+                }
+            }
+        }
+        if podar.is_empty() {
+            return;
+        }
+        let textos: Vec<String> = podar.iter().map(|(_, t)| t.clone()).collect();
+        let guardou = self.guardar_na_memoria(e, &textos).await;
+        let onde = if guardou {
+            "o conteúdo foi guardado na memória (use memoria.buscar)"
+        } else {
+            "o conteúdo inteiro está no rastro da execução"
+        };
+        for (i, t) in &podar {
+            let total = t.chars().count();
+            let comeco: String = t.chars().take(PODA_MANTEM).collect();
+            if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[*i] {
+                *partes = vec![Parte::texto(format!(
+                    "{comeco}\n[... {} {PODADO}; {onde}]",
+                    total - PODA_MANTEM
+                ))];
+            }
+        }
+        let i = e.novo_passo(
+            TipoPasso::Compactacao,
+            json!({ "camada": "poda", "podados": podar.len(), "na_memoria": guardou }),
+        );
+        e.fechar_passo(i);
+    }
+
+    /// Camada 2 do F35.8: grava os textos com `memoria.lembrar`, se o bot tem a ferramenta.
+    /// Textos grandes viram várias notas. Devolve se gravou tudo.
+    async fn guardar_na_memoria(&self, e: &Execucao, textos: &[String]) -> bool {
+        const LEMBRAR: &str = barreira_memoria::LEMBRAR;
+        if textos.is_empty() || self.ferramentas.perfil(LEMBRAR).is_none() {
+            return false;
+        }
+        let ctx = Contexto {
+            id_execucao: e.id.clone(),
+            bot: Some(e.bot.clone()),
+            tenant: Some(e.tenant.clone()),
+            ..Default::default()
+        };
+        let mut tudo = true;
+        for t in textos {
+            let chars: Vec<char> = t.chars().collect();
+            for pedaco in chars.chunks(MAX_NOTA) {
+                let nota: String = pedaco.iter().collect();
+                if nota.trim().is_empty() {
+                    continue;
+                }
+                let args = barreira_memoria::antes(
+                    LEMBRAR,
+                    &json!({ "texto": nota, "etiquetas": ["contexto"] }),
+                    e.conversa_id.as_deref(),
+                );
+                if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+                    tracing::warn!(erro = %err, "não gravou na memória antes de podar");
+                    tudo = false;
+                }
+            }
+        }
+        tudo
+    }
+
+    /// Contexto em 3 camadas (F35.8):
+    /// 1. a partir de 50% do limite, **poda** resultados velhos e grandes (fica o começo);
+    /// 2. antes de podar ou compactar, **grava na memória** o que sai do contexto (se o bot
+    ///    tem `memoria.lembrar`), para o fato continuar achável com `memoria.buscar`;
+    /// 3. a partir de 80%, **compacta** como antes (apaga e, com resumidor, resume).
     async fn compactar_se_preciso(&self, e: &mut Execucao) {
         let max = e.limites.max_tokens_contexto as usize;
-        if max == 0 || tokens_estimados(e) * 10 <= max * 8 {
+        if max == 0 {
+            return;
+        }
+        if tokens_estimados(e) * 10 > max * 5 {
+            self.podar_resultados_velhos(e).await;
+        }
+        if tokens_estimados(e) * 10 <= max * 8 {
             return;
         }
         let alvo = max * 6 / 10;
@@ -1354,6 +1444,13 @@ impl Agente {
             }
         }
         let mut resumiu = false;
+        // Camada 2: o que ainda não foi para a memória vai agora (podados já foram).
+        let novos: Vec<String> = textos
+            .iter()
+            .filter(|t| !t.contains(PODADO))
+            .cloned()
+            .collect();
+        self.guardar_na_memoria(e, &novos).await;
         if let (Some(r), Some(i), false) = (&self.resumidor, primeiro, textos.is_empty()) {
             if let Some((resumo, uso)) = resumir(r.as_ref(), &textos).await {
                 if let Some(u) = &uso {
@@ -1384,6 +1481,15 @@ impl Agente {
 }
 
 const COMPACTADO: &str = "[resultado antigo removido para caber no contexto]";
+/// Marca de um resultado podado (camada 1 do F35.8).
+const PODADO: &str = "caracteres podados do contexto";
+/// Resultado maior que isso (em caracteres), fora das últimas mensagens, é podado.
+const PODA_ACIMA_DE: usize = 2_000;
+/// Quanto do começo fica.
+const PODA_MANTEM: usize = 600;
+/// Limite de texto de `memoria.lembrar`.
+const MAX_NOTA: usize = 3_900;
+
 const RESUMIDO: &str = "[resumo dos resultados antigos]";
 
 /// Pede ao modelo barato um resumo curto dos resultados que saem do contexto. Falha ou
