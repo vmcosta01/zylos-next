@@ -163,12 +163,24 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | `projeto.acordar_em` | Marca quando o coordenador volta a olhar o projeto, com o motivo |
 | `projeto.concluir` | Marca a conversa como concluída |
 | `projeto.renomear_conversa` | Troca o título quando o objetivo da conversa mudou |
+| `projeto.aparelhos` | Lista os Android ligados (USB ou adb por Wi-Fi); o serial vai em `projeto.abrir_conversa {aparelho}` |
+| `projeto.conectores` | Diz quais conectores (Slack, Notion, Linear, GitHub) estão ligados |
+| `projeto.sugerir_conector` | Abre um cartão pedindo para você ligar um conector que falta (um por conector) |
 
-As conversas têm só três ferramentas do projeto: `projeto.listar_conversas`,
+As conversas têm poucas ferramentas do projeto: `projeto.listar_conversas`,
 `projeto.falar_com_coordenador` (a mensagem aparece no chat principal e acorda o
-coordenador) e `projeto.falar_com_conversa` (para outra conversa: se ela trabalha, entra no
-próximo passo dela; se parou, fica no chat dela e o coordenador decide se ela volta). Elas
-não abrem conversas, não decidem pelo projeto e não mexem na memória.
+coordenador), `projeto.falar_com_conversa` (para outra conversa: se ela trabalha, entra no
+próximo passo dela; se parou, fica no chat dela e o coordenador decide se ela volta),
+`projeto.acompanhar_pr`, `projeto.conectores` e `projeto.sugerir_conector`. Elas não abrem
+conversas, não decidem pelo projeto e não mexem na memória.
+
+**Aparelho por conversa.** Aberta com `aparelho` (um serial do `adb`), a conversa usa as
+ferramentas `mobile.*` naquele Android (`adb -s <serial>`), e outra conversa pode usar
+outro aparelho ao mesmo tempo. Só vale se o bot da conversa já pode usar `mobile.*`.
+
+**Depois de reiniciar o zylos**, as conversas que estavam trabalhando ou esperando você
+voltam com as ferramentas do projeto, a cópia git e o aparelho delas, e o coordenador
+volta a ser acordado quando elas terminam.
 
 Cada conversa tem um vigia: ele copia o plano da execução para o checklist e, no fim, o
 resultado, o custo e a situação para a tarefa. Se você está fora, o aviso espera para o

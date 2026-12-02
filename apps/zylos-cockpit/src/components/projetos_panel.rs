@@ -418,6 +418,9 @@ pub fn PainelProjetos() -> impl IntoView {
                 {c["worktree"]["ramo"].as_str().map(|r| view! {
                     <p class="muted" title=txt(&c["worktree"]["pasta"])>{crate::tf!("Cópia git própria, ramo {}", "Own git copy, branch {}", r)}</p>
                 })}
+                {c["aparelho"].as_str().map(|a| view! {
+                    <p class="muted">{crate::tf!("Age no Android {}", "Acts on Android {}", a)}</p>
+                })}
                 {c["erro"].as_str().map(|e| view! { <p class="error-text">{e.to_string()}</p> })}
                 {c["resultado"].as_str().map(|r| view! {
                     <details><summary>{crate::t!("Resultado", "Result")}</summary><pre class="tool-result">{r.to_string()}</pre></details>

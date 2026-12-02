@@ -920,6 +920,14 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - Limite conhecido: uma conversa retomada depois de reiniciar o zylos volta sem as ferramentas de projeto e sem a cópia (o mapa das conversas vive em memória); fica para o lote 9.
 - `--test coordenador` 8/8, `-p zylos-empresa` 25/25, `--test execucoes_api bifurcar_de_um_passo` ok.
 
+### 2026-12-02 — F31 lote 9: aparelho por conversa, conectores e conversas que voltam do reinício
+
+- Conversas voltam do reinício: `execucoes_api::restaurar` pergunta a `coordenador::religar` se a execução é de uma conversa; se é, ela volta com as ferramentas de projeto, a cópia git e o vigia. Teste `conversa_volta_do_reinicio_com_ferramentas_e_vigia` (aprovada depois do reinício, termina e acorda o coordenador); conferido que falha sem o `religar`.
+- Aparelho por conversa: `projeto.aparelhos` lista os Android; `projeto.abrir_conversa {aparelho}` grava o serial na tarefa e a conversa ganha `mobile.*` com `-s <serial>`. As `mobile.*` de quem chama só trocam as que o bot já tem (não dão permissão nova).
+- Conectores: `projeto.conectores` e `projeto.sugerir_conector` (cartão "Ligar o X?", um por conector, recomendada "Liguei"). Catálogo: Slack, Notion, Linear (cofre do tenant ou ambiente no modo local) e GitHub.
+- O "Remote Control" do Claude Code não tem par direto aqui: a conversa já roda na máquina do zylos. O que muda por conversa é onde ela age (cópia git, aparelho).
+- Teste `conversa_no_aparelho_e_cartao_de_conector` com um `adb` falso. `--test coordenador` 10/10, `-p zylos-empresa` 26/26.
+
 ### 2026-12-02 — F32 aprovada
 Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 relatórios novos, comparação e 16 itens. O Victor aprovou todos como tarefas (PR #94).
 

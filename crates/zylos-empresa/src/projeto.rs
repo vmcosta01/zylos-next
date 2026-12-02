@@ -1170,6 +1170,15 @@ pub fn novidade_pr(antes: &PrConversa, f: &FotoPr) -> Option<String> {
     (!v.is_empty()).then(|| v.join("; "))
 }
 
+/// Um serial do `adb` aceitável (`emulator-5554`, `R58M123`, `192.168.0.5:5555`).
+pub fn aparelho_valido(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('-')
+        && s.len() <= 64
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1658,6 +1667,16 @@ mod tests {
         let r = f.voltou().unwrap();
         assert!(r.contains("c1") && r.contains("c2"), "{r}");
         assert_eq!(f.ja_resumidos, 0);
+    }
+
+    #[test]
+    fn aparelho_so_com_serial_do_adb() {
+        for ok in ["emulator-5554", "R58M123ABC", "192.168.0.5:5555"] {
+            assert!(aparelho_valido(ok), "{ok}");
+        }
+        for ruim in ["", "a b", "-s", "x;rm", &"a".repeat(65)] {
+            assert!(!aparelho_valido(ruim), "{ruim}");
+        }
     }
 
     #[test]

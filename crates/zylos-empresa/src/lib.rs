@@ -257,6 +257,9 @@ pub struct Tarefa {
     /// A cópia de trabalho (git worktree) só desta conversa (F31 31.8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<worktree::WorktreeConversa>,
+    /// O Android (serial do `adb`, USB ou Wi-Fi) em que esta conversa age (F31 lote 9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aparelho: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -355,6 +358,7 @@ impl Quadro {
             lembrar_em: None,
             pr: None,
             worktree: None,
+            aparelho: None,
         });
         Ok(id)
     }

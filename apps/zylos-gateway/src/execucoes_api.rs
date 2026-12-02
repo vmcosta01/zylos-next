@@ -1204,6 +1204,15 @@ async fn montar(
         .iter()
         .any(|f| f.perfil().nome.starts_with("projeto."));
     for f in extras {
+        // As mobile.* de quem chama trocam as do bot (o aparelho da conversa) e só valem se
+        // o bot já pode usar aquela ferramenta.
+        let nome = f.perfil().nome.clone();
+        if nome.starts_with("mobile.") {
+            if ferramentas.perfil(&nome).is_none() {
+                continue;
+            }
+            ferramentas = ferramentas.filtrar(|n| n != nome);
+        }
         if let Err(e) = ferramentas.registrar_arc(f) {
             tracing::warn!(erro = %e, "ferramenta extra não registrada");
         }
@@ -1810,21 +1819,21 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             continue;
         }
         let prof = profundidade(st, &e);
-        match montar(
-            st,
-            &e.tenant.clone(),
-            &e.bot.clone(),
-            prof,
-            Vec::new(),
-            None,
-        )
-        .await
-        {
+        // Conversa de projeto: volta com as ferramentas de projeto, a cópia git e o vigia.
+        let religada = crate::coordenador::religar(st, &e);
+        let (extras, pasta) = religada
+            .as_ref()
+            .map(|r| (r.extras.clone(), r.pasta.clone()))
+            .unwrap_or_default();
+        match montar(st, &e.tenant.clone(), &e.bot.clone(), prof, extras, pasta).await {
             Ok(m) if interrompida => {
-                lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
+                let entrada = lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
                     e
                 });
+                if let Some(r) = religada {
+                    crate::coordenador::seguir(r, entrada);
+                }
             }
             Ok(m) => {
                 // Esperando aprovação ou resposta: fica parada até alguém decidir.
@@ -1844,7 +1853,10 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
                 if let Ok(mut v) = m.vaga.lock() {
                     *v = Some(entrada.clone());
                 }
-                st.guardar(entrada.id.clone(), entrada);
+                st.guardar(entrada.id.clone(), entrada.clone());
+                if let Some(r) = religada {
+                    crate::coordenador::seguir(r, entrada);
+                }
             }
             Err(_) => {
                 e.estado = EstadoExecucao::Falhou;

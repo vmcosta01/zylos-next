@@ -86,6 +86,27 @@ async fn subir_falso() -> String {
                 if primeiro.contains("deixou uma mensagem para a #1") {
                     return resposta("Vi o recado para a #1.");
                 }
+                if primeiro.contains("escreveu no chat: Teste no celular") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "Celular", "tarefa": "Teste no celular.", "cargo": "dev", "aparelho": "emulator-5554"}),
+                    );
+                }
+                if primeiro.contains("escreveu no chat: Quais celulares") {
+                    return chamada("projeto__aparelhos", json!({}));
+                }
+                if primeiro.contains("escreveu no chat: Avise no Slack") {
+                    return chamada(
+                        "projeto__sugerir_conector",
+                        json!({"servico": "slack", "motivo": "Para avisar o time."}),
+                    );
+                }
+                if primeiro.contains("escreveu no chat: Liste os arquivos") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "Listar", "tarefa": "Liste os arquivos.", "cargo": "dev"}),
+                    );
+                }
                 if primeiro.contains("escreveu no chat: Escreva a nota") {
                     return chamada(
                         "projeto__abrir_conversa",
@@ -149,6 +170,23 @@ async fn subir_falso() -> String {
                     )
                 } else {
                     resposta("PR ligado.")
+                };
+            }
+            if primeiro.contains("Teste no celular") {
+                assert!(nomes.iter().any(|n| n == "mobile__tela"), "{nomes:?}");
+                let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
+                return if ferramentas == 0 {
+                    chamada("mobile__tecla", json!({"tecla": "voltar"}))
+                } else {
+                    resposta("Celular ok.")
+                };
+            }
+            if primeiro.contains("Liste os arquivos") {
+                let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
+                return if ferramentas == 0 {
+                    chamada("arquivos__listar", json!({}))
+                } else {
+                    resposta("Listei.")
                 };
             }
             if primeiro.contains("Escreva nota.txt") {
@@ -252,28 +290,12 @@ async fn montar_tudo_com(caixa: bool, banco: bool) -> (tempfile::TempDir, Router
         std::fs::create_dir_all(&b).unwrap();
         std::fs::write(
             b.join("bot.toml"),
-            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"humano.*\", \"matematica.*\", \"arquivos.*\"]\n",
+            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"humano.*\", \"matematica.*\", \"arquivos.*\", \"mobile.*\"]\n\n[aprovacao]\nsempre = [\"arquivos.listar\"]\n",
         )
         .unwrap();
         std::fs::write(b.join("ALMA.md"), format!("Você é {nome}.")).unwrap();
     }
-    let cfg = Config {
-        pasta_bots: d.path().join("bots"),
-        arquivo_chaves: d.path().join(".env"),
-        provedores_extra: Some(d.path().join("provedores.toml")),
-        tempo_limite: Duration::from_secs(30),
-    };
-    let precos = Precos::de_json(
-        r#"{"modelos": {"m": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0}}}"#,
-    )
-    .unwrap();
-    let mut st = ExecucoesState::novo(cfg, precos, Registro::com_nativas())
-        .com_espacos(d.path().join("espacos"))
-        .com_empresas(d.path().join("empresas"));
-    if banco {
-        let b = zylos_agente::duravel::Banco::abrir(&d.path().join("execucoes.db")).unwrap();
-        st = st.com_banco(std::sync::Arc::new(b));
-    }
+    let mut st = estado_em(d.path(), banco);
     let mut rotas = Router::new();
     if caixa {
         use zylos_gateway::approvals_api::{create_approvals_router, ApprovalsState};
@@ -292,6 +314,35 @@ async fn montar_tudo_com(caixa: bool, banco: bool) -> (tempfile::TempDir, Router
             zylos_gateway::identidade::modo_local,
         ));
     (d, app, st)
+}
+
+/// O estado do gateway sobre a pasta `d` (bots, provedores e projetos já escritos), como
+/// depois de reiniciar.
+fn estado_em(d: &std::path::Path, banco: bool) -> ExecucoesState {
+    let cfg = Config {
+        pasta_bots: d.join("bots"),
+        arquivo_chaves: d.join(".env"),
+        provedores_extra: Some(d.join("provedores.toml")),
+        tempo_limite: Duration::from_secs(30),
+    };
+    let precos = Precos::de_json(
+        r#"{"modelos": {"m": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0}}}"#,
+    )
+    .unwrap();
+    // Como na instalação: as nativas e as mobile.* (o `adb` vem de ZYLOS_ADB).
+    let mut r = Registro::com_nativas();
+    let adb = zylos_ferramentas::mobile::Dispositivo::do_ambiente(&|k| std::env::var(k).ok());
+    for f in zylos_ferramentas::mobile::ferramentas(adb) {
+        r.registrar_arc(f).unwrap();
+    }
+    let mut st = ExecucoesState::novo(cfg, precos, r)
+        .com_espacos(d.join("espacos"))
+        .com_empresas(d.join("empresas"));
+    if banco {
+        let b = zylos_agente::duravel::Banco::abrir(&d.join("execucoes.db")).unwrap();
+        st = st.com_banco(std::sync::Arc::new(b));
+    }
+    st
 }
 
 /// Os cartões de projeto pendentes na caixa única.
@@ -1192,4 +1243,123 @@ async fn conversa_trabalha_na_copia_git_volta_a_um_passo_e_limpa_ao_concluir() {
     assert!(!copia.exists(), "a cópia sem mudança deveria sumir");
     assert_eq!(git(&repo, &["branch", "--list", "zylos/*"]), "");
     assert!(conversa(&app, 1).await["worktree"].is_null());
+}
+
+/// Uma conversa esperando aprovação quando o zylos reinicia volta com as ferramentas de
+/// projeto (o modelo falso confere) e com o vigia: aprovada depois do reinício, ela termina e
+/// o coordenador acorda.
+#[tokio::test]
+async fn conversa_volta_do_reinicio_com_ferramentas_e_vigia() {
+    let (d, app, _) = montar_tudo_com(false, true).await;
+    criar(&app).await;
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Liste os arquivos"})),
+    )
+    .await;
+    let ate = Instant::now() + Duration::from_secs(10);
+    let execucao = loop {
+        let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+        let c = p["conversas"].as_array().and_then(|l| l.first()).cloned();
+        if let Some(id) = c.as_ref().and_then(|c| c["execucao_id"].as_str()) {
+            let (_, e) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+            if e["estado"] == "aguardando_aprovacao" {
+                break id.to_string();
+            }
+        }
+        assert!(Instant::now() < ate, "a conversa não pediu aprovação");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+
+    // "Reinicia": estado novo sobre as mesmas pastas e o mesmo banco.
+    let st2 = estado_em(d.path(), true);
+    assert!(zylos_gateway::execucoes_api::restaurar(&st2).await >= 1);
+    let app2 = Router::new()
+        .nest("/api/v1", create_execucoes_router(st2))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let (s, v) = pedir(
+        &app2,
+        Method::POST,
+        &format!("/api/v1/execucoes/{execucao}/decidir"),
+        Some(json!({"aprovar": true, "quem": "victor"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    esperar_no_chat(&app2, "1", "Listei.").await;
+    esperar_no_chat(&app2, "principal", "Pronto: o rodapé foi corrigido.").await;
+}
+
+/// Lote 9: o coordenador vê os Android ligados e abre uma conversa presa a um deles (as
+/// mobile.* dela levam `-s <serial>`), e pede à pessoa um conector que falta num cartão.
+#[cfg(unix)]
+#[tokio::test]
+async fn conversa_no_aparelho_e_cartao_de_conector() {
+    use std::os::unix::fs::PermissionsExt;
+    let falso = tempfile::tempdir().unwrap();
+    let log = falso.path().join("adb.log");
+    let adb = falso.path().join("adb");
+    std::fs::write(
+        &adb,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> {}\necho 'List of devices attached'\nprintf 'emulator-5554\\tdevice\\n'\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::env::set_var("ZYLOS_ADB", &adb);
+    std::env::remove_var("SLACK_BOT_TOKEN");
+
+    let (_d, app, _) = montar_tudo(false).await;
+    criar(&app).await;
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Quais celulares"})),
+    )
+    .await;
+    esperar_no_chat(&app, "principal", "emulator-5554 (device)").await;
+
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Teste no celular"})),
+    )
+    .await;
+    esperar_no_chat(&app, "1", "Celular ok.").await;
+    assert_eq!(conversa(&app, 1).await["aparelho"], "emulator-5554");
+    let chamadas = std::fs::read_to_string(&log).unwrap();
+    assert!(chamadas.contains("-s emulator-5554 shell"), "{chamadas}");
+
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Avise no Slack"})),
+    )
+    .await;
+    esperar_no_chat(&app, "principal", "pedindo o Slack").await;
+    let (_, v) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/cartoes?abertos=true",
+        None,
+    )
+    .await;
+    let perguntas: Vec<&str> = v["cartoes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["pergunta"].as_str())
+        .collect();
+    assert!(
+        perguntas.contains(&"Ligar o Slack? Para avisar o time."),
+        "{v}"
+    );
 }

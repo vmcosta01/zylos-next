@@ -445,7 +445,12 @@ pub(crate) async fn abrir_conversa(
     titulo: &str,
     tarefa: &str,
     cargo: Option<&str>,
+    aparelho: Option<&str>,
 ) -> Result<Tarefa, String> {
+    let aparelho = aparelho.map(str::trim).filter(|a| !a.is_empty());
+    if let Some(a) = aparelho.filter(|a| !zylos_empresa::projeto::aparelho_valido(a)) {
+        return Err(format!("\"{a}\" não é um serial do adb"));
+    }
     let loja = p.loja();
     let e = loja
         .ler(&p.nome)
@@ -477,6 +482,9 @@ pub(crate) async fn abrir_conversa(
             None,
         )?;
         q.mudar(id, Situacao::Fazendo);
+        if let Some(x) = q.tarefa_mut(id) {
+            x.aparelho = aparelho.map(str::to_string);
+        }
         let t = q.tarefa(id).cloned().ok_or("a tarefa sumiu")?;
         let pedido = pedido_da_conversa(&e, &q, &t);
         loja.gravar_quadro(&p.nome, &q)?;
@@ -527,6 +535,49 @@ pub(crate) async fn retomar_com_mensagem(
         (bot, historico, resta)
     };
     lancar_execucao(p, id, &bot, texto.to_string(), historico, resta).await
+}
+
+/// Uma conversa de projeto achada de novo depois de reiniciar.
+pub(crate) struct Religada {
+    projeto: Arc<Projeto>,
+    conversa: u64,
+    pub(crate) extras: Vec<Arc<dyn Ferramenta>>,
+    pub(crate) pasta: Option<PathBuf>,
+}
+
+/// Se a execução `e` (gravada no banco) é de uma conversa de projeto, registra a ligação de
+/// novo e devolve as ferramentas e a cópia git da conversa. Sem isso, a conversa voltaria
+/// do reinício sem as ferramentas de projeto, fora da cópia e sem vigia.
+pub(crate) fn religar(st: &ExecucoesState, e: &Execucao) -> Option<Religada> {
+    let loja = st.empresas.do_tenant(&e.tenant);
+    loja.listar().into_iter().find_map(|emp| {
+        let t = loja
+            .quadro(&emp.nome)
+            .tarefas
+            .into_iter()
+            .find(|t| t.execucao_id.as_deref() == Some(e.id.as_str()))?;
+        let quem = Identidade {
+            tenant: e.tenant.clone(),
+            dono: e.dono.clone(),
+            papeis: vec![crate::identidade::Papel::Operador],
+        };
+        let p = Projeto::novo(st, &quem, &emp.nome);
+        st.empresas
+            .coordenacao
+            .conversas
+            .insert(e.id.clone(), (p.clone(), t.id));
+        Some(Religada {
+            extras: ferramentas_da_conversa(&p, t.id),
+            pasta: t.worktree.filter(WorktreeConversa::existe).map(|w| w.pasta),
+            projeto: p,
+            conversa: t.id,
+        })
+    })
+}
+
+/// Volta a vigiar a conversa religada (o coordenador acorda quando ela termina).
+pub(crate) fn seguir(r: Religada, entrada: Arc<Entrada>) {
+    tokio::spawn(async move { vigiar(r.projeto, r.conversa, entrada).await });
 }
 
 /// A pasta de trabalho da conversa: a cópia git dela, criada na primeira vez se uma das
@@ -1466,6 +1517,9 @@ enum Acao {
     FalarComCoordenador,
     FalarComConversa,
     AcompanharPr,
+    Aparelhos,
+    Conectores,
+    SugerirConector,
 }
 
 struct FerramentaProjeto {
@@ -1549,8 +1603,82 @@ pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn 
             }),
             Efeito::EscritaLocal,
         ),
+        def_conectores(),
+        def_sugerir_conector(),
     ];
-    montar_ferramentas(p, Some(id), defs)
+    let mut v = montar_ferramentas(p, Some(id), defs);
+    // Conversa presa a um aparelho: as ferramentas mobile.* agem nele (só valem se o bot da
+    // conversa já tem mobile.*; ver `montar`).
+    if let Some(serial) = p
+        .loja()
+        .quadro(&p.nome)
+        .tarefa(id)
+        .and_then(|t| t.aparelho.clone())
+    {
+        let d = zylos_ferramentas::mobile::Dispositivo::do_ambiente(&crate::bots_api::ambiente)
+            .com_serial(Some(serial));
+        v.extend(zylos_ferramentas::mobile::ferramentas(d));
+    }
+    v
+}
+
+fn def_conectores() -> DefFerramenta {
+    (
+        Acao::Conectores,
+        "projeto.conectores",
+        "Lista os conectores que o zylos conhece (Slack, Notion, Linear, GitHub) e se cada um está ligado.",
+        json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        Efeito::Leitura,
+    )
+}
+
+fn def_sugerir_conector() -> DefFerramenta {
+    (
+        Acao::SugerirConector,
+        "projeto.sugerir_conector",
+        "Pede à pessoa, num cartão, para ligar um conector que o trabalho precisa e não está ligado (veja projeto.conectores). Não espere: siga com o que dá; a resposta chega depois.",
+        json!({
+            "type": "object",
+            "properties": {
+                "servico": {"type": "string", "minLength": 1, "maxLength": 32},
+                "motivo": {"type": "string", "minLength": 1, "maxLength": 300}
+            },
+            "required": ["servico", "motivo"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
+}
+
+/// Os conectores que o projeto sabe sugerir: serviço, nome e as variáveis do token.
+const CONECTORES: [(&str, &str, &[&str]); 4] = [
+    ("slack", "Slack", &["SLACK_BOT_TOKEN"]),
+    ("notion", "Notion", &["NOTION_TOKEN"]),
+    ("linear", "Linear", &["LINEAR_TOKEN"]),
+    ("github", "GitHub", &["ZYLOS_GITHUB_TOKEN", "GITHUB_TOKEN"]),
+];
+
+/// Cada conector com o que diz se está ligado para o tenant: o token no cofre dele ou, no
+/// modo local, no ambiente.
+async fn conectores(
+    st: &ExecucoesState,
+    tenant: &str,
+) -> Vec<(&'static str, &'static str, &'static str, bool)> {
+    let cofres = st.cofres.clone();
+    let t = tenant.to_string();
+    let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t).unwrap_or_default())
+        .await
+        .unwrap_or_default();
+    let local = tenant == zylos_agente::TENANT_LOCAL;
+    CONECTORES
+        .iter()
+        .map(|(servico, nome, tokens)| {
+            let ligado = tokens.iter().any(|k| {
+                cofre.contains_key(*k) || (local && crate::bots_api::ambiente(k).is_some())
+            });
+            (*servico, *nome, tokens[0], ligado)
+        })
+        .collect()
 }
 
 fn conversa_arg() -> Value {
@@ -1569,7 +1697,8 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                 "properties": {
                     "titulo": {"type": "string", "minLength": 1, "maxLength": 80},
                     "tarefa": {"type": "string", "minLength": 1, "maxLength": 20000},
-                    "cargo": {"type": "string", "maxLength": 64}
+                    "cargo": {"type": "string", "maxLength": 64},
+                    "aparelho": {"type": "string", "maxLength": 64, "description": "serial do Android (de projeto.aparelhos) em que a conversa age com as ferramentas mobile.*"}
                 },
                 "required": ["titulo", "tarefa"],
                 "additionalProperties": false
@@ -1717,6 +1846,15 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
             }),
             Efeito::EscritaLocal,
         ),
+        (
+            Acao::Aparelhos,
+            "projeto.aparelhos",
+            "Lista os Android ligados a esta máquina (USB ou adb por Wi-Fi), com o serial que vai em projeto.abrir_conversa {aparelho}.",
+            json!({"type": "object", "properties": {}, "additionalProperties": false}),
+            Efeito::Leitura,
+        ),
+        def_conectores(),
+        def_sugerir_conector(),
     ];
     montar_ferramentas(p, None, defs)
 }
@@ -1750,6 +1888,7 @@ impl FerramentaProjeto {
                     texto_arg(&a, "titulo"),
                     texto_arg(&a, "tarefa"),
                     a["cargo"].as_str(),
+                    a["aparelho"].as_str(),
                 )
                 .await
                 .map_err(ErroFerramenta::falhou)?;
@@ -1993,6 +2132,78 @@ impl FerramentaProjeto {
                     "Entregue ao coordenador. Siga no seu trabalho; se ele responder, a resposta entra no seu próximo passo.",
                 ))
             }
+            Acao::Aparelhos => unreachable!("tratada em executar"),
+            Acao::Conectores => {
+                let linhas: Vec<String> = conectores(&p.st, &p.quem.tenant)
+                    .await
+                    .into_iter()
+                    .map(|(servico, nome, token, ligado)| {
+                        if ligado {
+                            format!("- {servico} ({nome}): ligado")
+                        } else {
+                            format!("- {servico} ({nome}): não ligado (falta {token})")
+                        }
+                    })
+                    .collect();
+                Ok(Saida::texto(linhas.join("\n")))
+            }
+            Acao::SugerirConector => {
+                let servico = texto_arg(&a, "servico").trim().to_lowercase();
+                let motivo = texto_arg(&a, "motivo").trim();
+                let lista = conectores(&p.st, &p.quem.tenant).await;
+                let Some(&(_, nome, token, ligado)) = lista.iter().find(|c| c.0 == servico) else {
+                    let conhecidos: Vec<&str> = lista.iter().map(|c| c.0).collect();
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "não conheço o conector \"{servico}\"; os conhecidos: {}",
+                        conhecidos.join(", ")
+                    )));
+                };
+                if ligado {
+                    return Ok(Saida::texto(format!(
+                        "O {nome} já está ligado; use as ferramentas dele."
+                    )));
+                }
+                let pergunta = format!("Ligar o {nome}? {motivo}");
+                let prefixo = format!("Ligar o {nome}?");
+                let ja = p
+                    .loja()
+                    .cartoes(&p.nome)
+                    .abertos(None)
+                    .iter()
+                    .any(|c| c.pergunta.starts_with(&prefixo));
+                if ja {
+                    return Ok(Saida::texto(format!(
+                        "Já há um cartão pedindo o {nome}; siga com o que dá sem ele."
+                    )));
+                }
+                let id = abrir_cartao(
+                    p,
+                    CartaoNovo {
+                        pergunta,
+                        opcoes: vec![
+                            Opcao {
+                                rotulo: "Liguei".into(),
+                                consequencia: format!(
+                                    "Você guardou {token} no cofre do zylos e o trabalho segue com o {nome}."
+                                ),
+                            },
+                            Opcao {
+                                rotulo: "Agora não".into(),
+                                consequencia: format!("O trabalho segue sem o {nome}."),
+                            },
+                        ],
+                        recomendada: 0,
+                        motivo: String::new(),
+                        tarefa: self.de,
+                        sem_volta: false,
+                    },
+                )
+                .await
+                .map_err(ErroFerramenta::falhou)?;
+                Ok(Saida::texto(format!(
+                    "Cartão #{id} aberto pedindo o {nome}. Siga com o que dá sem ele; a resposta chega depois."
+                )))
+            }
             Acao::AcompanharPr => {
                 let de = self
                     .de
@@ -2098,7 +2309,16 @@ impl Ferramenta for FerramentaProjeto {
         &self.perfil
     }
 
-    async fn executar(&self, argumentos: Value, _ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+    async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        if matches!(self.acao, Acao::Aparelhos) {
+            // Os Android ligados a esta máquina, pelo mesmo `adb` das ferramentas mobile.*.
+            let d = zylos_ferramentas::mobile::Dispositivo::do_ambiente(&crate::bots_api::ambiente);
+            let f = zylos_ferramentas::mobile::ferramentas(d)
+                .into_iter()
+                .find(|f| f.perfil().nome == "mobile.dispositivos")
+                .ok_or_else(|| ErroFerramenta::falhou("sem a ferramenta mobile.dispositivos"))?;
+            return f.executar(json!({}), ctx).await;
+        }
         self.rodar(argumentos).await
     }
 }
