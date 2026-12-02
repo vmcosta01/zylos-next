@@ -1275,7 +1275,7 @@ pub(crate) async fn iniciar(
             }
         }
     }
-    if prog.testar.is_some() || prog.revisar_edicoes {
+    if prog.ligado() {
         execucao.programador = Some(prog.clone());
     }
     // F25.1d: `[pesquisa] min_fontes` liga a conferência das citações do relatório.
@@ -1285,6 +1285,8 @@ pub(crate) async fn iniciar(
     }
     // F25.1h: os ganchos do ciclo de vida vão com a execução.
     execucao.ganchos = m.pronto.bot.agente.ganchos.clone();
+    // F25.1i: `[programador] pre_commit` vira ganchos antes do `git.commit`.
+    execucao.ganchos.extend(prog.ganchos_pre_commit());
     execucao.estado_cliente = pedido.cliente.estado;
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;

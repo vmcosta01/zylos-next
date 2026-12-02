@@ -321,6 +321,9 @@ pub struct Execucao {
     /// Quantas vezes um gancho `ao_concluir` devolveu a resposta ao modelo.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rodadas_ganchos: u32,
+    /// Arquivos de regras do repositório já lidos nesta execução (F25.1i), relativos ao espaço.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regras_lidas: Vec<String>,
 }
 
 /// Estado do laço "testa, corrige, testa" (F25.1l).

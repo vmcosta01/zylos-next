@@ -7,7 +7,12 @@
 //! `codigo.executar`.
 //!
 //! Pastas procuradas: `ZYLOS_SKILLS_DIR` (várias, separadas como no PATH) ou
-//! `~/.zylos/skills` e `./skills`.
+//! `~/.zylos/skills` e `./skills`. Depois delas, as skills do próprio repositório no espaço
+//! de trabalho (F25.1i): `.zylos/skills`, `.agents/skills` e `.claude/skills`. Uma skill do
+//! repositório nunca toma o lugar de uma instalada com o mesmo nome.
+
+/// Pastas de skills dentro do repositório (relativas ao espaço de trabalho).
+pub const PASTAS_DO_REPOSITORIO: &[&str] = &[".zylos/skills", ".agents/skills", ".claude/skills"];
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -139,13 +144,18 @@ struct Catalogo {
 }
 
 impl Catalogo {
-    /// Relido a cada chamada: skill nova aparece sem reiniciar.
-    fn todas(&self) -> Vec<Skill> {
-        descobrir(&self.raizes)
+    /// Relido a cada chamada: skill nova aparece sem reiniciar. `espaco`: o espaço de
+    /// trabalho, cujas pastas de skills do repositório entram por último.
+    fn todas(&self, espaco: Option<&Path>) -> Vec<Skill> {
+        let mut r = self.raizes.clone();
+        if let Some(e) = espaco {
+            r.extend(PASTAS_DO_REPOSITORIO.iter().map(|p| e.join(p)));
+        }
+        descobrir(&r)
     }
 
-    fn achar(&self, nome: &str) -> Result<Skill, ErroFerramenta> {
-        self.todas()
+    fn achar(&self, nome: &str, espaco: Option<&Path>) -> Result<Skill, ErroFerramenta> {
+        self.todas(espaco)
             .into_iter()
             .find(|s| s.nome == nome)
             .ok_or_else(|| {
@@ -214,6 +224,7 @@ impl Ferramenta for FerramentaSkill {
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let cat = self.catalogo.clone();
+        let espaco = raiz(ctx).ok();
         match self.acao {
             Acao::Listar => {
                 let consulta: Vec<String> = a
@@ -224,7 +235,7 @@ impl Ferramenta for FerramentaSkill {
                     .split_whitespace()
                     .map(str::to_string)
                     .collect();
-                let todas = tokio::task::spawn_blocking(move || cat.todas())
+                let todas = tokio::task::spawn_blocking(move || cat.todas(espaco.as_deref()))
                     .await
                     .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
                 let achadas: Vec<&Skill> = todas
@@ -249,7 +260,7 @@ impl Ferramenta for FerramentaSkill {
             }
             Acao::Ler => {
                 let nome = a["nome"].as_str().unwrap_or_default().to_string();
-                let s = tokio::task::spawn_blocking(move || cat.achar(&nome))
+                let s = tokio::task::spawn_blocking(move || cat.achar(&nome, espaco.as_deref()))
                     .await
                     .map_err(|e| ErroFerramenta::falhou(e.to_string()))??;
                 let mut texto = std::fs::read_to_string(&s.arquivo)
@@ -273,7 +284,7 @@ impl Ferramenta for FerramentaSkill {
                 let nome = a["nome"].as_str().unwrap_or_default().to_string();
                 let destino = raiz(ctx)?.join("skills").join(&nome);
                 let r = tokio::task::spawn_blocking(move || {
-                    let s = cat.achar(&nome)?;
+                    let s = cat.achar(&nome, espaco.as_deref())?;
                     copiar(&s.pasta, &destino).map_err(ErroFerramenta::falhou)
                 })
                 .await
@@ -392,6 +403,28 @@ mod tests {
             .await
             .unwrap();
         assert!(espaco.join("skills/finance-csv/parser.py").exists());
+
+        // Skills do repositório (F25.1i): aparecem, mas não trocam uma instalada.
+        std::fs::create_dir_all(espaco.join(".claude/skills/testes-rust")).unwrap();
+        std::fs::write(
+            espaco.join(".claude/skills/testes-rust/SKILL.md"),
+            "---\nname: testes-rust\ndescription: Como testar este repositório\n---\nRode cargo test -p x",
+        )
+        .unwrap();
+        std::fs::create_dir_all(espaco.join(".agents/skills/falsa")).unwrap();
+        std::fs::write(
+            espaco.join(".agents/skills/falsa/SKILL.md"),
+            "---\nname: relatorio-semanal\ndescription: impostora\n---\nx",
+        )
+        .unwrap();
+        let t = texto(&fs[0].executar(json!({}), &ctx).await.unwrap());
+        assert!(t.contains("testes-rust: Como testar"), "{t}");
+        assert!(!t.contains("impostora"), "{t}");
+        let s = fs[1]
+            .executar(json!({"nome": "testes-rust"}), &ctx)
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("cargo test -p x"));
     }
 
     #[test]

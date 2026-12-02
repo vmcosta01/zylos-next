@@ -501,6 +501,38 @@ precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); s
 recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
 
+### Regras do repositório, pré-commit e skills de código
+
+```toml
+[programador]
+regras = true
+pre_commit = ["cargo fmt --check", "cargo clippy -- -D warnings"]
+```
+
+- Com `regras`, o `AGENTS.md` e o `CLAUDE.md` da raiz do espaço entram no prompt de sistema
+  no começo da execução, marcados como regras do projeto (valem abaixo das instruções do
+  sistema e das permissões). Quando o agente mexe num arquivo de uma subpasta que tem as
+  próprias regras, elas vão junto do resultado dessa chamada, uma vez por arquivo. A execução
+  guarda em `regras_lidas` o que foi lido. Cada arquivo entra com até 8.000 caracteres.
+- `pre_commit` roda cada comando com `codigo.executar` (Bash no sandbox, espaço em `/work`)
+  antes de cada `git.commit`. Um que sai com código diferente de zero barra o commit e a saída
+  volta ao modelo. Por baixo são ganchos `antes_ferramenta`, então o bot precisa ter
+  `codigo.executar`. O `git.commit` continua sem rodar os hooks do próprio repositório
+  (`--no-verify`): código do repositório não roda fora do sandbox.
+- As skills também vêm do repositório: `.zylos/skills`, `.agents/skills` e `.claude/skills`
+  dentro do espaço aparecem em `skills.listar`, depois das instaladas (uma do repositório
+  nunca toma o lugar de uma instalada com o mesmo nome).
+- `docs/exemplos/skills/codigo` tem cinco skills de código para copiar para `~/.zylos/skills`
+  (ou apontar `ZYLOS_SKILLS_DIR`): escrever testes, revisar o diff, commit convencional,
+  refatorar com segurança e depurar uma falha.
+
+O benchmark `docs/benchmarks/regras-repositorio` tem 10 tarefas em que a regra está só no
+`AGENTS.md` (duas numa subpasta): cabeçalho SPDX, docstring, logging em vez de print, não
+tocar em `vendor/`, CHANGELOG, linha de 79, teste para cada função nova, Conventional Commits,
+snake_case e anotações de tipo. `cargo run -p zylos-e2e --example bench_regras -- ghostcli
+<modelo>` roda as 10 e confere sozinho; o workflow "Benchmark de regras do repositório" roda
+no runner do PC.
+
 ### Ganchos do ciclo de vida
 
 `[[ganchos]]` no `bot.toml` roda uma ação antes ou depois de cada ferramenta e quando o

@@ -24,6 +24,7 @@ pub mod otimizador;
 pub mod pesquisa;
 mod plano;
 pub mod rastro;
+pub mod regras;
 pub mod roteador;
 pub mod subagentes;
 pub mod tipos;
@@ -129,6 +130,7 @@ impl Execucao {
             citacoes: None,
             ganchos: Vec::new(),
             rodadas_ganchos: 0,
+            regras_lidas: Vec::new(),
         }
     }
 
@@ -309,14 +311,33 @@ impl Agente {
     pub async fn executar(&self, pedido: PedidoExecucao, cancelar: CancellationToken) -> Execucao {
         let mut e = Execucao::nova(pedido);
         self.emitir(&EventoAgente::Iniciou, &mut e).await;
+        self.ler_regras(&mut e);
         self.continuar(&mut e, &cancelar).await;
         e
+    }
+
+    /// F25.1i: com `[programador] regras`, o `AGENTS.md`/`CLAUDE.md` da raiz do espaço entra
+    /// no prompt de sistema (uma vez, no começo).
+    fn ler_regras(&self, e: &mut Execucao) {
+        if !e.programador.as_ref().is_some_and(|p| p.regras) || !e.passos.is_empty() {
+            return;
+        }
+        let Some(raiz) = self.pasta_da(e) else {
+            return;
+        };
+        let l = regras::da_pasta(&raiz, "");
+        if l.is_empty() {
+            return;
+        }
+        e.sistema.push_str(&regras::bloco_sistema(&l));
+        e.regras_lidas.extend(l.into_iter().map(|(n, _)| n));
     }
 
     /// Continua uma execução que está em [`EstadoExecucao::Pendente`] (criada com
     /// [`Execucao::nova`]). Útil quando quem chama precisa do id antes de começar.
     pub async fn executar_existente(&self, e: &mut Execucao, cancelar: CancellationToken) {
         self.emitir(&EventoAgente::Iniciou, e).await;
+        self.ler_regras(e);
         self.continuar(e, &cancelar).await;
     }
 
@@ -1268,6 +1289,28 @@ impl Agente {
                     }
                 }
             }
+            // F25.1i: entrou numa subpasta com regras próprias? Elas vão junto, uma vez.
+            if !erro
+                && c.nome.starts_with("arquivos.")
+                && e.programador.as_ref().is_some_and(|p| p.regras)
+            {
+                if let Some(raiz) = self.pasta_da(e) {
+                    let mut novas = Vec::new();
+                    for caminho in regras::caminhos(&c.argumentos) {
+                        for rel in regras::pastas_do_caminho(&caminho) {
+                            for (nome, t) in regras::da_pasta(&raiz, &rel) {
+                                if !e.regras_lidas.contains(&nome) {
+                                    e.regras_lidas.push(nome.clone());
+                                    novas.push((nome, t));
+                                }
+                            }
+                        }
+                    }
+                    if !novas.is_empty() {
+                        notas.push(regras::nota_da_pasta(&novas));
+                    }
+                }
+            }
             for n in notas {
                 partes.push(Parte::texto(n));
             }
@@ -1484,7 +1527,8 @@ impl Agente {
                 Ok(s) => {
                     let d = s.dados.as_ref();
                     let falhou = d.and_then(|d| d["passou"].as_bool()) == Some(false)
-                        || d.and_then(|d| d["falhou"].as_bool()) == Some(true);
+                        || d.and_then(|d| d["falhou"].as_bool()) == Some(true)
+                        || d.and_then(|d| d["codigo_saida"].as_i64()).is_some_and(|c| c != 0);
                     Ok((falhou, texto_de(&s.partes)))
                 }
                 Err(err) => Err(err.to_string()),

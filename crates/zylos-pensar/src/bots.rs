@@ -161,6 +161,8 @@ pub struct SecaoPesquisa {
 /// testar = "testes.rodar_isolado"   # roda antes de aceitar a resposta final
 /// max_rodadas = 3                   # quantas vezes devolve a falha ao modelo
 /// revisar_edicoes = true            # cada edição de arquivo pede aprovação, com o diff
+/// regras = true                     # lê AGENTS.md/CLAUDE.md do repositório (F25.1i)
+/// pre_commit = ["cargo fmt --check"] # roda isolado antes de cada git.commit; falha barra
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -175,6 +177,38 @@ pub struct SecaoProgramador {
     /// `arquivos.escrever` e `arquivos.editar` pedem aprovação e o cartão mostra o diff.
     #[serde(default)]
     pub revisar_edicoes: bool,
+    /// Lê as regras do repositório (`AGENTS.md` e `CLAUDE.md` da raiz e das subpastas que o
+    /// agente toca) e segue (F25.1i).
+    #[serde(default)]
+    pub regras: bool,
+    /// Comandos de pré-commit (Bash, no sandbox, com o espaço em `/work`): rodam antes de cada
+    /// `git.commit`, e um que falha barra o commit (F25.1i).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pre_commit: Vec<String>,
+}
+
+impl SecaoProgramador {
+    /// Os comandos de `pre_commit` como ganchos `antes_ferramenta` do `git.commit`, rodando
+    /// com `codigo.executar` (o bot precisa ter essa ferramenta).
+    pub fn ganchos_pre_commit(&self) -> Vec<Gancho> {
+        self.pre_commit
+            .iter()
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| Gancho {
+                quando: QuandoGancho::AntesFerramenta,
+                ferramentas: vec!["git.commit".into()],
+                executar: Some("codigo.executar".into()),
+                argumentos: Some(serde_json::json!({"linguagem": "bash", "codigo": c})),
+                aviso: Some(format!("Pré-commit `{c}` falhou; o commit não foi feito.")),
+                bloquear: true,
+            })
+            .collect()
+    }
+
+    /// Algo da seção está ligado.
+    pub fn ligado(&self) -> bool {
+        self.testar.is_some() || self.revisar_edicoes || self.regras || !self.pre_commit.is_empty()
+    }
 }
 
 /// `[modelos]` do `bot.toml`: outros modelos além do principal.

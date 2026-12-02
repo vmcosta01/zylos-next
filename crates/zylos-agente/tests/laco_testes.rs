@@ -133,6 +133,7 @@ async fn rodar(c: Arc<Roteiro>, pasta: &std::path::Path, max: Option<u32>) -> Ex
         testar: Some("testes.falsos".into()),
         max_rodadas: max,
         revisar_edicoes: false,
+        ..Default::default()
     });
     a.executar_existente(&mut e, CancellationToken::new()).await;
     e
@@ -281,6 +282,7 @@ async fn teste_do_laco_respeita_a_aprovacao() {
         testar: Some("testes.falsos".into()),
         max_rodadas: None,
         revisar_edicoes: false,
+        ..Default::default()
     });
     a.executar_existente(&mut e, CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
