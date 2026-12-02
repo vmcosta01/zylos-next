@@ -49,13 +49,7 @@ impl RevocationStore {
     }
 
     fn init(conn: Connection) -> Result<Self> {
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS revoked_jtis (
-                 jti TEXT PRIMARY KEY,
-                 exp INTEGER NOT NULL
-             );
-             CREATE INDEX IF NOT EXISTS idx_revoked_exp ON revoked_jtis(exp);",
-        )?;
+        zylos_migracoes::aplicar_nomeado(&conn, "revogados", MIGRACOES).map(|_| ())?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -118,6 +112,11 @@ impl RevocationStore {
         Ok(n)
     }
 }
+
+/// F18.3: as migrações do esquema `revogados`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!(
+    "../migracoes/revocation_store/001_inicial.sql"
+)];
 
 #[cfg(test)]
 mod tests {

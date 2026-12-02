@@ -628,11 +628,20 @@ async fn rodar_ferramenta(
     if zylos_ferramentas::interna(nome) {
         return Err(format!("{nome} só existe dentro de um nó agente"));
     }
-    let registro = motor
-        .ferramentas
-        .read()
-        .map_err(|_| "registro de ferramentas indisponível".to_string())?
-        .clone();
+    // F16 (auditoria): o mesmo registro que um agente do tenant teria (integrações do cofre
+    // dele, documentos dele, sem as ferramentas da máquina fora do tenant da instalação).
+    let cofres = motor.cofres.clone();
+    let t = tenant.to_string();
+    let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t))
+        .await
+        .map_err(|e| e.to_string())??;
+    let registro = {
+        let base = motor
+            .ferramentas
+            .read()
+            .map_err(|_| "registro de ferramentas indisponível".to_string())?;
+        crate::execucoes_api::ferramentas_do_tenant(motor, &base, tenant, &cofre)
+    };
     let perfil = registro
         .perfil(nome)
         .ok_or_else(|| format!("ferramenta desconhecida: {nome}"))?;
@@ -655,6 +664,7 @@ async fn rodar_ferramenta(
     let ctx = zylos_ferramentas::Contexto {
         id_execucao: format!("fluxo-{pasta}"),
         pasta_trabalho: Some(motor.espacos_do_tenant(tenant).join("fluxos").join(pasta)),
+        tenant: Some(tenant.to_string()),
         ..Default::default()
     };
     let s = registro

@@ -30,6 +30,9 @@ jsonschema = { workspace = true }
 [dev-dependencies]
 axum = { workspace = true }
 tempfile = "3"
+# code mode de verdade (WASM) nos testes do F30
+zylos-ferramentas = { workspace = true, features = ["codigo"] }
+zylos-sandbox = { workspace = true }
 
 [lints]
 workspace = true

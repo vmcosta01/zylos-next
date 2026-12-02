@@ -9,6 +9,7 @@ repository.workspace = true
 description = "Task durability via SQL leases with heartbeat, LostLeaseError, maintenance loop, and circuit breaker for Zylos-Next (OpenMuse/OpenDuet-inspired)"
 
 [dependencies]
+zylos-migracoes = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

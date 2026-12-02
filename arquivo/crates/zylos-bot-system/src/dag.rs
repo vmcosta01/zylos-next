@@ -345,14 +345,9 @@ impl DagCheckpointStore {
     pub fn new(path: &str) -> Result<Self> {
         let conn = Connection::open(path)
             .map_err(|e| BotError::Internal(format!("Failed to open checkpoint DB: {}", e)))?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS dag_checkpoints (
-                dag_id TEXT PRIMARY KEY,
-                state_json TEXT NOT NULL,
-                updated_at INTEGER NOT NULL
-            );",
-        )
-        .map_err(|e| BotError::Internal(format!("Failed to init checkpoint table: {}", e)))?;
+        zylos_migracoes::aplicar_nomeado(&conn, "dag", MIGRACOES)
+            .map(|_| ())
+            .map_err(|e| BotError::Internal(format!("Failed to init checkpoint table: {}", e)))?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -838,6 +833,9 @@ impl DagExecutor {
         }
     }
 }
+
+/// F18.3: as migrações do esquema `dag`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/dag/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {
