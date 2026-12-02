@@ -234,18 +234,28 @@ impl ExecutorNativo {
         let ouvinte = std::net::TcpListener::bind("127.0.0.1:0")
             .map_err(|e| (format!("não abri a porta de prova: {e}"), String::new()))?;
         let porta = ouvinte.local_addr().map(|a| a.port()).unwrap_or(9);
+        // UDP não tem conexão: o envio pode "dar certo" dentro da sandbox. Quem confere é
+        // este socket do lado de fora (no runner Windows do GitHub o datagrama chegou,
+        // embora o TCP para 127.0.0.1 estivesse fechado).
+        let udp = std::net::UdpSocket::bind("127.0.0.1:0")
+            .map_err(|e| (format!("não abri a porta UDP de prova: {e}"), String::new()))?;
+        let _ = udp.set_nonblocking(true);
+        let porta_udp = udp.local_addr().map(|a| a.port()).unwrap_or(9);
         let prova_txt = prova.to_string_lossy().replace('\\', "\\\\");
         let codigo = match ling {
             Linguagem::Python => format!(
                 "import socket\n\
                  try:\n    s=socket.create_connection(('127.0.0.1',{porta}),timeout=3)\n    print('REDE_ABERTA')\n\
                  except Exception:\n    print('REDE_FECHADA')\n\
+                 try:\n    u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)\n    [u.sendto(b'ZYLOS',('127.0.0.1',{porta_udp})) for _ in range(5)]\n\
+                 except Exception:\n    pass\n\
                  try:\n    open('{prova_txt}').read()\n    print('LEU_FORA')\n\
                  except Exception:\n    print('NAO_LEU')\n\
                  print(6*7)\n"
             ),
             _ => format!(
-                "const net=require('net'),fs=require('fs');\n\
+                "const net=require('net'),fs=require('fs'),dgram=require('dgram');\n\
+                 try{{const u=dgram.createSocket('udp4');u.on('error',()=>{{}});for(let i=0;i<5;i++)u.send('ZYLOS',{porta_udp},'127.0.0.1',()=>{{}})}}catch(e){{}}\n\
                  try{{fs.readFileSync('{prova_txt}');console.log('LEU_FORA')}}catch(e){{console.log('NAO_LEU')}}\n\
                  console.log(6*7);\n\
                  const s=net.connect({porta},'127.0.0.1',()=>{{console.log('REDE_ABERTA');process.exit(0)}});\n\
@@ -267,7 +277,17 @@ impl ExecutorNativo {
             )
         })?;
         drop(ouvinte);
+        // Um instante para o datagrama chegar, se for chegar.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut buf = [0u8; 16];
+        let udp_saiu = udp.recv_from(&mut buf).is_ok();
         let saida = r.saida.clone();
+        if udp_saiu {
+            return Err((
+                "um datagrama UDP saiu da sandbox para 127.0.0.1".into(),
+                como_resolver_rede(),
+            ));
+        }
         if saida.contains("REDE_ABERTA") {
             return Err((
                 "o código conseguiu abrir conexão em 127.0.0.1 dentro da sandbox".into(),

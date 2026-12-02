@@ -256,8 +256,11 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
       CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
       ZYLOS_RUNTIMES_DIR: ${{ github.workspace }}\target\zylos-runtimes
-      # F17.10: o executor nativo (AppContainer + Job Object) tem de estar disponível aqui.
-      ZYLOS_EXIGIR_NATIVO: "1"
+      # F17.10: no Windows Server do runner um datagrama UDP para 127.0.0.1 sai do
+      # AppContainer (o TCP fica fechado). O teste de fumaça detecta e desliga o nativo,
+      # então aqui ele não é exigido: os testes do nativo pulam com o motivo e o WASM roda.
+      # O nativo no Windows é exigido no PC do Victor (noturno.yml, alvo sandbox-nativo).
+      ZYLOS_EXIGIR_NATIVO: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

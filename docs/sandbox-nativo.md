@@ -178,7 +178,8 @@ acompanhamento.
 
 `verificar()` não confia só na versão do sistema. Ele roda o interpretador dentro da
 sandbox e confere: (a) imprime o resultado certo; (b) **não** consegue conectar num
-`TcpListener` que o próprio zylos abriu em `127.0.0.1`; (c) **não** consegue ler um
+`TcpListener` que o próprio zylos abriu em `127.0.0.1` nem fazer chegar um datagrama UDP
+num socket do zylos em `127.0.0.1`; (c) **não** consegue ler um
 arquivo de prova fora da pasta. Se qualquer trava não estiver valendo (firewall do Windows
 desligado, kernel sem Landlock), o executor fica indisponível com o motivo e a escada passa
 para o próximo (WASM). O resultado fica guardado durante a vida do processo.
@@ -206,10 +207,12 @@ do Victor.
 
 ## Riscos residuais (aceitos e anotados)
 
-- **UDP no Windows engana**: dentro do AppContainer o `sendto` UDP retorna sucesso e o
-  pacote é descartado em silêncio (medido no PC do Victor); TCP para `127.0.0.1` dá tempo
-  esgotado em vez de recusa. Por isso o teste de rede não confia no erro do lado de dentro:
-  o host escuta numa porta UDP e confere que nenhum datagrama chegou.
+- **UDP no Windows engana**: dentro do AppContainer o `sendto` UDP retorna sucesso. No PC
+  do Victor (Windows 11) o pacote é descartado em silêncio; no runner Windows Server do
+  GitHub o datagrama **chegou** ao `127.0.0.1` do host, embora o TCP estivesse fechado. Por
+  isso nem o teste de rede nem o teste de fumaça confiam no erro do lado de dentro: o host
+  escuta numa porta UDP e, se algo chegar, o executor fica indisponível naquela máquina
+  (falha fechada; a escada passa para o WASM).
 
 - **Kernel compartilhado**: uma falha do kernel ou do Windows quebra qualquer sandbox de
   processo. Contêiner e WASM continuam sendo a escolha mais forte; a escada padrão fica
