@@ -303,12 +303,16 @@ async fn post_chat(
             &nome,
             format!("{} escreveu no chat: {}", quem.dono, p.texto),
         ),
+        // Numa conversa trabalhando: entra no próximo passo dela, sem parar (F32 32.11).
         // Numa conversa que já parou: ela volta a trabalhar com a mensagem.
         Some(t) => {
             let loja = st.empresas.do_tenant(&quem.tenant);
-            let parada = loja
-                .quadro(&nome)
-                .tarefa(t)
+            let tarefa = loja.quadro(&nome).tarefa(t).cloned();
+            if let Some(x) = tarefa.as_ref().filter(|x| coordenador::rodando(&st, x)) {
+                coordenador::orientar_conversa(&st, x, &format!("{}: {}", quem.dono, p.texto));
+            }
+            let parada = tarefa
+                .as_ref()
                 .is_some_and(|x| x.execucao_id.is_some() && !coordenador::rodando(&st, x));
             if parada && tokio::runtime::Handle::try_current().is_ok() {
                 let proj = Projeto::novo(&st, &quem, &nome);
@@ -457,6 +461,12 @@ fn respondido(
         None => format!("O cartão #{} ({}) foi retirado", c.id, c.pergunta),
     };
     coordenador::acordar(st, quem, nome, motivo);
+    if c.tarefa.is_some() && tokio::runtime::Handle::try_current().is_ok() {
+        let (st, quem, nome, c) = (st.clone(), quem.clone(), nome.to_string(), c.clone());
+        tokio::spawn(async move {
+            coordenador::escolha_para_a_conversa(&st, &quem, &nome, &c).await;
+        });
+    }
 }
 
 #[derive(Deserialize, Default)]

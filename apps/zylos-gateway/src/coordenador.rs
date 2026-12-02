@@ -27,7 +27,7 @@ use async_trait::async_trait;
 use dashmap::DashMap;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
-use zylos_agente::{EstadoExecucao, LimitesPedidos};
+use zylos_agente::{Decisao, EstadoExecucao, EventoAgente, Execucao, LimitesPedidos, Observador};
 use zylos_empresa::projeto::{
     checklist_do_plano, estado_conversa, frase_de_mudanca, pedido_da_conversa,
     pedido_do_coordenador, Autor, Aviso, CartaoNovo, ConversaVista, Espera, Mensagem, Opcao,
@@ -52,6 +52,8 @@ const SEM_RESPOSTA: &str = "(sem resposta)";
 pub struct Coordenacao {
     eventos: DashMap<String, broadcast::Sender<Value>>,
     filas: DashMap<String, Arc<Fila>>,
+    /// Execução de conversa -> (projeto, conversa), para os cartões que ela abre (31.5).
+    conversas: DashMap<String, (Arc<Projeto>, u64)>,
 }
 
 #[derive(Default)]
@@ -444,6 +446,15 @@ pub(crate) async fn retomar_com_mensagem(
     lancar_execucao(p, id, &bot, texto.to_string(), historico, resta).await
 }
 
+/// Entrega um texto à execução da conversa que ainda trabalha: entra no próximo passo dela
+/// sem parar (F32 32.11). `false` se não há execução rodando.
+pub(crate) fn orientar_conversa(st: &ExecucoesState, t: &Tarefa, texto: &str) -> bool {
+    t.execucao_id
+        .as_ref()
+        .and_then(|id| st.execucoes.get(id).map(|e| e.value().clone()))
+        .is_some_and(|e| e.orientar(texto))
+}
+
 /// A execução da conversa ainda roda (não terminou)?
 pub(crate) fn rodando(st: &ExecucoesState, t: &Tarefa) -> bool {
     t.execucao_id
@@ -461,6 +472,12 @@ async fn lancar_execucao(
     historico: Vec<zylos_pensar::conversa::Mensagem>,
     resta: Option<f64>,
 ) -> Result<Tarefa, String> {
+    // O id vem daqui para a conversa ficar registrada antes do primeiro evento dela.
+    let id_execucao = uuid::Uuid::new_v4().to_string();
+    p.st.empresas
+        .coordenacao
+        .conversas
+        .insert(id_execucao.clone(), (p.clone(), id));
     let inicio = Inicio {
         tarefa: pedido,
         historico,
@@ -469,7 +486,7 @@ async fn lancar_execucao(
             max_custo_usd: resta,
             ..Default::default()
         },
-        id: None,
+        id: Some(id_execucao.clone()),
         pai: None,
         anexos: Vec::new(),
         quem: p.quem.clone(),
@@ -487,6 +504,7 @@ async fn lancar_execucao(
             (q.tarefa(id).cloned(), Some(entrada))
         }
         Err(resp) => {
+            p.st.empresas.coordenacao.conversas.remove(&id_execucao);
             let m = format!(
                 "a conversa não começou (HTTP {}); confira o bot {bot}",
                 resp.status().as_u16()
@@ -717,7 +735,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         (
             Acao::MensagemConversa,
             "projeto.mensagem_conversa",
-            "Manda uma mensagem a uma conversa que já parou (concluída, falhou, pronta para revisão): ela volta a trabalhar com o que já tinha feito. Conversa ainda trabalhando não recebe.",
+            "Manda uma mensagem a uma conversa. Se ela ainda está trabalhando, a mensagem entra como orientação no próximo passo, sem parar; se já parou (concluída, falhou, pronta para revisão), ela volta a trabalhar com o que já tinha feito.",
             json!({
                 "type": "object",
                 "properties": {
@@ -884,12 +902,19 @@ impl FerramentaProjeto {
             Acao::MensagemConversa => {
                 let id = conversa_de(&a)?;
                 let t = self.tarefa(id)?;
+                let texto = texto_arg(&a, "texto");
                 if rodando(&p.st, &t) {
+                    if orientar_conversa(&p.st, &t, &format!("do coordenador: {texto}")) {
+                        p.postar(Autor::Coordenador, texto, Some(id), None)
+                            .map_err(ErroFerramenta::falhou)?;
+                        return Ok(Saida::texto(format!(
+                            "A conversa #{id} está trabalhando; a mensagem entra no próximo passo dela."
+                        )));
+                    }
                     return Err(ErroFerramenta::falhou(format!(
-                        "a conversa #{id} ainda está trabalhando; espere ela parar"
+                        "a conversa #{id} está esperando uma pessoa; a mensagem não entra agora"
                     )));
                 }
-                let texto = texto_arg(&a, "texto");
                 p.postar(Autor::Coordenador, texto, Some(id), None)
                     .map_err(ErroFerramenta::falhou)?;
                 retomar_com_mensagem(p, id, texto)
@@ -1115,4 +1140,133 @@ pub(crate) async fn abrir_cartao(p: &Projeto, c: CartaoNovo) -> Result<u64, Stri
     let _ = p.postar(Autor::Sistema, &pergunta, tarefa, Some(id));
     publicar(&p.st, &p.quem.tenant, &p.nome, "cartao", json!(cartao));
     Ok(id)
+}
+
+// ---------------------------------------------------------------------------
+// Cartões das conversas (31.5)
+// ---------------------------------------------------------------------------
+
+fn opcoes_de(opcoes: &[Value]) -> Vec<Opcao> {
+    opcoes
+        .iter()
+        .map(|o| Opcao {
+            rotulo: o["rotulo"].as_str().unwrap_or_default().to_string(),
+            consequencia: o["consequencia"].as_str().unwrap_or_default().to_string(),
+        })
+        .collect()
+}
+
+/// Leva ao projeto as perguntas das conversas: `humano.perguntar` com recomendação vira
+/// cartão e o agente segue; pergunta com 2 a 4 opções que para a execução vira cartão
+/// `sem_volta`, e a escolha responde a pergunta.
+pub(crate) struct ParaProjeto(pub(crate) ExecucoesState);
+
+#[async_trait]
+impl Observador for ParaProjeto {
+    async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
+        let novo = match ev {
+            EventoAgente::Cartao {
+                pergunta,
+                opcoes,
+                recomendada,
+                motivo,
+                ..
+            } => Some((
+                pergunta.clone(),
+                opcoes_de(opcoes),
+                *recomendada,
+                motivo.clone(),
+                false,
+            )),
+            EventoAgente::AguardandoResposta { pergunta, .. } => e
+                .pendentes
+                .iter()
+                .find(|c| c.nome == zylos_ferramentas::PERGUNTA)
+                .map(|c| {
+                    let opcoes = zylos_ferramentas::embutidas::opcoes_do_cartao(&c.argumentos);
+                    let r = c.argumentos["recomendada"].as_u64().unwrap_or(0) as usize;
+                    let motivo = c.argumentos["motivo"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string();
+                    (pergunta.clone(), opcoes_de(&opcoes), r, motivo, true)
+                })
+                .filter(|(_, o, r, _, _)| (2..=4).contains(&o.len()) && *r < o.len()),
+            _ => None,
+        };
+        let Some((pergunta, opcoes, recomendada, motivo, sem_volta)) = novo else {
+            return;
+        };
+        let Some((p, tarefa)) = self
+            .0
+            .empresas
+            .coordenacao
+            .conversas
+            .get(&e.id)
+            .map(|v| v.value().clone())
+        else {
+            return;
+        };
+        let c = CartaoNovo {
+            pergunta,
+            opcoes,
+            recomendada,
+            motivo,
+            tarefa: Some(tarefa),
+            sem_volta,
+        };
+        if let Err(m) = abrir_cartao(&p, c).await {
+            tracing::warn!(projeto = %p.nome, erro = %m, "cartão da conversa não abriu");
+        }
+    }
+}
+
+/// A pessoa escolheu num cartão de uma conversa: a pergunta que parava a execução é
+/// respondida; com a execução trabalhando, a escolha entra como orientação.
+pub(crate) async fn escolha_para_a_conversa(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    c: &zylos_empresa::projeto::Cartao,
+) {
+    let (Some(t), Some(o)) = (c.tarefa, c.opcao_em_vigor().and_then(|i| c.opcoes.get(i))) else {
+        return;
+    };
+    let Some(tarefa) = st
+        .empresas
+        .do_tenant(&quem.tenant)
+        .quadro(nome)
+        .tarefa(t)
+        .cloned()
+    else {
+        return;
+    };
+    let Some(exec) = tarefa.execucao_id.clone() else {
+        return;
+    };
+    let esperando = st
+        .execucoes
+        .get(&exec)
+        .and_then(|x| x.value().execucao.lock().ok().map(|e| e.estado))
+        == Some(EstadoExecucao::AguardandoResposta);
+    if esperando && c.sem_volta {
+        let d = Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: Some(quem.dono.clone()),
+            resposta: Some(o.rotulo.clone()),
+        };
+        if crate::execucoes_api::decidir(st, &exec, d).await.is_err() {
+            tracing::warn!(execucao = %exec, "a escolha do cartão não respondeu a pergunta");
+        }
+    } else {
+        orientar_conversa(
+            st,
+            &tarefa,
+            &format!(
+                "{} escolheu \"{}\" no cartão \"{}\". Siga com essa opção.",
+                quem.dono, o.rotulo, c.pergunta
+            ),
+        );
+    }
 }

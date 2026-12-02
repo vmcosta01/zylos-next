@@ -155,5 +155,12 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 
 Cada conversa tem um vigia: ele copia o plano da execução para o checklist e, no fim, o
 resultado, o custo e a situação para a tarefa. Se você está fora, o aviso espera para o
-resumo. Escrever numa conversa que já parou faz ela voltar a trabalhar. Os gastos do
+resumo. Escrever numa conversa que já parou faz ela voltar a trabalhar; escrever numa
+conversa que ainda trabalha entra como orientação no próximo passo dela, sem parar
+(`POST /api/v1/execucoes/:id/orientar` faz o mesmo para qualquer execução).
+
+Quando o agente de uma conversa pergunta com `humano.perguntar` dando opções
+`{rotulo, consequencia}` e uma `recomendada`, a pergunta vira cartão no projeto e ele segue
+na recomendada; se você escolher outra, a escolha chega a ele no próximo passo. Com
+`sem_volta`, ele espera: o cartão sai marcado e a sua escolha responde a pergunta. Os gastos do
 coordenador e das conversas entram no orçamento do cargo de cada um.

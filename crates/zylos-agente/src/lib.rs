@@ -143,6 +143,9 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
+    /// Orientações que chegaram com a execução rodando (F32 32.11), por id de execução.
+    /// Entram como mensagem da pessoa antes da próxima chamada ao modelo.
+    orientacoes: std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
 }
 
 enum Fim {
@@ -169,7 +172,47 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
+            orientacoes: Default::default(),
         }
+    }
+
+    /// Deixa uma orientação para a execução `id`: ela entra antes do próximo passo, sem
+    /// parar o trabalho (comentar no meio, F32 32.11). Execução que já terminou nunca a lê.
+    pub fn orientar(&self, id: &str, texto: impl Into<String>) {
+        let texto = texto.into();
+        if texto.trim().is_empty() {
+            return;
+        }
+        self.orientacoes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(id.to_string())
+            .or_default()
+            .push(texto);
+    }
+
+    /// Põe na conversa as orientações que esperam (se houver). Devolve quantas entraram.
+    fn aplicar_orientacoes(&self, e: &mut Execucao) -> usize {
+        let novas = self
+            .orientacoes
+            .lock()
+            .unwrap_or_else(|x| x.into_inner())
+            .remove(&e.id)
+            .unwrap_or_default();
+        if novas.is_empty() {
+            return 0;
+        }
+        let texto = novas
+            .iter()
+            .map(|o| format!("Orientação recebida durante o trabalho: {}", o.trim()))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        // Duas mensagens seguidas da pessoa viram uma (alguns provedores exigem alternar).
+        match e.mensagens.last_mut() {
+            Some(Mensagem::Usuario { partes }) => partes.push(Parte::texto(texto)),
+            _ => e.mensagens.push(Mensagem::usuario(texto)),
+        }
+        novas.len()
     }
 
     /// Troca a governança. O padrão é o egress com o `[egress]` padrão e sem segredos
@@ -534,6 +577,7 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
                     .await;
             }
+            self.aplicar_orientacoes(e);
             self.compactar_se_preciso(e).await;
 
             let numero = e.gasto.chamadas_modelo + 1;
@@ -627,7 +671,10 @@ impl Agente {
             if let Some(p) = resposta
                 .chamadas
                 .iter()
-                .find(|c| c.nome == zylos_ferramentas::PERGUNTA)
+                .find(|c| {
+                    c.nome == zylos_ferramentas::PERGUNTA
+                        && zylos_ferramentas::embutidas::segue_sem_esperar(&c.argumentos).is_none()
+                })
                 .filter(|_| {
                     self.ferramentas
                         .perfil(zylos_ferramentas::PERGUNTA)
@@ -638,14 +685,7 @@ impl Agente {
                     .as_str()
                     .unwrap_or_default()
                     .to_string();
-                let opcoes = p.argumentos["opcoes"]
-                    .as_array()
-                    .map(|l| {
-                        l.iter()
-                            .filter_map(|o| o.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let opcoes = zylos_ferramentas::embutidas::rotulos(&p.argumentos);
                 let campos = p.argumentos["campos"]
                     .as_array()
                     .cloned()
@@ -847,8 +887,14 @@ impl Agente {
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
             // `computador.*`, 19.G2).
             let mut extra_rastro = None;
+            let mut cartao = None;
             let (mut partes, erro) = match r {
                 Ok(s) => {
+                    cartao = s
+                        .dados
+                        .as_ref()
+                        .map(|d| d["cartao"].clone())
+                        .filter(|v| v.is_object() && c.nome == zylos_ferramentas::PERGUNTA);
                     extra_rastro = s
                         .dados
                         .as_ref()
@@ -989,6 +1035,19 @@ impl Agente {
                     &EventoAgente::Fontes {
                         id_chamada: c.id.clone(),
                         fontes,
+                    },
+                    e,
+                )
+                .await;
+            }
+            if let Some(k) = cartao {
+                self.emitir(
+                    &EventoAgente::Cartao {
+                        id_chamada: c.id.clone(),
+                        pergunta: k["pergunta"].as_str().unwrap_or_default().to_string(),
+                        opcoes: k["opcoes"].as_array().cloned().unwrap_or_default(),
+                        recomendada: k["recomendada"].as_u64().unwrap_or(0) as usize,
+                        motivo: k["motivo"].as_str().unwrap_or_default().to_string(),
                     },
                     e,
                 )

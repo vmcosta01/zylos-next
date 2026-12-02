@@ -63,6 +63,12 @@ async fn subir_falso() -> String {
                         json!({"titulo": "Corrigir o rodapé", "tarefa": "Corrija o rodapé do site.", "cargo": "dev"}),
                     );
                 }
+                if primeiro.contains("escreveu no chat: Pinte o botão") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "Pintar o botão", "tarefa": "Pinte o botão.", "cargo": "dev"}),
+                    );
+                }
                 if primeiro.contains("escolheu \"Seguir\"") {
                     return resposta("Vou seguir, como você escolheu.");
                 }
@@ -75,6 +81,35 @@ async fn subir_falso() -> String {
                 .as_array()
                 .is_some_and(|t| t.iter().any(|x| x["function"]["name"].as_str().is_some_and(|n| n.starts_with("projeto__"))));
             assert!(!tem_projeto, "a conversa não deveria ver as ferramentas do projeto");
+            if primeiro.contains("Pinte o botão") {
+                let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
+                return match ferramentas {
+                    // Pergunta com recomendação: vira cartão e o agente segue.
+                    0 => chamada(
+                        "humano__perguntar",
+                        json!({
+                            "pergunta": "Qual cor?",
+                            "opcoes": [
+                                {"rotulo": "Azul", "consequencia": "Fica como o logo."},
+                                {"rotulo": "Verde", "consequencia": "Destaca mais."}
+                            ],
+                            "recomendada": 0
+                        }),
+                    ),
+                    // Trabalho demorado: a pessoa escolhe enquanto isso.
+                    1 => {
+                        tokio::time::sleep(Duration::from_millis(1500)).await;
+                        chamada("matematica__calcular", json!({"expressao": "1+1"}))
+                    }
+                    _ => {
+                        let orientado = msgs.iter().any(|m| {
+                            m["role"] == "user"
+                                && m["content"].to_string().contains("escolheu \\\"Verde\\\"")
+                        });
+                        resposta(if orientado { "Usei verde." } else { "Usei azul." })
+                    }
+                };
+            }
             let quantos = msgs.iter().filter(|m| m["role"] == "user").count();
             if quantos > 1 {
                 resposta("Cabeçalho também corrigido.")
@@ -101,7 +136,11 @@ async fn montar() -> (tempfile::TempDir, Router) {
     for nome in ["coordenador", "dev"] {
         let b = d.path().join("bots").join(nome);
         std::fs::create_dir_all(&b).unwrap();
-        std::fs::write(b.join("bot.toml"), "provedor = \"falso\"\nmodelo = \"m\"\n").unwrap();
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"humano.*\", \"matematica.*\"]\n",
+        )
+        .unwrap();
         std::fs::write(b.join("ALMA.md"), format!("Você é {nome}.")).unwrap();
     }
     let cfg = Config {
@@ -343,4 +382,96 @@ async fn cartao_respondido_acorda_o_coordenador() {
     .await;
     assert_eq!(s, StatusCode::OK);
     esperar_no_chat(&app, "principal", "Vou seguir, como você escolheu.").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cartao_da_conversa_nao_para_e_a_escolha_entra_no_proximo_passo() {
+    let (_d, app) = montar().await;
+    criar(&app).await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Pinte o botão"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+
+    // A pergunta da conversa virou cartão no projeto, com a recomendada.
+    let ate = Instant::now() + Duration::from_secs(30);
+    let cartao = loop {
+        let (_, v) = pedir(
+            &app,
+            Method::GET,
+            "/api/v1/projetos/site/cartoes?abertos=true",
+            None,
+        )
+        .await;
+        if let Some(c) = v["cartoes"].as_array().and_then(|a| a.first()).cloned() {
+            break c;
+        }
+        if Instant::now() > ate {
+            let (_, chat) = pedir(
+                &app,
+                Method::GET,
+                "/api/v1/projetos/site/chat?conversa=todas",
+                None,
+            )
+            .await;
+            let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+            let exec = p["conversas"][0]["execucao_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let (_, x) = pedir(
+                &app,
+                Method::GET,
+                &format!("/api/v1/execucoes/{exec}"),
+                None,
+            )
+            .await;
+            panic!("o cartão não apareceu: {:#?} {p} {x}", textos(&chat));
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    assert_eq!(cartao["pergunta"], "Qual cor?");
+    assert_eq!(cartao["tarefa"], 1);
+    assert_eq!(cartao["recomendada"], 0);
+    assert_eq!(cartao["sem_volta"], false);
+    assert_eq!(cartao["opcoes"][1]["consequencia"], "Destaca mais.");
+
+    // A conversa segue trabalhando enquanto o cartão está aberto.
+    let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+    assert_eq!(p["conversas"][0]["estado"], "precisa_de_voce", "{p}");
+
+    // A pessoa escolhe a outra opção no meio do trabalho: entra no próximo passo.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/cartoes/{}/escolher", cartao["id"]),
+        Some(json!({"opcao": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let ate = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+        let c = &p["conversas"][0];
+        if c["estado"] == "concluida" {
+            assert_eq!(c["resultado"], "Usei verde.", "{c}");
+            // Terminada, a execução não aceita mais orientação.
+            let exec = c["execucao_id"].as_str().unwrap();
+            let (s, _) = pedir(
+                &app,
+                Method::POST,
+                &format!("/api/v1/execucoes/{exec}/orientar"),
+                Some(json!({"texto": "mais uma coisa"})),
+            )
+            .await;
+            assert_eq!(s, StatusCode::CONFLICT);
+            break;
+        }
+        assert!(Instant::now() < ate, "{p}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

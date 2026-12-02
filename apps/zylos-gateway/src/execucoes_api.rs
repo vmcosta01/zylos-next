@@ -59,6 +59,23 @@ pub(crate) struct Entrada {
 }
 
 impl Entrada {
+    /// Deixa uma orientação para o próximo passo (F32 32.11). `false` se a execução já
+    /// terminou ou não tem agente (restaurada sem o bot).
+    pub(crate) fn orientar(&self, texto: &str) -> bool {
+        let rodando = self
+            .execucao
+            .lock()
+            .map(|e| !e.estado.terminou())
+            .unwrap_or(false);
+        match (&self.agente, rodando) {
+            (Some(a), true) => {
+                a.orientar(&self.id, texto);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn nova(
         execucao: Execucao,
         agente: Option<Arc<Agente>>,
@@ -626,6 +643,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/cancelar", post(post_cancelar))
         .route("/execucoes/:id/decidir", post(post_decidir))
         .route("/execucoes/:id/responder", post(post_responder))
+        .route("/execucoes/:id/orientar", post(post_orientar))
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
         .with_state(st)
 }
@@ -934,6 +952,7 @@ async fn montar(
         agente = agente.com_resumidor(r);
     }
     agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
+    agente = agente.com_observador(Arc::new(crate::coordenador::ParaProjeto(st.clone())));
     if let Some(x) = &st.otlp {
         agente = agente.com_observador(Arc::new(PeloOtlp(x.clone())));
     }
@@ -1614,6 +1633,47 @@ async fn get_execucoes(
     let limite = f.limite.unwrap_or(50).min(200);
     let itens: Vec<Value> = lista.into_iter().take(limite).map(|(_, v)| v).collect();
     Json(json!({ "execucoes": itens })).into_response()
+}
+
+#[derive(Deserialize)]
+struct Orientacao {
+    texto: String,
+}
+
+/// `POST /execucoes/:id/orientar` `{texto}`: comenta no meio, sem parar a execução; o
+/// texto entra como mensagem da pessoa antes do próximo passo (F32 32.11).
+async fn post_orientar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Json(o): Json<Orientacao>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
+    let texto = o.texto.trim();
+    if texto.is_empty() || texto.len() > LIMITE_PERGUNTA {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "orientacao-invalida",
+            "Orientação inválida",
+            "o texto deve ter entre 1 caractere e o limite de uma pergunta".into(),
+        );
+    }
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return nao_encontrada(&id);
+    };
+    let quem_disse = format!("{}: {texto}", quem.dono);
+    if entrada.orientar(&quem_disse) {
+        (StatusCode::ACCEPTED, Json(json!({"aceita": true}))).into_response()
+    } else {
+        problema_simples(
+            StatusCode::CONFLICT,
+            "execucao-terminada",
+            "A execução já terminou",
+            format!("a execução {id} não está rodando"),
+        )
+    }
 }
 
 async fn post_cancelar(

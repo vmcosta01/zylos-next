@@ -322,6 +322,17 @@ pub enum EventoAgente {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         campos: Vec<serde_json::Value>,
     },
+    /// `humano.perguntar` com recomendação (F31 31.5): a pergunta virou cartão e o agente
+    /// segue na recomendada sem esperar. A escolha da pessoa chega depois como orientação.
+    Cartao {
+        id_chamada: String,
+        pergunta: String,
+        /// `{rotulo, consequencia}`.
+        opcoes: Vec<serde_json::Value>,
+        recomendada: usize,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        motivo: String,
+    },
     /// Uma ferramenta devolveu um componente para a tela desenhar (tabela, gráfico).
     Interface {
         id_chamada: String,
