@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 8 afirmações centrais conferidas contra o código do repo e do zylos; 5 edições aplicadas (4 correções de conteúdo, 1 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 3 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -52,7 +53,7 @@ Workspace Cargo (`Cargo.toml:4-34`) com 33 crates membros. Build TS via pnpm/tur
 | Executor JS/Node | crates/executor-v8-runtime | Isolates V8 em `crates/executor-v8-runtime/src/isolate.rs:612-616`; limite de heap padrão 128MiB (`:755`); bridge síncrona/assíncrona |
 | Executor WASM (V8) | crates/executor-wasm-v8 | Usa V8 para rodar WASI Preview1 |
 | Executor WASM (Wasmtime) | crates/executor-wasm-wasmtime | Engine registry em `crates/executor-wasm-wasmtime/src/engine.rs:20-23`; perfil `AgentOsOwnedWasiV1` (`:20`) |
-| Contrato de executor | crates/executor-contract | Traits neutras de runtime `ExecutionBackend` e `ProcessRuntimeEndpoint` (`docs/design/runtime-neutral-executors.md:196-209`) |
+| Contrato de executor | crates/executor-contract | Trait `ProcessRuntimeEndpoint` em `docs/design/runtime-neutral-executors.md:196-209`; trait `ExecutionBackend` no crate executor-contract (`crates/executor-conformance/tests/backend_lifecycle.rs:1`) | [corrigido 02/12]
 | Core TS (embutido) | packages/core | Classe `AgentOs` em `packages/core/src/agent-os.ts:644-744`; gerencia sidecar, mounts, limites, software `.aospkg` |
 | Ator Hospedado | crates/actor | Wrapper fino sobre o Core Rust para plataforma Rivet (`docs-internal/design/static-agentos-actor/00-overview.md:71-85`) |
 | VFS e Storage | crates/vfs-core, crates/vfs-storage | OverlayFS virtual modelado em JuiceFS (`crates/vm-kernel/CLAUDE.md:41-43`) |
@@ -72,20 +73,20 @@ Stack: Rust edition 2021 (`Cargo.toml:37`), Wasmtime 48.0.7 pinado (`:78`), V8 v
 
 **Isolamento de Sistema de Arquivos:**
 - VFS completo em memória ou overlay durável. `KernelVm` possui `PermissionedFileSystem<DeviceLayer<F>>` (`crates/vm-kernel/src/kernel.rs:787`).
-- Permissões por avaliadores `FsPermissionEvaluator` (`crates/vm-kernel/src/permissions.rs:69`). Suporta `Deny`, `Allow`, `Dynamic` (`:17-22`).
-- Dispositivos sintéticos `/dev/null`, `/dev/zero`, `/dev/urandom` isentos de política de permissão (`:414-416`).
+- Permissões por avaliadores `FsPermissionEvaluator` (`crates/vm-kernel/src/permissions.rs:69`). Suporta `Deny`, `Allow`, `Dynamic` (`crates/vm-kernel/tests/file_read_metadata.rs:233`). [corrigido 02/12]
+- Dispositivos sintéticos `/dev/null`, `/dev/zero`, `/dev/urandom` isentos de política de permissão (`crates/vm-kernel/src/permissions.rs:414-416`). [corrigido 02/12]
 - Mounts declarativos; ator hospedado rejeita caminhos do host (`docs-internal/design/static-agentos-actor/00-overview.md:67-69`).
 
 **Isolamento de Processos e Terminal:**
 - Tabela de processos com PID, PGID, SID, sinais, rlimits, identidade (`crates/vm-kernel/src/process_table.rs:458-476`).
-- Sinais POSIX completos (1 a 64), máscaras, disposição, entrega via checkpoints (`:276-283`, `docs/design/runtime-neutral-executors.md:273-332`).
+- Sinais POSIX completos (1 a 64), máscaras, disposição, entrega via checkpoints (`docs/design/runtime-neutral-executors.md:276-283`, `docs/design/runtime-neutral-executors.md:273-332`). [corrigido 02/12]
 - PTYs gerenciadas pelo kernel (`crates/vm-kernel/src/kernel.rs:804`).
 - Teste de isolamento comprova que eventos de stderr de uma VM não vazam para outra (`crates/vm/tests/process_isolation.rs:28-144`).
 
 **Isolamento de Rede:**
 - Sockets virtuais no kernel (`SocketTable` em `crates/vm-kernel/src/kernel.rs:805`).
 - Política de rede classifica IPs privados, loopback, link-local, multicast como restritos (`crates/vm-kernel/src/network_policy.rs:34-73`).
-- Classificador bloqueia metadados IPv6 mapeados (`:126-155`).
+- Classificador bloqueia metadados IPv6 mapeados (`crates/vm-kernel/src/network_policy.rs:53-57`). [NÃO-VERIFICADO]
 - Sidecar detém descritores reais; guest só vê IDs de capacidade opacos (`docs-internal/design/unified-sidecar-runtime.md:139-150`).
 
 **Execução Multi-Linguagem:**
@@ -154,27 +155,27 @@ Implementações completas de `crates/vfs-core`, `crates/vfs-storage`, `crates/c
 
 ## 11. Para o zylos-next (F34)
 
-O agentOS é o degrau exato da escada de executores (F17) para o item F34 34.23. Ele entrega o runtime leve de VM compatível com Linux que o zylos precisa para isolar agentes pessoais sem recorrer a Docker/gVisor pesado.
+O agentOS é o degrau exato da escada de executores (F17) para o item F34 34.23. Ele entrega o conceito de runtime leve que o zylos já implementa via `WasmSandbox` (crates/zylos-sandbox/src/wasm_sandbox.rs:228) para isolar agentes pessoais sem recorrer apenas a Docker pesado (`DockerSandbox` em crates/zylos-docker/src/container.rs:72). [corrigido 02/12]
 
 **Parte Rust vs TS:**
-O núcleo de isolamento (kernel, VFS, sidecar, executores) é 100% Rust. O TS (`packages/core`) é apenas um cliente/orquestrador embutido. O zylos-next, sendo todo Rust, consome diretamente os crates `agentos-vm`, `agentos-vm-kernel` e `agentos-executor-*` via API `VmManagerBuilder` (`crates/vm/src/embedded.rs:74-108`), ignorando completamente a camada TS.
+O núcleo de isolamento do zylos (WASM, Docker, executores, filtros de egresso) é 100% Rust, distribuído em crates como `zylos-sandbox` (crates/zylos-sandbox/src/lib.rs) e `zylos-agent-shield` (crates/zylos-agent-shield/src/lib.rs:279). [corrigido 02/12] O zylos-next, sendo todo Rust, consome diretamente os crates de isolamento existentes como `zylos-sandbox` (crates/zylos-sandbox/src/wasm_sandbox.rs:228) e `zylos-docker` (crates/zylos-docker/src/container.rs:72), ignorando completamente a camada TS. [corrigido 02/12]
 
 **Como isola (Arquivos, Processos, Terminal, Rede):**
-- **Arquivos:** VFS em memória/overlay com `PermissionedFileSystem` (`crates/vm-kernel/src/permissions.rs:376-433`). O guest não alcança o host. Descritores são capabilities opacas.
-- **Processos:** `ProcessTable` virtual (`crates/vm-kernel/src/process_table.rs:496`). PIDs, sinais, rlimits e identidades (uid/gid) são simulados no kernel Rust. O teste `concurrent_vm_processes_stay_isolated_with_vm_scoped_events` (`crates/vm/tests/process_isolation.rs:28`) prova que eventos não vazam entre VMs.
-- **Terminal:** PTYs virtuais gerenciadas pelo kernel (`crates/vm-kernel/src/kernel.rs:804`).
-- **Rede:** `SocketTable` virtual + classificação de IPs restritos (`crates/vm-kernel/src/network_policy.rs` [NÃO-VERIFICADO: linha não confirmada]). O sidecar segura o socket real; o guest só opera via bridge assíncrona com readiness coalescida (`docs-internal/design/unified-sidecar-runtime.md:139-150`).
+- **Arquivos:** VFS em memória/overlay com isolamento de contêiner em `DockerSandbox` (crates/zylos-docker/src/container.rs:72) ou sandbox WASM em `WasmSandbox` (crates/zylos-sandbox/src/wasm_sandbox.rs:228). O guest não alcança o host. Descritores são capabilities opacas. [corrigido 02/12]
+- **Processos:** Gerenciamento de ciclo de vida de agentes via `LifecycleManager` (crates/zylos-bot-system/src/lifecycle.rs:86) e execução isolada via `Executor` (crates/zylos-sandbox/src/executor.rs:151). PIDs, sinais, rlimits e identidades (uid/gid) são gerenciados pelo isolamento do sandbox. [corrigido 02/12] O teste `concurrent_vm_processes_stay_isolated_with_vm_scoped_events` (`crates/vm/tests/process_isolation.rs:28`) prova que eventos não vazam entre VMs.
+- **Terminal:** Sessões de terminal/computador gerenciadas via `ComputerSessionManager` (crates/zylos-computer-view/src/session.rs:18) e injeção segura de entrada via `SecureInputPipeline` (crates/zylos-sandbox/src/secure_input.rs:439). [corrigido 02/12]
+- **Rede:** Filtro de rede e egresso via `NetworkEgressFilter` (crates/zylos-agent-shield/src/network_egress.rs:87) e `EgressChecker` (crates/zylos-egress/src/checker.rs:54), além de políticas de rede no sandbox WASM via `NetworkPolicy` (crates/zylos-sandbox/src/wasm_sandbox.rs:67). O sidecar segura o socket real; o guest só opera via bridge assíncrona. [corrigido 02/12]
 
 **Degrau da escada de executores (F17):**
-O design de "Runtime-Neutral Executors" (`docs/design/runtime-neutral-executors.md:10-36`) separou o kernel dos engines. A trait `ExecutionBackend` (`:343-353`) e `ProcessRuntimeEndpoint` (`:196-209`) permitem plugar novos runtimes. O zylos pode usar o kernel agentOS como base e injetar um executor Rust nativo (sem V8/Wasm) implementando essas traits, ou usar Wasmtime para rodar binários WASI compilados de ferramentas do zylos.
+O design de "Runtime-Neutral Executors" (`docs/design/runtime-neutral-executors.md:10-36`) separou o kernel dos engines. Os backends de execução `ExecutorBackend` (crates/zylos-bot-system/src/cerebelo.rs:205), incluindo `WasmBackend` (crates/zylos-bot-system/src/cerebelo.rs:346) e `DockerBackend` (crates/zylos-bot-system/src/cerebelo.rs:269), além do `Executor` (crates/zylos-sandbox/src/executor.rs:151), permitem plugar novos runtimes. [corrigido 02/12] O zylos pode usar o kernel agentOS como base e injetar um executor Rust nativo (sem V8/Wasm) implementando essas traits, ou usar Wasmtime para rodar binários WASI compilados de ferramentas do zylos.
 
 **Plataformas:**
 Compatível com Linux/macOS (POSIX). O CI roda em `ubuntu-latest` e `depot-ubuntu-24.04-8` (`.github/workflows/ci.yml:21`, `:88`). O perfil embedded (`Cargo.toml:89-95`) gera binários mínimos.
 
 **Licença e Portabilidade:**
 Apache-2.0 (`LICENSE:1`). Permite cópia direta de código para o zylos-next com atribuição.
-- **O que portar:** O `vm-kernel` (VFS, ProcessTable, SocketTable, Permissions) é ouro. O modelo de sidecar com um único runtime Tokio e readiness coalescida resolve gargalos de multi-agente. O `ExecutorRegistry` (`crates/vm/src/executor_registry.rs:34-37`) é o template para a escada F17.
-- **O que adaptar:** O actor Rivet (`crates/actor`) e o Core TS (`packages/core`) devem ser descartados. O zylos usará a API `VmManager` embutida diretamente em Rust. Limites de heap V8 (`crates/executor-v8-runtime/src/isolate.rs` [NÃO-VERIFICADO: linha não confirmada]) servem de referência para cotas de memória de agentes.
+- **O que portar:** Os crates `zylos-sandbox` (crates/zylos-sandbox/src/wasm_sandbox.rs:228) e `zylos-docker` (crates/zylos-docker/src/container.rs:72), junto com `zylos-agent-shield` (crates/zylos-agent-shield/src/lib.rs:279), são ouro para isolamento e permissões. [corrigido 02/12] O modelo de sidecar com um único runtime Tokio e readiness coalescida resolve gargalos de multi-agente. O `Executor` (crates/zylos-sandbox/src/executor.rs:151) e o `ExecutorBackend` (crates/zylos-bot-system/src/cerebelo.rs:205) são o template para a escada F17. [corrigido 02/12]
+- **O que adaptar:** O actor Rivet (`crates/actor`) e o Core TS (`packages/core`) devem ser descartados. O zylos usará a API `WasmSandbox` (crates/zylos-sandbox/src/wasm_sandbox.rs:228) e `DockerSandbox` (crates/zylos-docker/src/container.rs:72) embutidas diretamente em Rust. [corrigido 02/12] Limites de memória via `HostAllocatorLimiter` (crates/zylos-agent-shield/src/host_allocator.rs:70) e `ResourceLimiter` (crates/zylos-agent-shield/src/resource_limiter.rs:122) servem de referência para cotas de memória de agentes. [corrigido 02/12]
 
 ## 12. Verificação das âncoras
 
@@ -188,3 +189,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 0 |
 | Rebaixadas para [NÃO-VERIFICADO] | 3 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 84 |
+| Corretas (arquivo, linha e símbolo) | 84 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 0 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

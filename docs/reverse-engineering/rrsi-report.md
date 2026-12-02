@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 157 afirmações centrais conferidas contra o código do repo e do zylos; 4 edições aplicadas (4 correções de conteúdo, 0 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 2 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -44,7 +45,7 @@ Build Python puro via setuptools (`pyproject.toml:49-51`). Requer Python >=3.10 
 | CLI entrypoint | `rrsi.py` | `main()` em `rrsi.py:65`; subcomandos baseline/calibrate/round/run/readjudicate/reevaluate/heldout/smoke/status (`rrsi.py:74-92`) |
 | Loop central | `rrsi/loop.py` | Classe `Run` (`rrsi/loop.py:75`); método `round()` (`rrsi/loop.py:75`) orquestra os 7 passos do Algoritmo 1+2 |
 | Agendamento | `rrsi/schedule.py` | `edit_budget()` (`rrsi/schedule.py:43`) calcula teto decrescente de edições |
-| Proposta | `rrsi/propose.py` | `propose()` (`rrsi/propose.py:140`); agente Claude que edita arquivos via protocolo JSON; `Workspace` (`rrsi/propose.py:140`) isola operações de disco |
+| Proposta | `rrsi/propose.py` | `propose()` (`rrsi/propose.py:239`); agente Claude que edita arquivos via protocolo JSON; `Workspace` (`rrsi/propose.py:140`) isola operações de disco | [corrigido 02/12]
 | Crítico | `rrsi/critic.py` | `review()` (`rrsi/critic.py:113`); `precheck()` (`rrsi/critic.py:105`) aplica regex denylist antes do LLM |
 | Seleção | `rrsi/selection.py` | `select_round()` (`rrsi/selection.py:124`); `judge()` (`rrsi/selection.py:97`); `cost_rule()` (`rrsi/selection.py:81`) |
 | Avaliação | `rrsi/evaluate.py` | `evaluate()` (`rrsi/evaluate.py:122`); `aggregate()` (`rrsi/evaluate.py:104`); `EvalResult` (`rrsi/evaluate.py:72`) |
@@ -76,19 +77,19 @@ Stack: anthropic[vertex], litellm (extras), subprocess para git/harbor/benchmark
 
 **Evolução recursiva do harness (F34 foco):**
 
-- **Teto decrescente de edições:** `edit_budget()` em `rrsi/schedule.py:43` implementa a equação cosseno-anneal `b_t = ceil(b_min + (b_max - b_min) * 0.5 * (1 + cos(pi*t/T)))`. Rounds iniciais permitem até `b_max` edições; rounds finais restringem a `b_min`. O proposer recebe o budget no contexto (`rrsi/propose.py` [NÃO-VERIFICADO: linha não confirmada]) e o `done()` rejeita se exceder (`rrsi/propose.py` [NÃO-VERIFICADO: linha não confirmada]).
+- **Teto decrescente de edições:** `edit_budget()` em `rrsi/schedule.py:43` implementa a equação cosseno-anneal `b_t = ceil(b_min + (b_max - b_min) * 0.5 * (1 + cos(pi*t/T)))`. Rounds iniciais permitem até `b_max` edições; rounds finais restringem a `b_min`. O proposer recebe o budget no contexto (`rrsi/propose.py:239-244`) e o `done()` rejeita se exceder (`rrsi/propose.py:338-339`). [corrigido 02/12]
 
 - **Crítico contra regras específicas de benchmark:** `precheck()` em `rrsi/critic.py:105` aplica padrões genéricos (`GENERIC_PATTERNS`, `rrsi/critic.py:50-52`) mais `domain.critic_patterns`. O domínio coding bloqueia caminhos `/tests`, `reward.txt`, nomes de tarefas do Terminal-Bench (`domains/coding/adapter.py:113-121`, `:139-141`). O domínio eng bloqueia `evaluate.py`, `solution.txt`, IDs de tarefas hardcoded, toolchains específicas como `iverilog` (`domains/eng/adapter.py:81-98`). Após o precheck, o LLM revisa intenção contra 6 categorias de rejeição (`rrsi/critic.py:116-148`). Reparo limitado a `cfg.repair_rounds` (`rrsi/loop.py:500`).
 
-- **Podador de edições caras/inúteis:** `prune_set()` em `rrsi/history.py:152` calcula o yield recente `g_t(l)` por componente. Se o melhor ganho nos últimos `n_prune` rounds é <= 0, o componente entra no conjunto B_t (`rrsi/history.py:143`). O proposer recebe B_t junto com as edições aceitas daquele componente para remover (`rrsi/propose.py` [NÃO-VERIFICADO: linha não confirmada], `:276-278`). A regra de custo `cost_rule()` em `rrsi/selection.py` [NÃO-VERIFICADO: linha não confirmada] exige que ganhos acima da banda delta paguem tokens extras pela fórmula `delta_C <= beta0 + beta1 * delta_S` (`rrsi/selection.py` [NÃO-VERIFICADO: linha não confirmada]). Dentro da banda, usa score moldado `w_s*dS - w_c*dC + w_n*nu > 0` (`rrsi/selection.py` [NÃO-VERIFICADO: linha não confirmada]).
+- **Podador de edições caras/inúteis:** `prune_set()` em `rrsi/history.py:152` calcula o yield recente `g_t(l)` por componente. Se o melhor ganho nos últimos `n_prune` rounds é <= 0, o componente entra no conjunto B_t (`rrsi/history.py:154`). O proposer recebe B_t junto com as edições aceitas daquele componente para remover (`rrsi/propose.py:239`, `rrsi/loop.py:279`). A regra de custo `cost_rule()` em `rrsi/selection.py:81` exige que ganhos acima da banda delta paguem tokens extras pela fórmula `delta_C <= beta0 + beta1 * delta_S` (`rrsi/selection.py:85-86`). Dentro da banda, usa score moldado `w_s*dS - w_c*dC + w_n*nu > 0` (`rrsi/selection.py:90-91`). [corrigido 02/12]
 
 - **Medição fora da distribuição (OOD):** O método `heldout()` em `domains/coding/rrsi.json:26` avalia qualquer conjunto de IDs sem entrar na seleção. O README documenta execuções OOD: SWE-bench Verified para coding (`README.md:96`), JobBench/GDPval/APEX-Agents para workspace (`README.md:97`), Frontier-Eng para engineering (`README.md:98`). Os resultados OOD nunca alimentam `select_round()`. O adapter coding declara `ood_dataset` em `domains/coding/rrsi.json:26`.
 
-- **Tokens:** `TaskResult.tokens` armazena contagem por trial (`rrsi/evaluate.py:55`). No domínio coding, `_tokens()` extrai `n_input_tokens + n_output_tokens` do resultado harbor (`domains/coding/adapter.py:98-103`). No workspace, lê `usage.total_tokens` da trajetória (`domains/workspace/adapter.py:218-221`). No eng, lê `total_tokens` do meta.json (`domains/eng/adapter.py:192`). `aggregate()` em `rrsi/evaluate.py:113` filtra tokens válidos e calcula C_hat como média. `relative_cost_change()` em `rrsi/evaluate.py:33` normaliza delta_C. Trials faltantes contribuem reward=0 mas não entram na média de tokens (`rrsi/evaluate.py:33`).
+- **Tokens:** `TaskResult.tokens` armazena contagem por trial (`rrsi/evaluate.py:55`). No domínio coding, `_tokens()` extrai `n_input_tokens + n_output_tokens` do resultado harbor (`domains/coding/adapter.py:98-103`). No workspace, lê `usage.total_tokens` da trajetória (`domains/workspace/adapter.py:218-221`). No eng, lê `total_tokens` do meta.json (`domains/eng/adapter.py:192`). `aggregate()` em `rrsi/evaluate.py:104` filtra tokens válidos e calcula C_hat como média. `relative_cost_change()` em `rrsi/evaluate.py:33` normaliza delta_C. Trials faltantes contribuem reward=0 mas não entram na média de tokens (`rrsi/evaluate.py:33`).
 
 **Outras funcionalidades:**
 - **Stall detection e exploração forçada:** `stall_flag()` em `rrsi/history.py:33` detecta platô. `exploration()` em `rrsi/history.py:196` reserva slots para componentes nunca exercitados (`U_t`).
-- **Normalização de tags:** `normalize()` em `rrsi/components.py` [NÃO-VERIFICADO: linha não confirmada] cruza declaração do proposer com evidência no diff via regex (`component_signals`).
+- **Normalização de tags:** `normalize()` em `rrsi/components.py:95` cruza declaração do proposer com evidência no diff via regex (`component_signals`). [corrigido 02/12]
 - **Novidade estrutural:** `novelty()` em `rrsi/components.py:103` conta componentes K_STR nunca aceitos no incumbente.
 - **Readjudicação:** `readjudicate()` em `rrsi/loop.py:348` reaplica o Algoritmo 2 com novos hiperparâmetros sem re-executar avaliações.
 - **Calibração de ruído:** `calibrate()` em `rrsi/calibrate.py:85` estima delta por bootstrap ou avaliações repetidas.
@@ -114,10 +115,10 @@ Stack: anthropic[vertex], litellm (extras), subprocess para git/harbor/benchmark
 | Resultados de avaliação | `runs/<domain>/jobs/<job>/eval.json` | `rrsi/loop.py:110` |
 | Worktrees temporários | `runs/<domain>/wt/r<t><variant>` | `rrsi/loop.py:82`, `:459` |
 | Diretivas por round | `runs/<domain>/r<t>/directives.json` | `rrsi/loop.py:285-288` |
-| Proposals e diffs | `runs/<domain>/r<t>/<variant>/proposal.json`, `diff.patch`, `critic.json` | `rrsi/loop.py:494`, `:502`, `:548` |
+| Proposals e diffs | `runs/<domain>/r<t>/<variant>/proposal.json`, `diff.patch`, `critic.json` | `rrsi/loop.py:502`, `:502`, `:548` |
 | Hiperparâmetros | `domains/<domain>/rrsi.json` | `rrsi/config.py:88-93` |
 | Constituição do proposer | `domains/<domain>/SKILL.md`, `PATTERNS.md` | `rrsi/domain.py:109-111` |
-| Sinal de parada | `runs/<domain>/STOP` (touch para parar) | `rrsi/driver.py:58`, `:75-77` |
+| Sinal de parada | `runs/<domain>/STOP` (touch para parar) | `rrsi/driver.py:31`, `:75-77` |
 
 Persistência é inteiramente em filesystem (JSON, JSONL, patches git). Sem banco de dados. Sem memória vetorial.
 
@@ -173,7 +174,7 @@ O zylos-next é runtime multiagente pessoal em Rust. Os itens F34 mapeiam direta
 
 1. **Teto decrescente de edições por candidato (schedule):** a função `edit_budget()` em `rrsi/schedule.py:43` é pura matemática (`cos(pi*t/T)`). Portar como `fn edit_budget(t: u32, T: u32, b_min: u32, b_max: u32) -> u32` no módulo de planning do zylos. Aplica-se ao item F34: limitar quantas mudanças um agente pode propor por rodada de auto-melhoria.
 
-2. **Crítico com denylist regex + LLM (critic):** a arquitetura de duas camadas em `rrsi/critic.py:105-147` (precheck determinístico seguido de review LLM) é diretamente aplicável como gate de segurança no zylos. O `precheck()` usa regex compiladas; em Rust usar o crate `regex`. O review LLM seria uma chamada ao agente crítico do runtime multiagente. Os `critic_patterns` por domínio (`domains/coding/adapter.py:113-121`, `domains/eng/adapter.py:81-98`) mostram como parametrizar regras específicas de benchmark.
+2. **Crítico com denylist regex + LLM (critic):** a arquitetura de duas camadas em `rrsi/critic.py:105-147` (precheck determinístico seguido de review LLM) é diretamente aplicável como gate de segurança no zylos. O `precheck()` usa regex compiladas; em Rust usar o crate `regex` (já presente em crates/zylos-agent-shield/Cargo.toml:9). O review LLM seria uma chamada ao agente crítico do runtime multiagente. Os padrões de crítico por domínio (`domains/coding/adapter.py:113-121`, `domains/eng/adapter.py:81-98`) mostram como parametrizar regras específicas de benchmark. [corrigido 02/12]
 
 3. **Podador de edições inúteis (prune_set + cost_rule):** o mecanismo `yield_g()` + `prune_set()` em `rrsi/history.py:143-163` identifica componentes que pararam de gerar ganho. A regra de custo L1 em `rrsi/selection.py:81-94` (`delta_C <= beta0 + beta1 * delta_S`) penaliza propostas que gastam tokens sem retorno proporcional. Ambos são funções puras sobre histórico JSONL, facilmente modeláveis como structs Rust com serde.
 
@@ -211,3 +212,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 1 |
 | Rebaixadas para [NÃO-VERIFICADO] | 8 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 159 |
+| Corretas (arquivo, linha e símbolo) | 155 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 4 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

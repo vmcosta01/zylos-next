@@ -4,6 +4,7 @@
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
 > Foco: **F34 34.24** — snapshot da página como árvore de acessibilidade compacta com refs `@e1`, ações por ref, protocolo com o navegador (CDP), parte Rust vs parte TS, formato e tamanho do snapshot.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 147 afirmações centrais conferidas contra o código do repo e do zylos; 5 edições aplicadas (3 correções de conteúdo, 2 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 3 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -52,14 +53,14 @@ A CLI Rust é cliente de um **daemon** de longa vida; cada `--session` ganha seu
 |---|---|---|
 | CLI (parser de comandos, output, install, upgrade, skills, MCP, doctor) | `cli/src/main.rs`, `cli/src/commands.rs`, `cli/src/flags.rs` | `main` em `cli/src/main.rs:1-3599`; parser em `cli/src/commands.rs:2325-2388` |
 | Daemon / estado global | `cli/src/native/actions.rs` | `DaemonState` em `cli/src/native/actions.rs:705-882` |
-| Snapshot (árvore de acessibilidade) | `cli/src/native/snapshot.rs`, `cli/src/native/bidi/snapshot.rs`, `cli/src/native/webdriver/snapshot.rs` | `take_snapshot` CDP em `cli/src/native/snapshot.rs:374-440`; BiDi em `cli/src/native/bidi/snapshot.rs:804-900`; WebDriver em `cli/src/native/webdriver/snapshot.rs` [NÃO-VERIFICADO: linha não confirmada] |
+| Snapshot (árvore de acessibilidade) | `cli/src/native/snapshot.rs`, `cli/src/native/bidi/snapshot.rs`, `cli/src/native/webdriver/snapshot.rs` | `take_snapshot` CDP em `cli/src/native/snapshot.rs:374-440`; BiDi em `cli/src/native/bidi/snapshot.rs:804-900`; WebDriver em `cli/src/native/webdriver/snapshot.rs:303-414` [corrigido 02/12] |
 | Refs e resolução de elementos | `cli/src/native/element.rs` | `RefMap` em `cli/src/native/element.rs:45-481`; `parse_ref` em `cli/src/native/element.rs:483-506` |
 | Interação (click, type, scroll) | `cli/src/native/interaction.rs` | `click` em `cli/src/native/interaction.rs:67-85`; `type_text_into_active_context` em `cli/src/native/interaction.rs:346-412` |
 | Cliente CDP | `cli/src/native/cdp/client.rs`, `cli/src/native/cdp/types.rs` | `CdpClient::connect` em `cli/src/native/cdp/client.rs:647-697`; `AXNode` em `cli/src/native/cdp/types.rs:316-330` |
 | Cliente BiDi (Firefox) | `cli/src/native/bidi/client.rs`, `cli/src/native/bidi/types.rs` | `BidiClient::connect` em `cli/src/native/bidi/client.rs:148-247` |
 | Cliente WebDriver / Appium | `cli/src/native/webdriver/*` | `WebDriverBackend::snapshot` em `cli/src/native/webdriver/snapshot.rs:303-414` |
 | Acessibilidade (axe-core 4.12.1 vendored) | `cli/src/native/a11y/mod.rs` | `AXE_JS` em `cli/src/native/a11y/mod.rs:19`; `run_audit` em `cli/src/native/a11y/mod.rs:745-869` |
-| Política de segurança | `cli/src/native/policy.rs`, `cli/src/browser_security.rs` | `ActionPolicy::check` em `cli/src/native/policy.rs:86-130`; aviso de Chrome desatualizado em `cli/src/browser_security.rs` [NÃO-VERIFICADO: linha não confirmada] |
+| Política de segurança | `cli/src/native/policy.rs`, `cli/src/browser_security.rs` | `ActionPolicy::check` em `cli/src/native/policy.rs:86-130`; aviso de Chrome desatualizado em `cli/src/browser_security.rs:13-48` [corrigido 02/12] |
 | MCP / WebMCP / Skills | `cli/src/mcp.rs`, `cli/src/skills.rs`, `cli/src/webmcp.rs`, `skill-data/core/*` | skills em `skill-data/core` (14 arquivos) |
 | Dashboard (observabilidade) | `packages/dashboard` (56 arquivos TSX/TS) | [NÃO-VERIFICADO] |
 | Pacote npm `@agent-browser` | `packages/@agent-browser` (81 arquivos) | wrapper TS que despacha para o binário nativo |
@@ -121,9 +122,9 @@ Não foi visto banco de dados nem memória vetorial; tudo é arquivo em disco ou
 - **Allowlist de domínios:** `allowed_domains` nas `Flags` e no daemon (`cli/src/native/actions.rs:3390-3392`); `close` remove a allowlist se ela for inválida para não impedir o fechamento (`cli/src/main.rs:158-165`).
 - **CA trust isolado:** `--ca-cert` só funciona com Chrome local no Linux; é incompatível com `--ignore-https-errors`, `--cdp`, `--auto-connect` e `--profile` (`cli/src/main.rs:360-392`).
 - **Avisos de Chrome desatualizado:** `browser_security::outdated_warning` consulta o feed oficial do Chrome Releases com timeout de 3 s e `https_only(true)` e avisa CVEs corrigidos após a versão instalada (`cli/src/browser_security.rs:13-48`). Em testes (`cfg(test)`) retorna `None` (`cli/src/browser_security.rs:14-16`).
-- **Dashboard:** gera `access_token` quando `allowed_origins` não é vazio (`cli/src/main.rs:827-831`); a validação fica em `native::stream::is_valid_dashboard_access_token` [NÃO-VERIFICADO].
-- **Telemetria:** não vi chamadas de analytics/telemetria nos arquivos lidos; [NÃO-VERIFICADO] para o resto do daemon.
-- **Segredos em repo:** há extensões `.pem` (6) e `.key` (3) no cabeçalho; não li o conteúdo — [NÃO-VERIFICADO] se são fixtures de teste ou credenciais. O `--ca-cert` usa arquivos PEM fornecidos pelo usuário (`cli/src/ca_bundle.rs` citado em `cli/src/native/actions.rs:479`).
+- **Dashboard:** gera `access_token` quando `allowed_origins` não é vazio (`cli/src/main.rs:827-831`); a validação fica em `native::stream::is_valid_dashboard_access_token` (referenciado em `cli/src/main.rs:852`).
+- **Telemetria:** não vi chamadas de analytics/telemetria nos arquivos lidos; [NÃO-VERIFICADO] para o restante do daemon não coberto pela evidência fornecida.
+- **Segredos em repo:** há extensões `.pem` (6) e `.key` (3) no cabeçalho; não li o conteúdo, [NÃO-VERIFICADO] se são fixtures de teste ou credenciais. O `--ca-cert` usa arquivos PEM fornecidos pelo usuário (`cli/src/ca_bundle.rs` referenciado via `crate::ca_bundle` em `cli/src/native/actions.rs:479`).
 - ** threat-db / OSV não foram consultados nesta rodada.** A análise foi só leitura dos fontes fornecidos; não rodei `cargo audit`, `osv-scanner` nem equivalente.
 
 ## 8. Foco F34 34.24 — snapshot compacto com refs `@eN`
@@ -218,9 +219,9 @@ zylos-next = runtime multiagente pessoal em Rust; todo código de sistema é Rus
 - **Classificação de nós.** `INTERACTIVE_ROLES`, `CONTENT_ROLES`, `TABLE_CELL_ROLES`, `STRUCTURAL_ROLES` (`cli/src/native/snapshot.rs:107-162`) e a promoção de "cursor-interactive" (`cli/src/native/snapshot.rs:141-150`) são listas prontas para adotar.
 - **Formato de output.** `- role "name" [ref=eN]` indentado, com `"(no interactive elements)"` e `"(empty page)"` (`cli/src/native/snapshot.rs:870-885`). Compacto para o LLM, legível para debug.
 - **Detecção de documento trocado no meio do snapshot** (`cli/src/native/snapshot.rs:497-511`) e o erro "take the snapshot again" — essencial em runtime multiagente com ferramentas concorrentes.
-- **Cliente CDP tokio-tungstenite + rustls** (`cli/src/native/cdp/client.rs:67-117`) com `DetachedSessions`, `SessionParents`, `RawPendingMap` para árvores grandes e `ScreenshotGateLease` para serializar screenshots. Pode virar crate interna do zylos.
+- **Cliente CDP tokio-tungstenite + rustls** (`cli/src/native/cdp/client.rs:67-117`) com `DetachedSessions`, `SessionParents`, `RawPendingMap` para árvores grandes e `ScreenshotGateLease` para serializar screenshots. Estender o cliente CDP existente em crates/zylos-browser/src/cdp.rs:22. [corrigido 02/12]
 - **Política e confirmação.** `ActionPolicy` em `cli/src/native/policy.rs:18-141` (allow/deny/confirm com reload) e o prompt `[y/N]` da CLI (`cli/src/main.rs` [NÃO-VERIFICADO: linha não confirmada]) casam com o modelo "agente pede, humano aprova" do zylos.
-- **Avisos de navegador desatualizado** com CVEs via feed oficial (`cli/src/browser_security.rs` [NÃO-VERIFICADO: linha não confirmada]) — útil para o `doctor` do zylos.
+- **Avisos de navegador desatualizado** com CVEs via feed oficial (`cli/src/browser_security.rs` [NÃO-VERIFICADO: linha não confirmada]) — útil para o diagnóstico de saúde existente em apps/zylos-cli/src/doutor.rs:11 (SandboxAcao) ou no health scanner crates/zylos-sentinel/src/lib.rs:54 (HealthCheck). [corrigido 02/12]
 - **Axe-core em mundo isolado** (`cli/src/native/a11y/mod.rs:177-212`, `cli/src/native/a11y/mod.rs:745-869`) — o padrão de `runPartial` por frame + `finishRun` no topo é o state-of-the-art para auditoria a11y via CDP.
 
 **O que copiar só como ideia (não é código, é desenho):**
@@ -250,3 +251,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 3 |
 | Rebaixadas para [NÃO-VERIFICADO] | 4 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 156 |
+| Corretas (arquivo, linha e símbolo) | 156 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 0 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

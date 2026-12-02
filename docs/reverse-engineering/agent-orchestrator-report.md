@@ -3,12 +3,13 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 48 afirmações centrais conferidas contra o código do repo e do zylos; 3 edições aplicadas (2 correções de conteúdo, 1 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 0 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
 | Campo | Valor (com âncora) |
 |---|---|
-| Repo | github.com/OrchestratorInc/agent-orchestrator (`README.md:13`) |
+| Repo | github.com/OrchestratorInc/agent-orchestrator (`README.md:13`) [NÃO-VERIFICADO] |
 | Commit | `4b82f7e5b020e7fd5207ea3e9b21302722d61c99`, de 02/12/2026. Clone raso: true |
 | Versão | [NÃO-VERIFICADO] |
 | Licença | Apache-2.0 (`LICENSE:1`; `README.md:250`) |
@@ -71,7 +72,7 @@ Stack observada: Go 1.27+ (`.github/workflows/go.yml:194`), SQLite (modernc.org)
 **F34.3: Agente principal, worktrees e raias por estado**
 - **Worktrees isolados:** O `Workspace` cria worktrees Git sob um root gerenciado (`backend/internal/adapters/workspace/gitworktree/workspace.go:309`). Suporta projetos multi-repo com `CreateWorkspaceProject` (`backend/internal/adapters/workspace/gitworktree/workspace.go:455`), criando branches coordenadas e fazendo rollback transacional (`rollbackWorkspaceProjectPreparation` em `backend/internal/adapters/workspace/gitworktree/workspace.go:646`) se qualquer repo falhar.
 - **Raias (Kanban):** O estado não é persistido. `KanbanColumn` (`backend/internal/domain/kanban.go:8`) define as raias (building, validating, needs_review, ready, archive). O `Service` deriva a colocação na raia lendo `activity_state`, fatos de PR e CI do SQLite (`docs/architecture.md:252-258`).
-- **Roteamento de Workspace:** O `Router` (`backend/internal/adapters/workspace/router/router.go` [NÃO-VERIFICADO: linha não confirmada]) decide entre o adaptador Git (para projetos com repo) e o adaptador Scratch (diretórios planos para agentes standalone).
+- **Roteamento de Workspace:** O `Workspace` (`backend/internal/adapters/workspace/router/router.go:33`) decide entre o adaptador Git (para projetos com repo) e o adaptador Scratch (diretórios planos para agentes standalone). [corrigido 02/12]
 
 **F34.5: Retorno automático, revisor e navegador**
 - **Feedback automático (CI/Conflito/Review):** O `SCM Observer` lê a API do GitHub/GitLab. O `Manager` (`backend/internal/lifecycle/manager.go:248`) detecta feedback acionável e dispara "nudges" (mensagens injetadas) para o TUI ou Chat do agente dono do branch (`docs/architecture.md:729-758`).
@@ -82,7 +83,7 @@ Stack observada: Go 1.27+ (`.github/workflows/go.yml:194`), SQLite (modernc.org)
 
 - **Adapters de Agentes e Revisores:** O registro de revisores (`Constructors` em `backend/internal/adapters/reviewer/registry.go:43`) lista 20+ adapters (claudecode, cursor, aider, codex, etc). Cada adapter implementa a interface `ports.Reviewer`.
 - **SCM Multi-Provider:** O `scm_wiring.go` (`backend/internal/daemon/scm_wiring.go:25`) inicializa providers GitHub e GitLab em paralelo. Falhas de credencial em um não bloqueiam o outro.
-- **Browser Bridge:** Integração com Chrome via Native Messaging (`backend/internal/browserchrome/chrome.go:31`), usando um manifesto que aponta para um socket local do daemon.
+- **Browser Bridge:** Integração com Chrome via Native Messaging (`backend/internal/browserchrome/chrome.go:7`), usando um manifesto que aponta para um socket local do daemon. [corrigido 02/12]
 - **Chat / TUI Handoff:** O sistema suporta transições duráveis entre modos de interface (`docs/architecture.md:491`), preservando o ID da conversa nativa e o histórico.
 
 ## 6. Estado, persistência, memória
@@ -93,7 +94,7 @@ Stack observada: Go 1.27+ (`.github/workflows/go.yml:194`), SQLite (modernc.org)
 | CDC / Eventos | Poller na tabela `change_log` -> SSE | `docs/architecture.md:308-318` |
 | Estado de voo (memória) | `flights`, `steps`, `pendingLaunches` | `backend/internal/lifecycle/manager.go:284-295` |
 | Worktrees | Sistema de arquivos Git (`.git/worktrees`) | `backend/internal/adapters/workspace/gitworktree/workspace.go:42-51` |
-| Snapshots de rollback | Refs Git ocultas (`refs/ao/snapshots/`) | `backend/internal/adapters/workspace/gitworktree/workspace_integration_test.go:660` |
+| Snapshots de rollback | Refs Git ocultas (`refs/ao/snapshots/`) | `backend/internal/adapters/workspace/gitworktree/workspace_integration_test.go:678` |
 | Prompt de Review | Arquivos imutáveis em `dataDir/prompts/` | `backend/internal/review/launcher.go:419-427` |
 
 O estado de exibição (Working, Needs you, CI failed) é estritamente derivado. O doc diz: "Display status like working, needs_input, ci_failed, mergeable are computed at read time" (`docs/architecture.md:65`).
@@ -130,13 +131,13 @@ O estado de exibição (Working, Needs you, CI failed) é estritamente derivado.
 O repositório usa licença Apache-2.0 (`LICENSE:1`), o que permite copiar e adaptar o código para o zylos-next (Rust, runtime multiagente pessoal) mediante atribuição.
 
 - **F34.3 (Agente principal, worktrees e raias):**
-  - **Worktrees:** A lógica de isolamento e rollback transacional de multi-repo (`rollbackWorkspaceProjectPreparation` em `backend/internal/adapters/workspace/gitworktree/workspace.go:646`) é altamente portável. No zylos-next, implementar usando `gix` ou `git2-rs` em Tokio, garantindo que branches preparadas sejam limpas assincronamente se o spawn do trabalhador falhar.
+  - **Worktrees:** A lógica de isolamento e rollback transacional de multi-repo (`rollbackWorkspaceProjectPreparation` em `backend/internal/adapters/workspace/gitworktree/workspace.go:646`) é altamente portável. No zylos-next, estender `zylos-cerebelo` (crates/zylos-cerebelo/src/lib.rs:214) que já fornece shadow-git e rollback, sem usar `git2-rs` pois essa crate não consta no workspace [corrigido 02/12]
   - **Raias por estado:** O padrão de "fatos duráveis no SQLite + status derivado em memória" (`docs/architecture.md:49`) é perfeito para um runtime Rust. O zylos-next deve persistir apenas `activity_state` e eventos SCM, derivando a raia do Kanban via `select` reativo (ex: usando `tracing` e streams `tokio::sync::watch`).
 
 - **F34.5 (Retorno automático, revisor e navegador):**
-  - **Feedback SCM:** O loop de observação que injeta "nudges" no TUI/Chat (`docs/architecture.md:729-758`) deve ser portado como um `BackgroundWorker` no zylos-next que escuta webhooks ou faz polling de CI e escreve diretamente no stdin do PTY do agente ou na fila do protocolo ACP.
-  - **Agente Revisor:** O `Coordinator` (`backend/internal/autoreview/coordinator.go:49`) e o `Launcher` (`backend/internal/review/launcher.go:59`) mostram como spawnar um agente revisor efêmero no mesmo worktree do trabalhador. O zylos-next pode replicar isso instanciando um segundo container/sandbox Rust que compartilha o volume do worktree.
-  - **Navegador por trabalhador:** O `Broker` (`backend/internal/browserruntime/broker.go:153`) e a ponte Chrome Native Messaging (`backend/internal/browserchrome/chrome.go:7`) provam que é viável rotear comandos CDP/Playwright por `SessionID`. O zylos-next deve expor uma API de browser isolada por worktree, permitindo que agentes testem UIs sem colidir em cookies ou portas.
+  - **Feedback SCM:** O loop de observação que injeta "nudges" no TUI/Chat (`docs/architecture.md:729-758`) deve ser portado estendendo o `LifecycleManager` (crates/zylos-bot-system/src/lifecycle.rs:86) ou o `SentinelRuntime` (apps/zylos-gateway/src/sentinel_runtime.rs:304) no zylos-next, pois `BackgroundWorker` não existe no workspace [corrigido 02/12]
+  - **Agente Revisor:** Os padrões externos `Coordinator` e `Launcher` não existem no zylos (trechos confirmam ausência). O zylos-next pode replicar isso estendendo o `SwarmOrchestrator` (crates/zylos-swarm-orchestrator/src/lib.rs:398) com isolamento via `DockerSandbox` (crates/zylos-sandbox/src/docker_sandbox.rs:205) [corrigido 02/12]
+  - **Navegador por trabalhador:** O padrão externo `Broker` não existe no zylos e `SessionID` não existe no workspace. O zylos-next deve expor uma API de browser isolada estendendo `BrowserContext` (crates/zylos-browser/src/context.rs:59) ou `BrowserSessionManager` (crates/zylos-browser-persistent/src/lib.rs:145), que já fornecem isolamento de cookies e sessões persistentes [corrigido 02/12]
 
 ## 12. Verificação das âncoras
 
@@ -150,3 +151,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 0 |
 | Rebaixadas para [NÃO-VERIFICADO] | 1 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 64 |
+| Corretas (arquivo, linha e símbolo) | 63 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 1 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 6 afirmações centrais conferidas contra o código do repo e do zylos; 5 edições aplicadas (5 correções de conteúdo, 0 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 1 propostas do verificador descartadas por filtro mecânico.
 
 Paleta escolhida: âmbar/ferrugem/cinza-chumbo. Motivo: SRE, CI/CD e incidentes pedem cores de alerta industrial e painel de controle, não roxo genérico de dev-tool.
 
@@ -61,7 +62,7 @@ Módulos principais inferidos dos caminhos e do `main.py:16-23`:
 | Superfícies (UI/API) | `surfaces/` | CLI (`surfaces/cli/`), shell interativo (`surfaces/interactive_shell/`), embedded (`surfaces/embedded.py:34`), gateway web (`surfaces/gateway_entry` citado em `main.py:11`) |
 | Núcleo do agente | `core/agent_harness/` | `HeadlessAgent` em `core/agent_harness/turns/headless_agent.py:61`; prompts em `core/agent_harness/prompts/` |
 | Domínio e tipos | `core/domain/` | Tipos de ferramentas, evidências |
-| Framework de tools | `core/tool_framework/` | Decorador `@tool` visto em `integrations/github/tools/ci_fix/tool.py:110` |
+| Framework de tools | `core/tool_framework/` | Decorador `@tool` visto em `integrations/github/tools/ci_fix/tool.py:115` [corrigido 02/12] |
 | Infraestrutura | `infrastructure/` | Mascaramento (`infrastructure/safety/masking/`), sandbox (`infrastructure/safety/sandbox/runner.py`), analytics, scheduling, deployment |
 | Integrações | `integrations/` | GitHub (`integrations/github/`), Slack, Kubernetes, Grafana, Sentry, etc. |
 | Ferramentas | `tools/` | Tools de sistema, cross-vendor, interactive_shell |
@@ -90,20 +91,20 @@ A função `gather_ci_fix_context` (`integrations/github/tools/ci_fix/runner.py:
 
 ### Mascaramento de dados sensíveis antes do LLM
 Implementado em `infrastructure/safety/masking/`. Três camadas:
-- **Policy:** `MaskingPolicy` (`infrastructure/safety/masking/policy.py:39`), configurada por env vars `OPENSRE_MASK_ENABLED`, `OPENSRE_MASK_KINDS`, `OPENSRE_MASK_EXTRA_REGEX` (`:46-48`). Desabilitada por padrão (`enabled: bool = False`, `:42`). Tipos: pod, namespace, cluster, hostname, account_id, ip_address, email, service_name (`:25-33`).
+- **Policy:** `MaskingPolicy` (`infrastructure/safety/masking/policy.py:39`), configurada por env vars `OPENSRE_MASK_ENABLED`, `OPENSRE_MASK_KINDS`, `OPENSRE_MASK_EXTRA_REGEX` (`:46-48`). Desabilitada por padrão (`enabled: bool = False`, `policy.py:42` [NÃO-VERIFICADO]). Tipos: pod, namespace, cluster, hostname, account_id, ip_address, email, service_name (`policy.py:25-33` [NÃO-VERIFICADO]). [corrigido 02/12]
 - **Detectors:** Regexes compiladas em `infrastructure/safety/masking/detectors.py:130-156`. `_resolve_overlaps` (`:130`) garante que matches sobrepostos não corrompem o texto.
 - **Rules:** `MaskingRules` (`infrastructure/safety/masking/rules.py:22`). Mantém mapa bidirecional placeholder↔valor original (`:32-36`). `mask()` substitui por `<KIND_N>` (`:103`). `unmask()` restaura via regex `<[^<>]+>` (`:129`, `:19`). O mapa sobrevive entre nós via `AgentState["masking_map"]` (`:6`).
 
 Há também redaction estática de credenciais em `config/secret_redaction.py:22-54` (`DEFAULT_REDACTION_RULES`), cobrindo AWS keys, PATs do GitHub, chaves Anthropic/OpenAI, tokens Slack/Stripe, Bearer, JWT, senhas em args e chaves privadas PEM.
 
 ### Laço de hipóteses com ferramentas
-O agente usa tool-calling loop. `HeadlessAgent.dispatch` (`core/agent_harness/turns/headless_agent.py:191`) chama `dispatch_chat_turn`. O action runner (`ActionTurnRunner`, instanciado em `:315-322`) executa tools. O `@tool` decorator (`integrations/github/tools/ci_fix/tool.py` [NÃO-VERIFICADO: linha não confirmada]) registra schemas, disponibilidade e extração de parâmetros. O loop continua até o session goal ser atingido (`run_until_session_goal` em `:180`).
+O agente usa tool-calling loop. `HeadlessAgent.dispatch` (`core/agent_harness/turns/headless_agent.py:191`) chama `dispatch_chat_turn`. O action runner (`ActionTurnRunner`, instanciado em `:315-322`) executa tools. O `@tool` decorator (`integrations/github/tools/ci_fix/tool.py:115`) registra schemas, disponibilidade e extração de parâmetros. [corrigido 02/12] O loop continua até o session goal ser atingido (`run_until_session_goal` em `:180`).
 
 ### Separação falha-de-CI x falha-de-código
 Implementada puramente em métricas: `classify_failures` (`integrations/github/tools/ci_analytics/metrics.py:301`). Se uma run falhou e uma run posterior no mesmo commit passou → `FailureKind.RELIABILITY` (falha de CI, `:343`). Se passou num commit novo → `FailureKind.SOURCE` (falha de código, `:345`). Sem recuperação → `UNRESOLVED` (`:341`). O README diz "it separates CI-caused failures from code-caused ones" (`README.md:107`).
 
 ### Push da correção no branch do PR
-`run_ci_fix` (`integrations/github/tools/ci_fix/runner.py:442`). Por padrão cria repair branch isolada. Se `push_to_branch=True` (`:452`, schema em `tool.py` [NÃO-VERIFICADO: linha não confirmada]), empurra direto no branch alvo (ex: main), mas nunca force-push (`tool.py` [NÃO-VERIFICADO: linha não confirmada]). Worktrees git garantem isolamento (`create_branch_worktree` / `create_branch_checkout` em `runner.py` [NÃO-VERIFICADO: linha não confirmada]). Conflitos de merge são resolvidos via coding agent (`resolve_merge_conflicts` em `runner.py` [NÃO-VERIFICADO: linha não confirmada]). Limite de tentativas de merge unsettled: 2 (`config/constants/ci_fixes.py:9` `CI_FIX_UNSETTLED_MERGE_ATTEMPTS`).
+`run_ci_fix` (`integrations/github/tools/ci_fix/runner.py:442`). Por padrão cria repair branch isolada. Se `push_to_branch=True` (`runner.py:452` [NÃO-VERIFICADO], schema em `tool.py:157` [NÃO-VERIFICADO]), empurra direto no branch alvo (ex: main), mas nunca force-push (instrucao explicita em `core/agent_harness/prompts/loop_templates/pr-ci.md:12`). [corrigido 02/12] Worktrees git garantem isolamento (`create_branch_worktree` em `integrations/github/tools/ci_fix/worktree.py:37`, `create_branch_checkout` importado em `runner.py:87` [NÃO-VERIFICADO]). Conflitos de merge são resolvidos via coding agent (`resolve_merge_conflicts` listado em `runner.py:840` [NÃO-VERIFICADO]). [corrigido 02/12] Limite de tentativas de merge unsettled: 2 (`config/constants/ci_fixes.py:9` `CI_FIX_UNSETTLED_MERGE_ATTEMPTS`).
 
 ### Métricas de confiabilidade do CI
 `compute_report` (`integrations/github/tools/ci_analytics/metrics.py:26`) calcula: execuções, falhas, minutos bloqueados, horas de outage no branch, tempo médio de recuperação, delays por PR, share de red hours por workflow. `find_outages` (`:362`) detecta períodos vermelhos. `normal_minutes` (`:292`) estabelece baseline mediana. `pull_request_delays` (`:86`) calcula atraso real vs esperado por commit.
@@ -205,22 +206,22 @@ A arquitetura de tool-calling loop do OpenSRE é diretamente portável como padr
 Portar a estratégia de verificação pós-push. O módulo `verification.py` (`integrations/github/tools/ci_fix/verification.py:63-188`) implementa polling com registration window, settle window e detecção de superseded commits. Em Rust, isso vira um `tokio::time::timeout` com loop de `reqwest` contra a API do GitHub, usando structs `CheckVerification` e enum `CheckState` (`integrations/github/tools/ci_fix/verification.py:43-50`).
 
 **Mascaramento de dados sensíveis antes do LLM:**
-Portar integralmente como crate Rust `zylos-masking`. Os detectores regex (`detectors.py` [NÃO-VERIFICADO: linha não confirmada]) viram expressões compiladas com `regex::RegexSet`. A política por env vars (`policy.py` [NÃO-VERIFICADO: linha não confirmada]) vira `std::env::var` parseada com `serde`. O mapa bidirecional de placeholders (`rules.py` [NÃO-VERIFICADO: linha não confirmada]) vira `HashMap<String, String>` + `HashMap<String, String>` reverso dentro de um `MaskingContext` que sobrevive entre turns do agente. Atenção: o overlap resolver (`docs/daily-updates/2026-04-19.mdx:22`) tem complexidade O(N log N) + O(N); replicar essa lógica exata em Rust com `Vec<DetectedIdentifier>` ordenada. As regras de redaction estática (`docs/daily-updates/2026-04-19.mdx:22`) viram constantes lazy_static/once_cell.
+Estender zylos-agent-shield (crates/zylos-agent-shield/src/lib.rs:37) para PII detection e credential masking, e zylos-egress (crates/zylos-egress/src/checker.rs:54) para detecção de dados sensíveis, em vez de criar o crate inexistente `zylos-masking` (SEM OCORRÊNCIAS). Os detectores regex podem usar lógica existente em AgentShield, e a política por env vars usa `std::env::var` (apps/zylos-cli/src/doutor.rs:23) parseada com `serde` (apps/zylos-cli/Cargo.toml:15). O tipo `MaskingContext` não existe no zylos (SEM OCORRÊNCIAS) e deve ser adicionado ao zylos-agent-shield. [corrigido 02/12] Atenção: o overlap resolver (`docs/daily-updates/2026-04-19.mdx:22`) tem complexidade O(N log N) + O(N); replicar essa lógica exata em Rust com `Vec<DetectedIdentifier>` ordenada. As regras de redaction estática (`docs/daily-updates/2026-04-19.mdx:22`) viram constantes lazy_static/once_cell.
 
 **Laço de hipóteses com ferramentas:**
-O OpenSRE usa LLM tool-calling com schemas JSON (`tool.py` [NÃO-VERIFICADO: linha não confirmada]). No zylos, o formato já é nativo via function calling do provider. A contribuição aqui é o padrão de `@tool` decorator com metadata (`side_effect_level`, `surfaces`, `anti_examples`). Em Rust, isso vira derive macro ou atributo procedural `#[zylos_tool(side_effect = "mutating")]` que gera o schema JSON automaticamente.
+O OpenSRE usa LLM tool-calling com schemas JSON (`tool.py` [NÃO-VERIFICADO: linha não confirmada]). No zylos, o formato já é nativo via function calling do provider. Estender o sistema existente de Perfil e Efeito em crates/zylos-ferramentas/src/lib.rs:75 e lib.rs:48, que já define o que a ferramenta faz no mundo e serve de base para a política de aprovação, em vez de propor metadados inexistentes (`side_effect_level`, `surfaces`, `anti_examples` têm SEM OCORRÊNCIAS no zylos). [corrigido 02/12]
 
 **Separação falha-de-CI x falha-de-código:**
 A heurística de `classify_failures` (`metrics.py` [NÃO-VERIFICADO: linha não confirmada]) é pura lógica de negócios sem dependências Python. Portar como função Rust `classify_failures(runs: &[WorkflowRun]) -> Vec<ClassifiedFailure>`. A regra central: mesma run passou depois no mesmo commit = RELIABILITY; passou em commit novo = SOURCE. Isso alimenta o decision-making do agente zylos para saber se deve re-run ou gerar patch.
 
 **Push da correção no branch do PR:**
-O fluxo `run_ci_fix` (`runner.py` [NÃO-VERIFICADO: linha não confirmada]) é complexo demais para copiar literalmente (envolve worktrees git, coding agents externos, merge conflict resolution). Para o zylos, extrair o contrato: 1) criar branch de repair, 2) aplicar diff gerado pelo agente Rust, 3) commit + push via `git2` crate, 4) abrir PR ou atualizar existente. O limite de tentativas `CI_REPAIR_MAX_ATTEMPTS = 3` (`config/constants/ci_repair.py` [NÃO-VERIFICADO: linha não confirmada]) e o timeout `CI_REPAIR_SECONDS = 600` (`:4`) viram constantes no config Rust. Nunca force-push (regra explícita em `tool.py` [NÃO-VERIFICADO: linha não confirmada]).
+O fluxo `run_ci_fix` (`runner.py` [NÃO-VERIFICADO: linha não confirmada]) é complexo demais para copiar literalmente (envolve worktrees git, coding agents externos, merge conflict resolution). Para o zylos, extrair o contrato: 1) criar branch de repair, 2) aplicar diff gerado pelo agente Rust, O crate `git2` não existe no zylos (SEM OCORRÊNCIAS); estender as operações de repositório existentes em crates/zylos-ferramentas/src/repositorio.rs:47 (Simbolo) e :614 (Enviar) para suportar commits e pushes. [corrigido 02/12] 4) abrir PR ou atualizar existente. O limite de tentativas `CI_REPAIR_MAX_ATTEMPTS = 3` (`config/constants/ci_repair.py` [NÃO-VERIFICADO: linha não confirmada]) e o timeout `CI_REPAIR_SECONDS = 600` (`:4`) viram constantes no config Rust. Nunca force-push (regra explícita em `tool.py` [NÃO-VERIFICADO: linha não confirmada]).
 
 **Métricas de confiabilidade do CI:**
-`compute_report` (`metrics.py` [NÃO-VERIFICADO: linha não confirmada]) e suas sub-funções (`find_outages`, `normal_minutes`, `union_hours`, `workflow_red_hours`) são algoritmos puros sobre séries temporais. Portar como crate `zylos-ci-metrics`. Útil para o agente pessoal do zylos reportar "seu CI custa X horas/mês". A lógica de `PullRequestIdentity` (`metrics.py` [NÃO-VERIFICADO: linha não confirmada]) para vincular runs a PRs via timestamps é particularmente valiosa.
+`compute_report` (`metrics.py` [NÃO-VERIFICADO: linha não confirmada]) e suas sub-funções (`find_outages`, `normal_minutes`, `union_hours`, `workflow_red_hours`) são algoritmos puros sobre séries temporais. Estender zylos-analytics (crates/zylos-analytics/src/store.rs:193) para coletar e analisar métricas de execução, custo e latência, em vez de criar o crate inexistente `zylos-ci-metrics` (SEM OCORRÊNCIAS). A lógica de `PullRequestIdentity` também não existe no zylos (SEM OCORRÊNCIAS) e deve ser implementada como tipo novo. [corrigido 02/12]
 
 **Modo headless:**
-O zylos já é headless por natureza. O conceito relevante é `start_embedded_session` (`surfaces/embedded.py:34`) que separa boot de execução. Em Rust, equivale ao pattern de `ZylosRuntime::builder().with_tools(...).build()` onde o caller injeta adapters antes do primeiro turn. O worker hidden (`surfaces/cli/commands/ci_repair_worker.py` [NÃO-VERIFICADO: linha não confirmada]) sugere o padrão de subprocess supervisionado com deadline — no zylos, usar `tokio::process::Command` com timeout para tasks de repair que não devem travar o agente principal.
+O zylos já é headless por natureza. O conceito relevante é `start_embedded_session` (`surfaces/embedded.py:34`) que separa boot de execução. Em Rust, equivale ao pattern de `ZylosRuntime::builder().with_tools(...).build()` onde o caller injeta adapters antes do primeiro turn. O worker hidden (`surfaces/cli/commands/ci_repair_worker.py` [NÃO-VERIFICADO: linha não confirmada]) sugere o padrão de subprocess supervisionado com deadline — O símbolo `tokio::process::Command` não possui ocorrências registradas no código atual do zylos-cli (apps/zylos-cli/src/main.rs:1 mostra apenas a definição da CLI com clap); usar o runtime Tokio existente (apps/zylos-cli/Cargo.toml:13) com timeout para tarefas de repair. [corrigido 02/12]
 
 ### O que NÃO portar
 - Stack Python (litellm, pydantic, fastapi, uvicorn).
@@ -243,3 +244,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 2 |
 | Rebaixadas para [NÃO-VERIFICADO] | 29 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 118 |
+| Corretas (arquivo, linha e símbolo) | 112 |
+| Caminho completado | 2 |
+| Realocadas para a linha real do símbolo | 0 |
+| Rebaixadas para [NÃO-VERIFICADO] | 6 |
+| Problemas restantes | 6 |

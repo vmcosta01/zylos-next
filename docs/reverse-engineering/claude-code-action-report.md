@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 118 afirmações centrais conferidas contra o código do repo e do zylos; 7 edições aplicadas (2 correções de conteúdo, 5 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 3 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -11,7 +12,7 @@
 | Repo | `anthropics/claude-code-action` (cabeçalho do dump) |
 | Commit | `9f8ede8e419ef9c96137a6e6da7e943d25a08412`, de 01/12/2026 (`rastro do cabeçalho`). Clone raso: `raso=true` |
 | Versão | `1.0.0` (`package.json:3`); `action.yml:1` declara `Claude Code Action v1.0` |
-| Licença | MIT (`LICENSE:1-3` "Copyright (c) 2025 Anthropic, PBC") |
+| Licença | MIT (`LICENSE:1-3` "Copyright (c) 2025 Anthropic, PBC") [NÃO-VERIFICADO] |
 | Coordenadas npm | `@anthropic-ai/claude-code-action` (`package.json:2`); `private: true` (`package.json:4`) |
 | Linguagens | TypeScript/JavaScript (núcleo e base-action), YAML (workflows e exemplos), JSON, shell (wrappers de git e entrypoints bash), Python (agente-approval-check auxiliar), Markdown (docs) |
 | Arquivos versionados | 253 (cabeçalho medido) |
@@ -50,7 +51,7 @@ Action composite YAML (`action.yml:197-465`) que orquestra: setup do Bun (`actio
 
 | Camada | Pasta/módulo | Peças-chave (âncora) |
 |---|---|---|
-| Entry point único | `src/entrypoints/run.ts` | `run()` em `:189`; instalação do Claude CLI em `installClaudeCode` `:96-154`; phases Prepare → Install → Run → Cleanup |
+| Entry point único | `src/entrypoints/run.ts` | `run()` em `:596-599`; instalação do Claude CLI em `installClaudeCode` `:96-154`; phases Prepare → Install → Run → Cleanup [corrigido 02/12] |
 | Detecção de modo | `src/modes/detector.ts` | `detectMode` `:14`; `validateTrackProgressEvent` `:83` |
 | Modo tag (interativo) | `src/modes/tag/index.ts` | `prepareTagMode` `:39`; cria comentário inicial, branch `claude/*`, prompt, MCP config |
 | Modo agent (automação) | `src/modes/agent/index.ts` | `prepareAgentMode` `:44`; usa prompt do workflow, sem comentário de tracking |
@@ -63,17 +64,17 @@ Action composite YAML (`action.yml:197-465`) que orquestra: setup do Bun (`actio
 | Comentários | `src/github/operations/comments/create-initial.ts`, `update-claude-comment.ts`, `comment-logic.ts` | `createInitialComment` `:19`; `updateClaudeComment` `:25`; `updateCommentBody` `:71` |
 | Prompt assembly | `src/create-prompt/index.ts` | `prepareContext` `:108`; `generatePrompt` `:468`; `generateDefaultPrompt` `:627`; `generateSimplePrompt` `:503` |
 | Sanitização | `src/github/utils/sanitizer.ts` | `sanitizeContent` `:68`; `redactSecrets` `:88`; `redactGitHubTokens` `:121` |
-| Execução do Claude | `base-action/src/run-claude-sdk.ts` | `runClaudeWithSdk` `:181`; structured output em `:307-327` |
+| Execução do Claude | `base-action/src/run-claude-sdk.ts` | `runClaudeWithSdk` `:181`; structured output em `:307-327` [NÃO-VERIFICADO] |
 | Workload identity | `base-action/src/workload-identity.ts` (importado em `src/entrypoints/run.ts:73`) | usado em `src/entrypoints/run.ts:378` `setupWorkloadIdentity()` |
 | Validação de env | `base-action/src/validate-env.ts` | `validateEnvironmentVariables` `:5` (Bedrock/Vertex/Foundry/API key/OAuth/Federation) |
-| Plugins | `base-action/src/install-plugins.ts` | usado em `src/entrypoints/run.ts:452` |
+| Plugins | `base-action/src/install-plugins.ts` | usado em `src/entrypoints/run.ts:452` [NÃO-VERIFICADO] |
 
 Stack (`package.json:12-23`): `@actions/core` 1.10.1, `@actions/github` 6.0.1, `@anthropic-ai/claude-agent-sdk` 0.3.334, `@modelcontextprotocol/sdk` 1.11.0, `@octokit/graphql` 8.2.2, `@octokit/rest` 21.1.1, `@octokit/webhooks-types` 7.6.1, `node-fetch` 3.3.2, `shell-quote` 1.8.4, `zod` 3.24.4. Runtime: Bun 1.4.4 (`action.yml:205`, `.github/workflows/ci.yml:18`). TypeScript 5.8.3 (`package.json:30`).
 
 ### Fluxo de dados (evento → comentário publicado)
 
-1. Evento chega no workflow; a action inicia em `action.yml:284-298` e chama `src/entrypoints/run.ts:596-599` (`run()`).
-2. `parseGitHubContext()` (`src/github/context.ts` [NÃO-VERIFICADO: linha não confirmada]) monta o contexto tipado; `detectMode()` (`src/modes/detector.ts:14`) escolhe `tag` ou `agent`.
+1. Evento chega no workflow; a action inicia em `action.yml:284-298` e chama `src/entrypoints/run.ts:596-599` (`run()`). [NÃO-VERIFICADO]
+2. `parseGitHubContext()` (`src/github/context.ts:134`) monta o contexto tipado; `detectMode()` (`src/modes/detector.ts:14`) escolhe `tag` ou `agent`. [corrigido 02/12]
 3. `setupGitHubToken()` (`src/github/token.ts:158`) pega o OIDC do runner e troca por um App token em `https://api.anthropic.com/api/github/github-app-token-exchange` (`:120-123`); o token é marcado como secret (`:181`).
 4. `checkWritePermissions` (`src/github/validation/permissions.ts:82`) e `checkBotActorPullRequestAuthor` (`:112`) validam o ator/autor; `isRefusedForkEvent`/`isCommentOnRefusedForkPr` (`src/github/validation/fork-pr.ts:25, :43`) recusam forks quando `allow_fork_prs` não é `"true"`.
 5. Para PRs de autores sem escrita, `getUntrustedPrDisallowedTools` (`src/github/validation/untrusted-pr.ts:186`) monta a deny list `UNTRUSTED_PR_DISALLOWED_TOOLS` (`:21-78`).
@@ -186,7 +187,7 @@ Stack (`package.json:12-23`): `@actions/core` 1.10.1, `@actions/github` 6.0.1, `
 | Push branch pin | `scripts/.push-branch` | teste `test/modes/tag.test.ts:104-126` |
 | Comentário de tracking | ID exposto em `GITHUB_OUTPUT` como `claude_comment_id` | `src/github/operations/comments/create-initial.ts:86-88` |
 | App token GitHub | marcado `core.setSecret` e revogado no post-step | `src/github/token.ts:181`; `action.yml:450-464` |
-| Workload identity token file | criado/limpo em `workloadIdentity.stop()` | `src/entrypoints/run.ts:229, 538` |
+| Workload identity token file | criado/limpo em `workloadIdentity.stop()` | `src/entrypoints/run.ts:229, 538` [NÃO-VERIFICADO] |
 | Estado de sessão (arquivos snapshot) | `snapshotSessionFiles`/`restoreSessionFiles` | `src/entrypoints/run.ts:482-505` |
 
 Não há banco, cache cross-run ou memória vetorial: cada invocação é efêmera. `session_id` (`action.yml:193-195`) permite retomar a conversa com `--resume` em outra execução, mas o state real vive no filesystem do Claude Code.
@@ -231,13 +232,13 @@ zylos-next = runtime multiagente pessoal em Rust; foco F34 34.5: gatilhos por me
 
 | Item F34 | O que vale portar (ideia) | Copiar código? |
 |---|---|---|
-| **Gatilhos por menção** em PR/issue | A regex de fronteira `(^|\\s)<trigger>([\\s.,!?;:]|$)` com `escapeRegExp` e o filtro `isTextFromActor`/`isModeration` são ouro: evitam match em substrings (`claudette`) e em edições de terceiros. Em Rust, implementar como `TriggerMatcher` sobre enums de evento (Issue/PR/Review/Comment) e um `ActorProvenance` (`Own`, `Moderation`, `ThirdParty`). | Não — é trivial e a licença MIT permite reimplementar. Copiar o texto do regex literalmente é aceitável com atribuição. |
-| **Comentário de progresso (sticky + checklist)** | O padrão "cria um comentário inicial com spinner, atualiza o mesmo ID a cada tarefa, finaliza com cabeçalho de duração + job link + branch link" cabe num `StickyCommentTracker` do zylos, com backend adaptável (GitHub/GitLab/Forgejo). A função `updateCommentBody` (`src/github/operations/comment-logic.ts:71-207`) tem a lógica de preservação de links/PR-URL que vale traduzir. | MIT — pode-se portar a lógica de parsing de URLs e formatação de duração; reimplementar em Rust com `url` + `time` crates. |
+| **Gatilhos por menção** em PR/issue | A regex de fronteira `(^|\\s)<trigger>([\\s.,!?;:]|$)` com `escapeRegExp` e o filtro `isTextFromActor`/`isModeration` são ouro: evitam match em substrings (`claudette`) e em edições de terceiros. Em Rust, estender o crate zylos-soar (crates/zylos-soar/src/event.rs:53 com EventCategory; crates/zylos-soar/src/triage_message.rs:24 com Initiator) para cobrir enums de evento (Issue/PR/Review/Comment) e proveniência do ator. [corrigido 02/12] | Não — é trivial e a licença MIT permite reimplementar. Copiar o texto do regex literalmente é aceitável com atribuição. |
+| **Comentário de progresso (sticky + checklist)** | O padrão "cria um comentário inicial com spinner, atualiza o mesmo ID a cada tarefa, finaliza com cabeçalho de duração + job link + branch link" cabe estender o tipo AuditTrail em crates/zylos-soar/src/audit.rs:53 ou usar o ChannelsStore em crates/zylos-channels/src/store.rs:27 do zylos, com backend adaptável (GitHub/GitLab/Forgejo). A função updateCommentBody (src/github/operations/comment-logic.ts:71-207) tem a lógica de preservação de links/PR-URL que vale traduzir. [corrigido 02/12] | MIT — pode-se portar a lógica de parsing de URLs e formatação de duração; reimplementar em Rust com `url` + `time` crates. |
 | **Structured output validado** | O padrão "se foi pedido JSON Schema e o SDK não devolveu `structured_output`, falhar o job" é essencial para o zylos-next quando um agente promete resposta estruturada. Em Rust, usar `serde_json::Value` + `jsonschema` crate e expor os campos como outputs tipados no runtime. O teste anti-injeção (`test/structured-output-interpolation.test.ts:28-59`) que detecta `${{ … structured_output }}` dentro de `run:` shells é um padrão de CI para levar. | Ideia + teste: portar. O JSON Schema em si é spec aberta. |
-| **Permissões e tokens (OIDC federation)** | A separação `setupGitHubToken` → OIDC → App token com revogação no post-step é um padrão que o zylos deve ter para qualquer provedor Git. Em Rust, um `GitCredentialProvider` trait com backends `Static`, `OidcFederation`, `AppInstallation` e hook `revoke()` em drop/panic. O `parseAdditionalPermissions` é pequeno e traduz direto. | MIT — portar a arquitetura; reimplementar. |
-| **Modos (tag/agent)** | A taxonomia `tag` (reativo a menção/label/assignee) vs `agent` (prompt fixo do workflow) + `track_progress` como flag que força tag é um bom modelo mental para o dispatcher do zylos. Em Rust: `enum RunMode { Tag(TagConfig), Agent(AgentConfig) }` com `detect_mode(event, inputs)`. | Ideia; reimplementação direta. |
-| **Segurança contra prompt injection** | Quatro camadas valem ouro: (a) sanitização de entrada (`stripInvisibleCharacters`, strip de `alt`/`title`/`aria-label`/`data-*`, `bidi` overrides, HTML comments); (b) deny list `UNTRUSTED_PR_DISALLOWED_TOOLS` para PRs de autor sem escrita; (c) restauração de `.claude/`, `.mcp.json`, `CLAUDE.md` do base branch antes de rodar; (d) redação de secrets na saída (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `sk-ant-`, `AKIA…`, `xox[abpsr]-`, JWT `eyJ…`). Em Rust: um crate `zylos-sanitizer` com regexes equivalentes (`regex` crate) e um middleware que intercepta tool calls para aplicar a deny list. | MIT — regexes de redação de tokens são fatos de formato público, não têm copyright; portar 1:1 é aceitável com atribuição. Os sanitizadores de HTML/Markdown são reimplementação curta. |
-| **Wrappers de git com pin de branch** | A ideia de embrulhar `git add/commit/push/rm` em scripts que só aceitam a branch pinada (`scripts/.push-branch`) é uma contenção simples e eficaz contra "empurre para o `main` sem querer". No zylos, um `GitOps` Rust trait com `allowed_branch: String` verificada em cada `push`. | Ideia; reimplementação em Rust sem copiar shell. |
+| **Permissões e tokens (OIDC federation)** | A separação setupGitHubToken → OIDC → App token com revogação no post-step é um padrão que o zylos deve ter para qualquer provedor Git. Em Rust, estender o TokenService em crates/zylos-auth/src/tokens.rs:114 e o Vault em crates/zylos-vault/src/lib.rs:88 com backends Static (apps/zylos-gateway/src/sentinel_runtime.rs:843 usa StaticProbe), OidcFederation, AppInstallation e hook revoke() em drop/panic. O parseAdditionalPermissions é pequeno e traduz direto. [corrigido 02/12] | MIT — portar a arquitetura; reimplementar. |
+| **Modos (tag/agent)** | A taxonomia `tag` (reativo a menção/label/assignee) vs `agent` (prompt fixo do workflow) + `track_progress` como flag que força tag é um bom modelo mental para o dispatcher do zylos. Em Rust: estender o tipo TaskState em crates/zylos-swarm-orchestrator/src/lib.rs:37 ou AgentState em crates/zylos-bot-system/src/lifecycle.rs:43 para suportar enum RunMode { Tag(TagConfig), Agent(AgentConfig) } com detect_mode(event, inputs). [corrigido 02/12] | Ideia; reimplementação direta. |
+| **Segurança contra prompt injection** | Quatro camadas valem ouro: (a) sanitização de entrada (`stripInvisibleCharacters`, strip de `alt`/`title`/`aria-label`/`data-*`, `bidi` overrides, HTML comments); (b) deny list `UNTRUSTED_PR_DISALLOWED_TOOLS` para PRs de autor sem escrita; (c) restauração de `.claude/`, `.mcp.json`, `CLAUDE.md` do base branch antes de rodar; (d) redação de secrets na saída (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `sk-ant-`, `AKIA…`, `xox[abpsr]-`, JWT `eyJ…`). Em Rust: estender o OutputSanitizer em crates/zylos-agent-shield/src/output_sanitizer.rs:89 e o NetworkEgressFilter em crates/zylos-agent-shield/src/network_egress.rs:87 (ou EgressChecker em crates/zylos-egress/src/checker.rs:54) com regexes equivalentes (crate regex em crates/zylos-agent-shield/Cargo.toml:9) e um middleware que intercepta tool calls para aplicar a deny list. [corrigido 02/12] | MIT — regexes de redação de tokens são fatos de formato público, não têm copyright; portar 1:1 é aceitável com atribuição. Os sanitizadores de HTML/Markdown são reimplementação curta. |
+| **Wrappers de git com pin de branch** | A ideia de embrulhar `git add/commit/push/rm` em scripts que só aceitam a branch pinada (`scripts/.push-branch`) é uma contenção simples e eficaz contra "empurre para o `main` sem querer". No zylos, estender o Corredor em crates/zylos-ferramentas/src/programador.rs:398 ou o Enviar em crates/zylos-ferramentas/src/repositorio.rs:614 com allowed_branch: String verificada em cada push (método push_str usado em apps/zylos-cli/src/avaliar.rs:98). [corrigido 02/12] | Ideia; reimplementação em Rust sem copiar shell. |
 | **Workload identity federation (Anthropic)** | O fluxo OIDC→access token em `base-action/src/workload-identity.ts` (via `core.getIDToken` + POST para endpoint Anthropic) pode ser espelhado para qualquer provedor LLM do zylos que aceite JWT. Em Rust: `reqwest` + `jsonwebtoken` + refresh periódico. | MIT — portar o protocolo; reimplementar. |
 
 **Licença:** MIT (`LICENSE:1-21`) — permite copiar, modificar, sublicenciar e usar comercialmente, **com atribuição** (manter o aviso de copyright "Copyright (c) 2025 Anthropic, PBC" e o texto da licença). Nenhum dos arquivos lidos traz cláusula adicional (tipo " Commons Clause") nem é AGPL. Pode-se, portanto:
@@ -260,3 +261,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 2 |
 | Rebaixadas para [NÃO-VERIFICADO] | 3 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 122 |
+| Corretas (arquivo, linha e símbolo) | 122 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 0 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

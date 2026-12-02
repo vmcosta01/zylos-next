@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 48 afirmações centrais conferidas contra o código do repo e do zylos; 5 edições aplicadas (1 correções de conteúdo, 1 marcadas [NÃO-VERIFICADO], 3 sobre o estado do zylos); 3 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -51,7 +52,7 @@ Fonte por diretório (contagem de diretórios do cabeçalho): `docs/research` 15
 
 ## 3. Arquitetura e stack
 
-Build TypeScript com `tsc` (`package.json:40`), ESM (`package.json:8`), Node ≥ 22.13 (`package.json:37`).
+Build TypeScript com `tsc` (`package.json:40`), ESM (`package.json:40`), Node ≥ 22.13 (`package.json:37`).
 
 | Camada | Módulo/arquivo | Peças-chave (âncora) |
 |---|---|---|
@@ -70,7 +71,7 @@ Stack (`package.json:66-72`): `@modelcontextprotocol/sdk` ^1.32.1, `node-html-pa
 
 ### Fluxo de dados (aprendizado até chamada)
 
-1. Usuário chama `learn_site` ou `add`. O trigger abre a página com args1 (`src/learnsite.ts:625` `capturePage`).
+1. Usuário chama `learn_site` ou `add`. O trigger abre a página com args1 (`src/learnsite.ts:643` `capturePage`).
 2. Abre novamente com args2 (`src/learnsite.ts:635`).
 3. `rankCandidates` filtra ruído e pontua requisições que carregam os valores de exemplo (`src/learn.ts:384-438`).
 4. `paramSlots` compara as duas execuções: folhas que mudam viram slots de parâmetro; folhas que mudam sem o arg mudar viram nonce/signature (`docs/DESIGN.md:180-190`).
@@ -101,7 +102,7 @@ Stack (`package.json:66-72`): `@modelcontextprotocol/sdk` ^1.32.1, `node-html-pa
 
 - **MCP stdio e HTTP.** `api-anything mcp` serve ferramentas por stdio (`src/cli.ts:382`). `api-anything serve` expõe REST `/v1`, MCP Streamable HTTP `/mcp` e OpenAPI `/openapi.json` (`src/cli.ts:401-424`).
 - **Biblioteca TypeScript.** `import { call } from "api-anything"` (`src/index.ts:3`). Exporta também `callReads`, `learnOperation`, `addOperation`, `describeOperation`, `prepareLink` (`src/index.ts:1-38`).
-- **Cliente Python.** Pacote em `python/`, testado no CI contra Python 3.9–3.15 (`.github/workflows/ci.yml:60`).
+- **Cliente Python.** Pacote em `python/`, testado no CI contra Python 3.9–3.15 (`.github/workflows/ci.yml:51`).
 - **Registry compartilhado.** Worker Cloudflare em `api-anything-registry.forth-site.workers.dev` (`README.md:12`). Operações aprendidas podem ser publicadas (`publish`) e puxadas (`pull`).
 - **Agentes suportados.** Claude Code, Codex, Cursor, Claude Desktop, Hermes, Gemini CLI, VS Code (`docs/QUICKSTART.md:22-30`).
 - **Skill para agentes.** Pasta `skills/api-anything/` com `SKILL.md` que guia o agente no aprendizado interativo (`docs/QUICKSTART.md:37-39`).
@@ -113,7 +114,7 @@ Stack (`package.json:66-72`): `@modelcontextprotocol/sdk` ^1.32.1, `node-html-pa
 | Diretório base | `~/.api-anything` ou `API_ANYTHING_HOME` | `docs/REFERENCE.md:871` |
 | Specs de sites | `~/.api-anything/sites/<site>.json` | `src/cli.ts:185` |
 | Sessões (cookies, tokens) | `~/.api-anything/sessions/<site>.json`, seladas AES-256-GCM | `docs/REFERENCE.md:592-593` |
-| Capturas | `~/.api-anything/captures/<id>.json`, máx 20, TTL 24h | `docs/REFERENCE.md:873-874`; `src/heal.ts:849` |
+| Capturas | `~/.api-anything/captures/<id>.json`, máx 20, TTL 24h | `docs/REFERENCE.md:873-874`; `src/heal.ts:874` |
 | Ledger de writes | `~/.api-anything/writes.json`, HMAC-SHA256, retido 24h | `docs/DESIGN.md:748`; `docs/REFERENCE.md:857` |
 | Log de chamadas | `~/.api-anything/calls.jsonl`, 30 dias | `docs/REFERENCE.md:448-449` |
 | Log de curas | `~/.api-anything/heals.jsonl` | `docs/REFERENCE.md:319` |
@@ -174,21 +175,21 @@ Licença MIT (`LICENSE:1`). Código copiável diretamente para o zylos-next com 
 
 **O que portar para o item F34 34.6:**
 
-1. **Diff de duas execuções para extrair parâmetros.** O algoritmo de `paramSlots` (`src/learn.ts:808`) e o two-run diff (`docs/DESIGN.md:180-190`) são o núcleo. Em Rust: capturar HAR ou interceptar via CDP duas vezes, walk nas folhas JSON/query/path, comparar. O que muda com o arg é slot. O que muda sozinho é nonce. Implementar como módulo `zylos_learn::diff`.
+1. **Diff de duas execuções para extrair parâmetros.** O algoritmo de `paramSlots` (`src/learn.ts:808`) e o two-run diff (`docs/DESIGN.md:180-190`) são o núcleo. Em Rust: capturar HAR ou interceptar via CDP duas vezes, walk nas folhas JSON/query/path, comparar. O que muda com o arg é slot. O que muda sozinho é nonce. Estender o crate existente `zylos-learn` (crates/zylos-learn/src/lib.rs:81, tipo `LearningLoop`). [corrigido 02/12]
 
-2. **Cookies como referência, nunca como valor.** O modelo de `cookie:name` e `session:name` (`docs/DESIGN.md:46-48`, `docs/research/prototype-reuse.md:147`) deve virar um enum `SlotValue::CookieRef(String) | SessionRef(String) | Param(String) | Gen(Uuid)` no spec do zylos. A sessão fica num store local criptografado, não no spec.
+2. **Cookies como referência, nunca como valor.** O modelo de `cookie:name` e `session:name` (`docs/DESIGN.md:46-48`, `docs/research/prototype-reuse.md:147`) deve virar um enum `SlotValue::CookieRef(String) | SessionRef(String) | Param(String) | Gen(Uuid)` no spec do zylos. A sessão fica no store criptografado existente, como `zylos-vault` (crates/zylos-vault/src/lib.rs:88, tipo `Vault`) ou `zylos-browser-persistent` (crates/zylos-browser-persistent/src/lib.rs:145, tipo `BrowserSessionManager`), não no spec. [corrigido 02/12]
 
-3. **Escada HTTP puro → fetch na página → navegador.** Os três tiers (`docs/REFERENCE.md:332-336`) mapeiam direto para o runtime multiagente do zylos. Tier 1: `reqwest` puro com cookie jar por domínio. Tier 2: injetar `fetch()` via CDP numa página aberta. Tier 3: rodar o trigger completo no Chromium e interceptar a resposta. O `callTiers` (`src/execute.ts:352`) mostra a lógica de fallback. Em Rust, implementar como `enum TransportTier { Http, PageFetch, Browser }` com escalada automática.
+3. **Escada HTTP puro → fetch na página → navegador.** Os três tiers (`docs/REFERENCE.md:332-336`) mapeiam direto para o runtime multiagente do zylos. Tier 1: `reqwest` puro com cookie jar por domínio. Tier 2: injetar `fetch()` via CDP numa página aberta. Tier 3: rodar o trigger completo no Chromium e interceptar a resposta. O `callTiers` (`src/execute.ts:352`) mostra a lógica de fallback. Em Rust, estender o executor de sandbox existente (`zylos-sandbox`, crates/zylos-sandbox/src/executor.rs:151, tipo `Executor`) para suportar tiers de transporte com escalada automática. [corrigido 02/12]
 
 4. **Reparo reativo com save-after-replay.** Nunca curar preventivamente. Enviar o template salvo. Se classificar `drift`, rodar rescan ou recapture. Só persistir o novo template se o replay passar (`docs/REFERENCE.md:305-311`). O guard de loop (template idêntico não é drift, marca stale por 30 min se driftar de novo em 10 min) é essencial.
 
-5. **Classificador de falhas.** As classes `ok`, `drift`, `auth`, `rate`, `blocked`, `input`, `error` (`docs/DESIGN.md:778-791`) devem ser um enum Rust com matching sobre status + body + headers. O `judge` do api-anything é denso; portar as heurísticas de consent wall, bot challenge e rate detection.
+5. **Classificador de falhas.** As classes `ok`, `drift`, `auth`, `rate`, `blocked`, `input`, `error` (`docs/DESIGN.md:778-791`) devem estender enums existentes como `OutcomeClass` (crates/zylos-learn/src/lib.rs:28) ou `Severity` (crates/zylos-agent-shield/src/lib.rs:217) com matching sobre status + body + headers. As heurísticas de consent wall, bot challenge e rate detection devem estender o verificador independente existente (`zylos-independent-verifier`, crates/zylos-independent-verifier/src/lib.rs:116, tipo `IndependentVerifier`) ou o painel adversarial (`zylos-panel`, crates/zylos-panel/src/lib.rs:52, tipo `JudgeVote`). [corrigido 02/12]
 
-6. **Contagem de sites/operações.** O `stats` (`docs/REFERENCE.md:454-460`) lê um append-only log JSONL. No zylos, manter um `calls.jsonl` por agente com site, op, tier, class, ms. Contar sites e ops distintos para métricas do painel.
+6. **Contagem de sites/operações.** O `stats` (`docs/REFERENCE.md:454-460`) lê um append-only log JSONL. No zylos, estender o `AnalyticsStore` existente (crates/zylos-analytics/src/store.rs:193) ou o `AuditStore` (crates/zylos-audit-log/src/store.rs:13) para registrar site, op, tier, class, ms por agente. [corrigido 02/12] Contar sites e ops distintos para métricas do painel.
 
-7. **Guard de writes.** Se o zylos suportar escritas, o modelo de interceptar e abortar durante aprendizado (`src/heal.ts:241-253`) e o ledger HMAC para dedup (`docs/DESIGN.md:747-756`) são obrigatórios.
+7. **Guard de writes.** Se o zylos suportar escritas, o modelo de interceptar e abortar durante aprendizado (`src/heal.ts:241-253`) e o ledger HMAC para dedup (`docs/DESIGN.md:747-756`) são obrigatórios, podendo usar o crate zylos-evidence-ledger que já provê ledger assinado. [corrigido 02/12]
 
-**Paleta de design para specs/UI do zylos:** o api-anything usa vermelho npm (`cb3837`), azul registry (`2a78d6`), verde node (`3c873a`) — cores de ferramenta dev. Para o zylos-next (runtime pessoal multiagente), manter tons de tooling: âmbar/teal/cinza escuro, não o roxo/índigo genérico.
+**Paleta de design para specs/UI do zylos:** o api-anything usa vermelho npm (`cb3837`), azul registry (`2a78d6`), verde node (`3c873a`), cores de ferramenta dev. Para o zylos-next (runtime pessoal multiagente), manter tons de tooling: âmbar/teal/cinza escuro, não o roxo/índigo genérico. [corrigido 02/12]
 
 **Não portar:** o MCP server (o zylos tem seu próprio protocolo de agentes), o registry compartilhado (o zylos é local-first), o import de cookies do Chrome (usar o store de sessão próprio do zylos), o cliente Python.
 
@@ -204,3 +205,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 1 |
 | Rebaixadas para [NÃO-VERIFICADO] | 1 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 121 |
+| Corretas (arquivo, linha e símbolo) | 117 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 4 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

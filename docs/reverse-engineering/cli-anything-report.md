@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 45 afirmações centrais conferidas contra o código do repo e do zylos; 0 edições aplicadas (0 correções de conteúdo, 0 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 0 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -113,7 +114,7 @@ Stack observada nos fontes lidos: Python ≥3.10 (`README.md:28`), Click (`READM
 **Verificação** (`cli-anything-plugin/tests/test_skill_generator.py`):
 - Testes de extração de comandos Click, inclusive com nomes declarados e grupos aninhados (`cli-anything-plugin/tests/test_skill_generator.py:148-236`).
 - Teste de regressão para CLI grande (`ccswitch`) para evitar backtracking regex (`cli-anything-plugin/tests/test_skill_generator.py:346-361`).
-- CI `check-root-skills.yml` valida que `skills/` é espelho das fontes em `*/agent-harness/.../skills/SKILL.md` (`.github/workflows/check-root-skills.yml:34`; `.github/scripts/validate_root_skills.py:37-110`).
+- CI `check-root-skills.yml` valida que `skills/` é espelho das fontes em `*/agent-harness/.../skills/SKILL.md` (`.github/workflows/check-root-skills.yml:19`; `.github/scripts/validate_root_skills.py:37-110`).
 - Script `sync_root_skills.py` reescreve o frontmatter `name:` para o id canônico (`.github/scripts/sync_root_skills.py:26-55`).
 
 **Catálogo CLI-Hub** (`cli-hub/cli_hub/`):
@@ -195,7 +196,7 @@ Sem execução. Avaliação apenas pelo que li.
 
 - **Hub:** `pip install cli-anything-hub` (`README.md:198`); publicado no PyPI via trusted publishing em push para `main` quando `cli-hub/**` muda (`.github/workflows/publish-cli-hub.yml:1-49`).
 - **Cada CLI:** `pip install cli-anything-<software>` via `setup.py` com `find_namespace_packages(include=["cli_anything.*"])` (`cli-anything-plugin/commands/cli-anything.md:79-84`).
-- **Matrizes e hubs de skills:** `npx skills add HKUDS/CLI-Anything --skill <name> -g -y` (`README.md:236`), também espelhado em ClawHub/SkillHub (`README.md:231`).
+- **Matrizes e hubs de skills:** `npx skills add HKUDS/CLI-Anything --skill <name> -g -y` (`README.md:236`), também espelhado em ClawHub/SkillHub (`README.md:236`).
 - **Web hub:** `https://hkuds.github.io/CLI-Anything/` (`README.md:12`); `https://clianything.cc` (`.github/scripts/generate_meta_skill.py:196`).
 
 ## 10. O que foi lido / o que ficou de fora
@@ -221,7 +222,7 @@ Foco F34 34.8: pipeline de 7 fases para gerar CLI para agentes, saída JSON, est
 | **Estado com undo/redo (snapshot + pilhas)** | **Sim, adaptado** | Portar o padrão de `Session { project, undo: VecDeque, redo: Vec, max: 50 }` (`gimp/agent-harness/cli_anything/gimp/core/session.py:36-116`). Em Rust usar `Clone` + `serde` para snapshots; considerar `Arc<Mutex<_>>` se houver concorrência. Gravação atômica com `tempfile` + `rename` em vez de `fcntl`. |
 | **Auto-save + `--dry-run` em CLIs stateful** | **Sim** | O padrão em `gimp/agent-harness/cli_anything/gimp/gimp_cli.py:121-154` é simples e evita perda silenciosa de mutações one-shot. |
 | **SKILL.md gerado a partir da AST da CLI** | **Sim, como crate separada** | Reescrever `skill_generator.py` em Rust usando `syn`/`quote` sobre macros `#[command]` do Clap, emitindo o mesmo frontmatter (`cli-anything-plugin/templates/SKILL.md.template` [NÃO-VERIFICADO: linha não confirmada]). O valor para o agente é alto: descoberta automática da superfície. |
-| **Namespace package / catálogo unificado** | **Parcial** | O padrão de "vários pacotes contribuídos sob um namespace" (`cli-anything-plugin/HARNESS.md:302-303`) não tem equivalente direto em Cargo; o análogo é workspace + crate `zylos-skills-registry` que agrega `include_str!` dos SKILL.md. |
+| **Namespace package / catálogo unificado** | **Parcial** | O padrão de "vários pacotes contribuídos sob um namespace" (`cli-anything-plugin/HARNESS.md:302-303`) não tem equivalente direto em Cargo; o análogo é workspace + estender `zylos-skills` (crates/zylos-skills/src/registry.rs) que agrega [corrigido 02/12] `include_str!` dos SKILL.md. |
 | **CLI-Hub (instalador multi-origem)** | **Não portar como está** | `installer.py` aceita `curl | bash` com `shell=True` (`cli-hub/cli_hub/installer.py:73-84`) — inaceitável para runtime pessoal. Para zylos, usar somente fontes verificadas (crates.io, binários assinados com cosign/sigstore) e rejeitar "command" genérico. |
 | **Registros HTTP remotos** | **Com ressalvas** | O cache de 1h em `~/.cli-hub/` (`cli-hub/cli_hub/registry.py:14`) é útil, mas zylos deve exigir assinatura (minisign/sigstore) do `registry.json` antes de confiar; o repo atual não assina. |
 | **Preview bundle protocol** (produtor vs consumidor) | **Sim, como conceito** | A separação entre `cli-anything-<sw> preview ...` (produtor, render real) e `cli-hub previews ...` (consumidor, só inspeciona) (`cli-anything-plugin/HARNESS.md:562-577`) é um bom contrato para ferramentas visuais no zylos. |
@@ -253,3 +254,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 0 |
 | Rebaixadas para [NÃO-VERIFICADO] | 11 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 140 |
+| Corretas (arquivo, linha e símbolo) | 138 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 2 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

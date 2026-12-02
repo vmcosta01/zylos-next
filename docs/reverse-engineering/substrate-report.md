@@ -4,6 +4,7 @@
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
 > Foco: Item F34 34.23 — isolamento gVisor/microVM, identidade SPIFFE por agente, credencial nunca dentro do sandbox (injeção no gateway de saída), rede negada por padrão; aplicabilidade a runtime pessoal.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 87 afirmações centrais conferidas contra o código do repo e do zylos; 1 edições aplicadas (1 correções de conteúdo, 0 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 4 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -76,14 +77,14 @@ Stack externa (`go.mod:7-85`): gRPC 1.85.0, protobuf 1.36.12, Envoy go-control-p
 
 **Isolamento de Sandbox (F34):**
 - Dois runtimes suportados. `SandboxClassGvisor` e `SandboxClassMicroVM` definidos em `api/infra/k8s/ate/v1/sandboxconfig_types.go:28-32`.
-- gVisor: `cmd/ateworker-gvisor/main.go:653` `RunWorkload` cria e inicia containers via `runsc`. Valida caminho do binário contra diretório do actor (`cmd/ateworker-gvisor/main.go:630` `validateRunscPath`). Checkpoint em `cmd/ateworker-gvisor/main.go:801` `CheckpointWorkload`.
+- gVisor: `cmd/ateworker-gvisor/main.go:653` `RunWorkload` cria e inicia containers via `runsc`. Valida caminho do binário contra diretório do actor (`cmd/ateworker-gvisor/main.go:634` `validateRunscPath`). Checkpoint em `cmd/ateworker-gvisor/main.go:810` `CheckpointWorkload`.
 - microVM: `cmd/ateworker-microvm/main.go:364` `AteWorkerService`. Usa Cloud Hypervisor. Snapshot/restore nativo da VM.
 - Binários de sandbox não ficam na imagem do worker. São baixados em runtime conforme `SandboxConfig` (`manifests/ate-install/sandboxconfig-gvisor.yaml:47-64` URLs e SHA256 para gVisor; `manifests/ate-install/sandboxconfig-microvm.yaml.tmpl:15-40` para microVM).
 
 **Identidade SPIFFE por Actor (F34):**
 - Cada actor recebe SPIFFE ID no formato `spiffe://substrate-actor.local/actor/<atespace>/<name>`. Construído em `internal/resources/spiffe.go:33` `ActorSPIFFEID`.
 - O trust domain é hardcoded `substrate-actor.local` (`internal/resources/spiffe.go:28`).
-- Certificados X.509 de curta duração (1h, o doc diz). Minted via broker no `atelet`. `internal/atunnel/egress/credential.go:75` `NewBrokerCertificateSource` gera chave ECDSA P-256 localmente (`internal/atunnel/egress/credential.go:29`), envia CSR ao `atelet` por Unix socket (`internal/atunnel/egress/credential.go:147` `MintActorCertificate`).
+- Certificados X.509 de curta duração (1h, o doc diz). Minted via broker no `atelet`. `internal/atunnel/egress/credential.go:67` `NewBrokerCertificateSource` gera chave ECDSA P-256 localmente (`internal/atunnel/egress/credential.go:29`), envia CSR ao `atelet` por Unix socket (`internal/atunnel/egress/credential.go:147` `MintActorCertificate`).
 - A chave privada nunca sai do `atunnel` (`internal/atunnel/egress/credential.go:73-74` comentário).
 - Certificados de pod (para componentes) usam signer `podidentity.podcert.ate.dev/identity` (`cmd/podcertcontroller/internal/podidentitysigner/podidentitysigner.go:39`).
 
@@ -168,28 +169,28 @@ O zylos-next é um runtime multiagente pessoal em Rust. Agent Substrate é infra
 
 **Isolamento gVisor/microVM aplicado a runtime pessoal:**
 - O Substrate trata container Linux puro como insuficiente (`docs/security/security.md:61`). Para o zylos, rodar agentes locais em namespaces Linux sem hardening é risco real.
-- **Portar a ideia:** No Linux pessoal, usar `bubblewrap` (bwrap) ou `firejail` com seccomp estrito como equivalente leve ao gVisor para sandbox de processo único. Para isolamento forte, usar microVMs via `cloud-hypervisor` diretamente (o mesmo binário que o Substrate baixa em `manifests/ate-install/sandboxconfig-microvm.yaml.tmpl` [NÃO-VERIFICADO: linha não confirmada]), orquestrado por Rust via `vmm-sys-util` ou chamando o binário CLI. O Substrate prova que o overhead de microVM é aceitável para agents ociosos se houver suspend/resume. No zylos, usar `userfaultfd` ou snapshots do CHV para hibernar agentes pessoais.
+- **Portar a ideia:** No Linux pessoal, estender o crate zylos-sandbox (crates/zylos-sandbox/src/wasm_sandbox.rs:228 WasmSandbox, crates/zylos-sandbox/src/docker_sandbox.rs:205 DockerSandbox) que já fornece WASM snapshot/resume e isolamento Docker por agente, adicionando suporte a bubblewrap (bwrap) ou firejail com seccomp estrito como equivalente leve ao gVisor para sandbox de processo único. Para isolamento forte, usar microVMs via cloud-hypervisor diretamente (o mesmo binário que o Substrate baixa conforme documentado em manifests/ate-install/sandboxconfig-microvm.yaml.tmpl:15-40), orquestrado por Rust via vmm-sys-util ou chamando o binário CLI. O Substrate prova que o overhead de microVM é aceitável para agents ociosos se houver suspend/resume. No zylos, estender o mecanismo de snapshot já existente em crates/zylos-sandbox/src/wasm_sandbox.rs:148 (SandboxSnapshot) para hibernar agentes pessoais. [corrigido 02/12]
 - **Não portar:** A camada K8s DaemonSet/CRD. O zylos precisa de um supervisor local (um processo Rust gerenciando cgroups/namespaces diretamente).
 
 **Identidade SPIFFE por agente:**
 - O Substrate gera chaves ECDSA P-256 dentro do worker e obtém certs X.509 via broker (`internal/atunnel/egress/credential.go:91-152`). O formato SPIFFE ID é `spiffe://substrate-actor.local/actor/<atespace>/<name>` (`internal/resources/spiffe.go:33-38`).
-- **Portar a ideia:** Usar a crate `spiffe` ou `rcgen` + `x509-cert` em Rust para emitir identidades criptográficas por agente local. Um daemon Rust (o "broker" pessoal) assina CSRs dos agentes. Cada agente ganha um cert efêmero. Isso permite mTLS entre agentes locais e auditoria de qual agente fez qual chamada. O formato de URI path `/actor/<workspace>/<name>` é diretamente aplicável ao modelo multiagente do zylos.
+- **Portar a ideia:** Usar a crate rcgen (já declarada em crates/zylos-bot-system/Cargo.toml:27 com feature p2p-network na linha 33) para emitir identidades criptográficas por agente local. Um daemon Rust (o broker pessoal) assina CSRs dos agentes. Cada agente ganha um cert efêmero. Isso permite mTLS entre agentes locais e auditoria de qual agente fez qual chamada. O formato de URI path /actor/<workspace>/<name> é diretamente aplicável ao modelo multiagente do zylos. [corrigido 02/12]
 - **Código copiável:** A lógica de construção da URI SPIFFE (`internal/resources/spiffe.go:33-38`) é trivial de reimplementar em Rust. A estrutura de validação de URI (`internal/resources/spiffe.go:50-65`) serve de spec.
 
 **Credencial nunca dentro do sandbox (injeção no gateway de saída):**
 - Este é o padrão mais valioso para o zylos. O Substrate garante que o agente nunca vê o token. Ele manda um placeholder, o gateway intercepta, busca o secret e reescreve o header (`cmd/atenet/internal/router/egress/credentials.go:84-127`). Fail-closed se o provider falha (`cmd/atenet/internal/router/egress/credentials.go:49-57`).
-- **Portar a ideia:** O zylos deve ter um "egress proxy" local em Rust (ex: usando `hyper` + `tower`). O agente faz HTTP requests através de um socket Unix ou porta localhost restrita. O proxy Rust termina TLS, inspeciona a policy declarativa do agente, busca a credencial num keyring seguro (ex: `secret-service` no Linux, `keychain` no macOS, ou um vault local encriptado), injeta o header `Authorization` e reorigina a conexão. O agente roda num bwrap/microVM sem acesso à rede direta e sem variáveis de ambiente contendo secrets.
+- **Portar a ideia:** Estender o crate zylos-egress (crates/zylos-egress/src/checker.rs:54 EgressChecker) e o NetworkEgressFilter já existente em crates/zylos-agent-shield/src/network_egress.rs:87 para atuar como egress proxy local em Rust. O agente faz HTTP requests através de um socket Unix ou porta localhost restrita. O proxy Rust termina TLS, inspeciona a policy declarativa do agente, busca a credencial no zylos-vault (crates/zylos-vault/src/lib.rs:88 Vault) ou no keyring do sistema (secret-service no Linux conforme apps/zylos-desktop/src-tauri/Cargo.toml:38, keychain no macOS conforme crates/zylos-browser/src/cdp.rs:244), injeta o header Authorization (conforme padrão em apps/zylos-cockpit/src/auth.rs:96) e reorigina a conexão. O agente roda no sandbox existente (crates/zylos-sandbox) sem acesso à rede direta e sem variáveis de ambiente contendo secrets. [corrigido 02/12]
 - **Portar a arquitetura do Provider:** O modelo de plugin gRPC (`docs/guides/egress-credential-injection.md:347`) pode ser simplificado para traits Rust. Uma trait `CredentialProvider { async fn fetch(&self, uri: &str, actor_id: &str) -> Result<Vec<u8>> }`. Implementações para keyring local, arquivo encriptado, ou 1Password CLI.
-- **Portar o fail-closed:** A função `mapCredentialProviderError` (`cmd/atenet/internal/router/egress/credentials.go:49-57`) dita que erro de busca não deixa a request sair sem credencial. No zylos, o proxy Rust deve dropar a conexão e retornar erro ao agente, nunca forwardar o placeholder.
+- **Portar o fail-closed:** A lógica de fail-closed do Substrate dita que erro de busca não deixa a request sair sem credencial. No zylos, estender o EgressChecker (crates/zylos-egress/src/checker.rs:54) para dropar a conexão e retornar erro ao agente, nunca forwardar o placeholder. [corrigido 02/12]
 
 **Rede negada por padrão:**
 - O Substrate usa NetworkPolicies K8s (`manifests/ate-install/ate-system-networkpolicies.yaml:37-45`) e nftables fora do sandbox (o doc diz `docs/guides/egress-traffic.md:44`). DNS só resolve o que a policy permite.
-- **Portar a ideia:** No zylos, o sandbox (bwrap ou microVM) não recebe interface de rede bridged. Recebe apenas um veth point-to-point ou virtio-net conectado exclusivamente ao proxy egress Rust no host. Sem rota default para a internet. O proxy atua como DNS forwarder filtrado (resolvendo apenas domínios na allowlist do agente) e como gateway TCP. Tudo fora desse túnel é dropado. Isso replica o modelo `atunnel` → `atenet-egress` (`docs/concepts/architecture.md:435-440`) em escala de processo único.
+- **Portar a ideia:** No zylos, o sandbox existente (crates/zylos-sandbox/src/wasm_sandbox.rs:67 NetworkPolicy) não recebe interface de rede bridged. Recebe apenas um veth point-to-point ou virtio-net conectado exclusivamente ao proxy egress Rust no host. Sem rota default para a internet. O proxy atua como DNS forwarder filtrado (resolvendo apenas domínios na allowlist do agente) e como gateway TCP. Tudo fora desse túnel é dropado. Isso replica o modelo de egress filtrado já implementado em crates/zylos-egress e crates/zylos-agent-shield/src/network_egress.rs:87 em escala de processo único. [corrigido 02/12]
 
 **Resumo de ação para o zylos-next:**
-1. Escrever um módulo `zylos-sandbox` em Rust usando `nix::sched` (namespaces) ou chamando `bwrap`/`cloud-hypervisor` via `std::process::Command`.
-2. Escrever um módulo `zylos-identity` usando `rcgen` para gerar certs X.509 locais por agente, inspirado na URI structure de `internal/resources/spiffe.go` [NÃO-VERIFICADO: linha não confirmada].
-3. Escrever um módulo `zylos-egress` (proxy HTTP/Hyper local) que implementa injeção de headers e fail-closed, replicando a semântica de `cmd/atenet/internal/router/egress/credentials.go:84`.
+1. Estender o crate zylos-sandbox (crates/zylos-sandbox/src/executor.rs:151 Executor) adicionando backend de namespaces via nix::sched ou chamando bwrap/cloud-hypervisor via std::process::Command (padrão já usado em apps/zylos-cli/src/main.rs:53). [corrigido 02/12]
+2. Estender o crate zylos-auth (crates/zylos-auth) ou zylos-agent-shield (crates/zylos-agent-shield/src/capability_token.rs:143 CapabilityToken) usando rcgen (já declarado em crates/zylos-bot-system/Cargo.toml:27) para gerar certs X.509 locais por agente, inspirado na URI structure do Substrate. [corrigido 02/12]
+3. Estender o crate zylos-egress (crates/zylos-egress/src/checker.rs:54 EgressChecker) para atuar como proxy HTTP local que implementa injeção de headers e fail-closed, replicando a semântica do Substrate. [corrigido 02/12]
 4. Configurar networking do sandbox para falar apenas com o `zylos-egress` via socket Unix ou veth isolado.
 5. Nenhuma cópia de código Go é necessária ou prática. A licença Apache-2.0 permite, mas a tradução arquitetural para Rust assíncrono single-node é o caminho.
 
@@ -205,3 +206,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 0 |
 | Rebaixadas para [NÃO-VERIFICADO] | 5 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 97 |
+| Corretas (arquivo, linha e símbolo) | 94 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 3 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

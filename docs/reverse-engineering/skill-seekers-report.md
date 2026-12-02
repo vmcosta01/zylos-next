@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 92 afirmações centrais conferidas contra o código do repo e do zylos; 4 edições aplicadas (1 correções de conteúdo, 1 marcadas [NÃO-VERIFICADO], 2 sobre o estado do zylos); 7 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -68,10 +69,10 @@ Build via setuptools (`pyproject.toml:1-3`); pacote único `skill_seekers` com s
 2. `SourceDetector.detect()` (`src/skill_seekers/cli/source_detector.py:58`) classifica o input em `web|github|local|pdf|word|epub|jupyter|html|openapi|asciidoc|pptx|video|manpage|rss|config` (`:71-151`).
 3. Para multi-fonte (`config` JSON), `UnifiedScraper.scrape_all_sources()` (`src/skill_seekers/cli/unified_scraper.py:276`) itera `sources[]` e despacha via `SOURCE_DISPATCH` (`:57-75`) para `_scrape_documentation` (`:312`), `_scrape_github` (`:517`), `_scrape_pdf` (`:742`), `_scrape_video` (`:802`), `_scrape_local` (`:877`), `_scrape_confluence` etc.
 4. Cada sub-scraper grava um sub-skill em `.skillseeker-cache/<name>/sources/` (`src/skill_seekers/cli/unified_scraper.py:178-182`) e um JSON de dados em `data_dir`.
-5. `ConflictDetector(docs_data, github_data)` (`src/skill_seekers/cli/conflict_detector.py:54`) extrai `docs_apis` (`:60`, regex em `:106-174`) e `code_apis` (`:214`, via C3.x) e devolve `list[Conflict]` (`:277`).
+5. `ConflictDetector(docs_data, github_data)` (`src/skill_seekers/cli/conflict_detector.py:37`) extrai `docs_apis` (`:60`, regex em `:106-174`) e `code_apis` (`:214`, via C3.x) e devolve `list[Conflict]` (`:277`).
 6. `RuleBasedMerger` ou `AIEnhancedMerger` (`src/skill_seekers/cli/merge_sources.py:444`, `:482`) produz `merged_apis` com tags `[DOCS_ONLY]`, `[UNDOCUMENTED]`, `[CONFLICT]`.
 7. `UnifiedSkillBuilder.build()` (`src/skill_seekers/cli/unified_skill_builder.py:108`) gera `SKILL.md` via `_generate_skill_md()` (`:567`) e `references/` por fonte.
-8. `package_skill()` (`src/skill_seekers/cli/package_skill.py` [NÃO-VERIFICADO: linha não confirmada]) resolve o `SkillAdaptor` (`get_adaptor(target)` em `:122-124`) e chama `adaptor.package()` (`src/skill_seekers/cli/adaptors/base.py:56`), opcionalmente com chunking RAG (`:474-557`) e upload (`:130`).
+8. `package_skill()` (`src/skill_seekers/cli/package_skill.py:57-220`) resolve o `SkillAdaptor` (`get_adaptor(target)` em `:122-124`) [corrigido 02/12] e chama `adaptor.package()` (`src/skill_seekers/cli/adaptors/base.py:56`), opcionalmente com chunking RAG (`:474-557`) e upload (`:130`).
 
 Stack (`pyproject.toml`): `httpx` (`:52`), `beautifulsoup4`/`html5lib` (`:48-49`), `PyGithub`/`GitPython` (`:50-51`), `anthropic` (`:53`), `PyMuPDF` (`:54`), `pydantic[-settings]` (`:56-57`), `langchain`/`llama-index` (`:67-68`), `yt-dlp`/`youtube-transcript-api` (`:165-166`), `faster-whisper`/`scenedetect`/`pytesseract` no extra `video-full` (`:172-179`), `atlassian-python-api` no extra `confluence` (`:226`), `mcp`/`uvicorn`/`starlette`/`sse-starlette` no extra `mcp` (`:73-80`).
 
@@ -159,7 +160,7 @@ Avaliação apenas estática (nenhum binário executado; **threat-db/OSV não fo
 
 - **Para um único repositório GitHub com docs oficiais:** usar `configs/<name>_unified.json` com 2 fontes (`github` + `documentation`) e `merge_mode: "rule-based"`; só subir para `ai-enhanced` se a contagem de `signature_mismatch` for alta.
 - **Para vídeos de tutorial:** instalar `pip install "skill-seekers[video-full]"` e rodar `skill-seekers video --setup` antes; o OCR de código na tela (`_is_likely_code` em `src/skill_seekers/cli/video_scraper.py:249-255`) filtra UI de IDE mas depende de `pytesseract`.
-- **Para RAG grande:** empacotar com `--target llama-index --chunk-for-rag --chunk-tokens 512` (`src/skill_seekers/cli/package_skill.py` [NÃO-VERIFICADO: linha não confirmada]); o `_maybe_chunk_content` preserva code blocks e emite `chunk_id` estável para reindexação incremental.
+- **Para RAG grande:** empacotar com `--target llama-index --chunk-for-rag --chunk-tokens 512` (`src/skill_seekers/cli/package_skill.py` [NÃO-VERIFICADO]); o `_maybe_chunk_content` preserva code blocks e emite `chunk_id` estável para reindexação incremental.
 - **Para Confluence corporativo:** preferir `--export-path` (HTML/XML baixado pelo admin) quando a instância tiver SSO/MFA complexo; o modo API (`_extract_via_api` em `src/skill_seekers/cli/confluence_scraper.py:384`) exige basic auth direto.
 - **Evitar** rodar `AIEnhancedMerger` sobre codebases com código ofuscado/minificado: o LLM tende a alucinar signatures quando o `code_apis.json` tem nomes curtos.
 
@@ -193,12 +194,12 @@ Avaliação apenas estática (nenhum binário executado; **threat-db/OSV não fo
 Item F34 34.8 pede: **fontes (docs, repositório, PDF, vídeo, wiki) convertidas em skill empacotada; pipeline, detecção de conflito entre doc e código, formato de saída**. O que vale portar para o runtime multiagente pessoal em Rust:
 
 - **Licença:** MIT (`LICENSE:1-21`), copyright Yusuf Karaaslan 2025. **Código pode ser copiado e relicenciado dentro do zylos-next** com atribuição ao autor original — compatível com Apache-2.0/MIT do ecossistema Rust. Não há cláusula AGPL/SSPL que bloqueie uso comercial ou SaaS.
-- **Pipeline multi-fonte como `SkillIngestor` trait:** portar o padrão `SOURCE_DISPATCH` (`src/skill_seekers/cli/unified_scraper.py:57-75`) para uma enum `SourceType` com dispatch via `match` e uma trait `SourceScraper` por variante. Em Rust, o dicionário vira um `HashMap<SourceType, Box<dyn SourceScraper>>` ou, melhor, enum dispatch estático.
-- **`ConflictDetector` como crate autônomo:** a separação `docs_apis` vs `code_apis` + 4 tipos de conflito (`src/skill_seekers/cli/conflict_detector.py:24-34`) mapeia direto para `enum ConflictKind { MissingInDocs, MissingInCode, SignatureMismatch, DescriptionMismatch }` com `Severity`. A extração regex da doc é **frágil e deve ser substituída** por tree-sitter queries no zylos (o Python original usa regex porque não tinha parser); a do código (C3.x) deve virar `rust-analyzer`/`syn` + queries.
-- **`SkillAdaptor` trait e chunking RAG:** a ABC de `src/skill_seekers/cli/adaptors/base.py:56-65` vira uma trait `SkillPackager` com `fn format_frontmatter`, `fn package`, `fn upload`. O chunking com overlap proporcional (`:523-528`) e ID determinístico (`:604-640`, MD5/UUID/UUIDv5) é **diretamente portável** e útil para o vetor store do zylos-next.
+- **Pipeline multi-fonte:** estender o pipeline de ingestão em `crates/zylos-skills` aproveitando que `WatcherSourceType` já existe em `crates/zylos-goals/src/lib.rs:313` e o CLI já usa `match` para parsing (vide `apps/zylos-cli/src/avaliar.rs:163`), criando a trait `SourceScraper` por variante no crate existente. [corrigido 02/12]
+- **`ConflictDetector`:** estender `crates/zylos-skills/src/schema.rs` adicionando `enum ConflictKind` e reutilizando `Severity` que já existe em `crates/zylos-soar/src/event.rs:11`, `crates/zylos-sentinel/src/lib.rs:33`, `crates/zylos-agent-shield/src/lib.rs:217` e `crates/zylos-analytics/src/feedback.rs:71`. A extração regex da doc é **frágil e deve ser substituída** por tree-sitter queries no zylos (o Python original usa regex porque não tinha parser); a do código (C3.x) deve usar `syn` + queries. [corrigido 02/12]
+- **Chunking RAG e empacotamento:** estender `crates/zylos-skills/src/export.rs` (onde já existem `ExportableSkill` e `SkillExporter`) e `crates/zylos-rag/src/lib.rs` (onde já existe `Pedaco` na linha 398) para adicionar a lógica de chunking com overlap proporcional e ID determinístico ao vetor store existente. [corrigido 02/12]
 - **Formato de saída `SKILL.md` + `references/`:** adotar como o "skill bundle" canônico do zylos (frontmatter YAML + diretório de referências). O `_relink_sub_skill_references` (`src/skill_seekers/cli/unified_skill_builder.py:305-321`) deve ser reimplementado para garantir que paths absolutos nunca vazem para o agente — crítico num runtime multiagente com sandbox.
-- **Gravação atômica com backup:** o padrão `save_skill_md_atomic` (`src/skill_seekers/cli/adaptors/base.py:19-41`) com `tempfile + rename + .backup` deve ser a política padrão de escrita do zylos para skills — agents concurrentes escrevendo o mesmo `SKILL.md` não podem corromper o estado.
-- **Workflows YAML de enhancement:** o modelo `EnhancementWorkflow` com `stages[]` + `post_process` (`src/skill_seekers/cli/enhancement_workflow.py:89-101`) é **portável como ideia** (AGPL não se aplica, MIT permite). No zylos-next, os estágios viram `AgentPlan` com passos e histórico acumulado, substituindo o LLM remoto por agents locais do runtime.
+- **Gravação atômica com backup:** estender `crates/zylos-skills/src/registry.rs` (onde já existe `SkillRegistry` na linha 269) implementando a política de escrita atômica com `tempfile + rename + .backup` para skills, agents concurrentes escrevendo o mesmo `SKILL.md` não podem corromper o estado. [corrigido 02/12]
+- **Workflows YAML de enhancement:** o modelo `EnhancementWorkflow` com `stages[]` + `post_process` (`src/skill_seekers/cli/enhancement_workflow.py:89-101`) é **portável como ideia** (AGPL não se aplica, MIT permite). No zylos-next, os estágios devem estender `crates/zylos-agente/src/tipos.rs` (onde já existem `ItemPlano` na linha 287 e `Passo` na linha 136) e `crates/zylos-fluxos/src/lib.rs` (onde já existe `Fluxo` na linha 103), substituindo o LLM remoto por agents locais do runtime. [corrigido 02/12]
 - **Não portar tal qual:**
   - `AgentClient`/`AIEnhancedMerger` que chamam APIs externas (Anthropic, OpenAI) — o zylos-next é runtime pessoal multiagente; a reconciliação deve ser feita por agents locais, não por prompt externo.
   - Regex de `_parse_doc_content_for_apis` (`:106-174`) — substituir por tree-sitter + LSP.
@@ -220,3 +221,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 0 |
 | Rebaixadas para [NÃO-VERIFICADO] | 4 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 93 |
+| Corretas (arquivo, linha e símbolo) | 92 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 1 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

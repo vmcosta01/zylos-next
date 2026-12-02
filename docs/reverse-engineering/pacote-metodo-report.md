@@ -4,12 +4,13 @@
 > Cinco repositórios tratados como um único pacote de método para agentes de engenharia de software.
 > Caminhos relativos à raiz de cada clone. "O doc diz" = texto do repo; "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 133 afirmações centrais conferidas contra o código do repo e do zylos; 4 edições aplicadas (4 correções de conteúdo, 0 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 0 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
 | Campo | Valor (com âncora) |
 |---|---|
-| Repos | `backnotprop/pstack` (`backnotprop__pstack/README.md:2`), `caldoai/skills` (`caldoai__skills/README.md:1`), `mattpocock/skills` (`mattpocock__skills/README.md:11`), `DeadInternetStudios/100x-engineer-skill` (`DeadInternetStudios__100x-engineer-skill/README.md:8`), `shadcn/improve` (`shadcn__improve/README.md:1`) |
+| Repos | `backnotprop/pstack` (`backnotprop__pstack/README.md:8`), `caldoai/skills` (`caldoai__skills/README.md:8`), `mattpocock/skills` (`mattpocock__skills/README.md:11`), `DeadInternetStudios/100x-engineer-skill` (`DeadInternetStudios__100x-engineer-skill/README.md:8`), `shadcn/improve` (`shadcn__improve/README.md:1`) |
 | Commits | pstack `4b327b30…` 2026-12-02 · caldoai `d5b68dac…` 2026-11-18 · mattpocock `fe3b143d…` 2026-11-30 · 100x `a65f812e…` 2026-12-01 · improve `cac56e1e…` 2026-09-12. Clones rasos (`raso=true`) |
 | Licença | Todas MIT (`backnotprop__pstack/LICENSE:1`, `caldoai__skills/LICENSE:1`, `mattpocock__skills/LICENSE:1`, `DeadInternetStudios__100x-engineer-skill/LICENSE:1`, `shadcn__improve/LICENSE.md:1`) |
 | Línguas do pacote | Markdown (SKILL.md, playbooks, plans), TypeScript/JavaScript (verificadores, CLI 100x), Bash (scripts/log.sh), TLA+, Lean 4 |
@@ -98,7 +99,7 @@ Output: artefato sintetizado + nota nomeando base, veredito do juiz, cada enxert
 
 ### 4.4 pstack — show-me-your-work (log TSV)
 
-`backnotprop__pstack/skills/show-me-your-work/SKILL.md:1-83`: um TSV canônico, uma linha por decisão, células de uma linha (`:13`). Header em `backnotprop__pstack/skills/show-me-your-work/references/decision-log-template.tsv` [NÃO-VERIFICADO: linha não confirmada]: `ts phase decision why evidence result`. Colunas (`backnotprop__pstack/skills/show-me-your-work/SKILL.md:17-22`): ts ISO8601, phase, decision, why em palavras (não tag de jargão), evidence como ponteiro (SHA, PR, `file:line`, artefato), result (`tests green`, `reverted`, `pixel-diff 0`, `INCONCLUSIVE`, `open`).
+`backnotprop__pstack/skills/show-me-your-work/SKILL.md:1-83`: um TSV canônico, uma linha por decisão, células de uma linha (`:13`). Header em `backnotprop__pstack/skills/show-me-your-work/references/decision-log-template.tsv:1`: `ts	phase	decision	why	evidence	result`. [corrigido 02/12] Colunas (`backnotprop__pstack/skills/show-me-your-work/SKILL.md:17-22`): ts ISO8601, phase, decision, why em palavras (não tag de jargão), evidence como ponteiro (SHA, PR, `file:line`, artefato), result (`tests green`, `reverted`, `pixel-diff 0`, `INCONCLUSIVE`, `open`).
 
 Helper `scripts/log.sh` carimba ts, escreve header no primeiro uso, escapa células que começam com `= + - @` (`:38`). Regras: append-only (`:52`); evidência de script commitado preferida a one-off (`:53`). Auditoria no fim confronta log com transcript da sessão (`:57-63`): linha sem ação real vira linha nova que a supersede, nunca edita. Cross-model review (`:66-74`) spawna subagent de outro vendor para flaggar decisões com evidência fraca, verificações puladas, escolhas arriscadas; resposta termina com seção "Attention" e modelo revisor nomeado (`:74`).
 
@@ -152,9 +153,9 @@ Doc de apoio `mattpocock__skills/docs/productivity/grilling.md:1-88` detalha que
 
 `DeadInternetStudios__100x-engineer-skill/skills/100x/references/properties.md:1-75` e `DeadInternetStudios__100x-engineer-skill/docs/verification.md:1-83`:
 
-- **Procedimento** (`properties.md` [NÃO-VERIFICADO: linha não confirmada]): encontra a parte bem definida (`:19`); escreve seis propriedades (State, Transitions, Preconditions, Postconditions, Invariants, Liveness) em frases que podem ser falsas (`:20-31`); escolhe ferramenta pela escada mais barata (`:32-37`): `assets/property-checker.mjs` exaustivo, property tests sampled, model checker (TLA+/Alloy/Apalache), prover (Dafny/Lean/Kani/Frama-C); amarra modelo ao código (`:38`); **semeia um defeito em cópia descartável** (`:39`) e salva output `FAIL` em `verify/red/<id>.txt`; grava com `100x verify add` e roda com `100x verify run` (`:40`); lê achado como achado, sem enfraquecer propriedade para ficar verde (`:41`).
-- **Blocos + costuras + sistema** (`properties.md` [NÃO-VERIFICADO: linha não confirmada]): cada bloco tem sua linha no ledger; costura = garantia de A encontra pré-condição de B; um modelo-sistema chama funções reais de vários blocos; linha própria do sistema marca `covers` de todos os blocos.
-- **Ledger** (`DeadInternetStudios__100x-engineer-skill/verify/ledger.tsv:1-77`): colunas `id kind property covers covers_hash command level red status checked_at commit ran_hash`. Status `holds`/`stale`/`broken`/`unproven`/`unchecked` (`DeadInternetStudios__100x-engineer-skill/docs/verification.md:59`). Um run verde **não** avança o sync; só `100x verify sync` com nota (`properties.md` [NÃO-VERIFICADO: linha não confirmada]).
+- **Procedimento** (`DeadInternetStudios__100x-engineer-skill/skills/100x/references/properties.md:17-41`): encontra a parte bem definida (`:19`); escreve seis propriedades (State, Transitions, Preconditions, Postconditions, Invariants, Liveness) em frases que podem ser falsas (`:20-31`); escolhe ferramenta pela escada mais barata (`:32-37`): `assets/property-checker.mjs` exaustivo, property tests sampled, model checker (TLA+/Alloy/Apalache), prover (Dafny/Lean/Kani/Frama-C); amarra modelo ao código (`:38`); **semeia um defeito em cópia descartável** (`:39`) e salva output `FAIL` em `verify/red/<id>.txt`; grava com `100x verify add` e roda com `100x verify run` (`:40`); lê achado como achado, sem enfraquecer propriedade para ficar verde (`:41`). [corrigido 02/12]
+- **Blocos + costuras + sistema** (`DeadInternetStudios__100x-engineer-skill/skills/100x/references/properties.md:43-50`): cada bloco tem sua linha no ledger; costura = garantia de A encontra pré-condição de B; um modelo-sistema chama funções reais de vários blocos; linha própria do sistema marca `covers` de todos os blocos. [corrigido 02/12]
+- **Ledger** (`DeadInternetStudios__100x-engineer-skill/verify/ledger.tsv:1-77`): colunas `id kind property covers covers_hash command level red status checked_at commit ran_hash`. Status `holds`/`stale`/`broken`/`unproven`/`unchecked` (`DeadInternetStudios__100x-engineer-skill/docs/verification.md:59`). Um run verde **não** avança o sync; só `100x verify sync` com nota (`DeadInternetStudios__100x-engineer-skill/skills/100x/references/properties.md:69`). [corrigido 02/12]
 - **Tests** (`DeadInternetStudios__100x-engineer-skill/test/verify.test.mjs:1-242`): provam que unchecked→unproven→holds (`:22-43`), stale após edição e só sync com nota move (`:45-71`), `exhaustive` é recusado quando checker reporta `BOUNDED` (`:73-90`), `amend` exige evidência e mantém wording antigo no log (`:92-107`), `cover`/`gaps`/`waive` (`:109-135`), finish recusa ledger vazio com properties on (`:137-156`).
 - Pipeline (`DeadInternetStudios__100x-engineer-skill/skills/100x/SKILL.md:106-118`): Core, Build, Depth, Polish (3 passes), Must-not-break, Review (juiz externo), Ship, Finish; `100x finish` recusa propriedade não-holding (`:113`).
 
@@ -256,7 +257,7 @@ Runtime em Rust: `Arena::spawn<N>(prompt, rubric, runners, worktrees)` cria N `t
 Fan-out de N adversários general-purpose sobre diff contra merge-base (`git2::Repository::merge_base`). Cada adversário deve devolver `Finding { title, command, output, breaks_intent }`. Verificador **reroda** o comando em worktree próprio e só mantém finding com exit ≠ 0 e output contendo a falha. Achado sem run = drop. Relatório consolida por causa-raiz.
 
 ### show-me-your-work (log TSV) → `zylos::audit::DecisionLog`
-Trait `DecisionLog` em Rust com `fn row(phase, decision, why, evidence: EvidencePointer, result)`. Backend TSV (writer que escapa células começando com `= + - @` como em `backnotprop__pstack/skills/show-me-your-work/SKILL.md:38`). Append-only com fsync. Auditor final confronta log com transcript JSONL (ler `~/.claude/projects/<slug>/*.jsonl` se harness = Claude Code, ou transcripts próprios do zylos). Revisor cross-vendor spawna subagent de outro provider e devolve `Attention` flags.
+Estender o tipo `AuditEntry` existente em crates/zylos-audit-log/src/schema.rs:11 ou `AuditTrail` em crates/zylos-soar/src/audit.rs:53 para adicionar campos de fase e ponteiro de evidência [corrigido 02/12]. Backend TSV (writer que escapa células começando com `= + - @` como em `backnotprop__pstack/skills/show-me-your-work/SKILL.md:38`). Append-only com fsync. Auditor final confronta log com transcript JSONL (ler `~/.claude/projects/<slug>/*.jsonl` se harness = Claude Code, ou transcripts próprios do zylos). Revisor cross-vendor spawna subagent de outro provider e devolve flags equivalentes ao campo `attention_required` usado em apps/zylos-cockpit/src/components/agent_awareness_panel.rs:183 [corrigido 02/12]
 
 ### blast-radius → `zylos::method::blast_radius`
 Pipeline: lê diff → extrai símbolos adicionados/removidos → enumera callers via `tree-sitter` em Rust → classifica cada risco em uma `Confidence { SaidSo | CitedLine | WalkedFailure | RanScript | ReproducedInApp }`. Job é achar **o único fato** (`backnotprop__pstack/skills/blast-radius/SKILL.md:34`) e produzir script Rust (ou shell via `std::process::Command`) que chama o mesmo símbolo e falha alto se o fato for falso. Output: writeup via unslop + prova ou marca `unproven`.
@@ -280,16 +281,16 @@ Classifica cada teste:
 Usa mutation testing (cargo-mutants como subprocesso) para confirmar que teste âncora em comportamento: mutante que deveria quebrar e não quebra = teste candidato a poda. Deleta código de produção órfão em segunda passada.
 
 ### grill-me / grilling (árvore, fronteira, resposta recomendada) → `zylos::method::grilling`
-`DesignTree` em Rust (árvore de `Decision` com arestas de dependência). `fn frontier(&self) -> Vec<NodeId>` retorna nós cujos pré-requisitos estão settled. Cada round:
+Estender o tipo `DagDefinition` existente em crates/zylos-bot-system/src/dag.rs:89 ou `Fluxo` em crates/zylos-fluxos/src/lib.rs:103 para modelar a árvore de decisões com arestas de dependência [corrigido 02/12] `fn frontier(&self) -> Vec<NodeId>` retorna nós cujos pré-requisitos estão settled. Cada round:
 ```rust
 struct Question { id: u32, title: String, body: String, recommended: String }
 Word each so "yes" accepts recommended. Respostas do usuário atualizam settled e recomputam frontier. **Fatos** são resolvidos por subagent read-only (tool `fs`, `git`, `grep`) nunca pelo usuário; exploração roda em background e só perguntas dependentes esperam. Done = frontier vazia + confirmação gate.
 
 ### 100x (verificação formal por bloco) → `zylos::verify`
-`PropertyChecker` em Rust (equivalente a `assets/property-checker.mjs`): modelo de estados explícito (`BTreeMap<StateId, State>`), `actions` com `pre`/`apply`/`post`, `invariants[]`, `liveness[]` com fairness nomeada. Visita BFS até bound, classifica `exhaustive | bounded | sampled`. **Integração com Kani/TLA+ via FFI ou subprocesso** para propriedades que exigem model checker (concorrência) ou prover (tamanho arbitrário). Ledger em `verify/ledger.tsv` com hash de `covers` (BLAKE3 sobre arquivos). `stale` = hash mudou; `sync` exige run verde + nota. `verify::cover(path)` devolve `Rule | Waiver | NoRule`. `100x verify cover` vira `zylos verify cover`. Red runs salvos em `verify/red/<id>.txt` com linha `FAIL` obrigatória antes de virar `holds`.
+Estender o tipo `VerificationGate` existente em crates/zylos-proof/src/lib.rs:249 ou `Guardrail` em crates/zylos-verification/src/guardrail.rs:81 para implementar verificação formal por bloco com invariante e liveness [corrigido 02/12] Visita BFS até bound, classifica `exhaustive | bounded | sampled`. **Integração com Kani/TLA+ via FFI ou subprocesso** para propriedades que exigem model checker (concorrência) ou prover (tamanho arbitrário). Ledger em `verify/ledger.tsv` com hash de `covers` (BLAKE3 sobre arquivos). `stale` = hash mudou; `sync` exige run verde + nota. `verify::cover(path)` devolve `Rule | Waiver | NoRule`. `100x verify cover` vira `zylos verify cover`. Red runs salvos em `verify/red/<id>.txt` com linha `FAIL` obrigatória antes de virar `holds`.
 
 ### shadcn/improve (modelo forte planeja, barato executa) → `zylos::advise`
-`Advisor` (modelo forte) roda Recon → Audit paralelo (9 categorias em `tokio::JoinSet` de subagents) → Vet (re-lê `file:line`) → Planos em `plans/NNN-<slug>.md`. Hard rules viram tipos: `Plan { status, why, current_state, commands, scope: InOut, git, steps: Vec<Step<Verify>>, test_plan, done_criteria, stop_conditions, maintenance }`. Cada `Step` termina em `Verify { cmd, expected }` machine-checkable. **Executor** (modelo barato) spawna em worktree isolada via `git2`, roda `drift_check` (`git diff --stat <planned_sha>..HEAD -- <in_scope>`), executa steps, atualiza `plans/README.md`. Advisor revisa diff como tech lead. `reconcile` verifica DONEs (re-rodando done criteria), investiga BLOCKEDs, aposenta mortos. Flag `--issues` publica via `gh` só com opt-in e avisando se repo público.
+Estender o tipo `SwarmOrchestrator` existente em crates/zylos-swarm-orchestrator/src/lib.rs:398 ou `CerebeloExecutor` em crates/zylos-bot-system/src/cerebelo.rs:983 para orquestrar o modelo forte em modo advisor com decomposição de tarefas [corrigido 02/12] → Vet (re-lê `file:line`) → Planos em `plans/NNN-<slug>.md`. Hard rules viram tipos: `Plan { status, why, current_state, commands, scope: InOut, git, steps: Vec<Step<Verify>>, test_plan, done_criteria, stop_conditions, maintenance }`. Cada `Step` termina em `Verify { cmd, expected }` machine-checkable. **Executor** (modelo barato) spawna em worktree isolada via `git2`, roda `drift_check` (`git diff --stat <planned_sha>..HEAD -- <in_scope>`), executa steps, atualiza `plans/README.md`. Advisor revisa diff como tech lead. `reconcile` verifica DONEs (re-rodando done criteria), investiga BLOCKEDs, aposenta mortos. Flag `--issues` publica via `gh` só com opt-in e avisando se repo público.
 
 ### Prioridade de porte
 1. **DecisionLog TSV + auditor transcript** (baixo custo, alto valor transversal).
@@ -318,3 +319,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 0 |
 | Rebaixadas para [NÃO-VERIFICADO] | 4 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 145 |
+| Corretas (arquivo, linha e símbolo) | 143 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 2 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

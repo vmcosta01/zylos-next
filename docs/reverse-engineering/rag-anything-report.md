@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 42 afirmações centrais conferidas contra o código do repo e do zylos; 2 edições aplicadas (2 correções de conteúdo, 0 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 2 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -114,7 +115,7 @@ Todos herdam `BaseModalProcessor` (`raganything/modalprocessors.py:389`) que gua
 - **Grounding de página:** `_prepend_page_grounding` (`raganything/utils.py:671`) prefixa `[Page N]` ou `[Page N-M]` com páginas em base 1 (o parser usa base 0).
 - **Proveniência do vizinho:** em `separate_content_with_page_map` (`raganything/utils.py:751-759`) a imagem ganha `_section_path` (cadeia de títulos) e `_neighbor_text` (janela de 3 blocos de texto).
 - **Armazenamento:** `_create_entity_and_chunk` (`raganything/modalprocessors.py:571`) upsert em `text_chunks_db` e `chunks_vdb` com `full_doc_id=doc_id` e `file_path`, e chama `extract_entities` do LightRAG para popular o grafo (`raganything/modalprocessors.py:617-619`).
-- **Packing de extração:** `_build_multimodal_extraction_chunks` (`raganything/processor_multimodal.py:341`) oferece modos `legacy`/`packed`/`per_item`/`skip` (`raganything/config.py:198-216`). `packed` agrega descrições curtas até o budget `chunk_token_size` para que o número de chamadas de extração não escale linearmente com o número de imagens (teste `tests/test_multimodal_kg_extraction_packing.py:65`).
+- **Packing de extração:** `_build_multimodal_extraction_chunks` (`raganything/processor_multimodal.py:341`) oferece modos `legacy`/`packed`/`per_item`/`skip` (`raganything/config.py:198-216`). `packed` agrega descrições curtas até o budget `chunk_token_size` para que o número de chamadas de extração não escale linearmente com o número de imagens (teste `tests/test_multimodal_kg_extraction_packing.py:69`).
 - **Chunk ID estável:** `modal_chunk_id` (`raganything/modal_ownership.py:8`) usa `compute_mdhash_id` prefixado `chunk-`, com `doc_id` no hash para evitar colisão cross-document.
 
 ### 4.6 Como a resposta cita multimodal
@@ -128,7 +129,7 @@ Todos herdam `BaseModalProcessor` (`raganything/modalprocessors.py:389`) que gua
 
 - **Plugin de parser:** `register_parser`/`unregister_parser`/`list_parsers` (`raganything/__init__.py:8-17`). Só funciona in-process; a CLI `python -m raganything.parser` não descobre plugins automaticamente (`raganything/parser.py:13-17`). [NÃO-VERIFICADO — os símbolos não aparecem nos arquivos lidos do parser].
 - **Callbacks:** `ProcessingCallback`/`MetricsCallback`/`CallbackManager`/`ProcessingEvent` opcionais (`raganything/__init__.py:34-44`). `RAGAnything.callback_manager` (`raganything/raganything.py:116`) dispara eventos `on_multimodal_start`/`on_multimodal_complete` (`raganything/processor_multimodal.py:53-58`, `:124-130`) e `on_query_start/complete/error` (`raganything/query.py:247-299`).
-- **Funções externas:** o usuário injeta `llm_model_func`, `vision_model_func`, `embedding_func`, `asr_model_func` (`raganything/raganything.py:72-82`). O LightRAG pré-construído pode ser passado direto (`lightrag=` em `raganything/raganything.py:69`) e o RAGAnything herda `llm_model_func`/`embedding_func` dele (`raganything/raganything.py:139-143`).
+- **Funções externas:** o usuário injeta `llm_model_func`, `vision_model_func`, `embedding_func`, `asr_model_func` (`raganything/raganything.py:72-82`). O LightRAG pré-construído pode ser passado direto (`lightrag=` em `raganything/raganything.py:78`) e o RAGAnything herda `llm_model_func`/`embedding_func` dele (`raganything/raganything.py:139-143`).
 - **Prompts customizáveis:** `update_prompts` (`raganything/raganything.py:188`) valida via `validate_custom_prompts` e atualiza `_custom_prompts` sem afetar outras instâncias; `_instance_prompts = ChainMap(custom, base)` (`raganything/raganything.py:186`). Suporte multi-idioma via `set_prompt_language`/`get_available_languages` (`raganything/__init__.py:67-78`) — inglês em `prompt.py`, zh em `prompts_zh.py`, zh_tw em `prompts_zh_tw.py` (listado no cabeçalho).
 - **Resilience:** `retry`/`async_retry`/`CircuitBreaker` opcionais (`raganything/__init__.py:19-31`). [NÃO-VERIFICADO se aplicados em loops internos].
 - **Integração upstream:** LightRAG é a única via de storage; o código importa diretamente `lightrag.operate.extract_entities` e `merge_nodes_and_edges` (`raganything/processor_multimodal.py:632`, `:718`). Não há adaptador para outros KG frameworks.
@@ -166,7 +167,7 @@ Não há banco de dados próprio: toda a persistência passa pelos storages do L
 - **Contrato multimodal bem pensado:** `modal_chunk_id` com `doc_id` (`raganything/modal_ownership.py:8-13`) e `merge_modal_graph` com append pós-merge (`raganything/modal_ownership.py:43-59`) resolvem bugs reais de compartilhamento e de overwrite de índice que afetam sistemas RAG multimodais menos atentos.
 - **Defesa em profundidade no VLM:** whitelist de diretórios + validação de magic bytes (`raganything/image_signature.py`) + regex que entende JSON-escaping (`raganything/query.py:36-44`). Os testes `test_vlm_query_flags.py` e `test_multimodal_query_citations.py` cobrem casos de borda (streaming, histórico, JSON-escaped paths).
 - **Fallbacks estruturados:** o parser lida com MinerU 3.x vs 4.x, Python 3.14 sem MinerU, falhas conhecidas do pdftext e do rich-click com mensagens que dizem **exatamente** o que o usuário deve fazer (`raganything/parser.py:117-142`, `:238-263`).
-- **OMML puro stdlib:** `omml_extractor.py` não depende de `python-docx` nem de `pandoc` — abre o DOCX como ZIP e converte para LaTeX recursivamente, priorizando recall sobre perfeição tipográfica (`raganything/omml_extractor.py` [NÃO-VERIFICADO: linha não confirmada]).
+- **OMML puro stdlib:** `omml_extractor.py` não depende de `python-docx` nem de `pandoc` — abre o DOCX como ZIP e converte para LaTeX recursivamente, priorizando recall sobre perfeição tipográfica (`raganything/omml_extractor.py:26-28`). [corrigido 02/12]
 - **Prompts multilíngue e instanciáveis:** registry atômico com snapshot (`raganything/raganything.py:172`), `ChainMap` por instância (`raganything/raganything.py:186`), idiomas adicionais em arquivos dedicados.
 
 ## 9. Pontos fracos / riscos
@@ -194,19 +195,19 @@ Contexto: zylos-next é runtime multiagente pessoal em **Rust**; o foco F34 34.7
 **O que vale portar:**
 
 - **Contrato `modal_chunk_id(doc_id, content)`** (`raganything/modal_ownership.py:8-13`): em Rust, usar um `ChunkId { doc_id: DocId, hash: blake3 }` construído via `H::new().update(doc_id.as_bytes()).update(b"\0").update(content).finalize()` evita colisão cross-document quando dois agentes indexam o mesmo artefato. Tradução direta.
-- **Estratégia `merge_modal_graph` com append pós-merge** (`raganything/modal_ownership.py:43-59`): o insight de que o storage de grafo sobrescreve o índice de documento a cada merge e de que é preciso reaplicar deltas sob lock por doc_id é transferível. Em Rust/zylos, modelar como `IndexDelta` que observa o merge e depois faz upsert atômico via `tokio::sync::Mutex` por `DocId`.
+- **Estratégia `merge_modal_graph` com append pós-merge** (`raganything/modal_ownership.py:43-59`): o insight de que o storage de grafo sobrescreve o índice de documento a cada merge e de que é preciso reaplicar deltas sob lock por doc_id é transferível. Em Rust/zylos, estender `ContextGraph` (crates/zylos-memory-system/src/context_graph.rs:22) para suportar deltas de merge, usando `Mutex<Estado>` como padrão já adotado em apps/zylos-desktop/src-tauri/src/atualizacao.rs:110. [corrigido 02/12]
 - **Decomposição MinerU v2 → bloco plano** (`raganything/mineru_content.py:66-105`): o enum `_KNOWN_BLOCK_TYPES` e a função `_convert_block` dão um schema de ADT pronto para portar: `enum ContentBlock { Text { text, level }, Image { path, captions }, Table { body, captions }, Equation { latex, format }, Chart { path, captions }, Code { body, language }, Algorithm { body }, List { items, kind } }`. O parser MinerU em si é subprocess em Python — no zylos-next, chamar `mineru` como child process ou integrar via gRPC/HTTP.
 - **Templates de chunk por modalidade** (`raganything/prompt.py` [NÃO-VERIFICADO: linha não confirmada]): definir `struct ImageChunk<'a> { section_path, neighbor_text, image_path, captions, footnotes, enhanced_caption }` com `Display` que emite o template, e o equivalente para `TableChunk`/`EquationChunk`. O formato é estável e serve como contrato entre o indexer e o retriever.
 - **Whitelist de diretórios para imagens no VLM** (`raganything/query.py` [NÃO-VERIFICADO: linha não confirmada]): portar como `fn is_safe_image_path(path: &Path, safe_dirs: &[&Path]) -> bool` usando `std::fs::canonicalize` e `starts_with`. Crítico para multiagente, onde um agente pode injetar paths via prompt.
-- **Regex de citação resistente a JSON** (`raganything/query.py` [NÃO-VERIFICADO: linha não confirmada]): in Rust, use `regex::RegexSet` with the three labels (`Image Path:`, `Image Path:`, `Image Path:`) and JSON-escaped variants, applying after `serde_json::from_str` fails. O teste `tests/test_asset_urls.py:33` é boa base para casos de teste Rust (`proptest`).
+- **Regex de citação resistente a JSON** (`raganything/query.py` [NÃO-VERIFICADO: linha não confirmada]): in Rust, use `regex::RegexSet` with the three labels (`Image Path:`, `Image Path:`, `Image Path:`) and JSON-escaped variants, applying after `serde_json::from_str` fails. O teste `tests/test_multimodal_query_citations.py` é boa base para casos de teste Rust (`proptest`). [corrigido 02/12]
 - **OMML→LaTeX puro stdlib** (`raganything/omml_extractor.py:116-819`): portar o transformer recursivo para Rust usando `quick-xml` + `zip-rs`. O mapeamento `_NARY_OPERATORS` e `_SYMBOL_TO_LATEX` (`raganything/omml_extractor.py:70-110`) vira `phf::Map` estático. Recupera math inline que DOCX→PDF perde — útil no zylos se houver ingestão de .docx.
 - **Truncamento de tabela preservando linhas completas** (`raganything/token_budget.py:46-85`): o algoritmo de binary search sobre `render(n)` até caber no budget é genérico e cabe como `fn truncate_table(body: &str, budget: usize, count_tokens: impl Fn(&str) -> usize) -> String` em Rust, com `tiktoken-rs` como contador.
 - **ContextVar para fonte de documento** (`raganything/document_context.py:8-40`): em Rust + tokio, usar `tokio::task_local!` para propagar a fonte por operação de ingestão sem poluir assinaturas — o mesmo isolamento de child tasks.
 
 **O que NÃO portar / portar com cuidado:**
 
-- **Dependência de LightRAG internals:** `_IndexDelta`, namespaces `{workspace}:modal-doc-index`, `apply_source_ids_limit` são acoplamento forte; no zylos, definir um `DocumentIndex` próprio em vez de espelhar o do LightRAG.
-- **Load-dotenv-no-import** (`raganything/raganything.py:25`): em Rust não há esse problema (env é lido sob demanda), mas o princípio — `TIKTOKEN_CACHE_DIR` precisa estar setado antes do primeiro uso do tiktoken — aplica-se ao usar `tiktoken-rs`. Documentar.
+- **Dependência de LightRAG internals:** `_IndexDelta`, namespaces `{workspace}:modal-doc-index`, `apply_source_ids_limit` são acoplamento forte; no zylos, estender `SkillsIndex` (crates/zylos-skills/src/registry.rs:232) ou `Indice` (crates/zylos-rag/src/indice.rs:118) em vez de criar tipo novo. [corrigido 02/12]
+- **Load-dotenv-no-import** (`raganything/raganything.py:25`): em Rust não há esse problema (env é lido sob demanda), mas o princípio — `TIKTOKEN_CACHE_DIR` precisa estar setado antes do primeiro uso do tiktoken — aplica-se ao usar o contador de tokens do zylos-pensar (crates/zylos-pensar/src/texto.rs). Documentar. [corrigido 02/12]
 - **Subprocess MinerU:** invocar `mineru` como child process continua válido em Rust (`tokio::process::Command`), mas o parsing de stderr para `_MINERU_KNOWN_FAILURES` (`raganything/parser.py:117-142`) precisa ser refeito com as mesmas assinaturas textuais.
 - **Prompts multi-idioma via ChainMap:** Rust não tem ChainMap; usar `Vec<HashMap<&'static str, String>>` com lookup em cascata, ou uma struct `PromptSet` com fallback por campo.
 
@@ -236,3 +237,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 4 |
 | Rebaixadas para [NÃO-VERIFICADO] | 4 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 203 |
+| Corretas (arquivo, linha e símbolo) | 201 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 2 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

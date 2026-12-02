@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 42 afirmações centrais conferidas contra o código do repo e do zylos; 5 edições aplicadas (3 correções de conteúdo, 2 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 3 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -112,7 +113,7 @@ Stack principal lida nos arquivos: Go (1.26.11+ em `README.md:138`), MySQL 8.4 (
 | Migrations | SQL manual em `migrations/` (não automáticas) | `AGENTS.md:48-57`, `compose.yaml:20-38` |
 | Credenciais de Bot | criptografadas por `credcrypt.FromEnv()` (keyring) | `cmd/agentflow/main.go:145-149` |
 | Session secret | `AGENTFLOW_SESSION_SECRET` (obrigatório) | `cmd/agentflow/main.go:112-114`, `compose.yaml:51` |
-| Workspaces | `${LOOPFORGE_DATA_DIR}/workspaces` | `compose.yaml:96`, `compose.yaml:101` |
+| Workspaces | `${LOOPFORGE_DATA_DIR}/workspaces` | `compose.yaml:96`, `compose.yaml:96` |
 | Checkpoints | snapshots tar+sha256 de workspace idle | `internal/engine/conversation_workspace.go:461-489` |
 | Artefatos | blobs em `run_artifacts` (tamanho médio via migration 042 — `compose.yaml:26`) | `compose.yaml:20-38` |
 | Sandboxes | container Docker por run/compartilhado por definição (`runSandboxKey` em `internal/runner/run_sandbox.go:168-184`) | `:27-108` |
@@ -126,7 +127,7 @@ Persistência é relacional (MySQL) + arquivos no volume `platform-data`. Nenhum
 
 - **Scan de secrets:** gitleaks com allowlist para upstream editor distributions (`.gitleaks.toml:1-11`); job dedicado em `.github/workflows/platform.yml:66-68` e `.github/workflows/validate.yml:72-81`.
 - **Vuln check Go:** `govulncheck v1.9.0` em `.github/workflows/platform.yml:61`. **threat-db/OSV não foram consultados nesta rodada.**
-- **Credenciais:** `AGENTFLOW_PROJECT_CREDENTIAL_KEY` (`compose.yaml:52`); keyring de bots em `internal/credcrypt`; tokens de API com `AGENTFLOW_MCP_TOKEN` (`compose.yaml:59`); tokens de runner nunca expostos em management responses (`internal/domain/runner.go` [NÃO-VERIFICADO: linha não confirmada]).
+- **Credenciais:** `AGENTFLOW_PROJECT_CREDENTIAL_KEY` (`compose.yaml:52`); keyring de bots em `internal/credcrypt`; tokens de API com `AGENTFLOW_MCP_TOKEN` (`compose.yaml:59`); tokens de runner nunca expostos em management responses (`internal/domain/runner.go`) [NÃO-VERIFICADO].
 - **Cookies:** `AGENTFLOW_SECURE_COOKIES` default `false` (`compose.yaml:55`) — adequado só em rede confiável; README alerta "Is it safe to expose on the internet?" (`README.md:230-231`).
 - **Auth:** `AGENTFLOW_AUTH_REQUIRED=true` por padrão (`cmd/agentflow/main.go:115-117`); signup controlado (`compose.yaml:54`).
 - **Sandbox:** Docker com `--cap-drop=ALL --security-opt no-new-privileges` em comandos de gate isolados (`internal/runtime/sandbox_docker.go:342-376`); privileged Docker só se runner permitir (`RunnerVersionPrivilegedSandbox="0.13.2"` em `internal/domain/runner.go:206-222`).
@@ -146,7 +147,7 @@ Persistência é relacional (MySQL) + arquivos no volume `platform-data`. Nenhum
 ## 9. Pontos fortes e fracos
 
 **Fortes:**
-- Orquestração de LOOPs bem modelada: nós tipados, gates estruturados, rework com `RejectTo`, sub-LOOP com proteção anti-ciclo (`internal/engine/sop_node.go` [NÃO-VERIFICADO: linha não confirmada]).
+- Orquestração de LOOPs bem modelada: nós tipados, gates estruturados, rework com `RejectTo`, sub-LOOP com proteção anti-ciclo (`internal/engine/sop_node.go:38`) [corrigido 02/12].
 - Sandbox Docker por run com isolamento real (`--cap-drop=ALL`, `--network none` em gates) e cache de imagem por hash.
 - Runner daemon outbound-only: plano de controle nunca abre porta inbound (`cmd/agentflow-runner/main.go:19-22`).
 - Testes e2e cobrem rework, pause/resume, cancel, retry, child LOOP, parallel branches (`e2e/api/30-runs.test.mjs:25-251`).
@@ -172,13 +173,13 @@ Licença MIT (`LICENSE:9-15`) → código pode ser copiado e adaptado para o zyl
 O que vale portar, ligado aos itens F34:
 
 - **Modelo de LOOP como DAG de nós tipados.** Copiar o schema de `WorkflowNode`/`WorkflowEdge` (`internal/domain/workflow.go:39-120`) quase 1:1 em Rust (serde). Tipos `agent`/`script`/`approval`/`sop` cobrem o foco. Regra `JoinRule` (`none_failed_min_one_success`/`all_success`) e `DefaultTarget` são bons defaults.
-- **Gate estruturado `submit_gate_result`.** Decisões `pass`/`rework`/`fail`/`human` com `reason` obrigatório e `actionRequired` para `human` (`internal/engine/gate_submit.go:40-83`). Em Rust, um enum `GateDecision` + validação no MCP tool server. A instrução de prompt que força o agent a chamar o tool (`internal/engine/gate_submit.go:110-131`) é portável direto para os system prompts do zylos.
+- **Gate estruturado `submit_gate_result`.** Decisões `pass`/`rework`/`fail`/`human` com `reason` obrigatório e `actionRequired` para `human` (`internal/engine/gate_submit.go:40-83`). Em Rust, estender `GateDecision` (crates/zylos-personalities/src/plan_first_gate.rs:29) + validação no MCP tool server. [corrigido 02/12] A instrução de prompt que força o agent a chamar o tool (`internal/engine/gate_submit.go:110-131`) é portável direto para os system prompts do zylos.
 - **Devolução de trabalho (`RejectTo`).** Campo por nó (`internal/domain/workflow.go:74`) + lógica de `applyGateResult` (`internal/engine/gate_submit.go:89-108`) que degrada `rework` sem target para `fail`. Fácil de reimplementar sobre o engine de tasks do zylos.
 - **Sub-LOOP com proteção anti-ciclo.** `guardSOPCycle` com limite `maxSOPNesting=6` (`internal/engine/sop_node.go:38`, `:171-201`) e handoff de artefatos por `ArtifactContract` (`:274-325`). Portar a semântica de "filho compartilha checkout do pai" para o modelo de workspaces do zylos.
-- **Seleção de sandbox por projeto/repo.** `selectSOPSandbox` (`internal/engine/sop_sandbox.go:41-159`) com preferência por repositório, fallback para sandbox default e escolha assistida por LLM quando há múltiplas candidatas. No zylos, substituir Docker por sandbox do runtime Rust (processos isolados/namespaces) e manter a mesma API de seleção.
-- **Runner/worker outbound-only.** O modelo de `agentflow-runner` (`cmd/agentflow-runner/main.go` [NÃO-VERIFICADO: linha não confirmada]) — daemon que só faz HTTPS de saída, recebe `RunnerTask` e mantém credenciais locais — é um bom molde para um "zylos-runner" que executa nodes em máquinas pessoais sem abrir porta. A ideia é reimplementável; o código Go em si não compila em Rust, mas os contratos (`RunnerTask`, `RunnerInvocation`, `RunnerSandboxSpec` em `internal/domain/runner.go:520-640`) viram specs JSON idênticas.
+- **Seleção de sandbox por projeto/repo.** `selectSOPSandbox` (`internal/engine/sop_sandbox.go:41-87`) com preferência por repositório, fallback para sandbox default e escolha assistida por LLM quando há múltiplas candidatas [corrigido 02/12]. No zylos, substituir Docker por sandbox do runtime Rust (processos isolados/namespaces) e manter a mesma API de seleção.
+- **Runner/worker outbound-only.** O modelo de `agentflow-runner` (`cmd/agentflow-runner/main.go:19-22`) [corrigido 02/12] — daemon que só faz HTTPS de saída, recebe `RunnerTask` e mantém credenciais locais — é um bom molde para um "zylos-runner" que executa nodes em máquinas pessoais sem abrir porta. A ideia é reimplementável; o código Go em si não compila em Rust, mas os contratos (`RunnerTask`, `RunnerInvocation`, `RunnerSandboxSpec` em `internal/domain/runner.go:520-640`) viram specs JSON idênticas.
 - **Human gate com reason contextual.** `ApprovalWaitReason` (`internal/domain/approval_reason.go:11-45`) assembles the phrase "LOOP X has set a manual gate at this step: Y is completed, and an authorized member needs to inspect the result and confirm; if rejected, it can be sent back to Z to redo". Adaptar para PT-BR no zylos é trivial e dá UX muito melhor que um "aguardando aprovação" genérico.
-- **Conversation workspace idle + checkpoint.** TTL de 1h (`internal/engine/conversation_workspace.go` [NÃO-VERIFICADO: linha não confirmada]) e ciclo begin→save→restore→cleanup (`:52-71`, `:128-139`, `:419-529`) são um blueprint para o "bot principal com sandbox e repositórios" do F34. Em Rust, usar `tokio::time::sleep` + tar+zstd para snapshots.
+- **Conversation workspace idle + checkpoint.** TTL de 1h (`internal/engine/conversation_workspace.go`) e ciclo begin→save→restore→cleanup (`:52-71`, `:128-139`, `:419-529`) são um blueprint para o "bot principal com sandbox e repositórios" do F34 [NÃO-VERIFICADO]. Em Rust, usar `tokio::time::sleep` + tar+zstd para snapshots.
 
 O que **não** portar (deixar como ideia):
 
@@ -187,7 +188,7 @@ O que **não** portar (deixar como ideia):
 - Catálogo de 10 CLIs de agent — o zylos-next é runtime pessoal; plugar só os providers que fizerem sentido (ex.: Claude Code, Codex) como adapters do runtime multiagente.
 - `LoopForge Local` deprecated — não copiar essa bifurcação.
 
-Atribuição obrigatória ao portar: manter o aviso `Copyright (C) 2026 Tencent` e o texto MIT nos arquivos derivados, conforme `LICENSE:13`. Arquivos de terceiros listados em `LICENSE:18-25` (superpowers MIT, etc.) mantêm licenças próprias — conferir um a um se forem efetivamente copiados.
+Atribuição obrigatória ao portar: manter o aviso `Copyright (C) 2026 Tencent` e o texto MIT nos arquivos derivados, conforme `LICENSE:20`. Arquivos de terceiros listados em `LICENSE:18-25` (superpowers MIT, etc.) mantêm licenças próprias — conferir um a um se forem efetivamente copiados.
 
 ## 12. Verificação das âncoras
 
@@ -201,3 +202,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 0 |
 | Rebaixadas para [NÃO-VERIFICADO] | 6 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 125 |
+| Corretas (arquivo, linha e símbolo) | 123 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 2 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

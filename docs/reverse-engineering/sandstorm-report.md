@@ -3,13 +3,14 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 156 afirmações centrais conferidas contra o código do repo e do zylos; 4 edições aplicadas (4 correções de conteúdo, 0 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 1 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
 | Campo | Valor (com âncora) |
 |---|---|
 | Repo | github.com/deeplethe/sandstorm (`Cargo.toml:11` repository) |
-| Commit | `6b34362dbe45aae31c066ca7a950f4613e67217a`, de 21/11/2026. Clone raso: true |
+| Commit | `6b34362dbe45aae31c066ca7a950f4613e67217a`, de 20/11/2026 (2026-11-21T01:27:04+08:00). Clone raso: true | [corrigido 02/12]
 | Versão | `0.6.0` (`Cargo.toml:8`); README cita "v0.6 is the current release" (`README.md:128`) |
 | Licença | Apache-2.0 (`LICENSE:1-3`; `Cargo.toml:10`) |
 | Coordenadas | workspace Rust com um único crate membro `crates/sandstorm-core` (`Cargo.toml:3-5`). Binário `sandstormd` (`crates/sandstorm-core/src/main.rs:17`) |
@@ -35,13 +36,13 @@ Diretórios principais: `bench/fleet` 442, `web/console` 52, `crates/sandstorm-c
 
 ## 2. Propósito e público
 
-- **O código faz:** orquestrador de sandboxes "oversold on purpose" (`crates/sandstorm-core/src/main.rs:137`). Uma máquina hospeda muito mais sandboxes do que conseguiria manter acordados, promovendo-as sob demanda quando chega tráfego. Quatro tiers de ciclo de vida: `Hot`, `Frozen`, `Snapshot`, `Detached` (`crates/sandstorm-core/src/tier.rs:27-36`). Dois backends de execução: gVisor (`runsc`, default) e Firecracker (`crates/sandstorm-core/src/node/runtime.rs:149-156`).
+- **O código faz:** orquestrador de sandboxes "oversold on purpose" (`crates/sandstorm-core/src/main.rs:19`). [corrigido 02/12] Uma máquina hospeda muito mais sandboxes do que conseguiria manter acordados, promovendo-as sob demanda quando chega tráfego. Quatro tiers de ciclo de vida: `Hot`, `Frozen`, `Snapshot`, `Detached` (`crates/sandstorm-core/src/tier.rs:27-36`). Dois backends de execução: gVisor (`runsc`, default) e Firecracker (`crates/sandstorm-core/src/node/runtime.rs:69-73`). [corrigido 02/12]
 - O README diz "One machine, thousands of sandboxes" (`README.md:26`).
 - **Público:** operadores de plataformas de agentes de IA, code interpreters e ambientes efêmeros. Há superfície compatível com a API do E2B (`crates/sandstorm-core/src/master/mod.rs:9`, `crates/sandstorm-core/src/main.rs:195-209`) e SDKs em `sdk/typescript`, `sdk/python`, `sdk/mcp` [NÃO-VERIFICADO o conteúdo dos SDKs].
 
 ## 3. Arquitetura e stack
 
-Binário único `sandstormd` com dois modos acoplados (`crates/sandstorm-core/src/lib.rs` [NÃO-VERIFICADO: linha não confirmada]): `--master` (plano de controle) e `--node` (agente de sandboxes). Podem rodar no mesmo processo para deploy single-machine (`crates/sandstorm-core/src/main.rs:17-24`, `crates/sandstorm-core/src/main.rs:17-24`).
+Binário único `sandstormd` com dois modos acoplados (`crates/sandstorm-core/src/main.rs:28-29`): `--master` (plano de controle) e `--node` (agente de sandboxes). [corrigido 02/12] Podem rodar no mesmo processo para deploy single-machine (`crates/sandstorm-core/src/main.rs:17-24`, `crates/sandstorm-core/src/main.rs:17-24`).
 
 | Camada | Módulo | Peças-chave (âncora) |
 |---|---|---|
@@ -73,7 +74,7 @@ Stack (`Cargo.toml:14-28`): tokio 1 (full), axum 0.7, axum-server 0.8 com tls-ru
 |---|---|---|---|
 | Hot | rodando, servindo | cgroup próprio, processos vivos | — |
 | Frozen | pausado, CPU zero, memória retida | `cgroup.freeze=1` (`crates/sandstorm-core/src/tier.rs:30`) | 8-11 ms (bm runsc), 100/165/78 ms (gVisor/FC-KVM/FC-PVM, `README.md:78`) |
-| Snapshot | checkpoint em disco local, RAM liberada | `runsc checkpoint` (`crates/sandstorm-core/src/node/backend.rs:321`) ou Firecracker `PUT /snapshot/create` (`crates/sandstorm-core/src/node/firecracker.rs:546-555`); camada writable fica no nó (`crates/sandstorm-core/src/tier.rs:178-180`) | 84 ms (bm runsc), 130-720 ms conforme tamanho (`README.md:79-80`) |
+| Snapshot | checkpoint em disco local, RAM liberada | `runsc checkpoint` (`crates/sandstorm-core/src/node/backend.rs:301`) ou Firecracker `PUT /snapshot/create` (`crates/sandstorm-core/src/node/firecracker.rs:546-555`); camada writable fica no nó (`crates/sandstorm-core/src/tier.rs:178-180`) | 84 ms (bm runsc), 130-720 ms conforme tamanho (`README.md:79-80`) |
 | Detached | só o volume persiste | `tar+zstd` da layer para `volume_root/_archive/layer.tar.zst` (`crates/sandstorm-core/src/node/runtime.rs:874-880`); cold start ao voltar | 1.7-2.8 s (`README.md:11`, `crates/sandstorm-core/src/node/runtime.rs:9`) |
 
 **Firecracker como backend opcional** (`crates/sandstorm-core/src/node/firecracker.rs:1-31`):
@@ -196,7 +197,7 @@ O foco F34 34.23 pede "muitos sandboxes por máquina, níveis quente → congela
 
 **O que vale portar (tudo Rust, encaixa no runtime multiagente):**
 
-- **Modelo de tiers e idle policy**: `Tier` com `Hot/Frozen/Snapshot/Detached` e `IdlePolicy { to_frozen, to_snapshot, to_detached }` (`crates/sandstorm-core/src/tier.rs:27-144`). Tradução direta para tipos Rust do zylos.
+- **Modelo de tiers e idle policy**: estender `ContainerStatus` (crates/zylos-docker/src/container.rs:21) ou `SandboxType` (crates/zylos-sandbox/src/screen_share.rs:55) com variantes equivalentes a `Hot/Snapshot`; `Frozen` e `Detached` não existem no zylos. Adaptar `IdlePolicy` ao modelo existente. [corrigido 02/12]
 - **Frozen via cgroup v2 freezer**: escrever `1` em `cgroup.freeze` do cgroup do agente (`crates/sandstorm-core/src/tier.rs:30`, `crates/sandstorm-core/src/node/runtime.rs:647-651`). Barato, resume em <10 ms.
 - **Snapshot com runsc checkpoint/restore** ou, se o zylos usar microVM, o esquema Firecracker com diff + soft-dirty (`crates/sandstorm-core/src/node/firecracker.rs:516-582`, `:781-799`). **Não é CRIU**: gVisor tem o próprio statefile `gVisorSF` (`crates/sandstorm-core/src/node/backend.rs:337-357`), e Firecracker usa `vmstate`+`mem.N`.
 - **Hot reclaim estilo Senpai** (`crates/sandstorm-core/src/node/reclaim.rs`): loop a cada 6 s por sandbox, step que dobra enquanto `memory.pressure some total` não estoura budget. Útil para agentes que seguram caches frios.
@@ -229,3 +230,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 4 |
 | Rebaixadas para [NÃO-VERIFICADO] | 5 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 157 |
+| Corretas (arquivo, linha e símbolo) | 156 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 1 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

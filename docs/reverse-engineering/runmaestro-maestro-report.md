@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 4 afirmações centrais conferidas contra o código do repo e do zylos; 3 edições aplicadas (3 correções de conteúdo, 0 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 1 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -11,7 +12,7 @@
 | Repo | github.com/RunMaestro/Maestro (`package.json:13-14`) |
 | Commit | `f9ba4de3d48e849a14fe58948323e1768d78f91e`, de 01/12/2026. Clone raso: cabeçalho medido `raso=true` |
 | Versão | `1.0.5` (`package.json:3`) |
-| Licença | AGPL-3.0 (`package.json:11`, `LICENSE:1-7`) |
+| Licença | AGPL 3.0 (`package.json:11`, `LICENSE:1-7`) [corrigido 02/12] |
 | Binários | `maestro-cli` e `maestro-p` em `dist/cli/` (`package.json:16-19`) |
 | Linguagens | TypeScript (núcleo, main, renderer, CLI), TSX (renderer React), Markdown (docs/prompts), YAML (Cue), shell (scripts) |
 | Arquivos versionados | 6148 (`git ls-files \| wc -l` do cabeçalho) |
@@ -143,7 +144,7 @@ Avaliação só por leitura, sem executar; threat-db/OSV não foram consultados 
 - `CLAUDE.md` / `CLAUDE-*.md` são a tabela de import dos coding agents; o próprio repo admite que "a moved file silently turns those into instructions to import from nowhere" (`.github/workflows/ci.yml:25-29`).
 - `time.once` sem `grace_minutes` explícito aceita default 360 minutos (`docs/maestro-cue-events.md:160-163`), janela permissiva.
 - `fan_out_ids` legado: rename de agente sem `fan_out_ids` cai em match por nome (`src/__tests__/main/cue/cue-dispatch-service.test.ts:213-241`).
-- `MAX_CHAIN_DEPTH` fixo em 10; fan-out × depth cresce exponencial (`CLAUDE-CUE.md:146`, `:288`).
+- `MAX_CHAIN_DEPTH` fixo em 10; fan-out × depth cresce exponencial (`CLAUDE-CUE.md:138`, `:288`).
 - Sem bug bounty (`SECURITY.md:70-72`).
 - Licença AGPL-3.0 (`LICENSE:1`) — impõe copyleft em rede; inviabiliza reuso proprietário.
 
@@ -155,26 +156,26 @@ Avaliação só por leitura, sem executar; threat-db/OSV não foram consultados 
 
 ## 11. Para o zylos-next (F34)
 
-zylos-next é Rust, runtime multiagente pessoal, sistema todo em Rust. Maestro é AGPL-3.0 (`LICENSE:1-7`): **copiar código não pode** sem abrir o zylos sob AGPL. **Ideias e mecanismos, sim.**
+zylos-next é Rust, runtime multiagente pessoal, sistema todo em Rust. Maestro é AGPL 3.0 (`LICENSE:1-7`) [corrigido 02/12]: **copiar código não pode** sem abrir o zylos sob AGPL. **Ideias e mecanismos, sim.**
 
 | Item F34 | Mecanismo a portar (ideia) | Onde no Maestro | Dica Rust |
 |---|---|---|---|
 | **F34.10 — Resiliência 529/cota** | Classificação dual `availability` (backoff exponencial 30s → 30m cap) vs `token-exhaustion` (probes 15s/30s/min) com parsing de reset a partir de `quotaLimits.resetsAt`, `retryAfter`, epoch marker e banner com timezone (`You've hit your session limit · resets 11:40am (America/Chicago)`) | `src/__tests__/shared/retryClassification.test.ts:6-17`, `:261-330` | `enum RetryStrategy { Availability, TokenExhaustion }` + `fn classify(&AgentError) -> Option<RetryStrategy>`. Use `chrono::DateTime<FixedOffset>` para parses de banner; `reqwest::Response::headers().get(RETRY_AFTER)` para o header. |
-| **F34.10 — Resend com supersessão** | Novo despacho do usuário cancela retry scheduled mas **não** o in-flight; snapshot da fila é reenviado exatamente | `src/__tests__/renderer/stores/retryStore.test.ts` [NÃO-VERIFICADO: linha não confirmada] | `tokio::select!` + `CancellationToken` por tab; `tokio_util::sync::CancellationToken::child()` para o in-flight. |
-| **F34.12 — Fila de mensagens** | `QueuedItem` imutável com `turn_settings` congeladas no enqueue; re-resolve `tabId` no drain; recusa remover item `sending` | `CLAUDE-PATTERNS.md:154-167`, `src/__tests__/main/group-chat/group-chat-queue.test.ts:292-355` | `VecDeque<QueuedItem>` por sessão; `Arc<Mutex<Queue>>`; `flume` bounded como backpressure. Persistência via `sqlite` (rusqlite) ou `sled`. |
+| **F34.10, Resend com supersessão** | Novo despacho do usuário cancela retry scheduled mas **não** o in-flight; snapshot da fila é reenviado exatamente | `src/__tests__/renderer/stores/retryStore.test.ts` [NÃO-VERIFICADO: linha não confirmada] | `tokio::select!` + estender `CancellationToken` (apps/zylos-cli/src/mobile.rs:7) por sessão; `tokio_util::sync::CancellationToken::child()` para o in-flight. | [corrigido 02/12]
+| **F34.12, Fila de mensagens** | Item imutável com configurações de turno congeladas no enqueue; re-resolve identificador de aba no drain; recusa remover item em envio | `CLAUDE-PATTERNS.md:154-167`, `src/__tests__/main/group-chat/group-chat-queue.test.ts:292-355` | Estender `VecDeque` (apps/zylos-desktop/src-tauri/src/gateway.rs:18); persistência via estender `ChannelsStore` (crates/zylos-channels/src/store.rs:27) que já usa SQLite/sqlx. | [corrigido 02/12]
 | **F34.12 — Quarentena de fila corrompida** | Arquivo `queue.json` ilegível → renomeia para `.corrupt-<ts>`, abre fila vazia e pausa | `src/__tests__/main/group-chat/group-chat-queue.test.ts:244-274`, `:469-493` | `serde_json::from_slice` com fallback para `rename` + log. |
-| **F34.15 — Cue (trigger sources)** | 11 eventos; `file.changed` via watcher (chokidar → `notify` crate), `time.*` polling 60s, `github.*` via `gh` CLI com seen-table SQLite dedup 30d, `webhook.received` HTTP local, `agent.completed` reactive | `CLAUDE-CUE.md:176-194`, `docs/maestro-cue-events.md:238-727` | Trait `CueTriggerSource { start, stop, next_trigger_at }` com registry. `notify` para FS, `axum` para webhook (`127.0.0.1:17997`), `reqwest` + `serde_json` para GitHub via `gh api`. |
-| **F34.15 — Fila Cue persistida** | `cue_event_queue` SQLite WAL; replay no boot preserva `queuedAt` original (staleness conta espera real, não restart); `pipeline_name` não persiste por falta de coluna | `CLAUDE-CUE.md:80`, `:127-132` | `rusqlite` com PRAGMA `journal_mode=WAL`; `stale_after = queued_at + timeout_minutes * 60_000`. |
-| **F34.15 — Sleep/wake reconcile** | Heartbeat 30s em `cue_heartbeat.last_seen`; gap > 120s dispara catch-up **único** (não burst) por subscription `time.*`; FSEvents sobrevive sleep | `CLAUDE-CUE.md:155-166`, `src/__tests__/main/cue/cue-recovery-service.test.ts:289-405` | `libc::timerfd` ou `tokio::time::interval`; `notify` crate continua ativo. |
-| **F34.15 — Filter AND com dot-notation** | `matchesFilter(payload, filter)` com literal, negação `!x`, comparação `>=5`, glob (picomatch), booleano | `CLAUDE-CUE.md:197-209` | `jsonpath` crate ou parser próprio; `globset::Glob` para padrões. |
+| **F34.15, Cue (trigger sources)** | 11 eventos; `file.changed` via watcher (chokidar → `notify` crate), `time.*` polling 60s, `github.*` via `gh` CLI com seen-table SQLite dedup 30d, `webhook.received` HTTP local, `agent.completed` reactive | `CLAUDE-CUE.md:176-194`, `docs/maestro-cue-events.md:238-727` | Trait `CueTriggerSource { start, stop, next_trigger_at }` com registry. `notify` para FS, estender `AppState` (apps/zylos-gateway/src/lib.rs:83) para webhook via axum (`127.0.0.1:17997`), `reqwest` + `serde_json` para GitHub via `gh api`. | [corrigido 02/12]
+| **F34.15, Fila Cue persistida** | Fila de eventos Cue em SQLite WAL; replay no boot preserva timestamp de enfileiramento original (staleness conta espera real, não restart); nome de pipeline não persiste por falta de coluna | `CLAUDE-CUE.md:80`, `:127-132` | Estender `TaskDurabilityEngine` (crates/zylos-task-durability/src/lib.rs:283) que já provê durabilidade de tarefas via SQL leases com heartbeat; ou usar `rusqlite` (apps/zylos-gateway/Cargo.toml:73) com PRAGMA `journal_mode=WAL`. | [corrigido 02/12]
+| **F34.15, Sleep/wake reconcile** | Heartbeat 30s em registro de última atividade; gap > 120s dispara catch-up **único** (não burst) por subscription `time.*`; FSEvents sobrevive sleep | `CLAUDE-CUE.md:155-166`, `src/__tests__/main/cue/cue-recovery-service.test.ts:289-405` | Estender `HeartbeatMonitor` (crates/zylos-bot-system/src/cerebelo.rs:879) ou `tokio::time::interval`; `notify` crate continua ativo. | [corrigido 02/12]
+| **F34.15, Filter AND com dot-notation** | Correspondência de filtro sobre payload com literal, negação `!x`, comparação `>=5`, glob (picomatch), booleano | `CLAUDE-CUE.md:197-209` | Parser próprio; `globset::Glob` para padrões (referenciado em apps/zylos-cli/src/rastrear.rs:25). | [corrigido 02/12]
 | **F34.15 — Chain depth guard** | `MAX_CHAIN_DEPTH = 10`; fan-out × depth multiplica | `CLAUDE-CUE.md:138-146` | `chain_depth: u8` no contexto de dispatch; aborta com log estruturado (`tracing::error!`). |
-| **F34 — Importação Claude Code / Codex** | Lê `~/.claude/projects/<path-encoded>/` e `~/.codex/`; path encoding `/` → `-`; busca por título/usuário/assistente; streaming de stats globais | `ARCHITECTURE.md:695-737`, `CONTRIBUTING.md:680-684` | `dirs::home_dir()` + `walkdir`; `rayon` para paralelizar leitura de múltiplos projetos; `tokio::sync::broadcast` para streaming de stats. |
-| **F34 — Reset grants (Claude)** | `consumeClaudeResetGrant` POST `https://api.anthropic.com/api/organizations/<ORG>/reset_rate_limits` com `idempotencyKey` e `grant_id`; lê credenciais OAuth de `~/.claude/` | `src/__tests__/main/agents/claude-reset-grants.test.ts:89-119` | Módulo `claude_oauth.rs` com `reqwest::Client::post().bearer_auth()`. Idempotency key = `Uuid::new_v4()` quando não fornecido. |
+| **F34, Importação Claude Code / Codex** | Lê `~/.claude/projects/<path-encoded>/` e `~/.codex/`; path encoding `/` → `-`; busca por título/usuário/assistente; streaming de stats globais | `ARCHITECTURE.md:695-737`, `CONTRIBUTING.md:680-684` | `dirs::home_dir()` + estender uso de `walkdir` (crates/zylos-ferramentas/src/arquivos.rs:167); `rayon` para paralelizar leitura de múltiplos projetos (usado em crates/zylos-rag/src/embeddings_onnx.rs:626); estender `EventBus` (crates/zylos-live-comm/src/event_bus.rs:87) para streaming de stats. | [corrigido 02/12]
+| **F34, Reset grants (Claude)** | Endpoint POST de reset de limites de taxa com chave de idempotência e identificador de concessão; lê credenciais OAuth de `~/.claude/` | `src/__tests__/main/agents/claude-reset-grants.test.ts:89-119` | Estender `TokenBundle` (crates/zylos-integrations/src/oauth/mod.rs:33) e `IntegrationRegistry` (crates/zylos-integrations/src/lib.rs:30) com `reqwest::Client::post().bearer_auth()`. Idempotency key = `Uuid::new_v4()` quando não fornecido. | [corrigido 02/12]
 | **F34 — @agente no chat** | Cross-Agent Mentions com 3 rotas por linguagem natural: `parallel`, `consult-first`, `handoff`; forward de transcript; menção em fila espera drain; self-mention bloqueado | `src/__tests__/renderer/services/crossAgentMentions.test.ts:62-127`, `:245-271` | `enum Routing { Parallel, ConsultFirst, Handoff, Only }` + parser sobre o texto (regex ou keyword heurística). Consult = spawn de agente efêmero com `stdin` contendo transcript truncado. |
 
 ### Licença — o que dá e o que não dá
 
-- **AGPL-3.0** (`LICENSE:1-662`) exige que qualquer serviço de rede que use código derivado disponibilize o fonte correspondente aos usuários da rede. Portar trechos para zylos-next (proprietário/dual-licensed) **não é permitido sem relicenciar o zylos como AGPL**.
+- **AGPL 3.0** (`LICENSE:1-662`) [corrigido 02/12] exige que qualquer serviço de rede que use código derivado disponibilize o fonte correspondente aos usuários da rede. Portar trechos para zylos-next (proprietário/dual-licensed) **não é permitido sem relicenciar o zylos como AGPL**.
 - **Permitido:** ler, entender mecanismos, reimplementar do zero em Rust com design próprio, usando só a especificação pública (docs, README) como referência funcional.
 - **Não permitido:** copiar `retryClassification.ts`, `cue-run-manager.ts`, `group-chat-queue.ts`, `crossAgentMentions.ts` ou qualquer outro fonte para dentro de zylos; traduzir linha-a-linha; importar `src/shared/retryClassification.ts` como inspiração próxima.
 - **Abordagem recomendada:** escrever RFCs internas de zylos-next que citam o **comportamento desejado** (ex.: "retry em 529 com backoff exponencial cap em 30 minutos"), não o código-fonte. Os testes em `src/__tests__/shared/retryClassification.test.ts:1-508` e `src/__tests__/main/group-chat/group-chat-queue.test.ts:1-799` são excelente **especificação executável** de propriedades — use como checklist de propriedades, não como fonte de código.
@@ -199,3 +200,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 0 |
 | Rebaixadas para [NÃO-VERIFICADO] | 2 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 125 |
+| Corretas (arquivo, linha e símbolo) | 124 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 1 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

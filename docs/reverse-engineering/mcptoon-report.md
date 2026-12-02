@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 104 afirmações centrais conferidas contra o código do repo e do zylos; 8 edições aplicadas (1 correções de conteúdo, 7 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 3 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -12,7 +13,7 @@
 | Commit | `40d828756163ee05ad13ba88dcde7cb9d8a966be`, de 01/12/2026. Clone raso: raso=true |
 | Versão | `version = "0.8.42"` (`pyproject.toml:7`); confirmado em `src/mcptoon/__init__.py:17` |
 | Licença | Apache-2.0 (`LICENSE:1`; `pyproject.toml:10`) |
-| Coordenadas PyPI | `name = "mcptoon"` (`pyproject.toml:6`); `README.md:24` aponta para pypi.org/project/mcptoon |
+| Coordenadas PyPI | `name = "mcptoon"` (`pyproject.toml:6`); `README.md:1` aponta para pypi.org/project/mcptoon |
 | Linguagens | Python (núcleo, CLI, bridge, cliente MCP), Markdown (skills), JSON/YAML/TOML (config), HTML/SVG (assets de benchmark) |
 | Arquivos versionados | 382 (do cabeçalho) |
 
@@ -38,7 +39,7 @@ Medição de tamanho, só com os números do cabeçalho (sem contagem de linhas)
 ## 2. Propósito e público
 
 - **O código faz:** gateway local de ferramentas MCP e gerenciador de skills para agentes LLM. O núcleo é a otimização de tokens de contexto: em vez de injetar o schema JSON completo de cada ferramenta MCP a cada turno, o `mcptoon` mantém os schemas em disco e expõe ao agente apenas um índice de nomes (`src/mcptoon/manifest.py:428-468` `format_manifest` com `full=False`). O schema completo é buscado sob demanda via `mcptoon inspect` (`src/mcptoon/manifest.py:204-210` `inspect_tool`). Skills seguem a mesma lógica: um ponteiro residente de 39 tokens mais um lookup BM25 de 791 tokens substitui o catálogo inteiro (`src/mcptoon/skills.py:16-29`).
-- **O README diz:** "255 ferramentas = 581 tokens" (`README.md:9`, `README.md:53`, `assets/benchmark_tiktoken.json:22-31`). A medição usa tiktoken cl100k_base/o200k_base (`src/mcptoon/bench_tokens.py:53`, `assets/benchmark_tiktoken.json`).
+- **O README diz:** "255 ferramentas = 581 tokens" (`README.md:53`, `README.md:193`, `assets/benchmark_tiktoken.json:22-31`). [corrigido 02/12] A medição usa tiktoken cl100k_base/o200k_base (`src/mcptoon/bench_tokens.py:53`, `assets/benchmark_tiktoken.json`).
 - **Público:** desenvolvedores e usuários de agentes LLM (Cursor, Claude Code, Codex, Windsurf, Cline, VS Code Copilot, Gemini CLI, Qwen Code, Zed — o README diz 103+ clientes, `README.md:13`, `README.md:226`). O modo `serve` (`src/mcptoon/serve.py:15-45`) atua como bridge MCP stdio para clientes que só falam MCP.
 
 ## 3. Arquitetura e stack
@@ -50,17 +51,17 @@ Build setuptools (`pyproject.toml:1-3`), zero dependências de runtime (`pyproje
 | CLI | `src/mcptoon/cli.py` | `main` em `src/mcptoon/__main__.py:17`; dispatcher `_run` em `src/mcptoon/cli.py:647-900+`; flags conhecidas `KNOWN_FLAGS` em `src/mcptoon/cli.py:50-118` |
 | Manifest / descoberta | `src/mcptoon/manifest.py` | `get_manifest` (`:142-170`), `inspect_tool` (`:204-210`), `search_tools` (`:570-631`), `rank_tools` (`:118-139`), `export_manifest` (`:481-563`) |
 | Skills | `src/mcptoon/skills.py` | `scan_roots` (`:665-753`), `install_self` (`:347-435`), `build_and_save` (`:886-899`), `_body_triggers` (`:516-576`) |
-| Bridge MCP | `src/mcptoon/serve.py` | `MCPServerBridge` (`:181-229`), `_handle_list_tools` (`:743-792`), `_handle_call_tool` (`:844-900+`), `_build_tool_index` (`:265-309`) |
-| Cliente MCP | `src/mcptoon/client.py` | `MCPClient` (`:250-336`), `_spawn_stdio` (`:593-628`), `_http_request` (`:822-900+`), negociação 2026-07-28 (`:342-378`) |
-| Compressão de resultados | `src/mcptoon/compressor.py` | `compress` (`:335-396`), `smart_crush` (`:243-300`), `detect_kind` (`:126-154`) |
-| Simplificação de schemas | `src/mcptoon/schema_simplifier.py` | `simplify_schema` (`:259-299`), `simplify_tool_def` (`:302-344`), `_truncate_desc` (`:112-169`) |
+| Bridge MCP | `src/mcptoon/serve.py` | `MCPServerBridge` (`:181-229`) [NÃO-VERIFICADO], `_handle_list_tools` (`:743-792`), `_handle_call_tool` (`:844-900+`), `_build_tool_index` (`:265-309`) |
+| Cliente MCP | `src/mcptoon/client.py` | `MCPClient` (`:250-336`), `_spawn_stdio` (`:593-628`) [NÃO-VERIFICADO], `_http_request` (`:822-900+`) [NÃO-VERIFICADO], negociação 2026-07-28 (`:342-378`) |
+| Compressão de resultados | `src/mcptoon/compressor.py` | `compress` (`:335-396`) [NÃO-VERIFICADO], `smart_crush` (`:243-300`), `detect_kind` (`:126-154`) |
+| Simplificação de schemas | `src/mcptoon/schema_simplifier.py` | `simplify_schema` (`:259-299`), `simplify_tool_def` (`:302-344`) [NÃO-VERIFICADO], `_truncate_desc` (`:112-169`) |
 | Roteamento | `src/mcptoon/router.py` | `call_tool` (`:515-683`), `_check_dangerous` (`:182-229`), `_check_poisoning` (`:357-407`), `_check_credential_leak` (`:438-466`) |
 | Cache de schemas | `src/mcptoon/cache.py` | `_server_file` (`:79-82`), `set_cached_tools` (`:226-244`), `_atomic_write` (`:179-196`) |
-| Configuração | `src/mcptoon/config.py` | `load_config` (`:747-790`), `save_config` (`:841-869`), XDG (`:52-113`) |
-| Sandbox de execução | `src/mcptoon/exec_sandbox.py` | `run` (`:274-363`), `reduce_stdout` (`:225-250`), `available_runtimes` (`:155-186`) |
+| Configuração | `src/mcptoon/config.py` | `load_config` (`:747-790`) [NÃO-VERIFICADO], `save_config` (`:841-869`), XDG (`:52-113`) [NÃO-VERIFICADO] |
+| Sandbox de execução | `src/mcptoon/exec_sandbox.py` | `run` (`:274-363`), `reduce_stdout` (`:225-250`), `available_runtimes` (`:155-186`) [NÃO-VERIFICADO] |
 | Flood guard | `src/mcptoon/floodguard.py` | `FloodGuard` (`:76-117`), `Decision` (`:58-73`) |
 | Benchmark de tokens | `src/mcptoon/bench_tokens.py` | `main` (`:88-145`), `load_tools` (`:56-66`), `as_slim` (`:83-85`) |
-| Marcos de economia | `src/mcptoon/savings.py` | `build` (`:99-133`), `render` (`:136-230`), `_yardsticks` (`:84-96`) |
+| Marcos de economia | `src/mcptoon/savings.py` | `build` (`:99-133`) [NÃO-VERIFICADO], `render` (`:136-230`) [NÃO-VERIFICADO], `_yardsticks` (`:84-96`) [NÃO-VERIFICADO] |
 
 ### Fluxo de dados (agente → ferramenta MCP)
 
@@ -216,7 +217,7 @@ Avaliação só pela leitura; threat-db/OSV não foram consultados nesta rodada.
 O foco F34 34.21 pede: **índice de ferramentas só por nome, esquema completo sob demanda, skills por ponteiro, medição de tokens (255 ferramentas = 581 tokens)**. O `mcptoon` é exatamente essa ideia realizada, e vale portar os seguintes pontos para o zylos-next (Rust, runtime multiagente pessoal):
 
 - **Name-index + on-demand schema:** o par `manifest` (`src/mcptoon/manifest.py:428-468`, `full=False`) + `inspect` (`:204-210`) é o núcleo do F34. Em Rust isso é um `HashMap<ToolName, ToolId>` residente no agente, com o schema completo em disco ou em um `tool_schema(tool_id) -> Schema` lazy. A redução medida (71.929 → 581 tokens, `assets/benchmark_tiktoken.json:22-31`) é real e reproduzível; o zylos-next deve medir no mesmo caliber (tiktoken cl100k_base) para comparar.
-- **Skills por ponteiro:** o padrão de `skills-index.json` (`src/mcptoon/skills.py:1125-1128`) + lookup BM25 (`src/mcptoon/manifest.py:54-67` `_lexical_rank`) + ponteiro residente de 39 tokens (`README.md:194`) é portável direto. Em Rust, um `SkillIndex` com `slug`, `description`, `triggers` e um `resolve(query, top_k)` que retorna os top-5 para um LLM escolher. O `_body_triggers` (`src/mcptoon/skills.py:516-576`) minera termos de retrieval do próprio `SKILL.md` — útil para o zylos-next não depender de frontmatter bem escrito.
+- **Skills por ponteiro:** o padrão de `skills-index.json` (`src/mcptoon/skills.py:1125-1128`) + lookup BM25 (`src/mcptoon/manifest.py:54-67` `_lexical_rank`) + ponteiro residente de 39 tokens (`README.md:194`) é portável direto. Em Rust, estender `SkillsIndex` (crates/zylos-skills/src/registry.rs:232) adicionando `slug`, `description`, `triggers` e um `resolve(query, top_k)` que retorna os top-5 para um LLM escolher. [corrigido 02/12] O `_body_triggers` (`src/mcptoon/skills.py:516-576`) minera termos de retrieval do próprio `SKILL.md` — útil para o zylos-next não depender de frontmatter bem escrito.
 - **Simplificação de schemas:** `schema_simplifier.py` (`:259-299`) é um pré-processador que remove `$ref`, `$schema`, `examples`, `pattern`, `format`, `default` e trunca descrições em sentenças completas (`:112-169`). Vale copiar a lógica de `_truncate_desc` (budget de chars + cap de sentenças, word-boundary cut) e `_simplify_property` (preserva `type`, `description`, `enum` pequeno, recurse 1 nível). A validação `validate_args` (`:357-432`) contra o schema completo é o que permite o servidor anunciar o schema simplificado e ainda rejeitar chamadas malformadas — essencial para o F34 não virar "aceita qualquer coisa".
 - **Compressão de resultados:** `compressor.py` (`src/mcptoon/compressor.py:243-300` `smart_crush`) é structure-aware: mantém chaves, trunca strings em word-boundary, deduplica itens, corta cauda de listas uniformes. O `_looks_binary` (`:88-123`) protege base64. O CCR (`:445-498`) guarda o original para retrieve posterior. Para o zylos-next, isso é um `compress_payload(Value) -> (CompressedView, Option<Handle>)` que o runtime pode aplicar antes de devolver ao modelo.
 - **Flood guard por agente:** `FloodGuard` (`src/mcptoon/floodguard.py:76-117`) é um rolling-window counter bucketed por agent-context key, com soft cap e block. O zylos-next multiagente precisa disso para um subagente não afogar os outros. A chave `client_name:thread_id` (`src/mcptoon/serve.py:227`) é o mínimo; em Rust, `AgentId` como chave.
@@ -254,3 +255,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 0 |
 | Rebaixadas para [NÃO-VERIFICADO] | 2 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 114 |
+| Corretas (arquivo, linha e símbolo) | 113 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 1 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |

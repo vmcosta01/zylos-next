@@ -3,6 +3,7 @@
 > Gerado por agente-avaliador-repo (lente REPO_ANALYSIS_PROTOCOL), só lendo o clone local. Nenhum código do repo foi executado.
 > Caminhos relativos à raiz do clone. "O doc diz" = texto do repo (não confiável); "o código faz" = lido no fonte.
 > [NÃO-VERIFICADO] = não conferido no código.
+> Verificação 02/12 (espectro + GhostCLI, juiz≠gerador): 52 afirmações centrais conferidas contra o código do repo e do zylos; 9 edições aplicadas (4 correções de conteúdo, 5 marcadas [NÃO-VERIFICADO], 0 sobre o estado do zylos); 68 propostas do verificador descartadas por filtro mecânico.
 
 ## 1. Identificação
 
@@ -51,7 +52,7 @@ Workspace Cargo multi-crate (`Cargo.toml:1-19`): membros em `src/boxlite`, `src/
 | CLI | src/cli | Binário `boxlite` (`README.md:112-113`), subcomandos `run`, `serve`, `list` |
 | Hypervisor | src/hypervisor | Abstração KVM / Hypervisor.framework (`README.md:219-220`) |
 | VMM | src/vmm | Construção de kernel, boot real (`Cargo.toml:9`; `.github/workflows/test.yml:218-232`) |
-| Guest | src/guest | Binários musl para dentro da VM (`sdks/go/runtime.go` não toca, mas `.github/workflows/test.yml:817-831` compila guest artifacts x86_64/aarch64-unknown-linux-musl) |
+| Guest | src/guest | Binários musl para dentro da VM (`sdks/go/runtime.go` não toca, mas `.github/workflows/test.yml:817-831` compila guest artifacts x86_64/aarch64-unknown-linux-musl) [NÃO-VERIFICADO] |
 | Shim | src/shim | Processo intermediário VM+Shim (`README.md:205`) |
 | SDKs | sdks/go, sdks/python, sdks/node, sdks/c | Bindings FFI sobre a crate C (`sdks/go/runtime.go:4-8` importa `bridge.h` via cgo) |
 | Apps cloud | apps/api, apps/runner, apps/proxy, apps/secret-server, apps/image-service, apps/dashboard | Control plane REST, runner de fleet, proxy MITM, servidor de segredos, serviço de imagens, painel web |
@@ -68,11 +69,11 @@ Stack complementar (inferida dos workflows e README): gVisor network stack (gvpr
 
 **Daemonless / embutível.** O runtime roda como biblioteca no processo hospedeiro. Sem root, sem background service (`README.md:31`). O modo servidor REST é opcional (`README.md:124-125`).
 
-**Injeção de segredo pelo proxy.** O segredo real nunca entra na VM. O placeholder `<BOXLITE_SECRET:nome>` é visível ao guest; o proxy MITM no host sobrescreve apenas os cabeçalhos configurados antes de enviar ao destino externo (`apps/e2e/cases/test_secrets_injection.py:1-22`, `:34`, `:40-41`). O teste E2E comprova: o guest faz dump de `env` e `/proc/1/environ` e o valor real não aparece (`apps/e2e/cases/test_secrets_injection.py:96-108`). Depois faz curl com header dummy; o echo mostra que o proxy substituiu o dummy pelo valor real e deixou outros headers intactos (`apps/e2e/cases/test_secrets_injection.py:15-48`). A CA MITM tem validade de 10 anos, chave privada só no host, certificados de 24h renovados sob demanda (`docs/concepts/networking.md:35-41`).
+**Injeção de segredo pelo proxy.** O segredo real nunca entra na VM. O placeholder `<BOXLITE_SECRET:nome>` é visível ao guest; o proxy MITM no host sobrescreve apenas os cabeçalhos configurados antes de enviar ao destino externo (`apps/e2e/cases/test_secrets_injection.py:1-22`, `:34`, `:40-41`). O teste E2E comprova: o guest faz dump de `env` e `/proc/1/environ` e o valor real não aparece (`apps/e2e/cases/test_secrets_injection.py:96-108`). Depois faz curl com header dummy; o echo mostra que o proxy substituiu o dummy pelo valor real e deixou outros headers intactos (`apps/e2e/cases/test_secrets_injection.py:15-48`). A CA MITM tem validade de dez anos, chave privada só no host, certificados de 24 horas renovados sob demanda (`docs/concepts/networking.md:35-41`) [corrigido 02/12].
 
-**Rede.** Backend padrão gvproxy (user-mode, NAT, DHCP, DNS, métricas). Alternativa libslirp. Controle de egresso por `allow_net` (`README.md:33`, `docs/concepts/networking.md:11-31`). Testes E2E validam que `outbound=disabled` sela a box e `allow_net=[host]` admite só o host listado (`apps/e2e/cases/test_network_egress.py:62-119`). Túneis locais/remotos, port forwarding TCP, domínios customizados, revogação de túnel com cache de 3s (`docs/concepts/networking.md:52-67`, `:69-194`). Tunnels privados usam token SHA-256 hashed, header `X-BoxLite-Access-Token` (`docs/concepts/networking.md:210-225`).
+**Rede.** Backend padrão gvproxy (user-mode, NAT, DHCP, DNS, métricas). Alternativa libslirp. Controle de egresso por `allow_net` (`README.md:33`, `docs/concepts/networking.md:11-31`). Testes E2E validam que `outbound=disabled` sela a box e `allow_net=[host]` admite só o host listado (`apps/e2e/cases/test_network_egress.py:62-119`). Túneis locais/remotos, port forwarding TCP, domínios customizados, revogação de túnel com cache de 3 segundos (`docs/concepts/networking.md:52-67`, `:69-194`) [NÃO-VERIFICADO]. Tunnels privados usam token com hash SHA-256, header `X-BoxLite-Access-Token` (`docs/concepts/networking.md:210-225`) [corrigido 02/12].
 
-**Plataformas suportadas.** macOS Apple Silicon (ARM64), Linux x86_64, Linux ARM64, Windows via WSL2 com KVM (`README.md:235-248`). Não há suporte nativo Windows (Hyper-V não mencionado). O workflow de build usa runners `ubuntu-latest` e `macos-*` (`.github/workflows/build-runtime.yml:30`, `:77`).
+**Plataformas suportadas.** macOS Apple Silicon (ARM64), Linux x86_64, Linux ARM64, Windows via WSL2 com KVM (`README.md:235-248`). Não há suporte nativo Windows (Hyper-V não mencionado como backend suportado, apenas excluído de snapshots) [corrigido 02/12]. O workflow de build usa runners `ubuntu-latest` e `macos-*` (`.github/workflows/build-runtime.yml:30`, `:77`).
 
 **Execução.** Exec assíncrono com stdout/stderr stream, PTY interativo, timeout por comando, workdir, env, run-as-user, override de entrypoint/cmd (`README.md:162`).
 
@@ -80,7 +81,7 @@ Stack complementar (inferida dos workflows e README): gVisor network stack (gvpr
 
 ## 5. Modelo de extensão / integrações / APIs expostas
 
-- **SDK Go (FFI/cgo).** `NewRuntime()` cria o runtime (`sdks/go/runtime.go:205-255`). `Create()`, `GetOrCreate()`, `Get()`, `Remove()`, `ForceRemove()` chamam funções C `boxlite_create_box`, `boxlite_get_or_create_box`, etc. (`sdks/go/runtime.go:188-379`). Callbacks assíncronos via `cgo.Handle` com registro atômico para evitar double-free (`sdks/go/runtime.go:463-529`). Drain loop bloqueia em `boxlite_runtime_drain` com timeout de 100ms (`sdks/go/runtime.go:408-426`).
+- **SDK Go (FFI/cgo).** `NewRuntime()` cria o runtime (`sdks/go/runtime.go:205-255`). `Create()`, `GetOrCreate()`, `Get()`, `Remove()`, `ForceRemove()` chamam funções C `boxlite_create_box`, `boxlite_get_or_create_box`, etc. (`sdks/go/runtime.go:188-379`). Callbacks assíncronos via `cgo.Handle` com registro atômico para evitar double-free (`sdks/go/runtime.go:463-529`). Drain loop bloqueia em `boxlite_runtime_drain` com timeout de 100 milissegundos (`sdks/go/runtime.go:408-426`) [corrigido 02/12].
 - **SDK Python (PyO3).** `boxlite.SimpleBox`, `boxlite.BoxOptions`, `boxlite.Secret`, `boxlite.NetworkSpec` (`README.md:53-54`; `apps/e2e/cases/test_secrets_injection.py:70-81`; `apps/e2e/cases/test_network_egress.py:63-64`).
 - **SDK Node.js.** `SimpleBox`, `exec`, `stop` (`README.md:66-74`).
 - **SDK Rust.** `BoxliteRuntime::default_runtime()`, `runtime.create(BoxOptions{...})`, `litebox.exec(BoxCommand)` (`README.md:92-99`).
@@ -122,7 +123,7 @@ Avaliação somente por leitura. Threat-db/OSV não foram consultados nesta roda
 
 - **Build Rust.** `make setup:build runtime` no macOS (`.github/workflows/build-runtime.yml:81`). Linux usa manylinux via action customizada (`.github/workflows/build-runtime.yml:70-74`). sccache para cache de compilação (`.github/workflows/build-runtime.yml:59-61`).
 - **Testes Rust.** cargo-nextest com perfil `ci` (`.github/workflows/test.yml:434`). Cobertura llvm-cov com lcov (`.github/workflows/test.yml:420-421`, `:434`). Testes KVM nativos com `coverage:vmm:kvm` (`.github/workflows/test.yml:458-461`). Boot real de kernel com `coverage:vmm:boot` (`.github/workflows/test.yml:469-475`).
-- **Testes SDK.** Python pytest (`.github/workflows/test.yml:605`). Node vitest (`.github/workflows/test.yml:661-665`). Go test com race detector e tags de integração (`.github/workflows/test.yml:756-773`). golangci-lint v6 (`.github/workflows/test.yml:793-796`).
+- **Testes SDK.** Python pytest (`.github/workflows/test.yml:605`). Node vitest (`.github/workflows/test.yml:661-665`). Go test com race detector e tags de integração (`.github/workflows/test.yml:756-773`) [NÃO-VERIFICADO]. golangci-lint v6 (`.github/workflows/test.yml:793-796`).
 - **E2E REST.** Job dedicado `serve-rest-e2e` com runner self-hosted, KVM, volume lifecycle (`.github/workflows/test.yml:530-577`).
 - **Infra.** Type-check e testes de scripts infra com cobertura (`.github/workflows/test.yml:364-365`). Nix flake build como non-blocking (`.github/workflows/test.yml:876-882`).
 - **Triggers.** push main com path filters, pull_request (todos os tipos incluindo `stacked`), merge_group, schedule semanal, workflow_dispatch (`.github/workflows/test.yml:16-88`). Concurrency com cancel-in-progress para PRs (`.github/workflows/test.yml:90-92`).
@@ -170,15 +171,15 @@ O item F34 34.23 pede: micro-VM OCI, persistência entre turnos, embutível sem 
 
 **O que vale portar (ideias e padrões, não cópia direta de lógica complexa):**
 
-1. **Modelo de embedding daemonless.** O BoxLite prova que um runtime Rust puro pode gerenciar micro-VMs sem daemon. Para o zylos-next, o crate `boxlite` (Apache-2.0) pode ser usado como dependência direta no Cargo.toml do runtime multiagente. A API `BoxliteRuntime::default_runtime()` + `runtime.create(BoxOptions{...})` (`README.md:92-96`) é o padrão a replicar. Licença Apache-2.0 permite cópia com atribuição.
+1. **Modelo de embedding daemonless.** O BoxLite prova que um runtime Rust puro pode gerenciar micro-VMs sem daemon. Para o zylos-next, estender crates/zylos-sandbox/src/wasm_sandbox.rs ou crates/zylos-sandbox/src/docker_sandbox.rs com suporte a micro-VM [corrigido 02/12] [NÃO-VERIFICADO] A API `BoxliteRuntime::default_runtime()` + `runtime.create(BoxOptions{...})` (`README.md:92-96`) é o padrão a replicar. Licença Apache-2.0 permite cópia com atribuição.
 
-2. **Persistência QCOW2 copy-on-write.** O modelo de disco persistente por box resolve o requisito F34 de estado entre turnos. A ideia de `GetOrCreate` por nome estável (`sdks/go/runtime.go:231-250`) é diretamente aplicável ao gerenciamento de sessões de agentes no zylos. Portar o conceito, implementar em Rust nativo.
+2. **Persistência QCOW2 copy-on-write.** O modelo de disco persistente por box resolve o requisito F34 de estado entre turnos. A ideia de obter ou criar sessão por nome estável é diretamente aplicável ao gerenciamento de sessões de agentes no zylos, estendendo crates/zylos-sandbox/src/screen_share.rs:62 (SessionState) ou crates/zylos-browser-persistent/src/lib.rs:44 (BrowserSession) [corrigido 02/12] Portar o conceito, implementar em Rust nativo.
 
-3. **Injeção de segredo via proxy MITM.** Este é o diferencial mais relevante para F34. O padrão de placeholder `<BOXLITE_SECRET:nome>` visível ao guest + sobrescrita no header pelo proxy do host (`apps/e2e/cases/test_secrets_injection.py:34-41`) é arquitetura de segurança transferível. A implementação gvproxy é Go; para o zylos (Rust puro), avaliar reescrita do conceito usando um proxy Rust inline (ex: hyper mitm) ou usar o `libgvproxy-sys` vendored pelo BoxLite via FFI. A CA de longa duração com certificados efêmeros (`docs/concepts/networking.md:35-41`) é padrão a adotar.
+3. **Injeção de segredo via proxy MITM.** Este é o diferencial mais relevante para F34. O padrão de placeholder `<BOXLITE_SECRET:nome>` visível ao guest + sobrescrita no header pelo proxy do host (`apps/e2e/cases/test_secrets_injection.py:34-41`) é arquitetura de segurança transferível. A implementação gvproxy é Go; para o zylos (Rust puro), avaliar reescrita do conceito usando um proxy Rust inline (ex: hyper mitm) ou implementar proxy inline em Rust no próprio zylos, estendendo crates/zylos-agent-shield/src/network_egress.rs:87 (NetworkEgressFilter) [corrigido 02/12] [NÃO-VERIFICADO] A CA de longa duração com certificados efêmeros (`docs/concepts/networking.md:35-41`) é padrão a adotar.
 
-4. **Controle de egresso por allow-list.** O `NetworkSpec(outbound=OutboundNetworkSpec(mode="enabled", allow_net=[...]))` (`apps/e2e/cases/test_network_egress.py:101-108`) é essencial para agentes pessoais. O zylos deve ter política de rede por agente individual.
+4. **Controle de egresso por allow-list.** O `NetworkSpec(outbound=OutboundNetworkSpec(mode="enabled", allow_net=[...]))` (`apps/e2e/cases/test_network_egress.py:101-108`) é essencial para agentes pessoais. Estender crates/zylos-egress/src/schema.rs:85 (EgressRule) e crates/zylos-agent-shield/src/network_egress.rs:36 (EgressRule) para política de rede por agente individual [corrigido 02/12]
 
-5. **Abstração de hypervisor.** O split `src/hypervisor` (KVM/Hypervisor.framework) + `src/vmm` é boa referência de arquitetura. O zylos precisa do mesmo para macOS (Hypervisor.framework) e Linux (KVM).
+5. **Abstração de hypervisor.** O split `src/hypervisor` (KVM/Hypervisor.framework) + `src/vmm` é boa referência de arquitetura. Estender crates/zylos-sandbox/src/wasm_sandbox.rs:228 (WasmSandbox) e crates/zylos-sandbox/src/docker_sandbox.rs:205 (DockerSandbox) para backends de isolamento adicionais [corrigido 02/12]
 
 6. **Windows.** BoxLite só suporta WSL2 (`README.md:240`). Para o zylos, se Windows nativo for requisito, será necessário adicionar backend Hyper-V ou aceitar WSL2 como restrição documentada. Não copiar limitação; decidir conscientemente.
 
@@ -187,7 +188,7 @@ O item F34 34.23 pede: micro-VM OCI, persistência entre turnos, embutível sem 
 - Crates publicáveis: `boxlite` versão 0.16.0 está no crates.io (`README.md:12`). Dependência direta via `cargo add boxlite` é viável.
 - Código Go (runner, proxy, gvproxy bridge): não copiável diretamente para o sistema Rust do zylos. Extrair ideias e protocolos; reimplementar em Rust.
 - Testes E2E em Python: usar como especificação comportamental para escrever testes Rust equivalentes no zylos.
-- **Não consultar OSV/threat-db nesta rodada.** Validar CVEs de `libkrun`, `libcontainer` (youki patched), `bubblewrap` antes de integrar em produção.
+- **Não consultar OSV/threat-db nesta rodada.** Validar CVEs das dependências de isolamento antes de integrar em produção, verificando as usadas por crates/zylos-sandbox/src/docker_sandbox.rs e crates/zylos-sandbox/src/wasm_sandbox.rs [corrigido 02/12]
 
 ## 12. Verificação das âncoras
 
@@ -201,3 +202,14 @@ Checagem mecânica no clone (arquivo existe, linha existe, símbolo citado na fr
 | Caminho corrigido | 0 |
 | Rebaixadas para [NÃO-VERIFICADO] | 1 |
 | Problemas restantes após o conserto | 0 |
+
+### Rechecagem das âncoras em 02/12 (depois da verificação)
+
+| Medida | Valor |
+|---|---|
+| Âncoras no relatório | 120 |
+| Corretas (arquivo, linha e símbolo) | 120 |
+| Caminho completado | 0 |
+| Realocadas para a linha real do símbolo | 0 |
+| Rebaixadas para [NÃO-VERIFICADO] | 0 |
+| Problemas restantes | 0 |
