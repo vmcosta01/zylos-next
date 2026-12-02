@@ -70,13 +70,15 @@ jobs:
           printf 'provedor = "ghostcli"\nmodelo = "%s"\n' "$MODELO" > "$raiz/bots/delegar/bot.toml"
           echo "Você trabalha no zylos-next." > "$raiz/bots/delegar/ALMA.md"
           printf '%s' "$PEDIDOS_B64" | base64 -d > "$raiz/pedidos.tgz"
+          # --force-local: no Git Bash o caminho vira "C:/...", e sem isso o tar acha que
+          # "C:" é um computador remoto ("Cannot connect to C: resolve failed").
           # Só arquivos comuns .md, sem caminho absoluto nem "..".
-          tar tzf "$raiz/pedidos.tgz" | while read -r n; do
+          tar --force-local -tzf "$raiz/pedidos.tgz" | while read -r n; do
             case "$n" in
               /*|*..*) echo "::error::caminho recusado no pacote"; exit 1 ;;
             esac
           done
-          tar xzf "$raiz/pedidos.tgz" -C "$raiz/pedidos" --no-same-owner
+          tar --force-local -xzf "$raiz/pedidos.tgz" -C "$raiz/pedidos" --no-same-owner
           find "$raiz/pedidos" -type l -delete
           find "$raiz/pedidos" -mindepth 2 -name '*.md' -exec mv -t "$raiz/pedidos" {} +
           ls "$raiz/pedidos"
