@@ -182,15 +182,14 @@ async fn b_e_avisado_com_diff_e_nao_grava_sobre_a_versao_velha() {
             .await
     });
 
-    // Espera B ler antes de A gravar.
+    // Espera B entrar na volta 1 (parado no portão): aí a leitura da volta 0 já foi
+    // registrada no quadro. Esperar só a volta 0 deixava uma janela em que A gravava antes
+    // do registro (o CI de cobertura, mais lento, pegou).
     let t0 = Instant::now();
-    while q.membros(&d.path().canonicalize().unwrap()).is_empty()
-        || b.vistos.lock().unwrap().is_empty()
-    {
-        assert!(t0.elapsed() < Duration::from_secs(5));
+    while *b.voltas.lock().unwrap() < 2 {
+        assert!(t0.elapsed() < Duration::from_secs(20));
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    tokio::time::sleep(Duration::from_millis(50)).await;
 
     let a = Arc::new(Reativo::novo(|volta, _| match volta {
         0 => chamar("arquivos.ler", json!({"caminho": "x.txt"})),
