@@ -35,6 +35,23 @@ recusado como malformado (400, 413, 422) não troca, porque outro provedor recus
 Cada passo do rastro diz quem respondeu, e o custo usa o preço desse modelo. Uma reserva
 mal configurada fica de fora com um aviso no log.
 
+### Roteador (`rotear`)
+
+Com `rotear = "ordem" | "custo" | "latencia" | "tarefa"` em `[modelos]`, o roteador escolhe a
+cada volta qual dos modelos (o principal e as reservas) responde:
+
+- `ordem`: o principal, depois as reservas (como sem `rotear`).
+- `custo`: o mais barato primeiro, pelo preço de `ZYLOS_PRECOS_FILE` (sem preço vai por último).
+- `latencia`: o mais rápido primeiro (média móvel do tempo de resposta).
+- `tarefa`: volta leve (conversa curta sem resultado de ferramenta para ler) vai ao mais
+  barato; o resto segue a ordem.
+
+A saúde dos modelos vale para a instalação inteira: um modelo que caiu fica de lado por 30 s e
+as próximas execuções nem tentam nele. `GET /api/v1/modelos/telemetria` mostra, por modelo,
+latência, quedas, respostas e se está de lado, e, por bot, o acerto do cache de prompt
+(`tokens_cache_lido` sobre o total de entrada, somando o cache que a Anthropic conta fora da
+entrada).
+
 Com `resumo`, a compactação do contexto não só apaga os resultados antigos de ferramentas:
 pede ao modelo barato um resumo dos fatos úteis e guarda o resumo no lugar. O custo do
 resumo entra no gasto da execução.

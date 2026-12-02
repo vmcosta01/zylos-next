@@ -112,6 +112,20 @@ pub struct UsoConversa {
     pub cache_lido: u64,
     /// Escritos no cache de prompt.
     pub cache_escrito: u64,
+    /// O cache vem fora de `entrada` (Anthropic) em vez de dentro (OpenAI).
+    #[serde(default)]
+    pub cache_fora_da_entrada: bool,
+}
+
+impl UsoConversa {
+    /// Todos os tokens de entrada que o modelo leu, com ou sem cache.
+    pub fn entrada_total(&self) -> u64 {
+        if self.cache_fora_da_entrada {
+            self.entrada + self.cache_lido + self.cache_escrito
+        } else {
+            self.entrada
+        }
+    }
 }
 
 /// A resposta de uma volta da conversa.
@@ -488,6 +502,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["completion_tokens"]),
                 cache_lido: numero(&u["prompt_tokens_details"]["cached_tokens"]),
                 cache_escrito: 0,
+                cache_fora_da_entrada: false,
             });
             Ok(RespostaConversa {
                 partes,
@@ -542,6 +557,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["output_tokens"]),
                 cache_lido: numero(&u["cache_read_input_tokens"]),
                 cache_escrito: numero(&u["cache_creation_input_tokens"]),
+                cache_fora_da_entrada: true,
             });
             Ok(RespostaConversa {
                 partes,

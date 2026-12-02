@@ -57,6 +57,17 @@ struct Conversa {
 #[derive(Default)]
 pub struct Canais {
     conversas: DashMap<String, Arc<tokio::sync::Mutex<Conversa>>>,
+    /// Discord e WhatsApp nativos (F25.1k).
+    pub nativos: crate::canais_nativos::Nativos,
+}
+
+impl Canais {
+    pub fn com_nativos(nativos: crate::canais_nativos::Nativos) -> Self {
+        Canais {
+            conversas: DashMap::new(),
+            nativos,
+        }
+    }
 }
 
 /// Uma resposta para mandar de volta.
@@ -310,7 +321,7 @@ async fn post_webhook(
 }
 
 /// Comparação em tempo constante.
-fn iguais(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn iguais(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |x, (p, q)| x | (p ^ q)) == 0
 }
 

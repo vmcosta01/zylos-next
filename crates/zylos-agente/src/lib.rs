@@ -22,6 +22,7 @@ pub mod minerador;
 pub mod otimizador;
 mod plano;
 pub mod rastro;
+pub mod roteador;
 pub mod subagentes;
 pub mod tipos;
 

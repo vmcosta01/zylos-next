@@ -56,6 +56,10 @@ pub struct SecaoModelos {
     /// Modelo barato para resumir o que sai do contexto.
     #[serde(default)]
     pub resumo: Option<String>,
+    /// Liga o roteador sobre o principal e as reservas (F25.1k): `ordem`, `custo`,
+    /// `latencia` ou `tarefa` (ver `zylos_agente::roteador`).
+    #[serde(default)]
+    pub rotear: Option<String>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).

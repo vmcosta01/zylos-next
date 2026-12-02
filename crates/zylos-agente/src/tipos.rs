@@ -152,6 +152,9 @@ pub struct Gasto {
     pub tokens_saida: u64,
     pub tokens_cache_lido: u64,
     pub tokens_cache_escrito: u64,
+    /// Toda a entrada lida pelo modelo, com o cache (base da taxa de acerto do cache).
+    #[serde(default)]
+    pub tokens_entrada_total: u64,
     /// `None` enquanto nenhum passo teve preço conhecido.
     pub custo_usd: Option<f64>,
     pub chamadas_modelo: u32,
@@ -166,6 +169,7 @@ impl Gasto {
         self.tokens_saida += u.saida;
         self.tokens_cache_lido += u.cache_lido;
         self.tokens_cache_escrito += u.cache_escrito;
+        self.tokens_entrada_total += u.entrada_total();
     }
 
     pub fn somar_custo(&mut self, c: f64) {

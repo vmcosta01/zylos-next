@@ -189,7 +189,9 @@ impl ExecucoesState {
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos,
-            canais: Default::default(),
+            canais: Arc::new(crate::canais_api::Canais::com_nativos(
+                crate::canais_nativos::Nativos::do_ambiente(),
+            )),
             fluxos: Arc::new(crate::fluxos_api::Fluxos::novo(
                 crate::fluxos_api::pasta_do_ambiente(),
             )),
@@ -336,6 +338,12 @@ impl ExecucoesState {
     pub fn com_cofres(mut self, cofres: crate::cofre_tenant::Cofres) -> Self {
         self.cofres = Arc::new(cofres);
         self.rastreios.ligar_cofres(self.cofres.clone());
+        self
+    }
+
+    /// Troca os canais nativos (Discord, WhatsApp) lidos do ambiente.
+    pub fn com_canais_nativos(mut self, n: crate::canais_nativos::Nativos) -> Self {
+        self.canais = Arc::new(crate::canais_api::Canais::com_nativos(n));
         self
     }
 
@@ -636,9 +644,11 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::projetos_api::rotas())
         .merge(crate::documentos_api::rotas())
         .merge(crate::canais_api::rotas())
+        .merge(crate::canais_nativos::rotas())
         .merge(crate::sandboxes_api::rotas())
         .merge(crate::otimizacoes_api::rotas())
         .merge(crate::grafos_api::rotas())
+        .merge(crate::telemetria_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))
@@ -1171,6 +1181,22 @@ pub(crate) fn cerebros_do_bot(
     let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto).em_arc()];
     todos.extend(modelos.reserva.iter().filter_map(|a| um(a)));
     let resumidor = modelos.resumo.as_deref().and_then(um);
+    // F25.1k: `[modelos] rotear` troca a reserva simples pelo roteador.
+    if let Some(r) = &modelos.rotear {
+        use zylos_agente::roteador::{CerebroRoteado, Opcao, Politica};
+        let politica = Politica::de_texto(r).unwrap_or_else(|| {
+            tracing::warn!(bot = %pronto.bot.nome, rotear = %r, "[modelos] rotear desconhecido; usando ordem");
+            Politica::Ordem
+        });
+        let opcoes = todos
+            .into_iter()
+            .map(|c| Opcao {
+                custo_volta: st.precos.custo_usd(c.provedor(), c.modelo(), 1_000, 250),
+                cerebro: c,
+            })
+            .collect();
+        return (Arc::new(CerebroRoteado::novo(opcoes, politica)), resumidor);
+    }
     (zylos_agente::CerebroComReserva::ou_unico(todos), resumidor)
 }
 
