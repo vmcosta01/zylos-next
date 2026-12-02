@@ -1,0 +1,1031 @@
+//! Projeto (F31): a empresa com chat.
+//!
+//! A pessoa conversa com o **coordenador** (o chefe geral do organograma) no chat do
+//! projeto. Pergunta rápida o coordenador responde sozinho; trabalho de verdade vira uma
+//! **conversa**, que é uma [`Tarefa`] do quadro com a sua execução, o seu checklist e um
+//! [`EstadoConversa`] que a pessoa entende. Decisões que mudam o objetivo chegam como
+//! [`Cartao`] (2 a 4 opções, uma recomendada). Quando a pessoa está fora, os [`Aviso`]s
+//! esperam na [`FilaAvisos`] e viram um só resumo quando ela volta. O que vale para as
+//! próximas conversas fica na **memória do projeto**: um arquivo markdown por assunto.
+//!
+//! Arquivos na pasta da empresa (ver [`Loja`]): `chat.jsonl`, `cartoes.json`,
+//! `avisos.json` e `memoria/<assunto>.md`.
+
+use std::io::Write as _;
+use std::path::PathBuf;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::{agora, gravar, Loja, Situacao, Tarefa};
+
+// ---------------------------------------------------------------------------
+// Estado da conversa
+// ---------------------------------------------------------------------------
+
+/// O estado de uma conversa como aparece na tela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EstadoConversa {
+    Trabalhando,
+    PrecisaDeVoce,
+    ProntaParaRevisao,
+    Concluida,
+    Falhou,
+    Parada,
+}
+
+impl EstadoConversa {
+    pub fn rotulo(self) -> &'static str {
+        match self {
+            EstadoConversa::Trabalhando => "trabalhando",
+            EstadoConversa::PrecisaDeVoce => "precisa de você",
+            EstadoConversa::ProntaParaRevisao => "pronta para revisão",
+            EstadoConversa::Concluida => "concluída",
+            EstadoConversa::Falhou => "falhou",
+            EstadoConversa::Parada => "parada",
+        }
+    }
+
+    /// Ainda há algo a fazer (por alguém)?
+    pub fn em_aberto(self) -> bool {
+        !matches!(self, EstadoConversa::Concluida | EstadoConversa::Parada)
+    }
+}
+
+/// O que a conversa espera de fora do quadro: a execução parada numa pessoa
+/// (`aguardando_aprovacao` ou `aguardando_resposta`) e cartões abertos dela.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Espera {
+    pub execucao_esperando_pessoa: bool,
+    pub cartao_aberto: bool,
+}
+
+/// O estado visível de uma conversa.
+///
+/// - Aberta ou fazendo: "precisa de você" se a execução ou um cartão espera a pessoa;
+///   senão "trabalhando".
+/// - Aguardando (o trabalho terminou e espera aceite): "pronta para revisão", ou "precisa
+///   de você" se ainda tem cartão aberto.
+/// - Recusada conta como falha: o resultado não serviu.
+pub fn estado_conversa(t: &Tarefa, espera: Espera) -> EstadoConversa {
+    match t.situacao {
+        Situacao::Aberta | Situacao::Fazendo => {
+            if espera.execucao_esperando_pessoa || espera.cartao_aberto {
+                EstadoConversa::PrecisaDeVoce
+            } else {
+                EstadoConversa::Trabalhando
+            }
+        }
+        Situacao::Aguardando if espera.cartao_aberto => EstadoConversa::PrecisaDeVoce,
+        Situacao::Aguardando => EstadoConversa::ProntaParaRevisao,
+        Situacao::Feita => EstadoConversa::Concluida,
+        Situacao::Falhou | Situacao::Recusada => EstadoConversa::Falhou,
+        Situacao::Parada => EstadoConversa::Parada,
+    }
+}
+
+/// Conversas paradas cujo lembrete venceu (voltam para a lista).
+pub fn lembretes_vencidos(tarefas: &[Tarefa], agora: DateTime<Utc>) -> Vec<&Tarefa> {
+    tarefas
+        .iter()
+        .filter(|t| t.situacao == Situacao::Parada)
+        .filter(|t| {
+            t.lembrar_em
+                .as_deref()
+                .and_then(|l| DateTime::parse_from_rfc3339(l).ok())
+                .is_some_and(|l| l.with_timezone(&Utc) <= agora)
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Checklist
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Passo {
+    Pendente,
+    Fazendo,
+    Feito,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemChecklist {
+    pub texto: String,
+    pub passo: Passo,
+}
+
+/// Converte o plano da execução (`plano.escrever`/`plano.atualizar`, estados `pendente`,
+/// `fazendo`, `feito`, `cancelado`) no checklist da conversa. Itens cancelados somem.
+pub fn checklist_do_plano<'a>(
+    itens: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Vec<ItemChecklist> {
+    itens
+        .into_iter()
+        .filter_map(|(texto, estado)| {
+            let passo = match estado {
+                "feito" => Passo::Feito,
+                "fazendo" => Passo::Fazendo,
+                "cancelado" => return None,
+                _ => Passo::Pendente,
+            };
+            Some(ItemChecklist {
+                texto: texto.trim().to_string(),
+                passo,
+            })
+        })
+        .collect()
+}
+
+/// O checklist em texto, uma linha por passo (✓ feito, ✱ fazendo, ○ pendente).
+pub fn checklist_texto(c: &[ItemChecklist]) -> String {
+    c.iter()
+        .map(|i| {
+            let m = match i.passo {
+                Passo::Feito => '✓',
+                Passo::Fazendo => '✱',
+                Passo::Pendente => '○',
+            };
+            format!("{m} {}", i.texto)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+// ---------------------------------------------------------------------------
+// Chat
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum Autor {
+    /// A pessoa (o nome de exibição).
+    Pessoa {
+        nome: String,
+    },
+    Coordenador,
+    /// O agente de uma conversa.
+    Conversa {
+        tarefa: u64,
+    },
+    /// Avisos do próprio zylos (mudança de estado, lembrete).
+    Sistema,
+}
+
+impl Autor {
+    /// Só a pessoa aprova ou escolhe. Texto de agente nunca vale como aprovação.
+    pub fn e_pessoa(&self) -> bool {
+        matches!(self, Autor::Pessoa { .. })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Mensagem {
+    pub id: u64,
+    pub autor: Autor,
+    pub texto: String,
+    pub em: String,
+    /// `None`: chat principal do projeto. `Some(t)`: dentro da conversa `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tarefa: Option<u64>,
+    /// Cartão de decisão que esta mensagem leva.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cartao: Option<u64>,
+}
+
+// ---------------------------------------------------------------------------
+// Cartões de decisão
+// ---------------------------------------------------------------------------
+
+pub const MAX_ROTULO: usize = 40;
+pub const MAX_CONSEQUENCIA: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Opcao {
+    pub rotulo: String,
+    /// Uma frase: o que acontece se a pessoa escolher.
+    pub consequencia: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CartaoNovo {
+    pub pergunta: String,
+    pub opcoes: Vec<Opcao>,
+    pub recomendada: usize,
+    #[serde(default)]
+    pub motivo: String,
+    #[serde(default)]
+    pub tarefa: Option<u64>,
+    /// O passo não tem volta: o agente espera a escolha em vez de seguir na recomendada.
+    #[serde(default)]
+    pub sem_volta: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Escolha {
+    /// `None`: o cartão foi retirado (a pergunta deixou de importar).
+    pub opcao: Option<usize>,
+    pub por: String,
+    pub em: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cartao {
+    pub id: u64,
+    pub pergunta: String,
+    pub opcoes: Vec<Opcao>,
+    pub recomendada: usize,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub motivo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tarefa: Option<u64>,
+    #[serde(default)]
+    pub sem_volta: bool,
+    pub criado_em: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escolha: Option<Escolha>,
+}
+
+impl Cartao {
+    pub fn aberto(&self) -> bool {
+        self.escolha.is_none()
+    }
+
+    /// Enquanto ninguém escolhe, o agente segue na opção recomendada, a não ser que o
+    /// passo não tenha volta. Depois da escolha, vale a escolhida.
+    pub fn opcao_em_vigor(&self) -> Option<usize> {
+        match &self.escolha {
+            Some(e) => e.opcao,
+            None if self.sem_volta => None,
+            None => Some(self.recomendada),
+        }
+    }
+}
+
+pub fn validar_cartao(c: &CartaoNovo) -> Result<(), String> {
+    if c.pergunta.trim().is_empty() {
+        return Err("o cartão precisa de uma pergunta".into());
+    }
+    if !(2..=4).contains(&c.opcoes.len()) {
+        return Err("o cartão precisa de 2 a 4 opções".into());
+    }
+    for (i, o) in c.opcoes.iter().enumerate() {
+        if o.rotulo.trim().is_empty() {
+            return Err(format!("a opção {i} não tem rótulo"));
+        }
+        if o.rotulo.len() > MAX_ROTULO {
+            return Err(format!("o rótulo da opção {i} passa de {MAX_ROTULO} bytes"));
+        }
+        if o.consequencia.len() > MAX_CONSEQUENCIA {
+            return Err(format!(
+                "a consequência da opção {i} passa de {MAX_CONSEQUENCIA} bytes"
+            ));
+        }
+    }
+    if c.recomendada >= c.opcoes.len() {
+        return Err("a opção recomendada não existe".into());
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cartoes {
+    #[serde(default)]
+    pub proximo_id: u64,
+    #[serde(default)]
+    pub cartoes: Vec<Cartao>,
+}
+
+impl Cartoes {
+    pub fn abrir(&mut self, c: CartaoNovo) -> Result<u64, String> {
+        validar_cartao(&c)?;
+        self.proximo_id += 1;
+        let id = self.proximo_id;
+        self.cartoes.push(Cartao {
+            id,
+            pergunta: c.pergunta.trim().to_string(),
+            opcoes: c.opcoes,
+            recomendada: c.recomendada,
+            motivo: c.motivo,
+            tarefa: c.tarefa,
+            sem_volta: c.sem_volta,
+            criado_em: agora(),
+            escolha: None,
+        });
+        Ok(id)
+    }
+
+    pub fn cartao(&self, id: u64) -> Option<&Cartao> {
+        self.cartoes.iter().find(|c| c.id == id)
+    }
+
+    /// A pessoa escolhe. Só uma vez: um cartão já decidido devolve erro com a escolha
+    /// que vale. Quem escolhe precisa ser a pessoa ([`Autor::e_pessoa`]).
+    pub fn escolher(&mut self, id: u64, opcao: usize, quem: &Autor) -> Result<(), String> {
+        let Autor::Pessoa { nome } = quem else {
+            return Err("só a pessoa escolhe num cartão".into());
+        };
+        let c = self
+            .cartoes
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or_else(|| format!("não há o cartão {id}"))?;
+        if let Some(e) = &c.escolha {
+            return Err(match e.opcao {
+                Some(o) => format!("o cartão {id} já foi decidido: opção {o}"),
+                None => format!("o cartão {id} foi retirado"),
+            });
+        }
+        if opcao >= c.opcoes.len() {
+            return Err(format!("o cartão {id} não tem a opção {opcao}"));
+        }
+        c.escolha = Some(Escolha {
+            opcao: Some(opcao),
+            por: nome.clone(),
+            em: agora(),
+        });
+        Ok(())
+    }
+
+    /// O coordenador ou o agente retira um cartão que deixou de importar, ou registra a
+    /// resposta que a pessoa deu em palavras (`opcao`). Não mexe num cartão já decidido.
+    pub fn fechar(&mut self, id: u64, opcao: Option<usize>, por: &str) -> Result<(), String> {
+        let c = self
+            .cartoes
+            .iter_mut()
+            .find(|c| c.id == id)
+            .ok_or_else(|| format!("não há o cartão {id}"))?;
+        if c.escolha.is_some() {
+            return Err(format!("o cartão {id} já está fechado"));
+        }
+        if opcao.is_some_and(|o| o >= c.opcoes.len()) {
+            return Err(format!("o cartão {id} não tem essa opção"));
+        }
+        c.escolha = Some(Escolha {
+            opcao,
+            por: por.to_string(),
+            em: agora(),
+        });
+        Ok(())
+    }
+
+    pub fn abertos(&self, tarefa: Option<u64>) -> Vec<&Cartao> {
+        self.cartoes
+            .iter()
+            .filter(|c| c.aberto() && (tarefa.is_none() || c.tarefa == tarefa))
+            .collect()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Avisos e resumo
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Aviso {
+    pub em: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tarefa: Option<u64>,
+    /// Título da conversa (para o resumo não depender do quadro).
+    #[serde(default)]
+    pub titulo: String,
+    pub estado: EstadoConversa,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub texto: String,
+}
+
+/// A pessoa está fora quando não abre o cockpit nem o desktop há mais de `limite_min`
+/// minutos. Sem acesso registrado conta como fora.
+pub fn esta_fora(
+    ultimo_acesso: Option<DateTime<Utc>>,
+    agora: DateTime<Utc>,
+    limite_min: i64,
+) -> bool {
+    ultimo_acesso.is_none_or(|u| (agora - u).num_minutes() >= limite_min)
+}
+
+/// Os avisos que ainda não chegaram à pessoa.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilaAvisos {
+    #[serde(default)]
+    pub pendentes: Vec<Aviso>,
+}
+
+impl FilaAvisos {
+    /// Chegou um aviso. Com a pessoa presente ele sai na hora (`Some`); fora, espera.
+    pub fn chegou(&mut self, a: Aviso, fora: bool) -> Option<Aviso> {
+        if fora {
+            self.pendentes.push(a);
+            None
+        } else {
+            Some(a)
+        }
+    }
+
+    /// A pessoa voltou: um resumo só do que esperou, e a fila esvazia.
+    pub fn voltou(&mut self) -> Option<String> {
+        let r = resumo(&self.pendentes);
+        self.pendentes.clear();
+        r
+    }
+}
+
+/// Junta avisos num resumo. Vale o último aviso de cada conversa; a ordem é "precisa de
+/// você", "pronta para revisão", "falhou", "concluída", e o resto vira uma contagem.
+pub fn resumo(avisos: &[Aviso]) -> Option<String> {
+    if avisos.is_empty() {
+        return None;
+    }
+    // Último por conversa, mantendo a ordem de chegada.
+    let mut ultimos: Vec<&Aviso> = Vec::new();
+    for a in avisos {
+        match a.tarefa {
+            Some(t) => {
+                ultimos.retain(|x| x.tarefa != Some(t));
+                ultimos.push(a);
+            }
+            None => ultimos.push(a),
+        }
+    }
+    let grupos = [
+        (EstadoConversa::PrecisaDeVoce, "Precisa de você"),
+        (EstadoConversa::ProntaParaRevisao, "Pronto para revisão"),
+        (EstadoConversa::Falhou, "Falhou"),
+        (EstadoConversa::Concluida, "Concluído"),
+    ];
+    let mut s = String::new();
+    for (estado, titulo) in grupos {
+        let v: Vec<&&Aviso> = ultimos.iter().filter(|a| a.estado == estado).collect();
+        if v.is_empty() {
+            continue;
+        }
+        s.push_str(&format!("{titulo} ({}):\n", v.len()));
+        for a in v {
+            let nome = if a.titulo.is_empty() {
+                a.tarefa
+                    .map(|t| format!("conversa #{t}"))
+                    .unwrap_or_default()
+            } else {
+                a.titulo.clone()
+            };
+            if a.texto.is_empty() {
+                s.push_str(&format!("- {nome}\n"));
+            } else {
+                s.push_str(&format!("- {nome}: {}\n", a.texto));
+            }
+        }
+        s.push('\n');
+    }
+    let resto = ultimos
+        .iter()
+        .filter(|a| {
+            matches!(
+                a.estado,
+                EstadoConversa::Trabalhando | EstadoConversa::Parada
+            )
+        })
+        .count();
+    if resto > 0 {
+        s.push_str(&format!(
+            "{resto} conversa{} seguindo sem precisar de você.\n",
+            if resto == 1 { "" } else { "s" }
+        ));
+    }
+    Some(s.trim_end().to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Memória do projeto
+// ---------------------------------------------------------------------------
+
+/// Tamanho máximo de um arquivo de memória (o que não cabe vira outro assunto).
+pub const MAX_MEMORIA: usize = 4096;
+
+/// Assunto válido: o mesmo formato dos ids (`a-z`, `0-9`, `-`, `_`).
+pub fn assunto_valido(a: &str) -> bool {
+    zylos_fluxos::id_valido(a)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotaMemoria {
+    pub assunto: String,
+    /// A primeira linha não vazia (sem `#`): serve de índice.
+    pub resumo: String,
+    pub tamanho: usize,
+}
+
+fn primeira_linha(t: &str) -> String {
+    t.lines()
+        .map(|l| l.trim().trim_start_matches('#').trim())
+        .find(|l| !l.is_empty())
+        .unwrap_or_default()
+        .chars()
+        .take(160)
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Arquivos na pasta do projeto
+// ---------------------------------------------------------------------------
+
+impl Loja {
+    fn arquivo(&self, nome: &str, f: &str) -> Result<PathBuf, String> {
+        self.pasta(nome)
+            .map(|p| p.join(f))
+            .ok_or_else(|| "nome inválido".to_string())
+    }
+
+    fn ler_json<T: Default + for<'de> Deserialize<'de>>(&self, nome: &str, f: &str) -> T {
+        self.arquivo(nome, f)
+            .ok()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn gravar_json<T: Serialize>(&self, nome: &str, f: &str, v: &T) -> Result<(), String> {
+        let p = self.arquivo(nome, f)?;
+        let b = serde_json::to_vec_pretty(v).map_err(|x| x.to_string())?;
+        gravar(&p, &b).map_err(|x| x.to_string())
+    }
+
+    /// Mensagens do chat, mais velhas primeiro. `tarefa`: `None` = todas.
+    pub fn chat(&self, nome: &str, tarefa: Option<Option<u64>>) -> Vec<Mensagem> {
+        let Ok(p) = self.arquivo(nome, "chat.jsonl") else {
+            return Vec::new();
+        };
+        std::fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Mensagem>(l).ok())
+            .filter(|m| tarefa.is_none_or(|t| m.tarefa == t))
+            .collect()
+    }
+
+    /// Acrescenta uma mensagem ao chat e devolve-a com id e hora.
+    pub fn postar(
+        &self,
+        nome: &str,
+        autor: Autor,
+        texto: &str,
+        tarefa: Option<u64>,
+        cartao: Option<u64>,
+    ) -> Result<Mensagem, String> {
+        if !self.existe(nome) {
+            return Err(format!("não há o projeto {nome}"));
+        }
+        if texto.trim().is_empty() && cartao.is_none() {
+            return Err("mensagem vazia".into());
+        }
+        let p = self.arquivo(nome, "chat.jsonl")?;
+        let id = self.chat(nome, None).last().map(|m| m.id).unwrap_or(0) + 1;
+        let m = Mensagem {
+            id,
+            autor,
+            texto: texto.to_string(),
+            em: agora(),
+            tarefa,
+            cartao,
+        };
+        let linha = serde_json::to_string(&m).map_err(|x| x.to_string())?;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+            .map_err(|x| x.to_string())?;
+        writeln!(f, "{linha}").map_err(|x| x.to_string())?;
+        Ok(m)
+    }
+
+    pub fn cartoes(&self, nome: &str) -> Cartoes {
+        self.ler_json(nome, "cartoes.json")
+    }
+
+    pub fn gravar_cartoes(&self, nome: &str, c: &Cartoes) -> Result<(), String> {
+        self.gravar_json(nome, "cartoes.json", c)
+    }
+
+    pub fn avisos(&self, nome: &str) -> FilaAvisos {
+        self.ler_json(nome, "avisos.json")
+    }
+
+    pub fn gravar_avisos(&self, nome: &str, f: &FilaAvisos) -> Result<(), String> {
+        self.gravar_json(nome, "avisos.json", f)
+    }
+
+    fn arquivo_memoria(&self, nome: &str, assunto: &str) -> Result<PathBuf, String> {
+        if !assunto_valido(assunto) {
+            return Err(format!("assunto inválido: {assunto}"));
+        }
+        Ok(self.arquivo(nome, "memoria")?.join(format!("{assunto}.md")))
+    }
+
+    /// O índice da memória: um item por assunto, em ordem alfabética.
+    pub fn memoria(&self, nome: &str) -> Vec<NotaMemoria> {
+        let Ok(dir) = self.arquivo(nome, "memoria") else {
+            return Vec::new();
+        };
+        let mut v: Vec<NotaMemoria> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let f = e.file_name().into_string().ok()?;
+                let assunto = f.strip_suffix(".md")?.to_string();
+                if !assunto_valido(&assunto) {
+                    return None;
+                }
+                let t = std::fs::read_to_string(e.path()).ok()?;
+                Some(NotaMemoria {
+                    resumo: primeira_linha(&t),
+                    tamanho: t.len(),
+                    assunto,
+                })
+            })
+            .collect();
+        v.sort_by(|a, b| a.assunto.cmp(&b.assunto));
+        v
+    }
+
+    pub fn ler_memoria(&self, nome: &str, assunto: &str) -> Option<String> {
+        std::fs::read_to_string(self.arquivo_memoria(nome, assunto).ok()?).ok()
+    }
+
+    /// Grava (substitui) o arquivo de um assunto. Um assunto por arquivo, até
+    /// [`MAX_MEMORIA`] bytes.
+    pub fn gravar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
+        if !self.existe(nome) {
+            return Err(format!("não há o projeto {nome}"));
+        }
+        if texto.trim().is_empty() {
+            return Err("memória vazia: para apagar use apagar_memoria".into());
+        }
+        if texto.len() > MAX_MEMORIA {
+            return Err(format!(
+                "a memória de {assunto} passa de {MAX_MEMORIA} bytes: divida em assuntos"
+            ));
+        }
+        let p = self.arquivo_memoria(nome, assunto)?;
+        gravar(&p, texto.as_bytes()).map_err(|x| x.to_string())
+    }
+
+    pub fn apagar_memoria(&self, nome: &str, assunto: &str) -> bool {
+        self.arquivo_memoria(nome, assunto)
+            .is_ok_and(|p| std::fs::remove_file(p).is_ok())
+    }
+
+    /// A memória inteira como vai no começo de uma conversa: assunto por assunto, até
+    /// `max_bytes`. O que não cabe entra só no índice (assunto e primeira linha).
+    pub fn contexto_memoria(&self, nome: &str, max_bytes: usize) -> String {
+        let mut s = String::new();
+        let mut fora = Vec::new();
+        for n in self.memoria(nome) {
+            let Some(t) = self.ler_memoria(nome, &n.assunto) else {
+                continue;
+            };
+            let bloco = format!("## {}\n{}\n\n", n.assunto, t.trim());
+            if s.len() + bloco.len() <= max_bytes {
+                s.push_str(&bloco);
+            } else {
+                fora.push(n);
+            }
+        }
+        if !fora.is_empty() {
+            s.push_str("Outros assuntos (leia com projeto.memoria.ler):\n");
+            for n in fora {
+                s.push_str(&format!("- {}: {}\n", n.assunto, n.resumo));
+            }
+        }
+        s.trim_end().to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Quadro, TarefaNova};
+
+    fn tarefa(s: Situacao) -> Tarefa {
+        let e = crate::tests::redacao();
+        let mut q = Quadro::default();
+        let id = q
+            .adicionar(
+                &e,
+                TarefaNova {
+                    titulo: "Escrever o post".into(),
+                    descricao: String::new(),
+                    cargo: "pesquisador".into(),
+                    precisa_aprovacao: false,
+                    depende_de: vec![],
+                },
+                None,
+            )
+            .unwrap();
+        q.mudar(id, s);
+        q.tarefa(id).unwrap().clone()
+    }
+
+    #[test]
+    fn estados_da_conversa() {
+        let nada = Espera::default();
+        let pessoa = Espera {
+            execucao_esperando_pessoa: true,
+            cartao_aberto: false,
+        };
+        let cartao = Espera {
+            execucao_esperando_pessoa: false,
+            cartao_aberto: true,
+        };
+        use EstadoConversa as E;
+        assert_eq!(
+            estado_conversa(&tarefa(Situacao::Aberta), nada),
+            E::Trabalhando
+        );
+        assert_eq!(
+            estado_conversa(&tarefa(Situacao::Fazendo), nada),
+            E::Trabalhando
+        );
+        assert_eq!(
+            estado_conversa(&tarefa(Situacao::Fazendo), pessoa),
+            E::PrecisaDeVoce
+        );
+        assert_eq!(
+            estado_conversa(&tarefa(Situacao::Fazendo), cartao),
+            E::PrecisaDeVoce
+        );
+        assert_eq!(
+            estado_conversa(&tarefa(Situacao::Aguardando), nada),
+            E::ProntaParaRevisao
+        );
+        assert_eq!(
+            estado_conversa(&tarefa(Situacao::Aguardando), cartao),
+            E::PrecisaDeVoce
+        );
+        assert_eq!(
+            estado_conversa(&tarefa(Situacao::Feita), pessoa),
+            E::Concluida
+        );
+        assert_eq!(estado_conversa(&tarefa(Situacao::Falhou), nada), E::Falhou);
+        assert_eq!(
+            estado_conversa(&tarefa(Situacao::Recusada), nada),
+            E::Falhou
+        );
+        assert_eq!(estado_conversa(&tarefa(Situacao::Parada), nada), E::Parada);
+        assert!(E::PrecisaDeVoce.em_aberto());
+        assert!(!E::Concluida.em_aberto());
+    }
+
+    #[test]
+    fn lembrete_volta_so_depois_da_hora() {
+        let mut t = tarefa(Situacao::Parada);
+        t.lembrar_em = Some("2026-12-02T08:00:00Z".into());
+        let antes = DateTime::parse_from_rfc3339("2026-12-02T07:59:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let depois = DateTime::parse_from_rfc3339("2026-12-02T08:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let v = vec![t.clone(), tarefa(Situacao::Fazendo)];
+        assert!(lembretes_vencidos(&v, antes).is_empty());
+        assert_eq!(lembretes_vencidos(&v, depois).len(), 1);
+    }
+
+    #[test]
+    fn checklist_vem_do_plano() {
+        let c = checklist_do_plano([
+            ("Ler o repo", "feito"),
+            ("Escrever", "fazendo"),
+            ("Descartado", "cancelado"),
+            ("Abrir PR", "pendente"),
+        ]);
+        assert_eq!(c.len(), 3);
+        assert_eq!(checklist_texto(&c), "✓ Ler o repo\n✱ Escrever\n○ Abrir PR");
+    }
+
+    fn novo(recomendada: usize, sem_volta: bool) -> CartaoNovo {
+        CartaoNovo {
+            pergunta: "Fundir com a Empresa?".into(),
+            opcoes: vec![
+                Opcao {
+                    rotulo: "Sim".into(),
+                    consequencia: "Uma coisa só.".into(),
+                },
+                Opcao {
+                    rotulo: "Não".into(),
+                    consequencia: "Ficam separadas.".into(),
+                },
+            ],
+            recomendada,
+            motivo: String::new(),
+            tarefa: Some(1),
+            sem_volta,
+        }
+    }
+
+    #[test]
+    fn cartao_valida_e_segue_na_recomendada() {
+        let mut c = Cartoes::default();
+        assert!(c.abrir(novo(5, false)).is_err());
+        let mut uma = novo(0, false);
+        uma.opcoes.truncate(1);
+        assert!(c.abrir(uma).is_err());
+        let mut longa = novo(0, false);
+        longa.opcoes[0].rotulo = "x".repeat(MAX_ROTULO + 1);
+        assert!(c.abrir(longa).is_err());
+
+        let id = c.abrir(novo(1, false)).unwrap();
+        assert_eq!(c.cartao(id).unwrap().opcao_em_vigor(), Some(1));
+        let perigo = c.abrir(novo(1, true)).unwrap();
+        assert_eq!(c.cartao(perigo).unwrap().opcao_em_vigor(), None);
+        assert_eq!(c.abertos(Some(1)).len(), 2);
+        assert!(c.abertos(Some(9)).is_empty());
+    }
+
+    #[test]
+    fn so_a_pessoa_escolhe_e_uma_vez() {
+        let mut c = Cartoes::default();
+        let id = c.abrir(novo(0, false)).unwrap();
+        assert!(c.escolher(id, 1, &Autor::Coordenador).is_err());
+        assert!(c.escolher(id, 1, &Autor::Conversa { tarefa: 1 }).is_err());
+        let victor = Autor::Pessoa {
+            nome: "Victor".into(),
+        };
+        assert!(c.escolher(id, 7, &victor).is_err());
+        c.escolher(id, 1, &victor).unwrap();
+        assert_eq!(c.cartao(id).unwrap().opcao_em_vigor(), Some(1));
+        let e = c.escolher(id, 0, &victor).unwrap_err();
+        assert!(e.contains("opção 1"), "{e}");
+        assert!(c.fechar(id, None, "coordenador").is_err());
+
+        let outro = c.abrir(novo(0, false)).unwrap();
+        c.fechar(outro, None, "coordenador").unwrap();
+        assert!(!c.cartao(outro).unwrap().aberto());
+        assert_eq!(c.cartao(outro).unwrap().opcao_em_vigor(), None);
+        assert!(c.abertos(None).is_empty());
+    }
+
+    fn aviso(t: u64, titulo: &str, estado: EstadoConversa) -> Aviso {
+        Aviso {
+            em: agora(),
+            tarefa: Some(t),
+            titulo: titulo.into(),
+            estado,
+            texto: String::new(),
+        }
+    }
+
+    #[test]
+    fn fora_os_avisos_viram_um_resumo() {
+        let agora_ = Utc::now();
+        assert!(esta_fora(None, agora_, 30));
+        assert!(!esta_fora(
+            Some(agora_ - chrono::Duration::minutes(5)),
+            agora_,
+            30
+        ));
+        assert!(esta_fora(
+            Some(agora_ - chrono::Duration::minutes(31)),
+            agora_,
+            30
+        ));
+
+        let mut f = FilaAvisos::default();
+        assert!(f
+            .chegou(aviso(1, "Login", EstadoConversa::Trabalhando), false)
+            .is_some());
+        assert!(f.pendentes.is_empty());
+
+        use EstadoConversa as E;
+        for a in [
+            aviso(1, "Login", E::Trabalhando),
+            aviso(2, "Relatório", E::Trabalhando),
+            aviso(1, "Login", E::PrecisaDeVoce),
+            aviso(3, "Deploy", E::Falhou),
+            aviso(2, "Relatório", E::ProntaParaRevisao),
+            aviso(4, "Docs", E::Trabalhando),
+        ] {
+            assert!(f.chegou(a, true).is_none());
+        }
+        let r = f.voltou().unwrap();
+        assert!(f.pendentes.is_empty());
+        let pv = r.find("Precisa de você (1):\n- Login").unwrap();
+        let pr = r.find("Pronto para revisão (1):\n- Relatório").unwrap();
+        let fa = r.find("Falhou (1):\n- Deploy").unwrap();
+        assert!(pv < pr && pr < fa, "{r}");
+        assert!(
+            r.ends_with("1 conversa seguindo sem precisar de você."),
+            "{r}"
+        );
+        assert!(f.voltou().is_none());
+    }
+
+    fn loja() -> (tempfile::TempDir, Loja) {
+        let d = tempfile::tempdir().unwrap();
+        let l = Loja::nova(d.path());
+        l.gravar(&crate::tests::redacao()).unwrap();
+        (d, l)
+    }
+
+    #[test]
+    fn chat_guarda_em_ordem_e_separa_conversas() {
+        let (_d, l) = loja();
+        let victor = Autor::Pessoa {
+            nome: "Victor".into(),
+        };
+        assert!(l
+            .postar("nao-existe", victor.clone(), "oi", None, None)
+            .is_err());
+        assert!(l
+            .postar("redacao", victor.clone(), "  ", None, None)
+            .is_err());
+        let a = l
+            .postar("redacao", victor.clone(), "Faça o post", None, None)
+            .unwrap();
+        let b = l
+            .postar(
+                "redacao",
+                Autor::Coordenador,
+                "Abri uma conversa.",
+                None,
+                None,
+            )
+            .unwrap();
+        let c = l
+            .postar(
+                "redacao",
+                Autor::Conversa { tarefa: 1 },
+                "Começando.",
+                Some(1),
+                None,
+            )
+            .unwrap();
+        assert_eq!((a.id, b.id, c.id), (1, 2, 3));
+        assert_eq!(l.chat("redacao", None).len(), 3);
+        assert_eq!(l.chat("redacao", Some(None)).len(), 2);
+        assert_eq!(l.chat("redacao", Some(Some(1)))[0].texto, "Começando.");
+        assert!(l.chat("redacao", None)[0].autor.e_pessoa());
+    }
+
+    #[test]
+    fn cartoes_e_avisos_persistem() {
+        let (_d, l) = loja();
+        let mut c = l.cartoes("redacao");
+        let id = c.abrir(novo(0, false)).unwrap();
+        l.gravar_cartoes("redacao", &c).unwrap();
+        assert_eq!(l.cartoes("redacao").abertos(None)[0].id, id);
+
+        let mut f = l.avisos("redacao");
+        f.chegou(aviso(1, "Login", EstadoConversa::Falhou), true);
+        l.gravar_avisos("redacao", &f).unwrap();
+        assert_eq!(l.avisos("redacao").pendentes.len(), 1);
+    }
+
+    #[test]
+    fn memoria_um_arquivo_por_assunto() {
+        let (_d, l) = loja();
+        assert!(l.gravar_memoria("redacao", "../fora", "x").is_err());
+        assert!(l.gravar_memoria("redacao", "estilo", "").is_err());
+        assert!(l
+            .gravar_memoria("redacao", "estilo", &"a".repeat(MAX_MEMORIA + 1))
+            .is_err());
+        assert!(l.gravar_memoria("nao-existe", "estilo", "x").is_err());
+
+        l.gravar_memoria(
+            "redacao",
+            "estilo",
+            "# Tom\nPosts em português, frases curtas.",
+        )
+        .unwrap();
+        l.gravar_memoria("redacao", "repo", "Repositório: vmcosta01/zylos-next.")
+            .unwrap();
+        let idx = l.memoria("redacao");
+        assert_eq!(
+            idx.iter().map(|n| n.assunto.as_str()).collect::<Vec<_>>(),
+            ["estilo", "repo"]
+        );
+        assert_eq!(idx[0].resumo, "Tom");
+
+        let tudo = l.contexto_memoria("redacao", 10_000);
+        assert!(tudo.contains("## estilo") && tudo.contains("## repo"));
+        let pouco = l.contexto_memoria("redacao", 60);
+        assert!(pouco.contains("## estilo"), "{pouco}");
+        assert!(pouco.contains("- repo: Repositório"), "{pouco}");
+
+        assert!(l.apagar_memoria("redacao", "repo"));
+        assert!(l.ler_memoria("redacao", "repo").is_none());
+        assert_eq!(l.memoria("redacao").len(), 1);
+    }
+
+    #[test]
+    fn empresa_antiga_continua_lendo() {
+        let e: crate::Empresa = toml::from_str("nome = \"x\"\n").unwrap();
+        assert!(e.instrucoes.is_empty() && e.pastas.is_empty());
+        let t: Tarefa = serde_json::from_str(
+            r#"{"id":1,"titulo":"t","cargo":"c","situacao":"aberta","criada_em":"a","atualizada_em":"a"}"#,
+        )
+        .unwrap();
+        assert!(t.checklist.is_empty() && t.lembrar_em.is_none());
+    }
+}

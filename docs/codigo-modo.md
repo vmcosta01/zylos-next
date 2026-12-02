@@ -135,7 +135,7 @@ O prompt da ferramenta orienta o modelo assim:
 ## Medida
 
 A meta da F30 (em `docs/PLANO-100.md`) é medida pelo exemplo
-`10_codigo_modo` (`docs/benchmarks/README.md`, seção "Code mode"):
+`11_codigo_modo` (`docs/benchmarks/README.md`, seção "Code mode"):
 
 - tarefas de vários passos e com dados grandes: tokens de entrada −50% ou mais, turnos −30% ou mais e tempo −25% ou mais, sem perder acerto;
 - tarefas de um passo: no máximo +10% de tokens.

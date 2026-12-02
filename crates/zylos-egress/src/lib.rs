@@ -11,6 +11,7 @@
 //! ## Arquitetura
 //! - `schema`: tipos de dados (SensitiveCategory, SensitiveFinding, EgressCheckResult, EgressRule)
 //! - `checker`: engine de detecção com patterns built-in + regras customizáveis
+//! - `cerca`: cerca o conteúdo não confiável com marcador aleatório por chamada (F32.1)
 //! - `varredura`: varre os argumentos JSON de uma chamada de ferramenta (usado pelo laço do agente)
 //!
 //! ## API Endpoints
@@ -27,6 +28,7 @@
 //! - POP: [pop-egress-false-positive.md](../../playbooks/pop-egress-false-positive.md)
 //! - SOAR: [soar-egress-block-response.md](../../docs/soar/soar-egress-block-response.md)
 
+pub mod cerca;
 pub mod checker;
 pub mod injecao;
 pub mod schema;

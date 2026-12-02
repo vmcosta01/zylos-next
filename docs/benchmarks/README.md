@@ -102,7 +102,7 @@ tempo. `modelo_falso -- 8766 --atraso-ms 300` simula a latência de um provedor 
 
 ## 3. Code mode: programa contra chamadas diretas
 
-O exemplo `10_codigo_modo` mede o code mode (F30, `docs/codigo-modo.md`). São 20 tarefas
+O exemplo `11_codigo_modo` mede o code mode (F30, `docs/codigo-modo.md`). São 20 tarefas
 sobre ferramentas falsas e determinísticas (`loja.*`, `clima.agora`, `cambio.cotacao`), com
 resposta conhecida: 5 de um passo, 10 de vários passos e 5 com dados grandes. Cada tarefa roda
 duas vezes com o mesmo modelo, uma só com as ferramentas (direto) e outra com
@@ -116,11 +116,11 @@ entram aqui quando forem medidos.
 
 ```bash
 # Sem modelo: confere que os dois modos acertam a tarefa 6 com um cérebro roteirizado.
-cargo run -p zylos-exemplos --example 10_codigo_modo
+cargo run -p zylos-exemplos --example 11_codigo_modo
 
 # Com um bot de verdade (o mesmo do teste noturno):
 ZYLOS_BOT=noturno ZYLOS_BENCH_TAREFAS=20 ZYLOS_BENCH_REPETICOES=3 \
-  ZYLOS_BENCH_SAIDA=codigo-modo.json cargo run -p zylos-exemplos --example 10_codigo_modo
+  ZYLOS_BENCH_SAIDA=codigo-modo.json cargo run -p zylos-exemplos --example 11_codigo_modo
 ```
 
 ## Ressalvas

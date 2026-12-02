@@ -1,7 +1,7 @@
 //! 10 — Benchmark do code mode (F30): as mesmas tarefas com chamadas diretas e com
 //! `programa.executar`, medindo tokens, voltas do modelo, tempo e acerto.
 //!
-//! `cargo run -p zylos-exemplos --example 10_codigo_modo`
+//! `cargo run -p zylos-exemplos --example 11_codigo_modo`
 //!
 //! Sem `ZYLOS_BOT`, um roteiro faz o papel do modelo numa tarefa de vários passos (o CI
 //! confere que os dois modos acertam e que o programa gasta menos voltas). Com `ZYLOS_BOT`,

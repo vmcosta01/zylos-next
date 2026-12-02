@@ -37,10 +37,10 @@ enum Conn {
 impl Conn {
     fn label(&self) -> &'static str {
         match self {
-            Conn::Disconnected => "Desconectado",
-            Conn::Connecting => "Conectando…",
-            Conn::Connected => "Conectado",
-            Conn::Error => "Erro de conexão",
+            Conn::Disconnected => crate::t!("Desconectado", "Disconnected"),
+            Conn::Connecting => crate::t!("Conectando…", "Connecting…"),
+            Conn::Connected => crate::t!("Conectado", "Connected"),
+            Conn::Error => crate::t!("Erro de conexão", "Connection error"),
         }
     }
 }
@@ -279,25 +279,25 @@ pub fn CollabPanel() -> impl IntoView {
     };
 
     view! {
-        <section class="collab-panel" aria-label="Edição colaborativa">
+        <section class="collab-panel" aria-label={crate::t!("Edição colaborativa", "Collaborative editing")}>
             <header class="collab-header">
-                <h2>"Edição colaborativa (CRDT)"</h2>
-                <label>"Documento "
+                <h2>{crate::t!("Edição colaborativa (CRDT)", "Collaborative editing (CRDT)")}</h2>
+                <label>{crate::t!("Documento ", "Document ")}
                     <input class="collab-doc-id" prop:value=move || doc_id.get()
                         on:input=move |ev| doc_id.set(event_target_value(&ev)) />
                 </label>
-                <label>"Nome "
+                <label>{crate::t!("Nome ", "Name ")}
                     <input class="collab-name" prop:value=move || name.get()
                         on:input=move |ev| name.set(event_target_value(&ev)) />
                 </label>
-                <button class="btn collab-connect" on:click=on_connect>"Conectar"</button>
+                <button class="btn collab-connect" on:click=on_connect>{crate::t!("Conectar", "Connect")}</button>
                 <span class=move || format!("collab-status collab-status-{:?}", ui.conn.get()).to_lowercase()
                     role="status">{move || ui.conn.get().label()}</span>
             </header>
 
             <div class="collab-body">
                 <div class="collab-editor">
-                    <textarea class="collab-textarea" rows="16" aria-label="Documento compartilhado"
+                    <textarea class="collab-textarea" rows="16" aria-label={crate::t!("Documento compartilhado", "Shared document")}
                         prop:value=move || ui.text.get()
                         on:input=on_input
                         on:select=on_select
@@ -305,16 +305,16 @@ pub fn CollabPanel() -> impl IntoView {
                         on:click=on_click></textarea>
                     <div class="collab-draft-bar">
                         <Show when=move || !ui.draft.get()
-                            fallback=|| view! { <span class="collab-draft-on">"Modo rascunho: edições locais isoladas"</span> }>
+                            fallback=|| view! { <span class="collab-draft-on">{crate::t!("Modo rascunho: edições locais isoladas", "Draft mode: isolated local edits")}</span> }>
                             <button class="btn collab-begin-draft" on:click=toggle_draft>
-                                "Editar como rascunho"
+                                {crate::t!("Editar como rascunho", "Edit as draft")}
                             </button>
                         </Show>
                     </div>
                 </div>
 
-                <aside class="collab-presence" aria-label="Presença">
-                    <h3>{move || format!("Online ({})", ui.peers.get().len())}</h3>
+                <aside class="collab-presence" aria-label={crate::t!("Presença", "Presence")}>
+                    <h3>{move || crate::tf!("Online ({})", "Online ({})", ui.peers.get().len())}</h3>
                     <ul>
                         <For each=move || ui.peers.get() key=|p| p.client let:peer>
                             <li class="collab-peer">
@@ -323,8 +323,8 @@ pub fn CollabPanel() -> impl IntoView {
                                 " " {peer.presence.name.clone()}
                                 <small class="collab-peer-cursor" style=format!("color:{}", peer.presence.color)>
                                     {match peer.presence.cursor {
-                                        Some((a, b)) if a == b => format!(" cursor {a}"),
-                                        Some((a, b)) => format!(" seleção {a}–{b}"),
+                                        Some((a, b)) if a == b => crate::tf!(" cursor {a}", " cursor {a}"),
+                                        Some((a, b)) => crate::tf!(" seleção {a}–{b}", " selection {a}–{b}"),
                                         None => String::new(),
                                     }}
                                 </small>
@@ -335,10 +335,10 @@ pub fn CollabPanel() -> impl IntoView {
             </div>
 
             <Show when=move || ui.draft.get()>
-                <section class="collab-conflict" aria-label="Resolução de conflitos">
-                    <h3>"Local × remoto"</h3>
+                <section class="collab-conflict" aria-label={crate::t!("Resolução de conflitos", "Conflict resolution")}>
+                    <h3>{crate::t!("Local × remoto", "Local × remote")}</h3>
                     <Show when=move || !ui.diff.get().is_empty()
-                        fallback=|| view! { <p class="collab-no-conflict">"Sem divergência."</p> }>
+                        fallback=|| view! { <p class="collab-no-conflict">{crate::t!("Sem divergência.", "No divergence.")}</p> }>
                         <pre class="collab-diff">
                             {move || ui.diff.get().into_iter().map(|l| match l {
                                 DiffLine::Same(s) => view! { <div class="diff-same">{format!("  {s}")}</div> }.into_any(),
@@ -348,12 +348,12 @@ pub fn CollabPanel() -> impl IntoView {
                         </pre>
                     </Show>
                     <div class="collab-conflict-actions">
-                        <button class="btn collab-merge" on:click=merge>"Mesclar (CRDT)"</button>
-                        <button class="btn collab-keep-local" on:click=keep_local>"Manter local"</button>
-                        <button class="btn collab-accept-remote" on:click=accept_remote>"Aceitar remoto"</button>
+                        <button class="btn collab-merge" on:click=merge>{crate::t!("Mesclar (CRDT)", "Merge (CRDT)")}</button>
+                        <button class="btn collab-keep-local" on:click=keep_local>{crate::t!("Manter local", "Keep local")}</button>
+                        <button class="btn collab-accept-remote" on:click=accept_remote>{crate::t!("Aceitar remoto", "Accept remote")}</button>
                     </div>
                     <details>
-                        <summary>"Texto remoto atual"</summary>
+                        <summary>{crate::t!("Texto remoto atual", "Current remote text")}</summary>
                         <pre class="collab-remote-text">{move || ui.remote_text.get()}</pre>
                     </details>
                 </section>

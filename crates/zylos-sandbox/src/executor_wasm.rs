@@ -614,8 +614,9 @@ pub fn pacote_nativo_importado(codigo: &str) -> Option<&'static str> {
 }
 
 /// Dica para quem só tem o WASM e precisa de mais.
-pub const DICA_MAIS_QUE_WASM: &str = "instale o Docker Desktop (ou o Podman) ou, no Windows, \
-rode `zylos-cli sandbox preparar-wsl` e use `codigo.executar_wsl`";
+pub const DICA_MAIS_QUE_WASM: &str = "instale o Python (python.org) ou o Node no computador, \
+que o executor `nativo` usa isolado pelo próprio sistema; ou o Docker Desktop (ou o Podman); \
+ou, no Windows, rode `zylos-cli sandbox preparar-wsl` e use `codigo.executar_wsl`";
 
 #[async_trait]
 impl Executor for ExecutorWasm {

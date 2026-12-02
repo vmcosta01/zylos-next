@@ -299,10 +299,14 @@ O `codigo.executar` passa a escolher o primeiro executor disponível, na ordem c
 | 17.7 | Escolha e aviso | `codigo.rs` | O resultado informa qual executor rodou. Se o código pede um pacote nativo e só o WASM existe, a ferramenta devolve erro claro para o modelo ("numpy não está disponível neste executor; instale o Docker Desktop ou rode `zylos-cli sandbox preparar-wsl`") em vez de falhar de forma confusa |
 | 17.8 | Diagnóstico | `zylos-cli doutor`, rota `GET /sistema/executores` | Lista os executores, se estão disponíveis e por quê. O desktop mostra isso no assistente inicial (F19.6) |
 | 17.9 | Arquivos de entrada e saída | `codigo.rs` | Igual para todos os executores: arquivos que o agente cria em `/work` voltam para o espaço de trabalho; tamanho máximo configurável |
+| 17.10 | Sandbox nativo no Windows (item 32.5) | `crates/zylos-sandbox/src/nativo_windows.rs`, `executor_nativo.rs` | Sem Docker nem WSL: AppContainer sem capacidades de rede (bloqueia também `127.0.0.1`), SID de capacidade por pasta de trabalho com ACE de escrita, Job Object (memória do job, 32 processos, mata tudo ao fechar), ambiente montado do zero, handles herdados só os da lista. Executor `nativo` entra na escada antes do WASM |
+| 17.11 | Sandbox nativo no Linux | `nativo_linux.rs` | Landlock (só a pasta gravável; sistema e interpretador só leitura), seccomp em BPF (sem `socket` de rede, sem `ptrace`, sinais só para o próprio grupo), rlimits, `setsid` + `killpg`, `PDEATHSIG`, `NO_NEW_PRIVS` |
+| 17.12 | Sandbox nativo no macOS | `nativo_macos.rs` | Seatbelt (`sandbox-exec` com perfil gerado, `deny default`, `deny network*`); memória medida pelo zylos (`phys_footprint` do grupo) porque o macOS ignora `RLIMIT_DATA` |
 
 ### Testes
 - Os mesmos 12 casos de teste rodam contra cada executor disponível (Python soma, Python lê arquivo, Python sem rede tenta `urllib` e falha, loop infinito é cortado, memória excessiva é cortada, Node `console.log`, Bash `echo`, gravação fora de `/work` recusada...).
 - No job `test-windows` (sem Docker), o executor WASM roda os casos de Python e JS: é o teste que prova o objetivo da fase.
+- 17.10 a 17.12: os mesmos 12 casos rodam também no `nativo`, e `tests/sandbox_nativo.rs` tenta as fugas (arquivo fora da pasta, pasta de outro agente, `127.0.0.1` e internet por TCP e UDP, segredo do ambiente, processo que sobrevive, fork bomb) nos três sistemas sem Docker: Linux e macOS no CI, Windows no CI e no PC do Victor.
 - Hash errado do runtime baixado → recusa e mensagem clara.
 
 ### Critérios de aceite
@@ -640,7 +644,7 @@ A auditoria listou ~24 crates que nenhum app usa. Manter código morto custa com
 | `zylos-hitl` | Aprovação (duplicada) | **Fundir** em `zylos-approval` e apagar (F15) |
 | `zylos-router` | Escolha de modelo por tarefa | **Ligar** (F25, multimodelo) |
 | `zylos-panel` | Juiz de segunda opinião | **Ligar** como critério de avaliação e como verificação opcional antes de efeito externo (F25) |
-| `zylos-browser-persistent` | Perfis de navegador persistentes | **Ligar** para login no rastreador (F25, crawl4AI) |
+| `zylos-browser-persistent` | Perfis de navegador persistentes | **Ligar** para login no rastreador (F25, crawl4AI). *Feito na F24 (#86): arquivado; o perfil persistente já existe em `zylos-browser::cdp::OpcoesNavegador::perfil`* |
 | `zylos-ag-ui` | Tipos AG-UI | Conferir: o `zylos-agente/src/agui.rs` pode ter reimplementado. **Fundir** num só e publicar como crate reutilizável |
 | `zylos-model-config` | Configuração de modelos | **Fundir** em `zylos-pensar::provedores` |
 | `zylos-task-durability` | Leases e tri-estado | **Fundir** o que falta no `zylos-agente::duravel` (lease para várias réplicas, F26) e apagar |
@@ -667,7 +671,7 @@ A v1.0 cobre o núcleo de cada concorrente, mas a auditoria e o CHANGELOG mostra
 
 | Concorrente | O que ele vende | Onde o zylos está | O que falta para superar | Aceite mensurável |
 |---|---|---|---|---|
-| **crawl4AI** | Crawler com navegador, Markdown limpo, extração estruturada, sessões e login | BFS/DFS, robots, sitemap, cache, CSS/LLM; sem XPath, sem login, benchmark em corpus sintético | Sessões com login (perfis persistentes via `zylos-browser-persistent`, cookies do cofre), XPath, rolagem infinita e cliques antes de extrair, extração por esquema JSON com validação, filtro de conteúdo por relevância (BM25 + embedding do F22), modo "deep crawl" com orçamento, **benchmark com 50 páginas reais** variadas (notícias, docs, e-commerce, SPA) contra o crawl4AI na mesma máquina | Sobreposição de texto principal ≥ crawl4AI nas 50 páginas; páginas/minuto ≥ crawl4AI; memória menor |
+| **crawl4AI** | Crawler com navegador, Markdown limpo, extração estruturada, sessões e login | BFS/DFS, robots, sitemap, cache, CSS/LLM; sem XPath, sem login, benchmark em corpus sintético | Sessões com login (perfis persistentes via `zylos-browser::cdp::OpcoesNavegador::perfil`, um por site ou agente; referência em `arquivo/crates/zylos-browser-persistent`; cookies do cofre), XPath, rolagem infinita e cliques antes de extrair, extração por esquema JSON com validação, filtro de conteúdo por relevância (BM25 + embedding do F22), modo "deep crawl" com orçamento, **benchmark com 50 páginas reais** variadas (notícias, docs, e-commerce, SPA) contra o crawl4AI na mesma máquina | Sobreposição de texto principal ≥ crawl4AI nas 50 páginas; páginas/minuto ≥ crawl4AI; memória menor |
 | **langflow** | Editor visual que executa, muitos componentes | Editor com arrastar, versões, cron, webhook, importação langflow | Mais blocos (todas as ferramentas e integrações viram blocos automaticamente a partir do registro), execução passo a passo com inspeção de dados entre blocos, "playground" do fluxo, exportar fluxo como API (`POST /fluxos/:id/executar` já existe; gerar página de documentação e chave por fluxo) | Importar 10 fluxos de exemplo do langflow e rodar 8 sem ajuste manual |
 | **langchain / langgraph** | Laço de agente, grafo de estado, checkpoints, interrupt, time-travel | Laço completo, durável, bifurcação | API de grafo explícita para quem programa (nós, arestas condicionais, subgrafos) em Rust **e** a partir de fluxos; "time-travel" na interface (voltar a um checkpoint, editar o estado, continuar); memória de longo prazo por usuário (store) com o F22; streaming de estado parcial | Reproduzir 5 exemplos oficiais do LangGraph (ReAct, reflexão, plano-e-execução, multiagente supervisor, humano no meio) com os mesmos resultados e menos tokens |
 | **deepagents** | Agente que planeja, subagentes, sistema de arquivos virtual | `plano.*`, `agente.delegar`, arquivos | Subagentes com contexto isolado e resumo devolvido (conferir que o resumo não vaza o contexto inteiro), sistema de arquivos virtual com instantâneos por passo, perfis prontos de "pesquisa profunda" com relatório citado | Tarefa de pesquisa profunda de 20 fontes concluída com relatório citado e custo menor que o deepagents com o mesmo modelo |
@@ -893,6 +897,76 @@ A suíte tem 20 tarefas com ferramentas falsas determinísticas: 5 de um passo, 
 
 ### Estimativa
 8 a 10 dias, em 4 PRs: `feat/codigo-modo-ponte` (30.1, 30.2, 30.9), `feat/codigo-modo-ferramenta` (30.3, 30.4), `feat/codigo-modo-api` (30.5 a 30.7), `feat/codigo-modo-skills-benchmark` (30.8, 30.10).
+
+---
+
+## F31. Projetos com coordenador (a Empresa vira projeto) (12 a 16 dias)
+
+**Objetivo.** Dar ao zylos o mesmo jeito de trabalhar dos "projetos" do Claude Code: um chat do projeto onde um coordenador recebe os pedidos, responde sozinho o que é rápido, abre conversas paralelas (cada uma um agente com seu trabalho, pasta e ferramentas), acompanha o estado de cada uma, traz decisões em cartões com uma opção recomendada, junta os avisos num resumo quando a pessoa está fora e mantém uma memória do projeto. Proposta completa: [F31 — Projetos com coordenador](https://claude.ai/artifact/8RHEZ2548Hi4vhSuZd5Shy).
+
+**Decisão do Victor (01/12/2026): projeto e Empresa (F9) são uma coisa só.** Um projeto é uma empresa com chat: o coordenador é o chefe geral do organograma, cada conversa é uma tarefa do quadro com a sua execução, o orçamento e os gastos são os da empresa, e o pulso dos cargos também serve para os lembretes. Não há crate novo: tudo entra em `zylos-empresa` (módulo `projeto`), e a aba Empresas do cockpit vira Projetos.
+
+**O que reaproveita.** Execução durável (cada conversa é uma execução com `conversa_id` próprio), `agente.delegar` (orçamento e `Delegador`), `humano.perguntar` com `opcoes` (vira o cartão), a caixa única de aprovações (F15), `plano.escrever`/`plano.atualizar` (vira o checklist), o resumo próprio do módulo `projeto` (o `zylos-brief` foi arquivado na F24), Telegram e bandeja do desktop (avisos fora do cockpit), `event_bus` e `agenda::Cron` (acordam o coordenador), `SecaoEspaco` e `ShadowGit` (pasta isolada por conversa), RAG (F22) para a memória, e toda a governança de F14 a F16.
+
+**Estados de uma conversa** (`EstadoConversa`): trabalhando, precisa de você, pronta para revisão, concluída, falhou, parada. Saem da `Situacao` da tarefa e do que a execução espera (aprovação, resposta ou cartão aberto).
+
+**Regras.** Só a pessoa escolhe num cartão ou aprova; texto de outro agente nunca vale como aprovação. Enquanto ninguém escolhe, o agente segue na opção recomendada, a não ser que o passo não tenha volta. Memória: um arquivo markdown por assunto, até 4 KB.
+
+| # | Tarefa |
+|---|---|
+| 31.1 | Núcleo em `zylos-empresa::projeto`: estados da conversa, checklist, chat (`chat.jsonl`), cartões (`cartoes.json`), fila de avisos e resumo (`avisos.json`), memória (`memoria/<assunto>.md`), lembretes |
+| 31.2 | API `/api/v1/projetos/:nome/{chat,conversas,cartoes,memoria,presenca}` com tenant (F16); eventos ao vivo (SSE) entram com o coordenador (31.3) |
+| 31.3 | Ferramentas do coordenador (`projeto.abrir_conversa`, `projeto.mensagem_conversa`, `projeto.listar_conversas`, `projeto.ler_conversa`, `projeto.decidir`, `projeto.memoria.*`, `projeto.lembrete`, `projeto.concluir`) e laço acordado por evento |
+| 31.4 | Abrir conversa sem esperar (`Delegador::iniciar` sem `esperar`), estado e checklist da conversa ligados à execução |
+| 31.5 | Cartões: `humano.perguntar` com `recomendada`, `consequencia` e `sem_volta`; cartões na caixa única e no Telegram |
+| 31.6 | Presença e resumo quando a pessoa está fora (resumo do `projeto`, Telegram, bandeja) |
+| 31.7 | Cockpit: aba Projetos (chat à esquerda, cartões das conversas à direita, tela da conversa) com testes de navegador |
+| 31.8 | Desktop: contador "precisa de você" na bandeja, link `zylos://projeto/...`, worktree git por conversa |
+| 31.9 | Avaliação do coordenador no noturno (pergunta rápida não abre conversa; pedido grande abre; estado certo; resumo junta avisos) |
+
+### Aceite
+- [ ] Uma pergunta rápida no chat do projeto é respondida sem abrir conversa; um pedido com trabalho abre uma conversa que aparece com estado e checklist
+- [ ] Uma conversa que pede aprovação aparece como "precisa de você" na caixa única, no cockpit e na bandeja; a aprovação dada lá destrava a conversa
+- [ ] Um cartão com recomendação deixa o agente seguir na recomendada; um cartão sem volta faz o agente esperar
+- [ ] Com a pessoa fora 30 minutos, cinco mudanças de estado viram uma só mensagem de resumo
+- [ ] A memória gravada numa conversa aparece no começo da próxima
+- [ ] Uma empresa da F9 sem os campos novos abre como projeto sem migração manual
+
+### Estimativa
+12 a 16 dias, em 7 PRs: núcleo (31.1), API (31.2), coordenador (31.3, 31.4), cartões (31.5), resumo (31.6), cockpit (31.7), desktop e avaliação (31.8, 31.9). Depende de F15, F16 e F18; 31.8 usa o que a F19 já entregou.
+
+---
+
+## Itens do CÓRTEX distribuídos nas fases
+
+Origem: [`analises/cortex-2026-12-01.md`](../analises/cortex-2026-12-01.md) (detalhe, porte para Rust e aceite de cada item). **Decisão do Victor (2026-12-02):** os itens entram nas fases que já estão abertas, sem fase nova. Cada item é uma tarefa da fase indicada e segue a definição de pronto da seção 1.
+
+| # | Fase | Tarefa | Aceite resumido |
+|---|---|---|---|
+| C0 | avulso | Painel de juízes do gateway: `ground` obrigatório e refutação conta como voto inválido | `[{}]` e `[{},{}]` são erro; duas refutações não aprovam; uma refutação entre três veta |
+| C1 | F32.3 | Catraca de asserções (contagem por arquivo de teste e asserção constante) | Remover asserção, trocar por `assert!(true)` ou apagar teste impede "concluída" |
+| C2 | F15 / F27.12 | Hash do conteúdo do alvo no campo `alvo` do `hash_equivalencia` | Mudar um byte depois de aprovado faz a aplicação recusar |
+| C3 | F32.3 | Juiz de modelo com cadeia de reserva e estado `SemVeredito` | Provedor vazio com status 0: 3 tentativas, desce de modelo; todos vazios não concluem |
+| C4 | F25.2 | Releitura sem mudança devolve "já lido"; leitura grande sem faixa é recortada | 5 leituras iguais ≤ 1,2× uma leitura; 100 KB sem faixa devolve ≤ 20 KB |
+| C5 | F25.2 | Só as últimas 3 imagens vão como imagem ao modelo | 20 capturas: ≤ 3 imagens por pedido e ≥ 50% menos tokens no último pedido |
+| C6 | F32.3 | Stub nos arquivos editados barra "terminei" (libera na 4ª insistência, com aviso) | `todo!()` deixa a execução em "precisa de você" com arquivo e linha |
+| C7 | F32.6 | Recorrência ≥ 3 em 30 dias com assinatura normalizada e telemetria separada | 3 na janela viram lição; 2+1 fora não; telemetria nunca |
+| C8 | F32.6 / F13 | Testemunha anti-regressão (`WitnessCheckType::ContentMatch`) no CI | Apagar a linha marcada deixa o CI vermelho |
+| C9 | F13.5 | `// SIMULADO:` exige issue existente e aberta | Marcador sem issue ou com issue fechada falha no noturno |
+| C10 | F31 / F20 | Handoff em disco, sem LLM, na compactação | Conversa nova "a partir" da execução começa com os pedidos e arquivos tocados |
+| C11 | F32.7 / F20 | Canário de confinamento antes de execução sem pessoa | Confinamento desligado: `abortada_canario` sem nenhum passo |
+| C12 | F32.16 / F22 | Marca de sigilo: só provedor local, nunca reserva na nuvem | Só nuvem configurada: falha clara; provedor falso da nuvem recebe zero pedidos |
+| C13 | F32.16 / F31 | Abstenção abaixo de 0,6 com fonte da decisão; persona nova em prova até 3 aprovações | Histórico vazio sai como exploração; persona nova aparece "em prova" |
+| C14 | F22.7 | Citação com trecho literal conferido no documento | ≥ 95% das citações conferidas nas 200 perguntas |
+| C15 | F32.3 | Racionalizações como campos do relatório do juiz | `suite_verde` sem `mordida` reprova |
+| C16 | F32.8 | Hook só por comando ou evento, nunca por palavra | Gatilho de texto livre falha na validação do `politicas.toml` |
+| C17 | F20 | Sentinela avisa quando o batimento some | 2 ciclos sem batimento geram aviso de prioridade alta |
+| C18 | F25.1e | Demonstração no navegador vira skill parametrizada | Demonstrar um formulário gera skill que repete com outro valor |
+| C19 | (condicional) | Trava de GPU, só se entrar inferência local em GPU | N pedidos simultâneos, exatamente 1 recebe |
+| C20 | F23.4 / F19.G | Nonce de frescor em captura usada como prova | Captura de outra corrida é recusada no E2E |
+| C22 | F27.12 | Trailer `Execucao: <id>` nos commits do agente | `git log` mostra o id em cada commit do agente |
+
+O C21 (recordação por pares de palavras) fica fora: colide com a regra do C16 e não houve exceção aprovada. A marca de sigilo do C12 nasce desligada por padrão até o Victor decidir o contrário.
 
 ---
 

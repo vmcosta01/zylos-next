@@ -1,15 +1,18 @@
 //! Execução de código pelo agente (F17 do `docs/PLANO-100.md`).
 //!
 //! - `codigo.executar`: Python, JavaScript (Node) ou Bash no primeiro executor disponível da
-//!   escada `ZYLOS_CODIGO_EXECUTORES` (padrão `docker,podman,wasm`). Num Windows sem Docker
-//!   o WASM roda Python e JavaScript sem instalar nada.
+//!   escada `ZYLOS_CODIGO_EXECUTORES` (padrão `docker,podman,nativo,wasm`). Sem Docker, o
+//!   `nativo` (F17.10 a 17.12) isola o Python/Node instalados com as travas do sistema
+//!   (AppContainer no Windows, Landlock + seccomp no Linux, Seatbelt no macOS); sem nada
+//!   disso, o WASM roda Python e JavaScript sem instalar nada.
 //! - `codigo.executar_wsl` (só no Windows): o mesmo na distro WSL `zylos-sandbox`, com
 //!   pacotes nativos; isolamento mais fraco, por isso pede aprovação por padrão.
 //! - `codigo.executar_wasm`: roda um módulo `.wasm` do espaço de trabalho (programa WASI ou
 //!   função exportada), sem rede.
 //!
-//! Em todos: rede desligada, tempo e memória limitados, o espaço de trabalho é `/work` e o
-//! que o código criar lá volta como artefato (17.9).
+//! Em todos: rede desligada, tempo e memória limitados, o espaço de trabalho é a pasta atual
+//! (`/work` nos que montam; `ZYLOS_WORK` no nativo) e o que o código criar lá volta como
+//! artefato (17.9).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -24,14 +27,15 @@ use zylos_sandbox::executor::{
     ResultadoExecucao,
 };
 use zylos_sandbox::executor_conteiner::{ExecutorDocker, ExecutorPodman, Imagens};
+use zylos_sandbox::executor_nativo::ExecutorNativo;
 use zylos_sandbox::executor_wasm::{self, Entrada, ExecutorWasm, OpcoesWasm};
 use zylos_sandbox::executor_wsl::ExecutorWsl;
 
 use crate::{arquivos, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Executores conhecidos, na ordem padrão. `wsl` só entra se pedido (pede aprovação).
-pub const EXECUTORES_PADRAO: &[&str] = &["docker", "podman", "wasm"];
-pub const EXECUTORES_CONHECIDOS: &[&str] = &["docker", "podman", "wsl", "wasm"];
+pub const EXECUTORES_PADRAO: &[&str] = &["docker", "podman", "nativo", "wasm"];
+pub const EXECUTORES_CONHECIDOS: &[&str] = &["docker", "podman", "nativo", "wsl", "wasm"];
 
 #[derive(Debug, Clone)]
 pub struct OpcoesCodigo {
@@ -43,6 +47,8 @@ pub struct OpcoesCodigo {
     /// Ordem da escada (`ZYLOS_CODIGO_EXECUTORES`).
     pub executores: Vec<String>,
     pub wasm: OpcoesWasm,
+    /// Sandbox nativo (`ZYLOS_NATIVO_PYTHON`, `ZYLOS_NATIVO_NODE`).
+    pub nativo: ExecutorNativo,
     /// Pasta de dados do zylos (disco da distro WSL).
     pub casa: PathBuf,
     /// Tamanho máximo de um artefato devolvido na lista (o arquivo fica no espaço de qualquer
@@ -61,6 +67,7 @@ impl Default for OpcoesCodigo {
             tempo_maximo_s: 300,
             executores: EXECUTORES_PADRAO.iter().map(|s| s.to_string()).collect(),
             wasm: OpcoesWasm::em(casa.join("runtimes")),
+            nativo: ExecutorNativo::default(),
             casa,
             max_artefato_bytes: 50 * 1024 * 1024,
         }
@@ -69,7 +76,8 @@ impl Default for OpcoesCodigo {
 
 impl OpcoesCodigo {
     /// Lê do ambiente:
-    /// - `ZYLOS_CODIGO_EXECUTORES` (`docker,podman,wasm`; acrescente `wsl` para usá-lo sem aprovação)
+    /// - `ZYLOS_CODIGO_EXECUTORES` (`docker,podman,nativo,wasm`; acrescente `wsl` para usá-lo sem aprovação)
+    /// - `ZYLOS_NATIVO_PYTHON`, `ZYLOS_NATIVO_NODE` (caminho do interpretador do `nativo`)
     /// - `ZYLOS_CODIGO_IMAGEM_PYTHON`, `_NODE`, `_BASH`
     /// - `ZYLOS_CODIGO_MEMORIA_MB`, `ZYLOS_CODIGO_MAX_ARTEFATO_MB`
     /// - `ZYLOS_RUNTIMES_DIR` (padrão `~/.zylos/runtimes`), `ZYLOS_RUNTIMES_DOWNLOAD=0`,
@@ -107,6 +115,7 @@ impl OpcoesCodigo {
                 tracing::warn!("ZYLOS_CODIGO_EXECUTORES={lista:?} não tem nenhum executor conhecido; usando o padrão");
             }
         }
+        o.nativo = ExecutorNativo::do_ambiente(ambiente);
         o.casa = zylos_pensar::casa_zylos(ambiente);
         o.wasm = OpcoesWasm::em(
             var("ZYLOS_RUNTIMES_DIR")
@@ -131,6 +140,7 @@ impl OpcoesCodigo {
                 imagens: self.imagens.clone(),
             }),
             "wsl" => Arc::new(ExecutorWsl::novo(self.casa.clone())),
+            "nativo" => Arc::new(self.nativo.clone()),
             "wasm" => Arc::new(ExecutorWasm::novo(self.wasm.clone())),
             _ => return None,
         })
@@ -311,9 +321,11 @@ impl Executar {
         let perfil = Perfil::novo(
             "codigo.executar",
             "Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual \
-             é o espaço de trabalho (/work): leia e grave arquivos ali. Usa Docker ou Podman \
-             quando existem; senão roda em WebAssembly (Python só com a biblioteca padrão, \
-             JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, \
+             é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa \
+             Docker ou Podman quando existem; senão o Python/Node instalados no computador \
+             dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão \
+             WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do \
+             Node, sem Bash). Devolve o executor usado, a saída, \
              o código de saída e os arquivos criados.",
             esquema_codigo(),
             Efeito::EscritaLocal,
@@ -589,6 +601,46 @@ mod tests {
             .perfil()
             .efeito
             .pede_aprovacao_por_padrao());
+    }
+
+    /// O mesmo pedido pelo executor nativo (F17.10 a 17.12), quando ele existe nesta máquina
+    /// (no CI dos três sistemas, com `ZYLOS_EXIGIR_NATIVO=1`, a falta vira falha).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn media_com_python_no_nativo() {
+        let d = tempfile::tempdir().unwrap();
+        let op = OpcoesCodigo {
+            executores: vec!["nativo".into()],
+            casa: d.path().join("casa"),
+            tempo_maximo_s: 60,
+            ..Default::default()
+        };
+        let disp = op.executor("nativo").unwrap().verificar().await;
+        if !disp.disponivel {
+            assert_ne!(
+                std::env::var("ZYLOS_EXIGIR_NATIVO").as_deref(),
+                Ok("1"),
+                "nativo indisponível: {disp:?}"
+            );
+            eprintln!("pulando: {disp:?}");
+            return;
+        }
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().join("e")),
+            ..Default::default()
+        };
+        let f = Executar::novo(op);
+        let s = f
+            .executar(
+                json!({"linguagem": "python", "codigo": "import statistics\nv=[4,8,15,16,23,42]\nm=statistics.mean(v)\nopen('media.txt','w').write(str(m))\nprint('média', m)"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let t = texto(&s);
+        assert!(t.contains("executor: nativo"), "{t}");
+        assert!(t.contains("média 18"), "{t}");
+        assert!(t.contains("media.txt (2 bytes)"), "{t}");
+        assert!(!t.contains("tmp-"), "temporários não são artefatos: {t}");
     }
 
     /// Ponta a ponta pela ferramenta, só com WASM: "média com Python" e o arquivo criado.
