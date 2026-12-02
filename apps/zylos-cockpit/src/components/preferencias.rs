@@ -60,13 +60,13 @@ pub fn PainelPreferencias() -> impl IntoView {
     view! {
         <div class="preferencias" data-teste="preferencias"
             style="max-width:880px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px">
-            <h1 style="margin:0;font-size:22px">"Preferências"</h1>
+            <h1 style="margin:0;font-size:22px">{crate::t!("Preferências", "Preferences")}</h1>
             <Secao titulo="Assistente inicial">
-                <p>"Passa de novo por provedor, modelo, busca e primeiro bot."</p>
+                <p>{crate::t!("Passa de novo por provedor, modelo, busca e primeiro bot.", "Goes through provider, model, search and first bot again.")}</p>
                 <button class="btn btn-sm" data-teste="abrir-assistente" style="align-self:flex-start"
                     on:click=move |_| {
                         if let Some(a) = assistente { a.0.set(true) }
-                    }>"Abrir o assistente"</button>
+                    }>{crate::t!("Abrir o assistente", "Open the assistant")}</button>
             </Secao>
             <Secao titulo="Aparência e idioma"><Aparencia /></Secao>
             <Secao titulo="Provedores e chaves"><ListaProvedores escolha=escolha /></Secao>
@@ -75,7 +75,7 @@ pub fn PainelPreferencias() -> impl IntoView {
             <Secao titulo="Execução de código"><ConfigExecutores /></Secao>
             {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
             <Secao titulo="Privacidade">
-                <p>"O Zylos não envia telemetria. Os dados ficam neste computador (ou no seu gateway)."</p>
+                <p>{crate::t!("O Zylos não envia telemetria. Os dados ficam neste computador (ou no seu gateway).", "Zylos sends no telemetry. The data stays on this computer (or on your gateway).")}</p>
             </Secao>
         </div>
     }
@@ -100,7 +100,7 @@ fn Aparencia() -> impl IntoView {
     view! {
         <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
             <label style="display:flex;gap:8px;align-items:center">
-                "Idioma"
+                {crate::t!("Idioma", "Language")}
                 <select class="input" style="max-width:200px"
                     on:change=move |ev| i18n.set_locale(if event_target_value(&ev) == "en-US" { Locale::EnUs } else { Locale::PtBr })>
                     <option value="pt-BR" selected=move || idioma.get() == Locale::PtBr>"Português (Brasil)"</option>
@@ -108,7 +108,7 @@ fn Aparencia() -> impl IntoView {
                 </select>
             </label>
             <button class="btn btn-sm" on:click=move |_| tema2.toggle()>
-                {move || format!("Tema: {} (trocar)", tema.theme().get().label())}
+                {move || crate::tf!("Tema: {} (trocar)", "Theme: {} (change)", tema.theme().get().label())}
             </button>
         </div>
     }
@@ -200,14 +200,14 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
     };
     view! {
         <p style="margin:4px 0 8px;color:var(--ink-2)">
-            "Deixa um bot usar mouse, teclado e tela deste computador (ferramentas computador.*), só nos aplicativos liberados para ele. "
-            "Cada ferramenta pede sua aprovação na primeira vez em cada execução, uma barra vermelha fica à vista enquanto o agente controla e "
-            <kbd>"Esc"</kbd>" para tudo. Janelas de senha e banco nunca são tocadas."
+            {crate::t!("Deixa um bot usar mouse, teclado e tela deste computador (ferramentas computador.*), só nos aplicativos liberados para ele. ", "Lets a bot use this computer's mouse, keyboard and screen (computador.* tools), only in the apps allowed for it. ")}
+            {crate::t!("Cada ferramenta pede sua aprovação na primeira vez em cada execução, uma barra vermelha fica à vista enquanto o agente controla e ", "Each tool asks for your approval the first time in each run, a red bar stays visible while the agent is in control and ")}
+            <kbd>"Esc"</kbd>{crate::t!(" para tudo. Janelas de senha e banco nunca são tocadas.", " stops everything. Password and banking windows are never touched.")}
         </p>
         <label style="display:flex;gap:8px;align-items:center">
             <input type="checkbox" data-teste="controle-ligado" prop:checked=move || ligado.get()
                 on:change=move |ev| { ligado.set(event_target_checked(&ev)); salvar(); } />
-            "Ligar o controle do computador (reinicia o gateway)"
+            {crate::t!("Ligar o controle do computador (reinicia o gateway)", "Turn on computer control (restarts the gateway)")}
         </label>
         <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
             <For each=move || apps.get() key=|(b, _)| b.clone() let:item>
@@ -219,7 +219,7 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                         <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                             <strong style="min-width:120px">{bot.clone()}</strong>
                             <input class="input" style="flex:1;min-width:220px" data-teste=format!("apps-{bot}")
-                                placeholder="aplicativos: notepad, excel, firefox"
+                                placeholder={crate::t!("aplicativos: notepad, excel, firefox", "apps: notepad, excel, firefox")}
                                 prop:value=item.1.clone()
                                 on:change=move |ev| {
                                     let v = event_target_value(&ev);
@@ -229,7 +229,7 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                             <button class="btn btn-sm" on:click=move |_| {
                                 apps.update(|l| l.retain(|(b, _)| *b != bot_tirar));
                                 salvar();
-                            }>"Tirar"</button>
+                            }>{crate::t!("Tirar", "Remove")}</button>
                         </label>
                     }
                 }
@@ -239,17 +239,17 @@ fn ControleDoComputador(inicial: Signal<Value>) -> impl IntoView {
                     prop:value=move || novo_bot.get() on:change=move |ev| novo_bot.set(event_target_value(&ev))>
                     {move || bots.get().into_iter().map(|b| view! { <option value=b.clone()>{b.clone()}</option> }).collect_view()}
                 </select>
-                <button class="btn btn-sm" data-teste="controle-adicionar" on:click=adicionar>"Liberar apps para este bot"</button>
+                <button class="btn btn-sm" data-teste="controle-adicionar" on:click=adicionar>{crate::t!("Liberar apps para este bot", "Allow apps for this bot")}</button>
             </div>
         </div>
         <label style="display:flex;flex-direction:column;gap:4px;margin-top:8px">
-            "Títulos bloqueados (palavra inteira, sem diferença de maiúsculas e acentos)"
+            {crate::t!("Títulos bloqueados (palavra inteira, sem diferença de maiúsculas e acentos)", "Blocked titles (whole word, ignoring case and accents)")}
             <textarea class="input" rows="3" data-teste="controle-bloqueados"
                 prop:value=move || bloqueados.get()
                 on:change=move |ev| { bloqueados.set(event_target_value(&ev)); salvar(); }></textarea>
         </label>
-        <small style="color:var(--ink-2)">"Os prints de cada passo ficam na pasta de dados, em computador/."</small>
-        {move || ocupado.get().then(|| view! { <small>" salvando…"</small> })}
+        <small style="color:var(--ink-2)">{crate::t!("Os prints de cada passo ficam na pasta de dados, em computador/.", "The screenshots of each step stay in the data folder, under computador/.")}</small>
+        {move || ocupado.get().then(|| view! { <small>{crate::t!(" salvando…", " saving…")}</small> })}
         {move || msg.get().map(|(ok, t)| view! {
             <p role="status" data-teste="msg-controle" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</p>
         })}
@@ -279,7 +279,11 @@ fn MoverDados(pasta: Signal<String>) -> impl IntoView {
         movendo.set(true);
         msg.set(Some((
             true,
-            "copiando e conferindo; o Zylos reabre sozinho no fim".into(),
+            crate::t!(
+                "copiando e conferindo; o Zylos reabre sozinho no fim",
+                "copying and checking; Zylos reopens by itself at the end"
+            )
+            .into(),
         )));
         leptos::task::spawn_local(async move {
             // Dando certo, o app reabre e esta tela some; só volta aqui com erro.
@@ -290,21 +294,21 @@ fn MoverDados(pasta: Signal<String>) -> impl IntoView {
         });
     };
     view! {
-        <p style="margin:8px 0 4px">"Os dados estão em "<code data-teste="pasta-dados">{move || pasta.get()}</code></p>
+        <p style="margin:8px 0 4px">{crate::t!("Os dados estão em ", "The data is in ")}<code data-teste="pasta-dados">{move || pasta.get()}</code></p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button class="btn btn-sm" data-teste="escolher-pasta-dados" on:click=escolher
-                disabled=move || movendo.get()>"Mover dados…"</button>
+                disabled=move || movendo.get()>{crate::t!("Mover dados…", "Move data…")}</button>
             {move || destino.get().map(|d| view! {
-                <span>"Para "<code data-teste="destino-dados">{d}</code></span>
+                <span>{crate::t!("Para ", "To ")}<code data-teste="destino-dados">{d}</code></span>
                 <button class="btn btn-sm btn-primary" data-teste="mover-dados" on:click=mover
-                    disabled=move || movendo.get()>"Mover e reabrir"</button>
+                    disabled=move || movendo.get()>{crate::t!("Mover e reabrir", "Move and reopen")}</button>
                 <button class="btn btn-sm" on:click=move |_| destino.set(None)
-                    disabled=move || movendo.get()>"Cancelar"</button>
+                    disabled=move || movendo.get()>{crate::t!("Cancelar", "Cancel")}</button>
             })}
         </div>
         <small style="color:var(--ink-2)">
-            "A pasta nova precisa estar vazia (ou ainda não existir). O gateway para, tudo é copiado "
-            "e conferido, e o Zylos reabre usando a pasta nova; a antiga é apagada depois."
+            {crate::t!("A pasta nova precisa estar vazia (ou ainda não existir). O gateway para, tudo é copiado ", "The new folder must be empty (or not exist yet). The gateway stops, everything is copied ")}
+            {crate::t!("e conferido, e o Zylos reabre usando a pasta nova; a antiga é apagada depois.", "and checked, and Zylos reopens using the new folder; the old one is deleted afterwards.")}
         </small>
         {move || msg.get().map(|(ok, t)| view! {
             <p role="status" data-teste="msg-mover" style=if ok { "color:var(--ink-2)" } else { "color:var(--err)" }>{t}</p>
@@ -339,7 +343,11 @@ fn PreferenciasDoDesktop() -> impl IntoView {
             match invocar::<bool>("salvar_config_desktop", json!({ "nova": c })).await {
                 Ok(true) => msg.set(Some((
                     true,
-                    "salvo; feche e abra o Zylos para trocar de gateway".into(),
+                    crate::t!(
+                        "salvo; feche e abra o Zylos para trocar de gateway",
+                        "saved; close and open Zylos to switch gateways"
+                    )
+                    .into(),
                 ))),
                 Ok(false) => msg.set(Some((true, "salvo".into()))),
                 Err(e) => msg.set(Some((false, e))),
@@ -381,7 +389,10 @@ fn PreferenciasDoDesktop() -> impl IntoView {
     let salvar_atalho = move |_| {
         let t = atalho.get_untracked();
         if !atalho_parece_valido(&t) {
-            msg.set(Some((false, format!("atalho inválido: {t}"))));
+            msg.set(Some((
+                false,
+                crate::tf!("atalho inválido: {t}", "invalid shortcut: {t}"),
+            )));
             return;
         }
         mudar("atalho_pergunta", None, json!(t.trim()));
@@ -437,12 +448,12 @@ fn PreferenciasDoDesktop() -> impl IntoView {
     view! {
         <Secao titulo="Pergunta rápida">
             <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                "Atalho global"
+                {crate::t!("Atalho global", "Global shortcut")}
                 <input class="input" data-teste="atalho" style="max-width:260px"
                     prop:value=move || atalho.get() on:input=move |ev| atalho.set(event_target_value(&ev)) />
-                <button class="btn btn-sm" data-teste="salvar-atalho" on:click=salvar_atalho>"Salvar"</button>
+                <button class="btn btn-sm" data-teste="salvar-atalho" on:click=salvar_atalho>{crate::t!("Salvar", "Save")}</button>
             </label>
-            <small style="color:var(--ink-2)">"Exemplos: CmdOrCtrl+Shift+Space, Alt+Space. Vazio desliga."</small>
+            <small style="color:var(--ink-2)">{crate::t!("Exemplos: CmdOrCtrl+Shift+Space, Alt+Space. Vazio desliga.", "Examples: CmdOrCtrl+Shift+Space, Alt+Space. Empty turns it off.")}</small>
         </Secao>
         <Secao titulo="Notificações">
             {caixa("Aprovações pendentes", "aprovacoes")}
@@ -454,13 +465,13 @@ fn PreferenciasDoDesktop() -> impl IntoView {
         <Secao titulo="Inicialização">
             <label style="display:flex;gap:8px;align-items:center">
                 <input type="checkbox" data-teste="inicio" prop:checked=move || inicio.get() on:change=trocar_inicio />
-                {configuracao::rotulo_inicio()} " (abre minimizado na bandeja)"
+                {configuracao::rotulo_inicio()} {crate::t!(" (abre minimizado na bandeja)", " (opens minimized to the tray)")}
             </label>
             <label style="display:flex;gap:8px;align-items:center">
                 <input type="checkbox"
                     prop:checked=move || campo("fechar_esconde", None).as_bool().unwrap_or(true)
                     on:change=move |ev| { mudar("fechar_esconde", None, json!(event_target_checked(&ev))); salvar(); } />
-                "Fechar a janela deixa o Zylos na bandeja"
+                {crate::t!("Fechar a janela deixa o Zylos na bandeja", "Closing the window keeps Zylos in the tray")}
             </label>
         </Secao>
         <Secao titulo="Chaves no cofre do sistema"><ChavesNoCofre /></Secao>
@@ -473,30 +484,30 @@ fn PreferenciasDoDesktop() -> impl IntoView {
                 <input type="checkbox"
                     prop:checked=move || campo("usar_gateway_existente", None).as_bool().unwrap_or(true)
                     on:change=move |ev| { mudar("usar_gateway_existente", None, json!(event_target_checked(&ev))); salvar(); } />
-                "Usar um gateway do Zylos que já esteja rodando neste computador"
+                {crate::t!("Usar um gateway do Zylos que já esteja rodando neste computador", "Use a Zylos gateway already running on this computer")}
             </label>
             <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                "Gateway remoto"
-                <input class="input" data-teste="remoto-url" placeholder="https://gw.exemplo.com (vazio = o deste computador)"
+                {crate::t!("Gateway remoto", "Remote gateway")}
+                <input class="input" data-teste="remoto-url" placeholder={crate::t!("https://gw.exemplo.com (vazio = o deste computador)", "https://gw.example.com (empty = this computer's)")}
                     style="min-width:280px;flex:1"
                     prop:value=move || remoto_url.get() on:input=move |ev| remoto_url.set(event_target_value(&ev)) />
             </label>
             <label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                "Token"
+                {crate::t!("Token", "Token")}
                 <input class="input" type="password" autocomplete="off" style="min-width:220px;flex:1"
-                    placeholder=move || if campo("tem_token_remoto", None).as_bool().unwrap_or(false) { "(guardado; deixe vazio para manter)" } else { "token pessoal (opcional)" }
+                    placeholder=move || if campo("tem_token_remoto", None).as_bool().unwrap_or(false) { {crate::t!("(guardado; deixe vazio para manter)", "(saved; leave empty to keep it)")} } else { {crate::t!("token pessoal (opcional)", "personal token (optional)")} }
                     prop:value=move || remoto_token.get() on:input=move |ev| remoto_token.set(event_target_value(&ev)) />
-                <button class="btn btn-sm" on:click=salvar_gateway>"Salvar"</button>
+                <button class="btn btn-sm" on:click=salvar_gateway>{crate::t!("Salvar", "Save")}</button>
             </label>
         </Secao>
         <Secao titulo="Pasta de dados">
             <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button class="btn btn-sm" on:click=move |_| leptos::task::spawn_local(async {
                     let _: Result<(), String> = invocar("abrir_pasta_dados", json!({})).await;
-                })>"Abrir a pasta de dados"</button>
+                })>{crate::t!("Abrir a pasta de dados", "Open the data folder")}</button>
                 <button class="btn btn-sm" on:click=move |_| leptos::task::spawn_local(async {
                     let _: Result<(), String> = invocar("abrir_pasta_logs", json!({})).await;
-                })>"Abrir os logs"</button>
+                })>{crate::t!("Abrir os logs", "Open the logs")}</button>
             </div>
             <MoverDados pasta=Signal::derive(move || campo("pasta_dados", None).as_str().unwrap_or("").to_string()) />
         </Secao>
@@ -505,15 +516,15 @@ fn PreferenciasDoDesktop() -> impl IntoView {
                 <input type="checkbox" data-teste="procurar-atualizacoes"
                     prop:checked=move || campo("procurar_atualizacoes", None).as_bool().unwrap_or(true)
                     on:change=move |ev| { mudar("procurar_atualizacoes", None, json!(event_target_checked(&ev))); salvar(); } />
-                "Procurar versões novas sozinho (ao abrir e a cada 6 horas)"
+                {crate::t!("Procurar versões novas sozinho (ao abrir e a cada 6 horas)", "Check for new versions automatically (on open and every 6 hours)")}
             </label>
             <label style="display:flex;gap:8px;align-items:center">
-                "Canal"
+                {crate::t!("Canal", "Channel")}
                 <select class="input" data-teste="canal-atualizacao" style="max-width:260px"
                     prop:value=move || campo("canal_atualizacao", None).as_str().unwrap_or("estavel").to_string()
                     on:change=move |ev| { mudar("canal_atualizacao", None, json!(event_target_value(&ev))); salvar(); }>
-                    <option value="estavel">"Estável"</option>
-                    <option value="beta">"Beta (versões de teste)"</option>
+                    <option value="estavel">{crate::t!("Estável", "Stable")}</option>
+                    <option value="beta">{crate::t!("Beta (versões de teste)", "Beta (test versions)")}</option>
                 </select>
             </label>
             <Atualizacoes />
@@ -546,7 +557,11 @@ fn ChavesNoCofre() -> impl IntoView {
         if !nome_de_chave_ok(&n) || v.is_empty() {
             msg.set(Some((
                 false,
-                "nome em MAIÚSCULAS (A-Z, 0-9, _) e um valor".into(),
+                crate::t!(
+                    "nome em MAIÚSCULAS (A-Z, 0-9, _) e um valor",
+                    "name in CAPITALS (A-Z, 0-9, _) and a value"
+                )
+                .into(),
             )));
             return;
         }
@@ -556,7 +571,7 @@ fn ChavesNoCofre() -> impl IntoView {
                 Ok(()) => {
                     novo_nome.set(String::new());
                     novo_valor.set(String::new());
-                    msg.set(Some((true, format!("{n} guardada"))));
+                    msg.set(Some((true, crate::tf!("{n} guardada", "{n} saved"))));
                     ler();
                 }
                 Err(e) => msg.set(Some((false, e))),
@@ -578,13 +593,13 @@ fn ChavesNoCofre() -> impl IntoView {
         });
     };
     view! {
-        <p style="color:var(--ink-2)">"Os valores ficam no cofre do sistema (Credential Manager, Keychain ou Secret Service). Aqui só aparecem os nomes."</p>
+        <p style="color:var(--ink-2)">{crate::t!("Os valores ficam no cofre do sistema (Credential Manager, Keychain ou Secret Service). Aqui só aparecem os nomes.", "The values stay in the system vault (Credential Manager, Keychain or Secret Service). Only the names show here.")}</p>
         <ul data-teste="chaves" style="margin:0;padding-left:18px">
             {move || nomes.get().into_iter().map(|n| {
                 let n2 = n.clone();
                 view! {
                     <li><code>{n.clone()}</code>" "
-                        <button class="btn btn-sm" on:click=move |_| apagar(n2.clone()) disabled=move || ocupado.get()>"Apagar"</button>
+                        <button class="btn btn-sm" on:click=move |_| apagar(n2.clone()) disabled=move || ocupado.get()>{crate::t!("Apagar", "Delete")}</button>
                     </li>
                 }
             }).collect_view()}
@@ -592,9 +607,9 @@ fn ChavesNoCofre() -> impl IntoView {
         <div style="display:flex;gap:6px;flex-wrap:wrap">
             <input class="input" placeholder="NOME_DA_CHAVE" style="max-width:220px"
                 prop:value=move || novo_nome.get() on:input=move |ev| novo_nome.set(event_target_value(&ev)) />
-            <input class="input" type="password" autocomplete="off" placeholder="valor" style="flex:1;min-width:200px"
+            <input class="input" type="password" autocomplete="off" placeholder={crate::t!("valor", "value")} style="flex:1;min-width:200px"
                 prop:value=move || novo_valor.get() on:input=move |ev| novo_valor.set(event_target_value(&ev)) />
-            <button class="btn btn-sm" on:click=guardar disabled=move || ocupado.get()>"Guardar"</button>
+            <button class="btn btn-sm" on:click=guardar disabled=move || ocupado.get()>{crate::t!("Guardar", "Save")}</button>
         </div>
         {move || msg.get().map(|(ok, t)| view! { <small style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</small> })}
     }
@@ -640,7 +655,10 @@ fn PastasLigadas() -> impl IntoView {
             escrita.get_untracked(),
         );
         if b.is_empty() || c.trim().is_empty() {
-            msg.set(Some((false, "escolha o bot e a pasta".into())));
+            msg.set(Some((
+                false,
+                crate::t!("escolha o bot e a pasta", "choose the bot and the folder").into(),
+            )));
             return;
         }
         ocupado.set(true);
@@ -654,7 +672,10 @@ fn PastasLigadas() -> impl IntoView {
                 Ok(_) => {
                     crate::nativo::esperar_gateway_voltar().await;
                     caminho.set(String::new());
-                    msg.set(Some((true, "pasta ligada".into())));
+                    msg.set(Some((
+                        true,
+                        crate::t!("pasta ligada", "folder linked").into(),
+                    )));
                     ler();
                 }
                 Err(e) => msg.set(Some((false, e))),
@@ -676,14 +697,14 @@ fn PastasLigadas() -> impl IntoView {
         });
     };
     view! {
-        <p style="color:var(--ink-2)">"O bot passa a trabalhar numa pasta real. Só leitura tira as ferramentas que escrevem; com escrita, cada escrita pede sua aprovação."</p>
+        <p style="color:var(--ink-2)">{crate::t!("O bot passa a trabalhar numa pasta real. Só leitura tira as ferramentas que escrevem; com escrita, cada escrita pede sua aprovação.", "The bot starts working in a real folder. Read-only removes the tools that write; with writing, each write asks for your approval.")}</p>
         <ul data-teste="pastas" style="margin:0;padding-left:18px">
             {move || ligadas.get().into_iter().map(|p| {
                 let b = p.bot.clone();
                 view! {
                     <li><strong>{p.bot.clone()}</strong>": " <code>{p.caminho.clone()}</code>
-                        {if p.escrita { " (com escrita)" } else { " (só leitura)" }}" "
-                        <button class="btn btn-sm" on:click=move |_| desligar(b.clone()) disabled=move || ocupado.get()>"Desligar"</button>
+                        {if p.escrita { {crate::t!(" (com escrita)", " (with writing)")} } else { {crate::t!(" (só leitura)", " (read-only)")} }}" "
+                        <button class="btn btn-sm" on:click=move |_| desligar(b.clone()) disabled=move || ocupado.get()>{crate::t!("Desligar", "Turn off")}</button>
                     </li>
                 }
             }).collect_view()}
@@ -695,14 +716,14 @@ fn PastasLigadas() -> impl IntoView {
                     view! { <option value=b.clone() selected=move || bot.get() == b2>{b.clone()}</option> }
                 }).collect_view()}
             </select>
-            <input class="input" placeholder="pasta do projeto" style="flex:1;min-width:220px" data-teste="caminho-pasta"
+            <input class="input" placeholder={crate::t!("pasta do projeto", "project folder")} style="flex:1;min-width:220px" data-teste="caminho-pasta"
                 prop:value=move || caminho.get() on:input=move |ev| caminho.set(event_target_value(&ev)) />
-            <button class="btn btn-sm" data-teste="escolher-pasta" on:click=escolher>"Escolher…"</button>
+            <button class="btn btn-sm" data-teste="escolher-pasta" on:click=escolher>{crate::t!("Escolher…", "Choose…")}</button>
             <label style="display:flex;gap:4px;align-items:center">
                 <input type="checkbox" prop:checked=move || escrita.get() on:change=move |ev| escrita.set(event_target_checked(&ev)) />
-                "pode escrever"
+                {crate::t!("pode escrever", "can write")}
             </label>
-            <button class="btn btn-sm" data-teste="ligar-pasta" on:click=ligar disabled=move || ocupado.get()>"Ligar"</button>
+            <button class="btn btn-sm" data-teste="ligar-pasta" on:click=ligar disabled=move || ocupado.get()>{crate::t!("Ligar", "Turn on")}</button>
         </div>
         {move || msg.get().map(|(ok, t)| view! { <small data-teste="msg-pasta" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</small> })}
     }
@@ -724,16 +745,16 @@ pub fn GerarDiagnostico() -> impl IntoView {
     };
     view! {
         <p style="margin:0 0 8px">
-            "Cria um arquivo .zip com as versões, o sistema, a saúde do gateway e os últimos logs. "
-            "Chaves, tokens e dados pessoais saem antes. O arquivo fica no seu computador."
+            {crate::t!("Cria um arquivo .zip com as versões, o sistema, a saúde do gateway e os últimos logs. ", "Creates a .zip file with the versions, the system, the gateway health and the latest logs. ")}
+            {crate::t!("Chaves, tokens e dados pessoais saem antes. O arquivo fica no seu computador.", "Keys, tokens and personal data are removed first. The file stays on your computer.")}
         </p>
         <div style="display:flex;gap:8px">
             <button class="btn btn-sm" data-teste="gerar-diagnostico" on:click=gerar prop:disabled=move || gerando.get()>
-                {move || if gerando.get() { "Gerando…" } else { "Gerar diagnóstico" }}
+                {move || if gerando.get() { {crate::t!("Gerando…", "Generating…")} } else { {crate::t!("Gerar diagnóstico", "Generate diagnostics")} }}
             </button>
         </div>
         {move || estado.get().map(|r| match r {
-            Ok(c) => view! { <p role="status" data-teste="diagnostico-ok" style="color:var(--ok)">"Pronto: " <code>{c}</code></p> }.into_any(),
+            Ok(c) => view! { <p role="status" data-teste="diagnostico-ok" style="color:var(--ok)">{crate::t!("Pronto: ", "Done: ")} <code>{c}</code></p> }.into_any(),
             Err(e) => view! { <p role="alert" style="color:var(--err)">{e}</p> }.into_any(),
         })}
     }
@@ -743,18 +764,31 @@ pub fn GerarDiagnostico() -> impl IntoView {
 pub fn texto_atualizacao(estado: &Value) -> String {
     let versao = estado["versao"].as_str().unwrap_or("?");
     match estado["fase"].as_str().unwrap_or("") {
-        "desligado" => format!(
+        "desligado" => crate::tf!(
             "Atualização automática desligada: {}",
+            "Automatic update off: {}",
             estado["motivo"].as_str().unwrap_or("")
         ),
-        "procurando" => "Procurando…".into(),
-        "em_dia" => "Você está na versão mais nova.".into(),
+        "procurando" => crate::t!("Procurando…", "Searching…").into(),
+        "em_dia" => crate::t!(
+            "Você está na versão mais nova.",
+            "You are on the newest version."
+        )
+        .into(),
         "baixando" => match (estado["baixado"].as_u64(), estado["total"].as_u64()) {
-            (Some(b), Some(t)) if t > 0 => format!("Baixando a versão {versao}… {}%", b * 100 / t),
-            _ => format!("Baixando a versão {versao}…"),
+            (Some(b), Some(t)) if t > 0 => crate::tf!(
+                "Baixando a versão {versao}… {}%",
+                "Downloading version {versao}… {}%",
+                b * 100 / t
+            ),
+            _ => crate::tf!(
+                "Baixando a versão {versao}…",
+                "Downloading version {versao}…"
+            ),
         },
-        "pronta" => format!(
-            "A versão {versao} está pronta. Ela entra quando você fechar o Zylos, ou agora:"
+        "pronta" => crate::tf!(
+            "A versão {versao} está pronta. Ela entra quando você fechar o Zylos, ou agora:",
+            "Version {versao} is ready. It takes effect when you close Zylos, or now:"
         ),
         "erro" => estado["mensagem"].as_str().unwrap_or("erro").to_string(),
         _ => String::new(),
@@ -804,7 +838,7 @@ fn Atualizacoes() -> impl IntoView {
     };
     view! {
         <p style="margin:8px 0" data-teste="versao-atual">
-            "Versão instalada: "
+            {crate::t!("Versão instalada: ", "Installed version: ")}
             <code>{move || info.with(|i| i.as_ref().and_then(|i| i["versao_atual"].as_str()).unwrap_or("?").to_string())}</code>
         </p>
         <p role="status" data-teste="estado-atualizacao" style="margin:0 0 8px">
@@ -816,10 +850,10 @@ fn Atualizacoes() -> impl IntoView {
         <div style="display:flex;gap:8px">
             <button class="btn btn-sm" data-teste="procurar-agora" on:click=procurar
                 prop:disabled=move || matches!(fase().as_str(), "desligado" | "procurando" | "baixando" | "pronta")>
-                "Procurar agora"
+                {crate::t!("Procurar agora", "Check now")}
             </button>
             {move || (fase() == "pronta").then(|| view! {
-                <button class="btn btn-sm btn-primary" data-teste="reiniciar-agora" on:click=aplicar>"Reiniciar agora"</button>
+                <button class="btn btn-sm btn-primary" data-teste="reiniciar-agora" on:click=aplicar>{crate::t!("Reiniciar agora", "Restart now")}</button>
             })}
         </div>
         {move || erro.get().map(|e| view! { <p role="alert" style="color:var(--err)">{e}</p> })}

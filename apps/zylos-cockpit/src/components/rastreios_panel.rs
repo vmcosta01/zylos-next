@@ -15,7 +15,11 @@ pub fn pedido_do_formulario(
 ) -> Result<Value, String> {
     let url = url.trim();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err("Digite uma URL que comece com http:// ou https://".into());
+        return Err(crate::t!(
+            "Digite uma URL que comece com http:// ou https://",
+            "Type a URL that starts with http:// or https://"
+        )
+        .into());
     }
     let mut p = json!({"url": url});
     if let Ok(n) = profundidade.trim().parse::<u32>() {
@@ -120,8 +124,8 @@ pub fn PainelRastreios() -> impl IntoView {
         <div class="runs-panel">
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Rastreamentos"</h2>
-                    <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                    <h2>{crate::t!("Rastreamentos", "Crawls")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
                 </div>
                 {move || lista.get().into_iter().map(|r| {
                     let id = txt(&r["id"]);
@@ -129,28 +133,28 @@ pub fn PainelRastreios() -> impl IntoView {
                         <button class="run-item" on:click=move |_| abrir(id.clone())>
                             <span class={format!("run-state run-{}", txt(&r["situacao"]))}>{txt(&r["situacao"])}</span>
                             " " <strong>{txt(&r["url"])}</strong>
-                            <span class="muted">{format!("{} páginas", r["paginas"])}</span>
+                            <span class="muted">{crate::tf!("{} páginas", "{} pages", r["paginas"])}</span>
                         </button>
                     }
                 }).collect_view()}
             </div>
             <div class="runs-timeline">
                 {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
-                <h3>"Novo rastreamento"</h3>
+                <h3>{crate::t!("Novo rastreamento", "New crawl")}</h3>
                 <div class="timeline-row">
-                    <input class="input" placeholder="https://site.com/docs" aria-label="URL inicial"
+                    <input class="input" placeholder="https://site.com/docs" aria-label={crate::t!("URL inicial", "Start URL")}
                         prop:value=move || url.get() on:input=move |ev| url.set(event_target_value(&ev)) />
-                    <input class="input input-sm" aria-label="Profundidade" title="Profundidade"
+                    <input class="input input-sm" aria-label={crate::t!("Profundidade", "Depth")} title={crate::t!("Profundidade", "Depth")}
                         prop:value=move || profundidade.get() on:input=move |ev| profundidade.set(event_target_value(&ev)) />
-                    <input class="input input-sm" aria-label="Máximo de páginas" title="Máximo de páginas"
+                    <input class="input input-sm" aria-label={crate::t!("Máximo de páginas", "Maximum pages")} title={crate::t!("Máximo de páginas", "Maximum pages")}
                         prop:value=move || max_paginas.get() on:input=move |ev| max_paginas.set(event_target_value(&ev)) />
                 </div>
                 <div class="timeline-row">
-                    <input class="input" placeholder="Assunto (opcional): prioriza as páginas sobre ele" aria-label="Consulta"
+                    <input class="input" placeholder={crate::t!("Assunto (opcional): prioriza as páginas sobre ele", "Topic (optional): prioritizes the pages about it")} aria-label={crate::t!("Consulta", "Query")}
                         prop:value=move || consulta.get() on:input=move |ev| consulta.set(event_target_value(&ev)) />
-                    <input class="input" placeholder="Excluir (globs, separados por vírgula)" aria-label="Excluir"
+                    <input class="input" placeholder={crate::t!("Excluir (globs, separados por vírgula)", "Exclude (globs, comma-separated)")} aria-label={crate::t!("Excluir", "Exclude")}
                         prop:value=move || excluir.get() on:input=move |ev| excluir.set(event_target_value(&ev)) />
-                    <button class="btn btn-primary" on:click=comecar>"Rastrear"</button>
+                    <button class="btn btn-primary" on:click=comecar>{crate::t!("Rastrear", "Crawl")}</button>
                 </div>
                 {move || aberto.get().map(|x| {
                     let id = txt(&x["id"]);
@@ -179,8 +183,8 @@ pub fn PainelRastreios() -> impl IntoView {
                             )}</p>
                             {rodando.then(|| view! {
                                 <div class="timeline-row">
-                                    <button class="btn btn-sm" on:click=move |_| abrir(id.clone())>"Atualizar"</button>
-                                    <button class="btn btn-sm" on:click=move |_| cancelar(id2.clone())>"Cancelar"</button>
+                                    <button class="btn btn-sm" on:click=move |_| abrir(id.clone())>{crate::t!("Atualizar", "Refresh")}</button>
+                                    <button class="btn btn-sm" on:click=move |_| cancelar(id2.clone())>{crate::t!("Cancelar", "Cancel")}</button>
                                 </div>
                             })}
                             <ol class="timeline">{itens}</ol>
@@ -192,7 +196,7 @@ pub fn PainelRastreios() -> impl IntoView {
                         <h3>{txt(&p["documento"]["titulo"])}</h3>
                         <a href={txt(&p["url"])} target="_blank" rel="noopener noreferrer">{txt(&p["url"])}</a>
                         {p["ajustado"].as_str().filter(|t| !t.is_empty()).map(|t| view! {
-                            <details open=true><summary>"Trecho sobre o assunto"</summary><pre class="tool-result">{t.to_string()}</pre></details>
+                            <details open=true><summary>{crate::t!("Trecho sobre o assunto", "Excerpt about the topic")}</summary><pre class="tool-result">{t.to_string()}</pre></details>
                         })}
                         <pre class="tool-result">{txt(&p["documento"]["markdown"])}</pre>
                     </div>

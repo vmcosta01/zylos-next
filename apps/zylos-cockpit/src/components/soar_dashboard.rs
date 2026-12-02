@@ -12,6 +12,15 @@ use serde_json::{json, Value};
 pub const SEM_PLAYBOOKS: &str =
     "Nenhum playbook. Instale um dos modelos abaixo (vêm de playbooks/soar/) ou crie um fluxo com gatilho de incidente na aba Fluxos.";
 
+/// O estado vazio na língua da tela.
+pub fn sem_playbooks() -> &'static str {
+    if crate::i18n::ingles() {
+        "No playbooks. Install one of the templates below (from playbooks/soar/) or create a flow with an incident trigger in the Flows tab."
+    } else {
+        SEM_PLAYBOOKS
+    }
+}
+
 /// Seções do painel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SoarSection {
@@ -65,7 +74,7 @@ fn txt(v: &Value) -> String {
 pub fn hash_curto(v: &Value) -> String {
     v.as_str()
         .map(|h| h.chars().take(12).collect())
-        .unwrap_or_else(|| "sem evidência".into())
+        .unwrap_or_else(|| crate::t!("sem evidência", "no evidence").into())
 }
 
 /// SoarDashboard: o painel SOAR.
@@ -89,15 +98,15 @@ pub fn SoarDashboard() -> impl IntoView {
             }
             match get_json::<Value>("/api/v1/soar/events?limite=50").await {
                 Ok(v) => incidentes.set(lista(&v, "incidentes")),
-                Err(e) => erros.push(format!("incidentes: {e}")),
+                Err(e) => erros.push(crate::tf!("incidentes: {e}", "incidents: {e}")),
             }
             match get_json::<Value>("/api/v1/soar/execucoes?limite=50").await {
                 Ok(v) => execucoes.set(lista(&v, "execucoes")),
-                Err(e) => erros.push(format!("execuções: {e}")),
+                Err(e) => erros.push(crate::tf!("execuções: {e}", "runs: {e}")),
             }
             match get_json::<Value>("/api/v1/soar/modelos").await {
                 Ok(v) => modelos.set(lista(&v, "modelos")),
-                Err(e) => erros.push(format!("modelos: {e}")),
+                Err(e) => erros.push(crate::tf!("modelos: {e}", "templates: {e}")),
             }
             aviso.set(erros.join(" · "));
             carregado.set(true);
@@ -109,8 +118,14 @@ pub fn SoarDashboard() -> impl IntoView {
         wasm_bindgen_futures::spawn_local(async move {
             let c = format!("/api/v1/soar/modelos/{id}/instalar");
             match crate::gateway_http::post_json::<Value, Value>(&c, &json!({})).await {
-                Ok(_) => aviso.set(format!("Playbook {id} instalado.")),
-                Err(e) => aviso.set(format!("Não instalou {id}: {e}")),
+                Ok(_) => aviso.set(crate::tf!(
+                    "Playbook {id} instalado.",
+                    "Playbook {id} installed."
+                )),
+                Err(e) => aviso.set(crate::tf!(
+                    "Não instalou {id}: {e}",
+                    "Could not install {id}: {e}"
+                )),
             }
             carregar();
         });
@@ -130,13 +145,13 @@ pub fn SoarDashboard() -> impl IntoView {
     view! {
         <div class="soar-dashboard">
             <div class="soar-nav">
-                {nav(SoarSection::Overview, "Visão geral")}
+                {nav(SoarSection::Overview, crate::t!("Visão geral", "Overview"))}
                 {nav(SoarSection::Playbooks, "Playbooks")}
-                {nav(SoarSection::Events, "Incidentes")}
-                {nav(SoarSection::Execucoes, "Execuções")}
-                {nav(SoarSection::Testar, "Mandar incidente de teste")}
+                {nav(SoarSection::Events, crate::t!("Incidentes", "Incidents"))}
+                {nav(SoarSection::Execucoes, crate::t!("Execuções", "Runs"))}
+                {nav(SoarSection::Testar, crate::t!("Mandar incidente de teste", "Send test incident"))}
                 <button class="soar-nav-btn" on:click=move |_| carregar()>
-                    <i class="ph ph-arrow-clockwise" aria-hidden="true"></i>" Atualizar"
+                    <i class="ph ph-arrow-clockwise" aria-hidden="true"></i>{crate::t!(" Atualizar", " Refresh")}
                 </button>
             </div>
             <Show when=move || !aviso.get().is_empty()>
@@ -145,7 +160,7 @@ pub fn SoarDashboard() -> impl IntoView {
             <div class="soar-content">
                 {move || {
                     if !carregado.get() {
-                        return view! { <p class="muted">"Carregando do gateway…"</p> }.into_any();
+                        return view! { <p class="muted">{crate::t!("Carregando do gateway…", "Loading from the gateway…")}</p> }.into_any();
                     }
                     match secao.get() {
                         SoarSection::Overview => view! {
@@ -183,16 +198,16 @@ fn Visao(playbooks: Vec<Value>, incidentes: Vec<Value>, execucoes: Vec<Value>) -
         <div class="soar-overview">
             <div class="soar-metrics">
                 {card("Playbooks", playbooks.len(), "")}
-                {card("Incidentes (últimos 50)", incidentes.len(), "")}
-                {card("Altos ou críticos", criticos, "severity-high")}
-                {card("Execuções ok", ok, "soar-state-completed")}
-                {card("Execuções com falha", falhou, "soar-state-failed")}
-                {card("Rodando ou esperando aprovação", rodando, "soar-state-active")}
+                {card(crate::t!("Incidentes (últimos 50)", "Incidents (last 50)"), incidentes.len(), "")}
+                {card(crate::t!("Altos ou críticos", "High or critical"), criticos, "severity-high")}
+                {card(crate::t!("Execuções ok", "Successful runs"), ok, "soar-state-completed")}
+                {card(crate::t!("Execuções com falha", "Failed runs"), falhou, "soar-state-failed")}
+                {card(crate::t!("Rodando ou esperando aprovação", "Running or awaiting approval"), rodando, "soar-state-active")}
             </div>
             {if playbooks.is_empty() {
-                view! { <p class="soar-vazio">{SEM_PLAYBOOKS}</p> }.into_any()
+                view! { <p class="soar-vazio">{sem_playbooks()}</p> }.into_any()
             } else if incidentes.is_empty() {
-                view! { <p class="soar-vazio">"Nenhum incidente ainda. Ligue uma origem (POST /api/v1/soar/origens) ou mande um de teste."</p> }.into_any()
+                view! { <p class="soar-vazio">{crate::t!("Nenhum incidente ainda. Ligue uma origem (POST /api/v1/soar/origens) ou mande um de teste.", "No incidents yet. Connect a source (POST /api/v1/soar/origens) or send a test one.")}</p> }.into_any()
             } else {
                 view! { <span></span> }.into_any()
             }}
@@ -208,16 +223,16 @@ where
     let vazio = playbooks.is_empty();
     view! {
         <div class="soar-playbook-list">
-            <h2>"Playbooks SOAR"</h2>
+            <h2>{crate::t!("Playbooks SOAR", "SOAR playbooks")}</h2>
             {if vazio {
-                view! { <p class="soar-vazio">{SEM_PLAYBOOKS}</p> }.into_any()
+                view! { <p class="soar-vazio">{sem_playbooks()}</p> }.into_any()
             } else {
                 view! { <span></span> }.into_any()
             }}
             <div class="playbook-grid">
                 {playbooks.into_iter().map(|pb| {
                     let ultima = &pb["ultima_execucao"];
-                    let situacao = if ultima.is_null() { "nunca rodou".to_string() } else { format!("{} em {}", txt(&ultima["situacao"]), txt(&ultima["inicio"])) };
+                    let situacao = if ultima.is_null() { crate::t!("nunca rodou", "never ran").to_string() } else { crate::tf!("{} em {}", "{} at {}", txt(&ultima["situacao"]), txt(&ultima["inicio"])) };
                     view! {
                         <div class="playbook-card">
                             <div class="playbook-header">
@@ -225,15 +240,15 @@ where
                                 <span class="playbook-state">{format!("v{}", txt(&pb["versao"]))}</span>
                             </div>
                             <div class="playbook-body">
-                                <div class="playbook-detail"><span class="detail-label">"Filtro: "</span><code>{txt(&pb["filtro"])}</code></div>
-                                <div class="playbook-detail"><span class="detail-label">"Blocos: "</span>{txt(&pb["blocos"])}</div>
-                                <div class="playbook-detail"><span class="detail-label">"Última execução: "</span><span class="muted">{situacao}</span></div>
+                                <div class="playbook-detail"><span class="detail-label">{crate::t!("Filtro: ", "Filter: ")}</span><code>{txt(&pb["filtro"])}</code></div>
+                                <div class="playbook-detail"><span class="detail-label">{crate::t!("Blocos: ", "Nodes: ")}</span>{txt(&pb["blocos"])}</div>
+                                <div class="playbook-detail"><span class="detail-label">{crate::t!("Última execução: ", "Last run: ")}</span><span class="muted">{situacao}</span></div>
                             </div>
                         </div>
                     }
                 }).collect::<Vec<_>>()}
             </div>
-            <h3>"Modelos"</h3>
+            <h3>{crate::t!("Modelos", "Templates")}</h3>
             <ul class="soar-modelos">
                 {modelos.into_iter().map(|m| {
                     let id = txt(&m["id"]);
@@ -243,10 +258,10 @@ where
                             <strong>{txt(&m["nome"])}</strong>
                             <span class="muted">{format!(" — {}", txt(&m["descricao"]))}</span>
                             {if instalado {
-                                view! { <span class="soar-state-completed">" instalado"</span> }.into_any()
+                                view! { <span class="soar-state-completed">{crate::t!(" instalado", " installed")}</span> }.into_any()
                             } else {
                                 let id2 = id.clone();
-                                view! { <button class="soar-nav-btn" on:click=move |_| instalar(id2.clone())>"Instalar"</button> }.into_any()
+                                view! { <button class="soar-nav-btn" on:click=move |_| instalar(id2.clone())>{crate::t!("Instalar", "Install")}</button> }.into_any()
                             }}
                         </li>
                     }
@@ -259,11 +274,11 @@ where
 #[component]
 fn Incidentes(incidentes: Vec<Value>) -> impl IntoView {
     if incidentes.is_empty() {
-        return view! { <p class="soar-vazio">"Nenhum incidente recebido."</p> }.into_any();
+        return view! { <p class="soar-vazio">{crate::t!("Nenhum incidente recebido.", "No incidents received.")}</p> }.into_any();
     }
     view! {
         <div class="soar-event-feed">
-            <h2>"Incidentes"</h2>
+            <h2>{crate::t!("Incidentes", "Incidents")}</h2>
             <div class="event-list">
                 {incidentes.into_iter().map(|i| {
                     let sev = i["severidade"].as_str().unwrap_or("media").to_string();
@@ -274,11 +289,11 @@ fn Incidentes(incidentes: Vec<Value>) -> impl IntoView {
                             <div class="event-content">
                                 <div class="event-message">{txt(&i["titulo"])}</div>
                                 <div class="event-meta">
-                                    {format!("{} · {} · {} · {} · evidência {}", txt(&i["id"]), txt(&i["origem"]), sev, txt(&i["recebido_em"]), hash_curto(&i["evidencia"]["hash"]))}
+                                    {crate::tf!("{} · {} · {} · {} · evidência {}", "{} · {} · {} · {} · evidence {}", txt(&i["id"]), txt(&i["origem"]), sev, txt(&i["recebido_em"]), hash_curto(&i["evidencia"]["hash"]))}
                                 </div>
                                 <ul>
                                     {if execs.is_empty() {
-                                        view! { <li class="muted">"nenhum playbook casou com este incidente"</li> }.into_any()
+                                        view! { <li class="muted">{crate::t!("nenhum playbook casou com este incidente", "no playbook matched this incident")}</li> }.into_any()
                                     } else {
                                         execs.into_iter().map(|e| view! {
                                             <li>{format!("{} → {} ({})", txt(&e["fluxo"]), txt(&e["situacao"]), txt(&e["execucao_id"]))}</li>
@@ -298,12 +313,12 @@ fn Incidentes(incidentes: Vec<Value>) -> impl IntoView {
 #[component]
 fn Execucoes(execucoes: Vec<Value>) -> impl IntoView {
     if execucoes.is_empty() {
-        return view! { <p class="soar-vazio">"Nenhuma execução de playbook ainda."</p> }
+        return view! { <p class="soar-vazio">{crate::t!("Nenhuma execução de playbook ainda.", "No playbook runs yet.")}</p> }
             .into_any();
     }
     view! {
         <div class="soar-execucoes">
-            <h2>"Execuções de playbooks"</h2>
+            <h2>{crate::t!("Execuções de playbooks", "Playbook runs")}</h2>
             {execucoes.into_iter().map(|e| {
                 let nos = resumo_nos(&e["nos"]);
                 view! {
@@ -313,7 +328,7 @@ fn Execucoes(execucoes: Vec<Value>) -> impl IntoView {
                             <span class=format!("playbook-state soar-state-{}", txt(&e["situacao"]))>{txt(&e["situacao"])}</span>
                         </div>
                         <div class="playbook-body">
-                            <div class="muted">{format!("{} · incidente {} · {} ms", txt(&e["execucao_id"]), txt(&e["incidente_id"]), txt(&e["ms"]))}</div>
+                            <div class="muted">{crate::tf!("{} · incidente {} · {} ms", "{} · incident {} · {} ms", txt(&e["execucao_id"]), txt(&e["incidente_id"]), txt(&e["ms"]))}</div>
                             {(!e["erro"].is_null()).then(|| view! { <div class="error-item">{txt(&e["erro"])}</div> })}
                             <ul>
                                 {nos.into_iter().map(|(no, estado)| view! { <li>{format!("{no}: {estado}")}</li> }).collect::<Vec<_>>()}
@@ -348,35 +363,40 @@ where
             match crate::gateway_http::post_json::<Value, Value>("/api/v1/soar/events", &corpo)
                 .await
             {
-                Ok(r) if r["repetido"] == true => aviso.set(format!(
+                Ok(r) if r["repetido"] == true => aviso.set(crate::tf!(
                     "Igual ao incidente {} dos últimos 10 minutos: nada rodou de novo.",
+                    "Same as incident {} from the last 10 minutes: nothing ran again.",
                     txt(&r["incidente_id"])
                 )),
-                Ok(r) => aviso.set(format!(
+                Ok(r) => aviso.set(crate::tf!(
                     "Incidente {} recebido; {} playbook(s) disparado(s).",
+                    "Incident {} received; {} playbook(s) triggered.",
                     txt(&r["incidente_id"]),
                     r["execucoes"].as_array().map_or(0, |a| a.len())
                 )),
-                Err(e) => aviso.set(format!("O gateway recusou: {e}")),
+                Err(e) => aviso.set(crate::tf!(
+                    "O gateway recusou: {e}",
+                    "The gateway refused: {e}"
+                )),
             }
             recarregar();
         });
     };
     view! {
         <div class="soar-testar">
-            <h2>"Mandar incidente de teste"</h2>
-            <label>"Título "<input prop:value=move || titulo.get() on:input=move |ev| titulo.set(event_target_value(&ev)) /></label>
-            <label>"Severidade "
+            <h2>{crate::t!("Mandar incidente de teste", "Send test incident")}</h2>
+            <label>{crate::t!("Título ", "Title ")}<input prop:value=move || titulo.get() on:input=move |ev| titulo.set(event_target_value(&ev)) /></label>
+            <label>{crate::t!("Severidade ", "Severity ")}
                 <select on:change=move |ev| severidade.set(event_target_value(&ev))>
                     {["info", "baixa", "media", "alta", "critica"].into_iter().map(|s| view! {
                         <option value=s selected=move || severidade.get() == s>{s}</option>
                     }).collect::<Vec<_>>()}
                 </select>
             </label>
-            <label>"Categoria "<input prop:value=move || categoria.get() on:input=move |ev| categoria.set(event_target_value(&ev)) /></label>
-            <label>"Ativo "<input prop:value=move || ativo.get() on:input=move |ev| ativo.set(event_target_value(&ev)) /></label>
-            <button class="soar-nav-btn active" on:click=mandar>"Mandar"</button>
-            <p class="muted">"De fora, use o webhook assinado: POST /api/v1/soar/webhook/<origem> com X-Zylos-Assinatura: sha256=<HMAC do corpo>."</p>
+            <label>{crate::t!("Categoria ", "Category ")}<input prop:value=move || categoria.get() on:input=move |ev| categoria.set(event_target_value(&ev)) /></label>
+            <label>{crate::t!("Ativo ", "Asset ")}<input prop:value=move || ativo.get() on:input=move |ev| ativo.set(event_target_value(&ev)) /></label>
+            <button class="soar-nav-btn active" on:click=mandar>{crate::t!("Mandar", "Send")}</button>
+            <p class="muted">{crate::t!("De fora, use o webhook assinado: POST /api/v1/soar/webhook/<origem> com X-Zylos-Assinatura: sha256=<HMAC do corpo>.", "From outside, use the signed webhook: POST /api/v1/soar/webhook/<origem> with X-Zylos-Assinatura: sha256=<HMAC of the body>.")}</p>
         </div>
     }
 }

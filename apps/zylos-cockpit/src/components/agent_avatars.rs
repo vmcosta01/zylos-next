@@ -123,25 +123,25 @@ impl AgentDivision {
     /// Retorna o label legível da divisão
     pub fn label(&self) -> String {
         match self {
-            Self::Engineering => "Engenharia".into(),
-            Self::Security => "Segurança".into(),
+            Self::Engineering => crate::t!("Engenharia", "Engineering").into(),
+            Self::Security => crate::t!("Segurança", "Security").into(),
             Self::DevOps => "DevOps".into(),
-            Self::Data => "Dados".into(),
+            Self::Data => crate::t!("Dados", "Data").into(),
             Self::Design => "Design".into(),
-            Self::Product => "Produto".into(),
+            Self::Product => crate::t!("Produto", "Product").into(),
             Self::QA => "QA".into(),
-            Self::Research => "Pesquisa".into(),
-            Self::Support => "Suporte".into(),
-            Self::Finance => "Finanças".into(),
+            Self::Research => crate::t!("Pesquisa", "Research").into(),
+            Self::Support => crate::t!("Suporte", "Support").into(),
+            Self::Finance => crate::t!("Finanças", "Finance").into(),
             Self::Legal => "Legal".into(),
             Self::HR => "RH".into(),
             Self::Marketing => "Marketing".into(),
-            Self::Operations => "Operações".into(),
-            Self::Architecture => "Arquitetura".into(),
-            Self::Testing => "Testes".into(),
-            Self::Documentation => "Documentação".into(),
-            Self::Integration => "Integração".into(),
-            Self::Monitoring => "Monitoramento".into(),
+            Self::Operations => crate::t!("Operações", "Operations").into(),
+            Self::Architecture => crate::t!("Arquitetura", "Architecture").into(),
+            Self::Testing => crate::t!("Testes", "Tests").into(),
+            Self::Documentation => crate::t!("Documentação", "Documentation").into(),
+            Self::Integration => crate::t!("Integração", "Integration").into(),
+            Self::Monitoring => crate::t!("Monitoramento", "Monitoring").into(),
             Self::Compliance => "Compliance".into(),
             Self::Custom(name) => name.clone(),
         }
@@ -255,16 +255,16 @@ pub fn AgentAvatarsGrid() -> impl IntoView {
     view! {
         <div class="agent-avatars-panel">
             <div class="agent-avatars-header">
-                <h3 class="agent-avatars-title"><i class="ph ph-users-three" aria-hidden="true"></i>" Equipe de Agentes"</h3>
+                <h3 class="agent-avatars-title"><i class="ph ph-users-three" aria-hidden="true"></i>{crate::t!(" Equipe de Agentes", " Agent Team")}</h3>
                 <span class="agent-avatars-count">
-                    {move || format!("{} agentes", agents.get().len())}
+                    {move || crate::tf!("{} agentes", "{} agents", agents.get().len())}
                 </span>
             </div>
 
             {move || erro.get().map(|e| view! { <div class="agent-avatars-empty" role="alert">{e}</div> })}
-            {move || (loading.get()).then(|| view! { <div class="agent-avatars-empty">"Carregando agentes..."</div> })}
+            {move || (loading.get()).then(|| view! { <div class="agent-avatars-empty">{crate::t!("Carregando agentes...", "Loading agents...")}</div> })}
             {move || (!loading.get() && erro.get().is_none() && agents.get().is_empty()).then(|| view! {
-                <div class="agent-avatars-empty">"Nenhum agente: crie um bot na pasta de bots do gateway ou registre um agente no swarm."</div>
+                <div class="agent-avatars-empty">{crate::t!("Nenhum agente: crie um bot na pasta de bots do gateway ou registre um agente no swarm.", "No agents: create a bot in the gateway's bots folder or register an agent in the swarm.")}</div>
             })}
 
             <div class="agent-avatars-grid">
@@ -340,7 +340,9 @@ fn agentes_reais(bots: BotsResp, swarm: Option<SwarmResp>) -> Vec<AgentAvatarInf
                 name: b.nome_exibicao.unwrap_or(b.nome),
                 division: AgentDivision::Custom(b.provedor.unwrap_or_else(|| "bot".into())),
                 status: if trabalhando { "busy" } else { "online" }.into(),
-                current_task: trabalhando.then(|| "Respondendo uma pergunta".to_string()),
+                current_task: trabalhando.then(|| {
+                    crate::t!("Respondendo uma pergunta", "Answering a question").to_string()
+                }),
             }
         })
         .collect();
@@ -356,7 +358,8 @@ fn agentes_reais(bots: BotsResp, swarm: Option<SwarmResp>) -> Vec<AgentAvatarInf
                 _ => "online",
             }
             .into(),
-            current_task: ocupado.then(|| "Executando uma tarefa".to_string()),
+            current_task: ocupado
+                .then(|| crate::t!("Executando uma tarefa", "Running a task").to_string()),
         });
     }
     lista

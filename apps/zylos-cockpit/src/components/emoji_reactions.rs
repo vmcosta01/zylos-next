@@ -101,7 +101,7 @@ pub fn EmojiReactions(#[prop(into)] message_id: String) -> impl IntoView {
             <button
                 class="reaction-add-btn"
                 on:click=move |_| show_picker.update(|v| *v = !*v)
-                title="Adicionar reação"
+                title={crate::t!("Adicionar reação", "Add reaction")}
             >
                 "+"
             </button>

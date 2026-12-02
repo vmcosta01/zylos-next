@@ -4,7 +4,6 @@
 # OU se uma linha daqui sobrar (a fase removeu o caso e esqueceu de apagar a linha).
 # Cada fase do docs/PLANO-100.md apaga as suas linhas. A meta é este arquivo vazio.
 # Código de verdade que precisa da palavra pode marcar a linha com `// SIMULADO: motivo, issue #N`.
-apps/zylos-cockpit/src/components/auth_login.rs | In production | 1 | sincronização CRDT da sessão não envia o estado corrigido | F23
 apps/zylos-daemon/src/main.rs | In production | 1 | rotas SOAR do daemon com resposta fixa | F20
 crates/zylos-brief/src/generator.rs | TODO | 2 | calendário e metas do resumo diário não ligados | F24
 crates/zylos-browser/src/fingerprint.rs | simulat | 1 | hash de canvas simulado do navegador "headless" de mentira | F24

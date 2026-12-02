@@ -92,17 +92,17 @@ pub fn AgentsPanel() -> impl IntoView {
 
     view! {
         {move || match data.get() {
-            None => view! { <div class="roster-loading">"Carregando agentes..."</div> }.into_any(),
+            None => view! { <div class="roster-loading">{crate::t!("Carregando agentes...", "Loading agents...")}</div> }.into_any(),
             Some(Err(msg)) => view! {
                 <div class="error-banner" role="alert">
                     <p>{msg}</p>
-                    <button class="cta-retry" on:click=move |_| load()>"Tentar novamente"</button>
+                    <button class="cta-retry" on:click=move |_| load()>{crate::t!("Tentar novamente", "Try again")}</button>
                 </div>
             }.into_any(),
             Some(Ok(agents)) if agents.is_empty() => view! {
                 <EmptyState
                     icon=crate::components::empty_state::icons::ROBOT
-                    title="Nenhum agente registrado".to_string()
+                    title=crate::t!("Nenhum agente registrado", "No agents registered").to_string()
                     description="Agentes aparecerão aqui quando registrados no swarm.".to_string()
                 />
             }.into_any(),
