@@ -27,8 +27,6 @@ zylos-live-comm/gateway::health_live  # servidor avulso do zylos-live-comm (não
 zylos-live-comm/gateway::health_ready  # idem; prontidão
 zylos-live-comm/gateway::openapi_json  # idem; documento OpenAPI público
 zylos-live-comm/gateway::openapi_yaml  # idem; documento OpenAPI público
-zylos-soar/webhook::health_check  # roteador do zylos-soar não montado por nenhum app; saúde
-zylos-soar/webhook::ingest_webhook  # roteador do zylos-soar não montado por nenhum app
 zylos-daemon/main::handler_estado  # daemon local (sem tenant), só leitura, trava só desta máquina (local_guard)
 zylos-desktop/computador/mod::rota  # servidor do app desktop em 127.0.0.1: token por sessão no Authorization (Controle::atender)
 

@@ -44,7 +44,6 @@ members = [
     "crates/zylos-search-mcp",
     "crates/zylos-sentinel",
     "crates/zylos-skills",
-    "crates/zylos-soar",
     "crates/zylos-swarm-orchestrator",
     "crates/zylos-vault",
     "crates/zylos-verification",
@@ -120,7 +119,6 @@ zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
-zylos-soar = { path = "crates/zylos-soar" }
 
 zylos-goals = { path = "crates/zylos-goals" }
 zylos-migracoes = { path = "crates/zylos-migracoes" }
