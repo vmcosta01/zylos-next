@@ -63,6 +63,8 @@ pub(crate) struct Lancamento {
     /// Ambiente completo do processo (nada é herdado do zylos).
     pub ambiente: Vec<(OsString, OsString)>,
     pub tempo_limite: Duration,
+    /// No macOS o sistema não aplica limite de memória por processo (veja `nativo_macos`).
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub memoria_bytes: u64,
 }
 
