@@ -30,6 +30,9 @@ use crate::Cerebro;
 pub enum Piso {
     Irreversivel,
     RegraSempre,
+    /// A pessoa já negou nesta execução uma chamada do mesmo grupo (ou qualquer escrita,
+    /// para quem roda código): o revisor não pode liberar o que ela acabou de negar.
+    NegadoAntes(String),
     Egress(Vec<String>),
     Apagar(String),
     Pagar(String),
@@ -51,6 +54,7 @@ impl Piso {
         match self {
             Piso::Irreversivel => "efeito irreversível".into(),
             Piso::RegraSempre => "regra `[aprovacao] sempre` do bot".into(),
+            Piso::NegadoAntes(f) => format!("a pessoa já negou `{f}` nesta execução"),
             Piso::Egress(m) => format!("egress: {}", m.join("; ")),
             Piso::Apagar(t) => format!("apaga dados (`{t}`)"),
             Piso::Pagar(t) => format!("pagamento (`{t}`)"),

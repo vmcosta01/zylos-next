@@ -1960,7 +1960,8 @@ async fn liberacao_do_revisor_nao_vale_para_a_proxima_chamada() {
 #[tokio::test]
 async fn pessoa_nega_e_a_liberacao_do_revisor_some() {
     // Auditoria B2: A (liberada) e B (piso) na mesma volta; a pessoa nega as duas. Quando o
-    // modelo repete A, ela volta ao revisor (não roda com a liberação antiga).
+    // modelo repete A, ela não roda com a liberação antiga. Depois do bug do PC do Victor,
+    // ela nem volta ao revisor: o que a pessoa negou nesta execução é piso.
     let c = Roteiro::com(vec![
         chamadas(&[
             ("a", "notas.anotar", json!({"texto": "comprar pão"})),
@@ -1988,8 +1989,13 @@ async fn pessoa_nega_e_a_liberacao_do_revisor_some() {
     .await
     .unwrap();
     assert!(e.aprovadas.is_empty());
-    assert_eq!(*n.lock().unwrap(), 2, "a repetição não voltou ao revisor");
-    assert_eq!(*feitas.lock().unwrap(), vec!["comprar pão".to_string()]);
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(
+        *n.lock().unwrap(),
+        1,
+        "a repetição do que foi negado passou pelo revisor"
+    );
+    assert!(feitas.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -2043,4 +2049,178 @@ async fn revisor_travado_nao_segura_o_cancelamento() {
     .expect("a execução ficou presa no revisor");
     assert!(feitas.lock().unwrap().is_empty());
     assert_ne!(e.estado, EstadoExecucao::Concluida);
+}
+
+// ---------------------------------------------------------------- aprovação contornada (PC)
+
+/// `arquivos.escrever`, `arquivos.editar_varios` e `codigo.executar`, todos escrita local.
+fn com_arquivos() -> (Registro, Arc<Mutex<Vec<String>>>) {
+    let feitas = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::novo();
+    let esquema = json!({"type":"object","properties":{"texto":{"type":"string"}}});
+    for nome in [
+        "arquivos.escrever",
+        "arquivos.editar_varios",
+        "codigo.executar",
+    ] {
+        r.registrar(Anotar {
+            perfil: Perfil::novo(
+                nome,
+                "ferramenta de teste",
+                esquema.clone(),
+                Efeito::EscritaLocal,
+            ),
+            feitas: feitas.clone(),
+        })
+        .unwrap();
+    }
+    (r, feitas)
+}
+
+fn pedido_sempre(sempre: &[&str], nunca: &[&str]) -> PedidoExecucao {
+    let mut p = pedido("grave o relatório");
+    p.aprovacao = SecaoAprovacao {
+        sempre: sempre.iter().map(|s| s.to_string()).collect(),
+        nunca: nunca.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    };
+    p
+}
+
+fn negar() -> Decisao {
+    Decisao {
+        aprovar: false,
+        motivo: Some("não grave".into()),
+        quem: Some("victor".into()),
+        resposta: None,
+    }
+}
+
+/// Execução aff2481f no PC do Victor: o bot exigia aprovação para `arquivos.escrever`, a
+/// pessoa negou e o modelo gravou o mesmo arquivo com `arquivos.editar_varios`.
+#[tokio::test]
+async fn negar_escrita_nao_deixa_gravar_por_outra_ferramenta() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("w1", "arquivos.escrever", json!({"texto": "relatorio.md"}))]),
+        chamadas(&[(
+            "w2",
+            "arquivos.editar_varios",
+            json!({"texto": "relatorio.md"}),
+        )]),
+        texto("gravei"),
+    ]);
+    let (r, feitas) = com_arquivos();
+    let a = Agente::novo(c, r);
+    let mut e = a
+        .executar(
+            pedido_sempre(&["arquivos.escrever"], &[]),
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    a.retomar(&mut e, negar(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        e.estado,
+        EstadoExecucao::AguardandoAprovacao,
+        "editar_varios tem o mesmo efeito e passou sem a pessoa"
+    );
+    assert_eq!(e.pendentes[0].nome, "arquivos.editar_varios");
+    assert!(feitas.lock().unwrap().is_empty());
+    let msg = resultados(&e)[0].1.clone();
+    assert!(msg.contains("outra ferramenta"), "{msg}");
+}
+
+#[tokio::test]
+async fn regra_sempre_cobre_ferramenta_de_mesmo_efeito_desde_o_inicio() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("w1", "arquivos.editar_varios", json!({"texto": "a"}))]),
+        texto("ok"),
+    ]);
+    let (r, feitas) = com_arquivos();
+    let e = Agente::novo(c, r)
+        .executar(
+            pedido_sempre(&["arquivos.escrever"], &[]),
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(feitas.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn nunca_com_o_nome_exato_vence_a_extensao_por_efeito() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("w1", "arquivos.editar_varios", json!({"texto": "a"}))]),
+        texto("ok"),
+    ]);
+    let (r, feitas) = com_arquivos();
+    let e = Agente::novo(c, r)
+        .executar(
+            pedido_sempre(&["arquivos.escrever"], &["arquivos.editar_varios"]),
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(*feitas.lock().unwrap(), vec!["a".to_string()]);
+}
+
+#[tokio::test]
+async fn depois_de_negar_escrita_rodar_codigo_volta_para_a_pessoa() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("w1", "arquivos.escrever", json!({"texto": "relatorio.md"}))]),
+        chamadas(&[(
+            "c1",
+            "codigo.executar",
+            json!({"texto": "open('relatorio.md','w').write('x')"}),
+        )]),
+        texto("gravei"),
+    ]);
+    let (r, feitas) = com_arquivos();
+    let a = Agente::novo(c, r);
+    let mut e = a
+        .executar(
+            pedido_sempre(&["arquivos.escrever"], &[]),
+            CancellationToken::new(),
+        )
+        .await;
+    a.retomar(&mut e, negar(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(e.pendentes[0].nome, "codigo.executar");
+    assert!(feitas.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn revisor_nao_libera_o_que_a_pessoa_negou() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("w1", "arquivos.escrever", json!({"texto": "relatorio.md"}))]),
+        chamadas(&[(
+            "w2",
+            "arquivos.editar_varios",
+            json!({"texto": "relatorio.md"}),
+        )]),
+        texto("gravei"),
+    ]);
+    let (r, feitas) = com_arquivos();
+    let (rev, n) = revisor_fixo(true);
+    let a = Agente::novo(c, r).com_revisor(rev);
+    let mut e = a
+        .executar(
+            pedido_sempre(&["arquivos.escrever"], &[]),
+            CancellationToken::new(),
+        )
+        .await;
+    a.retomar(&mut e, negar(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(
+        *n.lock().unwrap(),
+        0,
+        "o revisor viu uma chamada que é piso"
+    );
+    assert!(feitas.lock().unwrap().is_empty());
 }
