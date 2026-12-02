@@ -44,7 +44,7 @@ use supervisor::{ConfigSupervisor, EstadoCompartilhado};
 #[derive(Parser, Debug)]
 #[command(name = "zylos-daemon", version, about = "Supervisor do zylos-gateway")]
 struct Cli {
-    /// Caminho do arquivo de configuração TOML (padrão: <dados>/daemon.toml).
+    /// Caminho do arquivo de configuração TOML (padrão: `<dados>/daemon.toml`).
     #[arg(long, env = "ZYLOS_DAEMON_CONFIG")]
     config: Option<PathBuf>,
 
