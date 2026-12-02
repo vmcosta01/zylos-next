@@ -24,6 +24,9 @@ tracing = { workspace = true }
 rusqlite = { workspace = true }
 regex = "1"
 sha2 = { workspace = true }
+hmac = "0.12"
+hex = { workspace = true }
+rand = { workspace = true }
 jsonschema = { workspace = true }
 
 [dev-dependencies]

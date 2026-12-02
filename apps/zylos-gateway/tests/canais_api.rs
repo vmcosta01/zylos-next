@@ -18,6 +18,11 @@ use zylos_gateway::execucoes_api::{create_execucoes_router, ExecucoesState};
 use zylos_gateway::precos::Precos;
 use zylos_pensar::Config;
 
+/// O resultado da ferramenta sem a linha do recibo (F35.1), como o modelo falso o repete.
+fn sem_recibo(t: &str) -> &str {
+    t.split("\nrecibo zylos: ").next().unwrap_or(t)
+}
+
 async fn subir_modelo() -> String {
     let app = Router::new().route(
         "/v1/chat/completions",
@@ -25,7 +30,7 @@ async fn subir_modelo() -> String {
             let ultima = c["messages"].as_array().unwrap().last().unwrap().clone();
             if ultima["role"] == "tool" {
                 return Json(json!({
-                    "choices": [{"message": {"content": format!("Dá {}.", ultima["content"].as_str().unwrap())}, "finish_reason": "stop"}],
+                    "choices": [{"message": {"content": format!("Dá {}.", sem_recibo(ultima["content"].as_str().unwrap()))}, "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": 10, "completion_tokens": 2}
                 }));
             }

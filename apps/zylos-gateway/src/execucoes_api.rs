@@ -3,6 +3,8 @@
 //! - `POST /api/v1/bots/:nome/executar` `{tarefa, conversa_id?, limites?}` → `202 {execucao_id}`
 //! - `GET  /api/v1/execucoes/:id` → estado, passos, mensagens e gasto
 //! - `GET  /api/v1/execucoes?bot=&estado=&limite=` → resumo, mais novas primeiro
+//! - `GET  /api/v1/pedidos` → o que espera uma pessoa agora (pedidos tipados, F35.3)
+//! - `GET  /api/v1/execucoes/:id/recibos` → confere os recibos das ferramentas (F35.1)
 //! - `POST /api/v1/execucoes/:id/cancelar`
 //! - `POST /api/v1/execucoes/:id/decidir` `{aprovar, motivo?}` → retoma a execução que aguarda aprovação
 //!
@@ -152,6 +154,37 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
+    /// Chave dos recibos de ferramenta (F35.1): `ZYLOS_RECIBOS_CHAVE_ARQUIVO`, senão
+    /// `~/.zylos/recibos.chave` (criada na primeira vez, modo 0600).
+    pub recibos: Arc<zylos_agente::recibos::ChaveRecibos>,
+}
+
+/// Lê (ou cria) a chave dos recibos. Sem arquivo possível, sorteia uma só para este
+/// processo (os recibos antigos deixam de conferir depois de reiniciar, e isso aparece).
+pub fn chave_recibos_do_ambiente() -> zylos_agente::recibos::ChaveRecibos {
+    let arquivo = std::env::var("ZYLOS_RECIBOS_CHAVE_ARQUIVO")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("recibos.chave")
+        });
+    chave_recibos_de(&arquivo).unwrap_or_else(|err| {
+        tracing::warn!(erro = %err, "chave dos recibos só nesta sessão");
+        zylos_agente::recibos::ChaveRecibos::aleatoria()
+    })
+}
+
+/// A chave guardada em `arquivo` (64 dígitos hexadecimais), criada se não existir.
+pub fn chave_recibos_de(
+    arquivo: &std::path::Path,
+) -> Result<zylos_agente::recibos::ChaveRecibos, String> {
+    let texto = crate::livro::senha_do_arquivo(arquivo)?;
+    let bytes = hex::decode(texto.trim()).map_err(|e| format!("{}: {e}", arquivo.display()))?;
+    let b: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| format!("{}: a chave precisa de 32 bytes", arquivo.display()))?;
+    Ok(zylos_agente::recibos::ChaveRecibos::de_bytes(b))
 }
 
 impl ExecucoesState {
@@ -178,6 +211,7 @@ impl ExecucoesState {
             tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
             cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
             auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
+            recibos: Arc::new(chave_recibos_do_ambiente()),
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -239,6 +273,7 @@ impl ExecucoesState {
                         motivo: d.motivo,
                         quem: Some("caixa de aprovações".into()),
                         resposta: None,
+                        valor_usd: None,
                     };
                     if decidir(&st, &d.execucao_id, decisao).await.is_err() {
                         tracing::warn!(execucao = %d.execucao_id, "decisão da caixa não serviu");
@@ -593,6 +628,7 @@ async fn abrir_na_caixa(
                     motivo: Some("regra \"sempre permitir\" da caixa".into()),
                     quem: Some("regra da caixa".into()),
                     resposta: None,
+                    valor_usd: None,
                 };
                 let _ = decidir(&st, &id, decisao).await;
             });
@@ -626,6 +662,8 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/cancelar", post(post_cancelar))
         .route("/execucoes/:id/decidir", post(post_decidir))
         .route("/execucoes/:id/responder", post(post_responder))
+        .route("/pedidos", get(get_pedidos))
+        .route("/execucoes/:id/recibos", get(get_recibos))
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
         .with_state(st)
 }
@@ -909,6 +947,7 @@ async fn montar(
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
+        .com_recibos(st.recibos.clone())
         .com_espacos(st.espacos_do_tenant(tenant));
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
     // exemplo "aguardando aprovação" com o motivo do egress) sabe que ele já está no banco e
@@ -1601,6 +1640,75 @@ async fn get_execucoes(
     Json(json!({ "execucoes": itens })).into_response()
 }
 
+/// `GET /execucoes/:id/recibos`: confere de novo, agora, os recibos de ferramenta da
+/// execução (F35.1). Pega também o que mudou no banco depois que ela terminou.
+async fn get_recibos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
+        return nao_encontrada(&id);
+    };
+    let Ok(e) = entrada.execucao.lock().map(|e| e.clone()) else {
+        return nao_encontrada(&id);
+    };
+    let nomes: Vec<String> = st
+        .ferramentas
+        .read()
+        .map(|r| r.nomes().map(str::to_string).collect())
+        .unwrap_or_default();
+    let rel = zylos_agente::recibos::verificar(&st.recibos, &e, nomes.iter().map(String::as_str));
+    Json(json!({
+        "marcado": rel.marcado(),
+        "relatorio": rel,
+        "recibos": e.recibos.values().map(|r| json!({
+            "id_chamada": r.id_chamada,
+            "ferramenta": r.nome,
+            "recibo": r.curto(),
+            "erro": r.erro,
+            "em": r.em,
+        })).collect::<Vec<_>>(),
+    }))
+    .into_response()
+}
+
+/// `GET /pedidos`: tudo que espera uma pessoa agora (F35.3), um cartão por execução, do
+/// mais antigo ao mais novo. Cada item traz o pedido tipado e para onde mandar a resposta.
+async fn get_pedidos(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
+    let mut lista: Vec<(chrono::DateTime<chrono::Utc>, Value)> = st
+        .execucoes
+        .iter()
+        .filter_map(|kv| {
+            let e = kv.value().execucao.lock().ok()?;
+            if !quem.pode_ver(&e.tenant) || !e.estado.aguardando() {
+                return None;
+            }
+            let p = e.pedido.as_ref()?;
+            let acao = if p.tipo.e_resposta() {
+                "responder"
+            } else {
+                "decidir"
+            };
+            Some((
+                p.criado_em,
+                json!({
+                    "execucao_id": e.id,
+                    "bot": e.bot,
+                    "tarefa": e.tarefa.chars().take(200).collect::<String>(),
+                    "estado": e.estado,
+                    "pedido": p,
+                    "rotulo": p.tipo.rotulo(),
+                    "acao": format!("/api/v1/execucoes/{}/{acao}", e.id),
+                }),
+            ))
+        })
+        .collect();
+    lista.sort_by_key(|x| x.0);
+    let itens: Vec<Value> = lista.into_iter().map(|(_, v)| v).collect();
+    Json(json!({ "pedidos": itens })).into_response()
+}
+
 async fn post_cancelar(
     State(st): State<ExecucoesState>,
     quem: Identidade,
@@ -1691,6 +1799,7 @@ async fn post_responder(
             motivo: None,
             quem: r.quem,
             resposta: Some(r.resposta),
+            valor_usd: None,
         }),
     )
     .await
@@ -1734,6 +1843,47 @@ pub(crate) async fn decidir(
     let Some(entrada) = st.execucoes.get(id).map(|e| e.value().clone()) else {
         return Err(Box::new(nao_encontrada(id)));
     };
+    let mut decisao = decisao;
+    // F35.3: o segredo vai direto para o cofre do tenant; a execução só fica sabendo que ele
+    // foi guardado (o valor nunca chega ao agente, ao banco nem aos eventos).
+    let segredo = entrada.execucao.lock().ok().and_then(|e| {
+        e.pedido
+            .as_ref()
+            .filter(|p| {
+                e.estado.aguardando() && p.tipo == zylos_agente::pedidos::TipoPedido::Segredo
+            })
+            .map(|p| {
+                (
+                    e.tenant.clone(),
+                    p.dados["nome"].as_str().unwrap_or_default().to_string(),
+                )
+            })
+    });
+    if let Some((tenant, nome)) = segredo {
+        let valor = decisao.resposta.take().filter(|v| !v.trim().is_empty());
+        match valor {
+            Some(v) if decisao.aprovar => {
+                if !crate::cofre_tenant::nome_valido(&nome) {
+                    return Err(Box::new(problema_simples(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "nome-de-segredo-invalido",
+                        "Nome de segredo inválido",
+                        format!("o bot pediu um nome que o cofre não aceita: {nome}"),
+                    )));
+                }
+                let quem = decisao.quem.clone().unwrap_or_else(|| "pedido".into());
+                if let Err(err) = st.cofres.guardar(&tenant, &nome, v.trim(), &quem) {
+                    return Err(Box::new(problema_simples(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "cofre-indisponivel",
+                        "Não deu para guardar o segredo",
+                        err,
+                    )));
+                }
+            }
+            _ => decisao.aprovar = false,
+        }
+    }
     let copia = match entrada.execucao.lock() {
         Ok(mut e) if e.estado.aguardando() => {
             let c = e.clone();

@@ -108,11 +108,20 @@ impl Ponte {
         if chamadas.is_empty() {
             return Err("nenhuma chamada pendente".into());
         }
-        let cat = chamadas
-            .iter()
-            .map(|c| categoria(efeito(&c.nome).unwrap_or(Efeito::Irreversivel)))
-            .max_by_key(|c| risco(c))
-            .unwrap_or("low_risk");
+        // F35.2: pedido de gasto é pagamento: nunca sai por regra "sempre permitir".
+        let gasto = e
+            .pedido
+            .as_ref()
+            .is_some_and(|p| p.tipo == zylos_agente::pedidos::TipoPedido::Gasto);
+        let cat = if gasto {
+            "payment"
+        } else {
+            chamadas
+                .iter()
+                .map(|c| categoria(efeito(&c.nome).unwrap_or(Efeito::Irreversivel)))
+                .max_by_key(|c| risco(c))
+                .unwrap_or("low_risk")
+        };
         let nomes: Vec<&str> = chamadas.iter().map(|c| c.nome.as_str()).collect();
         let ferramenta = if nomes.len() == 1 {
             nomes[0].to_string()
@@ -125,10 +134,15 @@ impl Ponte {
             .map(|c| format!("{} {}", c.nome, resumo_args(c)))
             .collect();
         resumo.push_str(&partes.join("; "));
+        // F35.3: com pedido tipado, o cartão mostra o título e o porquê em linguagem simples.
+        if let Some(p) = &e.pedido {
+            resumo = format!("{}. {}", p.titulo, p.detalhe);
+        }
         let args = json!({
             "execucao_id": e.id,
             "tarefa": e.tarefa,
             "chamadas": chamadas,
+            "pedido": e.pedido,
         });
         // F16: o pedido e a regra que o cobre são do tenant da execução.
         let store = self.store.do_tenant(&e.tenant);
@@ -159,7 +173,7 @@ impl Ponte {
             })
             .await
             .map_err(|err| err.to_string())?;
-        if nomes.len() == 1 {
+        if nomes.len() == 1 && !gasto {
             if let Ok(Some(regra)) = store
                 .regra_que_cobre(
                     &e.bot,

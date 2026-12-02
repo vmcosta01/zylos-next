@@ -7,8 +7,8 @@
 //! | `Texto` | `TEXT_MESSAGE_START` / `_CONTENT` / `_END` |
 //! | `ChamadaFerramenta` | `TOOL_CALL_START` / `_ARGS` / `_END` |
 //! | `ResultadoFerramenta` | `TOOL_CALL_RESULT` |
-//! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` |
-//! | `AguardandoResposta` | `CUSTOM zylos.pergunta` (com `campos` quando é formulário) |
+//! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` (com o `pedido` tipado, F35.3) |
+//! | `AguardandoResposta` | `CUSTOM zylos.pergunta` (com `campos` quando é formulário e o `pedido` tipado) |
 //! | `Interface` | `CUSTOM zylos.interface` (tabela ou gráfico Vega-Lite para desenhar) |
 //! | `Fontes` | `CUSTOM zylos.fontes` (trechos de documento para citar na resposta) |
 //! | `Decidido`, `Compactou` | `CUSTOM zylos.decidido`, `zylos.compactou` |
@@ -52,6 +52,7 @@ pub fn estado_publico(e: &Execucao) -> Value {
         "pendentes": e.pendentes,
         "plano": e.plano,
         "pai_id": e.pai_id,
+        "pedido": e.pedido,
     })
 }
 
@@ -142,6 +143,7 @@ impl Tradutor {
                 "value": {
                     "execucaoId": run,
                     "chamadas": chamadas,
+                    "pedido": e.pedido,
                     "decidir": format!("/api/v1/execucoes/{run}/decidir"),
                 },
             })],
@@ -157,6 +159,7 @@ impl Tradutor {
                     "pergunta": pergunta,
                     "opcoes": opcoes,
                     "campos": campos,
+                    "pedido": e.pedido,
                     "responder": format!("/api/v1/execucoes/{run}/responder"),
                 },
             })],

@@ -44,6 +44,10 @@ pub struct Pendencia {
     pub alto_risco: bool,
     pub resumo: String,
     pub pergunta: Option<String>,
+    /// Tipo do pedido (F35.3): `perguntar`, `aprovar`, `segredo`, `login_mcp`,
+    /// `tomar_controle`, `gasto` ou `acesso_computador`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pedido: Option<&'static str>,
 }
 
 /// O que importa de uma execução.
@@ -78,6 +82,7 @@ pub fn foto(st: &ExecucoesState, quem: &crate::identidade::Identidade) -> Foto {
         if !quem.pode_ver(&e.tenant) {
             continue;
         }
+        let pedido = e.pedido.as_ref().map(|p| (p.tipo, p.titulo.clone()));
         let pendencias = if e.estado.aguardando() {
             e.pendentes
                 .iter()
@@ -85,7 +90,31 @@ pub fn foto(st: &ExecucoesState, quem: &crate::identidade::Identidade) -> Foto {
                     let efeito = ferramentas
                         .as_ref()
                         .and_then(|r| r.perfil(&c.nome).map(|p| p.efeito));
-                    let pergunta = c.argumentos["pergunta"].as_str().map(str::to_string);
+                    // Só a chamada do pedido leva o tipo; as outras da mesma volta são o que
+                    // já se mostrava antes.
+                    let do_pedido = pedido.as_ref().filter(|_| {
+                        e.pedido
+                            .as_ref()
+                            .and_then(|p| p.id_chamada.as_deref())
+                            .is_none_or(|i| i == c.id)
+                    });
+                    let pergunta = c.argumentos["pergunta"]
+                        .as_str()
+                        .map(str::to_string)
+                        .or_else(|| {
+                            do_pedido
+                                .filter(|(t, _)| t.e_resposta())
+                                .map(|(_, t)| t.clone())
+                        });
+                    // Segredo, login, controle e gasto pedem o cartão aberto: a notificação
+                    // não oferece "Aprovar" para eles.
+                    let pede_cartao = do_pedido.is_some_and(|(t, _)| {
+                        !matches!(
+                            t,
+                            zylos_agente::pedidos::TipoPedido::Perguntar
+                                | zylos_agente::pedidos::TipoPedido::Aprovar
+                        )
+                    });
                     Pendencia {
                         execucao_id: e.id.clone(),
                         bot: e.bot.clone(),
@@ -96,12 +125,14 @@ pub fn foto(st: &ExecucoesState, quem: &crate::identidade::Identidade) -> Foto {
                             "aprovacao"
                         },
                         // Ferramenta desconhecida conta como arriscada.
-                        alto_risco: !matches!(
-                            efeito,
-                            Some(Efeito::Leitura | Efeito::Rede | Efeito::EscritaLocal)
-                        ),
+                        alto_risco: pede_cartao
+                            || !matches!(
+                                efeito,
+                                Some(Efeito::Leitura | Efeito::Rede | Efeito::EscritaLocal)
+                            ),
                         resumo: cortar(&c.argumentos.to_string(), RESUMO_ARGS),
                         pergunta,
+                        pedido: do_pedido.map(|(t, _)| t.chave()),
                     }
                 })
                 .collect()
@@ -218,6 +249,7 @@ mod tests {
             alto_risco: true,
             resumo: "{}".into(),
             pergunta: None,
+            pedido: None,
         }
     }
 
