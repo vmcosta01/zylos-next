@@ -158,16 +158,26 @@ impl RateLimiter {
 
     /// Extract client IP from request headers or peer addr.
     fn client_ip(req: &Request, trust_proxy: bool) -> String {
-        // X-Forwarded-For só atrás de proxy reverso confiável.
+        // X-Forwarded-For só atrás de proxy reverso confiável (`ZYLOS_TRUST_PROXY=1`) e só
+        // quando o pedido chega de fato do proxy (loopback ou rede privada). Vale o ÚLTIMO
+        // endereço da lista, o que o proxy acrescentou: os anteriores o cliente escreve como
+        // quiser (F16, auditoria: com o primeiro, dava para esgotar o balde de outro IP).
+        let do_proxy = req
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .is_some_and(|ci| match ci.0.ip() {
+                std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+                std::net::IpAddr::V6(v6) => v6.is_loopback(),
+            });
         if let Some(xff) = req
             .headers()
             .get("x-forwarded-for")
             .and_then(|v| v.to_str().ok())
-            .filter(|_| trust_proxy)
+            .filter(|_| trust_proxy && do_proxy)
         {
-            if let Some(first) = xff.split(',').next().map(str::trim) {
-                if !first.is_empty() {
-                    return first.to_string();
+            if let Some(ultimo) = xff.rsplit(',').next().map(str::trim) {
+                if ultimo.parse::<std::net::IpAddr>().is_ok() {
+                    return ultimo.to_string();
                 }
             }
         }
@@ -237,6 +247,35 @@ mod tests {
         assert!(!bucket.try_consume(10));
     }
 
+    /// Pedido que chega do proxy reverso (loopback) com o `X-Forwarded-For` dado.
+    fn pelo_proxy(xff: &str) -> Request<Body> {
+        let mut r = Request::builder()
+            .uri("/ok")
+            .header("x-forwarded-for", xff)
+            .body(Body::empty())
+            .unwrap();
+        r.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+        r
+    }
+
+    #[test]
+    fn xff_vale_so_do_proxy_e_so_o_ultimo_endereco() {
+        // O cliente escreve o começo da lista; o proxy acrescenta o fim.
+        let r = pelo_proxy("10.0.0.7, 203.0.113.9");
+        assert_eq!(RateLimiter::client_ip(&r, true), "203.0.113.9");
+        // Sem ZYLOS_TRUST_PROXY, o cabeçalho é ignorado.
+        assert_eq!(RateLimiter::client_ip(&r, false), "127.0.0.1");
+        // Pedido direto de um IP público: o XFF dele não vale.
+        let mut r = pelo_proxy("10.0.0.1");
+        r.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([198, 51, 100, 4], 5000))));
+        assert_eq!(RateLimiter::client_ip(&r, true), "198.51.100.4");
+        // Lixo no fim da lista não vira chave.
+        let r = pelo_proxy("10.0.0.1, nao-e-ip");
+        assert_eq!(RateLimiter::client_ip(&r, true), "127.0.0.1");
+    }
+
     #[tokio::test]
     async fn f15_middleware_returns_429_when_exhausted() {
         let limiter = RateLimiter::with_limits(2, 5, true);
@@ -246,31 +285,12 @@ mod tests {
 
         // First 2 requests pass.
         for _ in 0..2 {
-            let resp = app
-                .clone()
-                .oneshot(
-                    Request::builder()
-                        .uri("/ok")
-                        .header("x-forwarded-for", "10.0.0.1")
-                        .body(Body::empty())
-                        .unwrap(),
-                )
-                .await
-                .unwrap();
+            let resp = app.clone().oneshot(pelo_proxy("10.0.0.1")).await.unwrap();
             assert_eq!(resp.status(), StatusCode::OK);
         }
 
         // 3rd request → 429.
-        let resp = app
-            .oneshot(
-                Request::builder()
-                    .uri("/ok")
-                    .header("x-forwarded-for", "10.0.0.1")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let resp = app.oneshot(pelo_proxy("10.0.0.1")).await.unwrap();
         assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 
@@ -282,30 +302,11 @@ mod tests {
         );
 
         // IP-A uses its 1 token.
-        let resp = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .uri("/ok")
-                    .header("x-forwarded-for", "10.0.0.1")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let resp = app.clone().oneshot(pelo_proxy("10.0.0.1")).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
 
         // IP-B still has its own token.
-        let resp = app
-            .oneshot(
-                Request::builder()
-                    .uri("/ok")
-                    .header("x-forwarded-for", "10.0.0.2")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
+        let resp = app.oneshot(pelo_proxy("10.0.0.2")).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
     }
 

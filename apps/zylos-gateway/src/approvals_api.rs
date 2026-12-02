@@ -727,6 +727,220 @@ async fn obter_aprovacao(
     }
 }
 
+/// `POST /aprovacoes/:id/link` (F15 15.8): um link assinado, de uso único, para quem pede
+/// decidir esta aprovação fora do cockpit (por exemplo, mandando o link por e-mail).
+async fn criar_link(
+    State(state): State<ApprovalsState>,
+    identidade: Identidade,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::response::Response {
+    use crate::link_assinado as l;
+    let state = state.do_tenant(&identidade.tenant);
+    if !identidade.pode_aprovar() {
+        return sem_permissao();
+    }
+    let pedido = match state.store.get(&id).await {
+        Ok(p) => p,
+        Err(zylos_approval::ApprovalError::NotFound(_)) => {
+            return axum::http::StatusCode::NOT_FOUND.into_response()
+        }
+        Err(_) => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    if pedido.status != "pending" {
+        return (
+            axum::http::StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": "a aprovação já foi decidida" })),
+        )
+            .into_response();
+    }
+    let agora = chrono::Utc::now().timestamp();
+    let vence_pedido = pedido
+        .expires_at
+        .as_deref()
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+        .map(|t| t.timestamp());
+    let expira_em = vence_pedido
+        .unwrap_or(i64::MAX)
+        .min(agora + l::VALIDADE_MAX);
+    let chave = match l::chave() {
+        Ok(k) => k,
+        Err(e) => {
+            tracing::error!(erro = %e, "chave dos links indisponível");
+            return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    let token = l::assinar(
+        &chave,
+        &l::Conteudo {
+            aprovacao: id,
+            tenant: identidade.tenant.clone(),
+            dono: identidade.dono.clone(),
+            expira_em,
+        },
+    );
+    let caminho = l::caminho(&token);
+    (
+        axum::http::StatusCode::CREATED,
+        Json(serde_json::json!({
+            "url": l::url_publica().map(|u| format!("{u}{caminho}")),
+            "caminho": caminho,
+            "expira_em": expira_em,
+            "decide_como": identidade.dono,
+        })),
+    )
+        .into_response()
+}
+
+/// O link conferido e o pedido dele (no tenant do link).
+async fn pedido_do_link(
+    state: &ApprovalsState,
+    token: &str,
+) -> Result<
+    (
+        crate::link_assinado::Conteudo,
+        zylos_approval::ApprovalRequest,
+        ApprovalsState,
+    ),
+    Box<axum::response::Response>,
+> {
+    use crate::link_assinado as l;
+    let pagina = |st: axum::http::StatusCode, titulo: &str, texto: &str| {
+        (
+            st,
+            [("cache-control", "no-store")],
+            axum::response::Html(l::pagina(titulo, &format!("<p>{}</p>", l::html(texto)))),
+        )
+            .into_response()
+    };
+    let chave = l::chave().map_err(|_| {
+        Box::new(pagina(
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            "Indisponível",
+            "Os links de aprovação estão indisponíveis agora.",
+        ))
+    })?;
+    let Some(c) = l::conferir(&chave, token, chrono::Utc::now().timestamp()) else {
+        return Err(Box::new(pagina(
+            axum::http::StatusCode::NOT_FOUND,
+            "Link inválido",
+            "Este link não vale (ou já venceu). Peça um novo no zylos.",
+        )));
+    };
+    let st = state.do_tenant(&c.tenant);
+    match st.store.get(&c.aprovacao).await {
+        Ok(p) => Ok((c, p, st)),
+        Err(_) => Err(Box::new(pagina(
+            axum::http::StatusCode::NOT_FOUND,
+            "Não encontrada",
+            "Esta aprovação não existe mais.",
+        ))),
+    }
+}
+
+/// `GET /aprovacoes/link/:token`: mostra o pedido e os botões. Não decide nada.
+async fn ver_link(
+    State(state): State<ApprovalsState>,
+    axum::extract::Path(token): axum::extract::Path<String>,
+) -> axum::response::Response {
+    use crate::link_assinado as l;
+    let (c, p, _) = match pedido_do_link(&state, &token).await {
+        Ok(x) => x,
+        Err(r) => return *r,
+    };
+    let mut corpo = format!(
+        "<p><b>{bot}</b> quer usar <b>{ferr}</b>.</p><p>{resumo}</p><pre>{args}</pre>",
+        bot = l::html(&p.bot_id),
+        ferr = l::html(&p.tool_name),
+        resumo = l::html(&p.summary),
+        args = l::html(&p.arguments_json.chars().take(4000).collect::<String>()),
+    );
+    if p.status == "pending" {
+        corpo.push_str(&format!(
+            "<form method=\"post\"><p>Você decide como <b>{dono}</b>.</p>\
+             <button class=\"sim\" name=\"decisao\" value=\"aprovar\">Aprovar</button>\
+             <button class=\"nao\" name=\"decisao\" value=\"negar\">Negar</button></form>",
+            dono = l::html(&c.dono)
+        ));
+    } else {
+        corpo.push_str(&format!(
+            "<p>Já decidida: {}.</p>",
+            l::html(p.decision.as_deref().unwrap_or(&p.status))
+        ));
+    }
+    (
+        [("cache-control", "no-store")],
+        axum::response::Html(l::pagina("Aprovação", &corpo)),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct FormLink {
+    decisao: String,
+}
+
+/// `POST /aprovacoes/link/:token` com `decisao=aprovar|negar`: decide, uma vez.
+async fn decidir_link(
+    State(state): State<ApprovalsState>,
+    axum::extract::Path(token): axum::extract::Path<String>,
+    axum::Form(f): axum::Form<FormLink>,
+) -> axum::response::Response {
+    use crate::link_assinado as l;
+    use axum::http::StatusCode;
+    let (c, _, st) = match pedido_do_link(&state, &token).await {
+        Ok(x) => x,
+        Err(r) => return *r,
+    };
+    let decisao = match f.decisao.as_str() {
+        "aprovar" => ApprovalDecision::AllowOnce,
+        "negar" => ApprovalDecision::Refuse,
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    let motivo = (decisao == ApprovalDecision::Refuse).then(|| "negado pelo link".to_string());
+    // Quem tem o link só aprova: passo que exige dono ou admin do tenant (F21) não sai por link.
+    let quem = crate::identidade::Identidade {
+        tenant: c.tenant.clone(),
+        dono: c.dono.clone(),
+        papeis: vec![crate::identidade::Papel::Aprovador],
+    };
+    let (status, titulo, texto) = match aplicar_decisao(
+        &st,
+        &quem,
+        &c.aprovacao,
+        decisao,
+        motivo,
+        Some(&c.dono),
+        None,
+    )
+    .await
+    {
+        Ok(_) if decisao == ApprovalDecision::Refuse => {
+            (StatusCode::OK, "Negado", "Pronto: a ação foi negada.")
+        }
+        Ok(_) => (StatusCode::OK, "Aprovado", "Pronto: a ação foi aprovada."),
+        Err(StatusCode::CONFLICT) => (
+            StatusCode::CONFLICT,
+            "Já decidida",
+            "Esta aprovação já tinha sido decidida; o link não vale de novo.",
+        ),
+        Err(StatusCode::GONE) => (StatusCode::GONE, "Vencida", "Esta aprovação já venceu."),
+        Err(s) => (s, "Erro", "Não consegui registrar a decisão."),
+    };
+    let mut r = (
+        status,
+        [("cache-control", "no-store")],
+        axum::response::Html(l::pagina(titulo, &format!("<p>{}</p>", l::html(texto)))),
+    )
+        .into_response();
+    // A auditoria (que roda fora deste handler) registra quem o link diz.
+    r.extensions_mut().insert(Identidade {
+        tenant: c.tenant,
+        dono: c.dono,
+        papeis: Vec::new(),
+    });
+    r
+}
+
 /// Por quanto tempo a decisão vale.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -970,6 +1184,8 @@ pub fn create_approvals_router(state: ApprovalsState) -> Router {
         .route("/aprovacoes/regras/:id/revogar", post(revogar_regra))
         .route("/aprovacoes/:id", get(obter_aprovacao))
         .route("/aprovacoes/:id/decidir", post(decidir_aprovacao))
+        .route("/aprovacoes/:id/link", post(criar_link))
+        .route("/aprovacoes/link/:token", get(ver_link).post(decidir_link))
         // Antigas: funcionam por uma versão e mandam `Deprecation`.
         .route("/approvals", get(list_approvals).post(create_approval))
         .route("/approvals/resolve", post(resolve_approval))
@@ -998,6 +1214,97 @@ mod tests {
         let store = ApprovalStore::connect("sqlite::memory:").await.unwrap();
         store.run_migrations().await.unwrap();
         (ApprovalsState::new(Arc::new(store.clone())), store)
+    }
+
+    /// F15 15.8: o link assinado mostra sem decidir, decide uma vez só e recusa adulteração.
+    #[tokio::test]
+    async fn link_assinado_decide_uma_vez() {
+        std::env::set_var(
+            "ZYLOS_LINKS_SEGREDO",
+            "segredo-dos-links-de-teste-123456789",
+        );
+        let (state, store) = setup().await;
+        let id = store
+            .create(CreateApprovalRequest {
+                bot_id: "b".into(),
+                tool_name: "enviar_email".into(),
+                action_category: "send_message".into(),
+                summary: "Mandar <b>relatório</b>".into(),
+                arguments_json: "{}".into(),
+                expires_in_seconds: Some(300),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let app = create_approvals_router(state);
+        let corpo = |r: axum::response::Response| async move {
+            let s = r.status();
+            let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            (s, String::from_utf8_lossy(&b).to_string())
+        };
+        let r = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/aprovacoes/{id}/link"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let (s, b) = corpo(r).await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        let v: serde_json::Value = serde_json::from_str(&b).unwrap();
+        let caminho = v["caminho"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("/api/v1")
+            .unwrap()
+            .to_string();
+        assert_eq!(v["decide_como"], "local:dono");
+
+        // Abrir não decide (leitores de e-mail abrem links sozinhos) e o HTML vem escapado.
+        let (s, b) = corpo(
+            app.clone()
+                .oneshot(Request::get(&caminho).body(Body::empty()).unwrap())
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(
+            b.contains("value=\"aprovar\"") && b.contains("&lt;b&gt;relatório"),
+            "{b}"
+        );
+        assert_eq!(store.get(&id).await.unwrap().status, "pending");
+
+        let postar = |c: String| {
+            Request::post(c)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from("decisao=aprovar"))
+                .unwrap()
+        };
+        // Adulterado: não vale.
+        let ruim = format!("{caminho}x");
+        let (s, _) = corpo(app.clone().oneshot(postar(ruim)).await.unwrap()).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        let (s, b) = corpo(app.clone().oneshot(postar(caminho.clone())).await.unwrap()).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let p = store.get(&id).await.unwrap();
+        assert_ne!(p.status, "pending");
+        assert_eq!(p.decidido_por.as_deref(), Some("local:dono"));
+        // Uma vez só.
+        let (s, _) = corpo(app.clone().oneshot(postar(caminho.clone())).await.unwrap()).await;
+        assert_eq!(s, StatusCode::CONFLICT);
+        // E não se cria link de aprovação já decidida.
+        let r = app
+            .oneshot(
+                Request::post(format!("/aprovacoes/{id}/link"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]

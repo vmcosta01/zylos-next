@@ -194,7 +194,7 @@ pub fn senha_do_tenant(senha_instalacao: &str, tenant: &str) -> String {
     hex::encode(hmac_sha256(senha_instalacao.as_bytes(), msg.as_bytes()))
 }
 
-fn hmac_sha256(chave: &[u8], msg: &[u8]) -> [u8; 32] {
+pub(crate) fn hmac_sha256(chave: &[u8], msg: &[u8]) -> [u8; 32] {
     const BLOCO: usize = 64;
     let mut k = [0u8; BLOCO];
     if chave.len() > BLOCO {

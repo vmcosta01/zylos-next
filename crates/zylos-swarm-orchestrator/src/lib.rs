@@ -459,50 +459,7 @@ impl SwarmOrchestrator {
     }
 
     async fn run_migrations(&self) -> Result<(), SwarmError> {
-        sqlx::query(
-            r#"
-            CREATE TABLE IF NOT EXISTS swarm_tasks (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
-                state TEXT NOT NULL DEFAULT 'pending',
-                priority INTEGER NOT NULL DEFAULT 1,
-                dependencies TEXT NOT NULL DEFAULT '[]',
-                assigned_agent TEXT,
-                required_capabilities TEXT NOT NULL DEFAULT '[]',
-                max_retries INTEGER NOT NULL DEFAULT 3,
-                retry_count INTEGER NOT NULL DEFAULT 0,
-                timeout_seconds INTEGER,
-                payload TEXT NOT NULL DEFAULT 'null',
-                result TEXT,
-                error TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                started_at TEXT,
-                completed_at TEXT,
-                parent_id TEXT,
-                tags TEXT NOT NULL DEFAULT '[]'
-            );
-            CREATE INDEX IF NOT EXISTS idx_swarm_tasks_state ON swarm_tasks(state);
-            CREATE INDEX IF NOT EXISTS idx_swarm_tasks_agent ON swarm_tasks(assigned_agent);
-            CREATE INDEX IF NOT EXISTS idx_swarm_tasks_parent ON swarm_tasks(parent_id);
-            CREATE INDEX IF NOT EXISTS idx_swarm_tasks_priority ON swarm_tasks(priority DESC);
-
-            CREATE TABLE IF NOT EXISTS swarm_agents (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                capabilities TEXT NOT NULL DEFAULT '[]',
-                max_concurrent_tasks INTEGER NOT NULL DEFAULT 1,
-                current_load INTEGER NOT NULL DEFAULT 0,
-                active INTEGER NOT NULL DEFAULT 1,
-                last_heartbeat TEXT NOT NULL,
-                metadata TEXT NOT NULL DEFAULT '{}'
-            );
-            CREATE INDEX IF NOT EXISTS idx_swarm_agents_active ON swarm_agents(active);
-            "#,
-        )
-        .execute(&self.pool)
-        .await?;
+        zylos_migracoes::aplicar_sqlx(&self.pool, MIGRACOES).await?;
         Ok(())
     }
 
@@ -1261,6 +1218,9 @@ fn row_to_agent(row: &sqlx::sqlite::SqliteRow) -> SwarmAgent {
 // Tests
 // ---------------------------------------------------------------------------
 
+/// F18.3: as migrações do banco, em ordem (a versão é a `PRAGMA user_version`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/001_inicial.sql")];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1662,5 +1622,34 @@ mod memory_pool_tests {
         assert!(is_memory_path("sqlite::memory:"));
         assert!(is_memory_path("file:x?mode=memory&cache=shared"));
         assert!(!is_memory_path("data/swarm.db"));
+    }
+
+    /// F18.3: um banco criado antes do padrão de migrações (versão 0, com dados) abre na nova
+    /// versão sem perder nada e fica na última versão.
+    #[tokio::test]
+    async fn banco_da_versao_anterior_abre_na_nova() {
+        let d = tempfile::tempdir().unwrap();
+        let url = format!("sqlite:{}", d.path().join("antigo.db").display());
+        {
+            let op = <sqlx::sqlite::SqliteConnectOptions as std::str::FromStr>::from_str(&url)
+                .unwrap()
+                .create_if_missing(true);
+            let p = sqlx::SqlitePool::connect_with(op).await.unwrap();
+            sqlx::raw_sql(MIGRACOES[0]).execute(&p).await.unwrap();
+            sqlx::raw_sql("INSERT INTO swarm_tasks (id, name, created_at, updated_at) VALUES ('t1', 'antiga', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").execute(&p).await.unwrap();
+            p.close().await;
+        }
+        let r = SwarmOrchestrator::open(&url).await.unwrap();
+        let p = &r.pool;
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM swarm_tasks")
+            .fetch_one(p)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+        let v: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(p)
+            .await
+            .unwrap();
+        assert_eq!(v, MIGRACOES.len() as i64);
     }
 }

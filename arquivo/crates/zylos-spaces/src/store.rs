@@ -239,46 +239,13 @@ impl SpacesStore {
 
     /// Aplica migrations SQL (statements individuais para sqlx SQLite)
     pub async fn run_migrations(&self) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS spaces (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                description TEXT,
-                owner_id TEXT NOT NULL,
-                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-            )",
-        )
-        .execute(&self.pool)
-        .await?;
-
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS pages (
-                id TEXT PRIMARY KEY,
-                space_id TEXT NOT NULL REFERENCES spaces(id),
-                parent_id TEXT REFERENCES pages(id),
-                title TEXT NOT NULL,
-                content_markdown TEXT NOT NULL DEFAULT '',
-                position INTEGER NOT NULL DEFAULT 0,
-                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-                updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-            )",
-        )
-        .execute(&self.pool)
-        .await?;
-
-        sqlx::query("CREATE INDEX IF NOT EXISTS idx_pages_space ON pages(space_id, position)")
-            .execute(&self.pool)
-            .await?;
-
-        sqlx::query("CREATE INDEX IF NOT EXISTS idx_pages_parent ON pages(parent_id)")
-            .execute(&self.pool)
-            .await?;
-
-        tracing::info!("Spaces migrations applied successfully");
+        zylos_migracoes::aplicar_sqlx_nomeado(&self.pool, "spaces", MIGRACOES).await?;
         Ok(())
     }
 }
+
+/// F18.3: as migrações do esquema `spaces`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/spaces/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

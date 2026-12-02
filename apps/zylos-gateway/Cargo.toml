@@ -18,6 +18,7 @@ path = "src/main.rs"
 input-injection = ["dep:enigo"]
 
 [dependencies]
+zylos-migracoes = { workspace = true, features = ["sqlx"] }
 enigo = { version = "0.3", optional = true }
 zylos-memory-system = { workspace = true }
 zylos-live-comm = { workspace = true }
@@ -72,6 +73,8 @@ zylos-sentinel = { path = "../../crates/zylos-sentinel" }
 zylos-integrations = { path = "../../crates/zylos-integrations" }
 serde_yaml = "0.9.34"
 rusqlite = { workspace = true }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tempfile = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }

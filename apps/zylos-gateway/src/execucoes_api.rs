@@ -154,6 +154,8 @@ pub struct ExecucoesState {
     pub auditoria: Arc<crate::auditoria::Auditoria>,
     /// Incidentes do SOAR (F21).
     pub soar: Arc<crate::soar_api::Incidentes>,
+    /// Contas de canal vinculadas a pessoas (F15 15.8).
+    pub vinculos: Arc<crate::vinculos::Vinculos>,
 }
 
 impl ExecucoesState {
@@ -181,6 +183,7 @@ impl ExecucoesState {
             tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
             cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
             auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
+            vinculos: Arc::new(crate::vinculos::Vinculos::do_ambiente()),
             rastreios,
             empresas: crate::empresas_api::padrao(),
             documentos: crate::documentos_api::padrao(),
@@ -323,6 +326,11 @@ impl ExecucoesState {
         self
     }
 
+    pub fn com_vinculos(mut self, vinculos: Arc<crate::vinculos::Vinculos>) -> Self {
+        self.vinculos = vinculos;
+        self
+    }
+
     pub fn com_tokens(mut self, tokens: Arc<crate::tokens_pessoais::TokensPessoais>) -> Self {
         self.tokens = tokens;
         self
@@ -362,20 +370,37 @@ impl ExecucoesState {
         if self.execucoes.len() <= MAX_GUARDADAS {
             return;
         }
-        let mut terminadas: Vec<(String, chrono::DateTime<chrono::Utc>)> = self
-            .execucoes
-            .iter()
-            .filter_map(|kv| {
-                let ex = kv.value().execucao.lock().ok()?;
-                ex.estado
-                    .terminou()
-                    .then(|| (kv.key().clone(), ex.atualizada_em))
-            })
-            .collect();
-        terminadas.sort_by_key(|(_, t)| *t);
-        let sobra = self.execucoes.len() - MAX_GUARDADAS;
-        for (id, _) in terminadas.into_iter().take(sobra) {
+        // Sai primeiro a terminada mais antiga do tenant que mais ocupa o mapa (F16, auditoria):
+        // um tenant que roda muitas execuções empurra as dele, não as dos outros.
+        let mut por_tenant: std::collections::HashMap<String, usize> = Default::default();
+        let mut terminadas: Vec<(String, String, chrono::DateTime<chrono::Utc>)> = Vec::new();
+        for kv in self.execucoes.iter() {
+            let Ok(ex) = kv.value().execucao.lock() else {
+                continue;
+            };
+            *por_tenant.entry(ex.tenant.clone()).or_default() += 1;
+            if ex.estado.terminou() {
+                terminadas.push((kv.key().clone(), ex.tenant.clone(), ex.atualizada_em));
+            }
+        }
+        terminadas.sort_by_key(|(_, _, t)| *t);
+        let sobra = self.execucoes.len().saturating_sub(MAX_GUARDADAS);
+        for _ in 0..sobra {
+            let Some(i) = (0..terminadas.len()).max_by_key(|&i| {
+                let (_, t, quando) = &terminadas[i];
+                // Mais execuções no mapa primeiro; no empate, a mais antiga.
+                (
+                    por_tenant.get(t).copied().unwrap_or(0),
+                    std::cmp::Reverse(*quando),
+                )
+            }) else {
+                break;
+            };
+            let (id, t, _) = terminadas.remove(i);
             self.execucoes.remove(&id);
+            if let Some(n) = por_tenant.get_mut(&t) {
+                *n = n.saturating_sub(1);
+            }
         }
     }
 }
@@ -619,6 +644,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
         .merge(crate::auditoria::rotas())
+        .merge(crate::vinculos::rotas())
         .merge(crate::agui_api::rotas())
         .merge(crate::rastro_api::rotas())
         .merge(crate::avaliacao_api::rotas())
@@ -879,11 +905,24 @@ async fn montar(
     };
     let (mut pronto, cofre) = pronto;
     let mut ferramentas = match st.ferramentas.read() {
-        Ok(r) => integracoes_do_tenant(&r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas),
+        Ok(r) => {
+            ferramentas_do_tenant(st, &r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas)
+        }
         Err(_) => Registro::novo(),
     };
     let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
         None => None,
+        // A pasta fixa é uma pasta desta máquina, a mesma para toda execução do bot: só o tenant
+        // da instalação a usa (F16, auditoria; senão dois tenants dividiam os arquivos).
+        Some(_) if !crate::identidade::eh_tenant_da_instalacao(tenant) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::FORBIDDEN,
+                "pasta-da-instalacao",
+                "Bot com pasta fixa",
+                "este bot trabalha numa pasta fixa desta máquina; só o tenant da instalação o roda"
+                    .into(),
+            )))
+        }
         Some(p) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
             Ok(p) => Some(p),
             Err(m) => {
@@ -1016,6 +1055,48 @@ enum ErroMontar {
     Cofre(String),
 }
 
+/// Prefixos de ferramentas presas à máquina da instalação: o navegador com o perfil (e os
+/// logins) do dono, a tela e o teclado, o celular ligado por USB e os servidores do `mcp.toml`.
+pub(crate) const FERRAMENTAS_DA_MAQUINA: &[&str] =
+    &["navegador.", "computador.", "mobile.", "mcp."];
+
+/// O registro que vale para o tenant (F16, auditoria): as integrações do cofre dele
+/// ([`integracoes_do_tenant`]), os documentos do índice dele e, fora do tenant da instalação,
+/// sem as ferramentas da máquina ([`FERRAMENTAS_DA_MAQUINA`]). A memória já separa por tenant
+/// pelo `Contexto`.
+pub(crate) fn ferramentas_do_tenant(
+    st: &ExecucoesState,
+    base: &Registro,
+    tenant: &str,
+    cofre: &crate::cofre_tenant::Valores,
+) -> Registro {
+    let mut r = integracoes_do_tenant(base, tenant, cofre);
+    if tenant == zylos_agente::TENANT_LOCAL {
+        return r;
+    }
+    if !crate::identidade::eh_tenant_da_instalacao(tenant) {
+        for p in FERRAMENTAS_DA_MAQUINA {
+            r.remover_prefixo(p);
+        }
+    }
+    // Documentos: o índice do tenant, nunca o do local.
+    let tinha_documentos = r.nomes().any(|n| n.starts_with("documentos."));
+    r.remover_prefixo("documentos.");
+    if tinha_documentos {
+        match st.documentos.indice(tenant) {
+            Ok(i) => {
+                for f in zylos_ferramentas::documentos::ferramentas(i) {
+                    if let Err(e) = r.registrar_arc(f) {
+                        tracing::warn!(erro = %e, "documentos do tenant ignorados");
+                    }
+                }
+            }
+            Err(e) => tracing::warn!(erro = %e, "índice de documentos do tenant indisponível"),
+        }
+    }
+    r
+}
+
 /// As ferramentas de integração que valem para o tenant (F16 16.5): fora do tenant local, as
 /// da instalação saem (o Slack do dono da máquina não é do tenant) e entram as feitas com os
 /// tokens do cofre do tenant. No local, um token no cofre troca o da instalação.
@@ -1101,7 +1182,20 @@ pub(crate) async fn iniciar(
         )));
     }
     if let Some(id) = &pedido.id {
-        if st.execucoes.contains_key(id) {
+        // F16: o id escolhido pelo cliente não pode ser o de uma execução que já saiu da
+        // memória (de qualquer tenant): o banco também conta.
+        let no_banco = match st.banco.clone() {
+            Some(b) => {
+                let id = id.clone();
+                tokio::task::spawn_blocking(move || b.existe(&id))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(true)
+            }
+            None => false,
+        };
+        if no_banco || st.execucoes.contains_key(id) {
             return Err(Box::new(problema_simples(
                 StatusCode::CONFLICT,
                 "execucao-repetida",
@@ -1828,6 +1922,87 @@ mod tests {
         let local = integracoes_do_tenant(&base, zylos_agente::TENANT_LOCAL, &cofre);
         assert!(tem(&local, "integracoes.slack.enviar"));
         assert!(tem(&local, "integracoes.notion.enviar"));
+    }
+
+    #[test]
+    fn outro_tenant_nao_usa_as_ferramentas_da_maquina_nem_os_documentos_do_local() {
+        let d = tempfile::tempdir().unwrap();
+        let st = estado(d.path()).com_documentos(d.path().join("documentos"));
+        let mut base = Registro::com_nativas();
+        let fs = zylos_ferramentas::computador::ferramentas(Some(
+            zylos_ferramentas::computador::Canal::novo(
+                "http://127.0.0.1:9",
+                "token-de-teste-0123456789",
+            ),
+        ))
+        .into_iter()
+        .chain(zylos_ferramentas::mobile::ferramentas(Default::default()))
+        .chain(zylos_ferramentas::documentos::ferramentas(
+            st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap(),
+        ));
+        for f in fs {
+            base.registrar_arc(f).unwrap();
+        }
+        let conta = |r: &Registro, p: &str| r.nomes().filter(|n| n.starts_with(p)).count();
+        assert!(conta(&base, "computador.") > 0 && conta(&base, "mobile.") > 0);
+        let vazio: crate::cofre_tenant::Valores = Default::default();
+        // O local segue com tudo, inclusive o próprio índice.
+        let local = ferramentas_do_tenant(&st, &base, zylos_agente::TENANT_LOCAL, &vazio);
+        assert_eq!(local.nomes().count(), base.nomes().count());
+        // Outro tenant: sem tela, celular, navegador e MCP; documentos trocados pelos dele.
+        let acme = ferramentas_do_tenant(&st, &base, "acme", &vazio);
+        for p in FERRAMENTAS_DA_MAQUINA {
+            assert_eq!(conta(&acme, p), 0, "{p} ficou para a acme");
+        }
+        assert_eq!(conta(&acme, "documentos."), conta(&base, "documentos."));
+        // E o índice que a acme ganhou é o dela, não o do local.
+        assert!(!Arc::ptr_eq(
+            &st.documentos.indice("acme").unwrap(),
+            &st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap()
+        ));
+        assert!(acme.perfil("matematica.calcular").is_some());
+    }
+
+    #[test]
+    fn quem_lota_o_mapa_empurra_as_proprias_execucoes() {
+        let d = tempfile::tempdir().unwrap();
+        let st = estado(d.path());
+        let nova = |tenant: &str, minutos: i64| {
+            let mut e = Execucao::nova(PedidoExecucao {
+                bot: "b".into(),
+                sistema: "s".into(),
+                tarefa: "t".into(),
+                historico: vec![],
+                limites: Default::default(),
+                aprovacao: Default::default(),
+                conversa_id: None,
+            });
+            e.tenant = tenant.into();
+            e.estado = EstadoExecucao::Concluida;
+            e.atualizada_em = chrono::Utc::now() - chrono::Duration::minutes(minutos);
+            (
+                e.id.clone(),
+                Arc::new(Entrada::nova(e, None, None, Vec::new())),
+            )
+        };
+        // As do local são as mais antigas; a acme enche o resto do mapa.
+        let mut do_local = Vec::new();
+        for _ in 0..5 {
+            let (id, e) = nova(zylos_agente::TENANT_LOCAL, 10_000);
+            do_local.push(id.clone());
+            st.guardar(id, e);
+        }
+        for i in 0..(MAX_GUARDADAS + 20) {
+            let (id, e) = nova("acme", 1_000 - i as i64);
+            st.guardar(id, e);
+        }
+        assert_eq!(st.execucoes.len(), MAX_GUARDADAS);
+        for id in &do_local {
+            assert!(
+                st.execucoes.contains_key(id),
+                "a acme tirou do mapa uma execução do local"
+            );
+        }
     }
 
     #[test]

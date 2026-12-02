@@ -162,18 +162,7 @@ impl A2mBus {
         std::fs::create_dir_all(&config.transfer_dir)?;
 
         let db = Connection::open(&db_path)?;
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS messages (
-                id TEXT PRIMARY KEY,
-                from_agent TEXT,
-                to_agent TEXT,
-                payload TEXT NOT NULL,
-                timestamp TEXT NOT NULL,
-                delivered INTEGER NOT NULL DEFAULT 0
-            );
-            CREATE INDEX IF NOT EXISTS idx_messages_to ON messages(to_agent, delivered);
-            CREATE INDEX IF NOT EXISTS idx_messages_from ON messages(from_agent);",
-        )?;
+        zylos_migracoes::aplicar_nomeado(&db, "a2m", MIGRACOES).map(|_| ())?;
 
         info!(path = ?db_path, "A2M bus initialized");
 
@@ -400,6 +389,9 @@ pub struct A2mStats {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// F18.3: as migrações do esquema `a2m`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/a2m/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {
