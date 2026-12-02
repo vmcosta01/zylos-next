@@ -1,0 +1,112 @@
+name: Delegar (GhostCLI)
+
+# Manda pedidos de texto para um modelo da GhostCLI e devolve as respostas como artefato.
+# Pedido do Victor (2026-12-01): rascunhos, leitura em massa e revisões vão para a GhostCLI
+# para gastar menos com a Anthropic. A chave da GhostCLI só aceita o IP do PC do Victor, por
+# isso o job roda no runner `zylos-noturno` (o mesmo do noturno) com ZYLOS_TESTE_GHOSTCLI_KEY.
+#
+# Entrada `pedidos`: um .tar.gz com arquivos *.md (um pedido cada), em base64. Exemplo:
+#   tar czf - -C minha-pasta . | base64 -w0
+# Saída: artefato `delegar-<run_id>` com <nome>.resposta.md (ou <nome>.erro.txt) e log.txt.
+#
+# Segurança (repositório público com runner próprio): só roda à mão (workflow_dispatch, que
+# exige escrita no repositório), nunca em pull_request. A entrada vai por variável de
+# ambiente, nunca interpolada no script. O pedido não vira código: o binário só lê texto.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pedidos:
+        description: "tar.gz de arquivos .md em base64"
+        required: true
+      modelo:
+        description: "Modelo da GhostCLI"
+        required: false
+        default: "claude-sonnet-5-5"
+      paralelo:
+        description: "Pedidos ao mesmo tempo"
+        required: false
+        default: "4"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runner-zylos-noturno-delegar
+  cancel-in-progress: false
+
+jobs:
+  delegar:
+    name: Delegar (${{ inputs.modelo }})
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, Windows, zylos-noturno]
+    defaults:
+      run:
+        # Mesmo motivo do noturno.yml: `bash` no PC cai no WSL; Git Bash pelo nome 8.3.
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
+    timeout-minutes: 60
+    env:
+      CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
+      MODELO: ${{ inputs.modelo }}
+      PEDIDOS_B64: ${{ inputs.pedidos }}
+      ZYLOS_DELEGAR_PARALELO: ${{ inputs.paralelo }}
+      ZYLOS_TETO_CUSTO_USD: "3"
+    steps:
+      - name: Tem chave?
+        run: |
+          if [ -z "$CHAVE" ]; then echo "::error::sem ZYLOS_TESTE_GHOSTCLI_KEY"; exit 1; fi
+          case "$MODELO" in
+            *[!A-Za-z0-9._/-]*|"") echo "::error::modelo inválido"; exit 1 ;;
+          esac
+      - uses: actions/checkout@v4
+      - name: Rust do PC
+        run: cargo --version
+      - name: Bot e pedidos
+        run: |
+          base="$RUNNER_TEMP"
+          command -v cygpath >/dev/null && base="$(cygpath -m "$RUNNER_TEMP")"
+          raiz="$base/zylos-delegar"
+          rm -rf "$raiz" && mkdir -p "$raiz/bots/delegar" "$raiz/hermes" "$raiz/pedidos" "$raiz/saida" "$raiz/dados"
+          printf 'provedor = "ghostcli"\nmodelo = "%s"\n' "$MODELO" > "$raiz/bots/delegar/bot.toml"
+          echo "Você trabalha no zylos-next." > "$raiz/bots/delegar/ALMA.md"
+          printf '%s' "$PEDIDOS_B64" | base64 -d > "$raiz/pedidos.tgz"
+          # Só arquivos comuns .md, sem caminho absoluto nem "..".
+          tar tzf "$raiz/pedidos.tgz" | while read -r n; do
+            case "$n" in
+              /*|*..*) echo "::error::caminho recusado no pacote"; exit 1 ;;
+            esac
+          done
+          tar xzf "$raiz/pedidos.tgz" -C "$raiz/pedidos" --no-same-owner
+          find "$raiz/pedidos" -type l -delete
+          find "$raiz/pedidos" -mindepth 2 -name '*.md' -exec mv -t "$raiz/pedidos" {} +
+          ls "$raiz/pedidos"
+          ws="$RUNNER_WORKSPACE"
+          command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
+          {
+            echo "ZYLOS_BOTS_DIR=$raiz/bots"
+            echo "HERMES_HOME=$raiz/hermes"
+            echo "ZYLOS_DADOS=$raiz/dados"
+            echo "ZYLOS_DELEGAR_PEDIDOS=$raiz/pedidos"
+            echo "ZYLOS_DELEGAR_SAIDA=$raiz/saida"
+            echo "SAIDA=$raiz/saida"
+            echo "CARGO_TARGET_DIR=$ws/target-noturno"
+          } >> "$GITHUB_ENV"
+          CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
+          CHAVE="${CHAVE//[$'\r\n']/}"
+          echo "::add-mask::$CHAVE"
+          echo "GHOSTCLI_API_KEY=$CHAVE" >> "$GITHUB_ENV"
+      - name: Delegar
+        env:
+          ZYLOS_BOT: delegar
+        run: |
+          cargo build -q -p zylos-exemplos --example delegar || cargo build -q -j 1 -p zylos-exemplos --example delegar
+          "$CARGO_TARGET_DIR/debug/examples/delegar" 2>&1 | tee "$SAIDA/log.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: delegar-${{ github.run_id }}
+          path: ${{ runner.temp }}/zylos-delegar/saida
+          retention-days: 3
+      - name: Limpa
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/zylos-delegar"

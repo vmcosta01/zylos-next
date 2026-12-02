@@ -269,11 +269,79 @@ pub(crate) fn carregar_tokenizador(
     Ok(tok)
 }
 
+/// Passa para i8 os pesos constantes em u8 dos `MatMulInteger` (o que a quantização dinâmica
+/// do onnxruntime gera por padrão, `QUInt8`), junto com o ponto zero deles: `(w - 128) -
+/// (zw - 128) = w - zw`, então o produto não muda nem num bit. Com u8 x u8 o tract converte os
+/// pesos a cada pedido; com i8 eles vão empacotados uma vez só (tarefa 22.9: 1,3 a 1,8 vez mais
+/// rápido numa camada no estilo BERT, sem AVX-512). Só mexe numa constante que não alimenta
+/// mais nada, e num `MatMulInteger` só se peso e ponto zero mudam juntos. Devolve quantas
+/// constantes mudaram.
+fn pesos_u8_para_i8(modelo: &mut InferenceModel) -> TractResult<usize> {
+    use std::collections::HashSet;
+    use tract_onnx::tract_core::ops::konst::Const;
+    let constante_u8 = |m: &InferenceModel, o: OutletId| {
+        m.node(o.node)
+            .op_as::<Const>()
+            .is_some_and(|c| c.val().datum_type() == u8::datum_type())
+    };
+    let mmi: HashSet<usize> = modelo
+        .nodes()
+        .iter()
+        .filter(|n| n.op.name() == "MatMulInteger" && n.inputs.len() == 4)
+        .filter(|n| constante_u8(modelo, n.inputs[1]) && constante_u8(modelo, n.inputs[3]))
+        .map(|n| n.id)
+        .collect();
+    let livres: HashSet<usize> = mmi
+        .iter()
+        .flat_map(|&i| [modelo.node(i).inputs[1].node, modelo.node(i).inputs[3].node])
+        .filter(|&c| {
+            modelo.node(c).outputs.iter().all(|o| {
+                o.successors
+                    .iter()
+                    .all(|s| mmi.contains(&s.node) && (s.slot == 1 || s.slot == 3))
+            })
+        })
+        .collect();
+    let juntos = mmi.iter().all(|&i| {
+        let n = modelo.node(i);
+        livres.contains(&n.inputs[1].node) == livres.contains(&n.inputs[3].node)
+    });
+    if !juntos {
+        return Ok(0);
+    }
+    for &id in &livres {
+        let t = modelo
+            .node(id)
+            .op_as::<Const>()
+            .map(|c| c.val().clone())
+            .ok_or_else(|| TractError::msg("constante sumiu"))?;
+        let v: Vec<i8> = t
+            .to_plain_array_view::<u8>()?
+            .iter()
+            .map(|&x| (x as i16 - 128) as i8)
+            .collect();
+        let nova = tract_ndarray::ArrayD::from_shape_vec(t.shape(), v)?.into_tensor();
+        modelo.set_outlet_fact(OutletId::new(id, 0), InferenceFact::from(nova.clone()))?;
+        modelo.node_mut(id).op = Box::new(Const::new(Arc::new(nova))?);
+    }
+    Ok(livres.len())
+}
+
 /// Carrega e otimiza o grafo; devolve também o que vai em cada entrada.
 fn carregar_plano(caminho: &Path) -> Result<(Plano, Vec<Entrada>), String> {
-    let modelo = tract_onnx::onnx()
+    let mut modelo = tract_onnx::onnx()
         .model_for_path(caminho)
         .map_err(|x| format!("modelo ONNX: {x}"))?;
+    // `ZYLOS_RAG_PESOS_U8=1` mantém os pesos como vieram (para comparar, no exemplo
+    // `perfil_modelo`).
+    let convertidas = if std::env::var("ZYLOS_RAG_PESOS_U8").as_deref() == Ok("1") {
+        0
+    } else {
+        pesos_u8_para_i8(&mut modelo).map_err(|x| format!("modelo ONNX: {x}"))?
+    };
+    if convertidas > 0 {
+        tracing::info!(convertidas, "pesos u8 do MatMulInteger passados para i8");
+    }
     let entradas = modelo
         .input_outlets()
         .map_err(|x| format!("modelo ONNX: {x}"))?
@@ -818,6 +886,45 @@ pub fn sha256_de(caminho: &Path) -> Result<String, String> {
 mod tests {
     use super::*;
     use axum::routing::get;
+
+    /// Um `MatMulInteger` u8 x u8 com pontos zero (gerado com o pacote `onnx`): depois da
+    /// troca para i8 o resultado é o mesmo, inteiro por inteiro.
+    #[test]
+    fn pesos_u8_viram_i8_sem_mudar_o_produto() {
+        let bytes: &[u8] = include_bytes!("teste/mmi_u8.onnx");
+        let rodar = |converter: bool| {
+            let mut m = tract_onnx::onnx()
+                .model_for_read(&mut std::io::Cursor::new(bytes))
+                .unwrap();
+            let n = if converter {
+                pesos_u8_para_i8(&mut m).unwrap()
+            } else {
+                0
+            };
+            let a = tract_ndarray::Array2::<u8>::from_shape_fn((3, 8), |(i, j)| {
+                (i * 97 + j * 31) as u8
+            });
+            let r = m
+                .into_optimized()
+                .unwrap()
+                .into_runnable()
+                .unwrap()
+                .run(tvec!(a.into_tensor().into()))
+                .unwrap();
+            let v: Vec<i32> = r[0]
+                .to_plain_array_view::<i32>()
+                .unwrap()
+                .iter()
+                .copied()
+                .collect();
+            (n, v)
+        };
+        let (_, antes) = rodar(false);
+        let (n, depois) = rodar(true);
+        assert_eq!(n, 2, "o peso e o ponto zero dele");
+        assert_eq!(antes, depois);
+        assert!(antes.iter().any(|&x| x != 0));
+    }
 
     fn falso(conteudo: &[u8]) -> ArquivoModelo {
         let sha = format!("{:x}", Sha256::digest(conteudo));

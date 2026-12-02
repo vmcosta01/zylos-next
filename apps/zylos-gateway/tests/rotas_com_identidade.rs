@@ -25,11 +25,16 @@ fn ate_fechar(s: &str, ini: usize) -> Option<&str> {
     None
 }
 
-fn sem_testes(s: &str) -> &str {
-    match s.find("#[cfg(test)]") {
+/// O código sem o módulo de testes e sem linhas de comentário (exemplos em doc não contam).
+fn sem_testes(s: &str) -> String {
+    let s = match s.find("#[cfg(test)]") {
         Some(i) => &s[..i],
         None => s,
-    }
+    };
+    s.lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Nomes dos handlers citados dentro das chamadas `.route(...)`.
@@ -84,30 +89,67 @@ fn parametros<'a>(codigo: &'a str, nome: &str) -> Option<&'a str> {
     None
 }
 
-#[test]
-fn toda_rota_pede_a_identidade_ou_esta_na_lista() {
-    let raiz = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut fontes: BTreeMap<String, String> = BTreeMap::new();
-    for e in std::fs::read_dir(raiz.join("src")).unwrap().flatten() {
+/// Os `.rs` de uma pasta, recursivo (sem `tests/`, `benches/`, `examples/`, `target/`).
+fn arquivos_rs(pasta: &Path, base: &Path, saida: &mut Vec<(String, String)>) {
+    let Ok(ler) = std::fs::read_dir(pasta) else {
+        return;
+    };
+    for e in ler.flatten() {
         let p = e.path();
-        if p.extension().is_some_and(|x| x == "rs") {
-            let nome = p.file_stem().unwrap().to_string_lossy().into_owned();
+        let nome = p.file_name().unwrap().to_string_lossy().into_owned();
+        if p.is_dir() {
+            if !["tests", "benches", "examples", "target", "node_modules"].contains(&nome.as_str())
+            {
+                arquivos_rs(&p, base, saida);
+            }
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            let rel = p.strip_prefix(base).unwrap().with_extension("");
+            let rel = rel.to_string_lossy().replace('\\', "/");
             let codigo = std::fs::read_to_string(&p).unwrap();
-            fontes.insert(nome, sem_testes(&codigo).to_string());
+            saida.push((rel, sem_testes(&codigo)));
         }
     }
+}
+
+#[test]
+fn toda_rota_pede_a_identidade_ou_esta_na_lista() {
+    // F16 (auditoria): o teste varre TODOS os crates e apps do workspace, não só o gateway.
+    // No gateway a chave é `arquivo::handler`; nos outros, `pacote/arquivo::handler`.
+    let raiz = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace = raiz.join("../..");
+    let mut pacotes: Vec<(String, std::path::PathBuf)> = Vec::new();
+    for grupo in ["apps", "crates"] {
+        for e in std::fs::read_dir(workspace.join(grupo)).unwrap().flatten() {
+            let p = e.path();
+            let nome = p.file_name().unwrap().to_string_lossy().into_owned();
+            for src in [p.join("src"), p.join("src-tauri/src")] {
+                if src.is_dir() {
+                    pacotes.push((nome.clone(), src));
+                }
+            }
+        }
+    }
+    assert!(pacotes.len() > 20, "achou só {} pacotes", pacotes.len());
 
     let mut sem: BTreeSet<String> = BTreeSet::new();
     let mut com = 0usize;
-    for (arquivo, codigo) in &fontes {
-        for h in handlers(codigo) {
-            // O handler costuma estar no mesmo arquivo; se não, em algum outro.
-            let params =
-                parametros(codigo, &h).or_else(|| fontes.values().find_map(|c| parametros(c, &h)));
-            match params {
-                Some(p) if p.contains("Identidade") => com += 1,
-                _ => {
-                    sem.insert(format!("{arquivo}::{h}"));
+    for (pacote, src) in &pacotes {
+        let mut lidos = Vec::new();
+        arquivos_rs(src, src, &mut lidos);
+        let fontes: BTreeMap<String, String> = lidos.into_iter().collect();
+        for (arquivo, codigo) in &fontes {
+            for h in handlers(codigo) {
+                // O handler costuma estar no mesmo arquivo; se não, em outro do mesmo pacote.
+                let params = parametros(codigo, &h)
+                    .or_else(|| fontes.values().find_map(|c| parametros(c, &h)));
+                match params {
+                    Some(p) if p.contains("Identidade") => com += 1,
+                    _ if pacote == "zylos-gateway" => {
+                        sem.insert(format!("{arquivo}::{h}"));
+                    }
+                    _ => {
+                        sem.insert(format!("{pacote}/{arquivo}::{h}"));
+                    }
                 }
             }
         }

@@ -118,19 +118,7 @@ impl MentalModelStore {
     /// Inicializa schema da tabela mental_models.
     async fn initialize_schema(&self) -> Result<()> {
         let conn = self.conn.lock().await;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS mental_models (
-                id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                name TEXT NOT NULL,
-                description TEXT NOT NULL,
-                embedding BLOB NOT NULL,
-                metadata TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_mental_models_user_id ON mental_models(user_id);",
-        )?;
+        zylos_migracoes::aplicar_nomeado(&conn, "modelos_mentais", MIGRACOES).map(|_| ())?;
         Ok(())
     }
 
@@ -399,6 +387,9 @@ impl<T> OptionalExt<T> for std::result::Result<T, rusqlite::Error> {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// F18.3: as migrações do esquema `modelos_mentais`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/mental_models/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

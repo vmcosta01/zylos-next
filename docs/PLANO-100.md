@@ -299,10 +299,14 @@ O `codigo.executar` passa a escolher o primeiro executor disponível, na ordem c
 | 17.7 | Escolha e aviso | `codigo.rs` | O resultado informa qual executor rodou. Se o código pede um pacote nativo e só o WASM existe, a ferramenta devolve erro claro para o modelo ("numpy não está disponível neste executor; instale o Docker Desktop ou rode `zylos-cli sandbox preparar-wsl`") em vez de falhar de forma confusa |
 | 17.8 | Diagnóstico | `zylos-cli doutor`, rota `GET /sistema/executores` | Lista os executores, se estão disponíveis e por quê. O desktop mostra isso no assistente inicial (F19.6) |
 | 17.9 | Arquivos de entrada e saída | `codigo.rs` | Igual para todos os executores: arquivos que o agente cria em `/work` voltam para o espaço de trabalho; tamanho máximo configurável |
+| 17.10 | Sandbox nativo no Windows (item 32.5) | `crates/zylos-sandbox/src/nativo_windows.rs`, `executor_nativo.rs` | Sem Docker nem WSL: AppContainer sem capacidades de rede (bloqueia também `127.0.0.1`), SID de capacidade por pasta de trabalho com ACE de escrita, Job Object (memória do job, 32 processos, mata tudo ao fechar), ambiente montado do zero, handles herdados só os da lista. Executor `nativo` entra na escada antes do WASM |
+| 17.11 | Sandbox nativo no Linux | `nativo_linux.rs` | Landlock (só a pasta gravável; sistema e interpretador só leitura), seccomp em BPF (sem `socket` de rede, sem `ptrace`, sinais só para o próprio grupo), rlimits, `setsid` + `killpg`, `PDEATHSIG`, `NO_NEW_PRIVS` |
+| 17.12 | Sandbox nativo no macOS | `nativo_macos.rs` | Seatbelt (`sandbox-exec` com perfil gerado, `deny default`, `deny network*`); memória medida pelo zylos (`phys_footprint` do grupo) porque o macOS ignora `RLIMIT_DATA` |
 
 ### Testes
 - Os mesmos 12 casos de teste rodam contra cada executor disponível (Python soma, Python lê arquivo, Python sem rede tenta `urllib` e falha, loop infinito é cortado, memória excessiva é cortada, Node `console.log`, Bash `echo`, gravação fora de `/work` recusada...).
 - No job `test-windows` (sem Docker), o executor WASM roda os casos de Python e JS: é o teste que prova o objetivo da fase.
+- 17.10 a 17.12: os mesmos 12 casos rodam também no `nativo`, e `tests/sandbox_nativo.rs` tenta as fugas (arquivo fora da pasta, pasta de outro agente, `127.0.0.1` e internet por TCP e UDP, segredo do ambiente, processo que sobrevive, fork bomb) nos três sistemas sem Docker: Linux e macOS no CI, Windows no CI e no PC do Victor.
 - Hash errado do runtime baixado → recusa e mensagem clara.
 
 ### Critérios de aceite
@@ -877,6 +881,39 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 
 ### Estimativa
 12 a 16 dias, em 7 PRs: núcleo (31.1), API (31.2), coordenador (31.3, 31.4), cartões (31.5), resumo (31.6), cockpit (31.7), desktop e avaliação (31.8, 31.9). Depende de F15, F16 e F18; 31.8 usa o que a F19 já entregou.
+
+---
+
+## Itens do CÓRTEX distribuídos nas fases
+
+Origem: [`analises/cortex-2026-12-01.md`](../analises/cortex-2026-12-01.md) (detalhe, porte para Rust e aceite de cada item). **Decisão do Victor (2026-12-02):** os itens entram nas fases que já estão abertas, sem fase nova. Cada item é uma tarefa da fase indicada e segue a definição de pronto da seção 1.
+
+| # | Fase | Tarefa | Aceite resumido |
+|---|---|---|---|
+| C0 | avulso | Painel de juízes do gateway: `ground` obrigatório e refutação conta como voto inválido | `[{}]` e `[{},{}]` são erro; duas refutações não aprovam; uma refutação entre três veta |
+| C1 | F32.3 | Catraca de asserções (contagem por arquivo de teste e asserção constante) | Remover asserção, trocar por `assert!(true)` ou apagar teste impede "concluída" |
+| C2 | F15 / F27.12 | Hash do conteúdo do alvo no campo `alvo` do `hash_equivalencia` | Mudar um byte depois de aprovado faz a aplicação recusar |
+| C3 | F32.3 | Juiz de modelo com cadeia de reserva e estado `SemVeredito` | Provedor vazio com status 0: 3 tentativas, desce de modelo; todos vazios não concluem |
+| C4 | F25.2 | Releitura sem mudança devolve "já lido"; leitura grande sem faixa é recortada | 5 leituras iguais ≤ 1,2× uma leitura; 100 KB sem faixa devolve ≤ 20 KB |
+| C5 | F25.2 | Só as últimas 3 imagens vão como imagem ao modelo | 20 capturas: ≤ 3 imagens por pedido e ≥ 50% menos tokens no último pedido |
+| C6 | F32.3 | Stub nos arquivos editados barra "terminei" (libera na 4ª insistência, com aviso) | `todo!()` deixa a execução em "precisa de você" com arquivo e linha |
+| C7 | F32.6 | Recorrência ≥ 3 em 30 dias com assinatura normalizada e telemetria separada | 3 na janela viram lição; 2+1 fora não; telemetria nunca |
+| C8 | F32.6 / F13 | Testemunha anti-regressão (`WitnessCheckType::ContentMatch`) no CI | Apagar a linha marcada deixa o CI vermelho |
+| C9 | F13.5 | `// SIMULADO:` exige issue existente e aberta | Marcador sem issue ou com issue fechada falha no noturno |
+| C10 | F31 / F20 | Handoff em disco, sem LLM, na compactação | Conversa nova "a partir" da execução começa com os pedidos e arquivos tocados |
+| C11 | F32.7 / F20 | Canário de confinamento antes de execução sem pessoa | Confinamento desligado: `abortada_canario` sem nenhum passo |
+| C12 | F32.16 / F22 | Marca de sigilo: só provedor local, nunca reserva na nuvem | Só nuvem configurada: falha clara; provedor falso da nuvem recebe zero pedidos |
+| C13 | F32.16 / F31 | Abstenção abaixo de 0,6 com fonte da decisão; persona nova em prova até 3 aprovações | Histórico vazio sai como exploração; persona nova aparece "em prova" |
+| C14 | F22.7 | Citação com trecho literal conferido no documento | ≥ 95% das citações conferidas nas 200 perguntas |
+| C15 | F32.3 | Racionalizações como campos do relatório do juiz | `suite_verde` sem `mordida` reprova |
+| C16 | F32.8 | Hook só por comando ou evento, nunca por palavra | Gatilho de texto livre falha na validação do `politicas.toml` |
+| C17 | F20 | Sentinela avisa quando o batimento some | 2 ciclos sem batimento geram aviso de prioridade alta |
+| C18 | F25.1e | Demonstração no navegador vira skill parametrizada | Demonstrar um formulário gera skill que repete com outro valor |
+| C19 | (condicional) | Trava de GPU, só se entrar inferência local em GPU | N pedidos simultâneos, exatamente 1 recebe |
+| C20 | F23.4 / F19.G | Nonce de frescor em captura usada como prova | Captura de outra corrida é recusada no E2E |
+| C22 | F27.12 | Trailer `Execucao: <id>` nos commits do agente | `git log` mostra o id em cada commit do agente |
+
+O C21 (recordação por pares de palavras) fica fora: colide com a regra do C16 e não houve exceção aprovada. A marca de sigilo do C12 nasce desligada por padrão até o Victor decidir o contrário.
 
 ---
 

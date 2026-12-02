@@ -143,6 +143,8 @@ pub struct CrdtSyncState {
     compact_every: i64,
     /// F1: validação JWT no WebSocket (opcional; ausente = modo dev/local).
     token_service: Option<TokenService>,
+    /// De quanto em quanto tempo a conexão aberta confere de novo o JWT (F16, auditoria).
+    revalidar: std::time::Duration,
 }
 
 impl Default for CrdtSyncState {
@@ -160,7 +162,14 @@ impl CrdtSyncState {
             next_conn: Arc::new(AtomicU64::new(1)),
             compact_every: DEFAULT_COMPACT_EVERY,
             token_service: None,
+            revalidar: std::time::Duration::from_secs(30),
         }
+    }
+
+    /// Muda o intervalo de reconferência do JWT nas conexões abertas (testes usam pouco).
+    pub fn with_revalidacao(mut self, d: std::time::Duration) -> Self {
+        self.revalidar = d;
+        self
     }
 
     /// Injeta o `TokenService` para validação JWT no WebSocket (F1).
@@ -319,6 +328,43 @@ fn doc_interno(quem: &Identidade, doc: &str) -> Option<String> {
     }
 }
 
+/// Teto de documentos por tenant (`ZYLOS_CRDT_DOCS_POR_TENANT`, padrão 200).
+fn docs_por_tenant() -> usize {
+    std::env::var("ZYLOS_CRDT_DOCS_POR_TENANT")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(200)
+}
+
+/// Os ids internos de todos os documentos (abertos agora ou guardados).
+fn todos_os_docs(state: &CrdtSyncState) -> std::collections::BTreeSet<String> {
+    let mut v: std::collections::BTreeSet<String> =
+        state.rooms.iter().map(|r| r.key().clone()).collect();
+    if let Some(store) = &state.store {
+        v.extend(store.list_documents().unwrap_or_default());
+    }
+    v
+}
+
+fn doc_existe(state: &CrdtSyncState, interno: &str) -> bool {
+    state.rooms.contains_key(interno)
+        || state.store.as_ref().is_some_and(|s| {
+            s.list_documents()
+                .unwrap_or_default()
+                .iter()
+                .any(|d| d == interno)
+        })
+}
+
+/// Quantos documentos o tenant de `quem` já tem.
+fn docs_do_tenant(state: &CrdtSyncState, quem: &Identidade) -> usize {
+    todos_os_docs(state)
+        .iter()
+        .filter(|d| doc_visivel(quem, d).is_some())
+        .count()
+}
+
 /// O id que `quem` vê para um documento interno, se for do tenant dele.
 fn doc_visivel(quem: &Identidade, interno: &str) -> Option<String> {
     if quem.tenant == zylos_agente::TENANT_LOCAL {
@@ -377,15 +423,35 @@ async fn ws_sync(
     let Some(interno) = doc_interno(&quem, &doc_id) else {
         return nao_achou().into_response();
     };
+    // Teto de documentos por tenant (F16, auditoria): abrir um id novo cria um documento.
+    if !doc_existe(&state, &interno) {
+        let teto = docs_por_tenant();
+        if docs_do_tenant(&state, &quem) >= teto {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("o tenant chegou a {teto} documentos (ZYLOS_CRDT_DOCS_POR_TENANT)"),
+            )
+                .into_response();
+        }
+    }
+    let token = query
+        .access_token
+        .clone()
+        .filter(|_| state.token_service.is_some());
     ws.max_message_size(MAX_FRAME_BYTES)
-        .on_upgrade(move |socket| handle_socket(socket, interno, state))
+        .on_upgrade(move |socket| handle_socket(socket, interno, state, token))
 }
 
 async fn send_bin(socket: &mut WebSocket, data: Vec<u8>) -> bool {
     socket.send(WsMessage::Binary(data)).await.is_ok()
 }
 
-async fn handle_socket(mut socket: WebSocket, doc_id: String, state: CrdtSyncState) {
+async fn handle_socket(
+    mut socket: WebSocket,
+    doc_id: String,
+    state: CrdtSyncState,
+    token: Option<String>,
+) {
     let room = match state.get_or_load_room(&doc_id) {
         Ok(r) => r,
         Err(e) => {
@@ -420,8 +486,21 @@ async fn handle_socket(mut socket: WebSocket, doc_id: String, state: CrdtSyncSta
     }
 
     let mut seen_clients: HashSet<ClientID> = HashSet::new();
+    // Logout ou vencimento do JWT derrubam a conexão já aberta (F16, auditoria).
+    let mut relogio = tokio::time::interval(state.revalidar);
+    relogio.tick().await;
     while ok {
         tokio::select! {
+            _ = relogio.tick(), if token.is_some() => {
+                let vale = match (&state.token_service, &token) {
+                    (Some(svc), Some(t)) => svc.validate_token(t).is_ok(),
+                    _ => true,
+                };
+                if !vale {
+                    info!(doc_id, conn_id, "crdt: token não vale mais; conexão encerrada");
+                    break;
+                }
+            }
             incoming = socket.recv() => {
                 let Some(Ok(frame)) = incoming else { break };
                 let bytes = match frame {

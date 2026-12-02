@@ -364,6 +364,18 @@ async fn post_perguntar(
     if !quem.pode_executar() {
         return sem_permissao("perguntar aos bots");
     }
+    // F16 (auditoria): a pergunta direta usa as chaves da instalação e não passa pela cota nem
+    // pelo cofre do tenant. Fora do tenant da instalação, o caminho é `/bots/:nome/executar`.
+    if !crate::identidade::eh_tenant_da_instalacao(&quem.tenant) {
+        return crate::execucoes_api::problema_simples(
+            StatusCode::FORBIDDEN,
+            "pergunta-so-da-instalacao",
+            "Use /bots/:nome/executar",
+            "a pergunta direta usa as chaves da instalação; o seu tenant usa \
+             POST /api/v1/bots/:nome/executar, com o seu cofre e a sua cota"
+                .into(),
+        );
+    }
     // Só bot que existe vira evento no barramento (a rota aceita qualquer nome na URL).
     let existe = zylos_pensar::bots::nome_valido(&nome) && st.cfg.pasta_bots.join(&nome).is_dir();
     let bus_do_bot = if existe { st.bus.clone() } else { None };
