@@ -14,6 +14,9 @@ use uuid::Uuid;
 pub struct AppState {
     /// Campo router.
     pub router: RwLock<EventRouter>,
+    /// Quem executa os playbooks despachados (F21.2). Sem ele, o webhook só diz quais
+    /// playbooks casariam e responde 503: nada é aceito para ser descartado.
+    pub orquestrador: Option<Arc<crate::orchestrator::SoarOrchestrator>>,
 }
 
 impl AppState {
@@ -22,7 +25,14 @@ impl AppState {
         // Variante Self.
         Self {
             router: RwLock::new(router),
+            orquestrador: None,
         }
+    }
+
+    /// Liga o executor: cada evento aceito roda os playbooks em segundo plano.
+    pub fn com_orquestrador(mut self, o: Arc<crate::orchestrator::SoarOrchestrator>) -> Self {
+        self.orquestrador = Some(o);
+        self
     }
 }
 
@@ -146,6 +156,7 @@ async fn ingest_webhook(
 
     let event_id = event.id;
     let router = state.router.read().await;
+    let evento = event.clone();
     let dispatched = match router.route(&event) {
         // Variante Ok.
         Ok(d) => d,
@@ -162,9 +173,25 @@ async fn ingest_webhook(
     };
 
     let playbook_names: Vec<String> = dispatched.iter().map(|d| d.playbook.name.clone()).collect();
+    drop(router);
 
-    // TODO: hand off dispatched incidents to executor in background task
-    drop(dispatched);
+    // F21.2: o evento vai para o executor (a resposta não espera os playbooks terminarem).
+    let Some(orq) = state.orquestrador.clone() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(IngestResponse {
+                event_id,
+                dispatched_playbooks: playbook_names,
+            }),
+        );
+    };
+    if !playbook_names.is_empty() {
+        tokio::spawn(async move {
+            if let Err(e) = orq.process_event(evento).await {
+                eprintln!("zylos-soar: playbook do evento {event_id} falhou: {e}");
+            }
+        });
+    }
 
     (
         StatusCode::ACCEPTED,
@@ -196,8 +223,34 @@ mod tests {
     use axum::http::Request;
     use tower::ServiceExt;
 
+    const BREACH: &str = r#"
+name: breach
+version: "1.0"
+triggers:
+  - expression: "event.category == \"breach\""
+states:
+  - name: registrar
+    terminal: true
+"#;
+
+    fn orquestrador() -> Arc<crate::orchestrator::SoarOrchestrator> {
+        let mut r = EventRouter::new();
+        r.register_playbook(crate::playbook::Playbook::from_yaml(BREACH).unwrap());
+        let st = crate::orchestrator::OrchestratorState::new(
+            r,
+            crate::registry::RunbookRegistry::new(),
+            crate::audit::AuditTrail::new(b"chave-de-teste".to_vec()),
+            crate::executor::ExecutorConfig::default(),
+        );
+        Arc::new(crate::orchestrator::SoarOrchestrator::new(Arc::new(
+            RwLock::new(st),
+        )))
+    }
+
     fn test_state() -> Arc<AppState> {
-        Arc::new(AppState::new(EventRouter::new()))
+        let mut r = EventRouter::new();
+        r.register_playbook(crate::playbook::Playbook::from_yaml(BREACH).unwrap());
+        Arc::new(AppState::new(r).com_orquestrador(orquestrador()))
     }
 
     #[test]
@@ -296,5 +349,53 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::ACCEPTED);
+    }
+
+    #[tokio::test]
+    async fn evento_aceito_roda_o_playbook() {
+        let orq = orquestrador();
+        let mut r = EventRouter::new();
+        r.register_playbook(crate::playbook::Playbook::from_yaml(BREACH).unwrap());
+        let app = build_router(Arc::new(AppState::new(r).com_orquestrador(orq.clone())));
+        let body = serde_json::json!({"category": "breach", "title": "x"});
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/webhook/ingest")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::ACCEPTED);
+        // O playbook roda em segundo plano e deixa a trilha assinada.
+        for _ in 0..100 {
+            if !orq.auditoria().await.is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let t = orq.auditoria().await;
+        assert!(!t.is_empty(), "o evento aceito não foi executado");
+        assert!(t.iter().all(|(_, ok)| *ok));
+    }
+
+    #[tokio::test]
+    async fn sem_executor_nao_aceita() {
+        let app = build_router(Arc::new(AppState::new(EventRouter::new())));
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/webhook/ingest")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

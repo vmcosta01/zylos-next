@@ -122,7 +122,7 @@ impl Fluxos {
 
     /// Quem roda o fluxo quando ninguém pediu na hora (agenda, webhook): o dono dele, no
     /// tenant dele, como operador.
-    fn em_nome_do_dono(&self, id: &str) -> Identidade {
+    pub(crate) fn em_nome_do_dono(&self, id: &str) -> Identidade {
         Identidade {
             tenant: self.tenant.clone(),
             dono: self
