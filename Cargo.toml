@@ -38,6 +38,7 @@ members = [
     "crates/zylos-personalities",
     "crates/zylos-rag",
     "crates/zylos-rastreador",
+    "crates/zylos-regressao",
     "crates/zylos-risco-comando",
     "crates/zylos-router",
     "crates/zylos-sandbox",
@@ -130,6 +131,7 @@ zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
 zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
+zylos-regressao = { path = "crates/zylos-regressao" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-empresa = { path = "crates/zylos-empresa" }

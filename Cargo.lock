@@ -16629,10 +16629,12 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "tracing-subscriber",
+ "zylos-agente",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-rag",
  "zylos-rastreador",
+ "zylos-regressao",
  "zylos-sandbox",
 ]
 
@@ -17201,6 +17203,22 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+ "zylos-ferramentas",
+ "zylos-pensar",
+]
+
+[[package]]
+name = "zylos-regressao"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-util",
+ "zylos-agente",
  "zylos-ferramentas",
  "zylos-pensar",
 ]
