@@ -1,0 +1,104 @@
+name: Benchmark de pesquisa profunda (modelo real)
+
+# F25.1d: o Zylos (bots de exemplo pesquisa-profunda + pesquisador-web) contra o deepagents
+# 0.7.44 com o mesmo modelo da GhostCLI, na mesma web local de 30 páginas (Merovia, inventada:
+# o modelo precisa ler). Roda no runner do PC do Victor (rótulo `zylos-noturno`; a chave da
+# GhostCLI só aceita IPs autorizados). Só roda à mão. Aceite do plano: relatório com 20 fontes
+# citadas e lidas, com menos tokens que o deepagents. A conferência das citações é a mesma para
+# os dois (`bench_pesquisa conferir`). O script do deepagents é comparação, fora do sistema.
+# Segredo: ZYLOS_TESTE_GHOSTCLI_KEY (o mesmo do noturno). Sem ele, avisa e termina verde.
+
+on:
+  workflow_dispatch:
+    inputs:
+      modelo:
+        description: "Modelo da GhostCLI dos dois agentes"
+        default: "claude-sonnet-5-5"
+
+permissions:
+  contents: read
+
+jobs:
+  pesquisa:
+    if: github.repository == 'vmcosta01/zylos-next'
+    runs-on: [self-hosted, Windows, zylos-noturno]
+    defaults:
+      run:
+        # Mesmo motivo do noturno.yml: `bash` no PC é o lançador do WSL.
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
+    timeout-minutes: 120
+    env:
+      CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
+      NO_PROXY: 127.0.0.1,localhost
+    steps:
+      - name: Tem chave?
+        id: pronto
+        run: |
+          if [ -z "$CHAVE" ]; then
+            echo "::warning::sem ZYLOS_TESTE_GHOSTCLI_KEY; benchmark pulado."
+            echo "rodar=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "rodar=sim" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.pronto.outputs.rodar == 'sim'
+      - uses: actions/setup-python@v5
+        if: steps.pronto.outputs.rodar == 'sim'
+        with:
+          python-version: "3.12"
+      - name: Ambiente
+        if: steps.pronto.outputs.rodar == 'sim'
+        run: |
+          ws="$RUNNER_WORKSPACE"
+          command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
+          echo "CARGO_TARGET_DIR=$ws/target-noturno" >> "$GITHUB_ENV"
+          CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
+          CHAVE="${CHAVE//[$'\r\n']/}"
+          echo "::add-mask::$CHAVE"
+          echo "GHOSTCLI_API_KEY=$CHAVE" >> "$GITHUB_ENV"
+      - name: deepagents
+        if: steps.pronto.outputs.rodar == 'sim'
+        run: python -m pip install -q "deepagents==0.7.44" "langchain-openai==1.8.5"
+      - name: Compilar o Zylos
+        if: steps.pronto.outputs.rodar == 'sim'
+        run: |
+          cargo build -q -p zylos-e2e --example bench_pesquisa || cargo build -q -j 1 -p zylos-e2e --example bench_pesquisa
+      - name: Medir
+        if: steps.pronto.outputs.rodar == 'sim'
+        run: |
+          b="$CARGO_TARGET_DIR/debug/examples/bench_pesquisa"
+          "$b" servir 8765 &
+          web=$!
+          trap 'kill $web 2>/dev/null || true' EXIT
+          sleep 3
+          mkdir -p saida/deepagents
+          "$b" medir ghostcli "${{ inputs.modelo }}" http://127.0.0.1:8765 > saida/zylos.json
+          python -c "import json;r=json.load(open('saida/zylos.json',encoding='utf-8'));open('saida/zylos.md','w',encoding='utf-8').write(r['relatorio'])"
+          python docs/benchmarks/scripts/pesquisa_deepagents.py http://127.0.0.1:8765 "${{ inputs.modelo }}" saida/deepagents
+          "$b" conferir saida/deepagents/relatorio.md saida/deepagents/lidas.json 20 > saida/deepagents/citacoes.json
+          python - <<'PY'
+          import json, sys
+          z = json.load(open("saida/zylos.json", encoding="utf-8"))
+          d = json.load(open("saida/deepagents/uso.json", encoding="utf-8"))
+          dc = json.load(open("saida/deepagents/citacoes.json", encoding="utf-8"))
+          r = {
+              "zylos": {k: z[k] for k in ("estado", "fontes_validas", "tokens_entrada", "tokens_saida", "tokens_total", "segundos", "execucoes")},
+              "zylos_citacoes": z["citacoes"],
+              "deepagents": d,
+              "deepagents_citacoes": dc,
+          }
+          r["aceite"] = {
+              "zylos_20_fontes": bool(z["citacoes"] and z["citacoes"].get("ok") and z["fontes_validas"] >= 20),
+              "menos_tokens_que_deepagents": z["tokens_total"] < d["tokens_total"],
+          }
+          json.dump(r, open("resultado.json", "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+          print(json.dumps(r, indent=2, ensure_ascii=False))
+          sys.exit(0 if all(r["aceite"].values()) else 1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.pronto.outputs.rodar == 'sim'
+        with:
+          name: bench-pesquisa
+          path: |
+            resultado.json
+            saida/

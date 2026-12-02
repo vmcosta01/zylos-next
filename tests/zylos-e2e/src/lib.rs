@@ -19,3 +19,6 @@ mod jornadas;
 
 /// F25.1l — Repositório de bugs semeados do benchmark do agente de código.
 pub mod bugs;
+
+/// F25.1d — Web local (Merovia) do benchmark de pesquisa profunda.
+pub mod corpus_pesquisa;

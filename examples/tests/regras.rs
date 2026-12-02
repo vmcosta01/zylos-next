@@ -187,6 +187,10 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "benchmark das 50 páginas reais (exceção c)",
     ),
     (
+        "docs/benchmarks/scripts/pesquisa_deepagents.py",
+        "roda o concorrente na pesquisa profunda (exceção c)",
+    ),
+    (
         "docs/benchmarks/bugs-semeados/",
         "repositório de teste que o agente de código conserta (exceção a)",
     ),

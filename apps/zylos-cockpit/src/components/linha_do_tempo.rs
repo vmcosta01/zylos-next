@@ -62,6 +62,17 @@ pub fn selos(d: &Value) -> Vec<String> {
     } else if d["evidencia"]["erro"].is_string() {
         s.push("sem evidência (erro no livro)".into());
     }
+    // F25.1d: o passo guardou um instantâneo do espaço (dá para ver e voltar pela API).
+    let i = &d["instantaneo"];
+    if i.is_object() {
+        let n = |k: &str| i[k].as_array().map_or(0, Vec::len);
+        s.push(format!(
+            "instantâneo: +{} ~{} -{}",
+            n("novos"),
+            n("alterados"),
+            n("removidos")
+        ));
+    }
     s
 }
 
@@ -416,6 +427,12 @@ mod tests {
         assert_eq!(
             selos(&json!({"evidencia": {"erro": "x"}})),
             vec!["sem evidência (erro no livro)"]
+        );
+        assert_eq!(
+            selos(
+                &json!({"instantaneo": {"novos": ["a"], "alterados": ["b", "c"], "removidos": []}})
+            ),
+            vec!["instantâneo: +1 ~2 -0"]
         );
     }
 

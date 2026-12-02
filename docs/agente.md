@@ -406,6 +406,44 @@ permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
 - Uma filha que falha não derruba o pai: o resultado volta como erro e o pai decide. Filhas podem delegar de novo, até dois níveis.
 - A pasta da filha fica dentro da pasta do pai (`<pai>/subagentes/<filha>`), então o pai lê o que os filhos escreveram.
 - Cada filha é uma execução normal: aparece na aba Execuções, tem rastro, e uma aprovação pedida por ela vai para a caixa. O pai espera.
+- O contexto da filha não volta ao pai: só a resposta final, cortada em 12.000 caracteres (com o id da execução onde está a inteira). As páginas, buscas e tentativas da filha ficam nela.
+
+### Pesquisa profunda com citações conferidas
+
+```toml
+[pesquisa]
+min_fontes = 20   # fontes distintas lidas e citadas
+max_rodadas = 2   # quantas vezes o relatório volta ao modelo
+```
+
+Com `[pesquisa]`, o relatório final só é aceito quando cada `[n]` do texto tem a linha
+`[n] título — URL` na lista de fontes, cada URL da lista foi lida com `web.ler` (pelo próprio bot
+ou por um subagente) e há pelo menos `min_fontes` fontes assim. Senão, o relatório volta ao
+modelo com o que falta: citação sem entrada, URL que ninguém leu (inventada) ou fontes de menos.
+A execução guarda o resultado em `citacoes` (`ok`, `fontes_validas`, `nao_lidas`, `rodadas`) e as
+URLs lidas em `fontes_lidas`; a filha passa as dela ao pai.
+
+Perfis prontos: `docs/exemplos/bots/pesquisa-profunda` (planeja, delega um tema por subagente,
+escreve o relatório) e `docs/exemplos/bots/pesquisador-web` (busca, lê e devolve só os achados com
+a URL). `cargo run -p zylos-e2e --example bench_pesquisa -- medir ghostcli <modelo>` roda os dois
+numa web local de 30 páginas; o workflow "Benchmark de pesquisa profunda" compara com o
+deepagents no mesmo modelo.
+
+### Instantâneos do espaço por passo
+
+Antes da primeira ferramenta que escreve no espaço (efeito `escrita_local`), o agente guarda o
+estado inicial (passo 0); depois de cada passo que escreveu, guarda o novo estado se algo mudou.
+O conteúdo fica uma vez só (por sha256) em `<espaços>/.instantaneos`, e o passo ganha
+`instantaneo` com os arquivos novos, alterados e removidos (o cockpit mostra um selo).
+`target`, `node_modules`, `.git`, ambientes virtuais e arquivos acima de 2 MB ficam de fora.
+
+- `GET /api/v1/execucoes/{id}/instantaneos`: os passos que mudaram o espaço.
+- `GET /api/v1/execucoes/{id}/instantaneos/{passo}`: os arquivos como estavam no passo.
+- `GET /api/v1/execucoes/{id}/instantaneos/{passo}/arquivo?caminho=`: um arquivo no passo.
+- `GET /api/v1/execucoes/{id}/diff?de=&ate=`: diff unificado entre dois passos.
+- `POST /api/v1/execucoes/{id}/instantaneos/{passo}/restaurar`: volta o espaço ao passo (com a
+  execução parada). Apaga o que não existia, a não ser que o instantâneo tenha passado de 5.000
+  arquivos.
 
 ## Fluxos no orquestrador (`POST /api/v1/orchestrate`)
 

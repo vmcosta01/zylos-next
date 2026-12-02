@@ -18,8 +18,10 @@ pub mod duravel;
 pub mod economia;
 pub mod ferramentas_texto;
 pub mod governanca;
+pub mod instantaneos;
 pub mod minerador;
 pub mod otimizador;
+pub mod pesquisa;
 mod plano;
 pub mod rastro;
 pub mod roteador;
@@ -121,6 +123,9 @@ impl Execucao {
             programador: None,
             laco_testes: LacoTestes::default(),
             previas: Default::default(),
+            pesquisa: None,
+            fontes_lidas: Default::default(),
+            citacoes: None,
         }
     }
 
@@ -163,6 +168,8 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
+    /// Onde guardar os instantâneos do espaço por passo (F25.1d). `None` = desligado.
+    instantaneos: Option<std::path::PathBuf>,
 }
 
 enum Fim {
@@ -189,7 +196,19 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
+            instantaneos: None,
         }
+    }
+
+    /// Guarda instantâneos do espaço de trabalho por passo nesta pasta (ver [`instantaneos`]).
+    pub fn com_instantaneos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.instantaneos = Some(raiz.into());
+        self
+    }
+
+    /// A pasta dos instantâneos, se ligados.
+    pub fn instantaneos(&self) -> Option<&std::path::Path> {
+        self.instantaneos.as_deref()
     }
 
     /// Troca a governança. O padrão é o egress com o `[egress]` padrão e sem segredos
@@ -717,6 +736,28 @@ impl Agente {
                     }
                 }
             }
+            // F25.1d: o relatório da pesquisa só sai com as citações conferidas.
+            if resposta.chamadas.is_empty() && resposta.motivo_parada != MotivoParada::Recusa {
+                if let Some(min) = e.pesquisa.as_ref().and_then(|p| p.min_fontes) {
+                    let max = e
+                        .pesquisa
+                        .as_ref()
+                        .and_then(|p| p.max_rodadas)
+                        .unwrap_or(pesquisa::RODADAS_PADRAO)
+                        .min(pesquisa::MAX_RODADAS);
+                    let rodadas = e.citacoes.as_ref().map_or(0, |c| c.rodadas);
+                    let mut c = pesquisa::conferir(&texto, &e.fontes_lidas, min);
+                    c.rodadas = rodadas;
+                    if !c.ok && rodadas < max {
+                        c.rodadas += 1;
+                        let pedido = c.pedido(c.rodadas, max);
+                        e.citacoes = Some(c);
+                        e.mensagens.push(Mensagem::usuario(pedido));
+                        continue;
+                    }
+                    e.citacoes = Some(c);
+                }
+            }
             if resposta.chamadas.is_empty() {
                 e.resposta = Some(texto);
                 let motivo = if resposta.motivo_parada == MotivoParada::Recusa {
@@ -882,6 +923,15 @@ impl Agente {
             self.emitir(&EventoAgente::ChamadaFerramenta { chamada: c.clone() }, e)
                 .await;
         }
+        // F25.1d: o estado do espaço antes da primeira escrita (passo 0), para poder voltar.
+        let escreve = chamadas.iter().any(|c| {
+            self.ferramentas
+                .perfil(&c.nome)
+                .is_some_and(|p| p.efeito == Efeito::EscritaLocal)
+        });
+        if escreve {
+            self.instantaneo(e, 0, true).await;
+        }
         let ctx = Contexto {
             id_execucao: e.id.clone(),
             cancelar: cancelar.clone(),
@@ -1018,9 +1068,28 @@ impl Agente {
             let mut extra_rastro = None;
             let mut passou = None;
             let mut diff = None;
+            let mut lida = None;
+            let mut lidas_filha: Vec<String> = Vec::new();
             let (mut partes, erro) = match r {
                 Ok(s) => {
                     passou = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
+                    lida = s
+                        .dados
+                        .as_ref()
+                        .and_then(|d| d["url"].as_str())
+                        .map(str::to_string);
+                    if c.nome == zylos_ferramentas::DELEGAR {
+                        lidas_filha = s
+                            .dados
+                            .as_ref()
+                            .and_then(|d| d["fontes_lidas"].as_array())
+                            .map(|l| {
+                                l.iter()
+                                    .filter_map(|u| u.as_str().map(str::to_string))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                    }
                     diff = s
                         .dados
                         .as_ref()
@@ -1116,6 +1185,20 @@ impl Agente {
                     e.laco_testes.editou = true;
                 }
             }
+            // F25.1d: as URLs lidas valem como fonte do relatório (as dos subagentes também).
+            if !erro {
+                if c.nome == "web.ler" {
+                    for u in [lida.as_deref(), c.argumentos["url"].as_str()]
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let Some(k) = pesquisa::normalizar(u) {
+                            e.fontes_lidas.insert(k);
+                        }
+                    }
+                }
+                e.fontes_lidas.extend(lidas_filha.drain(..));
+            }
             if let Some(p) = passou {
                 detalhe["passou"] = Value::Bool(p);
                 if e.programador.as_ref().and_then(|p| p.testar.as_deref()) == Some(c.nome.as_str())
@@ -1208,12 +1291,47 @@ impl Agente {
             }
         }
         e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
+        if escreve {
+            let passo = e.passos.last().map(|p| p.numero).unwrap_or(0);
+            self.instantaneo(e, passo, false).await;
+        }
         if cancelada || cancelar.is_cancelled() {
             self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
                 .await;
             return Fim::Para;
         }
         Fim::Continua
+    }
+
+    /// Guarda o instantâneo do espaço no `passo` (F25.1d). `so_se_vazio`: só o primeiro (o
+    /// estado inicial). O resumo vai para o detalhe do passo.
+    async fn instantaneo(&self, e: &mut Execucao, passo: u32, so_se_vazio: bool) {
+        let (Some(raiz), Some(pasta)) = (self.instantaneos.clone(), self.pasta_da(e)) else {
+            return;
+        };
+        // Sem pasta ainda, o estado inicial é "vazio" (e voltar a ele apaga o que veio depois).
+        if !so_se_vazio && !pasta.is_dir() {
+            return;
+        }
+        let id = e.id.clone();
+        let r = tokio::task::spawn_blocking(move || {
+            if so_se_vazio && instantaneos::tem(&raiz, &id) {
+                return Ok(None);
+            }
+            instantaneos::tirar(&raiz, &id, passo, &pasta)
+        })
+        .await;
+        match r {
+            Ok(Ok(Some(resumo))) if passo > 0 => {
+                if let Some(p) = e.passos.iter_mut().rev().find(|p| p.numero == passo) {
+                    p.detalhe["instantaneo"] = serde_json::to_value(&resumo).unwrap_or(Value::Null);
+                }
+            }
+            Ok(Err(err)) => {
+                tracing::warn!(erro = %err, execucao = %e.id, "não guardou o instantâneo do espaço");
+            }
+            _ => {}
+        }
     }
 
     /// `agente.delegar`: cria a filha, avisa (para o cockpit desenhar a árvore) e espera.
@@ -1279,6 +1397,7 @@ impl Agente {
             "estado": fim.estado,
             "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
             "falhou": falhou,
+            "fontes_lidas": fim.fontes_lidas,
         })))
     }
 

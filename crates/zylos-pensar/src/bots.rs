@@ -38,6 +38,28 @@ struct BotToml {
     egress: SecaoEgress,
     #[serde(default)]
     programador: SecaoProgramador,
+    #[serde(default)]
+    pesquisa: SecaoPesquisa,
+}
+
+/// `[pesquisa]` do `bot.toml` (F25.1d): o relatório final só é aceito com as citações
+/// conferidas.
+///
+/// ```toml
+/// [pesquisa]
+/// min_fontes = 20   # fontes distintas, lidas com web.ler (por este agente ou um subagente) e citadas
+/// max_rodadas = 2   # quantas vezes o relatório volta ao modelo para corrigir
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoPesquisa {
+    /// Liga a conferência. Cada fonte conta uma vez: URL citada no texto como `[n]`, listada
+    /// no fim (`[n] título — URL`) e lida de verdade na execução.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_fontes: Option<u32>,
+    /// Padrão 2, no máximo 5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rodadas: Option<u32>,
 }
 
 /// `[programador]` do `bot.toml` (F25.1l): o laço "testa, corrige, testa" e a revisão das
@@ -250,6 +272,7 @@ pub struct ConfigAgente {
     pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     pub egress: SecaoEgress,
     pub programador: SecaoProgramador,
+    pub pesquisa: SecaoPesquisa,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -368,6 +391,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             suporta_ferramentas: cfg.suporta_ferramentas,
             egress: cfg.egress,
             programador: cfg.programador,
+            pesquisa: cfg.pesquisa,
         },
     })
 }

@@ -1,0 +1,17 @@
+# Copie para ~/.zylos/bots/pesquisa-profunda/ (com o pesquisador-web ao lado) e ajuste o modelo.
+provedor = "ghostcli"
+modelo = "escolha-um-modelo-forte"
+nome_exibicao = "Pesquisa profunda"
+
+[ferramentas]
+permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
+
+[pesquisa]
+# O relatório só sai com 20 fontes distintas, lidas com web.ler (aqui ou nos subagentes),
+# citadas como [n] e listadas no fim. URL inventada não passa.
+min_fontes = 20
+max_rodadas = 2
+
+[limites]
+max_passos = 60
+max_segundos = 1800

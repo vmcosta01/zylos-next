@@ -46,7 +46,7 @@ pub(crate) struct Entrada {
     pub(crate) execucao: Mutex<Execucao>,
     cancelar: CancellationToken,
     /// `None` em execução restaurada cujo bot não carrega mais (só leitura).
-    agente: Option<Arc<Agente>>,
+    pub(crate) agente: Option<Arc<Agente>>,
     banco: Option<Arc<Banco>>,
     /// Eventos AG-UI já emitidos; o `id:` do SSE é a posição + 1.
     pub(crate) eventos: Mutex<Vec<Value>>,
@@ -564,6 +564,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 resposta: e.resposta.clone(),
                 erro: e.erro.clone(),
                 gasto: e.gasto.clone(),
+                fontes_lidas: e.fontes_lidas.iter().cloned().collect(),
             },
             None => zylos_agente::subagentes::Delegado {
                 execucao_id: id.to_string(),
@@ -571,6 +572,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 resposta: None,
                 erro: Some("a execução do subagente sumiu".into()),
                 gasto: Default::default(),
+                fontes_lidas: Vec::new(),
             },
         }
     }
@@ -657,6 +659,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/decidir", post(post_decidir))
         .route("/execucoes/:id/responder", post(post_responder))
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
+        .merge(crate::instantaneos_api::rotas())
         .with_state(st)
 }
 
@@ -955,7 +958,8 @@ async fn montar(
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
-        .com_espacos(st.espacos_do_tenant(tenant));
+        .com_espacos(st.espacos_do_tenant(tenant))
+        .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"));
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
     // exemplo "aguardando aprovação" com o motivo do egress) sabe que ele já está no banco e
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).
@@ -1273,6 +1277,11 @@ pub(crate) async fn iniciar(
     }
     if prog.testar.is_some() || prog.revisar_edicoes {
         execucao.programador = Some(prog.clone());
+    }
+    // F25.1d: `[pesquisa] min_fontes` liga a conferência das citações do relatório.
+    let pesq = &m.pronto.bot.agente.pesquisa;
+    if pesq.min_fontes.is_some() {
+        execucao.pesquisa = Some(pesq.clone());
     }
     execucao.estado_cliente = pedido.cliente.estado;
     execucao.tenant = pedido.quem.tenant;
@@ -1656,7 +1665,7 @@ fn resumo(e: &Execucao) -> Value {
     })
 }
 
-fn nao_encontrada(id: &str) -> Response {
+pub(crate) fn nao_encontrada(id: &str) -> Response {
     problema_simples(
         StatusCode::NOT_FOUND,
         "execucao-inexistente",
@@ -1687,7 +1696,7 @@ pub(crate) fn visivel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Optio
 
 /// Confere se `quem` pode mexer na execução: 404 se não a vê, 403 se vê mas não pode.
 #[allow(clippy::result_large_err)] // o Err já é a resposta pronta
-fn alteravel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Result<(), Response> {
+pub(crate) fn alteravel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Result<(), Response> {
     let Some(entrada) = visivel(st, quem, id) else {
         return Err(nao_encontrada(id));
     };
