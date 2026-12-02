@@ -108,7 +108,8 @@ impl SearchProvider for FailingProvider {
     async fn search(&self, query: &str, _max_results: usize) -> Result<Vec<SearchResult>> {
         Err(crate::error::SearchError::ProviderFailed(
             self.name.clone(),
-            format!("Simulated failure for query: {}", query),
+            // SIMULADO: provedor que sempre falha, só em testes ou com a feature `simulado`.
+            format!("Simulated failure for query: {}", query), // SIMULADO: idem
         ))
     }
 }

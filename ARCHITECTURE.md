@@ -6,8 +6,8 @@ Atualizado em 2026-12-01 · base master 82a7f56 (com o #80, F16)
 > tenant). Status de cada peça vem do
 > [TRACKRECORD](docs/TRACKRECORD.md). A versão de 2026-11-05 descrevia "6 sistemas core
 > soberanos" (BOT_SYSTEM, MEMORY_SYSTEM...) ligados a um gateway por um event bus; o código não é
-> organizado assim: `zylos-bot-system` e `zylos-core`, por exemplo, não são usados por nenhum app
-> (ver §2.3). O centro real do sistema é o **laço do agente** (`zylos-agente`) dentro do gateway.
+> organizado assim: `zylos-bot-system` e `zylos-core`, por exemplo, nunca foram usados por nenhum
+> app e foram arquivados na F24 (ver §2.3). O centro real do sistema é o **laço do agente** (`zylos-agente`) dentro do gateway.
 > Ver também: [PRD.md](./PRD.md) · [SECURITY.md](./SECURITY.md) · [PROJECT_STRUCTURE.md](./PROJECT_STRUCTURE.md) · [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md) · [DECISIONS.md](./DECISIONS.md)
 
 ## 1. Diagrama do sistema atual
@@ -118,17 +118,21 @@ As peças centrais:
 | `zylos-auth` | JWT HS256 com TTL curto, refresh com rotação, revogação persistente; o login aceita os papéis `admin`/`editor`/`viewer`/`service_account` |
 | `zylos-audit-log` | `acesso.rs` (F16.8): `AcessoStore` com tenant, ator, ação, alvo, status e sucesso; nunca corpo nem segredo |
 
-### 2.3 Crates sem dono (destino é a F24 ⬜)
+### 2.3 Crates sem dono (F24, #86)
 
-Membros do workspace que **nenhum app usa** como dependência normal (mesma conferência com
-`cargo metadata`, 21 crates): `zylos-a2m`, `zylos-ag-ui`, `zylos-bot-system`,
-`zylos-brief`, `zylos-browser-persistent`, `zylos-cerebelo`, `zylos-core`, `zylos-docker`,
-`zylos-hermes-adapter`, `zylos-independent-verifier` (tem binário próprio, `zylos-verificar`),
-`zylos-learn`, `zylos-mobile`, `zylos-model-config`, `zylos-panel`, `zylos-proof`,
-`zylos-resolver`, `zylos-router`, `zylos-spaces`, `zylos-task-durability`, `zylos-templates`,
-`zylos-triage`. A F24 decide para cada um: ligar, fundir ou arquivar (tabela 24.2a/b/c do
-TRACKRECORD). `zylos-hitl` já saiu do workspace (F15.2); `zylos-audit-log` deixou de ser órfão
-no #80 (o gateway passou a usá-lo na auditoria de acesso).
+A F24 conferiu com `cargo metadata` no `6acc349` e decidiu cada um (destino e onde a função vive
+hoje em [arquivo/README.md](arquivo/README.md)):
+
+- **Arquivados** em `arquivo/crates/`, fora do workspace (16): `zylos-a2m`, `zylos-ag-ui`,
+  `zylos-bot-system`, `zylos-brief`, `zylos-browser-persistent`, `zylos-cerebelo`, `zylos-core`,
+  `zylos-docker`, `zylos-learn`, `zylos-model-config`, `zylos-proof`, `zylos-resolver`,
+  `zylos-spaces`, `zylos-task-durability`, `zylos-templates`, `zylos-triage`. Também 7 módulos
+  simulados sem uso de `zylos-browser` e `zylos-sandbox` (em `arquivo/modulos/`).
+- **Reservados**, ainda no workspace e sem dono, com tarefa que vai ligá-los (4): `zylos-router`
+  (25.1k), `zylos-panel` (25.1e), `zylos-hermes-adapter` (27.7), `zylos-mobile` (25.3 e F29).
+- `zylos-independent-verifier` tem dono: é o binário `zylos-verificar` (14.10).
+
+O teste `examples/tests/arquitetura.rs` falha se aparecer crate sem dono fora da lista de reservados.
 
 ### 2.4 Identidade e tenant no gateway (F16, no master desde o #80)
 

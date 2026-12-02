@@ -1310,7 +1310,6 @@ dependencies = [
  "base64 0.22.1",
  "bollard-stubs",
  "bytes",
- "chrono",
  "futures-core",
  "futures-util",
  "hex",
@@ -1341,7 +1340,6 @@ version = "1.45.0-rc.26.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6d7c5415e3a6bc6d3e99eff6268e488fd4ee25e7b28c10f08fa6760bd9de16e4"
 dependencies = [
- "chrono",
  "serde",
  "serde_repr",
  "serde_with",
@@ -4138,18 +4136,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6e8948ce679d00a02a94739ea185595dca7118ed04feb991127e443bd3d761f"
 
 [[package]]
-name = "fastbloom"
-version = "0.17.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef975e30683b2d965054bb0a836f8973857c4ebf6acf274fe46617cd285060d8"
-dependencies = [
- "foldhash 0.2.0",
- "libm",
- "portable-atomic",
- "siphasher",
-]
-
-[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5392,6 +5378,12 @@ dependencies = [
  "http-body",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "http-range-header"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9171a2ea8a68358193d15dd5d70c1c10a2afc3e7e4c5bc92bc9f025cebd7359c"
 
 [[package]]
 name = "httparse"
@@ -9920,7 +9912,6 @@ checksum = "0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe"
 dependencies = [
  "aws-lc-rs",
  "bytes",
- "fastbloom",
  "getrandom 0.4.3",
  "lru-slab",
  "rand 0.10.3",
@@ -9929,7 +9920,6 @@ dependencies = [
  "rustc-hash",
  "rustls",
  "rustls-pki-types",
- "rustls-platform-verifier",
  "slab",
  "thiserror 2.0.21",
  "tinyvec",
@@ -10197,19 +10187,6 @@ checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
-]
-
-[[package]]
-name = "rcgen"
-version = "0.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75e669e5202259b5314d1ea5397316ad400819437857b90861765f24c4cf80a2"
-dependencies = [
- "pem",
- "ring",
- "rustls-pki-types",
- "time",
- "yasna",
 ]
 
 [[package]]
@@ -13202,7 +13179,6 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
- "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",
@@ -13416,6 +13392,11 @@ dependencies = [
  "http 1.5.0",
  "http-body",
  "http-body-util",
+ "http-range-header",
+ "httpdate",
+ "mime",
+ "mime_guess",
+ "percent-encoding",
  "pin-project-lite",
  "tokio",
  "tokio-util",
@@ -15971,15 +15952,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfe53a6657fd280eaa890a3bc59152892ffa3e30101319d168b781ed6529b049"
 
 [[package]]
-name = "yasna"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e17bb3549cc1321ae1296b9cdc2698e2b6cb1992adfa19a8c72e5b7a738f44cd"
-dependencies = [
- "time",
-]
-
-[[package]]
 name = "yoke"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16470,23 +16442,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-a2m"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "hex",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "zylos-adapters"
 version = "0.1.0"
 dependencies = [
@@ -16499,20 +16454,6 @@ dependencies = [
  "tokio",
  "uuid",
  "zylos-agent-shield",
-]
-
-[[package]]
-name = "zylos-ag-ui"
-version = "1.0.0"
-dependencies = [
- "async-stream",
- "axum 0.7.9",
- "futures",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -16625,47 +16566,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-bot-system"
-version = "1.0.0"
-dependencies = [
- "async-trait",
- "blake3",
- "dashmap",
- "petgraph 0.6.5",
- "quinn",
- "rand 0.8.8",
- "rcgen",
- "regex",
- "rusqlite",
- "rustls",
- "serde",
- "serde_json",
- "serde_yaml",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-test",
- "tokio-util",
- "toml 0.8.23",
- "tracing",
- "uuid",
- "zylos-memory-system",
-]
-
-[[package]]
-name = "zylos-brief"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "zylos-browser"
 version = "1.0.0"
 dependencies = [
@@ -16685,21 +16585,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-browser-persistent"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "dirs 5.0.1",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "zylos-browser-takeover"
 version = "0.1.0"
 dependencies = [
@@ -16712,18 +16597,6 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "uuid",
-]
-
-[[package]]
-name = "zylos-cerebelo"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -16784,6 +16657,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-cockpit-navegador"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum 0.7.9",
+ "base64 0.22.1",
+ "reqwest 0.12.28",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower-http 0.6.11",
+ "zylos-cockpit",
+]
+
+[[package]]
 name = "zylos-computer-view"
 version = "0.1.0"
 dependencies = [
@@ -16797,15 +16685,6 @@ dependencies = [
  "tracing",
  "uuid",
  "xcap",
-]
-
-[[package]]
-name = "zylos-core"
-version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -16881,22 +16760,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-docker"
-version = "1.0.0"
-dependencies = [
- "bollard",
- "chrono",
- "futures",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "zylos-e2e"
 version = "0.1.0"
 dependencies = [
@@ -16921,6 +16784,7 @@ dependencies = [
 name = "zylos-egress"
 version = "0.1.0"
 dependencies = [
+ "rand 0.8.8",
  "regex",
  "serde",
  "serde_json",
@@ -17157,17 +17021,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-learn"
-version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "zylos-live-comm"
 version = "1.0.0"
 dependencies = [
@@ -17265,19 +17118,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-model-config"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "zylos-panel"
 version = "1.0.0"
 dependencies = [
@@ -17315,16 +17155,6 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "zylos-proof"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -17374,18 +17204,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-resolver"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "zylos-router"
 version = "1.0.0"
 dependencies = [
@@ -17418,6 +17236,7 @@ dependencies = [
  "criterion",
  "futures-util",
  "hex",
+ "libc",
  "proptest",
  "rand 0.8.8",
  "reqwest 0.12.28",
@@ -17432,6 +17251,7 @@ dependencies = [
  "uuid",
  "wasmtime",
  "wasmtime-wasi",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -17513,19 +17333,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zylos-spaces"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "zylos-swarm-orchestrator"
 version = "0.1.0"
 dependencies = [
@@ -17539,48 +17346,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
-]
-
-[[package]]
-name = "zylos-task-durability"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "zylos-templates"
-version = "1.0.0"
-dependencies = [
- "chrono",
- "hex",
- "semver",
- "serde",
- "serde_yaml",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "zylos-triage"
-version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
 ]
 
 [[package]]

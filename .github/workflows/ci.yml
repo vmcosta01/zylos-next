@@ -239,7 +239,7 @@ jobs:
       - run: cargo check --workspace --examples --exclude zylos-desktop-app
       - name: Rodar os exemplos
         run: |
-          for f in examples/0*.rs; do
+          for f in examples/[0-9][0-9]_*.rs; do
             nome=$(basename "$f" .rs)
             echo "::group::$nome"
             cargo run -q -p zylos-exemplos --example "$nome"
@@ -256,23 +256,69 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
       CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
       ZYLOS_RUNTIMES_DIR: ${{ github.workspace }}\target\zylos-runtimes
+      # F17.10: no Windows Server do runner um datagrama UDP para 127.0.0.1 sai do
+      # AppContainer (o TCP fica fechado). O teste de fumaça detecta e desliga o nativo,
+      # então aqui ele não é exigido: os testes do nativo pulam com o motivo e o WASM roda.
+      # O nativo no Windows é exigido no PC do Victor (noturno.yml, alvo sandbox-nativo).
+      ZYLOS_EXIGIR_NATIVO: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: executores-windows
+      - name: Python e Node do runner (o nativo usa os instalados)
+        run: |
+          python -c "import sys; print(sys.version, sys.executable)"
+          node --version
       - name: Runtimes WASM em cache (hash conferido no código)
         uses: actions/cache@v4
         with:
           path: target/zylos-runtimes/*.wasm
           key: zylos-runtimes-python-3.12.0-qjs-0.10.1
-      - name: Testes dos executores (12 casos no WASM)
+      - name: Testes dos executores (12 casos no WASM e no nativo)
         run: cargo test -p zylos-sandbox --test executores --lib -- --nocapture
+      - name: Fugas do sandbox nativo (AppContainer + Job Object)
+        run: cargo test -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
       - name: Ferramentas codigo.* (média com Python, executar_wasm, diagnóstico)
         run: cargo test -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
       - name: zylos-cli doutor
         run: cargo run -q -p zylos-cli -- doutor
+
+  sandbox-nativo:
+    # F17.11 e 17.12: o mesmo executor nativo no Linux (Landlock + seccomp) e no macOS
+    # (Seatbelt), com os 12 casos do F17 e as tentativas de fuga. Sem Docker de propósito.
+    name: Sandbox nativo (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      ZYLOS_EXIGIR_NATIVO: "1"
+      ZYLOS_TESTE_EXECUTORES: "nativo"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: sandbox-nativo
+      - name: Travas do sistema
+        run: |
+          python3 -c "import sys; print(sys.version, sys.executable)"
+          node --version || true
+          uname -a
+          cat /sys/kernel/security/lsm 2>/dev/null || true
+      - name: 12 casos do F17 no nativo
+        run: cargo test -p zylos-sandbox --test executores -- --nocapture
+      - name: Fugas do sandbox nativo
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
+          cargo test -p zylos-sandbox --lib nativo -- --nocapture
 
   docs:
     name: Documentation
@@ -427,6 +473,55 @@ jobs:
         with:
           name: cockpit-wasm
           path: apps/zylos-cockpit/dist/
+          retention-days: 7
+
+  navegador:
+    # F23.4: cada aba do cockpit aberta no Chrome contra o gateway de verdade; falha com erro
+    # no console ou requisição 4xx/5xx. Capturas e relatório ficam no artefato.
+    name: Cockpit no navegador (todas as abas)
+    runs-on: ubuntu-latest
+    needs: [wasm-build]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUSTFLAGS: "--cap-lints warn"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+      - name: Cockpit compilado (do job WASM Build)
+        uses: actions/download-artifact@v4
+        with:
+          name: cockpit-wasm
+          path: apps/zylos-cockpit/dist/
+      - name: Chrome e chromedriver da mesma versão
+        id: chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+          install-chromedriver: true
+      - run: cargo build -p zylos-gateway -p zylos-cockpit-navegador
+      - name: axe-core (acessibilidade, F23.6), versão e hash fixos
+        run: |
+          curl -sSfL -o /tmp/axe.tgz https://registry.npmjs.org/axe-core/-/axe-core-4.10.2.tgz
+          echo "9ea2d2d6917da998122bdacfd3b473e31ead53f4b87146c716a12edf89158100  /tmp/axe.tgz" | sha256sum -c -
+          mkdir -p /tmp/axe && tar xzf /tmp/axe.tgz -C /tmp/axe
+      - name: Abrir todas as abas
+        env:
+          ZYLOS_NAV_AXE: /tmp/axe/package/axe.min.js
+          CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
+          CHROMEDRIVER: ${{ steps.chrome.outputs.chromedriver-path }}
+        run: ./target/debug/zylos-cockpit-navegador --inventario target/navegador/cockpit-abas.md
+      - name: Relatório
+        if: always()
+        run: cat target/navegador/relatorio.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cockpit-navegador
+          path: target/navegador/
           retention-days: 7
 
   wasm-size-check:

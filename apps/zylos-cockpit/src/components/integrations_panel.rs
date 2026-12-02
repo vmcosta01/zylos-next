@@ -80,7 +80,7 @@ pub fn token_display(s: &IntegrationStatus) -> String {
     match (&s.configured, &s.token_masked) {
         (true, Some(m)) => m.clone(),
         (true, None) => "••••••••".to_string(),
-        (false, _) => "não configurado".to_string(),
+        (false, _) => crate::t!("não configurado", "not configured").to_string(),
     }
 }
 
@@ -161,7 +161,13 @@ pub fn IntegrationsPanel() -> impl IntoView {
         spawn_local(async move {
             let (text, ok) = match post_test(&name).await {
                 Ok(r) => (format_test_result(&r), r.ok),
-                Err(e) => (format!("\u{274c} gateway indisponível: {e}"), false),
+                Err(e) => (
+                    crate::tf!(
+                        "\u{274c} gateway indisponível: {e}",
+                        "\u{274c} gateway unavailable: {e}"
+                    ),
+                    false,
+                ),
             };
             results.update(|v| {
                 v.retain(|(n, _, _)| n != &name);
@@ -176,10 +182,10 @@ pub fn IntegrationsPanel() -> impl IntoView {
             <header class="panel-header">
                 <h2>{"\u{1f50c} Integrações"}</h2>
                 <p class="panel-subtitle">
-                    {"Slack, Notion e Linear — status, configuração e teste de conexão"}
+                    {{crate::t!("Slack, Notion e Linear — status, configuração e teste de conexão", "Slack, Notion and Linear — status, configuration and connection test")}}
                 </p>
                 <button class="integration-reload-btn" on:click=move |_| reload()>
-                    {"Recarregar"}
+                    {{crate::t!("Recarregar", "Reload")}}
                 </button>
             </header>
             {move || {
@@ -188,7 +194,7 @@ pub fn IntegrationsPanel() -> impl IntoView {
                     .map(|e| {
                         view! {
                             <p class="integrations-gateway-error">
-                                {format!("Gateway indisponível ({e}) — exibindo padrão offline")}
+                                {crate::tf!("Gateway indisponível ({e}) — exibindo padrão offline", "Gateway unavailable ({e}) — showing the offline default")}
                             </p>
                         }
                     })
@@ -207,7 +213,7 @@ pub fn IntegrationsPanel() -> impl IntoView {
                         } else {
                             "integration-card integration-missing"
                         };
-                        let status_label = if s.configured { "Configurado" } else { "Não configurado" };
+                        let status_label = if s.configured { {crate::t!("Configurado", "Configured")} } else { {crate::t!("Não configurado", "Not configured")} };
                         view! {
                             <div class=card_class data-integration=name.clone()>
                                 <h3>
@@ -215,7 +221,7 @@ pub fn IntegrationsPanel() -> impl IntoView {
                                 </h3>
                                 <p class="integration-status">{status_label}</p>
                                 <label class="integration-token-label">
-                                    {format!("Token ({})", s.token_env)}
+                                    {crate::tf!("Token ({})", "Token ({})", s.token_env)}
                                     <input
                                         class="integration-token"
                                         type="text"
@@ -235,13 +241,13 @@ pub fn IntegrationsPanel() -> impl IntoView {
                                 </p>
                                 {s
                                     .custom_base_url
-                                    .then(|| view! { <p class="integration-sandbox">{"URL customizada (sandbox/mock) ativa"}</p> })}
+                                    .then(|| view! { <p class="integration-sandbox">{{crate::t!("URL customizada (sandbox/mock) ativa", "Custom URL (sandbox/mock) active")}}</p> })}
                                 <button
                                     class="integration-test-btn"
                                     disabled=move || testing.get().as_deref() == Some(name_for_busy.as_str())
                                     on:click=move |_| run_test(name_for_btn.clone())
                                 >
-                                    {"Testar conexão"}
+                                    {{crate::t!("Testar conexão", "Test connection")}}
                                 </button>
                                 {move || {
                                     results

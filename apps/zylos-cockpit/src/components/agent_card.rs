@@ -105,7 +105,7 @@ pub fn AgentCard(
         CardState::Empty => view! {
             <div class="agent-card agent-card-empty">
                 <span class="empty-icon"><i class="ph ph-robot" aria-hidden="true"></i></span>
-                <p>"Nenhum agente"</p>
+                <p>{crate::t!("Nenhum agente", "No agents")}</p>
             </div>
         }
         .into_any(),
@@ -114,7 +114,7 @@ pub fn AgentCard(
             <div class="agent-card agent-card-error" role="alert">
                 <span class="error-icon"><i class="ph ph-warning" aria-hidden="true"></i></span>
                 <p class="error-message">{msg}</p>
-                <button class="cta-retry agent-card-retry">"Tentar novamente"</button>
+                <button class="cta-retry agent-card-retry">{crate::t!("Tentar novamente", "Try again")}</button>
             </div>
         }
         .into_any(),
@@ -136,7 +136,7 @@ pub fn AgentCard(
                     class="agent-card agent-card-validation"
                     tabindex="0"
                     role="button"
-                    aria-label=format!("Agente {} — aviso: {}", name_aria, warning_clone)
+                    aria-label=crate::tf!("Agente {} — aviso: {}", "Agent {} — warning: {}", name_aria, warning_clone)
                     on:click=move |_| navigate_to_agent(&agent_id)
                     on:keydown=move |ev| {
                         if ev.key() == "Enter" || ev.key() == " " {
@@ -151,11 +151,11 @@ pub fn AgentCard(
                     </div>
                     <div class="agent-card-body">
                         <div class="agent-metric">
-                            <span class="metric-label">"Tasks"</span>
+                            <span class="metric-label">{crate::t!("Tarefas", "Tasks")}</span>
                             <span class="metric-value">{task_count}</span>
                         </div>
                         <div class="agent-metric">
-                            <span class="metric-label">"Last Active"</span>
+                            <span class="metric-label">{crate::t!("Última atividade", "Last Active")}</span>
                             <span class="metric-value muted">{last_active}</span>
                         </div>
                     </div>
@@ -180,7 +180,7 @@ pub fn AgentCard(
                 <div class="agent-card agent-card-disabled" aria-disabled="true" title=reason_clone>
                     <div class="agent-card-header">
                         <span class="agent-name">{name}</span>
-                        <span class="agent-status status-archived">"Disabled"</span>
+                        <span class="agent-status status-archived">{crate::t!("Desativado", "Disabled")}</span>
                     </div>
                     <p class="disabled-reason">{reason}</p>
                 </div>
@@ -205,7 +205,7 @@ pub fn AgentCard(
                     class="agent-card agent-card-success"
                     tabindex="0"
                     role="button"
-                    aria-label=format!("Agente {} — {}", name_label, status_label_aria)
+                    aria-label=crate::tf!("Agente {} — {}", "Agent {} — {}", name_label, status_label_aria)
                     on:click=move |_| navigate_to_agent(&agent_id)
                     on:keydown=move |ev| {
                         if ev.key() == "Enter" || ev.key() == " " {
@@ -219,11 +219,11 @@ pub fn AgentCard(
                     </div>
                     <div class="agent-card-body">
                         <div class="agent-metric">
-                            <span class="metric-label">"Tasks"</span>
+                            <span class="metric-label">{crate::t!("Tarefas", "Tasks")}</span>
                             <span class="metric-value">{task_count}</span>
                         </div>
                         <div class="agent-metric">
-                            <span class="metric-label">"Last Active"</span>
+                            <span class="metric-label">{crate::t!("Última atividade", "Last Active")}</span>
                             <span class="metric-value muted">{last_active}</span>
                         </div>
                     </div>

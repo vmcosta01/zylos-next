@@ -1,5 +1,7 @@
 # zylos-sandbox
 
+> **F24 (#86):** os módulos simulados e sem uso foram para `arquivo/modulos/zylos-sandbox/` (browser_antidetect, browser_profile_store, secure_input, screen_share). O que segue abaixo sobre eles é histórico.
+
 Ambientes de execução isolados para código de agentes IA. O crate fornece seis módulos complementares que cobrem desde execução WASM leve até containers Docker completos, passando por anti-detecção de navegador, perfis persistentes, injeção segura de credenciais e compartilhamento de tela via VNC.
 
 ## Diagrama de Arquitetura
