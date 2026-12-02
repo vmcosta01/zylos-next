@@ -15,6 +15,7 @@ pub mod ajudantes;
 pub mod avaliacao;
 pub mod cerebro;
 pub mod duravel;
+pub mod efeitos;
 pub mod ferramentas_texto;
 pub mod governanca;
 mod plano;
@@ -146,6 +147,8 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
+    /// Livro de efeitos externos (F32.4): reivindicação atômica por chave de idempotência.
+    efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
     /// Code mode (F30): quem roda `programa.executar`.
     programas: Option<Arc<dyn zylos_ferramentas::programa::Programas>>,
 }
@@ -174,8 +177,16 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
+            efeitos: None,
             programas: None,
         }
+    }
+
+    /// Liga o livro de efeitos (F32.4). O gateway passa o SQLite das execuções
+    /// ([`duravel::Banco`]), para a reivindicação sobreviver junto com o checkpoint.
+    pub fn com_efeitos(mut self, l: Arc<dyn efeitos::LivroEfeitos>) -> Self {
+        self.efeitos = Some(l);
+        self
     }
 
     /// Liga o code mode (F30): registra `programa.executar`, que roda em `p`.
@@ -331,12 +342,14 @@ impl Agente {
     }
 
     /// Continua uma execução que estava rodando quando o processo caiu (ver [`duravel`]).
-    /// Leituras sem resultado rodam de novo; chamada com efeito sem resultado para em
-    /// `aguardando_aprovacao` para uma pessoa confirmar.
+    /// Leituras sem resultado rodam de novo. Com o livro de efeitos (F32.4), chamada com efeito
+    /// que não começou roda, a que terminou devolve o resultado gravado e a que ficou no meio
+    /// roda de novo com a mesma chave só se a ferramenta for idempotente; senão para em
+    /// `aguardando_aprovacao` com `resultado_desconhecido` para uma pessoa confirmar.
     pub async fn recuperar(&self, e: &mut Execucao, cancelar: CancellationToken) {
-        match duravel::preparar_retomada(e, &self.ferramentas) {
+        match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
             duravel::Retomada::Continuar => self.continuar(e, &cancelar).await,
-            duravel::Retomada::RepetirLeituras(v) => {
+            duravel::Retomada::Repetir(v) => {
                 e.estado = EstadoExecucao::Rodando;
                 let inicio = Instant::now();
                 let base = e.gasto.segundos_ativos;
@@ -390,6 +403,22 @@ impl Agente {
         let inicio = Instant::now();
         let base = e.gasto.segundos_ativos;
         if decisao.aprovar {
+            // F32.4: a pessoa confirmou repetir uma chamada de resultado desconhecido.
+            if let Some(l) = &self.efeitos {
+                for c in &pendentes {
+                    let k = efeitos::chave(&e.id, c);
+                    if l.consultar(&k).ok().flatten().is_some_and(|r| {
+                        // Em andamento também: a marcação de desconhecido pode ter falhado.
+                        matches!(
+                            r.estado,
+                            efeitos::EstadoEfeito::ResultadoDesconhecido
+                                | efeitos::EstadoEfeito::EmAndamento
+                        )
+                    }) {
+                        let _ = l.liberar(&k);
+                    }
+                }
+            }
             for c in &pendentes {
                 if let Some(p) = self.ferramentas.perfil(&c.nome) {
                     let a = p.assinatura(&c.argumentos);
@@ -756,6 +785,66 @@ impl Agente {
         }
     }
 
+    /// Roda uma ferramenta. As com efeito externo ganham a chave de idempotência (F32.4) e,
+    /// com o livro ligado, só rodam se reivindicarem a chave.
+    async fn chamar_com_livro(
+        &self,
+        c: &ChamadaFerramenta,
+        registro: &Registro,
+        ctx: &Contexto,
+        reaproveitadas: &std::sync::Mutex<std::collections::HashSet<String>>,
+    ) -> Result<Saida, ErroFerramenta> {
+        let com_efeito = registro
+            .perfil(&c.nome)
+            .is_some_and(|p| matches!(p.efeito, Efeito::EscritaExterna | Efeito::Irreversivel));
+        if !com_efeito {
+            return registro.chamar(&c.nome, c.argumentos.clone(), ctx).await;
+        }
+        let k = efeitos::chave(&ctx.id_execucao, c);
+        let rodar = || {
+            zylos_ferramentas::idempotencia::com_chave(
+                k.clone(),
+                registro.chamar(&c.nome, c.argumentos.clone(), ctx),
+            )
+        };
+        let Some(l) = &self.efeitos else {
+            return rodar().await;
+        };
+        match l.reivindicar(&k, &ctx.id_execucao, &c.id, &c.nome) {
+            Ok(efeitos::Reivindicacao::Nova) => {
+                let r = rodar().await;
+                let gravou = if efeitos::resultado_certo(&r) {
+                    l.concluir(&k, &r)
+                } else {
+                    l.marcar_desconhecido(&k)
+                };
+                if let Err(err) = gravou {
+                    tracing::warn!(erro = %err, chave = %k, "não gravou o efeito no livro");
+                }
+                r
+            }
+            Ok(efeitos::Reivindicacao::Concluida(r)) => {
+                if let Ok(mut m) = reaproveitadas.lock() {
+                    m.insert(c.id.clone());
+                }
+                r
+            }
+            Ok(efeitos::Reivindicacao::Ocupada(estado)) => Err(ErroFerramenta::falhou(format!(
+                "Não executada: esta mesma chamada já está {} (F32.4). Não envie de novo, nem \
+                 com outros argumentos: o efeito pode já ter acontecido. Diga à pessoa que é \
+                 preciso confirmar no zylos antes de repetir.",
+                match estado {
+                    efeitos::EstadoEfeito::EmAndamento => "em andamento",
+                    _ => "com resultado desconhecido depois de uma queda",
+                }
+            ))),
+            Err(err) => Err(ErroFerramenta::falhou(format!(
+                "Não executada: o livro de efeitos não respondeu ({err}); sem ele não dá para \
+                 garantir que o efeito não se repita."
+            ))),
+        }
+    }
+
     /// Executa as chamadas de uma volta e põe os resultados no histórico.
     async fn executar_chamadas(
         &self,
@@ -871,6 +960,8 @@ impl Agente {
         };
         let registro = &self.ferramentas;
         let ctx_ref = &ctx;
+        let reaproveitadas = std::sync::Mutex::new(std::collections::HashSet::<String>::new());
+        let reaproveitadas_ref = &reaproveitadas;
         let resultados: Vec<(ChamadaFerramenta, Result<_, ErroFerramenta>, f64)> =
             stream::iter(chamadas.into_iter().map(|c| async move {
                 let t = Instant::now();
@@ -893,8 +984,7 @@ impl Agente {
                         programa::api(registro, foto_ref, &c.argumentos)
                     }
                     None => {
-                        registro
-                            .chamar(&c.nome, c.argumentos.clone(), ctx_ref)
+                        self.chamar_com_livro(&c, registro, ctx_ref, reaproveitadas_ref)
                             .await
                     }
                 };
@@ -1022,6 +1112,14 @@ impl Agente {
             }
             if let Some(m) = &marcador_cerca {
                 detalhe["cerca"] = json!(m);
+            }
+            if reaproveitadas
+                .lock()
+                .map(|r| r.contains(&c.id))
+                .unwrap_or(false)
+            {
+                // F32.4: não rodou de novo; o resultado veio do livro de efeitos.
+                detalhe["idempotencia"] = json!("resultado_gravado");
             }
             let decisao = decisoes
                 .remove(&c.id)

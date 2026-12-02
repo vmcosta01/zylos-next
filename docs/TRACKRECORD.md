@@ -71,7 +71,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 8 | ✅ | #82 |
 | F19 App desktop completo | 42 | 38 | 🔵 | #59, #67, #68, #70, #72, #75, #81 |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
-| F21 SOAR real | 7 | 0 | ⬜ | — |
+| F21 SOAR real | 7 | 7 | ✅ | #90 |
 | F22 Memória semântica local (ONNX) | 9 | 8 | 🔵 | #62 |
 | F23 Cockpit sem casca | 9 | 9 | ✅ | #88 |
 | F24 Destino dos crates órfãos | 6 | 5 | 🔵 | #86 |
@@ -82,7 +82,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
 | F34 Ideias dos repositórios urgentes (02/12) | 25 | 0 | ⬜ | #98 (plano) |
-| **Total** | **243** | **120** | | |
+| **Total** | **243** | **127** | | |
 
 ---
 
@@ -254,7 +254,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 19.E7 | Sidecar e cockpit no pacote | ✅ | #68 | O `beforeBuildCommand` do Tauri já compila o cockpit com `trunk build --release` (o `release.yml` instala o trunk antes); o `release.yml` copia o `zylos-gateway` do job de binários com o nome de sidecar de cada alvo (`-x86_64-pc-windows-msvc.exe`, `-x86_64-unknown-linux-gnu`) e agora confere o pacote: o MSI tem que listar o `zylos-gateway` e o `.deb` tem que ter `usr/bin/zylos-gateway`, senão o job falha. `binaries/` no `.gitignore`. O `python.wasm` do F17 fica fora do pacote (26 MB, baixado na primeira execução com hash conferido) | `cargo tauri build` local com o mesmo `--config` do release: o cockpit compilado pelo `beforeBuildCommand` entrou no app, o AppImage abriu o cockpit e subiu o gateway embutido do próprio pacote (pid do `usr/bin/zylos-gateway`). Rust: ok |
 | 19.E8 | Windows ARM64 | ✅ | #72 | Runner `windows-11-arm`, compilação nativa (clang para o `ring`; `wasm-bindgen` e `wasm-opt` de x64 emulados, porque o Trunk não os tem para ARM64). Release: gateway, CLI e instalador NSIS ARM64 (sem MSI); `latest.json` ganha `windows-aarch64` quando o instalador sai assinado | E2E do app instalado também em ARM64 (matriz x64/arm64 no `desktop-e2e.yml`, msedgedriver arm64, plataforma do atualizador pela arquitetura): no `windows-11-arm` todos os cenários passaram, inclusive atualização 1.0.0 → 1.0.1 pelo `latest.json` e mover dados; instalador 21,2 MB, chat utilizável em 0,9 s, memória privada 159 MB. Rust: ok |
 | 19.F1 | Desktop no CI | ✅ | #59, #70 | Job `desktop` no `ci.yml` em `ubuntu-latest` e `windows-latest`: clippy `-D warnings` e testes com `--features teste`; `--exclude zylos-desktop` (crate apagado) tirado dos outros jobs | Local: clippy limpo e 16 testes passando. CI do #70 verde nos dois sistemas (`Desktop (ubuntu-latest)` e `Desktop (windows-latest)`), mais o job `App instalado (Windows)` do 19.F2. Rust: ok |
-| 19.F2 | E2E do app instalado | ✅ | #70 | Crate `apps/zylos-desktop/e2e` (Rust, WebDriver por HTTP com `reqwest`): instala o NSIS com `/S`, abre o app de verdade com provedor falso e pasta de dados própria e dirige a WebView pelo WebDriver. No Windows o `msedgedriver` se anexa à WebView2 pela porta de depuração, que o app só abre com `ZYLOS_DESKTOP_PORTA_DEPURACAO` (sem a variável nada muda). Workflow `desktop-e2e.yml` em `windows-latest`; relatório em markdown no resumo do job | Windows, run do #70: instalar ✅, primeira vez ✅ (assistente inicial, "Dá 42." com `matematica.calcular`, aprovação pelo cartão, o X esconde a janela e app e gateway seguem vivos, sair sem gateway sobrando), desinstalar ✅. Linux local: primeira vez ✅. Achado: no runner a WebView2 às vezes não fica pronta na primeira partida; o teste tenta de novo uma vez e avisa no log. Rust: ok |
+| 19.F2 | E2E do app instalado | ✅ | #70 | Crate `apps/zylos-desktop/e2e` (Rust, WebDriver por HTTP com `reqwest`): instala o NSIS com `/S`, abre o app de verdade com provedor falso e pasta de dados própria e dirige a WebView pelo WebDriver. No Windows o `msedgedriver` se anexa à WebView2 pela porta de depuração, que o app só abre com `ZYLOS_DESKTOP_PORTA_DEPURACAO` (sem a variável nada muda). Workflow `desktop-e2e.yml` em `windows-latest`; relatório em markdown no resumo do job | Windows, run do #70: instalar ✅, primeira vez ✅ (assistente inicial, "Dá 42." com `matematica.calcular`, aprovação pelo cartão, o X esconde a janela e app e gateway seguem vivos, sair sem gateway sobrando), desinstalar ✅. Linux local: primeira vez ✅. Achado: no runner a WebView2 às vezes não fica pronta na primeira partida; o teste tenta de novo uma vez e avisa no log. Achado (02/12): no Windows ARM64 o desinstalador NSIS (x86, emulado) leva de 70 s a mais de 90 s e o prazo de 90 s deixava o job vermelho de vez em quando; o prazo passou a 300 s e a falha agora diz quanto tempo passou e se o desinstalador ainda roda (#101). Rust: ok |
 | 19.F3 | Teste de atualização | ✅ | #70 | O CI monta os instaladores 1.0.0 e 1.0.1 com uma chave só do teste e serve o `latest.json` em 127.0.0.1 (só esses instaladores aceitam http; a assinatura continua conferida). O E2E clica "Procurar agora" e "Reiniciar agora" | Windows: a 1.0.1 subiu com o bot e os bancos de antes, e a cópia `antes-de-1.0.1-*` foi feita. O teste achou dois defeitos de produto, corrigidos: o atualizador do Windows sai com `std::process::exit` sem passar pelo `RunEvent::Exit`, o gateway embutido ficava rodando e o instalador não conseguia trocar o `zylos-gateway.exe` (agora "Reiniciar agora" encerra o gateway antes); e o seletor de idioma do NSIS parava a atualização. O instalador reabre o app com o ambiente do Explorer, então o teste reabre a versão nova com a pasta de dados dele. Rust: ok |
 | 19.F4 | Teste de queda | ✅ | #70 | O E2E mata o gateway no meio de uma execução e confere que outro sobe e a execução termina | Windows: novo gateway em 1,3 s e a execução terminou. Linux local: mesmo resultado. Rust: ok |
 | 19.F5 | Medidas | ✅ | #70 | O E2E mede o instalador, a partida e a memória da árvore de processos (app, WebView2 e gateway). No Windows a meta vale para a memória privada de cada processo (`GetProcessMemoryInfo`); a soma do working set conta mais de uma vez as páginas divididas entre os processos da WebView2 e vai no relatório só como informação | Windows: instalador 25,2 MB (meta < 40 MB), chat utilizável 0,9 a 2,4 s depois de abrir (meta < 3 s), memória privada 162 a 164 MB parada (meta < 250 MB; working set somado 428 a 435 MB), primeira partida até o assistente 8 a 12 s. Linux local: assistente em 1,5 s, chat em 1,5 a 2,7 s, cerca de 210 MB residentes. Rust: ok |
@@ -292,17 +292,17 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 21.1 | Avaliador de condições | ⬜ | — | — | — |
-| 21.2 | Webhook ligado ao executor | ⬜ | — | — | — |
-| 21.3 | Passos que chamam o agente | ⬜ | — | — | — |
-| 21.4 | Avaliar fundir com Fluxos | ⬜ | — | — | — |
-| 21.5 | Chave de auditoria no cofre | ⬜ | — | — | — |
-| 21.6 | Painel com dados reais | ⬜ | — | — | — |
-| 21.7 | Playbooks de exemplo | ⬜ | — | — | — |
+| 21.1 | Avaliador de condições | ✅ | #90 | `zylos-fluxos::expressao` (sem `evalexpr`): comparação, `contem`, `comeca_com`, `em`, e/ou/não pt-en, severidade ordenada, limites de tamanho e profundidade; erro na validação do fluxo e do YAML do `zylos-soar` | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.2 | Webhook ligado ao executor | ✅ | #90 | `POST /soar/webhook/:origem` com HMAC por origem (segredo no cofre do tenant, aceita `X-Hub-Signature-256`); incidente por tenant lança os fluxos que casam e devolve `incidente_id`; repetição em 10 min, 30/min, corpo 256 KiB | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.3 | Passos que chamam o agente | ✅ | #90 | Nós `agente` e `humano` dos fluxos + `soar.avisar`, `soar.revogar_segredo` (humano ancestral aprovado por dono/admin) e `soar.abrir_issue`; saídas passam pelo egress | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.4 | Avaliar fundir com Fluxos | ✅ | #90 | Decidido: playbook = fluxo com gatilho `incidente` (ADR-063); o gateway não carrega mais o motor do `zylos-soar` | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.5 | Chave de auditoria no cofre | ✅ | #90 | Sai `[soar] audit_key` e o `AuditTrail` com chave fixa; trilha no livro de evidências (`soar_incidente`, `soar_execucao`, `soar_acao`) | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.6 | Painel com dados reais | ✅ | #90 | `soar_dashboard.rs` lê `/soar/playbooks`, `/soar/events`, `/soar/execucoes`, `/soar/modelos`; estado vazio honesto; aba de teste | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.7 | Playbooks de exemplo | ✅ | #90 | `playbooks/soar/`: CI falhou → investigador + issue; segredo barrado → aprovação, revoga, avisa; site fora → investigador + Telegram | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
 
 **Aceite da fase F21** (auditoria com build, testes e execução real):
 
-- [ ] Webhook de teste → incidente, execução do playbook, passo do agente e evidência assinada no cockpit
+- [x] Webhook de teste → incidente, execução do playbook, passo do agente e evidência assinada no cockpit (2026-12-01: binário real + cockpit no navegador; [f21-audit-v3](../evals/audits/f21-audit-v3.md) APPROVED)
 
 ### F22 — Memória semântica local (ONNX)
 
@@ -782,6 +782,15 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - 30.1, 30.2 e 30.9 🟡: programa em JavaScript ou Python no WASM chamando ferramentas pela ponte JSON-RPC; viram ✅ quando o laço do agente usar a ponte (30.3/30.4).
 - 30.3 e 30.4 🟡 no mesmo PR: `programa.executar` no laço do agente, cada chamada de dentro com egress, esquema e livro, virando passo filho; ferramentas que pedem aprovação ficam fora do programa.
 - Achado: no QuickJS a pilha de um erro rejeitado depois de `await` só mostra o prelúdio; o `ErroFerramenta` agora leva a pilha do ponto da chamada.
+
+### 2026-12-01 — F21 SOAR real (#90)
+
+- 21.1 a 21.7 entregues no #90. Decisão 21.4: playbook SOAR = fluxo com gatilho `incidente` (ADR-063).
+- Execução real: binário do gateway com modelo e Telegram falsos; webhook assinado → `202` com `incidente_id`, execução `ok` do `soar-site-fora-do-ar` (passo do agente e aviso), livro `valida: true`; assinatura errada `401`; com `ZYLOS_AUTH_SECRET` as rotas `/soar/*` dão `401` sem token. Painel SOAR do cockpit (`trunk build`) aberto no navegador com incidentes, execuções e hash da evidência.
+- Auditoria 1 ([f21-audit.md](../evals/audits/f21-audit.md)) REJECTED: 2 altos (aprovação forjável pelas entradas; texto de saída sem egress completo) e 6 médios; corrigidos com testes.
+- Auditoria 2 isolada ([f21-audit-v2.md](../evals/audits/f21-audit-v2.md)) REJECTED: 1 alto (operador aprovava a própria revogação) e 4 médios; corrigidos com testes. Pendências baixas no [HANDOFF_F21](handoffs/HANDOFF_F21.md).
+- Auditoria 3 isolada ([f21-audit-v3.md](../evals/audits/f21-audit-v3.md)) **APPROVED**: 0 críticos, 0 altos, 0 médios; 3 baixos (B1 teto separado para origens internas, B2 teste do N3 com dois tenants e `humano`, B3 resumo do pedido sem o nome do segredo e `decidido_por` vindo do corpo) registrados no handoff. F21: 7 de 7 ✅.
+- Fora do F21, registrado para F20/F26: `webhook.rs` do crate `zylos-soar` sem autenticação (não montado) e o `POST /soar/events` do daemon.
 
 ### 2026-12-01 — F23 lote 1: teste de navegador, inventário, Personalidades, Skills e 7 áreas (#88)
 

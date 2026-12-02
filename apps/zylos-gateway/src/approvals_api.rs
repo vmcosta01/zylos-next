@@ -478,6 +478,7 @@ async fn list_approvals_antiga(state: ApprovalsState) -> impl IntoResponse {
 /// avisa pelo barramento. Todas as rotas de decisão passam por aqui.
 async fn aplicar_decisao(
     state: &ApprovalsState,
+    identidade: &Identidade,
     id: &str,
     decision: ApprovalDecision,
     motivo: Option<String>,
@@ -485,6 +486,20 @@ async fn aplicar_decisao(
     regra: Option<zylos_approval::regras::NovaRegra>,
 ) -> Result<String, axum::http::StatusCode> {
     use axum::http::StatusCode;
+    // F21: o bloco `humano` que guarda uma revogação no cofre só é decidido por dono ou
+    // admin do tenant (a mesma regra da rota do cofre); senão um operador escreveria o
+    // fluxo e aprovaria o próprio pedido.
+    if !identidade.papel_amplo() {
+        if let Ok(p) = state.store.get(id).await {
+            let exige = p.tool_name == "fluxo.humano"
+                && serde_json::from_str::<serde_json::Value>(&p.arguments_json)
+                    .ok()
+                    .is_some_and(|a| a[crate::orchestrate_api::EXIGE_PAPEL_AMPLO] == true);
+            if exige {
+                return Err(StatusCode::FORBIDDEN);
+            }
+        }
+    }
     let decided_at = match state
         .store
         .decidir_com_regra(id, decision, motivo.clone(), quem, regra)
@@ -568,6 +583,7 @@ async fn resolve_approval(
     };
     let resp = match aplicar_decisao(
         &state,
+        &identidade,
         &body.approval_id,
         decision,
         body.refuse_reason,
@@ -626,6 +642,7 @@ async fn resolve_agui(
     };
     let resp = match aplicar_decisao(
         &state,
+        &identidade,
         &body.approval_id,
         decision,
         body.reason,
@@ -880,20 +897,35 @@ async fn decidir_link(
         _ => return StatusCode::BAD_REQUEST.into_response(),
     };
     let motivo = (decisao == ApprovalDecision::Refuse).then(|| "negado pelo link".to_string());
-    let (status, titulo, texto) =
-        match aplicar_decisao(&st, &c.aprovacao, decisao, motivo, Some(&c.dono), None).await {
-            Ok(_) if decisao == ApprovalDecision::Refuse => {
-                (StatusCode::OK, "Negado", "Pronto: a ação foi negada.")
-            }
-            Ok(_) => (StatusCode::OK, "Aprovado", "Pronto: a ação foi aprovada."),
-            Err(StatusCode::CONFLICT) => (
-                StatusCode::CONFLICT,
-                "Já decidida",
-                "Esta aprovação já tinha sido decidida; o link não vale de novo.",
-            ),
-            Err(StatusCode::GONE) => (StatusCode::GONE, "Vencida", "Esta aprovação já venceu."),
-            Err(s) => (s, "Erro", "Não consegui registrar a decisão."),
-        };
+    // Quem tem o link só aprova: passo que exige dono ou admin do tenant (F21) não sai por link.
+    let quem = crate::identidade::Identidade {
+        tenant: c.tenant.clone(),
+        dono: c.dono.clone(),
+        papeis: vec![crate::identidade::Papel::Aprovador],
+    };
+    let (status, titulo, texto) = match aplicar_decisao(
+        &st,
+        &quem,
+        &c.aprovacao,
+        decisao,
+        motivo,
+        Some(&c.dono),
+        None,
+    )
+    .await
+    {
+        Ok(_) if decisao == ApprovalDecision::Refuse => {
+            (StatusCode::OK, "Negado", "Pronto: a ação foi negada.")
+        }
+        Ok(_) => (StatusCode::OK, "Aprovado", "Pronto: a ação foi aprovada."),
+        Err(StatusCode::CONFLICT) => (
+            StatusCode::CONFLICT,
+            "Já decidida",
+            "Esta aprovação já tinha sido decidida; o link não vale de novo.",
+        ),
+        Err(StatusCode::GONE) => (StatusCode::GONE, "Vencida", "Esta aprovação já venceu."),
+        Err(s) => (s, "Erro", "Não consegui registrar a decisão."),
+    };
     let mut r = (
         status,
         [("cache-control", "no-store")],
@@ -998,6 +1030,7 @@ async fn decidir_aprovacao(
     };
     match aplicar_decisao(
         &state,
+        &identidade,
         &id,
         decision,
         c.motivo,
@@ -1057,6 +1090,7 @@ async fn decidir_grupo(
     for p in pendentes {
         match aplicar_decisao(
             &state,
+            &identidade,
             &p.id,
             decision,
             c.motivo.clone(),
@@ -1779,6 +1813,63 @@ mod tests {
                 }
             },
         ))
+    }
+
+    /// F21 (auditoria v2, N1): o `humano` que guarda uma revogação no cofre só é decidido
+    /// por dono ou admin; o operador que escreveu o fluxo não aprova o próprio pedido.
+    #[tokio::test]
+    async fn humano_que_guarda_o_cofre_pede_papel_amplo() {
+        let (state, store) = setup().await;
+        let acme = store.do_tenant("acme");
+        let pedido = |exige: bool| {
+            let acme = acme.clone();
+            async move {
+                acme.create(CreateApprovalRequest {
+                    bot_id: "fluxo:revoga".into(),
+                    tool_name: "fluxo.humano".into(),
+                    action_category: "send_message".into(),
+                    summary: "Revogar?".into(),
+                    arguments_json: serde_json::json!({
+                        crate::orchestrate_api::EXIGE_PAPEL_AMPLO: exige
+                    })
+                    .to_string(),
+                    tenant: Some("acme".into()),
+                    ..Default::default()
+                })
+                .await
+                .unwrap()
+            }
+        };
+        let guarda = pedido(true).await;
+        let comum = pedido(false).await;
+        let ana = como(&state, "acme", "ana", "operador");
+        let dona = como(&state, "acme", "dona", "admin");
+        let aprovar = serde_json::json!({"decisao": "aprovar"});
+        let (st, _, _) = pedir_json(
+            &ana,
+            "POST",
+            &format!("/aprovacoes/{guarda}/decidir"),
+            Some(aprovar.clone()),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert_eq!(acme.get(&guarda).await.unwrap().status, "pending");
+        let (st, _, _) = pedir_json(
+            &ana,
+            "POST",
+            &format!("/aprovacoes/{comum}/decidir"),
+            Some(aprovar.clone()),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "o humano comum o operador decide");
+        let (st, _, _) = pedir_json(
+            &dona,
+            "POST",
+            &format!("/aprovacoes/{guarda}/decidir"),
+            Some(aprovar),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
     }
 
     #[tokio::test]

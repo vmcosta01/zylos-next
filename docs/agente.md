@@ -268,8 +268,22 @@ O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminh
 Quando o gateway reinicia:
 
 - as que esperavam aprovação ou resposta voltam esperando, e `/decidir` ou `/responder` continuam valendo;
-- as que estavam rodando seguem do último checkpoint. Chamadas de leitura que ficaram sem resultado rodam de novo; chamadas com efeito (escrever, enviar, apagar) **não** são repetidas sozinhas: a execução para em `aguardando_aprovacao` com o aviso de que talvez já tenham rodado, e uma pessoa decide;
+- as que estavam rodando seguem do último checkpoint. Chamadas de leitura que ficaram sem resultado rodam de novo. Chamadas com efeito externo (enviar, publicar, apagar) consultam o **livro de efeitos** (F32.4, abaixo): a que nem começou roda; a que terminou devolve o resultado gravado, sem tocar no mundo de novo; a que ficou no meio só roda de novo sozinha se a ferramenta for idempotente. Nos outros casos a execução para em `aguardando_aprovacao` com o erro `resultado_desconhecido: ...`, e uma pessoa decide. O passo de recuperação lista cada efeito com a situação (`nao_comecou`, `concluido`, `repetir_com_a_mesma_chave`, `resultado_desconhecido`...);
 - o fluxo `/eventos` manda de novo tudo o que já tinha acontecido.
+
+### Livro de efeitos e chave de idempotência (F32.4)
+
+Toda chamada de ferramenta com efeito `escrita_externa` ou `irreversivel` tem uma chave de idempotência: SHA-256 de execução, id da chamada, ferramenta e argumentos (com as chaves dos objetos em ordem). A chave é a mesma depois de uma queda, porque tudo isso está no checkpoint.
+
+- Antes de rodar, o laço **reivindica** a chave na tabela `efeitos` do mesmo SQLite (`INSERT ... ON CONFLICT DO NOTHING`, ou `UPDATE` só de uma chave `liberado`). Só quem reivindica roda.
+- O resultado fica gravado (`concluido`). Repetir a chamada devolve o resultado gravado, e o passo ganha `idempotencia: "resultado_gravado"`.
+- Cancelada ou com tempo esgotado, a chamada vira `resultado_desconhecido`: a ferramenta pode ter feito o envio e morrido antes de responder.
+- Uma queda entre a reivindicação e o resultado deixa a chave `em_andamento`; na volta ela vira `resultado_desconhecido`. Quando a pessoa confirma, a chave é `liberado` e roda de novo (com a mesma chave).
+- A ferramenta recebe a chave em `zylos_ferramentas::idempotencia::chave_atual()`. Ferramentas MCP mandam a chave no `_meta` do `tools/call` (`"io.zylos/idempotency-key"`), e o envio da chave é só uma ajuda: servidor que não lê o `_meta` ignora. Uma ferramenta só conta como idempotente (`Perfil::idempotente`) quando o servidor a anuncia com `idempotentHint: true` **e** o operador liga `confiar_idempotencia = true` no `[[servidor]]` do `mcp.toml` (a dica vem do servidor, que pode ser de terceiros). Aí, depois de uma queda no meio, ela roda de novo sozinha com a mesma chave, e o servidor deduplica.
+- Na retomada, chamada com efeito que pedia aprovação e não tinha sido aprovada (a queda veio antes da pausa) continua esperando a pessoa; escrita local (`escrita_local`) não passa pelo livro e também pede confirmação, como antes.
+- Limites conhecidos: uma bifurcação (`/bifurcar`) é outra execução, com chaves novas; e `agente.delegar` repetido depois de uma queda do pai cria outra filha, com chaves próprias.
+
+O teste de caos `caos_durante_a_ferramenta_idempotente_envia_uma_vez` (`apps/zylos-gateway/tests/caos.rs`) mata o gateway com `kill -9` no meio do envio, sobe de novo e confere: 1 envio, a mesma chave nas duas tentativas e nenhuma pergunta à pessoa.
 
 `POST /api/v1/execucoes/:id/bifurcar` com `{"passo": N, "mensagem": "..."}` cria uma execução nova a partir do checkpoint do passo `N` (a `mensagem`, opcional, entra como nova fala do usuário). A nova guarda `origem: {execucao_id, passo}`. Serve para testar outro caminho sem refazer o começo.
 

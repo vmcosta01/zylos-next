@@ -152,6 +152,8 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
+    /// Incidentes do SOAR (F21).
+    pub soar: Arc<crate::soar_api::Incidentes>,
     /// Contas de canal vinculadas a pessoas (F15 15.8).
     pub vinculos: Arc<crate::vinculos::Vinculos>,
 }
@@ -172,6 +174,7 @@ impl ExecucoesState {
         ));
         let segredos = Arc::new(crate::segredos_operador::do_processo(&cfg));
         ExecucoesState {
+            soar: Arc::new(crate::soar_api::Incidentes::do_ambiente()),
             segredos,
             livro: None,
             cofres: Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
@@ -282,6 +285,12 @@ impl ExecucoesState {
     }
 
     /// Outra pasta de fluxos (testes).
+    /// Outra pasta de incidentes do SOAR (testes).
+    pub fn com_soar(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.soar = Arc::new(crate::soar_api::Incidentes::novo(raiz));
+        self
+    }
+
     pub fn com_fluxos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.fluxos = Arc::new(crate::fluxos_api::Fluxos::novo(raiz));
         self
@@ -641,6 +650,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::avaliacao_api::rotas())
         .merge(crate::crawl_api::rotas())
         .merge(crate::fluxos_api::rotas())
+        .merge(crate::soar_api::rotas())
         .merge(crate::empresas_api::rotas())
         .merge(crate::projetos_api::rotas())
         .merge(crate::documentos_api::rotas())
@@ -935,13 +945,14 @@ async fn montar(
         st.segredos.clone()
     } else {
         let mut s = (*st.segredos).clone();
-        for v in cofre.values() {
-            s.acrescentar(v);
+        for (nome, v) in cofre.iter() {
+            s.acrescentar_nomeado(nome, v);
         }
         Arc::new(s)
     };
     let mut governanca =
-        zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos);
+        zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos)
+            .com_tenant(tenant);
     if let Some(l) = &st.livro {
         governanca = governanca.com_livro(l.clone());
     }
@@ -954,6 +965,8 @@ async fn montar(
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).
     if let Some(b) = &st.banco {
         agente = agente.com_observador(Arc::new(Gravador(b.clone())));
+        // F32.4: a reivindicação dos efeitos externos fica no mesmo SQLite do checkpoint.
+        agente = agente.com_efeitos(b.clone());
     }
     agente = agente.com_observador(Arc::new(Espelho(vaga.clone())));
     if st.caixa.is_some() {
