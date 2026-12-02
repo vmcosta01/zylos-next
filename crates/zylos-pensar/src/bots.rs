@@ -164,6 +164,9 @@ pub struct SecaoLimites {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// Quantos subagentes (`agente.delegar`) uma execução do bot pode criar ao todo
+    /// (padrão 10; 0 desliga a delegação).
+    pub max_subagentes: Option<u32>,
 }
 
 /// `[aprovacao]` do `bot.toml`: ferramentas que sempre ou nunca pedem aprovação humana.
@@ -674,13 +677,14 @@ mod testes_agente {
         std::fs::create_dir(&p).unwrap();
         std::fs::write(
             p.join("bot.toml"),
-            "provedor = \"anthropic\"\n[ferramentas]\npermitidas = [\"web.*\"]\n[limites]\nmax_passos = 7\nmax_custo_usd = 0.5\n[aprovacao]\nsempre = [\"codigo.executar\"]\n",
+            "provedor = \"anthropic\"\n[ferramentas]\npermitidas = [\"web.*\"]\n[limites]\nmax_passos = 7\nmax_custo_usd = 0.5\nmax_subagentes = 3\n[aprovacao]\nsempre = [\"codigo.executar\"]\n",
         )
         .unwrap();
         std::fs::write(p.join("ALMA.md"), "oi").unwrap();
         let b = carregar(d.path(), "ag").unwrap();
         assert!(b.agente.ferramentas.permite("web.ler"));
         assert_eq!(b.agente.limites.max_passos, Some(7));
+        assert_eq!(b.agente.limites.max_subagentes, Some(3));
         assert_eq!(b.agente.limites.max_custo_usd, Some(0.5));
         assert_eq!(
             b.agente.aprovacao.sempre,

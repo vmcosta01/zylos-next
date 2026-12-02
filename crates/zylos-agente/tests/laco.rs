@@ -1109,6 +1109,37 @@ async fn delega_em_paralelo_dentro_do_orcamento() {
 }
 
 #[tokio::test]
+async fn teto_de_subagentes_por_execucao() {
+    // Rodada 2: um pedido de 10 subagentes virou 25. O teto vale para a execução inteira.
+    let c = Roteiro::com(vec![
+        chamadas(&[
+            ("d1", "agente.delegar", json!({"tarefa": "A"})),
+            ("d2", "agente.delegar", json!({"tarefa": "B"})),
+            ("d3", "agente.delegar", json!({"tarefa": "C"})),
+        ]),
+        chamadas(&[("d4", "agente.delegar", json!({"tarefa": "D"}))]),
+        texto("relatório"),
+    ]);
+    let d = Arc::new(DelegadorFalso {
+        pedidos: Mutex::new(vec![]),
+        ativos: Default::default(),
+        pico: Default::default(),
+    });
+    let a = Agente::novo(c, Registro::com_embutidas()).com_delegador(d.clone(), 0);
+    let mut p = pedido("divida em partes");
+    p.limites.max_subagentes = 2;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(d.pedidos.lock().unwrap().len(), 2);
+    assert_eq!(e.gasto.subagentes, 2);
+    let r = resultados(&e);
+    assert!(!r[0].2 && !r[1].2, "{r:?}");
+    for i in [2, 3] {
+        assert!(r[i].2 && r[i].1.contains("limite de 2 subagentes"), "{r:?}");
+    }
+}
+
+#[tokio::test]
 async fn sem_delegador_ou_fundo_demais_nao_delega() {
     let c = Roteiro::com(vec![
         chamadas(&[("d1", "agente.delegar", json!({"tarefa": "x"}))]),

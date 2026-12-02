@@ -22,7 +22,13 @@ pub struct Limites {
     pub max_chamadas_paralelas: u8,
     /// Resultado de ferramenta maior que isto é cortado.
     pub max_caracteres_resultado: usize,
+    /// Subagentes (`agente.delegar`) que a execução pode criar ao todo.
+    pub max_subagentes: u32,
 }
+
+/// Padrão de `max_subagentes`: folga para dividir uma tarefa grande sem deixar o modelo
+/// abrir dezenas de filhas.
+pub const MAX_SUBAGENTES_PADRAO: u32 = 10;
 
 impl Default for Limites {
     fn default() -> Self {
@@ -33,6 +39,7 @@ impl Default for Limites {
             max_tokens_contexto: 100_000,
             max_chamadas_paralelas: 4,
             max_caracteres_resultado: 20_000,
+            max_subagentes: MAX_SUBAGENTES_PADRAO,
         }
     }
 }
@@ -48,6 +55,9 @@ impl Limites {
         }
         if s.max_custo_usd.is_some() {
             self.max_custo_usd = s.max_custo_usd;
+        }
+        if let Some(n) = s.max_subagentes {
+            self.max_subagentes = n;
         }
         self
     }
@@ -172,10 +182,17 @@ pub struct Gasto {
     /// enquanto a filha espera alguém (B7).
     #[serde(default, skip_serializing_if = "e_zero")]
     pub segundos_esperando_subagentes: f64,
+    /// Subagentes que esta execução já criou (conta para `max_subagentes`).
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub subagentes: u32,
 }
 
 fn e_zero(v: &f64) -> bool {
     *v == 0.0
+}
+
+fn zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 impl Gasto {

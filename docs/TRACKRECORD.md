@@ -940,6 +940,9 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - 31.9: exemplo `14_coordenador_de_projeto` com as quatro checagens do plano; entra sozinho no laço de exemplos do noturno (limite 600 s).
 - `--test coordenador` 12/12, `-p zylos-empresa` 31/31.
 
+### 2026-12-02 — F31: teto de subagentes por execução
+
+- Pedido do Victor depois da rodada 2 (um pedido de 10 subagentes criou 25): `[limites] max_subagentes` no `bot.toml`, padrão 10, 0 desliga a delegação. O laço conta as filhas em `gasto.subagentes`; as delegações além do teto voltam como erro sem criar filha, e o orçamento de custo é dividido só entre as que rodam. Teste: `teto_de_subagentes_por_execucao`.
 ### 2026-12-02 — F32 aprovada
 Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 relatórios novos, comparação e 16 itens. O Victor aprovou todos como tarefas (PR #94).
 
@@ -962,7 +965,7 @@ Achados pela rodada 2 (`regressao/bugs-rodada-2-ghostcli.md`), consertados com t
 - B7 (alta): a aprovação pedida por um subagente não aparecia na execução-mãe, e a mãe voltava vazia. Causa: a mãe ficava "rodando" sem saber da filha parada, e o relógio dela corria enquanto ninguém aprovava, então ela estourava o limite de tempo. Agora `GET /execucoes/:pai` mostra `aguardando_subagente`, o fluxo do pai avisa (`zylos.subagente_aguardando` e `zylos.subagente_retomou`), o cockpit mostra o pedido no pai, `decidir`/`responder` no pai chegam ao subagente, e canais e conversas de projeto tratam o pai como esperando a pessoa. A espera não conta no prazo do pai (`gasto.segundos_esperando_subagentes`). Teste: `aprovacao_do_subagente_aparece_na_mae_e_a_decisao_chega_nele` (mãe com prazo de 2 s, pessoa demora 2,5 s, mãe conclui com a resposta da filha).
 - B14 (baixa): `agente.delegar` agora recebe a lista dos bots da instalação; `perfil` só aceita esses nomes, e nome inventado volta como erro com a lista, sem criar filha. Testes: `delegar_lista_os_bots_e_recusa_nome_inventado` e `delegar_so_aceita_os_bots_que_existem`.
 - A GhostCLI não foi usada: o workflow `delegar` não está neste ramo e a chave só funciona no PC do Victor.
-- Fica aberto: teto de delegações por execução (a rodada viu um pedido de 10 criar 25).
+- O teto de delegações por execução (a rodada viu um pedido de 10 criar 25) entrou depois, junto dos lotes 6 a 10 (`[limites] max_subagentes`).
 - Merge com o master de 03/12: o juiz de evidência da F32.3 recusava a resposta do coordenador ("Pronto: ..."), que só repassa o que a conversa fez. A execução do coordenador (a que recebe as ferramentas `projeto.*`) agora não passa por esse juiz; as conversas continuam passando.
 
 ### 2026-12-02 — F34.1 e F34.2: raio de explosão de comandos e portão de regressão
