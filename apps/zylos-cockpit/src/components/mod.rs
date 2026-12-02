@@ -16,6 +16,7 @@ pub mod execucao_ao_vivo;
 pub mod extra_host;
 pub mod fluxos_panel;
 pub mod goals_panel;
+pub mod grafos_panel;
 pub mod hitl_approval_panel;
 pub mod inbox_panel;
 pub mod inline_computer;

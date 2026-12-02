@@ -1,7 +1,7 @@
 # Benchmarks
 
-Dois testes que você pode rodar de novo na sua máquina: a extração de texto do rastreador
-contra o crawl4AI e o laço do agente contra o LangGraph. Os números abaixo foram medidos em
+Testes que você pode rodar de novo na sua máquina: a extração de texto do rastreador
+contra o crawl4AI, o laço do agente e os grafos contra o LangGraph. Os números abaixo foram medidos em
 29/11/2026 numa máquina Linux de nuvem (contêiner, sem GPU). Eles servem para comparar as
 ferramentas no mesmo trabalho, não como números absolutos.
 
@@ -16,6 +16,7 @@ ferramentas no mesmo trabalho, não como números absolutos.
 | Memória com 10 bots carregados e parados | **20 MB** | LangGraph: 121 MB |
 | 10 execuções ao mesmo tempo | **14 ms** | LangGraph: 1.070 ms (veja as ressalvas) |
 | Tokens de entrada por tarefa (medido de novo em 01/12/2026, F25.2) | **223** (era 350) | LangGraph: 226 |
+| 5 padrões de grafo dos tutoriais do LangGraph, tokens de entrada somados (F25.1c) | **1.034**, mesmos resultados | LangGraph: 1.040 |
 
 ## 1. Extração de texto: Zylos contra crawl4AI
 
@@ -99,6 +100,44 @@ python3 docs/benchmarks/scripts/agente_langgraph.py http://127.0.0.1:8766/v1 30 
 
 Os dois últimos argumentos são o número de tarefas em sequência e o de execuções ao mesmo
 tempo. `modelo_falso -- 8766 --atraso-ms 300` simula a latência de um provedor real.
+
+## 3. Grafos: os 5 padrões dos tutoriais do LangGraph
+
+**O trabalho.** Os cinco padrões que os tutoriais oficiais do LangGraph ensinam, montados nos
+dois motores com os mesmos prompts e contra o mesmo provedor falso, que responde por papel
+(`[papel:redator]`, `[papel:critico]` etc. no prompt de sistema):
+
+- **ReAct:** modelo ⇄ ferramenta `calcular` até responder.
+- **Humano no meio:** o mesmo, parando antes da ferramenta; a execução continua do checkpoint.
+- **Reflexão:** escrever → criticar → reescrever até a crítica aprovar.
+- **Planejar e executar:** um plano de 3 passos, um passo por volta, e um resumo no fim.
+- **Supervisor:** o supervisor escolhe o pesquisador, depois o escritor, depois termina.
+
+- **Zylos:** `tests/zylos-e2e/examples/bench_grafo.rs`, sobre o `zylos-grafo` (Rust).
+- **LangGraph:** `scripts/grafos_langgraph.py` (langgraph 1.2.24, `StateGraph`,
+  `MemorySaver`, `create_react_agent`, `ToolNode`, `interrupt_before`).
+
+| Padrão | Pedidos ao modelo | Tokens Zylos | Tokens LangGraph | Resultado |
+| --- | --- | --- | --- | --- |
+| ReAct | 2 | **222** | 225 | igual ("Dá 391.") |
+| Humano no meio | 2 | **222** | 225 | igual |
+| Reflexão | 4 | 158 | 158 | igual ("rascunho 2") |
+| Planejar e executar | 5 | 196 | 196 | igual (3 feitos e o resumo) |
+| Supervisor | 5 | 236 | 236 | igual |
+| **Soma** | 18 | **1.034** | 1.040 | 5/5 |
+
+Nos padrões com ferramenta o Zylos manda menos porque o esquema e a descrição vão enxutos e
+o nome vai curto (a mesma economia do F25.2, agora também nos nós do grafo). Nos outros três
+o pedido é só o prompt do nó, e os dois motores mandam exatamente os mesmos caracteres: não
+há o que cortar sem mudar o prompt. Medido em 02/12/2026.
+
+### Como rodar
+
+```bash
+cargo run -p zylos-e2e --example modelo_falso -- 8790 &
+cargo run -p zylos-e2e --example bench_grafo -- http://127.0.0.1:8790/v1
+python3 docs/benchmarks/scripts/grafos_langgraph.py http://127.0.0.1:8790/v1
+```
 
 ## Ressalvas
 

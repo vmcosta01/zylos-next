@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use zylos_agente::Cerebro;
-use zylos_ferramentas::Registro;
+use zylos_agente::{economia, Cerebro};
+use zylos_ferramentas::{ErroFerramenta, Registro};
 use zylos_pensar::conversa::{DefinicaoFerramenta, Mensagem, Parte};
 
 use crate::{Contexto, ErroNo, Grafo, Guardiao, No, Passo, Redutor, FIM};
@@ -107,11 +107,21 @@ impl No for NoModelo {
                 msgs.remove(0);
             }
         }
-        let r = self
+        // F25.2 também aqui: resultados velhos menores, esquema e descrição enxutos, nomes curtos.
+        economia::encurtar_resultados_antigos(&mut msgs);
+        let mut defs: Vec<DefinicaoFerramenta> = if economia::ligada() {
+            self.ferramentas.iter().map(economia::compactar).collect()
+        } else {
+            self.ferramentas.clone()
+        };
+        let nomes = economia::NomesCurtos::aplicar(&mut defs);
+        let historico = nomes.no_historico(&msgs);
+        let mut r = self
             .cerebro
-            .pensar(&preencher(&self.sistema, estado), &msgs, &self.ferramentas)
+            .pensar(&preencher(&self.sistema, estado), &historico, &defs)
             .await
             .map_err(|e| ErroNo::Falhou(zylos_pensar::erro_do_provedor(e).to_string()))?;
+        nomes.devolver(&mut r.chamadas);
         let uso = r.uso.unwrap_or_default();
         ctx.avisar(json!({"texto": r.texto()}));
         let m = Mensagem::Assistente {
@@ -148,6 +158,14 @@ impl No for NoFerramentas {
         for c in chamadas {
             let (partes, erro) = match self.registro.chamar(&c.nome, c.argumentos, &fctx).await {
                 Ok(s) => (s.partes, false),
+                Err(e @ ErroFerramenta::ArgumentosInvalidos(_)) => {
+                    // A descrição curta não bastou: o erro leva a ajuda completa.
+                    let mut t = e.to_string();
+                    if let Some(p) = self.registro.perfil(&c.nome) {
+                        t.push_str(&economia::ajuda_completa(&p.definicao()));
+                    }
+                    (vec![Parte::texto(t)], true)
+                }
                 Err(e) => (vec![Parte::texto(e.to_string())], true),
             };
             saida.push(Mensagem::ResultadoFerramenta {

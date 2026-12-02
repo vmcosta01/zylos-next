@@ -175,6 +175,10 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "lado zylos do benchmark de rastreio (exceção c)",
     ),
     (
+        "docs/benchmarks/scripts/grafos_langgraph.py",
+        "roda o concorrente (exceção c)",
+    ),
+    (
         "docs/benchmarks/scripts/real_crawl4ai.py",
         "roda o concorrente em páginas reais (exceção c)",
     ),

@@ -22,6 +22,8 @@ zylos-rastreador = { workspace = true }
 tokio-util = "0.7"
 zylos-pensar = { workspace = true }
 zylos-rag = { workspace = true }
+zylos-grafo = { workspace = true }
+zylos-agente = { workspace = true }
 axum = { workspace = true }
 
 # O provedor falso do benchmark tem testes de unidade; `cargo test -p zylos-e2e` roda.
