@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Revisor de Segurança"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.procurar", "git.diff", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+nunca = ["arquivos.ler", "arquivos.procurar", "git.diff", "humano.perguntar"]
+
+[limites]
+max_passos = 40
+max_custo_usd = 0.5
+
+# Sem bloco [egress]: nenhuma ferramenta permitida é de rede ou sai da máquina.

@@ -1,2 +1,2 @@
 // Um id por bot pronto, igual ao nome da pasta. O portão (tests/bots_prontos.rs) confere.
-bots![]
+bots!["arquiteto-workflows", "auditor-acessibilidade", "automatizador-navegador", "avaliador-agentes", "companheiro-cuidado-idosos", "construtor-modelo-dcf", "depurador-sistematico", "entrevistador-marca", "escritor-artigos", "estrategista-campanha-multicanal", "gerente-produto", "humanizador-texto", "investigador-osint", "loop-verificacao", "onboarding-codebase", "operador-celular-android", "painel-dados", "pesquisador-profundo", "revisor-codigo", "revisor-seguranca", "tdd-workflow"]

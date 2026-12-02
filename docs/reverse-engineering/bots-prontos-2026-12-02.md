@@ -85,8 +85,8 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 ### Engenharia de Software
 
 #### P0 · Revisor de Código (`revisor-codigo`)
-- **O que faz:** Revisa diffs e PRs com checklist estruturado, filtro de confiança (>80%) e prova obrigatória para achados HIGH/CRITICAL (linha exata, cenário de falha concreto).
-- **Inspirado em:** https://github.com/affaan-m/ecc · agents/code-reviewer.md (324L) · MIT
+- **O que faz:** Revisa diffs e PRs com checklist estruturado, filtro de confiança (>80%) e prova obrigatória para achados HIGH/CRITICAL (linha exata, cenário de falha concreto). Tem um modo adversarial: dois revisores independentes, e só aprova se os dois aprovarem.
+- **Inspirado em:** https://github.com/affaan-m/ecc · agents/code-reviewer.md (324L) · MIT + https://github.com/affaan-m/ecc · skills/santa-method/SKILL.md (308L)
 - **No bot.toml:** ferramentas `arquivos.ler`, `arquivos.procurar`, `git.diff`, `git.status` · aprovação `nunca` (leitura) · teto `max_custo_usd = 0.50`, `max_passos = 40`.
 - **Como o nosso fica melhor:** O original roda como subagente Sonnet sem teto de custo nem aprovação tipada; o zylos usa `zylos-approval` para gate humano quando o revisor sugere mudança destrutiva, `zylos-evidence-ledger` para registrar cada achado com hash do diff, e `zylos-independent-verifier` para segunda lente adversarial automática em achados CRITICAL. O original não distingue severidade real de ruído estético; o nosso herda o pre-report gate de 4 perguntas e exige cenário de falha antes de classificar como HIGH.
 - **Falta no zylos:** nada.
@@ -151,12 +151,8 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 
 ### Testes e Qualidade
 
-#### P0 · Verificador Adversarial Dual (`verificador-adversarial-dual`)
-- **O que faz:** Dois revisores independentes avaliam o mesmo output com a mesma rubrica; ambos precisam aprovar antes de liberar. Loop de convergência com fix-and-re-review.
-- **Inspirado em:** https://github.com/affaan-m/ecc · skills/santa-method/SKILL.md (308L) · MIT
-- **No bot.toml:** ferramentas `arquivos.ler`, `arquivos.procurar`, `git.diff` · aprovação `nunca` (read-only) · teto `max_custo_usd = 1.00`, `max_passos = 60`.
-- **Como o nosso fica melhor:** O original depende de dois modelos externos; o zylos implementa o dual-review com `zylos-independent-verifier` (contexto-zero, tenta refutar) + `agente.delegar` para segundo revisor, grava vereditos no `zylos-evidence-ledger` com hash, e usa `zylos-approval` para gate humano quando os dois discordam. O persona "revisor-codigo" é single-lens; este bot adiciona a segunda lente obrigatória.
-- **Falta no zylos:** nada.
+#### Fundido · Verificador Adversarial Dual (`verificador-adversarial-dual`)
+- **Decisão (2026-12-02):** virou o **modo adversarial** do `revisor-codigo` (dois revisores independentes pelo `agente.delegar`, e só aprova se os dois aprovarem). Não é bot separado. Inspiração: https://github.com/affaan-m/ecc · skills/santa-method/SKILL.md (308L) · MIT.
 
 #### P0 · Loop de Verificação (`loop-verificacao`)
 - **O que faz:** Roda 6 fases sequenciais (build, type check, lint, testes com cobertura, security grep, diff review) e produz relatório PASS/FAIL estruturado.
@@ -208,7 +204,7 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 - **O que faz:** Rastreia grupos adversários, mapeia campanhas ao MITRE ATT&CK, produz relatórios de inteligência com nível de confiança e escreve regras YARA/Sigma com prova de detecção.
 - **Inspirado em:** https://github.com/msitarzewski/agency-agents · security/security-threat-intelligence-analyst.md (662L) · MIT
 - **No bot.toml:** ferramentas `web.buscar`, `web.ler`, `arquivos.ler`, `arquivos.escrever`, `programa.executar` · aprovação `sempre` para escrita e busca externa · teto `max_custo_usd = 1.00`, `max_passos = 60`.
-- **Como o nosso fica melhor:** O original tem regras YARA inline mas sem executor; o zylos usa `programa.py` em `zylos-sandbox` para validar regras contra amostras, `zylos-evidence-ledger` para rastrear IOCs com hash, e `zylos-approval` para gate humano antes de publicar inteligência. O persona "seguranca" não cobre threat intel; este bot substitui.
+- **Como o nosso fica melhor:** O original tem regras YARA inline mas sem executor; o zylos usa `codigo.executar` em `zylos-sandbox` para validar regras contra amostras, `zylos-evidence-ledger` para rastrear IOCs com hash, e `zylos-approval` para gate humano antes de publicar inteligência. O persona "seguranca" não cobre threat intel; este bot substitui.
 - **Falta no zylos:** feed de threat intelligence via MCP (opcional).
 
 #### P1 · Forense de Supply Chain OSS (`forense-supply-chain`)
@@ -246,7 +242,7 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 - **Inspirado em:** https://github.com/langchain-ai/deepagents · `examples/text-to-sql-agent/agent.py` (111 linhas) + `examples/text-to-sql-agent/skills/query-writing/SKILL.md` (69 linhas) + `examples/text-to-sql-agent/skills/schema-exploration/SKILL.md` (133 linhas) · MIT
 - **No bot.toml:** ferramentas: `programa.executar`, `arquivos.ler`, `web.buscar`, `documentos.buscar` · aprovação `sempre` para executar query em banco de produção · teto `max_custo_usd = 0.50`, `max_passos = 60`.
 - **Como o nosso fica melhor:** o zylos tem `documentos.buscar` (RAG) para entender o schema do banco a partir de documentação existente, `aprovacao.sempre` antes de rodar qualquer query em produção, e `zylos-evidence-ledger` que registra cada consulta executada para auditoria. O original depende de LangGraph/LangSmith (infraestrutura pesada), não tem aprovação humana antes de executar queries, e não guarda trilha de auditoria.
-- **Falta no zylos:** conector nativo para bancos de dados (contornável com `programa.py` + drivers).
+- **Falta no zylos:** conector nativo para bancos de dados (contornável com `codigo.executar` + drivers).
 
 ---
 
@@ -257,7 +253,7 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 - **Inspirado em:** https://github.com/modelflare-ai/AnyModelBot · `bots/ppt-master/skills/ppt-master/SKILL.md` (144 linhas) · MIT (declara MIT de Hugo He, upstream github.com/hugohe3/ppt-master); https://github.com/evermind-ai/raven · `agents/raven-design/skills/deck-to-pptx/SKILL.md` (182 linhas) · Apache-2.0
 - **No bot.toml:** ferramentas: `arquivos.ler`, `arquivos.escrever`, `programa.executar`, `web.buscar`, `web.ler`, `documentos.importar` · aprovação `sempre` para publicar ou enviar deck · teto `max_custo_usd = 3.00`, `max_passos = 200`.
 - **Como o nosso fica melhor:** o zylos tem `documentos.importar` para extrair conteúdo de PDFs/DOCX direto no RAG, `zylos-independent-verifier` que valida números e fontes citadas no deck antes de entregar, `aprovacao.sempre` antes de gerar ou publicar, e `zylos-vlm-ocr` para ler imagens de referência. O PPT Master original depende de ~1800 arquivos upstream e scripts Python próprios (`pm.py`, `attribution_guard.py`) que podem quebrar; o deck-to-pptx do Raven depende de `raven-python` e serviços internos. Nenhum dos dois tem aprovação humana tipada nem verificador independente.
-- **Falta no zylos:** biblioteca python-pptx instalada no sandbox (adicionável via `programa.py`).
+- **Falta no zylos:** biblioteca python-pptx instalada no sandbox (adicionável via `codigo.executar`).
 
 #### P0 · Entrevistador de identidade de marca (`entrevistador-marca`)
 - **O que faz:** Conduz entrevista estruturada de marca em múltiplas sessões, usando técnicas de laddering e 5 Whys, persistindo respostas em disco e gerando um brandbook mestre.
@@ -295,14 +291,14 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 - **O que faz:** Cruza registros públicos (SEC, contratos federais, lobby, sanções, offshore, propriedade, tribunais, notícias globais) para seguir o dinheiro, resolver identidades e construir cadeias de evidência com níveis de confiança.
 - **Inspirado em:** https://github.com/NousResearch/hermes-agent · `optional-skills/research/osint-investigation/SKILL.md` (279 linhas) · MIT
 - **No bot.toml:** ferramentas: `web.buscar`, `web.ler`, `programa.executar`, `arquivos.escrever`, `documentos.importar` · aprovação `sempre` para publicar relatório de investigação · teto `max_custo_usd = 2.00`, `max_passos = 200`.
-- **Como o nosso fica melhor:** o zylos tem `programa.py` em sandbox para rodar os scripts stdlib-only do OSINT sem instalar nada, `documentos.importar` para cruzar com documentos internos do usuário, `zylos-evidence-ledger` que registra cada fonte e cross-reference, `zylos-independent-verifier` que valida as cadeias de evidência, e `aprovacao.sempre` antes de publicar qualquer investigação. O original é excelente (5/5) mas depende de scripts Python stdlib rodando no terminal do usuário, não tem sandbox, não tem ledger de evidências, não tem verificador independente e não tem aprovação humana tipada.
+- **Como o nosso fica melhor:** o zylos tem `codigo.executar` em sandbox para rodar os scripts stdlib-only do OSINT sem instalar nada, `documentos.importar` para cruzar com documentos internos do usuário, `zylos-evidence-ledger` que registra cada fonte e cross-reference, `zylos-independent-verifier` que valida as cadeias de evidência, e `aprovacao.sempre` antes de publicar qualquer investigação. O original é excelente (5/5) mas depende de scripts Python stdlib rodando no terminal do usuário, não tem sandbox, não tem ledger de evidências, não tem verificador independente e não tem aprovação humana tipada.
 - **Falta no zylos:** nada — os scripts do OSINT são stdlib-only e rodam no sandbox do zylos.
 
 #### P0 · Revisor sistemático de literatura acadêmica (`revisor-literatura`)
 - **O que faz:** Planeja e executa revisões de literatura acadêmica (narrativa, scoping, sistemática, meta-análise), com protocolo de busca, triagem, síntese e registro de citações.
 - **Inspirado em:** https://github.com/affaan-m/ecc · `skills/scientific-thinking-literature-review/SKILL.md` (195 linhas) · MIT; https://github.com/NousResearch/hermes-agent · `optional-skills/research/research-paper-writing/SKILL.md` (1627 linhas) · MIT
 - **No bot.toml:** ferramentas: `web.buscar`, `web.ler`, `arquivos.escrever`, `documentos.importar`, `documentos.buscar`, `programa.executar` · aprovação `sempre` para publicar revisão · teto `max_custo_usd = 3.00`, `max_passos = 250`.
-- **Como o nosso fica melhor:** o zylos tem `documentos.importar`/`documentos.buscar` (RAG) para ingerir e buscar em PDFs de artigos, `programa.py` para rodar scripts de análise estatística e metadados, `zylos-independent-verifier` que valida citações (evita alucinação de referências, problema comum em IA), e `zylos-evidence-ledger` que registra cada artigo triado. O literature-review do ECC é bom mas depende de bases externas (OpenAlex, PubMed) via MCP; o research-paper-writing do Hermes é exaustivo (1627 linhas) mas focado em ML e depende de Semantic Scholar/arxiv/habanero instalados. Nenhum tem RAG nativo nem verificador independente de citações.
+- **Como o nosso fica melhor:** o zylos tem `documentos.importar`/`documentos.buscar` (RAG) para ingerir e buscar em PDFs de artigos, `codigo.executar` para rodar scripts de análise estatística e metadados, `zylos-independent-verifier` que valida citações (evita alucinação de referências, problema comum em IA), e `zylos-evidence-ledger` que registra cada artigo triado. O literature-review do ECC é bom mas depende de bases externas (OpenAlex, PubMed) via MCP; o research-paper-writing do Hermes é exaustivo (1627 linhas) mas focado em ML e depende de Semantic Scholar/arxiv/habanero instalados. Nenhum tem RAG nativo nem verificador independente de citações.
 - **Falta no zylos:** acesso a APIs acadêmicas (Semantic Scholar, OpenAlex) — contornável com `web.buscar` + `web.ler`.
 
 #### P1 · Monitor de inteligência competitiva (`monitor-competitivo`)
@@ -334,8 +330,8 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 - **O que faz:** Pipeline completo de paper de ML/AI para conferências (NeurIPS, ICML, ICLR): design de experimentos, execução, análise, escrita, auto-revisão e submissão, com loop iterativo.
 - **Inspirado em:** https://github.com/NousResearch/hermes-agent · `optional-skills/research/research-paper-writing/SKILL.md` (1627 linhas) · MIT, autor Orchestra Research
 - **No bot.toml:** ferramentas: `arquivos.ler`, `arquivos.escrever`, `programa.executar`, `web.buscar`, `web.ler`, `documentos.importar`, `agente.delegar` · aprovação `sempre` para submeter paper ou publicar · teto `max_custo_usd = 5.00`, `max_passos = 400`.
-- **Como o nosso fica melhor:** o zylos tem `programa.py` em sandbox para rodar experimentos sem contaminar a máquina do usuário, `documentos.importar` (RAG) para ingerir papers de referência, `agente.delegar` para separar escrita de experimentos em bots diferentes, `zylos-independent-verifier` que valida citações e números (alucinação de citações é ~40% em IA segundo o próprio skill), e `zylos-evidence-ledger` que registra cada experimento e resultado. O original é exaustivo (1627 linhas, 7 fases) mas depende de Semantic Scholar/arxiv/habanero/matplotlib/SciencePlots instalados, não tem sandbox, não tem verificador independente e não tem ledger de evidências.
-- **Falta no zylos:** pacotes Python científicos (matplotlib, scipy, etc.) instalados no sandbox — adicionáveis via `programa.py`.
+- **Como o nosso fica melhor:** o zylos tem `codigo.executar` em sandbox para rodar experimentos sem contaminar a máquina do usuário, `documentos.importar` (RAG) para ingerir papers de referência, `agente.delegar` para separar escrita de experimentos em bots diferentes, `zylos-independent-verifier` que valida citações e números (alucinação de citações é ~40% em IA segundo o próprio skill), e `zylos-evidence-ledger` que registra cada experimento e resultado. O original é exaustivo (1627 linhas, 7 fases) mas depende de Semantic Scholar/arxiv/habanero/matplotlib/SciencePlots instalados, não tem sandbox, não tem verificador independente e não tem ledger de evidências.
+- **Falta no zylos:** pacotes Python científicos (matplotlib, scipy, etc.) instalados no sandbox — adicionáveis via `codigo.executar`.
 
 #### P1 · Tradutor técnico para leigos (`tradutor-tecnico`)
 - **O que faz:** Traduz documentos técnicos, jurídicos ou acadêmicos para linguagem acessível a não-especialistas, preservando precisão e citando trechos originais.
@@ -391,21 +387,21 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 - **O que faz:** Gera planilha Excel institucional de fluxo de caixa descontado com projeções, WACC, valor terminal e tabelas de sensibilidade 5x5, onde cada célula é fórmula viva (não valor calculado em Python).
 - **Inspirado em:** github.com/NousResearch/hermes-agent `optional-skills/finance/dcf-model/SKILL.md` (1271L) · Apache-2.0 declarada na própria skill (autoria Anthropic, adaptada pela Nous Research), dentro de repo MIT
 - **No bot.toml:** ferramentas `programa.executar`, `arquivos.escrever`, `arquivos.ler`, `web.buscar` · aprovação `sempre` para usar dados financeiros externos · teto sugerido `max_custo_usd = 3.0`, `max_passos = 120`.
-- **Como o nosso fica melhor:** O original é profundo (1271 linhas, regras de fórmula sobre hardcode, sensibilidade centrada) mas depende de scripts (`recalc.py`, `excel-author`) que ficam na skill irmã excel-author do mesmo repo (não vêm junto com a skill de DCF) e de MCPs pagos. O zylos reescreve a lógica usando `programa.py` com openpyxl direto, valida cada etapa com `zylos-independent-verifier` (juiz≠gerador), e usa `web.buscar` para dados SEC/mercado com citação obrigatória. O original pede verificação passo a passo ao usuário; o zylos automatiza a verificação e só pede aprovação no gate final.
+- **Como o nosso fica melhor:** O original é profundo (1271 linhas, regras de fórmula sobre hardcode, sensibilidade centrada) mas depende de scripts (`recalc.py`, `excel-author`) que ficam na skill irmã excel-author do mesmo repo (não vêm junto com a skill de DCF) e de MCPs pagos. O zylos reescreve a lógica usando `codigo.executar` com openpyxl direto, valida cada etapa com `zylos-independent-verifier` (juiz≠gerador), e usa `web.buscar` para dados SEC/mercado com citação obrigatória. O original pede verificação passo a passo ao usuário; o zylos automatiza a verificação e só pede aprovação no gate final.
 - **Falta no zylos:** nada.
 
 #### P1 · Pesquisador de Ações EUA (`pesquisador-acoes-eua`)
 - **O que faz:** Produz relatório de pesquisa sobre empresa listada nos EUA com dados rastreáveis da SEC EDGAR,估值 DCF em 3 cenários e limitação explícita ao que os dados públicos permitem afirmar.
 - **Inspirado em:** github.com/modelflare-ai/AnyModelBot `bots/us-stock-research/persona.md` (50L) + `bots/us-stock-research/skills/sec-data/SKILL.md` (52L) + `bots/us-stock-research/skills/dcf-valuation/SKILL.md` (26L) · MIT
 - **No bot.toml:** ferramentas `web.buscar`, `web.ler`, `programa.executar`, `arquivos.escrever` · aprovação `sempre` para citar dados financeiros · teto sugerido `max_custo_usd = 2.0`, `max_passos = 80`.
-- **Como o nosso fica melhor:** O original depende de `sec.sh` e scripts próprios (`upstream.py`) que podem quebrar. O zylos usa `web.buscar` + `web.ler` para acessar EDGAR diretamente, `programa.py` para cálculos DCF auditáveis, e `zylos-evidence-ledger` para registrar cada número com fonte. O original limita-se a dados SEC (bom); o zylos mantém essa limitação mas adiciona verificação independente dos cálculos.
+- **Como o nosso fica melhor:** O original depende de `sec.sh` e scripts próprios (`upstream.py`) que podem quebrar. O zylos usa `web.buscar` + `web.ler` para acessar EDGAR diretamente, `codigo.executar` para cálculos DCF auditáveis, e `zylos-evidence-ledger` para registrar cada número com fonte. O original limita-se a dados SEC (bom); o zylos mantém essa limitação mas adiciona verificação independente dos cálculos.
 - **Falta no zylos:** parser dedicado de XBRL da SEC (contornável via web.ler).
 
 #### P1 · Modelador Financeiro Integrado (`modelador-financeiro-integrado`)
 - **O que faz:** Constrói modelos de 3 demonstrações financeiras integradas (DRE, balanço, fluxo de caixa) em Excel, com projeções ligadas por fórmulas vivas e análise de cenários.
 - **Inspirado em:** github.com/NousResearch/hermes-agent `optional-skills/finance/3-statement-model/SKILL.md` (434L) + `optional-skills/finance/excel-author/SKILL.md` (276L) · Apache-2.0, autor Anthropic
 - **No bot.toml:** ferramentas `programa.executar`, `arquivos.escrever`, `documentos.importar` · aprovação `sempre` · teto sugerido `max_custo_usd = 2.5`, `max_passos = 100`.
-- **Como o nosso fica melhor:** Mesma vantagem do DCF: o zylos elimina a dependência de scripts ausentes reimplementando com openpyxl via `programa.py`, e adiciona verificação independente. O original é especificação sólida; o zylos a torna executável.
+- **Como o nosso fica melhor:** Mesma vantagem do DCF: o zylos elimina a dependência de scripts ausentes reimplementando com openpyxl via `codigo.executar`, e adiciona verificação independente. O original é especificação sólida; o zylos a torna executável.
 - **Falta no zylos:** nada.
 
 ### Jurídico e conformidade
@@ -462,14 +458,14 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 - **O que faz:** Desenvolve fornecedores, otimiza compras por matriz Kraljic, controla qualidade (IQC/IPQC/OQC), gerencia inventário (EOQ, safety stock) e digitaliza processos de procurement.
 - **Inspirado em:** github.com/msitarzewski/agency-agents `specialized/supply-chain-strategist.md` (592L) · MIT
 - **No bot.toml:** ferramentas `web.buscar`, `web.ler`, `programa.executar`, `arquivos.escrever`, `documentos.importar` · aprovação `sempre` para contato externo com fornecedor · teto sugerido `max_custo_usd = 2.0`, `max_passos = 80`.
-- **Como o nosso fica melhor:** O original é focado no ecossistema chinês (1688, Canton Fair, clusters industriais) — valioso mas geográfico. O zylos generaliza para qualquer mercado, usa `programa.py` para cálculos de EOQ/safety stock auditáveis, `documentos.importar` para ingerir cotações e `zylos-goals` para rastrear metas de custo e lead time. O original tem código Python inline mas não é executável como bot; o zylos é.
+- **Como o nosso fica melhor:** O original é focado no ecossistema chinês (1688, Canton Fair, clusters industriais) — valioso mas geográfico. O zylos generaliza para qualquer mercado, usa `codigo.executar` para cálculos de EOQ/safety stock auditáveis, `documentos.importar` para ingerir cotações e `zylos-goals` para rastrear metas de custo e lead time. O original tem código Python inline mas não é executável como bot; o zylos é.
 - **Falta no zylos:** integração com ERPs de procurement.
 
 #### P1 · Gerente de Operações (`gerente-operacoes`)
 - **O que faz:** Mapeia processos, aplica Lean/Six Sigma, define KPIs, gerencia vendors e otimiza capacidade.
 - **Inspirado em:** github.com/msitarzewski/agency-agents `specialized/operations-manager.md` (400L) · MIT
 - **No bot.toml:** ferramentas `documentos.buscar`, `arquivos.escrever`, `programa.executar` · aprovação `nunca` · teto sugerido `max_custo_usd = 1.0`, `max_passos = 50`.
-- **Como o nosso fica melhor:** O original é descritivo. O zylos usa `programa.py` para cálculos de capacidade e eficiência, `zylos-goals` para KPIs verificáveis, e `zylos-evidence-ledger` para registrar baseline e melhoria.
+- **Como o nosso fica melhor:** O original é descritivo. O zylos usa `codigo.executar` para cálculos de capacidade e eficiência, `zylos-goals` para KPIs verificáveis, e `zylos-evidence-ledger` para registrar baseline e melhoria.
 - **Falta no zylos:** nada.
 
 ### Empresa e coordenação
@@ -506,7 +502,7 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 
 #### P0 · Automatizador de Navegador (`automatizador-navegador`)
 - **O que faz:** Abre páginas, preenche formulários, extrai dados, testa fluxos web e automatiza tarefas repetitivas no navegador com aprovação antes de qualquer ação externa.
-- **Inspirado em:** github.com/evermind-ai/raven `agents/raven-code/plugins/code-flow/code_flow/tools/filesystem.py` (495L, infraestrutura de browser) + github.com/affaan-m/ecc `skills/browser-qa/SKILL.md` (106L) · MIT / Apache-2.0
+- **Inspirado em:** github.com/evermind-ai/raven `raven/agent/tools/browser.py` (668L, ferramentas de navegador do agente) + github.com/affaan-m/ecc `skills/browser-qa/SKILL.md` (106L) · Apache-2.0 / MIT
 - **No bot.toml:** ferramentas `navegador.abrir`, `navegador.ler`, `navegador.clicar`, `navegador.digitar`, `navegador.tecla`, `navegador.captura`, `navegador.fechar` · aprovação `sempre` para submit/compra/envio · teto sugerido `max_custo_usd = 1.0`, `max_passos = 60`.
 - **Como o nosso fica melhor:** O raven-code tem infraestrutura de browser profunda mas é interna ao framework. O zylos expõe `navegador.*` como ferramentas de primeira classe, com `zylos-approval` tipado e `zylos-browser-takeover` para sessões persistentes. O browser-qa do ECC é só QA pós-deploy; o zylos cobre QA + automação geral.
 - **Falta no zylos:** nada.
@@ -531,7 +527,7 @@ Padrão observado no agency-agents (318 agentes, média de 264 linhas): todos se
 - **O que faz:** Cria mapas, faz queries espaciais, valida integridade de dados geoespaciais e produz visualizações cartográficas.
 - **Inspirado em:** github.com/msitarzewski/agency-agents `gis/gis-analyst.md` (92L) + `gis/gis-cartography-designer.md` (151L) + `gis/gis-qa-engineer.md` (134L) · MIT
 - **No bot.toml:** ferramentas `programa.executar`, `arquivos.escrever`, `arquivos.ler` · aprovação `nunca` · teto sugerido `max_custo_usd = 1.0`, `max_passos = 50`.
-- **Como o nosso fica melhor:** Os agentes GIS do agency-agents são curtos e descritivos. O zylos usa `programa.py` com geopandas/folium para executar análises reais, `zylos-goals` para validar outputs contra critérios cartográficos, e `zylos-evidence-ledger` para registrar proveniência dos dados. Skills GIS individuais viram este bot único por família.
+- **Como o nosso fica melhor:** Os agentes GIS do agency-agents são curtos e descritivos. O zylos usa `codigo.executar` com geopandas/folium para executar análises reais, `zylos-goals` para validar outputs contra critérios cartográficos, e `zylos-evidence-ledger` para registrar proveniência dos dados. Skills GIS individuais viram este bot único por família.
 - **Falta no zylos:** integração com QGIS/ArcGIS (contornável via Python).
 
 #### P1 · Tutor Personalizado (`tutor-personalizado`)
@@ -679,4 +675,4 @@ Total: **73 bots** (P0: 36 · P1: 36 · P2: 1), contados pelos cabeçalhos deste
 
 ## Correções do juiz independente
 
-Um segundo modelo (GPT-6 Astra via GhostCLI), com acesso aos clones e ao código do zylos, tentou refutar 18 bots. Correções aplicadas: `programa.py` não é ferramenta (é nome de arquivo), troquei por `programa.executar` em todos os `bot.toml`; a licença das skills de finanças do hermes ficou explícita; `recalc.py` existe na skill irmã `excel-author`, texto corrigido. Ficam em aberto para a próxima rodada: a fonte do Raven citada no `automatizador-navegador` (`filesystem.py`) é de arquivos, não de navegador; `verificador-adversarial-dual` pode virar um modo do `revisor-codigo`; `pesquisador-acoes-eua` só rende bem com um leitor de dados estruturados da SEC (XBRL). Oito contagens de linhas diferem em 1 do real (dentro da margem de 3 declarada).
+Um segundo modelo (GPT-6 Astra via GhostCLI), com acesso aos clones e ao código do zylos, tentou refutar 18 bots. Correções aplicadas: `codigo.executar` não é ferramenta (é nome de arquivo), troquei por `programa.executar` em todos os `bot.toml`; a licença das skills de finanças do hermes ficou explícita; `recalc.py` existe na skill irmã `excel-author`, texto corrigido. Ficam em aberto para a próxima rodada: a fonte do Raven citada no `automatizador-navegador` (`filesystem.py`) é de arquivos, não de navegador; `verificador-adversarial-dual` pode virar um modo do `revisor-codigo`; `pesquisador-acoes-eua` só rende bem com um leitor de dados estruturados da SEC (XBRL). Oito contagens de linhas diferem em 1 do real (dentro da margem de 3 declarada).
