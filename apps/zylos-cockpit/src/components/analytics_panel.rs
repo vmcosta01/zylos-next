@@ -290,23 +290,27 @@ pub fn AnalyticsPanel() -> impl IntoView {
         spawn_local(async move {
             let nome = format!("analytics-{kind}.csv");
             let r = crate::gateway_http::baixar(&url, &nome, "exportar o CSV", |st, acao| {
-                format!("Não deu para {acao} (HTTP {st}).")
+                crate::tf!(
+                    "Não deu para {acao} (HTTP {st}).",
+                    "Could not {acao} (HTTP {st})."
+                )
             })
             .await;
             erro_csv.set(r.err());
         });
     };
 
-    let body = move || match state.get() {
+    let body = move || {
+        match state.get() {
         LoadState::Loading => {
-            view! { <div class="an-state an-loading">"Carregando analytics…"</div> }.into_any()
+            view! { <div class="an-state an-loading">{crate::t!("Carregando analytics…", "Loading analytics…")}</div> }.into_any()
         }
         LoadState::Empty => view! {
-            <div class="an-state an-empty">"Nenhum evento no período/filtro selecionado."</div>
+            <div class="an-state an-empty">{crate::t!("Nenhum evento no período/filtro selecionado.", "No events in the selected period/filter.")}</div>
         }
         .into_any(),
         LoadState::Error(e) => view! {
-            <div class="an-state an-error">"Erro ao carregar analytics: " {e}</div>
+            <div class="an-state an-error">{crate::t!("Erro ao carregar analytics: ", "Error loading analytics: ")} {e}</div>
         }
         .into_any(),
         LoadState::Success(d) => {
@@ -341,20 +345,20 @@ pub fn AnalyticsPanel() -> impl IntoView {
             let s = d.summary.clone();
             view! {
                 <div class="an-kpis">
-                    <div class="an-kpi"><span>"Execuções"</span><strong>{s.count.to_string()}</strong></div>
-                    <div class="an-kpi"><span>"Sucesso"</span><strong>{pct(s.success_rate)}</strong></div>
-                    <div class="an-kpi"><span>"Latência média"</span><strong>{format!("{:.0} ms", s.avg_latency_ms)}</strong></div>
-                    <div class="an-kpi"><span>"Custo"</span><strong>{format!("US$ {:.2}", s.cost_usd)}</strong></div>
+                    <div class="an-kpi"><span>{crate::t!("Execuções", "Runs")}</span><strong>{s.count.to_string()}</strong></div>
+                    <div class="an-kpi"><span>{crate::t!("Sucesso", "Success")}</span><strong>{pct(s.success_rate)}</strong></div>
+                    <div class="an-kpi"><span>{crate::t!("Latência média", "Average latency")}</span><strong>{format!("{:.0} ms", s.avg_latency_ms)}</strong></div>
+                    <div class="an-kpi"><span>{crate::t!("Custo", "Cost")}</span><strong>{crate::tf!("US$ {:.2}", "US$ {:.2}", s.cost_usd)}</strong></div>
                 </div>
                 <div class="an-grid-charts">
-                    <LineChart title="Execuções por período" labels=labels.clone() values=counts />
-                    <LineChart title="Taxa de sucesso (%)" labels=labels values=rates unit="%"
+                    <LineChart title={crate::t!("Execuções por período", "Runs per period")} labels=labels.clone() values=counts />
+                    <LineChart title={crate::t!("Taxa de sucesso (%)", "Success rate (%)")} labels=labels values=rates unit="%"
                         max=100.0 color="var(--color-status-success)" />
-                    <BarChart title="Sucesso por skill (%)" items=skill_bars unit="%" max=100.0
+                    <BarChart title={crate::t!("Sucesso por skill (%)", "Success per skill (%)")} items=skill_bars unit="%" max=100.0
                         warn_below=70.0 />
-                    <PieChart title="Volume por agente" items=agent_pie />
-                    <Heatmap title="Atividade: dia da semana × hora (UTC)" cells=d.heat.clone() />
-                    <DataTable title="Detalhe por skill"
+                    <PieChart title={crate::t!("Volume por agente", "Volume per agent")} items=agent_pie />
+                    <Heatmap title={crate::t!("Atividade: dia da semana × hora (UTC)", "Activity: weekday × hour (UTC)")} cells=d.heat.clone() />
+                    <DataTable title={crate::t!("Detalhe por skill", "Detail per skill")}
                         columns=["Skill", "Execuções", "Sucesso", "Lat. média", "Lat. máx", "Custo USD"]
                             .map(String::from).to_vec()
                         rows=table_rows />
@@ -362,6 +366,7 @@ pub fn AnalyticsPanel() -> impl IntoView {
             }
             .into_any()
         }
+    }
     };
 
     let select_opts = |items: Vec<String>, current: String| {
@@ -375,14 +380,13 @@ pub fn AnalyticsPanel() -> impl IntoView {
     };
 
     view! {
-        <section class="analytics-panel" aria-label="Analytics Dashboard">
+        <section class="analytics-panel" aria-label={crate::t!("Painel de análises", "Analytics Dashboard")}>
             <header class="an-header">
-                <h2>"Analytics"</h2>
+                <h2>{crate::t!("Análises", "Analytics")}</h2>
                 <p class="an-filter-desc">
                     {move || {
                         let f = filters.get();
-                        format!(
-                            "Últimos {} dias · {} · agente: {} · skill: {}",
+                        crate::tf!("Últimos {} dias · {} · agente: {} · skill: {}", "Last {} days · {} · agent: {} · skill: {}",
                             f.days,
                             f.granularity,
                             if f.agent.is_empty() { "todos".to_string() } else { f.agent.clone() },
@@ -393,34 +397,34 @@ pub fn AnalyticsPanel() -> impl IntoView {
             </header>
 
             <form class="an-filters" on:submit=|ev| ev.prevent_default()>
-                <label>"Período"
+                <label>{crate::t!("Período", "Period")}
                     <select on:change=move |ev| {
                         let v = event_target_value(&ev).parse().unwrap_or(7);
                         set_filters.update(|f| f.days = v);
                     }>
                         <option value="1">"24 h"</option>
-                        <option value="7" selected=true>"7 dias"</option>
-                        <option value="30">"30 dias"</option>
-                        <option value="90">"90 dias"</option>
+                        <option value="7" selected=true>{crate::t!("7 dias", "7 days")}</option>
+                        <option value="30">{crate::t!("30 dias", "30 days")}</option>
+                        <option value="90">{crate::t!("90 dias", "90 days")}</option>
                     </select>
                 </label>
-                <label>"Granularidade"
+                <label>{crate::t!("Granularidade", "Granularity")}
                     <select on:change=move |ev| {
                         let v = event_target_value(&ev);
                         set_filters.update(|f| f.granularity = v);
                     }>
-                        <option value="hourly">"Hora"</option>
-                        <option value="daily" selected=true>"Dia"</option>
-                        <option value="weekly">"Semana"</option>
-                        <option value="monthly">"Mês"</option>
+                        <option value="hourly">{crate::t!("Hora", "Hour")}</option>
+                        <option value="daily" selected=true>{crate::t!("Dia", "Day")}</option>
+                        <option value="weekly">{crate::t!("Semana", "Week")}</option>
+                        <option value="monthly">{crate::t!("Mês", "Month")}</option>
                     </select>
                 </label>
-                <label>"Agente"
+                <label>{crate::t!("Agente", "Agent")}
                     <select on:change=move |ev| {
                         let v = event_target_value(&ev);
                         set_filters.update(|f| f.agent = v);
                     }>
-                        <option value="">"Todos"</option>
+                        <option value="">{crate::t!("Todos", "All")}</option>
                         {move || select_opts(agents.get(), filters.get_untracked().agent)}
                     </select>
                 </label>
@@ -429,7 +433,7 @@ pub fn AnalyticsPanel() -> impl IntoView {
                         let v = event_target_value(&ev);
                         set_filters.update(|f| f.skill = v);
                     }>
-                        <option value="">"Todas"</option>
+                        <option value="">{crate::t!("Todas", "All")}</option>
                         {move || select_opts(skills.get(), filters.get_untracked().skill)}
                     </select>
                 </label>
@@ -438,27 +442,27 @@ pub fn AnalyticsPanel() -> impl IntoView {
                         let v = event_target_value(&ev);
                         set_filters.update(|f| f.success = v);
                     }>
-                        <option value="">"Todos"</option>
-                        <option value="true">"Sucesso"</option>
-                        <option value="false">"Falha"</option>
+                        <option value="">{crate::t!("Todos", "All")}</option>
+                        <option value="true">{crate::t!("Sucesso", "Success")}</option>
+                        <option value="false">{crate::t!("Falha", "Failure")}</option>
                     </select>
                 </label>
                 <div class="an-export">
-                    <button type="button" class="btn" on:click=move |_| baixar_csv("timeseries")>"CSV série"</button>
-                    <button type="button" class="btn" on:click=move |_| baixar_csv("breakdown")>"CSV por skill"</button>
-                    <button type="button" class="btn" on:click=move |_| baixar_csv("events")>"CSV eventos"</button>
+                    <button type="button" class="btn" on:click=move |_| baixar_csv("timeseries")>{crate::t!("CSV série", "Series CSV")}</button>
+                    <button type="button" class="btn" on:click=move |_| baixar_csv("breakdown")>{crate::t!("CSV por skill", "Per-skill CSV")}</button>
+                    <button type="button" class="btn" on:click=move |_| baixar_csv("events")>{crate::t!("CSV eventos", "Events CSV")}</button>
                     {move || erro_csv.get().map(|e| view! { <span class="an-erro" role="alert">{e}</span> })}
                 </div>
             </form>
 
             <div class="an-body">{body}</div>
 
-            <section class="an-recs" aria-label="Recomendações de auto-melhoria">
-                <h3>"Auto-melhoria: recomendações"</h3>
+            <section class="an-recs" aria-label={crate::t!("Recomendações de auto-melhoria", "Self-improvement recommendations")}>
+                <h3>{crate::t!("Auto-melhoria: recomendações", "Self-improvement: recommendations")}</h3>
                 {move || {
                     let r = recs.get();
                     if r.is_empty() {
-                        view! { <p class="an-state">"Nenhuma skill abaixo dos limiares."</p> }.into_any()
+                        view! { <p class="an-state">{crate::t!("Nenhuma skill abaixo dos limiares.", "No skill below the thresholds.")}</p> }.into_any()
                     } else {
                         r.into_iter()
                             .map(|x| {
@@ -467,8 +471,8 @@ pub fn AnalyticsPanel() -> impl IntoView {
                                     <article class=cls>
                                         <strong>{x.skill.clone()}</strong>
                                         " · " {x.kind.clone()} " · " {x.severity.clone()}
-                                        " · sucesso " {pct(x.success_rate)}
-                                        " (" {x.samples.to_string()} " amostras)"
+                                        {crate::t!(" · sucesso ", " · success ")} {pct(x.success_rate)}
+                                        " (" {x.samples.to_string()} {crate::t!(" amostras)", " samples)")}
                                         <p>{x.rationale.clone()}</p>
                                         <p class="an-action">{x.suggested_action.clone()}</p>
                                     </article>
@@ -480,8 +484,8 @@ pub fn AnalyticsPanel() -> impl IntoView {
                 }}
             </section>
 
-            <section class="an-presets" aria-label="Relatórios preset">
-                <h3>"Relatórios preset"</h3>
+            <section class="an-presets" aria-label={crate::t!("Relatórios preset", "Preset reports")}>
+                <h3>{crate::t!("Relatórios preset", "Preset reports")}</h3>
                 <ul>
                     {move || {
                         presets

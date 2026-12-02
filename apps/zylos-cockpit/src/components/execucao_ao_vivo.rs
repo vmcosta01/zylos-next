@@ -212,9 +212,12 @@ impl AoVivo {
             Some(Fim::Resposta(Some(r))) if !r.trim().is_empty() => r.clone(),
             Some(Fim::Erro { mensagem, codigo }) => {
                 if codigo == "cancelada" {
-                    "Execução parada.".to_string()
+                    crate::t!("Execução parada.", "Run stopped.").to_string()
                 } else {
-                    format!("A execução falhou: {mensagem}")
+                    crate::tf!(
+                        "A execução falhou: {mensagem}",
+                        "The run failed: {mensagem}"
+                    )
                 }
             }
             _ => self.texto.clone(),
@@ -361,11 +364,11 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 .collect_view();
             view! {
                 <div class="approval-card" role="alert">
-                    <p><strong>"O agente quer fazer isto:"</strong></p>
+                    <p><strong>{crate::t!("O agente quer fazer isto:", "The agent wants to do this:")}</strong></p>
                     <ul>{lista}</ul>
                     <div class="approval-actions">
-                        <button class="btn btn-primary" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": true}))>"Aprovar"</button>
-                        <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "recusado no cockpit"}))>"Recusar"</button>
+                        <button class="btn btn-primary" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": true}))>{crate::t!("Aprovar", "Approve")}</button>
+                        <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "recusado no cockpit"}))>{crate::t!("Recusar", "Reject")}</button>
                     </div>
                 </div>
             }
@@ -381,7 +384,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 let enviar = Callback::new(move |r: String| mandar("responder", serde_json::json!({"resposta": r})));
                 return view! {
                     <div class="approval-card" role="alert">
-                        <p><strong>"O agente pede: "</strong>{p.texto}</p>
+                        <p><strong>{crate::t!("O agente pede: ", "The agent asks: ")}</strong>{p.texto}</p>
                         <crate::components::interface_gerada::FormularioGerado campos=p.campos ao_enviar=enviar />
                     </div>
                 }
@@ -397,10 +400,10 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 .collect_view();
             view! {
                 <div class="approval-card" role="alert">
-                    <p><strong>"O agente pergunta: "</strong>{p.texto}</p>
+                    <p><strong>{crate::t!("O agente pergunta: ", "The agent asks: ")}</strong>{p.texto}</p>
                     <div class="approval-actions">{opcoes}</div>
                     <div class="chat-input-wrapper">
-                        <input class="input" aria-label="Sua resposta" prop:value=move || resposta.get()
+                        <input class="input" aria-label={crate::t!("Sua resposta", "Your answer")} prop:value=move || resposta.get()
                             on:input=move |ev| resposta.set(event_target_value(&ev)) />
                         <button class="btn btn-primary" on:click=move |_| {
                             let r = resposta.get_untracked();
@@ -408,7 +411,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                                 resposta.set(String::new());
                                 mandar("responder", serde_json::json!({"resposta": r}));
                             }
-                        }>"Responder"</button>
+                        }>{crate::t!("Responder", "Answer")}</button>
                     </div>
                 </div>
             }
@@ -428,7 +431,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                     view! { <li class={format!("plan-{est}")}><i class=marca aria-hidden="true"></i> " " {d.clone()}</li> }
                 })
                 .collect_view();
-            view! { <ul class="agent-plan" aria-label="Plano do agente">{itens}</ul> }
+            view! { <ul class="agent-plan" aria-label={crate::t!("Plano do agente", "Agent's plan")}>{itens}</ul> }
         });
         let subagentes = (!e.subagentes.is_empty()).then(|| {
             let l = e
@@ -436,7 +439,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 .iter()
                 .map(|(p, id)| view! { <li><i class="ph ph-tree-structure" aria-hidden="true"></i> " " <strong>{p.clone()}</strong> " " <code>{id.chars().take(8).collect::<String>()}</code></li> })
                 .collect_view();
-            view! { <ul class="agent-subagents" aria-label="Subagentes">{l}</ul> }
+            view! { <ul class="agent-subagents" aria-label={crate::t!("Subagentes", "Subagents")}>{l}</ul> }
         });
         let fontes = (!e.fontes.is_empty()).then(|| {
             let itens = e
@@ -457,8 +460,8 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 })
                 .collect_view();
             view! {
-                <div class="agent-sources" aria-label="Fontes da resposta">
-                    <p><strong>"Fontes"</strong></p>
+                <div class="agent-sources" aria-label={crate::t!("Fontes da resposta", "Answer sources")}>
+                    <p><strong>{crate::t!("Fontes", "Sources")}</strong></p>
                     <ol>{itens}</ol>
                 </div>
             }
@@ -473,7 +476,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 <div class="live-run-bar">
                     <span>{e.passo.clone().unwrap_or_else(|| "começando".into())}{custo}</span>
                     {rodando.then(|| view! {
-                        <button class="btn btn-sm" on:click=move |_| mandar("cancelar", serde_json::json!({}))>"Parar"</button>
+                        <button class="btn btn-sm" on:click=move |_| mandar("cancelar", serde_json::json!({}))>{crate::t!("Parar", "Stop")}</button>
                     })}
                 </div>
                 {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}

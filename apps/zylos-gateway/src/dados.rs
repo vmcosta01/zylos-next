@@ -45,7 +45,7 @@ pub fn sqlite_ou(var: &str, nome: &str) -> String {
 }
 
 /// Nomes antigos (em `data/`, relativo ao diretório de onde o gateway subia) e os novos, na
-/// pasta de dados. Metas, personalidades, sentinela, takeover e livro ficavam em memória.
+/// pasta de dados. Sentinela, takeover e livro ficavam em memória.
 pub const LEGADO: &[(&str, &str)] = &[
     ("analytics.db", "analytics.db"),
     ("revoked.db", "revogados.db"),
@@ -61,6 +61,8 @@ pub const LEGADO: &[(&str, &str)] = &[
     ("relay.db", "relay.db"),
     ("skills", "contratos-skills"),
     ("threads.db", "threads.db"),
+    ("goals.db", "metas.db"),
+    ("personalities.db", "personalidades.db"),
 ];
 
 fn mover(de: &std::path::Path, para: &std::path::Path) -> std::io::Result<()> {
@@ -152,6 +154,12 @@ pub async fn abrir_bancos() -> anyhow::Result<(
     let personalities_registry = PersonalityRegistry::open(&personalities_path)
         .await
         .map_err(|e| anyhow::anyhow!("personalities init: {}", e))?;
+    // F23.2: na primeira vez o registro recebe as personalidades padrão.
+    match personalities_registry.seed_defaults().await {
+        Ok(n) if n > 0 => tracing::info!(semeadas = n, "Personalidades padrão gravadas"),
+        Ok(_) => {}
+        Err(e) => tracing::warn!(erro = %e, "não deu para gravar as personalidades padrão"),
+    }
     tracing::info!(
         "Personalities registry initialized ({})",
         personalities_path

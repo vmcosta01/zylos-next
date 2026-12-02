@@ -94,9 +94,9 @@ impl Risk {
 
     fn label(self) -> &'static str {
         match self {
-            Risk::Alto => "Risco alto",
-            Risk::Medio => "Risco médio",
-            Risk::Baixo => "Risco baixo",
+            Risk::Alto => crate::t!("Risco alto", "High risk"),
+            Risk::Medio => crate::t!("Risco médio", "Medium risk"),
+            Risk::Baixo => crate::t!("Risco baixo", "Low risk"),
         }
     }
 
@@ -162,7 +162,7 @@ pub fn HitlApprovalPanel() -> impl IntoView {
                 } else if let Some(err) = error.get() {
                     view! {
                         <div class="error-banner">
-                            <p>{format!("Erro ao carregar aprovações: {}", crate::ui_error::report("Erro", &err))}</p>
+                            <p>{crate::tf!("Erro ao carregar aprovações: {}", "Error loading approvals: {}", crate::ui_error::report("Erro", &err))}</p>
                             <button class="cta-retry" on:click=move |_| {
                                 spawn_local(async move {
                                     set_loading.set(true);
@@ -175,7 +175,7 @@ pub fn HitlApprovalPanel() -> impl IntoView {
                                     }
                                     set_loading.set(false);
                                 });
-                            }>"Tentar novamente"</button>
+                            }>{crate::t!("Tentar novamente", "Try again")}</button>
                         </div>
                     }.into_any()
                 } else {
@@ -184,8 +184,8 @@ pub fn HitlApprovalPanel() -> impl IntoView {
                     if pending.is_empty() && receipts.is_empty() {
                         view! {
                             <div class="empty-state">
-                                <p>"Nenhuma aprovação pendente"</p>
-                                <p class="muted">"Pedidos de aprovação HITL aparecerão aqui quando agentes solicitarem ações que requerem confirmação humana."</p>
+                                <p>{crate::t!("Nenhuma aprovação pendente", "No pending approvals")}</p>
+                                <p class="muted">{crate::t!("Pedidos de aprovação HITL aparecerão aqui quando agentes solicitarem ações que requerem confirmação humana.", "HITL approval requests show up here when agents ask for actions that need human confirmation.")}</p>
                             </div>
                         }.into_any()
                     } else {
@@ -196,11 +196,11 @@ pub fn HitlApprovalPanel() -> impl IntoView {
                             <div class="dashboard-content">
                                 <div class="metrics-bar">
                                     <div class="metric-card">
-                                        <span class="metric-label">"Aprovações Pendentes"</span>
+                                        <span class="metric-label">{crate::t!("Aprovações Pendentes", "Pending approvals")}</span>
                                         <span class="metric-value" style="color: var(--color-status-warning)">{pending_count.to_string()}</span>
                                     </div>
                                     <div class="metric-card">
-                                        <span class="metric-label">"Resolvidas (7 dias)"</span>
+                                        <span class="metric-label">{crate::t!("Resolvidas (7 dias)", "Resolved (7 days)")}</span>
                                         <span class="metric-value" style="color: var(--color-status-success)">{receipt_count.to_string()}</span>
                                     </div>
                                 </div>
@@ -336,12 +336,12 @@ fn ApprovalRules() -> impl IntoView {
 
     view! {
         <section class="approval-rules" aria-labelledby="approval-rules-title">
-            <h3 id="approval-rules-title">"Regras permanentes"</h3>
+            <h3 id="approval-rules-title">{crate::t!("Regras permanentes", "Permanent rules")}</h3>
             {move || {
                 if let Some(e) = error.get() {
-                    view! { <p class="approval-hint">{format!("Não foi possível carregar as regras: {}", crate::ui_error::report("Regras", &e))}</p> }.into_any()
+                    view! { <p class="approval-hint">{crate::tf!("Não foi possível carregar as regras: {}", "Could not load the rules: {}", crate::ui_error::report("Regras", &e))}</p> }.into_any()
                 } else if rules.get().is_empty() {
-                    view! { <p class="approval-hint">"Nenhuma regra. \"Sempre permitir\" cria uma aqui, e você pode revogar quando quiser."</p> }.into_any()
+                    view! { <p class="approval-hint">{crate::t!("Nenhuma regra. \"Sempre permitir\" cria uma aqui, e você pode revogar quando quiser.", "No rules. \"Always allow\" creates one here, and you can revoke it whenever you want.")}</p> }.into_any()
                 } else {
                     view! {
                         <ul class="approval-rules-list">
@@ -351,11 +351,11 @@ fn ApprovalRules() -> impl IntoView {
                                     <li class="approval-rule-row">
                                         <span class="approval-rule-text">
                                             <strong>{format!("{} · {}", r.bot_id, r.tool_name)}</strong>
-                                            <span class="approval-meta">{format!("{} · criada {}", r.action_category, r.created_at)}</span>
+                                            <span class="approval-meta">{crate::tf!("{} · criada {}", "{} · created {}", r.action_category, r.created_at)}</span>
                                         </span>
                                         <button
                                             class="cta-secondary"
-                                            aria-label=format!("Revogar regra de {}", r.tool_name)
+                                            aria-label=crate::tf!("Revogar regra de {}", "Revoke rule for {}", r.tool_name)
                                             on:click=move |_| {
                                                 let id = id.clone();
                                                 spawn_local(async move {
@@ -365,7 +365,7 @@ fn ApprovalRules() -> impl IntoView {
                                                     }
                                                 });
                                             }
-                                        >"Revogar"</button>
+                                        >{crate::t!("Revogar", "Revoke")}</button>
                                     </li>
                                 }
                             }).collect::<Vec<_>>()}
@@ -438,23 +438,23 @@ fn InlineApprovalCard(
 
             <div class="approval-details">
                 <details>
-                    <summary>"Ver argumentos"</summary>
+                    <summary>{crate::t!("Ver argumentos", "See arguments")}</summary>
                     <pre class="approval-args">{approval.arguments_json.clone()}</pre>
                 </details>
-                <p class="approval-time">{format!("Criado: {}", approval.created_at)}</p>
+                <p class="approval-time">{crate::tf!("Criado: {}", "Created: {}", approval.created_at)}</p>
             </div>
 
             {move || {
                 if show_reason_input.get() && state.get() == CardState::Pending {
                     view! {
                         <div class="approval-reason">
-                            <label for="refuse-reason">"Motivo da recusa (opcional)"</label>
+                            <label for="refuse-reason">{crate::t!("Motivo da recusa (opcional)", "Reason for rejecting (optional)")}</label>
                             <input
                                 id="refuse-reason"
                                 type="text"
                                 prop:value=move || refuse_reason.get()
                                 on:input=move |ev| set_refuse_reason.set(event_target_value(&ev))
-                                placeholder="Explique por que está recusando..."
+                                placeholder={crate::t!("Explique por que está recusando...", "Explain why you are rejecting...")}
                             />
                         </div>
                     }.into_any()
@@ -471,7 +471,7 @@ fn InlineApprovalCard(
                             <button class="cta-retry" on:click=move |_| {
                                 set_state.set(CardState::Pending);
                                 set_error_msg.set(None);
-                            }>"Tentar novamente"</button>
+                            }>{crate::t!("Tentar novamente", "Try again")}</button>
                         </div>
                     }.into_any()
                 } else {
@@ -548,32 +548,32 @@ fn InlineApprovalCard(
 
                         view! {
                             <>
-                                <button class="cta-secondary approval-btn-reject" aria-label="Recusar esta ação" on:click=reject_handler>
+                                <button class="cta-secondary approval-btn-reject" aria-label={crate::t!("Recusar esta ação", "Reject this action")} on:click=reject_handler>
                                     <i class="ph ph-x" aria-hidden="true"></i>
-                                    "Recusar"
+                                    {crate::t!("Recusar", "Reject")}
                                 </button>
-                                <button class="cta-primary approval-btn-approve" aria-label="Permitir esta ação uma vez" on:click=approve_handler>
+                                <button class="cta-primary approval-btn-approve" aria-label={crate::t!("Permitir esta ação uma vez", "Allow this action once")} on:click=approve_handler>
                                     <i class="ph ph-check" aria-hidden="true"></i>
-                                    "Permitir uma vez"
+                                    {crate::t!("Permitir uma vez", "Allow once")}
                                 </button>
                                 <button
                                     class="cta-secondary approval-btn-always"
-                                    aria-label="Sempre permitir ações como esta"
+                                    aria-label={crate::t!("Sempre permitir ações como esta", "Always allow actions like this")}
                                     disabled=!risk.allows_always()
-                                    title=if risk.allows_always() { "" } else { "Indisponível para risco alto" }
+                                    title=if risk.allows_always() { "" } else { {crate::t!("Indisponível para risco alto", "Unavailable for high risk")} }
                                     on:click=move |_| set_show_always_confirm.set(true)
                                 >
                                     <i class="ph ph-shield-check" aria-hidden="true"></i>
-                                    "Sempre permitir"
+                                    {crate::t!("Sempre permitir", "Always allow")}
                                 </button>
                                 {move || if show_always_confirm.get() {
                                     let confirm = always_handler.clone();
                                     view! {
-                                        <div class="approval-always-confirm" role="alertdialog" aria-label="Confirmar regra permanente">
-                                            <p>{format!("Permitir sempre ações como esta ({}) sem perguntar de novo? Você pode revogar na seção Regras permanentes, nesta tela.", always_scope)}</p>
+                                        <div class="approval-always-confirm" role="alertdialog" aria-label={crate::t!("Confirmar regra permanente", "Confirm permanent rule")}>
+                                            <p>{crate::tf!("Permitir sempre ações como esta ({}) sem perguntar de novo? Você pode revogar na seção Regras permanentes, nesta tela.", "Always allow actions like this ({}) without asking again? You can revoke it in the Permanent rules section, on this screen.", always_scope)}</p>
                                             <div class="approval-actions">
-                                                <button class="cta-primary" on:click=confirm>"Confirmar regra"</button>
-                                                <button class="cta-secondary" on:click=move |_| set_show_always_confirm.set(false)>"Cancelar"</button>
+                                                <button class="cta-primary" on:click=confirm>{crate::t!("Confirmar regra", "Confirm rule")}</button>
+                                                <button class="cta-secondary" on:click=move |_| set_show_always_confirm.set(false)>{crate::t!("Cancelar", "Cancel")}</button>
                                             </div>
                                         </div>
                                     }.into_any()
@@ -583,7 +583,7 @@ fn InlineApprovalCard(
                                 {if risk.allows_always() {
                                     ().into_any()
                                 } else {
-                                    view! { <p class="approval-hint">"\"Sempre permitir\" fica indisponível para risco alto."</p> }.into_any()
+                                    view! { <p class="approval-hint">{crate::t!("\"Sempre permitir\" fica indisponível para risco alto.", "\"Always allow\" is unavailable for high risk.")}</p> }.into_any()
                                 }}
                             </>
                         }.into_any()
@@ -591,7 +591,7 @@ fn InlineApprovalCard(
                         view! {
                             <div class="approval-resolving">
                                 <span class="spinner"></span>
-                                <span>"Resolvendo..."</span>
+                                <span>{crate::t!("Resolvendo...", "Resolving...")}</span>
                             </div>
                         }.into_any()
                     } else {
@@ -613,11 +613,11 @@ fn ApprovalReceiptCard(receipt: ApprovalReceipt) -> impl IntoView {
     };
 
     let decision_text = match receipt.decision.as_str() {
-        "allow_once" => "Permitido uma vez".to_string(),
-        "allow_session" => "Aprovado (sessão)".to_string(),
-        "allow_always" => "Permitido sempre".to_string(),
-        "refuse" => "Recusado".to_string(),
-        "escalate" => "Escalado".to_string(),
+        "allow_once" => crate::t!("Permitido uma vez", "Allowed once").to_string(),
+        "allow_session" => crate::t!("Aprovado (sessão)", "Approved (session)").to_string(),
+        "allow_always" => crate::t!("Permitido sempre", "Always allowed").to_string(),
+        "refuse" => crate::t!("Recusado", "Rejected").to_string(),
+        "escalate" => crate::t!("Escalado", "Escalated").to_string(),
         other => other.to_string(),
     };
 
@@ -717,7 +717,7 @@ pub fn InlineApprovals() -> impl IntoView {
     });
 
     view! {
-        <div class="chat-inline-approvals" role="region" aria-label="Aprovações pendentes">
+        <div class="chat-inline-approvals" role="region" aria-label={crate::t!("Aprovações pendentes", "Pending approvals")}>
             {move || {
                 let spaces = crate::spaces::use_spaces();
                 approvals
@@ -749,9 +749,9 @@ pub struct DecisionLine {
 
 fn decision_text(decision: &str) -> String {
     match decision {
-        "allow_once" => "permitiu uma vez".to_string(),
-        "allow_session" => "permitiu na sessão".to_string(),
-        "allow_always" => "permitiu sempre".to_string(),
+        "allow_once" => crate::t!("permitiu uma vez", "allowed once").to_string(),
+        "allow_session" => crate::t!("permitiu na sessão", "allowed for the session").to_string(),
+        "allow_always" => crate::t!("permitiu sempre", "always allowed").to_string(),
         "refuse" => "recusou".to_string(),
         other => other.to_string(),
     }
@@ -812,17 +812,17 @@ pub fn InboxApprovals() -> impl IntoView {
                 } else if let Some(e) = error.get() {
                     view! {
                         <div class="error-banner">
-                            <p>{format!("Não foi possível carregar o Inbox: {}", crate::ui_error::report("Inbox", &e))}</p>
+                            <p>{crate::tf!("Não foi possível carregar o Inbox: {}", "Could not load the Inbox: {}", crate::ui_error::report("Inbox", &e))}</p>
                             <button class="cta-retry" on:click=move |_| {
                                 if let Some(t) = tick { crate::approvals_sync::bump(t); }
-                            }>"Tentar novamente"</button>
+                            }>{crate::t!("Tentar novamente", "Try again")}</button>
                         </div>
                     }.into_any()
                 } else if visible(&approvals.get()).is_empty() {
                     view! {
                         <div class="empty-state">
-                            <p>"Nada esperando por você"</p>
-                            <p class="muted">"Quando um agente precisar de uma aprovação, ela aparece aqui e no chat."</p>
+                            <p>{crate::t!("Nada esperando por você", "Nothing waiting for you")}</p>
+                            <p class="muted">{crate::t!("Quando um agente precisar de uma aprovação, ela aparece aqui e no chat.", "When an agent needs an approval, it shows up here and in the chat.")}</p>
                         </div>
                     }.into_any()
                 } else {
@@ -837,7 +837,7 @@ pub fn InboxApprovals() -> impl IntoView {
                         .into_iter()
                         .map(|(bot, list)| {
                             view! {
-                                <section class="inbox-group" aria-label=format!("Pendências de {}", bot)>
+                                <section class="inbox-group" aria-label=crate::tf!("Pendências de {}", "Pending for {}", bot)>
                                     <h3 class="inbox-group-title">{bot.clone()}</h3>
                                     {agrupar_iguais(list).into_iter().map(|iguais| {
                                         let lote = (iguais.len() > 1)
@@ -873,10 +873,10 @@ pub fn InboxApprovals() -> impl IntoView {
                                                     });
                                                 };
                                                 view! {
-                                                    <div class="inbox-lote" role="group" aria-label=format!("{n} pedidos iguais")>
-                                                        <span class="inbox-lote-texto">{format!("{n} pedidos iguais: {resumo}")}</span>
+                                                    <div class="inbox-lote" role="group" aria-label=crate::tf!("{n} pedidos iguais", "{n} identical requests")>
+                                                        <span class="inbox-lote-texto">{crate::tf!("{n} pedidos iguais: {resumo}", "{n} identical requests: {resumo}")}</span>
                                                         <button class="btn-approve" prop:disabled=move || ocupado.get() on:click=aprovar>
-                                                            {format!("Aprovar os {n}")}
+                                                            {crate::tf!("Aprovar os {n}", "Approve the {n}")}
                                                         </button>
                                                         {move || falha.get().map(|e| view! { <span class="inbox-lote-erro">{e}</span> })}
                                                     </div>
@@ -957,7 +957,12 @@ fn corpo_decidir(decision: &str, motivo: Option<String>) -> Result<serde_json::V
         "allow_session" => ("aprovar", "execucao"),
         "allow_always" => ("aprovar", "bot"),
         "refuse" => ("negar", "nunca"),
-        outra => return Err(format!("decisão desconhecida: {outra}")),
+        outra => {
+            return Err(crate::tf!(
+                "decisão desconhecida: {outra}",
+                "unknown decision: {outra}"
+            ))
+        }
     };
     Ok(serde_json::json!({ "decisao": decisao, "motivo": motivo, "lembrar": lembrar }))
 }

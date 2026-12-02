@@ -19,9 +19,9 @@ pub fn validade(expira_em: i64, agora: i64) -> String {
     let dias = (expira_em - agora).div_euclid(86_400);
     match expira_em - agora {
         s if s <= 0 => "venceu".into(),
-        _ if dias == 0 => "vence hoje".into(),
-        _ if dias == 1 => "vence amanhã".into(),
-        _ => format!("vence em {dias} dias"),
+        _ if dias == 0 => crate::t!("vence hoje", "due today").into(),
+        _ if dias == 1 => crate::t!("vence amanhã", "due tomorrow").into(),
+        _ => crate::tf!("vence em {dias} dias", "due in {dias} days"),
     }
 }
 
@@ -87,7 +87,11 @@ pub fn PainelTokens() -> impl IntoView {
         let n = nome.get_untracked();
         if n.trim().is_empty() {
             falha.set(Some(
-                "Dê um nome ao token (por exemplo, cli do notebook).".into(),
+                crate::t!(
+                    "Dê um nome ao token (por exemplo, cli do notebook).",
+                    "Give the token a name (for example, laptop cli)."
+                )
+                .into(),
             ));
             return;
         }
@@ -120,7 +124,7 @@ pub fn PainelTokens() -> impl IntoView {
             )
             .await
             {
-                Ok(_) => aviso.set(Some("Token revogado.".into())),
+                Ok(_) => aviso.set(Some(crate::t!("Token revogado.", "Token revoked.").into())),
                 Err(e) => falha.set(Some(msg(e))),
             }
             carregar();
@@ -130,7 +134,13 @@ pub fn PainelTokens() -> impl IntoView {
     let guardar = move |_| {
         let (n, v) = (chave_nome.get_untracked(), chave_valor.get_untracked());
         if n.trim().is_empty() || v.trim().is_empty() {
-            falha.set(Some("Nome (como OPENAI_API_KEY) e valor.".into()));
+            falha.set(Some(
+                crate::t!(
+                    "Nome (como OPENAI_API_KEY) e valor.",
+                    "Name (like OPENAI_API_KEY) and value."
+                )
+                .into(),
+            ));
             return;
         }
         wasm_bindgen_futures::spawn_local(async move {
@@ -141,7 +151,9 @@ pub fn PainelTokens() -> impl IntoView {
             .await
             {
                 Ok(_) => {
-                    aviso.set(Some("Guardado no cofre.".into()));
+                    aviso.set(Some(
+                        crate::t!("Guardado no cofre.", "Saved in the vault.").into(),
+                    ));
                     chave_valor.set(String::new());
                 }
                 Err(e) => falha.set(Some(e)),
@@ -195,7 +207,9 @@ pub fn PainelTokens() -> impl IntoView {
             )
             .await
             {
-                Ok(_) => aviso.set(Some("Apagado do cofre.".into())),
+                Ok(_) => aviso.set(Some(
+                    crate::t!("Apagado do cofre.", "Deleted from the vault.").into(),
+                )),
                 Err(e) => falha.set(Some(msg(e))),
             }
             carregar();
@@ -206,27 +220,27 @@ pub fn PainelTokens() -> impl IntoView {
         <div class="runs-panel">
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Tokens pessoais"</h2>
-                    <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                    <h2>{crate::t!("Tokens pessoais", "Personal tokens")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
                 </div>
-                <p class="muted">"Para a CLI (zylos-cli login), scripts e clientes MCP. O valor aparece uma vez só."</p>
-                <input class="input" placeholder="nome (cli do notebook)" aria-label="Nome do token"
+                <p class="muted">{crate::t!("Para a CLI (zylos-cli login), scripts e clientes MCP. O valor aparece uma vez só.", "For the CLI (zylos-cli login), scripts and MCP clients. The value shows only once.")}</p>
+                <input class="input" placeholder={crate::t!("nome (cli do notebook)", "name (laptop cli)")} aria-label={crate::t!("Nome do token", "Token name")}
                     prop:value=move || nome.get() on:input=move |ev| nome.set(event_target_value(&ev)) />
-                <label class="muted">"Validade (dias)"
-                    <input class="input" type="number" min="1" max="365" aria-label="Validade em dias"
+                <label class="muted">{crate::t!("Validade (dias)", "Validity (days)")}
+                    <input class="input" type="number" min="1" max="365" aria-label={crate::t!("Validade em dias", "Validity in days")}
                         prop:value=move || dias.get() on:input=move |ev| dias.set(event_target_value(&ev)) />
                 </label>
                 <label class="muted">
                     <input type="checkbox" prop:checked=move || so_le.get()
                         on:change=move |ev| so_le.set(event_target_checked(&ev)) />
-                    " Só leitura"
+                    {crate::t!(" Só leitura", " Read-only")}
                 </label>
-                <button class="btn btn-sm btn-primary" on:click=criar>"Criar token"</button>
+                <button class="btn btn-sm btn-primary" on:click=criar>{crate::t!("Criar token", "Create token")}</button>
                 {move || novo.get().map(|t| view! {
                     <div class="aviso" role="status">
-                        <strong>"Copie agora; ele não aparece de novo:"</strong>
+                        <strong>{crate::t!("Copie agora; ele não aparece de novo:", "Copy it now; it will not show again:")}</strong>
                         <code class="token-novo">{t}</code>
-                        <button class="btn btn-sm" on:click=move |_| novo.set(None)>"Já copiei"</button>
+                        <button class="btn btn-sm" on:click=move |_| novo.set(None)>{crate::t!("Já copiei", "I copied it")}</button>
                     </div>
                 })}
                 {move || tokens.get().into_iter().map(|t| {
@@ -236,26 +250,26 @@ pub fn PainelTokens() -> impl IntoView {
                         <div class="run-item">
                             <strong>{txt(&t["nome"])}</strong>
                             <span class="muted">{format!("{} · {} · {}", txt(&t["dono"]), escopos, validade(t["expira_em"].as_i64().unwrap_or(0), agora()))}</span>
-                            <button class="btn btn-sm btn-danger" on:click=move |_| revogar(id.clone())>"Revogar"</button>
+                            <button class="btn btn-sm btn-danger" on:click=move |_| revogar(id.clone())>{crate::t!("Revogar", "Revoke")}</button>
                         </div>
                     }
                 }).collect_view()}
 
                 <div class="runs-head">
-                    <h2>"Cofre do tenant"</h2>
+                    <h2>{crate::t!("Cofre do tenant", "Tenant vault")}</h2>
                 </div>
-                <p class="muted">"Chaves de provedor e tokens de integração só deste tenant. A lista mostra só os nomes."</p>
-                <input class="input" placeholder="OPENAI_API_KEY" aria-label="Nome da chave"
+                <p class="muted">{crate::t!("Chaves de provedor e tokens de integração só deste tenant. A lista mostra só os nomes.", "Provider keys and integration tokens for this tenant only. The list shows only the names.")}</p>
+                <input class="input" placeholder="OPENAI_API_KEY" aria-label={crate::t!("Nome da chave", "Key name")}
                     prop:value=move || chave_nome.get() on:input=move |ev| chave_nome.set(event_target_value(&ev)) />
-                <input class="input" type="password" autocomplete="off" aria-label="Valor da chave"
+                <input class="input" type="password" autocomplete="off" aria-label={crate::t!("Valor da chave", "Key value")}
                     prop:value=move || chave_valor.get() on:input=move |ev| chave_valor.set(event_target_value(&ev)) />
-                <button class="btn btn-sm btn-primary" on:click=guardar>"Guardar"</button>
+                <button class="btn btn-sm btn-primary" on:click=guardar>{crate::t!("Guardar", "Save")}</button>
                 {move || chaves.get().into_iter().map(|c| {
                     let n = txt(&c["nome"]);
                     view! {
                         <div class="run-item">
                             <strong>{n.clone()}</strong>
-                            <button class="btn btn-sm btn-danger" on:click=move |_| apagar_chave(n.clone())>"Apagar"</button>
+                            <button class="btn btn-sm btn-danger" on:click=move |_| apagar_chave(n.clone())>{crate::t!("Apagar", "Delete")}</button>
                         </div>
                     }
                 }).collect_view()}

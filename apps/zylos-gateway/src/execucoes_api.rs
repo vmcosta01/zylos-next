@@ -1588,6 +1588,8 @@ fn resumo(e: &Execucao) -> Value {
         "bot": e.bot,
         "estado": e.estado,
         "motivo_fim": e.motivo_fim,
+        // Subagente: a execução que a criou (a árvore do cockpit, F23.5).
+        "pai_id": e.pai_id,
         "tarefa": tarefa,
         "gasto": e.gasto,
         "pendentes": e.pendentes.len(),
@@ -1989,6 +1991,23 @@ mod tests {
                 "a acme tirou do mapa uma execução do local"
             );
         }
+    }
+
+    #[test]
+    fn resumo_leva_o_pai_para_a_arvore_do_cockpit() {
+        // O DAG do Swarm (F23.5) monta a árvore com `pai_id`; sem ele vira lista plana.
+        let mut filho = Execucao::nova(PedidoExecucao {
+            bot: "calc".into(),
+            sistema: String::new(),
+            tarefa: "subtarefa".into(),
+            historico: Vec::new(),
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+        });
+        assert_eq!(resumo(&filho)["pai_id"], Value::Null);
+        filho.pai_id = Some("exec-pai".into());
+        assert_eq!(resumo(&filho)["pai_id"], "exec-pai");
     }
 
     fn estado(pasta: &std::path::Path) -> ExecucoesState {
