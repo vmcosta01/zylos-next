@@ -9,7 +9,7 @@
 ## Deploy
 
 ### Pré-requisitos
-- Rust 1.82+ instalado
+- Rust 1.95+ instalado
 - SQLite com WAL mode habilitado
 - Crate registrado no workspace (`Cargo.toml` members)
 - Tabelas `approval_requests` e `action_audit_log` existentes (Fase 1)
