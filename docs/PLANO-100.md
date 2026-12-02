@@ -723,9 +723,9 @@ Relatórios do espectro (rascunho pela GhostCLI e conferência no código) em `d
 - **P2:** 32.12 acesso remoto P2P fora da rede local; 32.13 terminais vivos para agentes de terceiros; 32.14 cookies importados no navegador do desktop; 32.15 cartão de uso único (só com decisão); 32.16 roteador por classificador.
 As linhas estão no `docs/TRACKRECORD.md`, seção F32.
 
-### 25.6 Rodada de concorrentes de 2026-12-02 (F35, proposta, espera o ok do Victor)
+### 25.6 Rodada de concorrentes de 2026-12-02 (virou a fase F35, aprovada em 2026-12-02)
 
-Foram 17 concorrentes: 11 repositórios pelo espectro (rascunho pela GhostCLI), o rerun-build lido na nuvem e 5 produtos fechados pela web. O resultado tem 12 itens propostos, de 35.1 a 35.12 (P0: pedidos tipados ao humano, gasto aprovado em código, recibos de ferramenta), mais duas notas que entram na 32.3 e na 32.4. Os detalhes, as ressalvas e os critérios de aceite estão em `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`. Nada é implementado antes da aprovação.
+Foram 17 concorrentes: 11 repositórios pelo espectro (rascunho pela GhostCLI), o rerun-build lido na nuvem e 5 produtos fechados pela web. O resultado tem 12 itens propostos, de 35.1 a 35.12 (P0: pedidos tipados ao humano, gasto aprovado em código, recibos de ferramenta), mais duas notas que entram na 32.3 e na 32.4. Os detalhes, as ressalvas e os critérios de aceite estão em `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`. O Victor aprovou os 12 itens em 2026-12-02; tabela na seção F35.
 
 ---
 
@@ -1082,3 +1082,24 @@ O desktop depende de F15 (aprovação única para a notificação), F17 (código
 | 32.16 | Roteador por classificador com memória de recompensa | F25.1k | Em 200 tarefas, custo menor que modelo fixo com qualidade igual ou maior |
 
 **Ordem.** 32.1 → 32.4 → 32.3 → 32.2 → 32.5; depois 32.7, 32.6, 32.10, 32.11 junto com F20, F22, F31 e F23; depois 32.8, 32.9 e os P2 (32.12 a 32.16). O 32.15 mexe com dinheiro: só liga com aprovação por compra.
+
+## F35. Lições da rodada de concorrentes de 2026-12-02 (14 a 20 dias, em blocos independentes)
+
+**Objetivo.** Trazer para o zylos o que ZeroClaw, OpenHuman, OpenClaw, NanoClaw, PicoClaw, TrustClaw, CrewAI, CopilotKit/OpenBot, rerun-build, Hermes Mobile, elephant-goldfish-model e os fechados Vellum, Perplexity Computer, Grok Bot, Instinct e Oasis fazem melhor (comparação em `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`). Aprovada pelo Victor em 2026-12-02. Cada item é um PR, reaproveita a fase indicada e, antes de implementar, reconfere no relatório de origem a linha citada.
+
+| # | Tarefa | Fase | Aceite |
+|---|---|---|---|
+| 35.1 | Recibos de execução de ferramenta (HMAC por execução; resposta sem recibo é marcada) | F14/32.3 | Modelo inventando resultado: juiz marca "sem recibo" em 100% dos casos e 0% dos reais |
+| 35.2 | Gasto aprovado e contabilizado em código (ferramenta paga só com estimativa aprovada) | F21/F25 (estende 32.15) | Sem aprovação: 0 chamadas pagas; com aprovação de X para em X e pede de novo |
+| 35.3 | Catálogo tipado de pedidos ao humano e estado "aguardando humano" | F15 | 7 tipos com cartão no cockpit; execução parada sobrevive a kill -9 (13.8) |
+| 35.4 | Assinatura Ed25519 de plugins, skills e do piso de segurança, com anti-replay | F27A/F25 (estende 32.9) | Assinatura inválida ou repetida é recusada; trocar o piso sem a chave falha |
+| 35.5 | Check-ins proativos do coordenador por regra | F31/F20 | Tabela de decisão com 6 casos testados; nunca 2 check-ins em menos de 20 h |
+| 35.6 | Barreira de vazamento de memória entre projetos e canais | F16/F22 | Fato do projeto A citado num canal do B fica retido e vira pedido de aprovação |
+| 35.7 | Filtro de dados sensíveis antes do provedor (mascara na ida, desmascara só localmente) | F14/F28 | 50 casos: 0 vazam ao provedor falso e a tarefa continua funcionando |
+| 35.8 | Contexto em 3 camadas: poda de resultados, gravar na memória e só então compactar | F14/F22 | Run longo: -30% tokens, mesma taxa de acerto, nenhum fato da memória perdido |
+| 35.9 | Rotina por demonstração: gravar o fluxo no navegador (segredos mascarados) e virar skill | F19.G/F33 | 3 fluxos reais repetidos sem humano e sem segredo no arquivo |
+| 35.10 | Preempção nos canais: mensagem nova cancela a geração em andamento | F20 | Segunda mensagem em menos de 2 s cancela a primeira; sai uma resposta só |
+| 35.11 | Quarentena de dependências novas (menos de 72 h) no CI | F13.9 | CI falha com dependência nova; exceção só com motivo |
+| 35.12 | Integração Android: assistente padrão, alvo de compartilhamento e tile | F29 | As 3 entradas abrem o zylos no celular real |
+
+**Ordem.** 35.3 → 35.2 → 35.1 (fecham o ciclo pedir, gastar e provar, junto com 32.2 e 32.3); depois 35.4 com a 32.9, 35.6 com a F16, 35.7 com a F14, 35.5, 35.8, 35.9 com a F33; por último os P2 (35.10 a 35.12). Notas que entram em itens existentes: cron com claim atômico e fencing (TrustClaw) na 32.4; verificação por traces reais do subagente (elephant-goldfish) na 32.3.

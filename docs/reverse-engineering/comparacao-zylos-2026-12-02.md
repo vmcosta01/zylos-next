@@ -1,6 +1,6 @@
 # Comparação do zylos com a rodada de concorrentes de 2026-12-02
 
-> **Status: proposta.** Os itens F35 abaixo esperam o ok do Victor. Nada foi implementado.
+> **Status: aprovada.** O Victor aprovou os 12 itens F35 em 2026-12-02. Eles viraram a fase F35 no `docs/PLANO-100.md` e no `docs/TRACKRECORD.md`. Nada foi implementado ainda.
 > Insumos: 11 relatórios do espectro (rascunho pela GhostCLI, conferência no código), o relatório do rerun-build lido na nuvem e as notas web dos fechados (`fechados-web-2026-12-02.md`). Fichas em `fichas-concorrentes-2026-12-02.md`.
 
 ## 1. Método e ressalvas

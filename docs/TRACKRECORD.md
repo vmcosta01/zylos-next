@@ -81,7 +81,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
 | F32 Lições da rodada de concorrentes de 2026-12-01 | 16 | 0 | ⬜ | #94 (plano) |
-| **Total** | **224** | **67** | | |
+| F35 Lições da rodada de concorrentes de 2026-12-02 | 12 | 0 | ⬜ | #94 (plano) |
+| **Total** | **236** | **67** | | |
 
 ---
 
@@ -512,6 +513,25 @@ Aprovadas pelo Victor em 2026-12-02 (todas as 16). Origem e detalhes: `docs/reve
 | 32.15 | Cartão de uso único para compras do agente | ⬜ | — | — | — |
 | 32.16 | Roteador por classificador com memória de recompensa | ⬜ | — | — | — |
 
+### F35 — Lições da rodada de concorrentes de 2026-12-02
+
+Aprovadas pelo Victor em 2026-12-02 (todas as 12). Origem e detalhes: `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 35.1 | Recibos de execução de ferramenta (HMAC por execução; resposta sem recibo é marcada) | ⬜ | — | — | — |
+| 35.2 | Gasto aprovado e contabilizado em código (ferramenta paga só com estimativa aprovada) | ⬜ | — | — | — |
+| 35.3 | Catálogo tipado de pedidos ao humano e estado "aguardando humano" | ⬜ | — | — | — |
+| 35.4 | Assinatura Ed25519 de plugins, skills e do piso de segurança, com anti-replay | ⬜ | — | — | — |
+| 35.5 | Check-ins proativos do coordenador por regra | ⬜ | — | — | — |
+| 35.6 | Barreira de vazamento de memória entre projetos e canais | ⬜ | — | — | — |
+| 35.7 | Filtro de dados sensíveis antes do provedor (mascara na ida, desmascara só localmente) | ⬜ | — | — | — |
+| 35.8 | Contexto em 3 camadas: poda de resultados, gravar na memória e só então compactar | ⬜ | — | — | — |
+| 35.9 | Rotina por demonstração: gravar o fluxo no navegador (segredos mascarados) e virar skill | ⬜ | — | — | — |
+| 35.10 | Preempção nos canais: mensagem nova cancela a geração em andamento | ⬜ | — | — | — |
+| 35.11 | Quarentena de dependências novas (menos de 72 h) no CI | ⬜ | — | — | — |
+| 35.12 | Integração Android: assistente padrão, alvo de compartilhamento e tile | ⬜ | — | — | — |
+
 ## Log cronológico
 
 ### 2026-11-29 — Início
@@ -739,3 +759,6 @@ Aprovadas pelo Victor em 2026-12-02 (todas as 16). Origem e detalhes: `docs/reve
 
 ### 2026-12-02 — F32 aprovada
 Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 relatórios novos, comparação e 16 itens. O Victor aprovou todos como tarefas (PR #94).
+
+### 2026-12-02 — F35 aprovada
+Rodada de 17 concorrentes: 11 repositórios pelo espectro (rascunho pela GhostCLI), o rerun-build lido na nuvem e 5 produtos fechados pela web. O Victor aprovou os 12 itens como tarefas (PR #94).
