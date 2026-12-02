@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [ "main", "master" ]
 
+# Um push novo no mesmo PR cancela a execução anterior: só o commit mais
+# recente de cada branch ocupa executor (fila de merge, 2026-12-02).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-Dwarnings"
