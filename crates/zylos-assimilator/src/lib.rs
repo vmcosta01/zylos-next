@@ -4,14 +4,14 @@
 //!
 //! 1. [`entrada`]: inspeciona o código de fora, fixa o SHA-256 do conteúdo (mudou = novo
 //!    consentimento) e bloqueia dependências com aviso `MAL-*` (item 32.9).
-//! 2. [`record`]: roda o original com entradas dadas e geradas ([`fuzz`]) e grava o que cada
+//! 2. [`record`](mod@record): roda o original com entradas dadas e geradas ([`fuzz`]) e grava o que cada
 //!    chamada devolve, o erro que lança e os efeitos que causa (HTTP e e-mail, capturados por
 //!    dublês locais em [`effects`]). Os casos de fuzz ficam num arquivo separado (`heldout`)
 //!    que quem porta nunca vê.
-//! 3. [`diff`]: reexecuta tudo contra o porte ([`porte::Porte`]) e lista cada diferença.
-//! 4. [`gate`]: a definição de pronto. 100% dos casos gravados e dos casos de fuzz batem, o
+//! 3. [`diff`](mod@diff): reexecuta tudo contra o porte ([`porte::Porte`]) e lista cada diferença.
+//! 4. [`gate`](mod@gate): a definição de pronto. 100% dos casos gravados e dos casos de fuzz batem, o
 //!    porte não chama processo nem lê a gravação, e a gravação está íntegra.
-//! 5. [`selftest`]: planta 5 portes errados e confere que o portão recusa todos. Se algum
+//! 5. [`selftest`](mod@selftest): planta 5 portes errados e confere que o portão recusa todos. Se algum
 //!    passa, a gravação é fraca demais para confiar no portão.
 //! 6. [`rules`]: regras persistentes por skill (`RULES.md`) e diferenças aceitas com motivo
 //!    (`known-diffs.jsonl`); `drift` diz se o original mudou desde a gravação.
