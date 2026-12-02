@@ -560,6 +560,7 @@ pub async fn conversar(
         .await
         .map_err(|e| erro_de_rede_com(e, p.chave, p.tempo_limite))?;
     let status = resp.status();
+    let espera_s = crate::espera::espera_s(resp.headers());
     let texto = resp
         .text()
         .await
@@ -568,6 +569,7 @@ pub async fn conversar(
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: cortar(&sem_chave(&texto, p.chave)),
+            espera_s,
         });
     }
     // A chave nunca sai: tirada do texto antes de qualquer leitura.

@@ -9,6 +9,7 @@ pub mod bots;
 pub mod chaves;
 pub mod conversa;
 pub mod descoberta;
+pub mod espera;
 pub mod linguas;
 pub mod provedores;
 pub mod texto;
@@ -380,7 +381,9 @@ pub async fn listar_modelos(
 pub fn erro_do_provedor(e: ErroProvedor) -> ErroPensar {
     match e {
         ErroProvedor::TempoEsgotado { segundos } => ErroPensar::TempoEsgotado(segundos),
-        ErroProvedor::Recusou { status, trecho } => ErroPensar::ProvedorRecusou { status, trecho },
+        ErroProvedor::Recusou { status, trecho, .. } => {
+            ErroPensar::ProvedorRecusou { status, trecho }
+        }
         ErroProvedor::Rede { motivo } => ErroPensar::Rede(motivo),
         ErroProvedor::RespostaEstranha { motivo } => ErroPensar::RespostaEstranha(motivo),
     }

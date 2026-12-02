@@ -183,6 +183,15 @@ impl Tradutor {
                 "name": "zylos.compactou",
                 "value": {"removidos": removidos},
             })],
+            EventoAgente::EsperandoProvedor {
+                segundos,
+                ate,
+                motivo,
+            } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.esperando_provedor",
+                "value": {"segundos": segundos, "ate": ate, "motivo": motivo},
+            })],
             EventoAgente::Plano { itens } => vec![json!({
                 "type": "STATE_DELTA",
                 "delta": [{"op": "replace", "path": "/plano", "value": itens}],

@@ -319,6 +319,7 @@ async fn erro_do_provedor_falha_com_mensagem() {
         respostas: Mutex::new(VecDeque::from([Err(ErroProvedor::Recusou {
             status: 401,
             trecho: "chave errada".into(),
+            espera_s: None,
         })])),
         ..Default::default()
     });

@@ -160,6 +160,7 @@ fn rapido() -> Repeticao {
     Repeticao {
         tentativas: 3,
         espera_inicial: Duration::from_millis(10),
+        espera_maxima: Duration::from_secs(120),
     }
 }
 
@@ -227,4 +228,96 @@ async fn chave_nunca_aparece_no_erro() {
     let tudo = serde_json::to_string(&e).unwrap();
     assert!(!tudo.contains(CHAVE), "a chave vazou: {tudo}");
     assert!(e.erro.unwrap().contains("401"));
+}
+
+/// F34.10: uma recusa por vez, com o cabeçalho que o pedido de teste mandar; depois responde.
+#[derive(Clone, Default)]
+struct Recusas {
+    vez: Arc<AtomicUsize>,
+    /// (status, corpo, retry-after) das recusas antes da resposta boa.
+    roteiro: Arc<Vec<(u16, &'static str, Option<&'static str>)>>,
+}
+
+async fn recusa_e_responde(State(s): State<Recusas>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let n = s.vez.fetch_add(1, Ordering::SeqCst);
+    match s.roteiro.get(n) {
+        Some((status, corpo, retry)) => {
+            let mut r = (StatusCode::from_u16(*status).unwrap(), corpo.to_string()).into_response();
+            if let Some(v) = retry {
+                r.headers_mut().insert("retry-after", v.parse().unwrap());
+            }
+            r
+        }
+        None => Json(json!({
+            "choices": [{
+                "message": {"role": "assistant", "content": "voltei"},
+                "finish_reason": "stop"
+            }]
+        }))
+        .into_response(),
+    }
+}
+
+async fn cerebro_com(
+    roteiro: Vec<(u16, &'static str, Option<&'static str>)>,
+) -> (Recusas, CerebroProvedor) {
+    let s = Recusas {
+        roteiro: Arc::new(roteiro),
+        ..Default::default()
+    };
+    let end = subir(
+        Router::new()
+            .route("/v1/chat/completions", post(recusa_e_responde))
+            .with_state(s.clone()),
+    )
+    .await;
+    let c = CerebroProvedor::novo(reqwest::Client::new(), &bot(end, Lingua::OpenaiChat))
+        .com_repeticao(rapido());
+    (s, c)
+}
+
+#[tokio::test]
+async fn espera_ate_o_reset_do_cabecalho() {
+    let (s, c) = cerebro_com(vec![(429, "devagar", Some("1"))]).await;
+    let t = std::time::Instant::now();
+    let r = c.pensar("s", &[], &[]).await;
+    assert!(r.is_ok(), "{r:?}");
+    // O backoff seria 10 ms; o provedor mandou esperar 1 s.
+    assert!(
+        t.elapsed() >= Duration::from_millis(900),
+        "{:?}",
+        t.elapsed()
+    );
+    assert_eq!(s.vez.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn cota_esgotada_nao_martela_o_provedor() {
+    let (s, c) = cerebro_com(vec![
+        (429, "{\"error\":{\"code\":\"insufficient_quota\"}}", None),
+        (429, "{\"error\":{\"code\":\"insufficient_quota\"}}", None),
+        (429, "{\"error\":{\"code\":\"insufficient_quota\"}}", None),
+    ])
+    .await;
+    let r = c.pensar("s", &[], &[]).await;
+    assert!(r.is_err());
+    assert_eq!(s.vez.load(Ordering::SeqCst), 1, "repetiu a recusa de cota");
+    // O conselho (F34.11) vê o provedor como sem cota.
+    assert!(cerebro::sem_cota_ate("falso").is_some());
+}
+
+#[tokio::test]
+async fn reset_longe_demais_sobe_na_hora() {
+    let (s, c) = cerebro_com(vec![(429, "devagar", Some("3600"))]).await;
+    let t = std::time::Instant::now();
+    let r = c.pensar("s", &[], &[]).await;
+    match r {
+        Err(zylos_pensar::linguas::ErroProvedor::Recusou { espera_s, .. }) => {
+            assert_eq!(espera_s, Some(3600))
+        }
+        outro => panic!("esperava recusa, veio {outro:?}"),
+    }
+    assert!(t.elapsed() < Duration::from_secs(2));
+    assert_eq!(s.vez.load(Ordering::SeqCst), 1);
 }

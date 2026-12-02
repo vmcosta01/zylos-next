@@ -8,6 +8,8 @@
 //! - `POST /api/v1/empresas/:nome/pulso` `{ate_acabar}`: cada cargo pega a próxima tarefa.
 //! - `GET /api/v1/personas[/:id]`, `POST /api/v1/personas/:id/instalar`.
 //! - `POST /api/v1/enxame/votacao`, `POST /api/v1/enxame/debate`.
+//! - `POST /api/v1/enxame/conselho` (F34.11): bots de provedores diferentes, quórum, limite de
+//!   chamadas ao mesmo tempo por provedor e divergência registrada no livro de evidências.
 //!
 //! As empresas ficam em `ZYLOS_EMPRESAS_DIR` (padrão `~/.zylos/empresas`).
 //!
@@ -31,7 +33,7 @@ use dashmap::DashMap;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_empresa::{
-    enxame, personas, Empresa, Gastos, Loja, Quadro, Situacao, Tarefa, TarefaNova,
+    conselho, enxame, personas, Empresa, Gastos, Loja, Quadro, Situacao, Tarefa, TarefaNova,
 };
 use zylos_fluxos::agenda::Cron;
 
@@ -417,6 +419,7 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/personas/:id/instalar", post(post_instalar))
         .route("/enxame/votacao", post(post_votacao))
         .route("/enxame/debate", post(post_debate))
+        .route("/enxame/conselho", post(post_conselho))
 }
 
 /// Bots do organograma que ainda não existem (aviso, não erro: dá para criar depois).
@@ -1032,6 +1035,217 @@ async fn post_debate(
     (
         s,
         Json(json!({"falas": falas, "conclusao": conclusao, "erro": e, "custo_usd": custo})),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct PedidoConselho {
+    bots: Vec<String>,
+    pergunta: String,
+    #[serde(default)]
+    quorum: Option<f64>,
+    #[serde(default)]
+    limite_por_provedor: Option<usize>,
+    /// Quem desempata quando não há quórum.
+    #[serde(default)]
+    juiz: Option<String>,
+}
+
+/// Verificação prévia de um bot: carrega, resolve o provedor e a chave, e olha se o provedor
+/// disse "cota esgotada" há pouco. Devolve (provedor, prontidão).
+async fn prontidao_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    bot: &str,
+) -> (String, conselho::Prontidao) {
+    use conselho::Prontidao;
+    let cfg = st.cfg.clone();
+    let cofres = st.cofres.clone();
+    let (t, b) = (tenant.to_string(), bot.to_string());
+    let r = tokio::task::spawn_blocking(move || {
+        let cofre = cofres.valores(&t).map_err(|e| (String::new(), e))?;
+        let provedor = zylos_pensar::bots::carregar(&cfg.pasta_bots, &b)
+            .map(|x| x.provedor)
+            .unwrap_or_default();
+        zylos_pensar::preparar_com_cofre(
+            &cfg,
+            &crate::bots_api::ambiente,
+            &|k| cofre.get(k).cloned(),
+            &b,
+        )
+        .map(|p| p.provedor.nome)
+        .map_err(|e| (provedor, e.to_string()))
+    })
+    .await;
+    match r {
+        Ok(Ok(provedor)) => {
+            let p = match zylos_agente::cerebro::sem_cota_ate(&provedor) {
+                Some(ate) => Prontidao::SemCota {
+                    volta_em: Some(
+                        chrono::DateTime::<chrono::Local>::from(ate)
+                            .format("%H:%M")
+                            .to_string(),
+                    ),
+                },
+                None => Prontidao::Pronto,
+            };
+            (provedor, p)
+        }
+        Ok(Err((provedor, m))) if m.contains("chave") => (provedor, Prontidao::SemChave),
+        Ok(Err((provedor, m))) => (provedor, Prontidao::Fora { motivo: m }),
+        Err(e) => (
+            String::new(),
+            Prontidao::Fora {
+                motivo: e.to_string(),
+            },
+        ),
+    }
+}
+
+async fn post_conselho(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Json(p): Json<PedidoConselho>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("rodar conselhos");
+    }
+    if p.pergunta.trim().is_empty() {
+        return resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "conselho-invalido",
+            "diga a pergunta",
+        ));
+    }
+    // Verificação prévia: quem está pronto (provedor, chave e cota).
+    let mut provedores = std::collections::HashMap::new();
+    for b in &p.bots {
+        provedores.insert(b.clone(), prontidao_do_bot(&st, &quem.tenant, b).await);
+    }
+    let c = conselho::Conselho {
+        assentos: p
+            .bots
+            .iter()
+            .map(|b| conselho::Assento {
+                bot: b.clone(),
+                provedor: provedores.get(b).map(|x| x.0.clone()).unwrap_or_default(),
+            })
+            .collect(),
+        quorum: p.quorum.unwrap_or(0.5),
+        limite_por_provedor: p.limite_por_provedor.unwrap_or(2),
+    };
+    if let Err(m) = c.validar() {
+        return resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "conselho-invalido",
+            m,
+        ));
+    }
+    let mesa = c.sentar(&|a: &conselho::Assento| {
+        provedores
+            .get(&a.bot)
+            .map(|x| x.1.clone())
+            .unwrap_or(conselho::Prontidao::Fora {
+                motivo: "sem verificação".into(),
+            })
+    });
+    let ausentes: Vec<Value> = mesa
+        .ausentes
+        .iter()
+        .map(|(a, pr)| json!({"bot": a.bot, "provedor": a.provedor, "prontidao": pr}))
+        .collect();
+    if !mesa.tem_quorum_minimo(&c) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "erro": "o conselho precisa de pelo menos 2 bots prontos de 2 provedores diferentes",
+                "ausentes": ausentes,
+            })),
+        )
+            .into_response();
+    }
+    // Ondas: nunca mais que `limite_por_provedor` chamadas ao mesmo provedor de uma vez.
+    let carga = json!({"tarefa": p.pergunta});
+    let mut votos = Vec::new();
+    let mut custo = 0.0;
+    for onda in conselho::ondas(&mesa.presentes, c.limite_por_provedor) {
+        let rs = futures_util::future::join_all(
+            onda.iter()
+                .map(|a| rodar_agente(&st, &quem, &a.bot, &carga)),
+        )
+        .await;
+        for (a, r) in onda.into_iter().zip(&rs) {
+            let (texto, gasto, e) = texto_ou_erro(r);
+            custo += gasto;
+            votos.push(conselho::Voto {
+                assento: a,
+                resposta: (!texto.trim().is_empty()).then_some(texto),
+                erro: e,
+            });
+        }
+    }
+    let mut ap = conselho::apurar(&c, &votos);
+    let mut desempate = Value::Null;
+    if ap.decisao.is_none() && ap.precisa_juiz {
+        if let Some(j) = &p.juiz {
+            let lista: Vec<(String, String)> = ap
+                .grupos
+                .iter()
+                .map(|g| (g.provedores.join(", "), g.resposta.clone()))
+                .collect();
+            let r = rodar_agente(
+                &st,
+                &quem,
+                j,
+                &json!({"tarefa": enxame::pedido_juiz(&p.pergunta, &lista)}),
+            )
+            .await;
+            let (t, gasto, e) = texto_ou_erro(&r);
+            custo += gasto;
+            match enxame::ler_veredito(&t, lista.len()) {
+                Some((k, motivo)) => {
+                    ap.decisao = Some(ap.grupos[k].resposta.clone());
+                    desempate = json!({"juiz": j, "motivo": motivo});
+                }
+                None => desempate = json!({"juiz": j, "erro": e.unwrap_or(t)}),
+            }
+        }
+    }
+    // Divergência registrada: o livro de evidências guarda quem votou o quê.
+    let mut evidencia = Value::Null;
+    if let Some(l) = &st.livro {
+        let pedido = zylos_evidence_ledger::AppendRequest {
+            evidence_type: "enxame_conselho".into(),
+            actor: format!("tenant:{}", quem.tenant),
+            description: "apuração de um conselho multiprovedor (F34.11)".into(),
+            payload: json!({
+                "pergunta": p.pergunta,
+                "conselho": conselho::registro(&c, &ap),
+                "desempate": desempate,
+            }),
+            tags: vec!["conselho".into()],
+        };
+        evidencia = match l.anexar(pedido).await {
+            Ok(e) => json!(e.id),
+            Err(m) => json!({"erro": m}),
+        };
+    }
+    let s = if ap.decisao.is_some() {
+        StatusCode::OK
+    } else {
+        StatusCode::ACCEPTED
+    };
+    (
+        s,
+        Json(json!({
+            "decisao": ap.decisao,
+            "apuracao": ap,
+            "desempate": desempate,
+            "ausentes": ausentes,
+            "evidencia": evidencia,
+            "custo_usd": custo,
+        })),
     )
         .into_response()
 }

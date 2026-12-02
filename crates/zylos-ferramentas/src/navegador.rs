@@ -1,4 +1,4 @@
-//! Navegador real como ferramentas: `navegador.abrir`, `.ler`, `.clicar`, `.digitar`,
+//! Navegador real como ferramentas: `navegador.abrir`, `.ler`, `.retrato`, `.clicar`, `.digitar`,
 //! `.tecla`, `.captura` e `.fechar`.
 //!
 //! Um Chrome (ou Edge, ou Chromium) sem janela é aberto na primeira chamada e reaproveitado;
@@ -49,6 +49,8 @@ pub struct Sessoes {
     web: OpcoesWeb,
     navegador: Mutex<Option<Navegador>>,
     abas: Mutex<HashMap<String, (Arc<Aba>, Instant)>>,
+    /// Refs `@eN` do último retrato de cada execução (F34.24): duráveis entre retratos.
+    refs: Mutex<HashMap<String, zylos_browser::snapshot::Refs>>,
 }
 
 impl Sessoes {
@@ -58,6 +60,7 @@ impl Sessoes {
             web,
             navegador: Mutex::new(None),
             abas: Mutex::new(HashMap::new()),
+            refs: Mutex::new(HashMap::new()),
         })
     }
 
@@ -180,6 +183,7 @@ impl Sessoes {
 enum Acao {
     Abrir,
     Ler,
+    Retrato,
     Clicar,
     Digitar,
     Tecla,
@@ -191,6 +195,61 @@ struct FerramentaNavegador {
     perfil: Perfil,
     sessoes: Arc<Sessoes>,
     acao: Acao,
+}
+
+impl Sessoes {
+    /// Retrato da página como árvore de acessibilidade, com refs `@eN` nos elementos em que
+    /// dá para clicar ou digitar (F34.24). Bem menor que o HTML.
+    async fn retrato(
+        &self,
+        id: &str,
+        aba: &Aba,
+        so_interativos: bool,
+    ) -> Result<Saida, ErroFerramenta> {
+        let url = aba.url().await.map_err(falha)?;
+        if url.starts_with("http") {
+            self.checar_url(&url).await?;
+        }
+        let arvore = aba.arvore_acessibilidade().await.map_err(falha)?;
+        let mut todas = self.refs.lock().await;
+        let refs = todas.entry(id.to_string()).or_default();
+        let op = zylos_browser::snapshot::Opcoes {
+            so_interativos,
+            ..Default::default()
+        };
+        let texto = zylos_browser::snapshot::montar(&arvore, refs, &op);
+        Ok(Saida::texto(format!(
+            "{url}\n\n{texto}\n\nUse ref=\"@eN\" em navegador.clicar e navegador.digitar."
+        ))
+        .com_dados(json!({"url": url, "refs": refs.len()})))
+    }
+
+    /// O elemento pedido: por ref do retrato, seletor CSS ou texto visível.
+    async fn elemento(
+        &self,
+        id: &str,
+        aba: &Aba,
+        a: &Value,
+    ) -> Result<zylos_browser::cdp::Elemento, ErroFerramenta> {
+        if let Some(r) = a.get("ref").and_then(Value::as_str) {
+            let no = self
+                .refs
+                .lock()
+                .await
+                .get(id)
+                .and_then(|m| m.no_da_ref(r))
+                .ok_or_else(|| {
+                    ErroFerramenta::falhou(format!(
+                        "a ref {r} não existe; use navegador.retrato para ver as refs da página"
+                    ))
+                })?;
+            let mut el = aba.localizar_no(no).await.map_err(falha)?;
+            el.descricao = format!("@{}", r.trim_start_matches('@'));
+            return Ok(el);
+        }
+        let (sel, txt) = alvo(a);
+        aba.localizar(sel, txt).await.map_err(falha)
+    }
 }
 
 fn alvo(a: &Value) -> (Option<&str>, Option<&str>) {
@@ -224,10 +283,17 @@ impl Ferramenta for FerramentaNavegador {
                 let aba = s.aba_existente(id).await?;
                 s.ler(&aba).await
             }
+            Acao::Retrato => {
+                let aba = s.aba_existente(id).await?;
+                let so = a
+                    .get("so_interativos")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                s.retrato(id, &aba, so).await
+            }
             Acao::Clicar => {
                 let aba = s.aba_existente(id).await?;
-                let (sel, txt) = alvo(&a);
-                let el = aba.localizar(sel, txt).await.map_err(falha)?;
+                let el = s.elemento(id, &aba, &a).await?;
                 aba.clicar(&el).await.map_err(falha)?;
                 let url = aba.url().await.map_err(falha)?;
                 Ok(Saida::texto(format!(
@@ -237,8 +303,7 @@ impl Ferramenta for FerramentaNavegador {
             }
             Acao::Digitar => {
                 let aba = s.aba_existente(id).await?;
-                let (sel, txt) = alvo(&a);
-                let el = aba.localizar(sel, txt).await.map_err(falha)?;
+                let el = s.elemento(id, &aba, &a).await?;
                 let texto = a["texto"].as_str().unwrap_or_default();
                 let limpar = a.get("limpar").and_then(Value::as_bool).unwrap_or(true);
                 aba.digitar(&el, texto, limpar).await.map_err(falha)?;
@@ -273,6 +338,7 @@ impl Ferramenta for FerramentaNavegador {
                 if let Some((aba, _)) = s.abas.lock().await.remove(id) {
                     let _ = aba.fechar().await;
                 }
+                s.refs.lock().await.remove(id);
                 Ok(Saida::texto("Página fechada."))
             }
         }
@@ -282,7 +348,8 @@ impl Ferramenta for FerramentaNavegador {
 fn esquema_alvo(extra: Value, obrigatorios: &[&str]) -> Value {
     let mut props = json!({
         "seletor": {"type": "string", "maxLength": 500, "description": "seletor CSS"},
-        "texto_visivel": {"type": "string", "maxLength": 200, "description": "texto do botão, link ou rótulo, quando não souber o seletor"}
+        "texto_visivel": {"type": "string", "maxLength": 200, "description": "texto do botão, link ou rótulo, quando não souber o seletor"},
+        "ref": {"type": "string", "pattern": "^@?e[0-9]{1,6}$", "description": "ref @eN do navegador.retrato (o jeito mais certo)"}
     });
     if let (Some(p), Some(e)) = (props.as_object_mut(), extra.as_object()) {
         p.extend(e.clone());
@@ -291,7 +358,7 @@ fn esquema_alvo(extra: Value, obrigatorios: &[&str]) -> Value {
         "type": "object",
         "properties": props,
         "required": obrigatorios,
-        "anyOf": [{"required": ["seletor"]}, {"required": ["texto_visivel"]}],
+        "anyOf": [{"required": ["seletor"]}, {"required": ["texto_visivel"]}, {"required": ["ref"]}],
         "additionalProperties": false
     })
 }
@@ -334,8 +401,19 @@ pub fn ferramentas(sessoes: Arc<Sessoes>) -> Vec<Arc<dyn Ferramenta>> {
             Acao::Ler,
         ),
         f(
+            "navegador.retrato",
+            "Retrato da página aberta como árvore de acessibilidade: cada botão, link e campo ganha uma ref @eN para clicar ou digitar. Gasta bem menos que navegador.ler; so_interativos=true encolhe mais.",
+            json!({
+                "type": "object",
+                "properties": {"so_interativos": {"type": "boolean"}},
+                "additionalProperties": false
+            }),
+            Efeito::Rede,
+            Acao::Retrato,
+        ),
+        f(
             "navegador.clicar",
-            "Clica num elemento da página aberta, por seletor CSS ou pelo texto visível.",
+            "Clica num elemento da página aberta, pela ref @eN do retrato, por seletor CSS ou pelo texto visível.",
             esquema_alvo(json!({}), &[]),
             Efeito::Rede,
             Acao::Clicar,
@@ -354,7 +432,7 @@ pub fn ferramentas(sessoes: Arc<Sessoes>) -> Vec<Arc<dyn Ferramenta>> {
                 ),
                 Efeito::EscritaExterna,
             )
-            .com_equivalencia(&["seletor", "texto_visivel"]);
+            .com_equivalencia(&["seletor", "texto_visivel", "ref"]);
             p.tempo_limite = std::time::Duration::from_secs(60);
             Arc::new(FerramentaNavegador {
                 perfil: p,
@@ -456,21 +534,77 @@ mod tests {
             id_execucao: "e1".into(),
             ..Default::default()
         };
-        let s = fs[0].executar(json!({"url": end}), &ctx).await.unwrap();
-        assert!(texto(&s).contains("feito por JavaScript"), "{}", texto(&s));
-        fs[3]
-            .executar(json!({"seletor": "#q", "texto": "tokio"}), &ctx)
+        let f = |n: &str| {
+            fs.iter()
+                .find(|f| f.perfil().nome == n)
+                .unwrap_or_else(|| panic!("falta {n}"))
+                .clone()
+        };
+        let s = f("navegador.abrir")
+            .executar(json!({"url": end}), &ctx)
             .await
             .unwrap();
-        fs[2]
+        assert!(texto(&s).contains("feito por JavaScript"), "{}", texto(&s));
+        // F34.24: o retrato dá refs e o clique pela ref funciona.
+        let r = texto(
+            &f("navegador.retrato")
+                .executar(json!({}), &ctx)
+                .await
+                .unwrap(),
+        );
+        let linha_q = r
+            .lines()
+            .find(|l| l.contains("textbox"))
+            .unwrap_or_else(|| panic!("sem campo no retrato: {r}"));
+        let ref_q = linha_q
+            .split("[ref=")
+            .nth(1)
+            .unwrap()
+            .split(']')
+            .next()
+            .unwrap()
+            .to_string();
+        let ref_ir = r
+            .lines()
+            .find(|l| l.contains("button") && l.contains("Ir"))
+            .and_then(|l| l.split("[ref=").nth(1))
+            .and_then(|x| x.split(']').next())
+            .unwrap_or_else(|| panic!("sem botão no retrato: {r}"))
+            .to_string();
+        f("navegador.digitar")
+            .executar(json!({"ref": format!("@{ref_q}"), "texto": "tokio"}), &ctx)
+            .await
+            .unwrap();
+        f("navegador.clicar")
+            .executar(json!({"ref": ref_ir}), &ctx)
+            .await
+            .unwrap();
+        let s = f("navegador.ler").executar(json!({}), &ctx).await.unwrap();
+        assert!(texto(&s).contains("Resultado para tokio"), "{}", texto(&s));
+        // E o jeito antigo continua valendo.
+        f("navegador.digitar")
+            .executar(json!({"seletor": "#q", "texto": "axum"}), &ctx)
+            .await
+            .unwrap();
+        f("navegador.clicar")
             .executar(json!({"texto_visivel": "Ir"}), &ctx)
             .await
             .unwrap();
-        let s = fs[1].executar(json!({}), &ctx).await.unwrap();
-        assert!(texto(&s).contains("Resultado para tokio"), "{}", texto(&s));
-        let s = fs[5].executar(json!({}), &ctx).await.unwrap();
+        let s = f("navegador.ler").executar(json!({}), &ctx).await.unwrap();
+        assert!(texto(&s).contains("Resultado para axum"), "{}", texto(&s));
+        assert!(f("navegador.clicar")
+            .executar(json!({"ref": "@e999"}), &ctx)
+            .await
+            .is_err());
+        let s = f("navegador.captura")
+            .executar(json!({}), &ctx)
+            .await
+            .unwrap();
         assert!(matches!(&s.partes[0], Parte::Imagem { mime, .. } if mime == "image/png"));
-        fs[6].executar(json!({}), &ctx).await.unwrap();
-        assert!(fs[1].executar(json!({}), &ctx).await.is_err());
+        f("navegador.fechar")
+            .executar(json!({}), &ctx)
+            .await
+            .unwrap();
+        assert!(f("navegador.ler").executar(json!({}), &ctx).await.is_err());
     }
 }

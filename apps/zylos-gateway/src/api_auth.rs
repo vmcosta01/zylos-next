@@ -101,6 +101,14 @@ pub fn rota_publica(path: &str) -> bool {
     if let Some(t) = path.strip_prefix("/api/v1/aprovacoes/link/") {
         return !t.is_empty() && !t.contains('/');
     }
+    // Gatilhos do projeto (F34.12): o segredo no caminho é a autorização (GitHub e serviços
+    // de alerta não mandam token). Segredo errado dá 404, como caminho que não existe.
+    if let Some(t) = path.strip_prefix("/api/v1/gatilhos/github/") {
+        return !t.is_empty() && !t.contains('/');
+    }
+    if let Some(t) = path.strip_prefix("/api/v1/gatilhos/webhook/") {
+        return matches!(t.split_once('/'), Some((id, s)) if !id.is_empty() && !s.is_empty() && !s.contains('/'));
+    }
     matches!(
         path,
         "/api/v1/health" | "/api/v1/cockpit/health" | "/api/v1/auth/login" | "/api/v1/auth/refresh"
@@ -763,6 +771,10 @@ mod tests {
         assert!(rota_publica("/api/v1/aprovacoes/link/abc.def"));
         assert!(!rota_publica("/api/v1/aprovacoes/link/"));
         assert!(!rota_publica("/api/v1/aprovacoes/link/a/b"));
+        assert!(rota_publica("/api/v1/gatilhos/github/segredo"));
+        assert!(rota_publica("/api/v1/gatilhos/webhook/alerta/segredo"));
+        assert!(!rota_publica("/api/v1/gatilhos/webhook/alerta"));
+        assert!(!rota_publica("/api/v1/gatilhos"));
         assert!(!rota_publica("/api/v1/aprovacoes/a1/link"));
         assert_eq!(
             rota_admin(&Method::POST, "/api/v1/aprovacoes/regras/r1/revogar"),

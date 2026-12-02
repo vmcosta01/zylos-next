@@ -6,6 +6,7 @@
 //! [`langflow`] importa fluxos simples do langflow.
 
 pub mod agenda;
+pub mod gatilhos;
 pub mod langflow;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};

@@ -339,6 +339,15 @@ pub enum EventoAgente {
     Compactou {
         removidos: usize,
     },
+    /// O provedor recusou por limite ou cota e o zylos está esperando a hora de voltar
+    /// (F34.10). `ate` é a hora local ("HH:MM" ou "DD/MM HH:MM"); o cockpit mostra um cartão
+    /// só, trocado a cada aviso, e some quando o modelo volta a responder.
+    EsperandoProvedor {
+        segundos: u64,
+        ate: String,
+        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada` ou `rede`.
+        motivo: String,
+    },
     /// O plano mudou.
     Plano {
         itens: Vec<ItemPlano>,
