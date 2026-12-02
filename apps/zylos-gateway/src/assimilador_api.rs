@@ -11,8 +11,13 @@
 //!   `<ZYLOS_SKILLS_DIR>/assimilador/<nome>/` e roda o self-test. Com `so_inspecionar`, só
 //!   devolve o que viu (para a tela pedir o consentimento).
 //! - `POST /skills/:nome/assimilate/porte` `{ "wasm_base64": "..." }`: roda o portão contra o
-//!   plugin `wasm32-wasip2` enviado e grava uma linha em `audit.jsonl`. O que é aprovado aqui
-//!   ainda não entra no núcleo: isso é por PR aprovado pelo Victor (33.12).
+//!   plugin enviado e grava uma linha em `audit.jsonl`. Se passar, guarda o candidato pelo SHA e
+//!   abre um pedido na caixa única de aprovações (`skills.instalar_plugin`, categoria `deploy`,
+//!   que nenhuma regra aprova sozinha), com o resultado do portão no cartão (33.12).
+//! - `POST /skills/:nome/assimilate/instalar` `{ "aprovacao_id": "..." }`: só com o pedido
+//!   aprovado, copia o candidato (conferindo o SHA) para `<pasta de skills>/plugins/<nome>/`,
+//!   com `plugin.json` e `PROMOCAO.md` (rascunho do PR que traria o código ao núcleo). O
+//!   plugin nunca entra no núcleo sozinho.
 
 use std::path::{Path, PathBuf};
 
@@ -304,11 +309,134 @@ pub fn julgar_porte(pasta_dados: &Path, p: &PedidoPorte) -> (StatusCode, Value) 
         "plugin_sha256": porte.sha256,
         "gravacao_fingerprint": rec.fingerprint,
     });
+    let mut corpo = corpo;
+    if g.aprovado() {
+        // Candidato a instalar: fica guardado pelo SHA até a pessoa aprovar (33.12).
+        let dir = pasta_dados.join("candidatos");
+        let salvo = std::fs::create_dir_all(&dir)
+            .and_then(|_| std::fs::write(dir.join(format!("{}.wasm", porte.sha256)), &bytes))
+            .and_then(|_| {
+                std::fs::write(
+                    dir.join(format!("{}.json", porte.sha256)),
+                    serde_json::to_string_pretty(&corpo).unwrap_or_default(),
+                )
+            });
+        if let Err(e) = salvo {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": e.to_string()}),
+            );
+        }
+        corpo["candidato"] = json!(porte.sha256);
+    }
     let _ = auditar(
         pasta_dados,
         &json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "portao", "resultado": corpo}),
     );
     (StatusCode::OK, corpo)
+}
+
+/// Nome da ferramenta no pedido de aprovação (caixa única, F15).
+pub const FERRAMENTA_INSTALAR: &str = "skills.instalar_plugin";
+
+/// Texto e argumentos do cartão de aprovação de um porte aprovado pelo portão.
+pub fn cartao(nome: &str, corpo: &Value) -> (String, Value) {
+    let linha = |n: &str| {
+        corpo["checks"]
+            .as_array()
+            .and_then(|a| a.iter().find(|c| c["nome"] == n))
+            .and_then(|c| c["detalhe"].as_str())
+            .unwrap_or("?")
+            .to_string()
+    };
+    let resumo = format!(
+        "Instalar o plugin portado da skill {nome}: casos gravados {}, fuzz {}, sem processo e sem ler a gravação. Fica isolado em WebAssembly; entrar no núcleo só por PR.",
+        linha("casos_gravados"),
+        linha("casos_fuzz"),
+    );
+    let args = json!({
+        "skill": nome,
+        "plugin_sha256": corpo["plugin_sha256"],
+        "gravacao_fingerprint": corpo["gravacao_fingerprint"],
+        "checks": corpo["checks"],
+    });
+    (resumo, args)
+}
+
+/// Copia o candidato aprovado para `<raiz>/plugins/<nome>/` com o manifesto e o rascunho do
+/// PR de promoção ao núcleo. Devolve a pasta.
+pub fn instalar(
+    pasta_dados: &Path,
+    raiz: &Path,
+    nome: &str,
+    sha: &str,
+    aprovacao_id: &str,
+) -> Result<PathBuf, String> {
+    use sha2::Digest;
+    if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("SHA inválido".into());
+    }
+    let cand = pasta_dados.join("candidatos");
+    let wasm = std::fs::read(cand.join(format!("{sha}.wasm")))
+        .map_err(|_| "o candidato aprovado não está mais guardado".to_string())?;
+    if hex::encode(sha2::Sha256::digest(&wasm)) != sha {
+        return Err("o arquivo guardado não bate com o SHA aprovado".into());
+    }
+    let evidencia: Value = std::fs::read_to_string(cand.join(format!("{sha}.json")))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let destino = raiz.join("plugins").join(nome);
+    std::fs::create_dir_all(&destino).map_err(|e| e.to_string())?;
+    std::fs::write(destino.join("plugin.wasm"), &wasm).map_err(|e| e.to_string())?;
+    let manifesto = json!({
+        "skill": nome,
+        "plugin_sha256": sha,
+        "mundo": "zylos:skill/skill@0.1.0",
+        "gravacao_fingerprint": evidencia["gravacao_fingerprint"],
+        "aprovacao_id": aprovacao_id,
+        "instalado_em": chrono::Utc::now().to_rfc3339(),
+        "nucleo": false,
+    });
+    std::fs::write(
+        destino.join("plugin.json"),
+        serde_json::to_string_pretty(&manifesto).unwrap_or_default(),
+    )
+    .map_err(|e| e.to_string())?;
+    let checks: Vec<String> = evidencia["checks"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|c| {
+                    format!(
+                        "- {} `{}`: {}",
+                        if c["passou"] == true { "✅" } else { "❌" },
+                        c["nome"].as_str().unwrap_or(""),
+                        c["detalhe"].as_str().unwrap_or("")
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let promocao = format!(
+        "# Promover `{nome}` ao núcleo\n\n\
+         Rascunho do PR. O plugin já roda isolado em WebAssembly; trazer o código para um crate \
+         do núcleo só com PR aprovado pelo Victor (decisão de 02/12/2026).\n\n\
+         - Plugin: `{sha}`\n- Gravação: `{}`\n- Aprovação da instalação: `{aprovacao_id}`\n\n\
+         ## Portão\n\n{}\n\n\
+         ## O que o PR precisa ter\n\n\
+         - O código-fonte do porte (o mesmo que gerou este `.wasm`), num crate do núcleo.\n\
+         - O teste diferencial contra a mesma gravação (`zylos-assimilator`), com 100% dos casos.\n\
+         - O self-test recusando os 5 portes errados.\n",
+        evidencia["gravacao_fingerprint"].as_str().unwrap_or("?"),
+        checks.join("\n"),
+    );
+    std::fs::write(destino.join("PROMOCAO.md"), promocao).map_err(|e| e.to_string())?;
+    let _ = auditar(
+        pasta_dados,
+        &json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "instalar", "sha": sha, "aprovacao": aprovacao_id}),
+    );
+    Ok(destino)
 }
 
 fn raizes() -> Vec<PathBuf> {
@@ -367,7 +495,7 @@ async fn post_assimilate(
 
 async fn post_porte(
     State(st): State<SkillsState>,
-    _quem: IdentidadeAdmin,
+    quem: IdentidadeAdmin,
     UrlPath(nome): UrlPath<String>,
     Json(p): Json<PedidoPorte>,
 ) -> Response {
@@ -378,8 +506,107 @@ async fn post_porte(
         );
     }
     let dados = pasta_do_assimilador(&st, &nome);
-    match tokio::task::spawn_blocking(move || julgar_porte(&dados, &p)).await {
-        Ok((s, c)) => problema(s, c),
+    let (status, mut corpo) =
+        match tokio::task::spawn_blocking(move || julgar_porte(&dados, &p)).await {
+            Ok(r) => r,
+            Err(e) => {
+                return problema(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({"error": e.to_string()}),
+                )
+            }
+        };
+    if corpo["aprovado"] == true {
+        if let Some(store) = st.aprovacoes() {
+            let (resumo, args) = cartao(&nome, &corpo);
+            let pedido = zylos_approval::CreateApprovalRequest {
+                bot_id: "assimilador".into(),
+                tool_name: FERRAMENTA_INSTALAR.into(),
+                // "deploy" sempre pede uma pessoa: nenhuma regra aprova sozinha.
+                action_category: "deploy".into(),
+                summary: resumo,
+                arguments_json: args.to_string(),
+                tenant: Some(quem.0.tenant.clone()),
+                dono: Some(quem.0.dono.clone()),
+                ..Default::default()
+            };
+            match store.do_tenant(&quem.0.tenant).create(pedido).await {
+                Ok(id) => corpo["aprovacao_id"] = json!(id),
+                Err(e) => corpo["aprovacao_erro"] = json!(e.to_string()),
+            }
+        }
+    }
+    problema(status, corpo)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PedidoInstalar {
+    pub aprovacao_id: String,
+}
+
+async fn post_instalar(
+    State(st): State<SkillsState>,
+    quem: IdentidadeAdmin,
+    UrlPath(nome): UrlPath<String>,
+    Json(p): Json<PedidoInstalar>,
+) -> Response {
+    if !nome_valido(&nome) {
+        return problema(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"error": "nome inválido"}),
+        );
+    }
+    let Some(store) = st.aprovacoes() else {
+        return problema(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"error": "caixa de aprovações indisponível"}),
+        );
+    };
+    let pedido = match store.do_tenant(&quem.0.tenant).get(&p.aprovacao_id).await {
+        Ok(r) => r,
+        Err(_) => {
+            return problema(
+                StatusCode::NOT_FOUND,
+                json!({"error": "aprovação não encontrada"}),
+            )
+        }
+    };
+    let args: Value = serde_json::from_str(&pedido.arguments_json).unwrap_or_default();
+    if pedido.tool_name != FERRAMENTA_INSTALAR || args["skill"] != json!(nome) {
+        return problema(
+            StatusCode::CONFLICT,
+            json!({"error": "esta aprovação não é da instalação desta skill"}),
+        );
+    }
+    if pedido.status != "approved" {
+        return problema(
+            StatusCode::CONFLICT,
+            json!({"error": format!("a aprovação está {}", pedido.status), "status": pedido.status}),
+        );
+    }
+    let sha = args["plugin_sha256"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let dados = pasta_do_assimilador(&st, &nome);
+    let id = p.aprovacao_id.clone();
+    let r = tokio::task::spawn_blocking(move || {
+        let raiz = raizes()
+            .into_iter()
+            .next()
+            .ok_or_else(|| "nenhuma pasta de skills configurada".to_string())?;
+        instalar(&dados, &raiz, &nome, &sha, &id)
+    })
+    .await;
+    match r {
+        Ok(Ok(pasta)) => problema(
+            StatusCode::CREATED,
+            json!({
+                "pasta": pasta.display().to_string(),
+                "promocao": pasta.join("PROMOCAO.md").display().to_string(),
+            }),
+        ),
+        Ok(Err(e)) => problema(StatusCode::CONFLICT, json!({ "error": e })),
         Err(e) => problema(
             StatusCode::INTERNAL_SERVER_ERROR,
             json!({"error": e.to_string()}),
@@ -393,6 +620,7 @@ pub fn rotas() -> Router<SkillsState> {
         .route("/skills/from-cli", post(post_from_cli))
         .route("/skills/:nome/assimilate", post(post_assimilate))
         .route("/skills/:nome/assimilate/porte", post(post_porte))
+        .route("/skills/:nome/assimilate/instalar", post(post_instalar))
 }
 
 #[cfg(test)]
@@ -463,6 +691,30 @@ mod testes {
         assert_eq!(c["aprovado"], true, "{c}");
         let auditoria = std::fs::read_to_string(dados.path().join("audit.jsonl")).unwrap();
         assert_eq!(auditoria.lines().count(), 2);
+
+        // 33.12: cartão e instalação do candidato aprovado.
+        let sha = c["candidato"].as_str().unwrap().to_string();
+        let (resumo, args) = cartao("divisao", &c);
+        assert!(resumo.contains("4/4 batem"), "{resumo}");
+        assert_eq!(args["plugin_sha256"], json!(sha));
+        let skills = tempfile::tempdir().unwrap();
+        assert!(instalar(
+            dados.path(),
+            skills.path(),
+            "divisao",
+            &"0".repeat(64),
+            "a1"
+        )
+        .is_err());
+        let pasta = instalar(dados.path(), skills.path(), "divisao", &sha, "a1").unwrap();
+        assert!(pasta.join("plugin.wasm").exists());
+        let m: Value =
+            serde_json::from_str(&std::fs::read_to_string(pasta.join("plugin.json")).unwrap())
+                .unwrap();
+        assert_eq!(m["nucleo"], false);
+        assert!(std::fs::read_to_string(pasta.join("PROMOCAO.md"))
+            .unwrap()
+            .contains("casos_gravados"));
 
         // Arquivo fora da pasta da skill é recusado.
         p.arquivos = vec!["../segredo".into()];

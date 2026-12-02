@@ -47,11 +47,25 @@ const MAX_BACKUPS: usize = 10;
 #[derive(Clone)]
 pub struct SkillsState {
     dir: PathBuf,
+    /// Caixa única de aprovações (F15): o assimilador pede aqui para instalar um plugin.
+    aprovacoes: Option<std::sync::Arc<zylos_approval::ApprovalStore>>,
 }
 
 impl SkillsState {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            aprovacoes: None,
+        }
+    }
+
+    pub fn com_aprovacoes(mut self, store: std::sync::Arc<zylos_approval::ApprovalStore>) -> Self {
+        self.aprovacoes = Some(store);
+        self
+    }
+
+    pub fn aprovacoes(&self) -> Option<&std::sync::Arc<zylos_approval::ApprovalStore>> {
+        self.aprovacoes.as_ref()
     }
 
     /// A pasta onde ficam os contratos (e `assimilador/`).

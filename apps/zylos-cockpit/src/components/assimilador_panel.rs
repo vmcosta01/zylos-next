@@ -4,7 +4,8 @@
 //!   mostra a skill gerada e a verificação, e grava na pasta das skills.
 //! - [`GravarEPortar`]: "Gravar e portar" uma skill instalada (34.4, 33.9, 33.10). Inspeciona
 //!   o conteúdo e pede consentimento para o SHA-256, grava o comportamento do original, mostra o
-//!   self-test, e roda o portão contra um plugin `.wasm` enviado.
+//!   self-test, e roda o portão contra um plugin `.wasm` enviado. Se o portão aprova, abre um
+//!   pedido na caixa única de aprovações; depois de aprovado lá, "Instalar" copia o plugin (33.12).
 //!
 //! As funções puras ([`pedido_gravacao`], [`resumo_portao`]) são testadas fora do navegador.
 
@@ -253,6 +254,22 @@ pub fn GravarEPortar(nome: String) -> impl IntoView {
         });
     };
 
+    let instalado = RwSignal::new(None::<(u16, Value)>);
+    let instalar = move |id: String| {
+        ocupado.set(true);
+        let caminho = format!(
+            "/api/v1/skills/{}/assimilate/instalar",
+            crate::auth::url_encode(&nome.get_value())
+        );
+        leptos::task::spawn_local(async move {
+            match post_corpo(&caminho, &json!({ "aprovacao_id": id })).await {
+                Ok(r) => instalado.set(Some(r)),
+                Err(e) => erro.set(Some(e)),
+            }
+            ocupado.set(false);
+        });
+    };
+
     let julgar = move |ev: leptos::ev::Event| {
         use wasm_bindgen::JsCast;
         let Some(arquivo) = ev
@@ -342,6 +359,24 @@ pub fn GravarEPortar(nome: String) -> impl IntoView {
                     <strong class=if aprovado { "" } else { "erro" }>{txt(&v["resumo"])}</strong>
                     <ul>{resumo_portao(&v).into_iter().map(|l| view! { <li>{l}</li> }).collect_view()}</ul>
                     <span class="muted">{format!("plugin {}", txt(&v["plugin_sha256"]))}</span>
+                    {(!v["aprovacao_id"].is_null()).then(|| {
+                        let id = txt(&v["aprovacao_id"]);
+                        let id2 = id.clone();
+                        view! {
+                            <span>{crate::t!(
+                                "Pedido aberto na caixa de aprovações. Depois de aprovar lá, instale aqui. Entrar no núcleo continua sendo só por PR.",
+                                "Request opened in the approvals inbox. After approving it there, install here. Entering the core is still only by PR."
+                            )}</span>
+                            <button class="btn btn-sm btn-primary" disabled=move || ocupado.get() on:click=move |_| instalar(id2.clone())>
+                                {crate::t!("4. Instalar plugin aprovado", "4. Install approved plugin")}</button>
+                            <span class="muted">{id}</span>
+                        }
+                    })}
+                    {move || instalado.get().map(|(s, r)| view! {
+                        <span class=if s == 201 { "" } else { "erro" }>{if s == 201 {
+                            crate::tf!("Instalado em {} (rascunho do PR em PROMOCAO.md).", "Installed at {} (PR draft in PROMOCAO.md).", txt(&r["pasta"]))
+                        } else { txt(&r["error"]) }}</span>
+                    })}
                 </div>
             }.into_any()
         } else {
