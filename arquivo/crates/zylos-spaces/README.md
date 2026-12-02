@@ -95,8 +95,8 @@ cargo test -p zylos-spaces
 
 ## Related Documents
 
-- **Playbook:** [pb-spaces-onboarding.md](../../playbooks/pb-spaces-onboarding.md)
-- **Runbook:** [rb-zylos-spaces.md](../../runbooks/rb-zylos-spaces.md)
-- **POP:** [pop-space-page-recovery.md](../../playbooks/pop-space-page-recovery.md)
-- **Implementation Plan:** [IMPLEMENTATION_PLAN_DETAILED.md](../../docs/IMPLEMENTATION_PLAN_DETAILED.md) §3.5
-- **Document Compliance:** [DOCUMENT_COMPLIANCE_FASE9.md](../../docs/DOCUMENT_COMPLIANCE_FASE9.md)
+- **Playbook:** [pb-spaces-onboarding.md](../../../playbooks/pb-spaces-onboarding.md)
+- **Runbook:** [rb-zylos-spaces.md](../../../runbooks/rb-zylos-spaces.md)
+- **POP:** [pop-space-page-recovery.md](../../../playbooks/pop-space-page-recovery.md)
+- **Implementation Plan:** [IMPLEMENTATION_PLAN_DETAILED.md](../../../docs/IMPLEMENTATION_PLAN_DETAILED.md) §3.5
+- **Document Compliance:** [DOCUMENT_COMPLIANCE_FASE9.md](../../../docs/DOCUMENT_COMPLIANCE_FASE9.md)

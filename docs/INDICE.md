@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-466 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+471 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Seções
 
@@ -12,17 +12,17 @@ Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (8)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (64)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (66)
 - [Operação: runbooks](#operação-runbooks) (82)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (40)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (39)
 - [Operação: SOAR](#operação-soar) (14)
-- [Guias por tema](#guias-por-tema) (14)
+- [Guias por tema](#guias-por-tema) (16)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (53)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (37)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (13)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
-- [Histórico (arquivado)](#histórico-arquivado) (26)
+- [Histórico (arquivado)](#histórico-arquivado) (43)
 
 ## Manifesto e regras do agente
 
@@ -141,6 +141,8 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria 1: índice, checagem de links e skills documentais](../evals/audits/docs-indice-audit.md) · `evals/audits/docs-indice-audit.md`
 - [Auditoria adversarial — F17 Executar código sem Docker](../evals/audits/f17-audit.md) · `evals/audits/f17-audit.md`
 - [Auditoria adversarial — F22 Memória semântica local (ONNX)](../evals/audits/f22-audit.md) · `evals/audits/f22-audit.md`
+- [Auditoria F23 "Cockpit sem casca", segunda auditoria independente (v2)](../evals/audits/f23-audit-v2.md) · `evals/audits/f23-audit-v2.md`
+- [Auditoria F23 "Cockpit sem casca" (juiz independente)](../evals/audits/f23-audit.md) · `evals/audits/f23-audit.md`
 - [Auditoria Adversarial v2 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v2.md) · `evals/audits/fase0-fase1-audit-v2.md`
 - [Auditoria Adversarial v3 — Zylos-Next Fases 0 e 1 (GLM-5.3-Flash)](../evals/audits/fase0-fase1-audit-v3-glm.md) · `evals/audits/fase0-fase1-audit-v3-glm.md`
 - [Auditoria Adversarial v3 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v3-minimax.md) · `evals/audits/fase0-fase1-audit-v3-minimax.md`
@@ -385,6 +387,7 @@ Documentação de referência de cada área do produto.
 - [Roteiro: teste supervisionado da entrada remota (enigo)](ROTEIRO-TESTE-ENIGO.md) · `docs/ROTEIRO-TESTE-ENIGO.md`
 - [O agente do zylos](agente.md) · `docs/agente.md`
 - [Canais: o bot responde fora do cockpit](canais.md) · `docs/canais.md`
+- [Inventário das abas do cockpit](cockpit-abas.md) · `docs/cockpit-abas.md`
 - [Documentos e memória por significado (RAG)](documentos.md) · `docs/documentos.md`
 - [Empresa de agentes (F9)](empresa.md) · `docs/empresa.md`
 - [Execução de código (com e sem Docker)](execucao-codigo.md) · `docs/execucao-codigo.md`
@@ -395,6 +398,7 @@ Documentação de referência de cada área do produto.
 - [Testes de app móvel](mobile.md) · `docs/mobile.md`
 - [Provedores locais e fichas prontas](provedores-locais.md) · `docs/provedores-locais.md`
 - [Rastreador de sites (F7)](rastreador.md) · `docs/rastreador.md`
+- [Sandbox nativo do sistema (F17.10 a 17.12, item 32.5 do F32)](sandbox-nativo.md) · `docs/sandbox-nativo.md`
 
 ## Skills documentais
 
@@ -442,50 +446,34 @@ README de cada pacote do workspace.
 - [zylos-daemon](../apps/zylos-daemon/README.md) · `apps/zylos-daemon/README.md`
 - [Zylos desktop](../apps/zylos-desktop/README.md) · `apps/zylos-desktop/README.md`
 - [zylos-gateway](../apps/zylos-gateway/README.md) · `apps/zylos-gateway/README.md`
-- [zylos-a2m](../crates/zylos-a2m/README.md) · `crates/zylos-a2m/README.md`
 - [zylos-adapters](../crates/zylos-adapters/README.md) · `crates/zylos-adapters/README.md`
-- [zylos-ag-ui](../crates/zylos-ag-ui/README.md) · `crates/zylos-ag-ui/README.md`
 - [zylos-agent-shield](../crates/zylos-agent-shield/README.md) · `crates/zylos-agent-shield/README.md`
 - [zylos-approval](../crates/zylos-approval/README.md) · `crates/zylos-approval/README.md`
 - [zylos-audit-log](../crates/zylos-audit-log/README.md) · `crates/zylos-audit-log/README.md`
 - [zylos-auth](../crates/zylos-auth/README.md) · `crates/zylos-auth/README.md`
-- [zylos-bot-system](../crates/zylos-bot-system/README.md) · `crates/zylos-bot-system/README.md`
-- [zylos-brief](../crates/zylos-brief/README.md) · `crates/zylos-brief/README.md`
-- [zylos-browser-persistent](../crates/zylos-browser-persistent/README.md) · `crates/zylos-browser-persistent/README.md`
 - [zylos-browser-takeover](../crates/zylos-browser-takeover/README.md) · `crates/zylos-browser-takeover/README.md`
 - [zylos-browser](../crates/zylos-browser/README.md) · `crates/zylos-browser/README.md`
-- [zylos-cerebelo](../crates/zylos-cerebelo/README.md) · `crates/zylos-cerebelo/README.md`
 - [zylos-channels](../crates/zylos-channels/README.md) · `crates/zylos-channels/README.md`
 - [zylos-computer-view](../crates/zylos-computer-view/README.md) · `crates/zylos-computer-view/README.md`
-- [zylos-core](../crates/zylos-core/README.md) · `crates/zylos-core/README.md`
-- [zylos-docker](../crates/zylos-docker/README.md) · `crates/zylos-docker/README.md`
 - [zylos-egress](../crates/zylos-egress/README.md) · `crates/zylos-egress/README.md`
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
 - [zylos-hermes-adapter](../crates/zylos-hermes-adapter/README.md) · `crates/zylos-hermes-adapter/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
 - [zylos-integrations](../crates/zylos-integrations/README.md) · `crates/zylos-integrations/README.md`
-- [zylos-learn](../crates/zylos-learn/README.md) · `crates/zylos-learn/README.md`
 - [zylos-live-comm](../crates/zylos-live-comm/README.md) · `crates/zylos-live-comm/README.md`
 - [zylos-memory-sync](../crates/zylos-memory-sync/README.md) · `crates/zylos-memory-sync/README.md`
 - [zylos-memory-system](../crates/zylos-memory-system/README.md) · `crates/zylos-memory-system/README.md`
 - [zylos-mobile](../crates/zylos-mobile/README.md) · `crates/zylos-mobile/README.md`
-- [zylos-model-config](../crates/zylos-model-config/README.md) · `crates/zylos-model-config/README.md`
 - [zylos-panel](../crates/zylos-panel/README.md) · `crates/zylos-panel/README.md`
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
-- [zylos-proof](../crates/zylos-proof/README.md) · `crates/zylos-proof/README.md`
-- [zylos-resolver](../crates/zylos-resolver/README.md) · `crates/zylos-resolver/README.md`
 - [zylos-router](../crates/zylos-router/README.md) · `crates/zylos-router/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
 - [zylos-search-mcp](../crates/zylos-search-mcp/README.md) · `crates/zylos-search-mcp/README.md`
 - [zylos-sentinel](../crates/zylos-sentinel/README.md) · `crates/zylos-sentinel/README.md`
 - [zylos-skills](../crates/zylos-skills/README.md) · `crates/zylos-skills/README.md`
 - [zylos-soar](../crates/zylos-soar/README.md) · `crates/zylos-soar/README.md`
-- [zylos-spaces](../crates/zylos-spaces/README.md) · `crates/zylos-spaces/README.md`
 - [zylos-swarm-orchestrator](../crates/zylos-swarm-orchestrator/README.md) · `crates/zylos-swarm-orchestrator/README.md`
-- [zylos-task-durability](../crates/zylos-task-durability/README.md) · `crates/zylos-task-durability/README.md`
-- [zylos-templates](../crates/zylos-templates/README.md) · `crates/zylos-templates/README.md`
-- [zylos-triage](../crates/zylos-triage/README.md) · `crates/zylos-triage/README.md`
 - [zylos-vault](../crates/zylos-vault/README.md) · `crates/zylos-vault/README.md`
 - [zylos-verification](../crates/zylos-verification/README.md) · `crates/zylos-verification/README.md`
 - [zylos-vlm-ocr](../crates/zylos-vlm-ocr/README.md) · `crates/zylos-vlm-ocr/README.md`
@@ -548,6 +536,23 @@ Estudos e especificações do redesenho do cockpit.
 
 Documentos de fases antigas, mantidos para consulta.
 
+- [arquivo/](../arquivo/README.md) · `arquivo/README.md`
+- [zylos-a2m](../arquivo/crates/zylos-a2m/README.md) · `arquivo/crates/zylos-a2m/README.md`
+- [zylos-ag-ui](../arquivo/crates/zylos-ag-ui/README.md) · `arquivo/crates/zylos-ag-ui/README.md`
+- [zylos-bot-system](../arquivo/crates/zylos-bot-system/README.md) · `arquivo/crates/zylos-bot-system/README.md`
+- [zylos-brief](../arquivo/crates/zylos-brief/README.md) · `arquivo/crates/zylos-brief/README.md`
+- [zylos-browser-persistent](../arquivo/crates/zylos-browser-persistent/README.md) · `arquivo/crates/zylos-browser-persistent/README.md`
+- [zylos-cerebelo](../arquivo/crates/zylos-cerebelo/README.md) · `arquivo/crates/zylos-cerebelo/README.md`
+- [zylos-core](../arquivo/crates/zylos-core/README.md) · `arquivo/crates/zylos-core/README.md`
+- [zylos-docker](../arquivo/crates/zylos-docker/README.md) · `arquivo/crates/zylos-docker/README.md`
+- [zylos-learn](../arquivo/crates/zylos-learn/README.md) · `arquivo/crates/zylos-learn/README.md`
+- [zylos-model-config](../arquivo/crates/zylos-model-config/README.md) · `arquivo/crates/zylos-model-config/README.md`
+- [zylos-proof](../arquivo/crates/zylos-proof/README.md) · `arquivo/crates/zylos-proof/README.md`
+- [zylos-resolver](../arquivo/crates/zylos-resolver/README.md) · `arquivo/crates/zylos-resolver/README.md`
+- [zylos-spaces](../arquivo/crates/zylos-spaces/README.md) · `arquivo/crates/zylos-spaces/README.md`
+- [zylos-task-durability](../arquivo/crates/zylos-task-durability/README.md) · `arquivo/crates/zylos-task-durability/README.md`
+- [zylos-templates](../arquivo/crates/zylos-templates/README.md) · `arquivo/crates/zylos-templates/README.md`
+- [zylos-triage](../arquivo/crates/zylos-triage/README.md) · `arquivo/crates/zylos-triage/README.md`
 - [ALMA.md](exemplos/bots/programador/ALMA.md) · `docs/exemplos/bots/programador/ALMA.md`
 - [ALMA.md](exemplos/bots/testador-mobile/ALMA.md) · `docs/exemplos/bots/testador-mobile/ALMA.md`
 - [Analytics — Benchmark de Performance (T11.10.8)](fase11-reports/analytics-benchmark.md) · `docs/fase11-reports/analytics-benchmark.md`
