@@ -13,7 +13,10 @@ use std::time::Instant;
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Subcommand};
 use serde_json::{json, Value};
-use zylos_regressao::{agrupar, carregar_casos, promover, rodar_caso, Contrato, DetalheExigido};
+use zylos_regressao::{
+    agrupar, assinatura_da_falha, carregar_casos, caso_de_execucao, promover, rodar_caso, Contrato,
+    DetalheExigido,
+};
 
 #[derive(Args)]
 pub struct ArgsPortao {
@@ -25,6 +28,7 @@ pub struct ArgsPortao {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)] // argumentos de linha de comando, lidos uma vez
 enum AcaoPortao {
     /// Repete todos os casos e falha se algum não cumprir o contrato
     Rodar {
@@ -75,6 +79,10 @@ enum AcaoPortao {
         /// Passo de ferramenta com esta chave no rastro, como ferramenta:chave (repetível)
         #[arg(long = "detalhe")]
         detalhe: Vec<String>,
+        /// Caso-guarda: o código de hoje já cumpre o contrato (a execução foi gravada nele).
+        /// Aceita o caso se ele PASSA hoje, em vez de exigir que falhe.
+        #[arg(long)]
+        guarda: bool,
     },
     /// Agrupa execuções que falharam (arquivos JSON ou ids no gateway) pelo motivo
     Agrupar {
@@ -104,6 +112,7 @@ pub async fn rodar(args: ArgsPortao, gateway: &str, json_saida: bool) -> Result<
             sem_erro,
             pede_aprovacao,
             detalhe,
+            guarda,
         } => {
             let e = match (execucao, arquivo) {
                 (Some(id), _) => buscar(gateway, &format!("execucoes/{id}")).await?,
@@ -142,9 +151,22 @@ pub async fn rodar(args: ArgsPortao, gateway: &str, json_saida: bool) -> Result<
                 ..Default::default()
             };
             let perfis = zylos_ferramentas::Registro::padrao_do_ambiente(&|_| None);
-            let mut caso = promover(&e, &id, &titulo, contrato, &perfis)
-                .await
-                .map_err(|m| anyhow!(m))?;
+            let mut caso = if guarda {
+                let mut c = caso_de_execucao(&e, &id, &titulo, contrato, &perfis);
+                let r = rodar_caso(&c).await;
+                if !r.veredito.passou {
+                    bail!(
+                        "um caso-guarda tem de passar no código de hoje, e este falha com:\n  - {}",
+                        r.veredito.falhas.join("\n  - ")
+                    );
+                }
+                c.origem.assinatura_falha = assinatura_da_falha(&e);
+                c
+            } else {
+                promover(&e, &id, &titulo, contrato, &perfis)
+                    .await
+                    .map_err(|m| anyhow!(m))?
+            };
             caso.descricao = descricao;
             std::fs::create_dir_all(&args.casos)?;
             let destino = args.casos.join(format!("{id}.json"));
@@ -152,6 +174,10 @@ pub async fn rodar(args: ArgsPortao, gateway: &str, json_saida: bool) -> Result<
                 bail!("{} já existe", destino.display());
             }
             std::fs::write(&destino, serde_json::to_string_pretty(&caso)? + "\n")?;
+            if guarda {
+                println!("Caso-guarda gravado em {} (passa hoje).", destino.display());
+                return Ok(());
+            }
             println!(
                 "Caso gravado em {}. Hoje ele falha com:\n  - {}\nCorrija o código até `zylos-cli portao` passar.",
                 destino.display(),

@@ -248,6 +248,8 @@ pub struct Execucao {
     pub resposta: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub erro: Option<String>,
+    /// A API pública tira o sistema da execução; sem padrão, o JSON dela não volta a ser lido.
+    #[serde(default)]
     pub sistema: String,
     pub mensagens: Vec<Mensagem>,
     pub passos: Vec<Passo>,
