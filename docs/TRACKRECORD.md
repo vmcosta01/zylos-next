@@ -71,7 +71,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 8 | ✅ | #82 |
 | F19 App desktop completo | 42 | 38 | 🔵 | #59, #67, #68, #70, #72, #75, #81 |
 | F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
-| F21 SOAR real | 7 | 0 | ⬜ | — |
+| F21 SOAR real | 7 | 7 | ✅ | #90 |
 | F22 Memória semântica local (ONNX) | 9 | 8 | 🔵 | #62 |
 | F23 Cockpit sem casca | 9 | 9 | ✅ | #88 |
 | F24 Destino dos crates órfãos | 6 | 5 | 🔵 | #86 |
@@ -82,7 +82,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
 | F34 Ideias dos repositórios urgentes (02/12) | 25 | 0 | ⬜ | #98 (plano) |
-| **Total** | **243** | **120** | | |
+| **Total** | **243** | **127** | | |
 
 ---
 
@@ -292,17 +292,17 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 21.1 | Avaliador de condições | ⬜ | — | — | — |
-| 21.2 | Webhook ligado ao executor | ⬜ | — | — | — |
-| 21.3 | Passos que chamam o agente | ⬜ | — | — | — |
-| 21.4 | Avaliar fundir com Fluxos | ⬜ | — | — | — |
-| 21.5 | Chave de auditoria no cofre | ⬜ | — | — | — |
-| 21.6 | Painel com dados reais | ⬜ | — | — | — |
-| 21.7 | Playbooks de exemplo | ⬜ | — | — | — |
+| 21.1 | Avaliador de condições | ✅ | #90 | `zylos-fluxos::expressao` (sem `evalexpr`): comparação, `contem`, `comeca_com`, `em`, e/ou/não pt-en, severidade ordenada, limites de tamanho e profundidade; erro na validação do fluxo e do YAML do `zylos-soar` | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.2 | Webhook ligado ao executor | ✅ | #90 | `POST /soar/webhook/:origem` com HMAC por origem (segredo no cofre do tenant, aceita `X-Hub-Signature-256`); incidente por tenant lança os fluxos que casam e devolve `incidente_id`; repetição em 10 min, 30/min, corpo 256 KiB | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.3 | Passos que chamam o agente | ✅ | #90 | Nós `agente` e `humano` dos fluxos + `soar.avisar`, `soar.revogar_segredo` (humano ancestral aprovado por dono/admin) e `soar.abrir_issue`; saídas passam pelo egress | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.4 | Avaliar fundir com Fluxos | ✅ | #90 | Decidido: playbook = fluxo com gatilho `incidente` (ADR-063); o gateway não carrega mais o motor do `zylos-soar` | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.5 | Chave de auditoria no cofre | ✅ | #90 | Sai `[soar] audit_key` e o `AuditTrail` com chave fixa; trilha no livro de evidências (`soar_incidente`, `soar_execucao`, `soar_acao`) | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.6 | Painel com dados reais | ✅ | #90 | `soar_dashboard.rs` lê `/soar/playbooks`, `/soar/events`, `/soar/execucoes`, `/soar/modelos`; estado vazio honesto; aba de teste | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
+| 21.7 | Playbooks de exemplo | ✅ | #90 | `playbooks/soar/`: CI falhou → investigador + issue; segredo barrado → aprovação, revoga, avisa; site fora → investigador + Telegram | Rust: ok. Testes `tests/soar_api.rs` (6) e áreas tocadas verdes; clippy/fmt; binário real com webhook assinado → execução ok e livro `valida: true`; cockpit no navegador; auditorias f21-audit e v2 REJECTED, corrigidas; v3 isolada APPROVED |
 
 **Aceite da fase F21** (auditoria com build, testes e execução real):
 
-- [ ] Webhook de teste → incidente, execução do playbook, passo do agente e evidência assinada no cockpit
+- [x] Webhook de teste → incidente, execução do playbook, passo do agente e evidência assinada no cockpit (2026-12-01: binário real + cockpit no navegador; [f21-audit-v3](../evals/audits/f21-audit-v3.md) APPROVED)
 
 ### F22 — Memória semântica local (ONNX)
 
@@ -782,6 +782,15 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - 30.1, 30.2 e 30.9 🟡: programa em JavaScript ou Python no WASM chamando ferramentas pela ponte JSON-RPC; viram ✅ quando o laço do agente usar a ponte (30.3/30.4).
 - 30.3 e 30.4 🟡 no mesmo PR: `programa.executar` no laço do agente, cada chamada de dentro com egress, esquema e livro, virando passo filho; ferramentas que pedem aprovação ficam fora do programa.
 - Achado: no QuickJS a pilha de um erro rejeitado depois de `await` só mostra o prelúdio; o `ErroFerramenta` agora leva a pilha do ponto da chamada.
+
+### 2026-12-01 — F21 SOAR real (#90)
+
+- 21.1 a 21.7 entregues no #90. Decisão 21.4: playbook SOAR = fluxo com gatilho `incidente` (ADR-063).
+- Execução real: binário do gateway com modelo e Telegram falsos; webhook assinado → `202` com `incidente_id`, execução `ok` do `soar-site-fora-do-ar` (passo do agente e aviso), livro `valida: true`; assinatura errada `401`; com `ZYLOS_AUTH_SECRET` as rotas `/soar/*` dão `401` sem token. Painel SOAR do cockpit (`trunk build`) aberto no navegador com incidentes, execuções e hash da evidência.
+- Auditoria 1 ([f21-audit.md](../evals/audits/f21-audit.md)) REJECTED: 2 altos (aprovação forjável pelas entradas; texto de saída sem egress completo) e 6 médios; corrigidos com testes.
+- Auditoria 2 isolada ([f21-audit-v2.md](../evals/audits/f21-audit-v2.md)) REJECTED: 1 alto (operador aprovava a própria revogação) e 4 médios; corrigidos com testes. Pendências baixas no [HANDOFF_F21](handoffs/HANDOFF_F21.md).
+- Auditoria 3 isolada ([f21-audit-v3.md](../evals/audits/f21-audit-v3.md)) **APPROVED**: 0 críticos, 0 altos, 0 médios; 3 baixos (B1 teto separado para origens internas, B2 teste do N3 com dois tenants e `humano`, B3 resumo do pedido sem o nome do segredo e `decidido_por` vindo do corpo) registrados no handoff. F21: 7 de 7 ✅.
+- Fora do F21, registrado para F20/F26: `webhook.rs` do crate `zylos-soar` sem autenticação (não montado) e o `POST /soar/events` do daemon.
 
 ### 2026-12-01 — F23 lote 1: teste de navegador, inventário, Personalidades, Skills e 7 áreas (#88)
 

@@ -11,26 +11,12 @@ use tower::ServiceExt;
 use zylos_gateway::{hermes_api, AppState};
 use zylos_live_comm::{skills_api::SkillsApiState, EventBus};
 use zylos_skills::{EvalFlywheel, SkillRegistry, SkillValidator};
-use zylos_soar::{
-    audit::AuditTrail,
-    executor::ExecutorConfig,
-    orchestrator::{OrchestratorState, SoarOrchestrator},
-    registry::RunbookRegistry,
-    router::EventRouter,
-};
 use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 const TOKEN: &str = "test-token-0123456789abcdef";
 
 async fn state() -> AppState {
     let event_bus = EventBus::new(64, None);
-    let soar_state = OrchestratorState::new(
-        EventRouter::new(),
-        RunbookRegistry::new(),
-        AuditTrail::new(b"hermes-test-key"),
-        ExecutorConfig::default(),
-    )
-    .with_event_bus(event_bus.clone());
     let swarm = SwarmOrchestrator::open(":memory:")
         .await
         .expect("swarm in-memory deve abrir");
@@ -41,7 +27,6 @@ async fn state() -> AppState {
             validator: Arc::new(SkillValidator::default_schema().unwrap()),
             eval_flywheel: Arc::new(RwLock::new(EvalFlywheel::empty())),
         },
-        soar_orchestrator: Arc::new(SoarOrchestrator::new(Arc::new(RwLock::new(soar_state)))),
         swarm: Arc::new(swarm),
         ready: Arc::new(AtomicBool::new(true)),
     }
