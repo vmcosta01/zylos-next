@@ -380,6 +380,132 @@ impl Cartoes {
 }
 
 // ---------------------------------------------------------------------------
+// Agenda do coordenador (32.7)
+// ---------------------------------------------------------------------------
+
+/// Mais despertares marcados por projeto.
+pub const MAX_DESPERTARES: usize = 20;
+/// O recuo entre tentativas dobra até este teto (4 h).
+pub const RECUO_MAXIMO_MIN: i64 = 240;
+/// Depois de tantas falhas seguidas o despertar desiste (e avisa).
+pub const MAX_TENTATIVAS: u32 = 10;
+
+/// Uma volta que o coordenador marcou para si (`projeto.acordar_em`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Despertar {
+    pub id: u64,
+    /// RFC 3339: quando acordar (ou tentar de novo, depois de uma falha).
+    pub quando: String,
+    pub motivo: String,
+    /// Em nome de quem o coordenador acorda.
+    pub dono: String,
+    #[serde(default)]
+    pub tentativas: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ultimo_erro: String,
+    pub criado_em: String,
+}
+
+/// O que o coordenador marcou para voltar a olhar. Fica em `agenda.json`, então vale
+/// depois de reiniciar.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Agenda {
+    #[serde(default)]
+    pub despertares: Vec<Despertar>,
+    #[serde(default)]
+    pub proximo_id: u64,
+}
+
+/// Lê uma data RFC 3339 (com fuso) como UTC.
+pub fn ler_data(s: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(s.trim())
+        .ok()
+        .map(|d| d.with_timezone(&Utc))
+}
+
+/// Quanto esperar depois da falha número `n` (1, 2, 4, ... minutos, até 4 h).
+pub fn recuo(n: u32) -> chrono::Duration {
+    let min = 1i64
+        .checked_shl(n.saturating_sub(1).min(30))
+        .unwrap_or(i64::MAX)
+        .min(RECUO_MAXIMO_MIN);
+    chrono::Duration::minutes(min)
+}
+
+impl Agenda {
+    /// Marca um despertar. `quando` precisa ser RFC 3339 e não pode estar a mais de um
+    /// ano; uma data que já passou acorda na próxima batida do relógio.
+    pub fn marcar(
+        &mut self,
+        quando: &str,
+        motivo: &str,
+        dono: &str,
+        agora: DateTime<Utc>,
+    ) -> Result<u64, String> {
+        let q = ler_data(quando)
+            .ok_or_else(|| format!("quando deve ser RFC 3339 com fuso, não {quando}"))?;
+        if q > agora + chrono::Duration::days(366) {
+            return Err("quando está a mais de um ano".into());
+        }
+        let motivo = motivo.trim();
+        if motivo.is_empty() || motivo.chars().count() > 500 {
+            return Err("o motivo precisa ter de 1 a 500 caracteres".into());
+        }
+        if self.despertares.len() >= MAX_DESPERTARES {
+            return Err(format!(
+                "já há {MAX_DESPERTARES} despertares marcados; desmarque algum antes"
+            ));
+        }
+        self.proximo_id += 1;
+        let id = self.proximo_id;
+        self.despertares.push(Despertar {
+            id,
+            quando: q.to_rfc3339(),
+            motivo: motivo.to_string(),
+            dono: dono.to_string(),
+            tentativas: 0,
+            ultimo_erro: String::new(),
+            criado_em: agora.to_rfc3339(),
+        });
+        Ok(id)
+    }
+
+    pub fn desmarcar(&mut self, id: u64) -> bool {
+        let n = self.despertares.len();
+        self.despertares.retain(|d| d.id != id);
+        self.despertares.len() != n
+    }
+
+    /// Os despertares cuja hora chegou, do mais antigo ao mais novo.
+    pub fn vencidos(&self, agora: DateTime<Utc>) -> Vec<Despertar> {
+        let mut v: Vec<Despertar> = self
+            .despertares
+            .iter()
+            .filter(|d| ler_data(&d.quando).is_none_or(|q| q <= agora))
+            .cloned()
+            .collect();
+        v.sort_by(|a, b| a.quando.cmp(&b.quando));
+        v
+    }
+
+    /// A volta falhou: tenta de novo depois do recuo. Devolve `false` quando desistiu
+    /// (o despertar sai da agenda).
+    pub fn falhou(&mut self, id: u64, erro: &str, agora: DateTime<Utc>) -> bool {
+        let Some(d) = self.despertares.iter_mut().find(|d| d.id == id) else {
+            return false;
+        };
+        d.tentativas += 1;
+        d.ultimo_erro = erro.chars().take(300).collect();
+        if d.tentativas >= MAX_TENTATIVAS {
+            self.desmarcar(id);
+            return false;
+        }
+        d.quando = (agora + recuo(d.tentativas)).to_rfc3339();
+        true
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Avisos e resumo
 // ---------------------------------------------------------------------------
 
@@ -411,6 +537,9 @@ pub fn esta_fora(
 pub struct FilaAvisos {
     #[serde(default)]
     pub pendentes: Vec<Aviso>,
+    /// Quantos dos pendentes já saíram num resumo fora do cockpit (Telegram).
+    #[serde(default)]
+    pub ja_resumidos: usize,
 }
 
 impl FilaAvisos {
@@ -428,6 +557,23 @@ impl FilaAvisos {
     pub fn voltou(&mut self) -> Option<String> {
         let r = resumo(&self.pendentes);
         self.pendentes.clear();
+        self.ja_resumidos = 0;
+        r
+    }
+
+    /// Resumo do que chegou desde o último resumo de fora, se o último aviso tem mais de
+    /// `quieto_min` minutos (para não mandar um resumo a cada aviso). Os avisos continuam
+    /// na fila para o resumo de quando a pessoa voltar.
+    pub fn resumo_de_fora(&mut self, agora: DateTime<Utc>, quieto_min: i64) -> Option<String> {
+        let novos = self
+            .pendentes
+            .get(self.ja_resumidos.min(self.pendentes.len())..)?;
+        let ultimo = novos.last()?;
+        if ler_data(&ultimo.em).is_some_and(|u| (agora - u).num_minutes() < quieto_min) {
+            return None;
+        }
+        let r = resumo(novos);
+        self.ja_resumidos = self.pendentes.len();
         r
     }
 }
@@ -740,6 +886,14 @@ impl Loja {
 
     pub fn gravar_cartoes(&self, nome: &str, c: &Cartoes) -> Result<(), String> {
         self.gravar_json(nome, "cartoes.json", c)
+    }
+
+    pub fn agenda(&self, nome: &str) -> Agenda {
+        self.ler_json(nome, "agenda.json")
+    }
+
+    pub fn gravar_agenda(&self, nome: &str, a: &Agenda) -> Result<(), String> {
+        self.gravar_json(nome, "agenda.json", a)
     }
 
     pub fn avisos(&self, nome: &str) -> FilaAvisos {
@@ -1238,5 +1392,92 @@ mod tests {
             frase_de_mudanca(&t, EstadoConversa::PrecisaDeVoce),
             "A conversa #1 (Escrever o post) precisa de você"
         );
+    }
+
+    #[test]
+    fn agenda_marca_vence_e_recua_ate_desistir() {
+        let agora = ler_data("2026-12-02T10:00:00Z").unwrap();
+        let mut a = Agenda::default();
+        assert!(a.marcar("amanhã", "x", "eu", agora).is_err());
+        assert!(a.marcar("2028-01-01T00:00:00Z", "x", "eu", agora).is_err());
+        assert!(a
+            .marcar("2026-12-02T09:00:00-03:00", " ", "eu", agora)
+            .is_err());
+        let id = a
+            .marcar("2026-12-02T09:00:00-03:00", "ver o deploy", "eu", agora)
+            .unwrap();
+        let ja = a
+            .marcar("2026-12-01T00:00:00Z", "atrasado", "eu", agora)
+            .unwrap();
+        // 09:00 em -03:00 = 12:00 UTC: ainda não venceu; o atrasado sim.
+        assert_eq!(
+            a.vencidos(agora).iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![ja]
+        );
+        let depois = agora + chrono::Duration::hours(3);
+        assert_eq!(a.vencidos(depois).len(), 2);
+
+        assert_eq!(recuo(1), chrono::Duration::minutes(1));
+        assert_eq!(recuo(4), chrono::Duration::minutes(8));
+        assert_eq!(recuo(20), chrono::Duration::minutes(RECUO_MAXIMO_MIN));
+        assert!(a.falhou(id, "provedor fora", depois));
+        let d = a.despertares.iter().find(|d| d.id == id).unwrap();
+        assert_eq!(d.tentativas, 1);
+        assert_eq!(
+            ler_data(&d.quando).unwrap(),
+            depois + chrono::Duration::minutes(1)
+        );
+        for _ in 1..MAX_TENTATIVAS - 1 {
+            assert!(a.falhou(id, "provedor fora", depois));
+        }
+        assert!(!a.falhou(id, "provedor fora", depois), "desiste na última");
+        assert!(a.despertares.iter().all(|d| d.id != id));
+        assert!(a.desmarcar(ja) && !a.desmarcar(ja));
+        for i in 0..MAX_DESPERTARES {
+            a.marcar("2026-12-03T00:00:00Z", &format!("m{i}"), "eu", agora)
+                .unwrap();
+        }
+        assert!(a
+            .marcar("2026-12-03T00:00:00Z", "demais", "eu", agora)
+            .is_err());
+    }
+
+    #[test]
+    fn resumo_de_fora_espera_ficar_quieto_e_nao_repete() {
+        let agora = ler_data("2026-12-02T10:00:00Z").unwrap();
+        let aviso = |em: &str, t: u64, estado| Aviso {
+            em: em.into(),
+            tarefa: Some(t),
+            titulo: format!("c{t}"),
+            estado,
+            texto: String::new(),
+        };
+        let mut f = FilaAvisos::default();
+        assert_eq!(f.resumo_de_fora(agora, 10), None);
+        f.chegou(
+            aviso("2026-12-02T09:55:00Z", 1, EstadoConversa::PrecisaDeVoce),
+            true,
+        );
+        assert_eq!(f.resumo_de_fora(agora, 10), None, "ainda não ficou quieto");
+        let r = f
+            .resumo_de_fora(agora + chrono::Duration::minutes(6), 10)
+            .unwrap();
+        assert!(r.contains("c1"), "{r}");
+        assert_eq!(
+            f.resumo_de_fora(agora + chrono::Duration::hours(1), 10),
+            None
+        );
+        f.chegou(
+            aviso("2026-12-02T10:30:00Z", 2, EstadoConversa::Concluida),
+            true,
+        );
+        let r = f
+            .resumo_de_fora(agora + chrono::Duration::hours(1), 10)
+            .unwrap();
+        assert!(r.contains("c2") && !r.contains("c1"), "{r}");
+        // Quem volta recebe tudo o que esperou.
+        let r = f.voltou().unwrap();
+        assert!(r.contains("c1") && r.contains("c2"), "{r}");
+        assert_eq!(f.ja_resumidos, 0);
     }
 }

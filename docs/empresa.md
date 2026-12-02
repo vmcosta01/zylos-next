@@ -112,6 +112,7 @@ num próximo lote):
 | `chat.jsonl` | O chat do projeto e de cada conversa, uma mensagem por linha |
 | `cartoes.json` | Cartões de decisão: pergunta, 2 a 4 opções, uma recomendada; só a pessoa escolhe |
 | `avisos.json` | Avisos que esperam enquanto você está fora; viram um só resumo quando você volta |
+| `agenda.json` | Quando o coordenador marcou para voltar (`projeto.acordar_em`), com tentativas e último erro |
 | `memoria/<assunto>.md` | Memória do projeto, um arquivo por assunto, até 4 KB cada |
 
 Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais.
@@ -151,6 +152,7 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | `projeto.decidir` | Abre um cartão: 2 a 4 opções, uma recomendada; só você escolhe |
 | `projeto.memoria.ler`, `projeto.memoria.gravar` | Memória do projeto, um arquivo por assunto |
 | `projeto.lembrete` | Põe a conversa de lado até uma data |
+| `projeto.acordar_em` | Marca quando o coordenador volta a olhar o projeto, com o motivo |
 | `projeto.concluir` | Marca a conversa como concluída |
 
 Cada conversa tem um vigia: ele copia o plano da execução para o checklist e, no fim, o
@@ -164,6 +166,22 @@ Quando o agente de uma conversa pergunta com `humano.perguntar` dando opções
 na recomendada; se você escolher outra, a escolha chega a ele no próximo passo. Com
 `sem_volta`, ele espera: o cartão sai marcado e a sua escolha responde a pergunta. Os gastos do
 coordenador e das conversas entram no orçamento do cargo de cada um.
+
+### O relógio dos projetos
+
+A cada 20 segundos o gateway confere os projetos:
+
+- **Despertares** (`projeto.acordar_em`): quando a hora chega, o coordenador acorda com o
+  motivo que deixou. A marca fica em `agenda.json`, então vale depois de reiniciar. Se ele
+  não puder trabalhar (provedor fora, sem bot, orçamento), tenta de novo com recuo de 1, 2,
+  4... minutos, até 4 h entre tentativas, e desiste depois de 10. Na primeira falha e quando
+  desiste, o chat recebe um aviso.
+- **Lembretes das conversas** (`projeto.lembrete`): a conversa volta para a lista na hora e o
+  coordenador fica sabendo.
+- **Resumo de quem está fora**: com o Telegram ligado (`ZYLOS_TELEGRAM_CHATS` listando os
+  chats), os avisos que esperam viram um resumo no Telegram depois de 10 minutos sem aviso
+  novo (`ZYLOS_RESUMO_QUIETO_MIN`). Cada aviso vai uma vez; quando você volta ao projeto, o
+  resumo completo continua em `POST /presenca`.
 
 Todo cartão aberto também vai para a **caixa única de aprovações** (ferramenta
 `projeto.cartao`, "bot" `projeto <nome>`). Lá, aprovar escolhe a opção recomendada, ou a de

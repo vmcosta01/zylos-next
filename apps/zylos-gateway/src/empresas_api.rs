@@ -86,7 +86,7 @@ impl Empresas {
     }
 
     /// O tenant local e cada tenant que já tem pasta, com a loja de cada um.
-    fn todos_os_tenants(&self) -> Vec<(String, Loja)> {
+    pub(crate) fn todos_os_tenants(&self) -> Vec<(String, Loja)> {
         let mut v = vec![(
             zylos_agente::TENANT_LOCAL.to_string(),
             Loja::nova(self.loja.raiz.clone()),
@@ -346,6 +346,8 @@ pub fn agendar(st: ExecucoesState) {
         loop {
             t.tick().await;
             disparar_pulsos(&st, chrono::Local::now());
+            // F31: despertares do coordenador, lembretes das conversas e resumo de fora.
+            crate::coordenador::relogio(&st, chrono::Utc::now()).await;
         }
     });
 }

@@ -50,21 +50,30 @@ const SEM_RESPOSTA: &str = "(sem resposta)";
 /// Fila de eventos e canal ao vivo de cada projeto.
 #[derive(Default)]
 pub struct Coordenacao {
+    /// Despertares com volta em andamento (`tenant␟projeto␟id`).
+    pub(crate) despertando: DashMap<String, ()>,
     eventos: DashMap<String, broadcast::Sender<Value>>,
     filas: DashMap<String, Arc<Fila>>,
     /// Execução de conversa -> (projeto, conversa), para os cartões que ela abre (31.5).
     conversas: DashMap<String, (Arc<Projeto>, u64)>,
 }
 
+/// Quem espera o fim da volta que levar o seu motivo (o relógio dos despertares).
+type Resposta = tokio::sync::oneshot::Sender<Result<(), String>>;
+
 #[derive(Default)]
 struct Fila {
     motivos: Mutex<Vec<String>>,
+    respostas: Mutex<Vec<Resposta>>,
     rodando: AtomicBool,
 }
 
 impl Fila {
-    fn tirar(&self) -> Vec<String> {
-        std::mem::take(&mut *self.motivos.lock().unwrap_or_else(|e| e.into_inner()))
+    fn tirar(&self) -> (Vec<String>, Vec<Resposta>) {
+        // Respostas antes dos motivos: quem empurrou os dois nunca fica sem resposta.
+        let r = std::mem::take(&mut *self.respostas.lock().unwrap_or_else(|e| e.into_inner()));
+        let m = std::mem::take(&mut *self.motivos.lock().unwrap_or_else(|e| e.into_inner()));
+        (m, r)
     }
 
     fn vazia(&self) -> bool {
@@ -163,19 +172,46 @@ pub(crate) fn postar(
 /// espera e entra na próxima volta. Sem coordenador (sem cargo no topo, ou o bot dele não
 /// existe), não faz nada.
 pub(crate) fn acordar(st: &ExecucoesState, quem: &Identidade, nome: &str, motivo: String) {
+    let _ = acordar_com(st, quem, nome, motivo, None);
+}
+
+/// Acorda e espera o fim da volta que levar este motivo: `Err` quando o coordenador não
+/// pôde trabalhar (sem chefe ou sem bot, provedor fora, orçamento).
+pub(crate) async fn acordar_e_esperar(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    motivo: String,
+) -> Result<(), String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    acordar_com(st, quem, nome, motivo, Some(tx))?;
+    match tokio::time::timeout(VOLTA_MAXIMA + Duration::from_secs(60), rx).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(_)) => Err("a volta do coordenador sumiu".into()),
+        Err(_) => Err("a volta do coordenador passou do tempo".into()),
+    }
+}
+
+fn acordar_com(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    motivo: String,
+    resposta: Option<Resposta>,
+) -> Result<(), String> {
     if tokio::runtime::Handle::try_current().is_err() {
-        return;
+        return Err("sem runtime".into());
     }
     let loja = st.empresas.do_tenant(&quem.tenant);
     let Some(e) = loja.ler(nome) else {
-        return;
+        return Err(format!("o projeto {nome} não existe"));
     };
     let Some(chefe) = e.chefe_geral() else {
-        return;
+        return Err("o projeto não tem chefe geral".into());
     };
     if bots_faltando(st, &e).contains(&chefe.bot) {
         tracing::debug!(projeto = %nome, bot = %chefe.bot, "coordenador sem bot; não acorda");
-        return;
+        return Err(format!("o bot {} do coordenador não existe", chefe.bot));
     }
     let fila = st
         .empresas
@@ -184,18 +220,27 @@ pub(crate) fn acordar(st: &ExecucoesState, quem: &Identidade, nome: &str, motivo
         .entry(chave(&quem.tenant, nome))
         .or_default()
         .clone();
+    if let Some(r) = resposta {
+        fila.respostas
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(r);
+    }
     fila.motivos
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(motivo);
     if fila.rodando.swap(true, Ordering::SeqCst) {
-        return;
+        return Ok(());
     }
     let p = Projeto::novo(st, quem, nome);
     tokio::spawn(async move {
         loop {
-            let motivos = fila.tirar();
+            let (motivos, respostas) = fila.tirar();
             if motivos.is_empty() {
+                for r in respostas {
+                    let _ = r.send(Ok(()));
+                }
                 fila.rodando.store(false, Ordering::SeqCst);
                 // Um motivo pode ter chegado entre tirar e soltar: quem chegar primeiro roda.
                 if fila.vazia() || fila.rodando.swap(true, Ordering::SeqCst) {
@@ -203,9 +248,13 @@ pub(crate) fn acordar(st: &ExecucoesState, quem: &Identidade, nome: &str, motivo
                 }
                 continue;
             }
-            uma_volta(&p, &motivos).await;
+            let r = uma_volta(&p, &motivos).await;
+            for tx in respostas {
+                let _ = tx.send(r.clone());
+            }
         }
     });
+    Ok(())
 }
 
 /// As conversas como o coordenador as vê (com o estado que a pessoa vê).
@@ -252,14 +301,14 @@ fn estado_de(
 
 /// Uma volta: monta o pedido, roda o bot do chefe com as ferramentas `projeto.*` e põe a
 /// resposta no chat.
-async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) {
+async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
     let st = &p.st;
     let loja = p.loja();
     let Some(e) = loja.ler(&p.nome) else {
-        return;
+        return Err(format!("o projeto {} sumiu", p.nome));
     };
     let Some(chefe) = e.chefe_geral().cloned() else {
-        return;
+        return Err("o projeto não tem chefe geral".into());
     };
     let resta = {
         let _g = st.empresas.trava.lock().await;
@@ -268,13 +317,9 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) {
     let resta = match resta {
         Ok(r) => r,
         Err(m) => {
-            let _ = p.postar(
-                Autor::Sistema,
-                &format!("O coordenador não trabalhou: {m}"),
-                None,
-                None,
-            );
-            return;
+            let m = format!("O coordenador não trabalhou: {m}");
+            let _ = p.postar(Autor::Sistema, &m, None, None);
+            return Err(m);
         }
     };
     let conversas = vistas(st, &loja, &p.nome);
@@ -298,17 +343,13 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) {
     let entrada = match iniciar_com(st, &chefe.bot, inicio, ferramentas(p)).await {
         Ok((_, entrada)) => entrada,
         Err(r) => {
-            let _ = p.postar(
-                Autor::Sistema,
-                &format!(
-                    "O coordenador não começou (HTTP {}). Confira o bot {}.",
-                    r.status().as_u16(),
-                    chefe.bot
-                ),
-                None,
-                None,
+            let m = format!(
+                "O coordenador não começou (HTTP {}). Confira o bot {}.",
+                r.status().as_u16(),
+                chefe.bot
             );
-            return;
+            let _ = p.postar(Autor::Sistema, &m, None, None);
+            return Err(m);
         }
     };
     let fim = esperar_fim(&entrada, VOLTA_MAXIMA, true).await;
@@ -320,21 +361,19 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) {
             None,
             None,
         );
-        return;
+        return Ok(());
     }
     match (fim.estado, fim.resposta.as_deref().map(str::trim)) {
         (EstadoExecucao::Concluida, Some(r)) if !r.is_empty() && r != SEM_RESPOSTA => {
             let _ = p.postar(Autor::Coordenador, r, None, None);
+            Ok(())
         }
-        (EstadoExecucao::Concluida, _) => {}
+        (EstadoExecucao::Concluida, _) => Ok(()),
         (estado, _) => {
             let motivo = fim.erro.clone().unwrap_or_else(|| format!("{estado:?}"));
-            let _ = p.postar(
-                Autor::Sistema,
-                &format!("O coordenador não terminou: {motivo}"),
-                None,
-                None,
-            );
+            let m = format!("O coordenador não terminou: {motivo}");
+            let _ = p.postar(Autor::Sistema, &m, None, None);
+            Err(m)
         }
     }
 }
@@ -687,6 +726,226 @@ async fn guardar_aviso(
 }
 
 // ---------------------------------------------------------------------------
+// Relógio: despertares (32.7), lembretes das conversas e resumo de fora (31.6)
+// ---------------------------------------------------------------------------
+
+/// Depois de quantos minutos sem aviso novo o resumo de fora vai para o Telegram
+/// (`ZYLOS_RESUMO_QUIETO_MIN`, padrão 10).
+fn quieto_min() -> i64 {
+    std::env::var("ZYLOS_RESUMO_QUIETO_MIN")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10)
+}
+
+/// Uma batida do relógio dos projetos (o agendador chama a cada 20 s): conversas cujo
+/// lembrete venceu voltam e acordam o coordenador; despertares vencidos acordam o
+/// coordenador (com nova tentativa e recuo se ele não puder trabalhar); e o resumo do que
+/// esperou vai para o Telegram de quem está fora. Devolve quantas coisas disparou.
+pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) -> usize {
+    let mut n = 0;
+    for (tenant, loja) in st.empresas.todos_os_tenants() {
+        for e in loja.listar() {
+            let quem = Identidade {
+                tenant: tenant.clone(),
+                dono: crate::empresas_api::dono_da_empresa(&loja, &e.nome),
+                papeis: vec![crate::identidade::Papel::Operador],
+            };
+            n += lembretes(st, &loja, &quem, &e.nome, agora).await;
+            n += despertares(st, &loja, &tenant, &e.nome, agora).await;
+            resumo_de_fora(st, &loja, &quem, &e.nome, agora).await;
+        }
+    }
+    n
+}
+
+async fn lembretes(
+    st: &ExecucoesState,
+    loja: &Loja,
+    quem: &Identidade,
+    nome: &str,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> usize {
+    let voltaram: Vec<Tarefa> = {
+        let _g = st.empresas.trava.lock().await;
+        let mut q = loja.quadro(nome);
+        let ids: Vec<u64> = zylos_empresa::projeto::lembretes_vencidos(&q.tarefas, agora)
+            .iter()
+            .map(|t| t.id)
+            .collect();
+        if ids.is_empty() {
+            return 0;
+        }
+        for id in &ids {
+            q.mudar(*id, Situacao::Aberta);
+            if let Some(t) = q.tarefa_mut(*id) {
+                t.lembrar_em = None;
+            }
+        }
+        if let Err(m) = loja.gravar_quadro(nome, &q) {
+            tracing::warn!(projeto = %nome, erro = %m, "lembrete não voltou");
+            return 0;
+        }
+        ids.iter().filter_map(|id| q.tarefa(*id).cloned()).collect()
+    };
+    let p = Projeto::novo(st, quem, nome);
+    for t in &voltaram {
+        publicar_conversa(&p, t);
+        acordar(
+            st,
+            quem,
+            nome,
+            format!(
+                "O lembrete da conversa #{} ({}) chegou: ela voltou para a lista.",
+                t.id, t.titulo
+            ),
+        );
+    }
+    voltaram.len()
+}
+
+async fn despertares(
+    st: &ExecucoesState,
+    loja: &Loja,
+    tenant: &str,
+    nome: &str,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> usize {
+    let vencidos = loja.agenda(nome).vencidos(agora);
+    let mut n = 0;
+    for d in vencidos {
+        let chave = format!("{}\u{1f}{}", chave(tenant, nome), d.id);
+        // Um despertar só tem uma volta em andamento por vez.
+        if st
+            .empresas
+            .coordenacao
+            .despertando
+            .insert(chave.clone(), ())
+            .is_some()
+        {
+            continue;
+        }
+        n += 1;
+        let quem = Identidade {
+            tenant: tenant.to_string(),
+            dono: d.dono.clone(),
+            papeis: vec![crate::identidade::Papel::Operador],
+        };
+        let (st, nome, loja) = (st.clone(), nome.to_string(), loja.clone());
+        tokio::spawn(async move {
+            let motivo = format!("Você marcou para voltar agora (#{}): {}", d.id, d.motivo);
+            let r = acordar_e_esperar(&st, &quem, &nome, motivo).await;
+            let agora = chrono::Utc::now();
+            let desistiu = {
+                let _g = st.empresas.trava.lock().await;
+                let mut ag = loja.agenda(&nome);
+                let desistiu = match &r {
+                    Ok(()) => {
+                        ag.desmarcar(d.id);
+                        None
+                    }
+                    Err(m) => (!ag.falhou(d.id, m, agora)).then(|| m.clone()),
+                };
+                if let Err(m) = loja.gravar_agenda(&nome, &ag) {
+                    tracing::warn!(projeto = %nome, erro = %m, "agenda não gravada");
+                }
+                let proxima = ag
+                    .despertares
+                    .iter()
+                    .find(|x| x.id == d.id)
+                    .map(|x| (x.tentativas, x.quando.clone()));
+                (desistiu, proxima)
+            };
+            st.empresas.coordenacao.despertando.remove(&chave);
+            let p = Projeto::novo(&st, &quem, &nome);
+            match (r, desistiu) {
+                (Ok(()), _) => {}
+                (Err(_), (Some(m), _)) => {
+                    let texto = format!(
+                        "Desisti de acordar o coordenador para \"{}\" depois de {} tentativas: {m}",
+                        d.motivo,
+                        zylos_empresa::projeto::MAX_TENTATIVAS
+                    );
+                    let _ = p.postar(Autor::Sistema, &texto, None, None);
+                    aviso_do_projeto(&p, zylos_empresa::projeto::EstadoConversa::Falhou, &texto)
+                        .await;
+                }
+                (Err(m), (None, Some((1, quando)))) => {
+                    // Na primeira falha a pessoa fica sabendo; as próximas só tentam de novo.
+                    let texto = format!(
+                        "O coordenador não acordou para \"{}\" ({m}). Tento de novo em {quando}, com recuo de até 4 h.",
+                        d.motivo
+                    );
+                    let _ = p.postar(Autor::Sistema, &texto, None, None);
+                    aviso_do_projeto(&p, zylos_empresa::projeto::EstadoConversa::Falhou, &texto)
+                        .await;
+                }
+                (Err(_), _) => {}
+            }
+        });
+    }
+    n
+}
+
+/// Um aviso do projeto que não é de uma conversa (ex.: o coordenador não acordou). Com a
+/// pessoa fora ele espera o resumo; presente, sai no SSE.
+async fn aviso_do_projeto(
+    p: &Projeto,
+    estado: zylos_empresa::projeto::EstadoConversa,
+    texto: &str,
+) {
+    let fora = !crate::projetos_api::pessoa_presente(&p.st, &p.quem, &p.nome);
+    let aviso = Aviso {
+        em: chrono::Utc::now().to_rfc3339(),
+        tarefa: None,
+        titulo: "Coordenador".into(),
+        estado,
+        texto: texto.to_string(),
+    };
+    let loja = p.loja();
+    let _g = p.st.empresas.trava.lock().await;
+    let mut f = loja.avisos(&p.nome);
+    match f.chegou(aviso, fora) {
+        Some(a) => publicar(&p.st, &p.quem.tenant, &p.nome, "aviso", json!(a)),
+        None => {
+            if let Err(m) = loja.gravar_avisos(&p.nome, &f) {
+                tracing::warn!(projeto = %p.nome, erro = %m, "aviso não guardado");
+            }
+        }
+    }
+}
+
+async fn resumo_de_fora(
+    st: &ExecucoesState,
+    loja: &Loja,
+    quem: &Identidade,
+    nome: &str,
+    agora: chrono::DateTime<chrono::Utc>,
+) {
+    if !crate::canais_api::telegram_para_avisos(st, quem) {
+        return;
+    }
+    if crate::projetos_api::pessoa_presente(st, quem, nome) {
+        return;
+    }
+    let r = {
+        let _g = st.empresas.trava.lock().await;
+        let mut f = loja.avisos(nome);
+        let r = f.resumo_de_fora(agora, quieto_min());
+        if r.is_some() {
+            if let Err(m) = loja.gravar_avisos(nome, &f) {
+                tracing::warn!(projeto = %nome, erro = %m, "resumo não marcado");
+                return;
+            }
+        }
+        r
+    };
+    if let Some(r) = r {
+        crate::canais_api::aviso_no_telegram(st, quem, &format!("Projeto {nome}\n\n{r}")).await;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Ferramentas do coordenador (31.3)
 // ---------------------------------------------------------------------------
 
@@ -700,6 +959,7 @@ enum Acao {
     MemoriaLer,
     MemoriaGravar,
     Lembrete,
+    AcordarEm,
     Concluir,
 }
 
@@ -715,7 +975,7 @@ fn conversa_arg() -> Value {
 
 /// As ferramentas `projeto.*` deste projeto, para a execução do coordenador.
 pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
-    let defs: [(Acao, &str, &str, Value, Efeito); 9] = [
+    let defs: [(Acao, &str, &str, Value, Efeito); 10] = [
         (
             Acao::AbrirConversa,
             "projeto.abrir_conversa",
@@ -833,6 +1093,21 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                     "lembrar_em": {"type": "string", "minLength": 10, "maxLength": 40}
                 },
                 "required": ["conversa", "lembrar_em"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
+            Acao::AcordarEm,
+            "projeto.acordar_em",
+            "Marca quando você volta a olhar o projeto (RFC 3339 com fuso, ex.: 2026-12-05T09:00:00-03:00), com o motivo. Vale depois de reiniciar; se o provedor cair, tenta de novo com recuo de até 4 h.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "quando": {"type": "string", "minLength": 10, "maxLength": 40},
+                    "motivo": {"type": "string", "minLength": 1, "maxLength": 500}
+                },
+                "required": ["quando", "motivo"],
                 "additionalProperties": false
             }),
             Efeito::EscritaLocal,
@@ -1067,6 +1342,21 @@ impl FerramentaProjeto {
                 .await
                 .map_err(ErroFerramenta::falhou)?;
                 Ok(Saida::texto(format!("Conversa #{} parada até {l}.", t.id)))
+            }
+            Acao::AcordarEm => {
+                let quando = texto_arg(&a, "quando");
+                let motivo = texto_arg(&a, "motivo");
+                let loja = p.loja();
+                let _g = p.st.empresas.trava.lock().await;
+                let mut ag = loja.agenda(&p.nome);
+                let id = ag
+                    .marcar(quando, motivo, &p.quem.dono, chrono::Utc::now())
+                    .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+                loja.gravar_agenda(&p.nome, &ag)
+                    .map_err(ErroFerramenta::falhou)?;
+                Ok(Saida::texto(format!(
+                    "Marcado (#{id}): você volta em {quando} para \"{motivo}\"."
+                )))
             }
             Acao::Concluir => {
                 let id = conversa_de(&a)?;

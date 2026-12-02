@@ -69,6 +69,15 @@ async fn subir_falso() -> String {
                         json!({"titulo": "Pintar o botão", "tarefa": "Pinte o botão.", "cargo": "dev"}),
                     );
                 }
+                if primeiro.contains("escreveu no chat: Volte depois") {
+                    return chamada(
+                        "projeto__acordar_em",
+                        json!({"quando": "2026-01-01T09:00:00-03:00", "motivo": "ver o deploy"}),
+                    );
+                }
+                if primeiro.contains("Você marcou para voltar agora") && primeiro.contains("ver o deploy") {
+                    return resposta("Voltei: o deploy está ok.");
+                }
                 if primeiro.contains("escolheu \"Seguir\"") {
                     return resposta("Vou seguir, como você escolheu.");
                 }
@@ -128,8 +137,14 @@ async fn montar() -> (tempfile::TempDir, Router) {
     montar_com(false).await
 }
 
-/// Com `caixa`, liga a caixa única de aprovações (e a rota dela) ao estado.
 async fn montar_com(caixa: bool) -> (tempfile::TempDir, Router) {
+    let (d, app, _) = montar_tudo(caixa).await;
+    (d, app)
+}
+
+/// Com `caixa`, liga a caixa única de aprovações (e a rota dela) ao estado. Devolve
+/// também o estado, para os testes baterem o relógio dos projetos.
+async fn montar_tudo(caixa: bool) -> (tempfile::TempDir, Router, ExecucoesState) {
     let end = subir_falso().await;
     let d = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -174,11 +189,11 @@ async fn montar_com(caixa: bool) -> (tempfile::TempDir, Router) {
         rotas = create_approvals_router(ApprovalsState::new(store).with_ponte(ponte));
     }
     let app = Router::new()
-        .nest("/api/v1", create_execucoes_router(st).merge(rotas))
+        .nest("/api/v1", create_execucoes_router(st.clone()).merge(rotas))
         .layer(axum::middleware::from_fn(
             zylos_gateway::identidade::modo_local,
         ));
-    (d, app)
+    (d, app, st)
 }
 
 /// Os cartões de projeto pendentes na caixa única.
@@ -647,4 +662,101 @@ async fn cartao_vai_para_a_caixa_e_responder_la_ou_no_projeto_fecha_o_outro() {
         assert!(Instant::now() < ate, "negar na caixa não retirou o cartão");
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
+}
+
+/// 32.7: o coordenador marca quando volta; a marca fica gravada no projeto e o relógio o
+/// acorda com o motivo. Sem bot, a volta falha, a pessoa fica sabendo e ele tenta de novo.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn acordar_em_fica_gravado_e_o_relogio_acorda_o_coordenador() {
+    let (d, app, st) = montar_tudo(false).await;
+    criar(&app).await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Volte depois para ver o deploy"})),
+    )
+    .await;
+    assert!(s.is_success());
+    esperar_no_chat(&app, "principal", "Marcado (#1)").await;
+    let agenda: Value = serde_json::from_str(
+        &std::fs::read_to_string(d.path().join("empresas/site/agenda.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        agenda["despertares"][0]["motivo"], "ver o deploy",
+        "{agenda}"
+    );
+
+    // A data já passou: a próxima batida acorda o coordenador, e a marca sai da agenda.
+    let n = zylos_gateway::coordenador::relogio(&st, chrono::Utc::now()).await;
+    assert_eq!(n, 1);
+    esperar_no_chat(&app, "principal", "Voltei: o deploy está ok.").await;
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let a = std::fs::read_to_string(d.path().join("empresas/site/agenda.json")).unwrap();
+        let a: Value = serde_json::from_str(&a).unwrap();
+        if a["despertares"].as_array().unwrap().is_empty() {
+            break;
+        }
+        assert!(Instant::now() < ate, "o despertar não saiu da agenda: {a}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+
+    // Um projeto cujo coordenador não tem bot: a volta falha e o despertar recua 1 min.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/empresas",
+        Some(json!({"toml": "nome = \"sem-bot\"\nmissao = \"x\"\n\n[[cargos]]\nid = \"chefe\"\ntitulo = \"Chefe\"\nbot = \"fantasma\"\n"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let arq = d.path().join("empresas/sem-bot/agenda.json");
+    std::fs::write(
+        &arq,
+        json!({"proximo_id": 1, "despertares": [{
+            "id": 1, "quando": "2026-01-01T00:00:00Z", "motivo": "conferir", "dono": "voce",
+            "criado_em": "2026-01-01T00:00:00Z"
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    let antes = chrono::Utc::now();
+    zylos_gateway::coordenador::relogio(&st, antes).await;
+    let ate = Instant::now() + Duration::from_secs(10);
+    let d1 = loop {
+        let a: Value = serde_json::from_str(&std::fs::read_to_string(&arq).unwrap()).unwrap();
+        let d1 = a["despertares"][0].clone();
+        if d1["tentativas"] == 1 {
+            break d1;
+        }
+        assert!(Instant::now() < ate, "a falha não foi anotada: {a}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    assert!(
+        d1["ultimo_erro"].as_str().unwrap().contains("fantasma"),
+        "{d1}"
+    );
+    let quando = chrono::DateTime::parse_from_rfc3339(d1["quando"].as_str().unwrap()).unwrap();
+    assert!(quando.with_timezone(&chrono::Utc) > antes, "{d1}");
+    let (_, v) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/sem-bot/chat?conversa=principal",
+        None,
+    )
+    .await;
+    assert!(
+        textos(&v)
+            .iter()
+            .any(|m| m.contains("não acordou para \"conferir\"")),
+        "{:#?}",
+        textos(&v)
+    );
+    // Antes do recuo vencer, a batida seguinte não tenta de novo.
+    assert_eq!(
+        zylos_gateway::coordenador::relogio(&st, chrono::Utc::now()).await,
+        0
+    );
 }

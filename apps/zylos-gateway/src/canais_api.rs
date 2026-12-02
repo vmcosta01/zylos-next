@@ -592,6 +592,49 @@ pub(crate) async fn cartao_no_telegram(
     }
 }
 
+/// Há um Telegram para mandar avisos a esta pessoa? (só a instalação, com chats listados)
+pub(crate) fn telegram_para_avisos(
+    st: &ExecucoesState,
+    quem: &crate::identidade::Identidade,
+) -> bool {
+    quem.tenant == zylos_agente::TENANT_LOCAL
+        && st
+            .canais
+            .telegram
+            .get()
+            .and_then(|t| t.chats.as_ref())
+            .is_some_and(|c| !c.is_empty())
+}
+
+/// Manda um aviso em texto para os chats do Telegram (resumo de quem está fora, 31.6).
+pub(crate) async fn aviso_no_telegram(
+    st: &ExecucoesState,
+    quem: &crate::identidade::Identidade,
+    texto: &str,
+) {
+    if !telegram_para_avisos(st, quem) {
+        return;
+    }
+    let Some(tg) = st.canais.telegram.get() else {
+        return;
+    };
+    let cli = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .unwrap_or_default();
+    for chat in tg.chats.iter().flatten() {
+        enviar(
+            &cli,
+            tg,
+            *chat,
+            &Resposta::Texto {
+                texto: texto.to_string(),
+            },
+        )
+        .await;
+    }
+}
+
 /// A pessoa tocou num botão de cartão no Telegram: responde o cartão no projeto.
 async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) -> String {
     let Some((quem, projeto, id)) = st.canais.cartoes.get(&numero).map(|v| v.clone()) else {

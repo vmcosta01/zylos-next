@@ -369,3 +369,80 @@ async fn cartao_do_projeto_chega_ao_telegram_e_o_botao_responde() {
         "{t}"
     );
 }
+
+/// F31 31.6: com a pessoa fora, o que esperou no projeto vira um resumo no Telegram
+/// depois que os avisos param de chegar, e o mesmo aviso não vai duas vezes.
+#[tokio::test]
+async fn resumo_de_quem_esta_fora_vai_para_o_telegram() {
+    std::env::set_var("ZYLOS_RESUMO_QUIETO_MIN", "10");
+    let end = subir_modelo().await;
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path(), &end).com_empresas(d.path().join("empresas"));
+    let falso = FalsoTg::default();
+    let api = subir_telegram(falso.clone()).await;
+    telegram(
+        st.clone(),
+        Telegram {
+            token: "TOKEN".into(),
+            bot: "calc".into(),
+            chats: Some(vec![45]),
+            api,
+        },
+    );
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st.clone()))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/empresas")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"toml": "nome = \"obra\"\nmissao = \"x\"\n\n[[cargos]]\nid = \"chefe\"\ntitulo = \"Chefe\"\nbot = \"fantasma\"\n"})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    // Um despertar vencido de um coordenador sem bot gera um aviso de falha.
+    std::fs::write(
+        d.path().join("empresas/obra/agenda.json"),
+        json!({"proximo_id": 1, "despertares": [{
+            "id": 1, "quando": "2026-01-01T00:00:00Z", "motivo": "medir a parede", "dono": "voce",
+            "criado_em": "2026-01-01T00:00:00Z"
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    let agora = chrono::Utc::now();
+    zylos_gateway::coordenador::relogio(&st, agora).await;
+    let avisos = d.path().join("empresas/obra/avisos.json");
+    for _ in 0..200 {
+        if std::fs::read_to_string(&avisos).is_ok_and(|a| a.contains("medir a parede")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    // Ainda não ficou quieto: nada no Telegram.
+    zylos_gateway::coordenador::relogio(&st, agora).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(falso.enviadas.lock().unwrap().is_empty());
+    // Dez minutos sem aviso novo: o resumo vai.
+    let depois = agora + chrono::Duration::minutes(11);
+    zylos_gateway::coordenador::relogio(&st, depois).await;
+    let v = esperar_envio(&falso, 1).await;
+    let t = v[0]["text"].as_str().unwrap();
+    assert_eq!(v[0]["chat_id"], 45);
+    assert!(t.starts_with("Projeto obra"), "{t}");
+    assert!(t.contains("medir a parede"), "{t}");
+    // E não repete.
+    zylos_gateway::coordenador::relogio(&st, depois).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(falso.enviadas.lock().unwrap().len(), 1);
+}
