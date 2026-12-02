@@ -92,7 +92,12 @@ O processo nasce suspenso, entra num Job Object e só então é retomado, então
 fora do job. Limites:
 
 - `KILL_ON_JOB_CLOSE`: se o zylos morrer, o Windows mata tudo o que está no job;
-- `JOB_MEMORY`: memória confirmada do job inteiro (todos os processos somados);
+- `JOB_MEMORY`: memória privada confirmada do job inteiro (todos os processos somados).
+  Ele **não** conta seções compartilhadas sobre o arquivo de paginação (`mmap.mmap(-1, n)`
+  do Python): medido no PC do Victor, dois filhos alocaram 150 MB cada sob limite de
+  256 MB. Por isso o zylos também soma a cada 45 ms o working set dos processos do job
+  (`JobObjectBasicProcessIdList` + `GetProcessMemoryInfo`) e encerra o job ao passar do
+  limite;
 - `ACTIVE_PROCESS` = 32: contém fork bomb;
 - sem `BREAKAWAY_OK`: filhos não saem do job;
 - `DIE_ON_UNHANDLED_EXCEPTION`: sem caixa de diálogo de erro presa;

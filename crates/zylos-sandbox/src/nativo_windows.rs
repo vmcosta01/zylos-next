@@ -38,23 +38,25 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicUIRestrictions,
-    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
-    TerminateJobObject, JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
-    JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_UILIMIT_DESKTOP,
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicProcessIdList,
+    JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_UI_RESTRICTIONS,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+    JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION, JOB_OBJECT_LIMIT_JOB_MEMORY,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_UILIMIT_DESKTOP,
     JOB_OBJECT_UILIMIT_DISPLAYSETTINGS, JOB_OBJECT_UILIMIT_EXITWINDOWS,
     JOB_OBJECT_UILIMIT_GLOBALATOMS, JOB_OBJECT_UILIMIT_HANDLES, JOB_OBJECT_UILIMIT_READCLIPBOARD,
     JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
+use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
-    InitializeProcThreadAttributeList, ResumeThread, TerminateProcess, UpdateProcThreadAttribute,
-    WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
-    EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
-    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    InitializeProcThreadAttributeList, OpenProcess, ResumeThread, TerminateProcess,
+    UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
 use super::{Lancamento, SaidaBruta, MAX_PROCESSOS};
@@ -584,6 +586,45 @@ fn preparar_acessos(l: &Lancamento, perfil: &Sid, cap: &Sid) -> Result<(), Strin
     Ok(())
 }
 
+/// Soma do working set dos processos do job.
+///
+/// O `JOB_MEMORY` conta só a memória privada confirmada: uma seção compartilhada (o
+/// `mmap.mmap(-1, n)` do Python, `CreateFileMapping` sobre o arquivo de paginação) passa
+/// por fora (medido no PC do Victor: dois filhos com 150 MB cada sob limite de 256 MB).
+/// O working set inclui essas páginas; contar uma página compartilhada duas vezes só
+/// erra para o lado seguro.
+fn memoria_do_job(job: HANDLE) -> u64 {
+    // JOBOBJECT_BASIC_PROCESS_ID_LIST: dois u32 (cabem no primeiro usize) e os pids.
+    let mut lista = [0usize; 1 + 2 * MAX_PROCESSOS as usize];
+    let ok = unsafe {
+        QueryInformationJobObject(
+            job,
+            JobObjectBasicProcessIdList,
+            lista.as_mut_ptr() as *mut c_void,
+            size_of_val(&lista) as u32,
+            null_mut(),
+        )
+    };
+    if ok == 0 {
+        return 0;
+    }
+    let n = ((lista[0] as u64) >> 32) as usize; // NumberOfProcessIdsInList
+    let mut total = 0u64;
+    for &pid in lista.iter().skip(1).take(n.min(lista.len() - 1)) {
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
+        if h.is_null() {
+            continue;
+        }
+        let h = Handle(h);
+        let mut c: PROCESS_MEMORY_COUNTERS = unsafe { zeroed() };
+        c.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        if unsafe { K32GetProcessMemoryInfo(h.0, &mut c, c.cb) } != 0 {
+            total = total.saturating_add(c.WorkingSetSize as u64);
+        }
+    }
+    total
+}
+
 pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let perfil = sid_perfil()?;
     let cap = sid_capability(&nome_capability_pasta(&l.pasta))?;
@@ -693,9 +734,22 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let le_saida = ler_em_thread(saida_r);
     let le_erros = ler_em_thread(erros_r);
 
-    let ms = l.tempo_limite.as_millis().min(u128::from(u32::MAX - 1)) as u32;
-    let espera = unsafe { WaitForSingleObject(processo.0, ms) };
-    let morto_tempo = espera == WAIT_TIMEOUT;
+    let fim = std::time::Instant::now() + l.tempo_limite;
+    let mut morto_tempo = false;
+    let mut morto_pelo_zylos = false;
+    loop {
+        if unsafe { WaitForSingleObject(processo.0, 45) } != WAIT_TIMEOUT {
+            break;
+        }
+        if std::time::Instant::now() >= fim {
+            morto_tempo = true;
+            break;
+        }
+        if memoria_do_job(job.0) > l.memoria_bytes {
+            morto_pelo_zylos = true;
+            break;
+        }
+    }
     unsafe {
         // No tempo limite e sempre no fim: nada do que o código criou sobrevive.
         TerminateJobObject(job.0, 137);
@@ -721,13 +775,13 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     drop(job);
     let saida = le_saida.join().unwrap_or_default();
     let erros = le_erros.join().unwrap_or_default();
-    let codigo = if morto_tempo {
+    let codigo = if morto_tempo || morto_pelo_zylos {
         137
     } else {
         i64::from(codigo as i32)
     };
-    let morto_memoria =
-        !morto_tempo && codigo != 0 && pico.saturating_add(4 * 1024 * 1024) >= l.memoria_bytes;
+    let morto_memoria = morto_pelo_zylos
+        || (!morto_tempo && codigo != 0 && pico.saturating_add(4 * 1024 * 1024) >= l.memoria_bytes);
     Ok(SaidaBruta {
         codigo,
         saida,

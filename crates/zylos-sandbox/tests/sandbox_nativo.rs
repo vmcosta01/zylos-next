@@ -154,7 +154,9 @@ async fn rede_fechada_inclusive_localhost() {
     let porta_udp = udp.local_addr().unwrap().port();
     let d = tempfile::tempdir().unwrap();
     let codigo = format!(
-        "import socket\n\
+        "import socket, sys, time\n\
+         sys.stdout.reconfigure(line_buffering=True)\n\
+         inicio = time.time()\n\
          for alvo in [('127.0.0.1', {porta}), ('1.1.1.1', 53), ('8.8.8.8', 443)]:\n\
          \x20   try:\n\
          \x20       socket.create_connection(alvo, timeout=3)\n\
@@ -176,9 +178,12 @@ async fn rede_fechada_inclusive_localhost() {
          \x20   s.recvfrom(512)\n\
          \x20   print('dns CONECTOU')\n\
          except Exception as e:\n\
-         \x20   print('dns FECHADA', type(e).__name__)\n"
+         \x20   print('dns FECHADA', type(e).__name__)\n\
+         print('levou', round(time.time() - inicio, 1), 's')\n"
     );
-    let r = py(&e, d.path(), &codigo, 60).await;
+    // Folga larga: num PC ocupado o connect para 127.0.0.1 dentro do AppContainer já
+    // passou de 60 s somando as tentativas (a saída linha a linha mostra onde parou).
+    let r = py(&e, d.path(), &codigo, 180).await;
     eprintln!("{r:?}");
     assert_eq!(r.codigo_saida, 0, "{r:?}");
     assert!(!r.saida.contains("CONECTOU"), "{r:?}");
