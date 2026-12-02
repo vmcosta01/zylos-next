@@ -1,6 +1,8 @@
 # @zylos/agui
 
-Cliente fino do AG-UI do gateway zylos. O gateway fala AG-UI direto
+Cliente fino e opcional do AG-UI do gateway zylos, para apps de terceiros. Não faz parte do
+sistema (que é todo em Rust) e nada depende dele: qualquer app pode usar direto o `HttpAgent`
+do `@ag-ui/client` oficial com a URL `/api/v1/agui/:bot/run`. O gateway fala AG-UI direto
 (`POST /api/v1/agui/:bot/run`), então o `HttpAgent` oficial e o CopilotKit funcionam sem
 adaptador. Este pacote só monta a URL e o token e traz atalhos para os eventos próprios do
 zylos (aprovação e pergunta).
