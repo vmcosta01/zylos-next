@@ -14,6 +14,7 @@ members = [
     "crates/zylos-agente",
     "crates/zylos-analytics",
     "crates/zylos-approval",
+    "crates/zylos-assimilator",
     "crates/zylos-audit-log",
     "crates/zylos-auth",
     "crates/zylos-browser",
