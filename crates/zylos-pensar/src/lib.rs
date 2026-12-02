@@ -27,8 +27,13 @@ pub const TEMPO_LIMITE_PADRAO: Duration = Duration::from_secs(120);
 /// Tamanho máximo de uma pergunta.
 pub const LIMITE_PERGUNTA: usize = 32 * 1024;
 
-/// `%USERPROFILE%\.zylos` (ou `$HOME/.zylos`; sem nenhum dos dois, `.zylos`).
+/// A pasta de dados do zylos (F18.1): `ZYLOS_DADOS` quando definida (o app desktop e o
+/// serviço apontam para a pasta deles), senão `%USERPROFILE%\.zylos` (ou `$HOME/.zylos`;
+/// sem nenhum dos dois, `.zylos`). Todos os bancos e pastas do gateway ficam aqui.
 pub fn casa_zylos(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    if let Some(d) = ambiente("ZYLOS_DADOS").filter(|s| !s.trim().is_empty()) {
+        return PathBuf::from(d);
+    }
     ambiente("USERPROFILE")
         .or_else(|| ambiente("HOME"))
         .filter(|s| !s.trim().is_empty())
@@ -156,6 +161,27 @@ fn carregar_catalogo(cfg: &Config) -> Result<Catalogo, ErroPensar> {
         None => None,
     };
     Catalogo::carregar(extra.as_deref()).map_err(ErroPensar::Catalogo)
+}
+
+/// Nomes dos provedores de nuvem com chave achada (no `.env` do Hermes ou no ambiente). Para a
+/// saúde detalhada (F18.8): só os nomes, nunca as chaves.
+pub fn provedores_com_chave(
+    cfg: &Config,
+    ambiente: &dyn Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let Ok(c) = carregar_catalogo(cfg) else {
+        return vec![];
+    };
+    c.nomes()
+        .into_iter()
+        .filter_map(|n| c.achar(n))
+        .filter(|p| {
+            p.nome_chave
+                .as_deref()
+                .is_some_and(|k| chaves::ler_chave(&cfg.arquivo_chaves, k, ambiente).is_ok())
+        })
+        .map(|p| p.nome.clone())
+        .collect()
 }
 
 /// A ficha e o modelo de `nome` (com `"padrao"`, os do modelo padrão global): o modelo dado

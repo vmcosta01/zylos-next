@@ -221,6 +221,8 @@ pub struct Contexto {
     pub pasta_trabalho: Option<PathBuf>,
     /// Nome do bot que chama (a memória é por bot).
     pub bot: Option<String>,
+    /// Tenant da execução (F16): a memória é por tenant e bot. `None` = tenant local.
+    pub tenant: Option<String>,
 }
 
 /// O que a ferramenta devolve ao modelo.

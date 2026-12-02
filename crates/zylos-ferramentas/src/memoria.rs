@@ -27,8 +27,14 @@ fn colecao(dono: &str) -> String {
     format!("memoria:{dono}")
 }
 
+/// Dono da memória: o bot; fora do tenant local, `t:<tenant>/<bot>` (F16: dois tenants que
+/// rodam o mesmo bot não leem as notas um do outro). O tenant local segue como antes.
 fn dono(ctx: &Contexto) -> String {
-    ctx.bot.clone().unwrap_or_else(|| "geral".to_string())
+    let bot = ctx.bot.clone().unwrap_or_else(|| "geral".to_string());
+    match ctx.tenant.as_deref() {
+        None | Some("local") => bot,
+        Some(t) => format!("t:{}/{bot}", t.escape_default()),
+    }
 }
 
 /// Minúsculas e sem acento, para comparar palavras.
@@ -379,6 +385,22 @@ pub fn do_arquivo(pasta: &std::path::Path) -> Result<Vec<Arc<dyn Ferramenta>>, S
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn memoria_e_por_tenant_e_bot() {
+        let ctx = |t: Option<&str>| Contexto {
+            bot: Some("assistente".into()),
+            tenant: t.map(str::to_string),
+            ..Default::default()
+        };
+        assert_eq!(dono(&ctx(None)), "assistente");
+        assert_eq!(dono(&ctx(Some("local"))), "assistente");
+        assert_eq!(dono(&ctx(Some("acme"))), "t:acme/assistente");
+        assert_ne!(dono(&ctx(Some("acme"))), dono(&ctx(Some("beta"))));
+        // Um tenant chamado com `/` não alcança a memória de outro.
+        assert_ne!(dono(&ctx(Some("a/b"))), dono(&ctx(Some("a"))));
+    }
+
     use super::*;
 
     fn ctx(bot: &str) -> Contexto {

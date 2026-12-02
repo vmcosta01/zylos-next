@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [ "main", "master" ]
 
+# Um push novo no mesmo PR cancela a rodada anterior do PR (como no desktop-e2e.yml): com
+# várias conversas abrindo PRs ao mesmo tempo, rodadas velhas seguravam a fila por horas.
+# Push no master tem grupo próprio por rodada e nunca é cancelado.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-Dwarnings"
@@ -50,6 +57,18 @@ jobs:
         run: |
           lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c1-300
           free -m
+      # Tarefa 22.9: tempo por trecho com e sem a troca dos pesos u8 por i8 e com o tract
+      # escolhendo núcleos como em outra CPU. Só mede; a avaliação abaixo decide.
+      - name: Perfil do modelo local
+        run: |
+          cargo build --release -p zylos-rag --example perfil_modelo
+          p=target/release/examples/perfil_modelo
+          $p
+          ZYLOS_RAG_PESOS_U8=1 $p
+          TRACT_X86_KIND=other $p
+          ZYLOS_RAG_PESOS_U8=1 TRACT_X86_KIND=other $p
+        timeout-minutes: 30
+        continue-on-error: true
       - run: |
           # vmstat a cada minuto: mostra roubo de CPU (st) e troca de memória (si/so)
           # quando o runner fica lento.
@@ -256,23 +275,69 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
       CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
       ZYLOS_RUNTIMES_DIR: ${{ github.workspace }}\target\zylos-runtimes
+      # F17.10: no Windows Server do runner um datagrama UDP para 127.0.0.1 sai do
+      # AppContainer (o TCP fica fechado). O teste de fumaça detecta e desliga o nativo,
+      # então aqui ele não é exigido: os testes do nativo pulam com o motivo e o WASM roda.
+      # O nativo no Windows é exigido no PC do Victor (noturno.yml, alvo sandbox-nativo).
+      ZYLOS_EXIGIR_NATIVO: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: executores-windows
+      - name: Python e Node do runner (o nativo usa os instalados)
+        run: |
+          python -c "import sys; print(sys.version, sys.executable)"
+          node --version
       - name: Runtimes WASM em cache (hash conferido no código)
         uses: actions/cache@v4
         with:
           path: target/zylos-runtimes/*.wasm
           key: zylos-runtimes-python-3.12.0-qjs-0.10.1
-      - name: Testes dos executores (12 casos no WASM)
+      - name: Testes dos executores (12 casos no WASM e no nativo)
         run: cargo test -p zylos-sandbox --test executores --lib -- --nocapture
+      - name: Fugas do sandbox nativo (AppContainer + Job Object)
+        run: cargo test -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
       - name: Ferramentas codigo.* (média com Python, executar_wasm, diagnóstico)
         run: cargo test -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
       - name: zylos-cli doutor
         run: cargo run -q -p zylos-cli -- doutor
+
+  sandbox-nativo:
+    # F17.11 e 17.12: o mesmo executor nativo no Linux (Landlock + seccomp) e no macOS
+    # (Seatbelt), com os 12 casos do F17 e as tentativas de fuga. Sem Docker de propósito.
+    name: Sandbox nativo (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      ZYLOS_EXIGIR_NATIVO: "1"
+      ZYLOS_TESTE_EXECUTORES: "nativo"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: sandbox-nativo
+      - name: Travas do sistema
+        run: |
+          python3 -c "import sys; print(sys.version, sys.executable)"
+          node --version || true
+          uname -a
+          cat /sys/kernel/security/lsm 2>/dev/null || true
+      - name: 12 casos do F17 no nativo
+        run: cargo test -p zylos-sandbox --test executores -- --nocapture
+      - name: Fugas do sandbox nativo
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
+          cargo test -p zylos-sandbox --lib nativo -- --nocapture
 
   docs:
     name: Documentation

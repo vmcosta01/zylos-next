@@ -830,6 +830,7 @@ impl Agente {
             cancelar: cancelar.clone(),
             pasta_trabalho: self.pasta_da(e),
             bot: Some(e.bot.clone()),
+            tenant: Some(e.tenant.clone()),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =

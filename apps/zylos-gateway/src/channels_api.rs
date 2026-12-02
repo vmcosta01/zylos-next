@@ -171,7 +171,8 @@ async fn create_channel(
     if !quem.pode_executar() {
         return erro(StatusCode::FORBIDDEN, "sem_permissao");
     }
-    if req.name.starts_with("t:") {
+    // `T:` também: o id do canal é o nome em minúsculas (F16, auditoria).
+    if req.name.to_lowercase().starts_with("t:") {
         return erro(StatusCode::UNPROCESSABLE_ENTITY, "nome_invalido");
     }
     let nome = format!("{}{}", prefixo(&quem), req.name);

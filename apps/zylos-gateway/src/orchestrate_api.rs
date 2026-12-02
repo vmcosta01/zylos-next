@@ -168,34 +168,51 @@ async fn dispatch_verification(
             let mut panel = AdversarialPanel::new(config);
             panel.begin();
 
-            // Extract verdicts from payload or use defaults
-            if let Some(verdicts) = payload.get("verdicts").and_then(|v| v.as_array()) {
-                for v in verdicts {
-                    let judge_id = v
-                        .get("judge_id")
-                        .and_then(|j| j.as_str())
-                        .unwrap_or("judge-0");
-                    let ground_str = v
-                        .get("ground")
-                        .and_then(|g| g.as_str())
-                        .unwrap_or("confirmed");
-                    let ground = match ground_str {
-                        "observed" => Ground::Observado,
-                        "refuted" => Ground::Crido,
-                        _ => Ground::Confirmado,
+            // Cada veredito precisa dizer o que o juiz achou. `ground` ausente ou
+            // desconhecido é erro (antes virava "confirmed"), "refuted" conta
+            // como voto inválido, para o veto do painel disparar, e um juiz só
+            // vota uma vez.
+            let verdicts = payload
+                .get("verdicts")
+                .and_then(|v| v.as_array())
+                .filter(|v| !v.is_empty())
+                .ok_or("panel_deliberate precisa de \"verdicts\": uma lista não vazia")?;
+            let mut juizes = std::collections::HashSet::new();
+            for (i, v) in verdicts.iter().enumerate() {
+                let (valid, ground) = match v.get("ground").and_then(|g| g.as_str()) {
+                        Some("observed") => (true, Ground::Observado),
+                        Some("confirmed") => (true, Ground::Confirmado),
+                        Some("refuted") => (false, Ground::Crido),
+                        Some(outro) => {
+                            return Err(format!(
+                                "veredito {i}: ground \"{outro}\" desconhecido (use observed, confirmed ou refuted)"
+                            ))
+                        }
+                        None => {
+                            return Err(format!(
+                                "veredito {i}: falta o campo ground (observed, confirmed ou refuted)"
+                            ))
+                        }
                     };
-                    let rationale = v
-                        .get("rationale")
-                        .and_then(|r| r.as_str())
-                        .unwrap_or("auto");
-                    panel.add_verdict(Verdict {
-                        judge_id: judge_id.to_string(),
-                        valid: true,
-                        ground,
-                        rationale: rationale.to_string(),
-                        duration_us: 100,
-                    });
+                let judge_id = v
+                    .get("judge_id")
+                    .and_then(|j| j.as_str())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("judge-{i}"));
+                if !juizes.insert(judge_id.clone()) {
+                    return Err(format!("veredito {i}: juiz \"{judge_id}\" já votou"));
                 }
+                let rationale = v
+                    .get("rationale")
+                    .and_then(|r| r.as_str())
+                    .unwrap_or("auto");
+                panel.add_verdict(Verdict {
+                    judge_id,
+                    valid,
+                    ground,
+                    rationale: rationale.to_string(),
+                    duration_us: 100,
+                });
             }
 
             let result = panel.deliberate();
@@ -611,11 +628,20 @@ async fn rodar_ferramenta(
     if zylos_ferramentas::interna(nome) {
         return Err(format!("{nome} só existe dentro de um nó agente"));
     }
-    let registro = motor
-        .ferramentas
-        .read()
-        .map_err(|_| "registro de ferramentas indisponível".to_string())?
-        .clone();
+    // F16 (auditoria): o mesmo registro que um agente do tenant teria (integrações do cofre
+    // dele, documentos dele, sem as ferramentas da máquina fora do tenant da instalação).
+    let cofres = motor.cofres.clone();
+    let t = tenant.to_string();
+    let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t))
+        .await
+        .map_err(|e| e.to_string())??;
+    let registro = {
+        let base = motor
+            .ferramentas
+            .read()
+            .map_err(|_| "registro de ferramentas indisponível".to_string())?;
+        crate::execucoes_api::ferramentas_do_tenant(motor, &base, tenant, &cofre)
+    };
     let perfil = registro
         .perfil(nome)
         .ok_or_else(|| format!("ferramenta desconhecida: {nome}"))?;
@@ -638,6 +664,7 @@ async fn rodar_ferramenta(
     let ctx = zylos_ferramentas::Contexto {
         id_execucao: format!("fluxo-{pasta}"),
         pasta_trabalho: Some(motor.espacos_do_tenant(tenant).join("fluxos").join(pasta)),
+        tenant: Some(tenant.to_string()),
         ..Default::default()
     };
     let s = registro
@@ -1341,5 +1368,67 @@ mod tests {
         assert_eq!(r(json!({"valor": null, "existe": true})), false);
         assert_eq!(r(json!({"valor": ""})), false);
         assert!(avaliar_condicao(&json!({"valor": "abc", "maior": 1})).is_err());
+    }
+
+    async fn deliberar(verdicts: Value) -> Result<Value, String> {
+        dispatch_verification("panel_deliberate", &json!({ "verdicts": verdicts })).await
+    }
+
+    /// Veredito sem `ground` não pode virar "confirmed" por omissão.
+    #[tokio::test]
+    async fn painel_recusa_veredito_sem_ground() {
+        assert!(deliberar(json!([{}])).await.is_err());
+        assert!(deliberar(json!([{}, {}])).await.is_err());
+        let erro = deliberar(json!([{"ground": "talvez"}, {"ground": "confirmed"}]))
+            .await
+            .unwrap_err();
+        assert!(erro.contains("talvez"), "{erro}");
+        assert!(deliberar(json!([{"ground": 123}, {"ground": "confirmed"}]))
+            .await
+            .is_err());
+    }
+
+    /// Sem vereditos não há deliberação, e o mesmo juiz não vota duas vezes.
+    #[tokio::test]
+    async fn painel_recusa_lista_vazia_e_juiz_repetido() {
+        assert!(deliberar(json!([])).await.is_err());
+        assert!(dispatch_verification("panel_deliberate", &json!({}))
+            .await
+            .is_err());
+        let erro = deliberar(json!([
+            {"judge_id": "j1", "ground": "confirmed"},
+            {"judge_id": "j1", "ground": "confirmed"}
+        ]))
+        .await
+        .unwrap_err();
+        assert!(erro.contains("já votou"), "{erro}");
+    }
+
+    /// Refutação conta como voto inválido: duas refutações não aprovam, e uma
+    /// refutação entre três juízes veta (antes `valid: true` era fixo).
+    #[tokio::test]
+    async fn painel_refutacao_veta() {
+        let r = deliberar(json!([{"ground": "refuted"}, {"ground": "refuted"}]))
+            .await
+            .unwrap();
+        assert_eq!(r["agreed"], false, "{r}");
+        assert_eq!(r["valid_count"], 0, "{r}");
+
+        let r = deliberar(json!([
+            {"ground": "confirmed"}, {"ground": "confirmed"}, {"ground": "refuted"}
+        ]))
+        .await
+        .unwrap();
+        assert_eq!(r["agreed"], false, "{r}");
+        assert_eq!(r["consensus_ground"], "Crido", "{r}");
+    }
+
+    #[tokio::test]
+    async fn painel_dois_validos_aprovam() {
+        let r = deliberar(json!([{"ground": "confirmed"}, {"ground": "observed"}]))
+            .await
+            .unwrap();
+        assert_eq!(r["agreed"], true, "{r}");
+        assert_eq!(r["valid_count"], 2, "{r}");
     }
 }

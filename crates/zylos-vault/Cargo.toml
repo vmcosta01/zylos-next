@@ -8,6 +8,7 @@ repository.workspace = true
 description = "AES-256-GCM encrypted credential store with Argon2id key derivation"
 
 [dependencies]
+zylos-migracoes = { workspace = true }
 aes-gcm = "0.10"
 argon2 = { version = "0.5", features = ["std"] }
 zeroize = { version = "1", features = ["derive"] }

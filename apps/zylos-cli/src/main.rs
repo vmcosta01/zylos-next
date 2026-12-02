@@ -16,6 +16,7 @@
 //! um token pessoal com `zylos-cli login` (fica em `~/.zylos/cli.toml`).
 
 mod avaliar;
+mod canais;
 mod doutor;
 mod evidencias;
 mod executar;
@@ -62,6 +63,11 @@ enum Commands {
     Login,
     /// Apaga o token guardado pelo login
     Logout,
+    /// Telegram e links de aprovação: vincular a conta do canal a você
+    Canais {
+        #[command(subcommand)]
+        action: canais::CanaisAcao,
+    },
     /// Manage agents
     Agent {
         #[command(subcommand)]
@@ -246,6 +252,7 @@ async fn main() -> Result<()> {
         Commands::Status => cmd_status(&client, &cli.gateway_url).await?,
         Commands::Login => login::login(&cli.gateway_url).await?,
         Commands::Logout => login::logout()?,
+        Commands::Canais { action } => canais::rodar(&client, &cli.gateway_url, action).await?,
         Commands::Agent { action } => match action {
             AgentAction::List => cmd_agent_list(&client, &cli.gateway_url).await?,
             AgentAction::Inspect { id } => {

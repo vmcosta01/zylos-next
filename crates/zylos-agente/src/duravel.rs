@@ -31,6 +31,9 @@ pub enum ErroBanco {
     Sqlite(#[from] rusqlite::Error),
     #[error("execução gravada ilegível: {0}")]
     Json(#[from] serde_json::Error),
+    /// Já existe uma execução com este id em outro tenant: nada é gravado (F16).
+    #[error("a execução {0} é de outro tenant")]
+    OutroTenant(String),
 }
 
 pub struct Banco {
@@ -152,11 +155,12 @@ impl Banco {
         let estado = serde_json::to_value(e.estado)?;
         let c = self.conn();
         let tx = c.unchecked_transaction()?;
-        tx.execute(
+        let mudou = tx.execute(
             "INSERT INTO execucoes (id, bot, conversa_id, estado, origem_id, origem_passo, corpo_json, criada_em, atualizada_em, tenant, dono)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET estado = excluded.estado, corpo_json = excluded.corpo_json,
-               atualizada_em = excluded.atualizada_em",
+               atualizada_em = excluded.atualizada_em
+             WHERE execucoes.tenant = excluded.tenant",
             params![
                 e.id,
                 e.bot,
@@ -171,12 +175,53 @@ impl Banco {
                 e.dono,
             ],
         )?;
+        // F16: o id já era de outro tenant (o UPDATE do conflito não casou). Nada de checkpoint
+        // nem de corpo trocado: a transação cai sem commit.
+        if mudou == 0 {
+            return Err(ErroBanco::OutroTenant(e.id.clone()));
+        }
         tx.execute(
             "INSERT OR REPLACE INTO checkpoints (execucao_id, passo, corpo_json, criado_em) VALUES (?1, ?2, ?3, ?4)",
             params![e.id, e.passos.len() as i64, corpo, chrono::Utc::now().to_rfc3339()],
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Custo de cada execução do tenant criada desde `desde` (id e US$), lido do corpo gravado.
+    /// Serve à cota diária: as execuções que já saíram da memória também contam.
+    pub fn custos_desde(
+        &self,
+        tenant: &str,
+        desde: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Vec<(String, f64)>, ErroBanco> {
+        let c = self.conn();
+        let mut q = c.prepare(
+            "SELECT id, corpo_json FROM execucoes WHERE tenant = ?1 AND criada_em >= ?2",
+        )?;
+        let linhas = q.query_map(params![tenant, desde.to_rfc3339()], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut v = Vec::new();
+        for l in linhas {
+            let (id, corpo) = l?;
+            let custo = serde_json::from_str::<Value>(&corpo)
+                .ok()
+                .and_then(|j| j.pointer("/gasto/custo_usd").and_then(Value::as_f64))
+                .unwrap_or(0.0);
+            v.push((id, custo));
+        }
+        Ok(v)
+    }
+
+    /// Já há uma execução gravada com este id (de qualquer tenant)?
+    pub fn existe(&self, id: &str) -> Result<bool, ErroBanco> {
+        let n: i64 = self.conn().query_row(
+            "SELECT COUNT(*) FROM execucoes WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
     }
 
     /// Acrescenta eventos AG-UI a partir da posição `desde` (0 = primeiro).
@@ -670,6 +715,31 @@ mod tests {
         assert_eq!(so_local[0].execucao.id, local.id);
         assert!(b.carregar_do_tenant("ninguem", 10).unwrap().is_empty());
         assert_eq!(b.carregar(10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn id_de_outro_tenant_nao_sobrescreve_a_execucao() {
+        let b = Banco::em_memoria().unwrap();
+        let mut vitima = execucao();
+        vitima.resposta = Some("da vítima".into());
+        b.salvar(&vitima).unwrap();
+        assert!(b.existe(&vitima.id).unwrap());
+        assert!(!b.existe("nao-existe").unwrap());
+        // Outro tenant grava com o mesmo id: recusado, e nada muda no banco.
+        let mut forjada = vitima.clone();
+        forjada.tenant = "acme".into();
+        forjada.dono = "acme:eva".into();
+        forjada.resposta = Some("forjada".into());
+        assert!(matches!(b.salvar(&forjada), Err(ErroBanco::OutroTenant(_))));
+        let todas = b.carregar(10).unwrap();
+        assert_eq!(todas.len(), 1);
+        assert_eq!(todas[0].execucao.resposta.as_deref(), Some("da vítima"));
+        assert_eq!(todas[0].execucao.tenant, TENANT_LOCAL);
+        // O próprio tenant segue atualizando a sua.
+        vitima.resposta = Some("nova".into());
+        b.salvar(&vitima).unwrap();
+        let todas = b.carregar(10).unwrap();
+        assert_eq!(todas[0].execucao.resposta.as_deref(), Some("nova"));
     }
 
     #[test]
