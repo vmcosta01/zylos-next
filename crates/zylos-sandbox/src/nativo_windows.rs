@@ -1070,7 +1070,7 @@ mod tests {
                 };
                 let r = rodar_com(&l, modo).map(|s| {
                     (
-                        s.codigo_saida,
+                        s.codigo,
                         String::from_utf8_lossy(&s.saida).trim().to_owned(),
                         String::from_utf8_lossy(&s.erros)
                             .chars()
