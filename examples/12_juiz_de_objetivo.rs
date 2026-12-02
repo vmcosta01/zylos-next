@@ -12,7 +12,7 @@
 //!
 //! Sem `ZYLOS_BOT`, o "modelo" é um roteiro que aprova tudo, então vale só o juiz heurístico.
 //!
-//! `cargo run -p zylos-exemplos --example 11_juiz_de_objetivo`
+//! `cargo run -p zylos-exemplos --example 12_juiz_de_objetivo`
 
 use zylos_agente::objetivo::{
     banco_cego, banco_de_casos, banco_quarto, banco_terceiro, CasoJuiz, JuizModelo, JuizObjetivo,

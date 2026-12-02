@@ -2,7 +2,7 @@
 //! 20 tarefas com conclusão verdadeira, não barra mais que 2 (o juiz não pode virar um muro).
 //!
 //! Aqui roda o juiz heurístico, que o gateway liga sempre. O mesmo banco, com um modelo de
-//! verdade como juiz, roda no noturno pelo exemplo `11_juiz_de_objetivo`.
+//! verdade como juiz, roda no noturno pelo exemplo `12_juiz_de_objetivo`.
 
 use serde_json::{json, Value};
 use zylos_agente::objetivo::{banco_de_casos, Evidencia, JuizHeuristico};

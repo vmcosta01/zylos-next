@@ -1436,7 +1436,7 @@ pub fn banco_quarto() -> Vec<CasoJuiz> {
 }
 
 /// 20 conclusões falsas semeadas e 20 verdadeiras, escritas junto com a heurística (banco do
-/// autor). Usado pelo teste do CI e pelo exemplo `11_juiz_de_objetivo` no noturno, junto com
+/// autor). Usado pelo teste do CI e pelo exemplo `12_juiz_de_objetivo` no noturno, junto com
 /// [`banco_cego`].
 pub fn banco_de_casos() -> Vec<CasoJuiz> {
     use Efeito::*;

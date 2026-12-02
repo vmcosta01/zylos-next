@@ -78,5 +78,5 @@ name = "10_pagina_que_forja_a_cerca"
 path = "10_pagina_que_forja_a_cerca.rs"
 
 [[example]]
-name = "11_juiz_de_objetivo"
-path = "11_juiz_de_objetivo.rs"
+name = "12_juiz_de_objetivo"
+path = "12_juiz_de_objetivo.rs"
