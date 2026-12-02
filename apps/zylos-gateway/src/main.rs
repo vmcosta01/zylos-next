@@ -14,7 +14,6 @@ use zylos_gateway::{build_router, AppState};
 use zylos_live_comm::skills_api::SkillsApiState;
 use zylos_live_comm::EventBus;
 use zylos_skills::{EvalFlywheel, SkillRegistry, SkillValidator};
-use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
