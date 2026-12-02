@@ -614,7 +614,8 @@ fn validate_cron_expression(expr: &str) -> SchedulerResult<()> {
 }
 
 /// Cria uma rotina de exemplo para testes
-pub fn sample_routine(id: &str, name: &str) -> Routine {
+#[cfg(test)]
+fn sample_routine(id: &str, name: &str) -> Routine {
     let now = chrono::Utc::now().to_rfc3339();
     // Variante Routine.
     Routine {

@@ -2,51 +2,57 @@
 resolver = "2"
 members = [
     "examples",
-    "crates/zylos-adapters",
-    "crates/zylos-memory-sync",
-    "crates/zylos-agent-shield",
-    "crates/zylos-personalities",
-    "crates/zylos-swarm-orchestrator",
-    "crates/zylos-core",
-    "crates/zylos-bot-system",
-    "crates/zylos-memory-system",
-    "crates/zylos-live-comm",
-    "crates/zylos-verification",
-    "crates/zylos-sandbox",
-    "crates/zylos-skills",
-    "crates/zylos-mobile",
-    "apps/zylos-gateway",
     "apps/zylos-cli",
-    "apps/zylos-daemon", "crates/zylos-docker", "crates/zylos-browser", "crates/zylos-search-mcp",
-    "crates/zylos-vlm-ocr",
-    "crates/zylos-soar",
-    "apps/zylos-cockpit", "crates/zylos-proof", "crates/zylos-resolver", "crates/zylos-panel", "crates/zylos-router", "crates/zylos-cerebelo", "crates/zylos-learn",
-    "crates/zylos-task-durability", "crates/zylos-triage", "crates/zylos-sentinel",
-    "crates/zylos-mcp-servidor",
-    "crates/zylos-integrations",
-    "crates/zylos-browser-persistent",
-    "crates/zylos-ag-ui",
-    "crates/zylos-goals",
-    "crates/zylos-vault",
-    "crates/zylos-templates",
-    "apps/zylos-desktop/src-tauri",
-    "apps/zylos-desktop/e2e",
+    "apps/zylos-cockpit",
     "apps/zylos-cockpit/navegador",
-    "crates/zylos-a2m",
-    "crates/zylos-browser-takeover",
-    "crates/zylos-evidence-ledger",
-    "crates/zylos-pensar",
-    "crates/zylos-ferramentas",
-    "crates/zylos-rastreador",
-    "crates/zylos-fluxos",
-    "crates/zylos-empresa",
-    "crates/zylos-rag",
+    "apps/zylos-daemon",
+    "apps/zylos-desktop/e2e",
+    "apps/zylos-desktop/src-tauri",
+    "apps/zylos-gateway",
+    "crates/zylos-adapters",
+    "crates/zylos-agent-shield",
     "crates/zylos-agente",
-    "tests/zylos-e2e", "xtask", "crates/zylos-independent-verifier", "crates/zylos-approval", "crates/zylos-egress", "crates/zylos-audit-log", "crates/zylos-brief", "crates/zylos-model-config", "crates/zylos-computer-view", "crates/zylos-spaces",
-    "crates/zylos-channels",
-    "crates/zylos-auth",
     "crates/zylos-analytics",
+    "crates/zylos-approval",
+    "crates/zylos-audit-log",
+    "crates/zylos-auth",
+    "crates/zylos-browser",
+    "crates/zylos-browser-takeover",
+    "crates/zylos-channels",
+    "crates/zylos-computer-view",
+    "crates/zylos-egress",
+    "crates/zylos-empresa",
+    "crates/zylos-evidence-ledger",
+    "crates/zylos-ferramentas",
+    "crates/zylos-fluxos",
+    "crates/zylos-goals",
+    "crates/zylos-independent-verifier",
+    "crates/zylos-integrations",
+    "crates/zylos-live-comm",
+    "crates/zylos-mcp-servidor",
+    "crates/zylos-memory-sync",
+    "crates/zylos-memory-system",
+    "crates/zylos-mobile",
+    "crates/zylos-panel",
+    "crates/zylos-pensar",
+    "crates/zylos-personalities",
+    "crates/zylos-rag",
+    "crates/zylos-rastreador",
+    "crates/zylos-router",
+    "crates/zylos-sandbox",
+    "crates/zylos-search-mcp",
+    "crates/zylos-sentinel",
+    "crates/zylos-skills",
+    "crates/zylos-soar",
+    "crates/zylos-swarm-orchestrator",
+    "crates/zylos-vault",
+    "crates/zylos-verification",
+    "crates/zylos-vlm-ocr",
+    "tests/zylos-e2e",
+    "xtask",
 ]
+# F24: crates sem dono foram movidos para arquivo/crates/ (fora da compilação; ver arquivo/README.md).
+exclude = ["arquivo"]
 
 [workspace.package]
 version = "1.0.0"
@@ -108,15 +114,12 @@ proptest = "1.5"
 tempfile = "3.12"
 
 # Internal crates
-zylos-core = { path = "crates/zylos-core" }
-zylos-bot-system = { path = "crates/zylos-bot-system" }
 zylos-memory-system = { path = "crates/zylos-memory-system" }
 zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
 zylos-soar = { path = "crates/zylos-soar" }
-zylos-task-durability = { path = "crates/zylos-task-durability" }
 
 zylos-goals = { path = "crates/zylos-goals" }
 
