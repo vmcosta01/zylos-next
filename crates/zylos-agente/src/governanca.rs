@@ -484,6 +484,27 @@ mod tests {
         assert_eq!(d.achados.len(), 1);
     }
 
+    /// Rodada 2 na GhostCLI (B13): só `web.ler` recusava URL com usuário e senha.
+    #[test]
+    fn url_com_usuario_e_senha_e_bloqueada_em_qualquer_ferramenta_que_sai() {
+        let g = GovernancaEgress::default();
+        for e in [Efeito::Rede, Efeito::EscritaExterna] {
+            let d = g.decidir(
+                &chamada(json!({"url": "https://ana:s3nh4@api.exemplo.com/v1"})),
+                &perfil(e),
+            );
+            assert!(
+                matches!(d.veredito, Veredito::Bloquear { .. }),
+                "{e:?}: {d:?}"
+            );
+        }
+        let d = g.decidir(
+            &chamada(json!({"url": "https://api.exemplo.com/v1"})),
+            &perfil(Efeito::Rede),
+        );
+        assert_eq!(d.veredito, Veredito::Liberar);
+    }
+
     #[test]
     fn so_varre_o_que_sai() {
         let g = GovernancaEgress::default();

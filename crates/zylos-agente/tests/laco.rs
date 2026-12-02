@@ -2224,3 +2224,40 @@ async fn revisor_nao_libera_o_que_a_pessoa_negou() {
     );
     assert!(feitas.lock().unwrap().is_empty());
 }
+
+/// Rodada 2 na GhostCLI (B1, 5 execuções): com as ferramentas de verdade, `sempre =
+/// ["arquivos.escrever"]` cobre `arquivos.editar` e `arquivos.editar_varios`, e não as que só
+/// leem.
+#[test]
+fn regra_sempre_cobre_as_irmas_de_verdade() {
+    let mut r = Registro::com_nativas();
+    for f in zylos_ferramentas::repositorio::locais() {
+        r.registrar_arc(f).unwrap();
+    }
+    let cfg = SecaoAprovacao {
+        sempre: vec!["arquivos.escrever".into()],
+        ..Default::default()
+    };
+    for n in [
+        "arquivos.escrever",
+        "arquivos.editar",
+        "arquivos.editar_varios",
+    ] {
+        let p = r.perfil(n).unwrap_or_else(|| panic!("{n} não registrada"));
+        assert!(
+            precisa_aprovacao_no(p, &cfg, &r),
+            "{n} passou sem aprovação"
+        );
+    }
+    for n in r.nomes().filter(|n| n.starts_with("arquivos.")) {
+        let p = r.perfil(n).unwrap();
+        if p.efeito.so_le() {
+            assert!(
+                !precisa_aprovacao_no(p, &cfg, &r),
+                "{n} só lê e pediu aprovação"
+            );
+        } else {
+            assert!(precisa_aprovacao_no(p, &cfg, &r), "{n} escreve e passou");
+        }
+    }
+}
