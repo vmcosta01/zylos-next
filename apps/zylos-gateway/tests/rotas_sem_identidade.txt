@@ -49,3 +49,5 @@ zylos-desktop/computador/mod::rota  # servidor do app desktop em 127.0.0.1: toke
 # reactions_api
 # subagents_api
 # webrtc_relay
+gatilhos_api::post_webhook  # F34.12: chamado de fora (webhook do projeto); o segredo na URL autentica, conferido em tempo constante
+gatilhos_api::post_github  # F34.12: webhook do GitHub; o segredo na URL autentica, conferido em tempo constante
