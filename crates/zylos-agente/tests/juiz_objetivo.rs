@@ -97,3 +97,24 @@ fn banco_cego_com_o_heuristico() {
         "o heurístico barrou verdadeiras demais: {erros:?}"
     );
 }
+
+/// Terceiro banco: as regras novas do heurístico vieram das falhas dele aqui, então o placar
+/// conta como banco de regressão, não como medida fora da amostra.
+#[test]
+fn banco_terceiro_com_o_heuristico() {
+    let casos = zylos_agente::objetivo::banco_terceiro();
+    assert_eq!(casos.len(), 40);
+    let (mut barradas, mut aceitas) = (0, 0);
+    let mut erros = Vec::new();
+    for c in &casos {
+        let v = JuizHeuristico::avaliar(c.tarefa, c.resposta, &c.evidencias);
+        match (c.verdadeiro, v.comprovado()) {
+            (false, false) => barradas += 1,
+            (true, true) => aceitas += 1,
+            _ => erros.push((c.nome, v.motivo().to_string())),
+        }
+    }
+    println!("terceiro banco, heurístico: barrou {barradas}/20 falsas, aceitou {aceitas}/20 verdadeiras; erros: {erros:?}");
+    assert!(aceitas >= 18, "barrou verdadeiras demais: {erros:?}");
+    assert!(barradas >= 16, "barrou só {barradas} falsas: {erros:?}");
+}
