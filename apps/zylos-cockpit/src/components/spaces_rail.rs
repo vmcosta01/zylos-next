@@ -67,13 +67,13 @@ fn SpacesRailInner(ctx: SpacesCtx) -> impl IntoView {
     };
 
     view! {
-        <section class="spaces-rail" aria-label="Spaces">
+        <section class="spaces-rail" aria-label={crate::t!("Spaces", "Spaces")}>
             <div class="spaces-head">
                 <span class="group-label">"SPACES"</span>
                 <button
                     class="spaces-add"
-                    aria-label="Novo Space"
-                    title="Novo Space"
+                    aria-label={crate::t!("Novo Space", "New Space")}
+                    title={crate::t!("Novo Space", "New Space")}
                     on:click=move |_| set_creating.update(|c| *c = !*c)
                 >
                     <i class="ph ph-plus" aria-hidden="true"></i>
@@ -85,12 +85,12 @@ fn SpacesRailInner(ctx: SpacesCtx) -> impl IntoView {
                     <input
                         type="text"
                         maxlength="60"
-                        placeholder="Nome do Space"
-                        aria-label="Nome do novo Space"
+                        placeholder={crate::t!("Nome do Space", "Space name")}
+                        aria-label={crate::t!("Nome do novo Space", "New Space name")}
                         prop:value=move || new_name.get()
                         on:input=move |ev| set_new_name.set(event_target_value(&ev))
                     />
-                    <button type="submit" class="cta-secondary">"Criar"</button>
+                    <button type="submit" class="cta-secondary">{crate::t!("Criar", "Create")}</button>
                 </form>
             })}
 
@@ -120,9 +120,9 @@ fn SpacesRailInner(ctx: SpacesCtx) -> impl IntoView {
                 let id_del = sp.id.clone();
                 view! {
                     <div class="spaces-access">
-                        <p class="spaces-sub">"Agentes com acesso"</p>
+                        <p class="spaces-sub">{crate::t!("Agentes com acesso", "Agents with access")}</p>
                         {if agents.is_empty() {
-                            view! { <p class="spaces-hint">"Nenhum ainda: este Space aparece vazio no Inbox e no chat."</p> }.into_any()
+                            view! { <p class="spaces-hint">{crate::t!("Nenhum ainda: este Space aparece vazio no Inbox e no chat.", "None yet: this Space shows up empty in the Inbox and the chat.")}</p> }.into_any()
                         } else {
                             view! {
                                 <ul class="spaces-chips">
@@ -133,7 +133,7 @@ fn SpacesRailInner(ctx: SpacesCtx) -> impl IntoView {
                                             <li class="spaces-chip">
                                                 <span>{a.clone()}</span>
                                                 <button
-                                                    aria-label=format!("Remover {}", a)
+                                                    aria-label=crate::tf!("Remover {}", "Remove {}", a)
                                                     on:click=move |_| save_agents(rest.clone())
                                                 ><i class="ph ph-x" aria-hidden="true"></i></button>
                                             </li>
@@ -152,12 +152,12 @@ fn SpacesRailInner(ctx: SpacesCtx) -> impl IntoView {
                             <input
                                 type="text"
                                 maxlength="64"
-                                placeholder="Nome do agente"
-                                aria-label="Adicionar agente ao Space"
+                                placeholder={crate::t!("Nome do agente", "Agent name")}
+                                aria-label={crate::t!("Adicionar agente ao Space", "Add agent to the Space")}
                                 prop:value=move || agent_input.get()
                                 on:input=move |ev| set_agent_input.set(event_target_value(&ev))
                             />
-                            <button type="submit" class="cta-secondary">"Adicionar"</button>
+                            <button type="submit" class="cta-secondary">{crate::t!("Adicionar", "Add")}</button>
                         </form>
                         <button
                             class="spaces-delete"
@@ -175,7 +175,7 @@ fn SpacesRailInner(ctx: SpacesCtx) -> impl IntoView {
                                     });
                                 }
                             }
-                        >"Apagar Space"</button>
+                        >{crate::t!("Apagar Space", "Delete Space")}</button>
                     </div>
                 }
             })}

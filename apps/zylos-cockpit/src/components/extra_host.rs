@@ -80,7 +80,7 @@ pub fn ExtraHost(tab: Tab) -> impl IntoView {
         <div class="extra-host">
             {move || match state.get() {
                 HostState::Loading => view! {
-                    <div class="skeleton-grid" role="status" aria-label="Carregando painel">
+                    <div class="skeleton-grid" role="status" aria-label={crate::t!("Carregando painel", "Loading panel")}>
                         <div class="skeleton-card pulse"></div>
                         <div class="skeleton-card pulse"></div>
                     </div>
@@ -89,7 +89,7 @@ pub fn ExtraHost(tab: Tab) -> impl IntoView {
                     <div class="error-banner" role="alert">
                         // O detalhe técnico vai só para o console (report); a tela mostra uma frase acionável.
                         <p>{{ let _ = crate::ui_error::report("Painel", &e); "Não foi possível carregar este painel. Verifique a conexão e tente novamente." }}</p>
-                        <button class="cta-retry" on:click=move |_| set_attempt.update(|n| *n += 1)>"Tentar novamente"</button>
+                        <button class="cta-retry" on:click=move |_| set_attempt.update(|n| *n += 1)>{crate::t!("Tentar novamente", "Try again")}</button>
                     </div>
                 }.into_any(),
                 HostState::Ready => ().into_any(),

@@ -99,11 +99,11 @@ pub fn EmployeeGovernancePanel() -> impl IntoView {
 
     view! {
         <div class="employee-governance-panel p-4 space-y-4">
-            <h2 class="text-xl font-bold text-[var(--foreground)]"><i class="ph ph-users-three" aria-hidden="true"></i>" Employee Governance"</h2>
+            <h2 class="text-xl font-bold text-[var(--foreground)]"><i class="ph ph-users-three" aria-hidden="true"></i>{crate::t!(" Governança de funcionários", " Employee Governance")}</h2>
 
             {move || {
                 if loading.get() {
-                    view! { <div class="text-[var(--muted-foreground)]">"Loading employee data..."</div> }
+                    view! { <div class="text-[var(--muted-foreground)]">{crate::t!("Carregando dados dos funcionários...", "Loading employee data...")}</div> }
                         .into_any()
                 } else if let Some(err) = error_msg.get() {
                     view! { <div class="text-[var(--color-error)]">{err}</div> }.into_any()
@@ -114,7 +114,7 @@ pub fn EmployeeGovernancePanel() -> impl IntoView {
                             // Roles grid
                             <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
                                 <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">
-                                    "Standardized Roles ("{s.roles.len()}{")"}
+                                    {crate::t!("Cargos padronizados (", "Standardized Roles (")}{s.roles.len()}{")"}
                                 </h3>
                                 <div class="grid grid-cols-2 gap-2">
                                     {s.roles.iter().map(|role| {
@@ -123,7 +123,7 @@ pub fn EmployeeGovernancePanel() -> impl IntoView {
                                         view! {
                                             <div class="flex justify-between items-center p-2 rounded bg-[var(--accent)] bg-opacity-10 text-sm">
                                                 <span class="capitalize text-[var(--foreground)]">{name}</span>
-                                                <span class="text-[var(--muted-foreground)]">{count}" emp"</span>
+                                                <span class="text-[var(--muted-foreground)]">{count}{crate::t!(" func.", " emp")}</span>
                                             </div>
                                         }
                                     }).collect_view()}
@@ -132,18 +132,18 @@ pub fn EmployeeGovernancePanel() -> impl IntoView {
 
                             // Plan-First Gate status
                             <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">"Plan-First Gate"</h3>
+                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">{crate::t!("Plano antes de agir", "Plan-First Gate")}</h3>
                                 <div class="grid grid-cols-3 gap-2 text-center">
                                     <div class="p-2 rounded bg-[var(--color-warning)] bg-opacity-20">
-                                        <div class="text-xs text-[var(--muted-foreground)]">"⏳ Pending"</div>
+                                        <div class="text-xs text-[var(--muted-foreground)]">{crate::t!("⏳ Pendente", "⏳ Pending")}</div>
                                         <div class="text-lg font-bold">{s.pending_plans}</div>
                                     </div>
                                     <div class="p-2 rounded bg-[var(--color-success)] bg-opacity-20">
-                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-check-circle" aria-hidden="true"></i>" Approved"</div>
+                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-check-circle" aria-hidden="true"></i>{crate::t!(" Aprovado", " Approved")}</div>
                                         <div class="text-lg font-bold">{s.approved_plans}</div>
                                     </div>
                                     <div class="p-2 rounded bg-[var(--color-error)] bg-opacity-20">
-                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-x-circle" aria-hidden="true"></i>" Rejected"</div>
+                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-x-circle" aria-hidden="true"></i>{crate::t!(" Recusado", " Rejected")}</div>
                                         <div class="text-lg font-bold">{s.rejected_plans}</div>
                                     </div>
                                 </div>
@@ -152,13 +152,13 @@ pub fn EmployeeGovernancePanel() -> impl IntoView {
                             // Rate limiter + routines summary
                             <div class="grid grid-cols-2 gap-3">
                                 <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                    <div class="text-sm text-[var(--muted-foreground)]"><i class="ph ph-traffic-signal" aria-hidden="true"></i>" Rate Limited"</div>
+                                    <div class="text-sm text-[var(--muted-foreground)]"><i class="ph ph-traffic-signal" aria-hidden="true"></i>{crate::t!(" Limitado por taxa", " Rate Limited")}</div>
                                     <div class="text-2xl font-bold text-[var(--foreground)]">
                                         {s.rate_limited_employees}
                                     </div>
                                 </div>
                                 <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                    <div class="text-sm text-[var(--muted-foreground)]"><i class="ph ph-clipboard-text" aria-hidden="true"></i>" Total Routines"</div>
+                                    <div class="text-sm text-[var(--muted-foreground)]"><i class="ph ph-clipboard-text" aria-hidden="true"></i>{crate::t!(" Rotinas no total", " Total Routines")}</div>
                                     <div class="text-2xl font-bold text-[var(--foreground)]">
                                         {s.total_routines}
                                     </div>

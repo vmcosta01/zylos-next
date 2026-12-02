@@ -58,24 +58,48 @@ impl GatewayNotice {
     pub fn message(&self) -> String {
         match self {
             Self::ApprovalRequested { summary } if summary.is_empty() => {
-                "Nova aprovação pendente".to_string()
+                crate::t!("Nova aprovação pendente", "New pending approval").to_string()
             }
-            Self::ApprovalRequested { summary } => format!("Nova aprovação pendente: {summary}"),
-            Self::ApprovalResolved { status } => format!("Aprovação resolvida ({status})"),
-            Self::ApprovalTimeout { summary } => format!("Aprovação expirou: {summary}"),
+            Self::ApprovalRequested { summary } => crate::tf!(
+                "Nova aprovação pendente: {summary}",
+                "New pending approval: {summary}"
+            ),
+            Self::ApprovalResolved { status } => crate::tf!(
+                "Aprovação resolvida ({status})",
+                "Approval resolved ({status})"
+            ),
+            Self::ApprovalTimeout { summary } => crate::tf!(
+                "Aprovação expirou: {summary}",
+                "Approval expired: {summary}"
+            ),
             Self::ApprovalReminder { summary } => {
-                format!("Aprovação esperando você (metade do prazo): {summary}")
+                crate::tf!(
+                    "Aprovação esperando você (metade do prazo): {summary}",
+                    "Approval waiting for you (half of the deadline): {summary}"
+                )
             }
             Self::ApprovalAutoResolved { bot_id, summary } => {
-                format!("Regra permitiu sem perguntar ({bot_id}): {summary}")
+                crate::tf!(
+                    "Regra permitiu sem perguntar ({bot_id}): {summary}",
+                    "Rule allowed without asking ({bot_id}): {summary}"
+                )
             }
             Self::AgentError { agent_id, reason } if reason.is_empty() => {
-                format!("Agente {agent_id} entrou em erro")
+                crate::tf!(
+                    "Agente {agent_id} entrou em erro",
+                    "Agent {agent_id} went into error"
+                )
             }
             Self::AgentError { agent_id, reason } => {
-                format!("Agente {agent_id} entrou em erro: {reason}")
+                crate::tf!(
+                    "Agente {agent_id} entrou em erro: {reason}",
+                    "Agent {agent_id} went into error: {reason}"
+                )
             }
-            Self::SentinelAlert { message } => format!("Alerta do Sentinela: {message}"),
+            Self::SentinelAlert { message } => crate::tf!(
+                "Alerta do Sentinela: {message}",
+                "Sentinel alert: {message}"
+            ),
         }
     }
 
@@ -456,7 +480,13 @@ impl StreamContext {
             abriu_open.set(true);
             state_signal.set(StreamState::Connected);
             if let Some(t) = &toasts_open {
-                t.dispatch(ToastVariant::Success, "Conectado ao gateway (SSE)");
+                t.dispatch(
+                    ToastVariant::Success,
+                    crate::t!(
+                        "Conectado ao gateway (SSE)",
+                        "Connected to the gateway (SSE)"
+                    ),
+                );
             }
         }) as Box<dyn FnMut(web_sys::Event)>);
         es.set_onopen(Some(on_open.as_ref().unchecked_ref()));
@@ -657,23 +687,23 @@ pub fn StreamStatusIndicator() -> impl IntoView {
             {move || match ctx.state().get() {
                 StreamState::Disconnected => view! {
                     <span class="status-dot disconnected"></span>
-                    <span>"Desconectado"</span>
+                    <span>{crate::t!("Desconectado", "Disconnected")}</span>
                 }.into_any(),
                 StreamState::Connecting => view! {
                     <span class="status-dot connecting pulse"></span>
-                    <span>"Conectando..."</span>
+                    <span>{crate::t!("Conectando...", "Connecting...")}</span>
                 }.into_any(),
                 StreamState::Connected => view! {
                     <span class="status-dot connected"></span>
-                    <span>"Ao vivo"</span>
+                    <span>{crate::t!("Ao vivo", "Live")}</span>
                 }.into_any(),
                 StreamState::Reconnecting { attempt, next_retry_ms } => view! {
                     <span class="status-dot reconnecting pulse"></span>
-                    <span>{format!("Reconectando (tentativa {}, {}s)", attempt, next_retry_ms / 1000)}</span>
+                    <span>{crate::tf!("Reconectando (tentativa {}, {}s)", "Reconnecting (attempt {}, {}s)", attempt, next_retry_ms / 1000)}</span>
                 }.into_any(),
                 StreamState::Failed(msg) => view! {
                     <span class="status-dot failed"></span>
-                    <span>{format!("Falha: {}", msg)}</span>
+                    <span>{crate::tf!("Falha: {}", "Failed: {}", msg)}</span>
                 }.into_any(),
             }}
         </div>
@@ -695,7 +725,7 @@ pub fn LiveEventFeed() -> impl IntoView {
                     if msgs.is_empty() {
                         view! {
                             <div class="feed-empty">
-                                <p>"Aguardando eventos..."</p>
+                                <p>{crate::t!("Aguardando eventos...", "Waiting for events...")}</p>
                             </div>
                         }.into_any()
                     } else {
