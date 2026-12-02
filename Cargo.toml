@@ -86,7 +86,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # Web framework (para apps)
 axum = { version = "0.7", features = ["ws", "json"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 
 # Database
 rusqlite = { version = "0.32", features = ["bundled"] }
