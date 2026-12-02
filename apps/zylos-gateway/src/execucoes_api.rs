@@ -1261,6 +1261,19 @@ pub(crate) async fn iniciar(
     }
     execucao.mensagens.extend(pedido.cliente.depois);
     execucao.ferramentas_cliente = pedido.cliente.ferramentas;
+    // F25.1l: `[programador]` liga o laço de testes; `revisar_edicoes` faz cada edição de
+    // arquivo pedir aprovação, com o diff no cartão.
+    let prog = &m.pronto.bot.agente.programador;
+    if prog.revisar_edicoes {
+        for n in ["arquivos.escrever", "arquivos.editar"] {
+            if !execucao.aprovacao.sempre.iter().any(|x| x == n) {
+                execucao.aprovacao.sempre.push(n.into());
+            }
+        }
+    }
+    if prog.testar.is_some() || prog.revisar_edicoes {
+        execucao.programador = Some(prog.clone());
+    }
     execucao.estado_cliente = pedido.cliente.estado;
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;

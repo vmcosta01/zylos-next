@@ -149,6 +149,7 @@ impl Tradutor {
                 "value": {
                     "execucaoId": run,
                     "chamadas": chamadas,
+                    "previas": e.previas,
                     "decidir": format!("/api/v1/execucoes/{run}/decidir"),
                 },
             })],

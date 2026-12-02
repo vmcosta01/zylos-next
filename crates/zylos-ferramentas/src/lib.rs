@@ -11,6 +11,7 @@ pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
+pub mod diff;
 pub mod embutidas;
 pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
 #[cfg(feature = "memoria")]

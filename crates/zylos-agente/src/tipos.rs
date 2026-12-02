@@ -296,6 +296,37 @@ pub struct Execucao {
     /// uma, a execução termina com a chamada; o resultado volta no próximo pedido.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ferramentas_cliente: Vec<zylos_pensar::conversa::DefinicaoFerramenta>,
+    /// `[programador]` do bot (F25.1l): o laço de testes e a revisão das edições.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub programador: Option<zylos_pensar::bots::SecaoProgramador>,
+    /// Onde o laço de testes está.
+    #[serde(default, skip_serializing_if = "LacoTestes::vazio")]
+    pub laco_testes: LacoTestes,
+    /// O diff que cada edição pendente faria (chave: `id` da chamada). O cartão de
+    /// aprovação mostra isto antes de qualquer arquivo mudar.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub previas: std::collections::BTreeMap<String, String>,
+}
+
+/// Estado do laço "testa, corrige, testa" (F25.1l).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LacoTestes {
+    /// Houve edição de arquivo desde o último teste que passou.
+    #[serde(default)]
+    pub pendente: bool,
+    /// Quantas vezes o laço devolveu o trabalho ao modelo (rodando os testes ou lembrando
+    /// da falha).
+    #[serde(default)]
+    pub rodadas: u32,
+    /// Houve edição desde a última vez que os testes rodaram.
+    #[serde(default)]
+    pub editou: bool,
+}
+
+impl LacoTestes {
+    pub fn vazio(&self) -> bool {
+        !self.pendente && self.rodadas == 0 && !self.editou
+    }
 }
 
 /// Um passo do plano da execução.

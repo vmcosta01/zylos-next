@@ -16,3 +16,6 @@
 /// reserva, rastreio + documentos, gráfico, delegação, avaliação, fluxo e canal
 #[cfg(test)]
 mod jornadas;
+
+/// F25.1l — Repositório de bugs semeados do benchmark do agente de código.
+pub mod bugs;

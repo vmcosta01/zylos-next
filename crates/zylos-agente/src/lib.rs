@@ -40,6 +40,15 @@ use zylos_pensar::bots::{casa_padrao, SecaoAprovacao};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
 
 pub use cerebro::{Cerebro, CerebroComReserva, CerebroProvedor, Repeticao};
+
+/// Rodadas do laço de testes (padrão 3, no máximo 10).
+fn laco_max_rodadas(e: &Execucao) -> u32 {
+    e.programador
+        .as_ref()
+        .and_then(|p| p.max_rodadas)
+        .unwrap_or(3)
+        .min(10)
+}
 pub use tipos::*;
 
 /// Calcula o custo de uma volta do modelo.
@@ -109,6 +118,9 @@ impl Execucao {
             categorias_abertas: Vec::new(),
             estado_cliente: None,
             ferramentas_cliente: Vec::new(),
+            programador: None,
+            laco_testes: LacoTestes::default(),
+            previas: Default::default(),
         }
     }
 
@@ -651,6 +663,60 @@ impl Agente {
             let gasto = e.gasto.clone();
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
 
+            if resposta.chamadas.is_empty() && resposta.motivo_parada != MotivoParada::Recusa {
+                // F25.1l: antes de aceitar "terminei", roda os testes se houve edição.
+                // Teste falhou e nada mudou desde então: não adianta rodar de novo, só
+                // lembrar o modelo da falha.
+                if self.teste_antes_de_terminar(e).is_some() && !e.laco_testes.editou {
+                    e.laco_testes.rodadas += 1;
+                    let max = laco_max_rodadas(e);
+                    e.mensagens.push(Mensagem::usuario(format!(
+                        "Os testes ainda falham (último resultado acima, rodada {} de {max}). \
+                         Corrija o código antes de responder.",
+                        e.laco_testes.rodadas
+                    )));
+                    continue;
+                }
+                if let Some(chamada) = self.teste_antes_de_terminar(e) {
+                    if let Some(Mensagem::Assistente { chamadas, .. }) = e.mensagens.last_mut() {
+                        chamadas.push(chamada.clone());
+                    }
+                    e.laco_testes.rodadas += 1;
+                    // A chamada do laço segue as mesmas regras de aprovação (ex.: `testes.rodar`
+                    // roda o código do repositório nesta máquina e pede aprovação).
+                    let pede = self.ferramentas.perfil(&chamada.nome).is_some_and(|p| {
+                        precisa_aprovacao(p, &e.aprovacao)
+                            && !e.aprovadas.contains(&p.assinatura(&chamada.argumentos))
+                    });
+                    if pede {
+                        e.previas.clear();
+                        e.motivos_aprovacao = Default::default();
+                        e.pendentes = vec![chamada];
+                        e.estado = EstadoExecucao::AguardandoAprovacao;
+                        let chamadas = e.pendentes.clone();
+                        return self
+                            .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
+                            .await;
+                    }
+                    let nome = chamada.nome.clone();
+                    if let Fim::Para = self
+                        .executar_chamadas(e, vec![chamada], cancelar, inicio, base)
+                        .await
+                    {
+                        return;
+                    }
+                    if e.laco_testes.pendente {
+                        let max = laco_max_rodadas(e);
+                        e.mensagens.push(Mensagem::usuario(format!(
+                            "Rodei `{nome}` antes de aceitar a resposta e os testes falharam \
+                             (resultado acima, rodada {} de {max}). Corrija o código e rode os \
+                             testes de novo antes de responder.",
+                            e.laco_testes.rodadas
+                        )));
+                        continue;
+                    }
+                }
+            }
             if resposta.chamadas.is_empty() {
                 e.resposta = Some(texto);
                 let motivo = if resposta.motivo_parada == MotivoParada::Recusa {
@@ -728,6 +794,7 @@ impl Agente {
                 })
                 .collect();
             if !pedem.is_empty() {
+                e.previas = self.previas(e, &resposta.chamadas);
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
@@ -744,6 +811,44 @@ impl Agente {
                 return;
             }
         }
+    }
+
+    /// A chamada de testes que o laço do `[programador]` faz antes de aceitar a resposta, se
+    /// for a hora: há edição sem teste que passou e ainda sobram rodadas.
+    fn teste_antes_de_terminar(&self, e: &Execucao) -> Option<ChamadaFerramenta> {
+        let nome = e.programador.as_ref()?.testar.clone()?;
+        if !e.laco_testes.pendente
+            || e.laco_testes.rodadas >= laco_max_rodadas(e)
+            || self.ferramentas.perfil(&nome).is_none()
+        {
+            return None;
+        }
+        Some(ChamadaFerramenta {
+            id: format!("zylos-teste-{}", e.laco_testes.rodadas + 1),
+            nome,
+            argumentos: json!({}),
+        })
+    }
+
+    /// O diff de cada edição de arquivo pendente, sem gravar nada (F25.1l).
+    fn previas(
+        &self,
+        e: &Execucao,
+        chamadas: &[ChamadaFerramenta],
+    ) -> std::collections::BTreeMap<String, String> {
+        let ctx = Contexto {
+            id_execucao: e.id.clone(),
+            pasta_trabalho: self.pasta_da(e),
+            bot: Some(e.bot.clone()),
+            ..Default::default()
+        };
+        chamadas
+            .iter()
+            .filter_map(|c| {
+                zylos_ferramentas::arquivos::previa(&c.nome, &c.argumentos, &ctx)
+                    .map(|d| (c.id.clone(), d))
+            })
+            .collect()
     }
 
     /// Executa as chamadas de uma volta e põe os resultados no histórico.
@@ -911,8 +1016,17 @@ impl Agente {
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
             // `computador.*`, 19.G2).
             let mut extra_rastro = None;
+            let mut passou = None;
+            let mut diff = None;
             let (mut partes, erro) = match r {
                 Ok(s) => {
+                    passou = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
+                    diff = s
+                        .dados
+                        .as_ref()
+                        .and_then(|d| d["diff"].as_str())
+                        .filter(|d| !d.is_empty())
+                        .map(str::to_string);
                     extra_rastro = s
                         .dados
                         .as_ref()
@@ -993,6 +1107,22 @@ impl Agente {
             });
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
+            }
+            // F25.1l: o diff da edição vai para a tela; o veredito dos testes, para o laço.
+            if let Some(d) = diff {
+                detalhe["diff"] = Value::String(d);
+                if !erro && e.programador.as_ref().is_some_and(|p| p.testar.is_some()) {
+                    e.laco_testes.pendente = true;
+                    e.laco_testes.editou = true;
+                }
+            }
+            if let Some(p) = passou {
+                detalhe["passou"] = Value::Bool(p);
+                if e.programador.as_ref().and_then(|p| p.testar.as_deref()) == Some(c.nome.as_str())
+                {
+                    e.laco_testes.pendente = !p;
+                    e.laco_testes.editou = false;
+                }
             }
             let decisao = decisoes
                 .remove(&c.id)

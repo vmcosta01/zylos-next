@@ -462,3 +462,39 @@ Um bot pode trabalhar num repositório local com `[espaco] pasta = "..."` no `bo
 precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); senão a execução é
 recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
+
+### Laço "testa, corrige, testa" e revisão do diff
+
+A seção `[programador]` do `bot.toml` liga o laço e a revisão:
+
+```toml
+[programador]
+testar = "testes.rodar"      # ou "testes.rodar_isolado"
+max_rodadas = 3              # padrão 3, no máximo 10
+revisar_edicoes = true       # cada edição pede aprovação com o diff
+```
+
+- Com `testar`, a resposta final só é aceita depois de os testes passarem. Se o agente editou
+  arquivos e quer terminar, o zylos roda a ferramenta de `testar` sozinho; se falhar, a saída
+  volta ao modelo com o pedido de corrigir. Sem edição desde a última falha, o modelo recebe um
+  lembrete em vez de outra rodada igual. Depois de `max_rodadas`, a resposta é aceita como está.
+- A rodada automática respeita as regras de `[aprovacao]`: se a ferramenta pede aprovação, a
+  execução pausa como qualquer outra chamada. A aprovação vale para as rodadas seguintes da
+  mesma chamada.
+- Se o modelo já rodou os testes e passaram, o laço não roda de novo.
+- `arquivos.escrever` e `arquivos.editar` devolvem o diff unificado (formato do `git diff`) em
+  `dados.diff`, e a linha do tempo do cockpit mostra o diff colorido em cada passo.
+- Com `revisar_edicoes`, as duas ferramentas entram em `[aprovacao] sempre`. O pedido de
+  aprovação traz `previas` (id da chamada → diff calculado sem gravar nada), e o cockpit mostra
+  o diff antes de a pessoa aprovar. O evento AG-UI `zylos.aprovacao_pendente` leva o mesmo campo.
+
+`testes.rodar_isolado` roda os testes no sandbox do F17 (contêiner sem rede, o espaço em
+`/work`). Como o código do repositório não roda nesta máquina, não pede aprovação. Precisa de
+Docker ou Podman; o WASM não roda Bash. Sem `pytest` no contêiner, os testes Python caem no
+`python3 -m unittest discover`.
+
+O benchmark `docs/benchmarks/bugs-semeados` tem 10 bugs num pacote Python com testes
+`unittest`. `cargo run -p zylos-e2e --example bench_bugs -- ghostcli <modelo>` conserta cada um
+numa cópia com o modo programador, aprova as edições conferindo a prévia e verifica que o teste
+do bug e a suíte inteira passam e que nada em `tests/` mudou. O workflow "Benchmark do agente de
+código" roda isso no runner do PC. A delegação para Claude Code ou Codex é do F27B.

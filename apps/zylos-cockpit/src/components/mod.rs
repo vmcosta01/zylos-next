@@ -28,6 +28,7 @@ pub mod preferencias;
 pub mod rastreios_panel;
 pub mod spaces_rail;
 pub mod tokens_panel;
+pub mod visao_diff;
 pub use agents_panel::AgentsPanel;
 pub mod lazy_roster;
 pub mod memory_timeline;

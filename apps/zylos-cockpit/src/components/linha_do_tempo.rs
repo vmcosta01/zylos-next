@@ -26,6 +26,8 @@ pub struct Linha {
     pub tipo: String,
     pub titulo: String,
     pub detalhe: Option<String>,
+    /// Diff da edição de arquivo (F25.1l).
+    pub diff: Option<String>,
     pub custo_usd: Option<f64>,
     /// Selos do passo de ferramenta: egress, injeção suspeita, evidência (F14.8).
     pub selos: Vec<String>,
@@ -140,6 +142,10 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                 tipo,
                 titulo,
                 detalhe,
+                diff: d["diff"]
+                    .as_str()
+                    .filter(|x| !x.is_empty())
+                    .map(str::to_string),
                 custo_usd: p["custo_usd"].as_f64(),
                 selos: if p["tipo"] == "ferramenta" {
                     selos(d)
@@ -324,7 +330,10 @@ pub fn PainelExecucoes() -> impl IntoView {
                                         <button class="btn btn-sm" title="Criar uma execução nova a partir deste passo"
                                             on:click=move |_| bifurcar(p)>"Bifurcar daqui"</button>
                                     </div>
-                                    {l.detalhe.map(|d| view! { <pre class="tool-args">{d}</pre> })}
+                                    {match l.diff {
+                                        Some(diff) => view! { <crate::components::visao_diff::VisaoDiff diff=diff /> }.into_any(),
+                                        None => l.detalhe.map(|d| view! { <pre class="tool-args">{d}</pre> }).into_any(),
+                                    }}
                                 </li>
                             }
                         })

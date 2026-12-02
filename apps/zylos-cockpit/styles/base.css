@@ -2204,3 +2204,31 @@ body {
   padding: var(--space-4);
   background: var(--color-bg-secondary);
 }
+
+/* F25.1l: diff de edição de arquivo (linha do tempo e cartão de aprovação) */
+.diff {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  margin: var(--space-2) 0;
+}
+.diff-resumo {
+  padding: var(--space-1) var(--space-2);
+  font-size: 0.85em;
+  background: var(--color-bg-secondary);
+}
+.diff-corpo {
+  margin: 0;
+  padding: var(--space-2);
+  max-height: 24rem;
+  overflow: auto;
+  font-size: 0.85em;
+  line-height: 1.4;
+}
+.diff-corpo span { display: block; white-space: pre; }
+.diff-mais { color: var(--color-status-success); }
+.diff-corpo .diff-mais { background: color-mix(in srgb, var(--color-status-success) 12%, transparent); }
+.diff-menos { color: var(--color-status-error); }
+.diff-corpo .diff-menos { background: color-mix(in srgb, var(--color-status-error) 12%, transparent); }
+.diff-bloco { opacity: 0.7; }
+.diff-arquivo { font-weight: 600; }

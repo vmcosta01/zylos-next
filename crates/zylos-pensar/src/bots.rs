@@ -36,6 +36,32 @@ struct BotToml {
     suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     #[serde(default)]
     egress: SecaoEgress,
+    #[serde(default)]
+    programador: SecaoProgramador,
+}
+
+/// `[programador]` do `bot.toml` (F25.1l): o laço "testa, corrige, testa" e a revisão das
+/// edições.
+///
+/// ```toml
+/// [programador]
+/// testar = "testes.rodar_isolado"   # roda antes de aceitar a resposta final
+/// max_rodadas = 3                   # quantas vezes devolve a falha ao modelo
+/// revisar_edicoes = true            # cada edição de arquivo pede aprovação, com o diff
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoProgramador {
+    /// Ferramenta de testes que o agente roda sozinho quando o modelo diz que terminou e
+    /// houve edição desde o último teste que passou. `None` = laço desligado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub testar: Option<String>,
+    /// Quantas vezes a falha volta ao modelo antes de aceitar a resposta (padrão 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rodadas: Option<u32>,
+    /// `arquivos.escrever` e `arquivos.editar` pedem aprovação e o cartão mostra o diff.
+    #[serde(default)]
+    pub revisar_edicoes: bool,
 }
 
 /// `[modelos]` do `bot.toml`: outros modelos além do principal.
@@ -223,6 +249,7 @@ pub struct ConfigAgente {
     /// `suporta_ferramentas` do `bot.toml`; `None` = vale o da ficha do provedor.
     pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     pub egress: SecaoEgress,
+    pub programador: SecaoProgramador,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -340,6 +367,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             modelos: cfg.modelos,
             suporta_ferramentas: cfg.suporta_ferramentas,
             egress: cfg.egress,
+            programador: cfg.programador,
         },
     })
 }
