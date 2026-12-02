@@ -17088,6 +17088,7 @@ dependencies = [
  "chrono",
  "dom_smoothie",
  "htmd",
+ "image",
  "jsonschema",
  "regex",
  "reqwest 0.12.28",
