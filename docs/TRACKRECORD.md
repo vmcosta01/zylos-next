@@ -81,7 +81,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
-| **Total** | **218** | **120** | | |
+| F34 Ideias dos repositórios urgentes (02/12) | 25 | 0 | ⬜ | #98 (plano) |
+| **Total** | **243** | **120** | | |
 
 ---
 
@@ -510,6 +511,43 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - [ ] Memória gravada numa conversa aparece no começo da próxima
 - [ ] Empresa da F9 sem os campos novos abre como projeto sem migração manual
 
+### F34 — Ideias dos repositórios urgentes e concorrentes de 02/12
+
+Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item em `docs/reverse-engineering/rodada-urgentes-2026-12-02.md` (seções 3 e 5).
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ⬜ | — | — | — |
+| 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | ⬜ | — | — | — |
+| 34.3 | (P0) Coordenação de agentes no mesmo repositório: quem leu um arquivo é avisado com o diff quando outro o edita; briefing estruturado entre subagentes (junto do 32.10) | ⬜ | — | — | — |
+| 34.4 | (P1) Portão diferencial do assimilador (F33 trilha B): gravar o comportamento do original, diff, fuzz e autoteste com portes errados | ⬜ | — | — | — |
+| 34.5 | (P1) Investigador de CI vermelho (playbook SOAR) e modo GitHub (`@zylos` em PR e issue) | ⬜ | — | — | — |
+| 34.6 | (P1) Operações de leitura aprendidas para sites sem API, no `zylos-rastreador`, com classificador de injeção por pedaços sobrepostos | ⬜ | — | — | — |
+| 34.7 | (P1) RAG multimodal: figuras, tabelas e equações ligadas à seção, com pipeline de layout e ordem de leitura reimplementado (F22) | ⬜ | — | — | — |
+| 34.8 | (P1) Skill gerada a partir do `--help` de uma CLI instalada, verificada por execução (F33 trilha B) | ⬜ | — | — | — |
+| 34.9 | (P1) Pacote de método de engenharia (pstack, Caldo, grill-me, 100x) como skills (F33 trilha C) | ⬜ | — | — | — |
+| 34.10 | (P1) Resiliência de turno: hora de reset da cota, um cartão de status só, fila durável com veto terminal, retomada em lote | ⬜ | — | — | — |
+| 34.11 | (P1) Conselho multiprovedor com quórum, limite por provedor e divergência registrada | ⬜ | — | — | — |
+| 34.12 | (P1) Gatilhos por evento em `.zylos/gatilhos.toml` (arquivo, GitHub, horário, webhook com safe wrap, bot terminou) | ⬜ | — | — | — |
+| 34.13 | (P1) Meta de RAM e latência por sessão com hibernação de sessões ociosas e teste de velocidade no desktop | ⬜ | — | — | — |
+| 34.14 | (P2) Modo autodesenvolvimento (editar, compilar, testar e recarregar o próprio binário); aceite a definir com o Victor antes de começar | ⬜ | — | — | — |
+| 34.15 | (P2) Lacunas do Octop: bypass de aprovação por sessão, fila ACP serializada, allowlist do túnel, bloqueio de link-local, chave de sessão de canal | ⬜ | — | — | — |
+| 34.16 | (P2) Busca instantânea de arquivos no Windows lendo MFT e USN do NTFS | ⬜ | — | — | — |
+| 34.17 | (P2) Upload retomável TUS 1.0 no gateway e no celular | ⬜ | — | — | — |
+| 34.17b | (P2) Detectar o hardware e sugerir o modelo local que cabe (F28A) | ⬜ | — | — | — |
+| 34.18 | (P0) Laço de melhoria do próprio harness com portão: um módulo por vez, teto de tokens, zero regressão (F33 trilha A) | ⬜ | — | — | — |
+| 34.19 | (P0) Protocolo de sessão longa: lista de funcionalidades em JSON (só `passa` gravável), arquivo de progresso e teste de sanidade antes de cada sessão | ⬜ | — | — | — |
+| 34.20 | (P1) Memória em três camadas (rastro bruto, wiki, skills) com baseline de RAG cru e auditorias de mutação | ⬜ | — | — | — |
+| 34.21 | (P1) Índice de ferramentas e skills só por nome, esquema sob demanda (25.2) | ⬜ | — | — | — |
+| 34.22 | (P1) Modelo forte planeja, barato executa, com plano autocontido como contrato | ⬜ | — | — | — |
+| 34.23 | (P1) Sandbox persistente entre turnos com hibernação em níveis e segredo injetado só no proxy de saída | ⬜ | — | — | — |
+| 34.24 | (P1) Página como árvore de acessibilidade com refs (@e1), motor leve opcional e fase de exploração que gera o manual do app | ⬜ | — | — | — |
+
+**Aceite da fase F34** (auditoria com build, testes e execução real):
+
+- [ ] Cada item cumpre o aceite mensurável da seção 3 do documento da rodada
+- [ ] Comando catastrófico negado por caminho (34.1); rastro com falha vira teste no CI sem chave (34.2); laço de melhoria só aceita mudança com zero regressão (34.18)
+
 ---
 
 ### Itens do CÓRTEX (distribuídos nas fases)
@@ -778,6 +816,11 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - Também saíram 7 módulos simulados e sem uso de crates vivos (navegador "headless" de mentira, anti-detecção, VNC com `echo`, digitação de credencial simulada), que o detector 13.5 marcava para a F24; `simulados_permitidos.txt` perdeu as 10 linhas da F24.
 - Teste novo `examples/tests/arquitetura.rs` (prova negativa: tirar um reservado da lista faz o teste apontar o crate sem dono).
 - 24.4 feita depois que o #83 (que reescreveu ARCHITECTURE.md e PROJECT_STRUCTURE.md) entrou.
+
+### 2026-12-02 — F34 aprovada: ideias dos repositórios urgentes e concorrentes (#98)
+
+- Rodada sobre cerca de 75 links (repositórios urgentes, artigos de harness e concorrentes); 51 relatórios lidos no código em `docs/reverse-engineering/` pelo método espectro com GhostCLI, âncoras `arquivo:linha` conferidas por script.
+- Victor aprovou os 25 itens (34.1 a 34.24 e 34.17b). P0: 34.1, 34.2, 34.3, 34.18 e 34.19. O 34.14 só começa depois do aceite combinado com ele.
 
 ### 2026-12-02 — Itens do CÓRTEX entram nas fases (#99)
 
