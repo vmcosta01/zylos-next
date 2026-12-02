@@ -1,0 +1,575 @@
+# Índice da documentação do zylos-next
+
+Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
+
+465 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+
+## Seções
+
+- [Manifesto e regras do agente](#manifesto-e-regras-do-agente) (5)
+- [Produto: o quê e por quê](#produto-o-quê-e-por-quê) (12)
+- [Arquitetura, estrutura e design](#arquitetura-estrutura-e-design) (10)
+- [Segurança e contratos](#segurança-e-contratos) (6)
+- [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (8)
+- [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (64)
+- [Operação: runbooks](#operação-runbooks) (83)
+- [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (45)
+- [Operação: POPs](#operação-pops) (33)
+- [Operação: SOAR](#operação-soar) (14)
+- [Guias por tema](#guias-por-tema) (14)
+- [Skills documentais](#skills-documentais) (31)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (53)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (13)
+- [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
+- [Histórico (arquivado)](#histórico-arquivado) (26)
+
+## Manifesto e regras do agente
+
+Como a IA e as pessoas trabalham neste projeto. Leia antes de qualquer mudança.
+
+- [Regras do Agente — Zylos-Next v6.0](../AGENTS.md) · `AGENTS.md`
+- [RULES.md — Zylos-Next Project Conventions & Boundaries](../RULES.md) · `RULES.md`
+- [🧬 Conceitos de Desenvolvimento com IA — Manifesto Operacional (v3.1)](CONCEITOS-DESENVOLVIMENTO-IA.md) · `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
+- [Contributing to Zylos-Next](CONTRIBUTING.md) · `docs/CONTRIBUTING.md`
+- [Development Guide — Zylos-Next v6.0](DEVELOPMENT.md) · `docs/DEVELOPMENT.md`
+
+## Produto: o quê e por quê
+
+Visão, usuários, jornada e guias de uso.
+
+- [APP_FLOW — Zylos-Next (cockpit web + app desktop)](../APP_FLOW.md) · `APP_FLOW.md`
+- [Changelog](../CHANGELOG.md) · `CHANGELOG.md`
+- [Product Requirements Document — Zylos-Next](../PRD.md) · `PRD.md`
+- [Zylos-Next](../README.md) · `README.md`
+- [FAQ — Zylos-Next](FAQ.md) · `docs/FAQ.md`
+- [Migration Guide: Hermes v1 → Zylos-Next v6.0](MIGRATION.md) · `docs/MIGRATION.md`
+- [Onboarding de Desenvolvedores — Setup Local + First PR](ONBOARDING_DEVS.md) · `docs/ONBOARDING_DEVS.md`
+- [Onboarding de Operadores — Cockpit Zylos (Jornada de 4 Semanas)](ONBOARDING_OPERATORS.md) · `docs/ONBOARDING_OPERATORS.md`
+- [Zylos-Next](README.md) · `docs/README.md`
+- [Vídeo Tutorial (5 min): Workflows Principais do Cockpit Zylos](TUTORIAL_VIDEO.md) · `docs/TUTORIAL_VIDEO.md`
+- [Guia do Usuário — Cockpit Zylos](USER_GUIDE.md) · `docs/USER_GUIDE.md`
+- [Primeiro agente em 5 minutos](primeiro-agente.md) · `docs/primeiro-agente.md`
+
+## Arquitetura, estrutura e design
+
+Como os sistemas se conectam, decisões (ADR) e contrato visual.
+
+- [Architecture — Zylos-Next](../ARCHITECTURE.md) · `ARCHITECTURE.md`
+- [Architecture Decision Records — Zylos-Next v6.0](../DECISIONS.md) · `DECISIONS.md`
+- [DESIGN_SYSTEM — Zylos-Next (cockpit Leptos, também usado dentro do app desktop)](../DESIGN_SYSTEM.md) · `DESIGN_SYSTEM.md`
+- [Estrutura do Projeto — Zylos-Next](../PROJECT_STRUCTURE.md) · `PROJECT_STRUCTURE.md`
+- [ADR-013: Backend de Storage do Analytics (SQLite vs DuckDB vs TimescaleDB)](ADR-013-analytics-storage.md) · `docs/ADR-013-analytics-storage.md`
+- [ADR-014: `zylos-approval` é a implementação canônica de aprovação humana](ADR-014-aprovacao-canonica.md) · `docs/ADR-014-aprovacao-canonica.md`
+- [Zylos-Next Architecture](ARCHITECTURE.md) · `docs/ARCHITECTURE.md`
+- [DECISIONS — Fase 11 Unificada (A→B→C→D)](DECISIONS_FASE11.md) · `docs/DECISIONS_FASE11.md`
+- [Decisões Arquiteturais — Fase 9 (Cockpit v2)](DECISIONS_FASE9.md) · `docs/DECISIONS_FASE9.md`
+- [Zylos Cockpit Design System](DESIGN_SYSTEM.md) · `docs/DESIGN_SYSTEM.md`
+
+## Segurança e contratos
+
+Regras de segurança camada zero e contratos tipados das specs.
+
+- [Segurança Camada Zero — Zylos-Next](../SECURITY.md) · `SECURITY.md`
+- [Guia de segurança para operadores](seguranca.md) · `docs/seguranca.md`
+- [Communication Contract — Zylos-Next v6.0 (Task 0.1.5)](../specs/COMMUNICATION-CONTRACT.md) · `specs/COMMUNICATION-CONTRACT.md`
+- [Typed Contract — Zylos-Next v6.0](../specs/DESIGN.md) · `specs/DESIGN.md`
+- [Goal Contract — Zylos-Next v6.0](../specs/GOAL-CONTRACT.md) · `specs/GOAL-CONTRACT.md`
+- [Security Model — Zylos-Next v6.0 (Task 0.1.6)](../specs/SECURITY-MODEL.md) · `specs/SECURITY-MODEL.md`
+
+## Testes, avaliação e benchmarks
+
+Checklist de testes, métricas de agentes e resultados medidos.
+
+- [EVALUATION — Zylos-Next](../EVALUATION.md) · `EVALUATION.md`
+- [TESTING — Zylos-Next](../TESTING.md) · `TESTING.md`
+- [Zylos-Next Benchmarks](BENCHMARKS.md) · `docs/BENCHMARKS.md`
+- [Benchmark Release Profiles — ADR-011](BENCHMARK_RELEASE_PROFILES.md) · `docs/BENCHMARK_RELEASE_PROFILES.md`
+- [Benchmarks](benchmarks/README.md) · `docs/benchmarks/README.md`
+- [Benchmark Template — Zylos-Next](../evals/benchmarks/TEMPLATE.md) · `evals/benchmarks/TEMPLATE.md`
+- [LLM-as-Judge Template — Zylos-Next](../evals/judges/TEMPLATE.md) · `evals/judges/TEMPLATE.md`
+- [Avaliação da busca (F22.6)](../evals/rag/RESULTADO.md) · `evals/rag/RESULTADO.md`
+
+## Planos, tarefas, memória e trackrecord
+
+O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas.
+
+- [Memory — Zylos-Next v6.0](../MEMORY.md) · `MEMORY.md`
+- [Task Board — Zylos-Next](../TASKS.md) · `TASKS.md`
+- [Compliance Documental — Fase 9 (Cockpit v2)](DOCUMENT_COMPLIANCE_FASE9.md) · `docs/DOCUMENT_COMPLIANCE_FASE9.md`
+- [Zylos-Gateway Competitive Gap Implementation Plan](IMPLEMENTATION_PLAN.md) · `docs/IMPLEMENTATION_PLAN.md`
+- [Plano de Implementação Detalhado — Zylos Cockpit v2](IMPLEMENTATION_PLAN_DETAILED.md) · `docs/IMPLEMENTATION_PLAN_DETAILED.md`
+- [Plano de Implementação — Fase 10 (Evolução do Cockpit v2)](IMPLEMENTATION_PLAN_FASE10.md) · `docs/IMPLEMENTATION_PLAN_FASE10.md`
+- [Mega-Plano de Implementação — Fase 11 Unificada (A→B→C→D)](IMPLEMENTATION_PLAN_FASE11_MEGA.md) · `docs/IMPLEMENTATION_PLAN_FASE11_MEGA.md`
+- [Module Documentation Status Tracker — Zylos-Next](MODULE_DOCUMENTATION_STATUS.md) · `docs/MODULE_DOCUMENTATION_STATUS.md`
+- [Plano para o zylos-next ficar 100%: governança completa, app desktop de verdade e superioridade sobre os concorrentes](PLANO-100.md) · `docs/PLANO-100.md`
+- [Plano de implementação do zylos-next: do esqueleto ao agente que trabalha sozinho](PLANO.md) · `docs/PLANO.md`
+- [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
+- [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
+- [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F28)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
+- [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
+- [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
+- [Estado do zylos](estado.md) · `docs/estado.md`
+
+## Handoffs e auditorias
+
+Handoff de cada fase e as auditorias (juiz diferente do gerador).
+
+- [Auditoria Adversarial — Zylos Cockpit v2 (Fases 1–4)](audits/fase9-audit-adversarial.md) · `docs/audits/fase9-audit-adversarial.md`
+- [HANDOFF_3: Skills Registry & Eval Engine](handoffs/HANDOFF_3.md) · `docs/handoffs/HANDOFF_3.md`
+- [HANDOFF_4: Daemon Lifecycle & Sandbox Isolation](handoffs/HANDOFF_4.md) · `docs/handoffs/HANDOFF_4.md`
+- [HANDOFF_5: Live Communication & Cockpit Frontend](handoffs/HANDOFF_5.md) · `docs/handoffs/HANDOFF_5.md`
+- [Handoff: Fase 6 → Fase 7B (Live Communication → CORTEX Patterns)](handoffs/HANDOFF_6.md) · `docs/handoffs/HANDOFF_6.md`
+- [Handoff: Fase 7B → Fase 7C (CORTEX Patterns → External Patterns)](handoffs/HANDOFF_7.md) · `docs/handoffs/HANDOFF_7.md`
+- [HANDOFF F13 — Fundação contínua](handoffs/HANDOFF_F13.md) · `docs/handoffs/HANDOFF_F13.md`
+- [HANDOFF F14 — Governança no laço do agente](handoffs/HANDOFF_F14.md) · `docs/handoffs/HANDOFF_F14.md`
+- [HANDOFF F15 — Aprovação única](handoffs/HANDOFF_F15.md) · `docs/handoffs/HANDOFF_F15.md`
+- [HANDOFF F16 — Identidade e isolamento por tenant](handoffs/HANDOFF_F16.md) · `docs/handoffs/HANDOFF_F16.md`
+- [HANDOFF F17 — Executar código sem Docker](handoffs/HANDOFF_F17.md) · `docs/handoffs/HANDOFF_F17.md`
+- [HANDOFF F19 — App desktop completo](handoffs/HANDOFF_F19.md) · `docs/handoffs/HANDOFF_F19.md`
+- [HANDOFF F22 — Memória semântica local (ONNX)](handoffs/HANDOFF_F22.md) · `docs/handoffs/HANDOFF_F22.md`
+- [HANDOFF F28 — Provedores locais e integrações abertas](handoffs/HANDOFF_F28.md) · `docs/handoffs/HANDOFF_F28.md`
+- [Handoff Fase 10 — Evolução do Cockpit v2 (Completa)](handoffs/HANDOFF_FASE10.md) · `docs/handoffs/HANDOFF_FASE10.md`
+- [HANDOFF — Fase 8: Audit Compliance & Advanced Governance](handoffs/HANDOFF_FASE8.md) · `docs/handoffs/HANDOFF_FASE8.md`
+- [Handoff Fase 9 — Cockpit v2 (Fases 1–4 Completas)](handoffs/HANDOFF_FASE9.md) · `docs/handoffs/HANDOFF_FASE9.md`
+- [Handoff: Fase 6 → Fase 7B (Live Communication → CORTEX Patterns)](handoffs/fase6-to-7b-handoff.md) · `docs/handoffs/fase6-to-7b-handoff.md`
+- [Handoff: Fase 7B → Fase 7C (CORTEX Patterns → External Patterns)](handoffs/fase7b-to-7c-handoff.md) · `docs/handoffs/fase7b-to-7c-handoff.md`
+- [Handoff: Fase 8 → Fase 9 (Cockpit v2)](handoffs/fase8-to-9-handoff.md) · `docs/handoffs/fase8-to-9-handoff.md`
+- [Auditoria 2: verificação pós-correção (índice, links e skills)](../evals/audits/docs-indice-audit-v2.md) · `evals/audits/docs-indice-audit-v2.md`
+- [Auditoria 1: índice, checagem de links e skills documentais](../evals/audits/docs-indice-audit.md) · `evals/audits/docs-indice-audit.md`
+- [Auditoria adversarial — F17 Executar código sem Docker](../evals/audits/f17-audit.md) · `evals/audits/f17-audit.md`
+- [Auditoria adversarial — F22 Memória semântica local (ONNX)](../evals/audits/f22-audit.md) · `evals/audits/f22-audit.md`
+- [Auditoria Adversarial v2 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v2.md) · `evals/audits/fase0-fase1-audit-v2.md`
+- [Auditoria Adversarial v3 — Zylos-Next Fases 0 e 1 (GLM-5.3-Flash)](../evals/audits/fase0-fase1-audit-v3-glm.md) · `evals/audits/fase0-fase1-audit-v3-glm.md`
+- [Auditoria Adversarial v3 — Fases 0 e 1 (Zylos-Next)](../evals/audits/fase0-fase1-audit-v3-minimax.md) · `evals/audits/fase0-fase1-audit-v3-minimax.md`
+- [Auditoria Adversarial — Fases 0 e 1 Zylos-Next v6.0](../evals/audits/fase0-fase1-audit.md) · `evals/audits/fase0-fase1-audit.md`
+- [Auditoria Adversarial — Fase 2 (MEMORY_SYSTEM)](../evals/audits/fase2-audit-adversarial-minimax.md) · `evals/audits/fase2-audit-adversarial-minimax.md`
+- [Auditoria Adversarial Independente — Zylos-Next (Fases 0–2)](../evals/audits/fase2-audit-adversarial-v4-independent.md) · `evals/audits/fase2-audit-adversarial-v4-independent.md`
+- [Auditoria Adversarial — Fase 4 (SANDBOX_ISOLATION)](../evals/audits/fase4-audit-adversarial.md) · `evals/audits/fase4-audit-adversarial.md`
+- [Auditoria Isolada — Fase 4 (SANDBOX_ISOLATION)](../evals/audits/fase4-audit-isolated.md) · `evals/audits/fase4-audit-isolated.md`
+- [Auditoria Adversarial — Fase 5 (SKILLS_REGISTRY)](../evals/audits/fase5-audit-adversarial.md) · `evals/audits/fase5-audit-adversarial.md`
+- [Auditoria Isolada — Fase 5 (SKILLS_REGISTRY)](../evals/audits/fase5-audit-isolated.md) · `evals/audits/fase5-audit-isolated.md`
+- [Auditoria Adversarial — Fase 6: LIVE_COMMUNICATION](../evals/audits/fase6-audit-adversarial.md) · `evals/audits/fase6-audit-adversarial.md`
+- [Auditoria Isolada — Fase 6: LIVE_COMMUNICATION](../evals/audits/fase6-audit-isolated.md) · `evals/audits/fase6-audit-isolated.md`
+- [Fase 7 — Final Verification Report](../evals/audits/fase7-final-verification.md) · `evals/audits/fase7-final-verification.md`
+- [Auditoria Adversarial — Fase 7B (CORTEX Patterns)](../evals/audits/fase7b-audit-adversarial.md) · `evals/audits/fase7b-audit-adversarial.md`
+- [Auditoria Isolada — Fase 7B (Pós-Correção)](../evals/audits/fase7b-audit-isolated.md) · `evals/audits/fase7b-audit-isolated.md`
+- [Auditoria Adversarial — Fase 7C do Zylos-Next](../evals/audits/fase7c-audit-adversarial.md) · `evals/audits/fase7c-audit-adversarial.md`
+- [Verificação Isolada — Fase 7C (Zylos-Next)](../evals/audits/fase7c-audit-isolated.md) · `evals/audits/fase7c-audit-isolated.md`
+- [Auditoria v2: higiene do manifesto, F16 no master (commits 5e209b5 + 7129633)](../evals/audits/higiene-manifesto-audit-f16-v2.md) · `evals/audits/higiene-manifesto-audit-f16-v2.md`
+- [Auditoria v3: higiene do manifesto, F16 no master (commits 5e209b5, 7129633 e 3137dfb)](../evals/audits/higiene-manifesto-audit-f16-v3.md) · `evals/audits/higiene-manifesto-audit-f16-v3.md`
+- [Auditoria v4: higiene do manifesto, F16 no master (commit abf7e31)](../evals/audits/higiene-manifesto-audit-f16-v4.md) · `evals/audits/higiene-manifesto-audit-f16-v4.md`
+- [Auditoria: higiene do manifesto, F16 no master (commit 5e209b5)](../evals/audits/higiene-manifesto-audit-f16.md) · `evals/audits/higiene-manifesto-audit-f16.md`
+- [Auditoria v2: higiene do manifesto (verificação pós-correção)](../evals/audits/higiene-manifesto-audit-v2.md) · `evals/audits/higiene-manifesto-audit-v2.md`
+- [Auditoria v3: higiene do manifesto (verificação pós-correção da v2)](../evals/audits/higiene-manifesto-audit-v3.md) · `evals/audits/higiene-manifesto-audit-v3.md`
+- [Auditoria: higiene do manifesto (commit 4e472ba)](../evals/audits/higiene-manifesto-audit.md) · `evals/audits/higiene-manifesto-audit.md`
+- [Competitive Analysis: Zylos-Next vs. State-of-the-Art Agent Ecosystems](../evals/competitive-analysis-copilotkit-openmaus.md) · `evals/competitive-analysis-copilotkit-openmaus.md`
+- [Zylos-Next Competitive Analysis & Gap Report](../evals/competitive-analysis-report.md) · `evals/competitive-analysis-report.md`
+- [Auditoria Externa Comparativa — Zylos-Next v6.0 vs Ecossistema Open Source](../reports/EXTERNAL_AUDIT_2026-11-11.md) · `reports/EXTERNAL_AUDIT_2026-11-11.md`
+- [Relatório de Auditoria de Compliance — IMPLEMENTATION_PLAN_FASE8.md](../reports/FASE8_COMPLIANCE_AUDIT.md) · `reports/FASE8_COMPLIANCE_AUDIT.md`
+- [11.11.1 — OWASP Top 10 (revisão estática do gateway)](../reports/fase11-security/11.11.1-owasp-top10.md) · `reports/fase11-security/11.11.1-owasp-top10.md`
+- [Pentest Dinâmico OWASP Top 10 — zylos-gateway](../reports/fase11-security/11.11.1-pentest-dinamico.md) · `reports/fase11-security/11.11.1-pentest-dinamico.md`
+- [11.11.2 — Revisão da implementação JWT](../reports/fase11-security/11.11.2-jwt-review.md) · `reports/fase11-security/11.11.2-jwt-review.md`
+- [11.11.3 — Validação do filtro de egress](../reports/fase11-security/11.11.3-egress-validation.md) · `reports/fase11-security/11.11.3-egress-validation.md`
+- [11.11.4 — Threat model STRIDE (componentes Fase 11)](../reports/fase11-security/11.11.4-stride-threat-model.md) · `reports/fase11-security/11.11.4-stride-threat-model.md`
+- [11.11.5 — Auditoria de dependências](../reports/fase11-security/11.11.5-dependency-audit.md) · `reports/fase11-security/11.11.5-dependency-audit.md`
+- [11.11.6 — Revisão de capability tokens](../reports/fase11-security/11.11.6-capability-tokens.md) · `reports/fase11-security/11.11.6-capability-tokens.md`
+- [11.11.7 — CORS / CSP / headers de segurança](../reports/fase11-security/11.11.7-cors-csp-headers.md) · `reports/fase11-security/11.11.7-cors-csp-headers.md`
+- [11.11.8 — Remediação de findings](../reports/fase11-security/11.11.8-remediation.md) · `reports/fase11-security/11.11.8-remediation.md`
+- [11.11.9 — Auditoria adversarial (tentativa de refutar cada correção)](../reports/fase11-security/11.11.9-adversarial-audit.md) · `reports/fase11-security/11.11.9-adversarial-audit.md`
+- [Fase 11.11 — Auditoria final de segurança (índice)](../reports/fase11-security/README.md) · `reports/fase11-security/README.md`
+- [Engenharia Reversa: QwenPaw (AgentScope)](../reports/qwenpaw-reverse-engineering.md) · `reports/qwenpaw-reverse-engineering.md`
+
+## Operação: runbooks
+
+Procedimentos técnicos passo a passo para operar e recuperar o sistema.
+
+- [Runbook: Deploy & CI/CD — Pipeline de Build, Test e Release](runbooks/deploy-cicd.md) · `docs/runbooks/deploy-cicd.md`
+- [Runbook: Onboarding e Offboarding de Desenvolvedores](runbooks/dev-onboarding-offboarding.md) · `docs/runbooks/dev-onboarding-offboarding.md`
+- [Runbook: Monitoring & Observability — Métricas, Logs e Alertas](runbooks/monitoring-observability.md) · `docs/runbooks/monitoring-observability.md`
+- [Zylos-Next Operational Runbook](runbooks/operational-runbook.md) · `docs/runbooks/operational-runbook.md`
+- [Runbook: zylos-cli — Operação e Troubleshooting](runbooks/zylos-cli.md) · `docs/runbooks/zylos-cli.md`
+- [Runbook: zylos-cockpit — Operação e Troubleshooting](runbooks/zylos-cockpit.md) · `docs/runbooks/zylos-cockpit.md`
+- [Runbook: zylos-daemon — Operação e Troubleshooting](runbooks/zylos-daemon.md) · `docs/runbooks/zylos-daemon.md`
+- [📚 Runbooks & Playbooks — Zylos-Next (Fases 0–7)](../runbooks/README.md) · `runbooks/README.md`
+- [Runbook de Backup e Restore — Zylos-Next](../runbooks/backup-restore.md) · `runbooks/backup-restore.md`
+- [Runbook: Browser Headless Anti-Detect (Task 4.2.1)](../runbooks/browser-headless-anti-detect.md) · `runbooks/browser-headless-anti-detect.md`
+- [Runbook de Canary Deployment — Zylos-Next](../runbooks/canary-deployment.md) · `runbooks/canary-deployment.md`
+- [Runbook: Zylos Cerebelo — Orquestração de Workflows Multi-Agente](../runbooks/cerebelo-orchestration.md) · `runbooks/cerebelo-orchestration.md`
+- [Runbook: Build & Distribuição de Instaladores Desktop](../runbooks/desktop-installer-build.md) · `runbooks/desktop-installer-build.md`
+- [Runbook: Zylos Evidence Ledger — Registro Imutável de Evidências](../runbooks/evidence-ledger.md) · `runbooks/evidence-ledger.md`
+- [Runbook: Fases 0-3 — Foundation, Core Orchestration, Verification, Live Communication](../runbooks/fase0-3-foundation.md) · `runbooks/fase0-3-foundation.md`
+- [Fase 0: Core Foundation — Runbook Zylos-Next](../runbooks/fase0-core-foundation.md) · `runbooks/fase0-core-foundation.md`
+- [Runbook & Playbook: Fase 0 — FOUNDATION (Toolchain + Estrutura)](../runbooks/fase0-foundation.md) · `runbooks/fase0-foundation.md`
+- [Runbook & Playbook: Fase 1 — BOT_SYSTEM (Lifecycle + DAG + P2P)](../runbooks/fase1-bot-system.md) · `runbooks/fase1-bot-system.md`
+- [Fase 1: Memory System — Runbook Zylos-Next](../runbooks/fase1-memory-system.md) · `runbooks/fase1-memory-system.md`
+- [Fase 2: Bot System — Runbook Zylos-Next](../runbooks/fase2-bot-system.md) · `runbooks/fase2-bot-system.md`
+- [Runbook & Playbook: Fase 2 — MEMORY_SYSTEM (ContextGraph + VectorStore + Reranker)](../runbooks/fase2-memory-system.md) · `runbooks/fase2-memory-system.md`
+- [Runbook: Fase 3 — LIVE_COMM_SYSTEM (AG-UI Streaming + Event Bus + Mobile MCP)](../runbooks/fase3-live-comm.md) · `runbooks/fase3-live-comm.md`
+- [Runbook & Playbook: Fase 3 — VERIFICATION_PROOF (Ground Enum + Proof Engine + Panel Adversarial)](../runbooks/fase3-verification-proof.md) · `runbooks/fase3-verification-proof.md`
+- [Runbook: Fases 4-7B — Sandbox, Skills, Search, CORTEX Patterns](../runbooks/fase4-7b-sandbox-skills-cortex.md) · `runbooks/fase4-7b-sandbox-skills-cortex.md`
+- [Fase 4: Sandbox Isolation — Runbook Zylos-Next](../runbooks/fase4-sandbox-isolation.md) · `runbooks/fase4-sandbox-isolation.md`
+- [Fase 5: Skills Registry — Runbook Zylos-Next](../runbooks/fase5-skills-registry.md) · `runbooks/fase5-skills-registry.md`
+- [Runbook — Fase 6: LIVE_COMMUNICATION](../runbooks/fase6-live-communication.md) · `runbooks/fase6-live-communication.md`
+- [Fase 6: SOAR Orchestration — Runbook Zylos-Next](../runbooks/fase6-soar-orchestration.md) · `runbooks/fase6-soar-orchestration.md`
+- [Fase 7A: Proof Verification — Runbook Zylos-Next](../runbooks/fase7a-proof-verification.md) · `runbooks/fase7a-proof-verification.md`
+- [Fase 7B: Task Durability — Runbook Zylos-Next](../runbooks/fase7b-task-durability.md) · `runbooks/fase7b-task-durability.md`
+- [Runbook: Fase 7C — Padrões Externos (HITL, Triage, Sentinel, Approval)](../runbooks/fase7c-external-patterns.md) · `runbooks/fase7c-external-patterns.md`
+- [Fase 7C: Sentinel AIOps — Runbook Zylos-Next](../runbooks/fase7c-sentinel-aiops.md) · `runbooks/fase7c-sentinel-aiops.md`
+- [Runbook: Finance CSV Skill — Operação e Troubleshooting](../runbooks/finance-csv-skill.md) · `runbooks/finance-csv-skill.md`
+- [Runbook: Helm Chart Hardened Deployment — Zylos Gateway](../runbooks/helm-hardened-deployment.md) · `runbooks/helm-hardened-deployment.md`
+- [Runbook: Parallel Search MCP (Task 4.2.3)](../runbooks/parallel-search-mcp.md) · `runbooks/parallel-search-mcp.md`
+- [POP: CRDT Conflict Resolution (pop-crdt-conflict-resolve)](../runbooks/pop-crdt-conflict-resolve.md) · `runbooks/pop-crdt-conflict-resolve.md`
+- [POP — Health Check Validation (Procedimento Operacional Padrão)](../runbooks/pop-health-check-validation.md) · `runbooks/pop-health-check-validation.md`
+- [POP: Token Revoke (pop-token-revoke)](../runbooks/pop-token-revoke.md) · `runbooks/pop-token-revoke.md`
+- [POP — WASM Build Troubleshoot (Procedimento Operacional Padrão)](../runbooks/pop-wasm-build-troubleshoot.md) · `runbooks/pop-wasm-build-troubleshoot.md`
+- [POP — WASM Source Maps Upload para Sentry](../runbooks/pop-wasm-source-maps.md) · `runbooks/pop-wasm-source-maps.md`
+- [POT: CRDT Sync Tuning (pot-crdt-sync-tuning)](../runbooks/pot-crdt-sync-tuning.md) · `runbooks/pot-crdt-sync-tuning.md`
+- [Runbook: Zylos Proof — Verificação de Provas e Evidências](../runbooks/proof-verification.md) · `runbooks/proof-verification.md`
+- [RB-Accessibility-Audit — Auditoria de Acessibilidade (WCAG 2.1 AA) do Cockpit](../runbooks/rb-accessibility-audit.md) · `runbooks/rb-accessibility-audit.md`
+- [RB-Cockpit-Release — Runbook de Release do Cockpit Zylos](../runbooks/rb-cockpit-release.md) · `runbooks/rb-cockpit-release.md`
+- [RB-Gateway-Reverse-Proxy — Reverse Proxy com TLS e WebSocket para o Gateway](../runbooks/rb-gateway-reverse-proxy.md) · `runbooks/rb-gateway-reverse-proxy.md`
+- [Runbook: Notificações Slack (rb-notify-slack)](../runbooks/rb-notify-slack.md) · `runbooks/rb-notify-slack.md`
+- [RB-Production-Incident-Response — Runbook de Resposta a Incidentes em Produção](../runbooks/rb-production-incident-response.md) · `runbooks/rb-production-incident-response.md`
+- [RB-Sentinel-Threshold-Tuning — Runbook de Ajuste de Thresholds e Redução de Falsos Positivos](../runbooks/rb-sentinel-threshold-tuning.md) · `runbooks/rb-sentinel-threshold-tuning.md`
+- [RB-012: WebRTC Relay — Troubleshooting e Monitoramento](../runbooks/rb-webrtc-relay.md) · `runbooks/rb-webrtc-relay.md`
+- [RB-zylos-approval: Runbook Operacional](../runbooks/rb-zylos-approval.md) · `runbooks/rb-zylos-approval.md`
+- [RB-zylos-aprovacao-unica: Caixa Única de Aprovações (F15)](../runbooks/rb-zylos-aprovacao-unica.md) · `runbooks/rb-zylos-aprovacao-unica.md`
+- [RB-zylos-audit-log: Runbook Operacional](../runbooks/rb-zylos-audit-log.md) · `runbooks/rb-zylos-audit-log.md`
+- [Runbook: zylos-auth (rb-zylos-auth)](../runbooks/rb-zylos-auth.md) · `runbooks/rb-zylos-auth.md`
+- [RB-zylos-brief: Runbook Operacional](../runbooks/rb-zylos-brief.md) · `runbooks/rb-zylos-brief.md`
+- [Runbook: zylos-channels](../runbooks/rb-zylos-channels.md) · `runbooks/rb-zylos-channels.md`
+- [RB-zylos-computer-view: Runbook Operacional](../runbooks/rb-zylos-computer-view.md) · `runbooks/rb-zylos-computer-view.md`
+- [RB-zylos-desktop-app: App Desktop Tauri v2 (F19)](../runbooks/rb-zylos-desktop-app.md) · `runbooks/rb-zylos-desktop-app.md`
+- [RB-zylos-egress: Runbook Operacional](../runbooks/rb-zylos-egress.md) · `runbooks/rb-zylos-egress.md`
+- [RB-zylos-executores-codigo: Execução de Código sem Docker (F17)](../runbooks/rb-zylos-executores-codigo.md) · `runbooks/rb-zylos-executores-codigo.md`
+- [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
+- [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](../runbooks/rb-zylos-memoria-semantica.md) · `runbooks/rb-zylos-memoria-semantica.md`
+- [RB-zylos-model-config: Runbook Operacional](../runbooks/rb-zylos-model-config.md) · `runbooks/rb-zylos-model-config.md`
+- [RB-zylos-spaces: Runbook Operacional](../runbooks/rb-zylos-spaces.md) · `runbooks/rb-zylos-spaces.md`
+- [Runbook: Zylos Resolver — Resolução de Conflitos Multi-Agente](../runbooks/resolver-conflicts.md) · `runbooks/resolver-conflicts.md`
+- [Runbook: Zylos Sentinel — AIOps e Detecção de Anomalias](../runbooks/sentinel-aiops.md) · `runbooks/sentinel-aiops.md`
+- [Runbook SOAR — Resposta Automatizada a Incidentes de Segurança](../runbooks/soar-incident-response.md) · `runbooks/soar-incident-response.md`
+- [Runbook & Playbook: VLM-OCR Sidecar (SVG Parser + Visual Verification)](../runbooks/vlm-ocr-sidecar.md) · `runbooks/vlm-ocr-sidecar.md`
+- [Runbook: Web Research Skill Adapters — Operação](../runbooks/web-research-adapters.md) · `runbooks/web-research-adapters.md`
+- [Runbook: WebMCP Spec Compliance (Task 4.2.2)](../runbooks/webmcp-spec-compliance.md) · `runbooks/webmcp-spec-compliance.md`
+- [Runbook — zylos-browser (Browser Headless Anti-Detect + WebMCP)](../runbooks/zylos-browser.md) · `runbooks/zylos-browser.md`
+- [Runbook: zylos-cli — operação e problemas comuns](../runbooks/zylos-cli.md) · `runbooks/zylos-cli.md`
+- [Runbook: Zylos Cockpit — Frontend WASM, PWA e Temas](../runbooks/zylos-cockpit.md) · `runbooks/zylos-cockpit.md`
+- [Runbook — zylos-core (Tipos Compartilhados e Traits)](../runbooks/zylos-core.md) · `runbooks/zylos-core.md`
+- [Runbook: Zylos Daemon — Diagnóstico e Recuperação](../runbooks/zylos-daemon.md) · `runbooks/zylos-daemon.md`
+- [Runbook: zylos-desktop (Fase 8 Update)](../runbooks/zylos-desktop-fase8.md) · `runbooks/zylos-desktop-fase8.md`
+- [Runbook: Zylos Desktop — Tauri App, IPC e Gateway Embed](../runbooks/zylos-desktop.md) · `runbooks/zylos-desktop.md`
+- [Runbook — zylos-docker (Sandbox Docker com Approval Workflow)](../runbooks/zylos-docker.md) · `runbooks/zylos-docker.md`
+- [Runbook — zylos-gateway (API Gateway Consolidada)](../runbooks/zylos-gateway.md) · `runbooks/zylos-gateway.md`
+- [Runbook — zylos-goals (Sistema de Metas e OKRs)](../runbooks/zylos-goals.md) · `runbooks/zylos-goals.md`
+- [Runbook — zylos-mobile (Mobile MCP Server)](../runbooks/zylos-mobile.md) · `runbooks/zylos-mobile.md`
+- [Runbook — zylos-personalities (Sistema de Personalidades de Agentes)](../runbooks/zylos-personalities.md) · `runbooks/zylos-personalities.md`
+- [Runbook — zylos-swarm-orchestrator (Orquestração Multi-Agente)](../runbooks/zylos-swarm-orchestrator.md) · `runbooks/zylos-swarm-orchestrator.md`
+- [Runbook — zylos-vlm-ocr (VLM OCR Sidecar)](../runbooks/zylos-vlm-ocr.md) · `runbooks/zylos-vlm-ocr.md`
+
+## Operação: playbooks e SOPs
+
+Respostas estratégicas a incidentes e procedimentos operacionais padrão.
+
+- [Playbook Estratégico — Zylos-Next v6.0](../PLAYBOOK.md) · `PLAYBOOK.md`
+- [Playbook: Capacity Planning — Escala Horizontal de Agentes](playbooks/capacity-planning.md) · `docs/playbooks/capacity-planning.md`
+- [Playbook: Disaster Recovery — Recuperação de Desastres e Perda Total](playbooks/disaster-recovery.md) · `docs/playbooks/disaster-recovery.md`
+- [Zylos-Next On-Call Playbook](playbooks/on-call-playbook.md) · `docs/playbooks/on-call-playbook.md`
+- [Playbook: Security Incident Response — Zylos-Next](playbooks/security-incident-response.md) · `docs/playbooks/security-incident-response.md`
+- [Playbook: Stakeholder Communication — Comunicação Externa e Interna](playbooks/stakeholder-communication.md) · `docs/playbooks/stakeholder-communication.md`
+- [Playbook: Vendor & Dependency Pivot — Plano B para Crates Críticos](playbooks/vendor-dependency-pivot.md) · `docs/playbooks/vendor-dependency-pivot.md`
+- [📚 Playbooks Estratégicos — Zylos-Next](../playbooks/README.md) · `playbooks/README.md`
+- [Playbook de Auditoria Adversarial — Zylos-Next](../playbooks/adversarial-audit.md) · `playbooks/adversarial-audit.md`
+- [Playbook: Resposta a Anomalias AIOps — Sentinel](../playbooks/aiops-anomaly-response.md) · `playbooks/aiops-anomaly-response.md`
+- [Playbook: Estratégia de Resolução de Conflitos Multi-Agente](../playbooks/conflict-resolution.md) · `playbooks/conflict-resolution.md`
+- [Playbook de Deploy e Release — Zylos-Next](../playbooks/deploy-release.md) · `playbooks/deploy-release.md`
+- [Playbook de Disaster Recovery — Zylos-Next](../playbooks/disaster-recovery.md) · `playbooks/disaster-recovery.md`
+- [Playbook: Cadeia de Custódia de Evidências](../playbooks/evidence-chain-of-custody.md) · `playbooks/evidence-chain-of-custody.md`
+- [Playbook de Incident Response SOAR — Zylos-Next](../playbooks/incident-response-soar.md) · `playbooks/incident-response-soar.md`
+- [Playbook de Resposta a Incidentes — Zylos-Next](../playbooks/incident-response.md) · `playbooks/incident-response.md`
+- [Playbook de Onboarding de Desenvolvedores — Zylos-Next](../playbooks/onboarding-devs.md) · `playbooks/onboarding-devs.md`
+- [PB: Analytics Dashboard e Relatórios Preset](../playbooks/pb-analytics-preset-reports.md) · `playbooks/pb-analytics-preset-reports.md`
+- [PB-001: Configuração de Approval Gates HITL](../playbooks/pb-approval-gate-setup.md) · `playbooks/pb-approval-gate-setup.md`
+- [Playbook: Auth Setup (pb-auth-setup)](../playbooks/pb-auth-setup.md) · `playbooks/pb-auth-setup.md`
+- [PB-Axiom-Logging-Setup — Configuração de Logs Estruturados no Gateway](../playbooks/pb-axiom-logging-setup.md) · `playbooks/pb-axiom-logging-setup.md`
+- [Playbook: Migração de Channels para SQLite (Fase 10.1)](../playbooks/pb-channels-migration.md) · `playbooks/pb-channels-migration.md`
+- [PB-Cloudflare-Pages-Setup — Configuração de Deploy Preview e Produção](../playbooks/pb-cloudflare-pages-setup.md) · `playbooks/pb-cloudflare-pages-setup.md`
+- [PB-005: Configuração do Computer View Panel](../playbooks/pb-computer-view-setup.md) · `playbooks/pb-computer-view-setup.md`
+- [Playbook: CRDT Onboarding (pb-crdt-onboarding)](../playbooks/pb-crdt-onboarding.md) · `playbooks/pb-crdt-onboarding.md`
+- [PB-E2E-Test-Setup — Configuração e Execução de Testes E2E Browser Headless](../playbooks/pb-e2e-test-setup.md) · `playbooks/pb-e2e-test-setup.md`
+- [PB-002: Gerenciamento de Regras de Egress](../playbooks/pb-egress-rules-management.md) · `playbooks/pb-egress-rules-management.md`
+- [Playbook: Legacy System Sync (pb-legacy-sync)](../playbooks/pb-legacy-sync.md) · `playbooks/pb-legacy-sync.md`
+- [PB-004: Configuração de Tier Strategy e Modelos](../playbooks/pb-model-tier-strategy.md) · `playbooks/pb-model-tier-strategy.md`
+- [PB-003: Configuração do Morning Brief Generator](../playbooks/pb-morning-brief-config.md) · `playbooks/pb-morning-brief-config.md`
+- [PB-Sentinel-Rules-Authoring — Guia de Criação de Regras de Alerta YAML](../playbooks/pb-sentinel-rules-authoring.md) · `playbooks/pb-sentinel-rules-authoring.md`
+- [PB-Sentry-Integration — Configuração de Error Tracking no Gateway e Cockpit](../playbooks/pb-sentry-integration.md) · `playbooks/pb-sentry-integration.md`
+- [PB-006: Onboarding de Spaces e Documentos](../playbooks/pb-spaces-onboarding.md) · `playbooks/pb-spaces-onboarding.md`
+- [PB-010: Configuração do WebRTC Relay para Phone Relay](../playbooks/pb-webrtc-setup.md) · `playbooks/pb-webrtc-setup.md`
+- [POT: Benchmark de Performance do Analytics](../playbooks/pot-analytics-performance-benchmark.md) · `playbooks/pot-analytics-performance-benchmark.md`
+- [POT-Lighthouse-Baseline — Procedimento de Auditoria Lighthouse do Cockpit](../playbooks/pot-lighthouse-baseline.md) · `playbooks/pot-lighthouse-baseline.md`
+- [POT-005: WebRTC Relay Quality Tuning](../playbooks/pot-relay-quality-tuning.md) · `playbooks/pot-relay-quality-tuning.md`
+- [POT — WASM Dependency Audit (Otimização de Tamanho)](../playbooks/pot-wasm-dependency-audit.md) · `playbooks/pot-wasm-dependency-audit.md`
+- [POT-WASM-Size-Optimization — Otimização de Tamanho do Bundle WASM](../playbooks/pot-wasm-size-optimization.md) · `playbooks/pot-wasm-size-optimization.md`
+- [Playbook: Skill Evolution Lifecycle (Fase 8)](../playbooks/skill-evolution-lifecycle.md) · `playbooks/skill-evolution-lifecycle.md`
+- [SOAR Workflow: Guardrail Enforcement Automation (Fase 8)](../playbooks/soar-guardrail-enforcement.md) · `playbooks/soar-guardrail-enforcement.md`
+- [SOAR Workflow: Zylos-Next Incident Response & Automation](../playbooks/soar-workflows.md) · `playbooks/soar-workflows.md`
+- [SOP — Deploy Seguro com Canary (Standard Operating Procedure)](../playbooks/sop-canary-deploy.md) · `playbooks/sop-canary-deploy.md`
+- [SOP — Triagem de Incidentes (Standard Operating Procedure)](../playbooks/sop-incident-triage.md) · `playbooks/sop-incident-triage.md`
+- [Playbook: Governança de Orquestração de Workflows](../playbooks/workflow-orchestration.md) · `playbooks/workflow-orchestration.md`
+
+## Operação: POPs
+
+Procedimentos operacionais por componente.
+
+- [POP: Recuperação de Dados de Canais](pop-channel-recovery.md) · `docs/pop-channel-recovery.md`
+- [POP: Skill Save & Validation (Fase 10.4)](pops/pop-skill-save-validation.md) · `docs/pops/pop-skill-save-validation.md`
+- [POT: Evolução de Schema de Channels](pot-channels-schema-evolution.md) · `docs/pot-channels-schema-evolution.md`
+- [POP-ANALYTICS-002: Exportar Analytics (CSV e PDF)](../playbooks/pop-analytics-export.md) · `playbooks/pop-analytics-export.md`
+- [POP-ANALYTICS-001: Construir Filtros de Analytics](../playbooks/pop-analytics-filter-builder.md) · `playbooks/pop-analytics-filter-builder.md`
+- [POP-ANALYTICS-003: Política de Retenção de Analytics](../playbooks/pop-analytics-retention-policy.md) · `playbooks/pop-analytics-retention-policy.md`
+- [POP-001: Decidir Approval Gate](../playbooks/pop-approval-decide.md) · `playbooks/pop-approval-decide.md`
+- [POP-004: Exportar Audit Log](../playbooks/pop-audit-log-export.md) · `playbooks/pop-audit-log-export.md`
+- [POP — Backup e Restore do Banco de Dados (Procedimento Operacional Padrão)](../playbooks/pop-backup-restore.md) · `playbooks/pop-backup-restore.md`
+- [POP-005: Regenerar Morning Brief](../playbooks/pop-brief-regenerate.md) · `playbooks/pop-brief-regenerate.md`
+- [POP-007: Controle Emergencial de Computer View](../playbooks/pop-computer-control-emergency.md) · `playbooks/pop-computer-control-emergency.md`
+- [POP-Critical-CSS-Extraction — Caminho Crítico de Renderização do Cockpit](../playbooks/pop-critical-css-extraction.md) · `playbooks/pop-critical-css-extraction.md`
+- [POP — Atualizar o App Desktop e Voltar à Versão Anterior (Procedimento Operacional Padrão)](../playbooks/pop-desktop-atualizacao.md) · `playbooks/pop-desktop-atualizacao.md`
+- [POP — Parada de Emergência e Desligamento do Controle do Computador (Desktop, F19.G) (Procedimento Operacional Padrão)](../playbooks/pop-desktop-controle-computador-emergencia.md) · `playbooks/pop-desktop-controle-computador-emergencia.md`
+- [POP — Gerenciamento de Sandbox Docker (Procedimento Operacional Padrão)](../playbooks/pop-docker-sandbox.md) · `playbooks/pop-docker-sandbox.md`
+- [POP-002: Reportar e Corrigir Falso Positivo de Egress](../playbooks/pop-egress-false-positive.md) · `playbooks/pop-egress-false-positive.md`
+- [POP — Consulta e Exportação do Evidence Ledger (Procedimento Operacional Padrão)](../playbooks/pop-evidence-ledger-query.md) · `playbooks/pop-evidence-ledger-query.md`
+- [POP — Verificação Independente do Livro de Evidências (Procedimento Operacional Padrão)](../playbooks/pop-evidencias-verificacao-independente.md) · `playbooks/pop-evidencias-verificacao-independente.md`
+- [POP — Preparar (e Remover) o Executor WSL `zylos-sandbox` (Procedimento Operacional Padrão)](../playbooks/pop-executor-wsl-preparar.md) · `playbooks/pop-executor-wsl-preparar.md`
+- [POP — Restart Seguro do Gateway (Procedimento Operacional Padrão)](../playbooks/pop-gateway-restart.md) · `playbooks/pop-gateway-restart.md`
+- [POP-Guardrail-Rule-Update — Atualização de Regras de Guardrail (T8.5.5)](../playbooks/pop-guardrail-rule-update.md) · `playbooks/pop-guardrail-rule-update.md`
+- [POP-Image-Optimization — Ícones, WebP e Lazy Loading do Cockpit](../playbooks/pop-image-optimization.md) · `playbooks/pop-image-optimization.md`
+- [POP — Trocar o Modelo de Embeddings e Reindexar Coleções (Procedimento Operacional Padrão)](../playbooks/pop-memoria-trocar-modelo-reindexar.md) · `playbooks/pop-memoria-trocar-modelo-reindexar.md`
+- [POP-006: Fallback de Modelo Indisponível](../playbooks/pop-model-fallback.md) · `playbooks/pop-model-fallback.md`
+- [POP-003: Password Masking no Transcript](../playbooks/pop-password-masking.md) · `playbooks/pop-password-masking.md`
+- [POP-012: Parada Emergencial do WebRTC Relay](../playbooks/pop-relay-emergency-stop.md) · `playbooks/pop-relay-emergency-stop.md`
+- [POP-Relay-Token-Revoke — Revogação de Tokens do Relay Server (T8.6.3)](../playbooks/pop-relay-token-revoke.md) · `playbooks/pop-relay-token-revoke.md`
+- [POP-Resource-Hints — Preload, Preconnect e Cache do Cockpit](../playbooks/pop-resource-hints.md) · `playbooks/pop-resource-hints.md`
+- [POP — Investigação de Alertas do Sentinel (Procedimento Operacional Padrão)](../playbooks/pop-sentinel-alert-investigation.md) · `playbooks/pop-sentinel-alert-investigation.md`
+- [POP — Integração Sentinel → Axiom (Ingestão de Métricas em Tempo Real)](../playbooks/pop-sentinel-axiom-integration.md) · `playbooks/pop-sentinel-axiom-integration.md`
+- [POP-Skill-Contract-Validation — Validação de Skill Contracts (T8.4.1)](../playbooks/pop-skill-contract-validation.md) · `playbooks/pop-skill-contract-validation.md`
+- [POP-008: Recuperação de Página Deletada em Spaces](../playbooks/pop-space-page-recovery.md) · `playbooks/pop-space-page-recovery.md`
+- [POP: Resetar Layout da Topologia do Swarm](../playbooks/pop-topology-reset-layout.md) · `playbooks/pop-topology-reset-layout.md`
+
+## Operação: SOAR
+
+Orquestração de resposta a incidentes: arquitetura, fluxos e runbooks em YAML.
+
+- [Runbook Authoring Guide for Zylos SOAR](soar/RUNBOOK_AUTHORING_GUIDE.md) · `docs/soar/RUNBOOK_AUTHORING_GUIDE.md`
+- [SOAR Zylos — Security Orchestration, Automation and Response](soar/SOAR_ARCHITECTURE.md) · `docs/soar/SOAR_ARCHITECTURE.md`
+- [SOAR: Analytics Auto-Improvement Feedback Loop](soar/soar-analytics-auto-improvement.md) · `docs/soar/soar-analytics-auto-improvement.md`
+- [SOAR: Approval Timeout Response](soar/soar-approval-timeout.md) · `docs/soar/soar-approval-timeout.md`
+- [SOAR: Audit Anomaly Detection Response](soar/soar-audit-anomaly.md) · `docs/soar/soar-audit-anomaly.md`
+- [SOAR: Auth Breach Response (soar-auth-breach)](soar/soar-auth-breach.md) · `docs/soar/soar-auth-breach.md`
+- [SOAR: Channel Data Loss Response](soar/soar-channel-data-loss.md) · `docs/soar/soar-channel-data-loss.md`
+- [SOAR: Computer Control Breach Response](soar/soar-computer-control-breach.md) · `docs/soar/soar-computer-control-breach.md`
+- [SOAR: Egress Block Response](soar/soar-egress-block-response.md) · `docs/soar/soar-egress-block-response.md`
+- [SOAR — Incident → Notify → Ticket → Doc Workflow](soar/soar-incident-notification-workflow.md) · `docs/soar/soar-incident-notification-workflow.md`
+- [SOAR — Production Alerts Workflow](soar/soar-production-alerts.md) · `docs/soar/soar-production-alerts.md`
+- [SOAR: Relay Latency Alert Response](soar/soar-relay-latency-alert.md) · `docs/soar/soar-relay-latency-alert.md`
+- [SOAR — Auto-Remediação Gated do Sentinel](soar/soar-sentinel-auto-remediation.md) · `docs/soar/soar-sentinel-auto-remediation.md`
+- [SOAR: Test-Run (Dry-Run) de Runbooks](soar/test-run-documentation.md) · `docs/soar/test-run-documentation.md`
+
+## Guias por tema
+
+Documentação de referência de cada área do produto.
+
+- [Deployment Guide](DEPLOYMENT.md) · `docs/DEPLOYMENT.md`
+- [Roteiro: teste supervisionado da entrada remota (enigo)](ROTEIRO-TESTE-ENIGO.md) · `docs/ROTEIRO-TESTE-ENIGO.md`
+- [O agente do zylos](agente.md) · `docs/agente.md`
+- [Canais: o bot responde fora do cockpit](canais.md) · `docs/canais.md`
+- [Documentos e memória por significado (RAG)](documentos.md) · `docs/documentos.md`
+- [Empresa de agentes (F9)](empresa.md) · `docs/empresa.md`
+- [Execução de código (com e sem Docker)](execucao-codigo.md) · `docs/execucao-codigo.md`
+- [Referência das ferramentas](ferramentas.md) · `docs/ferramentas.md`
+- [Fluxos visuais (F8)](fluxos.md) · `docs/fluxos.md`
+- [Painel de Integrações do Cockpit (T11.8.6)](integrations-cockpit-panel.md) · `docs/integrations-cockpit-panel.md`
+- [Testes de Integração Sandbox — Slack / Notion / Linear (T11.8.7)](integrations-sandbox-tests.md) · `docs/integrations-sandbox-tests.md`
+- [Testes de app móvel](mobile.md) · `docs/mobile.md`
+- [Provedores locais e fichas prontas](provedores-locais.md) · `docs/provedores-locais.md`
+- [Rastreador de sites (F7)](rastreador.md) · `docs/rastreador.md`
+
+## Skills documentais
+
+As skills que os bots carregam antes de escrever cada tipo de documento.
+
+- [Glossário Zylos-Next v6.0](../skills/GLOSSARY.md) · `skills/GLOSSARY.md`
+- [Skills do zylos](../skills/README.md) · `skills/README.md`
+- [Acceptance Criteria Author Skill](../skills/acceptance-criteria-author/SKILL.md) · `skills/acceptance-criteria-author/SKILL.md`
+- [Access Control Author Skill](../skills/access-control-author/SKILL.md) · `skills/access-control-author/SKILL.md`
+- [Agents Rules Author Skill](../skills/agents-rules-author/SKILL.md) · `skills/agents-rules-author/SKILL.md`
+- [AIOps & Observability Skill](../skills/aiops-observability/SKILL.md) · `skills/aiops-observability/SKILL.md`
+- [Anti-Slop Filter Skill](../skills/anti-slop-filter/SKILL.md) · `skills/anti-slop-filter/SKILL.md`
+- [APP_FLOW Author Skill](../skills/app-flow-author/SKILL.md) · `skills/app-flow-author/SKILL.md`
+- [Architecture Author Skill](../skills/architecture-author/SKILL.md) · `skills/architecture-author/SKILL.md`
+- [Continuous Monitoring Skill](../skills/continuous-monitoring/SKILL.md) · `skills/continuous-monitoring/SKILL.md`
+- [Dashboard Author Skill](../skills/dashboard-author/SKILL.md) · `skills/dashboard-author/SKILL.md`
+- [Design System Author Skill](../skills/design-system-author/SKILL.md) · `skills/design-system-author/SKILL.md`
+- [Handoff Author Skill](../skills/handoff-author/SKILL.md) · `skills/handoff-author/SKILL.md`
+- [Implementation Plan Author Skill](../skills/implementation-plan-author/SKILL.md) · `skills/implementation-plan-author/SKILL.md`
+- [Isolated Audit Skill](../skills/isolated-audit/SKILL.md) · `skills/isolated-audit/SKILL.md`
+- [Mordida Protocol Skill](../skills/mordida-protocol/SKILL.md) · `skills/mordida-protocol/SKILL.md`
+- [Playbook Author Skill](../skills/playbook-author/SKILL.md) · `skills/playbook-author/SKILL.md`
+- [POP Author Skill](../skills/pop-author/SKILL.md) · `skills/pop-author/SKILL.md`
+- [PRD Author Skill](../skills/prd-author/SKILL.md) · `skills/prd-author/SKILL.md`
+- [Professional Loop Skill](../skills/professional-loop/SKILL.md) · `skills/professional-loop/SKILL.md`
+- [Project Memory Author Skill](../skills/project-memory-author/SKILL.md) · `skills/project-memory-author/SKILL.md`
+- [Project Structure Author Skill](../skills/project-structure-author/SKILL.md) · `skills/project-structure-author/SKILL.md`
+- [Review Prompts Skill](../skills/review-prompts/SKILL.md) · `skills/review-prompts/SKILL.md`
+- [Runbook Builder Skill](../skills/runbook-builder/SKILL.md) · `skills/runbook-builder/SKILL.md`
+- [SOAR Orchestration Skill](../skills/soar-orchestration/SKILL.md) · `skills/soar-orchestration/SKILL.md`
+- [SOP Author Skill](../skills/sop-author/SKILL.md) · `skills/sop-author/SKILL.md`
+- [Spec Author Skill](../skills/spec-author/SKILL.md) · `skills/spec-author/SKILL.md`
+- [Staged Deploy Author Skill](../skills/staged-deploy-author/SKILL.md) · `skills/staged-deploy-author/SKILL.md`
+- [Subagent-Driven Development Skill](../skills/subagent-driven-dev/SKILL.md) · `skills/subagent-driven-dev/SKILL.md`
+- [Fan-out paralelo de subagentes com git worktrees (escrita em código)](../skills/subagent-driven-dev/references/parallel-worktree-fanout.md) · `skills/subagent-driven-dev/references/parallel-worktree-fanout.md`
+- [Testing Checklist Author Skill](../skills/testing-checklist-author/SKILL.md) · `skills/testing-checklist-author/SKILL.md`
+
+## Crates, apps e exemplos
+
+README de cada pacote do workspace.
+
+- [zylos-cli](../apps/zylos-cli/README.md) · `apps/zylos-cli/README.md`
+- [zylos-cockpit](../apps/zylos-cockpit/README.md) · `apps/zylos-cockpit/README.md`
+- [zylos-daemon](../apps/zylos-daemon/README.md) · `apps/zylos-daemon/README.md`
+- [Zylos desktop](../apps/zylos-desktop/README.md) · `apps/zylos-desktop/README.md`
+- [zylos-gateway](../apps/zylos-gateway/README.md) · `apps/zylos-gateway/README.md`
+- [zylos-a2m](../crates/zylos-a2m/README.md) · `crates/zylos-a2m/README.md`
+- [zylos-adapters](../crates/zylos-adapters/README.md) · `crates/zylos-adapters/README.md`
+- [zylos-ag-ui](../crates/zylos-ag-ui/README.md) · `crates/zylos-ag-ui/README.md`
+- [zylos-agent-shield](../crates/zylos-agent-shield/README.md) · `crates/zylos-agent-shield/README.md`
+- [zylos-approval](../crates/zylos-approval/README.md) · `crates/zylos-approval/README.md`
+- [zylos-audit-log](../crates/zylos-audit-log/README.md) · `crates/zylos-audit-log/README.md`
+- [zylos-auth](../crates/zylos-auth/README.md) · `crates/zylos-auth/README.md`
+- [zylos-bot-system](../crates/zylos-bot-system/README.md) · `crates/zylos-bot-system/README.md`
+- [zylos-brief](../crates/zylos-brief/README.md) · `crates/zylos-brief/README.md`
+- [zylos-browser-persistent](../crates/zylos-browser-persistent/README.md) · `crates/zylos-browser-persistent/README.md`
+- [zylos-browser-takeover](../crates/zylos-browser-takeover/README.md) · `crates/zylos-browser-takeover/README.md`
+- [zylos-browser](../crates/zylos-browser/README.md) · `crates/zylos-browser/README.md`
+- [zylos-cerebelo](../crates/zylos-cerebelo/README.md) · `crates/zylos-cerebelo/README.md`
+- [zylos-channels](../crates/zylos-channels/README.md) · `crates/zylos-channels/README.md`
+- [zylos-computer-view](../crates/zylos-computer-view/README.md) · `crates/zylos-computer-view/README.md`
+- [zylos-core](../crates/zylos-core/README.md) · `crates/zylos-core/README.md`
+- [zylos-docker](../crates/zylos-docker/README.md) · `crates/zylos-docker/README.md`
+- [zylos-egress](../crates/zylos-egress/README.md) · `crates/zylos-egress/README.md`
+- [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
+- [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
+- [zylos-hermes-adapter](../crates/zylos-hermes-adapter/README.md) · `crates/zylos-hermes-adapter/README.md`
+- [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
+- [zylos-integrations](../crates/zylos-integrations/README.md) · `crates/zylos-integrations/README.md`
+- [zylos-learn](../crates/zylos-learn/README.md) · `crates/zylos-learn/README.md`
+- [zylos-live-comm](../crates/zylos-live-comm/README.md) · `crates/zylos-live-comm/README.md`
+- [zylos-memory-sync](../crates/zylos-memory-sync/README.md) · `crates/zylos-memory-sync/README.md`
+- [zylos-memory-system](../crates/zylos-memory-system/README.md) · `crates/zylos-memory-system/README.md`
+- [zylos-mobile](../crates/zylos-mobile/README.md) · `crates/zylos-mobile/README.md`
+- [zylos-model-config](../crates/zylos-model-config/README.md) · `crates/zylos-model-config/README.md`
+- [zylos-panel](../crates/zylos-panel/README.md) · `crates/zylos-panel/README.md`
+- [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
+- [zylos-proof](../crates/zylos-proof/README.md) · `crates/zylos-proof/README.md`
+- [zylos-resolver](../crates/zylos-resolver/README.md) · `crates/zylos-resolver/README.md`
+- [zylos-router](../crates/zylos-router/README.md) · `crates/zylos-router/README.md`
+- [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
+- [zylos-search-mcp](../crates/zylos-search-mcp/README.md) · `crates/zylos-search-mcp/README.md`
+- [zylos-sentinel](../crates/zylos-sentinel/README.md) · `crates/zylos-sentinel/README.md`
+- [zylos-skills](../crates/zylos-skills/README.md) · `crates/zylos-skills/README.md`
+- [zylos-soar](../crates/zylos-soar/README.md) · `crates/zylos-soar/README.md`
+- [zylos-spaces](../crates/zylos-spaces/README.md) · `crates/zylos-spaces/README.md`
+- [zylos-swarm-orchestrator](../crates/zylos-swarm-orchestrator/README.md) · `crates/zylos-swarm-orchestrator/README.md`
+- [zylos-task-durability](../crates/zylos-task-durability/README.md) · `crates/zylos-task-durability/README.md`
+- [zylos-templates](../crates/zylos-templates/README.md) · `crates/zylos-templates/README.md`
+- [zylos-triage](../crates/zylos-triage/README.md) · `crates/zylos-triage/README.md`
+- [zylos-vault](../crates/zylos-vault/README.md) · `crates/zylos-vault/README.md`
+- [zylos-verification](../crates/zylos-verification/README.md) · `crates/zylos-verification/README.md`
+- [zylos-vlm-ocr](../crates/zylos-vlm-ocr/README.md) · `crates/zylos-vlm-ocr/README.md`
+- [Exemplos](../examples/README.md) · `examples/README.md`
+
+## Pesquisa de concorrentes
+
+Engenharia reversa e comparação com os concorrentes.
+
+- [Zylos-Gateway Competitive Gap Analysis](COMPETITIVE_GAP_ANALYSIS.md) · `docs/COMPETITIVE_GAP_ANALYSIS.md`
+- [Relatório de Gaps: Runbooks & Playbooks Zylos-Next vs. Melhores Práticas de Mercado](GAPS_ANALYSIS_RUNBOOKS_PLAYBOOKS.md) · `docs/GAPS_ANALYSIS_RUNBOOKS_PLAYBOOKS.md`
+- [Relatório de Engenharia Reversa: Morphic AI Search Engine](MORPHIC_REVERSE_ENGINEERING_REPORT.md) · `docs/MORPHIC_REVERSE_ENGINEERING_REPORT.md`
+- [Plano Suplementar de Correção de Gaps — Zylos-Next v6.0](SUPPLEMENTAL_GAP_CORRECTION_PLAN.md) · `docs/SUPPLEMENTAL_GAP_CORRECTION_PLAN.md`
+- [Engenharia Reversa: browser-use](reverse-engineering/browser-use-report.md) · `docs/reverse-engineering/browser-use-report.md`
+- [Engenharia Reversa: langchain-ai/deepagents](reverse-engineering/deepagents-report.md) · `docs/reverse-engineering/deepagents-report.md`
+- [Engenharia Reversa: Hallmark v2.0.0](reverse-engineering/hallmark-report.md) · `docs/reverse-engineering/hallmark-report.md`
+- [Engenharia Reversa: LangChain Docs (langchain-ai/docs)](reverse-engineering/langchain-docs-report.md) · `docs/reverse-engineering/langchain-docs-report.md`
+- [Engenharia Reversa: LangChainJS](reverse-engineering/langchainjs-report.md) · `docs/reverse-engineering/langchainjs-report.md`
+- [Engenharia Reversa: LangGraph](reverse-engineering/langgraph-report.md) · `docs/reverse-engineering/langgraph-report.md`
+- [Lições Extraídas de Engenharia Reversa — Consolidação Completa (31 Relatórios)](reverse-engineering/licoes-consolidadas-31-relatorios.md) · `docs/reverse-engineering/licoes-consolidadas-31-relatorios.md`
+- [Engenharia Reversa: LangSmith Agent Lifecycle Workshop](reverse-engineering/lifecycle-workshop-report.md) · `docs/reverse-engineering/lifecycle-workshop-report.md`
+- [Engenharia Reversa: langchain-ai/smithtune](reverse-engineering/smithtune-report.md) · `docs/reverse-engineering/smithtune-report.md`
+
+## Cockpit v2 (redesenho)
+
+Estudos e especificações do redesenho do cockpit.
+
+- [APP_FLOW — Zylos Cockpit v2.0](cockpit-v2-redesign/APP_FLOW.md) · `docs/cockpit-v2-redesign/APP_FLOW.md`
+- [APP_FLOW: Zylos Cockpit v2.1](cockpit-v2-redesign/APP_FLOW_v2.1.md) · `docs/cockpit-v2-redesign/APP_FLOW_v2.1.md`
+- [Architecture — Zylos Cockpit v2.0 Redesign](cockpit-v2-redesign/ARCHITECTURE.md) · `docs/cockpit-v2-redesign/ARCHITECTURE.md`
+- [ASTRA-FASE2-LOG.md](cockpit-v2-redesign/ASTRA-FASE2-LOG.md) · `docs/cockpit-v2-redesign/ASTRA-FASE2-LOG.md`
+- [Zylos Cockpit v2.0 — Fase 2: Layout Shell + Translucency](cockpit-v2-redesign/ASTRA-FASE2-PROMPT.md) · `docs/cockpit-v2-redesign/ASTRA-FASE2-PROMPT.md`
+- [ASTRA-FASE3-LOG.md](cockpit-v2-redesign/ASTRA-FASE3-LOG.md) · `docs/cockpit-v2-redesign/ASTRA-FASE3-LOG.md`
+- [Zylos Cockpit v2.0 — Fase 3: Spring Animation System](cockpit-v2-redesign/ASTRA-FASE3-PROMPT.md) · `docs/cockpit-v2-redesign/ASTRA-FASE3-PROMPT.md`
+- [ASTRA-FASE4-LOG.md](cockpit-v2-redesign/ASTRA-FASE4-LOG.md) · `docs/cockpit-v2-redesign/ASTRA-FASE4-LOG.md`
+- [Zylos Cockpit v2.0 — Fase 4: Inline Approval Cards (ADR-001)](cockpit-v2-redesign/ASTRA-FASE4-PROMPT.md) · `docs/cockpit-v2-redesign/ASTRA-FASE4-PROMPT.md`
+- [ASTRA-FASE5-LOG.md](cockpit-v2-redesign/ASTRA-FASE5-LOG.md) · `docs/cockpit-v2-redesign/ASTRA-FASE5-LOG.md`
+- [Zylos Cockpit v2.0 — Fase 5: VNC Stream + Fallback (ADR-003)](cockpit-v2-redesign/ASTRA-FASE5-PROMPT.md) · `docs/cockpit-v2-redesign/ASTRA-FASE5-PROMPT.md`
+- [ASTRA-FASE6-LOG.md](cockpit-v2-redesign/ASTRA-FASE6-LOG.md) · `docs/cockpit-v2-redesign/ASTRA-FASE6-LOG.md`
+- [Zylos Cockpit v2.0 — Fase 6: Command Palette (ADR-009)](cockpit-v2-redesign/ASTRA-FASE6-PROMPT.md) · `docs/cockpit-v2-redesign/ASTRA-FASE6-PROMPT.md`
+- [ASTRA-FASE7-LOG.md](cockpit-v2-redesign/ASTRA-FASE7-LOG.md) · `docs/cockpit-v2-redesign/ASTRA-FASE7-LOG.md`
+- [Zylos Cockpit v2.0 — Fase 7: AgentCard + Toast + Polish](cockpit-v2-redesign/ASTRA-FASE7-PROMPT.md) · `docs/cockpit-v2-redesign/ASTRA-FASE7-PROMPT.md`
+- [ASTRA-FASE8-LOG.md](cockpit-v2-redesign/ASTRA-FASE8-LOG.md) · `docs/cockpit-v2-redesign/ASTRA-FASE8-LOG.md`
+- [Zylos Cockpit v2.0 — Fase 8: Acessibilidade + Performance](cockpit-v2-redesign/ASTRA-FASE8-PROMPT.md) · `docs/cockpit-v2-redesign/ASTRA-FASE8-PROMPT.md`
+- [ASTRA-LOG.md](cockpit-v2-redesign/ASTRA-LOG.md) · `docs/cockpit-v2-redesign/ASTRA-LOG.md`
+- [Zylos Cockpit v2.0 Implementation — GPT Astra Prompt](cockpit-v2-redesign/ASTRA-PROMPT.md) · `docs/cockpit-v2-redesign/ASTRA-PROMPT.md`
+- [Decisions — Zylos Cockpit v2.0 Redesign](cockpit-v2-redesign/DECISIONS.md) · `docs/cockpit-v2-redesign/DECISIONS.md`
+- [Design System — Zylos Cockpit v2.0](cockpit-v2-redesign/DESIGN_SYSTEM.md) · `docs/cockpit-v2-redesign/DESIGN_SYSTEM.md`
+- [Design System: Zylos Cockpit v2.1](cockpit-v2-redesign/DESIGN_SYSTEM_v2.1.md) · `docs/cockpit-v2-redesign/DESIGN_SYSTEM_v2.1.md`
+- [Evaluation — Zylos Cockpit v2.0 Redesign](cockpit-v2-redesign/EVALUATION.md) · `docs/cockpit-v2-redesign/EVALUATION.md`
+- [Handoff — Fase 1: Design System Unificado](cockpit-v2-redesign/HANDOFF_fase1.md) · `docs/cockpit-v2-redesign/HANDOFF_fase1.md`
+- [Implementation Plan — Zylos Cockpit v2.0 Redesign](cockpit-v2-redesign/IMPLEMENTATION_PLAN.md) · `docs/cockpit-v2-redesign/IMPLEMENTATION_PLAN.md`
+- [Desempenho do wasm do cockpit: o que pesa e o que dá para ganhar](cockpit-v2-redesign/PERFORMANCE_WASM.md) · `docs/cockpit-v2-redesign/PERFORMANCE_WASM.md`
+- [PRD — Zylos Cockpit v2.0 Redesign](cockpit-v2-redesign/PRD.md) · `docs/cockpit-v2-redesign/PRD.md`
+- [Zylos Cockpit v2.0 Redesign — Planning Artifacts](cockpit-v2-redesign/README.md) · `docs/cockpit-v2-redesign/README.md`
+- [Security — Zylos Cockpit v2.0 Frontend](cockpit-v2-redesign/SECURITY.md) · `docs/cockpit-v2-redesign/SECURITY.md`
+- [Testing — Zylos Cockpit v2.0 Redesign](cockpit-v2-redesign/TESTING.md) · `docs/cockpit-v2-redesign/TESTING.md`
+
+## Histórico (arquivado)
+
+Documentos de fases antigas, mantidos para consulta.
+
+- [ALMA.md](exemplos/bots/programador/ALMA.md) · `docs/exemplos/bots/programador/ALMA.md`
+- [ALMA.md](exemplos/bots/testador-mobile/ALMA.md) · `docs/exemplos/bots/testador-mobile/ALMA.md`
+- [Analytics — Benchmark de Performance (T11.10.8)](fase11-reports/analytics-benchmark.md) · `docs/fase11-reports/analytics-benchmark.md`
+- [Relatório: Benchmark de sincronização CRDT (T11.9.7 / T11.9.8)](fase11-reports/crdt-sync-benchmark.md) · `docs/fase11-reports/crdt-sync-benchmark.md`
+- [Lighthouse Baseline — Zylos Cockpit (T11.5.1)](fase11-reports/lighthouse-baseline.md) · `docs/fase11-reports/lighthouse-baseline.md`
+- [Lighthouse Final — Zylos Cockpit (T11.5.7)](fase11-reports/lighthouse-final.md) · `docs/fase11-reports/lighthouse-final.md`
+- [Lighthouse Mobile Performance — 2026-11-18](fase11-reports/lighthouse-mobile-2026-11-18.md) · `docs/fase11-reports/lighthouse-mobile-2026-11-18.md`
+- [Relatório de Auditoria: Fases 4-6 do zylos-next](historico/FASE4-6_AUDIT_REPORT.md) · `docs/historico/FASE4-6_AUDIT_REPORT.md`
+- [Gap Analysis: Master Plan Expandido vs Implementação Atual](historico/GAP_ANALYSIS_FASE7B_7C.md) · `docs/historico/GAP_ANALYSIS_FASE7B_7C.md`
+- [Handoff da Fase 0 — Zylos-Next v6.0](historico/HANDOFF_0.md) · `docs/historico/HANDOFF_0.md`
+- [Handoff da Fase 1 — Zylos-Next v6.0](historico/HANDOFF_1.md) · `docs/historico/HANDOFF_1.md`
+- [HANDOFF — Fase 10: SOAR Engine (zylos-soar)](historico/HANDOFF_10.md) · `docs/historico/HANDOFF_10.md`
+- [HANDOFF_2.md — Fase 2 (MEMORY_SYSTEM)](historico/HANDOFF_2.md) · `docs/historico/HANDOFF_2.md`
+- [HANDOFF_3 — LIVE_COMM_SYSTEM → Fase 4](historico/HANDOFF_3.md) · `docs/historico/HANDOFF_3.md`
+- [HANDOFF_4 — SANDBOX_ISOLATION → Fase 5](historico/HANDOFF_4.md) · `docs/historico/HANDOFF_4.md`
+- [HANDOFF_5 — SKILLS_REGISTRY → Fase 6](historico/HANDOFF_5.md) · `docs/historico/HANDOFF_5.md`
+- [HANDOFF_6 — LIVE_COMMUNICATION → Fase 7](historico/HANDOFF_6.md) · `docs/historico/HANDOFF_6.md`
+- [HANDOFF_7 — Integração E2E e Release v1.0](historico/HANDOFF_7.md) · `docs/historico/HANDOFF_7.md`
+- [Implementation Plan — Zylos-Next v6.0](historico/IMPLEMENTATION_PLAN.md) · `docs/historico/IMPLEMENTATION_PLAN.md`
+- [Implementation Plan — Fase 8: Auditoria Externa Remediation](historico/IMPLEMENTATION_PLAN_FASE8.md) · `docs/historico/IMPLEMENTATION_PLAN_FASE8.md`
+- [Índice Consolidado — Engenharia Reversa Zylos-Next](historico/REVERSE_ENGINEERING_INDEX.md) · `docs/historico/REVERSE_ENGINEERING_INDEX.md`
+- [zylos-next: mapa do que existe, o que é de verdade e o que falta (29/11/2026)](historico/gap-analysis-2026-11-29.md) · `docs/historico/gap-analysis-2026-11-29.md`
+- [Engenharia Reversa: Langflow vs Zylos-Next](historico/langflow-reverse-engineering-report.md) · `docs/historico/langflow-reverse-engineering-report.md`
+- [Engenharia Reversa: Macro (macro-inc/macro)](historico/macro-reverse-engineering-report.md) · `docs/historico/macro-reverse-engineering-report.md`
+- [Zylos v1.0.0](release-notes/v1.0.0.md) · `docs/release-notes/v1.0.0.md`
+- [Zylos-Next Training Materials](training/TRAINING-MATERIALS.md) · `docs/training/TRAINING-MATERIALS.md`

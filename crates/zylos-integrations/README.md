@@ -2,7 +2,7 @@
 
 [![Crates.io](https://img.shields.io/crates/v/zylos-integrations.svg)](https://crates.io/crates/zylos-integrations)
 [![Docs.rs](https://docs.rs/zylos-integrations/badge.svg)](https://docs.rs/zylos-integrations)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../../LICENSE)
 
 Catálogo de integrações SaaS OAuth2 para o **zylos-gateway**. Fornece armazenamento criptografado de tokens, refresh automático com jitter, especificações declarativas de providers via YAML, executor de ações e adaptadores de canal (WeChat Work, Feishu/Lark).
 
