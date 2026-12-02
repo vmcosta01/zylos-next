@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-465 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+466 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Seções
 
@@ -13,12 +13,12 @@ Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (8)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (64)
-- [Operação: runbooks](#operação-runbooks) (83)
-- [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (45)
-- [Operação: POPs](#operação-pops) (33)
+- [Operação: runbooks](#operação-runbooks) (82)
+- [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (40)
+- [Operação: POPs e POTs](#operação-pops-e-pots) (39)
 - [Operação: SOAR](#operação-soar) (14)
 - [Guias por tema](#guias-por-tema) (14)
-- [Skills documentais](#skills-documentais) (31)
+- [Skills documentais](#skills-documentais) (32)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (53)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (13)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
@@ -226,7 +226,6 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [POP: Token Revoke (pop-token-revoke)](../runbooks/pop-token-revoke.md) · `runbooks/pop-token-revoke.md`
 - [POP — WASM Build Troubleshoot (Procedimento Operacional Padrão)](../runbooks/pop-wasm-build-troubleshoot.md) · `runbooks/pop-wasm-build-troubleshoot.md`
 - [POP — WASM Source Maps Upload para Sentry](../runbooks/pop-wasm-source-maps.md) · `runbooks/pop-wasm-source-maps.md`
-- [POT: CRDT Sync Tuning (pot-crdt-sync-tuning)](../runbooks/pot-crdt-sync-tuning.md) · `runbooks/pot-crdt-sync-tuning.md`
 - [Runbook: Zylos Proof — Verificação de Provas e Evidências](../runbooks/proof-verification.md) · `runbooks/proof-verification.md`
 - [RB-Accessibility-Audit — Auditoria de Acessibilidade (WCAG 2.1 AA) do Cockpit](../runbooks/rb-accessibility-audit.md) · `runbooks/rb-accessibility-audit.md`
 - [RB-Cockpit-Release — Runbook de Release do Cockpit Zylos](../runbooks/rb-cockpit-release.md) · `runbooks/rb-cockpit-release.md`
@@ -308,11 +307,6 @@ Respostas estratégicas a incidentes e procedimentos operacionais padrão.
 - [PB-Sentry-Integration — Configuração de Error Tracking no Gateway e Cockpit](../playbooks/pb-sentry-integration.md) · `playbooks/pb-sentry-integration.md`
 - [PB-006: Onboarding de Spaces e Documentos](../playbooks/pb-spaces-onboarding.md) · `playbooks/pb-spaces-onboarding.md`
 - [PB-010: Configuração do WebRTC Relay para Phone Relay](../playbooks/pb-webrtc-setup.md) · `playbooks/pb-webrtc-setup.md`
-- [POT: Benchmark de Performance do Analytics](../playbooks/pot-analytics-performance-benchmark.md) · `playbooks/pot-analytics-performance-benchmark.md`
-- [POT-Lighthouse-Baseline — Procedimento de Auditoria Lighthouse do Cockpit](../playbooks/pot-lighthouse-baseline.md) · `playbooks/pot-lighthouse-baseline.md`
-- [POT-005: WebRTC Relay Quality Tuning](../playbooks/pot-relay-quality-tuning.md) · `playbooks/pot-relay-quality-tuning.md`
-- [POT — WASM Dependency Audit (Otimização de Tamanho)](../playbooks/pot-wasm-dependency-audit.md) · `playbooks/pot-wasm-dependency-audit.md`
-- [POT-WASM-Size-Optimization — Otimização de Tamanho do Bundle WASM](../playbooks/pot-wasm-size-optimization.md) · `playbooks/pot-wasm-size-optimization.md`
 - [Playbook: Skill Evolution Lifecycle (Fase 8)](../playbooks/skill-evolution-lifecycle.md) · `playbooks/skill-evolution-lifecycle.md`
 - [SOAR Workflow: Guardrail Enforcement Automation (Fase 8)](../playbooks/soar-guardrail-enforcement.md) · `playbooks/soar-guardrail-enforcement.md`
 - [SOAR Workflow: Zylos-Next Incident Response & Automation](../playbooks/soar-workflows.md) · `playbooks/soar-workflows.md`
@@ -320,9 +314,9 @@ Respostas estratégicas a incidentes e procedimentos operacionais padrão.
 - [SOP — Triagem de Incidentes (Standard Operating Procedure)](../playbooks/sop-incident-triage.md) · `playbooks/sop-incident-triage.md`
 - [Playbook: Governança de Orquestração de Workflows](../playbooks/workflow-orchestration.md) · `playbooks/workflow-orchestration.md`
 
-## Operação: POPs
+## Operação: POPs e POTs
 
-Procedimentos operacionais por componente.
+POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operacional Técnico) de tuning e benchmark.
 
 - [POP: Recuperação de Dados de Canais](pop-channel-recovery.md) · `docs/pop-channel-recovery.md`
 - [POP: Skill Save & Validation (Fase 10.4)](pops/pop-skill-save-validation.md) · `docs/pops/pop-skill-save-validation.md`
@@ -357,6 +351,12 @@ Procedimentos operacionais por componente.
 - [POP-Skill-Contract-Validation — Validação de Skill Contracts (T8.4.1)](../playbooks/pop-skill-contract-validation.md) · `playbooks/pop-skill-contract-validation.md`
 - [POP-008: Recuperação de Página Deletada em Spaces](../playbooks/pop-space-page-recovery.md) · `playbooks/pop-space-page-recovery.md`
 - [POP: Resetar Layout da Topologia do Swarm](../playbooks/pop-topology-reset-layout.md) · `playbooks/pop-topology-reset-layout.md`
+- [POT: Benchmark de Performance do Analytics](../playbooks/pot-analytics-performance-benchmark.md) · `playbooks/pot-analytics-performance-benchmark.md`
+- [POT-Lighthouse-Baseline — Procedimento de Auditoria Lighthouse do Cockpit](../playbooks/pot-lighthouse-baseline.md) · `playbooks/pot-lighthouse-baseline.md`
+- [POT-005: WebRTC Relay Quality Tuning](../playbooks/pot-relay-quality-tuning.md) · `playbooks/pot-relay-quality-tuning.md`
+- [POT — WASM Dependency Audit (Otimização de Tamanho)](../playbooks/pot-wasm-dependency-audit.md) · `playbooks/pot-wasm-dependency-audit.md`
+- [POT-WASM-Size-Optimization — Otimização de Tamanho do Bundle WASM](../playbooks/pot-wasm-size-optimization.md) · `playbooks/pot-wasm-size-optimization.md`
+- [POT: CRDT Sync Tuning (pot-crdt-sync-tuning)](../runbooks/pot-crdt-sync-tuning.md) · `runbooks/pot-crdt-sync-tuning.md`
 
 ## Operação: SOAR
 
@@ -418,6 +418,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 - [Mordida Protocol Skill](../skills/mordida-protocol/SKILL.md) · `skills/mordida-protocol/SKILL.md`
 - [Playbook Author Skill](../skills/playbook-author/SKILL.md) · `skills/playbook-author/SKILL.md`
 - [POP Author Skill](../skills/pop-author/SKILL.md) · `skills/pop-author/SKILL.md`
+- [POT Author Skill](../skills/pot-author/SKILL.md) · `skills/pot-author/SKILL.md`
 - [PRD Author Skill](../skills/prd-author/SKILL.md) · `skills/prd-author/SKILL.md`
 - [Professional Loop Skill](../skills/professional-loop/SKILL.md) · `skills/professional-loop/SKILL.md`
 - [Project Memory Author Skill](../skills/project-memory-author/SKILL.md) · `skills/project-memory-author/SKILL.md`

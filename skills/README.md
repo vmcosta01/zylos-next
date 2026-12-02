@@ -24,6 +24,7 @@ Portadas do Hermes Agent em 01/12/2026 (`AppData/Local/hermes/skills/software-de
 | [mordida-protocol](mordida-protocol/SKILL.md) | Enforce prova por mutação com 4 diagnósticos e sha256. |
 | [playbook-author](playbook-author/SKILL.md) | Cria playbooks estratégicos com RACI e gates. |
 | [pop-author](pop-author/SKILL.md) | Cria POPs para componentes específicos com rollback. |
+| [pot-author](pot-author/SKILL.md) | Cria POTs (Procedimento Operacional Técnico) de tuning e benchmark. Nova no zylos: o Hermes não tinha. |
 | [prd-author](prd-author/SKILL.md) | Cria PRDs com seções obrigatórias antes de codar. |
 | [professional-loop](professional-loop/SKILL.md) | Enforce o ciclo READ→...→UPDATE DOCS em toda tarefa. |
 | [project-memory-author](project-memory-author/SKILL.md) | Cria MEMORY.md, DECISIONS.md e TASKS.md estruturados. |

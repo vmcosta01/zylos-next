@@ -267,8 +267,8 @@ const SECOES: &[(&str, &str)] = &[
         "Respostas estratégicas a incidentes e procedimentos operacionais padrão.",
     ),
     (
-        "Operação: POPs",
-        "Procedimentos operacionais por componente.",
+        "Operação: POPs e POTs",
+        "POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operacional Técnico) de tuning e benchmark.",
     ),
     (
         "Operação: SOAR",
@@ -400,6 +400,8 @@ pub(crate) fn secao(rel: &str) -> usize {
         ],
     ) {
         6
+    } else if nome.starts_with("pot-") {
+        9
     } else if comeca(rel, &["runbooks/", "docs/runbooks/"]) {
         7
     } else if rel == "PLAYBOOK.md" || comeca(rel, &["playbooks/", "docs/playbooks/"]) {
@@ -637,7 +639,8 @@ mod testes {
         assert_eq!(secao("docs/canais.md"), 11);
         assert_eq!(secao("skills/prd-author/SKILL.md"), 12);
         assert_eq!(titulo("```\n# não\n```\n# Sim\n", "a.md"), "Sim");
-        assert_eq!(ancora("Operação: POPs"), "operação-pops");
+        assert_eq!(secao("runbooks/pot-x.md"), 9);
+        assert_eq!(ancora("Operação: POPs e POTs"), "operação-pops-e-pots");
     }
 
     /// O repositório inteiro, sem link relativo quebrado. É este teste que põe a checagem no CI.
