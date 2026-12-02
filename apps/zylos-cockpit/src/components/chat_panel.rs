@@ -35,9 +35,9 @@ pub enum MessageRole {
 impl MessageRole {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::User => "Você",
+            Self::User => crate::t!("Você", "You"),
             Self::Bot => "Bot",
-            Self::System => "Sistema",
+            Self::System => crate::t!("Sistema", "System"),
         }
     }
 
@@ -207,7 +207,13 @@ pub(crate) async fn send_question(bot_name: &str, question: &str) -> Result<Stri
     json.get("resposta")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-        .ok_or_else(|| "Resposta sem campo 'resposta'".into())
+        .ok_or_else(|| {
+            crate::t!(
+                "Resposta sem campo 'resposta'",
+                "Answer without the 'resposta' field"
+            )
+            .into()
+        })
 }
 
 /// Começa uma execução do agente; `Ok(None)` = gateway sem `executar` (use `perguntar`).
@@ -491,7 +497,11 @@ pub fn ChatPanel() -> impl IntoView {
                 }
                 // Gateway antigo, sem `executar`: o `perguntar` não leva arquivos.
                 Ok(None) if !lista_anexos.is_empty() => {
-                    let e = "este gateway não aceita anexos; atualize o Zylos".to_string();
+                    let e = crate::t!(
+                        "este gateway não aceita anexos; atualize o Zylos",
+                        "this gateway does not accept attachments; update Zylos"
+                    )
+                    .to_string();
                     if ainda_atual() {
                         error_msg.set(Some(e.clone()));
                         state.set(ChatState::Error(e));
@@ -543,7 +553,7 @@ pub fn ChatPanel() -> impl IntoView {
         spaces
             .and_then(|s| s.active())
             .map(|sp| sp.name)
-            .unwrap_or_else(|| "Geral".to_string())
+            .unwrap_or_else(|| crate::t!("Geral", "General").to_string())
     };
     let space_subtitle = move || {
         let n = bots
@@ -556,10 +566,17 @@ pub fn ChatPanel() -> impl IntoView {
                 .get()
                 .iter()
                 .find(|b| b.name == name)
-                .map(|b| format!("Conversando com {}", b.display_name))
+                .map(|b| crate::tf!("Conversando com {}", "Talking to {}", b.display_name))
                 .unwrap_or_default(),
-            (None, 1) => "1 agente com acesso a este Space".to_string(),
-            (None, n) => format!("{n} agentes com acesso a este Space"),
+            (None, 1) => crate::t!(
+                "1 agente com acesso a este Space",
+                "1 agent with access to this Space"
+            )
+            .to_string(),
+            (None, n) => crate::tf!(
+                "{n} agentes com acesso a este Space",
+                "{n} agents with access to this Space"
+            ),
         }
     };
 
@@ -581,7 +598,7 @@ pub fn ChatPanel() -> impl IntoView {
                 </div>
 
                 // Escolha de agente em telas estreitas, onde a lateral some
-                <div class="chat-agents" role="group" aria-label="Agentes">
+                <div class="chat-agents" role="group" aria-label={crate::t!("Agentes", "Agents")}>
                     {move || {
                         let spaces = crate::spaces::use_spaces();
                         bots.get().iter().filter(|b| spaces.map(|s| s.allows(&b.name)).unwrap_or(true)).map(|bot| {
@@ -609,7 +626,7 @@ pub fn ChatPanel() -> impl IntoView {
                                     <div class="empty-state-text">{move || {
                                         if bots.get().is_empty() {
                                             match shared.and_then(|c| c.bots_error.get()) {
-                                                Some(e) => format!("Não foi possível ler os bots do gateway: {e}"),
+                                                Some(e) => crate::tf!("Não foi possível ler os bots do gateway: {e}", "Could not read the gateway's bots: {e}"),
                                                 None if shared.is_some_and(|c| c.bots_loading.get()) => "Carregando os bots…".to_string(),
                                                 None => "Nenhum bot configurado. Crie uma pasta com bot.toml e ALMA.md na pasta de bots do gateway.".to_string(),
                                             }
@@ -630,7 +647,7 @@ pub fn ChatPanel() -> impl IntoView {
                                             state.set(ChatState::Active);
                                             error_msg.set(None);
                                         }
-                                    >"Tentar novamente"</button>
+                                    >{crate::t!("Tentar novamente", "Try again")}</button>
                                 </div>
                             }.into_any(),
                             _ => {
@@ -639,7 +656,7 @@ pub fn ChatPanel() -> impl IntoView {
                                     view! {
                                         <div class="empty-state">
                                             <div class="empty-state-icon"><i class="ph ph-hand-waving" aria-hidden="true"></i></div>
-                                            <div class="empty-state-text">"Envie uma mensagem para começar"</div>
+                                            <div class="empty-state-text">{crate::t!("Envie uma mensagem para começar", "Send a message to start")}</div>
                                         </div>
                                     }.into_any()
                                 } else {
@@ -694,7 +711,7 @@ pub fn ChatPanel() -> impl IntoView {
                                         <div class="typing-dot"></div>
                                         <div class="typing-dot"></div>
                                     </div>
-                                    <span>"Pensando..."</span>
+                                    <span>{crate::t!("Pensando...", "Thinking...")}</span>
                                 </div>
                             }.into_any()
                         } else {
@@ -711,7 +728,7 @@ pub fn ChatPanel() -> impl IntoView {
 
                 {move || save_warning.get().then(|| view! {
                     <div class="error-banner" role="status">
-                        <p>"Não foi possível guardar esta conversa no gateway. Ela some ao recarregar."</p>
+                        <p>{crate::t!("Não foi possível guardar esta conversa no gateway. Ela some ao recarregar.", "Could not save this conversation on the gateway. It disappears on reload.")}</p>
                     </div>
                 })}
 
@@ -725,8 +742,8 @@ pub fn ChatPanel() -> impl IntoView {
                                 <div class="chat-input-wrapper">
                                     <textarea
                                         class="chat-textarea"
-                                        aria-label="Mensagem para o bot"
-                                        placeholder="Digite sua mensagem... (Enter para enviar, Shift+Enter para nova linha)"
+                                        aria-label={crate::t!("Mensagem para o bot", "Message to the bot")}
+                                        placeholder={crate::t!("Digite sua mensagem... (Enter para enviar, Shift+Enter para nova linha)", "Type your message... (Enter to send, Shift+Enter for a new line)")}
                                         rows="2"
                                         prop:value={move || input_text.get()}
                                         on:input=move |ev| {
@@ -739,13 +756,13 @@ pub fn ChatPanel() -> impl IntoView {
                                         class="chat-send-btn"
                                         on:click=move |_| handle_send()
                                         disabled={move || disabled || anexos.ocupado() || input_text.get().trim().is_empty()}
-                                    >"Enviar"</button>
+                                    >{crate::t!("Enviar", "Send")}</button>
                                 </div>
                             }.into_any()
                         } else {
                             view! {
                                 <div style="text-align:center;font-size:var(--text-sm);color:var(--text-secondary);padding:var(--space-2);">
-                                    "Selecione um bot para enviar mensagens"
+                                    {crate::t!("Selecione um bot para enviar mensagens", "Select a bot to send messages")}
                                 </div>
                             }.into_any()
                         }

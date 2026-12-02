@@ -31,6 +31,7 @@ members = [
     "crates/zylos-templates",
     "apps/zylos-desktop/src-tauri",
     "apps/zylos-desktop/e2e",
+    "apps/zylos-cockpit/navegador",
     "crates/zylos-a2m",
     "crates/zylos-acp",
     "crates/zylos-a2a",

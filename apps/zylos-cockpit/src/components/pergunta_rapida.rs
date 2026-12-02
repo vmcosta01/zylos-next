@@ -127,7 +127,10 @@ pub fn PerguntaRapida() -> impl IntoView {
                 bot.set(bot_inicial(&l, ler_ultimo().as_deref()));
                 bots.set(l);
             }
-            Err(e) => erro.set(Some(format!("não deu para ler os bots: {e}"))),
+            Err(e) => erro.set(Some(crate::tf!(
+                "não deu para ler os bots: {e}",
+                "could not read the bots: {e}"
+            ))),
         }
         focar_campo();
     });
@@ -144,7 +147,7 @@ pub fn PerguntaRapida() -> impl IntoView {
     let enviar = move || {
         let pergunta = texto.get_untracked().trim().to_string();
         let Some(nome) = bot.get_untracked() else {
-            erro.set(Some("escolha um bot".into()));
+            erro.set(Some(crate::t!("escolha um bot", "choose a bot").into()));
             return;
         };
         if pergunta.is_empty() || ocupado.get_untracked() || anexos.ocupado_agora() {
@@ -177,7 +180,11 @@ pub fn PerguntaRapida() -> impl IntoView {
                 }
                 Ok(None) if !lista_anexos.is_empty() => {
                     erro.set(Some(
-                        "este gateway não aceita anexos; atualize o Zylos".into(),
+                        crate::t!(
+                            "este gateway não aceita anexos; atualize o Zylos",
+                            "this gateway does not accept attachments; update Zylos"
+                        )
+                        .into(),
                     ));
                     ocupado.set(false);
                 }
@@ -231,19 +238,19 @@ pub fn PerguntaRapida() -> impl IntoView {
             style="position:relative;height:100vh;display:flex;flex-direction:column;gap:10px;padding:14px;box-sizing:border-box;background:var(--paper);color:var(--ink);font-family:'Geist',system-ui,sans-serif;border:1px solid var(--border);overflow:hidden">
             <div data-tauri-drag-region style="display:flex;align-items:center;gap:8px;cursor:move">
                 <i class="ph ph-lightning" aria-hidden="true"></i>
-                <strong data-tauri-drag-region style="flex:1">"Pergunta rápida"</strong>
-                <select class="input" aria-label="Bot" data-teste="bot" style="max-width:220px"
+                <strong data-tauri-drag-region style="flex:1">{crate::t!("Pergunta rápida", "Quick question")}</strong>
+                <select class="input" aria-label={crate::t!("Bot", "Bot")} data-teste="bot" style="max-width:220px"
                     on:change=move |ev| bot.set(Some(event_target_value(&ev)))>
                     {opcoes}
                 </select>
-                <button class="btn btn-sm" title="Esconder (Esc)" aria-label="Esconder" on:click=move |_| esconder()>
+                <button class="btn btn-sm" title={crate::t!("Esconder (Esc)", "Hide (Esc)")} aria-label={crate::t!("Esconder", "Hide")} on:click=move |_| esconder()>
                     <i class="ph ph-x" aria-hidden="true"></i>
                 </button>
             </div>
             <super::anexos::SoltarAqui estado=anexos />
             <super::anexos::ListaAnexos estado=anexos />
             <textarea id="rapida-campo" class="input chat-textarea" rows="2" data-teste="campo"
-                placeholder="Pergunte algo e aperte Enter"
+                placeholder={crate::t!("Pergunte algo e aperte Enter", "Ask something and press Enter")}
                 prop:value=move || texto.get()
                 on:input=move |ev| texto.set(event_target_value(&ev))
                 on:keydown=move |ev| match tecla(&ev.key(), ev.shift_key()) {
@@ -261,10 +268,10 @@ pub fn PerguntaRapida() -> impl IntoView {
                 {move || erro.get().map(|e| view! { <p class="error-banner" role="status">{e}</p> })}
             </section>
             <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-2)">
-                <span>"Enter manda · Shift+Enter quebra a linha · Esc esconde"</span>
+                <span>{crate::t!("Enter manda · Shift+Enter quebra a linha · Esc esconde", "Enter sends · Shift+Enter breaks the line · Esc hides")}</span>
                 <button class="btn btn-sm" data-teste="abrir" on:click=abrir_no_zylos
                     disabled=move || enviada.get().is_none()>
-                    "Abrir no Zylos"
+                    {crate::t!("Abrir no Zylos", "Open in Zylos")}
                 </button>
             </div>
         </main>

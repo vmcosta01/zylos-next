@@ -5409,6 +5409,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "http-range-header"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9171a2ea8a68358193d15dd5d70c1c10a2afc3e7e4c5bc92bc9f025cebd7359c"
+
+[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13431,6 +13437,11 @@ dependencies = [
  "http 1.5.0",
  "http-body",
  "http-body-util",
+ "http-range-header",
+ "httpdate",
+ "mime",
+ "mime_guess",
+ "percent-encoding",
  "pin-project-lite",
  "tokio",
  "tokio-util",
@@ -16834,6 +16845,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-cockpit-navegador"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum 0.7.9",
+ "base64 0.22.1",
+ "reqwest 0.12.28",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower-http 0.6.11",
+ "zylos-cockpit",
+]
+
+[[package]]
 name = "zylos-computer-view"
 version = "0.1.0"
 dependencies = [
@@ -16971,6 +16997,7 @@ dependencies = [
 name = "zylos-egress"
 version = "0.1.0"
 dependencies = [
+ "rand 0.8.8",
  "regex",
  "serde",
  "serde_json",

@@ -53,7 +53,11 @@ pub fn available_themes() -> Vec<SkinTheme> {
         SkinTheme {
             id: "default".into(),
             name: "Default".into(),
-            description: "Tema padrão escuro com acentos azul/roxo".into(),
+            description: crate::t!(
+                "Tema padrão escuro com acentos azul/roxo",
+                "Default dark theme with blue/purple accents"
+            )
+            .into(),
             preview_color: "#6366F1".into(),
             css_variables: vec![
                 ("foreground".into(), "#E2E8F0".into()),
@@ -69,7 +73,11 @@ pub fn available_themes() -> Vec<SkinTheme> {
         SkinTheme {
             id: "ocean".into(),
             name: "Ocean".into(),
-            description: "Azul profundo com acentos teal".into(),
+            description: crate::t!(
+                "Azul profundo com acentos teal",
+                "Deep blue with teal accents"
+            )
+            .into(),
             preview_color: "#0EA5E9".into(),
             css_variables: vec![
                 ("foreground".into(), "#E0F2FE".into()),
@@ -85,7 +93,11 @@ pub fn available_themes() -> Vec<SkinTheme> {
         SkinTheme {
             id: "forest".into(),
             name: "Forest".into(),
-            description: "Verde esmeralda com tons naturais".into(),
+            description: crate::t!(
+                "Verde esmeralda com tons naturais",
+                "Emerald green with natural tones"
+            )
+            .into(),
             preview_color: "#10B981".into(),
             css_variables: vec![
                 ("foreground".into(), "#ECFDF5".into()),
@@ -101,7 +113,11 @@ pub fn available_themes() -> Vec<SkinTheme> {
         SkinTheme {
             id: "sunset".into(),
             name: "Sunset".into(),
-            description: "Laranja quente com acentos âmbar".into(),
+            description: crate::t!(
+                "Laranja quente com acentos âmbar",
+                "Warm orange with amber accents"
+            )
+            .into(),
             preview_color: "#F59E0B".into(),
             css_variables: vec![
                 ("foreground".into(), "#FFF7ED".into()),
@@ -117,7 +133,11 @@ pub fn available_themes() -> Vec<SkinTheme> {
         SkinTheme {
             id: "rose".into(),
             name: "Rose".into(),
-            description: "Rosa fúcsia com toques suaves".into(),
+            description: crate::t!(
+                "Rosa fúcsia com toques suaves",
+                "Fuchsia pink with soft touches"
+            )
+            .into(),
             preview_color: "#EC4899".into(),
             css_variables: vec![
                 ("foreground".into(), "#FDF2F8".into()),
@@ -133,7 +153,7 @@ pub fn available_themes() -> Vec<SkinTheme> {
         SkinTheme {
             id: "monochrome".into(),
             name: "Monochrome".into(),
-            description: "Cinza neutro minimalista".into(),
+            description: crate::t!("Cinza neutro minimalista", "Neutral minimalist gray").into(),
             preview_color: "#A3A3A3".into(),
             css_variables: vec![
                 ("foreground".into(), "#F5F5F5".into()),
@@ -149,7 +169,11 @@ pub fn available_themes() -> Vec<SkinTheme> {
         SkinTheme {
             id: "cyberpunk".into(),
             name: "Cyberpunk".into(),
-            description: "Neon verde sobre preto intenso".into(),
+            description: crate::t!(
+                "Neon verde sobre preto intenso",
+                "Green neon over deep black"
+            )
+            .into(),
             preview_color: "#00FF41".into(),
             css_variables: vec![
                 ("foreground".into(), "#00FF41".into()),
@@ -196,8 +220,8 @@ pub fn SkinThemesPanel() -> impl IntoView {
     view! {
     <div class="skin-themes-panel">
     <div class="skin-themes-header">
-    <h3 class="skin-themes-title"><i class="ph ph-palette" aria-hidden="true"></i>" Temas Visuais"</h3>
-    <span class="skin-themes-subtitle">"Escolha um tema para personalizar o cockpit"</span>
+    <h3 class="skin-themes-title"><i class="ph ph-palette" aria-hidden="true"></i>{crate::t!(" Temas Visuais", " Visual themes")}</h3>
+    <span class="skin-themes-subtitle">{crate::t!("Escolha um tema para personalizar o cockpit", "Choose a theme to customize the cockpit")}</span>
     </div>
 
     <div class="skin-themes-grid">
@@ -232,7 +256,7 @@ pub fn SkinThemesPanel() -> impl IntoView {
     </div>
     {move || {
     if is_active() {
-    view! { <span class="skin-active-badge"><i class="ph ph-check" aria-hidden="true"></i>" Ativo"</span> }.into_any()
+    view! { <span class="skin-active-badge"><i class="ph ph-check" aria-hidden="true"></i>{crate::t!(" Ativo", " Active")}</span> }.into_any()
     } else {
     view! { <div></div> }.into_any()
     }

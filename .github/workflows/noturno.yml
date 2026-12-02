@@ -137,13 +137,13 @@ jobs:
         run: |
           set -o pipefail
           rm -f noturno.log resumo.txt
-          # As dependências compilam em paralelo; a ligação dos 9 exemplos com até
+          # As dependências compilam em paralelo; a ligação dos exemplos com até
           # 12 rustc ao mesmo tempo falha no PC com "crate X required to be
           # available in rlib format" (o crate muda a cada vez; com -j 1 passa,
           # conferido no PC). Se a primeira passada cair, os exemplos vão com -j 1.
           cargo build -q -p zylos-exemplos --examples || cargo build -q -j 1 -p zylos-exemplos --examples
           falhas=0
-          for e in $(sed -n 's/^name = "\(0[0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
+          for e in $(sed -n 's/^name = "\([0-9][0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
             echo "## $e" | tee -a noturno.log
             # O 09 faz 10 execuções seguidas (até 240 s cada); os outros, uma.
             limite=180; [ "$e" = 09_matematica_dez_vezes ] && limite=2400

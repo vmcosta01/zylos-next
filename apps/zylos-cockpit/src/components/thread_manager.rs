@@ -105,8 +105,8 @@ pub fn ThreadManager() -> impl IntoView {
     view! {
         <div class="thread-manager">
             <div class="thread-manager-header">
-                <h3 class="thread-manager-title"><i class="ph ph-chats-circle" aria-hidden="true"></i>" Threads"</h3>
-                <button class="thread-create-btn" on:click=on_create title="Nova thread">"+"</button>
+                <h3 class="thread-manager-title"><i class="ph ph-chats-circle" aria-hidden="true"></i>{crate::t!(" Threads", " Threads")}</h3>
+                <button class="thread-create-btn" on:click=on_create title={crate::t!("Nova thread", "New thread")}>"+"</button>
             </div>
 
             {move || action_error.get().map(|m| view! {
@@ -114,15 +114,15 @@ pub fn ThreadManager() -> impl IntoView {
             })}
 
             {move || match data.get() {
-                None => view! { <div class="thread-loading">"Carregando threads..."</div> }.into_any(),
+                None => view! { <div class="thread-loading">{crate::t!("Carregando threads...", "Loading threads...")}</div> }.into_any(),
                 Some(Err(msg)) => view! {
                     <div class="error-banner" role="alert">
                         <p>{msg}</p>
-                        <button class="cta-retry" on:click=move |_| load()>"Tentar novamente"</button>
+                        <button class="cta-retry" on:click=move |_| load()>{crate::t!("Tentar novamente", "Try again")}</button>
                     </div>
                 }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! {
-                    <div class="thread-empty">"Nenhuma thread ainda. Use + para criar."</div>
+                    <div class="thread-empty">{crate::t!("Nenhuma thread ainda. Use + para criar.", "No threads yet. Use + to create one.")}</div>
                 }.into_any(),
                 Some(Ok(list)) => {
                     let list = sort_threads(list);
@@ -184,20 +184,20 @@ pub fn ThreadManager() -> impl IntoView {
                                             <span class="thread-count">{count}</span>
                                         </span>
                                         <div class="thread-actions">
-                                            <button class="thread-action-btn" title="Renomear"
+                                            <button class="thread-action-btn" title={crate::t!("Renomear", "Rename")}
                                                 on:click=move |ev| {
                                                     ev.stop_propagation();
                                                     draft.set(name_ren.clone());
                                                     editing.set(Some(id_ren.clone()));
                                                 }
                                             ><i class="ph ph-pencil-simple" aria-hidden="true"></i></button>
-                                            <button class="thread-action-btn" title="Mover para cima"
+                                            <button class="thread-action-btn" title={crate::t!("Mover para cima", "Move up")}
                                                 on:click=move |ev| { ev.stop_propagation(); move_by(snap_up.clone(), id_up.clone(), true) }
                                             >"↑"</button>
-                                            <button class="thread-action-btn" title="Mover para baixo"
+                                            <button class="thread-action-btn" title={crate::t!("Mover para baixo", "Move down")}
                                                 on:click=move |ev| { ev.stop_propagation(); move_by(snap_down.clone(), id_down.clone(), false) }
                                             >"↓"</button>
-                                            <button class="thread-action-btn thread-delete-btn" title="Apagar thread"
+                                            <button class="thread-action-btn thread-delete-btn" title={crate::t!("Apagar thread", "Delete thread")}
                                                 on:click=move |ev| {
                                                     ev.stop_propagation();
                                                     let id = id_del.clone();

@@ -169,8 +169,8 @@ pub fn ThemeToggle() -> impl IntoView {
         <button
             class="theme-toggle"
             on:click=move |_| theme_ctx_click.toggle()
-            aria-label="Alternar tema claro/escuro"
-            title="Alternar tema claro/escuro"
+            aria-label={crate::t!("Alternar tema claro/escuro", "Toggle light/dark theme")}
+            title={crate::t!("Alternar tema claro/escuro", "Toggle light/dark theme")}
         >
             <i class=icon_class aria-hidden="true"></i>
         </button>
