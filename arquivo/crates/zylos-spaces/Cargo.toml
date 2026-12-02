@@ -6,6 +6,7 @@ description = "Spaces/Docs Tab para Zylos Cockpit v2 — sistema de documentos h
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+zylos-migracoes = { workspace = true, features = ["sqlx"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite"] }

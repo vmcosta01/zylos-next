@@ -32,6 +32,7 @@ members = [
     "crates/zylos-live-comm",
     "crates/zylos-memory-sync",
     "crates/zylos-memory-system",
+    "crates/zylos-migracoes",
     "crates/zylos-mobile",
     "crates/zylos-panel",
     "crates/zylos-pensar",
@@ -85,7 +86,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # Web framework (para apps)
 axum = { version = "0.7", features = ["ws", "json"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 
 # Database
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -122,6 +123,7 @@ zylos-skills = { path = "crates/zylos-skills" }
 zylos-soar = { path = "crates/zylos-soar" }
 
 zylos-goals = { path = "crates/zylos-goals" }
+zylos-migracoes = { path = "crates/zylos-migracoes" }
 
 zylos-browser-takeover = { path = "crates/zylos-browser-takeover" }
 zylos-browser = { path = "crates/zylos-browser" }

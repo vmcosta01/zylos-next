@@ -63,12 +63,11 @@ impl AnalyticsHandle {
         Self::new(AnalyticsStore::open_in_memory().expect("sqlite em memória"))
     }
 
-    /// Abre `ZYLOS_ANALYTICS_DB` (padrão `data/analytics.db`); cai para
+    /// Abre `ZYLOS_ANALYTICS_DB` (padrão `<pasta de dados>/analytics.db`); cai para
     /// memória se o arquivo não puder ser aberto. Política de retenção lida
     /// de `ZYLOS_ANALYTICS_RETENTION_DAYS` (padrão 90).
     pub fn from_env() -> Self {
-        let path =
-            std::env::var("ZYLOS_ANALYTICS_DB").unwrap_or_else(|_| "data/analytics.db".to_string());
+        let path = crate::dados::caminho_ou("ZYLOS_ANALYTICS_DB", "analytics.db");
         if let Some(parent) = std::path::Path::new(&path).parent() {
             let _ = std::fs::create_dir_all(parent);
         }

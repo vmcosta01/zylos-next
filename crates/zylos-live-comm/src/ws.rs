@@ -8,8 +8,6 @@ use axum::{
     response::IntoResponse,
 };
 use futures::{SinkExt, Stream, StreamExt};
-use std::time::Duration;
-use tokio::time::interval;
 
 use crate::agui::AgUiEvent;
 use crate::event_bus::EventBus;
@@ -35,7 +33,7 @@ async fn handle_socket(socket: axum::extract::ws::WebSocket, bus: EventBus, para
         .unwrap_or_default();
 
     // Spawn event forwarding task
-    let forward_task = tokio::spawn(async move {
+    let mut forward_task = tokio::spawn(async move {
         let mut stream: std::pin::Pin<
             Box<
                 dyn Stream<
@@ -75,22 +73,13 @@ async fn handle_socket(socket: axum::extract::ws::WebSocket, bus: EventBus, para
         }
     });
 
-    // Spawn heartbeat task
-    let mut heartbeat = interval(Duration::from_secs(15));
-    let heartbeat_task = tokio::spawn(async move {
-        loop {
-            heartbeat.tick().await;
-            // Heartbeat is handled by the event stream keepalive
-            // This just keeps the connection alive
-        }
-    });
-
-    // Wait for client to disconnect or any task to finish
+    // Até o cliente fechar ou o repasse acabar. A tarefa de repasse é abortada ao sair: antes uma
+    // tarefa de "batimento" vazia ficava rodando para sempre a cada conexão (F16, auditoria).
     tokio::select! {
-        _ = forward_task => {},
-        _ = heartbeat_task => {},
+        _ = &mut forward_task => {},
         _ = receiver.next() => {}, // Client message or close
     }
+    forward_task.abort();
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ edition = "2021"
 description = "Per-agent persistent browser sessions with cookie/storage isolation"
 
 [dependencies]
+zylos-migracoes = { workspace = true, features = ["sqlx"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

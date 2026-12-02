@@ -7,7 +7,7 @@
 //! nunca vê nem mexe nas reações de outro) e quem reage é sempre o dono da identidade, não o
 //! `user` do corpo.
 //!
-//! Banco: `ZYLOS_REACTIONS_DB` (padrão `data/reactions.db`; `:memory:` em testes).
+//! Banco: `ZYLOS_REACTIONS_DB` (padrão `<pasta de dados>/reacoes.db`; `:memory:` em testes).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -56,15 +56,7 @@ impl ReactionStore {
             }
             Connection::open(path)?
         };
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS reactions (
-                message_id TEXT NOT NULL,
-                emoji TEXT NOT NULL,
-                user TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-                PRIMARY KEY (message_id, emoji, user)
-            );",
-        )?;
+        zylos_migracoes::aplicar_nomeado(&conn, "reacoes", MIGRACOES).map(|_| ())?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -140,10 +132,9 @@ pub struct ReactionsState {
 }
 
 impl ReactionsState {
-    /// Abre `ZYLOS_REACTIONS_DB` (padrão `data/reactions.db`); se falhar, cai para memória.
+    /// Abre `ZYLOS_REACTIONS_DB` (padrão `<pasta de dados>/reacoes.db`); se falhar, cai para memória.
     pub fn from_env() -> Self {
-        let path =
-            std::env::var("ZYLOS_REACTIONS_DB").unwrap_or_else(|_| "data/reactions.db".into());
+        let path = crate::dados::caminho_ou("ZYLOS_REACTIONS_DB", "reacoes.db");
         let store = ReactionStore::open(&path).unwrap_or_else(|e| {
             tracing::warn!(error = ?e, path = %path, "reactions: falha ao abrir store, usando memória");
             ReactionStore::open(":memory:").expect("sqlite em memória")
@@ -260,6 +251,9 @@ pub fn create_reactions_router(state: ReactionsState) -> Router {
         )
         .with_state(state)
 }
+
+/// F18.3: as migrações do esquema `reacoes`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/reactions_api/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

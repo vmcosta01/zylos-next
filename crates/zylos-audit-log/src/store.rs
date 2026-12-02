@@ -155,38 +155,7 @@ impl AuditStore {
 
     /// Aplica migrations SQL (statements individuais para sqlx SQLite)
     pub async fn run_migrations(&self) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS action_audit_log (
-                id TEXT PRIMARY KEY,
-                bot_id TEXT NOT NULL,
-                action_type TEXT NOT NULL,
-                target TEXT,
-                approval_status TEXT NOT NULL,
-                approval_decision TEXT,
-                arguments_hash TEXT NOT NULL,
-                result_status TEXT,
-                result_summary TEXT,
-                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-                decided_at TEXT,
-                executed_at TEXT
-            )",
-        )
-        .execute(&self.pool)
-        .await?;
-
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_audit_bot_date ON action_audit_log(bot_id, created_at DESC)"
-        )
-        .execute(&self.pool)
-        .await?;
-
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_audit_approval ON action_audit_log(approval_status)",
-        )
-        .execute(&self.pool)
-        .await?;
-
-        tracing::info!("Audit log migrations applied successfully");
+        zylos_migracoes::aplicar_sqlx_nomeado(&self.pool, "auditoria", MIGRACOES).await?;
         Ok(())
     }
 }
@@ -197,6 +166,9 @@ fn hash_arguments(arguments_json: &str) -> String {
     hasher.update(arguments_json.as_bytes());
     hex::encode(hasher.finalize())
 }
+
+/// F18.3: as migrações do esquema `auditoria`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/auditoria/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

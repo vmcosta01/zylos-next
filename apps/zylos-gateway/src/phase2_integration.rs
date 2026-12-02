@@ -31,11 +31,14 @@ pub struct Phase2State {
 
 impl Phase2State {
     /// Initialize all Phase 2 subsystems.
-    /// Uses in-memory SQLite for all stores so the gateway can start
-    /// without external database configuration.
+    /// Opens the same database files as the gateway (F18.2), in the data folder.
     pub async fn init() -> Result<Self, anyhow::Error> {
         // Agent Shield — PII detection + audit logging
-        let shield = AgentShield::new(ShieldConfig::default(), Some(":memory:"))
+        // F18.2: os mesmos arquivos que o `main` abre (dados::abrir_bancos), para o
+        // /phase2/status contar o que existe de verdade e nada ficar em memória.
+        use crate::dados::{caminho_ou, sqlite_ou};
+        let shield_path = sqlite_ou("ZYLOS_SHIELD_DB", "sentinela.db");
+        let shield = AgentShield::new(ShieldConfig::default(), Some(&shield_path))
             .await
             .map_err(|e| anyhow::anyhow!("shield init: {}", e))?;
 
@@ -43,14 +46,15 @@ impl Phase2State {
         let adapters = AdapterRegistry::new();
 
         // Memory Sync — cross-harness CRDT memory
-        let memory_sync = MemoryStore::open(":memory:")
+        let memory_sync = MemoryStore::open(&sqlite_ou("ZYLOS_MEMORY_DB", "memoria.db"))
             .await
             .map_err(|e| anyhow::anyhow!("memory-sync init: {}", e))?;
 
         // Personality Store — division taxonomy + identities
-        let personalities = PersonalityRegistry::open(":memory:")
-            .await
-            .map_err(|e| anyhow::anyhow!("personalities init: {}", e))?;
+        let personalities =
+            PersonalityRegistry::open(&sqlite_ou("ZYLOS_PERSONALITIES_DB", "personalidades.db"))
+                .await
+                .map_err(|e| anyhow::anyhow!("personalities init: {}", e))?;
         // Seed default divisions
         personalities
             .seed_defaults()
@@ -58,25 +62,22 @@ impl Phase2State {
             .map_err(|e| anyhow::anyhow!("personalities seed: {}", e))?;
 
         // Swarm Orchestrator — task DAG scheduling (persistent DB)
-        let swarm_path =
-            std::env::var("ZYLOS_SWARM_DB").unwrap_or_else(|_| "sqlite:data/swarm.db".to_string());
-        if let Some(parent) = std::path::Path::new(&swarm_path).parent() {
-            if !parent.as_os_str().is_empty() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-        }
+        let swarm_path = sqlite_ou("ZYLOS_SWARM_DB", "enxame.db");
         let swarm = SwarmOrchestrator::open(&swarm_path)
             .await
             .map_err(|e| anyhow::anyhow!("swarm init: {}", e))?;
 
         // Evidence Ledger — tamper-evident Merkle tree
-        let ledger = EvidenceLedger::open(":memory:")
+        let ledger = EvidenceLedger::open(&caminho_ou("ZYLOS_EVIDENCIAS_DB", "evidencias.db"))
             .await
             .map_err(|e| anyhow::anyhow!("evidence-ledger init: {}", e))?;
 
         // CDP Proxy — browser takeover with HITL
-        let store =
-            TakeoverStore::in_memory().map_err(|e| anyhow::anyhow!("cdp-store init: {}", e))?;
+        let store = TakeoverStore::open(std::path::Path::new(&caminho_ou(
+            "ZYLOS_TAKEOVER_DB",
+            "takeover.db",
+        )))
+        .map_err(|e| anyhow::anyhow!("cdp-store init: {}", e))?;
         let takeover_store = Arc::new(store);
         let cdp_proxy = CdpProxy::new(takeover_store.clone(), "gateway".to_string());
 

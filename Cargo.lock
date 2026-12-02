@@ -16468,10 +16468,12 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16510,6 +16512,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16541,6 +16544,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16563,6 +16567,7 @@ dependencies = [
  "tracing",
  "uuid",
  "yrs",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16593,10 +16598,12 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16819,6 +16826,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16920,6 +16928,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "yrs",
+ "zip",
  "zylos-adapters",
  "zylos-agent-shield",
  "zylos-agente",
@@ -16940,6 +16949,7 @@ dependencies = [
  "zylos-live-comm",
  "zylos-memory-sync",
  "zylos-memory-system",
+ "zylos-migracoes",
  "zylos-pensar",
  "zylos-personalities",
  "zylos-rag",
@@ -16965,6 +16975,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17018,6 +17029,7 @@ dependencies = [
  "uuid",
  "zeroize",
  "zylos-agent-shield",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17048,6 +17060,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "zylos-approval",
+ "zylos-migracoes",
  "zylos-skills",
 ]
 
@@ -17061,9 +17074,11 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17093,6 +17108,17 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-migracoes"
+version = "1.0.0"
+dependencies = [
+ "rusqlite",
+ "sqlx",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -17151,10 +17177,12 @@ dependencies = [
  "serde_yaml",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17307,6 +17335,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17343,9 +17372,11 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17364,6 +17395,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
+ "zylos-migracoes",
 ]
 
 [[package]]
