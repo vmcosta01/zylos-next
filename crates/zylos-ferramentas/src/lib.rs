@@ -14,6 +14,7 @@ pub mod arquivos;
 pub mod codigo;
 pub mod computador;
 pub mod embutidas;
+pub mod orquestradores;
 pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
 #[cfg(feature = "memoria")]
 pub mod documentos;
@@ -397,6 +398,9 @@ impl Registro {
             agentes_externos::ferramentas(&agentes_externos::OpcoesAgentes::do_ambiente(ambiente))
         {
             r.registrar_arc(f).expect("agentes externos são válidos");
+        }
+        for f in orquestradores::ferramentas(ambiente) {
+            r.registrar_arc(f).expect("orquestradores são válidos");
         }
         for f in computador::ferramentas(computador::Canal::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("computador é válida");

@@ -154,8 +154,11 @@ async fn claude_edita_na_copia_e_so_aplica_no_segundo_aceite() {
         .await
         .unwrap();
     assert!(s.dados.unwrap()["arquivos"] == json!(["falso.txt"]));
+    // No Windows o git pode aplicar com CRLF (core.autocrlf).
     assert_eq!(
-        std::fs::read_to_string(c.espaco.join("repo/falso.txt")).unwrap(),
+        std::fs::read_to_string(c.espaco.join("repo/falso.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
         "editado pelo agente falso\n"
     );
     // Não aplica duas vezes.

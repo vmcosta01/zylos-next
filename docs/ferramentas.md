@@ -22,6 +22,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`memoria`](#memoria) | 3 |
 | [`mobile`](#mobile) | 9 |
 | [`navegador`](#navegador) | 7 |
+| [`orquestrador`](#orquestrador) | 4 |
 | [`plano`](#plano) | 2 |
 | [`relogio`](#relogio) | 1 |
 | [`skills`](#skills) | 3 |
@@ -150,6 +151,15 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `navegador.fechar` | leitura | — | Fecha a página aberta desta execução. |
 | `navegador.ler` | rede, sai (egress) | — | Lê de novo a página aberta (depois de clicar ou digitar). |
 | `navegador.tecla` | rede, sai (egress) | `tecla`* | Aperta uma tecla na página aberta. |
+
+## orquestrador
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `orquestrador.herdr.agir` | escrita externa, sai (egress) | `acao`*, `agente`, `alvo`, `esperar`, `nome`, `pasta`, `segundos`, `texto` | Comanda o herdr (multiplexador de terminal que roda agentes de código em painéis): `abrir` (novo workspace com um agente numa pasta), `pedir` (manda um pedido e espera o agente terminar ou travar), `fechar`. Abre e fecha agentes e manda pedidos a eles; pede aprovação. O texto vai para um agente de código, que pode usar a rede. |
+| `orquestrador.herdr.ver` | leitura | `acao`*, `alvo`, `linhas`, `segundos`, `workspace` | Olha o herdr (multiplexador de terminal que roda agentes de código em painéis) sem mudar nada: `status`, `agentes` (estado de cada um: idle, working, blocked, done), `paineis`, `ler` (a saída de um agente), `esperar` (até o agente ficar idle, done ou blocked). |
+| `orquestrador.orca.agir` | escrita externa, sai (egress) | `acao`*, `agente`, `nome`, `repo`, `segundos`, `terminal`, `texto` | Comanda o Orca (app que roda agentes de código em paralelo, cada um numa worktree): `criar` (worktree nova com um agente e um pedido inicial), `enviar` (texto para um terminal), `fechar` (fecha um terminal). Abre e fecha agentes e manda pedidos a eles; pede aprovação. O texto vai para um agente de código, que pode usar a rede. |
+| `orquestrador.orca.ver` | leitura | `acao`*, `segundos`, `terminal`, `worktree` | Olha o Orca (app que roda agentes de código em paralelo, cada um numa worktree) sem mudar nada: `status`, `worktrees`, `terminais`, `ler` (a saída de um terminal), `esperar` (até o terminal ficar parado). |
 
 ## plano
 
