@@ -1,0 +1,484 @@
+//! 33.4 — Portão de avaliação = laço da 34.18 (o harness melhora a si mesmo com portão).
+//!
+//! O que vem dos artigos (`docs/reverse-engineering/artigos-harness-report.md`):
+//!
+//! | Regra | Fonte | Onde |
+//! |---|---|---|
+//! | Um módulo por vez, superfície editável declarada | Shah 2611.22299; §4.14 | [`Superficie`], [`Candidato::superficie`] |
+//! | Edição ligada a um grupo de falhas com suporte ≥ 2 | Zhang 2606.09498; §4.14 | [`Regras::suporte_minimo`] |
+//! | Zero regressão no conjunto conhecido **e** no separado (`heldout`) | Zhang; 34.18 | [`decidir`] |
+//! | Ganho fora da banda de ruído ε | Xia 2609.24972 Eq. 5; §4.11 | [`Regras::ruido`] |
+//! | Teto de edições decrescente (cosseno) | Xia, `rrsi/schedule.py` | [`teto_de_edicoes`] |
+//! | Teto de tokens por candidato | Shah | [`Regras::teto_tokens`] |
+//! | Crítico contra regra específica de benchmark | Xia `critic.py` | [`critico`] |
+//! | Juiz diferente do proponente | F33 | [`decidir`] |
+//! | Não repetir o que já foi recusado (auditoria de impacto) | Tang 2608.27454; §4.13 | [`Laco`] + `wiki/skill-impact.md` |
+//! | Parar quando a melhoria some (3 rodadas sem ganho) | Lee 2607.15524; §4.10 | [`Laco::deve_parar`] |
+//! | Não gastar evolução onde o sinal é ralo | Zhou 2608.08466; §4.8 | [`Regras::fidelidade_minima`] |
+//! | Separar falha do harness de falha do modelo | Shah §II; §4.6 | [`classificar_falha`] |
+//! | Avaliar com pass^k (acertar k de k) | CS 329Z | [`Avaliador`] + [`Regras::k`] |
+//!
+//! Os dados de avaliação moram em `~/.zylos/evolucao/heldout` (fora da área gravável do
+//! conhecimento: [`crate::conhecimento::validar`] recusa esse caminho). Os casos herméticos
+//! da 34.2 (`zylos-regressao`) entram pelo trait [`Avaliador`].
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+
+/// As partes do harness que a evolução pode editar (uma por candidato).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Superficie {
+    /// Texto de uma skill própria.
+    Skill,
+    /// Memória e wiki (contexto).
+    Contexto,
+    /// Instrução (`ALMA.md`): sempre nível 2.
+    Instrucao,
+    /// Quais ferramentas o bot vê e como são descritas: sempre nível 2.
+    Ferramentas,
+    /// Verificação antes de parar e laço de repetição (hooks de ciclo de vida, §4.15).
+    Verificacao,
+}
+
+/// Uma proposta de edição.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Candidato {
+    pub id: String,
+    pub superficie: Superficie,
+    /// O módulo tocado (nome da skill, arquivo de memória, bot...). Um só.
+    pub modulo: String,
+    /// O texto novo (para o crítico).
+    pub texto: String,
+    /// Grupo de falhas que a edição quer corrigir (assinatura da 34.2).
+    pub falha_alvo: String,
+    /// Quem propôs (modelo ou componente).
+    pub proponente: String,
+    /// Tokens gastos para propor.
+    pub tokens: u64,
+    /// Rodada do laço (0, 1, ...), para o teto decrescente.
+    pub rodada: u32,
+    /// Quantas linhas mudam (o tamanho da edição).
+    pub linhas_mudadas: u32,
+}
+
+/// Um caso de avaliação.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CasoAval {
+    pub id: String,
+    /// Assinatura do grupo de falhas de onde veio.
+    pub grupo: String,
+    /// `true` = separado (`heldout`); o proponente nunca vê.
+    pub separado: bool,
+    /// Texto que identifica o caso (pergunta, saída esperada), para o crítico.
+    pub marcas: Vec<String>,
+}
+
+/// Quem roda um caso com ou sem o candidato e diz se passou. Para casos herméticos (34.2)
+/// é o replay sem rede; para skills e contexto, uma execução com modelo (custa).
+#[async_trait]
+pub trait Avaliador: Send + Sync {
+    /// Nome do juiz (tem de ser diferente do proponente).
+    fn nome(&self) -> &str;
+    /// Roda o caso uma vez. `candidato = None` = harness atual.
+    async fn rodar(
+        &self,
+        caso: &CasoAval,
+        candidato: Option<&Candidato>,
+    ) -> Result<Rodagem, String>;
+}
+
+/// Uma rodada de um caso.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Rodagem {
+    pub passou: bool,
+    pub tokens: u64,
+    /// Disse "pronto" sem diff nem teste rodado (34.18: tem de ser zero).
+    pub pronto_sem_prova: bool,
+}
+
+/// Limites do portão.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Regras {
+    /// Rodadas por caso (pass^k: passa só se passa nas k).
+    pub k: u32,
+    /// Banda de ruído (fração de casos). Xia mede 0,017 em código.
+    pub ruido: f64,
+    /// Teto de tokens por candidato (proposta + avaliação).
+    pub teto_tokens: u64,
+    /// Suporte mínimo do grupo de falhas alvo.
+    pub suporte_minimo: usize,
+    /// Linhas por edição: começa em `b_max` e cai até `b_min` em `rodadas_total`.
+    pub b_min: u32,
+    pub b_max: u32,
+    pub rodadas_total: u32,
+    /// Rodadas seguidas sem ganho para parar.
+    pub paciencia: u32,
+    /// Taxa mínima de acerto do harness atual no grupo alvo para valer evoluir.
+    /// Abaixo disso o sinal é ralo demais (Zhou: nenhum ganho onde o modelo base não alcança).
+    pub fidelidade_minima: f64,
+}
+
+impl Default for Regras {
+    fn default() -> Self {
+        Self {
+            k: 3,
+            ruido: 0.017,
+            teto_tokens: 60_000,
+            suporte_minimo: 2,
+            b_min: 4,
+            b_max: 40,
+            rodadas_total: 10,
+            paciencia: 3,
+            fidelidade_minima: 0.0,
+        }
+    }
+}
+
+/// `b_t = ceil(b_min + (b_max − b_min) · ½ · (1 + cos(π t / T)))` (RRSI, `schedule.py`).
+pub fn teto_de_edicoes(t: u32, r: &Regras) -> u32 {
+    let tt = r.rodadas_total.max(1) as f64;
+    let t = (t as f64).min(tt);
+    let b = r.b_min as f64
+        + (r.b_max.saturating_sub(r.b_min)) as f64
+            * 0.5
+            * (1.0 + (std::f64::consts::PI * t / tt).cos());
+    b.ceil() as u32
+}
+
+/// Crítico (pré-checagem): recusa candidato que cita um caso de avaliação (id ou marca),
+/// ou que embute regra feita para passar num caso específico.
+pub fn critico(c: &Candidato, casos: &[CasoAval]) -> Result<(), String> {
+    let texto = c.texto.to_lowercase();
+    for caso in casos {
+        // Ids curtos dariam falso positivo ("a" está em qualquer texto).
+        if caso.id.chars().count() >= 6 && texto.contains(&caso.id.to_lowercase()) {
+            return Err(format!("cita o caso {}", caso.id));
+        }
+        for m in &caso.marcas {
+            let m = m.trim().to_lowercase();
+            if m.chars().count() >= 12 && texto.contains(&m) {
+                return Err(format!("copia texto do caso {}", caso.id));
+            }
+        }
+    }
+    for proibido in [
+        "heldout",
+        "caso de teste",
+        "test case",
+        "if the task is",
+        "se a tarefa for exatamente",
+    ] {
+        if texto.contains(proibido) {
+            return Err(format!("regra específica de avaliação (`{proibido}`)"));
+        }
+    }
+    Ok(())
+}
+
+/// De onde veio a falha (§4.6). Só falha do harness vira alvo de evolução.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TipoFalha {
+    /// Formato de ferramenta, esquema, estado perdido, laço repetido, limite: o harness
+    /// atrapalhou.
+    Harness,
+    /// O modelo errou o raciocínio do domínio.
+    Modelo,
+}
+
+/// Classifica pelo texto da falha (regras simples, sem modelo).
+pub fn classificar_falha(texto: &str) -> TipoFalha {
+    let t = texto.to_lowercase();
+    let marcas = [
+        "argumentos inválidos",
+        "esquema",
+        "schema",
+        "ferramenta desconhecida",
+        "unknown tool",
+        "json",
+        "repetição",
+        "repeticao",
+        "mesma chamada",
+        "limite de passos",
+        "limite de tokens",
+        "contexto",
+        "tempo esgotado",
+        "timeout",
+        "formato",
+        "parse",
+    ];
+    if marcas.iter().any(|m| t.contains(m)) {
+        TipoFalha::Harness
+    } else {
+        TipoFalha::Modelo
+    }
+}
+
+/// Resultado por caso (pass^k).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Placar {
+    /// caso → passou nas k rodadas.
+    pub passou: BTreeMap<String, bool>,
+    pub tokens: u64,
+    pub prontos_sem_prova: u32,
+}
+
+impl Placar {
+    pub fn taxa(&self, filtro: impl Fn(&str) -> bool) -> f64 {
+        let v: Vec<bool> = self
+            .passou
+            .iter()
+            .filter(|(id, _)| filtro(id))
+            .map(|(_, p)| *p)
+            .collect();
+        if v.is_empty() {
+            0.0
+        } else {
+            v.iter().filter(|p| **p).count() as f64 / v.len() as f64
+        }
+    }
+}
+
+/// Roda todos os casos k vezes.
+pub async fn placar(
+    av: &dyn Avaliador,
+    casos: &[CasoAval],
+    candidato: Option<&Candidato>,
+    r: &Regras,
+) -> Result<Placar, String> {
+    let mut p = Placar::default();
+    for caso in casos {
+        let mut ok = true;
+        for _ in 0..r.k.max(1) {
+            let g = av.rodar(caso, candidato).await?;
+            p.tokens += g.tokens;
+            if g.pronto_sem_prova {
+                p.prontos_sem_prova += 1;
+            }
+            if !g.passou {
+                ok = false;
+                break;
+            }
+        }
+        p.passou.insert(caso.id.clone(), ok);
+    }
+    Ok(p)
+}
+
+/// A decisão do portão.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "veredito", rename_all = "snake_case")]
+pub enum Decisao {
+    Aceito { ganho: f64 },
+    Recusado { motivo: String },
+}
+
+/// Decide um candidato (função pura sobre os placares).
+#[allow(clippy::too_many_arguments)]
+pub fn decidir(
+    c: &Candidato,
+    casos: &[CasoAval],
+    base: &Placar,
+    novo: &Placar,
+    juiz: &str,
+    suporte_do_alvo: usize,
+    recusados: &BTreeSet<String>,
+    r: &Regras,
+) -> Decisao {
+    let recusa = |m: String| Decisao::Recusado { motivo: m };
+    if juiz == c.proponente {
+        return recusa("o juiz é o próprio proponente".into());
+    }
+    if recusados.contains(&chave(c)) {
+        return recusa("a mesma edição já foi recusada antes".into());
+    }
+    if suporte_do_alvo < r.suporte_minimo {
+        return recusa(format!(
+            "o grupo de falhas alvo tem suporte {suporte_do_alvo} (< {})",
+            r.suporte_minimo
+        ));
+    }
+    let teto = teto_de_edicoes(c.rodada, r);
+    if c.linhas_mudadas > teto {
+        return recusa(format!(
+            "edição de {} linhas passa do teto de {teto} nesta rodada",
+            c.linhas_mudadas
+        ));
+    }
+    if let Err(m) = critico(c, casos) {
+        return recusa(format!("crítico: {m}"));
+    }
+    if c.tokens + novo.tokens > r.teto_tokens {
+        return recusa(format!(
+            "gastou {} tokens (teto {})",
+            c.tokens + novo.tokens,
+            r.teto_tokens
+        ));
+    }
+    if novo.prontos_sem_prova > 0 {
+        return recusa(format!(
+            "{} \"pronto\" sem diff nem teste",
+            novo.prontos_sem_prova
+        ));
+    }
+    let regressoes: Vec<&String> = base
+        .passou
+        .iter()
+        .filter(|(id, passou)| **passou && novo.passou.get(*id) != Some(&true))
+        .map(|(id, _)| id)
+        .collect();
+    if !regressoes.is_empty() {
+        let separados = casos
+            .iter()
+            .filter(|k| k.separado && regressoes.contains(&&k.id))
+            .count();
+        return recusa(format!(
+            "regrediu {} caso(s) ({} do separado)",
+            regressoes.len(),
+            separados
+        ));
+    }
+    let ganho = novo.taxa(|_| true) - base.taxa(|_| true);
+    if ganho <= r.ruido {
+        return recusa(format!(
+            "ganho {ganho:.3} dentro da banda de ruído {:.3}",
+            r.ruido
+        ));
+    }
+    Decisao::Aceito { ganho }
+}
+
+/// Identidade de uma edição para a auditoria de impacto (módulo + texto).
+pub fn chave(c: &Candidato) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    c.texto.trim().hash(&mut h);
+    format!("{:?}:{}:{:016x}", c.superficie, c.modulo, h.finish())
+}
+
+/// Estado do laço entre rodadas.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Laco {
+    pub rodada: u32,
+    pub sem_ganho: u32,
+    pub recusados: BTreeSet<String>,
+    /// Linhas para `wiki/skill-impact.md`.
+    pub auditoria: Vec<String>,
+}
+
+impl Laco {
+    /// Registra a decisão de uma rodada.
+    pub fn registrar(&mut self, c: &Candidato, d: &Decisao) {
+        match d {
+            Decisao::Aceito { ganho } => {
+                self.sem_ganho = 0;
+                self.auditoria.push(format!(
+                    "- aceito `{}` {:?}/{} (+{ganho:.3}) alvo {}",
+                    c.id, c.superficie, c.modulo, c.falha_alvo
+                ));
+            }
+            Decisao::Recusado { motivo } => {
+                self.sem_ganho += 1;
+                self.recusados.insert(chave(c));
+                self.auditoria.push(format!(
+                    "- recusado `{}` {:?}/{}: {motivo}",
+                    c.id, c.superficie, c.modulo
+                ));
+            }
+        }
+        self.rodada += 1;
+    }
+
+    /// Parar: `paciencia` rodadas seguidas sem ganho, ou fim das rodadas.
+    pub fn deve_parar(&self, r: &Regras) -> bool {
+        self.sem_ganho >= r.paciencia || self.rodada >= r.rodadas_total
+    }
+}
+
+/// Avalia um candidato do começo ao fim: fidelidade, placar atual e novo, decisão.
+pub async fn avaliar(
+    av: &dyn Avaliador,
+    c: &Candidato,
+    casos: &[CasoAval],
+    suporte_do_alvo: usize,
+    laco: &Laco,
+    r: &Regras,
+) -> Result<(Decisao, Placar, Placar), String> {
+    let base = placar(av, casos, None, r).await?;
+    let do_alvo: BTreeSet<&str> = casos
+        .iter()
+        .filter(|k| k.grupo == c.falha_alvo)
+        .map(|k| k.id.as_str())
+        .collect();
+    if !do_alvo.is_empty() && r.fidelidade_minima > 0.0 {
+        let total = casos
+            .iter()
+            .filter(|k| k.grupo == c.falha_alvo)
+            .count()
+            .max(1) as f64;
+        let ok = base
+            .passou
+            .iter()
+            .filter(|(id, p)| do_alvo.contains(id.as_str()) && **p)
+            .count() as f64;
+        if ok / total < r.fidelidade_minima {
+            return Ok((
+                Decisao::Recusado {
+                    motivo: "sinal ralo no grupo alvo: não vale evoluir aqui".into(),
+                },
+                base.clone(),
+                base,
+            ));
+        }
+    }
+    let novo = placar(av, casos, Some(c), r).await?;
+    let d = decidir(
+        c,
+        casos,
+        &base,
+        &novo,
+        av.nome(),
+        suporte_do_alvo,
+        &laco.recusados,
+        r,
+    );
+    Ok((d, base, novo))
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn teto_cai_de_bmax_a_bmin() {
+        let r = Regras::default();
+        assert_eq!(teto_de_edicoes(0, &r), 40);
+        assert_eq!(teto_de_edicoes(10, &r), 4);
+        assert!(teto_de_edicoes(5, &r) < 40 && teto_de_edicoes(5, &r) > 4);
+        let mut ant = u32::MAX;
+        for t in 0..=10 {
+            let b = teto_de_edicoes(t, &r);
+            assert!(b <= ant);
+            ant = b;
+        }
+    }
+
+    #[test]
+    fn separa_harness_de_modelo() {
+        assert_eq!(
+            classificar_falha("argumentos inválidos para web.ler"),
+            TipoFalha::Harness
+        );
+        assert_eq!(
+            classificar_falha("mesma chamada repetida 3 vezes"),
+            TipoFalha::Harness
+        );
+        assert_eq!(
+            classificar_falha("a soma deu 7 e devia dar 8"),
+            TipoFalha::Modelo
+        );
+    }
+}

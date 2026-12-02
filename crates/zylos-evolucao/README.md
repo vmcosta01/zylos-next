@@ -11,6 +11,7 @@ F33, trilha A: o zylos aprende sozinho, com registro, limite de gasto e volta at
 | `revisor` | 33.2, 33.3 | Depois de cada execução: grava o rastro bruto; se a pessoa corrigiu, disse preferência ou a execução usou 3+ ferramentas com sucesso, chama o modelo do bot uma vez (dentro do teto) e grava memórias e, se houver, uma skill nova (nunca sobrescreve). |
 | `memoria` | 33.2 | `memoria/<tenant>/memorias.md`, recusa o que parece segredo, e o trecho que entra no fim da mensagem de sistema da próxima execução. |
 | `pesquisador` | 33.6 | Pauta do que o bot não soube (o revisor anota); com o zylos ocioso, busca na web, resume com o conteúdo de fora num marcador com nonce (32.1) e grava em `wiki/pesquisa/`. Falha volta com recuo até 4 h e desiste depois de 5 (32.7). |
+| `portao` | 33.4 (34.18) | Laço de melhoria com portão: um módulo por vez numa superfície declarada, alvo com suporte ≥ 2, teto de edições decrescente (cosseno), teto de tokens, crítico contra regra de benchmark, juiz diferente do proponente, pass^k, zero regressão no conhecido e no `heldout`, ganho acima da banda de ruído, parada depois de 3 rodadas sem ganho, auditoria de impacto. Os casos herméticos da 34.2 entram pelo trait `Avaliador`. |
 | `resumo` | 33.7 | Resumo diário do que mudou sozinho, do que foi aprovado e desfeito, propostas pendentes e gasto. |
 | `evolucao` | — | A porta única: `Evolucao::propor(acao, mudanca)` decide, grava, registra no livro de evidências (F14) ou guarda proposta. |
 

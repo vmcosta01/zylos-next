@@ -8,6 +8,7 @@
 //! - [`revisor`] e [`memoria`]: revisores de memória e de skills depois de cada conversa e o
 //!   trecho de memória que entra no começo da próxima.
 //! - [`pesquisador`]: pauta do que o bot não soube e pesquisa na web quando ocioso (33.6).
+//! - [`portao`]: portão 33.4 = laço da 34.18 (um módulo por vez, zero regressão no conhecido e no separado).
 //! - [`resumo`]: resumo diário do que mudou sozinho.
 //! - [`evolucao`]: a porta única ([`Evolucao::propor`]) que liga tudo isso.
 //!
@@ -46,6 +47,7 @@ pub mod evolucao;
 pub mod memoria;
 pub mod orcamento;
 pub mod pesquisador;
+pub mod portao;
 pub mod resumo;
 pub mod revisor;
 
