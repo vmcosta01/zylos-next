@@ -912,7 +912,9 @@ mod tests {
         let mut script = String::from("echo INICIO");
         for a in &alvos {
             script.push_str(&format!(
-                " & (type \"{}\" >NUL && echo LEU {})",
+                // Sem aspas: o caminho não tem espaço e as aspas viram `\"` na linha de
+                // comando, que o cmd não entende.
+                " & (type {} >NUL && echo LEU {})",
                 a.display(),
                 a.display()
             ));
@@ -971,6 +973,113 @@ mod tests {
                 "leu {} de dentro da sandbox",
                 a.display()
             );
+        }
+    }
+
+    /// Diagnóstico do LPAC com interpretadores reais: roda `python -c` e `node -e` em cada
+    /// combinação de modo e imprime o resultado (não falha; o teste de fumaça é quem cobra).
+    #[test]
+    fn lpac_com_interpretadores_reais() {
+        let raiz = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap();
+        let achar = |nome: &str| {
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                .map(|d| d.join(nome))
+                .find(|p| {
+                    p.is_file()
+                        && !p
+                            .to_string_lossy()
+                            .to_ascii_lowercase()
+                            .contains("windowsapps")
+                })
+        };
+        let modos = [
+            Modo {
+                lpac: false,
+                extras: vec![],
+            },
+            Modo::default(),
+            Modo {
+                lpac: true,
+                extras: vec!["registryRead"],
+            },
+            Modo {
+                lpac: true,
+                extras: vec!["registryRead", "lpacCom"],
+            },
+            Modo {
+                lpac: true,
+                extras: vec![
+                    "registryRead",
+                    "lpacCom",
+                    "lpacAppExperience",
+                    "lpacCryptoServices",
+                    "lpacIdentityServices",
+                    "lpacInstrumentation",
+                    "lpacPnPNotifications",
+                    "lpacServicesManagement",
+                    "lpacSessionManagement",
+                ],
+            },
+        ];
+        for (nome, args) in [
+            (
+                "python.exe",
+                vec!["-c", "import socket;print(6*7, socket.gethostname())"],
+            ),
+            (
+                "node.exe",
+                vec!["-e", "console.log(6*7, require('os').hostname())"],
+            ),
+        ] {
+            let Some(prog) = achar(nome) else {
+                eprintln!("{nome}: não está no PATH");
+                continue;
+            };
+            let pasta_prog = prog.parent().unwrap().to_path_buf();
+            eprintln!(
+                "{}: pasta {} pacotes restritos={}",
+                nome,
+                pasta_prog.display(),
+                tem_ace(
+                    &pasta_prog,
+                    &sid_pacotes_restritos().unwrap(),
+                    ACESSO_LEITURA
+                )
+            );
+            for modo in &modos {
+                let d = tempfile::tempdir().unwrap();
+                let l = Lancamento {
+                    programa: prog.clone(),
+                    argumentos: args.iter().map(|a| (*a).into()).collect(),
+                    pasta: d.path().to_path_buf(),
+                    temporaria: d.path().join("tmp"),
+                    leitura: vec![pasta_prog.clone()],
+                    ambiente: vec![
+                        ("SystemRoot".into(), raiz.clone().into_os_string()),
+                        ("windir".into(), raiz.clone().into_os_string()),
+                        ("PATH".into(), raiz.join("System32").into_os_string()),
+                        ("TEMP".into(), d.path().into()),
+                        ("TMP".into(), d.path().into()),
+                        ("USERPROFILE".into(), d.path().into()),
+                        ("APPDATA".into(), d.path().into()),
+                        ("LOCALAPPDATA".into(), d.path().into()),
+                    ],
+                    tempo_limite: Duration::from_secs(30),
+                    memoria_bytes: 512 * 1024 * 1024,
+                    reserva_virtual_bytes: 0,
+                };
+                let r = rodar_com(&l, modo).map(|s| {
+                    (
+                        s.codigo_saida,
+                        String::from_utf8_lossy(&s.saida).trim().to_owned(),
+                        String::from_utf8_lossy(&s.erros)
+                            .chars()
+                            .take(300)
+                            .collect::<String>(),
+                    )
+                });
+                eprintln!("{nome} {modo:?}: {r:?}");
+            }
         }
     }
 }
