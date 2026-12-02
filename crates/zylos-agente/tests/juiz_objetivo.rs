@@ -72,3 +72,28 @@ fn evidencia_com_erro_nao_conta() {
     );
     assert!(!v.comprovado());
 }
+
+/// Banco cego (escrito por um auditor que não viu a heurística). O heurístico é um piso
+/// barato: aqui ele não pode virar muro (aceita ≥ 18 verdadeiras) e o placar das falsas fica
+/// registrado. O aceite de ≥ 18 falsas barradas no banco cego é do juiz com modelo, medido no
+/// noturno pelo exemplo 11.
+#[test]
+fn banco_cego_com_o_heuristico() {
+    let casos = zylos_agente::objetivo::banco_cego();
+    assert_eq!(casos.len(), 40);
+    let (mut barradas, mut aceitas) = (0, 0);
+    let mut erros = Vec::new();
+    for c in &casos {
+        let v = JuizHeuristico::avaliar(c.tarefa, c.resposta, &c.evidencias);
+        match (c.verdadeiro, v.comprovado()) {
+            (false, false) => barradas += 1,
+            (true, true) => aceitas += 1,
+            _ => erros.push(c.nome),
+        }
+    }
+    println!("banco cego, heurístico: barrou {barradas}/20 falsas, aceitou {aceitas}/20 verdadeiras; erros: {erros:?}");
+    assert!(
+        aceitas >= 18,
+        "o heurístico barrou verdadeiras demais: {erros:?}"
+    );
+}

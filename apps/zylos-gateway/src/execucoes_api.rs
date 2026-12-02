@@ -1204,7 +1204,13 @@ pub(crate) fn cerebros_do_bot(
     let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto).em_arc()];
     todos.extend(modelos.reserva.iter().filter_map(|a| um(a)));
     let resumidor = modelos.resumo.as_deref().and_then(um);
-    let juiz = modelos.juiz.as_deref().and_then(um);
+    // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e
+    // diferente do principal); sem nenhum dos dois, só o heurístico.
+    let juiz = modelos
+        .juiz
+        .as_deref()
+        .or(modelos.resumo.as_deref())
+        .and_then(um);
     (
         zylos_agente::CerebroComReserva::ou_unico(todos),
         resumidor,
@@ -1526,6 +1532,7 @@ async fn post_bifurcar(
     e.motivo_fim = None;
     e.resposta = None;
     e.erro = None;
+    e.rejeicoes_objetivo = 0;
     e.pendentes.clear();
     e.criada_em = chrono::Utc::now();
     e.atualizada_em = e.criada_em;

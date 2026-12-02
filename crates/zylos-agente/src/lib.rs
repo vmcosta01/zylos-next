@@ -728,9 +728,10 @@ impl Agente {
                                 .await;
                         }
                         e.mensagens.push(Mensagem::usuario(format!(
-                            "[verificação do zylos] Sua resposta não foi aceita como conclusão: {}. \
+                            "{} Sua resposta não foi aceita como conclusão: {}. \
                              Use as ferramentas para fazer e comprovar o que falta, ou responda \
                              dizendo com clareza o que não foi feito. Não afirme o que não rodou.",
+                            objetivo::NOTA_VERIFICACAO,
                             v.motivo()
                         )));
                         continue;
@@ -744,6 +745,8 @@ impl Agente {
                 };
                 return self.terminar(e, EstadoExecucao::Concluida, motivo).await;
             }
+            // O modelo voltou a trabalhar: a contagem de recusas do juiz recomeça.
+            e.rejeicoes_objetivo = 0;
             if Self::passou_do_orcamento(e) {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
