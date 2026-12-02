@@ -506,7 +506,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                         <button class="btn btn-sm" on:click=move |_| mandar("cancelar", serde_json::json!({}))>{crate::t!("Parar", "Stop")}</button>
                     })}
                 </div>
-                {e.espera.clone().map(|t| view! { <p class="status-card" role="status"><i class="ph ph-hourglass" aria-hidden="true"></i> " " {t}</p> })}
+                {e.espera.clone().map(|t| view! { <p class="status-card" role="status"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> " " {t}</p> })}
                 {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}
                 {fontes}
                 {plano}
