@@ -61,11 +61,19 @@ impl ResumoDiario {
         Ok(r)
     }
 
+    /// Algo mudou ou espera a pessoa (vale mandar o resumo pelo canal).
+    pub fn tem_novidade(&self) -> bool {
+        !(self.sozinhas.is_empty()
+            && self.aprovadas.is_empty()
+            && self.desfeitas.is_empty()
+            && self.pendentes == 0)
+    }
+
     /// Texto para o canal ou o cockpit.
     pub fn para_markdown(&self) -> String {
         let mut s = format!("## Evolução em {}\n\n", self.dia.format("%d/%m/%Y"));
         if self.sozinhas.is_empty() && self.aprovadas.is_empty() && self.desfeitas.is_empty() {
-            s.push_str("Nada mudou hoje.\n");
+            s.push_str("Nada mudou neste dia.\n");
         }
         secao(&mut s, "Fiz sozinho", &self.sozinhas);
         secao(&mut s, "Aprovado por você", &self.aprovadas);
@@ -88,7 +96,10 @@ impl ResumoDiario {
             }
         ));
         if !self.sozinhas.is_empty() {
-            s.push_str("\nPara desfazer uma mudança: `zylos evolucao desfazer <commit>`; tudo de hoje: `zylos evolucao desfazer --hoje`.\n");
+            s.push_str(&format!(
+                "\nPara desfazer uma mudança: `zylos evolucao desfazer <commit>`; tudo que mudou sozinho desde esse dia: `zylos evolucao desfazer --desde {}`.\n",
+                self.dia.format("%Y-%m-%d")
+            ));
         }
         s
     }

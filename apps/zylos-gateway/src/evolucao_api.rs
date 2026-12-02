@@ -8,6 +8,9 @@
 //! - Cada mudança é um commit no `~/.zylos/conhecimento` e uma entrada `evolucao.mudanca` no
 //!   livro de evidências.
 //!
+//! - Quando o dia vira, o resumo de ontem vai para `estado/resumos/<dia>.md` e, se algo
+//!   mudou, para o Telegram ([`resumo_do_dia`]).
+//!
 //! Ambiente: `ZYLOS_EVOLUCAO` = `desligado` (não liga), `observar` (nível 0: só propõe) ou
 //! vazio/`sozinho` (nível 1, o padrão aprovado em 02/12/2026).
 //!
@@ -300,6 +303,46 @@ pub async fn volta_ociosa(
     }
 }
 
+/// Que dia resumir agora: o de ontem, uma vez, quando o dia local virou. Na primeira volta
+/// (nada guardado) só marca hoje, para não mandar um resumo velho ao ligar.
+pub fn dia_a_resumir(ultimo: Option<NaiveDate>, hoje: NaiveDate) -> (Option<NaiveDate>, NaiveDate) {
+    match ultimo {
+        Some(u) if u < hoje => (hoje.pred_opt(), hoje),
+        Some(u) => (None, u),
+        None => (None, hoje),
+    }
+}
+
+/// Resumo diário (33.7): quando o dia vira, grava `estado/resumos/<dia>.md` e, se algo mudou
+/// ou espera aprovação, manda pelo Telegram (`ZYLOS_TELEGRAM_CHATS` com ids).
+pub async fn resumo_do_dia(evo: &Arc<EvolucaoGateway>, hoje: NaiveDate) -> Option<String> {
+    let estado = evo.ev.pastas().estado.clone();
+    let marca = estado.join("resumo.txt");
+    let ultimo = std::fs::read_to_string(&marca)
+        .ok()
+        .and_then(|t| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok());
+    let (dia, novo) = dia_a_resumir(ultimo, hoje);
+    if ultimo != Some(novo) {
+        let _ = std::fs::write(&marca, novo.format("%Y-%m-%d").to_string());
+    }
+    let dia = dia?;
+    let e = Arc::clone(evo);
+    let r = tokio::task::spawn_blocking(move || ResumoDiario::montar(&e.ev, dia, &chrono::Local))
+        .await
+        .ok()?
+        .map_err(|x| tracing::warn!(erro = %x, "resumo diário falhou"))
+        .ok()?;
+    let md = r.para_markdown();
+    let pasta = estado.join("resumos");
+    let _ = std::fs::create_dir_all(&pasta);
+    let _ = std::fs::write(pasta.join(format!("{}.md", dia.format("%Y-%m-%d"))), &md);
+    if r.tem_novidade() {
+        let n = crate::canais_api::avisar(&md).await;
+        tracing::info!(%dia, chats = n, "resumo diário da evolução");
+    }
+    Some(md)
+}
+
 /// Liga o laço ocioso em segundo plano.
 pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::ExecucoesState) {
     let Ok(h) = tokio::runtime::Handle::try_current() else {
@@ -310,6 +353,7 @@ pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::Ex
         t.tick().await;
         loop {
             t.tick().await;
+            resumo_do_dia(&evo, chrono::Local::now().date_naive()).await;
             if let Some(r) = volta_ociosa(&evo, &st, Utc::now()).await {
                 tracing::info!(rodada = ?r, "pesquisador");
             }
@@ -470,10 +514,10 @@ pub fn router(st: Estado) -> Router {
         .with_state(st)
 }
 
-/// O curador conta como uso cada `skills.ler` e `skills.copiar` que o agente chamou.
+/// O curador conta cada `skills.ler` (vista e uso) e `skills.copiar` (uso) que o agente chamou.
 /// Chamada uma vez por execução, quando ela para (termina ou espera alguém).
 pub fn contar_usos(evo: &EvolucaoGateway, e: &zylos_agente::tipos::Execucao) {
-    let nomes: Vec<String> = e
+    let chamadas: Vec<(bool, String)> = e
         .mensagens
         .iter()
         .filter_map(|m| match m {
@@ -482,14 +526,20 @@ pub fn contar_usos(evo: &EvolucaoGateway, e: &zylos_agente::tipos::Execucao) {
         })
         .flatten()
         .filter(|c| c.nome == "skills.ler" || c.nome == "skills.copiar")
-        .filter_map(|c| c.argumentos.get("nome").and_then(|n| n.as_str()))
-        .map(str::to_string)
+        .filter_map(|c| {
+            let n = c.argumentos.get("nome").and_then(|n| n.as_str())?;
+            Some((c.nome == "skills.ler", n.to_string()))
+        })
         .collect();
-    if nomes.is_empty() {
+    if chamadas.is_empty() {
         return;
     }
     let mut g = evo.contadores.lock().unwrap_or_else(|x| x.into_inner());
-    for n in &nomes {
+    for (leu, n) in &chamadas {
+        // Ler a skill é vê-la e segui-la; copiar é usá-la noutro lugar.
+        if *leu {
+            g.vista(n, e.atualizada_em);
+        }
         g.uso(n, e.atualizada_em);
     }
     if let Err(x) = g.salvar() {

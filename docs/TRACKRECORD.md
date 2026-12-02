@@ -741,3 +741,9 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - 33.4 🟡: módulo `portao` em `zylos-evolucao`. Um candidato toca um módulo numa superfície declarada (skill, contexto, instrução, ferramentas, verificação) e mira um grupo de falhas com suporte ≥ 2. O portão roda cada caso k vezes (pass^k) sem e com o candidato e só aceita com zero regressão no conjunto conhecido e no separado, ganho acima da banda de ruído (0,017), dentro do teto de tokens e do teto de edições decrescente, com juiz diferente do proponente, sem "pronto" sem prova e sem citar caso de avaliação (crítico). Recusado não volta (auditoria de impacto); o laço para depois de 3 rodadas sem ganho. Separador de falha do harness e do modelo (§4.6) e corte por sinal ralo (§4.8) incluídos.
 - Testes de aceite com avaliador de tabela: melhora sem regressão entra; a que quebra um caso do `heldout` é recusada citando o separado.
 - Falta (lote 4b, depende do `zylos-regressao` da 34.2 entrar no master): minerador de erros 33.5 (falha real → caso hermético, divisão conhecido/separado por hash da assinatura) e o `Avaliador` que roda os casos herméticos sem rede; subcomando `zylos evoluir` na CLI.
+
+### 2026-12-02 — F33 trilha A, lote 4c: CLI, resumo diário e vistas
+
+- 33.7 🟡: `zylos evolucao` (alias `zylos evoluir`) na CLI: `resumo [--dia]`, `historico`, `propostas`, `aprovar <id>`, `rejeitar <id>`, `desfazer <commit> | --hoje | --desde AAAA-MM-DD`. Quando o dia vira, o gateway grava o resumo de ontem em `~/.zylos/evolucao/resumos/<dia>.md` e, se algo mudou ou espera aprovação, manda pelo Telegram aos chats de `ZYLOS_TELEGRAM_CHATS` (com `*` não manda: não há lista de quem recebe). Uma vez por dia, sobrevive a reiniciar, não manda resumo velho ao ligar.
+- 33.3 🟡: `skills.ler` conta vista e uso; `skills.copiar` conta uso.
+- Falta: lote 4b (minerador 33.5 e avaliador hermético), depende do #109.

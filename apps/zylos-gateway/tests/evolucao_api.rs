@@ -136,3 +136,40 @@ async fn proposta_aprovada_e_rejeitada_pelas_rotas() {
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
+
+#[test]
+fn resumo_sai_uma_vez_quando_o_dia_vira() {
+    use chrono::NaiveDate;
+    let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+    // Ligou agora: só marca hoje.
+    assert_eq!(
+        evolucao_api::dia_a_resumir(None, d("2026-12-02")),
+        (None, d("2026-12-02"))
+    );
+    // Mesmo dia: nada.
+    assert_eq!(
+        evolucao_api::dia_a_resumir(Some(d("2026-12-02")), d("2026-12-02")),
+        (None, d("2026-12-02"))
+    );
+    // Virou: resume ontem.
+    assert_eq!(
+        evolucao_api::dia_a_resumir(Some(d("2026-12-02")), d("2026-12-03")),
+        (Some(d("2026-12-02")), d("2026-12-03"))
+    );
+}
+
+#[tokio::test]
+async fn resumo_do_dia_grava_o_arquivo_de_ontem() {
+    use chrono::NaiveDate;
+    let casa = tempfile::tempdir().unwrap();
+    let evo = Arc::new(EvolucaoGateway::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
+    let ontem = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+    let hoje = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+    assert!(evolucao_api::resumo_do_dia(&evo, ontem).await.is_none());
+    let md = evolucao_api::resumo_do_dia(&evo, hoje).await.unwrap();
+    assert!(md.contains("02/12/2026"), "{md}");
+    let arq = evo.ev.pastas().estado.join("resumos/2026-12-02.md");
+    assert!(arq.exists());
+    // Não repete.
+    assert!(evolucao_api::resumo_do_dia(&evo, hoje).await.is_none());
+}

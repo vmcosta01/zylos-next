@@ -18,6 +18,7 @@
 mod avaliar;
 mod doutor;
 mod evidencias;
+mod evolucao;
 mod executar;
 mod http;
 mod login;
@@ -113,6 +114,12 @@ enum Commands {
     Evidencias {
         #[command(subcommand)]
         action: evidencias::EvidenciasAcao,
+    },
+    /// O que o zylos aprendeu sozinho: resumo, histórico, propostas, desfazer
+    #[command(alias = "evoluir")]
+    Evolucao {
+        #[command(subcommand)]
+        action: evolucao::EvolucaoAcao,
     },
     /// Rastros das execuções do agente
     Rastros {
@@ -379,6 +386,9 @@ async fn main() -> Result<()> {
         }
         Commands::Evidencias { action } => {
             evidencias::evidencias(&cli.gateway_url, cli.format == "json", action).await?
+        }
+        Commands::Evolucao { action } => {
+            evolucao::evolucao(&cli.gateway_url, cli.format == "json", action).await?
         }
         Commands::Rastros { action } => {
             avaliar::rastros(&cli.gateway_url, cli.format == "json", action).await?

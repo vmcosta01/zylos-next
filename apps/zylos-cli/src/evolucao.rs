@@ -1,0 +1,261 @@
+//! `zylos evolucao` (alias `evoluir`, F33 33.7): o que o zylos aprendeu sozinho, pelo terminal.
+//!
+//! Fala com as rotas `/api/v1/evolucao/*` do gateway (só quem administra a instalação):
+//! resumo do dia, histórico do conhecimento, propostas para aprovar ou rejeitar e o botão de
+//! voltar atrás (`desfazer <commit>` ou `desfazer --hoje`).
+
+use anyhow::{bail, Context, Result};
+use clap::Subcommand;
+use serde_json::{json, Value};
+
+#[derive(Subcommand)]
+pub enum EvolucaoAcao {
+    /// Resumo de um dia (padrão: hoje): o que mudou sozinho, o que espera aprovação, gasto
+    Resumo {
+        /// Dia, AAAA-MM-DD
+        #[arg(long)]
+        dia: Option<String>,
+    },
+    /// Últimos commits do conhecimento (~/.zylos/conhecimento)
+    Historico {
+        #[arg(long, default_value = "20")]
+        limite: u64,
+    },
+    /// Propostas (pendentes primeiro)
+    Propostas,
+    /// Aplica uma proposta pendente
+    Aprovar { id: String },
+    /// Rejeita uma proposta pendente
+    Rejeitar { id: String },
+    /// Desfaz um commit, tudo que mudou sozinho hoje (--hoje) ou desde um dia (--desde)
+    Desfazer {
+        commit: Option<String>,
+        #[arg(long, conflicts_with_all = ["commit", "desde"])]
+        hoje: bool,
+        /// Dia (AAAA-MM-DD, meia-noite local) a partir do qual desfazer o que mudou sozinho
+        #[arg(long, conflicts_with = "commit")]
+        desde: Option<String>,
+    },
+}
+
+fn url(base: &str, caminho: &str) -> String {
+    format!("{}/api/v1/evolucao/{}", base.trim_end_matches('/'), caminho)
+}
+
+async fn resposta(r: reqwest::Response) -> Result<Value> {
+    let ok = r.status().is_success();
+    let t = r.text().await.context("resposta do gateway ilegível")?;
+    let v: Value = serde_json::from_str(&t).unwrap_or(Value::Null);
+    if !ok {
+        bail!("{}", v["error"].as_str().unwrap_or(&t).trim());
+    }
+    Ok(v)
+}
+
+async fn get(base: &str, caminho: &str) -> Result<Value> {
+    let r = crate::http::cliente(std::time::Duration::from_secs(60))?
+        .get(url(base, caminho))
+        .send()
+        .await
+        .context("não deu para falar com o gateway")?;
+    resposta(r).await
+}
+
+async fn post(base: &str, caminho: &str, corpo: Value) -> Result<Value> {
+    let r = crate::http::cliente(std::time::Duration::from_secs(120))?
+        .post(url(base, caminho))
+        .json(&corpo)
+        .send()
+        .await
+        .context("não deu para falar com o gateway")?;
+    resposta(r).await
+}
+
+/// Quem fez a mudança, em palavras.
+pub fn origem(meta: &Value) -> String {
+    let o = &meta["origem"];
+    let s = |k: &str| o[k].as_str().unwrap_or_default().to_string();
+    match o["tipo"].as_str().unwrap_or_default() {
+        "automatica" => format!("sozinho ({})", s("componente")),
+        "aprovada" => format!("aprovado por {}", s("aprovado_por")),
+        "desfazer" => "desfeito".into(),
+        "pessoa" => "você".into(),
+        _ => "fora do zylos".into(),
+    }
+}
+
+/// Meia-noite local de `AAAA-MM-DD`, em RFC 3339.
+pub fn meia_noite_local(dia: &str) -> Result<String> {
+    use chrono::TimeZone;
+    let d = chrono::NaiveDate::parse_from_str(dia.trim(), "%Y-%m-%d")
+        .with_context(|| format!("dia inválido: {dia} (use AAAA-MM-DD)"))?;
+    let m = d.and_hms_opt(0, 0, 0).context("dia inválido")?;
+    let l = chrono::Local
+        .from_local_datetime(&m)
+        .earliest()
+        .context("meia-noite inexistente nesse fuso")?;
+    Ok(l.to_rfc3339())
+}
+
+/// O desfecho de uma aprovação, em palavras.
+pub fn desfecho(d: &Value) -> String {
+    match d["tipo"].as_str().unwrap_or_default() {
+        "aplicada" => format!(
+            "aplicada no commit {}\n",
+            d["commit"]["id"].as_str().unwrap_or_default()
+        ),
+        "sem_mudanca" => "nada mudou (o conteúdo já era esse)\n".into(),
+        "pendente" => "ainda pendente\n".into(),
+        "recusada" => format!("recusada: {}\n", d["motivo"].as_str().unwrap_or_default()),
+        _ => format!("{d}\n"),
+    }
+}
+
+/// Uma linha por commit.
+pub fn linhas_historico(v: &Value) -> String {
+    let mut s = String::new();
+    for c in v["commits"].as_array().into_iter().flatten() {
+        let id: String = c["id"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(8)
+            .collect();
+        let quando = c["quando"].as_str().unwrap_or_default();
+        s.push_str(&format!(
+            "{id}  {}  {:<28} {}\n",
+            quando.get(..16).unwrap_or(quando),
+            origem(&c["meta"]),
+            c["motivo"].as_str().unwrap_or_default()
+        ));
+    }
+    if s.is_empty() {
+        s.push_str("nada ainda\n");
+    }
+    s
+}
+
+/// Uma linha por proposta.
+pub fn linhas_propostas(v: &Value) -> String {
+    let mut s = String::new();
+    for p in v["propostas"].as_array().into_iter().flatten() {
+        let arquivos: Vec<&str> = p["mudanca"]["escritas"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["caminho"].as_str())
+            .collect();
+        s.push_str(&format!(
+            "{:<10} {}  {}: {} [{}]\n",
+            p["estado"].as_str().unwrap_or_default(),
+            p["id"].as_str().unwrap_or_default(),
+            p["acao"].as_str().unwrap_or_default(),
+            p["mudanca"]["motivo"].as_str().unwrap_or_default(),
+            arquivos.join(", ")
+        ));
+    }
+    if s.is_empty() {
+        s.push_str("nenhuma proposta\n");
+    }
+    s
+}
+
+pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Result<()> {
+    let (v, texto) = match acao {
+        EvolucaoAcao::Resumo { dia } => {
+            let c = match dia {
+                Some(d) => format!("resumo?dia={}", d.trim()),
+                None => "resumo".into(),
+            };
+            let v = get(base, &c).await?;
+            let t = v["markdown"].as_str().unwrap_or_default().to_string();
+            (v, t)
+        }
+        EvolucaoAcao::Historico { limite } => {
+            let v = get(base, &format!("historico?limite={limite}")).await?;
+            let t = linhas_historico(&v);
+            (v, t)
+        }
+        EvolucaoAcao::Propostas => {
+            let v = get(base, "propostas").await?;
+            let t = linhas_propostas(&v);
+            (v, t)
+        }
+        EvolucaoAcao::Aprovar { id } => {
+            let v = post(base, &format!("propostas/{}/aprovar", id.trim()), json!({})).await?;
+            let t = desfecho(&v["desfecho"]);
+            (v, t)
+        }
+        EvolucaoAcao::Rejeitar { id } => {
+            let v = post(
+                base,
+                &format!("propostas/{}/rejeitar", id.trim()),
+                json!({}),
+            )
+            .await?;
+            (v, "rejeitada\n".into())
+        }
+        EvolucaoAcao::Desfazer {
+            commit,
+            hoje,
+            desde,
+        } => {
+            let corpo = match (commit, hoje, desde) {
+                (Some(c), _, _) => json!({"commit": c.trim()}),
+                (None, true, _) => json!({}),
+                (None, false, Some(d)) => json!({"desde": meia_noite_local(&d)?}),
+                (None, false, None) => {
+                    bail!("diga o commit (zylos evolucao historico), --hoje ou --desde AAAA-MM-DD")
+                }
+            };
+            let v = post(base, "desfazer", corpo).await?;
+            let n = v["desfeitos"].as_array().map_or(0, Vec::len);
+            (v, format!("{n} mudança(s) desfeita(s)\n"))
+        }
+    };
+    if json_saida {
+        println!("{}", serde_json::to_string_pretty(&v)?);
+    } else {
+        print!("{texto}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn historico_mostra_origem_e_motivo() {
+        let v = json!({"commits": [{
+            "id": "abcdef1234567890", "quando": "2026-12-02T10:11:12-03:00",
+            "motivo": "lembrar que prefere relatórios curtos",
+            "meta": {"origem": {"tipo": "automatica", "componente": "revisor-memoria"}}
+        }]});
+        let l = linhas_historico(&v);
+        assert!(l.starts_with("abcdef12  2026-12-02T10:11"), "{l}");
+        assert!(l.contains("sozinho (revisor-memoria)"));
+        assert!(l.contains("relatórios curtos"));
+        assert_eq!(linhas_historico(&json!({})), "nada ainda\n");
+    }
+
+    #[test]
+    fn propostas_listam_arquivos() {
+        let v = json!({"propostas": [{
+            "id": "p1", "estado": "pendente", "acao": "editar_prompt",
+            "mudanca": {"motivo": "pedir confirmação", "escritas": [{"caminho": "wiki/a.md"}]}
+        }]});
+        let l = linhas_propostas(&v);
+        assert!(
+            l.contains("pendente") && l.contains("p1") && l.contains("[wiki/a.md]"),
+            "{l}"
+        );
+        assert!(origem(&Value::Null).contains("fora"));
+        let d = json!({"tipo": "aplicada", "commit": {"id": "abc"}, "evidencia": "e"});
+        assert_eq!(desfecho(&d), "aplicada no commit abc\n");
+        assert!(meia_noite_local("2026-12-02")
+            .unwrap()
+            .starts_with("2026-12-02T00:00:00"));
+        assert!(meia_noite_local("02/12").is_err());
+    }
+}
