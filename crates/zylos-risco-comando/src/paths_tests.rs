@@ -282,3 +282,36 @@ fn known_variables_do_not_bypass_protected_paths() {
         RaioDeExplosao::Catastrofico
     );
 }
+
+#[test]
+fn caminhos_do_windows_dao_o_mesmo_resultado() {
+    // O runner do Windows entrega a pasta de trabalho canônica (`\\?\C:\...`) e o perfil com
+    // barras invertidas. A regra tem de ser a mesma de qualquer outro sistema.
+    let ctx = ContextoRisco {
+        pasta_trabalho: Some(PathBuf::from(
+            r"\\?\C:\Users\RUNNER~1\AppData\Local\Temp\.tmpAbc",
+        )),
+        pastas_extras: vec![PathBuf::from("/work")],
+        casa: Some(PathBuf::from(r"C:\Users\runneradmin")),
+        rascunho: None,
+    };
+    for alvo in [
+        "~",
+        "/",
+        "/etc",
+        "/usr",
+        r"C:\Windows\System32",
+        "~/.ssh/id_ed25519",
+    ] {
+        assert!(
+            is_catastrophic_target(&expand(alvo, &ctx), &ctx),
+            "{alvo} deveria ser catastrófico"
+        );
+    }
+    let dentro = expand(r"sub\pasta", &ctx);
+    assert_eq!(
+        dentro,
+        PathBuf::from("/mnt/c/Users/RUNNER~1/AppData/Local/Temp/.tmpAbc/sub/pasta")
+    );
+    assert!(!is_catastrophic_target(&dentro, &ctx));
+}
