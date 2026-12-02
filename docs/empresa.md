@@ -165,6 +165,7 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | `projeto.concluir` | Marca a conversa como concluída |
 | `projeto.renomear_conversa` | Troca o título quando o objetivo da conversa mudou |
 | `projeto.ajustar_conversa` | Troca o modelo (do mesmo provedor do bot) ou o esforço de uma conversa; vale na próxima execução dela |
+| `projeto.propor_memoria` | Propõe o texto novo de um assunto da memória num cartão com a diferença; só muda se você aplicar |
 | `projeto.aparelhos` | Lista os Android ligados (USB ou adb por Wi-Fi); o serial vai em `projeto.abrir_conversa {aparelho}` |
 | `projeto.conectores` | Diz quais conectores (Slack, Notion, Linear, GitHub) estão ligados |
 | `projeto.sugerir_conector` | Abre um cartão pedindo para você ligar um conector que falta (um por conector) |
@@ -181,6 +182,12 @@ coordenador precisa valer a atenção. Depois de 2 mensagens dele no chat princi
 pessoa responder, ele só fala de novo com um resultado, um bloqueio ou uma pergunta (senão
 responde "(sem resposta)", que não vai para o chat). Se a pessoa escreveu há mais de 30
 minutos, as respostas ficam em até 80 palavras.
+
+**Curador de memória (volta noturna).** Uma vez por dia, a partir de
+`ZYLOS_CURADOR_HORA` (padrão 3 h, no fuso da máquina), cada projeto que teve novidade no
+chat acorda o coordenador para revisar a memória. Ele propõe cada mudança com
+`projeto.propor_memoria`: um cartão mostra a diferença (`-` sai, `+` entra) e nada muda até
+você aplicar. Aplicar guarda a versão anterior em `memoria/.historico/`; nada é apagado.
 
 **Aparelho por conversa.** Aberta com `aparelho` (um serial do `adb`), a conversa usa as
 ferramentas `mobile.*` naquele Android (`adb -s <serial>`), e outra conversa pode usar

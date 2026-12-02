@@ -1159,6 +1159,59 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
     n
 }
 
+/// A volta noturna do curador de memória (32.6): uma vez por dia, a partir de
+/// `ZYLOS_CURADOR_HORA` (padrão 3, no fuso de `agora`), cada projeto que teve novidade no
+/// chat acorda o coordenador para revisar a memória com `projeto.propor_memoria`. Devolve
+/// quantos coordenadores acordou.
+pub async fn volta_noturna(
+    st: &ExecucoesState,
+    agora: chrono::DateTime<chrono::FixedOffset>,
+) -> usize {
+    let hora = std::env::var("ZYLOS_CURADOR_HORA")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|h: &u32| *h < 24)
+        .unwrap_or(3);
+    let mut n = 0;
+    for (tenant, loja) in st.empresas.todos_os_tenants() {
+        for e in loja.listar() {
+            let novidade = loja.chat(&e.nome, None).last().map(|m| m.em.clone());
+            let ultima = loja.ultima_volta_noturna(&e.nome);
+            if !zylos_empresa::projeto::volta_noturna_devida(
+                ultima.as_deref(),
+                novidade.as_deref(),
+                agora,
+                hora,
+            ) {
+                continue;
+            }
+            if loja
+                .marcar_volta_noturna(&e.nome, &agora.to_rfc3339())
+                .is_err()
+            {
+                continue;
+            }
+            let quem = Identidade {
+                tenant: tenant.clone(),
+                dono: crate::empresas_api::dono_da_empresa(&loja, &e.nome),
+                papeis: vec![crate::identidade::Papel::Operador],
+            };
+            acordar(
+                st,
+                &quem,
+                &e.nome,
+                "Volta noturna: revise a memória do projeto com o que aconteceu desde a última \
+                 volta (decisões, preferências da pessoa, o que deu errado). Para cada assunto que \
+                 deve mudar, use projeto.propor_memoria com o texto novo inteiro; a pessoa aplica \
+                 ou descarta, e nada é apagado. Sem nada a mudar, responda só \"(sem resposta)\"."
+                    .into(),
+            );
+            n += 1;
+        }
+    }
+    n
+}
+
 /// Minutos sem novidade até uma conversa em andamento contar como travada
 /// (`ZYLOS_CONVERSA_TRAVADA_MIN`, padrão 30).
 fn travada_min() -> i64 {
@@ -1602,6 +1655,7 @@ enum Acao {
     FalarComConversa,
     AcompanharPr,
     AjustarConversa,
+    ProporMemoria,
     Aparelhos,
     Conectores,
     SugerirConector,
@@ -1958,6 +2012,22 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
             Efeito::EscritaLocal,
         ),
         (
+            Acao::ProporMemoria,
+            "projeto.propor_memoria",
+            "Propõe à pessoa, num cartão com a diferença, o texto novo de um assunto da memória do projeto. Nada muda até ela aplicar, e a versão anterior fica guardada. Use na volta noturna; para gravar na hora, projeto.memoria.gravar.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "assunto": {"type": "string", "minLength": 1, "maxLength": 64},
+                    "conteudo": {"type": "string", "minLength": 1, "maxLength": 4096},
+                    "motivo": {"type": "string", "minLength": 1, "maxLength": 300}
+                },
+                "required": ["assunto", "conteudo", "motivo"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
             Acao::Aparelhos,
             "projeto.aparelhos",
             "Lista os Android ligados a esta máquina (USB ou adb por Wi-Fi), com o serial que vai em projeto.abrir_conversa {aparelho}.",
@@ -2245,6 +2315,70 @@ impl FerramentaProjeto {
                 ))
             }
             Acao::Aparelhos => unreachable!("tratada em executar"),
+            Acao::ProporMemoria => {
+                let assunto = texto_arg(&a, "assunto").trim();
+                let conteudo = texto_arg(&a, "conteudo");
+                let motivo = texto_arg(&a, "motivo").trim();
+                if !zylos_empresa::projeto::assunto_valido(assunto) {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "assunto inválido: {assunto}"
+                    )));
+                }
+                if conteudo.trim().is_empty()
+                    || conteudo.len() > zylos_empresa::projeto::MAX_MEMORIA
+                {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(
+                        "o conteúdo vai de 1 a 4096 bytes (nada é apagado pela proposta)".into(),
+                    ));
+                }
+                let loja = p.loja();
+                let antes = loja.ler_memoria(&p.nome, assunto).unwrap_or_default();
+                if antes.trim() == conteudo.trim() {
+                    return Ok(Saida::texto(format!(
+                        "A memória \"{assunto}\" já está assim; nada a propor."
+                    )));
+                }
+                let diff = zylos_empresa::projeto::diff_linhas(&antes, conteudo);
+                let id = abrir_cartao(
+                    p,
+                    CartaoNovo {
+                        pergunta: format!(
+                            "Mudar a memória \"{assunto}\"? {motivo}\n\n{}",
+                            diff.trim_end()
+                        ),
+                        opcoes: vec![
+                            Opcao {
+                                rotulo: "Aplicar".into(),
+                                consequencia: "A memória passa a ser o texto novo; a versão anterior fica no histórico.".into(),
+                            },
+                            Opcao {
+                                rotulo: "Descartar".into(),
+                                consequencia: "A memória fica como está.".into(),
+                            },
+                        ],
+                        recomendada: 0,
+                        motivo: String::new(),
+                        tarefa: None,
+                        sem_volta: false,
+                    },
+                )
+                .await
+                .map_err(ErroFerramenta::falhou)?;
+                {
+                    let _g = p.st.empresas.trava.lock().await;
+                    let mut v = loja.propostas_memoria(&p.nome);
+                    v.push(zylos_empresa::projeto::PropostaMemoria {
+                        cartao: id,
+                        assunto: assunto.to_string(),
+                        conteudo: conteudo.to_string(),
+                    });
+                    loja.gravar_propostas_memoria(&p.nome, &v)
+                        .map_err(ErroFerramenta::falhou)?;
+                }
+                Ok(Saida::texto(format!(
+                    "Cartão #{id} aberto com a mudança em \"{assunto}\"; nada muda até a pessoa aplicar."
+                )))
+            }
             Acao::AjustarConversa => {
                 let id = conversa_de(&a)?;
                 let t = ajustar_conversa(p, id, AjusteConversa::dos_argumentos(&a))

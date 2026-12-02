@@ -504,6 +504,7 @@ fn respondido(
         return;
     };
     coordenador::publicar(st, &quem.tenant, nome, "cartao", json!(c));
+    aplicar_proposta_de_memoria(st, quem, nome, c);
     let motivo = match c.opcao_em_vigor().and_then(|i| c.opcoes.get(i)) {
         Some(o) => format!(
             "{} escolheu \"{}\" no cartão #{} ({})",
@@ -529,6 +530,35 @@ fn respondido(
         tokio::spawn(async move {
             coordenador::escolha_para_a_conversa(&st, &quem, &nome, &c).await;
         });
+    }
+}
+
+/// O cartão era uma proposta do curador de memória (32.6): "Aplicar" grava o texto novo
+/// (guardando o anterior); qualquer resposta tira a proposta da fila.
+fn aplicar_proposta_de_memoria(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    c: &zylos_empresa::projeto::Cartao,
+) {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    let mut v = loja.propostas_memoria(nome);
+    let Some(i) = v.iter().position(|p| p.cartao == c.id) else {
+        return;
+    };
+    let proposta = v.remove(i);
+    let _ = loja.gravar_propostas_memoria(nome, &v);
+    if c.opcao_em_vigor() == Some(0) {
+        match loja.aplicar_memoria(nome, &proposta.assunto, &proposta.conteudo) {
+            Ok(()) => coordenador::publicar(
+                st,
+                &quem.tenant,
+                nome,
+                "memoria",
+                json!({"assunto": proposta.assunto}),
+            ),
+            Err(m) => tracing::warn!(erro = %m, "proposta de memória não aplicada"),
+        }
     }
 }
 

@@ -86,6 +86,12 @@ async fn subir_falso() -> String {
                 if primeiro.contains("deixou uma mensagem para a #1") {
                     return resposta("Vi o recado para a #1.");
                 }
+                if primeiro.contains("Volta noturna: revise a memória") {
+                    return chamada(
+                        "projeto__propor_memoria",
+                        json!({"assunto": "deploy", "conteudo": "Deploy na sexta.\nNunca no feriado.", "motivo": "A pessoa pediu."}),
+                    );
+                }
                 if primeiro.contains("escreveu no chat: Use o modelo forte") {
                     return chamada(
                         "projeto__abrir_conversa",
@@ -1422,4 +1428,100 @@ async fn conversa_com_modelo_e_esforco_proprios() {
     )
     .await;
     esperar_no_chat(&app, "1", "Respondi com m.").await;
+}
+
+/// 32.6: na volta noturna (uma por dia e só com novidade) o coordenador propõe a memória
+/// nova num cartão com a diferença; aplicar grava e guarda a versão anterior.
+#[tokio::test]
+async fn volta_noturna_propoe_memoria_e_aplicar_guarda_a_anterior() {
+    let (d, app, st) = montar_tudo(false).await;
+    criar(&app).await;
+    let (s, _) = pedir(
+        &app,
+        Method::PUT,
+        "/api/v1/projetos/site/memoria/deploy",
+        Some(json!({"texto": "Deploy na sexta."})),
+    )
+    .await;
+    assert!(s.is_success());
+    let noite = chrono::DateTime::parse_from_rfc3339("2026-12-03T23:00:00-03:00").unwrap();
+    // Sem novidade no chat: nada.
+    assert_eq!(
+        zylos_gateway::coordenador::volta_noturna(&st, noite).await,
+        0
+    );
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Oi"})),
+    )
+    .await;
+    assert_eq!(
+        zylos_gateway::coordenador::volta_noturna(&st, noite).await,
+        1
+    );
+    assert_eq!(
+        zylos_gateway::coordenador::volta_noturna(&st, noite).await,
+        0,
+        "uma por dia"
+    );
+
+    let ate = Instant::now() + Duration::from_secs(10);
+    let cartao = loop {
+        let (_, v) = pedir(
+            &app,
+            Method::GET,
+            "/api/v1/projetos/site/cartoes?abertos=true",
+            None,
+        )
+        .await;
+        let achado = v["cartoes"].as_array().and_then(|l| {
+            l.iter()
+                .find(|c| {
+                    c["pergunta"]
+                        .as_str()
+                        .is_some_and(|p| p.starts_with("Mudar a memória \"deploy\""))
+                })
+                .cloned()
+        });
+        if let Some(c) = achado {
+            break c;
+        }
+        assert!(Instant::now() < ate, "o curador não propôs: {v}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    let pergunta = cartao["pergunta"].as_str().unwrap();
+    assert!(pergunta.contains("+ Nunca no feriado."), "{pergunta}");
+    // Antes de aplicar, nada mudou.
+    let (_, m) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/memoria/deploy",
+        None,
+    )
+    .await;
+    assert_eq!(m["texto"], "Deploy na sexta.");
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/cartoes/{}/escolher", cartao["id"]),
+        Some(json!({"opcao": 0})),
+    )
+    .await;
+    assert!(s.is_success(), "{v}");
+    let (_, m) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/memoria/deploy",
+        None,
+    )
+    .await;
+    assert_eq!(m["texto"], "Deploy na sexta.\nNunca no feriado.");
+    let historico: Vec<_> = std::fs::read_dir(d.path().join("empresas/site/memoria/.historico"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(historico.len(), 1);
 }

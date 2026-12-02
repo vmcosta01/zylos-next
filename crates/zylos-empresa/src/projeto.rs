@@ -958,6 +958,50 @@ impl Loja {
         self.gravar_json(nome, "avisos.json", f)
     }
 
+    /// As mudanças de memória que o curador propôs e esperam a pessoa (32.6).
+    pub fn propostas_memoria(&self, nome: &str) -> Vec<PropostaMemoria> {
+        self.ler_json(nome, "propostas_memoria.json")
+    }
+
+    pub fn gravar_propostas_memoria(
+        &self,
+        nome: &str,
+        v: &[PropostaMemoria],
+    ) -> Result<(), String> {
+        self.gravar_json(nome, "propostas_memoria.json", &v)
+    }
+
+    /// Grava uma memória aceita pela pessoa guardando antes a versão anterior em
+    /// `memoria/.historico/<assunto>-<data>.md`: nada se perde.
+    pub fn aplicar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
+        if let Some(antes) = self.ler_memoria(nome, assunto) {
+            let h = self
+                .arquivo(nome, "memoria")?
+                .join(".historico")
+                .join(format!(
+                    "{assunto}-{}.md",
+                    Utc::now().format("%Y%m%dT%H%M%S%3f")
+                ));
+            gravar(&h, antes.as_bytes()).map_err(|x| x.to_string())?;
+        }
+        self.gravar_memoria(nome, assunto, texto)
+    }
+
+    /// Quando o curador olhou este projeto pela última vez (RFC 3339).
+    pub fn ultima_volta_noturna(&self, nome: &str) -> Option<String> {
+        self.ler_json::<VoltaNoturna>(nome, "curador.json").ultima
+    }
+
+    pub fn marcar_volta_noturna(&self, nome: &str, quando: &str) -> Result<(), String> {
+        self.gravar_json(
+            nome,
+            "curador.json",
+            &VoltaNoturna {
+                ultima: Some(quando.to_string()),
+            },
+        )
+    }
+
     fn arquivo_memoria(&self, nome: &str, assunto: &str) -> Result<PathBuf, String> {
         if !assunto_valido(assunto) {
             return Err(format!("assunto inválido: {assunto}"));
@@ -1264,6 +1308,96 @@ pub fn modelo_valido(m: &str) -> bool {
         && !m.starts_with('-')
         && m.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_' | '/'))
+}
+
+/// Uma mudança de memória proposta pelo curador, ligada ao cartão que a pessoa responde.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropostaMemoria {
+    pub cartao: u64,
+    pub assunto: String,
+    pub conteudo: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct VoltaNoturna {
+    #[serde(default)]
+    ultima: Option<String>,
+}
+
+/// A volta noturna do curador cabe agora? Uma por dia (no fuso de `agora`), a partir da
+/// `hora`, e só se o projeto teve novidade no chat desde a última.
+pub fn volta_noturna_devida(
+    ultima: Option<&str>,
+    ultima_novidade: Option<&str>,
+    agora: chrono::DateTime<chrono::FixedOffset>,
+    hora: u32,
+) -> bool {
+    use chrono::Timelike;
+    if agora.hour() < hora {
+        return false;
+    }
+    let ler = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
+    let Some(novidade) = ultima_novidade.and_then(ler) else {
+        return false;
+    };
+    match ultima.and_then(ler) {
+        None => true,
+        Some(u) => {
+            u.with_timezone(agora.offset()).date_naive() < agora.date_naive() && novidade > u
+        }
+    }
+}
+
+/// Diferença linha a linha (`-` saiu, `+` entrou, ` ` igual), para o cartão do curador.
+/// Linhas iguais longe de qualquer mudança viram `...`.
+pub fn diff_linhas(antes: &str, depois: &str) -> String {
+    let a: Vec<&str> = antes.lines().collect();
+    let b: Vec<&str> = depois.lines().collect();
+    // Maior subsequência comum (as memórias têm até 4 KB: a tabela é pequena).
+    let mut t = vec![vec![0u16; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            t[i][j] = if a[i] == b[j] {
+                t[i + 1][j + 1] + 1
+            } else {
+                t[i + 1][j].max(t[i][j + 1])
+            };
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    let mut linhas: Vec<(char, &str)> = Vec::new();
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && a[i] == b[j] {
+            linhas.push((' ', a[i]));
+            i += 1;
+            j += 1;
+        } else if i < a.len() && (j == b.len() || t[i + 1][j] >= t[i][j + 1]) {
+            linhas.push(('-', a[i]));
+            i += 1;
+        } else {
+            linhas.push(('+', b[j]));
+            j += 1;
+        }
+    }
+    let perto = |k: usize| {
+        let ini = k.saturating_sub(2);
+        let fim = (k + 3).min(linhas.len());
+        linhas[ini..fim].iter().any(|(c, _)| *c != ' ')
+    };
+    let mut s = String::new();
+    let mut cortou = false;
+    for (k, (c, l)) in linhas.iter().enumerate() {
+        if *c == ' ' && !perto(k) {
+            if !cortou {
+                s.push_str("...\n");
+                cortou = true;
+            }
+            continue;
+        }
+        cortou = false;
+        s.push_str(&format!("{c} {l}\n"));
+    }
+    s
 }
 
 /// Um serial do `adb` aceitável (`emulator-5554`, `R58M123`, `192.168.0.5:5555`).
@@ -1763,6 +1897,64 @@ mod tests {
         let r = f.voltou().unwrap();
         assert!(r.contains("c1") && r.contains("c2"), "{r}");
         assert_eq!(f.ja_resumidos, 0);
+    }
+
+    #[test]
+    fn diff_mostra_o_que_entra_e_sai() {
+        let d = diff_linhas("a\nb\nc\nd\ne\nf\ng\nh\n", "a\nb\nc\nd\ne\nf\nG\nh\ni\n");
+        assert_eq!(d, "...\n  e\n  f\n- g\n+ G\n  h\n+ i\n");
+        assert_eq!(diff_linhas("", "novo"), "+ novo\n");
+    }
+
+    #[test]
+    fn volta_noturna_uma_por_dia_depois_da_hora_e_com_novidade() {
+        let t = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap();
+        let agora = t("2026-12-03T03:30:00-03:00");
+        let novidade = Some("2026-12-02T20:00:00-03:00");
+        assert!(volta_noturna_devida(None, novidade, agora, 3));
+        assert!(!volta_noturna_devida(None, None, agora, 3), "sem novidade");
+        assert!(
+            !volta_noturna_devida(None, novidade, agora, 4),
+            "antes da hora"
+        );
+        // Já rodou hoje (no fuso local, mesmo que em UTC seja outro dia).
+        assert!(!volta_noturna_devida(
+            Some("2026-12-03T06:00:00Z"),
+            novidade,
+            agora,
+            3
+        ));
+        // Rodou ontem, depois da última novidade: nada a revisar.
+        assert!(!volta_noturna_devida(
+            Some("2026-12-02T21:00:00-03:00"),
+            novidade,
+            agora,
+            3
+        ));
+        assert!(volta_noturna_devida(
+            Some("2026-12-02T03:00:00-03:00"),
+            novidade,
+            agora,
+            3
+        ));
+    }
+
+    #[test]
+    fn aplicar_memoria_guarda_a_versao_anterior() {
+        let d = tempfile::tempdir().unwrap();
+        let loja = Loja::nova(d.path());
+        loja.gravar(&crate::tests::redacao()).unwrap();
+        loja.gravar_memoria("redacao", "deploy", "v1").unwrap();
+        loja.aplicar_memoria("redacao", "deploy", "v2").unwrap();
+        assert_eq!(loja.ler_memoria("redacao", "deploy").unwrap(), "v2");
+        let h: Vec<_> = std::fs::read_dir(d.path().join("redacao/memoria/.historico"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert_eq!(h.len(), 1);
+        assert_eq!(std::fs::read_to_string(h[0].path()).unwrap(), "v1");
+        // O índice da memória não lista o histórico.
+        assert_eq!(loja.memoria("redacao").len(), 1);
     }
 
     #[test]
