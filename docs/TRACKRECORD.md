@@ -80,7 +80,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
-| **Total** | **208** | **62** | | |
+| F32 Lições da rodada de concorrentes de 2026-12-01 | 16 | 0 | ⬜ | #94 (plano) |
+| **Total** | **224** | **62** | | |
 
 ---
 
@@ -485,6 +486,29 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 
 ---
 
+### F32 — Lições da rodada de concorrentes de 2026-12-01
+
+Aprovadas pelo Victor em 2026-12-02 (todas as 16). Origem e detalhes: `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 32.1 | Marcador de conteúdo não confiável com nonce por chamada | ⬜ | — | — | — |
+| 32.2 | Revisor automático de aprovações (modo inteligente) com pisos fixos | ⬜ | — | — | — |
+| 32.3 | Juiz de objetivo por evidência | ⬜ | — | — | — |
+| 32.4 | Ações externas idempotentes (chave, claim atômico, `resultado_desconhecido`) | ⬜ | — | — | — |
+| 32.5 | Sandbox nativo do SO (Landlock+seccomp, Seatbelt, token restrito + Job Object) | ⬜ | — | — | — |
+| 32.6 | Aprendizado em segundo plano e curador de memória e skills (memória versionada em git) | ⬜ | — | — | — |
+| 32.7 | Bot agenda a si mesmo e acorda com o contexto (`agenda.acordar_em`) | ⬜ | — | — | — |
+| 32.8 | Política declarativa em arquivo com testes (`politicas.toml`) | ⬜ | — | — | — |
+| 32.9 | Integridade de plugins, skills e MCP (SHA-256 + OSV) | ⬜ | — | — | — |
+| 32.10 | Painel de agentes paralelos com worktree e rewind | ⬜ | — | — | — |
+| 32.11 | Comentar no artefato sem parar a execução | ⬜ | — | — | — |
+| 32.12 | Acesso remoto P2P fora da rede local (iroh) | ⬜ | — | — | — |
+| 32.13 | Terminais vivos para agentes de terceiros (PTY persistente, detecção por manifest) | ⬜ | — | — | — |
+| 32.14 | Navegador do desktop com cookies importados (com consentimento) | ⬜ | — | — | — |
+| 32.15 | Cartão de uso único para compras do agente | ⬜ | — | — | — |
+| 32.16 | Roteador por classificador com memória de recompensa | ⬜ | — | — | — |
+
 ## Log cronológico
 
 ### 2026-11-29 — Início
@@ -677,3 +701,6 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - 31.1 🟡: módulo `projeto` em `zylos-empresa`. Arquivos novos na pasta da empresa: `chat.jsonl`, `cartoes.json`, `avisos.json`, `memoria/`. Empresas antigas continuam lendo (teste).
 - 31.2 🟡: rotas `/api/v1/projetos` em `projetos_api.rs` sobre o núcleo. O resumo de quando a pessoa volta é o do módulo `projeto` (o `zylos-brief` foi arquivado pela F24, #86).
 - O #84 traz o conserto do #82 (`indice(tenant)`, commit 6c18d5e) para o CI rodar; o merge com o #82 fica sem conflito.
+
+### 2026-12-02 — F32 aprovada
+Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 relatórios novos, comparação e 16 itens. O Victor aprovou todos como tarefas (PR #94).

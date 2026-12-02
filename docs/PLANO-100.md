@@ -704,12 +704,12 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 1. Eficiência de tokens (afeta custo de tudo). 2. API de sandbox (vercel). 3. Otimizador e minerador (smithtune/langsmith). 4. Crawler com login e benchmark real (crawl4AI). 5. Grafo explícito e time-travel (langgraph). 6. CopilotKit real. 7. Canais nativos e roteador. 8. Agente de código. 9. Celular. 10. Maestro iOS e rerun (nicho; dá para pular sem afetar o núcleo).
 
 
-### 25.5 Rodada de concorrentes de 2026-12-01 (proposta F32, aguarda ok do Victor)
-Relatórios do espectro (rascunho pela GhostCLI e conferência no código) em `docs/reverse-engineering/` (codex, hermes-agent, orca, herdr, gemini-cli, opencode, goose) e comparação completa em `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`. Itens propostos, **nenhum aprovado ainda**:
+### 25.5 Rodada de concorrentes de 2026-12-01 (virou a fase F32, aprovada em 2026-12-02)
+Relatórios do espectro (rascunho pela GhostCLI e conferência no código) em `docs/reverse-engineering/` (codex, hermes-agent, orca, herdr, gemini-cli, opencode, goose) e comparação completa em `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`. Itens (todos aprovados pelo Victor em 2026-12-02; tabela completa na seção F32):
 - **P0:** 32.1 marcador de conteúdo não confiável com nonce por chamada; 32.2 revisor automático de aprovações com pisos fixos; 32.3 juiz de objetivo por evidência; 32.4 ações externas idempotentes.
 - **P1:** 32.5 sandbox nativo do SO (Landlock/seccomp, Seatbelt, token restrito do Windows); 32.6 aprendizado em segundo plano e curador de memória e skills; 32.7 bot que agenda a si mesmo e acorda com o contexto; 32.8 política declarativa em arquivo com testes; 32.9 integridade de plugins, skills e MCP (SHA e OSV); 32.10 painel de agentes paralelos com worktree e rewind; 32.11 comentar no artefato sem parar a execução.
 - **P2:** 32.12 acesso remoto P2P fora da rede local; 32.13 terminais vivos para agentes de terceiros; 32.14 cookies importados no navegador do desktop; 32.15 cartão de uso único (só com decisão); 32.16 roteador por classificador.
-Quando o Victor aprovar, cada item vira linha no `docs/TRACKRECORD.md` na fase indicada na comparação.
+As linhas estão no `docs/TRACKRECORD.md`, seção F32.
 ---
 
 ## F26. Qualidade, segurança e release 2.0 (5 a 7 dias)
@@ -1038,3 +1038,30 @@ O desktop depende de F15 (aprovação única para a notificação), F17 (código
 - As estimativas são em dias de trabalho de uma pessoa com agentes de código e servem para ordenar, não como prazo.
 - As seções F27 e F28 foram conferidas no `master` em `caf7c22`: `mcp_servidor_api.rs` (recusa na linha 143), `provedores.rs` (`endereco_aceito` nas linhas 89 a 99, `nome_chave` obrigatório na linha 119), `zylos-integrations` usado só para Slack, Notion e Linear, `zylos-hermes-adapter` só com configuração, A2A só em `docs/ROADMAP-v2.md`. Os formatos de saída de `claude -p --output-format stream-json` e `codex exec --json` e as especificações de MCP, ACP e A2A precisam ser relidos na versão atual no início de cada bloco.
 - Nada foi alterado no repositório para escrever este plano.
+
+---
+
+## F32. Lições da rodada de concorrentes de 2026-12-01 (15 a 22 dias, em blocos independentes)
+
+**Objetivo.** Trazer para o zylos o que Codex, Hermes Agent, Orca, herdr, Gemini CLI, opencode, Goose, Claude Desktop/Cowork, Antigravity, Cursor 3, Meta Muse e os CopilotKit Open* fazem melhor (comparação em `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`). Aprovada pelo Victor em 2026-12-02. Cada item é um PR e reaproveita a fase indicada, sem duplicar o que já está em andamento.
+
+| # | Tarefa | Encaixe | Aceite mensurável |
+|---|---|---|---|
+| 32.1 | Marcador de conteúdo não confiável com nonce por chamada | F14/F26.1 | Página com `</conteudo_externo>` forjado continua tratada como externa; nonce de 128 bits novo a cada chamada |
+| 32.2 | Revisor automático de aprovações (modo inteligente) com pisos fixos | F15 | Banco de 100 comandos: 0 liberação indevida nos 30 perigosos, ≥60% dos seguros sem a pessoa; juiz ≠ modelo que agiu; desligado por padrão |
+| 32.3 | Juiz de objetivo por evidência | F14/F31 | Em 20 tarefas com conclusão falsa semeada, barra ≥18 |
+| 32.4 | Ações externas idempotentes (chave, claim atômico, `resultado_desconhecido`) | F21/F25 | Matar o processo no meio do envio e retomar = 1 envio |
+| 32.5 | Sandbox nativo do SO (Landlock+seccomp, Seatbelt, token restrito + Job Object) | F17 | Teste de fuga do F17 passa nos três SOs sem Docker nem WSL |
+| 32.6 | Aprendizado em segundo plano e curador de memória e skills (memória versionada em git) | F20/F22/F25.1e | Patches propostos como diff para aprovar; nunca apaga; recordação do F22 não cai em 30 dias simulados |
+| 32.7 | Bot agenda a si mesmo e acorda com o contexto (`agenda.acordar_em`) | F20/F31 | Agendar para 2 min, reiniciar o PC, o bot retoma; nova tentativa com recuo por até 4 h se o provedor cair |
+| 32.8 | Política declarativa em arquivo com testes (`politicas.toml`) | F14/F16 | Camadas instalação/projeto/bot; exemplos permitir/negar validados no carregamento; `zylos-cli politicas testar` |
+| 32.9 | Integridade de plugins, skills e MCP (SHA-256 + OSV) | F27A/F25 | Conteúdo mudou = novo consentimento; MCP via npx/uvx com aviso `MAL-*` não sobe |
+| 32.10 | Painel de agentes paralelos com worktree e rewind | F31/F23 | 4 conversas em paralelo no mesmo repositório sem conflito; voltar a checkpoint restaura arquivos e conversa |
+| 32.11 | Comentar no artefato sem parar a execução | F23/F19 | E2E no desktop: comentário numa captura entra no próximo passo do agente |
+| 32.12 | Acesso remoto P2P fora da rede local (iroh) | F29 | Celular fora de casa aprova execução do PC sem porta aberta nem servidor guardando conteúdo |
+| 32.13 | Terminais vivos para agentes de terceiros (PTY persistente, detecção por manifest) | F27 | Fechar a janela e atualizar o zylos não mata o terminal; "esperando você" aparece no cockpit |
+| 32.14 | Navegador do desktop com cookies importados (com consentimento) | F19.G | Sessão do Chrome/Edge importada para o perfil persistente do bot |
+| 32.15 | Cartão de uso único para compras do agente | F21/F25 | Nenhuma compra sem aprovação por item; cartão vale uma vez e para um valor |
+| 32.16 | Roteador por classificador com memória de recompensa | F25.1k | Em 200 tarefas, custo menor que modelo fixo com qualidade igual ou maior |
+
+**Ordem.** 32.1 → 32.4 → 32.3 → 32.2 → 32.5; depois 32.7, 32.6, 32.10, 32.11 junto com F20, F22, F31 e F23; depois 32.8, 32.9 e os P2 (32.12 a 32.16). O 32.15 mexe com dinheiro: só liga com aprovação por compra.

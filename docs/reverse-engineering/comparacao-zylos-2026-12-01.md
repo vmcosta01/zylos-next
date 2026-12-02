@@ -2,7 +2,7 @@
 
 **Pedido do Victor (2026-12-01):** comparar o zylos com Claude Desktop, Codex, Hermes Agent, Orca, herdr, "claude duets", "grok bots", "dots openai", "muse meta" e mais alguns, usando o agente espectro, para descobrir o que ainda falta e colocar todos como concorrentes no plano.
 
-**Status:** proposta. Nenhum item novo foi implementado. Cada item da seção 4 precisa do ok do Victor antes de virar tarefa no `docs/TRACKRECORD.md`.
+**Status:** os 16 itens foram aprovados pelo Victor em 2026-12-02 e viraram a fase F32 (`docs/PLANO-100.md` e `docs/TRACKRECORD.md`). Nada implementado ainda.
 
 ## 1. Como foi feito
 
