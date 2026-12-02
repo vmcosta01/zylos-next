@@ -356,11 +356,14 @@ impl Agente {
             if let Some(l) = &self.efeitos {
                 for c in &pendentes {
                     let k = efeitos::chave(&e.id, c);
-                    if l.consultar(&k)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|r| r.estado == efeitos::EstadoEfeito::ResultadoDesconhecido)
-                    {
+                    if l.consultar(&k).ok().flatten().is_some_and(|r| {
+                        // Em andamento também: a marcação de desconhecido pode ter falhado.
+                        matches!(
+                            r.estado,
+                            efeitos::EstadoEfeito::ResultadoDesconhecido
+                                | efeitos::EstadoEfeito::EmAndamento
+                        )
+                    }) {
                         let _ = l.liberar(&k);
                     }
                 }
@@ -777,8 +780,9 @@ impl Agente {
                 r
             }
             Ok(efeitos::Reivindicacao::Ocupada(estado)) => Err(ErroFerramenta::falhou(format!(
-                "Não executada: esta mesma chamada já está {} (F32.4). Ela não roda de novo \
-                 sozinha para não repetir o efeito; peça a uma pessoa para confirmar.",
+                "Não executada: esta mesma chamada já está {} (F32.4). Não envie de novo, nem \
+                 com outros argumentos: o efeito pode já ter acontecido. Diga à pessoa que é \
+                 preciso confirmar no zylos antes de repetir.",
                 match estado {
                     efeitos::EstadoEfeito::EmAndamento => "em andamento",
                     _ => "com resultado desconhecido depois de uma queda",

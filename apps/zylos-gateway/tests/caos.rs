@@ -236,7 +236,7 @@ impl Gateway {
         .unwrap();
         std::fs::write(
             zylos.join("mcp.toml"),
-            format!("[[servidor]]\nnome = \"efeito\"\nurl = \"{falsos}/mcp\"\nefeito = \"escrita_externa\"\n"),
+            format!("[[servidor]]\nnome = \"efeito\"\nurl = \"{falsos}/mcp\"\nefeito = \"escrita_externa\"\nconfiar_idempotencia = true\n"),
         )
         .unwrap();
         let aprovacao = if aprovar_sempre {

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
-use zylos_ferramentas::Registro;
+use zylos_ferramentas::{Efeito, Registro};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem};
 
 use crate::efeitos::{self, EstadoEfeito, LivroEfeitos};
@@ -471,6 +471,17 @@ fn situacao(
     if p.efeito.so_le() {
         return ("leitura", false);
     }
+    // Só escrita externa e irreversível passam pelo livro; escrita local continua pedindo
+    // confirmação, como antes do F32.4.
+    if !matches!(p.efeito, Efeito::EscritaExterna | Efeito::Irreversivel) {
+        return ("sem_livro", true);
+    }
+    // Pedia aprovação e ninguém aprovou (a queda veio antes da pausa): a pessoa decide.
+    if crate::precisa_aprovacao(p, &e.aprovacao)
+        && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
+    {
+        return ("aguardando_aprovacao", true);
+    }
     let Some(l) = livro else {
         return ("sem_livro", true);
     };
@@ -489,7 +500,9 @@ fn situacao(
             }
         }
         Ok(Some(_)) => {
-            let _ = l.marcar_desconhecido(&k);
+            if let Err(err) = l.marcar_desconhecido(&k) {
+                tracing::warn!(erro = %err, chave = %k, "não marcou resultado_desconhecido");
+            }
             ("resultado_desconhecido", true)
         }
         Err(_) => ("livro_indisponivel", true),

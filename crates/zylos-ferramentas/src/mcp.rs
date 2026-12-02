@@ -68,6 +68,11 @@ pub struct ConfigServidor {
     /// Desligado = ignorado.
     #[serde(default = "verdadeiro")]
     pub ligado: bool,
+    /// Confiar no `idempotentHint` deste servidor (F32.4). A dica é do servidor, que pode ser de
+    /// terceiros: só com isto ligado pelo operador ela vale como "deduplica pela chave do
+    /// `_meta`" e permite repetir sozinho depois de uma queda. Padrão: não confiar.
+    #[serde(default)]
+    pub confiar_idempotencia: bool,
 }
 
 fn verdadeiro() -> bool {
@@ -506,7 +511,8 @@ pub async fn ferramentas_do_servidor(
             .as_ref()
             .and_then(|x| x.get("idempotentHint"))
             .and_then(Value::as_bool)
-            .unwrap_or(false);
+            .unwrap_or(false)
+            && cfg.confiar_idempotencia;
         let mut esquema = a.input_schema.unwrap_or_else(|| json!({"type": "object"}));
         if esquema.get("type").is_none() {
             esquema["type"] = json!("object");

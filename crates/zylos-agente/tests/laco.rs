@@ -1661,3 +1661,54 @@ async fn chave_ocupada_nao_roda_de_novo() {
     assert_eq!(e1.estado, EstadoExecucao::Concluida);
     assert_eq!(e2.estado, EstadoExecucao::Concluida);
 }
+
+/// Achado da auditoria: a queda veio depois do pedido do modelo e antes da pausa por
+/// aprovação. Sem linha no livro, mas sem aprovação também: a pessoa decide.
+#[tokio::test]
+async fn recuperar_efeito_que_pedia_aprovacao_nao_pula_a_pessoa() {
+    let (r, envios) = com_enviar(false);
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), r)
+        .com_efeitos(Arc::new(efeitos::LivroMemoria::default()));
+    let mut e = Execucao::nova(pedido("envie"));
+    e.estado = EstadoExecucao::Rodando;
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![chamada_envio()],
+    });
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(situacao_na_recuperacao(&e), "aguardando_aprovacao");
+    assert!(envios.lock().unwrap().is_empty(), "enviou sem aprovação");
+}
+
+/// Escrita local não passa pelo livro: continua pedindo confirmação depois da queda.
+#[tokio::test]
+async fn recuperar_escrita_local_continua_pedindo_confirmacao() {
+    let feitas = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::com_embutidas();
+    r.registrar(Anotar {
+        perfil: Perfil::novo(
+            "arquivo.anexar",
+            "anexa",
+            json!({"type":"object","properties":{"texto":{"type":"string"}}}),
+            Efeito::EscritaLocal,
+        ),
+        feitas: feitas.clone(),
+    })
+    .unwrap();
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), r)
+        .com_efeitos(Arc::new(efeitos::LivroMemoria::default()));
+    let mut e = Execucao::nova(pedido("anexe"));
+    e.estado = EstadoExecucao::Rodando;
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: "a1".into(),
+            nome: "arquivo.anexar".into(),
+            argumentos: json!({"texto": "linha"}),
+        }],
+    });
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(feitas.lock().unwrap().is_empty());
+}
