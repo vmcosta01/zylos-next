@@ -46,6 +46,9 @@ impl CerebroMascarado {
         if ligado_no_ambiente() {
             Arc::new(Self::novo(dentro, segredos))
         } else {
+            tracing::warn!(
+                "ZYLOS_MASCARAR_PROVEDOR=0: segredos e documentos vão ao provedor sem máscara"
+            );
             dentro
         }
     }

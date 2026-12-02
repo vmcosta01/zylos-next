@@ -254,10 +254,14 @@ impl Vistos {
             },
         );
         if let Some(a) = &self.arquivo {
+            // Sem gravar o registro, a proteção contra repetição se perderia no reinício:
+            // então o aceite falha junto.
             if let Some(p) = a.parent() {
-                let _ = std::fs::create_dir_all(p);
+                std::fs::create_dir_all(p).map_err(|e| ErroAssinatura::Leitura(e.to_string()))?;
             }
-            let _ = std::fs::write(a, serde_json::to_vec_pretty(self).unwrap_or_default());
+            let b = serde_json::to_vec_pretty(self)
+                .map_err(|e| ErroAssinatura::Leitura(e.to_string()))?;
+            std::fs::write(a, b).map_err(|e| ErroAssinatura::Leitura(e.to_string()))?;
         }
         Ok(())
     }
@@ -538,6 +542,24 @@ mod testes {
             verificar_arquivo(&piso, "piso", &conf, &mut v),
             Err(ErroAssinatura::ChaveDesconhecida)
         );
+    }
+
+    #[test]
+    fn sem_gravar_o_registro_de_vistos_o_aceite_falha() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("s");
+        skill(&p, "x");
+        let k = Chave::gerar();
+        assinar_pasta(&p, "s", 1, &k).unwrap();
+        // A "pasta" do registro é um arquivo: não dá para gravar.
+        let bloqueio = t.path().join("bloqueio");
+        std::fs::write(&bloqueio, "").unwrap();
+        let mut v = Vistos::do_arquivo(&bloqueio.join("vistos.json"));
+        let conf = Confianca::nova([k.publica_hex()]);
+        assert!(matches!(
+            verificar_pasta(&p, Some("s"), &conf, &mut v),
+            Err(ErroAssinatura::Leitura(_))
+        ));
     }
 
     #[test]

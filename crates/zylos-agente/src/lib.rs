@@ -1357,7 +1357,7 @@ impl Agente {
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[*i] {
                 *partes = vec![Parte::texto(format!(
                     "{comeco}\n[... {} {PODADO}; {onde}]",
-                    total - PODA_MANTEM
+                    total.saturating_sub(PODA_MANTEM)
                 ))];
             }
         }
@@ -1375,6 +1375,12 @@ impl Agente {
         if textos.is_empty() || self.ferramentas.perfil(LEMBRAR).is_none() {
             return false;
         }
+        // Lembrança de outro escopo liberada com aprovação (F35.6) não pode voltar à memória
+        // com a etiqueta desta conversa: a aprovação vale só para esta execução.
+        let textos: Vec<&String> = textos
+            .iter()
+            .filter(|t| !t.starts_with(zylos_ferramentas::MEMORIA_LIBERADA))
+            .collect();
         let ctx = Contexto {
             id_execucao: e.id.clone(),
             bot: Some(e.bot.clone()),

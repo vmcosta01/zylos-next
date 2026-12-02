@@ -325,10 +325,12 @@ impl Ferramenta for Liberar {
         if linhas.is_empty() {
             return Err(ErroFerramenta::falhou("nenhuma dessas lembranças existe"));
         }
-        Ok(
-            Saida::texto(format!("Liberado com aprovação:\n{}", linhas.join("\n")))
-                .com_dados(json!({ "itens": itens, "liberado": true })),
-        )
+        Ok(Saida::texto(format!(
+            "{}\n{}",
+            crate::MEMORIA_LIBERADA,
+            linhas.join("\n")
+        ))
+        .com_dados(json!({ "itens": itens, "liberado": true })))
     }
 }
 

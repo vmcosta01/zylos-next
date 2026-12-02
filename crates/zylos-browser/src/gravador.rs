@@ -113,7 +113,19 @@ fn nome_segredo(rotulo: &str, seletor: &str) -> String {
 
 /// Transforma o que o ouvinte mandou num passo, escondendo segredos.
 fn passo_do_evento(v: &Value, segredos: &Segredos) -> Option<Passo> {
-    let txt = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    // Rótulo e seletor também vão para o arquivo: dado sensível neles vira "campo".
+    let txt = |k: &str| {
+        let t = v[k].as_str().unwrap_or_default().to_string();
+        let sensivel = matches!(k, "rotulo" | "seletor")
+            && tipos_no_texto(&t, segredos)
+                .iter()
+                .any(|x| TIPOS_PADRAO.contains(x));
+        if sensivel {
+            "campo".to_string()
+        } else {
+            t
+        }
+    };
     match v["acao"].as_str()? {
         "clicar" => Some(Passo::Clicar {
             seletor: txt("seletor"),
@@ -209,7 +221,13 @@ impl Gravador {
                             }
                         }
                     }
-                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Lagged(n)) => {
+                        tracing::warn!(
+                            perdidos = n,
+                            "gravação: eventos perdidos; confira os passos"
+                        );
+                    }
+                    Ok(_) => {}
                     Err(_) => break,
                 }
             }
@@ -384,6 +402,22 @@ mod testes {
         )
         .unwrap();
         assert!(matches!(nome, Passo::Digitar { valor: Some(_), .. }));
+    }
+
+    #[test]
+    fn dado_sensivel_no_rotulo_nao_vai_para_o_arquivo() {
+        let p = passo_do_evento(
+            &json!({"acao": "clicar", "seletor": "#x", "rotulo": "Confirmar CPF 529.982.247-25"}),
+            &Segredos::novo(),
+        )
+        .unwrap();
+        assert_eq!(
+            p,
+            Passo::Clicar {
+                seletor: "#x".into(),
+                rotulo: "campo".into()
+            }
+        );
     }
 
     #[test]
