@@ -80,7 +80,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
-| **Total** | **208** | **120** | | |
+| F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
+| **Total** | **218** | **120** | | |
 
 ---
 
@@ -463,6 +464,27 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - [x] Modelo sem tool calling usa matematica.* em 8/10: exemplo 09 com `suporta_ferramentas = false` (o pedido vai sem `tools`), GLM-5.3-Flash 10/10 e DeepSeek-V4.1-Flash 8/10 pela GhostCLI no PC do Victor (2026-11-30, 4309d66). Falta repetir com um modelo local pequeno no Ollama.
 - [ ] API sem MCP vira ferramenta via OpenAPI sem código
 
+### F30 — Code mode
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 30.1 | Ponte JSON-RPC no `executor_wasm` | 🟡 | #87 | `zylos-sandbox/src/programa/mod.rs` (`executar_programa`, `Ponte`, lote paralelo, relógio sem o tempo do host via `epoch_deadline_callback`, `tempo_total`, limite de chamadas, teto de saída); `executor_wasm::rodar_modulo_com`; testes `tests/programa.rs` (10) | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
+| 30.2 | Módulo `zylos` em JavaScript | 🟡 | #87 | `programa/preludio.js` (proxy `zylos.<ns>.<ferramenta>`, lote por tique, `ErroFerramenta` com a pilha do ponto da chamada, `zylos.paralelo`); testes `js_*` | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
+| 30.3 | Caminho único de chamada | 🟡 | #87 | `zylos-agente/src/programa.rs` (`PonteAgente`: internas recusadas → `precisa_aprovacao` → esquema → `governanca.antes` → `Registro::chamar`); passos filhos com `pai` e evidência via `governanca.depois` (`registrar_filhos`); testes `tests/programa.rs` (egress bloqueia segredo, livro com programa + 2 filhos, aprovação `nunca`) | build + clippy -D warnings + testes de zylos-agente e zylos-ferramentas ok (2026-12-01); falta ligar no gateway (30.6) |
+| 30.4 | Ferramenta `programa.executar` | 🟡 | #87 | `zylos-ferramentas/src/programa.rs` (`programa.executar`, `Programas`, `Atendente`, `RelatorioPrograma::para_modelo`), `codigo::ProgramasWasm`, `Agente::com_programas`; resultado com rede de dentro marcado como externo; teste `javascript_de_verdade_no_wasm` | build + clippy -D warnings + testes de zylos-agente e zylos-ferramentas ok (2026-12-01); falta ligar no gateway (30.6) |
+| 30.5 | Declarações tipadas e `programa.api` | 🟡 | #87 | `zylos-ferramentas/src/programa_api.rs` (esquema JSON → TypeScript e stub Python, por namespace; `mcp.<servidor>` incluso); `programa.api` no laço mostra só o que o programa pode chamar; testes `typescript`, `python`, `programa_api_mostra_so_o_que_o_programa_pode_chamar` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.6 | `[codigo_modo]` no bot | 🟡 | #87 | `zylos-pensar/src/bots.rs` (`SecaoCodigoModo`, `auto` liga com ferramentas nativas e provedor não local); gateway liga `ProgramasWasm` em `execucoes_api.rs` (`tempo_s` 1–300, `max_chamadas` 1–500, `programa.*` negado desliga); teste `codigo_modo` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.7 | Cockpit: programa e chamadas filhas | 🟡 | #87 | `linha_do_tempo.rs`: passo do programa mostra linguagem, número de chamadas e o código; filhos com "↳ … (no programa do passo N)"; teste `programa_e_chamadas_filhas` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.8 | Programa vira skill | 🟡 | #87 | `programa.salvar` (pede aprovação; grava `SKILL.md` + `programa.js`/`.py` na pasta de skills) e `programa.executar {skill, entrada}`; teste `salva_e_acha_o_programa` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.9 | Módulo `zylos` em Python | 🟡 | #87 | `programa/preludio.py` (`zylos.x.y(...)`, `.pedido()` + `zylos.paralelo`, `resultado`/`zylos.responder`, traceback só com `programa.py`); testes `python_*` | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
+| 30.10 | Benchmark e `docs/codigo-modo.md` | 🟡 | #87 | `examples/11_codigo_modo.rs` (20 tarefas, direto × programa, medianas por grupo), `docs/codigo-modo.md`, seção 3 de `docs/benchmarks/README.md`, noturno roda 6 tarefas | sem modelo: roteiro confere os dois modos (2026-12-01); falta a medida com modelos reais no noturno |
+
+**Aceite da fase F30** (auditoria com build, testes e execução real):
+
+- [ ] Vários passos e dados grandes: tokens de entrada −50% ou mais, turnos −30% ou mais, tempo −25% ou mais, com acerto igual ou maior (3 modelos pela GhostCLI)
+- [ ] Um passo em `auto`: no máximo +10% de tokens
+- [ ] Nenhuma chamada de dentro do programa escapa da governança (egress, aprovação, livro)
+
 ### F31 — Projetos com coordenador (a Empresa vira projeto)
 
 Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo em `zylos-empresa`.
@@ -698,6 +720,25 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - E2E no app instalado, Windows x64 e arm64 (head `e87f43d`, todos os cenários ✅): arrasto OLE de verdade de um arquivo e de uma pasta até o campo do chat, e o diálogo nativo de pasta nas Preferências.
 - Achados do E2E: o shell recusa caminho com `/` (a pasta temporária do runner mistura separadores; o teste troca por `\`); um aviso (toast) do cenário anterior cobria o botão, então o teste clica pela página; o `DoDragDrop` ficava preso para sempre quando o arrasto começava sem botão apertado numa janela própria (o OLE não ganha a captura do mouse e nunca vê o soltar). Agora o arrasto começa numa janelinha de origem, como no Explorer, com prazo de 60 s, desistência da fonte e prazo de 6 min por cenário, para nunca mais prender o job.
 - Falta no F19: 19.A3 (depende do F18.7), 19.A4 (depende do F20) e 19.D5 (assinatura do macOS, conta Apple).
+
+### 2026-12-02 — F30: modelos ajudantes (GhostCLI) de dentro do programa (#87)
+
+- Pergunta do Victor: dá para usar a GhostCLI no code mode? Como cérebro do bot já dava (provedor `ghostcli` chama ferramentas, então `auto` liga o code mode; teste `ghostcli_liga_o_code_mode_e_serve_de_ajudante`). Faltava o programa poder chamar um modelo.
+- Ferramenta nova `modelo.perguntar` + `[modelos] ajudantes` no `bot.toml`: pergunta de uma volta só a um modelo liberado, direto ou de dentro do programa (várias em paralelo). Tokens e custo entram no gasto da execução e contam no `max_custo_usd`. Testes `ghostcli_de_dentro_do_programa_com_gasto_na_execucao` e `ghostcli_direto_e_modelo_nao_liberado`.
+- O exemplo do benchmark virou `11_codigo_modo` (o 10 ficou com `10_pagina_que_forja_a_cerca`, do #95).
+
+### 2026-12-01 — F30 lotes 3 e 4: API tipada, bot.toml, cockpit, skills e benchmark (#87)
+
+- 30.5 a 30.8 🟡: `programa.api` com declarações TypeScript e Python, `[codigo_modo]` no bot e no gateway, programa e chamadas filhas na linha do tempo, `programa.salvar` e `programa.executar {skill, entrada}`.
+- 30.10 🟡: exemplo `11_codigo_modo` com 20 tarefas e a meta da F30; a medida com modelos reais sai do teste noturno.
+- Achado: o master não compila desde o #81 (`indice()` sem tenant); o conserto está no #82, e o #87 espera por ele.
+
+### 2026-12-01 — F30 lote 1: ponte do code mode no sandbox (#87)
+
+- F30 entra no plano (pedido do Victor, aprovado com Python desde o início).
+- 30.1, 30.2 e 30.9 🟡: programa em JavaScript ou Python no WASM chamando ferramentas pela ponte JSON-RPC; viram ✅ quando o laço do agente usar a ponte (30.3/30.4).
+- 30.3 e 30.4 🟡 no mesmo PR: `programa.executar` no laço do agente, cada chamada de dentro com egress, esquema e livro, virando passo filho; ferramentas que pedem aprovação ficam fora do programa.
+- Achado: no QuickJS a pilha de um erro rejeitado depois de `await` só mostra o prelúdio; o `ErroFerramenta` agora leva a pilha do ponto da chamada.
 
 ### 2026-12-01 — F23 lote 1: teste de navegador, inventário, Personalidades, Skills e 7 áreas (#88)
 
