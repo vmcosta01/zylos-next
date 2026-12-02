@@ -847,6 +847,59 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 
 ---
 
+## F30. Code mode: o bot escreve um programa em vez de chamar ferramenta por ferramenta (8 a 10 dias)
+
+Pedido do Victor em 01/12/2026, aprovado com Python desde o início. Proposta completa, com as referências, em `analises/f30-code-mode-proposta-2026-12-01.md` (arquivos do projeto).
+
+### Referências
+- **AWS Strands CodeAct** (jul/2026): o modelo escreve Python num REPL com as ferramentas como funções. No Data Agent Benchmark (54 perguntas, Opus 4.6) foram −78% de tokens de entrada, 23 → 15 ciclos, 206 s → 90 s e acerto de 51,9% → 55,6%. A recomendação continua sendo chamada direta para consulta simples e ação de alto risco.
+- **Cloudflare Code Mode** (set/2025): ferramentas MCP viram API TypeScript; o código roda num isolate sem `fetch`, e só as ligações MCP saem, com as credenciais fora do sandbox.
+- **Anthropic, code execution with MCP** (nov/2025): as ferramentas são arquivos descobertos aos poucos (revelação progressiva) e os dados intermediários ficam no ambiente. Num fluxo Drive → Salesforce foram de 150 mil para 2 mil tokens.
+
+### Desenho
+- Ferramenta `programa.executar { linguagem: "javascript" | "python", codigo }`. Roda no executor WASM da F17 (QuickJS-ng e CPython 3.12 em WASI, hash fixado, sem sockets, memória e tempo cortados) com um módulo `zylos` pronto: `await zylos.web.buscar({...})` em JS e `zylos.web.buscar(consulta=...)` em Python, mais `zylos.paralelo` para lotes.
+- Ponte em Rust: cada chamada vira uma linha JSON-RPC na saída do WASM, e o host responde numa entrada padrão que bloqueia até a resposta. O relógio do sandbox para enquanto a ferramenta roda no host. O sandbox continua sem rede e sem chaves.
+- Toda chamada de dentro passa pelo mesmo caminho da chamada direta (esquema → egress → aprovação → ferramenta → rastro e livro de evidências), com o mesmo tenant, bot e execução.
+- Na API entram as ferramentas com efeito `leitura`, `rede` e `escrita_local`, nativas e `mcp.*`. As que pedem aprovação ficam como chamada direta.
+- Declarações tipadas geradas dos esquemas JSON (TypeScript para JS, stubs `.pyi` para Python). O prompt lista só os namespaces, e `programa.api` mostra as declarações de um namespace quando o modelo pede.
+- Só o `return` e o que for impresso voltam para o modelo, com um teto de tokens. Limites por programa: 30 s, 256 MB, 50 chamadas, 8 em paralelo (configuráveis).
+- Bot: `[codigo_modo] modo = "auto" | "sempre" | "nunca"`. Em `auto`, o code mode fica ligado para modelos que passarem no benchmark.
+
+### Tarefas
+| # | Tarefa |
+|---|---|
+| 30.1 | Ponte JSON-RPC no `executor_wasm` (stdin bloqueante alimentado pelo host, lote paralelo, relógio parado durante a chamada, limites) |
+| 30.2 | Módulo `zylos` em JavaScript (proxy por namespace, `paralelo`, erros com pilha) |
+| 30.3 | Caminho único de chamada: extrair de `executar_chamadas` o tratamento de uma chamada e usá-lo nas duas portas |
+| 30.4 | Ferramenta `programa.executar` (filtro por efeito, teto de saída, eventos de rastro filhos) |
+| 30.5 | Declarações TypeScript e `.pyi` geradas dos esquemas e `programa.api` com revelação progressiva |
+| 30.6 | `[codigo_modo]` no bot, modo `auto` por modelo, instruções no prompt de sistema |
+| 30.7 | Cockpit: programa e chamadas filhas no rastro |
+| 30.8 | Programa que funcionou vira skill parametrizada |
+| 30.9 | Módulo `zylos` em Python (CPython WASI) |
+| 30.10 | Benchmark (`docs/benchmarks/codigo-modo/`) e `docs/codigo-modo.md` |
+
+### Testes
+- A ponte funciona nas duas linguagens: chamada simples, lote paralelo, erro de ferramenta vira exceção, programa que estoura chamadas, tempo ou memória é cortado.
+- Governança: um segredo no argumento de uma chamada de dentro é bloqueado pelo egress, e uma ferramenta `escrita_externa` não aparece na API.
+- O rastro e o livro de evidências registram cada chamada de dentro com o tenant certo.
+
+### Benchmark e critérios de aceite
+A suíte tem 20 tarefas com ferramentas falsas determinísticas: 5 de um passo, 10 de vários passos e 5 com dados grandes. Cada tarefa roda com o code mode ligado e desligado, 3 vezes, em 3 modelos pela GhostCLI no runner noturno.
+- Vários passos e dados grandes: tokens de entrada **−50% ou mais** na mediana, turnos −30% ou mais, tempo −25% ou mais.
+- Acerto igual ou maior em cada grupo, nas duas linguagens.
+- Um passo, no modo `auto`: no máximo +10% de tokens.
+- Nenhuma chamada de dentro escapa da governança.
+
+### Riscos
+- A entrada padrão bloqueante pode não funcionar no QuickJS ou no CPython em WASI. O plano B é a ponte por arquivo em `/work` com espera no host. Isso é validado primeiro.
+- Modelos fracos escrevem programas ruins: por isso existe o modo `auto` com a medição por modelo.
+
+### Estimativa
+8 a 10 dias, em 4 PRs: `feat/codigo-modo-ponte` (30.1, 30.2, 30.9), `feat/codigo-modo-ferramenta` (30.3, 30.4), `feat/codigo-modo-api` (30.5 a 30.7), `feat/codigo-modo-skills-benchmark` (30.8, 30.10).
+
+---
+
 ## F31. Projetos com coordenador (a Empresa vira projeto) (12 a 16 dias)
 
 **Objetivo.** Dar ao zylos o mesmo jeito de trabalhar dos "projetos" do Claude Code: um chat do projeto onde um coordenador recebe os pedidos, responde sozinho o que é rápido, abre conversas paralelas (cada uma um agente com seu trabalho, pasta e ferramentas), acompanha o estado de cada uma, traz decisões em cartões com uma opção recomendada, junta os avisos num resumo quando a pessoa está fora e mantém uma memória do projeto. Proposta completa: [F31 — Projetos com coordenador](https://claude.ai/artifact/8RHEZ2548Hi4vhSuZd5Shy).
