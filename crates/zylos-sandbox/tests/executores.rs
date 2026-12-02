@@ -3,13 +3,16 @@
 //! O WASM roda sempre (baixa os runtimes para `target/tmp/zylos-runtimes` na primeira vez,
 //! com hash conferido). Docker e Podman entram quando respondem. No job do Windows sem
 //! Docker, é este arquivo que prova que o agente executa Python e JavaScript. O WSL entra
-//! quando a distro `zylos-sandbox` existe (`zylos-cli sandbox preparar-wsl`).
+//! quando a distro `zylos-sandbox` existe (`zylos-cli sandbox preparar-wsl`). O `nativo`
+//! (F17.10 a 17.12) entra quando o teste de fumaça dele passa; com `ZYLOS_EXIGIR_NATIVO=1`
+//! a falta dele vira falha.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use zylos_sandbox::executor::{Executor, Linguagem, PedidoExecucao, ResultadoExecucao};
 use zylos_sandbox::executor_conteiner::{ExecutorDocker, ExecutorPodman};
+use zylos_sandbox::executor_nativo::ExecutorNativo;
 use zylos_sandbox::executor_wasm::{ExecutorWasm, OpcoesWasm};
 use zylos_sandbox::executor_wsl::ExecutorWsl;
 
@@ -23,15 +26,36 @@ fn wasm() -> Arc<dyn Executor> {
     Arc::new(ExecutorWasm::novo(OpcoesWasm::em(pasta_runtimes())))
 }
 
+/// `ZYLOS_TESTE_EXECUTORES=nativo,wasm` limita os executores testados (o job do sandbox
+/// nativo no Linux não deve baixar imagens do Docker Hub).
+fn pedido(nome: &str) -> bool {
+    std::env::var("ZYLOS_TESTE_EXECUTORES")
+        .map(|l| l.split(',').any(|x| x.trim() == nome))
+        .unwrap_or(true)
+}
+
 async fn disponiveis() -> Vec<Arc<dyn Executor>> {
-    let mut v: Vec<Arc<dyn Executor>> = vec![wasm()];
+    let mut v: Vec<Arc<dyn Executor>> = Vec::new();
+    if pedido("wasm") {
+        v.push(wasm());
+    }
     for e in [
         Arc::new(ExecutorDocker::default()) as Arc<dyn Executor>,
         Arc::new(ExecutorPodman::default()),
         Arc::new(ExecutorWsl::novo(std::env::temp_dir())),
+        Arc::new(ExecutorNativo::do_ambiente(&|k| std::env::var(k).ok())),
     ] {
+        if !pedido(e.nome()) {
+            continue;
+        }
         if e.disponivel().await {
             v.push(e);
+        } else if e.nome() == "nativo" && std::env::var("ZYLOS_EXIGIR_NATIVO").as_deref() == Ok("1")
+        {
+            panic!(
+                "ZYLOS_EXIGIR_NATIVO=1, mas o nativo não está disponível: {:?}",
+                e.verificar().await
+            );
         } else {
             eprintln!("{}: indisponível, pulado", e.nome());
         }
@@ -87,15 +111,14 @@ async fn casos_comuns_em_todos_os_executores() {
         .await;
         assert_eq!(r.saida.trim(), "18", "{n}: {r:?}");
 
-        // 3. Python grava em /work e o arquivo aparece no host
-        let r = rodar(
-            &e,
-            &d,
-            Linguagem::Python,
-            "open('/work/saida.txt','w').write('oi')",
-            60,
-        )
-        .await;
+        // 3. Python grava em /work e o arquivo aparece no host (no nativo não há montagem:
+        // a pasta de trabalho é a pasta atual e está em ZYLOS_WORK)
+        let grava = if n == "nativo" {
+            "import os\nopen(os.path.join(os.environ['ZYLOS_WORK'],'saida.txt'),'w').write('oi')"
+        } else {
+            "open('/work/saida.txt','w').write('oi')"
+        };
+        let r = rodar(&e, &d, Linguagem::Python, grava, 60).await;
         assert_eq!(r.codigo_saida, 0, "{n}: {r:?}");
         assert_eq!(
             std::fs::read_to_string(d.path().join("saida.txt")).unwrap(),
