@@ -22,6 +22,12 @@ use zylos_sandbox::sandboxes::{ErroSandbox, Gerente, Limites, PedidoSandbox};
 const IMAGEM: &str = "python:3.12-slim";
 
 async fn docker_ok() -> bool {
+    let exigir = std::env::var("ZYLOS_EXIGIR_DOCKER").as_deref() == Ok("1");
+    // O Docker dos runners Windows roda contêineres Windows: a imagem Linux não sobe.
+    if cfg!(windows) && !exigir {
+        eprintln!("Windows sem contêineres Linux: teste pulado");
+        return false;
+    }
     let ok = match Gerente::novo(Limites::default()) {
         Ok(g) => g.disponivel().await,
         Err(_) => false,
@@ -95,6 +101,10 @@ async fn criar_instalar_servir_e_abrir_a_url_em_menos_de_5_s() {
     let d = tempfile::tempdir().unwrap();
     let app = app(d.path());
     let ca = std::env::var("ZYLOS_TESTE_CA_EXTRA").ok();
+    // O aceite conta "com a imagem já baixada": baixa antes de começar a medir.
+    let _ = std::process::Command::new("docker")
+        .args(["pull", "-q", IMAGEM])
+        .status();
 
     let ini = Instant::now();
     let (s, sbx) = pedir(

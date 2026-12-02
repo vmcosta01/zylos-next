@@ -19,7 +19,8 @@ use zylos_rastreador::{Pedido, Rastreador};
 async fn main() {
     let a: Vec<String> = std::env::args().collect();
     let lista = a.get(1).expect("uso: bench_rastreador <lista.txt> <saida>");
-    let saida = std::path::PathBuf::from(a.get(2).expect("uso: bench_rastreador <lista.txt> <saida>"));
+    let saida =
+        std::path::PathBuf::from(a.get(2).expect("uso: bench_rastreador <lista.txt> <saida>"));
     std::fs::create_dir_all(&saida).unwrap();
     let urls: Vec<(String, String)> = std::fs::read_to_string(lista)
         .unwrap()
@@ -86,9 +87,14 @@ async fn main() {
     let ok = resumo.iter().filter(|x| x["ok"] == true).count();
     std::fs::write(
         saida.join("resumo.json"),
-        serde_json::to_string_pretty(&json!({"segundos": segundos, "paginas": ok, "itens": resumo}))
-            .unwrap(),
+        serde_json::to_string_pretty(
+            &json!({"segundos": segundos, "paginas": ok, "itens": resumo}),
+        )
+        .unwrap(),
     )
     .unwrap();
-    println!("zylos: {ok} páginas em {segundos:.2} s ({:.1} pág/min)", ok as f64 * 60.0 / segundos);
+    println!(
+        "zylos: {ok} páginas em {segundos:.2} s ({:.1} pág/min)",
+        ok as f64 * 60.0 / segundos
+    );
 }

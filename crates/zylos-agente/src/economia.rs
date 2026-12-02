@@ -62,7 +62,7 @@ const SO_VALIDACAO: &[&str] = &[
     "$comment",
 ];
 
-/// Primeira frase, até [`MAX_DESCRICAO`] caracteres.
+/// Primeira frase, até `MAX_DESCRICAO` caracteres.
 pub fn descricao_curta(d: &str) -> String {
     let d = d.trim();
     let mut fim = d.len();

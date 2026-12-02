@@ -175,6 +175,18 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "lado zylos do benchmark de rastreio (exceção c)",
     ),
     (
+        "docs/benchmarks/scripts/real_crawl4ai.py",
+        "roda o concorrente em páginas reais (exceção c)",
+    ),
+    (
+        "docs/benchmarks/scripts/real_50.py",
+        "benchmark das 50 páginas reais (exceção c)",
+    ),
+    (
+        "sdk/typescript/sandbox/",
+        "cliente fino do SDK de sandboxes (exceção a)",
+    ),
+    (
         "docs/benchmarks/scripts/gerar_corpus.py",
         "corpus do benchmark (exceção c)",
     ),
