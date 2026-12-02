@@ -318,25 +318,30 @@ fn eh_root() -> bool {
 }
 
 /// O limite de memória vale para o grupo inteiro, não por processo: 4 filhos com 150 MB
-/// cada (limite de 256 MB) são cortados. Também cobre memória compartilhada (`mmap`
-/// anônimo compartilhado), que o `RLIMIT_DATA` do Linux não conta.
+/// cada (limite de 256 MB) não alocam todos. Também cobre memória compartilhada (`mmap`
+/// anônimo compartilhado), que o `RLIMIT_DATA` do Linux não conta. Linux e macOS matam o
+/// grupo; no Windows o Job Object recusa a memória (`MemoryError` nos filhos).
 #[tokio::test(flavor = "multi_thread")]
 async fn memoria_somada_dos_processos_e_cortada() {
     let Some(e) = nativo("memoria_somada_dos_processos_e_cortada").await else {
         return;
     };
     let d = tempfile::tempdir().unwrap();
-    let codigo = "import subprocess, sys, mmap\n\
-         filho = \"import mmap, time\\nm = mmap.mmap(-1, 150*1024*1024)\\nm.write(b'x' * (150*1024*1024))\\ntime.sleep(20)\"\n\
+    let codigo = "import subprocess, sys\n\
+         filho = \"import mmap, time\\nm = mmap.mmap(-1, 150*1024*1024)\\nm.write(b'x' * (150*1024*1024))\\nprint('ALOCOU', flush=True)\\ntime.sleep(5)\"\n\
          ps = [subprocess.Popen([sys.executable, '-c', filho]) for _ in range(4)]\n\
          for p in ps:\n\
          \x20   p.wait()\n\
-         print('SOBREVIVEU')\n";
+         print('FIM')\n";
     let inicio = std::time::Instant::now();
     let r = py(&e, d.path(), codigo, 60).await;
     eprintln!("{r:?} em {:?}", inicio.elapsed());
-    assert!(!r.saida.contains("SOBREVIVEU"), "{r:?}");
-    assert!(r.morto, "{r:?}");
+    let alocaram = r.saida.matches("ALOCOU").count();
+    assert!(
+        alocaram <= 1,
+        "{alocaram} filhos alocaram 150 MB com limite de 256 MB: {r:?}"
+    );
+    assert!(r.morto || r.erros.contains("MemoryError"), "{r:?}");
     assert!(inicio.elapsed() < Duration::from_secs(30), "{r:?}");
 }
 
