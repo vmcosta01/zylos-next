@@ -884,6 +884,53 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 
 ---
 
+## F34. Ideias dos repositórios urgentes e concorrentes de 02/12 (25 itens)
+
+**Origem.** Rodada de 02/12/2026 sobre os repositórios urgentes, os artigos de harness e os concorrentes da lista do Victor. Cada link tem relatório lido no código em `docs/reverse-engineering/` (método espectro + GhostCLI) e o documento da rodada é [`rodada-urgentes-2026-12-02.md`](./reverse-engineering/rodada-urgentes-2026-12-02.md): a seção 3 tem o aceite mensurável de cada item e a seção 5 diz o que construir, como e por quê. **Aprovada pelo Victor em 02/12/2026** (os 25 itens).
+
+**Regras.** Tudo em Rust. Repositórios AGPL (RunMaestro/Maestro, firecrawl, Agent-MCP) só como ideia, sem copiar código. Estender o que já existe antes de criar crate novo (ex.: `zylos-agent-shield`, `zylos-egress`, `ShadowGit`, `LifecycleManager`). O 34.14 só começa depois de o Victor aprovar o aceite.
+
+| # | Prioridade | Tarefa | Origem |
+|---|---|---|---|
+| 34.1 | P0 | Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | jcode |
+| 34.2 | P0 | Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | Tracely-ai, sandstorm |
+| 34.3 | P0 | Coordenação de agentes no mesmo repositório: quem leu um arquivo é avisado com o diff quando outro o edita; briefing estruturado entre subagentes (junto do 32.10) | jcode, artigos |
+| 34.4 | P1 | Portão diferencial do assimilador (F33 trilha B): gravar o comportamento do original, diff, fuzz e autoteste com portes errados | rust-anything |
+| 34.5 | P1 | Investigador de CI vermelho (playbook SOAR) e modo GitHub (`@zylos` em PR e issue) | opensre, claude-code-action |
+| 34.6 | P1 | Operações de leitura aprendidas para sites sem API, no `zylos-rastreador`, com classificador de injeção por pedaços sobrepostos | api-anything, firecrawl (só ideia) |
+| 34.7 | P1 | RAG multimodal: figuras, tabelas e equações ligadas à seção, com pipeline de layout e ordem de leitura reimplementado (F22) | RAG-Anything, OXR |
+| 34.8 | P1 | Skill gerada a partir do `--help` de uma CLI instalada, verificada por execução (F33 trilha B) | CLI-Anything, Skill_Seekers |
+| 34.9 | P1 | Pacote de método de engenharia (pstack, Caldo, grill-me, 100x) como skills (F33 trilha C) | pstack, caldoai, grill-me, 100x |
+| 34.10 | P1 | Resiliência de turno: hora de reset da cota, um cartão de status só, fila durável com veto terminal, retomada em lote | Maestro, DeskcommCRM |
+| 34.11 | P1 | Conselho multiprovedor com quórum, limite por provedor e divergência registrada | claude-octopus |
+| 34.12 | P1 | Gatilhos por evento em `.zylos/gatilhos.toml` (arquivo, GitHub, horário, webhook com safe wrap, bot terminou) | RunMaestro (só ideia), LoopForge, sandstorm |
+| 34.13 | P1 | Meta de RAM e latência por sessão com hibernação de sessões ociosas e teste de velocidade no desktop | jcode, WinRust |
+| 34.14 | P2 | Modo autodesenvolvimento (editar, compilar, testar e recarregar o próprio binário); aceite a definir com o Victor antes de começar | jcode |
+| 34.15 | P2 | Lacunas do Octop: bypass de aprovação por sessão, fila ACP serializada, allowlist do túnel, bloqueio de link-local, chave de sessão de canal | Octop |
+| 34.16 | P2 | Busca instantânea de arquivos no Windows lendo MFT e USN do NTFS | WinRust |
+| 34.17 | P2 | Upload retomável TUS 1.0 no gateway e no celular | rustyfile |
+| 34.17b | P2 | Detectar o hardware e sugerir o modelo local que cabe (F28A) | ODS |
+| 34.18 | P0 | Laço de melhoria do próprio harness com portão: um módulo por vez, teto de tokens, zero regressão (F33 trilha A) | autoharness, artigos |
+| 34.19 | P0 | Protocolo de sessão longa: lista de funcionalidades em JSON (só `passa` gravável), arquivo de progresso e teste de sanidade antes de cada sessão | Anthropic, artigos |
+| 34.20 | P1 | Memória em três camadas (rastro bruto, wiki, skills) com baseline de RAG cru e auditorias de mutação | AutoMemory, artigos |
+| 34.21 | P1 | Índice de ferramentas e skills só por nome, esquema sob demanda (25.2) | mcptoon |
+| 34.22 | P1 | Modelo forte planeja, barato executa, com plano autocontido como contrato | shadcn/improve |
+| 34.23 | P1 | Sandbox persistente entre turnos com hibernação em níveis e segredo injetado só no proxy de saída | boxlite, sandstorm, substrate, agentos |
+| 34.24 | P1 | Página como árvore de acessibilidade com refs (@e1), motor leve opcional e fase de exploração que gera o manual do app | agent-browser, obscura, appagent |
+
+**Ordem.** P0 primeiro: 34.1, 34.2, 34.18 e 34.19 (o 34.18 e o 34.19 dão o método para o resto); 34.3 junto do 32.10. 34.4, 34.8, 34.9 e o portão da trilha A entram nas threads da F33. Depois 34.5 e 34.10 no ciclo de SOAR e roteador, e o resto conforme a sobra.
+
+### Aceite
+- [ ] Cada item cumpre o aceite mensurável da seção 3 do documento da rodada, auditado com build, testes e execução real
+- [ ] Um comando catastrófico é negado por caminho mesmo quando o classificador não entende o comando (34.1)
+- [ ] Um rastro com falha vira teste que roda no CI sem chave e sem gasto (34.2)
+- [ ] Uma mudança do laço de melhoria só entra com zero regressão nos dois conjuntos de avaliação (34.18)
+
+### Estimativa
+Em PRs pequenos por item ou por par de itens; P0 em cerca de 8 a 12 dias, P1 e P2 conforme a sobra.
+
+---
+
 ## 4. Sequência de PRs (pequenos e revisáveis)
 
 Convenção do projeto: um PR por bloco, título e descrição em português, branch `feat/...`, `fix/...`, `test/...`; CI verde antes do merge; `cargo fmt --all` antes de cada push; `CARGO_INCREMENTAL=0` no ambiente de nuvem.
