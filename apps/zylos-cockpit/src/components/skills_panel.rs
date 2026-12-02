@@ -35,6 +35,8 @@ pub fn PainelSkills() -> impl IntoView {
     let pastas = RwSignal::new(Vec::<String>::new());
     let contratos = RwSignal::new(Lista::Carregando);
     let aberta = RwSignal::new(None::<Value>);
+    // F33: skill sendo gravada e portada (painel da direita).
+    let assimilando = RwSignal::new(None::<String>);
 
     let carregar = move || {
         wasm_bindgen_futures::spawn_local(async move {
@@ -69,7 +71,10 @@ pub fn PainelSkills() -> impl IntoView {
                 crate::auth::url_encode(&nome)
             );
             match crate::gateway_http::get_json::<Value>(&caminho).await {
-                Ok(v) => aberta.set(Some(v)),
+                Ok(v) => {
+                    assimilando.set(None);
+                    aberta.set(Some(v));
+                }
                 Err(e) => instaladas.set(Lista::Erro(crate::ui_error::report("skill", &e))),
             }
         });
@@ -107,7 +112,7 @@ pub fn PainelSkills() -> impl IntoView {
                     }.into_any(),
                     Lista::Pronta(l) => l.into_iter().map(|s| {
                         let nome = txt(&s["nome"]);
-                        let (n1, n2) = (nome.clone(), nome.clone());
+                        let (n1, n2, n3) = (nome.clone(), nome.clone(), nome.clone());
                         view! {
                             <div class="run-item">
                                 <strong>{nome}</strong>
@@ -115,11 +120,14 @@ pub fn PainelSkills() -> impl IntoView {
                                 <div class="timeline-row">
                                     <button class="btn btn-sm" on:click=move |_| abrir(n1.clone())>{crate::t!("Ver instruções", "See instructions")}</button>
                                     <button class="btn btn-sm btn-primary" on:click=move |_| testar(n2.clone())>{crate::t!("Testar no chat", "Test in chat")}</button>
+                                    <button class="btn btn-sm" on:click=move |_| assimilando.set(Some(n3.clone()))>{crate::t!("Gravar e portar", "Record and port")}</button>
                                 </div>
                             </div>
                         }
                     }).collect_view().into_any(),
                 }}
+
+                <crate::components::assimilador_panel::ImportarCli ao_importar=move || carregar() />
 
                 <div class="runs-head"><h2>{crate::t!("Contratos do Editor de Skills", "Skill Editor contracts")}</h2></div>
                 {move || match contratos.get() {
@@ -138,7 +146,11 @@ pub fn PainelSkills() -> impl IntoView {
                 }}
             </div>
             <div class="runs-timeline">
+                {move || assimilando.get().map(|n| view! {
+                    <crate::components::assimilador_panel::GravarEPortar nome=n />
+                })}
                 {move || match aberta.get() {
+                    _ if assimilando.get().is_some() => ().into_any(),
                     None => view! { <p class="muted">{crate::t!("Escolha uma skill para ver as instruções que o agente recebe.", "Choose a skill to see the instructions the agent receives.")}</p> }.into_any(),
                     Some(s) => view! {
                         <h3>{txt(&s["nome"])}</h3>

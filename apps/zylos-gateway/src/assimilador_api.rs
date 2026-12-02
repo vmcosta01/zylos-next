@@ -8,7 +8,8 @@
 //!   consentir }`: inspeciona a pasta da skill instalada (SHA-256, dependências, sinais de
 //!   risco). Sem consentimento para este SHA, devolve `409` com o que viu e não roda nada. Com
 //!   consentimento, grava o comportamento do original (dublês HTTP e SMTP), salva em
-//!   `<ZYLOS_SKILLS_DIR>/assimilador/<nome>/` e roda o self-test.
+//!   `<ZYLOS_SKILLS_DIR>/assimilador/<nome>/` e roda o self-test. Com `so_inspecionar`, só
+//!   devolve o que viu (para a tela pedir o consentimento).
 //! - `POST /skills/:nome/assimilate/porte` `{ "wasm_base64": "..." }`: roda o portão contra o
 //!   plugin `wasm32-wasip2` enviado e grava uma linha em `audit.jsonl`. O que é aprovado aqui
 //!   ainda não entra no núcleo: isso é por PR aprovado pelo Victor (33.12).
@@ -117,6 +118,9 @@ pub struct PedidoGravacao {
     /// A pessoa viu o SHA e os sinais e aceita rodar este conteúdo.
     #[serde(default)]
     pub consentir: bool,
+    /// Só mostra o que a entrada segura viu (SHA, dependências, sinais), sem rodar nada.
+    #[serde(default)]
+    pub so_inspecionar: bool,
 }
 
 fn fuzz_padrao() -> usize {
@@ -134,7 +138,9 @@ pub fn gravar(
     nome: &str,
     p: &PedidoGravacao,
 ) -> (StatusCode, Value) {
-    if p.entradas.is_empty() || p.entradas.len() > MAX_ENTRADAS || p.fuzz > MAX_FUZZ {
+    if !p.so_inspecionar
+        && (p.entradas.is_empty() || p.entradas.len() > MAX_ENTRADAS || p.fuzz > MAX_FUZZ)
+    {
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"error": format!("de 1 a {MAX_ENTRADAS} entradas e até {MAX_FUZZ} de fuzz")}),
@@ -156,7 +162,13 @@ pub fn gravar(
         "dependencias": e.dependencias,
         "sinais": e.sinais,
     });
-    if entrada::precisa_consentimento(pasta_dados, &e) {
+    let precisa = entrada::precisa_consentimento(pasta_dados, &e);
+    if p.so_inspecionar {
+        let mut v = vista;
+        v["precisa_consentimento"] = json!(precisa);
+        return (StatusCode::OK, json!({ "entrada": v }));
+    }
+    if precisa {
         if !p.consentir {
             return (
                 StatusCode::CONFLICT,
@@ -423,7 +435,12 @@ mod testes {
             regras_http: vec![HttpResponseRule::nova("POST", "/alertas", 202, "{}")],
             fuzz: 24,
             consentir: false,
+            so_inspecionar: true,
         };
+        let (s, c) = gravar(skill.path(), dados.path(), "divisao", &p);
+        assert_eq!(s, StatusCode::OK, "{c}");
+        assert_eq!(c["entrada"]["precisa_consentimento"], true);
+        p.so_inspecionar = false;
         let (s, c) = gravar(skill.path(), dados.path(), "divisao", &p);
         assert_eq!(s, StatusCode::CONFLICT, "{c}");
         assert!(c["entrada"]["sinais"].as_array().unwrap().len() >= 2);
