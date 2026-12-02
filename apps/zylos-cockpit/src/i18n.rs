@@ -1,7 +1,17 @@
 //! Zylos Cockpit — i18n (pt-BR / en-US)
 //!
 //! Lazy-loaded translation bundles per DESIGN_SYSTEM.md and Master Plan Task 6.2.1.
-//! Defaults to pt-BR; switches at runtime without reload.
+//!
+//! F23.8: dois jeitos de traduzir.
+//! - Chaves (`t("tab.chat")`) para os nomes da navegação, com os dois pacotes abaixo; o teste
+//!   `chaves_do_codigo_existem_nos_dois` falha se o código usa uma chave sem tradução.
+//! - Texto da tela com as duas línguas lado a lado: [`t!`]`("Salvar", "Save")` e
+//!   [`tf!`]`("{n} casos", "{n} cases")` (o `format!` de cada língua). Esquecer o inglês não
+//!   compila, e o teste `textos_da_tela_passam_pela_traducao` falha se um texto de `view!`
+//!   ficar sem `t!`.
+//!
+//! O idioma fica no `localStorage` ([`CHAVE_IDIOMA`](crate::i18n::CHAVE_IDIOMA)); trocar recarrega a página, e os dois
+//! módulos wasm (principal e `extras`) leem o mesmo valor ao abrir.
 
 use leptos::prelude::*;
 use std::collections::HashMap;
@@ -21,6 +31,90 @@ impl Locale {
             Locale::EnUs => "en-US",
         }
     }
+}
+
+/// Onde o idioma escolhido fica guardado (`pt-BR` ou `en-US`).
+pub const CHAVE_IDIOMA: &str = "zylos-idioma";
+
+thread_local! {
+    static INGLES: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+impl Locale {
+    pub fn de_codigo(c: &str) -> Self {
+        if c.starts_with("en") {
+            Locale::EnUs
+        } else {
+            Locale::PtBr
+        }
+    }
+
+    /// O idioma guardado no navegador (pt-BR se não houver).
+    pub fn salvo() -> Self {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let guardado = web_sys::window()
+                .and_then(|w| w.local_storage().ok().flatten())
+                .and_then(|s| s.get_item(CHAVE_IDIOMA).ok().flatten());
+            if let Some(c) = guardado {
+                return Locale::de_codigo(&c);
+            }
+        }
+        Locale::PtBr
+    }
+}
+
+/// Se a tela está em inglês (lido uma vez do navegador).
+pub fn ingles() -> bool {
+    INGLES.with(|c| match c.get() {
+        Some(v) => v,
+        None => {
+            let v = Locale::salvo() == Locale::EnUs;
+            c.set(Some(v));
+            v
+        }
+    })
+}
+
+/// Fixa o idioma deste processo (testes e a troca antes do recarregamento).
+pub fn definir_ingles(v: bool) {
+    INGLES.with(|c| c.set(Some(v)));
+}
+
+/// Guarda o idioma e recarrega a página para todos os textos virem na língua nova.
+pub fn trocar_idioma(locale: Locale) {
+    definir_ingles(locale == Locale::EnUs);
+    #[cfg(target_arch = "wasm32")]
+    if let Some(w) = web_sys::window() {
+        if let Some(s) = w.local_storage().ok().flatten() {
+            let _ = s.set_item(CHAVE_IDIOMA, locale.code());
+        }
+        let _ = w.location().reload();
+    }
+}
+
+/// Texto da tela nas duas línguas: `t!("Salvar", "Save")`.
+#[macro_export]
+macro_rules! t {
+    ($pt:literal, $en:literal) => {
+        if $crate::i18n::ingles() {
+            $en
+        } else {
+            $pt
+        }
+    };
+}
+
+/// `format!` nas duas línguas: `tf!("{n} casos", "{n} cases")`, com os mesmos argumentos.
+#[macro_export]
+macro_rules! tf {
+    ($pt:literal, $en:literal $($resto:tt)*) => {
+        if $crate::i18n::ingles() {
+            format!($en $($resto)*)
+        } else {
+            format!($pt $($resto)*)
+        }
+    };
 }
 
 /// Translation key → localized string map
@@ -68,6 +162,14 @@ fn pt_br_bundle() -> Bundle {
     m.insert("tab.inbox", "Inbox");
     m.insert("tab.activity", "Activity");
     m.insert("tab.channels", "Canais");
+    m.insert("area.conversar", "Conversar");
+    m.insert("area.agentes", "Agentes");
+    m.insert("area.trabalho", "Trabalho");
+    m.insert("area.conhecimento", "Conhecimento");
+    m.insert("area.qualidade", "Qualidade");
+    m.insert("area.governanca", "Governança");
+    m.insert("area.sistema", "Sistema");
+    m.insert("nav.modo_avancado", "Modo avançado");
     m.insert("tab.phone_relay", "Phone Relay");
     m.insert("tab.integrations", "Integrações");
     m.insert("tab.swarm_topology", "Topologia Swarm");
@@ -131,6 +233,14 @@ fn en_us_bundle() -> Bundle {
     m.insert("tab.inbox", "Inbox");
     m.insert("tab.activity", "Activity");
     m.insert("tab.channels", "Channels");
+    m.insert("area.conversar", "Talk");
+    m.insert("area.agentes", "Agents");
+    m.insert("area.trabalho", "Work");
+    m.insert("area.conhecimento", "Knowledge");
+    m.insert("area.qualidade", "Quality");
+    m.insert("area.governanca", "Governance");
+    m.insert("area.sistema", "System");
+    m.insert("nav.modo_avancado", "Advanced mode");
     m.insert("tab.phone_relay", "Phone Relay");
     m.insert("tab.integrations", "Integrations");
     m.insert("tab.swarm_topology", "Swarm Topology");
@@ -179,9 +289,10 @@ impl I18n {
         bundle.get(key).copied().unwrap_or(key).to_string()
     }
 
-    #[allow(dead_code)]
+    /// Troca o idioma: guarda no navegador e recarrega a página.
     pub fn set_locale(&self, locale: Locale) {
         self.locale.set(locale);
+        trocar_idioma(locale);
     }
 }
 
@@ -258,32 +369,224 @@ mod tests {
         }
     }
 
+    /// Todos os `.rs` do cockpit (menos este), lidos do disco.
+    fn fontes() -> Vec<(String, String)> {
+        fn andar(p: &std::path::Path, v: &mut Vec<(String, String)>) {
+            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                let c = e.path();
+                if c.is_dir() {
+                    andar(&c, v);
+                } else if c.extension().is_some_and(|x| x == "rs") && !c.ends_with("i18n.rs") {
+                    if let Ok(t) = std::fs::read_to_string(&c) {
+                        v.push((c.display().to_string(), t));
+                    }
+                }
+            }
+        }
+        let mut v = Vec::new();
+        andar(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut v,
+        );
+        assert!(v.len() > 50, "achei só {} arquivos", v.len());
+        v
+    }
+
     #[test]
-    fn todas_as_chaves_usadas_no_codigo_tem_traducao() {
-        let sources = [
-            include_str!("app.rs"),
-            include_str!("streaming.rs"),
-            include_str!("benchmarks.rs"),
-            include_str!("components/theme_toggle.rs"),
-            include_str!("components/agent_card.rs"),
-            include_str!("components/auth_login.rs"),
-        ];
+    fn chaves_do_codigo_existem_nos_dois() {
         let pt = pt_br_bundle();
         let en = en_us_bundle();
         let mut n = 0;
-        for src in sources {
-            for key in keys_in_source(src) {
+        for (arquivo, src) in fontes() {
+            for key in keys_in_source(&src) {
                 n += 1;
                 assert!(
                     pt.contains_key(key.as_str()),
-                    "pt-BR sem tradução para {key}"
+                    "{arquivo}: pt-BR sem tradução para {key}"
                 );
                 assert!(
                     en.contains_key(key.as_str()),
-                    "en-US sem tradução para {key}"
+                    "{arquivo}: en-US sem tradução para {key}"
                 );
             }
         }
         assert!(n > 0, "nenhuma chave encontrada — o extrator quebrou?");
+    }
+
+    /// Fim de um literal comum que começa em `b[i] == '"'`.
+    fn fim_literal(b: &[u8], i: usize) -> usize {
+        let mut j = i + 1;
+        while j < b.len() {
+            match b[j] {
+                b'\\' => j += 2,
+                b'"' => return j + 1,
+                _ => j += 1,
+            }
+        }
+        b.len()
+    }
+
+    /// Fim de um literal cru (`r"…"`, `r#"…"#`) que começa em `i`, se for um.
+    fn fim_cru(b: &[u8], i: usize) -> Option<usize> {
+        if b[i] != b'r' || (i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) {
+            return None;
+        }
+        let mut j = i + 1;
+        while j < b.len() && b[j] == b'#' {
+            j += 1;
+        }
+        if j >= b.len() || b[j] != b'"' {
+            return None;
+        }
+        let hashes = j - i - 1;
+        let mut k = j + 1;
+        while k < b.len() {
+            if b[k] == b'"' && b[k + 1..].iter().take(hashes).all(|c| *c == b'#') {
+                return Some(k + 1 + hashes);
+            }
+            k += 1;
+        }
+        Some(b.len())
+    }
+
+    /// Textos de `view!` que aparecem na tela sem passar por `t!`: nó de texto entre tags
+    /// (`>"Salvar"<`) ou atributo lido por pessoas (`placeholder`, `title`, `aria-label`,
+    /// `alt`) com literal.
+    fn textos_soltos(src: &str) -> Vec<String> {
+        let b = src.as_bytes();
+        let mut achados = Vec::new();
+        let mut i = 0;
+        while let Some(p) = src[i..].find("view!") {
+            let ini = i + p;
+            let Some(abre) = src[ini..].find('{').map(|x| ini + x) else {
+                break;
+            };
+            let mut nivel = 0i32;
+            let mut j = abre;
+            while j < b.len() {
+                if let Some(k) = fim_cru(b, j) {
+                    j = k;
+                    continue;
+                }
+                match b[j] {
+                    b'/' if b.get(j + 1) == Some(&b'/') => {
+                        j = src[j..].find('\n').map_or(b.len(), |x| j + x);
+                        continue;
+                    }
+                    b'\'' if b.get(j + 2) == Some(&b'\'') => {
+                        j += 3;
+                        continue;
+                    }
+                    b'{' => nivel += 1,
+                    b'}' => {
+                        nivel -= 1;
+                        if nivel == 0 {
+                            break;
+                        }
+                    }
+                    b'"' => {
+                        let e = fim_literal(b, j);
+                        let lit = &src[j + 1..e - 1];
+                        let antes = src[..j].trim_end();
+                        let depois = src[e..].trim_start();
+                        let atributo = ["placeholder=", "title=", "aria-label=", "alt="]
+                            .iter()
+                            .any(|a| antes.ends_with(a));
+                        let no_de_texto = antes.ends_with('>') && depois.starts_with('<');
+                        // `\u{...}` (emoji escrito como escape) não conta como letra.
+                        let sem_escape = lit
+                            .split("\\u{")
+                            .enumerate()
+                            .map(|(i, p)| {
+                                if i == 0 {
+                                    p
+                                } else {
+                                    p.split_once('}').map_or("", |x| x.1)
+                                }
+                            })
+                            .collect::<String>();
+                        let letras = sem_escape.chars().filter(|c| c.is_alphabetic()).count();
+                        if (atributo || no_de_texto) && letras >= 2 && !lit.contains('\n') {
+                            achados.push(lit.to_string());
+                        }
+                        j = e;
+                        continue;
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+            i = j.max(ini + 5);
+        }
+        achados
+    }
+
+    /// Iguais nas duas línguas: nomes próprios, siglas, exemplos e nomes de variáveis.
+    const IGUAIS: &[&str] = &[
+        ".env",
+        "Alice",
+        "BRAVE_API_KEY",
+        "CSV",
+        "ESC",
+        "English",
+        "Esc",
+        "HERMES_HOME",
+        "JSON",
+        "NOME_DA_CHAVE",
+        "OPENAI_API_KEY",
+        "PDF",
+        "Português (Brasil)",
+        "SPACES",
+        "Skill",
+        "Status",
+        "TOML",
+        "ZYLOS_SEARXNG_URL",
+        "Zylos Cockpit",
+        "cache",
+        "empresa.toml",
+        "http://127.0.0.1:8888",
+        "https://site.com/docs",
+        "json",
+        "manual.md",
+        "provedor = \\\"padrao\\\"",
+        "search.formats",
+        "tenant-default",
+        "user-001",
+        "~/.hermes",
+    ];
+
+    #[test]
+    fn textos_da_tela_passam_pela_traducao() {
+        let mut faltam = Vec::new();
+        for (arquivo, src) in fontes() {
+            for lit in textos_soltos(&src) {
+                if !IGUAIS.contains(&lit.as_str()) {
+                    faltam.push(format!("{arquivo}: {lit:?}"));
+                }
+            }
+        }
+        assert!(
+            faltam.is_empty(),
+            "texto de tela sem t!(\"pt\", \"en\") (ou ponha em IGUAIS se for igual nas duas):\n{}",
+            faltam.join("\n")
+        );
+    }
+
+    #[test]
+    fn detector_acha_texto_solto() {
+        let src = r#"view! { <p title="Dica">"Olá mundo"</p> <b>{t!("A", "B")}</b> <i class="x">"·"</i> }"#;
+        assert_eq!(textos_soltos(src), vec!["Dica", "Olá mundo"]);
+    }
+
+    #[test]
+    fn macros_escolhem_a_lingua() {
+        definir_ingles(false);
+        let n = 3;
+        assert_eq!(crate::t!("Salvar", "Save"), "Salvar");
+        assert_eq!(crate::tf!("{n} casos", "{n} cases"), "3 casos");
+        definir_ingles(true);
+        assert_eq!(crate::t!("Salvar", "Save"), "Save");
+        assert_eq!(crate::tf!("{} casos", "{} cases", n), "3 cases");
+        definir_ingles(false);
     }
 }

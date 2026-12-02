@@ -1,114 +1,16 @@
 //! CollapsibleSidebar — Sidebar agrupada e colapsável (DESIGN_SYSTEM.md §10.4).
 //!
-//! Grupos: Core, Orquestração, Comunicação, Configuração.
-//! Persistência: localStorage `zylos-sidebar-collapsed` (sidebar inteira)
-//! e `zylos-sidebar-groups` (grupos individuais).
+//! As 7 áreas do F23.3 ([`Area`]): Conversar, Agentes, Trabalho, Conhecimento, Qualidade,
+//! Governança e Sistema. As abas experimentais só aparecem com o "Modo avançado".
+//! Persistência: localStorage `zylos-sidebar-collapsed` (sidebar inteira),
+//! `zylos-sidebar-area-<area>` (cada área) e [`CHAVE_MODO_AVANCADO`].
 //! Animação: Spring physics-based via `crate::spring` (ADR-007, Fase 3).
 
 use leptos::prelude::*;
 
 use crate::i18n::use_i18n;
 use crate::spring::{create_spring, SpringConfig};
-use crate::tabs::Tab;
-
-/// Grupos da sidebar conforme DESIGN_SYSTEM.md §10.4.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SidebarGroup {
-    Core,
-    Orquestracao,
-    Seguranca,
-    Comunicacao,
-    Ferramentas,
-    Configuracao,
-}
-
-impl SidebarGroup {
-    pub const ALL: [SidebarGroup; 6] = [
-        SidebarGroup::Core,
-        SidebarGroup::Orquestracao,
-        SidebarGroup::Seguranca,
-        SidebarGroup::Comunicacao,
-        SidebarGroup::Ferramentas,
-        SidebarGroup::Configuracao,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Core => "CORE",
-            Self::Orquestracao => "ORQUESTRAÇÃO",
-            Self::Seguranca => "SEGURANÇA",
-            Self::Comunicacao => "COMUNICAÇÃO",
-            Self::Ferramentas => "FERRAMENTAS",
-            Self::Configuracao => "CONFIGURAÇÃO",
-        }
-    }
-
-    pub fn tabs(self) -> &'static [Tab] {
-        match self {
-            Self::Core => &[Tab::Agents, Tab::Tasks, Tab::Memory, Tab::Goals],
-            Self::Orquestracao => &[
-                Tab::SwarmDag,
-                Tab::SwarmTopology,
-                Tab::Sentinel,
-                Tab::Soar,
-                Tab::Subagents,
-                Tab::Execucoes,
-                Tab::Avaliacoes,
-                Tab::Rastreios,
-                Tab::Fluxos,
-                Tab::Grafos,
-                Tab::Empresas,
-                Tab::Documentos,
-                Tab::TaskTriage,
-            ],
-            Self::Seguranca => &[
-                Tab::Security,
-                Tab::HitlApproval,
-                Tab::EvidenceLedger,
-                Tab::Awareness,
-                Tab::EmployeeGovernance,
-            ],
-            Self::Comunicacao => &[
-                Tab::Channels,
-                Tab::PhoneRelay,
-                Tab::Chat,
-                Tab::Threads,
-                Tab::Reactions,
-            ],
-            Self::Ferramentas => &[
-                Tab::Skills,
-                Tab::SkillEditor,
-                Tab::SkillEvolution,
-                Tab::Files,
-                Tab::Analytics,
-                Tab::Collab,
-                Tab::Logs,
-            ],
-            Self::Configuracao => &[
-                Tab::Preferencias,
-                Tab::Tokens,
-                Tab::Personalities,
-                Tab::Avatars,
-                Tab::Skins,
-                Tab::Fleet,
-                Tab::Federation,
-                Tab::Voice,
-                Tab::Integrations,
-            ],
-        }
-    }
-
-    pub fn storage_key(self) -> &'static str {
-        match self {
-            Self::Core => "core",
-            Self::Orquestracao => "orquestracao",
-            Self::Seguranca => "seguranca",
-            Self::Comunicacao => "comunicacao",
-            Self::Ferramentas => "ferramentas",
-            Self::Configuracao => "configuracao",
-        }
-    }
-}
+use crate::tabs::{Area, Tab, CHAVE_MODO_AVANCADO};
 
 /// Lê um valor booleano do localStorage. Retorna `default` se ausente ou erro.
 fn ls_get_bool(key: &str, default: bool) -> bool {
@@ -145,8 +47,8 @@ pub fn CollapsibleSidebar(
     // `RwSignal` (e não `StoredValue`): o clique no cabeçalho precisa redesenhar a lista.
     let group_states = RwSignal::new({
         let mut map = std::collections::HashMap::new();
-        for g in SidebarGroup::ALL {
-            let key = format!("zylos-sidebar-group-{}", g.storage_key());
+        for g in Area::ALL {
+            let key = format!("zylos-sidebar-area-{}", g.chave());
             map.insert(g, ls_get_bool(&key, true));
         }
         map
@@ -163,13 +65,15 @@ pub fn CollapsibleSidebar(
         }
     };
 
-    let toggle_group = move |g: SidebarGroup| {
+    let avancado = RwSignal::new(ls_get_bool(CHAVE_MODO_AVANCADO, false));
+
+    let toggle_group = move |g: Area| {
         let current = group_states.with_untracked(|m| m.get(&g).copied().unwrap_or(true));
         let new_val = !current;
         group_states.update(|m| {
             m.insert(g, new_val);
         });
-        let key = format!("zylos-sidebar-group-{}", g.storage_key());
+        let key = format!("zylos-sidebar-area-{}", g.chave());
         ls_set_bool(&key, new_val);
     };
 
@@ -178,14 +82,14 @@ pub fn CollapsibleSidebar(
             class="collapsible-sidebar material-translucent"
             style=move || format!("width: {:.1}px; min-width: {:.1}px;", sidebar_width.get(), sidebar_width.get())
             role="navigation"
-            aria-label="Navegação principal"
+            aria-label={crate::t!("Navegação principal", "Main navigation")}
         >
             <div class="sidebar-toggle">
                 <button
                     class="sidebar-toggle-btn"
                     on:click=toggle_sidebar
-                    aria-label=move || if collapsed.get() { "Expandir sidebar" } else { "Recolher sidebar" }
-                    title=move || if collapsed.get() { "Expandir" } else { "Recolher" }
+                    aria-label=move || if collapsed.get() { {crate::t!("Expandir sidebar", "Expand sidebar")} } else { {crate::t!("Recolher sidebar", "Collapse sidebar")} }
+                    title=move || if collapsed.get() { {crate::t!("Expandir", "Expand")} } else { {crate::t!("Recolher", "Collapse")} }
                 >
                     {move || if collapsed.get() { view! { <i class="ph ph-list" aria-hidden="true"></i> } } else { view! { <i class="ph ph-caret-left" aria-hidden="true"></i> } }}
                 </button>
@@ -194,15 +98,22 @@ pub fn CollapsibleSidebar(
             <Show when=move || !collapsed.get()>
                 <super::spaces_rail::SpacesRail />
                 <AgentsRail set_active_tab=set_active_tab />
-                <ViewsRail active_tab=active_tab set_active_tab=set_active_tab />
             </Show>
 
             <Show when=move || !collapsed.get()>
-                <h2 class="rail-title rail-title-all">"Todas as áreas"</h2>
+                <h2 class="rail-title rail-title-all">{crate::t!("Todas as áreas", "All areas")}</h2>
+                <label class="modo-avancado">
+                    <input type="checkbox" prop:checked=move || avancado.get()
+                        on:change=move |ev| {
+                            let v = event_target_checked(&ev);
+                            avancado.set(v);
+                            ls_set_bool(CHAVE_MODO_AVANCADO, v);
+                        } />
+                    " " {move || i18n.t("nav.modo_avancado")}
+                </label>
             </Show>
             <div class="sidebar-groups">
-                {SidebarGroup::ALL.iter().map(|&group| {
-                    let tabs = group.tabs();
+                {Area::ALL.iter().map(|&group| {
                     let is_expanded = Signal::derive(move || {
                         group_states.with(|m| m.get(&group).copied().unwrap_or(true))
                     });
@@ -214,14 +125,14 @@ pub fn CollapsibleSidebar(
                                 on:click=move |_| toggle_group(group)
                                 aria-expanded=move || is_expanded.get().to_string()
                             >
-                                <span class="group-label">{group.label()}</span>
+                                <span class="group-label">{move || i18n.t(group.i18n_key())}</span>
                                 <span class=move || {
                                     if is_expanded.get() { "group-chevron expanded" } else { "group-chevron" }
                                 }><i class="ph ph-caret-down" aria-hidden="true"></i></span>
                             </button>
                             <Show when=move || is_expanded.get() || collapsed.get()>
                                 <ul class="sidebar-items" role="list">
-                                    {tabs.iter().map(|&tab| {
+                                    {move || Tab::visiveis(group, avancado.get()).into_iter().map(|tab| {
                                         let is_active = Signal::derive(move || active_tab.get() == tab);
                                         view! {
                                             <li>
@@ -269,8 +180,8 @@ fn AgentsRail(set_active_tab: WriteSignal<Tab>) -> impl IntoView {
     // Estado ao vivo (SSE); sem ele (testes/preview) vale o da última leitura da lista.
     let live = crate::agent_state::use_agent_states();
     view! {
-        <section class="rail-section" aria-label="Agentes">
-            <h2 class="rail-title">"Agentes"</h2>
+        <section class="rail-section" aria-label={crate::t!("Agentes", "Agents")}>
+            <h2 class="rail-title">{crate::t!("Agentes", "Agents")}</h2>
             <ul class="rail-list" role="list">
                 {move || chat.bots.get().into_iter()
                     .filter(|b| spaces.map(|s| s.allows(&b.name)).unwrap_or(true))
@@ -310,33 +221,6 @@ fn AgentsRail(set_active_tab: WriteSignal<Tab>) -> impl IntoView {
         </section>
     }
     .into_any()
-}
-
-/// Vistas de uso frequente: Memória, Metas e DAG.
-#[component]
-fn ViewsRail(active_tab: ReadSignal<Tab>, set_active_tab: WriteSignal<Tab>) -> impl IntoView {
-    let i18n = use_i18n();
-    view! {
-        <section class="rail-section" aria-label="Vistas">
-            <h2 class="rail-title">"Vistas"</h2>
-            <ul class="rail-list" role="list">
-                {[Tab::Memory, Tab::Goals, Tab::SwarmDag].into_iter().map(|tab| {
-                    view! {
-                        <li>
-                            <button
-                                class="rail-item"
-                                aria-current=move || (active_tab.get() == tab).then_some("page")
-                                on:click=move |_| set_active_tab.set(tab)
-                            >
-                                <i class=format!("ph ph-{}", tab_icon(tab)) aria-hidden="true"></i>
-                                <span class="item-label">{move || i18n.t(tab.i18n_key())}</span>
-                            </button>
-                        </li>
-                    }
-                }).collect_view()}
-            </ul>
-        </section>
-    }
 }
 
 /// Ícone Phosphor por aba (nome sem o prefixo `ph-`). Novos nomes entram em

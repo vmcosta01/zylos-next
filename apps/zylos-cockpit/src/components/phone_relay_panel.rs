@@ -66,9 +66,9 @@ pub fn relative_time(then: u64, now: u64) -> String {
     let d = now.saturating_sub(then);
     match d {
         0..=59 => "agora".to_string(),
-        60..=3599 => format!("há {} min", d / 60),
+        60..=3599 => crate::tf!("há {} min", "{} min ago", d / 60),
         3600..=86_399 => format!("há {} h", d / 3600),
-        _ => format!("há {} dias", d / 86_400),
+        _ => crate::tf!("há {} dias", "{} days ago", d / 86_400),
     }
 }
 
@@ -157,12 +157,12 @@ pub fn PhoneRelayPanel() -> impl IntoView {
         <div class="phone-relay-panel">
             <header class="panel-header">
                 <h2>{"\u{1f4f2} Phone Relay"}</h2>
-                <p class="panel-subtitle">{"Gerencie dispositivos pareados e relay de tela"}</p>
+                <p class="panel-subtitle">{{crate::t!("Gerencie dispositivos pareados e relay de tela", "Manage paired devices and screen relay")}}</p>
             </header>
             {move || error.get().map(|e| view! { <div class="relay-error" role="alert">{e}</div> })}
 
             <section class="qr-section">
-                <h3>{"Parear Novo Dispositivo"}</h3>
+                <h3>{{crate::t!("Parear Novo Dispositivo", "Pair new device")}}</h3>
                 {move || {
                     let code = pair_code.get().filter(|c| remaining_secs(c.expires_at, now.get()) > 0);
                     match code {
@@ -174,7 +174,7 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                         <div class="qr-svg" inner_html=c.qr_svg.clone()></div>
                                         <code class="qr-code">{c.code.clone()}</code>
                                         <p class="qr-hint">
-                                            {format!("Escaneie com o app Zylos Mobile — expira em {}:{:02}", left / 60, left % 60)}
+                                            {crate::tf!("Escaneie com o app Zylos Mobile — expira em {}:{:02}", "Scan with the Zylos Mobile app — expires in {}:{:02}", left / 60, left % 60)}
                                         </p>
                                     </div>
                                 </div>
@@ -183,8 +183,8 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                         None => view! {
                             <div class="qr-placeholder">
                                 <div class="qr-inner">
-                                    <p class="qr-hint">{"Gere um código para parear um celular (válido por 5 minutos)."}</p>
-                                    <button class="pair-btn" on:click=new_code>{"Gerar código de pareamento"}</button>
+                                    <p class="qr-hint">{{crate::t!("Gere um código para parear um celular (válido por 5 minutos).", "Generate a code to pair a phone (valid for 5 minutes).")}}</p>
+                                    <button class="pair-btn" on:click=new_code>{{crate::t!("Gerar código de pareamento", "Generate pairing code")}}</button>
                                 </div>
                             </div>
                         }.into_any(),
@@ -193,12 +193,12 @@ pub fn PhoneRelayPanel() -> impl IntoView {
             </section>
 
             <section class="devices-section">
-                <h3>{"Dispositivos Pareados"}</h3>
+                <h3>{{crate::t!("Dispositivos Pareados", "Paired devices")}}</h3>
                 {move || {
                     if loading.get() {
-                        view! { <p class="relay-loading">{"Carregando dispositivos..."}</p> }.into_any()
+                        view! { <p class="relay-loading">{{crate::t!("Carregando dispositivos...", "Loading devices...")}}</p> }.into_any()
                     } else if devices.with(|d| d.is_empty()) {
-                        view! { <p class="relay-empty">{"Nenhum dispositivo pareado."}</p> }.into_any()
+                        view! { <p class="relay-empty">{{crate::t!("Nenhum dispositivo pareado.", "No paired devices.")}}</p> }.into_any()
                     } else {
                         ().into_any()
                     }
@@ -218,15 +218,15 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                      </div>
                                      <div class="device-meta">
                                          <span class="device-last-seen">
-                                             {move || format!("Último contato: {}", relative_time(last_seen, now.get()))}
+                                             {move || crate::tf!("Último contato: {}", "Last contact: {}", relative_time(last_seen, now.get()))}
                                          </span>
                                          <span class="device-status-label">
-                                             {move || format!("Pareado {}", relative_time(paired_at, now.get()))}
+                                             {move || crate::tf!("Pareado {}", "Paired {}", relative_time(paired_at, now.get()))}
                                          </span>
                                      </div>
                                      <div class="device-actions">
                                          <button class="pair-btn" on:click=move |_| revoke(id.clone())>
-                                             {"Revogar"}
+                                             {{crate::t!("Revogar", "Revoke")}}
                                          </button>
                                      </div>
                                  </div>
@@ -237,7 +237,7 @@ pub fn PhoneRelayPanel() -> impl IntoView {
             </section>
 
             <section class="relay-section">
-                <h3>{"Relay de Tela"}</h3>
+                <h3>{{crate::t!("Relay de Tela", "Screen relay")}}</h3>
                 <crate::components::vnc_canvas::VncStream />
             </section>
         </div>

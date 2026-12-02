@@ -46,7 +46,7 @@ pub fn VisaoDiff(diff: String) -> impl IntoView {
                 <span class="diff-mais">{format!("+{mais}")}</span>" "
                 <span class="diff-menos">{format!("−{menos}")}</span>
             </div>
-            <pre class="diff-corpo" aria-label="Diff da edição">{linhas}</pre>
+            <pre class="diff-corpo" aria-label={crate::t!("Diff da edição", "Edit diff")}>{linhas}</pre>
         </div>
     }
 }

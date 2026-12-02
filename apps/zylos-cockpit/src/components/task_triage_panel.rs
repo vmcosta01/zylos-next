@@ -75,7 +75,11 @@ pub fn TaskTriagePanel() -> impl IntoView {
                 }
                 _ => {
                     state.set(TriageState::Error(
-                        "Falha ao carregar dados de triagem".into(),
+                        crate::t!(
+                            "Falha ao carregar dados de triagem",
+                            "Failed to load triage data"
+                        )
+                        .into(),
                     ));
                 }
             }
@@ -85,7 +89,7 @@ pub fn TaskTriagePanel() -> impl IntoView {
     view! {
         <div class="triage-panel">
             <div class="triage-header">
-                <h2 class="triage-title"><i class="ph ph-clipboard-text" aria-hidden="true"></i>" Triagem de Tarefas"</h2>
+                <h2 class="triage-title"><i class="ph ph-clipboard-text" aria-hidden="true"></i>{crate::t!(" Triagem de Tarefas", " Task triage")}</h2>
                 <button
                     class="triage-refresh-btn"
                     on:click=move |_| {
@@ -104,7 +108,7 @@ pub fn TaskTriagePanel() -> impl IntoView {
                             }));
                         });
                     }
-                    title="Atualizar"
+                    title={crate::t!("Atualizar", "Refresh")}
                 >
                     <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
                 </button>
@@ -114,7 +118,7 @@ pub fn TaskTriagePanel() -> impl IntoView {
                 TriageState::Loading => view! {
                     <div class="triage-loading">
                         <span class="spinner"></span>
-                        <span>"Carregando triagem..."</span>
+                        <span>{crate::t!("Carregando triagem...", "Loading triage...")}</span>
                     </div>
                 }.into_any(),
 
@@ -138,11 +142,11 @@ pub fn TaskTriagePanel() -> impl IntoView {
                             <div class="triage-section triage-section-critical">
                                 <div class="triage-section-header">
                                     <span class="triage-section-icon"><i class="ph ph-warning-circle" aria-hidden="true"></i></span>
-                                    <span class="triage-section-name">"Precisa de Você"</span>
+                                    <span class="triage-section-name">{crate::t!("Precisa de Você", "Needs you")}</span>
                                     <span class="triage-section-count">{ny_count}</span>
                                 </div>
                                 {if ny_count == 0 {
-                                    view! { <div class="triage-empty">"Nenhuma ação urgente pendente"</div> }.into_any()
+                                    view! { <div class="triage-empty">{crate::t!("Nenhuma ação urgente pendente", "No urgent action pending")}</div> }.into_any()
                                 } else {
                                     view! {
                                         <ul class="triage-list">
@@ -157,7 +161,7 @@ pub fn TaskTriagePanel() -> impl IntoView {
                                                             {desc.map(|d| view! { <span class="triage-item-desc">{d}</span> })}
                                                         </div>
                                                         {url.map(|u| view! {
-                                                            <a href=u class="triage-item-action">"Ver →"</a>
+                                                            <a href=u class="triage-item-action">{crate::t!("Ver →", "See →")}</a>
                                                         })}
                                                     </li>
                                                 }
@@ -171,11 +175,11 @@ pub fn TaskTriagePanel() -> impl IntoView {
                             <div class="triage-section triage-section-error">
                                 <div class="triage-section-header">
                                     <span class="triage-section-icon"><i class="ph ph-info" aria-hidden="true"></i></span>
-                                    <span class="triage-section-name">"Erros"</span>
+                                    <span class="triage-section-name">{crate::t!("Erros", "Errors")}</span>
                                     <span class="triage-section-count">{err_count}</span>
                                 </div>
                                 {if err_count == 0 {
-                                    view! { <div class="triage-empty">"Sem erros recentes"</div> }.into_any()
+                                    view! { <div class="triage-empty">{crate::t!("Sem erros recentes", "No recent errors")}</div> }.into_any()
                                 } else {
                                     view! {
                                         <ul class="triage-list">
@@ -200,11 +204,11 @@ pub fn TaskTriagePanel() -> impl IntoView {
                             <div class="triage-section triage-section-warning">
                                 <div class="triage-section-header">
                                     <span class="triage-section-icon"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i></span>
-                                    <span class="triage-section-name">"Pode Esperar"</span>
+                                    <span class="triage-section-name">{crate::t!("Pode Esperar", "Can wait")}</span>
                                     <span class="triage-section-count">{cw_count}</span>
                                 </div>
                                 {if cw_count == 0 {
-                                    view! { <div class="triage-empty">"Nenhuma tarefa em andamento"</div> }.into_any()
+                                    view! { <div class="triage-empty">{crate::t!("Nenhuma tarefa em andamento", "No task in progress")}</div> }.into_any()
                                 } else {
                                     view! {
                                         <ul class="triage-list">
@@ -234,7 +238,7 @@ pub fn TaskTriagePanel() -> impl IntoView {
                                     on:click=move |_| done_expanded.update(|v| *v = !*v)
                                 >
                                     <span class="triage-section-icon"><i class="ph ph-check-circle" aria-hidden="true"></i></span>
-                                    <span class="triage-section-name">"Concluídas (24h)"</span>
+                                    <span class="triage-section-name">{crate::t!("Concluídas (24h)", "Done (24h)")}</span>
                                     <span class="triage-section-count">{done_count}</span>
                                     <span class="triage-collapse-indicator" aria-hidden="true">
                                         {move || if done_expanded.get() { "▼" } else { "▶" }}
@@ -256,7 +260,7 @@ pub fn TaskTriagePanel() -> impl IntoView {
                                         </ul>
                                     }.into_any()
                                 } else if expanded {
-                                    view! { <div class="triage-empty">"Nenhuma tarefa concluída nas últimas 24h"</div> }.into_any()
+                                    view! { <div class="triage-empty">{crate::t!("Nenhuma tarefa concluída nas últimas 24h", "No task done in the last 24h")}</div> }.into_any()
                                 } else {
                                     view! { <div></div> }.into_any()
                                 }}}
@@ -339,7 +343,7 @@ fn failure_item(f: FailureRow) -> TriageItem {
     TriageItem {
         id: format!("failure-{}", f.id),
         title: f.title,
-        description: Some(format!("Agente: {}", f.agent_id)),
+        description: Some(crate::tf!("Agente: {}", "Agent: {}", f.agent_id)),
         priority: "high".into(),
         source: "error".into(),
         action_url: None,
@@ -395,7 +399,9 @@ fn objetivos_em_andamento(goals: Vec<GoalRow>) -> Vec<TriageItem> {
         .map(|g| TriageItem {
             id: format!("goal-{}", g.id),
             title: g.title,
-            description: g.owner.map(|o| format!("Responsável: {o}")),
+            description: g
+                .owner
+                .map(|o| crate::tf!("Responsável: {o}", "Owner: {o}")),
             priority: if g.priority.is_empty() {
                 "medium".into()
             } else {
@@ -454,7 +460,7 @@ async fn fetch_done() -> Result<Vec<TriageItem>, String> {
         .into_iter()
         .map(|h| TriageItem {
             id: format!("done-{}", h.id),
-            title: format!("{} resolvido por regra", h.tool_name),
+            title: crate::tf!("{} resolvido por regra", "{} resolved by rule", h.tool_name),
             description: Some(format!("Bot: {} | {}", h.bot_id, h.summary)),
             priority: "low".into(),
             source: "task".into(),

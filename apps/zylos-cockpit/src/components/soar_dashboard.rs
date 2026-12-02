@@ -188,25 +188,25 @@ pub fn SoarDashboard() -> impl IntoView {
                     section=SoarSection::Overview
                     active=active_section
                     set_active=set_active_section
-                    label="Visão Geral"
+                    label={crate::t!("Visão Geral", "Overview")}
                 />
                 <SoarNavButton
                     section=SoarSection::Playbooks
                     active=active_section
                     set_active=set_active_section
-                    label="Playbooks"
+                    label={crate::t!("Playbooks", "Playbooks")}
                 />
                 <SoarNavButton
                     section=SoarSection::Events
                     active=active_section
                     set_active=set_active_section
-                    label="Eventos"
+                    label={crate::t!("Eventos", "Events")}
                 />
                 <SoarNavButton
                     section=SoarSection::Validation
                     active=active_section
                     set_active=set_active_section
-                    label="Validação"
+                    label={crate::t!("Validação", "Validation")}
                 />
             </div>
 
@@ -285,19 +285,19 @@ fn SoarOverview(playbooks: Vec<PlaybookSummary>, validation: ValidationResult) -
         <div class="soar-overview">
             <div class="soar-metrics">
                 <div class="soar-metric-card">
-                    <span class="metric-label">"Total Playbooks"</span>
+                    <span class="metric-label">{crate::t!("Total Playbooks", "Total playbooks")}</span>
                     <span class="metric-value">{total.to_string()}</span>
                 </div>
                 <div class="soar-metric-card">
-                    <span class="metric-label">"Ativos"</span>
+                    <span class="metric-label">{crate::t!("Ativos", "Active")}</span>
                     <span class="metric-value soar-state-active">{active.to_string()}</span>
                 </div>
                 <div class="soar-metric-card">
-                    <span class="metric-label">"Isolados"</span>
+                    <span class="metric-label">{crate::t!("Isolados", "Isolated")}</span>
                     <span class="metric-value soar-state-isolated">{isolated.to_string()}</span>
                 </div>
                 <div class="soar-metric-card">
-                    <span class="metric-label">"Saúde da Validação"</span>
+                    <span class="metric-label">{crate::t!("Saúde da Validação", "Validation health")}</span>
                     <span class="metric-value">{format!("{:.0}%", valid_pct)}</span>
                 </div>
             </div>
@@ -305,7 +305,7 @@ fn SoarOverview(playbooks: Vec<PlaybookSummary>, validation: ValidationResult) -
             {if !validation.warnings.is_empty() {
                 view! {
                     <div class="soar-alerts">
-                        <h3><i class="ph ph-warning" aria-hidden="true"></i>" Alertas de Validação"</h3>
+                        <h3><i class="ph ph-warning" aria-hidden="true"></i>{crate::t!(" Alertas de Validação", " Validation alerts")}</h3>
                         <ul>
                             {validation.warnings.iter().map(|w| {
                                 let msg = w.clone();
@@ -326,7 +326,7 @@ fn SoarOverview(playbooks: Vec<PlaybookSummary>, validation: ValidationResult) -
 fn SoarPlaybookList(playbooks: Vec<PlaybookSummary>) -> impl IntoView {
     view! {
         <div class="soar-playbook-list">
-            <h2>"Playbooks SOAR"</h2>
+            <h2>{crate::t!("Playbooks SOAR", "SOAR playbooks")}</h2>
             <div class="playbook-grid">
                 {playbooks.into_iter().map(|pb| {
                     let state_class = pb.state.css_class().to_string();
@@ -344,15 +344,15 @@ fn SoarPlaybookList(playbooks: Vec<PlaybookSummary>) -> impl IntoView {
                             </div>
                             <div class="playbook-body">
                                 <div class="playbook-detail">
-                                    <span class="detail-label">"Runbooks:"</span>
+                                    <span class="detail-label">{crate::t!("Runbooks:", "Runbooks:")}</span>
                                     <span class="detail-value">{runbooks}</span>
                                 </div>
                                 <div class="playbook-detail">
-                                    <span class="detail-label">"Trigger:"</span>
+                                    <span class="detail-label">{crate::t!("Trigger:", "Trigger:")}</span>
                                     <span class="detail-value">{trigger}</span>
                                 </div>
                                 <div class="playbook-detail">
-                                    <span class="detail-label">"Última execução:"</span>
+                                    <span class="detail-label">{crate::t!("Última execução:", "Last run:")}</span>
                                     <span class="detail-value muted">{triggered}</span>
                                 </div>
                             </div>
@@ -369,7 +369,7 @@ fn SoarPlaybookList(playbooks: Vec<PlaybookSummary>) -> impl IntoView {
 fn SoarEventFeed(events: Vec<SoarEvent>) -> impl IntoView {
     view! {
         <div class="soar-event-feed">
-            <h2>"Feed de Eventos SOAR"</h2>
+            <h2>{crate::t!("Feed de Eventos SOAR", "SOAR event feed")}</h2>
             <div class="event-list">
                 {events.into_iter().map(|evt| {
                     let sev_class = evt.severity.css_class().to_string();
@@ -416,11 +416,11 @@ fn SoarValidationPanel(validation: ValidationResult) -> impl IntoView {
 
     view! {
         <div class="soar-validation">
-            <h2>"Auditoria Adversarial"</h2>
+            <h2>{crate::t!("Auditoria Adversarial", "Adversarial audit")}</h2>
             <div class={format!("validation-summary {}", health_class)}>
                 <span class="validation-status">{health_label}</span>
                 <span class="validation-count">
-                    {format!("{}/{} playbooks válidos", validation.valid_count, validation.total_playbooks)}
+                    {crate::tf!("{}/{} playbooks válidos", "{}/{} valid playbooks", validation.valid_count, validation.total_playbooks)}
                 </span>
             </div>
 
@@ -428,7 +428,7 @@ fn SoarValidationPanel(validation: ValidationResult) -> impl IntoView {
                 let orphans = validation.orphan_runbooks.clone();
                 view! {
                     <div class="validation-section">
-                        <h3>"Runbooks Órfãos"</h3>
+                        <h3>{crate::t!("Runbooks Órfãos", "Orphan runbooks")}</h3>
                         <ul>
                             {orphans.into_iter().map(|r| {
                                 view! { <li class="orphan-item">{r}</li> }
@@ -444,7 +444,7 @@ fn SoarValidationPanel(validation: ValidationResult) -> impl IntoView {
                 let unbound = validation.unbound_references.clone();
                 view! {
                     <div class="validation-section">
-                        <h3>"Referências Não Vinculadas"</h3>
+                        <h3>{crate::t!("Referências Não Vinculadas", "Unlinked references")}</h3>
                         <ul>
                             {unbound.into_iter().map(|r| {
                                 view! { <li class="unbound-item">{r}</li> }
@@ -460,7 +460,7 @@ fn SoarValidationPanel(validation: ValidationResult) -> impl IntoView {
                 let errs = validation.errors.clone();
                 view! {
                     <div class="validation-section validation-errors-section">
-                        <h3>"Erros"</h3>
+                        <h3>{crate::t!("Erros", "Errors")}</h3>
                         <ul>
                             {errs.into_iter().map(|e| {
                                 view! { <li class="error-item">{e}</li> }

@@ -205,6 +205,145 @@ impl Tab {
     }
 }
 
+/// As 7 áreas da navegação (F23.3): cada aba mora em exatamente uma.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Area {
+    Conversar,
+    Agentes,
+    Trabalho,
+    Conhecimento,
+    Qualidade,
+    Governanca,
+    Sistema,
+}
+
+impl Area {
+    pub const ALL: [Area; 7] = [
+        Area::Conversar,
+        Area::Agentes,
+        Area::Trabalho,
+        Area::Conhecimento,
+        Area::Qualidade,
+        Area::Governanca,
+        Area::Sistema,
+    ];
+
+    pub fn i18n_key(self) -> &'static str {
+        match self {
+            Area::Conversar => "area.conversar",
+            Area::Agentes => "area.agentes",
+            Area::Trabalho => "area.trabalho",
+            Area::Conhecimento => "area.conhecimento",
+            Area::Qualidade => "area.qualidade",
+            Area::Governanca => "area.governanca",
+            Area::Sistema => "area.sistema",
+        }
+    }
+
+    /// Chave curta (`localStorage` do grupo aberto/fechado).
+    pub fn chave(self) -> &'static str {
+        match self {
+            Area::Conversar => "conversar",
+            Area::Agentes => "agentes",
+            Area::Trabalho => "trabalho",
+            Area::Conhecimento => "conhecimento",
+            Area::Qualidade => "qualidade",
+            Area::Governanca => "governanca",
+            Area::Sistema => "sistema",
+        }
+    }
+
+    /// As abas da área, na ordem da barra lateral.
+    pub fn tabs(self) -> &'static [Tab] {
+        match self {
+            Area::Conversar => &[
+                Tab::Chat,
+                Tab::Threads,
+                Tab::Inbox,
+                Tab::Channels,
+                Tab::Reactions,
+                Tab::Voice,
+            ],
+            Area::Agentes => &[
+                Tab::Agents,
+                Tab::Personalities,
+                Tab::Empresas,
+                Tab::Subagents,
+                Tab::SwarmTopology,
+                Tab::Awareness,
+                Tab::Avatars,
+            ],
+            Area::Trabalho => &[
+                Tab::Execucoes,
+                Tab::HitlApproval,
+                Tab::Fluxos,
+                Tab::Grafos,
+                Tab::Tasks,
+                Tab::SwarmDag,
+                Tab::Goals,
+                Tab::TaskTriage,
+                Tab::Soar,
+                Tab::Activity,
+            ],
+            Area::Conhecimento => &[
+                Tab::Documentos,
+                Tab::Memory,
+                Tab::Rastreios,
+                Tab::Files,
+                Tab::Skills,
+                Tab::SkillEditor,
+                Tab::SkillEvolution,
+                Tab::Collab,
+            ],
+            Area::Qualidade => &[Tab::Avaliacoes, Tab::Analytics, Tab::Fleet, Tab::Logs],
+            Area::Governanca => &[
+                Tab::EvidenceLedger,
+                Tab::Sentinel,
+                Tab::Security,
+                Tab::EmployeeGovernance,
+                Tab::Tokens,
+            ],
+            Area::Sistema => &[
+                Tab::Preferencias,
+                Tab::Integrations,
+                Tab::PhoneRelay,
+                Tab::Federation,
+                Tab::Skins,
+            ],
+        }
+    }
+}
+
+impl Tab {
+    /// A área da aba.
+    pub fn area(self) -> Area {
+        Area::ALL
+            .into_iter()
+            .find(|a| a.tabs().contains(&self))
+            .unwrap_or(Area::Sistema)
+    }
+
+    /// Abas experimentais: só aparecem na barra com o "Modo avançado" ligado (F23.3).
+    pub fn experimental(self) -> bool {
+        matches!(
+            self,
+            Tab::Avatars | Tab::Skins | Tab::Reactions | Tab::Voice | Tab::Collab | Tab::Federation
+        )
+    }
+
+    /// Abas visíveis de uma área, conforme o modo avançado.
+    pub fn visiveis(area: Area, avancado: bool) -> Vec<Tab> {
+        area.tabs()
+            .iter()
+            .copied()
+            .filter(|t| avancado || !t.experimental())
+            .collect()
+    }
+}
+
+/// Chave do `localStorage` do "Modo avançado".
+pub const CHAVE_MODO_AVANCADO: &str = "zylos-modo-avancado";
+
 /// Ação disparada por um atalho global de teclado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
@@ -342,5 +481,31 @@ mod tests {
         css.sort();
         css.dedup();
         assert_eq!(css.len(), Tab::ALL.len());
+    }
+
+    #[test]
+    fn cada_aba_mora_em_uma_area_so() {
+        for tab in Tab::ALL {
+            let n = Area::ALL.iter().filter(|a| a.tabs().contains(&tab)).count();
+            assert_eq!(n, 1, "{tab:?} está em {n} áreas");
+        }
+        let total: usize = Area::ALL.iter().map(|a| a.tabs().len()).sum();
+        assert_eq!(total, Tab::ALL.len());
+    }
+
+    #[test]
+    fn modo_avancado_mostra_as_experimentais() {
+        let normal: usize = Area::ALL
+            .iter()
+            .map(|a| Tab::visiveis(*a, false).len())
+            .sum();
+        let avancado: usize = Area::ALL
+            .iter()
+            .map(|a| Tab::visiveis(*a, true).len())
+            .sum();
+        assert_eq!(avancado, Tab::ALL.len());
+        assert_eq!(normal, Tab::ALL.len() - 6);
+        assert!(!Tab::visiveis(Area::Sistema, false).contains(&Tab::Skins));
+        assert_eq!(Tab::Chat.area(), Area::Conversar);
     }
 }

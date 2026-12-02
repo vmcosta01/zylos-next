@@ -8,7 +8,6 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen_futures::spawn_local;
 
-use crate::benchmarks::BenchmarkPanel;
 use crate::components::avaliacoes_panel::PainelAvaliacoes;
 use crate::components::documentos_panel::PainelDocumentos;
 use crate::components::empresas_panel::PainelEmpresas;
@@ -64,7 +63,7 @@ pub fn App() -> impl IntoView {
     // Initialize global contexts
     let _theme_ctx = provide_theme();
     let _toast_ctx = provide_toast_store();
-    let _i18n_ctx = provide_i18n(Locale::PtBr);
+    let _i18n_ctx = provide_i18n(Locale::salvo());
     let stream_ctx = provide_stream(StreamConfig::default());
     stream_ctx.connect(); // abre o SSE em /api/v1/events
     let _spaces_ctx = crate::spaces::provide_spaces();
@@ -125,6 +124,24 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    // Painéis (inclusive os do módulo `extras`) pedem para abrir outra tela por evento da janela.
+    let _pedidos = window_event_listener_untyped(crate::nativo::EVENTO_ABRIR, move |ev| {
+        use wasm_bindgen::JsCast;
+        let Some(texto) = ev
+            .dyn_ref::<web_sys::CustomEvent>()
+            .and_then(|c| c.detail().as_string())
+        else {
+            return;
+        };
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&texto) {
+            let destino = v["destino"].as_str().unwrap_or_default().to_string();
+            let id = v["execucao_id"].as_str().unwrap_or_default().to_string();
+            if !destino.is_empty() {
+                crate::nativo::pedido_abrir().set(Some((destino, id)));
+            }
+        }
+    });
+
     // Desktop: notificação, menu da bandeja ou link `zylos://` abre a tela certa.
     Effect::new(move |_| {
         let pedido = crate::nativo::pedido_abrir();
@@ -154,6 +171,12 @@ pub fn App() -> impl IntoView {
             "preferencias" => {
                 set_active_tab.set(Tab::Preferencias);
                 pedido.set(None);
+            }
+            // Um painel pediu para abrir o chat com um texto pronto (ex.: "Testar no chat").
+            "chat-texto" => {
+                pedido.set(None);
+                set_active_tab.set(Tab::Chat);
+                preencher_campo_do_chat(id);
             }
             "nova-conversa" => {
                 pedido.set(None);
@@ -187,7 +210,7 @@ pub fn App() -> impl IntoView {
     });
 
     view! {
-        <a href="#main-content" class="skip-link">"Pular para o conteúdo"</a>
+        <a href="#main-content" class="skip-link">{crate::t!("Pular para o conteúdo", "Skip to content")}</a>
         <div class="shell-layout">
             <TranslucentHeader
                 version=version
@@ -202,7 +225,7 @@ pub fn App() -> impl IntoView {
                     <CollapsibleSidebar active_tab=active_tab set_active_tab=set_active_tab />
                 </aside>
 
-                <main id="main-content" class="shell-main" role="main">
+                <main id="main-content" class="shell-main" role="main" tabindex="0">
                     {move || match &*state.read() {
                         DashboardState::Loading => view! {
                             <div class="skeleton-grid">
@@ -246,7 +269,7 @@ pub fn App() -> impl IntoView {
                             let err_msg = msg.clone();
                             view! {
                                 <div class="error-banner" role="alert">
-                                    <p>{format!("Conexão perdida: {}", crate::ui_error::report("health", &err_msg))}</p>
+                                    <p>{crate::tf!("Conexão perdida: {}", "Connection lost: {}", crate::ui_error::report("health", &err_msg))}</p>
                                     <button class="cta-retry" on:click=move |_| {
                                         spawn_local(async move {
                                             match fetch_health().await {
@@ -262,7 +285,7 @@ pub fn App() -> impl IntoView {
                             let r = reason.clone();
                             view! {
                                 <div class="disabled-overlay">
-                                    <p>{format!("System maintenance: {}", r)}</p>
+                                    <p>{crate::tf!("Manutenção do sistema: {}", "System maintenance: {}", r)}</p>
                                 </div>
                             }.into_any()
                         }
@@ -365,7 +388,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         .into_any(),
         Tab::Skills => view! {
             <div class="tab-panel tab-panel-skills">
-                <BenchmarkPanel />
+                <crate::components::skills_panel::PainelSkills />
             </div>
         }
         .into_any(),

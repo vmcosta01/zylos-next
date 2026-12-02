@@ -316,8 +316,8 @@ pub fn PainelGrafos() -> impl IntoView {
         <div class="runs-panel">
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Grafos"</h2>
-                    <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                    <h2>{crate::t!("Grafos", "Graphs")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
                 </div>
                 {move || lista.get().into_iter().map(|g| {
                     let id = txt(&g["id"]);
@@ -329,19 +329,19 @@ pub fn PainelGrafos() -> impl IntoView {
                     }
                 }).collect_view()}
                 <details>
-                    <summary>"Novo grafo"</summary>
-                    <input class="input" placeholder="Nome" aria-label="Nome do grafo"
+                    <summary>{crate::t!("Novo grafo", "New graph")}</summary>
+                    <input class="input" placeholder={crate::t!("Nome", "Name")} aria-label={crate::t!("Nome do grafo", "Graph name")}
                         prop:value=move || nome_novo.get() on:input=move |ev| nome_novo.set(event_target_value(&ev)) />
-                    <textarea class="input" rows="14" aria-label="Grafo em JSON"
+                    <textarea class="input" rows="14" aria-label={crate::t!("Grafo em JSON", "Graph as JSON")}
                         prop:value=move || json_novo.get() on:input=move |ev| json_novo.set(event_target_value(&ev)) />
-                    <button class="btn btn-primary" on:click=criar>"Criar"</button>
+                    <button class="btn btn-primary" on:click=criar>{crate::t!("Criar", "Create")}</button>
                 </details>
             </div>
             <div class="runs-timeline">
                 {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
                 {move || grafo.get().map(|_| view! {
                     <div>
-                        <h3>"Threads"</h3>
+                        <h3>{crate::t!("Threads", "Threads")}</h3>
                         <div class="timeline-row">
                             {move || threads.get().into_iter().map(|t| {
                                 let id = txt(&t["thread"]);
@@ -355,11 +355,11 @@ pub fn PainelGrafos() -> impl IntoView {
                             }).collect_view()}
                         </div>
                         <div class="timeline-row">
-                            <input class="input" aria-label="Entrada (JSON)" title="Entrada (JSON com os campos do estado)"
+                            <input class="input" aria-label={crate::t!("Entrada (JSON)", "Input (JSON)")} title={crate::t!("Entrada (JSON com os campos do estado)", "Input (JSON with the state fields)")}
                                 prop:value=move || entrada.get() on:input=move |ev| entrada.set(event_target_value(&ev)) />
-                            <input class="input input-sm" placeholder="thread (opcional)" aria-label="Nome da thread"
+                            <input class="input input-sm" placeholder={crate::t!("thread (opcional)", "thread (optional)")} aria-label={crate::t!("Nome da thread", "Thread name")}
                                 prop:value=move || nome_thread.get() on:input=move |ev| nome_thread.set(event_target_value(&ev)) />
-                            <button class="btn btn-primary" on:click=rodar>"Rodar"</button>
+                            <button class="btn btn-primary" on:click=rodar>{crate::t!("Rodar", "Run")}</button>
                         </div>
                     </div>
                 })}
@@ -375,16 +375,16 @@ pub fn PainelGrafos() -> impl IntoView {
                                 a["resumo"]["passo"],
                                 txt(&a["resumo"]["proximos"]),
                             )}</p>
-                            {rodando.then(|| view! { <button class="btn btn-sm" on:click=cancelar>"Cancelar"</button> })}
+                            {rodando.then(|| view! { <button class="btn btn-sm" on:click=cancelar>{crate::t!("Cancelar", "Cancel")}</button> })}
                             {(!interrupcao.is_null()).then(|| view! {
                                 <div class="timeline-row">
                                     <strong>{txt(&interrupcao["pergunta"])}</strong>
-                                    <input class="input" placeholder="Sua resposta" aria-label="Resposta"
+                                    <input class="input" placeholder={crate::t!("Sua resposta", "Your answer")} aria-label={crate::t!("Resposta", "Answer")}
                                         prop:value=move || resposta.get() on:input=move |ev| resposta.set(event_target_value(&ev)) />
-                                    <button class="btn btn-primary" on:click=move |_| seguir(None, true)>"Responder e seguir"</button>
+                                    <button class="btn btn-primary" on:click=move |_| seguir(None, true)>{crate::t!("Responder e seguir", "Answer and continue")}</button>
                                 </div>
                             })}
-                            <details><summary>"Estado atual"</summary><pre class="tool-result">{bonito(&a["estado"])}</pre></details>
+                            <details><summary>{crate::t!("Estado atual", "Current state")}</summary><pre class="tool-result">{bonito(&a["estado"])}</pre></details>
                         </div>
                     }
                 })}
@@ -405,15 +405,15 @@ pub fn PainelGrafos() -> impl IntoView {
                                     <span>{txt(&c["fonte"])}</span>
                                     <strong>{escritos.join(", ")}</strong>
                                     <span class="muted">{format!("→ {}", txt(&c["proximos"]))}</span>
-                                    {(d > 0).then_some(view! { <span class="muted">"ramo"</span> })}
+                                    {(d > 0).then_some(view! { <span class="muted">{crate::t!("ramo", "branch")}</span> })}
                                 </button>
                             </li>
                         }
                     }).collect_view();
                     view! {
                         <div>
-                            <h3>"Linha do tempo (checkpoints)"</h3>
-                            <p class="muted">"Escolha um passo para ver o estado. Edite e siga dali: os passos novos formam outro ramo e o antigo continua aqui."</p>
+                            <h3>{crate::t!("Linha do tempo (checkpoints)", "Timeline (checkpoints)")}</h3>
+                            <p class="muted">{crate::t!("Escolha um passo para ver o estado. Edite e siga dali: os passos novos formam outro ramo e o antigo continua aqui.", "Pick a step to see its state. Edit and continue from there: the new steps form another branch and the old one stays here.")}</p>
                             <ol class="timeline">{itens}</ol>
                         </div>
                     }
@@ -423,11 +423,11 @@ pub fn PainelGrafos() -> impl IntoView {
                     view! {
                         <div class="crawl-page">
                             <h4>{format!("Estado no passo {}", c["passo"])}</h4>
-                            <textarea class="input" rows="14" aria-label="Estado do checkpoint"
+                            <textarea class="input" rows="14" aria-label={crate::t!("Estado do checkpoint", "Checkpoint state")}
                                 prop:value=move || editado.get() on:input=move |ev| editado.set(event_target_value(&ev)) />
                             <div class="timeline-row">
-                                <button class="btn btn-sm" on:click=move |_| seguir(Some(id.clone()), false)>"Seguir daqui sem mudar"</button>
-                                <button class="btn btn-primary" on:click=editar_e_seguir>"Salvar a edição e seguir"</button>
+                                <button class="btn btn-sm" on:click=move |_| seguir(Some(id.clone()), false)>{crate::t!("Seguir daqui sem mudar", "Continue from here unchanged")}</button>
+                                <button class="btn btn-primary" on:click=editar_e_seguir>{crate::t!("Salvar a edição e seguir", "Save the edit and continue")}</button>
                             </div>
                         </div>
                     }

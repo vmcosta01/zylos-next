@@ -30,8 +30,8 @@ struct FederationResp {
 pub fn status_label(s: &str) -> &'static str {
     match s {
         "online" => "No ar",
-        "degraded" => "Degradado",
-        _ => "Fora do ar",
+        "degraded" => crate::t!("Degradado", "Degraded"),
+        _ => crate::t!("Fora do ar", "Down"),
     }
 }
 
@@ -87,30 +87,30 @@ pub fn FederationDashboard() -> impl IntoView {
     view! {
         <div class="federation-dashboard">
             <div class="fed-header">
-                <h3 class="fed-title"><i class="ph ph-globe-hemisphere-west" aria-hidden="true"></i>" Federação"</h3>
+                <h3 class="fed-title"><i class="ph ph-globe-hemisphere-west" aria-hidden="true"></i>{crate::t!(" Federação", " Federation")}</h3>
                 <button
                     class="fed-refresh-btn"
                     type="button"
-                    title="Sondar de novo"
+                    title={crate::t!("Sondar de novo", "Probe again")}
                     on:click=move |_| reload.update(|n| *n += 1)
                 >
-                    <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>" Sondar"
+                    <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>{crate::t!(" Sondar", " Probe")}
                 </button>
             </div>
             <p class="fed-subtitle">
-                "Outros gateways configurados em ZYLOS_FEDERATION_PEERS, sondados pelo /api/v1/health de cada um."
-                {move || checado.get().map(|c| format!(" Última sondagem: {}.", c.chars().take(19).collect::<String>().replace('T', " ")))}
+                {crate::t!("Outros gateways configurados em ZYLOS_FEDERATION_PEERS, sondados pelo /api/v1/health de cada um.", "Other gateways configured in ZYLOS_FEDERATION_PEERS, probed through each one's /api/v1/health.")}
+                {move || checado.get().map(|c| crate::tf!(" Última sondagem: {}.", " Last probe: {}.", c.chars().take(19).collect::<String>().replace('T', " ")))}
             </p>
 
             {move || erro.get().map(|e| view! { <div class="fed-empty" role="alert">{e}</div> })}
 
             {move || {
                 if loading.get() {
-                    view! { <div class="fed-loading"><span class="spinner"></span><span>"Sondando os nós..."</span></div> }.into_any()
+                    view! { <div class="fed-loading"><span class="spinner"></span><span>{crate::t!("Sondando os nós...", "Probing the nodes...")}</span></div> }.into_any()
                 } else if peers.get().is_empty() && erro.get().is_none() {
                     view! {
                         <div class="fed-empty">
-                            "Nenhum nó configurado. Defina ZYLOS_FEDERATION_PEERS no gateway com uma lista nome=url separada por vírgula (até 16), por exemplo leste=http://10.0.0.5:3000."
+                            {crate::t!("Nenhum nó configurado. Defina ZYLOS_FEDERATION_PEERS no gateway com uma lista nome=url separada por vírgula (até 16), por exemplo leste=http://10.0.0.5:3000.", "No nodes configured. Set ZYLOS_FEDERATION_PEERS on the gateway to a comma-separated name=url list (up to 16), for example east=http://10.0.0.5:3000.")}
                         </div>
                     }.into_any()
                 } else if peers.get().is_empty() {
@@ -119,10 +119,10 @@ pub fn FederationDashboard() -> impl IntoView {
                     let r = resumir(&peers.get());
                     view! {
                         <div class="fed-summary">
-                            <div class="fed-summary-card"><span class="fed-summary-label">"Nós"</span><span class="fed-summary-value">{r.total}</span></div>
-                            <div class="fed-summary-card"><span class="fed-summary-label">"No ar"</span><span class="fed-summary-value">{r.online}{" de "}{r.total}</span></div>
+                            <div class="fed-summary-card"><span class="fed-summary-label">{crate::t!("Nós", "Nodes")}</span><span class="fed-summary-value">{r.total}</span></div>
+                            <div class="fed-summary-card"><span class="fed-summary-label">{crate::t!("No ar", "Up")}</span><span class="fed-summary-value">{r.online}{{crate::t!(" de ", " of ")}}{r.total}</span></div>
                             <div class="fed-summary-card">
-                                <span class="fed-summary-label">"Latência média"</span>
+                                <span class="fed-summary-label">{crate::t!("Latência média", "Average latency")}</span>
                                 <span class="fed-summary-value">{r.latencia_media_ms.map(|m| format!("{m} ms")).unwrap_or_else(|| "—".into())}</span>
                             </div>
                         </div>
@@ -140,7 +140,7 @@ pub fn FederationDashboard() -> impl IntoView {
                                             <div class="fed-node-meta">
                                                 <span>{p.url.clone()}</span>
                                                 <span>{p.latency_ms.map(|m| format!("{m} ms")).unwrap_or_else(|| "sem resposta".into())}</span>
-                                                {p.version.clone().map(|v| view! { <span>{format!("versão {v}")}</span> })}
+                                                {p.version.clone().map(|v| view! { <span>{crate::tf!("versão {v}", "version {v}")}</span> })}
                                             </div>
                                             {p.error.clone().map(|e| view! { <div class="fed-node-error">{e}</div> })}
                                         </li>
