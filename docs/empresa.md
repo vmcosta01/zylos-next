@@ -136,6 +136,7 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | `POST /api/v1/projetos/:nome/conversas/:id/retomar` | Volta a conversa parada |
 | `POST /api/v1/projetos/:nome/conversas/:id/renomear` | `{titulo}` (1 a 80 caracteres) |
 | `POST /api/v1/projetos/:nome/conversas/:id/concluir` | Resolve a conversa que já parou (409 se ainda trabalha); a cópia git sem mudança é apagada com o ramo |
+| `POST /api/v1/projetos/:nome/conversas/:id/ajustar` | `{modelo?, esforco?}`: modelo e esforço (`baixo`: 8 voltas e 3 min; `medio`: 15 voltas; `alto`: os limites do bot) da próxima execução; texto vazio volta ao do bot (422 se inválido) |
 | `POST /api/v1/projetos/:nome/conversas/:id/voltar` | `{passo, mensagem?}`: a conversa volta ao checkpoint daquele passo (o mais próximo abaixo) e continua dali numa execução nova, com a mensagem nova se houver (409 se ainda trabalha). Os arquivos não voltam |
 | `GET /api/v1/projetos/:nome/memoria`, `GET/PUT/DELETE .../memoria/:assunto` | Memória do projeto, um arquivo por assunto |
 | `POST /api/v1/projetos/:nome/presenca` | Marca que você está olhando; se estava fora há 30 minutos ou mais, devolve o resumo dos avisos |
@@ -163,6 +164,7 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | `projeto.acordar_em` | Marca quando o coordenador volta a olhar o projeto, com o motivo |
 | `projeto.concluir` | Marca a conversa como concluída |
 | `projeto.renomear_conversa` | Troca o título quando o objetivo da conversa mudou |
+| `projeto.ajustar_conversa` | Troca o modelo (do mesmo provedor do bot) ou o esforço de uma conversa; vale na próxima execução dela |
 | `projeto.aparelhos` | Lista os Android ligados (USB ou adb por Wi-Fi); o serial vai em `projeto.abrir_conversa {aparelho}` |
 | `projeto.conectores` | Diz quais conectores (Slack, Notion, Linear, GitHub) estão ligados |
 | `projeto.sugerir_conector` | Abre um cartão pedindo para você ligar um conector que falta (um por conector) |
@@ -173,6 +175,12 @@ coordenador), `projeto.falar_com_conversa` (para outra conversa: se ela trabalha
 próximo passo dela; se parou, fica no chat dela e o coordenador decide se ela volta),
 `projeto.acompanhar_pr`, `projeto.conectores` e `projeto.sugerir_conector`. Elas não abrem
 conversas, não decidem pelo projeto e não mexem na memória.
+
+**Regra de silêncio.** Quem volta ao projeto lê por cima, então cada mensagem do
+coordenador precisa valer a atenção. Depois de 2 mensagens dele no chat principal sem a
+pessoa responder, ele só fala de novo com um resultado, um bloqueio ou uma pergunta (senão
+responde "(sem resposta)", que não vai para o chat). Se a pessoa escreveu há mais de 30
+minutos, as respostas ficam em até 80 palavras.
 
 **Aparelho por conversa.** Aberta com `aparelho` (um serial do `adb`), a conversa usa as
 ferramentas `mobile.*` naquele Android (`adb -s <serial>`), e outra conversa pode usar

@@ -728,7 +728,8 @@ pub fn pedido_do_coordenador(
          - O que valer para as próximas conversas, grave com projeto.memoria.gravar \
          (um assunto por arquivo).\n\
          - Responda curto, em frases completas, começando pelo resultado ou pelo pedido. \
-         Se não houver nada a dizer à pessoa, responda só \"(sem resposta)\".",
+         Se não houver nada a dizer à pessoa, responda só \"(sem resposta)\" \
+         (não vai para o chat).",
     );
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
@@ -768,11 +769,64 @@ pub fn pedido_do_coordenador(
             s.push_str(&format!("\n[{}] {texto}", quem_falou(&m.autor)));
         }
     }
+    if let Some(regra) = regra_de_silencio(chat, chrono::Utc::now()) {
+        s.push_str(&format!("\n\n{regra}"));
+    }
     s.push_str("\n\nO que aconteceu agora:");
     for m in motivos {
         s.push_str(&format!("\n- {m}"));
     }
     s
+}
+
+/// A resposta do coordenador que não vai para o chat (nada a dizer à pessoa).
+pub const SEM_RESPOSTA: &str = "(sem resposta)";
+
+/// Mensagens seguidas do coordenador, sem a pessoa responder, a partir das quais ele só
+/// volta a falar com um resultado, um bloqueio ou uma pergunta.
+pub const SILENCIO_DEPOIS_DE: usize = 2;
+/// Fora há mais que isto (minutos), as respostas ficam em até 80 palavras.
+pub const FORA_DEPOIS_DE_MIN: i64 = 30;
+
+/// A regra de silêncio (lote 10), como os projetos do Claude Code: quem volta lê por cima,
+/// então cada mensagem precisa valer a atenção. Olha o chat principal: quantas mensagens o
+/// coordenador mandou desde a última da pessoa e há quanto tempo ela escreveu.
+pub fn regra_de_silencio(
+    chat: &[Mensagem],
+    agora: chrono::DateTime<chrono::Utc>,
+) -> Option<String> {
+    let principal: Vec<&Mensagem> = chat.iter().filter(|m| m.tarefa.is_none()).collect();
+    let ultima_da_pessoa = principal
+        .iter()
+        .rposition(|m| matches!(m.autor, Autor::Pessoa { .. }));
+    let desde = ultima_da_pessoa.map_or(0, |i| i + 1);
+    let seguidas = principal[desde..]
+        .iter()
+        .filter(|m| matches!(m.autor, Autor::Coordenador))
+        .count();
+    let fora_min = ultima_da_pessoa
+        .and_then(|i| chrono::DateTime::parse_from_rfc3339(&principal[i].em).ok())
+        .map(|em| (agora - em.with_timezone(&chrono::Utc)).num_minutes());
+    let mut regras = Vec::new();
+    if seguidas >= SILENCIO_DEPOIS_DE {
+        regras.push(format!(
+            "Você já mandou {seguidas} mensagens desde que a pessoa escreveu pela última vez. \
+             Só fale de novo com um resultado, um bloqueio ou uma pergunta; progresso fica no \
+             checklist das conversas. Sem isso, responda só \"{SEM_RESPOSTA}\"."
+        ));
+    }
+    if let Some(m) = fora_min.filter(|m| *m > FORA_DEPOIS_DE_MIN) {
+        let quanto = if m >= 120 {
+            format!("{} h", m / 60)
+        } else {
+            format!("{m} min")
+        };
+        regras.push(format!(
+            "A pessoa escreveu pela última vez há {quanto}: responda em até 80 palavras, \
+             começando pelo resultado ou pelo pedido."
+        ));
+    }
+    (!regras.is_empty()).then(|| format!("Regra de silêncio:\n- {}", regras.join("\n- ")))
 }
 
 /// O pedido de uma conversa: o de trabalho da empresa mais as instruções do projeto.
@@ -1168,6 +1222,48 @@ pub fn novidade_pr(antes: &PrConversa, f: &FotoPr) -> Option<String> {
         }
     }
     (!v.is_empty()).then(|| v.join("; "))
+}
+
+/// O esforço de uma conversa: quanto ela pode trabalhar por execução. Só aperta os limites
+/// do bot, nunca solta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Esforco {
+    /// Até 8 voltas e 3 minutos: perguntas e consertos pequenos.
+    Baixo,
+    /// Até 15 voltas.
+    Medio,
+    /// Os limites do bot.
+    Alto,
+}
+
+impl Esforco {
+    pub fn de_texto(t: &str) -> Option<Esforco> {
+        match t.trim() {
+            "baixo" | "low" => Some(Esforco::Baixo),
+            "medio" | "médio" | "medium" => Some(Esforco::Medio),
+            "alto" | "high" => Some(Esforco::Alto),
+            _ => None,
+        }
+    }
+
+    /// (voltas, segundos) no máximo.
+    pub fn limites(self) -> (Option<u32>, Option<u64>) {
+        match self {
+            Esforco::Baixo => (Some(8), Some(180)),
+            Esforco::Medio => (Some(15), None),
+            Esforco::Alto => (None, None),
+        }
+    }
+}
+
+/// Um nome de modelo aceitável (`claude-sonnet-5-5`, `z-ai/glm-5.3`, `qwen3:8b`).
+pub fn modelo_valido(m: &str) -> bool {
+    !m.is_empty()
+        && m.len() <= 100
+        && !m.starts_with('-')
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_' | '/'))
 }
 
 /// Um serial do `adb` aceitável (`emulator-5554`, `R58M123`, `192.168.0.5:5555`).
@@ -1667,6 +1763,56 @@ mod tests {
         let r = f.voltou().unwrap();
         assert!(r.contains("c1") && r.contains("c2"), "{r}");
         assert_eq!(f.ja_resumidos, 0);
+    }
+
+    #[test]
+    fn regra_de_silencio_conta_mensagens_e_tempo_fora() {
+        let agora = chrono::DateTime::parse_from_rfc3339("2026-12-02T12:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let m = |autor: Autor, em: &str, tarefa: Option<u64>| Mensagem {
+            id: 0,
+            autor,
+            texto: "x".into(),
+            em: em.into(),
+            tarefa,
+            cartao: None,
+        };
+        let pessoa = || Autor::Pessoa { nome: "Ana".into() };
+        // A pessoa acabou de escrever: nada.
+        let mut chat = vec![m(pessoa(), "2026-12-02T11:59:00Z", None)];
+        assert_eq!(regra_de_silencio(&chat, agora), None);
+        // Uma do coordenador e uma de conversa (não conta): ainda nada.
+        chat.push(m(Autor::Coordenador, "2026-12-02T11:59:30Z", None));
+        chat.push(m(Autor::Coordenador, "2026-12-02T11:59:40Z", Some(1)));
+        assert_eq!(regra_de_silencio(&chat, agora), None);
+        // Duas do coordenador no principal: silêncio.
+        chat.push(m(Autor::Coordenador, "2026-12-02T11:59:50Z", None));
+        let r = regra_de_silencio(&chat, agora).unwrap();
+        assert!(r.contains("2 mensagens") && r.contains(SEM_RESPOSTA), "{r}");
+        assert!(!r.contains("80 palavras"));
+        // Fora há 3 h: as duas regras.
+        chat[0].em = "2026-12-02T09:00:00Z".into();
+        let r = regra_de_silencio(&chat, agora).unwrap();
+        assert!(r.contains("há 3 h") && r.contains("80 palavras"), "{r}");
+        // A pessoa responde: zera.
+        chat.push(m(pessoa(), "2026-12-02T11:59:59Z", None));
+        assert_eq!(regra_de_silencio(&chat, agora), None);
+    }
+
+    #[test]
+    fn esforco_e_modelo() {
+        assert_eq!(Esforco::de_texto("médio"), Some(Esforco::Medio));
+        assert_eq!(Esforco::de_texto("x"), None);
+        assert_eq!(Esforco::Baixo.limites(), (Some(8), Some(180)));
+        assert_eq!(Esforco::Alto.limites(), (None, None));
+        assert_eq!(serde_json::to_value(Esforco::Medio).unwrap(), "medio");
+        for ok in ["claude-sonnet-5-5", "z-ai/glm-5.3", "qwen3:8b"] {
+            assert!(modelo_valido(ok), "{ok}");
+        }
+        for ruim in ["", "a b", "--x", "m;rm"] {
+            assert!(!modelo_valido(ruim), "{ruim}");
+        }
     }
 
     #[test]

@@ -928,6 +928,12 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - O "Remote Control" do Claude Code não tem par direto aqui: a conversa já roda na máquina do zylos. O que muda por conversa é onde ela age (cópia git, aparelho).
 - Teste `conversa_no_aparelho_e_cartao_de_conector` com um `adb` falso. `--test coordenador` 10/10, `-p zylos-empresa` 26/26.
 
+### 2026-12-02 — F31 lote 10 (parte 1): modelo e esforço por conversa, regra de silêncio
+
+- A tarefa guarda `modelo` e `esforco` (`projeto::Esforco`, só aperta os limites do bot). O `montar` recebe `Ajustes {extras, pasta, modelo}` em vez de parâmetros soltos. Coordenador: `projeto.abrir_conversa {modelo, esforco}` e `projeto.ajustar_conversa`; pessoa: `POST .../conversas/:id/ajustar` e o formulário "Modelo e esforço" no cockpit. Teste `conversa_com_modelo_e_esforco_proprios` (o modelo falso devolve o modelo que recebeu).
+- Regra de silêncio: `projeto::regra_de_silencio` entra no pedido do coordenador com 2+ mensagens dele sem resposta da pessoa ou com a pessoa fora há mais de 30 min. Unidade `regra_de_silencio_conta_mensagens_e_tempo_fora`.
+- `--test coordenador` 11/11, `-p zylos-empresa` 28/28.
+
 ### 2026-12-02 — F32 aprovada
 Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 relatórios novos, comparação e 16 itens. O Victor aprovou todos como tarefas (PR #94).
 

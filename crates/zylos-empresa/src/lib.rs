@@ -260,6 +260,12 @@ pub struct Tarefa {
     /// O Android (serial do `adb`, USB ou Wi-Fi) em que esta conversa age (F31 lote 9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aparelho: Option<String>,
+    /// Outro modelo (do mesmo provedor do bot) só para esta conversa (F31 lote 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modelo: Option<String>,
+    /// Quanto a conversa pode trabalhar por execução (F31 lote 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub esforco: Option<projeto::Esforco>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -359,6 +365,8 @@ impl Quadro {
             pr: None,
             worktree: None,
             aparelho: None,
+            modelo: None,
+            esforco: None,
         });
         Ok(id)
     }

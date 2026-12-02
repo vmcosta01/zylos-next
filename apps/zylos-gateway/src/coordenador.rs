@@ -42,7 +42,7 @@ use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Sa
 
 use crate::empresas_api::{bots_faltando, mes};
 use crate::execucoes_api::{
-    esperar_fim, iniciar_com, iniciar_na_pasta, Entrada, ExecucoesState, Inicio,
+    esperar_fim, iniciar_ajustado, iniciar_com, Ajustes, Entrada, ExecucoesState, Inicio,
 };
 use crate::identidade::Identidade;
 
@@ -51,7 +51,7 @@ const VOLTA_MAXIMA: Duration = Duration::from_secs(30 * 60);
 /// Quanto tempo o vigia acompanha uma conversa (ela pode esperar uma pessoa por horas).
 const VIGIA_MAXIMO: Duration = Duration::from_secs(24 * 3600);
 /// A resposta do coordenador que quer dizer "nada a dizer à pessoa".
-const SEM_RESPOSTA: &str = "(sem resposta)";
+use zylos_empresa::projeto::SEM_RESPOSTA;
 
 /// Fila de eventos e canal ao vivo de cada projeto.
 #[derive(Default)]
@@ -446,7 +446,9 @@ pub(crate) async fn abrir_conversa(
     tarefa: &str,
     cargo: Option<&str>,
     aparelho: Option<&str>,
+    ajuste: AjusteConversa,
 ) -> Result<Tarefa, String> {
+    ajuste.conferir()?;
     let aparelho = aparelho.map(str::trim).filter(|a| !a.is_empty());
     if let Some(a) = aparelho.filter(|a| !zylos_empresa::projeto::aparelho_valido(a)) {
         return Err(format!("\"{a}\" não é um serial do adb"));
@@ -484,6 +486,7 @@ pub(crate) async fn abrir_conversa(
         q.mudar(id, Situacao::Fazendo);
         if let Some(x) = q.tarefa_mut(id) {
             x.aparelho = aparelho.map(str::to_string);
+            ajuste.aplicar(x);
         }
         let t = q.tarefa(id).cloned().ok_or("a tarefa sumiu")?;
         let pedido = pedido_da_conversa(&e, &q, &t);
@@ -537,12 +540,76 @@ pub(crate) async fn retomar_com_mensagem(
     lancar_execucao(p, id, &bot, texto.to_string(), historico, resta).await
 }
 
+/// Modelo e esforço de uma conversa (lote 10). `Some("")` limpa o campo; `None` não mexe.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct AjusteConversa {
+    pub(crate) modelo: Option<String>,
+    pub(crate) esforco: Option<String>,
+}
+
+impl AjusteConversa {
+    pub(crate) fn dos_argumentos(a: &Value) -> Self {
+        AjusteConversa {
+            modelo: a["modelo"].as_str().map(|m| m.trim().to_string()),
+            esforco: a["esforco"].as_str().map(|e| e.trim().to_string()),
+        }
+    }
+
+    fn conferir(&self) -> Result<(), String> {
+        if let Some(m) = self.modelo.as_deref().filter(|m| !m.is_empty()) {
+            if !zylos_empresa::projeto::modelo_valido(m) {
+                return Err(format!("\"{m}\" não é um nome de modelo"));
+            }
+        }
+        if let Some(e) = self.esforco.as_deref().filter(|e| !e.is_empty()) {
+            if zylos_empresa::projeto::Esforco::de_texto(e).is_none() {
+                return Err(format!("esforço \"{e}\": use baixo, medio ou alto"));
+            }
+        }
+        Ok(())
+    }
+
+    fn aplicar(&self, t: &mut Tarefa) {
+        if let Some(m) = &self.modelo {
+            t.modelo = (!m.is_empty()).then(|| m.clone());
+        }
+        if let Some(e) = &self.esforco {
+            t.esforco = zylos_empresa::projeto::Esforco::de_texto(e);
+        }
+    }
+}
+
+/// Troca o modelo e o esforço de uma conversa; vale a partir da próxima execução dela.
+pub(crate) async fn ajustar_conversa(
+    p: &Projeto,
+    id: u64,
+    ajuste: AjusteConversa,
+) -> Result<Tarefa, String> {
+    ajuste.conferir()?;
+    mudar_situacao(p, id, |t| {
+        ajuste.aplicar(t);
+        Ok(t.situacao)
+    })
+    .await
+}
+
 /// Uma conversa de projeto achada de novo depois de reiniciar.
 pub(crate) struct Religada {
     projeto: Arc<Projeto>,
     conversa: u64,
-    pub(crate) extras: Vec<Arc<dyn Ferramenta>>,
-    pub(crate) pasta: Option<PathBuf>,
+    extras: Vec<Arc<dyn Ferramenta>>,
+    pasta: Option<PathBuf>,
+    modelo: Option<String>,
+}
+
+impl Religada {
+    pub(crate) fn ajustes(&self) -> Ajustes {
+        Ajustes {
+            extras: self.extras.clone(),
+            pasta: self.pasta.clone(),
+            modelo: self.modelo.clone(),
+        }
+    }
 }
 
 /// Se a execução `e` (gravada no banco) é de uma conversa de projeto, registra a ligação de
@@ -568,6 +635,7 @@ pub(crate) fn religar(st: &ExecucoesState, e: &Execucao) -> Option<Religada> {
             .insert(e.id.clone(), (p.clone(), t.id));
         Some(Religada {
             extras: ferramentas_da_conversa(&p, t.id),
+            modelo: t.modelo.clone(),
             pasta: t.worktree.filter(WorktreeConversa::existe).map(|w| w.pasta),
             projeto: p,
             conversa: t.id,
@@ -712,8 +780,11 @@ pub(crate) async fn voltar_conversa(
         &origem,
         passo,
         mensagem,
-        ferramentas_da_conversa(p, id),
-        pasta,
+        Ajustes {
+            extras: ferramentas_da_conversa(p, id),
+            pasta,
+            modelo: t.modelo.clone(),
+        },
         Some(novo.clone()),
     )
     .await;
@@ -788,6 +859,13 @@ async fn lancar_execucao(
             w.ramo
         ));
     }
+    let (modelo, esforco) = p
+        .loja()
+        .quadro(&p.nome)
+        .tarefa(id)
+        .map(|t| (t.modelo.clone(), t.esforco))
+        .unwrap_or_default();
+    let (max_passos, max_segundos) = esforco.map(|e| e.limites()).unwrap_or_default();
     // O id vem daqui para a conversa ficar registrada antes do primeiro evento dela.
     let id_execucao = uuid::Uuid::new_v4().to_string();
     p.st.empresas
@@ -800,14 +878,20 @@ async fn lancar_execucao(
         conversa_id: None,
         limites: LimitesPedidos {
             max_custo_usd: resta,
-            ..Default::default()
+            max_passos,
+            max_segundos,
         },
         id: Some(id_execucao.clone()),
         pai: None,
         anexos: Vec::new(),
         quem: p.quem.clone(),
     };
-    let r = iniciar_na_pasta(&p.st, bot, inicio, ferramentas_da_conversa(p, id), pasta).await;
+    let ajustes = Ajustes {
+        extras: ferramentas_da_conversa(p, id),
+        pasta,
+        modelo,
+    };
+    let r = iniciar_ajustado(&p.st, bot, inicio, ajustes).await;
     let loja = p.loja();
     let _g = p.st.empresas.trava.lock().await;
     let mut q = loja.quadro(&p.nome);
@@ -1517,6 +1601,7 @@ enum Acao {
     FalarComCoordenador,
     FalarComConversa,
     AcompanharPr,
+    AjustarConversa,
     Aparelhos,
     Conectores,
     SugerirConector,
@@ -1681,6 +1766,14 @@ async fn conectores(
         .collect()
 }
 
+fn modelo_arg() -> Value {
+    json!({"type": "string", "maxLength": 100, "description": "outro modelo do mesmo provedor do bot, só para esta conversa (vazio volta ao do bot)"})
+}
+
+fn esforco_arg() -> Value {
+    json!({"type": "string", "enum": ["baixo", "medio", "alto", ""], "description": "baixo: até 8 voltas e 3 min; medio: até 15 voltas; alto: os limites do bot"})
+}
+
 fn conversa_arg() -> Value {
     json!({"type": "integer", "minimum": 1})
 }
@@ -1698,7 +1791,9 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                     "titulo": {"type": "string", "minLength": 1, "maxLength": 80},
                     "tarefa": {"type": "string", "minLength": 1, "maxLength": 20000},
                     "cargo": {"type": "string", "maxLength": 64},
-                    "aparelho": {"type": "string", "maxLength": 64, "description": "serial do Android (de projeto.aparelhos) em que a conversa age com as ferramentas mobile.*"}
+                    "aparelho": {"type": "string", "maxLength": 64, "description": "serial do Android (de projeto.aparelhos) em que a conversa age com as ferramentas mobile.*"},
+                    "modelo": modelo_arg(),
+                    "esforco": esforco_arg()
                 },
                 "required": ["titulo", "tarefa"],
                 "additionalProperties": false
@@ -1847,6 +1942,22 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
             Efeito::EscritaLocal,
         ),
         (
+            Acao::AjustarConversa,
+            "projeto.ajustar_conversa",
+            "Troca o modelo ou o esforço de uma conversa. Vale a partir da próxima execução dela (a que está rodando segue como começou). Modelo mais forte para o difícil; esforço baixo para o pequeno.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "conversa": conversa_arg(),
+                    "modelo": modelo_arg(),
+                    "esforco": esforco_arg()
+                },
+                "required": ["conversa"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
             Acao::Aparelhos,
             "projeto.aparelhos",
             "Lista os Android ligados a esta máquina (USB ou adb por Wi-Fi), com o serial que vai em projeto.abrir_conversa {aparelho}.",
@@ -1889,6 +2000,7 @@ impl FerramentaProjeto {
                     texto_arg(&a, "tarefa"),
                     a["cargo"].as_str(),
                     a["aparelho"].as_str(),
+                    AjusteConversa::dos_argumentos(&a),
                 )
                 .await
                 .map_err(ErroFerramenta::falhou)?;
@@ -2133,6 +2245,20 @@ impl FerramentaProjeto {
                 ))
             }
             Acao::Aparelhos => unreachable!("tratada em executar"),
+            Acao::AjustarConversa => {
+                let id = conversa_de(&a)?;
+                let t = ajustar_conversa(p, id, AjusteConversa::dos_argumentos(&a))
+                    .await
+                    .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+                Ok(Saida::texto(format!(
+                    "Conversa #{}: modelo {}, esforço {}. Vale a partir da próxima execução.",
+                    t.id,
+                    t.modelo.as_deref().unwrap_or("do bot"),
+                    t.esforco
+                        .map(|e| format!("{e:?}").to_lowercase())
+                        .unwrap_or_else(|| "do bot".into())
+                )))
+            }
             Acao::Conectores => {
                 let linhas: Vec<String> = conectores(&p.st, &p.quem.tenant)
                     .await

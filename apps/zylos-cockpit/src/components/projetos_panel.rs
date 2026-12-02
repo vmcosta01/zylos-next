@@ -214,6 +214,9 @@ pub fn PainelProjetos() -> impl IntoView {
     let texto = RwSignal::new(String::new());
     let novo_titulo = RwSignal::new(String::new());
     let passo = RwSignal::new(String::new());
+    // `None`: a pessoa não mexeu no campo (não vai no pedido).
+    let modelo = RwSignal::new(None::<String>);
+    let esforco = RwSignal::new(None::<String>);
     let msg_voltar = RwSignal::new(String::new());
     let resumo = RwSignal::new(None::<String>);
     let falha = RwSignal::new(None::<String>);
@@ -418,6 +421,13 @@ pub fn PainelProjetos() -> impl IntoView {
                 {c["worktree"]["ramo"].as_str().map(|r| view! {
                     <p class="muted" title=txt(&c["worktree"]["pasta"])>{crate::tf!("Cópia git própria, ramo {}", "Own git copy, branch {}", r)}</p>
                 })}
+                {(c["modelo"].is_string() || c["esforco"].is_string()).then(|| view! {
+                    <p class="muted">{crate::tf!(
+                        "Modelo {} · esforço {}", "Model {} · effort {}",
+                        c["modelo"].as_str().unwrap_or("do bot"),
+                        c["esforco"].as_str().unwrap_or("do bot")
+                    )}</p>
+                })}
                 {c["aparelho"].as_str().map(|a| view! {
                     <p class="muted">{crate::tf!("Age no Android {}", "Acts on Android {}", a)}</p>
                 })}
@@ -560,6 +570,39 @@ pub fn PainelProjetos() -> impl IntoView {
                                     novo_titulo.set(String::new());
                                     acao(format!("/conversas/{id}/renomear"), json!({"titulo": t.trim()}));
                                 }
+                            }>{crate::t!("Salvar", "Save")}</button>
+                        </div>
+                    </details>
+                    <details class="projeto-ajustar">
+                        <summary>{crate::t!("Modelo e esforço", "Model and effort")}</summary>
+                        <p class="muted">{crate::t!(
+                            "Vale a partir da próxima execução da conversa. Modelo vazio volta ao do bot.",
+                            "Applies from the conversation's next run. Empty model goes back to the bot's."
+                        )}</p>
+                        <div class="timeline-row">
+                            <input class="input" maxlength="100" aria-label={crate::t!("Modelo", "Model")}
+                                placeholder={crate::t!("Modelo (ex.: claude-opus-5-5)", "Model (e.g. claude-opus-5-5)")}
+                                prop:value=move || modelo.get().unwrap_or_default()
+                                on:input=move |ev| modelo.set(Some(event_target_value(&ev))) />
+                            <select class="input" aria-label={crate::t!("Esforço", "Effort")}
+                                prop:value=move || esforco.get().unwrap_or_default()
+                                on:change=move |ev| esforco.set(Some(event_target_value(&ev)))>
+                                <option value="">{crate::t!("Esforço do bot", "Bot's effort")}</option>
+                                <option value="baixo">{crate::t!("Baixo (8 voltas, 3 min)", "Low (8 turns, 3 min)")}</option>
+                                <option value="medio">{crate::t!("Médio (15 voltas)", "Medium (15 turns)")}</option>
+                                <option value="alto">{crate::t!("Alto (limites do bot)", "High (bot's limits)")}</option>
+                            </select>
+                            <button class="btn btn-sm" prop:disabled=move || ocupado.get() on:click=move |_| {
+                                let mut corpo = json!({});
+                                if let Some(m) = modelo.get_untracked() {
+                                    corpo["modelo"] = json!(m.trim());
+                                }
+                                if let Some(e) = esforco.get_untracked() {
+                                    corpo["esforco"] = json!(e);
+                                }
+                                modelo.set(None);
+                                esforco.set(None);
+                                acao(format!("/conversas/{id}/ajustar"), corpo);
                             }>{crate::t!("Salvar", "Save")}</button>
                         </div>
                     </details>

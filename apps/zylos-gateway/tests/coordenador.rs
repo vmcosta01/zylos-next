@@ -86,6 +86,12 @@ async fn subir_falso() -> String {
                 if primeiro.contains("deixou uma mensagem para a #1") {
                     return resposta("Vi o recado para a #1.");
                 }
+                if primeiro.contains("escreveu no chat: Use o modelo forte") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "Forte", "tarefa": "Responda com o modelo forte.", "cargo": "dev", "modelo": "m-forte", "esforco": "baixo"}),
+                    );
+                }
                 if primeiro.contains("escreveu no chat: Teste no celular") {
                     return chamada(
                         "projeto__abrir_conversa",
@@ -171,6 +177,9 @@ async fn subir_falso() -> String {
                 } else {
                     resposta("PR ligado.")
                 };
+            }
+            if primeiro.contains("Responda com o modelo forte") {
+                return resposta(&format!("Respondi com {}.", c["model"].as_str().unwrap_or("?")));
             }
             if primeiro.contains("Teste no celular") {
                 assert!(nomes.iter().any(|n| n == "mobile__tela"), "{nomes:?}");
@@ -1362,4 +1371,55 @@ async fn conversa_no_aparelho_e_cartao_de_conector() {
         perguntas.contains(&"Ligar o Slack? Para avisar o time."),
         "{v}"
     );
+}
+
+/// Lote 10: modelo e esforço por conversa, pelo coordenador e pela API.
+#[tokio::test]
+async fn conversa_com_modelo_e_esforco_proprios() {
+    let (_d, app, _) = montar_tudo(false).await;
+    criar(&app).await;
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Use o modelo forte"})),
+    )
+    .await;
+    esperar_no_chat(&app, "1", "Respondi com m-forte.").await;
+    let c = conversa(&app, 1).await;
+    assert_eq!(
+        (c["modelo"].clone(), c["esforco"].clone()),
+        (json!("m-forte"), json!("baixo")),
+        "{c}"
+    );
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/conversas/1/ajustar",
+        Some(json!({"esforco": "enorme"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/conversas/1/ajustar",
+        Some(json!({"modelo": "", "esforco": "alto"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (v["modelo"].clone(), v["esforco"].clone()),
+        (Value::Null, json!("alto"))
+    );
+    // A próxima execução usa o modelo do bot de novo.
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "De novo", "conversa": 1})),
+    )
+    .await;
+    esperar_no_chat(&app, "1", "Respondi com m.").await;
 }

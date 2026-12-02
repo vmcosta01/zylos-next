@@ -12,6 +12,8 @@
 //! - `POST /api/v1/projetos/:nome/conversas/:id/parar` `{lembrar_em?}` e `.../retomar`.
 //! - `POST /api/v1/projetos/:nome/conversas/:id/voltar` `{passo, mensagem?}`: a conversa
 //!   volta a um passo da execução dela (checkpoint) e continua dali.
+//! - `POST /api/v1/projetos/:nome/conversas/:id/ajustar` `{modelo?, esforco?}`: modelo e
+//!   esforço da próxima execução da conversa (texto vazio volta ao do bot).
 //! - `GET /api/v1/projetos/:nome/memoria`; `GET/PUT/DELETE .../memoria/:assunto`.
 //! - `POST /api/v1/projetos/:nome/presenca`: marca que a pessoa está olhando; se ela estava
 //!   fora, devolve o resumo dos avisos que esperaram.
@@ -66,6 +68,7 @@ pub fn rotas() -> Router<ExecucoesState> {
             post(post_renomear),
         )
         .route("/projetos/:nome/conversas/:id/voltar", post(post_voltar))
+        .route("/projetos/:nome/conversas/:id/ajustar", post(post_ajustar))
         .route(
             "/projetos/:nome/conversas/:id/concluir",
             post(post_concluir),
@@ -143,6 +146,8 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
         "pr": t.pr,
         "worktree": t.worktree.as_ref().map(|w| json!({"ramo": w.ramo, "pasta": w.pasta})),
         "aparelho": t.aparelho,
+        "modelo": t.modelo,
+        "esforco": t.esforco,
         "atualizada_em": t.atualizada_em,
     })
 }
@@ -683,6 +688,36 @@ async fn post_renomear(
     match coordenador::renomear_conversa(&p, id, &r.titulo).await {
         Ok(t) => ok(json!({"id": t.id, "titulo": t.titulo})),
         Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "titulo-invalido", m)),
+    }
+}
+
+/// Troca o modelo ou o esforço da conversa (vale na próxima execução dela).
+async fn post_ajustar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(v): Json<Value>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("ajustar conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    if loja.quadro(&nome).tarefa(id).is_none() {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    }
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::ajustar_conversa(&p, id, coordenador::AjusteConversa::dos_argumentos(&v))
+        .await
+    {
+        Ok(t) => ok(json!({"id": t.id, "modelo": t.modelo, "esforco": t.esforco})),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "ajuste-invalido", m)),
     }
 }
 

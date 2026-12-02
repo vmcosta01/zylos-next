@@ -1108,15 +1108,30 @@ pub fn ajustar_para_pasta_real(
     ferramentas
 }
 
+/// O que quem chama muda na execução além do bot (as conversas de projeto, F31).
+#[derive(Default)]
+pub(crate) struct Ajustes {
+    /// Ferramentas a mais (as `mobile.*` trocam as do bot; ver `montar`).
+    pub(crate) extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
+    /// Pasta de trabalho (a cópia git da conversa).
+    pub(crate) pasta: Option<std::path::PathBuf>,
+    /// Outro modelo do mesmo provedor.
+    pub(crate) modelo: Option<String>,
+}
+
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
 async fn montar(
     st: &ExecucoesState,
     tenant: &str,
     nome: &str,
     profundidade: u32,
-    extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
-    pasta: Option<std::path::PathBuf>,
+    ajustes: Ajustes,
 ) -> Result<Montado, Box<Response>> {
+    let Ajustes {
+        extras,
+        pasta,
+        modelo,
+    } = ajustes;
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
     let n = nome.to_string();
@@ -1157,6 +1172,10 @@ async fn montar(
         }
     };
     let (mut pronto, cofre) = pronto;
+    // Modelo escolhido para esta conversa (mesmo provedor do bot).
+    if let Some(m) = modelo.filter(|m| !m.trim().is_empty()) {
+        pronto.modelo = m.trim().to_string();
+    }
     let mut ferramentas = match st.ferramentas.read() {
         Ok(r) => {
             ferramentas_do_tenant(st, &r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas)
@@ -1624,17 +1643,25 @@ pub(crate) async fn iniciar_com(
     pedido: Inicio,
     extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
 ) -> Result<(String, Arc<Entrada>), Box<Response>> {
-    iniciar_na_pasta(st, nome, pedido, extras, None).await
+    iniciar_ajustado(
+        st,
+        nome,
+        pedido,
+        Ajustes {
+            extras,
+            ..Default::default()
+        },
+    )
+    .await
 }
 
-/// Como [`iniciar_com`], com as ferramentas de arquivo e de shell presas em `pasta` (a cópia
-/// git de uma conversa de projeto).
-pub(crate) async fn iniciar_na_pasta(
+/// Como [`iniciar_com`], com os [`Ajustes`] de uma conversa de projeto (ferramentas, cópia
+/// git, modelo).
+pub(crate) async fn iniciar_ajustado(
     st: &ExecucoesState,
     nome: &str,
     pedido: Inicio,
-    extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
-    pasta: Option<std::path::PathBuf>,
+    ajustes: Ajustes,
 ) -> Result<(String, Arc<Entrada>), Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     if pedido.tarefa.trim().is_empty() {
@@ -1673,7 +1700,7 @@ pub(crate) async fn iniciar_na_pasta(
         }
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
-    let m = montar(st, &pedido.quem.tenant, nome, profundidade, extras, pasta).await?;
+    let m = montar(st, &pedido.quem.tenant, nome, profundidade, ajustes).await?;
     let mut limites = Limites::default()
         .com_bot(&m.pronto.bot.agente.limites)
         .apertar(&pedido.limites);
@@ -1821,11 +1848,8 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
         let prof = profundidade(st, &e);
         // Conversa de projeto: volta com as ferramentas de projeto, a cópia git e o vigia.
         let religada = crate::coordenador::religar(st, &e);
-        let (extras, pasta) = religada
-            .as_ref()
-            .map(|r| (r.extras.clone(), r.pasta.clone()))
-            .unwrap_or_default();
-        match montar(st, &e.tenant.clone(), &e.bot.clone(), prof, extras, pasta).await {
+        let ajustes = religada.as_ref().map(|r| r.ajustes()).unwrap_or_default();
+        match montar(st, &e.tenant.clone(), &e.bot.clone(), prof, ajustes).await {
             Ok(m) if interrompida => {
                 let entrada = lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
@@ -1895,7 +1919,17 @@ async fn post_bifurcar(
     if let Err(r) = alteravel(&st, &quem, &id) {
         return r;
     }
-    match bifurcar_com(&st, &quem, &id, p.passo, p.mensagem, Vec::new(), None, None).await {
+    match bifurcar_com(
+        &st,
+        &quem,
+        &id,
+        p.passo,
+        p.mensagem,
+        Ajustes::default(),
+        None,
+    )
+    .await
+    {
         Ok((novo, _, passos)) => (
             StatusCode::ACCEPTED,
             Json(json!({"execucao_id": novo, "origem": {"passo": passos}})),
@@ -1906,18 +1940,16 @@ async fn post_bifurcar(
 }
 
 /// Cria uma execução nova a partir do passo `passo` da execução `id` e a põe para rodar.
-/// Devolve o id novo, a entrada e o número de passos herdados. `extras`, `pasta` e
-/// `novo_id` servem às conversas de projeto (as ferramentas, a cópia git e o id já
-/// registrado no projeto).
-#[allow(clippy::too_many_arguments)]
+/// Devolve o id novo, a entrada e o número de passos herdados. `ajustes` e `novo_id`
+/// servem às conversas de projeto (ferramentas, cópia git, modelo e o id já registrado no
+/// projeto).
 pub(crate) async fn bifurcar_com(
     st: &ExecucoesState,
     quem: &Identidade,
     id: &str,
     passo: u32,
     mensagem: Option<String>,
-    extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
-    pasta: Option<std::path::PathBuf>,
+    ajustes: Ajustes,
     novo_id: Option<String>,
 ) -> Result<(String, Arc<Entrada>, u32), Box<Response>> {
     let Some(b) = st.banco.clone() else {
@@ -1942,7 +1974,7 @@ pub(crate) async fn bifurcar_com(
         }
     };
     let prof = profundidade(st, &base);
-    let m = montar(st, &base.tenant, &base.bot, prof, extras, pasta).await?;
+    let m = montar(st, &base.tenant, &base.bot, prof, ajustes).await?;
     let mut e = base;
     let passos = e.passos.len() as u32;
     // A cópia é de quem bifurcou.
