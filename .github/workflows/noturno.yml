@@ -143,7 +143,7 @@ jobs:
           # conferido no PC). Se a primeira passada cair, os exemplos vão com -j 1.
           cargo build -q -p zylos-exemplos --examples || cargo build -q -j 1 -p zylos-exemplos --examples
           falhas=0
-          for e in $(sed -n 's/^name = "\(0[0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
+          for e in $(sed -n 's/^name = "\([0-9][0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
             echo "## $e" | tee -a noturno.log
             # O 09 faz 10 execuções seguidas (até 240 s cada); os outros, uma.
             limite=180; [ "$e" = 09_matematica_dez_vezes ] && limite=2400
