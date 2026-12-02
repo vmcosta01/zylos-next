@@ -692,6 +692,14 @@ A v1.0 cobre o núcleo de cada concorrente, mas a auditoria e o CHANGELOG mostra
 | **Cursor 3** (fechado) | Janela de agentes locais e de nuvem, handoff local↔nuvem, agentes por celular/Slack/GitHub | F31, F29, canais | Painel com worktree (32.10) | Ver itens F32 propostos |
 | **Meta Muse** (fechado) | Metas longas com o app fechado, VM por usuário com agente Sentinel de egress, compra com cartão de uso único, WhatsApp | Sentinel, egress, F20, canais | Agendar a si mesmo (32.7), ações idempotentes (32.4), cartão de uso único (32.15, só com decisão) | Ver itens F32 propostos |
 | **OpenDuet / OpenDots / openmuse** (descontinuados, fundidos no CopilotKit/OpenBot) | Computador isolado por bot, aprovação em 4 modos com CEL, ações externas presas a hash | Bloco 25.1j | Ações idempotentes (32.4), política declarativa (32.8); analisar o OpenBot antes do 25.1j | Ver itens F32 propostos |
+| **ZeroClaw** (Rust) | Runtime pessoal em Rust, dezenas de canais, plugins WASM assinados, Landlock/Bubblewrap/Seatbelt, relay mTLS, recibos HMAC | Rust local, F32.5, 32.12 | Recibos de ferramenta (35.1), assinatura de plugins (35.4) | Ver F35 proposta |
+| **OpenHuman** (Rust + Tauri) | Portão único de aprovação, módulos com digest fixado, busca de ferramentas com BM25 | F15, 32.9 | Assinatura (35.4) | Ver F35 proposta |
+| **OpenClaw / NanoClaw / PicoClaw / TrustClaw** | Assistentes pessoais multicanal: contêiner por agente, gateway de credenciais, filtro de dados sensíveis, contexto em 3 camadas, cron com fencing | F20, F17, F14 | Filtro antes do provedor (35.7), contexto em 3 camadas (35.8), preempção (35.10); fencing entra na 32.4 | Ver F35 proposta |
+| **CrewAI** | Crews e flows, A2A, checkpoints, quarentena de dependências | F27 A2A, F31 | Quarentena de dependências (35.11) | Ver F35 proposta |
+| **CopilotKit/OpenBot** | Colegas de IA auto-hospedáveis, AG-UI para 15 frameworks, piso de segurança assinado, gravador de navegador | Bloco 25.1j | Piso assinado (35.4), rotina por demonstração (35.9) | Ver F35 proposta |
+| **rerun-build/rerun** | Chief of Staff que monta o time, gasto aprovado em código, pedidos tipados ao humano, check-ins | F31 | Pedidos tipados (35.3), gasto aprovado (35.2), check-ins (35.5) | Ver F35 proposta |
+| **Vellum / Perplexity Computer / Grok Bot / Instinct / Oasis** (fechados) | Assistentes sempre ativos com computador próprio, subagentes, rotina por demonstração, canais de mensagem e voz, memória compartilhada por canal | F31, F20, F19.G | Barreira de vazamento de memória (35.6), rotina por demonstração (35.9) | Ver F35 proposta |
+| **Dioxus, Hermes Mobile, elephant-goldfish-model** | UI Rust multiplataforma; app Android do Hermes; revisão em contexto isolado | F29, 32.3 | Integração Android (35.12); verificação por traces entra na 32.3 | Ver F35 proposta |
 | **hallmark, raven, smithtune** e outros da lista | (conferir o README atual) | — | Ler e encaixar em um dos blocos acima | — |
 
 ### 25.2 Eficiência de tokens (vale para todos)
@@ -710,6 +718,11 @@ Relatórios do espectro (rascunho pela GhostCLI e conferência no código) em `d
 - **P1:** 32.5 sandbox nativo do SO (Landlock/seccomp, Seatbelt, token restrito do Windows); 32.6 aprendizado em segundo plano e curador de memória e skills; 32.7 bot que agenda a si mesmo e acorda com o contexto; 32.8 política declarativa em arquivo com testes; 32.9 integridade de plugins, skills e MCP (SHA e OSV); 32.10 painel de agentes paralelos com worktree e rewind; 32.11 comentar no artefato sem parar a execução.
 - **P2:** 32.12 acesso remoto P2P fora da rede local; 32.13 terminais vivos para agentes de terceiros; 32.14 cookies importados no navegador do desktop; 32.15 cartão de uso único (só com decisão); 32.16 roteador por classificador.
 As linhas estão no `docs/TRACKRECORD.md`, seção F32.
+
+### 25.6 Rodada de concorrentes de 2026-12-02 (F35, proposta, espera o ok do Victor)
+
+Foram 17 concorrentes: 11 repositórios pelo espectro (rascunho pela GhostCLI), o rerun-build lido na nuvem e 5 produtos fechados pela web. O resultado tem 12 itens propostos, de 35.1 a 35.12 (P0: pedidos tipados ao humano, gasto aprovado em código, recibos de ferramenta), mais duas notas que entram na 32.3 e na 32.4. Os detalhes, as ressalvas e os critérios de aceite estão em `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`. Nada é implementado antes da aprovação.
+
 ---
 
 ## F26. Qualidade, segurança e release 2.0 (5 a 7 dias)
