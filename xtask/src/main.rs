@@ -5,6 +5,7 @@
 
 mod capturas;
 mod icones;
+mod plugins;
 mod skills;
 mod wasm_peso;
 
@@ -31,6 +32,10 @@ cargo xtask <comando>
   capturas [--url URL] [--saida PASTA] [--api URL] [--saude-falsa] [--navegador CAMINHO]
       Capturas de tela do cockpit pelo Chrome (CDP): uma sem gateway e uma por aba.
       Substitui docs/assets/screenshots/capture-cockpit-screenshots.js.
+
+  plugins [--conferir]
+      Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para
+      wasm32-unknown-unknown e grava o componente em crates/zylos-sandbox/tests/plugins/.
 
   ajuda
       Mostra esta lista.
@@ -79,6 +84,7 @@ fn main() -> Result<()> {
         "migrar-skills" => skills::rodar(args),
         "icones" => icones::rodar(args),
         "wasm-peso" => wasm_peso::rodar(args),
+        "plugins" => plugins::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),

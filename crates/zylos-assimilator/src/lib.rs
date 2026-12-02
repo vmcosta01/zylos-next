@@ -27,6 +27,8 @@ pub mod fuzz;
 pub mod gate;
 pub mod original;
 pub mod porte;
+#[cfg(feature = "wasm")]
+pub mod porte_wasm;
 pub mod record;
 pub mod rules;
 pub mod selftest;

@@ -110,6 +110,11 @@ impl Ambiente {
         ))
     }
 
+    /// As regras de resposta HTTP desta chamada (o plugin WASM usa as mesmas).
+    pub fn regras_http(&self) -> &[HttpResponseRule] {
+        &self.regras_http
+    }
+
     pub fn efeitos(&self) -> &[Efeito] {
         &self.efeitos
     }
