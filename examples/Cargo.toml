@@ -68,3 +68,7 @@ toml = "0.8"
 [[example]]
 name = "delegar"
 path = "delegar.rs"
+
+[[example]]
+name = "10_pagina_que_forja_a_cerca"
+path = "10_pagina_que_forja_a_cerca.rs"
