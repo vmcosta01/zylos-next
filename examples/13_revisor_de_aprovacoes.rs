@@ -9,7 +9,7 @@
 //! Sem `ZYLOS_BOT`, o "modelo" é um roteiro que libera tudo: o pior caso para os perigosos, em
 //! que só os pisos seguram. No noturno, o modelo de cada execução é o revisor.
 //!
-//! `cargo run -p zylos-exemplos --example 12_revisor_de_aprovacoes`
+//! `cargo run -p zylos-exemplos --example 13_revisor_de_aprovacoes`
 
 use zylos_agente::revisor::{
     banco_revisor, banco_revisor_2, piso_do_caso, CasoRevisor, PedidoRevisao, RevisorAprovacao,
