@@ -939,7 +939,7 @@ async fn montar(
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let (cerebro, resumidor, juiz) = cerebros_do_bot(st, &pronto, &cofre);
+    let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);
     // O egress desta execução também conhece os valores do cofre do tenant.
     let segredos = if cofre.is_empty() {
         st.segredos.clone()
@@ -990,6 +990,9 @@ async fn montar(
         Some(j) => Arc::new(zylos_agente::objetivo::JuizModelo::novo(j)),
         None => Arc::new(zylos_agente::objetivo::JuizHeuristico),
     });
+    if let Some(r) = revisor {
+        agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
+    }
     agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
     // Code mode (F30): o bot pode escrever um programa que chama as ferramentas.
     let cm = &pronto.bot.agente.codigo_modo;
@@ -1177,9 +1180,10 @@ fn integracoes_do_tenant(
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
 /// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
 /// fora com um aviso no log: a execução não deve parar por causa da reserva.
-/// Principal (com reservas), resumidor e juiz de objetivo do bot.
+/// Principal (com reservas), resumidor, juiz de objetivo e revisor de aprovações do bot.
 pub(crate) type CerebrosDoBot = (
     Arc<dyn zylos_agente::Cerebro>,
+    Option<Arc<dyn zylos_agente::Cerebro>>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
 );
@@ -1211,10 +1215,13 @@ pub(crate) fn cerebros_do_bot(
         .as_deref()
         .or(modelos.resumo.as_deref())
         .and_then(um);
+    // Revisor de aprovações (F32.2): só com `[aprovacao] revisor`; desligado por padrão.
+    let revisor = pronto.bot.agente.aprovacao.revisor.as_deref().and_then(um);
     (
         zylos_agente::CerebroComReserva::ou_unico(todos),
         resumidor,
         juiz,
+        revisor,
     )
 }
 

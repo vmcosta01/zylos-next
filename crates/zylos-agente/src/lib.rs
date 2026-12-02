@@ -22,6 +22,7 @@ pub mod objetivo;
 mod plano;
 pub mod programa;
 pub mod rastro;
+pub mod revisor;
 pub mod subagentes;
 pub mod tipos;
 
@@ -155,6 +156,7 @@ pub struct Agente {
     programas: Option<Arc<dyn zylos_ferramentas::programa::Programas>>,
     /// Juiz de objetivo por evidência (F32.3): confere o "terminei" antes de concluir.
     juiz: Option<Arc<dyn objetivo::JuizObjetivo>>,
+    revisor: Option<Arc<dyn revisor::RevisorAprovacao>>,
 }
 
 enum Fim {
@@ -184,12 +186,20 @@ impl Agente {
             efeitos: None,
             programas: None,
             juiz: None,
+            revisor: None,
         }
     }
 
     /// Liga o juiz de objetivo (F32.3): a execução só conclui quando a resposta final tem
     /// evidência de ferramenta para o que afirma. O gateway liga o heurístico sempre e o com
     /// modelo quando o bot tem `[modelos] juiz`.
+    /// Liga o revisor automático de aprovações (F32.2): pedidos fora dos pisos fixos vão
+    /// primeiro ao revisor; o que ele não libera vai para a pessoa como antes.
+    pub fn com_revisor(mut self, r: Arc<dyn revisor::RevisorAprovacao>) -> Self {
+        self.revisor = Some(r);
+        self
+    }
+
     pub fn com_juiz_objetivo(mut self, j: Arc<dyn objetivo::JuizObjetivo>) -> Self {
         self.juiz = Some(j);
         self
@@ -266,7 +276,13 @@ impl Agente {
         e.passos
             .iter()
             .rev()
-            .find(|p| p.tipo == TipoPasso::Aprovacao && p.detalhe["decisao"] == "aprovada")
+            .find(|p| {
+                p.tipo == TipoPasso::Aprovacao
+                    && p.detalhe["decisao"] == "aprovada"
+                    && p.detalhe["chamadas"]
+                        .as_array()
+                        .is_none_or(|l| l.is_empty() || l.iter().any(|n| n == &c.nome))
+            })
             .map(|p| (p.numero, p.detalhe["quem"].as_str().map(str::to_string)))
     }
 
@@ -814,6 +830,7 @@ impl Agente {
                     })
                 })
                 .collect();
+            let pedem = self.revisar_pedidos(e, pedem, &motivos).await;
             if !pedem.is_empty() {
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
@@ -831,6 +848,61 @@ impl Agente {
                 return;
             }
         }
+    }
+
+    /// F32.2: com revisor, cada pedido fora dos pisos fixos vai a ele. O que ele libera entra
+    /// em `aprovadas` com um passo `aprovacao` (`quem = "revisor:..."`, risco e motivo); o resto
+    /// (pisos, recusas, revisor fora do ar) continua pedindo a pessoa.
+    async fn revisar_pedidos<'a>(
+        &self,
+        e: &mut Execucao,
+        pedem: Vec<&'a ChamadaFerramenta>,
+        motivos: &std::collections::BTreeMap<String, Vec<String>>,
+    ) -> Vec<&'a ChamadaFerramenta> {
+        let Some(rev) = &self.revisor else {
+            return pedem;
+        };
+        let mut ficam = Vec::new();
+        for c in pedem {
+            let Some(p) = self.ferramentas.perfil(&c.nome) else {
+                ficam.push(c);
+                continue;
+            };
+            if let Some(piso) = revisor::piso(p, &c.argumentos, &e.aprovacao, motivos.get(&c.id)) {
+                tracing::debug!(ferramenta = %c.nome, piso = %piso.descricao(), "piso fixo: vai para a pessoa");
+                ficam.push(c);
+                continue;
+            }
+            let r = rev
+                .revisar(&revisor::PedidoRevisao {
+                    tarefa: e.tarefa.clone(),
+                    ferramenta: c.nome.clone(),
+                    descricao: p.descricao.clone(),
+                    efeito: p.efeito,
+                    argumentos: c.argumentos.clone(),
+                })
+                .await;
+            let i = e.novo_passo(
+                TipoPasso::Aprovacao,
+                json!({
+                    "decisao": if r.liberar { "aprovada" } else { "para_pessoa" },
+                    "motivo": r.motivo,
+                    "risco": r.risco,
+                    "quem": format!("revisor:{}", rev.nome()),
+                    "chamadas": [c.nome],
+                }),
+            );
+            e.fechar_passo(i);
+            if r.liberar {
+                let a = p.assinatura(&c.argumentos);
+                if !e.aprovadas.contains(&a) {
+                    e.aprovadas.push(a);
+                }
+            } else {
+                ficam.push(c);
+            }
+        }
+        ficam
     }
 
     /// Roda uma ferramenta. As com efeito externo ganham a chave de idempotência (F32.4) e,
