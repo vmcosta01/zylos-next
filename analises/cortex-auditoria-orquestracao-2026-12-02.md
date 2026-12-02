@@ -2,14 +2,14 @@
 
 **Data:** 2026-12-02 · **Pedido por:** Victor · **Status:** proposta (v2, depois de auditoria contexto-zero). Nada foi implementado; cada item espera o seu ok.
 
-**Para que serve.** O zylos está montando duas coisas que o CÓRTEX já tentou fazer: (1) **testes reais contínuos que viram regressão** (F34.2, PR #109; F33.4 e F33.5, PR #103) e (2) **o zylos corrigir o próprio código e só entrar com PR aprovado por você** (chamado aqui de "trilha D"; ainda não está escrita no `PLANO-100.md`, que tem só as trilhas A, B e C da F33). Esta proposta não repete as 22 melhorias já distribuídas ([`cortex-2026-12-01.md`](cortex-2026-12-01.md), C0 a C22) nem o que o zylos já tem.
+**Para que serve.** O zylos está montando duas coisas que o CÓRTEX já tentou fazer: (1) **testes reais contínuos que viram regressão** (F34.2, PR #109; F33.4 e F33.5, PR #103) e (2) **o zylos corrigir o próprio código e só entrar com PR aprovado por você** (a trilha D da F33, aprovada pelo Victor em 2026-12-02 e conduzida pela thread da F33 trilha A; estes itens são requisitos dela). Esta proposta não repete as 22 melhorias já distribuídas ([`cortex-2026-12-01.md`](cortex-2026-12-01.md), C0 a C22) nem o que o zylos já tem.
 
 ## Resumo
 
 1. O CÓRTEX tem um **caçador de defeitos** (`skills/agenda/scripts/cacador-*.mjs`): numa noite, escolhe uma parte do sistema, roda o teste dela, pede a um modelo só-leitura para achar defeitos, pede a outra sessão para tentar derrubar cada achado, e escreve de manhã uma proposta de conserto marcada "NADA FOI APLICADO". O desenho é bom e é a base natural da trilha D.
 2. **Mas o histórico real dele ensina tanto quanto o desenho.** Das 18 noites registradas em `Documents/_CORTEX/cacada-noturna` (de 2026-08-03 a 2026-12-01, uma por semana na prática): 11 terminaram sem caça concluída (5 por falta de memória, 6 por falha de execução); 13 das 19 partes do sistema não tinham teste para rodar; os 5 achados julgados foram todos confirmados, nenhum derrubado; e o juiz era o **mesmo modelo** do achador (`cacador-run.mjs:246`, as duas rotas resolvem para Opus com esforço alto). As noites com achado custaram cerca de US$ 1,0 a 1,5 em custo nominal.
 3. Por isso a proposta é portar o caçador **com as correções que o histórico pede**, mais três regras do laço de orquestração e da auditoria que o zylos ainda não tem.
-4. São 7 itens: 2 P0, 3 P1 e 2 P2. Os P0 somam cerca de 4 a 6 dias. **Há uma decisão sua antes de começar:** o orçamento (seção 5).
+4. São 7 itens: 2 P0, 3 P1 e 2 P2. Os P0 somam cerca de 4 a 6 dias. As decisões de plano e orçamento já foram tomadas (seção 5).
 
 ## 1. O caçador, como ele funciona de fato
 
@@ -78,10 +78,10 @@
 3. **O5** quando o caçador estiver abrindo PRs com regularidade.
 4. **O6 e O7** quando sobrar espaço.
 
-## 5. Decisões suas
+## 5. Decisões (já tomadas pelo Victor em 2026-12-02)
 
-1. **A trilha D entra no `PLANO-100.md`** como trilha da F33 (recomendado), com o O1 como primeira tarefa?
-2. **Orçamento:** o teto atual é US$ 0,30 por dia para **toda** a evolução, e uma noite de caça com achado custou cerca de US$ 1 a 1,5 no CÓRTEX (custo nominal, com Opus). **Recomendo** rodar o achador e o juiz do caçador pelos modelos da GhostCLI (como o noturno do 13.7 já faz), com teto próprio de US$ 0,30 por noite de caça e uma noite por semana, e o caçador parar e avisar se bater o teto.
+1. **A trilha D da F33 já foi aprovada** (o zylos corrige e cria no próprio código, com PR e o "sim" do Victor; US$ 2 por dia em provedores pagos; até 3 PRs abertos). Ela é conduzida pela thread da F33 trilha A. **Estes 7 itens entram como requisitos dessa trilha D**, não como trilha nova.
+2. **Orçamento:** o caçador roda **toda noite pela GhostCLI** (orçamento ilimitado para o Victor), com o juiz de **outra família de modelo**. O teto de US$ 2 por dia vale só para provedores pagos; se o caçador cair num provedor pago, ele respeita esse teto e avisa ao bater.
 
 ## 6. Método
 
