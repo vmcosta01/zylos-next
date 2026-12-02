@@ -880,6 +880,39 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 
 ---
 
+## Itens do CÓRTEX distribuídos nas fases
+
+Origem: [`analises/cortex-2026-12-01.md`](../analises/cortex-2026-12-01.md) (detalhe, porte para Rust e aceite de cada item). **Decisão do Victor (2026-12-02):** os itens entram nas fases que já estão abertas, sem fase nova. Cada item é uma tarefa da fase indicada e segue a definição de pronto da seção 1.
+
+| # | Fase | Tarefa | Aceite resumido |
+|---|---|---|---|
+| C0 | avulso | Painel de juízes do gateway: `ground` obrigatório e refutação conta como voto inválido | `[{}]` e `[{},{}]` são erro; duas refutações não aprovam; uma refutação entre três veta |
+| C1 | F32.3 | Catraca de asserções (contagem por arquivo de teste e asserção constante) | Remover asserção, trocar por `assert!(true)` ou apagar teste impede "concluída" |
+| C2 | F15 / F27.12 | Hash do conteúdo do alvo no campo `alvo` do `hash_equivalencia` | Mudar um byte depois de aprovado faz a aplicação recusar |
+| C3 | F32.3 | Juiz de modelo com cadeia de reserva e estado `SemVeredito` | Provedor vazio com status 0: 3 tentativas, desce de modelo; todos vazios não concluem |
+| C4 | F25.2 | Releitura sem mudança devolve "já lido"; leitura grande sem faixa é recortada | 5 leituras iguais ≤ 1,2× uma leitura; 100 KB sem faixa devolve ≤ 20 KB |
+| C5 | F25.2 | Só as últimas 3 imagens vão como imagem ao modelo | 20 capturas: ≤ 3 imagens por pedido e ≥ 50% menos tokens no último pedido |
+| C6 | F32.3 | Stub nos arquivos editados barra "terminei" (libera na 4ª insistência, com aviso) | `todo!()` deixa a execução em "precisa de você" com arquivo e linha |
+| C7 | F32.6 | Recorrência ≥ 3 em 30 dias com assinatura normalizada e telemetria separada | 3 na janela viram lição; 2+1 fora não; telemetria nunca |
+| C8 | F32.6 / F13 | Testemunha anti-regressão (`WitnessCheckType::ContentMatch`) no CI | Apagar a linha marcada deixa o CI vermelho |
+| C9 | F13.5 | `// SIMULADO:` exige issue existente e aberta | Marcador sem issue ou com issue fechada falha no noturno |
+| C10 | F31 / F20 | Handoff em disco, sem LLM, na compactação | Conversa nova "a partir" da execução começa com os pedidos e arquivos tocados |
+| C11 | F32.7 / F20 | Canário de confinamento antes de execução sem pessoa | Confinamento desligado: `abortada_canario` sem nenhum passo |
+| C12 | F32.16 / F22 | Marca de sigilo: só provedor local, nunca reserva na nuvem | Só nuvem configurada: falha clara; provedor falso da nuvem recebe zero pedidos |
+| C13 | F32.16 / F31 | Abstenção abaixo de 0,6 com fonte da decisão; persona nova em prova até 3 aprovações | Histórico vazio sai como exploração; persona nova aparece "em prova" |
+| C14 | F22.7 | Citação com trecho literal conferido no documento | ≥ 95% das citações conferidas nas 200 perguntas |
+| C15 | F32.3 | Racionalizações como campos do relatório do juiz | `suite_verde` sem `mordida` reprova |
+| C16 | F32.8 | Hook só por comando ou evento, nunca por palavra | Gatilho de texto livre falha na validação do `politicas.toml` |
+| C17 | F20 | Sentinela avisa quando o batimento some | 2 ciclos sem batimento geram aviso de prioridade alta |
+| C18 | F25.1e | Demonstração no navegador vira skill parametrizada | Demonstrar um formulário gera skill que repete com outro valor |
+| C19 | (condicional) | Trava de GPU, só se entrar inferência local em GPU | N pedidos simultâneos, exatamente 1 recebe |
+| C20 | F23.4 / F19.G | Nonce de frescor em captura usada como prova | Captura de outra corrida é recusada no E2E |
+| C22 | F27.12 | Trailer `Execucao: <id>` nos commits do agente | `git log` mostra o id em cada commit do agente |
+
+O C21 (recordação por pares de palavras) fica fora: colide com a regra do C16 e não houve exceção aprovada. A marca de sigilo do C12 nasce desligada por padrão até o Victor decidir o contrário.
+
+---
+
 ## 4. Sequência de PRs (pequenos e revisáveis)
 
 Convenção do projeto: um PR por bloco, título e descrição em português, branch `feat/...`, `fix/...`, `test/...`; CI verde antes do merge; `cargo fmt --all` antes de cada push; `CARGO_INCREMENTAL=0` no ambiente de nuvem.
