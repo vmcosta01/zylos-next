@@ -123,6 +123,8 @@ pub enum Sinal {
     Preferencia,
     /// A execução usou ferramentas o bastante para virar uma skill.
     Procedimento,
+    /// O bot disse que não sabia (vai para a pauta do pesquisador).
+    Duvida,
 }
 
 /// Mínimo de chamadas bem-sucedidas para pensar numa skill.
@@ -162,6 +164,18 @@ const MARCAS_PREFERENCIA: &[&str] = &[
     "from now on",
 ];
 
+const MARCAS_DUVIDA: &[&str] = &[
+    "não sei",
+    "nao sei",
+    "não tenho certeza",
+    "nao tenho certeza",
+    "não encontrei",
+    "não consegui encontrar",
+    "i don't know",
+    "i'm not sure",
+    "i couldn't find",
+];
+
 /// Os sinais da conversa (função pura, sem custo).
 pub fn sinais(c: &Conversa) -> Vec<Sinal> {
     let mut v = Vec::new();
@@ -189,6 +203,12 @@ pub fn sinais(c: &Conversa) -> Vec<Sinal> {
     }
     if c.concluida && c.chamadas_ok >= CHAMADAS_PARA_SKILL {
         v.push(Sinal::Procedimento);
+    }
+    if c.falas.iter().filter(|f| f.papel == "assistente").any(|f| {
+        let t = f.texto.to_lowercase();
+        MARCAS_DUVIDA.iter().any(|m| t.contains(m))
+    }) {
+        v.push(Sinal::Duvida);
     }
     v
 }
@@ -225,6 +245,8 @@ struct RespostaRevisor {
     memorias: Vec<MemoriaAchada>,
     #[serde(default)]
     skill: Option<SkillAchada>,
+    #[serde(default)]
+    pesquisar: Vec<String>,
 }
 
 /// O que a revisão fez.
@@ -239,6 +261,8 @@ pub struct Relatorio {
     pub custo_usd: f64,
     pub memorias: Vec<MemoriaAchada>,
     pub skill: Option<String>,
+    /// Perguntas que o bot não soube responder, para a pauta do pesquisador (33.6).
+    pub pesquisar: Vec<String>,
     /// Desfecho de cada mudança pedida (bruto, memória, skill).
     pub desfechos: Vec<Desfecho>,
     /// O dia esgotou nesta revisão: hora de avisar a pessoa.
@@ -253,13 +277,15 @@ pub struct Revisor {
 
 const SISTEMA: &str = "Você revisa uma conversa entre uma pessoa e um assistente para que o \
 assistente aprenda. Responda SÓ com um objeto JSON, sem texto fora dele, no formato \
-{\"memorias\":[{\"tipo\":\"correcao|preferencia|fato\",\"texto\":\"...\"}],\"skill\":null} ou com \
+{\"memorias\":[{\"tipo\":\"correcao|preferencia|fato\",\"texto\":\"...\"}],\"skill\":null,\"pesquisar\":[]} ou com \
 \"skill\":{\"nome\":\"kebab-case\",\"descricao\":\"uma linha\",\"passos\":[\"...\"]}. Regras: \
 guarde só o que vale para conversas futuras com esta pessoa (correções que ela fez, preferências \
 que disse, fatos estáveis sobre ela ou o trabalho dela); nada de segredos, senhas, chaves ou dados \
 de cartão; cada texto em uma frase curta, em português, na terceira pessoa (\"A pessoa prefere...\"). \
 Proponha skill só se a conversa mostra um procedimento de vários passos que deu certo e vai se \
-repetir; senão skill = null. Se não há nada a guardar, devolva {\"memorias\":[],\"skill\":null}.";
+repetir; senão skill = null. Em pesquisar, ponha até 2 perguntas objetivas que o assistente \
+não soube responder ou respondeu sem certeza e que uma busca na web resolveria (sem dados da \
+pessoa). Se não há nada a guardar, devolva {\"memorias\":[],\"skill\":null}.";
 
 impl Revisor {
     /// Revisa uma conversa. Nunca falha por causa do modelo: erro do modelo vira relatório
@@ -278,6 +304,7 @@ impl Revisor {
             custo_usd: 0.0,
             memorias: Vec::new(),
             skill: None,
+            pesquisar: Vec::new(),
             desfechos: Vec::new(),
             esgotou_agora: false,
         };
@@ -325,6 +352,13 @@ impl Revisor {
         let s = ev.orcamento().confirmar(reserva, custo, hoje)?;
         rel.custo_usd = custo;
         rel.esgotou_agora = s.esgotou_agora;
+        rel.pesquisar = achados
+            .pesquisar
+            .iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| memoria::aceitavel(p))
+            .take(2)
+            .collect();
         let memorias: Vec<MemoriaAchada> = achados
             .memorias
             .into_iter()

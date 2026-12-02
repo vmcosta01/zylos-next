@@ -729,3 +729,9 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - Orçamento: uma reserva recusada para a evolução até o dia virar (não fica tentando chamadas menores) e avisa uma vez no log.
 - Gateway: `ZYLOS_EVOLUCAO` (`desligado`, `observar`, padrão nível 1); rotas `/api/v1/evolucao/{resumo,historico,propostas,propostas/:id/aprovar,propostas/:id/rejeitar,desfazer}`, só para quem administra a instalação; cada mudança vira entrada `evolucao.mudanca` no livro de evidências.
 - Testes: crate (36, com modelo de roteiro: a correção vira memória no começo da próxima) e `apps/zylos-gateway/tests/evolucao_api.rs` (memória no prompt, resumo, desfazer do dia, aprovar e rejeitar pelas rotas).
+
+### 2026-12-02 — F33 trilha A, lote 3: pesquisador, aba Evolução e uso das skills
+
+- 33.6 🟡: pesquisador. O revisor anota na pauta (`~/.zylos/evolucao/pauta.json`) até 2 perguntas que o bot não soube responder (sinal novo: o bot disse "não sei"). A cada 10 min, com o zylos ocioso há 2 h, o gateway pesquisa um item vencido com o `web.buscar`, o resultado entra no prompt dentro de um marcador com nonce de 128 bits (32.1) e o resumo com fontes vai para `wiki/pesquisa/<tópico>.md`. Falha volta com recuo de 15 min até 4 h e desiste depois de 5 tentativas; a pauta sobrevive a reiniciar (32.7). Modelo: `ZYLOS_EVOLUCAO_BOT` ou o bot da conversa de origem, dentro do teto do dia.
+- 33.3 🟡: o mesmo laço ocioso roda o curador (no máximo a cada 7 dias). As skills que a evolução escreve (`~/.zylos/conhecimento/skills`) entram nas pastas que os agentes enxergam; cada `skills.ler`/`skills.copiar` de uma execução terminada conta como uso.
+- 33.7 🟡: aba **Evolução** no cockpit (área Conhecimento): gasto do dia e teto, propostas com Aprovar/Rejeitar, histórico do conhecimento com Desfazer por commit e "Desfazer tudo que mudou sozinho hoje". Falta: resumo diário enviado pelo canal e contagem de "vista" ao abrir uma skill no cockpit.

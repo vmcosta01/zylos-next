@@ -7,7 +7,8 @@
 //! `codigo.executar`.
 //!
 //! Pastas procuradas: `ZYLOS_SKILLS_DIR` (várias, separadas como no PATH) ou
-//! `~/.zylos/skills` e `./skills`.
+//! `~/.zylos/skills`, `~/.zylos/conhecimento/skills` (as que a evolução escreveu, F33) e
+//! `./skills`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -128,8 +129,10 @@ pub fn raizes_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Path
     if let Some(v) = ambiente("ZYLOS_SKILLS_DIR").filter(|v| !v.trim().is_empty()) {
         return std::env::split_paths(&v).collect();
     }
+    let casa = zylos_pensar::casa_zylos(ambiente);
     vec![
-        zylos_pensar::casa_zylos(ambiente).join("skills"),
+        casa.join("skills"),
+        casa.join("conhecimento").join("skills"),
         PathBuf::from("skills"),
     ]
 }

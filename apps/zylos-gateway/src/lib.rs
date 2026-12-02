@@ -308,6 +308,10 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         Some(b) => estado_execucoes.com_banco(b),
         None => estado_execucoes,
     };
+    // F33: curador e pesquisador trabalham quando o zylos fica ocioso.
+    if let Some(evo) = &estado_execucoes.evolucao {
+        evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());
+    }
     // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano. As execuções
     // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
     // enxergava as ferramentas dele e respondia "ferramenta desconhecida" (achado pelos

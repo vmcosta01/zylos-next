@@ -217,3 +217,29 @@ async fn procedimento_vira_skill_da_evolucao_sem_sobrescrever() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(rel.skill, None);
 }
+
+#[tokio::test]
+async fn duvida_do_bot_vai_para_a_pauta() {
+    let (_t, ev) = abrir();
+    let (rv, _m) = revisor(
+        "{\"memorias\":[],\"skill\":null,\"pesquisar\":[\"Qual o prazo de entrega do IRPF 2027?\",\"x\"]}",
+        Some(0.001),
+    );
+    let c = conversa(
+        "e6",
+        &[
+            ("usuario", "qual o prazo do IRPF 2027?"),
+            ("assistente", "Não sei, ainda não saiu."),
+        ],
+        0,
+    );
+    let rel = rv
+        .revisar(&ev, None, &c)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(rel.sinais.contains(&zylos_evolucao::Sinal::Duvida));
+    assert_eq!(
+        rel.pesquisar,
+        vec!["Qual o prazo de entrega do IRPF 2027?".to_string()]
+    );
+}

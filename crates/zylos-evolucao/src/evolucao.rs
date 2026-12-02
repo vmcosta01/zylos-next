@@ -46,6 +46,10 @@ impl Pastas {
         self.estado.join("propostas")
     }
 
+    pub fn pauta(&self) -> PathBuf {
+        self.estado.join("pauta.json")
+    }
+
     pub fn heldout(&self) -> PathBuf {
         self.estado.join("heldout")
     }

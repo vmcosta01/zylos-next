@@ -7,6 +7,7 @@
 //! - [`curador`]: curador ocioso de skills com contadores `usos` e `vistas`; arquiva, nunca apaga.
 //! - [`revisor`] e [`memoria`]: revisores de memória e de skills depois de cada conversa e o
 //!   trecho de memória que entra no começo da próxima.
+//! - [`pesquisador`]: pauta do que o bot não soube e pesquisa na web quando ocioso (33.6).
 //! - [`resumo`]: resumo diário do que mudou sozinho.
 //! - [`evolucao`]: a porta única ([`Evolucao::propor`]) que liga tudo isso.
 //!
@@ -44,6 +45,7 @@ mod erro;
 pub mod evolucao;
 pub mod memoria;
 pub mod orcamento;
+pub mod pesquisador;
 pub mod resumo;
 pub mod revisor;
 

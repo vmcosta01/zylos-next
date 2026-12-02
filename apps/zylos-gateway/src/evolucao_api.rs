@@ -35,7 +35,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::json;
 use zylos_evidence_ledger::AppendRequest;
-use zylos_evolucao::curador::Contadores;
+use zylos_evolucao::curador::{self, Contadores, Regras};
+use zylos_evolucao::pesquisador::{Buscador, Pauta, Pesquisador, ResultadoBusca, Rodada};
 use zylos_evolucao::{
     memoria, Conversa, ErroEvolucao, Evolucao, LivroEmMemoria, LivroEvolucao, Nivel, Pastas,
     Politica, RegistroEvolucao, ResumoDiario, Revisor, TIPO_EVIDENCIA,
@@ -48,6 +49,10 @@ use crate::livro::LivroGateway;
 pub struct EvolucaoGateway {
     pub ev: Evolucao,
     pub contadores: Mutex<Contadores>,
+    /// Pauta do pesquisador (33.6); uma tarefa mexe por vez.
+    pub pauta: tokio::sync::Mutex<Pauta>,
+    /// Quando o curador rodou pela última vez (`estado/curador.json`).
+    pub curador_rodou: Mutex<Option<DateTime<Utc>>>,
 }
 
 /// O livro de evidências do gateway visto pela evolução.
@@ -84,10 +89,17 @@ impl EvolucaoGateway {
         };
         let pastas = Pastas::na_casa(casa);
         let contadores = Contadores::abrir(pastas.contadores())?;
+        let pauta = Pauta::abrir(pastas.pauta())?;
+        let curador_rodou = std::fs::read_to_string(pastas.estado.join("curador.txt"))
+            .ok()
+            .and_then(|t| DateTime::parse_from_rfc3339(t.trim()).ok())
+            .map(|d| d.with_timezone(&Utc));
         let ev = Evolucao::abrir(pastas, Politica { nivel }, livro)?;
         Ok(Self {
             ev,
             contadores: Mutex::new(contadores),
+            pauta: tokio::sync::Mutex::new(pauta),
+            curador_rodou: Mutex::new(curador_rodou),
         })
     }
 }
@@ -148,6 +160,16 @@ pub fn revisar_em_segundo_plano(
             .await
         {
             Ok(rel) => {
+                if !rel.pesquisar.is_empty() {
+                    let mut p = evo.pauta.lock().await;
+                    let origem = format!("{}#{}", conversa.bot, conversa.execucao_id);
+                    for q in &rel.pesquisar {
+                        p.anotar(q, &origem, Utc::now());
+                    }
+                    if let Err(e) = p.salvar() {
+                        tracing::warn!(erro = %e, "pauta do pesquisador não gravada");
+                    }
+                }
                 if rel.esgotou_agora {
                     tracing::warn!(
                         teto = evo.ev.orcamento().teto_usd(),
@@ -157,6 +179,140 @@ pub fn revisar_em_segundo_plano(
                 tracing::debug!(execucao = %conversa.execucao_id, sinais = ?rel.sinais, memorias = rel.memorias.len(), "revisão feita");
             }
             Err(e) => tracing::warn!(erro = %e, execucao = %conversa.execucao_id, "revisão falhou"),
+        }
+    });
+}
+
+/// O `web.buscar` do registro de ferramentas do gateway.
+struct BuscaDoGateway(crate::execucoes_api::ExecucoesState);
+
+#[async_trait]
+impl Buscador for BuscaDoGateway {
+    async fn buscar(&self, consulta: &str) -> Result<Vec<ResultadoBusca>, String> {
+        let reg = self
+            .0
+            .ferramentas
+            .read()
+            .map_err(|_| "registro de ferramentas travado".to_string())?
+            .filtrar(|n| n == "web.buscar");
+        let ctx = zylos_ferramentas::Contexto {
+            id_execucao: "evolucao-pesquisador".into(),
+            cancelar: tokio_util::sync::CancellationToken::new(),
+            pasta_trabalho: None,
+            bot: None,
+        };
+        let saida = reg
+            .chamar(
+                "web.buscar",
+                json!({"consulta": consulta, "max_resultados": 5}),
+                &ctx,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(saida
+            .dados
+            .as_ref()
+            .and_then(|d| d["resultados"].as_array())
+            .map(|l| {
+                l.iter()
+                    .map(|r| ResultadoBusca {
+                        titulo: r["title"].as_str().unwrap_or_default().to_string(),
+                        url: r["url"].as_str().unwrap_or_default().to_string(),
+                        trecho: r["snippet"].as_str().unwrap_or_default().to_string(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+}
+
+/// Intervalo do laço ocioso.
+pub const INTERVALO_OCIOSO: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Uma volta do laço ocioso: com o zylos parado há 2 h, roda o curador (no máximo a cada 7
+/// dias) e pesquisa um item vencido da pauta. Devolve o que o pesquisador fez.
+pub async fn volta_ociosa(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    agora: DateTime<Utc>,
+) -> Option<Rodada> {
+    let regras = Regras::default();
+    let (rodando, ultima) = crate::execucoes_api::atividade(st);
+    let ultima = ultima.unwrap_or(agora - regras.ocioso_minimo);
+    if rodando || agora - ultima < regras.ocioso_minimo {
+        return None;
+    }
+    let rodou = *evo.curador_rodou.lock().unwrap_or_else(|e| e.into_inner());
+    if curador::deve_rodar(agora, rodou, ultima, &regras) {
+        let plano = {
+            let g = evo.contadores.lock().unwrap_or_else(|e| e.into_inner());
+            curador::planejar(&g, evo.ev.conhecimento(), agora, &regras)
+        };
+        let (rel, mudanca) = plano;
+        if let Some(m) = mudanca {
+            match evo.ev.propor(zylos_evolucao::Acao::Arquivar, m).await {
+                Ok(zylos_evolucao::Desfecho::Aplicada { .. }) => {
+                    let mut g = evo.contadores.lock().unwrap_or_else(|e| e.into_inner());
+                    curador::marcar_arquivadas(&mut g, &rel);
+                    let _ = g.salvar();
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!(erro = %e, "curador falhou"),
+            }
+        }
+        *evo.curador_rodou.lock().unwrap_or_else(|e| e.into_inner()) = Some(agora);
+        let _ = std::fs::write(
+            evo.ev.pastas().estado.join("curador.txt"),
+            agora.to_rfc3339(),
+        );
+        tracing::info!(
+            paradas = rel.paradas.len(),
+            arquivadas = rel.arquivadas.len(),
+            "curador rodou"
+        );
+    }
+    let mut pauta = evo.pauta.lock().await;
+    let item = pauta.proximo(agora)?;
+    let bot = std::env::var("ZYLOS_EVOLUCAO_BOT")
+        .ok()
+        .filter(|b| !b.trim().is_empty())
+        .or_else(|| item.origem.split_once('#').map(|(b, _)| b.to_string()))?;
+    let cerebro =
+        match crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &bot).await {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::debug!(erro = %e, bot, "pesquisador sem modelo");
+                return None;
+            }
+        };
+    let precos = st.precos.clone();
+    let p = Pesquisador {
+        cerebro,
+        tarifa: Arc::new(move |pr, m, e, s| precos.custo_usd(pr, m, e, s)),
+        buscador: Arc::new(BuscaDoGateway(st.clone())),
+    };
+    match p.rodar_uma(&evo.ev, &mut pauta, agora).await {
+        Ok(r) => Some(r),
+        Err(e) => {
+            tracing::warn!(erro = %e, "pesquisador falhou");
+            None
+        }
+    }
+}
+
+/// Liga o laço ocioso em segundo plano.
+pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::ExecucoesState) {
+    let Ok(h) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    h.spawn(async move {
+        let mut t = tokio::time::interval(INTERVALO_OCIOSO);
+        t.tick().await;
+        loop {
+            t.tick().await;
+            if let Some(r) = volta_ociosa(&evo, &st, Utc::now()).await {
+                tracing::info!(rodada = ?r, "pesquisador");
+            }
         }
     });
 }
@@ -312,6 +468,33 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/propostas/:id/rejeitar", post(rejeitar))
         .route("/evolucao/desfazer", post(desfazer))
         .with_state(st)
+}
+
+/// O curador conta como uso cada `skills.ler` e `skills.copiar` que o agente chamou.
+/// Chamada uma vez por execução, quando ela para (termina ou espera alguém).
+pub fn contar_usos(evo: &EvolucaoGateway, e: &zylos_agente::tipos::Execucao) {
+    let nomes: Vec<String> = e
+        .mensagens
+        .iter()
+        .filter_map(|m| match m {
+            zylos_pensar::conversa::Mensagem::Assistente { chamadas, .. } => Some(chamadas),
+            _ => None,
+        })
+        .flatten()
+        .filter(|c| c.nome == "skills.ler" || c.nome == "skills.copiar")
+        .filter_map(|c| c.argumentos.get("nome").and_then(|n| n.as_str()))
+        .map(str::to_string)
+        .collect();
+    if nomes.is_empty() {
+        return;
+    }
+    let mut g = evo.contadores.lock().unwrap_or_else(|x| x.into_inner());
+    for n in &nomes {
+        g.uso(n, e.atualizada_em);
+    }
+    if let Err(x) = g.salvar() {
+        tracing::warn!(erro = %x, "contadores das skills não gravados");
+    }
 }
 
 /// A conversa de uma execução terminada, para o revisor.

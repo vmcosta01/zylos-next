@@ -983,19 +983,39 @@ where
     entrada
 }
 
-/// F33: execução de primeiro nível que terminou (concluída ou com falha) vai para o revisor
-/// da evolução, em segundo plano. Subexecuções e as que esperam uma pessoa ficam de fora.
+/// F33: se alguma execução está rodando e quando foi a última atividade (para o curador e
+/// o pesquisador só trabalharem com o zylos ocioso).
+pub(crate) fn atividade(st: &ExecucoesState) -> (bool, Option<chrono::DateTime<chrono::Utc>>) {
+    let mut rodando = false;
+    let mut ultima = None;
+    for e in st.execucoes.iter() {
+        if let Ok(g) = e.execucao.lock() {
+            if matches!(g.estado, EstadoExecucao::Rodando | EstadoExecucao::Pendente) {
+                rodando = true;
+            }
+            ultima = ultima.max(Some(g.atualizada_em));
+        }
+    }
+    (rodando, ultima)
+}
+
+/// F33: execução que terminou (concluída ou com falha) conta os usos de skill; se é de
+/// primeiro nível, vai para o revisor da evolução em segundo plano. As que esperam uma
+/// pessoa ficam de fora (voltam a rodar depois).
 async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
     let Some(evo) = st.evolucao.clone() else {
         return;
     };
-    if fim.pai_id.is_some()
-        || !matches!(
-            fim.estado,
-            zylos_agente::tipos::EstadoExecucao::Concluida
-                | zylos_agente::tipos::EstadoExecucao::Falhou
-        )
-    {
+    if !matches!(
+        fim.estado,
+        zylos_agente::tipos::EstadoExecucao::Concluida
+            | zylos_agente::tipos::EstadoExecucao::Falhou
+    ) {
+        return;
+    }
+    // Subexecuções contam uso de skill, mas a revisão é da conversa de primeiro nível.
+    crate::evolucao_api::contar_usos(&evo, fim);
+    if fim.pai_id.is_some() {
         return;
     }
     match cerebro_do_bot(st, &fim.tenant, &fim.bot).await {
