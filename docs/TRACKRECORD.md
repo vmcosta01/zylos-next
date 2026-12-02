@@ -705,14 +705,6 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - 31.2 🟡: rotas `/api/v1/projetos` em `projetos_api.rs` sobre o núcleo. O resumo de quando a pessoa volta é o do módulo `projeto` (o `zylos-brief` foi arquivado pela F24, #86).
 - O #84 traz o conserto do #82 (`indice(tenant)`, commit 6c18d5e) para o CI rodar; o merge com o #82 fica sem conflito.
 
-### 2026-12-01 — F24: destino dos crates órfãos (#86)
-
-- 24.1, 24.2b, 24.2c, 24.3 e 24.4 ✅; 24.2a 🟡 até as tarefas donas ligarem os 4 reservados (F24: 5 de 6).
-- `cargo metadata` no master `6acc349` achou 20 crates sem nenhum pacote dependendo deles. 16 foram para `arquivo/crates/` e 4 ficaram reservados para as tarefas que vão ligá-los (router 25.1k, panel 25.1e, hermes-adapter 27.7, mobile F29). O destino de cada um, e onde a função vive hoje, está em `arquivo/README.md`.
-- Também saíram 7 módulos simulados e sem uso de crates vivos (navegador "headless" de mentira, anti-detecção, VNC com `echo`, digitação de credencial simulada), que o detector 13.5 marcava para a F24; `simulados_permitidos.txt` perdeu as 10 linhas da F24.
-- Teste novo `examples/tests/arquitetura.rs` (prova negativa: tirar um reservado da lista faz o teste apontar o crate sem dono).
-- 24.4 feita depois que o #83 (que reescreveu ARCHITECTURE.md e PROJECT_STRUCTURE.md) entrou.
-
 ### 2026-12-02 — F35 P0: pedidos ao humano, gasto aprovado e recibos (35.3, 35.2, 35.1)
 
 - As linhas 35.1 a 35.3 da tabela F35 entram pelo #94 (plano); quando ele estiver no master, ficam 🟡 com esta PR. Ordem feita: 35.3 → 35.2 → 35.1.
@@ -720,3 +712,11 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - **35.2** 🟡: `zylos-agente/src/gasto_aprovado.rs`; `Perfil::com_custo`/`custo_por_chamada_usd`. Sem saldo: 0 chamadas pagas e pedido `gasto`; aprovado X: para em X e pede de novo dizendo o que já obteve; a recusa vale também na retomada depois de queda; pedido de gasto vai para a caixa como `payment` e não sai por regra "sempre permitir". Evidência: `tests/gasto.rs` (5). Falta para ✅: uma ferramenta paga de verdade declarar custo (hoje nenhuma ferramenta nativa é paga).
 - **35.1** 🟡: `zylos-agente/src/recibos.rs` (HMAC-SHA256, chave por execução derivada de `~/.zylos/recibos.chave`), recibo curto visível ao modelo, `verificacao_recibos` ao terminar, `GET /api/v1/execucoes/:id/recibos`. Evidência: `tests/recibos.rs`: 20 inventados (citação inventada, histórico forjado, resultado alterado, ferramenta que não rodou, recibo de outra execução) marcados 20/20; 20 reais marcados 0/20. Caos: a chave volta do disco e o recibo confere depois do `kill -9`. Falta para ✅: o juiz da 32.3 consumir o relatório (thread da F32).
 - Rust: ok.
+
+### 2026-12-01 — F24: destino dos crates órfãos (#86)
+
+- 24.1, 24.2b, 24.2c, 24.3 e 24.4 ✅; 24.2a 🟡 até as tarefas donas ligarem os 4 reservados (F24: 5 de 6).
+- `cargo metadata` no master `6acc349` achou 20 crates sem nenhum pacote dependendo deles. 16 foram para `arquivo/crates/` e 4 ficaram reservados para as tarefas que vão ligá-los (router 25.1k, panel 25.1e, hermes-adapter 27.7, mobile F29). O destino de cada um, e onde a função vive hoje, está em `arquivo/README.md`.
+- Também saíram 7 módulos simulados e sem uso de crates vivos (navegador "headless" de mentira, anti-detecção, VNC com `echo`, digitação de credencial simulada), que o detector 13.5 marcava para a F24; `simulados_permitidos.txt` perdeu as 10 linhas da F24.
+- Teste novo `examples/tests/arquitetura.rs` (prova negativa: tirar um reservado da lista faz o teste apontar o crate sem dono).
+- 24.4 feita depois que o #83 (que reescreveu ARCHITECTURE.md e PROJECT_STRUCTURE.md) entrou.
