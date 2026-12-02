@@ -13,6 +13,7 @@
 pub mod agui;
 pub mod avaliacao;
 pub mod cerebro;
+pub mod cliente;
 pub mod duravel;
 pub mod economia;
 pub mod ferramentas_texto;
@@ -105,6 +106,8 @@ impl Execucao {
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
             categorias_abertas: Vec::new(),
+            estado_cliente: None,
+            ferramentas_cliente: Vec::new(),
         }
     }
 
@@ -543,6 +546,8 @@ impl Agente {
             economia::encurtar_resultados_antigos(&mut e.mensagens);
             let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar(&mut definicoes);
+            // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
+            definicoes.extend(cliente::definicoes(e));
 
             let numero = e.gasto.chamadas_modelo + 1;
             let i = e.novo_passo(TipoPasso::Pensamento, json!({}));
@@ -613,6 +618,30 @@ impl Agente {
                     e,
                 )
                 .await;
+            }
+            // F25.1j: o modelo chamou uma ferramenta do cliente. A execução termina com as
+            // chamadas do cliente (as do servidor nesta volta ficam para depois do resultado).
+            let do_cliente: Vec<ChamadaFerramenta> = resposta
+                .chamadas
+                .iter()
+                .filter(|c| cliente::e_do_cliente(e, &c.nome))
+                .cloned()
+                .collect();
+            if !do_cliente.is_empty() {
+                e.mensagens.push(Mensagem::Assistente {
+                    partes: resposta.partes.clone(),
+                    chamadas: do_cliente.clone(),
+                });
+                let gasto = e.gasto.clone();
+                self.emitir(&EventoAgente::Gasto { gasto }, e).await;
+                for c in do_cliente {
+                    self.emitir(&EventoAgente::ChamadaFerramenta { chamada: c }, e)
+                        .await;
+                }
+                e.resposta = Some(texto);
+                return self
+                    .terminar(e, EstadoExecucao::Concluida, MotivoFim::Resposta)
+                    .await;
             }
             e.mensagens.push(Mensagem::Assistente {
                 partes: resposta.partes.clone(),
@@ -809,6 +838,20 @@ impl Agente {
         if plano_mudou {
             let itens = e.plano.clone();
             self.emitir(&EventoAgente::Plano { itens }, e).await;
+        }
+        for c in &chamadas {
+            if c.nome == cliente::ESTADO_ATUALIZAR && e.estado_cliente.is_some() {
+                let r = cliente::atualizar(e, &c.argumentos);
+                if let Ok(mudancas) = &r {
+                    let mudancas = mudancas.clone();
+                    self.emitir(&EventoAgente::EstadoCliente { mudancas }, e)
+                        .await;
+                }
+                let r = r
+                    .map(|_| Saida::texto("estado atualizado"))
+                    .map_err(ErroFerramenta::ArgumentosInvalidos);
+                prontos.insert(c.id.clone(), r);
+            }
         }
         // Orçamento de cada subagente: o que sobra no pai, dividido entre os desta volta.
         let delegacoes = chamadas

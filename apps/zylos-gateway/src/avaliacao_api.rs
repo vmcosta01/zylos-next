@@ -495,6 +495,7 @@ pub(crate) async fn rodar_um(
         anexos: Vec::new(),
         quem: quem.clone(),
         sistema,
+        cliente: Default::default(),
     };
     let mut r = Rodada {
         caso_id: caso.id.clone(),

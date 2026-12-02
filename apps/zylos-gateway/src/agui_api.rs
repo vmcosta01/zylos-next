@@ -4,8 +4,10 @@
 //!   novos. Cada evento tem `id:`; reconectar com `Last-Event-ID` (ou `?desde=N`) continua do
 //!   ponto sem repetir nem perder.
 //! - `POST /api/v1/agui/run` e `/api/v1/agui/:bot/run`: compatível com o `HttpAgent` do AG-UI
-//!   (CopilotKit). Recebe `{threadId, runId, messages, forwardedProps}` e responde em SSE.
-//!   Sem o bot no caminho, vem de `forwardedProps.bot`.
+//!   (CopilotKit). Recebe `{threadId, runId, messages, forwardedProps, state, tools,
+//!   context}` e responde em SSE. Sem o bot no caminho, vem de `forwardedProps.bot`.
+//!   `tools` são ferramentas que o cliente executa, `state` é o estado compartilhado e
+//!   `context` vai para o prompt de sistema (ver `zylos_agente::cliente`, F25.1j).
 //!
 //! O fluxo acaba em `RUN_FINISHED` ou `RUN_ERROR`. Enquanto a execução espera aprovação ou
 //! resposta, o fluxo fica aberto (com `zylos.aprovacao_pendente` ou `zylos.pergunta`).
@@ -27,7 +29,7 @@ use futures_util::stream::Stream;
 use serde::Deserialize;
 use serde_json::Value;
 use zylos_agente::LimitesPedidos;
-use zylos_pensar::conversa::{Mensagem, Parte};
+use zylos_pensar::conversa::{ChamadaFerramenta, DefinicaoFerramenta, Mensagem, Parte};
 
 use crate::execucoes_api::{iniciar, problema_simples, Entrada, ExecucoesState, Inicio};
 
@@ -120,6 +122,113 @@ struct EntradaRun {
     messages: Vec<Value>,
     #[serde(default)]
     forwarded_props: Value,
+    /// Estado compartilhado (CopilotKit `useCoAgent`).
+    #[serde(default)]
+    state: Value,
+    /// Ferramentas que o cliente executa (CopilotKit `useCopilotAction`).
+    #[serde(default)]
+    tools: Vec<FerramentaCliente>,
+    /// O que a tela quer que o modelo saiba (CopilotKit `useCopilotReadable`).
+    #[serde(default)]
+    context: Vec<Contexto>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FerramentaCliente {
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    parameters: Value,
+}
+
+#[derive(Debug, Deserialize)]
+struct Contexto {
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    value: Value,
+}
+
+/// Uma mensagem AG-UI no formato do zylos. `None` para as que não entram (sistema, vazias).
+fn mensagem(m: &Value) -> Option<Mensagem> {
+    let t = conteudo(m);
+    match m["role"].as_str() {
+        Some("user") if !t.trim().is_empty() => Some(Mensagem::usuario(t)),
+        Some("assistant") => {
+            let chamadas: Vec<ChamadaFerramenta> = m["toolCalls"]
+                .as_array()
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|c| {
+                            let args = c["function"]["arguments"].as_str().unwrap_or("{}");
+                            Some(ChamadaFerramenta {
+                                id: c["id"].as_str()?.to_string(),
+                                nome: c["function"]["name"].as_str()?.to_string(),
+                                argumentos: serde_json::from_str(args)
+                                    .unwrap_or_else(|_| Value::String(args.to_string())),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if t.trim().is_empty() && chamadas.is_empty() {
+                return None;
+            }
+            let partes = if t.trim().is_empty() {
+                vec![]
+            } else {
+                vec![Parte::texto(t)]
+            };
+            Some(Mensagem::Assistente { partes, chamadas })
+        }
+        Some("tool") => Some(Mensagem::ResultadoFerramenta {
+            id_chamada: m["toolCallId"].as_str()?.to_string(),
+            partes: vec![Parte::texto(t)],
+            erro: m["error"].as_str().is_some_and(|e| !e.is_empty()),
+        }),
+        _ => None,
+    }
+}
+
+/// Tira do histórico as chamadas de ferramenta sem resultado (e resultados sem chamada):
+/// os provedores recusam uma conversa assim.
+fn so_pares(msgs: Vec<Mensagem>) -> Vec<Mensagem> {
+    use std::collections::HashSet;
+    let com_resultado: HashSet<String> = msgs
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::ResultadoFerramenta { id_chamada, .. } => Some(id_chamada.clone()),
+            _ => None,
+        })
+        .collect();
+    let chamadas: HashSet<String> = msgs
+        .iter()
+        .flat_map(|m| match m {
+            Mensagem::Assistente { chamadas, .. } => {
+                chamadas.iter().map(|c| c.id.clone()).collect()
+            }
+            _ => Vec::new(),
+        })
+        .collect();
+    msgs.into_iter()
+        .filter_map(|m| match m {
+            Mensagem::Assistente { partes, chamadas } => {
+                let chamadas: Vec<_> = chamadas
+                    .into_iter()
+                    .filter(|c| com_resultado.contains(&c.id))
+                    .collect();
+                (!partes.is_empty() || !chamadas.is_empty())
+                    .then_some(Mensagem::Assistente { partes, chamadas })
+            }
+            Mensagem::ResultadoFerramenta { ref id_chamada, .. }
+                if !chamadas.contains(id_chamada) =>
+            {
+                None
+            }
+            m => Some(m),
+        })
+        .collect()
 }
 
 /// Texto de `content`, que pode ser string ou lista de partes `{type: "text", text}`.
@@ -172,23 +281,42 @@ async fn rodar(
         return invalido("messages precisa ter ao menos uma mensagem com role user");
     };
     let tarefa = conteudo(&e.messages[ultima]);
-    let historico: Vec<Mensagem> = e.messages[..ultima]
+    let historico = so_pares(e.messages[..ultima].iter().filter_map(mensagem).collect());
+    // Depois da última fala do usuário: a chamada a uma ferramenta do cliente e o resultado
+    // que ele mandou (F25.1j). A execução continua dali.
+    let depois = so_pares(
+        e.messages[ultima + 1..]
+            .iter()
+            .filter_map(mensagem)
+            .collect(),
+    );
+    let ferramentas_cliente: Vec<DefinicaoFerramenta> = e
+        .tools
         .iter()
-        .filter_map(|m| {
-            let t = conteudo(m);
-            if t.trim().is_empty() {
-                return None;
-            }
-            match m["role"].as_str() {
-                Some("user") => Some(Mensagem::usuario(t)),
-                Some("assistant") => Some(Mensagem::Assistente {
-                    partes: vec![Parte::texto(t)],
-                    chamadas: vec![],
-                }),
-                _ => None,
-            }
+        .filter(|t| !t.name.trim().is_empty())
+        .map(|t| DefinicaoFerramenta {
+            nome: t.name.clone(),
+            descricao: t.description.clone(),
+            esquema: if t.parameters.is_object() {
+                t.parameters.clone()
+            } else {
+                serde_json::json!({"type": "object", "properties": {}})
+            },
         })
         .collect();
+    let estado_cliente = zylos_agente::cliente::limpar(e.state.clone());
+    let contexto: Vec<(String, String)> = e
+        .context
+        .iter()
+        .map(|c| {
+            let v = match &c.value {
+                Value::String(s) => s.clone(),
+                v => v.to_string(),
+            };
+            (c.description.clone(), v)
+        })
+        .collect();
+    let nota_sistema = zylos_agente::cliente::nota_de_sistema(estado_cliente.as_ref(), &contexto);
     let limites: LimitesPedidos = match e.forwarded_props.get("limites") {
         Some(v) => match serde_json::from_value(v.clone()) {
             Ok(l) => l,
@@ -211,6 +339,12 @@ async fn rodar(
             anexos: Vec::new(),
             quem,
             sistema: None,
+            cliente: crate::execucoes_api::DoCliente {
+                depois,
+                ferramentas: ferramentas_cliente,
+                estado: estado_cliente,
+                nota_sistema,
+            },
         },
     )
     .await

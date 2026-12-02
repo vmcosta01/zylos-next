@@ -362,7 +362,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 25.1g | maestro: gravação de fluxo, asserções visuais, paralelo, relatório com vídeo; iOS via simctl (por último) | ⬜ | — | — | — |
 | 25.1h | paperclip/agency-agents/ruflo: catálogo curado, contratar persona em 1 clique, hooks de ciclo de vida, relatório semanal; empresa de 5 agentes cumpre meta | ⬜ | — | — | — |
 | 25.1i | ecc: AGENTS.md/CLAUDE.md lidos pelo agente de código, hooks pré-commit, skills de código; 10 tarefas | ⬜ | — | — | — |
-| 25.1j | CopilotKit/OpenMausBot: teste com cliente CopilotKit oficial, pacote `@zylos/agui`, STATE_DELTA do cliente | ⬜ | — | — | — |
+| 25.1j | CopilotKit/OpenMausBot: teste com cliente CopilotKit oficial, pacote `@zylos/agui`, STATE_DELTA do cliente | ✅ | #85 | `crates/zylos-agente/src/cliente.rs` (ferramentas do cliente que terminam a execução com a chamada, estado compartilhado com `estado.atualizar` → `STATE_DELTA`, contexto da tela no sistema), `agui.rs` (snapshot com o estado do cliente), `apps/zylos-gateway/src/agui_api.rs` (`tools`, `state`, `context`, mensagens `assistant.toolCalls` e `tool` no histórico, continuação depois do resultado), pacote `sdk/typescript/agui` (`@zylos/agui`: `agenteZylos`, `decidir`, `responder`; README com exemplo Next.js + React), `servidor_agui` e o modo copiloto do `modelo_falso` | Gateway `tests/agui_cliente.rs` (2: ferramenta do cliente e continuação; estado vai e volta, chaves do zylos protegidas, contexto). Clientes oficiais contra o binário: `teste/compat.mjs` com `@ag-ui/client` 1.0.5 (5/5: texto, ferramenta do cliente com resultado, estado por `STATE_DELTA` aplicado pelo `HttpAgent`, contexto, `threadId`) e `teste/copilotkit.mjs` com `@copilotkit/runtime` + `@copilotkit/core` 1.91.0 (3/3: texto, ferramenta do frontend com handler e continuação automática, estado compartilhado) — o `CopilotRuntime` usa o zylos como agente sem adaptador. Telemetria do CopilotKit desligada no teste | Rust: ok (o pacote TS é a exceção a, cliente fino fora do sistema) |
 | 25.1k | AnyModelBot/grok-bot: `zylos-router` ligado, Discord e WhatsApp nativos, cache de prompt com telemetria | ⬜ | — | — | — |
 | 25.1l | grok-build: diff revisável, testes no sandbox, laço testa-corrige, delegação; 7 de 10 bugs semeados | ⬜ | — | — | — |
 | 25.1m | rerun: visualizador de capturas/séries por passo, linha do tempo navegável (20 capturas) | ⬜ | — | — | — |
@@ -696,6 +696,13 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - Aceite: os 5 padrões dos tutoriais do LangGraph rodados nos dois motores contra o mesmo provedor falso. Resultados iguais nos 5; tokens somados 1.034 (zylos) contra 1.040.
 - Achado: a primeira medida deu 345 contra 225 no ReAct, porque o nó do modelo mandava o esquema completo. O `NoModelo` passou a usar a economia do F25.2 (esquema e descrição enxutos, nomes curtos, resultados velhos encurtados; a ajuda completa volta no erro de argumentos).
 - CI do #85 consertado no mesmo lote: fmt, exceções da regra 7 para os scripts de comparação e o SDK TS, link de doc privado, e o teste de sandbox baixando a imagem antes de medir (no CI a criação levava 6,7 s por causa do download) e pulando no Windows (contêineres Windows).
+
+### 2026-12-02 — F25 lote 5: CopilotKit de verdade (#85)
+
+- 25.1j ✅. O AG-UI do zylos agora entende o que o CopilotKit manda além da conversa: ferramentas do frontend (`tools`), estado compartilhado nos dois sentidos (`state` + `estado.atualizar` → `STATE_DELTA`) e contexto da tela (`context`). O histórico aceita a chamada do assistente e o resultado `tool`, e a execução continua dali.
+- Pacote fino `@zylos/agui` (`sdk/typescript/agui`) com exemplo Next.js + React no README.
+- Aceite com os clientes oficiais rodando contra o binário: `@ag-ui/client` 1.0.5 (5/5) e o `CopilotRuntime` + `CopilotKitCore` 1.91.0 (3/3), o mesmo caminho do `<CopilotKit>` no navegador. Nenhum adaptador.
+- Achados: o CopilotKit 1.91 trocou o GraphQL pela rota única do runtime v2, e o `CopilotKitCore` só conecta com `window` definido (o teste põe o mínimo). A telemetria do CopilotKit vem ligada; o teste a desliga.
 
 ### 2026-12-01 — F31 lote 1: núcleo do projeto na Empresa
 

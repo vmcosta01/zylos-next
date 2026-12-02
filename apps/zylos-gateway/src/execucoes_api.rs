@@ -518,6 +518,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             anexos: Vec::new(),
             quem,
             sistema: None,
+            cliente: Default::default(),
         };
         match iniciar(&self.0, &bot, inicio).await {
             Ok((id, _)) => Ok(id),
@@ -762,6 +763,20 @@ pub(crate) struct Inicio {
     pub(crate) quem: Identidade,
     /// Troca a `ALMA.md` do bot só nesta execução (o otimizador de prompt, F25.1e).
     pub(crate) sistema: Option<String>,
+    /// O que veio do cliente AG-UI (F25.1j).
+    pub(crate) cliente: DoCliente,
+}
+
+/// O que o cliente AG-UI (CopilotKit) manda além da conversa (F25.1j).
+#[derive(Default)]
+pub(crate) struct DoCliente {
+    /// Mensagens depois da última fala do usuário: a chamada a uma ferramenta do cliente e o
+    /// resultado.
+    pub(crate) depois: Vec<zylos_pensar::conversa::Mensagem>,
+    pub(crate) ferramentas: Vec<zylos_pensar::conversa::DefinicaoFerramenta>,
+    pub(crate) estado: Option<Value>,
+    /// Contexto da tela e estado compartilhado, para o fim do prompt de sistema.
+    pub(crate) nota_sistema: Option<String>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -1215,6 +1230,12 @@ pub(crate) async fn iniciar(
     if let Some(id) = pedido.id {
         execucao.id = id;
     }
+    if let Some(n) = pedido.cliente.nota_sistema {
+        execucao.sistema.push_str(&n);
+    }
+    execucao.mensagens.extend(pedido.cliente.depois);
+    execucao.ferramentas_cliente = pedido.cliente.ferramentas;
+    execucao.estado_cliente = pedido.cliente.estado;
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
@@ -1554,6 +1575,7 @@ async fn post_executar(
         anexos,
         quem,
         sistema: None,
+        cliente: Default::default(),
     };
     match iniciar(&st, &nome, inicio).await {
         Ok((id, _)) => (

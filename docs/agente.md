@@ -280,6 +280,14 @@ Quando `web.ler` não basta (página que depende de JavaScript, login, formulár
 
 `POST /api/v1/agui/:bot/run` (ou `/api/v1/agui/run` com `forwardedProps.bot`) aceita o `RunAgentInput` do `HttpAgent` do AG-UI e responde no mesmo fluxo. Um front-end CopilotKit aponta para essa URL e conversa com o bot. `threadId` vira a conversa, `runId` vira o id da execução, e `forwardedProps.limites` aperta os limites.
 
+O que o CopilotKit manda além da conversa também vale (F25.1j):
+
+- `tools` (ferramentas do frontend, `useCopilotAction`): o modelo as vê junto com as do bot. Quando chama uma, a execução termina com `TOOL_CALL_START/ARGS/END` e `RUN_FINISHED`; o cliente roda a ferramenta e manda o resultado como mensagem `tool` no próximo pedido, e o agente continua dali.
+- `state` (estado compartilhado, `useCoAgent`): vai no `STATE_SNAPSHOT` (junto com `gasto`, `plano` e `pendentes`, que são do zylos) e no prompt de sistema. O modelo muda chaves com `estado.atualizar`, e cada mudança sai num `STATE_DELTA`.
+- `context` (`useCopilotReadable`): vai no prompt de sistema.
+
+O pacote fino `@zylos/agui` (`sdk/typescript/agui`) monta o `HttpAgent` para o `CopilotRuntime`; o README tem o exemplo Next.js + React e o teste com os clientes oficiais.
+
 ```bash
 curl -N localhost:3000/api/v1/agui/calc/run -H 'content-type: application/json' \
   -d '{"threadId":"t1","runId":"r1","messages":[{"id":"1","role":"user","content":"Quanto é 2+2?"}]}'

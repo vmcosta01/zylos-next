@@ -187,6 +187,10 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "benchmark das 50 páginas reais (exceção c)",
     ),
     (
+        "sdk/typescript/agui/",
+        "cliente fino do AG-UI e o teste com o CopilotKit oficial (exceção a)",
+    ),
+    (
         "sdk/typescript/sandbox/",
         "cliente fino do SDK de sandboxes (exceção a)",
     ),

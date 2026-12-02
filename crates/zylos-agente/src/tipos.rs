@@ -283,6 +283,15 @@ pub struct Execucao {
     /// Categorias de ferramentas que o modelo abriu com `ferramentas.abrir` (F25.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categorias_abertas: Vec<String>,
+    /// Estado compartilhado com o cliente AG-UI (CopilotKit `useCoAgent`, F25.1j): vem no
+    /// `state` do pedido, o modelo lê e muda com `estado.atualizar`, e cada mudança sai num
+    /// `STATE_DELTA`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estado_cliente: Option<Value>,
+    /// Ferramentas que o cliente executa (as `tools` do pedido AG-UI). Quando o modelo chama
+    /// uma, a execução termina com a chamada; o resultado volta no próximo pedido.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ferramentas_cliente: Vec<zylos_pensar::conversa::DefinicaoFerramenta>,
 }
 
 /// Um passo do plano da execução.
@@ -345,6 +354,10 @@ pub enum EventoAgente {
     /// O plano mudou.
     Plano {
         itens: Vec<ItemPlano>,
+    },
+    /// O modelo mudou estas chaves do estado compartilhado com o cliente.
+    EstadoCliente {
+        mudancas: serde_json::Map<String, Value>,
     },
     /// Um subagente começou (`execucao_id` é a filha).
     Delegou {

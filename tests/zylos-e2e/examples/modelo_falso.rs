@@ -137,6 +137,70 @@ fn por_papel(msgs: &[Value]) -> Option<String> {
     })
 }
 
+/// O copiloto (`[papel:copiloto]`, F25.1j): usa as ferramentas do cliente AG-UI e o estado
+/// compartilhado. Pede `mudarCor` quando a fala cita cor, a de estado quando cita tema, e
+/// senão responde com o contexto e o estado que viu no prompt de sistema.
+fn copiloto(msgs: &[Value], ferramentas: &Value) -> Option<Value> {
+    let sistema = msgs.iter().find(|m| m["role"] == "system").map(texto)?;
+    if !sistema.contains("[papel:copiloto]") {
+        return None;
+    }
+    let ultima = msgs.last().cloned().unwrap_or(Value::Null);
+    if ultima["role"] == "tool" {
+        return Some(
+            json!({"role": "assistant", "content": format!("Feito: {}", texto(&ultima).trim())}),
+        );
+    }
+    let fala = msgs
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .map(texto)
+        .unwrap_or_default();
+    let nomes: Vec<String> = ferramentas
+        .as_array()
+        .map(|t| {
+            t.iter()
+                .filter_map(|f| f["function"]["name"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let chamar = |nome: &str, args: Value| {
+        json!({"role": "assistant", "content": null, "tool_calls": [{
+            "id": "cc1", "type": "function",
+            "function": {"name": nome, "arguments": args.to_string()},
+        }]})
+    };
+    if fala.contains("cor") {
+        if let Some(n) = nomes.iter().find(|n| n.as_str() == "mudarCor") {
+            return Some(chamar(n, json!({"cor": "azul"})));
+        }
+    }
+    if fala.contains("tema") {
+        if let Some(n) = nomes.iter().find(|n| n.ends_with("atualizar")) {
+            return Some(chamar(n, json!({"mudancas": {"tema": "escuro"}})));
+        }
+    }
+    let depois = |marca: &str| {
+        sistema
+            .find(marca)
+            .map(|i| {
+                sistema[i + marca.len()..]
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            })
+            .unwrap_or_default()
+    };
+    Some(json!({"role": "assistant", "content": format!(
+        "Contexto: {} | Estado: {}",
+        depois("Contexto da tela (pagina): "),
+        depois("Estado compartilhado com a tela: ")
+    )}))
+}
+
 /// A resposta do roteiro para um pedido de `/chat/completions`.
 fn responder(pedido: &Value, agora: u64) -> (Value, usize) {
     let vazio = Vec::new();
@@ -152,7 +216,14 @@ fn responder(pedido: &Value, agora: u64) -> (Value, usize) {
         "total_tokens": entrada / 4 + 8,
     });
     let ultima = msgs.last().cloned().unwrap_or(Value::Null);
-    let (msg, fim) = if let Some(t) = por_papel(msgs) {
+    let (msg, fim) = if let Some(m) = copiloto(msgs, &ferramentas) {
+        let fim = if m["tool_calls"].is_array() {
+            "tool_calls"
+        } else {
+            "stop"
+        };
+        (m, fim)
+    } else if let Some(t) = por_papel(msgs) {
         (json!({"role": "assistant", "content": t}), "stop")
     } else if ultima["role"] == "tool" {
         (
