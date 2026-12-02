@@ -24,6 +24,7 @@ mod http;
 mod login;
 mod mobile;
 mod rastrear;
+mod rotina;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -107,6 +108,11 @@ enum Commands {
     Crawl(rastrear::ArgsCrawl),
     /// Roda fluxos de teste YAML num Android pelo adb (sem modelo)
     Mobile(mobile::ArgsMobile),
+    /// Rotina por demonstração: grave um fluxo no navegador e repita sem ninguém
+    Rotina {
+        #[command(subcommand)]
+        action: rotina::RotinaAcao,
+    },
     /// Quanto as execuções do agente gastaram
     Custo {
         /// Janela, em dias (7d, 30d)
@@ -320,6 +326,7 @@ async fn main() -> Result<()> {
         }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
+        Commands::Rotina { action } => rotina::rotina(action).await?,
         Commands::Modelos { action } => {
             let amb = |k: &str| std::env::var(k).ok();
             match action {

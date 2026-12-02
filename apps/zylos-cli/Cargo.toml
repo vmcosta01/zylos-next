@@ -25,6 +25,7 @@ zylos-rag = { workspace = true }
 zylos-sandbox = { workspace = true }
 tokio-util = "0.7"
 zylos-evidence-ledger = { workspace = true }
+zylos-browser = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }

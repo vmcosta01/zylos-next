@@ -16605,6 +16605,7 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "uuid",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -16653,6 +16654,7 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "tracing-subscriber",
+ "zylos-browser",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-rag",
