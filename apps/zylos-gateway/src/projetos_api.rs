@@ -59,6 +59,14 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/projetos/:nome/cartoes/:id/fechar", post(post_fechar))
         .route("/projetos/:nome/conversas/:id/parar", post(post_parar))
         .route("/projetos/:nome/conversas/:id/retomar", post(post_retomar))
+        .route(
+            "/projetos/:nome/conversas/:id/renomear",
+            post(post_renomear),
+        )
+        .route(
+            "/projetos/:nome/conversas/:id/concluir",
+            post(post_concluir),
+        )
         .route("/projetos/:nome/memoria", get(get_memoria))
         .route(
             "/projetos/:nome/memoria/:assunto",
@@ -638,6 +646,87 @@ async fn post_retomar(
         Ok(v) => ok(v),
         Err(e) => resposta_erro(e),
     }
+}
+
+#[derive(Deserialize)]
+struct Renomear {
+    titulo: String,
+}
+
+async fn post_renomear(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(r): Json<Renomear>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("renomear conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    if loja.quadro(&nome).tarefa(id).is_none() {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    }
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::renomear_conversa(&p, id, &r.titulo).await {
+        Ok(t) => ok(json!({"id": t.id, "titulo": t.titulo})),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "titulo-invalido", m)),
+    }
+}
+
+/// Resolve a conversa: o trabalho dela acabou (a pessoa aprovou o resultado).
+async fn post_concluir(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("concluir conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let v = {
+        let _g = st.empresas.trava.lock().await;
+        let mut q = loja.quadro(&nome);
+        let Some(t) = q.tarefa(id).cloned() else {
+            return resposta_erro(erro(
+                StatusCode::NOT_FOUND,
+                "conversa-inexistente",
+                format!("não há a conversa {id}"),
+            ));
+        };
+        if coordenador::rodando(&st, &t) {
+            return resposta_erro(erro(
+                StatusCode::CONFLICT,
+                "conversa-trabalhando",
+                format!("a conversa {id} ainda está trabalhando"),
+            ));
+        }
+        q.mudar(id, Situacao::Feita);
+        if let Some(x) = q.tarefa_mut(id) {
+            x.lembrar_em = None;
+        }
+        if let Err(m) = loja.gravar_quadro(&nome, &q) {
+            return resposta_erro(gravacao(m));
+        }
+        let abertos: Vec<u64> = loja
+            .cartoes(&nome)
+            .abertos(None)
+            .iter()
+            .filter_map(|c| c.tarefa)
+            .collect();
+        conversa_json(&st, &q.tarefa(id).cloned().unwrap_or(t), &abertos)
+    };
+    coordenador::publicar(&st, &quem.tenant, &nome, "conversa", v.clone());
+    ok(v)
 }
 
 async fn get_memoria(

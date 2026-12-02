@@ -895,6 +895,16 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - 31.6 🟡 e 32.7 no #93 (lote 5): relógio dos projetos com despertares do coordenador que sobrevivem a reiniciar e recuam até 4 h, lembretes das conversas que voltam sozinhos e resumo de quem está fora no Telegram. A fila do coordenador agora devolve o resultado da volta a quem espera (`acordar_e_esperar`), que é como o despertar sabe se precisa tentar de novo.
 - 31.7 🟡 (lote 6): aba Projetos no cockpit com a barra de conversas da 32.10. Conferida no Chromium contra o gateway de verdade. O item no `zylos-cockpit-navegador` (jornada que abre um projeto e escolhe um cartão) fica para o próximo lote.
 
+### 2026-12-02 — F31 lote 7: conversas falam entre si, renomear, concluir e destravar
+
+- Pedido do Victor: o coordenador do zylos com as mesmas habilidades do coordenador dos projetos do Claude Code. Ele aprovou os lotes 7 a 10 ("Siga").
+- Lote 7, empilhado no lote 6 (sai depois do #93):
+  - As conversas ganham `projeto.listar_conversas`, `projeto.falar_com_coordenador` e `projeto.falar_com_conversa`. O teste confere que elas não veem as ferramentas do coordenador.
+  - O coordenador ganha `projeto.renomear_conversa`.
+  - Rotas novas: `POST .../conversas/:id/renomear` e `.../concluir`.
+  - O relógio acorda o coordenador uma vez por conversa travada: execução sumida, ou sem novidade há `ZYLOS_CONVERSA_TRAVADA_MIN` minutos.
+- Teste `conversas_falam_com_o_coordenador_e_entre_si_e_o_relogio_destrava`, mais a unidade `motivo_travada`. `--test coordenador` passa 6/6.
+
 ### 2026-12-02 — F32 aprovada
 Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 relatórios novos, comparação e 16 itens. O Victor aprovou todos como tarefas (PR #94).
 

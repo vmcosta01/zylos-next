@@ -133,6 +133,8 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | `POST /api/v1/projetos/:nome/cartoes/:id/fechar` | Retira o cartão, ou registra `{opcao}` dita em palavras |
 | `POST /api/v1/projetos/:nome/conversas/:id/parar` | `{lembrar_em?}` (RFC 3339): a conversa volta sozinha na hora marcada |
 | `POST /api/v1/projetos/:nome/conversas/:id/retomar` | Volta a conversa parada |
+| `POST /api/v1/projetos/:nome/conversas/:id/renomear` | `{titulo}` (1 a 80 caracteres) |
+| `POST /api/v1/projetos/:nome/conversas/:id/concluir` | Resolve a conversa que já parou (409 se ainda trabalha) |
 | `GET /api/v1/projetos/:nome/memoria`, `GET/PUT/DELETE .../memoria/:assunto` | Memória do projeto, um arquivo por assunto |
 | `POST /api/v1/projetos/:nome/presenca` | Marca que você está olhando; se estava fora há 30 minutos ou mais, devolve o resumo dos avisos |
 | `GET /api/v1/projetos/:nome/eventos` | SSE: `mensagem`, `cartao`, `conversa`, `aviso` e `memoria` assim que mudam |
@@ -158,6 +160,13 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | `projeto.lembrete` | Põe a conversa de lado até uma data |
 | `projeto.acordar_em` | Marca quando o coordenador volta a olhar o projeto, com o motivo |
 | `projeto.concluir` | Marca a conversa como concluída |
+| `projeto.renomear_conversa` | Troca o título quando o objetivo da conversa mudou |
+
+As conversas têm só três ferramentas do projeto: `projeto.listar_conversas`,
+`projeto.falar_com_coordenador` (a mensagem aparece no chat principal e acorda o
+coordenador) e `projeto.falar_com_conversa` (para outra conversa: se ela trabalha, entra no
+próximo passo dela; se parou, fica no chat dela e o coordenador decide se ela volta). Elas
+não abrem conversas, não decidem pelo projeto e não mexem na memória.
 
 Cada conversa tem um vigia: ele copia o plano da execução para o checklist e, no fim, o
 resultado, o custo e a situação para a tarefa. Se você está fora, o aviso espera para o
@@ -182,6 +191,10 @@ A cada 20 segundos o gateway confere os projetos:
   desiste, o chat recebe um aviso.
 - **Lembretes das conversas** (`projeto.lembrete`): a conversa volta para a lista na hora e o
   coordenador fica sabendo.
+- **Conversas travadas**: uma conversa em andamento cuja execução sumiu (o zylos reiniciou)
+  ou que está sem novidade há 30 minutos (`ZYLOS_CONVERSA_TRAVADA_MIN`) acorda o
+  coordenador, uma vez por travamento, para ele destravar (mensagem, cartão ou concluir).
+  Esperar uma pessoa não conta como travada.
 - **Resumo de quem está fora**: com o Telegram ligado (`ZYLOS_TELEGRAM_CHATS` listando os
   chats), os avisos que esperam viram um resumo no Telegram depois de 10 minutos sem aviso
   novo (`ZYLOS_RESUMO_QUIETO_MIN`). Cada aviso vai uma vez; quando você volta ao projeto, o

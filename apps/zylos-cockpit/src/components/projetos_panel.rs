@@ -104,6 +104,11 @@ pub fn nome_do_autor(autor: &Value) -> String {
     }
 }
 
+/// A conversa já parou e pode ser resolvida pela pessoa?
+pub fn pode_concluir(estado: &str) -> bool {
+    matches!(estado, "pronta_para_revisao" | "falhou" | "parada")
+}
+
 /// Um botão de opção do cartão.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Botao {
@@ -165,6 +170,7 @@ pub fn PainelProjetos() -> impl IntoView {
     let mensagens = RwSignal::new(Vec::<Value>::new());
     let conversa = RwSignal::new(None::<u64>);
     let texto = RwSignal::new(String::new());
+    let novo_titulo = RwSignal::new(String::new());
     let resumo = RwSignal::new(None::<String>);
     let falha = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
@@ -335,8 +341,16 @@ pub fn PainelProjetos() -> impl IntoView {
             .find(|c| c["id"].as_u64() == Some(id))?
             .clone();
         let linhas = linhas_do_checklist(&c["checklist"]);
+        let concluir = pode_concluir(c["estado"].as_str().unwrap_or_default());
         Some(view! {
             <div class="projeto-conversa-topo">
+                {concluir.then(|| view! {
+                    <button class="btn btn-sm" style="float: right" prop:disabled=move || ocupado.get()
+                        title={crate::t!("O trabalho acabou: tira a conversa da lista de pendentes", "The work is done: take the conversation off the pending list")}
+                        on:click=move |_| acao(format!("/conversas/{id}/concluir"), json!({}))>
+                        {crate::t!("Concluir", "Resolve")}
+                    </button>
+                })}
                 <h3>{format!("#{id} {}", txt(&c["titulo"]))} " " <span class=classe_do_estado(&txt(&c["estado"]))>{txt(&c["rotulo"])}</span></h3>
                 <p class="muted">{crate::tf!("{} · US$ {:.4}", "{} · US$ {:.4}", txt(&c["cargo"]), c["custo_usd"].as_f64().unwrap_or(0.0))}</p>
                 {(!linhas.is_empty()).then(|| view! {
@@ -468,6 +482,23 @@ pub fn PainelProjetos() -> impl IntoView {
                 {move || aberto.get().map(|n| view! { <h2>{n}</h2> })}
                 {cartoes}
                 {detalhe_da_conversa}
+                {move || conversa.get().map(|id| view! {
+                    <details class="projeto-renomear">
+                        <summary>{crate::t!("Renomear", "Rename")}</summary>
+                        <div class="timeline-row">
+                            <input class="input" maxlength="80" aria-label={crate::t!("Novo título", "New title")}
+                                prop:value=move || novo_titulo.get()
+                                on:input=move |ev| novo_titulo.set(event_target_value(&ev)) />
+                            <button class="btn btn-sm" prop:disabled=move || ocupado.get() on:click=move |_| {
+                                let t = novo_titulo.get_untracked();
+                                if !t.trim().is_empty() {
+                                    novo_titulo.set(String::new());
+                                    acao(format!("/conversas/{id}/renomear"), json!({"titulo": t.trim()}));
+                                }
+                            }>{crate::t!("Salvar", "Save")}</button>
+                        </div>
+                    </details>
+                })}
                 {move || aberto.get().is_some().then(|| view! {
                     <div class="projeto-chat" aria-live="polite">{chat}</div>
                     <div class="timeline-row">
@@ -571,6 +602,8 @@ mod tests {
                 .unwrap();
         assert!(s.contains('2') && s.contains('1'), "{s}");
         assert_eq!(filtro_do_chat(None), "principal");
+        assert!(pode_concluir("pronta_para_revisao") && pode_concluir("falhou"));
+        assert!(!pode_concluir("trabalhando") && !pode_concluir("concluida"));
         assert_eq!(filtro_do_chat(Some(4)), "4");
     }
 }

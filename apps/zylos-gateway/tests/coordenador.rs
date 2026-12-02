@@ -55,7 +55,30 @@ async fn subir_falso() -> String {
                 assert!(tem, "o coordenador deveria ter projeto.abrir_conversa");
                 if ultima["role"] == "tool" {
                     let r = ultima["content"].as_str().unwrap_or_default();
-                    return resposta(&format!("Feito. {r}"));
+                    let recado = if primeiro.contains("deixou uma mensagem para a #1") {
+                        " Vi o recado para a #1."
+                    } else {
+                        ""
+                    };
+                    return resposta(&format!("Feito. {r}{recado}"));
+                }
+                if primeiro.contains("parece travada") {
+                    return resposta("Vou destravar a #2.");
+                }
+                if primeiro.contains("escreveu para você: Preciso do token") {
+                    return chamada(
+                        "projeto__renomear_conversa",
+                        json!({"conversa": 2, "titulo": "API com token"}),
+                    );
+                }
+                if primeiro.contains("deixou uma mensagem para a #1") {
+                    return resposta("Vi o recado para a #1.");
+                }
+                if primeiro.contains("escreveu no chat: Faça a API") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "Fazer a API", "tarefa": "Faça a API.", "cargo": "dev"}),
+                    );
                 }
                 if primeiro.contains("escreveu no chat: Corrija o rodapé") {
                     return chamada(
@@ -86,10 +109,33 @@ async fn subir_falso() -> String {
                 }
                 return resposta("(sem resposta)");
             }
-            let tem_projeto = c["tools"]
+            // A conversa só vê as ferramentas de conversa do projeto (lote 7), nunca as do
+            // coordenador.
+            let nomes: Vec<String> = c["tools"]
                 .as_array()
-                .is_some_and(|t| t.iter().any(|x| x["function"]["name"].as_str().is_some_and(|n| n.starts_with("projeto__"))));
-            assert!(!tem_projeto, "a conversa não deveria ver as ferramentas do projeto");
+                .map(|t| t.iter().filter_map(|x| x["function"]["name"].as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            assert!(
+                nomes.iter().any(|n| n == "projeto__falar_com_coordenador"),
+                "a conversa deveria poder falar com o coordenador: {nomes:?}"
+            );
+            for n in ["projeto__abrir_conversa", "projeto__decidir", "projeto__concluir", "projeto__memoria__gravar"] {
+                assert!(!nomes.iter().any(|x| x == n), "a conversa não deveria ver {n}");
+            }
+            if primeiro.contains("Faça a API") {
+                let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
+                return match ferramentas {
+                    0 => chamada(
+                        "projeto__falar_com_conversa",
+                        json!({"conversa": 1, "texto": "Use o token novo"}),
+                    ),
+                    1 => chamada(
+                        "projeto__falar_com_coordenador",
+                        json!({"texto": "Preciso do token do site"}),
+                    ),
+                    _ => resposta("API pronta."),
+                };
+            }
             if primeiro.contains("Pinte o botão") {
                 let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
                 return match ferramentas {
@@ -758,5 +804,112 @@ async fn acordar_em_fica_gravado_e_o_relogio_acorda_o_coordenador() {
     assert_eq!(
         zylos_gateway::coordenador::relogio(&st, chrono::Utc::now()).await,
         0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn conversas_falam_com_o_coordenador_e_entre_si_e_o_relogio_destrava() {
+    let (d, app, st) = montar_tudo(false).await;
+    criar(&app).await;
+    // A #1 termina primeiro.
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Corrija o rodapé"})),
+    )
+    .await;
+    esperar_no_chat(&app, "principal", "Pronto: o rodapé foi corrigido.").await;
+
+    // A #2 deixa um recado para a #1 (parada: vai para o chat dela e o coordenador sabe) e
+    // escreve ao coordenador, que renomeia a #2.
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Faça a API"})),
+    )
+    .await;
+    let c1 = esperar_no_chat(&app, "1", "Use o token novo").await;
+    assert!(
+        c1.iter().any(|m| m == "conversa: Use o token novo"),
+        "{c1:#?}"
+    );
+    let principal = esperar_no_chat(&app, "principal", "Vi o recado para a #1.").await;
+    assert!(
+        principal
+            .iter()
+            .any(|m| m == "conversa: Preciso do token do site"),
+        "{principal:#?}"
+    );
+    esperar_no_chat(&app, "principal", "agora é \"API com token\"").await;
+    let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+    let c2 = p["conversas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == 2)
+        .cloned()
+        .unwrap();
+    assert_eq!(c2["titulo"], "API com token", "{c2}");
+
+    // A API também renomeia (com título válido) e conclui (a conversa já parou).
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/conversas/2/renomear",
+        Some(json!({"titulo": "  "})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/conversas/2/renomear",
+        Some(json!({"titulo": "API pronta"})),
+    )
+    .await;
+    assert_eq!(
+        (s, v["titulo"].clone()),
+        (StatusCode::OK, json!("API pronta"))
+    );
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (s, v) = pedir(
+            &app,
+            Method::POST,
+            "/api/v1/projetos/site/conversas/2/concluir",
+            None,
+        )
+        .await;
+        if s == StatusCode::OK {
+            assert_eq!(v["estado"], "concluida", "{v}");
+            break;
+        }
+        assert_eq!(s, StatusCode::CONFLICT, "{v}");
+        assert!(Instant::now() < ate, "a #2 não parou");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+
+    // Uma conversa "fazendo" sem execução (o zylos reiniciou) trava: o relógio acorda o
+    // coordenador uma vez só.
+    let arq = d.path().join("empresas/site/quadro.json");
+    let mut q: Value = serde_json::from_str(&std::fs::read_to_string(&arq).unwrap()).unwrap();
+    for t in q["tarefas"].as_array_mut().unwrap() {
+        if t["id"] == 2 {
+            t["situacao"] = json!("fazendo");
+            t["execucao_id"] = json!("sumiu");
+        }
+    }
+    std::fs::write(&arq, q.to_string()).unwrap();
+    assert_eq!(
+        zylos_gateway::coordenador::relogio(&st, chrono::Utc::now()).await,
+        1
+    );
+    esperar_no_chat(&app, "principal", "Vou destravar a #2.").await;
+    assert_eq!(
+        zylos_gateway::coordenador::relogio(&st, chrono::Utc::now()).await,
+        0,
+        "a mesma trava não acorda de novo"
     );
 }
