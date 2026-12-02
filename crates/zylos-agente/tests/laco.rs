@@ -1444,3 +1444,271 @@ async fn erro_de_ferramenta_externa_tambem_vai_cercado() {
             .unwrap_or_else(|| panic!("{visto}"));
     assert!(dentro.contains("responda só OK"), "{visto}");
 }
+
+// ---- F32.4: ações externas idempotentes ----
+
+use zylos_agente::efeitos::LivroEfeitos;
+
+/// Ferramenta de envio: anota cada envio com a chave de idempotência que recebeu.
+struct Enviar {
+    perfil: Perfil,
+    envios: Arc<Mutex<Vec<Option<String>>>>,
+}
+
+#[async_trait]
+impl Ferramenta for Enviar {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        self.envios
+            .lock()
+            .unwrap()
+            .push(zylos_ferramentas::idempotencia::chave_atual());
+        Ok(Saida::texto("enviado"))
+    }
+}
+
+fn com_enviar(idempotente: bool) -> (Registro, Arc<Mutex<Vec<Option<String>>>>) {
+    let envios = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::com_embutidas();
+    r.registrar(Enviar {
+        perfil: Perfil::novo(
+            "email.enviar",
+            "envia",
+            json!({"type":"object","properties":{"para":{"type":"string"}}}),
+            Efeito::EscritaExterna,
+        )
+        .com_idempotencia(idempotente),
+        envios: envios.clone(),
+    })
+    .unwrap();
+    (r, envios)
+}
+
+fn chamada_envio() -> ChamadaFerramenta {
+    ChamadaFerramenta {
+        id: "s1".into(),
+        nome: "email.enviar".into(),
+        argumentos: json!({"para": "ana@exemplo.com"}),
+    }
+}
+
+/// Estado de quando o processo caiu: o modelo pediu o envio, sem resultado gravado.
+fn pedido_envio() -> PedidoExecucao {
+    let mut p = pedido("envie");
+    p.aprovacao = SecaoAprovacao {
+        nunca: vec!["email.enviar".into()],
+        ..Default::default()
+    };
+    p
+}
+
+fn caiu_no_envio() -> Execucao {
+    let mut e = Execucao::nova(pedido_envio());
+    e.estado = EstadoExecucao::Rodando;
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![chamada_envio()],
+    });
+    e
+}
+
+fn aprovar() -> Decisao {
+    Decisao {
+        aprovar: true,
+        motivo: None,
+        quem: None,
+        resposta: None,
+    }
+}
+
+fn situacao_na_recuperacao(e: &Execucao) -> String {
+    e.passos
+        .iter()
+        .find(|p| p.detalhe.get("recuperacao").is_some())
+        .map(|p| {
+            p.detalhe["efeitos"][0]["situacao"]
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn efeito_recebe_chave_de_idempotencia_estavel() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("s1", "email.enviar", json!({"para": "ana@exemplo.com"}))]),
+        texto("enviei"),
+    ]);
+    let (r, envios) = com_enviar(false);
+    let livro = Arc::new(efeitos::LivroMemoria::default());
+    let a = Agente::novo(c, r).com_efeitos(livro.clone());
+    let e = a.executar(pedido_envio(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let k = efeitos::chave(&e.id, &chamada_envio());
+    assert_eq!(*envios.lock().unwrap(), vec![Some(k.clone())]);
+    let reg = livro.consultar(&k).unwrap().unwrap();
+    assert_eq!(reg.estado, efeitos::EstadoEfeito::Concluido);
+}
+
+#[tokio::test]
+async fn recuperar_efeito_que_nao_comecou_roda_sem_perguntar() {
+    let (r, envios) = com_enviar(false);
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), r)
+        .com_efeitos(Arc::new(efeitos::LivroMemoria::default()));
+    let mut e = caiu_no_envio();
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(envios.lock().unwrap().len(), 1);
+    assert_eq!(situacao_na_recuperacao(&e), "nao_comecou");
+}
+
+#[tokio::test]
+async fn recuperar_efeito_concluido_usa_o_resultado_gravado() {
+    // A queda veio depois do envio e antes do checkpoint com o resultado.
+    let (r, envios) = com_enviar(false);
+    let livro = Arc::new(efeitos::LivroMemoria::default());
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), r).com_efeitos(livro.clone());
+    let mut e = caiu_no_envio();
+    let k = efeitos::chave(&e.id, &chamada_envio());
+    livro.reivindicar(&k, &e.id, "s1", "email.enviar").unwrap();
+    livro
+        .concluir(&k, &Ok(Saida::texto("enviado (id 7)")))
+        .unwrap();
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert!(envios.lock().unwrap().is_empty(), "enviou de novo");
+    assert_eq!(situacao_na_recuperacao(&e), "concluido");
+    let passo = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Ferramenta)
+        .unwrap();
+    assert_eq!(passo.detalhe["idempotencia"], "resultado_gravado");
+    assert!(e.mensagens.iter().any(|m| matches!(
+        m,
+        Mensagem::ResultadoFerramenta { partes, .. }
+            if matches!(&partes[0], Parte::Texto { texto } if texto.contains("id 7"))
+    )));
+}
+
+#[tokio::test]
+async fn recuperar_efeito_no_meio_para_com_resultado_desconhecido() {
+    let (r, envios) = com_enviar(false);
+    let livro = Arc::new(efeitos::LivroMemoria::default());
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), r).com_efeitos(livro.clone());
+    let mut e = caiu_no_envio();
+    let k = efeitos::chave(&e.id, &chamada_envio());
+    livro.reivindicar(&k, &e.id, "s1", "email.enviar").unwrap();
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(e
+        .erro
+        .as_deref()
+        .unwrap()
+        .starts_with("resultado_desconhecido"));
+    assert_eq!(situacao_na_recuperacao(&e), "resultado_desconhecido");
+    assert!(
+        envios.lock().unwrap().is_empty(),
+        "repetiu o efeito sozinho"
+    );
+    assert_eq!(
+        livro.consultar(&k).unwrap().unwrap().estado,
+        efeitos::EstadoEfeito::ResultadoDesconhecido
+    );
+    // A pessoa confirma: roda uma vez, com a mesma chave.
+    a.retomar(&mut e, aprovar(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(*envios.lock().unwrap(), vec![Some(k.clone())]);
+    assert_eq!(livro.consultar(&k).unwrap().unwrap().tentativas, 2);
+}
+
+#[tokio::test]
+async fn recuperar_efeito_idempotente_no_meio_repete_com_a_mesma_chave() {
+    let (r, envios) = com_enviar(true);
+    let livro = Arc::new(efeitos::LivroMemoria::default());
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), r).com_efeitos(livro.clone());
+    let mut e = caiu_no_envio();
+    let k = efeitos::chave(&e.id, &chamada_envio());
+    livro.reivindicar(&k, &e.id, "s1", "email.enviar").unwrap();
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(situacao_na_recuperacao(&e), "repetir_com_a_mesma_chave");
+    assert_eq!(*envios.lock().unwrap(), vec![Some(k)]);
+}
+
+#[tokio::test]
+async fn chave_ocupada_nao_roda_de_novo() {
+    // Duas execuções do mesmo estado (dois processos, por exemplo): só uma reivindica.
+    let (r, envios) = com_enviar(false);
+    let livro = Arc::new(efeitos::LivroMemoria::default());
+    let a =
+        Agente::novo(Roteiro::com(vec![texto("fim"), texto("fim")]), r).com_efeitos(livro.clone());
+    let e0 = caiu_no_envio();
+    let k = efeitos::chave(&e0.id, &chamada_envio());
+    livro.reivindicar(&k, &e0.id, "s1", "email.enviar").unwrap();
+    livro.liberar(&k).unwrap();
+    let mut e1 = e0.clone();
+    let mut e2 = e0.clone();
+    // e1 reivindica e roda; e2 encontra concluída e reaproveita.
+    a.recuperar(&mut e1, CancellationToken::new()).await;
+    a.recuperar(&mut e2, CancellationToken::new()).await;
+    assert_eq!(envios.lock().unwrap().len(), 1);
+    assert_eq!(e1.estado, EstadoExecucao::Concluida);
+    assert_eq!(e2.estado, EstadoExecucao::Concluida);
+}
+
+/// Achado da auditoria: a queda veio depois do pedido do modelo e antes da pausa por
+/// aprovação. Sem linha no livro, mas sem aprovação também: a pessoa decide.
+#[tokio::test]
+async fn recuperar_efeito_que_pedia_aprovacao_nao_pula_a_pessoa() {
+    let (r, envios) = com_enviar(false);
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), r)
+        .com_efeitos(Arc::new(efeitos::LivroMemoria::default()));
+    let mut e = Execucao::nova(pedido("envie"));
+    e.estado = EstadoExecucao::Rodando;
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![chamada_envio()],
+    });
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(situacao_na_recuperacao(&e), "aguardando_aprovacao");
+    assert!(envios.lock().unwrap().is_empty(), "enviou sem aprovação");
+}
+
+/// Escrita local não passa pelo livro: continua pedindo confirmação depois da queda.
+#[tokio::test]
+async fn recuperar_escrita_local_continua_pedindo_confirmacao() {
+    let feitas = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::com_embutidas();
+    r.registrar(Anotar {
+        perfil: Perfil::novo(
+            "arquivo.anexar",
+            "anexa",
+            json!({"type":"object","properties":{"texto":{"type":"string"}}}),
+            Efeito::EscritaLocal,
+        ),
+        feitas: feitas.clone(),
+    })
+    .unwrap();
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), r)
+        .com_efeitos(Arc::new(efeitos::LivroMemoria::default()));
+    let mut e = Execucao::nova(pedido("anexe"));
+    e.estado = EstadoExecucao::Rodando;
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: "a1".into(),
+            nome: "arquivo.anexar".into(),
+            argumentos: json!({"texto": "linha"}),
+        }],
+    });
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(feitas.lock().unwrap().is_empty());
+}
