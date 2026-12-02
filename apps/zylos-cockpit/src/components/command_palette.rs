@@ -179,13 +179,26 @@ fn add_to_history(item: &PaletteItem) {
     save_history(&history);
 }
 
+/// O Modo avançado da barra lateral (lido ao montar a paleta).
+fn modo_avancado() -> bool {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item(crate::tabs::CHAVE_MODO_AVANCADO).ok().flatten())
+        .is_some_and(|v| v == "true")
+}
+
 // ─── Index Builder ───────────────────────────────────────────────────────────
 
-fn build_static_index() -> Vec<PaletteItem> {
+/// Páginas e comandos fixos; as abas experimentais só entram com o Modo avançado (F23.3).
+fn build_static_index(avancado: bool) -> Vec<PaletteItem> {
     let mut items = Vec::with_capacity(Tab::ALL.len() + 5);
 
     // Páginas (todas as tabs)
-    for tab in Tab::ALL.iter().copied() {
+    for tab in Tab::ALL
+        .iter()
+        .copied()
+        .filter(|t| avancado || !t.experimental())
+    {
         let label = match tab {
             Tab::Agents => crate::t!("Agentes", "Agents"),
             Tab::Tasks => crate::t!("Tarefas", "Tasks"),
@@ -194,35 +207,37 @@ fn build_static_index() -> Vec<PaletteItem> {
             Tab::Personalities => crate::t!("Personalidades", "Personalities"),
             Tab::SwarmDag => crate::t!("DAG do Swarm", "Swarm DAG"),
             Tab::Sentinel => crate::t!("Sentinela", "Sentinel"),
-            Tab::EvidenceLedger => "Evidence Ledger",
-            Tab::HitlApproval => "Approvals HITL",
-            Tab::Skills => "Skills / Benchmarks",
-            Tab::Logs => "Logs (Event Feed)",
-            Tab::Soar => "SOAR Dashboard",
+            Tab::EvidenceLedger => crate::t!("Registro de evidências", "Evidence ledger"),
+            Tab::HitlApproval => crate::t!("Aprovações", "Approvals"),
+            Tab::Skills => crate::t!("Skills instaladas", "Installed skills"),
+            Tab::Logs => crate::t!("Logs (eventos)", "Logs (event feed)"),
+            Tab::Soar => crate::t!("Painel SOAR", "SOAR dashboard"),
             Tab::Security => crate::t!("Segurança", "Security"),
-            Tab::Awareness => "Agent Awareness",
-            Tab::SkillEvolution => "Skill Evolution",
-            Tab::EmployeeGovernance => "Employee Governance",
-            Tab::TaskTriage => "Task Triage",
+            Tab::Awareness => crate::t!("Consciência dos agentes", "Agent awareness"),
+            Tab::SkillEvolution => crate::t!("Evolução de skills", "Skill evolution"),
+            Tab::EmployeeGovernance => {
+                crate::t!("Governança de funcionários", "Employee governance")
+            }
+            Tab::TaskTriage => crate::t!("Triagem de tarefas", "Task triage"),
             Tab::Threads => "Threads",
-            Tab::Subagents => "Subagentes",
+            Tab::Subagents => crate::t!("Subagentes", "Subagents"),
             Tab::Files => crate::t!("Arquivos", "Files"),
             Tab::Voice => crate::t!("Voz", "Voice"),
             Tab::Reactions => crate::t!("Reações", "Reactions"),
             Tab::Avatars => crate::t!("Avatares", "Avatars"),
             Tab::Skins => crate::t!("Temas / Skins", "Themes / Skins"),
-            Tab::Fleet => "Fleet Auditor",
+            Tab::Fleet => crate::t!("Auditor da frota", "Fleet auditor"),
             Tab::Federation => crate::t!("Federação", "Federation"),
             Tab::Chat => "Chat",
             Tab::Channels => crate::t!("Canais", "Channels"),
-            Tab::PhoneRelay => "Phone Relay (VNC)",
+            Tab::PhoneRelay => crate::t!("Celular (VNC)", "Phone relay (VNC)"),
             Tab::Integrations => crate::t!("Integrações", "Integrations"),
             Tab::SwarmTopology => crate::t!("Topologia do Swarm", "Swarm topology"),
             Tab::SkillEditor => crate::t!("Editor de Skills", "Skill editor"),
             Tab::Analytics => "Analytics",
             Tab::Collab => crate::t!("Colaboração", "Collaboration"),
             Tab::Inbox => "Inbox",
-            Tab::Activity => "Activity",
+            Tab::Activity => crate::t!("Atividade", "Activity"),
             Tab::Execucoes => crate::t!("Execuções do agente", "Agent runs"),
             Tab::Avaliacoes => crate::t!(
                 "Avaliações (datasets e experimentos)",
@@ -245,9 +260,10 @@ fn build_static_index() -> Vec<PaletteItem> {
                 "Tokens pessoais e cofre do tenant",
                 "Personal tokens and tenant vault"
             ),
-            Tab::Preferencias => {
-                "Provedores, chaves, busca, atalho, notificações e assistente inicial"
-            }
+            Tab::Preferencias => crate::t!(
+                "Provedores, chaves, busca, atalho, notificações e assistente inicial",
+                "Providers, keys, search, shortcut, notifications and setup wizard"
+            ),
         };
         items.push(PaletteItem {
             id: format!("page-{}", tab.css_class()),
@@ -445,7 +461,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
     let scale_val = RwSignal::new(1.0_f64);
 
     // Index estático (construído uma vez) + agentes dinâmicos (carregados ao abrir)
-    let static_items = StoredValue::new_local(build_static_index());
+    let static_items = StoredValue::new_local(build_static_index(modo_avancado()));
     let agents = RwSignal::new(Vec::<PaletteItem>::new());
     let env = StoredValue::new_local(CommandEnv {
         theme: use_context::<ThemeContext>(),
@@ -853,16 +869,20 @@ mod tests {
 
     #[test]
     fn build_static_index_has_pages_and_commands() {
-        let items = build_static_index();
-        let pages = items
-            .iter()
-            .filter(|i| i.category == Category::Page)
-            .count();
-        let cmds = items
+        let paginas = |avancado| {
+            build_static_index(avancado)
+                .iter()
+                .filter(|i| i.category == Category::Page)
+                .count()
+        };
+        let cmds = build_static_index(true)
             .iter()
             .filter(|i| i.category == Category::Command)
             .count();
-        assert_eq!(pages, Tab::ALL.len());
+        assert_eq!(paginas(true), Tab::ALL.len());
+        let experimentais = Tab::ALL.iter().filter(|t| t.experimental()).count();
+        assert!(experimentais > 0);
+        assert_eq!(paginas(false), Tab::ALL.len() - experimentais);
         assert!(cmds >= 5, "deve ter pelo menos 5 comandos estáticos");
     }
 
@@ -876,7 +896,7 @@ mod tests {
             "cmd-open-settings",
             "cmd-approve-all",
         ];
-        for item in build_static_index()
+        for item in build_static_index(true)
             .into_iter()
             .filter(|i| i.category == Category::Command)
         {

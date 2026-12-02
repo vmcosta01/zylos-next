@@ -45,6 +45,22 @@ pub struct Aba {
 }
 
 impl Aba {
+    /// Real, sem rota (possível casca) ou erro, para o inventário (F23.1).
+    pub fn situacao(&self) -> &'static str {
+        let rotas: Vec<&Requisicao> = self
+            .requisicoes
+            .iter()
+            .filter(|r| !r.caminho.starts_with("/api/v1/events"))
+            .collect();
+        if !self.ok() || rotas.iter().any(|r| r.ruim()) {
+            "erro"
+        } else if rotas.is_empty() {
+            "sem rota"
+        } else {
+            "real"
+        }
+    }
+
     pub fn ruins(&self) -> Vec<&Requisicao> {
         self.requisicoes.iter().filter(|r| r.ruim()).collect()
     }
@@ -105,8 +121,10 @@ pub fn inventario(abas: &[Aba]) -> String {
          > (F23.1). Não edite à mão: rode de novo depois de mudar uma aba.\n\n\
          Para cada aba: as rotas do gateway que ela chamou ao abrir (gateway real, pasta de dados\n\
          vazia, modo local), o resultado do teste de navegador (sem erro no console e sem\n\
-         requisição 4xx/5xx) e o começo do texto que a pessoa vê.\n\n\
-         | Aba | Classe | Rotas chamadas ao abrir | Teste | O que aparece |\n|---|---|---|---|---|\n",
+         requisição 4xx/5xx) o começo do texto que a pessoa vê e a situação: **real** (chamou o gateway e tudo deu 2xx/3xx),\n\
+         **sem rota** (não chamou nada: só faz sentido em aba local, como Temas; senão é casca) ou\n\
+         **erro**.\n\n\
+         | Aba | Classe | Rotas chamadas ao abrir | Teste | Situação | O que aparece |\n|---|---|---|---|---|---|\n",
     );
     for a in abas.iter().filter(|a| a.classe.starts_with("tab-")) {
         let mut rotas: Vec<String> = a
@@ -133,7 +151,7 @@ pub fn inventario(abas: &[Aba]) -> String {
             .take(140)
             .collect();
         s.push_str(&format!(
-            "| {} | `{}` | {} | {} | {} |\n",
+            "| {} | `{}` | {} | {} | {} | {} |\n",
             rotulo(a.chave),
             a.classe,
             if rotas.is_empty() {
@@ -142,8 +160,46 @@ pub fn inventario(abas: &[Aba]) -> String {
                 rotas.join("<br>")
             },
             if a.ok() { "ok" } else { "erro" },
+            a.situacao(),
             texto.replace('|', "\\|"),
         ));
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn aba(rotas: &[(&str, Option<u16>)]) -> Aba {
+        Aba {
+            classe: "tab-x",
+            chave: "tab.chat",
+            erros_console: Vec::new(),
+            requisicoes: rotas
+                .iter()
+                .map(|(c, s)| Requisicao {
+                    metodo: "GET".into(),
+                    caminho: (*c).into(),
+                    status: *s,
+                    falha: None,
+                })
+                .collect(),
+            erros_teste: Vec::new(),
+            tempo_ms: 0,
+            texto: String::new(),
+        }
+    }
+
+    #[test]
+    fn situacao_separa_real_sem_rota_e_erro() {
+        assert_eq!(aba(&[("/api/v1/goals", Some(200))]).situacao(), "real");
+        // Só o fluxo de eventos não conta: painel que não busca nada é possível casca.
+        assert_eq!(aba(&[("/api/v1/events", Some(200))]).situacao(), "sem rota");
+        assert_eq!(aba(&[]).situacao(), "sem rota");
+        assert_eq!(aba(&[("/api/v1/goals", Some(404))]).situacao(), "erro");
+        let mut a = aba(&[("/api/v1/goals", Some(200))]);
+        a.erros_console.push("SEVERE x".into());
+        assert_eq!(a.situacao(), "erro");
+    }
 }

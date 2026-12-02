@@ -172,13 +172,20 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
         .filter(|v| !v.is_empty())
         .map(|v| v.split(',').map(|x| x.trim().to_string()).collect());
 
-    // F23.6: axe-core (WCAG 2 A e AA) em cada aba, se `ZYLOS_NAV_AXE` aponta o `axe.min.js`.
+    // F23.6: axe-core (WCAG 2 A e AA) em cada aba; `ZYLOS_NAV_AXE` aponta o `axe.min.js`.
+    // Sem ele o teste para, a não ser que `ZYLOS_NAV_SEM_AXE=1` diga que é de propósito.
     let axe = match std::env::var("ZYLOS_NAV_AXE")
         .ok()
         .filter(|v| !v.is_empty())
     {
         Some(p) => Some(std::fs::read_to_string(&p).with_context(|| format!("ler {p}"))?),
-        None => None,
+        None if std::env::var("ZYLOS_NAV_SEM_AXE").is_ok_and(|v| v == "1") => {
+            eprintln!("aviso: sem axe-core (ZYLOS_NAV_SEM_AXE=1), acessibilidade não conferida");
+            None
+        }
+        None => bail!(
+            "ZYLOS_NAV_AXE não definida: aponte o axe.min.js (ou ZYLOS_NAV_SEM_AXE=1 para pular a acessibilidade)"
+        ),
     };
 
     let mut abas = vec![Aba {
