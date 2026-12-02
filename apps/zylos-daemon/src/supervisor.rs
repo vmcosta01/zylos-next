@@ -760,6 +760,7 @@ async fn remover_anuncio_se_nosso(caminho: &Path, pid_esperado: Option<u32>) {
 }
 
 /// Aplica flags específicas de plataforma ao comando.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(unused_variables))]
 fn aplicar_flags_plataforma(cmd: &mut Command) {
     #[cfg(windows)]
     {

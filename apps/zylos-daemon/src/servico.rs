@@ -400,7 +400,9 @@ fn estado_systemd() -> anyhow::Result<EstadoServico> {
 // --- Implementações Privadas macOS ---
 
 #[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 fn uid_atual() -> u32 {
+    // SAFETY: getuid não recebe argumentos e nunca falha.
     unsafe { libc::getuid() }
 }
 
@@ -445,7 +447,9 @@ fn instalar_launchd(o: &OpcoesInstalar) -> anyhow::Result<String> {
         "Registrar LaunchAgent",
     )?;
 
-    Ok(format!("LaunchAgent {} instalado e registrado.",))
+    Ok(format!(
+        "LaunchAgent {ROTULO_LAUNCHD} instalado e registrado."
+    ))
 }
 
 #[cfg(target_os = "macos")]
