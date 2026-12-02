@@ -18,6 +18,10 @@ D=$(dirname "$0")
 echo "$*" >> "$D/log"
 if [ "$1" = "-s" ]; then shift 2; fi
 case "$1 $2" in
+  "pair "*)
+    if [ "$3" = "123456" ]; then echo "Successfully paired to $2 [guid=adb-X]"; else echo "Failed: Wrong password or connection was dropped." >&2; exit 1; fi ;;
+  "connect "*)
+    case "$2" in 192.168.*) echo "connected to $2" ;; *) echo "failed to connect to $2" ;; esac ;;
   "devices ")
     printf 'List of devices attached\nemulator-5554\tdevice\n' ;;
   "exec-out uiautomator")
@@ -124,7 +128,8 @@ async fn o_agente_ve_a_tela_e_toca() {
         .chamar("mobile.dispositivos", json!({}), &ctx)
         .await
         .unwrap();
-    assert!(texto(&s).contains("emulator-5554 (device)"));
+    assert!(texto(&s).contains("emulator-5554 (device, emulador)"));
+    assert_eq!(s.dados.as_ref().unwrap()[0]["real"], false);
     let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
     let t = texto(&s);
     assert!(
@@ -189,4 +194,132 @@ async fn o_agente_ve_a_tela_e_toca() {
         "testes/capturas/inicio.png"
     );
     assert!(esp.join("capturas").join("inicio.png").exists());
+}
+
+/// 29.C2 e C3: celular por Wi-Fi e aprovação pelo alvo.
+#[tokio::test]
+async fn wifi_pareia_e_celular_real_pede_aprovacao() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    std::fs::write(d.path().join("atual"), "login").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv.clone()) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let c = Cancelamento::new();
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: c.clone(),
+        pasta_trabalho: None,
+        bot: None,
+    };
+
+    // Parear: código certo pareia e conecta; errado, público ou incompleto falha.
+    let s = reg
+        .chamar(
+            "mobile.parear_wifi",
+            json!({"endereco": "192.168.0.7:5555", "endereco_pareamento": "192.168.0.7:37425", "codigo": "123456"}),
+            &ctx,
+        )
+        .await
+        .unwrap();
+    assert_eq!(s.dados.unwrap()["serial"], "192.168.0.7:5555");
+    let log = std::fs::read_to_string(d.path().join("log")).unwrap();
+    assert!(log.contains("pair 192.168.0.7:37425 123456"), "{log}");
+    assert!(log.contains("connect 192.168.0.7:5555"), "{log}");
+    assert!(
+        !log.contains("-s emulator-5554 pair"),
+        "parear não usa o serial: {log}"
+    );
+    for (args, trecho) in [
+        (
+            json!({"endereco": "192.168.0.7:5555", "endereco_pareamento": "192.168.0.7:37425", "codigo": "000000"}),
+            "Wrong password",
+        ),
+        (json!({"endereco": "8.8.8.8:5555"}), "rede local"),
+        (
+            json!({"endereco": "192.168.0.7:5555", "codigo": "123456"}),
+            "juntos",
+        ),
+        (json!({"endereco": "10.0.0.9:5555"}), "não conectou"),
+    ] {
+        let e = reg
+            .chamar("mobile.parear_wifi", args, &ctx)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains(trecho), "{trecho}: {e}");
+    }
+    let perfil = reg.perfil("mobile.parear_wifi").unwrap();
+    assert!(
+        perfil.pede_aprovacao_por_padrao(),
+        "parear sempre pede aprovação"
+    );
+
+    // Aprovação pelo alvo: emulador segue o bot; celular de verdade pede.
+    let alvo = |n: &'static str, a: serde_json::Value| {
+        let reg = &reg;
+        let c = c.clone();
+        async move { reg.aprovacao_pelo_alvo(n, &a, &c).await }
+    };
+    assert_eq!(alvo("mobile.tocar", json!({"texto": "Entrar"})).await, None);
+    let m = alvo(
+        "mobile.tocar",
+        json!({"texto": "Entrar", "aparelho": "192.168.0.7:5555"}),
+    )
+    .await
+    .expect("wi-fi é celular de verdade");
+    assert!(m.contains("192.168.0.7:5555") && m.contains("wifi"), "{m}");
+    assert!(alvo(
+        "mobile.fluxo",
+        json!({"fluxo": "- ver: Entrar", "aparelho": "R58M123ABC"})
+    )
+    .await
+    .unwrap()
+    .contains("usb"));
+    assert_eq!(
+        alvo("mobile.tela", json!({"aparelho": "R58M123ABC"})).await,
+        None,
+        "ler a tela não pede"
+    );
+    assert_eq!(
+        alvo("mobile.captura", json!({"aparelho": "R58M123ABC"})).await,
+        None
+    );
+
+    // Sem serial no ambiente: um só emulador ligado vale como emulador.
+    let mut reg2 = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv.com_serial(None)) {
+        reg2.registrar_arc(f).unwrap();
+    }
+    assert_eq!(
+        reg2.aprovacao_pelo_alvo("mobile.tecla", &json!({"tecla": "voltar"}), &c)
+            .await,
+        None
+    );
+
+    // `cel:` (o app no celular) ainda não existe, mas já conta como real.
+    let e = reg
+        .chamar(
+            "mobile.tocar",
+            json!({"x": 1, "y": 1, "aparelho": "cel:abc"}),
+            &ctx,
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("29.F"), "{e}");
+    assert!(alvo(
+        "mobile.tocar",
+        json!({"x": 1, "y": 1, "aparelho": "cel:abc"})
+    )
+    .await
+    .is_some());
+    let e = reg
+        .chamar(
+            "mobile.tocar",
+            json!({"x": 1, "y": 1, "aparelho": "-s x"}),
+            &ctx,
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("serial"), "{e}");
 }

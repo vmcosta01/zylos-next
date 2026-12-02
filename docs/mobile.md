@@ -7,14 +7,25 @@ O Zylos testa apps Android de dois jeitos, com o mesmo motor:
 - **O fluxo repete**: um arquivo YAML com os passos (`tocar: Entrar`, `esperar: Bem-vindo`)
   roda sem modelo nenhum, rápido e igual toda vez. Serve para a CI.
 
-Tudo passa pelo `adb`, então funciona com o emulador do Android Studio e com um celular
-ligado no USB com a depuração ativada. iOS ainda não é suportado.
+Tudo passa pelo `adb`, então funciona com o emulador do Android Studio, com um celular
+ligado no USB com a depuração ativada e com um celular na mesma rede Wi-Fi (Android 11+).
+iOS ainda não é suportado.
 
 ## Preparar
 
 1. Instale o Android platform-tools (`adb`) e confira com `adb devices`.
 2. Se o `adb` não estiver no `PATH`, aponte `ZYLOS_ADB=/caminho/adb`.
-3. Com mais de um aparelho ligado, escolha um com `ZYLOS_ADB_SERIAL=emulator-5554`.
+3. Com mais de um aparelho ligado, escolha um com `ZYLOS_ADB_SERIAL=emulator-5554`, ou
+   passe `aparelho` (o serial) em cada ferramenta.
+
+### Celular por Wi-Fi
+
+No celular: Opções do desenvolvedor > Depuração por Wi-Fi. A tela mostra o `ip:porta` de
+conexão; em "Parear com código" aparecem outro `ip:porta` e um código de 6 dígitos. Peça ao
+bot (ou chame `mobile.parear_wifi`) com `endereco`, `endereco_pareamento` e `codigo`; nas
+vezes seguintes basta `endereco`. Só endereços da rede local são aceitos, e parear sempre
+pede aprovação. Depois disso o celular aparece em `mobile.dispositivos` com `conexao: wifi`
+e o serial `ip:porta`.
 
 ## Ferramentas
 
@@ -23,7 +34,8 @@ Ative a família `mobile.*` no `[ferramentas]` do bot. Há um exemplo pronto em
 
 | Ferramenta | O que faz |
 | --- | --- |
-| `mobile.dispositivos` | Lista os aparelhos ligados. |
+| `mobile.dispositivos` | Lista os aparelhos ligados, com `conexao` (`emulador`, `usb`, `wifi`) e `real`. |
+| `mobile.parear_wifi` | Pareia (`endereco_pareamento` + `codigo`) e conecta (`endereco`) um celular por Wi-Fi. |
 | `mobile.tela` | A tela como texto: `[3] Button "Entrar" id=entrar (540,1050) clicável`. `{contendo}` filtra. |
 | `mobile.tocar` | Toca pelo `texto`, `id`, `elemento` (o número da tela) ou `x` e `y`. Espera até 3 s o elemento aparecer. |
 | `mobile.digitar` | `{valor}` no campo em foco, ou toca antes no campo indicado. `enter: true` confirma. Só ASCII. |
@@ -37,9 +49,16 @@ O texto é achado sem diferenciar maiúsculas: o igual ganha do que só contém,
 iguais ganha o que é clicável. O texto vale também para a descrição de acessibilidade
 (`content-desc`), que é como os ícones costumam ser nomeados.
 
-As ações (`tocar`, `digitar`, `abrir`...) agem só no aparelho e não pedem aprovação. Num
-celular de verdade, onde um toque pode mandar uma mensagem, ponha-as em
-`[aprovacao] sempre`.
+Todas, menos `dispositivos` e `parear_wifi`, aceitam `aparelho` (o serial) para escolher
+o aparelho da chamada.
+
+No emulador, as ações (`tocar`, `digitar`, `abrir`, `fluxo`...) seguem a regra do bot e,
+por padrão, não pedem aprovação. Num celular de verdade (USB ou Wi-Fi), onde um toque pode
+mandar uma mensagem ou pagar algo, **cada ação pede aprovação**, com o motivo
+"ação num celular de verdade". `[aprovacao] nunca = ["*"]` não dispensa isso; só um padrão
+escrito para elas, como `mobile.*`, dispensa. Ler a tela (`tela`, `captura`) não pede. Sem
+serial, o Zylos olha o `adb devices`: só um emulador ligado conta como emulador; qualquer
+outra situação conta como celular de verdade.
 
 ## Fluxos
 

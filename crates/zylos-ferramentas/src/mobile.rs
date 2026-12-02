@@ -329,6 +329,9 @@ pub struct Dispositivo {
     pub intervalo: Duration,
 }
 
+/// O [`Aparelho`] pelo `adb` (emulador, USB ou Wi-Fi).
+pub type AparelhoAdb = Dispositivo;
+
 impl Default for Dispositivo {
     fn default() -> Self {
         Dispositivo {
@@ -444,8 +447,223 @@ impl Dispositivo {
             .collect())
     }
 
+    /// `adb pair` (Android 11+, "Depuração por Wi-Fi" > "Parear com código") e depois
+    /// `adb connect`. Devolve o serial que o adb passa a usar (`ip:porta`).
+    pub async fn parear_wifi(
+        &self,
+        endereco: &str,
+        endereco_pareamento: Option<&str>,
+        codigo: Option<&str>,
+        c: &Cancelamento,
+    ) -> Result<String, ErroFerramenta> {
+        let alvo = endereco_privado(endereco)?;
+        let sem_serial = Dispositivo {
+            serial: None,
+            ..self.clone()
+        };
+        match (endereco_pareamento, codigo) {
+            (Some(ep), Some(cod)) => {
+                let ep = endereco_privado(ep)?;
+                if cod.len() != 6 || !cod.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(
+                        "o código de pareamento tem 6 dígitos".into(),
+                    ));
+                }
+                let o = sem_serial.rodar(&["pair", &ep, cod], c).await?;
+                let t = String::from_utf8_lossy(&o);
+                if !t.contains("Successfully paired") {
+                    return Err(falha(format!("o adb não pareou: {}", t.trim())));
+                }
+            }
+            (None, None) => {}
+            _ => {
+                return Err(ErroFerramenta::ArgumentosInvalidos(
+                    "para parear, diga endereco_pareamento e codigo juntos".into(),
+                ))
+            }
+        }
+        let o = sem_serial.rodar(&["connect", &alvo], c).await?;
+        let t = String::from_utf8_lossy(&o);
+        // O `adb connect` sai com 0 mesmo quando não conecta: vale o texto.
+        if !t.contains("connected to") || t.contains("failed") || t.contains("cannot") {
+            return Err(falha(format!("o adb não conectou: {}", t.trim())));
+        }
+        Ok(alvo)
+    }
+}
+
+/// `ip:porta` numa rede local (privada, link-local ou o próprio computador). Pareamento
+/// por Wi-Fi com endereço público abriria o adb para a internet.
+pub fn endereco_privado(s: &str) -> Result<String, ErroFerramenta> {
+    let e: std::net::SocketAddr = s.trim().parse().map_err(|_| {
+        ErroFerramenta::ArgumentosInvalidos(format!("{s:?}: use ip:porta, como 192.168.0.7:37425"))
+    })?;
+    let local = match e.ip() {
+        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
+        std::net::IpAddr::V6(ip) => {
+            ip.is_loopback()
+                || (ip.segments()[0] & 0xfe00) == 0xfc00
+                || (ip.segments()[0] & 0xffc0) == 0xfe80
+        }
+    };
+    if !local || e.port() == 0 {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "{s}: só endereços da rede local (192.168.x, 10.x, 172.16-31.x)"
+        )));
+    }
+    Ok(e.to_string())
+}
+
+/// Como o aparelho está ligado ao adb, pelo serial.
+pub fn conexao_de(serial: &str) -> &'static str {
+    if serial.starts_with("emulator-") {
+        "emulador"
+    } else if serial.contains(':') || serial.contains("._adb-tls-connect.") {
+        "wifi"
+    } else {
+        "usb"
+    }
+}
+
+/// Um celular de verdade (não emulador): toda ação nele pede aprovação (29.C3).
+pub fn aparelho_real(serial: &str) -> bool {
+    serial.starts_with("cel:") || conexao_de(serial) != "emulador"
+}
+
+/// Um Android que o agente controla. Hoje é o `adb` ([`Dispositivo`], emulador, USB ou
+/// Wi-Fi); o app Zylos no celular (29.F, serviço de acessibilidade) entra pelo mesmo trait.
+/// As primitivas são o que cada meio faz; esperar, achar e deslizar numa direção vêm prontos.
+#[async_trait]
+pub trait Aparelho: Send + Sync {
+    /// Como aparece nos relatórios: o serial do adb ou `cel:<id>`.
+    fn nome(&self) -> String;
+    /// Pausa entre leituras da tela enquanto espera.
+    fn intervalo(&self) -> Duration;
+
     /// A tela atual.
-    pub async fn tela(&self, c: &Cancelamento) -> Result<Vec<Elemento>, ErroFerramenta> {
+    async fn tela(&self, c: &Cancelamento) -> Result<Vec<Elemento>, ErroFerramenta>;
+    async fn tocar_em(&self, x: i32, y: i32, c: &Cancelamento) -> Result<(), ErroFerramenta>;
+    async fn digitar(&self, texto: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
+    /// `codigo` é o número do keyevent (veja [`codigo_tecla`]).
+    async fn tecla(&self, codigo: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
+    async fn deslizar(
+        &self,
+        de: (i32, i32),
+        para: (i32, i32),
+        ms: u32,
+        c: &Cancelamento,
+    ) -> Result<(), ErroFerramenta>;
+    /// Largura e altura da tela.
+    async fn tamanho(&self, c: &Cancelamento) -> Result<(i32, i32), ErroFerramenta>;
+    async fn abrir_app(&self, pacote: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
+    async fn abrir_url(&self, url: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
+    async fn parar_app(&self, pacote: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
+    /// Apaga os dados do app (volta ao estado de instalado).
+    async fn limpar_app(&self, pacote: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
+    /// A tela em PNG.
+    async fn captura(&self, c: &Cancelamento) -> Result<Vec<u8>, ErroFerramenta>;
+
+    /// Desliza numa direção: `cima` leva o dedo para cima (a lista desce).
+    async fn deslizar_para(&self, direcao: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+        let (w, h) = self.tamanho(c).await?;
+        let (cx, cy) = (w / 2, h / 2);
+        let (de, para) = match normal(direcao).as_str() {
+            "cima" | "up" => ((cx, h * 7 / 10), (cx, h * 3 / 10)),
+            "baixo" | "down" => ((cx, h * 3 / 10), (cx, h * 7 / 10)),
+            "esquerda" | "left" => ((w * 8 / 10, cy), (w * 2 / 10, cy)),
+            "direita" | "right" => ((w * 2 / 10, cy), (w * 8 / 10, cy)),
+            d => {
+                return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                    "direção {d:?}: use cima, baixo, esquerda ou direita"
+                )))
+            }
+        };
+        self.deslizar(de, para, 300, c).await
+    }
+
+    /// Resolve o alvo em coordenadas, esperando o elemento aparecer.
+    async fn ponto_de(
+        &self,
+        alvo: &Alvo,
+        espera: Duration,
+        c: &Cancelamento,
+    ) -> Result<(i32, i32), ErroFerramenta> {
+        if let Alvo::Ponto(x, y) = alvo {
+            return Ok((*x, *y));
+        }
+        let tela = self.esperar(alvo, espera, c).await?;
+        let e = achar(&tela, alvo).expect("esperar só volta quando acha");
+        Ok(e.centro())
+    }
+
+    /// Espera o alvo aparecer na tela e devolve a tela onde apareceu.
+    async fn esperar(
+        &self,
+        alvo: &Alvo,
+        espera: Duration,
+        c: &Cancelamento,
+    ) -> Result<Vec<Elemento>, ErroFerramenta> {
+        let fim = Instant::now() + espera;
+        loop {
+            let tela = self.tela(c).await?;
+            if achar(&tela, alvo).is_some() {
+                return Ok(tela);
+            }
+            if Instant::now() >= fim {
+                return Err(falha(format!(
+                    "{} não apareceu em {:.0} s. Na tela: {}",
+                    alvo.descrever(),
+                    espera.as_secs_f64(),
+                    resumo_tela(&tela)
+                )));
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(self.intervalo()) => {}
+                _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
+            }
+        }
+    }
+
+    /// Espera o alvo sumir.
+    async fn esperar_sumir(
+        &self,
+        alvo: &Alvo,
+        espera: Duration,
+        c: &Cancelamento,
+    ) -> Result<(), ErroFerramenta> {
+        let fim = Instant::now() + espera;
+        loop {
+            let tela = self.tela(c).await?;
+            if achar(&tela, alvo).is_none() {
+                return Ok(());
+            }
+            if Instant::now() >= fim {
+                return Err(falha(format!(
+                    "{} ainda está na tela depois de {:.0} s",
+                    alvo.descrever(),
+                    espera.as_secs_f64()
+                )));
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(self.intervalo()) => {}
+                _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl Aparelho for Dispositivo {
+    fn nome(&self) -> String {
+        self.serial.clone().unwrap_or_else(|| "adb".into())
+    }
+
+    fn intervalo(&self) -> Duration {
+        self.intervalo
+    }
+
+    /// A tela atual.
+    async fn tela(&self, c: &Cancelamento) -> Result<Vec<Elemento>, ErroFerramenta> {
         let o = self
             .rodar(&["exec-out", "uiautomator", "dump", "/dev/tty"], c)
             .await
@@ -468,13 +686,13 @@ impl Dispositivo {
         Ok(ler_tela(&xml))
     }
 
-    pub async fn tocar_em(&self, x: i32, y: i32, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+    async fn tocar_em(&self, x: i32, y: i32, c: &Cancelamento) -> Result<(), ErroFerramenta> {
         self.shell(&["input", "tap", &x.to_string(), &y.to_string()], c)
             .await
             .map(|_| ())
     }
 
-    pub async fn digitar(&self, texto: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+    async fn digitar(&self, texto: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
         if !texto.is_ascii() {
             return Err(ErroFerramenta::ArgumentosInvalidos(
                 "o `input text` do Android só digita ASCII; tire os acentos".into(),
@@ -488,13 +706,13 @@ impl Dispositivo {
             .map(|_| ())
     }
 
-    pub async fn tecla(&self, codigo: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+    async fn tecla(&self, codigo: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
         self.shell(&["input", "keyevent", codigo], c)
             .await
             .map(|_| ())
     }
 
-    pub async fn deslizar(
+    async fn deslizar(
         &self,
         de: (i32, i32),
         para: (i32, i32),
@@ -511,7 +729,7 @@ impl Dispositivo {
     }
 
     /// Largura e altura da tela.
-    pub async fn tamanho(&self, c: &Cancelamento) -> Result<(i32, i32), ErroFerramenta> {
+    async fn tamanho(&self, c: &Cancelamento) -> Result<(i32, i32), ErroFerramenta> {
         let o = self.shell(&["wm", "size"], c).await?;
         static RE: OnceLock<Regex> = OnceLock::new();
         let re = RE.get_or_init(|| Regex::new(r"(Physical|Override) size:\s*(\d+)x(\d+)").unwrap());
@@ -525,29 +743,7 @@ impl Dispositivo {
         tam.ok_or_else(|| falha(format!("não entendi o tamanho da tela: {}", o.trim())))
     }
 
-    /// Desliza numa direção: `cima` leva o dedo para cima (a lista desce).
-    pub async fn deslizar_para(
-        &self,
-        direcao: &str,
-        c: &Cancelamento,
-    ) -> Result<(), ErroFerramenta> {
-        let (w, h) = self.tamanho(c).await?;
-        let (cx, cy) = (w / 2, h / 2);
-        let (de, para) = match normal(direcao).as_str() {
-            "cima" | "up" => ((cx, h * 7 / 10), (cx, h * 3 / 10)),
-            "baixo" | "down" => ((cx, h * 3 / 10), (cx, h * 7 / 10)),
-            "esquerda" | "left" => ((w * 8 / 10, cy), (w * 2 / 10, cy)),
-            "direita" | "right" => ((w * 2 / 10, cy), (w * 8 / 10, cy)),
-            d => {
-                return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-                    "direção {d:?}: use cima, baixo, esquerda ou direita"
-                )))
-            }
-        };
-        self.deslizar(de, para, 300, c).await
-    }
-
-    pub async fn abrir_app(&self, pacote: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+    async fn abrir_app(&self, pacote: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
         if !pacote_valido(pacote) {
             return Err(ErroFerramenta::ArgumentosInvalidos(format!(
                 "{pacote:?} não é um nome de pacote"
@@ -568,7 +764,7 @@ impl Dispositivo {
         .map(|_| ())
     }
 
-    pub async fn abrir_url(&self, url: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+    async fn abrir_url(&self, url: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
         let u = url::Url::parse(url)
             .map_err(|e| ErroFerramenta::ArgumentosInvalidos(format!("{url:?}: {e}")))?;
         // O shell do aparelho lê a linha: aspas simples, sem aspas simples dentro.
@@ -594,7 +790,7 @@ impl Dispositivo {
         .map(|_| ())
     }
 
-    pub async fn parar_app(&self, pacote: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+    async fn parar_app(&self, pacote: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
         if !pacote_valido(pacote) {
             return Err(ErroFerramenta::ArgumentosInvalidos(format!(
                 "{pacote:?} não é um nome de pacote"
@@ -606,7 +802,7 @@ impl Dispositivo {
     }
 
     /// Apaga os dados do app (volta ao estado de instalado).
-    pub async fn limpar_app(&self, pacote: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+    async fn limpar_app(&self, pacote: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
         if !pacote_valido(pacote) {
             return Err(ErroFerramenta::ArgumentosInvalidos(format!(
                 "{pacote:?} não é um nome de pacote"
@@ -616,82 +812,12 @@ impl Dispositivo {
     }
 
     /// A tela em PNG.
-    pub async fn captura(&self, c: &Cancelamento) -> Result<Vec<u8>, ErroFerramenta> {
+    async fn captura(&self, c: &Cancelamento) -> Result<Vec<u8>, ErroFerramenta> {
         let png = self.rodar(&["exec-out", "screencap", "-p"], c).await?;
         if !png.starts_with(b"\x89PNG") {
             return Err(falha("o screencap não devolveu um PNG"));
         }
         Ok(png)
-    }
-
-    /// Resolve o alvo em coordenadas, esperando o elemento aparecer.
-    pub async fn ponto_de(
-        &self,
-        alvo: &Alvo,
-        espera: Duration,
-        c: &Cancelamento,
-    ) -> Result<(i32, i32), ErroFerramenta> {
-        if let Alvo::Ponto(x, y) = alvo {
-            return Ok((*x, *y));
-        }
-        let tela = self.esperar(alvo, espera, c).await?;
-        let e = achar(&tela, alvo).expect("esperar só volta quando acha");
-        Ok(e.centro())
-    }
-
-    /// Espera o alvo aparecer na tela e devolve a tela onde apareceu.
-    pub async fn esperar(
-        &self,
-        alvo: &Alvo,
-        espera: Duration,
-        c: &Cancelamento,
-    ) -> Result<Vec<Elemento>, ErroFerramenta> {
-        let fim = Instant::now() + espera;
-        loop {
-            let tela = self.tela(c).await?;
-            if achar(&tela, alvo).is_some() {
-                return Ok(tela);
-            }
-            if Instant::now() >= fim {
-                return Err(falha(format!(
-                    "{} não apareceu em {:.0} s. Na tela: {}",
-                    alvo.descrever(),
-                    espera.as_secs_f64(),
-                    resumo_tela(&tela)
-                )));
-            }
-            tokio::select! {
-                _ = tokio::time::sleep(self.intervalo) => {}
-                _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
-            }
-        }
-    }
-
-    /// Espera o alvo sumir.
-    pub async fn esperar_sumir(
-        &self,
-        alvo: &Alvo,
-        espera: Duration,
-        c: &Cancelamento,
-    ) -> Result<(), ErroFerramenta> {
-        let fim = Instant::now() + espera;
-        loop {
-            let tela = self.tela(c).await?;
-            if achar(&tela, alvo).is_none() {
-                return Ok(());
-            }
-            if Instant::now() >= fim {
-                return Err(falha(format!(
-                    "{} ainda está na tela depois de {:.0} s",
-                    alvo.descrever(),
-                    espera.as_secs_f64()
-                )));
-            }
-            tokio::select! {
-                _ = tokio::time::sleep(self.intervalo) => {}
-                _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
-            }
-        }
     }
 }
 
@@ -1012,7 +1138,7 @@ fn duracao(s: Option<f64>, padrao: Duration) -> Duration {
 }
 
 async fn rodar_passo(
-    d: &Dispositivo,
+    d: &dyn Aparelho,
     fluxo: &Fluxo,
     passo: &Passo,
     saida: Option<&Path>,
@@ -1074,7 +1200,7 @@ async fn rodar_passo(
                     return Ok(());
                 }
                 d.deslizar_para(direcao, c).await?;
-                tokio::time::sleep(d.intervalo).await;
+                tokio::time::sleep(d.intervalo()).await;
             }
             if achar(&d.tela(c).await?, alvo).is_some() {
                 Ok(())
@@ -1107,7 +1233,7 @@ async fn rodar_passo(
 /// Roda o fluxo até o fim ou até o primeiro passo que falhar. Na falha, grava a tela
 /// (`falha-N.png`) na pasta de saída, quando houver.
 pub async fn rodar_fluxo(
-    d: &Dispositivo,
+    d: &dyn Aparelho,
     fluxo: &Fluxo,
     saida: Option<&Path>,
     c: &Cancelamento,
@@ -1194,6 +1320,7 @@ ferramenta!(Tecla);
 ferramenta!(Abrir);
 ferramenta!(Captura);
 ferramenta!(RodarFluxo);
+ferramenta!(ParearWifi);
 
 #[async_trait]
 impl Ferramenta for Dispositivos {
@@ -1207,14 +1334,22 @@ impl Ferramenta for Dispositivos {
                 "Nenhum aparelho ligado. Abra um emulador ou ligue o celular com depuração USB.",
             ));
         }
-        let t = v
+        let mut t = v
             .iter()
-            .map(|(s, e)| format!("{s} ({e})"))
+            .map(|(s, e)| format!("{s} ({e}, {})", conexao_de(s)))
             .collect::<Vec<_>>()
             .join("\n");
+        if v.iter().any(|(s, _)| conexao_de(s) == "wifi") {
+            t.push_str("\nAtenção: aparelho por Wi-Fi é um celular de verdade; cada ação nele pede aprovação.");
+        }
         Ok(Saida::texto(t).com_dados(json!(v
             .iter()
-            .map(|(s, e)| json!({"serial": s, "estado": e}))
+            .map(|(s, e)| json!({
+                "serial": s,
+                "estado": e,
+                "conexao": conexao_de(s),
+                "real": aparelho_real(s),
+            }))
             .collect::<Vec<_>>())))
     }
 }
@@ -1225,7 +1360,8 @@ impl Ferramenta for Tela {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let tela = self.d.tela(&ctx.cancelar).await?;
+        let ap = escolher(&self.d, &a)?;
+        let tela = ap.tela(&ctx.cancelar).await?;
         let filtro = a
             .get("contendo")
             .and_then(Value::as_str)
@@ -1254,6 +1390,71 @@ impl Ferramenta for Tela {
     }
 }
 
+/// O aparelho do pedido: o argumento `aparelho` (serial do adb) ou o padrão do ambiente.
+/// `cel:<id>` é o app Zylos no celular, que chega na 29.F.
+fn escolher(d: &Arc<Dispositivo>, a: &Value) -> Result<Arc<dyn Aparelho>, ErroFerramenta> {
+    match a.get("aparelho").and_then(Value::as_str).map(str::trim) {
+        None | Some("") => Ok(d.clone()),
+        Some(s) if s.starts_with("cel:") => Err(ErroFerramenta::falhou(
+            "controle pelo app Zylos no celular ainda não chegou (29.F); use o serial do adb",
+        )),
+        Some(s) if serial_valido(s) => Ok(Arc::new(Dispositivo {
+            serial: Some(s.to_string()),
+            ..(**d).clone()
+        })),
+        Some(s) => Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "{s:?} não é um serial do adb (veja mobile.dispositivos)"
+        ))),
+    }
+}
+
+/// Serial do adb: `emulator-5554`, `R58M123ABC`, `192.168.0.7:5555`, `adb-XYZ._adb-tls-connect._tcp`.
+pub fn serial_valido(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 120
+        && !s.starts_with('-')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c))
+}
+
+/// Ação num celular de verdade pede aprovação; no emulador, vale a regra do bot (29.C3).
+/// Sem serial no pedido nem no ambiente, olha o `adb devices`: um só emulador ligado é
+/// emulador; qualquer outra coisa (nenhum, vários, erro) conta como celular de verdade.
+async fn exigencia_do_alvo(d: &Arc<Dispositivo>, a: &Value, c: &Cancelamento) -> Option<String> {
+    let pedido = a
+        .get("aparelho")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let serial = match pedido.or_else(|| d.serial.clone()) {
+        Some(s) => s,
+        None => match d.dispositivos(c).await {
+            Ok(v) => {
+                let ligados: Vec<_> = v.into_iter().filter(|(_, e)| e == "device").collect();
+                match ligados.as_slice() {
+                    [(s, _)] => s.clone(),
+                    _ => return Some("ação num aparelho que não deu para identificar (pode ser um celular de verdade)".into()),
+                }
+            }
+            Err(_) => return Some(
+                "ação num aparelho que não deu para identificar (pode ser um celular de verdade)"
+                    .into(),
+            ),
+        },
+    };
+    aparelho_real(&serial).then(|| {
+        format!(
+            "ação num celular de verdade ({serial}, {})",
+            if serial.starts_with("cel:") {
+                "app"
+            } else {
+                conexao_de(&serial)
+            }
+        )
+    })
+}
+
 fn alvo_obrigatorio(a: &Value) -> Result<Alvo, ErroFerramenta> {
     Alvo::de_json(a).ok_or_else(|| {
         ErroFerramenta::ArgumentosInvalidos("diga texto, id, elemento ou x e y".into())
@@ -1265,14 +1466,18 @@ impl Ferramenta for Tocar {
     fn perfil(&self) -> &Perfil {
         &self.perfil
     }
+    async fn aprovacao_pelo_alvo(&self, a: &Value, c: &Cancelamento) -> Option<String> {
+        exigencia_do_alvo(&self.d, a, c).await
+    }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let ap = escolher(&self.d, &a)?;
         let alvo = alvo_obrigatorio(&a)?;
         let espera = duracao(
             a.get("esperar").and_then(Value::as_f64),
             Duration::from_secs(3),
         );
-        let (x, y) = self.d.ponto_de(&alvo, espera, &ctx.cancelar).await?;
-        self.d.tocar_em(x, y, &ctx.cancelar).await?;
+        let (x, y) = ap.ponto_de(&alvo, espera, &ctx.cancelar).await?;
+        ap.tocar_em(x, y, &ctx.cancelar).await?;
         Ok(Saida::texto(format!(
             "Toquei em {} ({x},{y}).",
             alvo.descrever()
@@ -1285,18 +1490,21 @@ impl Ferramenta for Digitar {
     fn perfil(&self) -> &Perfil {
         &self.perfil
     }
+    async fn aprovacao_pelo_alvo(&self, a: &Value, c: &Cancelamento) -> Option<String> {
+        exigencia_do_alvo(&self.d, a, c).await
+    }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let ap = escolher(&self.d, &a)?;
         let texto = a["valor"].as_str().unwrap_or_default();
         if let Some(alvo) = Alvo::de_json(&a) {
-            let (x, y) = self
-                .d
+            let (x, y) = ap
                 .ponto_de(&alvo, Duration::from_secs(3), &ctx.cancelar)
                 .await?;
-            self.d.tocar_em(x, y, &ctx.cancelar).await?;
+            ap.tocar_em(x, y, &ctx.cancelar).await?;
         }
-        self.d.digitar(texto, &ctx.cancelar).await?;
+        ap.digitar(texto, &ctx.cancelar).await?;
         if a.get("enter").and_then(Value::as_bool).unwrap_or(false) {
-            self.d.tecla("66", &ctx.cancelar).await?;
+            ap.tecla("66", &ctx.cancelar).await?;
         }
         Ok(Saida::texto(format!(
             "Digitei {} caracteres.",
@@ -1310,9 +1518,13 @@ impl Ferramenta for Deslizar {
     fn perfil(&self) -> &Perfil {
         &self.perfil
     }
+    async fn aprovacao_pelo_alvo(&self, a: &Value, c: &Cancelamento) -> Option<String> {
+        exigencia_do_alvo(&self.d, a, c).await
+    }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let ap = escolher(&self.d, &a)?;
         let d = a["direcao"].as_str().unwrap_or("cima");
-        self.d.deslizar_para(d, &ctx.cancelar).await?;
+        ap.deslizar_para(d, &ctx.cancelar).await?;
         Ok(Saida::texto(format!("Deslizei para {d}.")))
     }
 }
@@ -1322,14 +1534,18 @@ impl Ferramenta for Tecla {
     fn perfil(&self) -> &Perfil {
         &self.perfil
     }
+    async fn aprovacao_pelo_alvo(&self, a: &Value, c: &Cancelamento) -> Option<String> {
+        exigencia_do_alvo(&self.d, a, c).await
+    }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let ap = escolher(&self.d, &a)?;
         let t = a["tecla"].as_str().unwrap_or_default();
         let cod = codigo_tecla(t).ok_or_else(|| {
             ErroFerramenta::ArgumentosInvalidos(format!(
                 "tecla {t:?}: use voltar, inicio, enter, apagar, tab, menu, recentes ou KEYCODE_*"
             ))
         })?;
-        self.d.tecla(&cod, &ctx.cancelar).await?;
+        ap.tecla(&cod, &ctx.cancelar).await?;
         Ok(Saida::texto(format!("Apertei {t}.")))
     }
 }
@@ -1339,21 +1555,25 @@ impl Ferramenta for Abrir {
     fn perfil(&self) -> &Perfil {
         &self.perfil
     }
+    async fn aprovacao_pelo_alvo(&self, a: &Value, c: &Cancelamento) -> Option<String> {
+        exigencia_do_alvo(&self.d, a, c).await
+    }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let ap = escolher(&self.d, &a)?;
         let c = &ctx.cancelar;
         if let Some(u) = a.get("url").and_then(Value::as_str) {
-            self.d.abrir_url(u, c).await?;
+            ap.abrir_url(u, c).await?;
             return Ok(Saida::texto(format!("Abri {u}.")));
         }
         let app = a.get("app").and_then(Value::as_str).ok_or_else(|| {
             ErroFerramenta::ArgumentosInvalidos("diga app (pacote) ou url".into())
         })?;
         if a.get("limpar").and_then(Value::as_bool).unwrap_or(false) {
-            self.d.limpar_app(app, c).await?;
+            ap.limpar_app(app, c).await?;
         } else if a.get("reiniciar").and_then(Value::as_bool).unwrap_or(false) {
-            self.d.parar_app(app, c).await?;
+            ap.parar_app(app, c).await?;
         }
-        self.d.abrir_app(app, c).await?;
+        ap.abrir_app(app, c).await?;
         Ok(Saida::texto(format!("Abri {app}.")))
     }
 }
@@ -1363,8 +1583,9 @@ impl Ferramenta for Captura {
     fn perfil(&self) -> &Perfil {
         &self.perfil
     }
-    async fn executar(&self, _a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let png = self.d.captura(&ctx.cancelar).await?;
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let ap = escolher(&self.d, &a)?;
+        let png = ap.captura(&ctx.cancelar).await?;
         Ok(Saida {
             partes: vec![Parte::Imagem {
                 mime: "image/png".into(),
@@ -1380,7 +1601,11 @@ impl Ferramenta for RodarFluxo {
     fn perfil(&self) -> &Perfil {
         &self.perfil
     }
+    async fn aprovacao_pelo_alvo(&self, a: &Value, c: &Cancelamento) -> Option<String> {
+        exigencia_do_alvo(&self.d, a, c).await
+    }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let ap = escolher(&self.d, &a)?;
         let (texto, base) = match (
             a.get("fluxo").and_then(Value::as_str),
             a.get("caminho").and_then(Value::as_str),
@@ -1414,7 +1639,7 @@ impl Ferramenta for RodarFluxo {
                 })
                 .unwrap_or_else(|| "capturas".into())
         });
-        let mut r = rodar_fluxo(&self.d, &fluxo, saida.as_deref(), &ctx.cancelar).await;
+        let mut r = rodar_fluxo(ap.as_ref(), &fluxo, saida.as_deref(), &ctx.cancelar).await;
         if let Some(rel) = rel {
             r.capturas = r.capturas.iter().map(|c| format!("{rel}/{c}")).collect();
         }
@@ -1422,10 +1647,41 @@ impl Ferramenta for RodarFluxo {
     }
 }
 
+#[async_trait]
+impl Ferramenta for ParearWifi {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let endereco = a["endereco"].as_str().unwrap_or_default();
+        let serial = self
+            .d
+            .parear_wifi(
+                endereco,
+                a.get("endereco_pareamento").and_then(Value::as_str),
+                a.get("codigo").and_then(Value::as_str),
+                &ctx.cancelar,
+            )
+            .await?;
+        Ok(Saida::texto(format!(
+            "Conectado a {serial} por Wi-Fi. Use aparelho: \"{serial}\" nas ferramentas mobile.*; cada ação pede aprovação."
+        ))
+        .com_dados(json!({"serial": serial, "conexao": "wifi", "real": true})))
+    }
+}
+
 /// As ferramentas `mobile.*`, todas sobre o mesmo aparelho.
 pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
     let d = Arc::new(d);
-    let p = |nome: &str, desc: &str, esq: Value, ef: Efeito| {
+    let p = |nome: &str, desc: &str, mut esq: Value, ef: Efeito| {
+        if nome != "mobile.dispositivos" && nome != "mobile.parear_wifi" {
+            if let Some(props) = esq.get_mut("properties").and_then(Value::as_object_mut) {
+                props.insert(
+                    "aparelho".into(),
+                    json!({"type": "string", "maxLength": 120, "description": "serial do adb (de mobile.dispositivos); sem ele, o aparelho padrão"}),
+                );
+            }
+        }
         Perfil::novo(nome, desc, esq, ef).com_tempo_limite(Duration::from_secs(60))
     };
     let vazio = json!({"type": "object", "properties": {}, "additionalProperties": false});
@@ -1514,6 +1770,20 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
             )
             .com_envio_para_fora(true)
             .com_tempo_limite(Duration::from_secs(600)),
+            d: d.clone(),
+        }),
+        Arc::new(ParearWifi {
+            perfil: p(
+                "mobile.parear_wifi",
+                "Liga um celular de verdade por Wi-Fi (depuração por Wi-Fi do Android 11+): pareia com o código de 6 dígitos e conecta. Só rede local.",
+                json!({"type": "object", "properties": {
+                    "endereco": {"type": "string", "maxLength": 60, "description": "ip:porta da tela Depuração por Wi-Fi"},
+                    "endereco_pareamento": {"type": "string", "maxLength": 60, "description": "ip:porta de Parear com código (só na primeira vez)"},
+                    "codigo": {"type": "string", "pattern": "^[0-9]{6}$", "description": "o código de 6 dígitos"}
+                }, "required": ["endereco"], "additionalProperties": false}),
+                Efeito::EscritaExterna,
+            )
+            .com_campos_sensiveis(&["codigo"]),
             d,
         }),
     ]
