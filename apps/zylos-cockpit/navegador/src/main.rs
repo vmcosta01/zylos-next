@@ -610,7 +610,8 @@ async fn jornadas(
             }
             // A troca recarrega a página.
             tokio::time::sleep(Duration::from_millis(500)).await;
-            s.esperar(".sidebar-groups", Duration::from_secs(30)).await?;
+            s.esperar(".sidebar-groups", Duration::from_secs(30))
+                .await?;
             Ok::<(), anyhow::Error>(())
         };
         trocar("en-US").await?;
