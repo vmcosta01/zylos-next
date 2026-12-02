@@ -16498,6 +16498,7 @@ dependencies = [
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-pensar",
+ "zylos-risco-comando",
 ]
 
 [[package]]
@@ -16870,6 +16871,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-rag",
+ "zylos-risco-comando",
  "zylos-sandbox",
  "zylos-search-mcp",
  "zylos-vlm-ocr",
@@ -17204,6 +17206,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-risco-comando"
+version = "1.0.0"
+dependencies = [
+ "regex",
+ "serde",
+ "tempfile",
+]
+
+[[package]]
 name = "zylos-router"
 version = "1.0.0"
 dependencies = [
@@ -17330,6 +17341,7 @@ dependencies = [
  "tower-http 0.5.2",
  "uuid",
  "zylos-live-comm",
+ "zylos-risco-comando",
 ]
 
 [[package]]

@@ -30,6 +30,7 @@ hmac = "0.12"
 axum = { version = "0.7", features = ["json"] }
 tower-http = { version = "0.5", features = ["trace", "cors"] }
 zylos-live-comm = { path = "../zylos-live-comm" }
+zylos-risco-comando = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

@@ -373,6 +373,21 @@ impl Ferramenta for Executar {
             ErroFerramenta::ArgumentosInvalidos(format!("linguagem desconhecida: {nome_ling}"))
         })?;
         let codigo = a["codigo"].as_str().unwrap_or_default().to_string();
+        // 34.1: piso que vale em todo caminho (laço do agente, servidor MCP, code mode). O
+        // catastrófico nunca roda; o "confirmar" é decidido antes, pela governança do laço.
+        let risco = zylos_risco_comando::avaliar_codigo(
+            linguagem.nome(),
+            &codigo,
+            &zylos_risco_comando::ContextoRisco::do_ambiente(Some(raiz.clone()))
+                .com_pasta_extra("/work"),
+        );
+        if risco.nivel.negado_sempre() {
+            return Err(ErroFerramenta::Negada(format!(
+                "comando destruiria o que não tem volta (pasta pessoal, sistema ou credenciais) e \
+                 não roda nem com aprovação:\n{}",
+                risco.explicacao().trim_end()
+            )));
+        }
         let tempo = a
             .get("tempo_limite_s")
             .and_then(Value::as_u64)
@@ -641,6 +656,29 @@ mod tests {
         assert!(t.contains("média 18"), "{t}");
         assert!(t.contains("media.txt (2 bytes)"), "{t}");
         assert!(!t.contains("tmp-"), "temporários não são artefatos: {t}");
+    }
+
+    /// 34.1: o catastrófico é negado na própria ferramenta, antes de escolher executor.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn catastrofico_nunca_roda() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().join("e")),
+            ..Default::default()
+        };
+        let f = Executar::novo(op_wasm(d.path()));
+        for (l, c) in [
+            ("bash", "rm -rf ~"),
+            ("bash", "sudo rm -rf / --no-preserve-root"),
+            ("python", "import shutil\nshutil.rmtree('/etc')"),
+            ("node", "require('fs').rmSync('/usr', {recursive: true})"),
+        ] {
+            let e = f
+                .executar(json!({"linguagem": l, "codigo": c}), &ctx)
+                .await
+                .unwrap_err();
+            assert!(matches!(e, ErroFerramenta::Negada(_)), "{c}: {e}");
+        }
     }
 
     /// Ponta a ponta pela ferramenta, só com WASM: "média com Python" e o arquivo criado.
