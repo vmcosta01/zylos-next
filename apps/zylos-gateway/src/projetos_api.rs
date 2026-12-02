@@ -10,6 +10,8 @@
 //! - `GET /api/v1/projetos/:nome/cartoes?abertos=true`; `POST .../cartoes` (abre);
 //!   `POST .../cartoes/:id/escolher` `{opcao}`; `POST .../cartoes/:id/fechar` `{opcao?}`.
 //! - `POST /api/v1/projetos/:nome/conversas/:id/parar` `{lembrar_em?}` e `.../retomar`.
+//! - `POST /api/v1/projetos/:nome/conversas/:id/voltar` `{passo, mensagem?}`: a conversa
+//!   volta a um passo da execução dela (checkpoint) e continua dali.
 //! - `GET /api/v1/projetos/:nome/memoria`; `GET/PUT/DELETE .../memoria/:assunto`.
 //! - `POST /api/v1/projetos/:nome/presenca`: marca que a pessoa está olhando; se ela estava
 //!   fora, devolve o resumo dos avisos que esperaram.
@@ -63,6 +65,7 @@ pub fn rotas() -> Router<ExecucoesState> {
             "/projetos/:nome/conversas/:id/renomear",
             post(post_renomear),
         )
+        .route("/projetos/:nome/conversas/:id/voltar", post(post_voltar))
         .route(
             "/projetos/:nome/conversas/:id/concluir",
             post(post_concluir),
@@ -138,6 +141,7 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
         "custo_usd": t.custo_usd,
         "lembrar_em": t.lembrar_em,
         "pr": t.pr,
+        "worktree": t.worktree.as_ref().map(|w| json!({"ramo": w.ramo, "pasta": w.pasta})),
         "atualizada_em": t.atualizada_em,
     })
 }
@@ -681,6 +685,52 @@ async fn post_renomear(
     }
 }
 
+#[derive(Deserialize)]
+struct Voltar {
+    passo: u32,
+    #[serde(default)]
+    mensagem: Option<String>,
+}
+
+/// Volta a conversa a um checkpoint (um passo da execução dela) e continua dali.
+async fn post_voltar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(v): Json<Voltar>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("voltar conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let Some(t) = loja.quadro(&nome).tarefa(id).cloned() else {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    };
+    if coordenador::rodando(&st, &t) {
+        return resposta_erro(erro(
+            StatusCode::CONFLICT,
+            "conversa-trabalhando",
+            format!("a conversa {id} ainda está trabalhando; pare antes"),
+        ));
+    }
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::voltar_conversa(&p, id, v.passo, v.mensagem).await {
+        Ok(t) => (
+            StatusCode::ACCEPTED,
+            Json(json!({"id": t.id, "execucao_id": t.execucao_id})),
+        )
+            .into_response(),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "nao-voltou", m)),
+    }
+}
+
 /// Resolve a conversa: o trabalho dela acabou (a pessoa aprovou o resultado).
 async fn post_concluir(
     State(st): State<ExecucoesState>,
@@ -726,6 +776,7 @@ async fn post_concluir(
             .collect();
         conversa_json(&st, &q.tarefa(id).cloned().unwrap_or(t), &abertos)
     };
+    coordenador::limpar_copia(&st, &quem.tenant, &nome, id).await;
     coordenador::publicar(&st, &quem.tenant, &nome, "conversa", v.clone());
     ok(v)
 }

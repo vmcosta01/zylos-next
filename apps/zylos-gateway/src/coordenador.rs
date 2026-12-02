@@ -19,6 +19,7 @@
 //! continua, mas sem vigia; o estado dela ainda aparece certo na API (que lê a execução),
 //! e o coordenador fica sabendo na próxima vez que acordar.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -34,12 +35,15 @@ use zylos_empresa::projeto::{
     MEMORIA_DO_COORDENADOR,
 };
 use zylos_empresa::projeto::{foto_pr, PrConversa};
+use zylos_empresa::worktree::WorktreeConversa;
 use zylos_empresa::{Loja, Situacao, Tarefa, TarefaNova};
 use zylos_ferramentas::repositorio::OpcoesGithub;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 use crate::empresas_api::{bots_faltando, mes};
-use crate::execucoes_api::{esperar_fim, iniciar_com, Entrada, ExecucoesState, Inicio};
+use crate::execucoes_api::{
+    esperar_fim, iniciar_com, iniciar_na_pasta, Entrada, ExecucoesState, Inicio,
+};
 use crate::identidade::Identidade;
 
 /// Quanto tempo uma volta do coordenador pode levar até a resposta ir para o chat.
@@ -525,6 +529,179 @@ pub(crate) async fn retomar_com_mensagem(
     lancar_execucao(p, id, &bot, texto.to_string(), historico, resta).await
 }
 
+/// A pasta de trabalho da conversa: a cópia git dela, criada na primeira vez se uma das
+/// pastas do projeto é um repositório (e o projeto não desligou `sem_worktree`). Devolve a
+/// pasta e, quando a cópia acabou de nascer, os dados dela.
+async fn copia_da_conversa(
+    p: &Arc<Projeto>,
+    id: u64,
+) -> (Option<PathBuf>, Option<WorktreeConversa>) {
+    let loja = p.loja();
+    let Some(e) = loja.ler(&p.nome) else {
+        return (None, None);
+    };
+    let atual = loja
+        .quadro(&p.nome)
+        .tarefa(id)
+        .and_then(|t| t.worktree.clone());
+    if let Some(w) = atual.filter(WorktreeConversa::existe) {
+        return (Some(w.pasta), None);
+    }
+    if e.sem_worktree || e.pastas.is_empty() {
+        return (None, None);
+    }
+    let Some(destino) = loja
+        .pasta_de(&p.nome)
+        .map(|d| d.join("worktrees").join(id.to_string()))
+    else {
+        return (None, None);
+    };
+    let pastas = e.pastas.clone();
+    let ramo = zylos_empresa::worktree::ramo_da(&p.nome, id);
+    let feito = tokio::task::spawn_blocking(move || {
+        let repo = zylos_empresa::worktree::repositorio(&pastas)?;
+        Some(zylos_empresa::worktree::criar(&repo, &destino, &ramo))
+    })
+    .await
+    .ok()
+    .flatten();
+    match feito {
+        None => (None, None),
+        Some(Err(m)) => {
+            let _ = p.postar(
+                Autor::Sistema,
+                &format!(
+                    "Não criei a cópia git da conversa ({m}); ela trabalha sem cópia própria."
+                ),
+                Some(id),
+                None,
+            );
+            (None, None)
+        }
+        Some(Ok(w)) => {
+            {
+                let _g = p.st.empresas.trava.lock().await;
+                let mut q = loja.quadro(&p.nome);
+                if let Some(t) = q.tarefa_mut(id) {
+                    t.worktree = Some(w.clone());
+                }
+                let _ = loja.gravar_quadro(&p.nome, &q);
+            }
+            let _ = p.postar(
+                Autor::Sistema,
+                &format!("Cópia git própria no ramo {}.", w.ramo),
+                Some(id),
+                None,
+            );
+            (Some(w.pasta.clone()), Some(w))
+        }
+    }
+}
+
+/// Ao concluir: a cópia git sem nenhuma mudança é apagada (com o ramo); com mudança, fica
+/// para a pessoa revisar ou juntar.
+pub(crate) async fn limpar_copia(st: &ExecucoesState, tenant: &str, nome: &str, id: u64) {
+    let loja = st.empresas.do_tenant(tenant);
+    let Some(w) = loja
+        .quadro(nome)
+        .tarefa(id)
+        .and_then(|t| t.worktree.clone())
+    else {
+        return;
+    };
+    let w2 = w.clone();
+    let apagou = tokio::task::spawn_blocking(move || {
+        w2.existe() && w2.sem_mudancas().unwrap_or(false) && w2.remover().is_ok()
+    })
+    .await
+    .unwrap_or(false);
+    if apagou {
+        let _g = st.empresas.trava.lock().await;
+        let mut q = loja.quadro(nome);
+        if let Some(t) = q.tarefa_mut(id) {
+            t.worktree = None;
+        }
+        let _ = loja.gravar_quadro(nome, &q);
+    }
+}
+
+/// Volta a conversa ao passo `passo` da execução dela (checkpoint, F32 32.10): uma execução
+/// nova continua dali, com as mesmas ferramentas e a mesma cópia git, e a conversa passa a
+/// apontar para ela. Os arquivos da cópia não voltam.
+pub(crate) async fn voltar_conversa(
+    p: &Arc<Projeto>,
+    id: u64,
+    passo: u32,
+    mensagem: Option<String>,
+) -> Result<Tarefa, String> {
+    let loja = p.loja();
+    let t = loja
+        .quadro(&p.nome)
+        .tarefa(id)
+        .cloned()
+        .ok_or_else(|| format!("não há a conversa {id}"))?;
+    if rodando(&p.st, &t) {
+        return Err(format!(
+            "a conversa #{id} ainda está trabalhando; pare antes"
+        ));
+    }
+    let origem = t
+        .execucao_id
+        .clone()
+        .ok_or_else(|| format!("a conversa #{id} ainda não tem execução"))?;
+    let (pasta, _) = copia_da_conversa(p, id).await;
+    let novo = uuid::Uuid::new_v4().to_string();
+    p.st.empresas
+        .coordenacao
+        .conversas
+        .insert(novo.clone(), (p.clone(), id));
+    let r = crate::execucoes_api::bifurcar_com(
+        &p.st,
+        &p.quem,
+        &origem,
+        passo,
+        mensagem,
+        ferramentas_da_conversa(p, id),
+        pasta,
+        Some(novo.clone()),
+    )
+    .await;
+    let (execucao, entrada, _) = match r {
+        Ok(x) => x,
+        Err(resp) => {
+            p.st.empresas.coordenacao.conversas.remove(&novo);
+            return Err(if resp.status() == axum::http::StatusCode::NOT_FOUND {
+                format!("a conversa #{id} não tem o passo {passo}")
+            } else {
+                format!("não voltou (HTTP {})", resp.status().as_u16())
+            });
+        }
+    };
+    let t = {
+        let _g = p.st.empresas.trava.lock().await;
+        let mut q = loja.quadro(&p.nome);
+        q.mudar(id, Situacao::Fazendo);
+        if let Some(x) = q.tarefa_mut(id) {
+            x.execucao_id = Some(execucao);
+            x.erro = None;
+            x.lembrar_em = None;
+            x.checklist.clear();
+        }
+        loja.gravar_quadro(&p.nome, &q)?;
+        q.tarefa(id).cloned().ok_or("a tarefa sumiu")?
+    };
+    let _ = p.postar(
+        Autor::Sistema,
+        &format!("A conversa voltou ao passo {passo} e continua dali."),
+        Some(id),
+        None,
+    );
+    publicar_conversa(p, &t);
+    let p2 = p.clone();
+    tokio::spawn(async move { vigiar(p2, id, entrada).await });
+    Ok(t)
+}
+
 /// Entrega um texto à execução da conversa que ainda trabalha: entra no próximo passo dela
 /// sem parar (F32 32.11). `false` se não há execução rodando.
 pub(crate) fn orientar_conversa(st: &ExecucoesState, t: &Tarefa, texto: &str) -> bool {
@@ -551,6 +728,15 @@ async fn lancar_execucao(
     historico: Vec<zylos_pensar::conversa::Mensagem>,
     resta: Option<f64>,
 ) -> Result<Tarefa, String> {
+    let (pasta, nova) = copia_da_conversa(p, id).await;
+    let mut pedido = pedido;
+    if let Some(w) = nova {
+        pedido.push_str(&format!(
+            "\n\nVocê trabalha numa cópia própria do repositório (git worktree), no ramo `{}`. \
+             Faça commits nesse ramo; as outras conversas não veem seus arquivos.",
+            w.ramo
+        ));
+    }
     // O id vem daqui para a conversa ficar registrada antes do primeiro evento dela.
     let id_execucao = uuid::Uuid::new_v4().to_string();
     p.st.empresas
@@ -570,7 +756,7 @@ async fn lancar_execucao(
         anexos: Vec::new(),
         quem: p.quem.clone(),
     };
-    let r = iniciar_com(&p.st, bot, inicio, ferramentas_da_conversa(p, id)).await;
+    let r = iniciar_na_pasta(&p.st, bot, inicio, ferramentas_da_conversa(p, id), pasta).await;
     let loja = p.loja();
     let _g = p.st.empresas.trava.lock().await;
     let mut q = loja.quadro(&p.nome);
@@ -1770,6 +1956,7 @@ impl FerramentaProjeto {
                 })
                 .await
                 .map_err(ErroFerramenta::falhou)?;
+                limpar_copia(&p.st, &p.quem.tenant, &p.nome, t.id).await;
                 Ok(Saida::texto(format!("Conversa #{} concluída.", t.id)))
             }
             Acao::RenomearConversa => {

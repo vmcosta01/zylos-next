@@ -86,6 +86,12 @@ async fn subir_falso() -> String {
                 if primeiro.contains("deixou uma mensagem para a #1") {
                     return resposta("Vi o recado para a #1.");
                 }
+                if primeiro.contains("escreveu no chat: Escreva a nota") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "Nota", "tarefa": "Escreva nota.txt.", "cargo": "dev"}),
+                    );
+                }
                 if primeiro.contains("escreveu no chat: Faça a API") {
                     return chamada(
                         "projeto__abrir_conversa",
@@ -143,6 +149,20 @@ async fn subir_falso() -> String {
                     )
                 } else {
                     resposta("PR ligado.")
+                };
+            }
+            if primeiro.contains("Escreva nota.txt") {
+                assert!(
+                    primeiro.contains("ramo `zylos/site/conversa-1`"),
+                    "a conversa deveria saber da cópia git: {primeiro}"
+                );
+                let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
+                return if ferramentas == 0 {
+                    chamada("arquivos__escrever", json!({"caminho": "nota.txt", "conteudo": "oi"}))
+                } else if msgs.iter().any(|m| m["role"] == "user" && m["content"].to_string().contains("Agora em maiúsculas")) {
+                    resposta("Refeito do passo 2.")
+                } else {
+                    resposta("Nota escrita.")
                 };
             }
             if primeiro.contains("Faça a API") {
@@ -214,6 +234,11 @@ async fn montar_com(caixa: bool) -> (tempfile::TempDir, Router) {
 /// Com `caixa`, liga a caixa única de aprovações (e a rota dela) ao estado. Devolve
 /// também o estado, para os testes baterem o relógio dos projetos.
 async fn montar_tudo(caixa: bool) -> (tempfile::TempDir, Router, ExecucoesState) {
+    montar_tudo_com(caixa, false).await
+}
+
+/// Com `banco`, as execuções vão para o SQLite (checkpoints para voltar a um passo).
+async fn montar_tudo_com(caixa: bool, banco: bool) -> (tempfile::TempDir, Router, ExecucoesState) {
     let end = subir_falso().await;
     let d = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -227,7 +252,7 @@ async fn montar_tudo(caixa: bool) -> (tempfile::TempDir, Router, ExecucoesState)
         std::fs::create_dir_all(&b).unwrap();
         std::fs::write(
             b.join("bot.toml"),
-            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"humano.*\", \"matematica.*\"]\n",
+            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"humano.*\", \"matematica.*\", \"arquivos.*\"]\n",
         )
         .unwrap();
         std::fs::write(b.join("ALMA.md"), format!("Você é {nome}.")).unwrap();
@@ -245,6 +270,10 @@ async fn montar_tudo(caixa: bool) -> (tempfile::TempDir, Router, ExecucoesState)
     let mut st = ExecucoesState::novo(cfg, precos, Registro::com_nativas())
         .com_espacos(d.path().join("espacos"))
         .com_empresas(d.path().join("empresas"));
+    if banco {
+        let b = zylos_agente::duravel::Banco::abrir(&d.path().join("execucoes.db")).unwrap();
+        st = st.com_banco(std::sync::Arc::new(b));
+    }
     let mut rotas = Router::new();
     if caixa {
         use zylos_gateway::approvals_api::{create_approvals_router, ApprovalsState};
@@ -1037,4 +1066,130 @@ async fn pr_da_conversa_acorda_o_coordenador_no_ci_vermelho_e_no_merge() {
         zylos_gateway::coordenador::relogio(&st, depois + chrono::Duration::minutes(10)).await,
         0
     );
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let o = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+async fn conversa(app: &Router, id: u64) -> Value {
+    let (_, p) = pedir(app, Method::GET, "/api/v1/projetos/site", None).await;
+    p["conversas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .cloned()
+        .unwrap()
+}
+
+/// 31.8 e 32.10: num projeto ligado a um repositório git, a conversa trabalha numa cópia
+/// própria (git worktree, ramo só dela), volta a um passo da execução e, concluída sem
+/// mudança, a cópia e o ramo somem.
+#[tokio::test]
+async fn conversa_trabalha_na_copia_git_volta_a_um_passo_e_limpa_ao_concluir() {
+    let (d, app, _) = montar_tudo_com(false, true).await;
+    let repo = d.path().join("app");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "user.email", "t@t"]);
+    git(&repo, &["config", "user.name", "t"]);
+    std::fs::write(repo.join("README"), "app").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "inicio"]);
+    let toml = SITE.replace(
+        "instrucoes = \"Responda em português.\"\n",
+        &format!(
+            "instrucoes = \"Responda em português.\"\npastas = [{:?}]\n",
+            repo.display().to_string()
+        ),
+    );
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/empresas",
+        Some(json!({"toml": toml})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Escreva a nota"})),
+    )
+    .await;
+    esperar_no_chat(&app, "1", "Nota escrita.").await;
+    let copia = d.path().join("empresas/site/worktrees/1");
+    assert_eq!(
+        std::fs::read_to_string(copia.join("nota.txt")).unwrap(),
+        "oi"
+    );
+    assert!(!repo.join("nota.txt").exists(), "o repositório não muda");
+    let c = conversa(&app, 1).await;
+    assert_eq!(c["worktree"]["ramo"], "zylos/site/conversa-1", "{c}");
+    let primeira = c["execucao_id"].clone();
+
+    // Voltar: conversa que não existe é 404; do passo 2 (depois de escrever) continua com
+    // a mensagem nova, numa execução nova que a conversa passa a seguir.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/conversas/9/voltar",
+        Some(json!({"passo": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let ate = Instant::now() + Duration::from_secs(10);
+    while conversa(&app, 1).await["estado"] == "trabalhando" {
+        assert!(Instant::now() < ate, "a #1 não parou");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/conversas/1/voltar",
+        Some(json!({"passo": 2, "mensagem": "Agora em maiúsculas"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    assert_ne!(v["execucao_id"], primeira);
+    let chat = esperar_no_chat(&app, "1", "Refeito do passo 2.").await;
+    assert!(
+        chat.iter().any(|m| m.contains("voltou ao passo 2")),
+        "{chat:#?}"
+    );
+
+    // Com o arquivo novo a cópia ficaria; sem mudança, concluir apaga cópia e ramo.
+    std::fs::remove_file(copia.join("nota.txt")).unwrap();
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (s, _) = pedir(
+            &app,
+            Method::POST,
+            "/api/v1/projetos/site/conversas/1/concluir",
+            None,
+        )
+        .await;
+        if s == StatusCode::OK {
+            break;
+        }
+        assert!(Instant::now() < ate, "a #1 não parou");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert!(!copia.exists(), "a cópia sem mudança deveria sumir");
+    assert_eq!(git(&repo, &["branch", "--list", "zylos/*"]), "");
+    assert!(conversa(&app, 1).await["worktree"].is_null());
 }

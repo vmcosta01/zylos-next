@@ -213,6 +213,8 @@ pub fn PainelProjetos() -> impl IntoView {
     let conversa = RwSignal::new(None::<u64>);
     let texto = RwSignal::new(String::new());
     let novo_titulo = RwSignal::new(String::new());
+    let passo = RwSignal::new(String::new());
+    let msg_voltar = RwSignal::new(String::new());
     let resumo = RwSignal::new(None::<String>);
     let falha = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
@@ -413,6 +415,9 @@ pub fn PainelProjetos() -> impl IntoView {
                 {selo_do_pr(&c["pr"]).map(|(t, classe)| view! {
                     <p><a href=txt(&c["pr"]["url"]) target="_blank" rel="noopener noreferrer"><span class=classe>{t}</span></a></p>
                 })}
+                {c["worktree"]["ramo"].as_str().map(|r| view! {
+                    <p class="muted" title=txt(&c["worktree"]["pasta"])>{crate::tf!("Cópia git própria, ramo {}", "Own git copy, branch {}", r)}</p>
+                })}
                 {c["erro"].as_str().map(|e| view! { <p class="error-text">{e.to_string()}</p> })}
                 {c["resultado"].as_str().map(|r| view! {
                     <details><summary>{crate::t!("Resultado", "Result")}</summary><pre class="tool-result">{r.to_string()}</pre></details>
@@ -553,6 +558,35 @@ pub fn PainelProjetos() -> impl IntoView {
                                     acao(format!("/conversas/{id}/renomear"), json!({"titulo": t.trim()}));
                                 }
                             }>{crate::t!("Salvar", "Save")}</button>
+                        </div>
+                    </details>
+                    <details class="projeto-voltar">
+                        <summary>{crate::t!("Voltar a um passo", "Rewind to a step")}</summary>
+                        <p class="muted">{crate::t!(
+                            "A conversa continua do passo escolhido, com a mensagem nova se houver. Os arquivos não voltam.",
+                            "The conversation continues from the chosen step, with the new message if any. Files are not rewound."
+                        )}</p>
+                        <div class="timeline-row">
+                            <input class="input" type="number" min="0" style="max-width: 6rem"
+                                aria-label={crate::t!("Passo", "Step")}
+                                prop:value=move || passo.get()
+                                on:input=move |ev| passo.set(event_target_value(&ev)) />
+                            <input class="input" aria-label={crate::t!("Mensagem nova (opcional)", "New message (optional)")}
+                                placeholder={crate::t!("Mensagem nova (opcional)", "New message (optional)")}
+                                prop:value=move || msg_voltar.get()
+                                on:input=move |ev| msg_voltar.set(event_target_value(&ev)) />
+                            <button class="btn btn-sm" prop:disabled=move || ocupado.get() on:click=move |_| {
+                                if let Ok(n) = passo.get_untracked().trim().parse::<u32>() {
+                                    let m = msg_voltar.get_untracked();
+                                    passo.set(String::new());
+                                    msg_voltar.set(String::new());
+                                    let mut corpo = json!({"passo": n});
+                                    if !m.trim().is_empty() {
+                                        corpo["mensagem"] = json!(m.trim());
+                                    }
+                                    acao(format!("/conversas/{id}/voltar"), corpo);
+                                }
+                            }>{crate::t!("Voltar", "Rewind")}</button>
                         </div>
                     </details>
                 })}

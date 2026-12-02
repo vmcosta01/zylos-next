@@ -19,6 +19,7 @@ pub mod checkins;
 pub mod enxame;
 pub mod personas;
 pub mod projeto;
+pub mod worktree;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -63,6 +64,9 @@ pub struct Empresa {
     /// Pastas (ou repositórios clonados) ligadas ao projeto.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pastas: Vec<PathBuf>,
+    /// Desliga a cópia (git worktree) por conversa quando uma das pastas é um repositório.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sem_worktree: bool,
 }
 
 /// O mês de uma data, como os gastos são somados (`AAAA-MM`).
@@ -250,6 +254,9 @@ pub struct Tarefa {
     /// O pull request que a conversa acompanha (F31 lote 8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr: Option<projeto::PrConversa>,
+    /// A cópia de trabalho (git worktree) só desta conversa (F31 31.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<worktree::WorktreeConversa>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -347,6 +354,7 @@ impl Quadro {
             checklist: Vec::new(),
             lembrar_em: None,
             pr: None,
+            worktree: None,
         });
         Ok(id)
     }
@@ -576,6 +584,11 @@ impl Loja {
 
     fn pasta(&self, nome: &str) -> Option<PathBuf> {
         zylos_fluxos::id_valido(nome).then(|| self.raiz.join(nome))
+    }
+
+    /// A pasta de uma empresa (se o nome é válido).
+    pub fn pasta_de(&self, nome: &str) -> Option<PathBuf> {
+        self.pasta(nome)
     }
 
     pub fn ler(&self, nome: &str) -> Option<Empresa> {

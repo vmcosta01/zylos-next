@@ -1115,6 +1115,7 @@ async fn montar(
     nome: &str,
     profundidade: u32,
     extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
+    pasta: Option<std::path::PathBuf>,
 ) -> Result<Montado, Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
@@ -1162,11 +1163,16 @@ async fn montar(
         }
         Err(_) => Registro::novo(),
     };
-    let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
-        None => None,
+    // A pasta dada por quem chama (a cópia git da conversa, que o próprio zylos criou) vale
+    // mais que a do bot.
+    // Essa cópia é descartável e só desta conversa, então escrever nela não pede aprovação.
+    let da_copia = pasta.is_some();
+    let pasta_fixa = match (pasta, &pronto.bot.agente.espaco.pasta) {
+        (Some(p), _) => Some(p),
+        (None, None) => None,
         // A pasta fixa é uma pasta desta máquina, a mesma para toda execução do bot: só o tenant
         // da instalação a usa (F16, auditoria; senão dois tenants dividiam os arquivos).
-        Some(_) if !crate::identidade::eh_tenant_da_instalacao(tenant) => {
+        (None, Some(_)) if !crate::identidade::eh_tenant_da_instalacao(tenant) => {
             return Err(Box::new(problema_simples(
                 StatusCode::FORBIDDEN,
                 "pasta-da-instalacao",
@@ -1175,7 +1181,7 @@ async fn montar(
                     .into(),
             )))
         }
-        Some(p) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
+        (None, Some(p)) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
             Ok(p) => Some(p),
             Err(m) => {
                 return Err(Box::new(problema_simples(
@@ -1187,7 +1193,7 @@ async fn montar(
             }
         },
     };
-    if pasta_fixa.is_some() {
+    if pasta_fixa.is_some() && !da_copia {
         let so_le = pronto.bot.agente.espaco.somente_leitura;
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
     }
@@ -1609,6 +1615,18 @@ pub(crate) async fn iniciar_com(
     pedido: Inicio,
     extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
 ) -> Result<(String, Arc<Entrada>), Box<Response>> {
+    iniciar_na_pasta(st, nome, pedido, extras, None).await
+}
+
+/// Como [`iniciar_com`], com as ferramentas de arquivo e de shell presas em `pasta` (a cópia
+/// git de uma conversa de projeto).
+pub(crate) async fn iniciar_na_pasta(
+    st: &ExecucoesState,
+    nome: &str,
+    pedido: Inicio,
+    extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
+    pasta: Option<std::path::PathBuf>,
+) -> Result<(String, Arc<Entrada>), Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     if pedido.tarefa.trim().is_empty() {
         return Err(Box::new(crate::bots_api::problema(
@@ -1646,7 +1664,7 @@ pub(crate) async fn iniciar_com(
         }
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
-    let m = montar(st, &pedido.quem.tenant, nome, profundidade, extras).await?;
+    let m = montar(st, &pedido.quem.tenant, nome, profundidade, extras, pasta).await?;
     let mut limites = Limites::default()
         .com_bot(&m.pronto.bot.agente.limites)
         .apertar(&pedido.limites);
@@ -1792,7 +1810,16 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             continue;
         }
         let prof = profundidade(st, &e);
-        match montar(st, &e.tenant.clone(), &e.bot.clone(), prof, Vec::new()).await {
+        match montar(
+            st,
+            &e.tenant.clone(),
+            &e.bot.clone(),
+            prof,
+            Vec::new(),
+            None,
+        )
+        .await
+        {
             Ok(m) if interrompida => {
                 lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
@@ -1856,42 +1883,64 @@ async fn post_bifurcar(
     if let Err(r) = alteravel(&st, &quem, &id) {
         return r;
     }
+    match bifurcar_com(&st, &quem, &id, p.passo, p.mensagem, Vec::new(), None, None).await {
+        Ok((novo, _, passos)) => (
+            StatusCode::ACCEPTED,
+            Json(json!({"execucao_id": novo, "origem": {"passo": passos}})),
+        )
+            .into_response(),
+        Err(r) => *r,
+    }
+}
+
+/// Cria uma execução nova a partir do passo `passo` da execução `id` e a põe para rodar.
+/// Devolve o id novo, a entrada e o número de passos herdados. `extras`, `pasta` e
+/// `novo_id` servem às conversas de projeto (as ferramentas, a cópia git e o id já
+/// registrado no projeto).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn bifurcar_com(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    id: &str,
+    passo: u32,
+    mensagem: Option<String>,
+    extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
+    pasta: Option<std::path::PathBuf>,
+    novo_id: Option<String>,
+) -> Result<(String, Arc<Entrada>, u32), Box<Response>> {
     let Some(b) = st.banco.clone() else {
-        return problema_simples(
+        return Err(Box::new(problema_simples(
             StatusCode::CONFLICT,
             "sem-banco",
             "Bifurcar precisa do banco de execuções",
             "o gateway está sem banco de execuções".into(),
-        );
+        )));
     };
-    let i = id.clone();
-    let base = match tokio::task::spawn_blocking(move || b.checkpoint(&i, p.passo)).await {
+    let i = id.to_string();
+    let base = match tokio::task::spawn_blocking(move || b.checkpoint(&i, passo)).await {
         Ok(Ok(Some(e))) => e,
-        Ok(Ok(None)) => return nao_encontrada(&id),
+        Ok(Ok(None)) => return Err(Box::new(nao_encontrada(id))),
         _ => {
-            return problema_simples(
+            return Err(Box::new(problema_simples(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "erro-interno",
                 "Erro interno",
                 "não leu o checkpoint".into(),
-            )
+            )))
         }
     };
-    let prof = profundidade(&st, &base);
-    let m = match montar(&st, &base.tenant, &base.bot, prof, Vec::new()).await {
-        Ok(m) => m,
-        Err(r) => return *r,
-    };
+    let prof = profundidade(st, &base);
+    let m = montar(st, &base.tenant, &base.bot, prof, extras, pasta).await?;
     let mut e = base;
     let passos = e.passos.len() as u32;
     // A cópia é de quem bifurcou.
     e.tenant = quem.tenant.clone();
     e.dono = quem.dono.clone();
     e.origem = Some(zylos_agente::Origem {
-        execucao_id: id,
+        execucao_id: id.to_string(),
         passo: passos,
     });
-    e.id = uuid::Uuid::new_v4().to_string();
+    e.id = novo_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     e.estado = EstadoExecucao::Pendente;
     e.motivo_fim = None;
     e.resposta = None;
@@ -1900,27 +1949,17 @@ async fn post_bifurcar(
     e.pendentes.clear();
     e.criada_em = chrono::Utc::now();
     e.atualizada_em = e.criada_em;
-    if let Some(msg) = p.mensagem.filter(|m| !m.trim().is_empty()) {
+    if let Some(msg) = mensagem.filter(|m| !m.trim().is_empty()) {
         e.mensagens
             .push(zylos_pensar::conversa::Mensagem::usuario(msg.clone()));
         e.tarefa = msg;
     }
     let novo = e.id.clone();
-    lancar(
-        &st,
-        m,
-        e,
-        Vec::new(),
-        |agente, mut e, cancelar| async move {
-            agente.recuperar(&mut e, cancelar).await;
-            e
-        },
-    );
-    (
-        StatusCode::ACCEPTED,
-        Json(json!({"execucao_id": novo, "origem": {"passo": passos}})),
-    )
-        .into_response()
+    let entrada = lancar(st, m, e, Vec::new(), |agente, mut e, cancelar| async move {
+        agente.recuperar(&mut e, cancelar).await;
+        e
+    });
+    Ok((novo, entrada, passos))
 }
 
 /// Confere que as coleções pedidas existem no índice de documentos do tenant; devolve

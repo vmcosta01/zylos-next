@@ -112,7 +112,8 @@ num próximo lote):
 
 | Arquivo | O que guarda |
 |---|---|
-| `empresa.toml` | Ganha `instrucoes` (valem para toda conversa) e `pastas` (pastas e repositórios ligados) |
+| `empresa.toml` | Ganha `instrucoes` (valem para toda conversa), `pastas` (pastas e repositórios ligados) e `sem_worktree` (desliga a cópia git por conversa) |
+| `worktrees/<id>/` | A cópia git (worktree) de cada conversa, quando uma das `pastas` é um repositório |
 | `chat.jsonl` | O chat do projeto e de cada conversa, uma mensagem por linha |
 | `cartoes.json` | Cartões de decisão: pergunta, 2 a 4 opções, uma recomendada; só a pessoa escolhe |
 | `avisos.json` | Avisos que esperam enquanto você está fora; viram um só resumo quando você volta |
@@ -134,7 +135,8 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | `POST /api/v1/projetos/:nome/conversas/:id/parar` | `{lembrar_em?}` (RFC 3339): a conversa volta sozinha na hora marcada |
 | `POST /api/v1/projetos/:nome/conversas/:id/retomar` | Volta a conversa parada |
 | `POST /api/v1/projetos/:nome/conversas/:id/renomear` | `{titulo}` (1 a 80 caracteres) |
-| `POST /api/v1/projetos/:nome/conversas/:id/concluir` | Resolve a conversa que já parou (409 se ainda trabalha) |
+| `POST /api/v1/projetos/:nome/conversas/:id/concluir` | Resolve a conversa que já parou (409 se ainda trabalha); a cópia git sem mudança é apagada com o ramo |
+| `POST /api/v1/projetos/:nome/conversas/:id/voltar` | `{passo, mensagem?}`: a conversa volta ao checkpoint daquele passo (o mais próximo abaixo) e continua dali numa execução nova, com a mensagem nova se houver (409 se ainda trabalha). Os arquivos não voltam |
 | `GET /api/v1/projetos/:nome/memoria`, `GET/PUT/DELETE .../memoria/:assunto` | Memória do projeto, um arquivo por assunto |
 | `POST /api/v1/projetos/:nome/presenca` | Marca que você está olhando; se estava fora há 30 minutos ou mais, devolve o resumo dos avisos |
 | `GET /api/v1/projetos/:nome/eventos` | SSE: `mensagem`, `cartao`, `conversa`, `aviso` e `memoria` assim que mudam |
@@ -205,6 +207,13 @@ A cada 20 segundos o gateway confere os projetos:
   chats), os avisos que esperam viram um resumo no Telegram depois de 10 minutos sem aviso
   novo (`ZYLOS_RESUMO_QUIETO_MIN`). Cada aviso vai uma vez; quando você volta ao projeto, o
   resumo completo continua em `POST /presenca`.
+
+**Cópia git por conversa.** Quando uma das `pastas` do projeto é um repositório git, cada
+conversa ganha na primeira execução uma cópia própria (`git worktree`) em
+`worktrees/<id>`, no ramo `zylos/<projeto>/conversa-<id>`. As ferramentas de arquivo e de
+shell da conversa ficam presas nessa cópia, e escrever nela não pede aprovação (é
+descartável). O repositório original não muda até alguém juntar o ramo. Ao concluir, a
+cópia sem nenhuma mudança some com o ramo; com mudança, fica para a pessoa revisar.
 
 No **desktop**, o ícone da bandeja acende quando algum projeto espera você (conversas que
 precisam de você mais cartões abertos), o menu ganha "Projetos esperando você" e chega uma
