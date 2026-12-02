@@ -616,6 +616,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::crawl_api::rotas())
         .merge(crate::fluxos_api::rotas())
         .merge(crate::empresas_api::rotas())
+        .merge(crate::projetos_api::rotas())
         .merge(crate::documentos_api::rotas())
         .merge(crate::canais_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
@@ -1367,7 +1368,8 @@ async fn post_bifurcar(
         .into_response()
 }
 
-/// Confere que as coleções pedidas existem no índice de documentos; devolve (nome, documentos).
+/// Confere que as coleções pedidas existem no índice de documentos do tenant; devolve
+/// (nome, documentos).
 fn colecoes_citadas(
     st: &ExecucoesState,
     tenant: &str,
