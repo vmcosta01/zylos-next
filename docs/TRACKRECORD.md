@@ -701,3 +701,10 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - 31.1 🟡: módulo `projeto` em `zylos-empresa`. Arquivos novos na pasta da empresa: `chat.jsonl`, `cartoes.json`, `avisos.json`, `memoria/`. Empresas antigas continuam lendo (teste).
 - 31.2 🟡: rotas `/api/v1/projetos` em `projetos_api.rs` sobre o núcleo. O resumo de quando a pessoa volta é o do módulo `projeto` (o `zylos-brief` foi arquivado pela F24, #86).
 - O #84 traz o conserto do #82 (`indice(tenant)`, commit 6c18d5e) para o CI rodar; o merge com o #82 fica sem conflito.
+
+### 2026-12-02 — F33 planejada: evolução, aprendizado e correção
+
+- Fase nova F33 (pedido do Victor: o zylos tem de evoluir, aprender, corrigir e pesquisar sozinho, no estilo do Hermes mas melhor, e converter skills, plugins, conectores e repositórios para Rust). Seção no `docs/PLANO-100.md`; proposta em https://claude.ai/artifact/BFew7PFsF2UuYzei3tynho.
+- Decisões do Victor: nível 1 de autonomia com resumo diário, teto de US$ 0,30 por dia, código convertido como plugin Rust/WASM isolado e núcleo só por PR aprovado.
+- Achados da F34 (PR #98, seção 5) incorporados: portão = laço da 34.18, poda com contadores `use` e `view`, fixtures e contrato offline da 34.2 (o `gate` do Tracely não é offline), memória em três camadas da 34.20, portão diferencial da 34.4, skills via `--help` da 34.8 e pacote de método da 34.9. Estimativa caiu de 22-30 para 18-26 dias.
+- A 32.6 (PR #94) fica absorvida pela 33.3. Implementação ainda não começou.

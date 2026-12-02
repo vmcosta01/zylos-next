@@ -880,6 +880,54 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 
 ---
 
+## F33. Evolução, aprendizado e correção contínuos (18 a 26 dias)
+
+**Objetivo.** O zylos aprende, lembra, corrige e pesquisa sozinho, sem esperar pedido, no estilo do Hermes Agent mas com portão de avaliação, registro e volta atrás. Também converte skills, plugins, conectores e repositórios de fora em funções nativas em Rust e os melhora. Proposta completa: [F33 — Zylos que evolui, aprende, corrige e assimila o que é de fora](https://claude.ai/artifact/BFew7PFsF2UuYzei3tynho).
+
+**Decisões do Victor (02/12/2026).** Nível 1 de autonomia ligado, com resumo diário. Teto de US$ 0,30 por dia. Código convertido vira plugin Rust/WASM isolado; só entra no núcleo por PR aprovado. A implementação espera os achados da F34 (PR #98), já incorporados na proposta.
+
+**Níveis de autonomia.** 0 observa. 1 faz sozinho e conta no resumo diário (memória e skills próprias, arquivar). 2 pede aprovação (`ALMA.md`, skills de fora, plugins, permissões, PRs de código). Piso, nunca sozinho: cofre, políticas, orçamentos, apagar.
+
+**Trilhas.**
+- **A, aprender sozinho** (crate `zylos-evolucao`): `~/.zylos/conhecimento/` versionado em git, em três camadas (rastro bruto, wiki por tópico, skills promovidas; a wiki nunca tem recall top-5 pior que o bruto, item 34.20). Revisor de memória e de skills depois de cada conversa, curador ocioso com contadores `use` e `view` (34.18), minerador de erros que vira fixture e contrato rodados por `zylos portao` sem rede (32.3, 34.2), pesquisador (32.1, 32.7). O portão é o laço da 34.18: um módulo por vez, zero regressão num `heldout` fora da área gravável, juiz diferente do proponente.
+- **B, assimilador**: entrada segura (32.9), gravação do comportamento no sandbox, porte para Rust como plugin `wasm32-wasip2` (WIT) carregado pelo wasmtime do `zylos-sandbox`, testes diferenciais 100% com o portão e o self-test de 5 portes errados da 34.4, cartão de aprovação, promoção ao núcleo só por PR. Primeiro lote: CLIs via `--help` (34.8) e as skills de documentos do Hermes.
+- **C, corrigir pelos documentos**: índice de todos os documentos do manifesto (`docs/CONCEITOS-DESENVOLVIMENTO-IA.md`) em 5 famílias (operacionais com runbooks, playbooks, SOPs, POPs, POTs e SOAR; memória do projeto; contratos; plano e prova; o manifesto). Ciclo: achar o documento, executar pelo SOAR (F21), conferir com o juiz, escrever pós-incidente, corrigir `.md` e `.yaml` juntos, portão de esquema e ensaio no sandbox. Pacote de método da 34.9 (arena, interrogate, log de decisões assinado no ledger). Auditor noturno de deriva.
+
+| # | Tarefa |
+|---|---|
+| 33.1 | Crate `zylos-evolucao` e repositório de conhecimento versionado, cada mudança um commit com evidência no ledger (F14) |
+| 33.2 | Revisor de memória depois de cada conversa, em três camadas (34.20) |
+| 33.3 | Revisor de skills e curador ocioso (absorve a 32.6), contadores `use`/`view` |
+| 33.4 | Portão de avaliação = laço da 34.18 com `heldout` e juiz diferente |
+| 33.5 | Minerador de erros (32.3) com fixtures e contrato offline (34.2) |
+| 33.6 | Pesquisador proativo (32.1, 32.7) |
+| 33.7 | Aba Evolução no cockpit e resumo diário |
+| 33.8 | Orçamento diário (US$ 0,30) e níveis de autonomia |
+| 33.9 | Assimilador: entrada segura e gravação no sandbox (34.4) |
+| 33.10 | Porte para plugin Rust/WASM (WIT) no `zylos-sandbox` |
+| 33.11 | Testes diferenciais e self-test de portes errados (34.4) |
+| 33.12 | Cartão de aprovação e promoção ao núcleo por PR |
+| 33.13 | Conectores declarativos via `zylos-integrations`; CLIs via `--help` (34.8) |
+| 33.14 | Índice dos documentos do manifesto em 5 famílias |
+| 33.15 | Ciclo de correção pelos documentos com o pacote de método (34.9) |
+| 33.16 | Auditor noturno de deriva entre documento e código |
+| 33.17 | Skills de documentos do Hermes como primeiro lote do assimilador |
+
+### Aceite
+- [ ] Uma correção feita pela pessoa numa conversa aparece como memória no começo da próxima, com commit e entrada no ledger
+- [ ] Uma skill proposta que piora qualquer caso do `heldout` é recusada pelo portão; uma que melhora sem regressão entra e aparece no resumo diário
+- [ ] O curador não arquiva skill lida mas não chamada; nada é apagado
+- [ ] Uma falha real vira teste que `zylos portao` roda sem rede e sem chave em menos de 60 s
+- [ ] O gasto do dia nunca passa de US$ 0,30; ao bater o teto, a evolução para e avisa
+- [ ] Uma skill de fora portada passa 100% dos casos gravados e o self-test recusa os 5 portes errados
+- [ ] Um runbook que falhou na execução gera pós-incidente e correção do `.md` e do `.yaml` que passa no esquema e no ensaio
+- [ ] Tudo que mudou sozinho volta atrás com um comando
+
+### Estimativa
+18 a 26 dias, em 10 PRs nas três trilhas. Depende de F14, F21, F22 e dos itens 34.2, 34.4, 34.8, 34.9, 34.18 e 34.20 da F34 (PR #98); se algum desses for recusado, a F33 volta ao desenho próprio naquele ponto. Absorve a 32.6 da F32 (PR #94).
+
+---
+
 ## 4. Sequência de PRs (pequenos e revisáveis)
 
 Convenção do projeto: um PR por bloco, título e descrição em português, branch `feat/...`, `fix/...`, `test/...`; CI verde antes do merge; `cargo fmt --all` antes de cada push; `CARGO_INCREMENTAL=0` no ambiente de nuvem.
