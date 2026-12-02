@@ -859,6 +859,7 @@ impl subagentes::Delegador for DelegadorFalso {
                 custo_usd: Some(0.4),
                 ..Default::default()
             },
+            segundos_parado: 0.0,
         }
     }
 }

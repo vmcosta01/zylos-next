@@ -180,6 +180,45 @@ impl AoVivo {
                         }
                     }
                     "zylos.delegou" => self.subagentes.push((s(v, "perfil"), s(v, "execucaoId"))),
+                    // Um subagente parou esperando a pessoa (B7): o pedido aparece aqui, e
+                    // decidir/responder nesta execução chega a ele.
+                    "zylos.subagente_aguardando" => {
+                        let pendentes = v["pendentes"].as_array().cloned().unwrap_or_default();
+                        let pergunta = pendentes.iter().find(|c| c["nome"] == "humano.perguntar");
+                        match (s(v, "estado").as_str(), pergunta) {
+                            ("aguardando_resposta", Some(c)) => {
+                                let a = &c["argumentos"];
+                                self.pergunta = Some(Pergunta {
+                                    texto: format!("({}) {}", s(v, "bot"), s(a, "pergunta")),
+                                    opcoes: a["opcoes"]
+                                        .as_array()
+                                        .into_iter()
+                                        .flatten()
+                                        .filter_map(|o| o.as_str().map(str::to_string))
+                                        .collect(),
+                                    campos: a["campos"].as_array().cloned().unwrap_or_default(),
+                                })
+                            }
+                            _ => {
+                                let bot = s(v, "bot");
+                                self.aprovacao = Some(
+                                    pendentes
+                                        .iter()
+                                        .map(|c| {
+                                            (
+                                                format!("{bot}: {}", s(c, "nome")),
+                                                c["argumentos"].to_string(),
+                                            )
+                                        })
+                                        .collect(),
+                                )
+                            }
+                        }
+                    }
+                    "zylos.subagente_retomou" => {
+                        self.aprovacao = None;
+                        self.pergunta = None;
+                    }
                     "zylos.decidido" => {
                         self.aprovacao = None;
                         self.pergunta = None;
@@ -552,6 +591,26 @@ mod tests {
             &json!({"type": "RUN_FINISHED", "result": {"resposta": "pronto"}}),
         );
         assert_eq!(e.texto_final(), "pronto");
+    }
+
+    #[test]
+    fn pedido_do_subagente_aparece_na_mae() {
+        let mut e = AoVivo::novo("x");
+        e.aplicar(
+            Some(1),
+            &json!({"type": "CUSTOM", "name": "zylos.subagente_aguardando", "value": {
+                "execucaoId": "f1", "bot": "revisor", "estado": "aguardando_aprovacao",
+                "pendentes": [{"id": "c1", "nome": "arquivos.escrever", "argumentos": {"caminho": "a.txt"}}]
+            }}),
+        );
+        let a = e.aprovacao.clone().unwrap();
+        assert_eq!(a[0].0, "revisor: arquivos.escrever");
+        assert!(a[0].1.contains("a.txt"));
+        e.aplicar(
+            Some(2),
+            &json!({"type": "CUSTOM", "name": "zylos.subagente_retomou", "value": {"execucaoId": "f1"}}),
+        );
+        assert!(e.aprovacao.is_none());
     }
 
     #[test]

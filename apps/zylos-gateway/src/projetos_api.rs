@@ -93,7 +93,8 @@ fn da_execucao(st: &ExecucoesState, t: &Tarefa) -> (bool, Option<Vec<ItemCheckli
     let Some(entrada) = st.execucoes.get(id).map(|e| e.value().clone()) else {
         return (false, None);
     };
-    let Ok(e) = entrada.execucao.lock() else {
+    // A vista da árvore: um subagente esperando alguém conta como esperando (B7).
+    let Some(e) = crate::execucoes_api::vista_da_arvore(st, &entrada) else {
         return (false, None);
     };
     let checklist = (!e.plano.is_empty()).then(|| {

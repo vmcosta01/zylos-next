@@ -331,7 +331,7 @@ impl Agente {
             duravel::Retomada::RepetirLeituras(v) => {
                 e.estado = EstadoExecucao::Rodando;
                 let inicio = Instant::now();
-                let base = e.gasto.segundos_ativos;
+                let base = e.gasto.base_relogio();
                 if let Fim::Para = self.executar_chamadas(e, v, &cancelar, inicio, base).await {
                     return;
                 }
@@ -380,7 +380,7 @@ impl Agente {
         )
         .await;
         let inicio = Instant::now();
-        let base = e.gasto.segundos_ativos;
+        let base = e.gasto.base_relogio();
         if decisao.aprovar {
             for c in &pendentes {
                 if let Some(p) = self.ferramentas.perfil(&c.nome) {
@@ -483,7 +483,7 @@ impl Agente {
         }
         if !outras.is_empty() {
             let inicio = Instant::now();
-            let base = e.gasto.segundos_ativos;
+            let base = e.gasto.base_relogio();
             if let Fim::Para = self
                 .executar_chamadas(e, outras, &cancelar, inicio, base)
                 .await
@@ -553,10 +553,10 @@ impl Agente {
     async fn continuar(&self, e: &mut Execucao, cancelar: &CancellationToken) {
         e.estado = EstadoExecucao::Rodando;
         let inicio = Instant::now();
-        let base = e.gasto.segundos_ativos;
+        let base = e.gasto.base_relogio();
         let definicoes = self.ferramentas.definicoes();
         loop {
-            e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
+            e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
             if cancelar.is_cancelled() {
                 return self
                     .terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
@@ -596,7 +596,7 @@ impl Agente {
                 ) => Some(r),
             };
             e.fechar_passo(i);
-            e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
+            e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
             let resposta = match resposta {
                 None => {
                     return self
@@ -837,7 +837,7 @@ impl Agente {
             .filter(|c| c.nome == zylos_ferramentas::DELEGAR)
             .count()
             .max(1);
-        let orcamento = subagentes_orcamento(e, delegacoes, base + inicio.elapsed().as_secs_f64());
+        let orcamento = subagentes_orcamento(e, delegacoes, e.gasto.ativos_desde(base, inicio));
         let foto = e.clone();
         let foto_ref = &foto;
         let orcamento_ref = &orcamento;
@@ -883,6 +883,7 @@ impl Agente {
             e.gasto.chamadas_ferramenta += 1;
             let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
             let mut custo_filho = None;
+            let mut parado_filho = 0.0;
             let mut interface = None;
             let mut fontes = Vec::new();
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
@@ -916,6 +917,14 @@ impl Agente {
                         .as_ref()
                         .and_then(|d| d["custo_usd"].as_f64())
                         .filter(|_| c.nome == zylos_ferramentas::DELEGAR);
+                    if c.nome == zylos_ferramentas::DELEGAR {
+                        parado_filho = s
+                            .dados
+                            .as_ref()
+                            .and_then(|d| d["segundos_parado"].as_f64())
+                            .unwrap_or(0.0)
+                            .max(0.0);
+                    }
                     let erro = s
                         .dados
                         .as_ref()
@@ -1023,6 +1032,8 @@ impl Agente {
                     Err(m) => json!({ "erro": m }),
                 };
             }
+            // A espera da filha por uma pessoa não conta no prazo do pai (B7).
+            e.gasto.segundos_esperando_subagentes += parado_filho;
             if let Some(cf) = custo_filho {
                 // O custo do subagente entra no pai (no passo e no total).
                 e.passos[i].custo_usd = Some(cf);
@@ -1078,7 +1089,7 @@ impl Agente {
                 .await;
             }
         }
-        e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
+        e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
         if cancelada || cancelar.is_cancelled() {
             self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
                 .await;
@@ -1149,6 +1160,7 @@ impl Agente {
             "execucao_id": fim.execucao_id,
             "estado": fim.estado,
             "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
+            "segundos_parado": fim.segundos_parado,
             "falhou": falhou,
         })))
     }

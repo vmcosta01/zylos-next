@@ -64,10 +64,22 @@ async fn subir_falso() -> String {
                         "usage": {"prompt_tokens": 50, "completion_tokens": 5}
                     }));
                 }
+                // Pedido que cita o bot "cuidadoso" delega a ele (que pede aprovação, B7).
+                let pede = |p: &str| {
+                    msgs.iter().any(|m| {
+                        m["role"] == "user" && m["content"].as_str().is_some_and(|t| t.contains(p))
+                    })
+                };
+                // "fantasma" não existe (B14: o modelo inventa um bot).
+                let perfil = ["cuidadoso", "fantasma"]
+                    .into_iter()
+                    .find(|p| pede(p))
+                    .unwrap_or("calc");
+                let delegar = json!({"tarefa": "(17*23)+sqrt(144)", "perfil": perfil}).to_string();
                 Json(json!({
                     "choices": [{"message": {"content": null, "tool_calls": [
                         {"id": "p1", "type": "function", "function": {"name": "plano__escrever", "arguments": "{\"itens\":[{\"descricao\":\"delegar a conta\"}]}"}},
-                        {"id": "d1", "type": "function", "function": {"name": "agente__delegar", "arguments": "{\"tarefa\":\"(17*23)+sqrt(144)\",\"perfil\":\"calc\"}"}}
+                        {"id": "d1", "type": "function", "function": {"name": "agente__delegar", "arguments": delegar}}
                     ]}, "finish_reason": "tool_calls"}],
                     "usage": {"prompt_tokens": 50, "completion_tokens": 5}
                 }))
@@ -922,6 +934,112 @@ async fn delega_para_um_subagente_de_verdade() {
     assert!(evs
         .iter()
         .any(|(_, e)| e["type"] == "STATE_DELTA" && e["delta"][0]["path"] == "/plano"));
+}
+
+#[tokio::test]
+async fn aprovacao_do_subagente_aparece_na_mae_e_a_decisao_chega_nele() {
+    // B7 (rodada 2): a filha parava pedindo aprovação, a mãe não mostrava nada, o prazo da mãe
+    // corria enquanto ninguém aprovava e ela terminava sem resposta.
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/chefe/executar",
+        Some(json!({"tarefa": "faça a conta com o cuidadoso", "limites": {"max_segundos": 2}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+
+    // A filha para pedindo aprovação; a mãe mostra o pedido dela.
+    let mut mae = Value::Null;
+    for _ in 0..200 {
+        mae = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{id}"), None)
+            .await
+            .1;
+        if mae["aguardando_subagente"].is_object() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let pedido = &mae["aguardando_subagente"];
+    assert_eq!(pedido["estado"], "aguardando_aprovacao", "{mae}");
+    assert_eq!(pedido["bot"], "cuidadoso");
+    assert!(
+        pedido["pendentes"][0]["nome"]
+            .as_str()
+            .is_some_and(|n| n.contains("calcular")),
+        "{pedido}"
+    );
+    assert_eq!(mae["estado"], "rodando");
+    let filha = pedido["execucao_id"].as_str().unwrap().to_string();
+    assert_ne!(filha, id);
+
+    // A pessoa demora mais que o prazo inteiro da mãe (2 s): a espera não conta no prazo.
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+
+    // A decisão dada na mãe chega à filha.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let v = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    assert_eq!(v["estado"], "concluida", "{v}");
+    let r = v["resposta"].as_str().unwrap();
+    assert!(
+        r.contains("Subagente cuidadoso") && r.contains("Dá 403."),
+        "{r}"
+    );
+    assert!(v.get("aguardando_subagente").is_none(), "{v}");
+    assert!(
+        v["gasto"]["segundos_esperando_subagentes"]
+            .as_f64()
+            .unwrap()
+            >= 2.0,
+        "{}",
+        v["gasto"]
+    );
+    let (_, f) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{filha}"),
+        None,
+    )
+    .await;
+    assert_eq!(f["estado"], "concluida");
+
+    let req = Request::builder()
+        .uri(format!("/api/v1/execucoes/{id}/eventos"))
+        .body(Body::empty())
+        .unwrap();
+    // O fluxo da mãe avisou do pedido e da volta da filha.
+    let evs = ler_sse(&app, req).await;
+    let nomes: Vec<&str> = evs.iter().filter_map(|(_, e)| e["name"].as_str()).collect();
+    let a = nomes
+        .iter()
+        .position(|n| *n == "zylos.subagente_aguardando");
+    let b = nomes.iter().position(|n| *n == "zylos.subagente_retomou");
+    assert!(a.is_some() && b > a, "{nomes:?}");
+}
+
+#[tokio::test]
+async fn delegar_lista_os_bots_e_recusa_nome_inventado() {
+    // B14 (rodada 2): o esquema não dizia os bots; o modelo inventava um nome e levava 404.
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "chefe", "faça a conta com o fantasma").await;
+    let v = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let r = v["resposta"].as_str().unwrap_or_default();
+    // O erro volta ao modelo com os nomes certos, e nenhuma filha foi criada.
+    assert!(
+        r.contains("fantasma") && r.contains("calc") && r.contains("cuidadoso"),
+        "{r}"
+    );
+    let (_, l) = pedir(&app, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(l["execucoes"].as_array().unwrap().len(), 1, "{l}");
 }
 
 #[tokio::test]

@@ -325,11 +325,13 @@ permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
 ```
 
 - `plano.escrever {itens: [{descricao, id?, estado?}]}` e `plano.atualizar {id, estado}` mantêm a lista de passos da execução (`pendente`, `fazendo`, `feito`, `cancelado`). O plano vai no estado AG-UI (`STATE_DELTA /plano`), e o chat do cockpit mostra a lista mudando.
-- `agente.delegar {tarefa, perfil?, max_passos?}` cria um subagente: uma execução filha (`pai_id`) com a conversa limpa, que devolve só o resultado. `perfil` é o nome de outro bot (pesquisador, revisor...); sem ele, o próprio bot. Várias delegações na mesma resposta rodam em paralelo.
+- `agente.delegar {tarefa, perfil?, max_passos?}` cria um subagente: uma execução filha (`pai_id`) com a conversa limpa, que devolve só o resultado. `perfil` é o nome de outro bot (pesquisador, revisor...); sem ele, o próprio bot. Várias delegações na mesma resposta rodam em paralelo. O esquema que o modelo recebe lista os bots que existem (`perfil` só aceita esses nomes); nome inventado volta como erro com a lista certa, sem criar filha.
 - Orçamento: cada filha recebe o que sobra do custo do pai dividido pelas delegações daquela volta, e o custo dela entra no pai. Pai mais filhos nunca passam do `max_custo_usd` do pai.
 - Uma filha que falha não derruba o pai: o resultado volta como erro e o pai decide. Filhas podem delegar de novo, até dois níveis.
 - A pasta da filha fica dentro da pasta do pai (`<pai>/subagentes/<filha>`), então o pai lê o que os filhos escreveram.
 - Cada filha é uma execução normal: aparece na aba Execuções, tem rastro, e uma aprovação pedida por ela vai para a caixa. O pai espera.
+- Filha (ou neta) parada esperando uma pessoa aparece no pai: `GET /execucoes/:pai` traz `aguardando_subagente {execucao_id, bot, estado, pendentes}`, o fluxo do pai recebe `zylos.subagente_aguardando` (e `zylos.subagente_retomou` quando ela segue), e o chat do cockpit mostra o pedido no pai. `POST /execucoes/:pai/decidir` (ou `/responder`) chega ao subagente que espera. Canais e conversas de projeto tratam esse pai como esperando a pessoa.
+- O tempo que o pai passa esperando a pessoa responder ao subagente não conta no limite de tempo dele (`gasto.segundos_esperando_subagentes`).
 
 ## Fluxos no orquestrador (`POST /api/v1/orchestrate`)
 

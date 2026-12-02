@@ -281,8 +281,8 @@ fn esperando_pessoa(st: &ExecucoesState, t: &Tarefa) -> bool {
     t.execucao_id
         .as_ref()
         .and_then(|id| st.execucoes.get(id).map(|e| e.value().clone()))
-        .and_then(|e| e.execucao.lock().ok().map(|x| x.estado.aguardando()))
-        .unwrap_or(false)
+        .and_then(|e| crate::execucoes_api::vista_da_arvore(st, &e))
+        .is_some_and(|x| x.estado.aguardando())
 }
 
 fn estado_de(
@@ -591,21 +591,21 @@ fn publicar_conversa(p: &Projeto, t: &Tarefa) {
     );
 }
 
-/// Espera a execução sair de "aguardando" (a pessoa respondeu) ou terminar.
-async fn esperar_sair_da_espera(entrada: &Arc<Entrada>, limite: Duration) {
+/// Espera a execução (e os subagentes dela) sair de "aguardando" (a pessoa respondeu) ou
+/// terminar.
+async fn esperar_sair_da_espera(st: &ExecucoesState, entrada: &Arc<Entrada>, limite: Duration) {
     let mut rx = entrada.aviso.subscribe();
     let ate = tokio::time::Instant::now() + limite;
     loop {
-        if let Ok(e) = entrada.execucao.lock() {
-            if !e.estado.aguardando() {
-                return;
-            }
+        match crate::execucoes_api::vista_da_arvore(st, entrada) {
+            Some(e) if e.estado.aguardando() => {}
+            _ => return,
         }
         let falta = ate.saturating_duration_since(tokio::time::Instant::now());
         if falta.is_zero() {
             return;
         }
-        let _ = tokio::time::timeout(falta.min(Duration::from_millis(500)), rx.changed()).await;
+        let _ = tokio::time::timeout(falta.min(Duration::from_millis(250)), rx.changed()).await;
     }
 }
 
@@ -618,7 +618,8 @@ async fn vigiar(p: Arc<Projeto>, id: u64, entrada: Arc<Entrada>) {
         if falta.is_zero() {
             return;
         }
-        let e = esperar_fim(&entrada, falta, true).await;
+        // Um subagente da conversa esperando alguém também conta como parada (B7).
+        let e = crate::execucoes_api::esperar_fim_na_arvore(&p.st, &entrada, falta).await;
         let terminou = e.estado.terminou();
         if !terminou && !e.estado.aguardando() {
             return;
@@ -647,7 +648,7 @@ async fn vigiar(p: Arc<Projeto>, id: u64, entrada: Arc<Entrada>) {
             return;
         }
         let falta = ate.saturating_duration_since(tokio::time::Instant::now());
-        esperar_sair_da_espera(&entrada, falta).await;
+        esperar_sair_da_espera(&p.st, &entrada, falta).await;
     }
 }
 

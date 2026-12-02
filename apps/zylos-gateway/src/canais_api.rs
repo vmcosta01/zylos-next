@@ -30,7 +30,7 @@ use zylos_agente::{Decisao, EstadoExecucao};
 use zylos_pensar::conversa::{Mensagem, Parte};
 
 use crate::execucoes_api::{
-    decidir, esperar_fim, iniciar, problema_simples, ExecucoesState, Inicio,
+    decidir, esperar_fim_na_arvore, iniciar, problema_simples, ExecucoesState, Inicio,
 };
 use crate::identidade::IdentidadeAdmin;
 
@@ -207,7 +207,8 @@ pub async fn receber(
     };
     // Dá tempo de a retomada sair de "aguardando" antes de esperar de novo.
     tokio::time::sleep(Duration::from_millis(20)).await;
-    let e = esperar_fim(&entrada, ESPERA, true).await;
+    // Um subagente esperando alguém também para aqui (B7): o pedido vai para o canal.
+    let e = esperar_fim_na_arvore(st, &entrada, ESPERA).await;
     match e.estado {
         EstadoExecucao::Concluida => {
             let r = e.resposta.clone().unwrap_or_default();

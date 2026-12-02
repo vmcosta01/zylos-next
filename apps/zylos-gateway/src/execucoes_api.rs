@@ -491,6 +491,54 @@ pub(crate) async fn esperar_fim(
     }
 }
 
+/// Como `esperar_fim` com `para_em_espera`, olhando a árvore toda: também para quando uma
+/// filha ou neta espera uma pessoa (B7). Nesse caso devolve a mãe com o estado e as
+/// pendências do subagente, para quem mostra o pedido (canal, projeto) não precisar saber da
+/// árvore; a decisão dada na mãe chega ao subagente (`decidir`).
+pub(crate) async fn esperar_fim_na_arvore(
+    st: &ExecucoesState,
+    entrada: &Arc<Entrada>,
+    limite: std::time::Duration,
+) -> zylos_agente::Execucao {
+    let mut rx = entrada.aviso.subscribe();
+    let ate = std::time::Instant::now() + limite;
+    loop {
+        if let Some(e) = vista_da_arvore(st, entrada) {
+            if e.estado.terminou() || e.estado.aguardando() {
+                return e;
+            }
+        }
+        let falta = ate.saturating_duration_since(std::time::Instant::now());
+        if falta.is_zero() {
+            if let Ok(e) = entrada.execucao.lock() {
+                return e.clone();
+            }
+        }
+        // A neta não avisa aqui: o tempo curto cobre isso.
+        let _ = tokio::time::timeout(
+            falta.min(std::time::Duration::from_millis(250)),
+            rx.changed(),
+        )
+        .await;
+    }
+}
+
+/// A execução como a pessoa a vê: rodando com um subagente parado esperando alguém, ela
+/// aparece esperando, com as pendências dele.
+pub(crate) fn vista_da_arvore(
+    st: &ExecucoesState,
+    entrada: &Arc<Entrada>,
+) -> Option<zylos_agente::Execucao> {
+    let mut e = entrada.execucao.lock().ok()?.clone();
+    if e.estado == EstadoExecucao::Rodando {
+        if let Some(f) = esperando_na_arvore(st, &e.id) {
+            e.estado = f.estado;
+            e.pendentes = f.pendentes;
+        }
+    }
+    Some(e)
+}
+
 /// Quantos ancestrais a execução tem (0 no principal).
 fn profundidade(st: &ExecucoesState, e: &Execucao) -> u32 {
     let mut n = 0;
@@ -565,21 +613,22 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 // Uma filha pode esperar aprovação por horas; o pai espera junto.
                 let limite = std::time::Duration::from_secs(24 * 3600);
                 tokio::select! {
-                    e = esperar_fim(&entrada, limite, false) => Some(e),
+                    r = esperar_filha(&self.0, &entrada, limite) => Some(r),
                     _ = cancelar_pai.cancelled() => {
                         let _ = cancelar(&self.0, id);
-                        entrada.execucao.lock().ok().map(|g| g.clone())
+                        entrada.execucao.lock().ok().map(|g| (g.clone(), 0.0))
                     }
                 }
             }
         };
         match fim {
-            Some(e) => zylos_agente::subagentes::Delegado {
+            Some((e, parado)) => zylos_agente::subagentes::Delegado {
                 execucao_id: e.id.clone(),
                 estado: e.estado,
                 resposta: e.resposta.clone(),
                 erro: e.erro.clone(),
                 gasto: e.gasto.clone(),
+                segundos_parado: parado,
             },
             None => zylos_agente::subagentes::Delegado {
                 execucao_id: id.to_string(),
@@ -587,7 +636,142 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 resposta: None,
                 erro: Some("a execução do subagente sumiu".into()),
                 gasto: Default::default(),
+                segundos_parado: 0.0,
             },
+        }
+    }
+}
+
+/// Uma execução da árvore de um pai parada esperando uma pessoa.
+#[derive(Debug, Clone)]
+pub(crate) struct Esperando {
+    pub id: String,
+    pub bot: String,
+    pub estado: EstadoExecucao,
+    pub pendentes: Vec<zylos_pensar::conversa::ChamadaFerramenta>,
+}
+
+impl Esperando {
+    fn json(&self) -> Value {
+        json!({
+            "execucao_id": self.id,
+            "bot": self.bot,
+            "estado": self.estado,
+            "pendentes": self.pendentes,
+        })
+    }
+}
+
+/// A execução da árvore de `raiz` (ela mesma, uma filha ou uma neta) parada esperando uma
+/// pessoa (aprovação ou resposta), se houver. B7: o pedido de um subagente tem de aparecer
+/// na execução-mãe, e a decisão dada na mãe tem de chegar a ele.
+pub(crate) fn esperando_na_arvore(st: &ExecucoesState, raiz: &str) -> Option<Esperando> {
+    // Uma passada só no mapa: (id, pai, a espera se houver). Sem pai e sem ser a raiz não
+    // interessa.
+    let nos: Vec<(String, Option<String>, Option<Esperando>)> = st
+        .execucoes
+        .iter()
+        .filter_map(|kv| {
+            let e = kv.value().execucao.lock().ok()?;
+            if e.pai_id.is_none() && e.id != raiz {
+                return None;
+            }
+            let espera = e.estado.aguardando().then(|| Esperando {
+                id: e.id.clone(),
+                bot: e.bot.clone(),
+                estado: e.estado,
+                pendentes: e.pendentes.clone(),
+            });
+            Some((e.id.clone(), e.pai_id.clone(), espera))
+        })
+        .collect();
+    let mut nivel = vec![raiz.to_string()];
+    for _ in 0..=zylos_agente::subagentes::MAX_PROFUNDIDADE {
+        if let Some(e) = nos
+            .iter()
+            .filter(|(id, _, _)| nivel.contains(id))
+            .find_map(|(_, _, e)| e.clone())
+        {
+            return Some(e);
+        }
+        nivel = nos
+            .iter()
+            .filter(|(_, pai, _)| pai.as_ref().is_some_and(|p| nivel.contains(p)))
+            .map(|(id, _, _)| id.clone())
+            .collect();
+        if nivel.is_empty() {
+            break;
+        }
+    }
+    None
+}
+
+/// Põe um evento AG-UI no fluxo da execução `id` (se ela existe).
+fn avisar_no_fluxo(st: &ExecucoesState, id: &str, ev: Value) {
+    if let Some(e) = st.execucoes.get(id).map(|x| x.value().clone()) {
+        e.registrar(vec![ev]);
+    }
+}
+
+/// Espera a filha terminar. Enquanto ela (ou uma neta) espera uma pessoa, avisa o pai
+/// (evento `zylos.subagente_aguardando` no fluxo dele) e conta o tempo parado, que o pai
+/// desconta do próprio prazo. Devolve a filha no fim e os segundos parados.
+async fn esperar_filha(
+    st: &ExecucoesState,
+    entrada: &Arc<Entrada>,
+    limite: std::time::Duration,
+) -> (zylos_agente::Execucao, f64) {
+    let mut rx = entrada.aviso.subscribe();
+    let ate = std::time::Instant::now() + limite;
+    let (id, pai) = match entrada.execucao.lock() {
+        Ok(e) => (e.id.clone(), e.pai_id.clone()),
+        Err(_) => (String::new(), None),
+    };
+    let mut parado = 0.0;
+    let mut avisada: Option<String> = None;
+    loop {
+        if let Ok(e) = entrada.execucao.lock() {
+            if e.estado.terminou() || std::time::Instant::now() >= ate {
+                return (e.clone(), parado);
+            }
+        }
+        let espera = esperando_na_arvore(st, &id);
+        if let Some(pai) = &pai {
+            let agora = espera.as_ref().map(|x| x.id.clone());
+            if agora != avisada {
+                let ev = match &espera {
+                    Some(x) => json!({
+                        "type": "CUSTOM",
+                        "name": "zylos.subagente_aguardando",
+                        "value": {
+                            "execucaoId": x.id,
+                            "bot": x.bot,
+                            "estado": x.estado,
+                            "pendentes": x.pendentes,
+                            "decidir": format!("/api/v1/execucoes/{pai}/decidir"),
+                        },
+                    }),
+                    None => json!({
+                        "type": "CUSTOM",
+                        "name": "zylos.subagente_retomou",
+                        "value": {"execucaoId": avisada},
+                    }),
+                };
+                avisar_no_fluxo(st, pai, ev);
+                avisada = agora;
+            }
+        }
+        let t = std::time::Instant::now();
+        let falta = ate.saturating_duration_since(t);
+        // O aviso da filha muda a cada evento dela; o da neta não chega aqui, e o tempo
+        // curto cobre isso e a corrida entre ler o estado e esperar.
+        let _ = tokio::time::timeout(
+            falta.min(std::time::Duration::from_millis(250)),
+            rx.changed(),
+        )
+        .await;
+        if espera.is_some() {
+            parado += t.elapsed().as_secs_f64();
         }
     }
 }
@@ -937,6 +1121,21 @@ async fn montar(
         if let Err(e) = ferramentas.registrar_arc(f) {
             tracing::warn!(erro = %e, "ferramenta extra não registrada");
         }
+    }
+    // `agente.delegar` com os bots que existem: o modelo não inventa nome (B14).
+    if ferramentas.perfil(zylos_ferramentas::DELEGAR).is_some() {
+        let pasta = st.cfg.pasta_bots.clone();
+        let bots: Vec<String> = tokio::task::spawn_blocking(move || {
+            zylos_pensar::bots::listar(&pasta)
+                .into_iter()
+                .filter(|b| b.problema.is_none())
+                .map(|b| b.nome)
+                .collect()
+        })
+        .await
+        .unwrap_or_default();
+        ferramentas.remover_prefixo(zylos_ferramentas::DELEGAR);
+        let _ = ferramentas.registrar(zylos_ferramentas::embutidas::Interna::delegar_para(&bots));
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let (cerebro, resumidor) = cerebros_do_bot(st, &pronto, &cofre);
@@ -1621,7 +1820,13 @@ async fn get_execucao(
     };
     let v = entrada.execucao.lock().map(|e| publica(&e));
     match v {
-        Ok(v) => Json(v).into_response(),
+        Ok(mut v) => {
+            // Um subagente parado esperando alguém aparece na mãe (B7).
+            if let Some(f) = esperando_na_arvore(&st, &id).filter(|f| f.id != id) {
+                v["aguardando_subagente"] = f.json();
+            }
+            Json(v).into_response()
+        }
         Err(_) => nao_encontrada(&id),
     }
 }
@@ -1832,6 +2037,9 @@ pub(crate) async fn decidir(
     id: &str,
     decisao: Decisao,
 ) -> Result<(), Box<Response>> {
+    // A mãe trabalhando com uma filha (ou neta) parada esperando: a decisão é dela (B7).
+    let alvo = esperando_na_arvore(st, id).map(|e| e.id);
+    let id = alvo.as_deref().unwrap_or(id);
     let Some(entrada) = st.execucoes.get(id).map(|e| e.value().clone()) else {
         return Err(Box::new(nao_encontrada(id)));
     };
