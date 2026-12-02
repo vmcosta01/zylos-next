@@ -532,7 +532,12 @@ impl Drop for ListaAtributos {
 /// deixa de valer. Só abre o que dá acesso ao pacote, às capabilities do token ou a este
 /// grupo, que o Windows põe só no que um app restrito precisa para rodar (DLLs do sistema).
 pub fn sid_pacotes_restritos() -> Result<Sid, String> {
-    let texto = largo(OsStr::new("S-1-15-2-2"));
+    sid_texto("S-1-15-2-2")
+}
+
+/// SID a partir do texto (`S-1-...`).
+pub fn sid_texto(sid: &str) -> Result<Sid, String> {
+    let texto = largo(OsStr::new(sid));
     let mut p: PSID = null_mut();
     unsafe {
         if ConvertStringSidToSidW(texto.as_ptr(), &mut p) == 0 {
@@ -616,10 +621,35 @@ fn memoria_do_job(job: HANDLE) -> u64 {
     total
 }
 
+/// Como o processo nasce: LPAC (padrão) e capabilities extras do Windows, por nome.
+#[derive(Debug, Clone)]
+pub(crate) struct Modo {
+    pub lpac: bool,
+    pub extras: Vec<&'static str>,
+}
+
+impl Default for Modo {
+    fn default() -> Self {
+        Modo {
+            lpac: true,
+            extras: Vec::new(),
+        }
+    }
+}
+
 pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
+    rodar_com(l, &Modo::default())
+}
+
+pub(crate) fn rodar_com(l: &Lancamento, modo: &Modo) -> Result<SaidaBruta, String> {
     let perfil = sid_perfil()?;
     let cap = sid_capability(&nome_capability_pasta(&l.pasta))?;
     preparar_acessos(l, &perfil, &cap)?;
+    let extras = modo
+        .extras
+        .iter()
+        .map(|n| sid_capability(n))
+        .collect::<Result<Vec<_>, _>>()?;
 
     let (saida_r, saida_w) = pipe_herdavel()?;
     let (erros_r, erros_w) = pipe_herdavel()?;
@@ -646,10 +676,13 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
 
     let job = criar_job(l.memoria_bytes)?;
 
-    let mut caps = [SID_AND_ATTRIBUTES {
-        Sid: cap.ptr(),
-        Attributes: SE_GROUP_ENABLED,
-    }];
+    let mut caps: Vec<SID_AND_ATTRIBUTES> = std::iter::once(&cap)
+        .chain(extras.iter())
+        .map(|s| SID_AND_ATTRIBUTES {
+            Sid: s.ptr(),
+            Attributes: SE_GROUP_ENABLED,
+        })
+        .collect();
     let seg = SECURITY_CAPABILITIES {
         AppContainerSid: perfil.ptr(),
         Capabilities: caps.as_mut_ptr(),
@@ -659,18 +692,20 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     let herdados: [HANDLE; 3] = [entrada.0, saida_w.0, erros_w.0];
     // PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT: AppContainer de menos privilégio.
     let lpac: u32 = 1;
-    let mut attrs = ListaAtributos::nova(3)?;
+    let mut attrs = ListaAtributos::nova(if modo.lpac { 3 } else { 2 })?;
     unsafe {
         attrs.por(
             PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
             &seg as *const _ as *const c_void,
             size_of::<SECURITY_CAPABILITIES>(),
         )?;
-        attrs.por(
-            PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
-            &lpac as *const u32 as *const c_void,
-            size_of::<u32>(),
-        )?;
+        if modo.lpac {
+            attrs.por(
+                PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
+                &lpac as *const u32 as *const c_void,
+                size_of::<u32>(),
+            )?;
+        }
         attrs.por(
             PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
             herdados.as_ptr() as *const c_void,
@@ -855,41 +890,70 @@ mod tests {
     /// B4 da rodada 2: código no AppContainer lia `win.ini` e o `hosts`, que o Windows
     /// libera para "ALL APPLICATION PACKAGES". Como LPAC, só o que o zylos concede ou o que
     /// um app restrito precisa para rodar fica legível. Usa o `cmd.exe` do sistema para não
-    /// depender do Python.
+    /// depender do Python. Imprime também o ACL e o modo sem LPAC, para comparar.
     #[test]
     fn lpac_nao_le_arquivos_do_windows() {
         let raiz = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap();
-        let cmd = raiz.join(r"System32\cmd.exe");
-        let d = tempfile::tempdir().unwrap();
         let alvos = [
             raiz.join("win.ini"),
             raiz.join(r"System32\drivers\etc\hosts"),
             raiz.join(r"System32\drivers\etc\services"),
         ];
+        let todos = sid_texto("S-1-15-2-1").unwrap();
+        let restritos = sid_pacotes_restritos().unwrap();
+        for a in alvos.iter().chain([&raiz, &raiz.join("System32")]) {
+            eprintln!(
+                "ACL {}: todos os pacotes={} pacotes restritos={}",
+                a.display(),
+                tem_ace(a, &todos, ACESSO_LEITURA),
+                tem_ace(a, &restritos, ACESSO_LEITURA)
+            );
+        }
         let mut script = String::from("echo INICIO");
         for a in &alvos {
             script.push_str(&format!(
-                " & (type \"{}\" && echo LEU {})",
+                " & (type \"{}\" >NUL && echo LEU {})",
                 a.display(),
                 a.display()
             ));
         }
-        script.push_str(" & echo FIM");
-        let l = Lancamento {
-            programa: cmd,
-            argumentos: vec!["/d".into(), "/c".into(), script.into()],
-            pasta: d.path().to_path_buf(),
-            temporaria: d.path().join("tmp"),
-            leitura: vec![],
-            ambiente: vec![("SystemRoot".into(), raiz.clone().into_os_string())],
-            tempo_limite: Duration::from_secs(30),
-            memoria_bytes: 256 * 1024 * 1024,
-            reserva_virtual_bytes: 0,
+        script.push_str(" & hostname & echo FIM");
+        let rodar_modo = |modo: Modo| {
+            let d = tempfile::tempdir().unwrap();
+            let l = Lancamento {
+                programa: raiz.join(r"System32\cmd.exe"),
+                argumentos: vec!["/d".into(), "/c".into(), script.clone().into()],
+                pasta: d.path().to_path_buf(),
+                temporaria: d.path().join("tmp"),
+                leitura: vec![],
+                ambiente: vec![
+                    ("SystemRoot".into(), raiz.clone().into_os_string()),
+                    ("windir".into(), raiz.clone().into_os_string()),
+                    ("PATH".into(), raiz.join("System32").into_os_string()),
+                ],
+                tempo_limite: Duration::from_secs(30),
+                memoria_bytes: 256 * 1024 * 1024,
+                reserva_virtual_bytes: 0,
+            };
+            let r = rodar_com(&l, &modo).map(|s| {
+                (
+                    String::from_utf8_lossy(&s.saida).into_owned(),
+                    String::from_utf8_lossy(&s.erros).into_owned(),
+                )
+            });
+            eprintln!("{modo:?}: {r:?}");
+            r
         };
-        let s = rodar(&l).expect("rodar");
-        let saida = String::from_utf8_lossy(&s.saida);
-        let erros = String::from_utf8_lossy(&s.erros);
-        eprintln!("saída: {saida}\nerros: {erros}");
+        rodar_modo(Modo {
+            lpac: false,
+            extras: vec![],
+        })
+        .expect("AppContainer comum");
+        let _ = rodar_modo(Modo {
+            lpac: true,
+            extras: vec!["registryRead", "lpacCom"],
+        });
+        let (saida, _) = rodar_modo(Modo::default()).expect("LPAC");
         assert!(
             saida.contains("INICIO") && saida.contains("FIM"),
             "o cmd não rodou"

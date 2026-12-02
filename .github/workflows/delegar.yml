@@ -71,12 +71,12 @@ jobs:
           echo "Você trabalha no zylos-next." > "$raiz/bots/delegar/ALMA.md"
           printf '%s' "$PEDIDOS_B64" | base64 -d > "$raiz/pedidos.tgz"
           # Só arquivos comuns .md, sem caminho absoluto nem "..".
-          tar tzf "$raiz/pedidos.tgz" | while read -r n; do
+          tar --force-local -tzf "$raiz/pedidos.tgz" | while read -r n; do
             case "$n" in
               /*|*..*) echo "::error::caminho recusado no pacote"; exit 1 ;;
             esac
           done
-          tar xzf "$raiz/pedidos.tgz" -C "$raiz/pedidos" --no-same-owner
+          tar --force-local -xzf "$raiz/pedidos.tgz" -C "$raiz/pedidos" --no-same-owner
           find "$raiz/pedidos" -type l -delete
           find "$raiz/pedidos" -mindepth 2 -name '*.md' -exec mv -t "$raiz/pedidos" {} +
           ls "$raiz/pedidos"
