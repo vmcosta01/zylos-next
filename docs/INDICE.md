@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-482 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+485 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -13,9 +13,9 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Operacionais | 201 | runbook 78, runbook YAML 19, playbook 37, playbook SOAR (fluxo) 3, SOP 2, POP 38, POT 7, SOAR 17 |
 | Memória do projeto | 30 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 21 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 60 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 4, auditoria 34 |
+| Plano e prova | 62 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 4, auditoria 36 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 165 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 166 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -27,7 +27,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (8)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (70)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (72)
 - [Operação: runbooks](#operação-runbooks) (84)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (40)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (40)
@@ -38,7 +38,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (13)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (44)
-- [Outros documentos](#outros-documentos) (1)
+- [Outros documentos](#outros-documentos) (2)
 
 ## Manifesto e regras do agente
 
@@ -154,6 +154,8 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Handoff: Fase 6 → Fase 7B (Live Communication → CORTEX Patterns)](handoffs/fase6-to-7b-handoff.md) · `docs/handoffs/fase6-to-7b-handoff.md`
 - [Handoff: Fase 7B → Fase 7C (CORTEX Patterns → External Patterns)](handoffs/fase7b-to-7c-handoff.md) · `docs/handoffs/fase7b-to-7c-handoff.md`
 - [Handoff: Fase 8 → Fase 9 (Cockpit v2)](handoffs/fase8-to-9-handoff.md) · `docs/handoffs/fase8-to-9-handoff.md`
+- [Auditoria isolada pós-correção da análise do CÓRTEX (v2)](../evals/audits/cortex-analise-audit-v2.md) · `evals/audits/cortex-analise-audit-v2.md`
+- [Auditoria da análise do CÓRTEX (v1)](../evals/audits/cortex-analise-audit.md) · `evals/audits/cortex-analise-audit.md`
 - [Auditoria 2: verificação pós-correção (índice, links e skills)](../evals/audits/docs-indice-audit-v2.md) · `evals/audits/docs-indice-audit-v2.md`
 - [Auditoria 1: índice, checagem de links e skills documentais](../evals/audits/docs-indice-audit.md) · `evals/audits/docs-indice-audit.md`
 - [Auditoria adversarial — F17 Executar código sem Docker](../evals/audits/f17-audit.md) · `evals/audits/f17-audit.md`
@@ -610,4 +612,5 @@ Documentos de fases antigas, mantidos para consulta.
 
 Arquivos que ainda não têm seção própria.
 
+- [O que o CÓRTEX tem que o zylos-next deveria ter](../analises/cortex-2026-12-01.md) · `analises/cortex-2026-12-01.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
