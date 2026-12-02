@@ -19,9 +19,9 @@ use windows_sys::Win32::Foundation::{
     INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
-    GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W,
-    GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN,
-    TRUSTEE_W,
+    ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
+    EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, TRUSTEE_IS_SID,
+    TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
@@ -531,17 +531,44 @@ impl Drop for ListaAtributos {
 
 /// Dá ao AppContainer o acesso de que ele precisa: modificar na pasta de trabalho (pela
 /// capability da pasta) e ler a instalação do interpretador (pelo SID do perfil).
+/// SID de "ALL APPLICATION PACKAGES" (S-1-15-2-1), o grupo que `Program Files` já libera.
+pub fn sid_todos_os_pacotes() -> Result<Sid, String> {
+    let texto = largo(OsStr::new("S-1-15-2-1"));
+    let mut p: PSID = null_mut();
+    unsafe {
+        if ConvertStringSidToSidW(texto.as_ptr(), &mut p) == 0 {
+            return Err(erro_win("ConvertStringSidToSidW"));
+        }
+        let r = Sid::copiar(p);
+        LocalFree(p as _);
+        r
+    }
+}
+
+/// Comando que o usuário roda uma vez, como administrador, quando o interpretador está numa
+/// pasta do sistema fora de `Program Files` (ex.: `C:\Python314`, instalado "para todos").
+pub fn comando_liberar(pasta: &Path) -> String {
+    format!(
+        "icacls \"{}\" /grant \"*S-1-15-2-1:(OI)(CI)RX\"",
+        pasta.display()
+    )
+}
+
 fn preparar_acessos(l: &Lancamento, perfil: &Sid, cap: &Sid) -> Result<(), String> {
     conceder(&l.pasta, cap, ACESSO_MODIFICAR)?;
+    let todos = sid_todos_os_pacotes()?;
     for r in &l.leitura {
-        if ja_legivel(r) || !r.exists() {
+        // Program Files e Windows, ou uma pasta que já libera "ALL APPLICATION PACKAGES"
+        // (o mesmo tratamento de Program Files): nada a fazer.
+        if ja_legivel(r) || !r.exists() || tem_ace(r, &todos, ACESSO_LEITURA) {
             continue;
         }
         conceder(r, perfil, ACESSO_LEITURA).map_err(|e| {
             format!(
-                "{e}. Para liberar à mão: icacls \"{}\" /grant *S-1-15-2-1:(OI)(CI)RX \
-                 (ou instale o Python/Node para todos os usuários, em Program Files)",
-                r.display()
+                "{e}. A pasta do interpretador é do administrador e fica fora de Program \
+                 Files; libere a leitura para apps isolados uma vez, num terminal de \
+                 administrador: {}",
+                comando_liberar(r)
             )
         })?;
     }
@@ -741,6 +768,15 @@ mod tests {
         assert_eq!(a, b);
         assert_ne!(a, nome_capability_pasta(Path::new(r"C:\outro")));
         assert!(sid_capability(&a).is_ok());
+    }
+
+    #[test]
+    fn comando_para_liberar_a_pasta_do_python() {
+        assert!(sid_todos_os_pacotes().is_ok());
+        assert_eq!(
+            comando_liberar(Path::new(r"C:\Python314")),
+            r#"icacls "C:\Python314" /grant "*S-1-15-2-1:(OI)(CI)RX""#
+        );
     }
 
     #[test]

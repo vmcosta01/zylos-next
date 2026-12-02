@@ -75,6 +75,13 @@ Acesso que o zylos concede, sempre a SIDs só dele:
 | Pasta de trabalho | capability derivada do caminho (`zylos-espaco-<hash>`) | modificar, herdável | na primeira execução naquela pasta |
 | Pasta do Python/Node, se fora de `Program Files` | SID do pacote `zylos.sandbox` | ler e executar, herdável | só se o teste de fumaça falhar por acesso negado |
 
+Se o Python foi instalado "para todos os usuários" numa pasta do sistema fora de `Program
+Files` (o instalador do python.org usa `C:\Python3xx`), a pasta é do administrador e o zylos
+não consegue gravar o ACL. Nesse caso o executor fica indisponível e diz o comando para rodar
+**uma vez**, num terminal de administrador, que dá à pasta o mesmo tratamento de `Program
+Files` (leitura para apps isolados):
+`icacls "C:\Python314" /grant "*S-1-15-2-1:(OI)(CI)RX"`. Medido no PC do Victor.
+
 A capability por pasta faz com que uma execução de um agente não leia a pasta de outro
 agente, mesmo que as duas pastas já tenham recebido ACE antes: o token de cada execução só
 leva a capability da própria pasta.
