@@ -13,10 +13,12 @@
 pub mod agui;
 pub mod ajudantes;
 pub mod avaliacao;
+pub mod barreira_memoria;
 pub mod cerebro;
 pub mod duravel;
 pub mod ferramentas_texto;
 pub mod governanca;
+pub mod mascara_provedor;
 mod plano;
 pub mod programa;
 pub mod rastro;
@@ -889,9 +891,11 @@ impl Agente {
                         programa::api(registro, foto_ref, &c.argumentos)
                     }
                     None => {
-                        registro
-                            .chamar(&c.nome, c.argumentos.clone(), ctx_ref)
-                            .await
+                        // F35.6: memória de outro projeto ou canal não entra sem aprovação.
+                        let escopo = foto_ref.conversa_id.as_deref();
+                        let args = barreira_memoria::antes(&c.nome, &c.argumentos, escopo);
+                        let r = registro.chamar(&c.nome, args, ctx_ref).await;
+                        barreira_memoria::depois(&c.nome, r, escopo)
                     }
                 };
                 (c, r, t.elapsed().as_secs_f64())

@@ -1181,7 +1181,19 @@ pub(crate) fn cerebros_do_bot(
     let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto).em_arc()];
     todos.extend(modelos.reserva.iter().filter_map(|a| um(a)));
     let resumidor = modelos.resumo.as_deref().and_then(um);
-    (zylos_agente::CerebroComReserva::ou_unico(todos), resumidor)
+    // F35.7: segredos do operador e valores do cofre (e chaves, CPF, cartão...) nunca vão ao
+    // provedor; o modelo vê marcas como [[SEGREDO_1]] e a resposta volta com os valores aqui.
+    let mut segredos = (*st.segredos).clone();
+    for v in cofre.values() {
+        segredos.acrescentar(v);
+    }
+    let envolver = |c: Arc<dyn zylos_agente::Cerebro>| {
+        zylos_agente::mascara_provedor::CerebroMascarado::envolver(c, segredos.clone())
+    };
+    (
+        envolver(zylos_agente::CerebroComReserva::ou_unico(todos)),
+        resumidor.map(envolver),
+    )
 }
 
 /// Os modelos de `[modelos] ajudantes`. Alvo mal configurado fica de fora com um aviso.

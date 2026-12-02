@@ -16533,6 +16533,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-assinatura"
+version = "1.0.0"
+dependencies = [
+ "ed25519-dalek",
+ "hex",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "zylos-audit-log"
 version = "0.1.0"
 dependencies = [
@@ -16875,6 +16889,7 @@ dependencies = [
  "tracing",
  "url",
  "walkdir",
+ "zylos-assinatura",
  "zylos-browser",
  "zylos-memory-system",
  "zylos-pensar",

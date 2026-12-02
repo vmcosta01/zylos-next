@@ -136,6 +136,33 @@ impl Segredos {
     }
 }
 
+impl Segredos {
+    /// Onde os segredos aparecem em `texto` (início, fim), só em limites de caractere.
+    pub fn trechos(&self, texto: &str) -> Vec<(usize, usize)> {
+        let b = texto.as_bytes();
+        let mut r = Vec::new();
+        // Do maior para o menor: um segredo que contém outro vence.
+        for &n in self.tamanhos.iter().rev() {
+            if n > b.len() {
+                continue;
+            }
+            let mut i = 0;
+            while i + n <= b.len() {
+                if texto.is_char_boundary(i)
+                    && texto.is_char_boundary(i + n)
+                    && self.hashes.contains(&(n, hash(&b[i..i + n])))
+                {
+                    r.push((i, i + n));
+                    i += n;
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        r
+    }
+}
+
 fn hash(b: &[u8]) -> [u8; 32] {
     Sha256::digest(b).into()
 }
@@ -231,6 +258,64 @@ pub fn tipos_no_texto(texto: &str, segredos: &Segredos) -> BTreeSet<Tipo> {
     if IBAN.find_iter(texto).any(|m| iban_ok(m.as_str())) {
         t.insert(Tipo::Iban);
     }
+    t
+}
+
+/// Onde cada achado está no texto: `(tipo, início, fim)` em bytes, sempre em limites de
+/// caractere. Mesmas regras de [`tipos_no_texto`]. Usado pela máscara (35.7), que precisa
+/// trocar o trecho; o resultado tem o texto puro implícito, então nunca vai para log.
+pub fn trechos_no_texto(texto: &str, segredos: &Segredos) -> Vec<(Tipo, usize, usize)> {
+    let mut t = Vec::new();
+    for (i, f) in segredos.trechos(texto) {
+        t.push((Tipo::Segredo, i, f));
+    }
+    for r in CHAVES_API.iter() {
+        t.extend(
+            r.find_iter(texto)
+                .map(|m| (Tipo::ChaveApi, m.start(), m.end())),
+        );
+    }
+    t.extend(
+        EMAIL
+            .find_iter(texto)
+            .map(|m| (Tipo::Email, m.start(), m.end())),
+    );
+    t.extend(
+        CPF.find_iter(texto)
+            .filter(|m| validate_cpf(m.as_str()))
+            .map(|m| (Tipo::Cpf, m.start(), m.end())),
+    );
+    t.extend(
+        CNPJ.find_iter(texto)
+            .filter(|m| validate_cnpj(m.as_str()))
+            .map(|m| (Tipo::Cnpj, m.start(), m.end())),
+    );
+    t.extend(
+        CARTAO
+            .find_iter(texto)
+            .filter(|m| {
+                let d = digitos(m.as_str());
+                (13..=19).contains(&d.len())
+                    && luhn_check(&d)
+                    && !(d.len() == 14 && validate_cnpj(&d))
+            })
+            .map(|m| (Tipo::Cartao, m.start(), m.end())),
+    );
+    t.extend(
+        TELEFONE
+            .find_iter(texto)
+            .filter(|m| {
+                let d = digitos(m.as_str());
+                let d = d.strip_prefix("55").filter(|r| r.len() >= 10).unwrap_or(&d);
+                (10..=11).contains(&d.len()) && !validate_cpf(d)
+            })
+            .map(|m| (Tipo::Telefone, m.start(), m.end())),
+    );
+    t.extend(
+        IBAN.find_iter(texto)
+            .filter(|m| iban_ok(m.as_str()))
+            .map(|m| (Tipo::Iban, m.start(), m.end())),
+    );
     t
 }
 
