@@ -50,16 +50,20 @@ Procedimento operacional para decidir uma requisição de aprovação pendente n
 
 ### 5. Executar decisão via API (alternativo)
 
+> Atualizado em 2026-12-01 para a rota única do F15 (#77, #79). Detalhes: [`rb-zylos-aprovacao-unica.md`](../runbooks/rb-zylos-aprovacao-unica.md).
+> `allow_once` = `"lembrar":"nunca"`; `allow_always` = `"lembrar":"bot"` (ou `"sempre"` para todos os bots); `refuse` = `"decisao":"negar"`.
+
 ```bash
-curl -X POST http://localhost:3000/api/v1/approvals/{id}/decide \
+curl -X POST http://localhost:3000/api/v1/aprovacoes/{id}/decidir \
   -H "Content-Type: application/json" \
-  -d '{"decision": "allow_once"}'
+  -d '{"decisao": "aprovar", "lembrar": "nunca"}'
 ```
 
 Respostas esperadas:
-- `200`: Decisão registrada com sucesso
-- `410`: Request expirado — ação foi cancelada automaticamente
-- `409`: Request já decidido — verificar histórico
+- `200`: Decisão registrada (devolve o pedido com o estado final)
+- `410`: Request expirado — o `ao_expirar` do bot já agiu
+- `409`: Request já decidido — verificar com `GET /api/v1/aprovacoes/{id}`
+- `503`/`403`: sem permissão para decidir (modo local fora do loopback / token sem papel admin)
 
 ## Verification
 
@@ -78,11 +82,11 @@ Respostas esperadas:
 
 ### Se criou regra allow_always por engano:
 ```bash
-# Listar regras do bot
-curl -s http://localhost:3000/api/v1/approvals/rules?bot_id={bot_id} | jq '.[] | {id, tool_name}'
+# Listar regras ativas (F15.5)
+curl -s http://localhost:3000/api/v1/aprovacoes/regras
 
-# Deletar regra específica
-curl -X DELETE http://localhost:3000/api/v1/approvals/rules/{rule_id}
+# Revogar regra específica (fica no histórico: GET /api/v1/aprovacoes/regras?historico=true)
+curl -X POST http://localhost:3000/api/v1/aprovacoes/regras/{rule_id}/revogar
 ```
 
 ### Se recusou por engano:

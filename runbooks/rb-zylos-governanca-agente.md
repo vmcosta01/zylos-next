@@ -1,0 +1,186 @@
+# RB-zylos-governanca-agente: Governança no Laço do Agente (F14)
+
+**Versão:** 1.0
+**Data:** 2026-12-01
+**Fase:** F14 — Governança no laço do agente (PR #64, merge `9742beb`)
+**Componentes:** `crates/zylos-agente` (`governanca.rs`), `crates/zylos-egress` (`varredura.rs`, `injecao.rs`), `apps/zylos-gateway` (`livro.rs`, `evidence_api.rs`), `apps/zylos-cli` (`evidencias.rs`), `crates/zylos-independent-verifier` (binário `zylos-verificar`)
+**Playbook Relacionado:** [`pb-egress-rules-management.md`](../playbooks/pb-egress-rules-management.md), [`evidence-chain-of-custody.md`](../playbooks/evidence-chain-of-custody.md)
+**POPs Relacionados:** [`pop-evidencias-verificacao-independente.md`](../playbooks/pop-evidencias-verificacao-independente.md), [`pop-egress-false-positive.md`](../playbooks/pop-egress-false-positive.md)
+**SOAR:** não há workflow SOAR ligado ao F14 (o F21 "SOAR real" ainda não começou)
+**Plano:** [PLANO-100 §F14](../docs/PLANO-100.md#f14-governança-no-laço-do-agente-5-a-7-dias) · **Status:** [TRACKRECORD §F14](../docs/TRACKRECORD.md#f14--governança-no-laço-do-agente)
+
+> Este runbook descreve a governança **dentro do laço do agente** (F14). Os runbooks antigos
+> [`rb-zylos-egress.md`](./rb-zylos-egress.md) e [`evidence-ledger.md`](./evidence-ledger.md) descrevem
+> APIs anteriores (`/egress/check`, `zylos ledger ...`) que não correspondem ao que roda hoje; para operar
+> o egress e o livro de evidências do gateway atual, use este documento.
+
+---
+
+## 1. Visão Geral
+
+Toda chamada de ferramenta feita por um bot passa por três controles antes e depois de executar:
+
+| Controle | Onde | O que faz |
+|---|---|---|
+| **Egress** (14.2, 14.3) | `zylos-egress/src/varredura.rs`, chamado pelo `trait Governanca` (`antes`) | Percorre o JSON dos argumentos de ferramentas que **enviam para fora** e acha segredos do operador (por hash), chaves de API, CPF/CNPJ (com dígito), cartão (Luhn), e-mail, telefone BR, IBAN. Devolve o **caminho** de cada achado, nunca o texto. Veredito: `Liberar`, `ExigirAprovacao` ou `Bloquear`. |
+| **Livro de evidências** (14.4, 14.5) | `apps/zylos-gateway/src/livro.rs` | Uma entrada por chamada, assinada com Ed25519 e encadeada (hash da anterior) em SQLite. Guarda hashes SHA-256 de argumentos e resultado, veredito, tipos achados, injeção e quem aprovou — sem texto puro. |
+| **Detector de injeção** (14.7) | `zylos-egress/src/injecao.rs` | Pontua o **resultado** da ferramenta (6 sinais: ignorar instruções pt/en/es, papel embutido, pedido de segredo, URL de exfiltração, texto invisível, ordens ao agente). A partir de 3 pontos (`LIMIAR`) o resultado chega ao modelo dentro de `<dados_nao_confiaveis origem=...>` com aviso. |
+
+Pontos de integração:
+- **Rastro** (14.6): atributos `zylos.hash_evidencia`, `zylos.evidencia_id`, `zylos.egress.veredito`, `zylos.egress.achados`, `zylos.injecao.suspeita`/`pontos`.
+- **API** (14.8): rotas `/api/v1/evidence/*` do gateway.
+- **CLI** (14.9): `zylos-cli evidencias listar|verificar|exportar`.
+- **Verificador independente** (14.10): `zylos-verificar`, confere um JSONL exportado **sem** o gateway.
+- **Desktop** (F19.E3): o diagnóstico reaproveita o detector do `zylos-egress` para mascarar logs.
+
+---
+
+## 2. Nível Senior
+
+### 2.1 Decisões
+
+| Decisão | Racional | Alternativa rejeitada |
+|---|---|---|
+| Egress decide **antes** da ferramenta rodar (`Governanca::antes`) | Dado que já saiu não volta | Filtrar só a resposta (tarde demais) |
+| `Bloquear` não tem aprovação possível; `ExigirAprovacao` vale mesmo com `[aprovacao] nunca` | Uma regra de conveniência do bot não pode abrir vazamento | Deixar a regra do bot vencer |
+| Achado devolve o **caminho** no JSON, nunca o valor | O próprio rastro não pode virar vazamento | Logar o trecho achado |
+| Livro guarda **hashes** (SHA-256 do JSON canônico), não texto | Prova sem expor dado; CPF não entra no livro (conferido no caos) | Guardar argumentos em claro |
+| Chave Ed25519 no cofre (`zylos-vault`, AES-256-GCM) | Chave sobrevive a reinício e a `kill -9` sem ficar em texto | Chave em arquivo solto |
+| Rotação assinada pela chave anterior (entrada `rotacao_chave`) | A verificação aceita as duas chaves sem perder a cadeia | Recomeçar o livro a cada troca |
+| Detector de injeção ficou em `zylos-egress` | O plano dizia reaproveitar o `zylos-agent-shield`, que não tem detector de injeção e puxa `sqlx` (desvio registrado no TRACKRECORD 14.7) | `zylos-agent-shield` |
+| `zylos-verificar` não fala com o gateway | Juiz ≠ gerador: quem audita não confia na resposta de quem gerou | `GET /evidence/verificar` como única prova |
+
+### 2.2 Modelo de segurança
+
+- **O que o livro prova:** que cada passo de ferramenta de uma execução teve um registro, na ordem, assinado pela chave do gateway, e que nenhuma entrada foi alterada, apagada ou inserida depois (hash do conteúdo, hash da entrada, assinatura, elo, sequência).
+- **O que o livro não prova:** que o texto original era um ou outro — só que o hash bate. Para provar conteúdo é preciso ter o argumento original e recalcular o SHA-256.
+- **Confiança na chave:** `zylos-cli evidencias verificar` sem `--chave` usa a chave que o gateway informa e **avisa**. Para auditoria, guarde a chave pública (`GET /api/v1/evidence/chave`) fora do gateway e passe-a com `--chave`.
+- **Domínios liberados** (`permitir_dominios`) só dispensam aprovação por dado pessoal; segredos continuam bloqueados.
+
+### 2.3 Evidência de aceite (TRACKRECORD F14)
+
+- 14.1–14.7, 14.9, 14.10 ✅ com CI run 270 (`4309d66`, 18 de 18 jobs) e merge com CI run 286 (20 de 20).
+- Caos no binário real: token do operador bloqueado e redigido no rastro; CPF pede aprovação e o motivo sobrevive a `kill -9`; livro sobrevive a reinício e `kill -9` (a chave volta do cofre).
+- 11 jornadas E2E conferem nº de passos de ferramenta = nº de evidências e a cadeia inteira.
+- **Aberto:** 14.8 🟡 — falta a conferência visual da aba "Livro de Evidências" no cockpit (aceite "Aba Livro de Evidências mostra entradas após uma execução" ainda desmarcado).
+
+---
+
+## 3. Nível Pleno
+
+### 3.1 Build e testes
+
+```bash
+cargo build -p zylos-gateway -p zylos-cli -p zylos-independent-verifier
+cargo test -p zylos-egress                       # detector de egress e de injeção
+cargo test -p zylos-agente                       # laço: egress, evidência, injeção
+cargo test -p zylos-independent-verifier         # 5 cenários com o binário (tests/verificar_bin.rs)
+cargo test -p zylos-gateway evidence             # rotas /evidence/*
+```
+
+### 3.2 Configuração por bot (`bot.toml`)
+
+Arquivo: `<ZYLOS_BOTS_DIR ou ~/.zylos/bots>/<bot>/bot.toml`. Tipos aceitos (`TIPOS_EGRESS`): `segredo`, `chave_api`, `cpf`, `cnpj`, `cartao`, `email`, `telefone`, `iban`. Tipo desconhecido faz o bot não carregar (`[egress]: tipo desconhecido`).
+
+```toml
+[egress]
+bloquear = ["segredo", "chave_api"]          # padrão
+aprovar  = ["cpf", "cnpj", "cartao", "iban"] # padrão
+permitir_dominios = ["minhaempresa.com.br"]  # padrão: vazio
+```
+
+Tipo fora das duas listas passa (ex.: `email` e `telefone` no padrão).
+
+### 3.3 Variáveis de ambiente do gateway
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `ZYLOS_EVIDENCIAS_DB` | `~/.zylos/evidencias.db` | Banco SQLite do livro |
+| `ZYLOS_COFRE_DB` | `~/.zylos/cofre.db` | Cofre com a chave de assinatura (`livro.chave_assinatura`) |
+| `ZYLOS_COFRE_SENHA` | lida de `~/.zylos/cofre.senha` (gerada na 1ª vez, 0600 no Unix) | Senha do cofre |
+| `ZYLOS_LISTEN` | `127.0.0.1:3000` | Endereço do gateway (as URLs abaixo assumem o padrão) |
+
+`~` = `USERPROFILE` (Windows) ou `HOME` (`zylos_pensar::casa_zylos`).
+
+### 3.4 API (`/api/v1`)
+
+| Rota | Retorno |
+|---|---|
+| `GET /evidence/stats` | totais do livro (com a chave) |
+| `GET /evidence/entries?execucao=<id>&limit=<n>&offset=<n>` | entradas (página máx. 500) |
+| `GET /evidence/entries/:id/prova` | prova de uma entrada |
+| `GET /evidence/verificar` | `{valida, total, invalidas, chave_publica}` — verificação feita **pelo gateway** |
+| `GET /evidence/exportar` | JSONL (`application/x-ndjson`, `evidencias.jsonl`) |
+| `GET /evidence/chave` | `{chave_publica, algoritmo: "ed25519"}` |
+
+### 3.5 CLI
+
+```bash
+zylos-cli evidencias listar [--execucao <id>] [--limite 50]
+zylos-cli evidencias verificar [--chave <hex64>]     # confere a cadeia NESTA máquina
+zylos-cli evidencias exportar [--saida evidencias.jsonl]
+zylos-verificar evidencias.jsonl --chave <hex64> [--json]   # saída 0 íntegra, 1 problema, 2 uso errado
+```
+
+Opções globais do `zylos-cli`: `--gateway-url` (ou `ZYLOS_GATEWAY_URL`, padrão `http://localhost:3000`), `--format json|table`, `--token` (ou `ZYLOS_TOKEN`) quando o gateway tem `ZYLOS_AUTH_SECRET`.
+
+### 3.6 Troubleshooting
+
+| Sintoma | Causa provável | Ação |
+|---|---|---|
+| Ferramenta recusada com veredito `Bloquear` | Argumento com segredo do operador ou chave de API | Esperado. Não há aprovação possível. Tire o segredo da tarefa; ver [`pop-egress-false-positive.md`](../playbooks/pop-egress-false-positive.md) se for falso positivo [VERIFICAR: esse POP descreve a API antiga `/egress/*`] |
+| Pedido de aprovação inesperado em ferramenta marcada `nunca` | `[egress] aprovar` achou CPF/CNPJ/cartão/IBAN | Esperado (14.1). Decida na caixa única ([`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md)) ou ajuste `[egress]`/`permitir_dominios` |
+| Bot não carrega: `[egress]: tipo desconhecido` | Tipo digitado errado no `bot.toml` | Use um dos 8 tipos de §3.2 |
+| Resultado chega ao modelo dentro de `<dados_nao_confiaveis ...>` | Detector de injeção somou ≥ 3 pontos | Esperado; o passo fica marcado no livro e no rastro |
+| `zylos-verificar` sai com 1 | Entrada adulterada, apagada, fora de sequência ou assinada por outra chave | Ver §4.3 e escalar (cadeia quebrada é incidente) |
+| `zylos-verificar` sai com 2 | Uso errado, arquivo ilegível, chave sem 64 hex | Corrigir o comando |
+| Gateway não sobe: erro de cofre | `ZYLOS_COFRE_SENHA` diferente da usada para criar `cofre.db` | Restaurar a senha correta (o `cofre.senha` original) |
+| `evidencias listar` vazio após execução | Execução não chamou ferramenta, ou o filtro `--execucao` está errado | Conferir id com `zylos-cli task status <id>` |
+
+---
+
+## 4. Nível Júnior
+
+### 4.1 Conferir que o livro está vivo (2 min)
+
+```bash
+curl -s http://127.0.0.1:3000/api/v1/evidence/chave
+```
+**Esperado:** `{"chave_publica":"<64 hex>","algoritmo":"ed25519"}`.
+**Se falhar:** gateway fora do ar → [`pop-gateway-restart.md`](../playbooks/pop-gateway-restart.md).
+
+### 4.2 Ver as evidências de uma execução (2 min)
+
+```bash
+zylos-cli evidencias listar --execucao <id-da-execucao>
+```
+**Esperado:** uma linha por passo de ferramenta da execução.
+
+### 4.3 Verificar a cadeia sem confiar no gateway (5 min)
+
+Siga o POP [`pop-evidencias-verificacao-independente.md`](../playbooks/pop-evidencias-verificacao-independente.md). Resumo:
+
+```bash
+zylos-cli evidencias exportar --saida evidencias.jsonl
+zylos-verificar evidencias.jsonl --chave <chave pública guardada>
+```
+**Esperado:** `ok: N entradas, cadeia íntegra e assinada pela chave <16 hex>…` e código de saída 0.
+
+### 4.4 Quando escalar
+
+| Situação | Para quem | Quando |
+|---|---|---|
+| `zylos-verificar` com `PROBLEMA:` | Tech Lead + [`incident-response.md`](../playbooks/incident-response.md) | Imediatamente |
+| Segredo apareceu em texto no rastro ou log | Tech Lead (segurança) | Imediatamente |
+| Falso positivo repetido do egress | Pleno responsável pelos bots | Mesmo dia |
+
+---
+
+## 5. Referências Cruzadas
+
+- Código: `crates/zylos-agente/src/governanca.rs`, `crates/zylos-egress/src/varredura.rs`, `crates/zylos-egress/src/injecao.rs`, `apps/zylos-gateway/src/livro.rs`, `apps/zylos-gateway/src/evidence_api.rs`, `apps/zylos-cli/src/evidencias.rs`, `crates/zylos-independent-verifier/src/bin/zylos-verificar.rs`
+- Configuração do bot: `crates/zylos-pensar/src/bots.rs` (`SecaoEgress`, `TIPOS_EGRESS`)
+- Plano: [PLANO-100 §F14](../docs/PLANO-100.md#f14-governança-no-laço-do-agente-5-a-7-dias) · Status: [TRACKRECORD §F14](../docs/TRACKRECORD.md#f14--governança-no-laço-do-agente)
+- POP: [`pop-evidencias-verificacao-independente.md`](../playbooks/pop-evidencias-verificacao-independente.md)
+- Aprovação disparada pelo egress: [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md)
+- Mascaramento no diagnóstico do desktop: [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md)
