@@ -2146,6 +2146,7 @@ body {
 .fluxo-bloco.tipo-agente { fill: #1c2233; }
 .fluxo-bloco.tipo-humano { fill: #2b1f2b; }
 .fluxo-bloco.estado-rodando { stroke: #e0af68; stroke-dasharray: 6 4; }
+.fluxo-bloco.estado-esperando { stroke: #7aa2f7; stroke-dasharray: 2 4; }
 .fluxo-bloco.estado-ok { stroke: #9ece6a; stroke-width: 2.5; }
 .fluxo-bloco.estado-falhou { stroke: #f7768e; stroke-width: 2.5; }
 .fluxo-bloco.estado-pulado { opacity: 0.45; }
