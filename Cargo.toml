@@ -20,6 +20,7 @@ members = [
     "crates/zylos-browser",
     "crates/zylos-browser-takeover",
     "crates/zylos-channels",
+    "crates/zylos-cli-skill-gen",
     "crates/zylos-computer-view",
     "crates/zylos-egress",
     "crates/zylos-empresa",

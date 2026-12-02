@@ -16649,6 +16649,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-cli-skill-gen"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "zylos-skills",
+]
+
+[[package]]
 name = "zylos-cockpit"
 version = "0.1.0"
 dependencies = [
