@@ -49,6 +49,34 @@ Com o code mode ligado, o bot ganha duas ferramentas:
 As assinaturas são geradas dos esquemas JSON das ferramentas, inclusive das que vêm de
 servidores MCP (`mcp.<servidor>.<ferramenta>` vira `zylos.mcp.<servidor>.<ferramenta>`).
 
+## Modelos ajudantes (GhostCLI e outros) de dentro do programa
+
+O programa pode consultar um modelo barato, por exemplo um da GhostCLI, para resumir,
+classificar ou extrair dados em lote. Os modelos permitidos ficam no `bot.toml`:
+
+```toml
+[modelos]
+ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash", "ghostcli/deepseek-ai/DeepSeek-V4.1-Flash-1017"]
+```
+
+Com isso, o bot ganha a ferramenta `modelo.perguntar { prompt, sistema?, modelo? }`, que
+responde numa volta só, sem ver a conversa nem as ferramentas. Se `modelo` não for passado,
+vale o primeiro da lista. A ferramenta funciona direto e de dentro do programa:
+
+```js
+const resumos = await Promise.all(paginas.map(p =>
+  zylos.modelo.perguntar({ sistema: "Resuma em uma frase.", prompt: p.texto })));
+return resumos;
+```
+
+Os tokens e o custo de cada pergunta entram na conta da execução e no passo filho, e contam
+para o `max_custo_usd`, que é conferido antes da próxima volta do modelo. O `max_chamadas`
+do programa limita quantas perguntas um programa faz. O texto passa pelo egress antes de sair. A chave do
+provedor fica no gateway, como a do cérebro principal.
+
+Um bot cujo cérebro é a GhostCLI (`provedor = "ghostcli"`) já liga o code mode no modo
+`auto`: ela chama ferramentas de forma nativa e não é um provedor local.
+
 ## O que o programa pode chamar
 
 As mesmas ferramentas do bot, menos:

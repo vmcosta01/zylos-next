@@ -964,6 +964,12 @@ async fn montar(
     if let Some(r) = resumidor {
         agente = agente.com_resumidor(r);
     }
+    // `[modelos] ajudantes`: `modelo.perguntar` (antes do code mode, para entrar nos
+    // namespaces do programa).
+    let ajudantes = ajudantes_do_bot(st, &pronto, &cofre);
+    if !ajudantes.is_empty() {
+        agente = agente.com_ajudantes(ajudantes);
+    }
     agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
     // Code mode (F30): o bot pode escrever um programa que chama as ferramentas.
     let cm = &pronto.bot.agente.codigo_modo;
@@ -1175,6 +1181,35 @@ pub(crate) fn cerebros_do_bot(
     todos.extend(modelos.reserva.iter().filter_map(|a| um(a)));
     let resumidor = modelos.resumo.as_deref().and_then(um);
     (zylos_agente::CerebroComReserva::ou_unico(todos), resumidor)
+}
+
+/// Os modelos de `[modelos] ajudantes`. Alvo mal configurado fica de fora com um aviso.
+fn ajudantes_do_bot(
+    st: &ExecucoesState,
+    pronto: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
+) -> Vec<zylos_agente::ajudantes::Ajudante> {
+    let amb = &crate::bots_api::ambiente;
+    let do_cofre = |k: &str| cofre.get(k).cloned();
+    pronto
+        .bot
+        .agente
+        .modelos
+        .ajudantes
+        .iter()
+        .filter_map(|alvo| {
+            match zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, alvo) {
+                Ok(p) => Some(zylos_agente::ajudantes::Ajudante {
+                    alvo: alvo.trim().to_string(),
+                    cerebro: CerebroProvedor::novo(st.cliente.clone(), &p).em_arc(),
+                }),
+                Err(e) => {
+                    tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "ajudante de [modelos] ignorado");
+                    None
+                }
+            }
+        })
+        .collect()
 }
 
 pub(crate) async fn iniciar(

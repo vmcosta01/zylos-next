@@ -33,6 +33,9 @@ pub struct Filho {
     pub erro: bool,
     pub duracao_s: f64,
     pub efeito: Option<Efeito>,
+    /// `dados` do resultado, só de `modelo.perguntar` (tokens e custo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dados: Option<Value>,
 }
 
 /// O que o programa não pode chamar: o que o laço trata por dentro.
@@ -147,6 +150,7 @@ impl Atendente for PonteAgente {
                 erro: true,
                 duracao_s: 0.0,
                 efeito,
+                dados: None,
             });
             return Err(m);
         }
@@ -173,6 +177,7 @@ impl Atendente for PonteAgente {
                 erro: true,
                 duracao_s: t.elapsed().as_secs_f64(),
                 efeito,
+                dados: None,
             });
             return Err(m);
         }
@@ -189,6 +194,7 @@ impl Atendente for PonteAgente {
                     .and_then(|d| d["falhou"].as_bool())
                     .unwrap_or(false);
                 let valor = valor_para_programa(&s);
+                let dados = s.dados.filter(|_| nome == crate::ajudantes::PERGUNTAR);
                 self.guardar(Filho {
                     chamada,
                     decisao,
@@ -196,6 +202,7 @@ impl Atendente for PonteAgente {
                     erro: falhou,
                     duracao_s,
                     efeito,
+                    dados,
                 });
                 if falhou {
                     Err(match valor {
@@ -218,6 +225,7 @@ impl Atendente for PonteAgente {
                     erro: true,
                     duracao_s,
                     efeito,
+                    dados: None,
                 });
                 Err(m)
             }

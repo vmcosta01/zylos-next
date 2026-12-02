@@ -99,6 +99,7 @@ impl SecaoCodigoModo {
 /// [modelos]
 /// reserva = ["openrouter/anthropic/claude-sonnet", "ollama/llama3.1"]
 /// resumo = "openai/gpt-4o-mini"
+/// ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash"]
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -109,6 +110,10 @@ pub struct SecaoModelos {
     /// Modelo barato para resumir o que sai do contexto.
     #[serde(default)]
     pub resumo: Option<String>,
+    /// Modelos que o bot pode consultar com `modelo.perguntar` (direto ou de dentro de um
+    /// programa do code mode). O primeiro é o padrão.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ajudantes: Vec<String>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
@@ -694,6 +699,27 @@ mod testes_agente {
             carregar(d.path(), "ag"),
             Err(ErroBot::MalFeito(_))
         ));
+    }
+
+    #[test]
+    fn ghostcli_liga_o_code_mode_e_serve_de_ajudante() {
+        let cat = crate::provedores::Catalogo::carregar(None).unwrap();
+        let g = cat.achar("ghostcli").unwrap();
+        assert!(SecaoCodigoModo::default().ligado("ghostcli", g.suporta_ferramentas));
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("g");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"ghostcli\"\n[modelos]\najudantes = [\"ghostcli/zai-org/GLM-5.3-Flash\"]\n",
+        )
+        .unwrap();
+        let bot = carregar(d.path(), "g").unwrap();
+        assert_eq!(
+            bot.agente.modelos.ajudantes,
+            vec!["ghostcli/zai-org/GLM-5.3-Flash".to_string()]
+        );
     }
 
     #[test]

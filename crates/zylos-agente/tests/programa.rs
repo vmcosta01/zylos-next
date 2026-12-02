@@ -423,3 +423,125 @@ async fn programa_api_mostra_so_o_que_o_programa_pode_chamar() {
     let (t, erro) = resultado(&e, "a3");
     assert!(erro, "{t}");
 }
+
+/// Um modelo ajudante (por exemplo, da GhostCLI) que resume o que recebe.
+struct Ajudante;
+
+#[async_trait]
+impl Cerebro for Ajudante {
+    fn provedor(&self) -> &str {
+        "ghostcli"
+    }
+    fn modelo(&self) -> &str {
+        "zai-org/GLM-5.3-Flash"
+    }
+    async fn pensar(
+        &self,
+        sistema: &str,
+        m: &[Mensagem],
+        f: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        assert!(f.is_empty(), "o ajudante não recebe ferramentas");
+        let Mensagem::Usuario { partes } = &m[0] else {
+            panic!("sem pergunta")
+        };
+        let p = match &partes[0] {
+            Parte::Texto { texto } => texto.clone(),
+            _ => panic!("sem texto"),
+        };
+        Ok(RespostaConversa {
+            partes: vec![Parte::texto(format!("{sistema}:{}", p.to_uppercase()))],
+            chamadas: vec![],
+            motivo_parada: MotivoParada::Fim,
+            uso: Some(UsoConversa {
+                entrada: 100,
+                saida: 10,
+                ..Default::default()
+            }),
+        })
+    }
+}
+
+/// US$ 0,001 por pergunta do ajudante; o cérebro principal sai de graça.
+struct Precos;
+
+impl Precificador for Precos {
+    fn custo_usd(&self, provedor: &str, _: &str, _: &UsoConversa) -> Option<f64> {
+        (provedor == "ghostcli").then_some(0.001)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ghostcli_de_dentro_do_programa_com_gasto_na_execucao() {
+    let (r, _) = registro();
+    let codigo = r#"
+const rs = await Promise.all(["a", "b", "c"].map(prompt =>
+  zylos.modelo.perguntar({ prompt, sistema: "resuma" })));
+return rs.join(",");
+"#;
+    let pasta = tempfile::tempdir().unwrap();
+    let a = Agente::novo(
+        roteiro(vec![programa("javascript", codigo), texto("ok")]),
+        r,
+    )
+    .com_pasta_fixa(pasta.path())
+    .com_precificador(Arc::new(Precos))
+    .com_ajudantes(vec![ajudantes::Ajudante {
+        alvo: "ghostcli/zai-org/GLM-5.3-Flash".into(),
+        cerebro: Arc::new(Ajudante),
+    }])
+    .com_programas(Arc::new(zylos_ferramentas::codigo::ProgramasWasm::novo(
+        zylos_sandbox::executor_wasm::OpcoesWasm::em(pasta_runtimes()),
+    )));
+    let desc = &a
+        .ferramentas()
+        .perfil("programa.executar")
+        .unwrap()
+        .descricao;
+    assert!(desc.contains("modelo (1)"), "{desc}");
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let (t, erro) = resultado(&e, "p1");
+    assert!(!erro, "{t}");
+    assert!(t.contains("resuma:A,resuma:B,resuma:C"), "{t}");
+    assert_eq!(passos_filhos(&e).len(), 3);
+    assert_eq!(e.gasto.tokens_entrada, 300);
+    assert_eq!(e.gasto.tokens_saida, 30);
+    let custo = e.gasto.custo_usd.unwrap();
+    assert!((custo - 0.003).abs() < 1e-9, "{custo}");
+}
+
+#[tokio::test]
+async fn ghostcli_direto_e_modelo_nao_liberado() {
+    let (r, _) = registro();
+    let perguntar = |id: &str, a: Value| RespostaConversa {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: id.into(),
+            nome: ajudantes::PERGUNTAR.into(),
+            argumentos: a,
+        }],
+        motivo_parada: MotivoParada::Ferramenta,
+        uso: Some(UsoConversa::default()),
+    };
+    let a = Agente::novo(
+        roteiro(vec![
+            perguntar("q1", json!({"prompt": "oi"})),
+            perguntar("q2", json!({"prompt": "oi", "modelo": "openai/gpt-x"})),
+            texto("ok"),
+        ]),
+        r,
+    )
+    .com_precificador(Arc::new(Precos))
+    .com_ajudantes(vec![ajudantes::Ajudante {
+        alvo: "ghostcli/zai-org/GLM-5.3-Flash".into(),
+        cerebro: Arc::new(Ajudante),
+    }]);
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    let (t, erro) = resultado(&e, "q1");
+    assert!(!erro && t.contains(":OI"), "{t}");
+    let (_, erro) = resultado(&e, "q2");
+    assert!(erro, "modelo fora de [modelos] ajudantes é recusado");
+    assert_eq!(e.gasto.tokens_entrada, 100);
+    assert!((e.gasto.custo_usd.unwrap() - 0.001).abs() < 1e-9);
+}

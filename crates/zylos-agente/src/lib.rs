@@ -11,6 +11,7 @@
 //! O cérebro é um trait ([`Cerebro`]) para que os testes usem roteiros fixos.
 
 pub mod agui;
+pub mod ajudantes;
 pub mod avaliacao;
 pub mod cerebro;
 pub mod duravel;
@@ -177,6 +178,20 @@ impl Agente {
     }
 
     /// Liga o code mode (F30): registra `programa.executar`, que roda em `p`.
+    /// Liga `modelo.perguntar` com os modelos de `[modelos] ajudantes`. Chame depois de
+    /// `com_precificador` (o custo de cada pergunta usa a tabela de preços) e antes de
+    /// `com_programas` (para o namespace `modelo` aparecer no code mode).
+    pub fn com_ajudantes(mut self, a: Vec<ajudantes::Ajudante>) -> Self {
+        if self.ferramentas.perfil(ajudantes::PERGUNTAR).is_none() {
+            if let Some(t) = ajudantes::ModeloPerguntar::novo(a, self.precificador.clone()) {
+                self.ferramentas
+                    .registrar(t)
+                    .expect("modelo.perguntar é válida");
+            }
+        }
+        self
+    }
+
     pub fn com_programas(mut self, p: Arc<dyn zylos_ferramentas::programa::Programas>) -> Self {
         if self
             .ferramentas
@@ -889,6 +904,7 @@ impl Agente {
             e.gasto.chamadas_ferramenta += 1;
             let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
             let mut custo_filho = None;
+            let mut uso_ajudante = None;
             let mut interface = None;
             let mut fontes = Vec::new();
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
@@ -925,7 +941,12 @@ impl Agente {
                         .dados
                         .as_ref()
                         .and_then(|d| d["custo_usd"].as_f64())
-                        .filter(|_| c.nome == zylos_ferramentas::DELEGAR);
+                        .filter(|_| {
+                            c.nome == zylos_ferramentas::DELEGAR || c.nome == ajudantes::PERGUNTAR
+                        });
+                    if c.nome == ajudantes::PERGUNTAR {
+                        uso_ajudante = s.dados.as_ref().map(|d| ajudantes::uso_de(d).0);
+                    }
                     let erro = s
                         .dados
                         .as_ref()
@@ -1024,9 +1045,13 @@ impl Agente {
                 };
             }
             if let Some(cf) = custo_filho {
-                // O custo do subagente entra no pai (no passo e no total).
+                // O custo do subagente (ou do modelo ajudante) entra no pai (no passo e no
+                // total).
                 e.passos[i].custo_usd = Some(cf);
                 e.gasto.somar_custo(cf);
+            }
+            if let Some(u) = uso_ajudante {
+                e.gasto.somar_uso(&u);
             }
             e.fechar_passo(i);
             self.registrar_filhos(e, numero, filhos).await;
@@ -1182,6 +1207,15 @@ impl Agente {
                 detalhe["egress"] = serde_json::to_value(&f.decisao).unwrap_or(Value::Null);
             }
             let j = e.novo_passo(TipoPasso::Ferramenta, detalhe);
+            // `modelo.perguntar` de dentro do programa: tokens e custo na conta da execução.
+            if let Some(d) = &f.dados {
+                let (u, custo) = ajudantes::uso_de(d);
+                e.gasto.somar_uso(&u);
+                if let Some(cf) = custo {
+                    e.passos[j].custo_usd = Some(cf);
+                    e.gasto.somar_custo(cf);
+                }
+            }
             let feito = governanca::Feito {
                 passo: e.passos[j].numero,
                 partes: &f.partes,
