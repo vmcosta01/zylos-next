@@ -1,18 +1,18 @@
 //! O coordenador dos projetos (F31, tarefas 31.3 e 31.4).
 //!
 //! O coordenador é o bot do chefe geral do projeto. Ele não fica rodando: **acorda por
-//! evento** ([`acordar`]) quando a pessoa escreve no chat principal, quando uma conversa muda
+//! evento** (`acordar`) quando a pessoa escreve no chat principal, quando uma conversa muda
 //! de estado e quando um cartão é respondido. Eventos que chegam enquanto ele trabalha
 //! esperam numa fila e entram juntos na volta seguinte, então nunca há dois coordenadores do
 //! mesmo projeto ao mesmo tempo. A resposta final de cada volta vai para o chat.
 //!
-//! As ferramentas `projeto.*` ([`ferramentas`]) só existem nas execuções do coordenador.
+//! As ferramentas `projeto.*` (`ferramentas`) só existem nas execuções do coordenador.
 //! `projeto.abrir_conversa` cria a tarefa no quadro e põe a execução dela para rodar **sem
-//! esperar** (31.4); um vigia ([`vigiar`]) acompanha a execução, copia o checklist (o plano
+//! esperar** (31.4); um vigia (`vigiar`) acompanha a execução, copia o checklist (o plano
 //! dela) e o resultado para a tarefa, guarda o aviso para o resumo de quem está fora e acorda
 //! o coordenador a cada mudança de estado.
 //!
-//! Tudo o que muda no projeto sai também como evento ao vivo ([`publicar`]), que o
+//! Tudo o que muda no projeto sai também como evento ao vivo (`publicar`), que o
 //! `GET /api/v1/projetos/:nome/eventos` (SSE) entrega ao cockpit.
 //!
 //! Limite conhecido: uma execução de conversa que volta depois de reiniciar o gateway
