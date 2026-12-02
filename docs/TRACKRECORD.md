@@ -74,13 +74,13 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F21 SOAR real | 7 | 0 | ⬜ | — |
 | F22 Memória semântica local (ONNX) | 9 | 8 | 🔵 | #62 |
 | F23 Cockpit sem casca | 9 | 9 | ✅ | #88 |
-| F24 Destino dos crates órfãos | 6 | 0 | ⬜ | — |
+| F24 Destino dos crates órfãos | 6 | 5 | 🔵 | #86 |
 | F25 Superioridade sobre os concorrentes | 16 | 0 | ⬜ | — |
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
-| **Total** | **208** | **62** | | |
+| **Total** | **208** | **67** | | |
 
 ---
 
@@ -338,16 +338,16 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 24.1 | Confirmar órfãos com `cargo tree -i` / `cargo udeps` | ⬜ | — | — | — |
-| 24.2a | Ligar: egress, vault, independent-verifier, audit-log, router, panel, browser-persistent, hermes-adapter | ⬜ | — | — | — |
-| 24.2b | Fundir: hitl, ag-ui, model-config, task-durability, templates, spaces, learn/cerebelo, docker→sandbox | ⬜ | — | — | — |
-| 24.2c | Arquivar: bot-system, core, proof, resolver, a2m, brief/triage se sem uso (mover para `arquivo/crates/`) | ⬜ | — | — | — |
-| 24.3 | Teste de arquitetura: nenhum crate do workspace sem dono | ⬜ | — | — | — |
-| 24.4 | Atualizar PROJECT_STRUCTURE.md e ARCHITECTURE.md | ⬜ | — | — | — |
+| 24.1 | Confirmar órfãos com `cargo tree -i` / `cargo udeps` | ✅ | #86 | `cargo metadata` no master `6acc349`: 20 crates sem nenhum pacote dependendo (normal ou build); `cargo udeps` não usado (precisa de nightly) — a pergunta é "quem depende", e o grafo do metadata responde exato | script do grafo reproduzido no teste 24.3 |
+| 24.2a | Ligar: egress, vault, independent-verifier, audit-log, router, panel, browser-persistent, hermes-adapter | 🟡 | #86 | já ligados antes desta fase: egress, vault, audit-log (F14/F16); independent-verifier é o binário `zylos-verificar` (14.10). Reservados com tarefa dona no teste: router (25.1k), panel (25.1e), hermes-adapter (27.7), mobile (25.3 e F29). browser-persistent foi arquivado: `cdp::OpcoesNavegador::perfil` já faz perfil persistente | fica 🟡 até as tarefas donas ligarem os 4 reservados |
+| 24.2b | Fundir: hitl, ag-ui, model-config, task-durability, templates, spaces, learn/cerebelo, docker→sandbox | ✅ | #86 | nada a fundir: hitl já tinha sido fundido (F15); ag-ui reimplementado em `zylos-agente::agui`; model-config coberto por `bots_api` + `zylos-pensar`; docker por `zylos-sandbox::docker_sandbox`; task-durability arquivado com nota para a 26.5; templates, spaces, learn, cerebelo sem uso → arquivados com destino em `arquivo/README.md` | conferido crate a crate em `arquivo/README.md` |
+| 24.2c | Arquivar: bot-system, core, proof, resolver, a2m, brief/triage se sem uso (mover para `arquivo/crates/`) | ✅ | #86 | 16 crates em `arquivo/crates/` (a2m, ag-ui, bot-system, brief, browser-persistent, cerebelo, core, docker, learn, model-config, proof, resolver, spaces, task-durability, templates, triage) + 7 módulos simulados sem uso em `arquivo/modulos/` (browser: headless, fingerprint, context; sandbox: antidetect, profile_store, screen_share, secure_input). `exclude = ["arquivo"]`; 10 linhas F24 saíram de `simulados_permitidos.txt` | build e testes no CI do PR |
+| 24.3 | Teste de arquitetura: nenhum crate do workspace sem dono | ✅ | #86 | `examples/tests/arquitetura.rs`: todo crate é dependência de app/teste/exemplo/xtask ou tem binário, ou está em `RESERVADOS` com tarefa do TRACKRECORD não ✅; falha também se reservado ganhou dono ou se há pasta com Cargo.toml fora do workspace | CI do PR |
+| 24.4 | Atualizar PROJECT_STRUCTURE.md e ARCHITECTURE.md | ✅ | #86 | §2.3 do ARCHITECTURE.md e §3 do PROJECT_STRUCTURE.md trocam a lista de 21 órfãos por arquivados (16) e reservados (4), apontando `arquivo/README.md`; árvore ganha `arquivo/` e o total de crates vai a 39 | conferido contra `ls crates` e o teste 24.3 |
 
 **Aceite da fase F24** (auditoria com build, testes e execução real):
 
-- [ ] Nenhum crate órfão; tempo de build limpo medido antes e depois
+- [ ] Nenhum crate órfão (falta ligar os 4 reservados: 25.1k, 25.1e, 27.7, 25.3); tempo de build limpo medido antes e depois: `cargo check --workspace --all-targets --exclude zylos-desktop-app` do zero, mesma máquina (4 vCPU), 181 s e 843 unidades antes → 178 s e 827 depois. O ganho de tempo é pequeno porque os crates arquivados eram leves e o grosso é dependência externa; saíram 22,4 mil linhas de Rust da compilação, do clippy e da revisão
 
 ### F25 — Superioridade sobre os concorrentes
 
@@ -701,6 +701,14 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 - 31.1 🟡: módulo `projeto` em `zylos-empresa`. Arquivos novos na pasta da empresa: `chat.jsonl`, `cartoes.json`, `avisos.json`, `memoria/`. Empresas antigas continuam lendo (teste).
 - 31.2 🟡: rotas `/api/v1/projetos` em `projetos_api.rs` sobre o núcleo. O resumo de quando a pessoa volta é o do módulo `projeto` (o `zylos-brief` foi arquivado pela F24, #86).
 - O #84 traz o conserto do #82 (`indice(tenant)`, commit 6c18d5e) para o CI rodar; o merge com o #82 fica sem conflito.
+
+### 2026-12-01 — F24: destino dos crates órfãos (#86)
+
+- 24.1, 24.2b, 24.2c, 24.3 e 24.4 ✅; 24.2a 🟡 até as tarefas donas ligarem os 4 reservados (F24: 5 de 6).
+- `cargo metadata` no master `6acc349` achou 20 crates sem nenhum pacote dependendo deles. 16 foram para `arquivo/crates/` e 4 ficaram reservados para as tarefas que vão ligá-los (router 25.1k, panel 25.1e, hermes-adapter 27.7, mobile F29). O destino de cada um, e onde a função vive hoje, está em `arquivo/README.md`.
+- Também saíram 7 módulos simulados e sem uso de crates vivos (navegador "headless" de mentira, anti-detecção, VNC com `echo`, digitação de credencial simulada), que o detector 13.5 marcava para a F24; `simulados_permitidos.txt` perdeu as 10 linhas da F24.
+- Teste novo `examples/tests/arquitetura.rs` (prova negativa: tirar um reservado da lista faz o teste apontar o crate sem dono).
+- 24.4 feita depois que o #83 (que reescreveu ARCHITECTURE.md e PROJECT_STRUCTURE.md) entrou.
 
 ### 2026-12-02 — F33 planejada: evolução, aprendizado e correção
 
