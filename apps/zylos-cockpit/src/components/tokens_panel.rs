@@ -274,16 +274,16 @@ pub fn PainelTokens() -> impl IntoView {
                     }
                 }).collect_view()}
                 <div class="runs-head">
-                    <h2>"Telegram e outros canais"</h2>
+                    <h2>{crate::t!("Telegram e outros canais", "Telegram and other channels")}</h2>
                 </div>
-                <p class="muted">"Para aprovar e mandar tarefas pelo Telegram, vincule a sua conta: gere um código e mande a linha abaixo no chat do bot. O código vale 10 minutos e uma vez só."</p>
-                <button class="btn btn-sm btn-primary" on:click=gerar_codigo>"Vincular Telegram"</button>
+                <p class="muted">{crate::t!("Para aprovar e mandar tarefas pelo Telegram, vincule a sua conta: gere um código e mande a linha abaixo no chat do bot. O código vale 10 minutos e uma vez só.", "To approve and send tasks over Telegram, link your account: generate a code and send the line below in the bot chat. The code is valid for 10 minutes and works once.")}</p>
+                <button class="btn btn-sm btn-primary" on:click=gerar_codigo>{crate::t!("Vincular Telegram", "Link Telegram")}</button>
                 {move || codigo.get().map(|(c, exp)| view! {
                     <div class="aviso" role="status">
-                        <strong>"Mande no chat do bot:"</strong>
+                        <strong>{crate::t!("Mande no chat do bot:", "Send in the bot chat:")}</strong>
                         <code class="token-novo">{comando_vincular(&c)}</code>
                         <span class="muted">{format!(" ({} min)", ((exp - agora()).max(0) + 59) / 60)}</span>
-                        <button class="btn btn-sm" on:click=move |_| { codigo.set(None); carregar(); }>"Pronto"</button>
+                        <button class="btn btn-sm" on:click=move |_| { codigo.set(None); carregar(); }>{crate::t!("Pronto", "Done")}</button>
                     </div>
                 })}
                 {move || vinculos.get().into_iter().map(|v| {
@@ -293,7 +293,7 @@ pub fn PainelTokens() -> impl IntoView {
                         <div class="run-item">
                             <strong>{format!("{canal} {usuario}")}</strong>
                             <span class="muted">{txt(&v["dono"])}</span>
-                            <button class="btn btn-sm btn-danger" on:click=move |_| desvincular(c2.clone(), u2.clone())>"Desvincular"</button>
+                            <button class="btn btn-sm btn-danger" on:click=move |_| desvincular(c2.clone(), u2.clone())>{crate::t!("Desvincular", "Unlink")}</button>
                         </div>
                     }
                 }).collect_view()}
