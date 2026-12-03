@@ -144,13 +144,23 @@ impl ClienteLsp {
                 "experimental": {"serverStatusNotification": true}
             }
         });
-        cliente.enviar_bruto(Some(id), "initialize", params).await?;
-        match tokio::time::timeout(Duration::from_secs(60), rcv).await {
-            Ok(Ok(Ok(_))) => {}
-            Ok(Ok(Err(e))) => return Err(format!("initialize falhou: {e}")),
-            Ok(Err(_)) | Err(_) => return Err("initialize: tempo esgotado ou servidor caiu".into()),
+        let falha = match cliente.enviar_bruto(Some(id), "initialize", params).await {
+            Err(e) => Some(e),
+            Ok(()) => match tokio::time::timeout(Duration::from_secs(60), rcv).await {
+                Ok(Ok(Ok(_))) => None,
+                Ok(Ok(Err(e))) => Some(format!("initialize falhou: {e}")),
+                Ok(Err(_)) | Err(_) => Some("initialize: tempo esgotado ou servidor caiu".into()),
+            },
+        };
+        if let Some(e) = falha {
+            cliente.esquecer(id);
+            cliente.encerrar();
+            return Err(e);
         }
-        cliente.notificar("initialized", json!({})).await?;
+        if let Err(e) = cliente.notificar("initialized", json!({})).await {
+            cliente.encerrar();
+            return Err(e);
+        }
         Ok(cliente)
     }
 
@@ -204,12 +214,40 @@ impl ClienteLsp {
             .ok()
             .map(|mut p| p.insert(id, esp))
             .ok_or("mutex travado (poisoned)")?;
-        self.enviar_bruto(Some(id), metodo, params).await?;
+        if let Err(e) = self.enviar_bruto(Some(id), metodo, params).await {
+            self.esquecer(id);
+            return Err(e);
+        }
         match tokio::time::timeout(espera, rcv).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => Err("pedido cancelado pelo cliente".into()),
-            Err(_) => Err("tempo esgotado esperando resposta do servidor".into()),
+            Err(_) => {
+                self.esquecer(id);
+                Err("tempo esgotado esperando resposta do servidor".into())
+            }
         }
+    }
+
+    /// Tira um pedido do mapa de pendentes (resposta que não vai mais ser esperada).
+    fn esquecer(&self, id: u64) {
+        if let Ok(mut p) = self.pendentes.lock() {
+            p.remove(&id);
+        }
+    }
+
+    /// Mata o processo do servidor e marca o cliente como fechado. As tarefas de leitura
+    /// terminam sozinhas quando o stdout do processo fecha.
+    pub fn encerrar(&self) {
+        self.vivo.store(false, Ordering::SeqCst);
+        if let Ok(mut f) = self._filho.lock() {
+            if let Some(filho) = f.as_mut() {
+                let _ = filho.start_kill();
+            }
+        }
+        if let Ok(mut p) = self.pendentes.lock() {
+            p.clear();
+        }
+        self.notificador.notify_waiters();
     }
 
     /// Envia uma notificação (sem resposta esperada).
@@ -293,6 +331,8 @@ impl ClienteLsp {
         // Espera: chegou publicação nova para este arquivo, o servidor não tem trabalho em
         // andamento e passou `quieto` sem nenhum evento. Nunca passa de `espera`.
         while self.vivo() && inicio.elapsed() < espera {
+            // Registra a espera antes de olhar o estado, para não perder um aviso no meio.
+            let fut = self.notificador.notified();
             let geracao = self.geracao(&uri);
             let ocupado = !self.quieto_servidor.load(Ordering::SeqCst)
                 || self
@@ -308,8 +348,10 @@ impl ClienteLsp {
             if geracao != geracao_inicial && !ocupado && silencio >= quieto {
                 break;
             }
-            let fut = self.notificador.notified();
             let _ = tokio::time::timeout(Duration::from_millis(100), fut).await;
+        }
+        if !self.vivo() {
+            return Err("o servidor de linguagem fechou".into());
         }
         let lista = self
             .diagnosticos
@@ -440,13 +482,8 @@ impl ClienteLsp {
         };
         let id = v.get("id").cloned().unwrap_or(Value::Null);
         let msg = json!({"jsonrpc": "2.0", "id": id, "result": resultado});
-        if let Ok(texto) = serde_json::to_string(&msg) {
-            let quadro = format!("Content-Length: {}\r\n\r\n{}", texto.len(), texto);
-            let mut w = self.escritor.lock().await;
-            use tokio::io::AsyncWriteExt;
-            let _ = w.write_all(quadro.as_bytes()).await;
-            let _ = w.flush().await;
-        }
+        let mut w = self.escritor.lock().await;
+        let _ = quadro::escrever_quadro(&mut *w, &msg).await;
     }
 
     /// Entrega a resposta a quem estava esperando.

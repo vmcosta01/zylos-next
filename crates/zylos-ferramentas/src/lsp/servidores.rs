@@ -150,7 +150,9 @@ pub fn raiz_projeto(espaco: &Path, arquivo: &Path, marcadores: &[&str]) -> PathB
                         .find(|p| {
                             std::fs::read_to_string(p.join("Cargo.toml"))
                                 .ok()
-                                .map(|c| c.lines().any(|l| l.trim() == "[workspace]"))
+                                .map(|c| {
+                                    c.lines().any(|l| l.trim_start().starts_with("[workspace"))
+                                })
                                 .unwrap_or(false)
                         })
                     {
@@ -187,13 +189,14 @@ pub async fn cliente_para(
     let raiz = raiz_projeto(espaco, arquivo, servidor.marcadores);
 
     let chave = (raiz.clone(), servidor.linguagem);
-    {
-        let mapa = pool().lock().await;
-        if let Some(c) = mapa.get(&chave) {
-            if c.vivo() {
-                return Ok((c.clone(), servidor));
-            }
+    // O lock fica preso durante o início: duas chamadas ao mesmo tempo não sobem dois
+    // servidores (o segundo ficaria órfão).
+    let mut mapa = pool().lock().await;
+    if let Some(c) = mapa.get(&chave) {
+        if c.vivo() {
+            return Ok((c.clone(), servidor));
         }
+        c.encerrar();
     }
     let cliente = ClienteLsp::iniciar(&servidor.comando, &servidor.args, &raiz)
         .await
@@ -204,7 +207,7 @@ pub async fn cliente_para(
                 servidor.linguagem.to_ascii_uppercase()
             )
         })?;
-    pool().lock().await.insert(chave, cliente.clone());
+    mapa.insert(chave, cliente.clone());
     Ok((cliente, servidor))
 }
 

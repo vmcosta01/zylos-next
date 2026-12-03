@@ -117,9 +117,11 @@ async fn formatar_local(espaco: &Path, caminho: &Path, linha: u32, col: u32) -> 
     let texto_linha = tokio::fs::read_to_string(caminho).await.ok().map(|t| {
         let linha_txt = posicao::linha_de(&t, linha);
         let col_char = posicao::utf16_para_char(linha_txt, col) as usize;
-        let bytes = linha_txt;
-        let inicio = col_char.min(bytes.len());
-        let trecho: String = bytes[inicio..].chars().take(LINHA_MAXIMO).collect();
+        let trecho: String = linha_txt
+            .chars()
+            .skip(col_char)
+            .take(LINHA_MAXIMO)
+            .collect();
         trecho.trim().to_string()
     });
     match texto_linha {
@@ -139,7 +141,9 @@ fn inteiro(a: &Value, campo: &str, minimo: u32) -> Result<u32, ErroFerramenta> {
     let v = a.get(campo).and_then(|v| v.as_u64()).ok_or_else(|| {
         ErroFerramenta::ArgumentosInvalidos(format!("campo '{campo}' deve ser inteiro"))
     })?;
-    let v = v as u32;
+    let v = u32::try_from(v).map_err(|_| {
+        ErroFerramenta::ArgumentosInvalidos(format!("campo '{campo}' grande demais"))
+    })?;
     if v < minimo {
         return Err(ErroFerramenta::ArgumentosInvalidos(format!(
             "campo '{campo}' deve ser ≥ {minimo}"

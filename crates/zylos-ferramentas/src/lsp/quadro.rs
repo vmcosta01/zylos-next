@@ -3,13 +3,26 @@
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+/// Teto de uma linha de cabeçalho e do corpo: um servidor com defeito não derruba o processo.
+const LINHA_MAXIMA: usize = 8 * 1024;
+const CORPO_MAXIMO: usize = 64 * 1024 * 1024;
+
 /// Lê um quadro LSP: cabeçalhos até linha vazia, depois o corpo JSON.
 /// Retorna `Ok(None)` em EOF limpo (antes de qualquer cabeçalho).
 pub async fn ler_quadro<R: AsyncBufRead + Unpin>(r: &mut R) -> std::io::Result<Option<Value>> {
     let mut comprimento: Option<usize> = None;
     loop {
         let mut linha = String::new();
-        let n = r.read_line(&mut linha).await?;
+        let n = (&mut *r)
+            .take(LINHA_MAXIMA as u64)
+            .read_line(&mut linha)
+            .await?;
+        if n >= LINHA_MAXIMA && !linha.ends_with('\n') {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "cabeçalho LSP longo demais",
+            ));
+        }
         if n == 0 {
             // EOF: limpo só se nada foi lido; se veio cabeçalho sem corpo, é erro.
             if comprimento.is_none() {
@@ -39,6 +52,12 @@ pub async fn ler_quadro<R: AsyncBufRead + Unpin>(r: &mut R) -> std::io::Result<O
             "quadro sem Content-Length",
         ));
     };
+    if n > CORPO_MAXIMO {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("quadro LSP grande demais ({n} bytes)"),
+        ));
+    }
     let mut corpo = vec![0u8; n];
     r.read_exact(&mut corpo).await?;
     serde_json::from_slice(&corpo).map(Some).map_err(|e| {
@@ -118,5 +137,19 @@ mod tests {
     async fn eof_limpo_dara_none() {
         let mut r = BufReader::new(&b""[..]);
         assert!(ler_quadro(&mut r).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn recusa_quadro_gigante() {
+        let entrada = b"Content-Length: 999999999999\r\n\r\n{}".to_vec();
+        let mut r = tokio::io::BufReader::new(&entrada[..]);
+        assert!(ler_quadro(&mut r).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn recusa_cabecalho_sem_fim() {
+        let entrada = vec![b'a'; 20 * 1024];
+        let mut r = tokio::io::BufReader::new(&entrada[..]);
+        assert!(ler_quadro(&mut r).await.is_err());
     }
 }
