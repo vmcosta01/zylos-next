@@ -658,7 +658,10 @@ pub fn referencia_markdown(reg: &Registro) -> String {
                     if p.envia_para_fora {
                         e.push_str(", sai (egress)");
                     }
-                    if p.aprovacao_por_padrao == Some(true) && !p.efeito.pede_aprovacao_por_padrao()
+                    if p.aprovacao_obrigatoria {
+                        e.push_str(", aprovação obrigatória");
+                    } else if p.aprovacao_por_padrao == Some(true)
+                        && !p.efeito.pede_aprovacao_por_padrao()
                     {
                         e.push_str(", pede aprovação");
                     }
