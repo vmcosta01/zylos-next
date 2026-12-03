@@ -10,6 +10,7 @@ pub mod chaves;
 pub mod conversa;
 pub mod descoberta;
 pub mod linguas;
+pub mod memoria_prompt;
 pub mod provedores;
 pub mod texto;
 

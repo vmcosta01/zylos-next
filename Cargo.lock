@@ -17200,6 +17200,7 @@ dependencies = [
 name = "zylos-pensar"
 version = "1.0.0"
 dependencies = [
+ "async-trait",
  "axum 0.7.9",
  "reqwest 0.12.28",
  "serde",
@@ -17209,6 +17210,7 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "toml_edit 0.22.27",
+ "tracing",
  "url",
 ]
 

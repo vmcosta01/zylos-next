@@ -204,6 +204,7 @@ impl Buscador for BuscaDoGateway {
             pasta_trabalho: None,
             bot: None,
             tenant: None,
+            dono: None,
         };
         let saida = reg
             .chamar(

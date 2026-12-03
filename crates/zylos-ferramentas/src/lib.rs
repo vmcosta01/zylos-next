@@ -228,6 +228,10 @@ pub struct Contexto {
     pub bot: Option<String>,
     /// Tenant da execução (F16): a memória é por tenant e bot. `None` = tenant local.
     pub tenant: Option<String>,
+    /// Usuário dono da execução (`sub` do token ou `local:dono`). Usado pela memória para
+    /// isolar fatos por usuário dentro do mesmo bot/tenant; `None` = sem isolamento de
+    /// usuário (modo legado, só em testes antigos).
+    pub dono: Option<String>,
 }
 
 /// O que a ferramenta devolve ao modelo.

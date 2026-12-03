@@ -9,7 +9,13 @@ mas o texto é sempre nosso: nada copiado.
 - `bot.toml`: `provedor = "padrao"` (sem `modelo`), `nome_exibicao`, `[ferramentas] permitidas`,
   `[aprovacao]`, `[limites] max_passos` e `max_custo_usd` (decimal, até 10.0). Se usar
   ferramenta de rede, `[egress] bloquear = ["segredo", "chave_api"]`. Code mode por
-  `[codigo_modo]`, nunca `programa.executar` na lista.
+  `[codigo_modo]`, nunca `programa.executar` na lista. Injeção automática de memória/perfil
+  no prompt por `[memoria_prompt]` (desligado por padrão): `ativo = true` liga; `max_bytes`
+  (padrão 2048, teto 8192) limita o bloco injetado em UTF-8; `max_fatos` (padrão 8) quantos
+  fatos entram; `perfil = true` inclui resumo do perfil do usuário quando existir. O bloco
+  é isolado por tenant + bot + usuário; falha na fonte segue só com a ALMA.
+  **Fatos gravados antes desta versão não têm a etiqueta de usuário** e, por isso, não entram
+  na memória automática; para que passem a entrar, precisam ser lembrados de novo pelo usuário.
 - `ALMA.md`: começa com `# Título` e tem as seções `## Como trabalho`, `## Regras`,
   `## Quando paro e pergunto` e `## Como entrego`. Entre 1,5 KB e 32 KB. Só cita
   ferramentas que o bot pode usar.

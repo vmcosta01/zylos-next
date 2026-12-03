@@ -38,6 +38,72 @@ struct BotToml {
     egress: SecaoEgress,
     #[serde(default)]
     codigo_modo: SecaoCodigoModo,
+    /// Injeção automática de memória e perfil do usuário no prompt de sistema (desligado por
+    /// padrão; quando ligado, o gateway consulta a memória do bot antes de cada chamada ao LLM).
+    #[serde(default)]
+    memoria_prompt: SecaoMemoriaPrompt,
+}
+
+/// Teto rígido de `max_bytes` da seção `[memoria_prompt]`. Acima disto, o bot.toml é recusado.
+pub const MEMORIA_PROMPT_MAX_BYTES_TETO: usize = 8192;
+/// Valor padrão de `max_bytes` quando a seção existe mas o campo não.
+pub const MEMORIA_PROMPT_MAX_BYTES_PADRAO: usize = 2048;
+/// Valor padrão de `max_fatos` quando a seção existe mas o campo não.
+pub const MEMORIA_PROMPT_MAX_FATOS_PADRAO: usize = 8;
+
+/// `[memoria_prompt]` do `bot.toml`: injeção automática de memória e perfil do usuário no
+/// prompt de sistema antes de cada chamada ao LLM. Desligado por padrão (seguro); quando
+/// ligado, o gateway consulta a memória do bot e monta um bloco delimitado após a ALMA.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoMemoriaPrompt {
+    /// Liga a injeção. `false` = comportamento idêntico ao anterior (só ALMA).
+    #[serde(default)]
+    pub ativo: bool,
+    /// Limite de bytes do bloco injetado (UTF-8; corte seguro, nunca no meio de caractere).
+    #[serde(default = "memoria_prompt_max_bytes_padrao")]
+    pub max_bytes: usize,
+    /// Quantos fatos, no máximo, entram no bloco (ordenados por relevância ou recência).
+    #[serde(default = "memoria_prompt_max_fatos_padrao")]
+    pub max_fatos: usize,
+    /// Injeta também um resumo do perfil do usuário (se existir) dentro do mesmo limite.
+    #[serde(default)]
+    pub perfil: bool,
+}
+
+fn memoria_prompt_max_bytes_padrao() -> usize {
+    MEMORIA_PROMPT_MAX_BYTES_PADRAO
+}
+
+fn memoria_prompt_max_fatos_padrao() -> usize {
+    MEMORIA_PROMPT_MAX_FATOS_PADRAO
+}
+
+impl Default for SecaoMemoriaPrompt {
+    fn default() -> Self {
+        Self {
+            ativo: false,
+            max_bytes: MEMORIA_PROMPT_MAX_BYTES_PADRAO,
+            max_fatos: MEMORIA_PROMPT_MAX_FATOS_PADRAO,
+            perfil: false,
+        }
+    }
+}
+
+impl SecaoMemoriaPrompt {
+    /// Valida os limites contra o teto rígido. Chamado após o parse do bot.toml.
+    pub fn validar(&self) -> Result<(), String> {
+        if self.max_bytes > MEMORIA_PROMPT_MAX_BYTES_TETO {
+            return Err(format!(
+                "[memoria_prompt]: max_bytes {} passa do teto {}",
+                self.max_bytes, MEMORIA_PROMPT_MAX_BYTES_TETO
+            ));
+        }
+        if self.max_fatos == 0 {
+            return Err("[memoria_prompt]: max_fatos precisa ser >= 1".to_string());
+        }
+        Ok(())
+    }
 }
 
 /// `[codigo_modo]` do `bot.toml` (F30): o bot pode escrever um programa que chama as
@@ -288,6 +354,8 @@ pub struct ConfigAgente {
     pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     pub egress: SecaoEgress,
     pub codigo_modo: SecaoCodigoModo,
+    /// Injeção automática de memória/perfil no prompt (ver [`SecaoMemoriaPrompt`]).
+    pub memoria_prompt: SecaoMemoriaPrompt,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -391,7 +459,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
         .modelo
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
-    Ok(Bot {
+    let bot = Bot {
         nome: nome.to_string(),
         provedor: cfg.provedor.trim().to_string(),
         modelo,
@@ -406,8 +474,14 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             suporta_ferramentas: cfg.suporta_ferramentas,
             egress: cfg.egress,
             codigo_modo: cfg.codigo_modo,
+            memoria_prompt: cfg.memoria_prompt.clone(),
         },
-    })
+    };
+    bot.agente
+        .memoria_prompt
+        .validar()
+        .map_err(|m| ErroBot::MalFeito(format!("{}: {m}", nome)))?;
+    Ok(bot)
 }
 
 /// Mais bots que isto na pasta: o resto é ignorado (a lista vai inteira para a tela).

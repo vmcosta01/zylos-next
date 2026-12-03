@@ -125,7 +125,20 @@ impl Ferramenta for Lembrar {
             MemoryScope::Agent,
             dono,
         );
-        no.tags = etiquetas;
+        // Tag de usuário para isolamento na injeção automática (`[memoria_prompt]`).
+        // Sem ela, o fato nunca entra no prompt de sistema de nenhum usuário.
+        if let Some(d) = &ctx.dono {
+            let tag = format!("usuario:{}", normalizar(d));
+            if !etiquetas.iter().any(|e| e == &tag) {
+                let mut tags_com_usuario = etiquetas.clone();
+                tags_com_usuario.push(tag);
+                no.tags = tags_com_usuario;
+            } else {
+                no.tags = etiquetas;
+            }
+        } else {
+            no.tags = etiquetas;
+        }
         let id = self.grafo.add_node(no).await.map_err(falha)?;
         if let Some(v) = &self.vetores {
             if let Err(e) = v
