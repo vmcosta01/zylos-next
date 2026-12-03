@@ -14,6 +14,7 @@
 //! conversa com seu estado e checklist, e a pasta ganha `chat.jsonl`, `cartoes.json`,
 //! `avisos.json` e `memoria/`.
 
+pub mod bots_prontos;
 pub mod checkins;
 pub mod enxame;
 pub mod personas;

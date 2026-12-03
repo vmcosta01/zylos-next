@@ -1,0 +1,14 @@
+provedor = "padrao"
+nome_exibicao = "Avaliador de Agentes"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.procurar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+nunca = ["arquivos.ler", "arquivos.procurar"]
+
+[limites]
+max_passos = 30
+max_custo_usd = 0.30

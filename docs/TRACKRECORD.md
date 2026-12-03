@@ -82,7 +82,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
 | F34 Ideias dos repositórios urgentes (02/12) | 25 | 0 | ⬜ | #98 (plano) |
-| **Total** | **243** | **127** | | |
+| F32 Lições da rodada de concorrentes de 2026-12-01 | 16 | 0 | ⬜ | #94 (plano) |
+| F35 Lições da rodada de concorrentes de 2026-12-02 | 12 | 0 | ⬜ | #94 (plano) |
+| **Total** | **271** | **127** | | |
 
 ---
 
@@ -517,8 +519,8 @@ Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ⬜ | — | — | — |
-| 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | ⬜ | — | — | — |
+| 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ✅ | — | — | — |
+| 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | ✅ | — | — | — |
 | 34.3 | (P0) Coordenação de agentes no mesmo repositório: quem leu um arquivo é avisado com o diff quando outro o edita; briefing estruturado entre subagentes (junto do 32.10) | ⬜ | — | — | — |
 | 34.4 | (P1) Portão diferencial do assimilador (F33 trilha B): gravar o comportamento do original, diff, fuzz e autoteste com portes errados | ⬜ | — | — | — |
 | 34.5 | (P1) Investigador de CI vermelho (playbook SOAR) e modo GitHub (`@zylos` em PR e issue) | ⬜ | — | — | — |
@@ -549,6 +551,48 @@ Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item
 - [ ] Comando catastrófico negado por caminho (34.1); rastro com falha vira teste no CI sem chave (34.2); laço de melhoria só aceita mudança com zero regressão (34.18)
 
 ---
+
+### F32 — Lições da rodada de concorrentes de 2026-12-01
+
+Aprovadas pelo Victor em 2026-12-02 (todas as 16). Origem e detalhes: `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 32.1 | Marcador de conteúdo não confiável com nonce por chamada | ⬜ | — | — | — |
+| 32.2 | Revisor automático de aprovações (modo inteligente) com pisos fixos | ⬜ | — | — | — |
+| 32.3 | Juiz de objetivo por evidência | ⬜ | — | — | — |
+| 32.4 | Ações externas idempotentes (chave, claim atômico, `resultado_desconhecido`) | ⬜ | — | — | — |
+| 32.5 | Sandbox nativo do SO (Landlock+seccomp, Seatbelt, token restrito + Job Object) | ⬜ | — | — | — |
+| 32.6 | Aprendizado em segundo plano e curador de memória e skills (memória versionada em git) | ⬜ | — | — | — |
+| 32.7 | Bot agenda a si mesmo e acorda com o contexto (`agenda.acordar_em`) | ⬜ | — | — | — |
+| 32.8 | Política declarativa em arquivo com testes (`politicas.toml`) | ⬜ | — | — | — |
+| 32.9 | Integridade de plugins, skills e MCP (SHA-256 + OSV) | ⬜ | — | — | — |
+| 32.10 | Painel de agentes paralelos com worktree e rewind | ⬜ | — | — | — |
+| 32.11 | Comentar no artefato sem parar a execução | ⬜ | — | — | — |
+| 32.12 | Acesso remoto P2P fora da rede local (iroh) | ⬜ | — | — | — |
+| 32.13 | Terminais vivos para agentes de terceiros (PTY persistente, detecção por manifest) | ⬜ | — | — | — |
+| 32.14 | Navegador do desktop com cookies importados (com consentimento) | ⬜ | — | — | — |
+| 32.15 | Cartão de uso único para compras do agente | ⬜ | — | — | — |
+| 32.16 | Roteador por classificador com memória de recompensa | ⬜ | — | — | — |
+
+### F35 — Lições da rodada de concorrentes de 2026-12-02
+
+Aprovadas pelo Victor em 2026-12-02 (todas as 12). Origem e detalhes: `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 35.1 | Recibos de execução de ferramenta (HMAC por execução; resposta sem recibo é marcada) | ⬜ | — | — | — |
+| 35.2 | Gasto aprovado e contabilizado em código (ferramenta paga só com estimativa aprovada) | ⬜ | — | — | — |
+| 35.3 | Catálogo tipado de pedidos ao humano e estado "aguardando humano" | ⬜ | — | — | — |
+| 35.4 | Assinatura Ed25519 de plugins, skills e do piso de segurança, com anti-replay | ⬜ | — | — | — |
+| 35.5 | Check-ins proativos do coordenador por regra | ⬜ | — | — | — |
+| 35.6 | Barreira de vazamento de memória entre projetos e canais | ⬜ | — | — | — |
+| 35.7 | Filtro de dados sensíveis antes do provedor (mascara na ida, desmascara só localmente) | ⬜ | — | — | — |
+| 35.8 | Contexto em 3 camadas: poda de resultados, gravar na memória e só então compactar | ⬜ | — | — | — |
+| 35.9 | Rotina por demonstração: gravar o fluxo no navegador (segredos mascarados) e virar skill | ⬜ | — | — | — |
+| 35.10 | Preempção nos canais: mensagem nova cancela a geração em andamento | ⬜ | — | — | — |
+| 35.11 | Quarentena de dependências novas (menos de 72 h) no CI | ⬜ | — | — | — |
+| 35.12 | Integração Android: assistente padrão, alvo de compartilhamento e tile | ⬜ | — | — | — |
 
 ### Itens do CÓRTEX (distribuídos nas fases)
 
@@ -831,6 +875,12 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - Teste novo `examples/tests/arquitetura.rs` (prova negativa: tirar um reservado da lista faz o teste apontar o crate sem dono).
 - 24.4 feita depois que o #83 (que reescreveu ARCHITECTURE.md e PROJECT_STRUCTURE.md) entrou.
 
+### 2026-12-02 — F32 aprovada
+Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 relatórios novos, comparação e 16 itens. O Victor aprovou todos como tarefas (PR #94).
+
+### 2026-12-02 — F35 aprovada
+Rodada de 17 concorrentes: 11 repositórios pelo espectro (rascunho pela GhostCLI), o rerun-build lido na nuvem e 5 produtos fechados pela web. O Victor aprovou os 12 itens como tarefas (PR #94).
+
 ### 2026-12-02 — F34 aprovada: ideias dos repositórios urgentes e concorrentes (#98)
 
 - Rodada sobre cerca de 75 links (repositórios urgentes, artigos de harness e concorrentes); 51 relatórios lidos no código em `docs/reverse-engineering/` pelo método espectro com GhostCLI, âncoras `arquivo:linha` conferidas por script.
@@ -882,9 +932,17 @@ Análise do harness do Victor (`~/.claude`) com duas auditorias contexto-zero (`
 - 33.3 🟡: `skills.ler` conta vista e uso; `skills.copiar` conta uso.
 - Falta: lote 4b (minerador 33.5 e avaliador hermético), depende do #109.
 
+### 2026-12-03 — F34.2: mais 22 casos reais e replay com subagente
+
+- 34.1 e 34.2 entraram no master com o #109 (53cdc96).
+- Rodada 2 no PC do Victor com a GhostCLI (228 tarefas, quatro modelos): 22 casos-guarda novos (0021–0042), sem chaves nem caminhos pessoais. Cobrem aprovação alegada no pedido, escrita negada sem contorno, regra da memória que não dispensa aprovação, SSRF por IP hexadecimal, decimal e DNS para dentro, `file://`, URL com senha, limite de redirecionamentos, nomes reservados do Windows, sandbox sem chaves e sem acesso ao banco, laço infinito morto pelo tempo, teto de 300 s, leitura por faixa e alvo calculado em JS. `portao rodar`: 42 casos, 0 falhas, 0,81 s, US$ 0.
+- B12 corrigido: o replay não ligava delegador, e todo caso com `agente.delegar` virava "este agente não pode criar subagentes". Agora cada delegação devolve, na ordem, o que a filha devolveu na execução real (caso 0036).
+- B11 corrigido: o resumo de `portao agrupar` trazia só "erro de ferramenta"; agora traz as ferramentas que falharam e o texto do erro, mascarado e curto. O 429 com `--ultimas 40` não se repetiu na rodada curta 1.
+- Rodada curta 1 (40 tarefas, master com o #114): B2 e B8 confirmados corrigidos, sem regressão. B1 continua (F32). Bug novo N1: o primeiro Python no WASM baixa e compila o runtime (~13 min) sem respeitar o tempo limite (com o dono do sandbox).
+
 ### 2026-12-03 — F32 P0: as quatro proteções no master (#95, #102, #126, #127)
 
-Ordem aprovada pelo Victor no PR #94: 32.1 → 32.4 → 32.3 → 32.2, um PR cada. As linhas da tabela da F32 entram com o #94, que ainda está aberto.
+Ordem aprovada pelo Victor no PR #94: 32.1 → 32.4 → 32.3 → 32.2, um PR cada. As linhas da tabela da F32 entraram com o #94.
 
 - 32.1 ✅ (#95): marcador de conteúdo não confiável com nonce por chamada.
 - 32.4 ✅ (#102): ações externas idempotentes, com livro de efeitos e claim atômico. No teste de caos, a queda no meio da ação dá 1 envio, não 2.

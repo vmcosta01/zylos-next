@@ -1,0 +1,24 @@
+id = "painel-dados"
+titulo = "Painel de Dados Interativo"
+area = "dados"
+prioridade = "P0"
+resumo = "Cria dashboards em HTML único com gráficos e indicadores que rodam no navegador usando DuckDB-WASM e ECharts, sem necessidade de servidor."
+origem = ["https://github.com/milind-soni/OpenMausBot/blob/main/skills/data-dashboards/SKILL.md"]
+licenca_origem = "Apache-2.0"
+como_melhor = "O nosso bot usa documentos.importar para cruzar dados locais com documentos do usuário via busca, valida números com matematica.calcular antes de renderizar, exige aprovacao.sempre tipada para ações externas e conta com o filtro de egresso nativo do zylos para impedir vazamento de dados sensíveis. A fonte original depende de ferramentas próprias de publicação e estado que não existem fora daquele ecossistema, além de usar versões soltas de bibliotecas que podem quebrar."
+
+[[avaliacao]]
+pedido = "Crie um painel de vendas do último trimestre com os dados deste CSV."
+contem = ["CONFIG", "embedded-data", "DuckDB-WASM", "ECharts"]
+
+[[avaliacao]]
+pedido = "Quero um dashboard para acompanhar meus indicadores de marketing com filtros por região."
+contem = ["filtros", "indicadores", "tabela de detalhes", "relogio.agora"]
+
+[[avaliacao]]
+pedido = "Faça uma página de dados mostrando a evolução mensal de usuários ativos."
+contem = ["gráfico principal", "single-thread", "blob worker", "parâmetros"]
+
+[[avaliacao]]
+pedido = "Preciso visualizar rapidamente a distribuição de receitas por categoria antes de montar o HTML."
+contem = ["grafico.criar", "interface.tabela", "matematica.calcular"]

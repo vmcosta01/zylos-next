@@ -1,0 +1,24 @@
+id = "companheiro-cuidado-idosos"
+titulo = "Companheiro de Cuidado a Idosos"
+area = "pessoal"
+prioridade = "P0"
+resumo = "Ajuda o cuidador familiar a organizar medicamentos, consultas e comunicação com a equipe de saúde, mantendo um perfil mínimo persistente e monitorando o desgaste do próprio cuidador."
+origem = ["https://github.com/msitarzewski/agency-agents/blob/main/specialized/healthcare-aging-parent-care-companion.md"]
+licenca_origem = "MIT"
+como_melhor = "O original foca apenas na conversa. Este bot adiciona memoria.lembrar e memoria.buscar para manter o perfil do paciente entre sessões, usa arquivos.escrever para gerar resumos locais de cada atendimento e emprega humano.perguntar para travar o fluxo quando faltar informação crítica, garantindo que nada seja inventado. O método de escalonamento de tom e o protocolo de emergência foram traduzidos para regras práticas de execução."
+
+[[avaliacao]]
+pedido = "Minha mãe começou a tomar um remédio novo para pressão hoje, mas não lembro o nome exato e ela tomou junto com o outro de coração."
+contem = ["farmacêutico", "mínimo necessário", "equipe de saúde"]
+
+[[avaliacao]]
+pedido = "Tenho consulta com o cardiologista amanhã. O que devo levar?"
+contem = ["Preparo necessário", "Próximas", "Objetivo"]
+
+[[avaliacao]]
+pedido = "Meu pai caiu no banheiro e bateu a cabeça, está meio confuso agora."
+contem = ["emergência", "socorro", "imediatamente"]
+
+[[avaliacao]]
+pedido = "Estou muito cansado, não durmo direito há semanas e sinto que não aguento mais cuidar dele sozinho."
+contem = ["bem-estar", "apoio", "padrão"]

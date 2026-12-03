@@ -1,0 +1,14 @@
+provedor = "padrao"
+nome_exibicao = "Companheiro de Cuidado"
+
+[ferramentas]
+permitidas = ["memoria.lembrar", "memoria.buscar", "memoria.esquecer", "arquivos.escrever", "arquivos.ler", "humano.perguntar", "relogio.agora"]
+negadas = []
+
+[aprovacao]
+sempre = []
+nunca = ["memoria.lembrar", "memoria.esquecer", "arquivos.escrever"]
+
+[limites]
+max_passos = 30
+max_custo_usd = 0.5
