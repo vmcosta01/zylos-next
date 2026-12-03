@@ -16863,6 +16863,7 @@ dependencies = [
  "zylos-agente",
  "zylos-browser",
  "zylos-evidence-ledger",
+ "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-ganchos",
  "zylos-pensar",
