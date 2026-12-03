@@ -266,6 +266,9 @@ async fn post_chat(
     if !quem.pode_executar() {
         return sem_permissao("escrever no chat dos projetos");
     }
+    // O número da mensagem sai da última linha do chat: sem a trava, duas mensagens ao mesmo
+    // tempo (ou uma mensagem e um cartão) ganhavam o mesmo número.
+    let _g = st.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
         if let Some(t) = p.conversa {
             if loja.quadro(&nome).tarefa(t).is_none() {
@@ -350,7 +353,9 @@ async fn post_cartao(
         return resposta_erro(gravacao(m));
     }
     // O cartão aparece no chat (principal ou da conversa) para a pessoa responder.
-    let _ = loja.postar(&nome, Autor::Sistema, &pergunta, tarefa, Some(id));
+    if let Err(m) = loja.postar(&nome, Autor::Sistema, &pergunta, tarefa, Some(id)) {
+        tracing::warn!(projeto = %nome, cartao = id, erro = %m, "cartão aberto sem a mensagem no chat");
+    }
     (StatusCode::CREATED, Json(json!(cs.cartao(id)))).into_response()
 }
 

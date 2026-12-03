@@ -13,6 +13,7 @@ fn ctx() -> ContextoRisco {
         casa: Some(PathBuf::from("/home/u")),
         pastas_extras: Vec::new(),
         rascunho: None,
+        pasta_atual: None,
     }
 }
 

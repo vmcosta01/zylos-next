@@ -80,9 +80,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
-| F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
-| F34 Ideias dos repositórios urgentes (02/12) | 25 | 0 | ⬜ | #98 (plano) |
-| **Total** | **243** | **127** | | |
+| F30 Code mode (programas que chamam as ferramentas) | 10 | 9 | 🔵 | #87, #114 |
+| F34 Ideias dos repositórios urgentes (02/12) | 25 | 1 | 🔵 | #98 (plano), #109 |
+| **Total** | **243** | **137** | | |
 
 ---
 
@@ -469,15 +469,15 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 30.1 | Ponte JSON-RPC no `executor_wasm` | 🟡 | #87 | `zylos-sandbox/src/programa/mod.rs` (`executar_programa`, `Ponte`, lote paralelo, relógio sem o tempo do host via `epoch_deadline_callback`, `tempo_total`, limite de chamadas, teto de saída); `executor_wasm::rodar_modulo_com`; testes `tests/programa.rs` (10) | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
-| 30.2 | Módulo `zylos` em JavaScript | 🟡 | #87 | `programa/preludio.js` (proxy `zylos.<ns>.<ferramenta>`, lote por tique, `ErroFerramenta` com a pilha do ponto da chamada, `zylos.paralelo`); testes `js_*` | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
-| 30.3 | Caminho único de chamada | 🟡 | #87 | `zylos-agente/src/programa.rs` (`PonteAgente`: internas recusadas → `precisa_aprovacao` → esquema → `governanca.antes` → `Registro::chamar`); passos filhos com `pai` e evidência via `governanca.depois` (`registrar_filhos`); testes `tests/programa.rs` (egress bloqueia segredo, livro com programa + 2 filhos, aprovação `nunca`) | build + clippy -D warnings + testes de zylos-agente e zylos-ferramentas ok (2026-12-01); falta ligar no gateway (30.6) |
-| 30.4 | Ferramenta `programa.executar` | 🟡 | #87 | `zylos-ferramentas/src/programa.rs` (`programa.executar`, `Programas`, `Atendente`, `RelatorioPrograma::para_modelo`), `codigo::ProgramasWasm`, `Agente::com_programas`; resultado com rede de dentro marcado como externo; teste `javascript_de_verdade_no_wasm` | build + clippy -D warnings + testes de zylos-agente e zylos-ferramentas ok (2026-12-01); falta ligar no gateway (30.6) |
-| 30.5 | Declarações tipadas e `programa.api` | 🟡 | #87 | `zylos-ferramentas/src/programa_api.rs` (esquema JSON → TypeScript e stub Python, por namespace; `mcp.<servidor>` incluso); `programa.api` no laço mostra só o que o programa pode chamar; testes `typescript`, `python`, `programa_api_mostra_so_o_que_o_programa_pode_chamar` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
-| 30.6 | `[codigo_modo]` no bot | 🟡 | #87 | `zylos-pensar/src/bots.rs` (`SecaoCodigoModo`, `auto` liga com ferramentas nativas e provedor não local); gateway liga `ProgramasWasm` em `execucoes_api.rs` (`tempo_s` 1–300, `max_chamadas` 1–500, `programa.*` negado desliga); teste `codigo_modo` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
-| 30.7 | Cockpit: programa e chamadas filhas | 🟡 | #87 | `linha_do_tempo.rs`: passo do programa mostra linguagem, número de chamadas e o código; filhos com "↳ … (no programa do passo N)"; teste `programa_e_chamadas_filhas` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
-| 30.8 | Programa vira skill | 🟡 | #87 | `programa.salvar` (pede aprovação; grava `SKILL.md` + `programa.js`/`.py` na pasta de skills) e `programa.executar {skill, entrada}`; teste `salva_e_acha_o_programa` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
-| 30.9 | Módulo `zylos` em Python | 🟡 | #87 | `programa/preludio.py` (`zylos.x.y(...)`, `.pedido()` + `zylos.paralelo`, `resultado`/`zylos.responder`, traceback só com `programa.py`); testes `python_*` | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
+| 30.1 | Ponte JSON-RPC no `executor_wasm` | ✅ | #87 | `zylos-sandbox/src/programa/mod.rs` (`executar_programa`, `Ponte`, lote paralelo, relógio sem o tempo do host via `epoch_deadline_callback`, `tempo_total`, limite de chamadas, teto de saída); `executor_wasm::rodar_modulo_com`; testes `tests/programa.rs` (10) | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
+| 30.2 | Módulo `zylos` em JavaScript | ✅ | #87 | `programa/preludio.js` (proxy `zylos.<ns>.<ferramenta>`, lote por tique, `ErroFerramenta` com a pilha do ponto da chamada, `zylos.paralelo`); testes `js_*` | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
+| 30.3 | Caminho único de chamada | ✅ | #87 | `zylos-agente/src/programa.rs` (`PonteAgente`: internas recusadas → `precisa_aprovacao` → esquema → `governanca.antes` → `Registro::chamar`); passos filhos com `pai` e evidência via `governanca.depois` (`registrar_filhos`); testes `tests/programa.rs` (egress bloqueia segredo, livro com programa + 2 filhos, aprovação `nunca`) | build + clippy -D warnings + testes de zylos-agente e zylos-ferramentas ok (2026-12-01); falta ligar no gateway (30.6) |
+| 30.4 | Ferramenta `programa.executar` | ✅ | #87, #114 | `zylos-ferramentas/src/programa.rs` (`programa.executar`, `Programas`, `Atendente`, `RelatorioPrograma::para_modelo`), `codigo::ProgramasWasm`, `Agente::com_programas`; resultado com rede de dentro marcado como externo; teste `javascript_de_verdade_no_wasm` | build + clippy -D warnings + testes de zylos-agente e zylos-ferramentas ok (2026-12-01); falta ligar no gateway (30.6) |
+| 30.5 | Declarações tipadas e `programa.api` | ✅ | #87 | `zylos-ferramentas/src/programa_api.rs` (esquema JSON → TypeScript e stub Python, por namespace; `mcp.<servidor>` incluso); `programa.api` no laço mostra só o que o programa pode chamar; testes `typescript`, `python`, `programa_api_mostra_so_o_que_o_programa_pode_chamar` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.6 | `[codigo_modo]` no bot | ✅ | #87 | `zylos-pensar/src/bots.rs` (`SecaoCodigoModo`, `auto` liga com ferramentas nativas e provedor não local); gateway liga `ProgramasWasm` em `execucoes_api.rs` (`tempo_s` 1–300, `max_chamadas` 1–500, `programa.*` negado desliga); teste `codigo_modo` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.7 | Cockpit: programa e chamadas filhas | ✅ | #87 | `linha_do_tempo.rs`: passo do programa mostra linguagem, número de chamadas e o código; filhos com "↳ … (no programa do passo N)"; teste `programa_e_chamadas_filhas` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.8 | Programa vira skill | ✅ | #87 | `programa.salvar` (pede aprovação; grava `SKILL.md` + `programa.js`/`.py` na pasta de skills) e `programa.executar {skill, entrada}`; teste `salva_e_acha_o_programa` | testes ok (2026-12-01); vira ✅ com o CI do #87 |
+| 30.9 | Módulo `zylos` em Python | ✅ | #87 | `programa/preludio.py` (`zylos.x.y(...)`, `.pedido()` + `zylos.paralelo`, `resultado`/`zylos.responder`, traceback só com `programa.py`); testes `python_*` | build + clippy -D warnings + testes do crate ok (2026-12-01); falta o laço do agente (30.3/30.4) |
 | 30.10 | Benchmark e `docs/codigo-modo.md` | 🟡 | #87 | `examples/11_codigo_modo.rs` (20 tarefas, direto × programa, medianas por grupo), `docs/codigo-modo.md`, seção 3 de `docs/benchmarks/README.md`, noturno roda 6 tarefas | sem modelo: roteiro confere os dois modos (2026-12-01); falta a medida com modelos reais no noturno |
 
 **Aceite da fase F30** (auditoria com build, testes e execução real):
@@ -517,8 +517,8 @@ Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ⬜ | — | — | — |
-| 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | ⬜ | — | — | — |
+| 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ✅ | #109 | `crates/zylos-risco-comando` (233 comandos, 0 catastróficos liberados); brechas da auditoria de 03/12 fechadas em `tests/brechas_auditoria.rs` | Fable 5.2 (03/12): 9 brechas achadas e corrigidas; revisão Opus 5.5 |
+| 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | 🟡 | #109 | `crates/zylos-regressao`, `zylos-cli portao` no CI sem chave, `regressao/casos/` (10 casos) | ✅ quando as falhas reais da rodada 2 virarem casos (#129) |
 | 34.3 | (P0) Coordenação de agentes no mesmo repositório: quem leu um arquivo é avisado com o diff quando outro o edita; briefing estruturado entre subagentes (junto do 32.10) | ⬜ | — | — | — |
 | 34.4 | (P1) Portão diferencial do assimilador (F33 trilha B): gravar o comportamento do original, diff, fuzz e autoteste com portes errados | ⬜ | — | — | — |
 | 34.5 | (P1) Investigador de CI vermelho (playbook SOAR) e modo GitHub (`@zylos` em PR e issue) | ⬜ | — | — | — |
@@ -846,3 +846,27 @@ Análise do harness do Victor (`~/.claude`) com duas auditorias contexto-zero (`
 - Ligado em três pontos: governança do agente antes do egress (catastrófico bloqueia, confirmar pede aprovação, baixo fica no rastro; é o estágio 1 do 32.2), piso no `codigo.executar` e `_wsl` (nega o catastrófico também pelo MCP e pelo code mode) e runbooks do SOAR. O `cerebelo.rs` da especificação foi arquivado na F24 (#86) e não roda mais.
 - 34.2 ✅: crate novo `zylos-regressao` (caso JSON com respostas do modelo, saídas de ferramenta por nome + argumentos e decisões das pessoas; replay pelo laço de verdade; contrato estrutural puro; promoção com checagem fail-to-pass; assinatura mascarada e agrupamento com contagem) e `zylos-cli portao` (`rodar`, `promover`, `agrupar`), com job no CI sem chave e resumo na página do job. 10 casos em `regressao/casos/`: os 5 do 34.1 provados fail-to-pass (sem a correção falham, com ela passam) e 5 guardas (egress, cerca de conteúdo externo, laço repetido, ferramenta inexistente, aprovação negada). Mais 10 casos (0011–0020) de execuções reais provocadas no PC do Victor com modelos baratos da GhostCLI (GLM-5.3-Flash e DeepSeek-V4.1-Flash; 30 tarefas, ~211 mil tokens), autorizadas por ele em 02/12, sem chaves, e-mails nem caminhos pessoais. São casos-guarda (`portao promover --guarda`): gravados no código de hoje, que já acerta. O replay devolve a saída gravada, então 0017 (SSRF) e 0018 (caminho fora) não reexecutam essas checagens.
 - Bugs reais achados nessa colheita, fora deste PR: (1) aprovação exigida para `arquivos.escrever` contornada com `arquivos.editar_varios`; (2) `codigo.executar` marca `erro: false` quando o código sai com código 1. Corrigido aqui: `Execucao.sistema` sem padrão quebrava `portao promover --execucao` e `agrupar --ultimas` contra o gateway (a API pública tira o campo).
+
+### 2026-12-03 — Auditoria do que entrou sem revisão separada
+
+Pedido do Victor: auditar o código que foi escrito e conferido pelo mesmo modelo (antes do conserto do `delegar`
+em 02/12, #115/#119, e nas mudanças "pequenas"). Escopo: os 15 PRs de código mesclados desde 01/12 (#82, #84,
+#86, #87, #90, #95, #96, #100, #101, #102, #109, #113, #114, #126; o #88 já tinha auditoria dupla isolada).
+Método: Fable 5.2 pela GhostCLI leu os diffs só de código (13 lotes, 47 suspeitas); cada suspeita foi conferida no
+código atual do master `53cdc96`; a correção foi revisada pelo Opus 5.5.
+
+- **Defeito real 1 (34.1, #109):** o classificador de risco deixava passar 9 formas de apagar tudo, provadas com
+  uma sonda de 48 comandos: `cd / && rm -rf *` (saía Baixo), `busybox`/`toybox`, `mv /`, `rsync --delete`,
+  programa calculado (`$x -rf /`), código inline (`python -c`, `node -e`, `perl -e`) e disfarces de nome no
+  Python (`__import__`, `getattr`, `import ... as`, `from ... import`). Fechadas, com
+  `crates/zylos-risco-comando/tests/brechas_auditoria.rs`.
+- **Defeito real 2 (31.2, #84):** `POST /projetos/:nome/chat` não pegava a trava; com 24 mensagens ao mesmo
+  tempo saíam 11 números. Trava posta; teste `mensagens_ao_mesmo_tempo_tem_numeros_diferentes`.
+- **Alarmes falsos descartados:** caminho com `..` nos projetos (o nome passa por `id_valido`), backup de SQLite
+  aberto (usa `VACUUM INTO`), chave de efeito sem tenant (o id da execução é UUID v4), leitura fora da trava no
+  SOAR, `os` do Python no WASI, `socketpair` no seccomp e as demais.
+- **Ficou para depois (baixo):** aprovação do SOAR (`aprovado_antes`) não amarra o pedido à execução atual;
+  incidentes internos sem limite por minuto; webhook do SOAR lê o cofre antes de conferir a assinatura.
+- **Documentos:** HANDOFFs que faltavam (F18, F23, F24, F30, F31, F34); F30 (30.1 a 30.9) e 34.1 marcados ✅.
+  A seção da F32 (32.1, 32.3, 32.4 e 32.5 já mesclados em #95, #126, #102, #96) e o plano da F33 continuam nos
+  PRs de documento #94 e #103, que ainda não entraram.

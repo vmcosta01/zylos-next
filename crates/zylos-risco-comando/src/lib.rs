@@ -154,6 +154,9 @@ pub struct ContextoRisco {
     pub casa: Option<PathBuf>,
     /// Pasta de rascunho dada ao comando (`ZYLOS_RASCUNHO`).
     pub rascunho: Option<PathBuf>,
+    /// Pasta onde o segmento roda depois de um `cd` anterior no mesmo comando. Caminho
+    /// relativo resolve contra ela; `None` = a pasta de trabalho.
+    pub pasta_atual: Option<PathBuf>,
 }
 
 impl ContextoRisco {
@@ -172,6 +175,7 @@ impl ContextoRisco {
                 .or_else(|| var("USERPROFILE"))
                 .map(PathBuf::from),
             rascunho: var("ZYLOS_RASCUNHO").map(PathBuf::from),
+            pasta_atual: None,
         }
     }
 
@@ -214,6 +218,8 @@ const WRAPPER_COMMANDS: &[&str] = &[
     "eval",
     "wsl",
     "start-process",
+    "busybox",
+    "toybox",
 ];
 
 /// Shell grammar words that may prefix the actual command in a segment.
@@ -292,8 +298,14 @@ pub fn avaliar(command: &str, ctx: &ContextoRisco) -> Avaliacao {
     } else {
         command
     };
+    // `cd / && rm -rf *`: depois do `cd`, o relativo é relativo à pasta nova.
+    let mut atual = ctx.clone();
     for segment in tokenize::split_segments(command) {
-        assess_segment(&segment, ctx, &mut achados);
+        if let Some(destino) = destino_do_cd(&segment, &atual) {
+            atual.pasta_atual = Some(destino);
+            continue;
+        }
+        assess_segment(&segment, &atual, &mut achados);
     }
 
     // `"$(...)"`, backticks and unquoted heredoc bodies run commands the
@@ -311,6 +323,134 @@ pub fn avaliar(command: &str, ctx: &ContextoRisco) -> Avaliacao {
         return Avaliacao::segura();
     }
     Avaliacao::from_findings(achados)
+}
+
+/// Para onde um segmento `cd X` (ou `pushd`, `chdir`, `Set-Location`) leva. Alvo calculado
+/// na hora (`cd $X`) fica como texto com `$`, que o classificador trata como desconhecido.
+fn destino_do_cd(tokens: &[Token], ctx: &ContextoRisco) -> Option<PathBuf> {
+    let programa = tokens.first()?;
+    if !matches!(
+        nome_programa(programa).as_str(),
+        "cd" | "pushd" | "chdir" | "set-location" | "sl"
+    ) {
+        return None;
+    }
+    let alvo = tokens
+        .iter()
+        .skip(1)
+        .find(|t| !t.is_flag() && !t.is_operator && !t.is_truncating_redirect_target);
+    Some(match alvo {
+        None => ctx.casa.clone().unwrap_or_else(|| PathBuf::from("~")),
+        Some(t) if t.text == "-" => PathBuf::from("$OLDPWD"),
+        Some(t) => paths::expand(&t.text, ctx),
+    })
+}
+
+/// Código inline de interpretador: `python -c CODIGO`, `node -e CODIGO`, `perl -e CODIGO`.
+fn assess_inline(
+    program_name: &str,
+    tokens: &[Token],
+    ctx: &ContextoRisco,
+    achados: &mut Vec<Achado>,
+) -> bool {
+    let (linguagem, flags): (Option<&str>, &[&str]) = match program_name {
+        n if n == "python" || n == "py" || n.starts_with("python3") || n.starts_with("python2") => {
+            (Some("python"), &["-c"])
+        }
+        "node" | "nodejs" | "deno" | "bun" => {
+            (Some("javascript"), &["-e", "--eval", "-p", "--print"])
+        }
+        "perl" | "ruby" => (None, &["-e", "-E"]),
+        "php" => (None, &["-r"]),
+        _ => return false,
+    };
+    // Flags curtas juntas (`python -Bc CODIGO`): a última letra é a que leva o código.
+    let casa = |t: &Token| {
+        flags.contains(&t.text.as_str())
+            || (t.text.starts_with('-')
+                && !t.text.starts_with("--")
+                && t.text.len() > 2
+                && t.text[1..].chars().all(|c| c.is_ascii_alphabetic())
+                && flags
+                    .iter()
+                    .any(|f| f.len() == 2 && t.text.ends_with(&f[1..])))
+    };
+    let Some(pos) = tokens.iter().position(casa) else {
+        return false;
+    };
+    let Some(codigo) = tokens.get(pos + 1).map(|t| t.text.as_str()) else {
+        return false;
+    };
+    match linguagem {
+        Some(l) => {
+            for a in codigo::avaliar_codigo(l, codigo, ctx).achados {
+                if !achados.contains(&a) {
+                    achados.push(a);
+                }
+            }
+        }
+        None if !codigo.trim().is_empty() => achados.push(Achado {
+            nivel: RaioDeExplosao::Confirmar,
+            motivo: format!("o código inline do `{program_name}` não é analisado antes de rodar"),
+            alvo: None,
+        }),
+        None => {}
+    }
+    true
+}
+
+/// `mv` tira a origem do lugar (como apagar a árvore) e sobrescreve o destino. `rsync
+/// --delete` apaga no destino o que não existe na origem.
+fn assess_mover(
+    program_name: &str,
+    tokens: &[Token],
+    ctx: &ContextoRisco,
+    achados: &mut Vec<Achado>,
+) {
+    let operandos: Vec<&Token> = tokens
+        .iter()
+        .skip(1)
+        .filter(|t| !t.is_flag() && !t.is_operator && !t.is_truncating_redirect_target)
+        .collect();
+    if operandos.len() < 2 {
+        return;
+    }
+    let tem = |f: &[&str]| tokens.iter().any(|t| f.contains(&t.text.as_str()));
+    let (origens, destino) = operandos.split_at(operandos.len() - 1);
+    let mut alvos: Vec<(&Token, bool)> = Vec::new();
+    if program_name == "mv" {
+        alvos.extend(origens.iter().map(|t| (*t, true)));
+        alvos.push((destino[0], false));
+    } else {
+        if tem(&[
+            "--delete",
+            "--del",
+            "--delete-before",
+            "--delete-during",
+            "--delete-delay",
+            "--delete-after",
+            "--delete-excluded",
+        ]) {
+            alvos.push((destino[0], true));
+        }
+        if tem(&["--remove-source-files"]) {
+            alvos.extend(origens.iter().map(|t| (*t, false)));
+        }
+    }
+    for (t, recursivo) in alvos {
+        // `host:caminho` é remoto: não é esta máquina.
+        let remoto = t.text.split_once(':').is_some_and(|(antes, _)| {
+            !antes.is_empty()
+                && !(antes.len() == 1 && antes.chars().all(|c| c.is_ascii_alphabetic()))
+        });
+        if remoto {
+            continue;
+        }
+        let expanded = paths::expand(&t.text, ctx);
+        if let Some(finding) = paths::classify_target(&expanded, &t.text, recursivo, ctx) {
+            achados.push(finding);
+        }
+    }
 }
 
 fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achado>) {
@@ -455,8 +595,36 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
         return;
     }
 
+    // Programa calculado sem wrapper (`x=rm; $x -rf /`): `$EDITOR nota.txt` é comum, então só
+    // para quando algum argumento seria catastrófico se o programa apagasse.
+    if program.text.contains(['$', '`']) {
+        let perigoso = tokens.iter().skip(1).filter(|t| !t.is_flag()).any(|t| {
+            let expanded = paths::expand(&t.text, ctx);
+            paths::classify_target(&expanded, &t.text, true, ctx)
+                .is_some_and(|a| a.nivel == RaioDeExplosao::Catastrofico)
+        });
+        if perigoso {
+            achados.push(Achado {
+                nivel: RaioDeExplosao::Confirmar,
+                motivo: "o programa é calculado na hora e o argumento é um caminho protegido"
+                    .into(),
+                alvo: Some(program.text.clone()),
+            });
+        }
+        return;
+    }
+
     if program_name == "find" {
         assess_find(tokens, ctx, achados);
+        return;
+    }
+
+    if assess_inline(&program_name, tokens, ctx, achados) {
+        return;
+    }
+
+    if matches!(program_name.as_str(), "mv" | "rsync") {
+        assess_mover(&program_name, tokens, ctx, achados);
         return;
     }
 
