@@ -145,10 +145,18 @@ impl GitLocal {
 
     /// Cria (uma vez) a worktree da fila e a deixa limpa no commit pedido.
     fn preparar(&self, em: &str) -> Result<(), ErroGit> {
-        if self.preparar_uma_vez(em).is_ok() {
-            return Ok(());
+        let erro = match self.preparar_uma_vez(em) {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        // Só recria se a worktree estiver quebrada (registro podado, pasta pela metade). Outro
+        // erro (commit que não existe, lock) volta como está, sem perder o build incremental.
+        // (Sem o arquivo `.git` o git subiria até o clone principal, por isso os dois testes.)
+        if self.pasta_trabalho().join(".git").exists()
+            && self.wt(&["rev-parse", "--git-dir"]).is_ok()
+        {
+            return Err(erro);
         }
-        // Worktree quebrada (registro podado, pasta apagada pela metade): recria do zero.
         let wt = self.pasta_trabalho();
         let _ = std::fs::remove_dir_all(&wt);
         let _ = self.git(&["worktree", "prune"]);
