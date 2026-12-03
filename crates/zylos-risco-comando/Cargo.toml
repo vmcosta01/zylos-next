@@ -1,0 +1,17 @@
+[package]
+name = "zylos-risco-comando"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Classificador determinístico do raio de explosão de comandos de shell (34.1), porte do jcode-command-risk (MIT)."
+
+[dependencies]
+serde = { workspace = true }
+regex = "1"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

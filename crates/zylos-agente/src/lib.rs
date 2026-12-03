@@ -940,6 +940,10 @@ impl Agente {
             let d = self.governar(e, c).await;
             let negar = match &d.veredito {
                 governanca::Veredito::Liberar => None,
+                governanca::Veredito::Bloquear { motivo } if d.risco.is_some() => Some(format!(
+                    "Bloqueada pela governança de comandos: {motivo}\nNão tente de outro jeito; \
+                     se a pessoa quer isto, ela roda por conta própria."
+                )),
                 governanca::Veredito::Bloquear { motivo } => {
                     Some(format!("Bloqueada pelo egress: {motivo}. Não envie isto."))
                 }
@@ -1168,7 +1172,10 @@ impl Agente {
             let decisao = decisoes
                 .remove(&c.id)
                 .unwrap_or_else(governanca::Decisao::liberar);
-            if decisao.veredito != governanca::Veredito::Liberar || !decisao.achados.is_empty() {
+            if decisao.veredito != governanca::Veredito::Liberar
+                || !decisao.achados.is_empty()
+                || decisao.risco.is_some()
+            {
                 if matches!(decisao.veredito, governanca::Veredito::Bloquear { .. }) {
                     // O rastro vai para a tela e para o OTLP: o segredo não vai junto.
                     detalhe["argumentos"] = governanca::redigir(&c.argumentos, &decisao.achados);
