@@ -12,7 +12,7 @@
 //! contrato só tem checagens estruturais (nenhum juiz por modelo).
 //!
 //! - [`Caso`]: o arquivo JSON (`regressao/casos/*.json`).
-//! - [`repetir`]: roda o caso e devolve a execução.
+//! - [`repetir()`]: roda o caso e devolve a execução.
 //! - [`avaliar_contrato`]: função pura, execução → veredito.
 //! - [`promover`]: monta um caso a partir de uma execução gravada.
 //! - [`assinatura_da_falha`] e [`agrupar`]: falhas iguais viram um grupo com contagem.
