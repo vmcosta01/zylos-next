@@ -233,7 +233,7 @@ pub struct SecaoEgress {
 }
 
 /// Os tipos que o `[egress]` aceita (os mesmos de `zylos_egress::varredura::Tipo`).
-pub const TIPOS_EGRESS: [&str; 8] = [
+pub const TIPOS_EGRESS: [&str; 9] = [
     "segredo",
     "chave_api",
     "cpf",
@@ -242,6 +242,7 @@ pub const TIPOS_EGRESS: [&str; 8] = [
     "email",
     "telefone",
     "iban",
+    "senha",
 ];
 
 impl SecaoEgress {
@@ -263,7 +264,9 @@ fn egress_bloquear() -> Vec<String> {
 }
 
 fn egress_aprovar() -> Vec<String> {
-    ["cpf", "cnpj", "cartao", "iban"].map(String::from).to_vec()
+    ["cpf", "cnpj", "cartao", "iban", "senha"]
+        .map(String::from)
+        .to_vec()
 }
 
 impl Default for SecaoEgress {
@@ -694,11 +697,11 @@ mod testes_agente {
         assert!(b.agente.egress.aprovar.is_empty());
         std::fs::write(
             p.join("bot.toml"),
-            "provedor = \"x\"\n[egress]\nbloquear = [\"senha\"]\n",
+            "provedor = \"x\"\n[egress]\nbloquear = [\"placa_de_carro\"]\n",
         )
         .unwrap();
         assert!(
-            matches!(carregar(d.path(), "ag"), Err(ErroBot::MalFeito(m)) if m.contains("senha"))
+            matches!(carregar(d.path(), "ag"), Err(ErroBot::MalFeito(m)) if m.contains("placa_de_carro"))
         );
         std::fs::write(
             p.join("bot.toml"),

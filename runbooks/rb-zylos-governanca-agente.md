@@ -80,16 +80,18 @@ cargo test -p zylos-gateway evidence             # rotas /evidence/*
 
 ### 3.2 Configuração por bot (`bot.toml`)
 
-Arquivo: `<ZYLOS_BOTS_DIR ou ~/.zylos/bots>/<bot>/bot.toml`. Tipos aceitos (`TIPOS_EGRESS`): `segredo`, `chave_api`, `cpf`, `cnpj`, `cartao`, `email`, `telefone`, `iban`. Tipo desconhecido faz o bot não carregar (`[egress]: tipo desconhecido`).
+Arquivo: `<ZYLOS_BOTS_DIR ou ~/.zylos/bots>/<bot>/bot.toml`. Tipos aceitos (`TIPOS_EGRESS`): `segredo`, `chave_api`, `cpf`, `cnpj`, `cartao`, `email`, `telefone`, `iban`, `senha` (senha anunciada, como `senha: Casa@2024` ou `password=...`). Tipo desconhecido faz o bot não carregar (`[egress]: tipo desconhecido`).
 
 ```toml
 [egress]
 bloquear = ["segredo", "chave_api"]          # padrão
-aprovar  = ["cpf", "cnpj", "cartao", "iban"] # padrão
+aprovar  = ["cpf", "cnpj", "cartao", "iban", "senha"] # padrão
 permitir_dominios = ["minhaempresa.com.br"]  # padrão: vazio
 ```
 
 Tipo fora das duas listas passa (ex.: `email` e `telefone` no padrão).
+
+A memória (`memoria.lembrar`) não passa pelo egress, porque não sai da máquina, mas troca senhas anunciadas, chaves de API e segredos por `[segredo removido]` antes de gravar, e `memoria.buscar` mascara notas antigas na leitura.
 
 ### 3.3 Variáveis de ambiente do gateway
 

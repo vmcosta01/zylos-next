@@ -348,12 +348,16 @@ pub async fn receber(
                 opcoes,
             }]
         }
-        EstadoExecucao::Falhou | EstadoExecucao::Cancelada => vec![texto(format!(
-            "Não deu: {}",
-            e.erro
-                .clone()
-                .unwrap_or_else(|| format!("{:?}", e.motivo_fim))
-        ))],
+        // Com resumo parcial (B6), ele já começa dizendo por que não terminou.
+        EstadoExecucao::Falhou | EstadoExecucao::Cancelada => match e.resposta.as_deref() {
+            Some(r) if r.starts_with("Não terminei") => vec![texto(r.to_string())],
+            _ => vec![texto(format!(
+                "Não deu: {}",
+                e.erro
+                    .clone()
+                    .unwrap_or_else(|| format!("{:?}", e.motivo_fim))
+            ))],
+        },
         EstadoExecucao::Rodando | EstadoExecucao::Pendente => vec![texto(
             "Ainda estou trabalhando nisso; acompanhe pelo cockpit.",
         )],

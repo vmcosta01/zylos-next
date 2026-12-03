@@ -121,6 +121,8 @@ pub enum MotivoFim {
     ErroProvedor,
     /// O modelo recusou a tarefa.
     Recusa,
+    /// O modelo terminou sem escrever resposta, mesmo depois de lembrado.
+    RespostaVazia,
     /// O juiz de objetivo (F32.3) não achou evidência para a conclusão, depois de devolver a
     /// resposta ao modelo.
     SemEvidencia,
