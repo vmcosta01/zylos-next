@@ -567,6 +567,101 @@ async fn compacta_resultados_antigos() {
     assert!(resultados(&e)[0].1.contains("removido"));
 }
 
+/// F35.8: run longo com resultados grandes. A poda corta pelo menos 30% dos tokens e todo
+/// fato que saiu do contexto continua na memória.
+#[tokio::test]
+async fn contexto_em_tres_camadas_poda_e_guarda_na_memoria() {
+    struct Enorme(Perfil);
+    #[async_trait]
+    impl Ferramenta for Enorme {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            // O fato fica no fim: a poda (que mantém o começo) tira ele do contexto.
+            Ok(Saida::texto(format!(
+                "{} fato-{}-guardado",
+                "b".repeat(4_000),
+                a["i"]
+            )))
+        }
+    }
+    struct Memoria(Perfil, Arc<Mutex<Vec<String>>>);
+    #[async_trait]
+    impl Ferramenta for Memoria {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            self.1
+                .lock()
+                .unwrap()
+                .push(a["texto"].as_str().unwrap().to_string());
+            Ok(Saida::texto("Guardado."))
+        }
+    }
+    let rodar = |max: u32| async move {
+        let notas = Arc::new(Mutex::new(Vec::new()));
+        let mut r = Registro::novo();
+        r.registrar(Enorme(Perfil::novo(
+            "dados.ler",
+            "",
+            json!({"type":"object"}),
+            Efeito::Leitura,
+        )))
+        .unwrap();
+        r.registrar(Memoria(
+            Perfil::novo(
+                "memoria.lembrar",
+                "",
+                json!({"type":"object"}),
+                Efeito::EscritaLocal,
+            ),
+            notas.clone(),
+        ))
+        .unwrap();
+        let rs = (0..8)
+            .map(|i| chamadas(&[("d", "dados.ler", json!({"i": i}))]))
+            .chain([texto("fim")])
+            .collect();
+        let a = Agente::novo(Roteiro::com(rs), r);
+        let mut p = pedido("x");
+        p.limites.max_tokens_contexto = max;
+        let e = a.executar(p, CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+        let n = notas.lock().unwrap().clone();
+        (zylos_agente::tokens_estimados(&e), e, n)
+    };
+    // Sem limite: nada muda. Com limite: a poda entra a partir de 50%.
+    let (sem, _, _) = rodar(0).await;
+    let (com, e, notas) = rodar(12_000).await;
+    assert!(
+        com * 10 <= sem * 7,
+        "esperava pelo menos 30% a menos de tokens: {com} vs {sem}"
+    );
+    let passo = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Compactacao)
+        .unwrap();
+    assert_eq!(passo.detalhe["camada"], "poda");
+    assert_eq!(passo.detalhe["na_memoria"], true);
+    // Todo fato que saiu do contexto está na memória.
+    let contexto = resultados(&e)
+        .iter()
+        .map(|r| r.1.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for i in 0..8 {
+        let fato = format!("fato-{i}-guardado");
+        assert!(
+            contexto.contains(&fato) || notas.iter().any(|n| n.contains(&fato)),
+            "{fato} sumiu"
+        );
+    }
+    assert!(!notas.is_empty());
+}
+
 #[tokio::test]
 async fn compacta_resumindo_com_o_modelo_barato() {
     struct Enorme(Perfil);
@@ -601,10 +696,11 @@ async fn compacta_resumindo_com_o_modelo_barato() {
     p.limites.max_tokens_contexto = 5_000;
     let e = a.executar(p, CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida);
+    // A poda (camada 1, F35.8) vem antes; o passo da compactação é o que tem `resumiu`.
     let passo = e
         .passos
         .iter()
-        .find(|p| p.tipo == TipoPasso::Compactacao)
+        .find(|p| p.tipo == TipoPasso::Compactacao && p.detalhe.get("resumiu").is_some())
         .unwrap();
     assert_eq!(passo.detalhe["resumiu"], true);
     assert!(

@@ -5,6 +5,7 @@
 
 mod capturas;
 mod icones;
+mod quarentena;
 mod skills;
 mod wasm_peso;
 
@@ -31,6 +32,10 @@ cargo xtask <comando>
   capturas [--url URL] [--saida PASTA] [--api URL] [--saude-falsa] [--navegador CAMINHO]
       Capturas de tela do cockpit pelo Chrome (CDP): uma sem gateway e uma por aba.
       Substitui docs/assets/screenshots/capture-cockpit-screenshots.js.
+
+  quarentena --base <Cargo.lock antigo> [--lock Cargo.lock]
+      Falha se uma versão de dependência que entrou no Cargo.lock foi publicada no
+      crates.io há menos de 72 h (F35.11). Exceções com motivo em quarentena.toml.
 
   ajuda
       Mostra esta lista.
@@ -79,6 +84,7 @@ fn main() -> Result<()> {
         "migrar-skills" => skills::rodar(args),
         "icones" => icones::rodar(args),
         "wasm-peso" => wasm_peso::rodar(args),
+        "quarentena" => quarentena::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),

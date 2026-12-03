@@ -1,0 +1,19 @@
+[package]
+name = "zylos-assinatura"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "F35.4: assinatura Ed25519 de skills, plugins e do piso de segurança, com proteção contra repetição."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
