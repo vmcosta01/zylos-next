@@ -72,7 +72,9 @@ abrir() {
   [ -n "$esperado" ] && [ "$esperado" = "$obtido" ] || erro "o bloco do log veio incompleto (sha256 não bate); baixe o artefato delegar-$run ou dispare de novo"
   openssl pkeyutl -decrypt -inkey "$dir/privada.pem" \
     -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 \
-    -in "$tmp/chave.enc" -out "$tmp/k.txt"
+    -in "$tmp/chave.enc" -out "$tmp/k.cru"
+  # Execuções antigas gravaram a senha com "\r\n" (openssl do Windows); a senha é só o hex.
+  tr -d '\r\n' < "$tmp/k.cru" > "$tmp/k.txt"
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass "file:$tmp/k.txt" -in "$tmp/saida.enc" -out "$tmp/saida.tgz"
   mkdir -p "$destino"
   tar xzf "$tmp/saida.tgz" -C "$destino" --no-same-owner

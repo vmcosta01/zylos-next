@@ -97,6 +97,10 @@ jobs:
           esac
           command -v openssl >/dev/null || { echo "::error::sem openssl no Git Bash"; exit 1; }
       - uses: actions/checkout@v4
+        # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
+        # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
+        env:
+          HOME: ${{ runner.temp }}
       - name: Rust do PC
         run: cargo --version
       - name: Bot e pedidos
@@ -168,7 +172,8 @@ jobs:
           cd "$cif"
           tar --force-local -czf saida.tgz -C "$SAIDA" .
           # Envelope: chave AES aleatória cifrada com RSA-OAEP(SHA-256); dados com AES-256-CBC.
-          openssl rand -hex 32 > k.txt
+          # Sem fim de linha: o openssl do Windows grava "\r\n" e o -pass file: guardaria o \r.
+          printf '%s' "$(openssl rand -hex 32 | tr -d '\r\n')" > k.txt
           openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass file:k.txt -in saida.tgz -out saida.enc
           openssl pkeyutl -encrypt -pubin -inkey "$RAIZ/chave.pub.pem" \
             -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 \

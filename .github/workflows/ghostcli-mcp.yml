@@ -51,6 +51,10 @@ jobs:
       GHOSTCLI_API_KEY: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
     steps:
       - uses: actions/checkout@v4
+        # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
+        # caminho do .gitconfig do usuário do PC.
+        env:
+          HOME: ${{ runner.temp }}
       - name: Segredo presente?
         run: |
           if (-not $env:GHOSTCLI_API_KEY) { Write-Output "::warning::sem ZYLOS_TESTE_GHOSTCLI_KEY: os testes ao vivo vão pular" }
