@@ -645,15 +645,24 @@ pub fn ChatPanel() -> impl IntoView {
             && !matches!(state.get(), ChatState::Loading | ChatState::Error(_))
     };
 
-    view! {
-        <div class="chat2" class:chat2-vazio=conversa_vazia
-            on:dragenter=move |ev| anexos.arrastando(&ev)
-            on:dragover=move |ev| anexos.arrastando(&ev)
-            on:dragleave=move |ev| {
-                // Só sai de verdade quando deixa a área (não ao passar para um filho).
-                if ev.related_target().is_none() { anexos.saiu() }
+    // Arquivos soltos em qualquer ponto da janela viram anexo enquanto a conversa está
+    // aberta, não só em cima da caixa: um aviso flutuante (o "Conectado ao gateway" no canto
+    // de baixo) fica fora da conversa e recusaria o arrasto. Escuta na janela e solta ao sair.
+    let arrastos = [
+        window_event_listener(leptos::ev::dragenter, move |ev| anexos.arrastando(&ev)),
+        window_event_listener(leptos::ev::dragover, move |ev| anexos.arrastando(&ev)),
+        window_event_listener(leptos::ev::dragleave, move |ev| {
+            // Só sai de verdade quando deixa a janela (não ao passar de um elemento a outro).
+            if ev.related_target().is_none() {
+                anexos.saiu()
             }
-            on:drop=move |ev| anexos.soltou(&ev)>
+        }),
+        window_event_listener(leptos::ev::drop, move |ev| anexos.soltou(&ev)),
+    ];
+    on_cleanup(move || arrastos.into_iter().for_each(|h| h.remove()));
+
+    view! {
+        <div class="chat2" class:chat2-vazio=conversa_vazia>
             <super::anexos::SoltarAqui estado=anexos />
             <div class="chat2-topo">
                 <span class="chat2-space">{move || space_title()}</span>
