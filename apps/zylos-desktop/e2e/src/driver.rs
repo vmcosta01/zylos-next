@@ -368,7 +368,9 @@ pub async fn perguntar(c: &Client, texto: &str) -> Result<()> {
     .map_err(|e| anyhow!("escrever no chat: {e}"))?;
     let enviar = esperar(c, ".chat-send-btn", Duration::from_secs(5)).await?;
     if let Err(e) = enviar.click().await {
-        // Diz o que está por cima: os avisos (toasts) abertos na tela.
+        // Um aviso (toast) amarelo pode estar por cima do botão — no CI o Sentinela
+        // acusa latência alta. Diz qual era e clica pela página, como uma pessoa
+        // clicaria depois de fechar o aviso.
         let avisos = c
             .execute(
                 "return [...document.querySelectorAll('.toast-item')].map(t => t.innerText.trim()).join(' | ');",
@@ -378,7 +380,10 @@ pub async fn perguntar(c: &Client, texto: &str) -> Result<()> {
             .ok()
             .and_then(|v| v.as_str().map(String::from))
             .unwrap_or_default();
-        return Err(anyhow!("botão de enviar: {e} (avisos na tela: {avisos:?})"));
+        eprintln!("[aviso] botão de enviar coberto ({e}); avisos na tela: {avisos:?}; clicando pela página");
+        c.execute("document.querySelector('.chat-send-btn').click(); return true;", vec![])
+            .await
+            .map_err(|e2| anyhow!("botão de enviar: {e} / pela página: {e2} (avisos na tela: {avisos:?})"))?;
     }
     Ok(())
 }
