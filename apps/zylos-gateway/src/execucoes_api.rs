@@ -1108,6 +1108,21 @@ pub fn ajustar_para_pasta_real(
     ferramentas
 }
 
+/// Os ganchos aprovados que valem para o bot: `<dados>/ganchos.toml`,
+/// `<bots>/<bot>/ganchos.toml` e, com pasta fixa, `<pasta>/.zylos/ganchos.toml` (F37.3).
+/// Aprovações ilegíveis ou uma regra aprovada que não se lê: `Err` (a execução não sai sem
+/// as regras do dono).
+fn ganchos_do_bot(
+    pasta_bots: &std::path::Path,
+    bot: &str,
+    projeto: Option<&std::path::Path>,
+) -> Result<(zylos_ganchos::Ganchos, Vec<String>), String> {
+    let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let fontes = zylos_ganchos::fontes_padrao(&casa, pasta_bots, Some(bot), projeto);
+    let ap = zylos_ganchos::Aprovacoes::abrir(&zylos_ganchos::arquivo_aprovacoes(&casa))?;
+    zylos_ganchos::Ganchos::carregar_estrito(&fontes, &ap)
+}
+
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
 async fn montar(
     st: &ExecucoesState,
@@ -1235,6 +1250,9 @@ async fn montar(
     if let Some(l) = &st.livro {
         governanca = governanca.com_livro(l.clone());
     }
+    // F37.3: o tipo `modelo` dos ganchos usa o modelo barato (resumo) quando houver.
+    let cerebro_ganchos = resumidor.clone().unwrap_or_else(|| cerebro.clone());
+    let pasta_projeto = pasta_fixa.clone();
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_coordenacao(st.coordenacao.clone())
         .com_governanca(Arc::new(governanca))
@@ -1285,7 +1303,34 @@ async fn montar(
     if let Some(r) = revisor {
         agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
     }
-    agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
+    let delegador: Arc<dyn zylos_agente::subagentes::Delegador> =
+        Arc::new(DelegadorGateway(st.clone()));
+    agente = agente.com_delegador(delegador.clone(), profundidade);
+    // F37.3: ganchos do dono (geral, do bot e do projeto), só os aprovados na instalação.
+    let (ganchos, avisos) = match ganchos_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref())
+    {
+        Ok(g) => g,
+        Err(m) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::CONFLICT,
+                "ganchos-ilegiveis",
+                "Regras (ganchos) ilegíveis",
+                format!(
+                "as regras aprovadas não puderam ser lidas: {m}; confira com `zylos-cli ganchos`"
+            ),
+            )))
+        }
+    };
+    for a in avisos {
+        tracing::warn!(bot = %nome, "{a}");
+    }
+    agente = agente.com_ganchos(Arc::new(ganchos.com_avaliadores(Arc::new(
+        zylos_agente::ganchos::AvaliadoresAgente {
+            cerebro: cerebro_ganchos,
+            delegador: Some(delegador),
+            profundidade,
+        },
+    ))));
     agente = agente.com_observador(Arc::new(crate::coordenador::ParaProjeto(st.clone())));
     // Code mode (F30): o bot pode escrever um programa que chama as ferramentas.
     let cm = &pronto.bot.agente.codigo_modo;

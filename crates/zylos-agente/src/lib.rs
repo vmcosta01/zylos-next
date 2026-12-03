@@ -19,6 +19,7 @@ pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
 pub mod ferramentas_texto;
+pub mod ganchos;
 pub mod governanca;
 pub mod instrucoes;
 pub mod mascara_provedor;
@@ -209,6 +210,8 @@ impl Execucao {
             instrucoes_carregadas: Vec::new(),
             instrucoes_iniciais: false,
             instrucoes_tocadas: Vec::new(),
+            continuacoes_gancho: 0,
+            negadas_gancho: Default::default(),
         }
     }
 
@@ -265,6 +268,8 @@ pub struct Agente {
     revisor: Option<Arc<dyn revisor::RevisorAprovacao>>,
     /// F37.2: de onde vêm as instruções de projeto (`ZYLOS.md` e companhia).
     instrucoes: Option<instrucoes::Origens>,
+    /// Ganchos do dono (F37.3): regras antes e depois das ações.
+    ganchos: Option<Arc<ganchos::GanchosAgente>>,
 }
 
 enum Fim {
@@ -298,6 +303,7 @@ impl Agente {
             programas: None,
             juiz: None,
             revisor: None,
+            ganchos: None,
         }
     }
 
@@ -503,6 +509,233 @@ impl Agente {
         novas.len()
     }
 
+    /// Liga os ganchos do dono (F37.3). Só entram os aprovados na instalação.
+    pub fn com_ganchos(mut self, g: Arc<zylos_ganchos::Ganchos>) -> Self {
+        self.ganchos = (!g.esta_vazio()).then(|| Arc::new(ganchos::GanchosAgente::novo(g)));
+        self
+    }
+
+    /// O que todo gancho recebe sobre a execução.
+    fn entrada_gancho(&self, e: &Execucao, ev: zylos_ganchos::Evento) -> zylos_ganchos::Entrada {
+        zylos_ganchos::Entrada {
+            evento: ev,
+            execucao_id: e.id.clone(),
+            bot: e.bot.clone(),
+            pasta: self.pasta_da(e).map(|p| p.display().to_string()),
+            tarefa: Some(e.tarefa.clone()),
+            ..Default::default()
+        }
+    }
+
+    /// Dispara um evento que não é de ferramenta e grava um passo `gancho` se algum rodou.
+    async fn disparar_gancho(
+        &self,
+        e: &mut Execucao,
+        entrada: zylos_ganchos::Entrada,
+    ) -> Option<zylos_ganchos::Resultado> {
+        let g = self.ganchos.as_ref()?;
+        if !g.tem(entrada.evento) {
+            return None;
+        }
+        let pasta = self.pasta_da(e);
+        let r = g.disparar(&entrada, pasta.as_deref()).await;
+        if let Some(d) = ganchos::detalhe_passo(entrada.evento, entrada.ferramenta.as_deref(), &r) {
+            let i = e.novo_passo(TipoPasso::Gancho, d);
+            e.fechar_passo(i);
+        }
+        Some(r)
+    }
+
+    /// A governança que vale nesta execução: a do bot e, com ganchos, os de `antes_ferramenta`.
+    fn governanca_de(&self, e: &Execucao) -> Arc<dyn governanca::Governanca> {
+        // Sempre embrulhada: mesmo sem ganchos, o agente não escreve nos arquivos de regras.
+        Arc::new(ganchos::GovernancaComGanchos {
+            interna: self.governanca.clone(),
+            ganchos: self.ganchos.clone(),
+            base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
+            pasta: self.pasta_da(e),
+        })
+    }
+
+    /// `antes_ferramenta` logo que o modelo pede: aplica as reescritas de argumentos (que
+    /// passam de novo pelo esquema) antes da governança e da aprovação.
+    async fn ganchos_reescrever(
+        &self,
+        e: &mut Execucao,
+        mut chamadas: Vec<ChamadaFerramenta>,
+    ) -> Vec<ChamadaFerramenta> {
+        let Some(g) = self.ganchos.clone() else {
+            return chamadas;
+        };
+        if !g.tem(zylos_ganchos::Evento::AntesFerramenta) {
+            return chamadas;
+        }
+        let base = self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta);
+        let pasta = self.pasta_da(e);
+        for c in chamadas.iter_mut() {
+            if self.ferramentas.perfil(&c.nome).is_none() {
+                continue;
+            }
+            let r = g.antes_ferramenta(&base, c, pasta.as_deref()).await;
+            if let Some(d) =
+                ganchos::detalhe_passo(zylos_ganchos::Evento::AntesFerramenta, Some(&c.nome), &r)
+            {
+                let i = e.novo_passo(TipoPasso::Gancho, d);
+                e.fechar_passo(i);
+            }
+            if r.bloquear.is_some() {
+                continue;
+            }
+            if let Some(novos) = r.argumentos {
+                match self.ferramentas.validar(&c.nome, &novos) {
+                    Ok(()) => c.argumentos = novos,
+                    Err(err) => {
+                        // Uma regra que não se aplica não pode virar "passa sem a regra".
+                        e.negadas_gancho.insert(
+                            c.id.clone(),
+                            format!("a reescrita dos argumentos não passou no esquema: {err}"),
+                        );
+                    }
+                }
+            }
+        }
+        chamadas
+    }
+
+    /// `pedido_aprovacao`: o gancho pode negar sem perguntar (a chamada não roda) ou
+    /// acrescentar motivos ao cartão. Nunca aprova.
+    async fn ganchos_pedido<'a>(
+        &self,
+        e: &mut Execucao,
+        pedem: Vec<&'a ChamadaFerramenta>,
+        motivos: &mut std::collections::BTreeMap<String, Vec<String>>,
+    ) -> Vec<&'a ChamadaFerramenta> {
+        let tem = self
+            .ganchos
+            .as_ref()
+            .is_some_and(|g| g.tem(zylos_ganchos::Evento::PedidoAprovacao));
+        if !tem {
+            return pedem;
+        }
+        let mut ficam = Vec::new();
+        for c in pedem {
+            let entrada = zylos_ganchos::Entrada {
+                ferramenta: Some(c.nome.clone()),
+                argumentos: Some(c.argumentos.clone()),
+                ..self.entrada_gancho(e, zylos_ganchos::Evento::PedidoAprovacao)
+            };
+            let Some(r) = self.disparar_gancho(e, entrada).await else {
+                ficam.push(c);
+                continue;
+            };
+            if let Some(m) = r.bloquear {
+                e.negadas_gancho.insert(c.id.clone(), m);
+                continue;
+            }
+            if !r.contexto.is_empty() {
+                motivos.entry(c.id.clone()).or_default().extend(r.contexto);
+            }
+            ficam.push(c);
+        }
+        ficam
+    }
+
+    /// `fim_turno`: um gancho pode mandar o agente continuar. Devolve a nota para o modelo.
+    async fn ganchos_fim_turno(&self, e: &mut Execucao, texto: &str) -> Option<String> {
+        if e.continuacoes_gancho >= ganchos::MAX_CONTINUACOES {
+            tracing::warn!(execucao = %e.id, "ganchos de fim de turno: limite de continuações");
+            return None;
+        }
+        let entrada = zylos_ganchos::Entrada {
+            texto_final: Some(texto.to_string()),
+            vezes_continuou: e.continuacoes_gancho,
+            ..self.entrada_gancho(e, zylos_ganchos::Evento::FimTurno)
+        };
+        let r = self.disparar_gancho(e, entrada).await?;
+        let motivo = r.continuar?;
+        e.continuacoes_gancho += 1;
+        let mut nota = format!(
+            "[regra do dono] Ainda não pode terminar: {motivo}. Continue o trabalho até cumprir a regra, ou diga com clareza por que não dá."
+        );
+        for c in r.contexto {
+            nota.push('\n');
+            nota.push_str(&c);
+        }
+        Some(nota)
+    }
+
+    /// Eventos só de aviso com contexto opcional (compactação): o contexto entra na conversa.
+    async fn ganchos_contexto(&self, e: &mut Execucao, ev: zylos_ganchos::Evento) {
+        let entrada = self.entrada_gancho(e, ev);
+        if let Some(r) = self.disparar_gancho(e, entrada).await {
+            if !r.contexto.is_empty() {
+                e.mensagens.push(Mensagem::usuario(r.contexto.join("\n")));
+            }
+        }
+    }
+
+    /// `depois_ferramenta` e `arquivo_mudou`: reescreve ou marca o resultado e devolve o
+    /// contexto (que entra depois da cerca de conteúdo de terceiros) e o rastro.
+    async fn ganchos_depois(
+        &self,
+        e: &Execucao,
+        c: &ChamadaFerramenta,
+        partes: &mut Vec<Parte>,
+        erro: &mut bool,
+    ) -> (Vec<String>, Vec<Value>) {
+        let Some(g) = self.ganchos.clone() else {
+            return (Vec::new(), Vec::new());
+        };
+        let mut contexto = g.contexto_antes(&e.id, c);
+        let mut rastro = Vec::new();
+        let pasta = self.pasta_da(e);
+        if g.tem(zylos_ganchos::Evento::DepoisFerramenta) {
+            let entrada = zylos_ganchos::Entrada {
+                ferramenta: Some(c.nome.clone()),
+                argumentos: Some(c.argumentos.clone()),
+                resultado: Some(texto_de(partes).trim_end().chars().take(16_000).collect()),
+                erro: Some(*erro),
+                ..self.entrada_gancho(e, zylos_ganchos::Evento::DepoisFerramenta)
+            };
+            let r = g.disparar(&entrada, pasta.as_deref()).await;
+            if let Some(d) =
+                ganchos::detalhe_passo(zylos_ganchos::Evento::DepoisFerramenta, Some(&c.nome), &r)
+            {
+                rastro.push(d["ganchos"].clone());
+            }
+            if let Some(novo) = r.resultado {
+                *partes = vec![Parte::texto(novo)];
+            }
+            if let Some(m) = r.bloquear {
+                *erro = true;
+                partes.push(Parte::texto(format!(
+                    "[regra do dono] O resultado não foi aceito: {m}"
+                )));
+            }
+            contexto.extend(r.contexto);
+        }
+        if !*erro
+            && ganchos::ESCREVEM_ARQUIVO.contains(&c.nome.as_str())
+            && g.tem(zylos_ganchos::Evento::ArquivoMudou)
+        {
+            for caminho in ganchos::caminhos_mudados(&c.argumentos) {
+                let entrada = zylos_ganchos::Entrada {
+                    ferramenta: Some(c.nome.clone()),
+                    caminho: Some(caminho),
+                    ..self.entrada_gancho(e, zylos_ganchos::Evento::ArquivoMudou)
+                };
+                let r = g.disparar(&entrada, pasta.as_deref()).await;
+                if let Some(d) =
+                    ganchos::detalhe_passo(zylos_ganchos::Evento::ArquivoMudou, Some(&c.nome), &r)
+                {
+                    rastro.push(d["ganchos"].clone());
+                }
+                contexto.extend(r.contexto);
+            }
+        }
+        (contexto, rastro)
+    }
+
     /// Liga o juiz de objetivo (F32.3): a execução só conclui quando a resposta final tem
     /// evidência de ferramenta para o que afirma. O gateway liga o heurístico sempre e o com
     /// modelo quando o bot tem `[modelos] juiz`.
@@ -624,7 +857,7 @@ impl Agente {
                     execucao_id: &e.id,
                     bot: &e.bot,
                 };
-                self.governanca.antes(c, p, &ctx).await
+                self.governanca_de(e).antes(c, p, &ctx).await
             }
             None => governanca::Decisao::liberar(),
         }
@@ -746,6 +979,7 @@ impl Agente {
         let mut e = Execucao::nova(pedido);
         self.carregar_instrucoes(&mut e);
         self.emitir(&EventoAgente::Iniciou, &mut e).await;
+        self.ganchos_inicio(&mut e).await;
         self.continuar(&mut e, &cancelar).await;
         e
     }
@@ -755,7 +989,19 @@ impl Agente {
     pub async fn executar_existente(&self, e: &mut Execucao, cancelar: CancellationToken) {
         self.carregar_instrucoes(e);
         self.emitir(&EventoAgente::Iniciou, e).await;
+        self.ganchos_inicio(e).await;
         self.continuar(e, &cancelar).await;
+    }
+
+    /// `inicio_sessao`: o contexto dos ganchos vai para o sistema da execução.
+    async fn ganchos_inicio(&self, e: &mut Execucao) {
+        let entrada = self.entrada_gancho(e, zylos_ganchos::Evento::InicioSessao);
+        if let Some(r) = self.disparar_gancho(e, entrada).await {
+            if !r.contexto.is_empty() {
+                e.sistema.push_str("\n\n");
+                e.sistema.push_str(&r.contexto.join("\n"));
+            }
+        }
     }
 
     /// Continua uma execução que estava rodando quando o processo caiu (ver [`duravel`]).
@@ -1027,6 +1273,18 @@ impl Agente {
             e,
         )
         .await;
+        if let Some(g) = self.ganchos.clone() {
+            let entrada = zylos_ganchos::Entrada {
+                texto_final: e.resposta.clone(),
+                erro: Some(estado != EstadoExecucao::Concluida),
+                ..self.entrada_gancho(e, zylos_ganchos::Evento::FimSessao)
+            };
+            if g.tem(entrada.evento) {
+                let pasta = self.pasta_da(e);
+                let _ = g.disparar(&entrada, pasta.as_deref()).await;
+            }
+            g.esquecer(&e.id);
+        }
     }
 
     fn passou_do_orcamento(e: &Execucao) -> bool {
@@ -1104,6 +1362,7 @@ impl Agente {
                 }
                 Some(Ok(Ok(r))) => r,
             };
+            let mut resposta = resposta;
 
             e.gasto.chamadas_modelo += 1;
             let custo = resposta.uso.as_ref().and_then(|u| {
@@ -1135,6 +1394,11 @@ impl Agente {
                 )
                 .await;
             }
+            // F37.3: os ganchos de `antes_ferramenta` reescrevem antes de tudo (a conversa e o
+            // checkpoint guardam a chamada que vai rodar de fato).
+            resposta.chamadas = self
+                .ganchos_reescrever(e, std::mem::take(&mut resposta.chamadas))
+                .await;
             e.mensagens.push(Mensagem::Assistente {
                 partes: resposta.partes.clone(),
                 chamadas: resposta.chamadas.clone(),
@@ -1166,6 +1430,13 @@ impl Agente {
             }
             if resposta.chamadas.is_empty() {
                 let recusa = resposta.motivo_parada == MotivoParada::Recusa;
+                // F37.3: uma regra do dono pode mandar continuar antes do juiz.
+                if !recusa {
+                    if let Some(nota) = self.ganchos_fim_turno(e, &texto).await {
+                        e.mensagens.push(Mensagem::usuario(nota));
+                        continue;
+                    }
+                }
                 if let (false, Some(j)) = (recusa, &self.juiz) {
                     // F32.3: o "terminei" só vale com evidência de ferramenta.
                     let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
@@ -1208,6 +1479,7 @@ impl Agente {
             }
             // O modelo voltou a trabalhar: a contagem de recusas do juiz recomeça.
             e.rejeicoes_objetivo = 0;
+            e.continuacoes_gancho = 0;
             if Self::passou_do_orcamento(e) {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
@@ -1254,17 +1526,29 @@ impl Agente {
             // `[aprovacao] nunca` (o bloqueio fica para `executar_chamadas`, que vale em
             // todos os caminhos, inclusive depois de uma aprovação).
             let mut motivos = std::collections::BTreeMap::new();
+            // Barradas por gancho não vão para a pessoa: não rodariam nem aprovadas.
+            let mut barradas = std::collections::HashSet::new();
             for c in &resposta.chamadas {
-                if let governanca::Veredito::ExigirAprovacao { motivos: m } =
-                    self.governar(e, c).await.veredito
-                {
-                    motivos.insert(c.id.clone(), m);
+                match self.governar(e, c).await.veredito {
+                    governanca::Veredito::ExigirAprovacao { motivos: m } => {
+                        motivos.insert(c.id.clone(), m);
+                    }
+                    governanca::Veredito::Bloquear { motivo }
+                        if motivo.starts_with(ganchos::PREFIXO_BLOQUEIO) =>
+                    {
+                        barradas.insert(c.id.clone());
+                    }
+                    _ => {}
+                }
+                if e.negadas_gancho.contains_key(&c.id) {
+                    barradas.insert(c.id.clone());
                 }
             }
             let negadas = negadas_pela_pessoa(e);
             let pedem: Vec<&ChamadaFerramenta> = resposta
                 .chamadas
                 .iter()
+                .filter(|c| !barradas.contains(&c.id))
                 .filter(|c| {
                     self.ferramentas.perfil(&c.nome).is_some_and(|p| {
                         (precisa_aprovacao_no(p, &e.aprovacao, &self.ferramentas)
@@ -1274,6 +1558,9 @@ impl Agente {
                     })
                 })
                 .collect();
+            // Os ganchos veem o pedido antes do revisor: uma regra que nega não pode ser pulada
+            // porque o revisor liberou.
+            let pedem = self.ganchos_pedido(e, pedem, &mut motivos).await;
             let pedem = self.revisar_pedidos(e, pedem, &motivos, cancelar).await;
             if !pedem.is_empty() {
                 e.motivos_aprovacao = motivos;
@@ -1493,10 +1780,25 @@ impl Agente {
             std::collections::HashMap::new();
         // Governança: bloqueio não roda nunca; aprovação exigida e não dada também não.
         let mut decisoes = std::collections::HashMap::new();
+        // As que a governança negou (barradas ou sem aprovação): não rodam e não têm "depois".
+        let mut nao_rodam = std::collections::HashSet::new();
         for c in &chamadas {
-            let d = self.governar(e, c).await;
+            let d = match e.negadas_gancho.remove(&c.id) {
+                Some(m) => governanca::Decisao {
+                    veredito: governanca::Veredito::Bloquear {
+                        motivo: format!("{} {m}", ganchos::PREFIXO_BLOQUEIO),
+                    },
+                    ..governanca::Decisao::liberar()
+                },
+                None => self.governar(e, c).await,
+            };
             let negar = match &d.veredito {
                 governanca::Veredito::Liberar => None,
+                governanca::Veredito::Bloquear { motivo }
+                    if motivo.starts_with(ganchos::PREFIXO_BLOQUEIO) =>
+                {
+                    Some(ganchos::texto_bloqueio(motivo))
+                }
                 governanca::Veredito::Bloquear { motivo } if d.risco.is_some() => Some(format!(
                     "Bloqueada pela governança de comandos: {motivo}\nNão tente de outro jeito; \
                      se a pessoa quer isto, ela roda por conta própria."
@@ -1518,6 +1820,7 @@ impl Agente {
                 }
             };
             if let Some(m) = negar {
+                nao_rodam.insert(c.id.clone());
                 prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
             }
             decisoes.insert(c.id.clone(), d);
@@ -1626,7 +1929,7 @@ impl Agente {
             // Code mode: as chamadas de dentro do programa viram passos filhos.
             let mut filhos: Vec<programa::Filho> = Vec::new();
             let mut externo_no_programa = false;
-            let (mut partes, erro) = match r {
+            let (mut partes, mut erro) = match r {
                 Ok(s) => {
                     cartao = s
                         .dados
@@ -1703,6 +2006,14 @@ impl Agente {
             if !erro {
                 self.registrar_arquivos(e, &c, gravacoes.remove(&c.id));
             }
+            // F37.3: ganchos depois da ferramenta (não para a que nem rodou: barrada ou
+            // cancelada). A reescrita passa pelo corte e pelo detector de injeção abaixo.
+            let rodou = !cancelada && !nao_rodam.contains(&c.id);
+            let (contexto_ganchos, rastro_ganchos) = if rodou {
+                self.ganchos_depois(e, &c, &mut partes, &mut erro).await
+            } else {
+                (Vec::new(), Vec::new())
+            };
             cortar_partes(&mut partes, e.limites.max_caracteres_resultado);
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
@@ -1737,6 +2048,9 @@ impl Agente {
                     partes.push(Parte::texto(t));
                 }
             }
+            for t in contexto_ganchos {
+                partes.push(Parte::texto(t));
+            }
             let resumo = resumo(&partes);
             let mut detalhe = json!({
                 "id_chamada": c.id,
@@ -1747,6 +2061,9 @@ impl Agente {
             });
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
+            }
+            if !rastro_ganchos.is_empty() {
+                detalhe["ganchos"] = json!(rastro_ganchos);
             }
             if c.nome == zylos_ferramentas::programa::PROGRAMA {
                 detalhe["chamadas_programa"] = json!(filhos.len());
@@ -1898,7 +2215,7 @@ impl Agente {
             .unwrap_or_else(|| std::env::temp_dir().join("zylos-programas").join(&e.id));
         let ponte = Arc::new(programa::PonteAgente {
             registro: self.ferramentas.clone(),
-            governanca: self.governanca.clone(),
+            governanca: self.governanca_de(e),
             ctx: ctx.clone(),
             execucao_id: e.id.clone(),
             bot: e.bot.clone(),
@@ -2059,6 +2376,21 @@ impl Agente {
             limites,
             profundidade: self.profundidade + 1,
         };
+        let g = self.ganchos.clone();
+        let pasta = self.pasta_da(pai);
+        if let Some(g) = g
+            .as_ref()
+            .filter(|g| g.tem(zylos_ganchos::Evento::SubagenteInicio))
+        {
+            let entrada = zylos_ganchos::Entrada {
+                ferramenta: Some(c.nome.clone()),
+                argumentos: Some(c.argumentos.clone()),
+                ..self.entrada_gancho(pai, zylos_ganchos::Evento::SubagenteInicio)
+            };
+            if let Some(m) = g.disparar(&entrada, pasta.as_deref()).await.bloquear {
+                return Err(ErroFerramenta::falhou(ganchos::texto_bloqueio(&m)));
+            }
+        }
         let id = d.iniciar(pedido).await.map_err(ErroFerramenta::falhou)?;
         let nome = perfil.unwrap_or_else(|| pai.bot.clone());
         self.avisar(
@@ -2071,7 +2403,22 @@ impl Agente {
         )
         .await;
         let fim = d.esperar(&id, ctx.cancelar.clone()).await;
-        let (texto, falhou) = subagentes::resultado_para_o_pai(&nome, &fim);
+        let (mut texto, falhou) = subagentes::resultado_para_o_pai(&nome, &fim);
+        if let Some(g) = g
+            .as_ref()
+            .filter(|g| g.tem(zylos_ganchos::Evento::SubagenteFim))
+        {
+            let entrada = zylos_ganchos::Entrada {
+                ferramenta: Some(c.nome.clone()),
+                resultado: Some(texto.chars().take(16_000).collect()),
+                erro: Some(falhou),
+                ..self.entrada_gancho(pai, zylos_ganchos::Evento::SubagenteFim)
+            };
+            for t in g.disparar(&entrada, pasta.as_deref()).await.contexto {
+                texto.push_str("\n\n");
+                texto.push_str(&t);
+            }
+        }
         Ok(Saida::texto(texto).com_dados(json!({
             "execucao_id": fim.execucao_id,
             "estado": fim.estado,
@@ -2183,6 +2530,8 @@ impl Agente {
         if tokens_estimados(e) * 10 <= max * 8 {
             return;
         }
+        self.ganchos_contexto(e, zylos_ganchos::Evento::AntesCompactar)
+            .await;
         let alvo = max * 6 / 10;
         let preservar = e.mensagens.len().saturating_sub(4);
         let mut removidos = 0;
@@ -2242,6 +2591,8 @@ impl Agente {
             );
             e.fechar_passo(i);
             self.emitir(&EventoAgente::Compactou { removidos }, e).await;
+            self.ganchos_contexto(e, zylos_ganchos::Evento::DepoisCompactar)
+                .await;
         }
     }
 }

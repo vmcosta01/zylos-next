@@ -21,6 +21,7 @@ mod doutor;
 mod evidencias;
 mod evolucao;
 mod executar;
+mod ganchos;
 mod http;
 mod instrucoes;
 mod login;
@@ -157,6 +158,8 @@ enum Commands {
     Doutor,
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
+    /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
+    Ganchos(ganchos::ArgsGanchos),
     /// Prepara executores de código (runtimes WASM, distro WSL)
     Sandbox {
         #[command(subcommand)]
@@ -279,6 +282,7 @@ async fn main() -> Result<()> {
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Login => login::login(&gateway_url).await?,
+        Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Agent { action } => match action {
@@ -303,7 +307,7 @@ async fn main() -> Result<()> {
             }
         },
         Commands::Instrucoes { action } => {
-            instrucoes::rodar(&cli.gateway_url, action, cli.format == "json").await?
+            instrucoes::rodar(&gateway_url, action, cli.format == "json").await?
         }
         Commands::Bot { action } => match action {
             BotAction::Perguntar { nome, pergunta } => {

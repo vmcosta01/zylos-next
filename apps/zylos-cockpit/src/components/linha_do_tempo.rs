@@ -185,6 +185,26 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                         Some(detalhe).filter(|s| !s.is_empty()),
                     )
                 }
+                "gancho" => {
+                    let g = &d["ganchos"];
+                    let barrou = g["bloquear"].as_str().or(g["continuar"].as_str());
+                    (
+                        crate::tf!(
+                            "Regra (gancho) {}: {}",
+                            "Rule (hook) {}: {}",
+                            txt(&g["evento"]),
+                            g["rodados"]
+                                .as_array()
+                                .map(|l| l
+                                    .iter()
+                                    .filter_map(|x| x.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(", "))
+                                .unwrap_or_default()
+                        ),
+                        barrou.map(str::to_string),
+                    )
+                }
                 "compactacao" => (
                     crate::tf!(
                         "Conversa compactada ({} mensagens)",

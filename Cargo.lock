@@ -16589,6 +16589,7 @@ dependencies = [
  "uuid",
  "zylos-egress",
  "zylos-ferramentas",
+ "zylos-ganchos",
  "zylos-pensar",
  "zylos-risco-comando",
  "zylos-sandbox",
@@ -16760,6 +16761,7 @@ dependencies = [
  "zylos-browser",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
+ "zylos-ganchos",
  "zylos-pensar",
  "zylos-rag",
  "zylos-rastreador",
@@ -17061,6 +17063,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-ganchos"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "toml 0.8.23",
+ "tracing",
+]
+
+[[package]]
 name = "zylos-gateway"
 version = "1.0.0"
 dependencies = [
@@ -17115,6 +17133,7 @@ dependencies = [
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-fluxos",
+ "zylos-ganchos",
  "zylos-goals",
  "zylos-integrations",
  "zylos-live-comm",
