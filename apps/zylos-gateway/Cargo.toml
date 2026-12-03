@@ -38,6 +38,7 @@ zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-empresa = { workspace = true }
 zylos-agente = { workspace = true }
+zylos-ganchos = { workspace = true }
 zylos-evolucao = { workspace = true }
 zylos-vault = { workspace = true }
 zylos-audit-log = { path = "../../crates/zylos-audit-log" }

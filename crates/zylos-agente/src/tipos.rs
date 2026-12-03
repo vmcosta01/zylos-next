@@ -135,6 +135,9 @@ pub enum TipoPasso {
     Compactacao,
     /// O juiz de objetivo conferiu a resposta final contra as evidências (F32.3).
     Verificacao,
+    /// Ganchos do dono rodaram fora de uma ferramenta (F37.3): fim de turno, compactação,
+    /// início e fim, pedido de aprovação.
+    Gancho,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -295,6 +298,13 @@ pub struct Execucao {
     /// achou um CPF). Chave: `id` da chamada. O cartão de aprovação mostra isto.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub motivos_aprovacao: std::collections::BTreeMap<String, Vec<String>>,
+    /// Quantas vezes seguidas um gancho de `fim_turno` mandou continuar (F37.3).
+    #[serde(default)]
+    pub continuacoes_gancho: u32,
+    /// Chamadas que um gancho de `pedido_aprovacao` negou sem perguntar (id → motivo). Não
+    /// rodam nem com aprovação; ficam no checkpoint.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub negadas_gancho: std::collections::BTreeMap<String, String>,
 }
 
 /// Um passo do plano da execução.
