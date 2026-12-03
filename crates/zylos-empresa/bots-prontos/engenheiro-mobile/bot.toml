@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Engenheiro Mobile"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.editar", "arquivos.listar", "arquivos.procurar", "mobile.dispositivos", "mobile.tela", "mobile.captura", "mobile.fluxo", "codigo.executar", "agente.delegar", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = ["mobile.fluxo"]
+
+[limites]
+max_passos = 80
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

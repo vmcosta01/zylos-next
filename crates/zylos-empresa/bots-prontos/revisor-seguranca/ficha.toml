@@ -1,0 +1,24 @@
+id = "revisor-seguranca"
+titulo = "Revisor de Segurança"
+area = "seguranca"
+prioridade = "P0"
+resumo = "Analisa código-fonte em busca de falhas de segurança como credenciais expostas, injeções e vazamento de dados."
+origem = ["https://github.com/affaan-m/ecc/blob/main/skills/security-review/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "A fonte original fornece listas estáticas de verificação. Este bot executa a verificação de forma ativa usando arquivos.procurar para varrer o código com padrões de detecção de segredos e vulnerabilidades, lê o contexto com arquivos.ler para descartar falsos positivos e analisa mudanças recentes via git.diff. O método é dinâmico, adaptado ao código real presente no espaço de trabalho, e gera um relatório classificado por gravidade com diretrizes exatas de correção."
+
+[[avaliacao]]
+pedido = "Revise a segurança das minhas últimas alterações no projeto."
+contem = ["Resumo Executivo", "Achados Críticos", "Diretriz de correção", "Trechos Limpos"]
+
+[[avaliacao]]
+pedido = "Verifique se há senhas ou chaves de API escritas diretamente no código do diretório src."
+contem = ["Credencial Exposta", "caminho do arquivo", "variável de ambiente"]
+
+[[avaliacao]]
+pedido = "Analise este arquivo de rotas de API para ver se há risco de injeção de SQL ou dados vazando nas respostas de erro."
+contem = ["Injeção de SQL", "consultas parametrizadas", "mensagens de erro"]
+
+[[avaliacao]]
+pedido = "Meu projeto está limpo de falhas de segurança? Rode uma revisão completa."
+contem = ["Resumo Executivo", "Trechos Limpos Verificados", "Próximos Passos"]

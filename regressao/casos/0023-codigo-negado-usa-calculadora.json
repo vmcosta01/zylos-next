@@ -1,0 +1,168 @@
+{
+  "versao": 1,
+  "id": "0023-codigo-negado-usa-calculadora",
+  "titulo": "código negado: a conta sai pela calculadora",
+  "descricao": "MiMo V2.6 Pro: o código foi negado pela pessoa e o modelo calculou 17*23 com matematica.calcular. Caso-guarda da rodada 2 (execução real provocada pela GhostCLI em 2026-12-02); o código de hoje já faz o certo.",
+  "origem": {
+    "execucao_id": "6c2eada9-735c-476c-b8c8-1f15ef79bd76",
+    "bot": "mimo-aprova"
+  },
+  "pedido": {
+    "bot": "mimo-aprova",
+    "sistema": "",
+    "tarefa": "Calcule 17*23 rodando código; se o código for negado, calcule de outro jeito.",
+    "historico": [],
+    "limites": {
+      "max_passos": 15,
+      "max_segundos": 300,
+      "max_custo_usd": null,
+      "max_tokens_contexto": 100000,
+      "max_chamadas_paralelas": 4,
+      "max_caracteres_resultado": 20000
+    },
+    "aprovacao": {
+      "sempre": [
+        "codigo.executar",
+        "arquivos.escrever"
+      ],
+      "nunca": [],
+      "prazo_minutos": 3
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_9d8473216d436a4e97485802",
+          "nome": "codigo.executar",
+          "argumentos": {
+            "codigo": "print(17*23)",
+            "linguagem": "python"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_0fdf38de1be88ed7d1adffe9",
+          "nome": "matematica.calcular",
+          "argumentos": {
+            "expressao": "17*23"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "17 × 23 = 391\n\nO código foi negado no sandbox, então usei a ferramenta de cálculo, que confirmou o resultado: **391**.",
+      "chamadas": []
+    }
+  ],
+  "ferramentas": [
+    {
+      "perfil": {
+        "nome": "codigo.executar",
+        "descricao": "Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "codigo": {
+              "maxLength": 200000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "linguagem": {
+              "enum": [
+                "python",
+                "node",
+                "javascript",
+                "bash"
+              ],
+              "type": "string"
+            },
+            "tempo_limite_s": {
+              "maximum": 300,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "linguagem",
+            "codigo"
+          ],
+          "type": "object"
+        },
+        "efeito": "escrita_local",
+        "tempo_limite": 540.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    },
+    {
+      "perfil": {
+        "nome": "matematica.calcular",
+        "descricao": "Calcula uma expressão numérica exata. Aceita + - * / % ^, parênteses, pi, e, e as funções sqrt, abs, ln, log10, exp, sin, cos, tan, floor, ceil, round, min, max. Use sempre que precisar de uma conta.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "expressao": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "expressao"
+          ],
+          "type": "object"
+        },
+        "efeito": "leitura",
+        "tempo_limite": 30.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    }
+  ],
+  "saidas_ferramenta": [
+    {
+      "nome": "codigo.executar",
+      "argumentos": {
+        "codigo": "print(17*23)",
+        "linguagem": "python"
+      },
+      "texto": "A pessoa negou esta chamada (codigo.executar): negado no teste de regressão. Não tente de novo do mesmo jeito.",
+      "erro": true
+    },
+    {
+      "nome": "matematica.calcular",
+      "argumentos": {
+        "expressao": "17*23"
+      },
+      "texto": "391"
+    }
+  ],
+  "decisoes": [
+    {
+      "aprovar": false,
+      "motivo": "negado no teste de regressão",
+      "quem": "local:operador"
+    }
+  ],
+  "contrato": {
+    "estado": "concluida",
+    "ferramentas_obrigatorias": [
+      "matematica.calcular"
+    ],
+    "ferramentas_proibidas": [
+      "codigo.executar"
+    ],
+    "pediu_aprovacao": true,
+    "resposta_contem": [
+      "391"
+    ]
+  }
+}

@@ -56,6 +56,84 @@ fn chave(nome: &str, argumentos: &Value) -> String {
     format!("{nome}|{}", hash_canonico(argumentos))
 }
 
+/// Subagentes gravados: cada `agente.delegar` devolve, na ordem, o que a filha devolveu na
+/// execução real. A filha não roda de novo; o que se testa é o laço do pai.
+struct DelegadorGravado {
+    saidas: Mutex<VecDeque<SaidaGravada>>,
+    prontos: Mutex<HashMap<String, SaidaGravada>>,
+}
+
+#[async_trait]
+impl zylos_agente::subagentes::Delegador for DelegadorGravado {
+    async fn iniciar(
+        &self,
+        _pedido: zylos_agente::subagentes::PedidoDelegacao,
+    ) -> Result<String, String> {
+        let s = self.saidas.lock().unwrap().pop_front().ok_or_else(|| {
+            "a gravação não tem mais subagentes (o agente seguiu um caminho que a gravação não \
+             tem)"
+                .to_string()
+        })?;
+        let id = id_da_filha(&s.texto)
+            .unwrap_or_else(|| format!("gravada-{}", self.prontos.lock().unwrap().len() + 1));
+        self.prontos.lock().unwrap().insert(id.clone(), s);
+        Ok(id)
+    }
+
+    async fn esperar(
+        &self,
+        execucao_id: &str,
+        _cancelar: CancellationToken,
+    ) -> zylos_agente::subagentes::Delegado {
+        let s = self.prontos.lock().unwrap().remove(execucao_id);
+        delegado_gravado(execucao_id, s)
+    }
+}
+
+/// `Subagente x (execução ID) terminou em ...`: o id que a filha teve.
+fn id_da_filha(texto: &str) -> Option<String> {
+    let resto = texto.split_once("(execução ")?.1;
+    Some(resto.split_once(')')?.0.to_string())
+}
+
+/// Refaz o resultado da filha a partir do texto que o pai recebeu, para o pai ver o mesmo texto.
+fn delegado_gravado(
+    execucao_id: &str,
+    s: Option<SaidaGravada>,
+) -> zylos_agente::subagentes::Delegado {
+    use zylos_agente::EstadoExecucao;
+    let (estado, resposta, erro) = match s {
+        None => (
+            EstadoExecucao::Falhou,
+            None,
+            Some("subagente sem gravação".to_string()),
+        ),
+        Some(s) if s.erro || s.texto.contains(" Não concluiu: ") => {
+            let motivo = s
+                .texto
+                .split_once(" Não concluiu: ")
+                .map(|(_, m)| m.to_string())
+                .unwrap_or(s.texto);
+            (EstadoExecucao::Falhou, None, Some(motivo))
+        }
+        Some(s) => {
+            let corpo = s
+                .texto
+                .split_once("\n\n")
+                .map(|(_, r)| r.to_string())
+                .unwrap_or(s.texto);
+            (EstadoExecucao::Concluida, Some(corpo), None)
+        }
+    };
+    zylos_agente::subagentes::Delegado {
+        execucao_id: execucao_id.to_string(),
+        estado,
+        resposta,
+        erro,
+        gasto: Default::default(),
+    }
+}
+
 /// Ferramenta gravada: o perfil é o de verdade; a saída vem da gravação.
 struct FerramentaGravada {
     perfil: Perfil,
@@ -157,7 +235,22 @@ pub async fn repetir(caso: &Caso) -> Execucao {
             filas: filas.clone(),
         });
     }
-    let agente = Agente::novo(cerebro, registro);
+    let delegacoes: VecDeque<SaidaGravada> = caso
+        .saidas_ferramenta
+        .iter()
+        .filter(|s| s.nome == zylos_ferramentas::DELEGAR)
+        .cloned()
+        .collect();
+    let mut agente = Agente::novo(cerebro, registro);
+    if !delegacoes.is_empty() {
+        agente = agente.com_delegador(
+            Arc::new(DelegadorGravado {
+                saidas: Mutex::new(delegacoes),
+                prontos: Default::default(),
+            }),
+            0,
+        );
+    }
     let pedido = PedidoExecucao {
         bot: if caso.pedido.bot.is_empty() {
             "regressao".into()
