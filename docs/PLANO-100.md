@@ -984,6 +984,34 @@ Em PRs pequenos por item ou por par de itens; P0 em cerca de 8 a 12 dias, P1 e P
 
 ---
 
+## F33 trilha D. O zylos melhora o próprio código, telas e funções (aprovada em 02/12)
+
+Victor pediu que o zylos busque melhorias sozinho e se construa continuamente: corrigir falhas, melhorar o que existe, criar funções, botões, telas e habilidades. Aprovado com estes limites: até US$ 2 por dia (separado do teto de US$ 0,30 do aprendizado da trilha A), no máximo 3 PRs abertos ao mesmo tempo e só 1 deles com função grande nova. Nunca toca cofre, permissões, aprovações nem tetos de gasto. Toda mudança chega como PR e só entra com o "sim" do Victor; se a versão nova se comportar mal depois do merge, volta sozinha.
+
+| Item | O que é | Vem de |
+|---|---|---|
+| D.1 | Teste existente editado num PR vai para revisão isolada, nunca aprovado em lote (O2) | cortex #118 |
+| D.2 | O hash do conjunto separado (`heldout`) é conferido antes de cada avaliação (O6) | cortex #118 |
+| D.3 | Caçador noturno: procura falhas só em crates com testes, no GhostCLI; o juiz é de outra família de modelo (recusa começar se for a mesma); veredito numa linha `VEREDITO-ACHADO: CONFIRMA\|REFUTA` ligada ao hash do achado; achado inválido cai sozinho; noite sem caçada aparece como falha com motivo; achado confirmado vira PR rascunho com caso promovido pela 34.2 (O1) | cortex #118 |
+| D.4 | Para quando a mesma assinatura de erro se repete duas vezes (O3) | cortex #118 |
+| D.5 | O relatório diz o que não rodou (`nao_rodou`), não só o código de saída (O4) | cortex #118 |
+| D.6 | Afirmação do agente ("compila", "o arquivo existe") conferida com `cargo check` e disco antes do juiz (O7) | cortex #118 |
+| D.7 | Sai de rascunho só depois de 3 revisões limpas por pelo menos 2 famílias de modelo; zera quando o código do PR muda (O5) | cortex #118 |
+| D.8 | Lista de melhorias (backlog) alimentada pelo minerador 33.5, pela pauta 33.6 e pelo caçador | F33 |
+| D.9 | Tela ou layout novo: capturas antes e depois, no computador e no celular, tema claro e escuro, no PR | Victor 02/12 |
+| D.10 | Função nova: teste ponta a ponta com captura ou vídeo; função grande começa como ideia de 3 linhas para o Victor aprovar antes de construir | Victor 02/12 |
+
+**Ordem.** PR 1: D.1 e D.2. PR 2: D.3 a D.6. PR 3: D.7 a D.10.
+
+### Aceite
+- [ ] Um PR da trilha D que edita teste existente nunca entra em aprovação em lote
+- [ ] Avaliação com `heldout` alterado é recusada antes de rodar
+- [ ] Uma noite sem caçada aparece no resumo diário como falha, com o motivo
+- [ ] PR de tela traz as 8 capturas (antes e depois × computador e celular × claro e escuro)
+- [ ] Gasto do dia nunca passa de US$ 2 e nunca há mais de 3 PRs abertos da trilha
+
+---
+
 ## Itens do CÓRTEX distribuídos nas fases
 
 Origem: [`analises/cortex-2026-12-01.md`](../analises/cortex-2026-12-01.md) (detalhe, porte para Rust e aceite de cada item). **Decisão do Victor (2026-12-02):** os itens entram nas fases que já estão abertas, sem fase nova. Cada item é uma tarefa da fase indicada e segue a definição de pronto da seção 1.

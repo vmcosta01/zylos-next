@@ -359,6 +359,9 @@ pub fn chave(c: &Candidato) -> String {
     format!("{:?}:{}:{:016x}", c.superficie, c.modulo, h.finish())
 }
 
+/// Onde a auditoria de impacto mora no conhecimento.
+pub const CAMINHO_AUDITORIA: &str = "wiki/skill-impact.md";
+
 /// Estado do laço entre rodadas.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Laco {
@@ -390,6 +393,27 @@ impl Laco {
             }
         }
         self.rodada += 1;
+    }
+
+    /// Esvazia a auditoria pendente numa mudança que acrescenta as linhas em
+    /// `wiki/skill-impact.md` (ação [`crate::Acao::Wiki`], nível 1). `None` se não há nada.
+    pub fn mudanca_de_auditoria(&mut self) -> Option<crate::Mudanca> {
+        if self.auditoria.is_empty() {
+            return None;
+        }
+        let linhas = std::mem::take(&mut self.auditoria);
+        Some(crate::Mudanca {
+            origem: crate::Origem::automatica("portao"),
+            motivo: format!(
+                "auditoria de impacto: {} decisão(ões) do portão",
+                linhas.len()
+            ),
+            acao: None,
+            escritas: vec![crate::Escrita::acrescentar(
+                CAMINHO_AUDITORIA,
+                format!("{}\n", linhas.join("\n")),
+            )],
+        })
     }
 
     /// Parar: `paciencia` rodadas seguidas sem ganho, ou fim das rodadas.

@@ -186,3 +186,34 @@ fn laco_para_depois_de_tres_sem_ganho() {
     assert!(l.deve_parar(&r));
     assert_eq!(l.auditoria.len(), 3);
 }
+
+#[tokio::test]
+async fn auditoria_vai_para_a_wiki_e_esvazia() {
+    use std::sync::Arc;
+    use zylos_evolucao::{Acao, Desfecho, Evolucao, LivroEmMemoria, Pastas, Politica};
+    let dir = tempfile::tempdir().unwrap();
+    let ev = Evolucao::abrir(
+        Pastas::na_casa(dir.path()),
+        Politica::default(),
+        Arc::new(LivroEmMemoria::default()),
+    )
+    .unwrap();
+    let mut l = Laco::default();
+    assert!(l.mudanca_de_auditoria().is_none());
+    l.registrar(
+        &candidato("c1"),
+        &Decisao::Recusado {
+            motivo: "regrediu".into(),
+        },
+    );
+    let m = l.mudanca_de_auditoria().unwrap();
+    assert!(l.auditoria.is_empty());
+    let d = ev.propor(Acao::Wiki, m).await.unwrap();
+    assert!(matches!(d, Desfecho::Aplicada { .. }), "{d:?}");
+    let t = ev
+        .conhecimento()
+        .ler(zylos_evolucao::portao::CAMINHO_AUDITORIA)
+        .unwrap()
+        .unwrap();
+    assert!(t.contains("recusado `c1`") && t.contains("regrediu"), "{t}");
+}

@@ -1093,6 +1093,22 @@ pub(crate) fn atividade(st: &ExecucoesState) -> (bool, Option<chrono::DateTime<c
     (rodando, ultima)
 }
 
+/// F33 (33.5): as últimas `limite` execuções que terminaram, mais novas primeiro, para o
+/// minerador de erros.
+pub(crate) fn terminadas_recentes(st: &ExecucoesState, limite: usize) -> Vec<Execucao> {
+    let mut v: Vec<Execucao> = st
+        .execucoes
+        .iter()
+        .filter_map(|kv| {
+            let e = kv.value().execucao.lock().ok()?;
+            e.estado.terminou().then(|| e.clone())
+        })
+        .collect();
+    v.sort_by_key(|e| std::cmp::Reverse(e.criada_em));
+    v.truncate(limite);
+    v
+}
+
 /// F33: execução que terminou (concluída ou com falha) conta os usos de skill; se é de
 /// primeiro nível, vai para o revisor da evolução em segundo plano. As que esperam uma
 /// pessoa ficam de fora (voltam a rodar depois).

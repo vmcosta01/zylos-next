@@ -9,6 +9,7 @@
 //!   trecho de memória que entra no começo da próxima.
 //! - [`pesquisador`]: pauta do que o bot não soube e pesquisa na web quando ocioso (33.6).
 //! - [`portao`]: portão 33.4 = laço da 34.18 (um módulo por vez, zero regressão no conhecido e no separado).
+//! - [`minerador`]: falha real repetida vira caso hermético (34.2), conhecido ou separado (33.5).
 //! - [`resumo`]: resumo diário do que mudou sozinho.
 //! - [`evolucao`]: a porta única ([`Evolucao::propor`]) que liga tudo isso.
 //!
@@ -45,6 +46,7 @@ pub mod curador;
 mod erro;
 pub mod evolucao;
 pub mod memoria;
+pub mod minerador;
 pub mod orcamento;
 pub mod pesquisador;
 pub mod portao;
