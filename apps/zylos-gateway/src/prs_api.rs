@@ -7,8 +7,9 @@
 //! - Rotas: `GET /prs/estado`, `POST /prs/rodar` (`{"simular": true}` só mostra) e
 //!   `POST /prs/:numero/nao`. Dar o sim por HTTP fica de fora de propósito: qualquer agente
 //!   com acesso ao gateway poderia aprovar o próprio PR. O sim vem da CLI ou do botão do
-//!   Telegram, que só o Victor vê.
+//!   Telegram, que só o Victor vê. As rotas pedem quem administra a instalação.
 
+use crate::identidade::IdentidadeAdmin;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -209,7 +210,10 @@ fn desligada() -> Resposta {
     )
 }
 
-async fn rota_estado(State(st): State<Option<Arc<PrsGateway>>>) -> Resposta {
+async fn rota_estado(
+    _quem: IdentidadeAdmin,
+    State(st): State<Option<Arc<PrsGateway>>>,
+) -> Resposta {
     let Some(g) = st else { return desligada() };
     match Estado::ler(&g.estado_arq()) {
         Ok(e) => (StatusCode::OK, Json(json!(e))),
@@ -227,6 +231,7 @@ struct CorpoRodar {
 }
 
 async fn rota_rodar(
+    _quem: IdentidadeAdmin,
     State(st): State<Option<Arc<PrsGateway>>>,
     corpo: Option<Json<CorpoRodar>>,
 ) -> Resposta {
@@ -248,6 +253,7 @@ async fn rota_rodar(
 }
 
 async fn rota_nao(
+    _quem: IdentidadeAdmin,
     State(st): State<Option<Arc<PrsGateway>>>,
     AxumPath(numero): AxumPath<u64>,
 ) -> Resposta {
@@ -270,9 +276,14 @@ pub fn router(st: Option<Arc<PrsGateway>>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::identidade::Identidade;
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+
+    fn app(st: Option<Arc<PrsGateway>>) -> Router {
+        router(st).layer(axum::Extension(Identidade::local()))
+    }
 
     fn ligada(d: &tempfile::TempDir) -> Option<Arc<PrsGateway>> {
         Some(Arc::new(PrsGateway {
@@ -283,7 +294,7 @@ mod tests {
 
     #[tokio::test]
     async fn desligada_responde_503() {
-        let r = router(None)
+        let r = app(None)
             .oneshot(Request::get("/prs/estado").body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -296,12 +307,12 @@ mod tests {
         let mut e = Estado::default();
         e.dar_sim(7, "abc1234", "cli", "2026-12-03T00:00:00Z");
         e.gravar(&d.path().join("estado.json")).unwrap();
-        let r = router(ligada(&d))
+        let r = app(ligada(&d))
             .oneshot(Request::get("/prs/estado").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::OK);
-        let r = router(ligada(&d))
+        let r = app(ligada(&d))
             .oneshot(Request::post("/prs/7/nao").body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -313,9 +324,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn nao_tem_rota_de_sim() {
+    async fn sem_identidade_nao_entra() {
         let d = tempfile::tempdir().unwrap();
         let r = router(ligada(&d))
+            .oneshot(Request::get("/prs/estado").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn nao_tem_rota_de_sim() {
+        let d = tempfile::tempdir().unwrap();
+        let r = app(ligada(&d))
             .oneshot(
                 Request::post("/prs/7/sim")
                     .header("content-type", "application/json")
