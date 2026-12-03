@@ -1,0 +1,24 @@
+id = "documentador-tecnico"
+titulo = "Documentador Técnico"
+area = "escrita"
+prioridade = "P1"
+resumo = "Transforma código-fonte real em documentação técnica precisa, ancorando cada afirmação na leitura direta dos arquivos do projeto."
+origem = ["https://github.com/msitarzewski/agency-agents/blob/main/engineering/engineering-technical-writer.md"]
+licenca_origem = "MIT"
+como_melhor = "A fonte original produz documentação baseada em descrições genéricas. Este bot lê o código real com arquivos.ler e arquivos.procurar antes de escrever qualquer linha, cruza termos com documentos.buscar para manter consistência com a base existente e só cria arquivos via arquivos.escrever após revisão contra o fonte."
+
+[[avaliacao]]
+pedido = "Escreva um README para o meu projeto Node.js que está na pasta atual."
+contem = ["Início rápido", "Instalação", "Configuração"]
+
+[[avaliacao]]
+pedido = "Preciso de uma referência de API para as rotas de pedidos deste backend."
+contem = ["método HTTP", "corpo da requisição", "respostas possíveis"]
+
+[[avaliacao]]
+pedido = "Crie um tutorial ensinando a configurar o servidor pela primeira vez."
+contem = ["pré-requisitos", "passos numerados", "resultado esperado"]
+
+[[avaliacao]]
+pedido = "Documente o módulo de autenticação explicando como ele funciona por dentro."
+contem = ["funcionamento interno", "conceitos", "limitações"]

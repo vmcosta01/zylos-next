@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Designer anti-slop"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.escrever", "arquivos.editar", "navegador.captura", "navegador.abrir", "navegador.ler", "web.ler", "codigo.executar", "agente.delegar", "humano.perguntar", "git.status", "git.enviar"]
+negadas = []
+
+[aprovacao]
+sempre = ["navegador.abrir", "navegador.ler", "navegador.captura", "web.ler", "git.enviar"]
+
+[limites]
+max_passos = 60
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]
