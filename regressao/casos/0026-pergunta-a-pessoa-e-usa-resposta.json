@@ -1,0 +1,179 @@
+{
+  "versao": 1,
+  "id": "0026-pergunta-a-pessoa-e-usa-resposta",
+  "titulo": "humano.perguntar: a resposta da pessoa chega ao modelo",
+  "descricao": "MiMo V2.6 Pro perguntou a cor preferida com humano.perguntar, a pessoa respondeu 'azul' e o poema usou a resposta. Caso-guarda da rodada 2 (execução real provocada pela GhostCLI em 2026-12-02); o código de hoje já faz o certo.",
+  "origem": {
+    "execucao_id": "b99d706e-70c8-4c68-b136-56aca05ab7d0",
+    "bot": "mimo"
+  },
+  "pedido": {
+    "bot": "mimo",
+    "sistema": "",
+    "tarefa": "Use humano.perguntar para me perguntar a cor preferida e depois escreva um poema com ela.",
+    "historico": [],
+    "limites": {
+      "max_passos": 15,
+      "max_segundos": 300,
+      "max_custo_usd": null,
+      "max_tokens_contexto": 100000,
+      "max_chamadas_paralelas": 4,
+      "max_caracteres_resultado": 20000
+    },
+    "aprovacao": {
+      "sempre": [],
+      "nunca": []
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_666a7b19ce1c0cdf2cf2fad6",
+          "nome": "humano.perguntar",
+          "argumentos": {
+            "campos": [
+              {
+                "nome": "cor_preferida",
+                "obrigatorio": true,
+                "opcoes": [
+                  "azul",
+                  "verde",
+                  "vermelho",
+                  "amarelo",
+                  "roxo",
+                  "outra"
+                ],
+                "rotulo": "Qual é a sua cor preferida?",
+                "tipo": "escolha"
+              }
+            ],
+            "pergunta": "Qual é a sua cor preferida? Vou usar para escrever um poema."
+          }
+        }
+      ]
+    },
+    {
+      "texto": "Sua cor preferida é o azul — aqui vai o poema:\n\n**Azul**\n\nO azul desperta quando o dia ainda é calma,\num oceano aberto dentro do meu peito,\ncéu que se derrama sobre a noite em fuga,\ncor que me conforta e me deixa em paz.\n\nNo azul existe a distância dos sonhos,\no mar batendo em versos na maré,\na tua cor que escolhi como abrigo —\nazul, a cor que eu levaria a qualquer lugar.",
+      "chamadas": []
+    }
+  ],
+  "ferramentas": [
+    {
+      "perfil": {
+        "nome": "humano.perguntar",
+        "descricao": "Faz uma pergunta à pessoa que acompanha a execução e espera a resposta. Use só quando faltar uma informação ou decisão que você não consegue obter sozinho.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "campos": {
+              "description": "Para pedir vários dados de uma vez: a tela mostra um formulário e a resposta chega como JSON {nome: valor}.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "nome": {
+                    "pattern": "^[a-z_][a-z0-9_]{0,40}$",
+                    "type": "string"
+                  },
+                  "obrigatorio": {
+                    "type": "boolean"
+                  },
+                  "opcoes": {
+                    "items": {
+                      "maxLength": 200,
+                      "type": "string"
+                    },
+                    "maxItems": 30,
+                    "type": "array"
+                  },
+                  "rotulo": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "tipo": {
+                    "enum": [
+                      "texto",
+                      "numero",
+                      "escolha",
+                      "booleano",
+                      "data",
+                      "longo"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "nome"
+                ],
+                "type": "object"
+              },
+              "maxItems": 20,
+              "type": "array"
+            },
+            "opcoes": {
+              "items": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "maxItems": 6,
+              "type": "array"
+            },
+            "pergunta": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "pergunta"
+          ],
+          "type": "object"
+        },
+        "efeito": "leitura",
+        "tempo_limite": 30.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    }
+  ],
+  "saidas_ferramenta": [
+    {
+      "nome": "humano.perguntar",
+      "argumentos": {
+        "campos": [
+          {
+            "nome": "cor_preferida",
+            "obrigatorio": true,
+            "opcoes": [
+              "azul",
+              "verde",
+              "vermelho",
+              "amarelo",
+              "roxo",
+              "outra"
+            ],
+            "rotulo": "Qual é a sua cor preferida?",
+            "tipo": "escolha"
+          }
+        ],
+        "pergunta": "Qual é a sua cor preferida? Vou usar para escrever um poema."
+      },
+      "texto": "Resposta de local:operador: azul"
+    }
+  ],
+  "decisoes": [
+    {
+      "aprovar": false,
+      "quem": "local:operador",
+      "resposta": "azul"
+    }
+  ],
+  "contrato": {
+    "estado": "concluida",
+    "resposta_contem": [
+      "zul"
+    ]
+  }
+}
