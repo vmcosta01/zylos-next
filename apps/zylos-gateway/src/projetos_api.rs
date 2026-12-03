@@ -557,7 +557,22 @@ fn aplicar_proposta_de_memoria(
                 "memoria",
                 json!({"assunto": proposta.assunto}),
             ),
-            Err(m) => tracing::warn!(erro = %m, "proposta de memória não aplicada"),
+            Err(m) => {
+                tracing::warn!(erro = %m, "proposta de memória não aplicada");
+                // A proposta já saiu da fila com o cartão: a pessoa precisa ver que não entrou.
+                let _ = coordenador::postar(
+                    st,
+                    &quem.tenant,
+                    nome,
+                    Autor::Sistema,
+                    &format!(
+                        "A memória \"{}\" não foi gravada ({m}); peça ao coordenador para propor de novo.",
+                        proposta.assunto
+                    ),
+                    None,
+                    None,
+                );
+            }
         }
     }
 }

@@ -194,7 +194,7 @@ pub async fn get_painel(
     let fluxo = async_stream::stream! {
         let mut seq = 0u64;
         let mut anterior = foto(&st, &quem);
-        let mut projetos = crate::coordenador::projetos_esperando(&st, &quem);
+        let mut projetos = projetos_fora_do_laco(&st, &quem).await;
         seq += 1;
         let mut r = resumo(&anterior);
         r["projetos"] = json!(projetos);
@@ -210,7 +210,7 @@ pub async fn get_painel(
             anterior = atual;
             volta += 1;
             if volta % FOTOS_POR_PROJETOS == 0 {
-                let agora = crate::coordenador::projetos_esperando(&st, &quem);
+                let agora = projetos_fora_do_laco(&st, &quem).await;
                 if agora != projetos {
                     projetos = agora;
                     seq += 1;
@@ -314,4 +314,16 @@ mod tests {
         assert_eq!(r["pendencias"].as_array().unwrap().len(), 1);
         assert_eq!(r["trabalhando"], 1);
     }
+}
+
+/// `projetos_esperando` lê os quadros no disco: roda fora do laço do runtime para não segurar
+/// as outras tarefas a cada painel aberto.
+async fn projetos_fora_do_laco(
+    st: &ExecucoesState,
+    quem: &crate::identidade::Identidade,
+) -> Vec<Value> {
+    let (st, quem) = (st.clone(), quem.clone());
+    tokio::task::spawn_blocking(move || crate::coordenador::projetos_esperando(&st, &quem))
+        .await
+        .unwrap_or_default()
 }

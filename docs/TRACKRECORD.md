@@ -943,6 +943,20 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 ### 2026-12-02 — F31: teto de subagentes por execução
 
 - Pedido do Victor depois da rodada 2 (um pedido de 10 subagentes criou 25): `[limites] max_subagentes` no `bot.toml`, padrão 10, 0 desliga a delegação. O laço conta as filhas em `gasto.subagentes`; as delegações além do teto voltam como erro sem criar filha, e o orçamento de custo é dividido só entre as que rodam. Teste: `teto_de_subagentes_por_execucao`.
+
+### 2026-12-03 — F31: revisão separada do #143 pela GhostCLI
+
+Revisão por outro modelo (GLM-5.3 na GhostCLI, pelo runner do PC, em 6 partes). Corrigido o que se confirmou no código:
+- Voltar a um passo e retomar não lançam duas execuções na mesma conversa: marca por conversa enquanto a execução nasce (`iniciando`), e `lancar_execucao` confere de novo se a conversa já trabalha.
+- A marca de "olhando PR" sai sozinha mesmo se a olhada entrar em pânico (guarda com `Drop`).
+- A cópia git só vale na pasta que o zylos cria para a conversa (`<projeto>/worktrees/<id>`); um caminho trocado no quadro do disco não pula a aprovação de escrita.
+- Acompanhar PR fica só para o tenant da instalação: o relógio usa o token do GitHub dela (F16).
+- Ramo de uma cópia anterior: `git worktree prune` antes de recriar e base pelo `merge-base`, para um ramo sem commit próprio contar como sem mudanças (teste `ramo_que_sobrou_recria_a_copia_com_a_base_certa`).
+- `aplicar_memoria` confere o assunto antes de montar o caminho do histórico; a tabela do diff usa `u32`; memória que não grava avisa no chat do projeto.
+- O SSE do painel lê os projetos fora do laço do runtime (`spawn_blocking`).
+- Cockpit: resposta velha não cobre outro projeto ou outra conversa, e a mensagem que não foi enviada volta para o campo.
+- Achados conferidos e deixados: `resumo` sem `projetos` (o gateway sempre manda), ícone com total 0 (o gateway já filtra), marca da volta noturna antes de acordar (o despertar vai para a fila).
+
 ### 2026-12-02 — F32 aprovada
 Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 relatórios novos, comparação e 16 itens. O Victor aprovou todos como tarefas (PR #94).
 

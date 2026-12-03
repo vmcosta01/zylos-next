@@ -64,7 +64,16 @@ pub fn criar(repo: &Path, pasta: &Path, ramo: &str) -> Result<WorktreeConversa, 
         &["rev-parse", "--verify", &format!("refs/heads/{ramo}")],
     )
     .is_ok();
-    let base = git(repo, &["rev-parse", "HEAD"])?;
+    // Registro de uma cópia apagada à mão (ou que caiu no meio) impede o `worktree add`.
+    let _ = git(repo, &["worktree", "prune"]);
+    // Ramo que já existe (de uma cópia anterior desta conversa): a base é onde ele saiu do
+    // HEAD, para que um ramo sem commit próprio conte como sem mudanças e um com trabalho
+    // continue guardado.
+    let base = if existe {
+        git(repo, &["merge-base", "HEAD", ramo])?
+    } else {
+        git(repo, &["rev-parse", "HEAD"])?
+    };
     if existe {
         git(repo, &["worktree", "add", &destino, ramo])?;
     } else {
@@ -145,5 +154,27 @@ mod tests {
             &["rev-parse", "--verify", "refs/heads/zylos/site/conversa-1"]
         )
         .is_err());
+    }
+
+    #[test]
+    fn ramo_que_sobrou_recria_a_copia_com_a_base_certa() {
+        let d = tempfile::tempdir().unwrap();
+        let r = repo_de_teste(d.path());
+        let ramo = ramo_da("site", 2);
+        // Uma cópia anterior apagada à mão deixa o ramo e o registro do worktree.
+        let w = criar(&r, &d.path().join("wt/2"), &ramo).unwrap();
+        std::fs::remove_dir_all(&w.pasta).unwrap();
+        // O projeto anda depois disso.
+        std::fs::write(r.join("a.txt"), "2").unwrap();
+        git(&r, &["commit", "-qam", "c2"]).unwrap();
+        let w = criar(&r, &d.path().join("wt/2"), &ramo).unwrap();
+        assert!(w.existe());
+        // O ramo não tem commit próprio: conta como sem mudanças e pode ser apagado.
+        assert!(w.sem_mudancas().unwrap());
+        // Com um commit próprio no ramo, não.
+        std::fs::write(w.pasta.join("b.txt"), "x").unwrap();
+        git(&w.pasta, &["add", "."]).unwrap();
+        git(&w.pasta, &["commit", "-qm", "b"]).unwrap();
+        assert!(!w.sem_mudancas().unwrap());
     }
 }

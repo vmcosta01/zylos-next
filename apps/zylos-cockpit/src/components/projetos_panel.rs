@@ -242,14 +242,22 @@ pub fn PainelProjetos() -> impl IntoView {
         let Some(b) = base() else { return };
         let f = filtro_do_chat(conversa.get_untracked());
         wasm_bindgen_futures::spawn_local(async move {
+            // A pessoa pode ter trocado de projeto ou de conversa enquanto o pedido ia: a
+            // resposta velha não cobre a tela nova.
+            let ainda = |b: &str, f: &str| {
+                base().as_deref() == Some(b) && filtro_do_chat(conversa.get_untracked()) == f
+            };
             match crate::gateway_http::get_json::<Value>(&b).await {
-                Ok(v) => detalhe.set(Some(v)),
+                Ok(v) if ainda(&b, &f) => detalhe.set(Some(v)),
+                Ok(_) => return,
                 Err(e) => falha.set(Some(msg(e))),
             }
-            if let Ok(v) =
-                crate::gateway_http::get_json::<Value>(&format!("{b}/chat?conversa={f}")).await
-            {
-                mensagens.set(v["mensagens"].as_array().cloned().unwrap_or_default());
+            match crate::gateway_http::get_json::<Value>(&format!("{b}/chat?conversa={f}")).await {
+                Ok(v) if ainda(&b, &f) => {
+                    mensagens.set(v["mensagens"].as_array().cloned().unwrap_or_default())
+                }
+                Ok(_) => {}
+                Err(e) => falha.set(Some(msg(e))),
             }
         });
     };
@@ -279,7 +287,9 @@ pub fn PainelProjetos() -> impl IntoView {
                     .await
             {
                 if let Some(r) = v["resumo"].as_str() {
-                    resumo.set(Some(r.to_string()));
+                    if aberto.get_untracked().as_deref() == Some(nome.as_str()) {
+                        resumo.set(Some(r.to_string()));
+                    }
                 }
             }
         });
@@ -323,12 +333,29 @@ pub fn PainelProjetos() -> impl IntoView {
         if let Some(n) = conversa.get_untracked() {
             corpo["conversa"] = json!(n);
         }
+        let Some(b) = base() else { return };
         texto.set(String::new());
-        acao("/chat".into(), corpo);
+        ocupado.set(true);
+        falha.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(e) =
+                crate::gateway_http::post_json::<Value, Value>(&format!("{b}/chat"), &corpo).await
+            {
+                falha.set(Some(msg(e)));
+                // A mensagem não chegou: volta para o campo para não ter de digitar de novo.
+                if texto.get_untracked().is_empty() {
+                    texto.set(t);
+                }
+            }
+            ocupado.set(false);
+            carregar_projeto();
+            carregar_lista();
+        });
     };
 
     let escolher_conversa = move |c: Option<u64>| {
         conversa.set(c);
+        mensagens.set(Vec::new());
         carregar_projeto();
     };
 

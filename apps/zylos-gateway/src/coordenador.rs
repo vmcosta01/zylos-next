@@ -67,6 +67,9 @@ pub struct Coordenacao {
     travadas: DashMap<String, String>,
     /// PRs sendo olhados agora (`tenant␟projeto␟conversa`), para não olhar duas vezes.
     olhando_pr: DashMap<String, ()>,
+    /// Conversas cuja execução está nascendo agora (`tenant␟projeto␟id`): voltar a um passo e
+    /// retomar não lançam duas execuções na mesma conversa (e na mesma cópia git).
+    iniciando: DashMap<String, ()>,
     /// Como falar com o GitHub (padrão: `ZYLOS_GITHUB_TOKEN` e `ZYLOS_GITHUB_API`).
     github: std::sync::OnceLock<OpcoesGithub>,
 }
@@ -82,6 +85,59 @@ fn github(st: &ExecucoesState) -> &OpcoesGithub {
         .coordenacao
         .github
         .get_or_init(|| OpcoesGithub::do_ambiente(&|k| std::env::var(k).ok()))
+}
+
+/// Marca numa das listas da coordenação que sai sozinha quando a guarda cai, mesmo se a
+/// tarefa que a segura entrar em pânico.
+struct Marca {
+    st: ExecucoesState,
+    lista: fn(&Coordenacao) -> &DashMap<String, ()>,
+    chave: String,
+}
+
+impl Marca {
+    /// `None` se a chave já está marcada.
+    fn pegar(
+        st: &ExecucoesState,
+        lista: fn(&Coordenacao) -> &DashMap<String, ()>,
+        chave: String,
+    ) -> Option<Self> {
+        if lista(&st.empresas.coordenacao)
+            .insert(chave.clone(), ())
+            .is_some()
+        {
+            return None;
+        }
+        Some(Marca {
+            st: st.clone(),
+            lista,
+            chave,
+        })
+    }
+}
+
+impl Drop for Marca {
+    fn drop(&mut self) {
+        (self.lista)(&self.st.empresas.coordenacao).remove(&self.chave);
+    }
+}
+
+fn olhando_pr(c: &Coordenacao) -> &DashMap<String, ()> {
+    &c.olhando_pr
+}
+
+fn iniciando(c: &Coordenacao) -> &DashMap<String, ()> {
+    &c.iniciando
+}
+
+/// Segura a conversa enquanto a execução dela nasce. Erro se outra já está nascendo.
+fn segurar_conversa(p: &Projeto, id: u64) -> Result<Marca, String> {
+    Marca::pegar(
+        &p.st,
+        iniciando,
+        format!("{}\u{1f}{}\u{1f}{id}", p.quem.tenant, p.nome),
+    )
+    .ok_or_else(|| format!("a conversa #{id} já está começando uma execução"))
 }
 
 /// Quem espera o fim da volta que levar o seu motivo (o relógio dos despertares).
@@ -659,22 +715,22 @@ async fn copia_da_conversa(
     let Some(e) = loja.ler(&p.nome) else {
         return (None, None);
     };
+    let Some(raiz) = loja.pasta_de(&p.nome).map(|d| d.join("worktrees")) else {
+        return (None, None);
+    };
+    let destino = raiz.join(id.to_string());
     let atual = loja
         .quadro(&p.nome)
         .tarefa(id)
         .and_then(|t| t.worktree.clone());
-    if let Some(w) = atual.filter(WorktreeConversa::existe) {
+    // A cópia escreve sem pedir aprovação: só vale a pasta que o próprio zylos cria para esta
+    // conversa, nunca um caminho que o quadro no disco passe a apontar.
+    if let Some(w) = atual.filter(|w| w.existe() && w.pasta == destino) {
         return (Some(w.pasta), None);
     }
     if e.sem_worktree || e.pastas.is_empty() {
         return (None, None);
     }
-    let Some(destino) = loja
-        .pasta_de(&p.nome)
-        .map(|d| d.join("worktrees").join(id.to_string()))
-    else {
-        return (None, None);
-    };
     let pastas = e.pastas.clone();
     let ramo = zylos_empresa::worktree::ramo_da(&p.nome, id);
     let feito = tokio::task::spawn_blocking(move || {
@@ -753,6 +809,7 @@ pub(crate) async fn voltar_conversa(
     passo: u32,
     mensagem: Option<String>,
 ) -> Result<Tarefa, String> {
+    let _marca = segurar_conversa(p, id)?;
     let loja = p.loja();
     let t = loja
         .quadro(&p.nome)
@@ -850,6 +907,12 @@ async fn lancar_execucao(
     historico: Vec<zylos_pensar::conversa::Mensagem>,
     resta: Option<f64>,
 ) -> Result<Tarefa, String> {
+    let _marca = segurar_conversa(p, id)?;
+    if let Some(t) = p.loja().quadro(&p.nome).tarefa(id) {
+        if rodando(&p.st, t) {
+            return Err(format!("a conversa #{id} já está trabalhando"));
+        }
+    }
     let (pasta, nova) = copia_da_conversa(p, id).await;
     let mut pedido = pedido;
     if let Some(w) = nova {
@@ -1338,21 +1401,15 @@ fn prs(
             continue;
         }
         let chave_t = format!("{}\u{1f}{nome}\u{1f}{}", quem.tenant, t.id);
-        if st
-            .empresas
-            .coordenacao
-            .olhando_pr
-            .insert(chave_t.clone(), ())
-            .is_some()
-        {
+        let Some(marca) = Marca::pegar(st, olhando_pr, chave_t) else {
             continue;
-        }
+        };
         n += 1;
         let p = Projeto::novo(st, quem, nome);
         let quando = agora.to_rfc3339();
         tokio::spawn(async move {
+            let _marca = marca;
             olhar_pr(&p, t.id, pr, &quando).await;
-            p.st.empresas.coordenacao.olhando_pr.remove(&chave_t);
         });
     }
     n
@@ -2468,6 +2525,13 @@ impl FerramentaProjeto {
                 let de = self
                     .de
                     .ok_or_else(|| ErroFerramenta::falhou("só uma conversa acompanha um PR"))?;
+                // O relógio olha o PR com o token do GitHub da instalação: outro tenant
+                // leria por ele PRs (até privados) que não são dele (F16).
+                if !crate::identidade::eh_tenant_da_instalacao(&p.quem.tenant) {
+                    return Err(ErroFerramenta::falhou(
+                        "acompanhar PR usa o GitHub desta instalação; só o tenant dela pode",
+                    ));
+                }
                 let pr = PrConversa::da_url(texto_arg(&a, "url")).ok_or_else(|| {
                     ErroFerramenta::ArgumentosInvalidos(
                         "url deve ser https://github.com/<dono>/<repo>/pull/<número>".into(),

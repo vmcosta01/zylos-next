@@ -974,6 +974,10 @@ impl Loja {
     /// Grava uma memória aceita pela pessoa guardando antes a versão anterior em
     /// `memoria/.historico/<assunto>-<data>.md`: nada se perde.
     pub fn aplicar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
+        // O assunto vira nome de arquivo também no histórico: confere antes de montar caminho.
+        if !assunto_valido(assunto) {
+            return Err(format!("assunto inválido: {assunto}"));
+        }
         if let Some(antes) = self.ler_memoria(nome, assunto) {
             let h = self
                 .arquivo(nome, "memoria")?
@@ -1354,7 +1358,7 @@ pub fn diff_linhas(antes: &str, depois: &str) -> String {
     let a: Vec<&str> = antes.lines().collect();
     let b: Vec<&str> = depois.lines().collect();
     // Maior subsequência comum (as memórias têm até 4 KB: a tabela é pequena).
-    let mut t = vec![vec![0u16; b.len() + 1]; a.len() + 1];
+    let mut t = vec![vec![0u32; b.len() + 1]; a.len() + 1];
     for i in (0..a.len()).rev() {
         for j in (0..b.len()).rev() {
             t[i][j] = if a[i] == b[j] {
