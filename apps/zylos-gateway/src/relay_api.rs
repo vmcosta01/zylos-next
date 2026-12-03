@@ -16,7 +16,7 @@
 //!
 //! Token: `zyl_cel_<id>_<segredo>`; só o SHA-256 do token e do código vai ao banco. O token
 //! vence depois de 30 dias sem uso (cada uso só atualiza `last_seen`). Banco:
-//! `ZYLOS_RELAY_DB` (padrão `data/relay.db`; `:memory:` nos testes).
+//! `ZYLOS_RELAY_DB` (padrão `<pasta de dados>/relay.db`; `:memory:` nos testes).
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -241,23 +241,6 @@ pub fn qr_svg(data: &str) -> Result<String, String> {
         .build())
 }
 
-/// Garante uma coluna (migração idempotente; perder a corrida para outro processo é sucesso).
-fn coluna(conn: &Connection, tabela: &str, nome: &str, def: &str) -> rusqlite::Result<()> {
-    let existe = conn
-        .prepare(&format!(
-            "SELECT 1 FROM pragma_table_info('{tabela}') WHERE name = '{nome}'"
-        ))?
-        .exists([])?;
-    if !existe {
-        match conn.execute(&format!("ALTER TABLE {tabela} ADD COLUMN {nome} {def}"), []) {
-            Ok(_) => {}
-            Err(e) if e.to_string().contains("duplicate column name") => {}
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(())
-}
-
 /// Store SQLite de aparelhos e códigos de pareamento.
 pub struct RelayStore {
     conn: Mutex<Connection>,
@@ -277,50 +260,7 @@ impl RelayStore {
             }
             Connection::open(path)?
         };
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS relay_devices (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                platform TEXT NOT NULL,
-                token_hash TEXT NOT NULL UNIQUE,
-                paired_at INTEGER NOT NULL,
-                last_seen INTEGER NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS relay_pair_codes (
-                code_hash TEXT PRIMARY KEY,
-                expires_at INTEGER NOT NULL
-            );",
-        )?;
-        crate::identidade::colunas_de_tenant(&conn, "relay_devices")?;
-        crate::identidade::colunas_de_tenant(&conn, "relay_pair_codes")?;
-        coluna(&conn, "relay_devices", "papeis", "TEXT NOT NULL DEFAULT ''")?;
-        coluna(
-            &conn,
-            "relay_devices",
-            "estado",
-            "TEXT NOT NULL DEFAULT 'legado'",
-        )?;
-        coluna(&conn, "relay_devices", "conferencia", "TEXT")?;
-        coluna(
-            &conn,
-            "relay_devices",
-            "pendente_ate",
-            "INTEGER NOT NULL DEFAULT 0",
-        )?;
-        coluna(
-            &conn,
-            "relay_pair_codes",
-            "papeis",
-            "TEXT NOT NULL DEFAULT ''",
-        )?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS relay_tentativas (
-                chave INTEGER PRIMARY KEY CHECK (chave = 1),
-                erros INTEGER NOT NULL,
-                fechado_ate INTEGER NOT NULL
-            );
-            INSERT OR IGNORE INTO relay_tentativas (chave, erros, fechado_ate) VALUES (1, 0, 0);",
-        )?;
+        zylos_migracoes::aplicar_nomeado(&conn, "relay", MIGRACOES).map(|_| ())?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -651,9 +591,9 @@ impl RelayState {
 }
 
 impl RelayState {
-    /// Abre `ZYLOS_RELAY_DB` (padrão `data/relay.db`); se falhar, cai para memória.
+    /// Abre `ZYLOS_RELAY_DB` (padrão `<pasta de dados>/relay.db`); se falhar, cai para memória.
     pub fn from_env() -> Self {
-        let path = std::env::var("ZYLOS_RELAY_DB").unwrap_or_else(|_| "data/relay.db".into());
+        let path = crate::dados::caminho_ou("ZYLOS_RELAY_DB", "relay.db");
         let store = RelayStore::open(&path).unwrap_or_else(|e| {
             tracing::warn!(error = ?e, path = %path, "relay: falha ao abrir store, usando memória");
             RelayStore::open(":memory:").expect("sqlite em memória")
@@ -743,7 +683,8 @@ pub struct PairRequest {
 
 async fn post_pair(
     State(st): State<RelayState>,
-    _quem: Identidade,
+    // O dispositivo entra na instalação: quem pareia é quem a administra (F16, auditoria).
+    _quem: IdentidadeAdmin,
     Json(req): Json<PairRequest>,
 ) -> Response {
     // A porta principal só atende a própria máquina (local_guard): sem conta por origem.
@@ -980,6 +921,12 @@ pub fn create_relay_router(state: RelayState) -> Router {
         .route("/celular/eu", get(get_celular_eu).delete(delete_celular_eu))
         .with_state(state)
 }
+
+/// F18.3: as migrações do esquema `relay`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[
+    include_str!("../migracoes/relay_api/001_inicial.sql"),
+    include_str!("../migracoes/relay_api/002_celular.sql"),
+];
 
 #[cfg(test)]
 mod tests {

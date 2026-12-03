@@ -8,6 +8,8 @@
 use leptos::prelude::*;
 use serde_json::{json, Value};
 
+use crate::components::rastro_visual::{ComparacaoExecucoes, RastroVisual};
+
 /// Uma linha da lista de execuções.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resumo {
@@ -16,6 +18,8 @@ pub struct Resumo {
     pub estado: String,
     pub tarefa: String,
     pub custo_usd: f64,
+    /// A execução que criou esta (subagente).
+    pub pai_id: Option<String>,
 }
 
 /// Um passo na linha do tempo.
@@ -35,7 +39,9 @@ pub struct Linha {
 pub fn selos(d: &Value) -> Vec<String> {
     let mut s = Vec::new();
     match d["egress"]["veredito"].as_str() {
-        Some("bloquear") => s.push("bloqueada pelo egress".to_string()),
+        Some("bloquear") => {
+            s.push(crate::t!("bloqueada pelo egress", "blocked by egress").to_string())
+        }
         Some("exigir_aprovacao") => {
             let mut tipos: Vec<&str> = d["egress"]["achados"]
                 .as_array()
@@ -45,20 +51,31 @@ pub fn selos(d: &Value) -> Vec<String> {
                 .collect();
             tipos.sort_unstable();
             tipos.dedup();
-            s.push(format!("dados sensíveis: {}", tipos.join(", ")));
+            s.push(crate::tf!(
+                "dados sensíveis: {}",
+                "sensitive data: {}",
+                tipos.join(", ")
+            ));
         }
         _ => {}
     }
     if d["injecao"]["suspeita"] == true {
-        s.push("possível injeção".into());
+        s.push(crate::t!("possível injeção", "possible injection").into());
     }
     if let Some(h) = d["evidencia"]["hash"].as_str() {
-        s.push(format!(
+        s.push(crate::tf!(
             "evidência {}",
+            "evidence {}",
             h.chars().take(8).collect::<String>()
         ));
     } else if d["evidencia"]["erro"].is_string() {
-        s.push("sem evidência (erro no livro)".into());
+        s.push(
+            crate::t!(
+                "sem evidência (erro no livro)",
+                "no evidence (ledger error)"
+            )
+            .into(),
+        );
     }
     s
 }
@@ -78,6 +95,7 @@ pub fn resumos(v: &Value) -> Vec<Resumo> {
                     estado: txt(&e["estado"]),
                     tarefa: txt(&e["tarefa"]),
                     custo_usd: e["gasto"]["custo_usd"].as_f64().unwrap_or(0.0),
+                    pai_id: e["pai_id"].as_str().map(str::to_string),
                 })
                 .collect()
         })
@@ -102,16 +120,41 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                     } else {
                         ""
                     };
-                    (
-                        format!("Ferramenta {}{erro}", txt(&d["nome"])),
-                        Some(d["argumentos"].to_string()),
-                    )
+                    if d["nome"] == "programa.executar" {
+                        // Code mode (F30): mostra o programa, não o JSON dos argumentos.
+                        let linguagem = d["argumentos"]["linguagem"].as_str().unwrap_or("?");
+                        let n = d["chamadas_programa"].as_u64().unwrap_or(0);
+                        (
+                            crate::tf!(
+                                "Programa em {linguagem} com {n} chamada(s){erro}",
+                                "Program in {linguagem} with {n} call(s){erro}"
+                            ),
+                            d["argumentos"]["codigo"].as_str().map(str::to_string),
+                        )
+                    } else if let Some(pai) = d["pai"].as_u64() {
+                        (
+                            crate::tf!(
+                                "↳ Ferramenta {}{erro} (no programa do passo {pai})",
+                                "↳ Tool {}{erro} (in the program of step {pai})",
+                                txt(&d["nome"])
+                            ),
+                            Some(d["argumentos"].to_string()),
+                        )
+                    } else {
+                        (
+                            crate::tf!("Ferramenta {}{erro}", "Tool {}{erro}", txt(&d["nome"])),
+                            Some(d["argumentos"].to_string()),
+                        )
+                    }
                 }
                 "aprovacao" => {
-                    let quem = d["quem"].as_str().map(|q| format!(" por {q}"));
+                    let quem = d["quem"]
+                        .as_str()
+                        .map(|q| crate::tf!(" por {q}", " by {q}"));
                     (
-                        format!(
+                        crate::tf!(
                             "Aprovação {}{}",
+                            "Approval {}{}",
                             txt(&d["decisao"]),
                             quem.unwrap_or_default()
                         ),
@@ -119,8 +162,9 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                     )
                 }
                 "compactacao" => (
-                    format!(
+                    crate::tf!(
                         "Conversa compactada ({} mensagens)",
+                        "Conversation compacted ({} messages)",
                         d["removidos"].as_u64().unwrap_or(0)
                     ),
                     None,
@@ -128,9 +172,12 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                 _ => {
                     let n = d["chamadas"].as_u64().unwrap_or(0);
                     let t = if n > 0 {
-                        format!("Modelo pensou e pediu {n} ferramenta(s)")
+                        crate::tf!(
+                            "Modelo pensou e pediu {n} ferramenta(s)",
+                            "Model thought and asked for {n} tool(s)"
+                        )
                     } else {
-                        "Modelo respondeu".to_string()
+                        crate::t!("Modelo respondeu", "Model answered").to_string()
                     };
                     (t, None)
                 }
@@ -165,6 +212,8 @@ pub fn PainelExecucoes() -> impl IntoView {
     let custos = RwSignal::new(None::<Value>);
     let datasets = RwSignal::new(Vec::<Value>::new());
     let aviso = RwSignal::new(None::<String>);
+    // F23.9: execução escolhida para comparar com a aberta.
+    let comparar_com = RwSignal::new(None::<String>);
     wasm_bindgen_futures::spawn_local(async move {
         if let Ok(v) = crate::gateway_http::get_json::<Value>("/api/v1/custos?dias=7").await {
             custos.set(Some(v));
@@ -184,7 +233,9 @@ pub fn PainelExecucoes() -> impl IntoView {
             let caminho = format!("/api/v1/datasets/{}/casos", enc(&ds));
             let corpo = json!({ "execucao_id": id });
             match crate::gateway_http::post_json::<Value, Value>(&caminho, &corpo).await {
-                Ok(_) => aviso.set(Some("Virou um caso do dataset.".into())),
+                Ok(_) => aviso.set(Some(
+                    crate::t!("Virou um caso do dataset.", "It became a dataset case.").into(),
+                )),
                 Err(e) => falha.set(Some(e)),
             }
         });
@@ -216,6 +267,7 @@ pub fn PainelExecucoes() -> impl IntoView {
             detalhe.set(None);
             return;
         };
+        comparar_com.set(None);
         wasm_bindgen_futures::spawn_local(async move {
             let caminho = format!("/api/v1/execucoes/{}", enc(&id));
             match crate::gateway_http::get_json::<Value>(&caminho).await {
@@ -255,8 +307,8 @@ pub fn PainelExecucoes() -> impl IntoView {
         <div class="runs-panel">
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Execuções"</h2>
-                    <button class="btn btn-sm" on:click=move |_| carregar_lista()>"Atualizar"</button>
+                    <h2>{crate::t!("Execuções", "Runs")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar_lista()>{crate::t!("Atualizar", "Refresh")}</button>
                 </div>
                 {move || custos.get().map(|c| {
                     let bots = c["por_bot"].as_array().cloned().unwrap_or_default().into_iter().take(5).map(|b| view! {
@@ -265,7 +317,7 @@ pub fn PainelExecucoes() -> impl IntoView {
                     view! {
                         <div class="run-costs">
                             <strong>{format!("US$ {:.4}", c["total_usd"].as_f64().unwrap_or(0.0))}</strong>
-                            <span class="muted">{format!(" em 7 dias, {} execuções", c["execucoes"])}</span>
+                            <span class="muted">{crate::tf!(" em 7 dias, {} execuções", " in 7 days, {} runs", c["execucoes"])}</span>
                             <ul class="muted">{bots}</ul>
                         </div>
                     }
@@ -273,7 +325,7 @@ pub fn PainelExecucoes() -> impl IntoView {
                 {move || {
                     let l = lista.get();
                     if l.is_empty() {
-                        return view! { <p class="muted">"Nenhuma execução ainda."</p> }.into_any();
+                        return view! { <p class="muted">{crate::t!("Nenhuma execução ainda.", "No runs yet.")}</p> }.into_any();
                     }
                     l.into_iter()
                         .map(|r| {
@@ -302,14 +354,28 @@ pub fn PainelExecucoes() -> impl IntoView {
                         let o2 = o.clone();
                         let passo = e["origem"]["passo"].as_u64().unwrap_or(0);
                         view! {
-                            <p class="muted">"Bifurcada de "
+                            <p class="muted">{crate::t!("Bifurcada de ", "Forked from ")}
                                 <a href="#" on:click=move |ev| { ev.prevent_default(); escolhida.set(Some(o2.clone())); }>{o}</a>
-                                {format!(" no passo {passo}")}
+                                {crate::tf!(" no passo {passo}", " at step {passo}")}
                             </p>
                         }
                     });
                     let resposta = e["resposta"].as_str().map(|r| view! { <div class="message agent"><div class="message-bubble">{r.to_string()}</div></div> });
                     let erro = e["erro"].as_str().map(|r| view! { <p class="error-banner">{r.to_string()}</p> });
+                    let id_aberta = escolhida.get_untracked().unwrap_or_default();
+                    let filhos: Vec<String> = lista
+                        .get_untracked()
+                        .into_iter()
+                        .filter(|r| r.pai_id.as_deref() == Some(id_aberta.as_str()))
+                        .map(|r| r.id)
+                        .collect();
+                    let outras: Vec<Resumo> = lista
+                        .get_untracked()
+                        .into_iter()
+                        .filter(|r| r.id != id_aberta)
+                        .collect();
+                    let id_rastro = id_aberta.clone();
+                    let ao_bifurcar = Callback::new(move |p: u32| bifurcar(p));
                     let passos = linhas(&e)
                         .into_iter()
                         .map(|l| {
@@ -319,10 +385,10 @@ pub fn PainelExecucoes() -> impl IntoView {
                                     <div class="timeline-row">
                                         <span class="timeline-n">{p}</span>
                                         <span>{l.titulo}</span>
-                                        {l.custo_usd.map(|c| view! { <span class="muted">{format!(" · US$ {c:.4}")}</span> })}
+                                        {l.custo_usd.map(|c| view! { <span class="muted">{crate::tf!(" · US$ {c:.4}", " · US$ {c:.4}")}</span> })}
                                         {l.selos.into_iter().map(|s| view! { <span class="badge">{s}</span> }).collect_view()}
-                                        <button class="btn btn-sm" title="Criar uma execução nova a partir deste passo"
-                                            on:click=move |_| bifurcar(p)>"Bifurcar daqui"</button>
+                                        <button class="btn btn-sm" title={crate::t!("Criar uma execução nova a partir deste passo", "Create a new run from this step")}
+                                            on:click=move |_| bifurcar(p)>{crate::t!("Bifurcar daqui", "Fork from here")}</button>
                                     </div>
                                     {l.detalhe.map(|d| view! { <pre class="tool-args">{d}</pre> })}
                                 </li>
@@ -334,27 +400,45 @@ pub fn PainelExecucoes() -> impl IntoView {
                             <h3>{txt(&e["tarefa"])}</h3>
                             <p class="muted">{format!("{} · {}", txt(&e["bot"]), txt(&e["estado"]))}</p>
                             {origem}
+                            <h4>{crate::t!("Rastro", "Trace")}</h4>
+                            <RastroVisual execucao_id=id_rastro filhos=filhos bifurcar=ao_bifurcar />
+                            <div class="timeline-row">
+                                <select class="input" aria-label={crate::t!("Comparar com outra execução", "Compare with another run")}
+                                    on:change=move |ev| {
+                                        let v = event_target_value(&ev);
+                                        comparar_com.set((!v.is_empty()).then_some(v));
+                                    }>
+                                    <option value="">{crate::t!("Comparar com...", "Compare with...")}</option>
+                                    {outras.into_iter().map(|r| view! {
+                                        <option value={r.id.clone()}>{format!("{} · {} · {}", r.bot, r.estado, r.tarefa.chars().take(50).collect::<String>())}</option>
+                                    }).collect_view()}
+                                </select>
+                            </div>
+                            {move || comparar_com.get().map(|b| view! {
+                                <ComparacaoExecucoes a=id_aberta.clone() b=b />
+                            })}
+                            <h4>{crate::t!("Passos", "Steps")}</h4>
                             <ol class="timeline">{passos}</ol>
                             {resposta}
                             {erro}
                             <div class="timeline-row">
-                                <select class="input" aria-label="Adicionar ao dataset"
+                                <select class="input" aria-label={crate::t!("Adicionar ao dataset", "Add to dataset")}
                                     on:change=move |ev| ao_dataset(event_target_value(&ev))>
-                                    <option value="">"Adicionar ao dataset..."</option>
+                                    <option value="">{crate::t!("Adicionar ao dataset...", "Add to dataset...")}</option>
                                     {datasets.get().into_iter().map(|d| view! {
                                         <option value={txt(&d["id"])}>{txt(&d["nome"])}</option>
                                     }).collect_view()}
                                 </select>
                                 {move || aviso.get().map(|a| view! { <span class="muted">{a}</span> })}
                             </div>
-                            <label class="muted">"Mensagem nova ao bifurcar (opcional)"
+                            <label class="muted">{crate::t!("Mensagem nova ao bifurcar (opcional)", "New message when forking (optional)")}
                                 <input class="input" prop:value=move || mensagem.get()
                                     on:input=move |ev| mensagem.set(event_target_value(&ev)) />
                             </label>
                         </div>
                     }
                 })}
-                {move || (escolhida.get().is_none()).then(|| view! { <p class="muted">"Escolha uma execução para ver os passos."</p> })}
+                {move || (escolhida.get().is_none()).then(|| view! { <p class="muted">{crate::t!("Escolha uma execução para ver os passos.", "Choose a run to see the steps.")}</p> })}
             </div>
         </div>
     }
@@ -408,6 +492,21 @@ mod tests {
             selos(&json!({"evidencia": {"erro": "x"}})),
             vec!["sem evidência (erro no livro)"]
         );
+    }
+
+    #[test]
+    fn programa_e_chamadas_filhas() {
+        let e = json!({
+            "passos": [
+                {"tipo": "ferramenta", "detalhe": {"nome": "programa.executar", "chamadas_programa": 2,
+                    "argumentos": {"linguagem": "python", "codigo": "x = zylos.web.ler(url=u)"}}},
+                {"tipo": "ferramenta", "detalhe": {"nome": "web.ler", "pai": 1, "argumentos": {"url": "u"}}},
+            ]
+        });
+        let l = linhas(&e);
+        assert_eq!(l[0].titulo, "Programa em python com 2 chamada(s)");
+        assert_eq!(l[0].detalhe.as_deref(), Some("x = zylos.web.ler(url=u)"));
+        assert_eq!(l[1].titulo, "↳ Ferramenta web.ler (no programa do passo 1)");
     }
 
     #[test]

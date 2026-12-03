@@ -128,9 +128,9 @@ pub fn relative_time(then: u64, now: u64) -> String {
     let d = now.saturating_sub(then);
     match d {
         0..=59 => "agora".to_string(),
-        60..=3599 => format!("há {} min", d / 60),
+        60..=3599 => crate::tf!("há {} min", "{} min ago", d / 60),
         3600..=86_399 => format!("há {} h", d / 3600),
-        _ => format!("há {} dias", d / 86_400),
+        _ => crate::tf!("há {} dias", "{} days ago", d / 86_400),
     }
 }
 
@@ -343,9 +343,9 @@ pub fn PhoneRelayPanel() -> impl IntoView {
     view! {
         <div class="phone-relay-panel">
             <header class="panel-header">
-                <h2>{"\u{1f4f2} Celular"}</h2>
+                <h2>{crate::t!("\u{1f4f2} Celular", "\u{1f4f2} Phone")}</h2>
                 <p class="panel-subtitle">
-                    {move || porta.get().resumo().unwrap_or_else(|| "Celulares pareados com este PC".into())}
+                    {move || porta.get().resumo().unwrap_or_else(|| crate::t!("Celulares pareados com este PC", "Phones paired with this PC").into())}
                 </p>
             </header>
             {move || error.get().map(|e| view! {
@@ -356,7 +356,7 @@ pub fn PhoneRelayPanel() -> impl IntoView {
             {move || aviso.get().map(|a| view! { <div class="relay-ok" role="status">{a}</div> })}
 
             <section class="qr-section">
-                <h3>{"Parear um celular"}</h3>
+                <h3>{crate::t!("Parear um celular", "Pair a phone")}</h3>
                 {move || {
                     let n = now.get();
                     match pair_code.get() {
@@ -368,7 +368,7 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                         <div class="qr-svg" inner_html=c.qr_svg.clone()></div>
                                         <code class="qr-code">{c.code.clone()}</code>
                                         <p class="qr-hint">
-                                            {format!("Leia com o app zylos no celular ou digite o código — vence em {}:{:02}", left / 60, left % 60)}
+                                            {crate::tf!("Leia com o app zylos no celular ou digite o código — vence em {}:{:02}", "Scan with the zylos app on your phone or type the code — expires in {}:{:02}", left / 60, left % 60)}
                                         </p>
                                     </div>
                                 </div>
@@ -376,8 +376,8 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                         }
                         Some(_) => view! {
                             <div class="qr-placeholder"><div class="qr-inner">
-                                <p class="qr-hint">{"O código venceu"}</p>
-                                <button class="pair-btn" on:click=new_code>{"Gerar outro"}</button>
+                                <p class="qr-hint">{crate::t!("O código venceu", "The code expired")}</p>
+                                <button class="pair-btn" on:click=new_code>{crate::t!("Gerar outro", "Generate another")}</button>
                             </div></div>
                         }.into_any(),
                         None => {
@@ -399,12 +399,12 @@ pub fn PhoneRelayPanel() -> impl IntoView {
             </section>
 
             <section class="devices-section">
-                <h3>{"Aparelhos"}</h3>
+                <h3>{crate::t!("Aparelhos", "Devices")}</h3>
                 {move || {
                     if loading.get() {
-                        view! { <p class="relay-loading">{"Carregando aparelhos..."}</p> }.into_any()
+                        view! { <p class="relay-loading">{crate::t!("Carregando aparelhos...", "Loading devices...")}</p> }.into_any()
                     } else if devices.with(|d| d.is_empty()) {
-                        view! { <p class="relay-empty">{"Nenhum celular pareado"}</p> }.into_any()
+                        view! { <p class="relay-empty">{crate::t!("Nenhum celular pareado", "No paired phones")}</p> }.into_any()
                     } else {
                         ().into_any()
                     }
@@ -443,20 +443,20 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                      <div class="device-meta">
                                          <span class="device-status-label">{dev.rotulo_estado()}</span>
                                          <span class="device-last-seen">
-                                             {move || format!("Última vez: {}", relative_time(last_seen, now.get()))}
+                                             {move || crate::tf!("Última vez: {}", "Last seen: {}", relative_time(last_seen, now.get()))}
                                          </span>
                                      </div>
                                      <div class="device-actions">
                                          <Show when=move || !mostrar() fallback=move || {
                                              let f = fazer.clone();
                                              view! {
-                                                 <span>{"Revogar este celular?"}</span>
-                                                 <button class="pair-btn" disabled=ocupado.clone() on:click=move |_| revoke(f.clone())>{"Revogar"}</button>
-                                                 <button class="pair-btn" on:click=move |_| revogar_qual.set(None)>{"Cancelar"}</button>
+                                                 <span>{crate::t!("Revogar este celular?", "Revoke this phone?")}</span>
+                                                 <button class="pair-btn" disabled=ocupado.clone() on:click=move |_| revoke(f.clone())>{crate::t!("Revogar", "Revoke")}</button>
+                                                 <button class="pair-btn" on:click=move |_| revogar_qual.set(None)>{crate::t!("Cancelar", "Cancel")}</button>
                                              }
                                          }>
                                              {let p = pedir.clone(); view! {
-                                                 <button class="pair-btn" on:click=move |_| revogar_qual.set(Some(p.clone()))>{"Revogar"}</button>
+                                                 <button class="pair-btn" on:click=move |_| revogar_qual.set(Some(p.clone()))>{crate::t!("Revogar", "Revoke")}</button>
                                              }}
                                          </Show>
                                      </div>
@@ -468,14 +468,14 @@ pub fn PhoneRelayPanel() -> impl IntoView {
             </section>
 
             <section class="relay-section">
-                <h3>{"Identidade deste PC"}</h3>
+                <h3>{crate::t!("Identidade deste PC", "This PC's identity")}</h3>
                 <Show when=move || trocar_confirma.get() fallback=move || view! {
                     <button class="pair-btn" on:click=move |_| trocar_confirma.set(true)
-                        disabled=move || enviando.get().is_some()>{"Trocar identidade do PC"}</button>
+                        disabled=move || enviando.get().is_some()>{crate::t!("Trocar identidade do PC", "Change PC identity")}</button>
                 }>
-                    <p>{"Todos os celulares vão precisar de QR novo."}</p>
-                    <button class="pair-btn" on:click=trocar>{"Trocar"}</button>
-                    <button class="pair-btn" on:click=move |_| trocar_confirma.set(false)>{"Cancelar"}</button>
+                    <p>{crate::t!("Todos os celulares vão precisar de QR novo.", "Every phone will need a new QR code.")}</p>
+                    <button class="pair-btn" on:click=trocar>{crate::t!("Trocar", "Change")}</button>
+                    <button class="pair-btn" on:click=move |_| trocar_confirma.set(false)>{crate::t!("Cancelar", "Cancel")}</button>
                 </Show>
             </section>
         </div>

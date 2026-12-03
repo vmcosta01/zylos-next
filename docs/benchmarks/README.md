@@ -1,7 +1,7 @@
 # Benchmarks
 
-Dois testes que você pode rodar de novo na sua máquina: a extração de texto do rastreador
-contra o crawl4AI e o laço do agente contra o LangGraph. Os números abaixo foram medidos em
+Testes que você pode rodar de novo na sua máquina: a extração de texto do rastreador
+contra o crawl4AI, o laço do agente contra o LangGraph e o code mode contra chamadas diretas. Os números abaixo foram medidos em
 29/11/2026 numa máquina Linux de nuvem (contêiner, sem GPU). Eles servem para comparar as
 ferramentas no mesmo trabalho, não como números absolutos.
 
@@ -99,6 +99,29 @@ python3 docs/benchmarks/scripts/agente_langgraph.py http://127.0.0.1:8766/v1 30 
 
 Os dois últimos argumentos são o número de tarefas em sequência e o de execuções ao mesmo
 tempo. `modelo_falso -- 8766 --atraso-ms 300` simula a latência de um provedor real.
+
+## 3. Code mode: programa contra chamadas diretas
+
+O exemplo `11_codigo_modo` mede o code mode (F30, `docs/codigo-modo.md`). São 20 tarefas
+sobre ferramentas falsas e determinísticas (`loja.*`, `clima.agora`, `cambio.cotacao`), com
+resposta conhecida: 5 de um passo, 10 de vários passos e 5 com dados grandes. Cada tarefa roda
+duas vezes com o mesmo modelo, uma só com as ferramentas (direto) e outra com
+`programa.executar` ligado (programa). A tabela compara as medianas de tokens de entrada,
+turnos do modelo, tempo e acerto, por grupo.
+
+A meta da F30 é, nas tarefas de vários passos e de dados grandes, −50% de tokens de entrada,
+−30% de turnos e −25% de tempo sem perder acerto, e no máximo +10% de tokens nas tarefas de
+um passo. Os números com modelos reais saem do teste noturno (`noturno.yml`, 6 tarefas) e
+entram aqui quando forem medidos.
+
+```bash
+# Sem modelo: confere que os dois modos acertam a tarefa 6 com um cérebro roteirizado.
+cargo run -p zylos-exemplos --example 11_codigo_modo
+
+# Com um bot de verdade (o mesmo do teste noturno):
+ZYLOS_BOT=noturno ZYLOS_BENCH_TAREFAS=20 ZYLOS_BENCH_REPETICOES=3 \
+  ZYLOS_BENCH_SAIDA=codigo-modo.json cargo run -p zylos-exemplos --example 11_codigo_modo
+```
 
 ## Ressalvas
 

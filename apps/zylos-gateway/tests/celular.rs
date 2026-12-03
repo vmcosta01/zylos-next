@@ -27,13 +27,6 @@ use zylos_live_comm::{skills_api::SkillsApiState, EventBus};
 use zylos_memory_sync::MemoryStore;
 use zylos_personalities::PersonalityRegistry;
 use zylos_skills::{EvalFlywheel, SkillRegistry, SkillValidator};
-use zylos_soar::{
-    audit::AuditTrail,
-    executor::ExecutorConfig,
-    orchestrator::{OrchestratorState, SoarOrchestrator},
-    registry::RunbookRegistry,
-    router::EventRouter,
-};
 use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 async fn roteadores() -> zylos_gateway::Roteadores {
@@ -48,13 +41,6 @@ async fn roteadores() -> zylos_gateway::Roteadores {
         std::env::temp_dir().join(format!("zylos-celular-auditoria-{}.db", std::process::id())),
     );
     let event_bus = EventBus::new(64, None);
-    let soar_state = OrchestratorState::new(
-        EventRouter::new(),
-        RunbookRegistry::new(),
-        AuditTrail::new(b"teste-trava-local"),
-        ExecutorConfig::default(),
-    )
-    .with_event_bus(event_bus.clone());
     let state = AppState {
         event_bus,
         skills_state: SkillsApiState {
@@ -62,7 +48,6 @@ async fn roteadores() -> zylos_gateway::Roteadores {
             validator: Arc::new(SkillValidator::default_schema().unwrap()),
             eval_flywheel: Arc::new(RwLock::new(EvalFlywheel::empty())),
         },
-        soar_orchestrator: Arc::new(SoarOrchestrator::new(Arc::new(RwLock::new(soar_state)))),
         swarm: Arc::new(
             SwarmOrchestrator::open(":memory:")
                 .await
@@ -130,9 +115,18 @@ async fn chamar(app: &axum::Router, req: Request<Body>) -> (StatusCode, Value) {
     (st, serde_json::from_slice(&b).unwrap_or(Value::Null))
 }
 
+/// Pedido ao PC pela porta principal: vem da própria máquina (sem `ZYLOS_AUTH_SECRET`, o
+/// gateway só atende 127.0.0.1).
+async fn chamar_pc(app: &axum::Router, mut req: Request<Body>) -> (StatusCode, Value) {
+    req.extensions_mut().insert(ConnectInfo(
+        "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+    ));
+    chamar(app, req).await
+}
+
 /// Gera o código pela porta principal (o PC) e pareia pela do celular. Devolve (id, token).
 async fn parear(r: &zylos_gateway::Roteadores) -> (String, String, String) {
-    let (st, v) = chamar(
+    let (st, v) = chamar_pc(
         &r.principal,
         pedido(
             Method::POST,
@@ -206,7 +200,7 @@ async fn porta_do_celular_recusa_origin() {
 async fn rota_fora_da_lista_da_403_mesmo_com_token_ativo() {
     let r = roteadores().await;
     let (id, token, _) = parear(&r).await;
-    let (st, _) = chamar(
+    let (st, _) = chamar_pc(
         &r.principal,
         pedido(
             Method::POST,
@@ -271,7 +265,7 @@ async fn pareamento_pela_porta_do_celular_em_dois_passos() {
     );
 
     // O PC vê o mesmo número e confirma.
-    let (_, v) = chamar(
+    let (_, v) = chamar_pc(
         &r.principal,
         pedido(
             Method::GET,
@@ -282,7 +276,7 @@ async fn pareamento_pela_porta_do_celular_em_dois_passos() {
     )
     .await;
     assert_eq!(v["devices"][0]["conferencia"], conferencia);
-    let (st, _) = chamar(
+    let (st, _) = chamar_pc(
         &r.principal,
         pedido(
             Method::POST,
@@ -330,7 +324,7 @@ async fn pareamento_pela_porta_do_celular_em_dois_passos() {
     )
     .await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
-    let (_, v) = chamar(
+    let (_, v) = chamar_pc(
         &r.principal,
         pedido(
             Method::GET,
@@ -343,7 +337,7 @@ async fn pareamento_pela_porta_do_celular_em_dois_passos() {
     assert_eq!(v["total"], 0);
 
     // Na porta principal, /celular/eu não existe para ninguém.
-    let (st, _) = chamar(
+    let (st, _) = chamar_pc(
         &r.principal,
         pedido(Method::GET, "/api/v1/celular/eu", None, None),
     )
@@ -385,7 +379,7 @@ async fn pareamento_de_origem_publica_ou_sem_endereco_da_403_e_formulario_415() 
 async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
     let r = roteadores().await;
     let (id, token, _) = parear(&r).await;
-    chamar(
+    chamar_pc(
         &r.principal,
         pedido(
             Method::POST,
@@ -396,7 +390,7 @@ async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
     )
     .await;
     // Um pedido de aprovação criado no PC.
-    let (st, v) = chamar(
+    let (st, v) = chamar_pc(
         &r.principal,
         pedido(
             Method::POST,
@@ -443,7 +437,7 @@ async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
     assert!(!decidido.contains("intruso"));
 
     // A auditoria (lida no PC) tem a decisão com o aparelho.
-    let (st, v) = chamar(
+    let (st, v) = chamar_pc(
         &r.principal,
         pedido(
             Method::GET,
@@ -462,7 +456,7 @@ async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
         "{todos}"
     );
     // E o pareamento também ficou registrado.
-    let (_, v) = chamar(
+    let (_, v) = chamar_pc(
         &r.principal,
         pedido(
             Method::GET,
@@ -479,7 +473,7 @@ async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
 async fn trocar_identidade_invalida_aparelhos() {
     let r = roteadores().await;
     let (id, token, _) = parear(&r).await;
-    chamar(
+    chamar_pc(
         &r.principal,
         pedido(
             Method::POST,
@@ -496,7 +490,7 @@ async fn trocar_identidade_invalida_aparelhos() {
     .await;
     assert_eq!(st, StatusCode::OK);
 
-    let (st, v) = chamar(
+    let (st, v) = chamar_pc(
         &r.principal,
         pedido(
             Method::GET,
@@ -512,7 +506,7 @@ async fn trocar_identidade_invalida_aparelhos() {
         "{v}"
     );
 
-    let (st, v) = chamar(
+    let (st, v) = chamar_pc(
         &r.principal,
         pedido(
             Method::POST,
@@ -535,7 +529,7 @@ async fn trocar_identidade_invalida_aparelhos() {
         StatusCode::UNAUTHORIZED,
         "o aparelho antigo precisa de QR novo"
     );
-    let (_, v) = chamar(
+    let (_, v) = chamar_pc(
         &r.principal,
         pedido(
             Method::GET,
@@ -598,7 +592,7 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
 
     let r = roteadores().await;
     let (id, token, _) = parear(&r).await;
-    chamar(
+    chamar_pc(
         &r.principal,
         pedido(
             Method::POST,
@@ -775,7 +769,7 @@ mod tls_fixado {
         let addr = l.local_addr().unwrap();
         let parar = tokio_util::sync::CancellationToken::new();
         let (did, token, _) = parear(&r).await;
-        chamar(
+        chamar_pc(
             &r.principal,
             pedido(
                 Method::POST,

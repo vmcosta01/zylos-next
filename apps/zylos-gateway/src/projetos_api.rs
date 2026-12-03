@@ -1,0 +1,649 @@
+//! Projetos (F31): a empresa com chat. Um projeto é uma empresa da F9 vista pelo jeito de
+//! trabalhar dos projetos: chat com o coordenador, conversas com estado, cartões de decisão,
+//! memória e resumo de quando a pessoa está fora. O núcleo fica em `zylos_empresa::projeto`.
+//!
+//! - `GET /api/v1/projetos`: os projetos do tenant, com as conversas por estado.
+//! - `GET /api/v1/projetos/:nome`: o projeto, as conversas (estado e checklist), os cartões
+//!   abertos e o índice da memória.
+//! - `GET /api/v1/projetos/:nome/chat?conversa=principal|todas|<id>`;
+//!   `POST .../chat` `{texto, conversa?}`.
+//! - `GET /api/v1/projetos/:nome/cartoes?abertos=true`; `POST .../cartoes` (abre);
+//!   `POST .../cartoes/:id/escolher` `{opcao}`; `POST .../cartoes/:id/fechar` `{opcao?}`.
+//! - `POST /api/v1/projetos/:nome/conversas/:id/parar` `{lembrar_em?}` e `.../retomar`.
+//! - `GET /api/v1/projetos/:nome/memoria`; `GET/PUT/DELETE .../memoria/:assunto`.
+//! - `POST /api/v1/projetos/:nome/presenca`: marca que a pessoa está olhando; se ela estava
+//!   fora, devolve o resumo dos avisos que esperaram.
+//!
+//! Permissões (F16): ler pede só a identidade; escrever no chat, abrir e fechar cartão,
+//! parar e retomar conversa e gravar memória pedem papel que executa; escolher num cartão
+//! pede papel que aprova, e quem escolhe fica registrado. Texto de agente nunca escolhe.
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use zylos_empresa::projeto::{
+    checklist_do_plano, esta_fora, estado_conversa, lembretes_vencidos, Autor, CartaoNovo, Espera,
+    EstadoConversa, ItemChecklist,
+};
+use zylos_empresa::{Loja, Situacao, Tarefa};
+
+use crate::empresas_api::{erro, mes, nao_achou, resposta_erro, sem_permissao, Erro};
+use crate::execucoes_api::ExecucoesState;
+use crate::identidade::Identidade;
+
+/// Minutos sem olhar para a pessoa contar como fora.
+pub const MINUTOS_FORA: i64 = 30;
+
+pub fn rotas() -> Router<ExecucoesState> {
+    Router::new()
+        .route("/projetos", get(get_lista))
+        .route("/projetos/:nome", get(get_projeto))
+        .route("/projetos/:nome/chat", get(get_chat).post(post_chat))
+        .route(
+            "/projetos/:nome/cartoes",
+            get(get_cartoes).post(post_cartao),
+        )
+        .route("/projetos/:nome/cartoes/:id/escolher", post(post_escolher))
+        .route("/projetos/:nome/cartoes/:id/fechar", post(post_fechar))
+        .route("/projetos/:nome/conversas/:id/parar", post(post_parar))
+        .route("/projetos/:nome/conversas/:id/retomar", post(post_retomar))
+        .route("/projetos/:nome/memoria", get(get_memoria))
+        .route(
+            "/projetos/:nome/memoria/:assunto",
+            get(get_assunto).put(put_assunto).delete(delete_assunto),
+        )
+        .route("/projetos/:nome/presenca", post(post_presenca))
+}
+
+fn ok(v: Value) -> Response {
+    Json(v).into_response()
+}
+
+fn gravacao(m: String) -> Erro {
+    erro(StatusCode::INTERNAL_SERVER_ERROR, "gravacao", m)
+}
+
+fn loja_com(st: &ExecucoesState, quem: &Identidade, nome: &str) -> Result<Loja, Erro> {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    if loja.existe(nome) {
+        Ok(loja)
+    } else {
+        Err(nao_achou(nome))
+    }
+}
+
+/// O que a execução da conversa espera da pessoa e o checklist que ela tem agora.
+fn da_execucao(st: &ExecucoesState, t: &Tarefa) -> (bool, Option<Vec<ItemChecklist>>) {
+    let Some(id) = &t.execucao_id else {
+        return (false, None);
+    };
+    let Some(entrada) = st.execucoes.get(id).map(|e| e.value().clone()) else {
+        return (false, None);
+    };
+    let Ok(e) = entrada.execucao.lock() else {
+        return (false, None);
+    };
+    let checklist = (!e.plano.is_empty()).then(|| {
+        checklist_do_plano(
+            e.plano
+                .iter()
+                .map(|i| (i.descricao.as_str(), i.estado.as_str())),
+        )
+    });
+    (e.estado.aguardando(), checklist)
+}
+
+fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Value {
+    let (esperando, checklist) = da_execucao(st, t);
+    let estado = estado_conversa(
+        t,
+        Espera {
+            execucao_esperando_pessoa: esperando,
+            cartao_aberto: cartoes_abertos.contains(&t.id),
+        },
+    );
+    json!({
+        "id": t.id,
+        "titulo": t.titulo,
+        "cargo": t.cargo,
+        "estado": estado,
+        "rotulo": estado.rotulo(),
+        "situacao": t.situacao,
+        "checklist": checklist.unwrap_or_else(|| t.checklist.clone()),
+        "execucao_id": t.execucao_id,
+        "resultado": t.resultado,
+        "erro": t.erro,
+        "custo_usd": t.custo_usd,
+        "lembrar_em": t.lembrar_em,
+        "atualizada_em": t.atualizada_em,
+    })
+}
+
+/// As conversas do projeto, com os lembretes vencidos já de volta.
+async fn conversas(st: &ExecucoesState, loja: &Loja, nome: &str) -> Vec<Value> {
+    let _g = st.empresas.trava.lock().await;
+    let mut q = loja.quadro(nome);
+    let vencidos: Vec<u64> = lembretes_vencidos(&q.tarefas, chrono::Utc::now())
+        .iter()
+        .map(|t| t.id)
+        .collect();
+    if !vencidos.is_empty() {
+        for id in &vencidos {
+            q.mudar(*id, Situacao::Aberta);
+            if let Some(t) = q.tarefa_mut(*id) {
+                t.lembrar_em = None;
+            }
+        }
+        let _ = loja.gravar_quadro(nome, &q);
+    }
+    let abertos: Vec<u64> = loja
+        .cartoes(nome)
+        .abertos(None)
+        .iter()
+        .filter_map(|c| c.tarefa)
+        .collect();
+    let mut v: Vec<Value> = q
+        .tarefas
+        .iter()
+        .map(|t| conversa_json(st, t, &abertos))
+        .collect();
+    // As que precisam da pessoa primeiro; depois as mais recentes.
+    v.sort_by(|a, b| {
+        let p = |x: &Value| x["estado"] != json!(EstadoConversa::PrecisaDeVoce);
+        p(a).cmp(&p(b)).then_with(|| {
+            b["atualizada_em"]
+                .as_str()
+                .cmp(&a["atualizada_em"].as_str())
+        })
+    });
+    v
+}
+
+fn contagem(cs: &[Value]) -> Value {
+    let mut m = serde_json::Map::new();
+    for c in cs {
+        if let Some(e) = c["estado"].as_str() {
+            let n = m.get(e).and_then(Value::as_u64).unwrap_or(0);
+            m.insert(e.to_string(), json!(n + 1));
+        }
+    }
+    Value::Object(m)
+}
+
+async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    let mut v = Vec::new();
+    for e in loja.listar() {
+        let cs = conversas(&st, &loja, &e.nome).await;
+        v.push(json!({
+            "nome": e.nome,
+            "missao": e.missao,
+            "coordenador": e.chefe_geral().map(|c| c.bot.clone()),
+            "conversas": contagem(&cs),
+            "cartoes_abertos": loja.cartoes(&e.nome).abertos(None).len(),
+            "gasto_no_mes": loja.gastos(&e.nome).total(&mes(), None),
+        }));
+    }
+    ok(json!({"projetos": v}))
+}
+
+async fn get_projeto(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    let Some(e) = loja.ler(&nome) else {
+        return resposta_erro(nao_achou(&nome));
+    };
+    let cs = conversas(&st, &loja, &nome).await;
+    let cartoes = loja.cartoes(&nome);
+    ok(json!({
+        "projeto": e,
+        "coordenador": e.chefe_geral().map(|c| c.bot.clone()),
+        "conversas": cs,
+        "contagem": contagem(&cs),
+        "cartoes_abertos": cartoes.abertos(None),
+        "memoria": loja.memoria(&nome),
+        "avisos_esperando": loja.avisos(&nome).pendentes.len(),
+    }))
+}
+
+#[derive(Deserialize, Default)]
+struct FiltroChat {
+    /// `principal` (padrão), `todas` ou o id de uma conversa.
+    #[serde(default)]
+    conversa: Option<String>,
+}
+
+fn qual_conversa(c: Option<&str>) -> Result<Option<Option<u64>>, Erro> {
+    match c.unwrap_or("principal") {
+        "principal" => Ok(Some(None)),
+        "todas" => Ok(None),
+        n => n.parse::<u64>().map(|i| Some(Some(i))).map_err(|_| {
+            erro(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "conversa-invalida",
+                format!("conversa deve ser principal, todas ou um número, não {n}"),
+            )
+        }),
+    }
+}
+
+async fn get_chat(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Query(f): Query<FiltroChat>,
+) -> Response {
+    let r = loja_com(&st, &quem, &nome).and_then(|loja| {
+        let filtro = qual_conversa(f.conversa.as_deref())?;
+        Ok(loja.chat(&nome, filtro))
+    });
+    match r {
+        Ok(m) => ok(json!({"mensagens": m})),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct NovaMensagem {
+    texto: String,
+    #[serde(default)]
+    conversa: Option<u64>,
+}
+
+async fn post_chat(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Json(p): Json<NovaMensagem>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("escrever no chat dos projetos");
+    }
+    let r = loja_com(&st, &quem, &nome).and_then(|loja| {
+        if let Some(t) = p.conversa {
+            if loja.quadro(&nome).tarefa(t).is_none() {
+                return Err(erro(
+                    StatusCode::NOT_FOUND,
+                    "conversa-inexistente",
+                    format!("não há a conversa {t}"),
+                ));
+            }
+        }
+        let autor = Autor::Pessoa {
+            nome: quem.dono.clone(),
+        };
+        loja.postar(&nome, autor, &p.texto, p.conversa, None)
+            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "mensagem-invalida", m))
+    });
+    match r {
+        Ok(m) => (StatusCode::CREATED, Json(json!(m))).into_response(),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct FiltroCartoes {
+    #[serde(default)]
+    abertos: bool,
+}
+
+async fn get_cartoes(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Query(f): Query<FiltroCartoes>,
+) -> Response {
+    match loja_com(&st, &quem, &nome) {
+        Ok(loja) => {
+            let c = loja.cartoes(&nome);
+            let v: Vec<_> = if f.abertos {
+                c.abertos(None).into_iter().cloned().collect()
+            } else {
+                c.cartoes
+            };
+            ok(json!({"cartoes": v}))
+        }
+        Err(e) => resposta_erro(e),
+    }
+}
+
+async fn post_cartao(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Json(c): Json<CartaoNovo>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("abrir cartões");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let _g = st.empresas.trava.lock().await;
+    if let Some(t) = c.tarefa {
+        if loja.quadro(&nome).tarefa(t).is_none() {
+            return resposta_erro(erro(
+                StatusCode::NOT_FOUND,
+                "conversa-inexistente",
+                format!("não há a conversa {t}"),
+            ));
+        }
+    }
+    let mut cs = loja.cartoes(&nome);
+    let pergunta = c.pergunta.clone();
+    let tarefa = c.tarefa;
+    let id = match cs.abrir(c) {
+        Ok(id) => id,
+        Err(m) => {
+            return resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "cartao-invalido", m))
+        }
+    };
+    if let Err(m) = loja.gravar_cartoes(&nome, &cs) {
+        return resposta_erro(gravacao(m));
+    }
+    // O cartão aparece no chat (principal ou da conversa) para a pessoa responder.
+    let _ = loja.postar(&nome, Autor::Sistema, &pergunta, tarefa, Some(id));
+    (StatusCode::CREATED, Json(json!(cs.cartao(id)))).into_response()
+}
+
+#[derive(Deserialize)]
+struct Escolha {
+    opcao: usize,
+}
+
+async fn post_escolher(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(p): Json<Escolha>,
+) -> Response {
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    if !quem.pode_aprovar() {
+        return sem_permissao("escolher nos cartões");
+    }
+    let _g = st.empresas.trava.lock().await;
+    let mut cs = loja.cartoes(&nome);
+    let pessoa = Autor::Pessoa {
+        nome: quem.dono.clone(),
+    };
+    if let Err(m) = cs.escolher(id, p.opcao, &pessoa) {
+        let s = if cs.cartao(id).is_none() {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::CONFLICT
+        };
+        return resposta_erro(erro(s, "cartao-nao-escolhido", m));
+    }
+    match loja.gravar_cartoes(&nome, &cs) {
+        Ok(()) => ok(json!(cs.cartao(id))),
+        Err(m) => resposta_erro(gravacao(m)),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct Fechar {
+    /// A opção que a pessoa deu em palavras; sem ela, o cartão é retirado.
+    #[serde(default)]
+    opcao: Option<usize>,
+}
+
+async fn post_fechar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    corpo: Option<Json<Fechar>>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("fechar cartões");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let opcao = corpo.and_then(|c| c.0.opcao);
+    let _g = st.empresas.trava.lock().await;
+    let mut cs = loja.cartoes(&nome);
+    if let Err(m) = cs.fechar(id, opcao, &quem.dono) {
+        let s = if cs.cartao(id).is_none() {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::CONFLICT
+        };
+        return resposta_erro(erro(s, "cartao-nao-fechado", m));
+    }
+    match loja.gravar_cartoes(&nome, &cs) {
+        Ok(()) => ok(json!(cs.cartao(id))),
+        Err(m) => resposta_erro(gravacao(m)),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct Parar {
+    /// RFC 3339: quando a conversa volta para a lista.
+    #[serde(default)]
+    lembrar_em: Option<String>,
+}
+
+async fn mudar_conversa(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    id: u64,
+    parar: Option<Parar>,
+) -> Result<Value, Erro> {
+    let loja = loja_com(st, quem, nome)?;
+    if let Some(l) = parar.as_ref().and_then(|p| p.lembrar_em.as_deref()) {
+        chrono::DateTime::parse_from_rfc3339(l).map_err(|_| {
+            erro(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "data-invalida",
+                format!("lembrar_em deve ser RFC 3339, não {l}"),
+            )
+        })?;
+    }
+    let _g = st.empresas.trava.lock().await;
+    let mut q = loja.quadro(nome);
+    let t = q.tarefa(id).cloned().ok_or_else(|| {
+        erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        )
+    })?;
+    match parar {
+        Some(p) => {
+            if matches!(t.situacao, Situacao::Feita | Situacao::Fazendo) {
+                return Err(erro(
+                    StatusCode::CONFLICT,
+                    "nao-da-para-parar",
+                    format!("a conversa {id} está {:?}", t.situacao).to_lowercase(),
+                ));
+            }
+            q.mudar(id, Situacao::Parada);
+            if let Some(x) = q.tarefa_mut(id) {
+                x.lembrar_em = p.lembrar_em;
+            }
+        }
+        None => {
+            if t.situacao != Situacao::Parada {
+                return Err(erro(
+                    StatusCode::CONFLICT,
+                    "nao-esta-parada",
+                    format!("a conversa {id} não está parada"),
+                ));
+            }
+            q.mudar(id, Situacao::Aberta);
+            if let Some(x) = q.tarefa_mut(id) {
+                x.lembrar_em = None;
+            }
+        }
+    }
+    loja.gravar_quadro(nome, &q).map_err(gravacao)?;
+    let abertos: Vec<u64> = loja
+        .cartoes(nome)
+        .abertos(None)
+        .iter()
+        .filter_map(|c| c.tarefa)
+        .collect();
+    let t = q.tarefa(id).cloned().unwrap_or(t);
+    Ok(conversa_json(st, &t, &abertos))
+}
+
+async fn post_parar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    corpo: Option<Json<Parar>>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("parar conversas");
+    }
+    let p = corpo.map(|c| c.0).unwrap_or_default();
+    match mudar_conversa(&st, &quem, &nome, id, Some(p)).await {
+        Ok(v) => ok(v),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+async fn post_retomar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("retomar conversas");
+    }
+    match mudar_conversa(&st, &quem, &nome, id, None).await {
+        Ok(v) => ok(v),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+async fn get_memoria(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    match loja_com(&st, &quem, &nome) {
+        Ok(loja) => ok(json!({"assuntos": loja.memoria(&nome)})),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+fn sem_assunto(a: &str) -> Erro {
+    erro(
+        StatusCode::NOT_FOUND,
+        "assunto-inexistente",
+        format!("não há memória sobre {a}"),
+    )
+}
+
+async fn get_assunto(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, assunto)): Path<(String, String)>,
+) -> Response {
+    let r = loja_com(&st, &quem, &nome).and_then(|loja| {
+        loja.ler_memoria(&nome, &assunto)
+            .ok_or_else(|| sem_assunto(&assunto))
+    });
+    match r {
+        Ok(t) => ok(json!({"assunto": assunto, "texto": t})),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct TextoMemoria {
+    texto: String,
+}
+
+async fn put_assunto(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, assunto)): Path<(String, String)>,
+    Json(p): Json<TextoMemoria>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("gravar a memória dos projetos");
+    }
+    let r = loja_com(&st, &quem, &nome).and_then(|loja| {
+        loja.gravar_memoria(&nome, &assunto, &p.texto)
+            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "memoria-invalida", m))
+    });
+    match r {
+        Ok(()) => ok(json!({"assunto": assunto, "gravado": true})),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+async fn delete_assunto(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, assunto)): Path<(String, String)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("apagar a memória dos projetos");
+    }
+    let r = loja_com(&st, &quem, &nome).and_then(|loja| {
+        if loja.apagar_memoria(&nome, &assunto) {
+            Ok(())
+        } else {
+            Err(sem_assunto(&assunto))
+        }
+    });
+    match r {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// Último acesso de cada pessoa (tenant + dono) a cada projeto.
+fn chave_presenca(quem: &Identidade, nome: &str) -> String {
+    format!("{}\u{1f}{}\u{1f}{nome}", quem.tenant, quem.dono)
+}
+
+async fn post_presenca(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let agora = chrono::Utc::now();
+    let chave = chave_presenca(&quem, &nome);
+    let antes = st.empresas.presencas.insert(chave, agora);
+    let estava_fora = esta_fora(antes, agora, MINUTOS_FORA);
+    let _g = st.empresas.trava.lock().await;
+    let mut f = loja.avisos(&nome);
+    let resumo = if estava_fora { f.voltou() } else { None };
+    if resumo.is_some() {
+        if let Err(m) = loja.gravar_avisos(&nome, &f) {
+            return resposta_erro(gravacao(m));
+        }
+    }
+    ok(json!({"estava_fora": estava_fora, "resumo": resumo}))
+}
+
+/// A pessoa está olhando este projeto agora? (usado por quem gera avisos).
+pub fn pessoa_presente(st: &ExecucoesState, quem: &Identidade, nome: &str) -> bool {
+    let u = st
+        .empresas
+        .presencas
+        .get(&chave_presenca(quem, nome))
+        .map(|v| *v.value());
+    !esta_fora(u, chrono::Utc::now(), MINUTOS_FORA)
+}

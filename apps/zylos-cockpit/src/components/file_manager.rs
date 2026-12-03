@@ -123,7 +123,7 @@ pub fn FileManager() -> impl IntoView {
     view! {
     <div class="file-manager">
     <div class="file-manager-header">
-    <h3 class="file-manager-title"><i class="ph ph-folder-simple" aria-hidden="true"></i>" Gerenciador de Arquivos"</h3>
+    <h3 class="file-manager-title"><i class="ph ph-folder-simple" aria-hidden="true"></i>{crate::t!(" Gerenciador de Arquivos", " File Manager")}</h3>
     <input
     type="file"
     node_ref=input_ref
@@ -152,9 +152,9 @@ pub fn FileManager() -> impl IntoView {
     input.click();
     }
     }
-    title="Upload arquivo"
+    title={crate::t!("Upload arquivo", "Upload file")}
     >
-    <i class="ph ph-upload-simple" aria-hidden="true"></i>" Upload"
+    <i class="ph ph-upload-simple" aria-hidden="true"></i>{crate::t!(" Upload", " Upload")}
     </button>
     </div>
 
@@ -194,7 +194,7 @@ pub fn FileManager() -> impl IntoView {
     view! {
     <div class="file-loading">
     <span class="spinner"></span>
-    <span>"Carregando arquivos..."</span>
+    <span>{crate::t!("Carregando arquivos...", "Loading files...")}</span>
     </div>
     }.into_any()
     } else {
@@ -202,7 +202,7 @@ pub fn FileManager() -> impl IntoView {
     if items.is_empty() {
     view! {
     <div class="file-empty">
-    "Nenhum arquivo nesta pasta. Use Upload para guardar um."
+    {crate::t!("Nenhum arquivo nesta pasta. Use Upload para guardar um.", "No files in this folder. Use Upload to store one.")}
     </div>
     }.into_any()
     } else {
@@ -231,8 +231,8 @@ pub fn FileManager() -> impl IntoView {
     <div class="file-actions">
     <button
     class="file-action-btn"
-    title="Baixar"
-    aria-label=format!("Baixar {}", nome_dl)
+    title={crate::t!("Baixar", "Download")}
+    aria-label=crate::tf!("Baixar {}", "Download {}", nome_dl)
     on:click=move |_| {
     let (p, n) = (pasta_dl.clone(), nome_dl.clone());
     spawn_local(async move {
@@ -246,12 +246,12 @@ pub fn FileManager() -> impl IntoView {
     </button>
     <button
     class="file-action-btn"
-    title="Apagar"
-    aria-label=format!("Apagar {}", nome_rm)
+    title={crate::t!("Apagar", "Delete")}
+    aria-label=crate::tf!("Apagar {}", "Delete {}", nome_rm)
     on:click=move |_| {
     let (p, n) = (pasta_rm.clone(), nome_rm.clone());
     let ok = web_sys::window()
-    .and_then(|w| w.confirm_with_message(&format!("Apagar {n}? Não dá para desfazer.")).ok())
+    .and_then(|w| w.confirm_with_message(&crate::tf!("Apagar {n}? Não dá para desfazer.", "Delete {n}? This cannot be undone.")).ok())
     .unwrap_or(false);
     if !ok {
     return;
@@ -301,13 +301,31 @@ fn alvo(folder: &str, name: &str) -> String {
 /// Mensagem em palavras para o status que o gateway devolveu.
 fn erro_de_status(status: u16, acao: &str) -> String {
     match status {
-        409 => "Já existe um arquivo com esse nome nesta pasta.".to_string(),
-        413 => "O arquivo passa de 10 MB.".to_string(),
-        422 => "Nome inválido: use letras sem acento, dígitos, ponto, hífen, sublinhado e espaço."
-            .to_string(),
-        404 => "Arquivo não encontrado (talvez já tenha sido apagado).".to_string(),
-        401 | 403 => "Sem permissão: entre de novo no cockpit.".to_string(),
-        _ => format!("Não foi possível {acao} (erro {status})."),
+        409 => crate::t!(
+            "Já existe um arquivo com esse nome nesta pasta.",
+            "A file with this name already exists in this folder."
+        )
+        .to_string(),
+        413 => crate::t!("O arquivo passa de 10 MB.", "The file is over 10 MB.").to_string(),
+        422 => crate::t!(
+            "Nome inválido: use letras sem acento, dígitos, ponto, hífen, sublinhado e espaço.",
+            "Invalid name: use letters without accents, digits, dot, hyphen, underscore and space."
+        )
+        .to_string(),
+        404 => crate::t!(
+            "Arquivo não encontrado (talvez já tenha sido apagado).",
+            "File not found (maybe it was already deleted)."
+        )
+        .to_string(),
+        401 | 403 => crate::t!(
+            "Sem permissão: entre de novo no cockpit.",
+            "No permission: sign in to the cockpit again."
+        )
+        .to_string(),
+        _ => crate::tf!(
+            "Não foi possível {acao} (erro {status}).",
+            "Could not {acao} (error {status})."
+        ),
     }
 }
 
@@ -316,10 +334,15 @@ async fn upload_file(folder: &str, file: web_sys::File) -> Result<(), String> {
         crate::gateway_http::api_url(&format!("/api/v1/files?{}", alvo(folder, &file.name())))?;
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
         .body(file)
-        .map_err(|e| format!("Não foi possível enviar: {e}"))?
+        .map_err(|e| crate::tf!("Não foi possível enviar: {e}", "Could not send: {e}"))?
         .send()
         .await
-        .map_err(|e| format!("Sem conexão com o gateway: {e}"))?;
+        .map_err(|e| {
+            crate::tf!(
+                "Sem conexão com o gateway: {e}",
+                "No connection to the gateway: {e}"
+            )
+        })?;
     if resp.status() == 201 {
         Ok(())
     } else {
@@ -332,7 +355,12 @@ async fn delete_file(folder: &str, name: &str) -> Result<(), String> {
     let resp = crate::auth::authed(gloo_net::http::Request::delete(&url))
         .send()
         .await
-        .map_err(|e| format!("Sem conexão com o gateway: {e}"))?;
+        .map_err(|e| {
+            crate::tf!(
+                "Sem conexão com o gateway: {e}",
+                "No connection to the gateway: {e}"
+            )
+        })?;
     if resp.status() == 204 {
         Ok(())
     } else {

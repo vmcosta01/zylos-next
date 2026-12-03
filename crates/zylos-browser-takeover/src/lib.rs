@@ -16,6 +16,9 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use uuid::Uuid;
 
+/// F18.3: as migrações do banco, em ordem (a versão é a `PRAGMA user_version`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/001_inicial.sql")];
+
 // ---------------------------------------------------------------------------
 // Domain Types
 // ---------------------------------------------------------------------------
@@ -552,38 +555,7 @@ fn writer_loop(conn: Connection, mut rx: mpsc::Receiver<DbCommand>) {
 // ---------------------------------------------------------------------------
 
 fn run_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
-    conn.execute_batch(
-        "
-        CREATE TABLE IF NOT EXISTS takeover_sessions (
-            id TEXT PRIMARY KEY,
-            agent_id TEXT NOT NULL,
-            browser_target_url TEXT NOT NULL,
-            cdp_ws_url TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending_approval',
-            initiated_by TEXT NOT NULL,
-            approved_by TEXT,
-            reason TEXT NOT NULL,
-            started_at TEXT NOT NULL,
-            ended_at TEXT,
-            message_count INTEGER NOT NULL DEFAULT 0
-        );
-
-        CREATE TABLE IF NOT EXISTS takeover_messages (
-            id TEXT PRIMARY KEY,
-            session_id TEXT NOT NULL REFERENCES takeover_sessions(id) ON DELETE CASCADE,
-            direction TEXT NOT NULL,
-            method TEXT,
-            payload_size INTEGER NOT NULL,
-            timestamp TEXT NOT NULL,
-            payload TEXT NOT NULL
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_takeover_sessions_agent ON takeover_sessions(agent_id);
-        CREATE INDEX IF NOT EXISTS idx_takeover_sessions_status ON takeover_sessions(status);
-        CREATE INDEX IF NOT EXISTS idx_takeover_messages_session ON takeover_messages(session_id);
-        CREATE INDEX IF NOT EXISTS idx_takeover_messages_ts ON takeover_messages(timestamp);
-        ",
-    )?;
+    zylos_migracoes::aplicar(conn, MIGRACOES)?;
     Ok(())
 }
 
@@ -1087,5 +1059,30 @@ mod tests {
         assert_eq!(summary.total_sessions, 0);
         assert_eq!(summary.active_sessions, 0);
         assert_eq!(summary.total_messages, 0);
+    }
+
+    /// F18.3: um banco criado antes do padrão de migrações (versão 0) abre e ganha a versão 1.
+    #[tokio::test]
+    async fn banco_da_versao_anterior_abre_na_nova() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("takeover.db");
+        {
+            let c = Connection::open(&p).unwrap();
+            c.execute_batch(MIGRACOES[0]).unwrap();
+            c.execute(
+                "INSERT INTO takeover_sessions (id, agent_id, browser_target_url, cdp_ws_url,
+                 status, initiated_by, reason, started_at)
+                 VALUES ('s-antiga', 'a', 'https://x', 'ws://x', 'pending_approval', 'agent', 'r', ?1)",
+                params![Utc::now().to_rfc3339()],
+            )
+            .unwrap();
+        }
+        let store = TakeoverStore::open(&p).unwrap();
+        assert_eq!(store.get_session("s-antiga").await.unwrap().agent_id, "a");
+        let v: i64 = Connection::open(&p)
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, MIGRACOES.len() as i64);
     }
 }

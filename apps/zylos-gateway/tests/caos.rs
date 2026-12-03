@@ -61,6 +61,10 @@ struct Falsos {
     argumentos: std::sync::Mutex<Option<Value>>,
     /// Avisa o teste de que o servidor chegou ao ponto da pausa (ou respondeu a ferramenta).
     chegou: Notify,
+    /// F32.4: a ferramenta anuncia `idempotentHint` e deduplica pela chave do `_meta`.
+    idempotente: std::sync::atomic::AtomicBool,
+    /// Chaves de idempotência recebidas em cada `tools/call` (vazia = sem chave).
+    chaves: std::sync::Mutex<Vec<String>>,
 }
 
 impl Falsos {
@@ -136,9 +140,27 @@ async fn mcp(State(f): State<Arc<Falsos>>, Json(m): Json<Value>) -> Response {
         "tools/list" => json!({"tools": [{
             "name": "registrar",
             "description": "Registra um efeito externo",
-            "inputSchema": {"type": "object", "properties": {"chave": {"type": "string"}}}
+            "inputSchema": {"type": "object", "properties": {"chave": {"type": "string"}}},
+            "annotations": {"idempotentHint": f.idempotente.load(Ordering::SeqCst)}
         }]}),
         "tools/call" => {
+            let chave = m["params"]["_meta"]["io.zylos/idempotency-key"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            let repetida = {
+                let mut v = f.chaves.lock().unwrap();
+                let r = !chave.is_empty() && v.contains(&chave);
+                v.push(chave);
+                r
+            };
+            // Um destino idempotente de verdade: a mesma chave não repete o efeito.
+            if repetida && f.idempotente.load(Ordering::SeqCst) {
+                f.chegou.notify_one();
+                return Json(json!({"jsonrpc": "2.0", "id": m["id"], "result":
+                    {"content": [{"type": "text", "text": "efeito 1 (repetido pela chave)"}]}}))
+                .into_response();
+            }
             if f.pausa() == Pausa::AntesDoEfeito {
                 f.chegou.notify_one();
                 travar_para_sempre().await;
@@ -214,7 +236,7 @@ impl Gateway {
         .unwrap();
         std::fs::write(
             zylos.join("mcp.toml"),
-            format!("[[servidor]]\nnome = \"efeito\"\nurl = \"{falsos}/mcp\"\nefeito = \"escrita_externa\"\n"),
+            format!("[[servidor]]\nnome = \"efeito\"\nurl = \"{falsos}/mcp\"\nefeito = \"escrita_externa\"\nconfiar_idempotencia = true\n"),
         )
         .unwrap();
         let aprovacao = if aprovar_sempre {
@@ -516,8 +538,66 @@ async fn caos_durante_a_ferramenta() {
         f.pausa.store(Pausa::Nenhuma as u8, Ordering::SeqCst);
         assert_eq!(f.efeitos.load(Ordering::SeqCst), 1);
         gw.subir().await;
+        // F32.4: ferramenta sem idempotência, queda no meio: resultado desconhecido.
+        let v = gw.esperar(&id, &["aguardando_aprovacao"]).await;
+        assert!(
+            v["erro"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("resultado_desconhecido"),
+            "{v}"
+        );
         let v = concluir_depois_da_queda(&gw, &f, &id).await;
         conferir_final(&v, &f, &gw, "durante a ferramenta");
+    }
+}
+
+/// F32.4, aceite: matar o processo no meio do envio e retomar resulta em 1 envio, não 2,
+/// sem precisar de ninguém. A ferramenta anuncia `idempotentHint`; o zylos repete com a mesma
+/// chave de idempotência e o destino deduplica.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn caos_durante_a_ferramenta_idempotente_envia_uma_vez() {
+    for _ in 0..repeticoes() {
+        let f = Arc::new(Falsos::default());
+        f.idempotente.store(true, Ordering::SeqCst);
+        let url = subir_falsos(f.clone()).await;
+        let d = tempfile::tempdir().unwrap();
+        Gateway::preparar(d.path(), &url, false);
+        let mut gw = Gateway::novo(d.path().to_path_buf());
+        gw.subir().await;
+        f.pausa.store(Pausa::DepoisDoEfeito as u8, Ordering::SeqCst);
+        let id = gw.executar().await;
+        esperar_sinal(&f).await;
+        gw.matar();
+        f.pausa.store(Pausa::Nenhuma as u8, Ordering::SeqCst);
+        assert_eq!(f.efeitos.load(Ordering::SeqCst), 1);
+        gw.subir().await;
+        let v = gw
+            .esperar(&id, &["concluida", "aguardando_aprovacao", "falhou"])
+            .await;
+        assert_eq!(
+            v["estado"],
+            "concluida",
+            "pediu confirmação ou falhou: {v}\n{}",
+            gw.log()
+        );
+        assert_eq!(
+            f.efeitos.load(Ordering::SeqCst),
+            1,
+            "enviou duas vezes: {v}"
+        );
+        let chaves = f.chaves.lock().unwrap().clone();
+        assert_eq!(chaves.len(), 2, "{chaves:?}");
+        assert!(
+            !chaves[0].is_empty() && chaves[0] == chaves[1],
+            "{chaves:?}"
+        );
+        assert!(
+            v["passos"]
+                .to_string()
+                .contains("repetir_com_a_mesma_chave"),
+            "{v}"
+        );
     }
 }
 

@@ -119,6 +119,7 @@ async fn o_agente_ve_a_tela_e_toca() {
         cancelar: Cancelamento::new(),
         pasta_trabalho: Some(d.path().join("espaco")),
         bot: None,
+        tenant: None,
     };
     let texto = |s: &zylos_ferramentas::Saida| match &s.partes[0] {
         zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
@@ -212,6 +213,7 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
         cancelar: c.clone(),
         pasta_trabalho: None,
         bot: None,
+        tenant: None,
     };
 
     // Parear: código certo pareia e conecta; errado, público ou incompleto falha.
@@ -340,6 +342,7 @@ async fn sem_serial_o_alvo_fica_fixo_e_celular_real_precisa_do_argumento() {
         cancelar: Cancelamento::new(),
         pasta_trabalho: None,
         bot: None,
+        tenant: None,
     };
     // Só o emulador: a ação vai com o serial dele, fixo.
     reg.chamar("mobile.tocar", json!({"x": 5, "y": 6}), &ctx)

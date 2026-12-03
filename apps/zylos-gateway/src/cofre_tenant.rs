@@ -121,8 +121,13 @@ impl Cofres {
         }
         let arquivo = self.arquivo(tenant);
         let existe = arquivo.metadata().map(|m| m.len() > 0).unwrap_or(false);
+        // Tenant sem cofre não entra no cache: o webhook do SOAR é público e recebe
+        // `?tenant=` de qualquer um (cada tenant inventado viraria uma entrada para sempre).
+        if !existe {
+            return Ok(Arc::new(BTreeMap::new()));
+        }
         let mut mapa = BTreeMap::new();
-        if existe {
+        {
             let v = self.abrir(tenant)?;
             for e in v.list_keys(None).map_err(|e| format!("cofre: {e}"))? {
                 if let Some(b) = v
@@ -189,7 +194,7 @@ pub fn senha_do_tenant(senha_instalacao: &str, tenant: &str) -> String {
     hex::encode(hmac_sha256(senha_instalacao.as_bytes(), msg.as_bytes()))
 }
 
-fn hmac_sha256(chave: &[u8], msg: &[u8]) -> [u8; 32] {
+pub(crate) fn hmac_sha256(chave: &[u8], msg: &[u8]) -> [u8; 32] {
     const BLOCO: usize = 64;
     let mut k = [0u8; BLOCO];
     if chave.len() > BLOCO {

@@ -35,7 +35,7 @@ impl GatewayStatus {
     pub fn label(self) -> &'static str {
         match self {
             Self::Healthy => "Online",
-            Self::Degraded => "Degradado",
+            Self::Degraded => crate::t!("Degradado", "Degraded"),
             Self::Disconnected => "Offline",
         }
     }
@@ -100,7 +100,7 @@ pub fn TranslucentHeader(
                     <span class="status-label">{move || gateway_status.get().label()}</span>
                 </span>
             </div>
-            <nav class="header-tabs" role="tablist" aria-label="Navegação principal">
+            <nav class="header-tabs" role="tablist" aria-label={crate::t!("Navegação principal", "Main navigation")}>
                 <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending />
             </nav>
             <div class="header-right">
@@ -110,14 +110,14 @@ pub fn TranslucentHeader(
             </div>
         </header>
         // O tablist só pode ter abas como filhos (ARIA): o botão "Áreas" fica fora dele.
-        <nav class="bottom-tabs" aria-label="Navegação principal (celular)">
-            <div class="bottom-tabs-list" role="tablist" aria-label="Abas principais">
+        <nav class="bottom-tabs" aria-label={crate::t!("Navegação principal (celular)", "Main navigation (phone)")}>
+            <div class="bottom-tabs-list" role="tablist" aria-label={crate::t!("Abas principais", "Main tabs")}>
                 <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending />
             </div>
             // No celular não há Ctrl+K nem lateral: este botão abre a busca de áreas.
             <button class="primary-tab" type="button" on:click=move |_| open_palette.set(true)>
                 <i class="ph ph-squares-four" aria-hidden="true"></i>
-                <span>"Áreas"</span>
+                <span>{crate::t!("Áreas", "Areas")}</span>
             </button>
         </nav>
     }
@@ -145,7 +145,7 @@ fn PrimaryTabs(
                     <i class=format!("ph ph-{}", icon) aria-hidden="true"></i>
                     <span>{move || i18n.t(tab.i18n_key())}</span>
                     {move || (tab == Tab::Inbox && pending.get() > 0).then(|| view! {
-                        <span class="tab-badge" aria-label=format!("{} pendentes", pending.get())>{pending.get().to_string()}</span>
+                        <span class="tab-badge" aria-label=crate::tf!("{} pendentes", "{} pending", pending.get())>{pending.get().to_string()}</span>
                     })}
                 </button>
             }

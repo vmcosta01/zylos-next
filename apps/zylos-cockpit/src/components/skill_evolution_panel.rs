@@ -105,11 +105,11 @@ pub fn SkillEvolutionPanel() -> impl IntoView {
 
     view! {
         <div class="skill-evolution-panel p-4 space-y-4">
-            <h2 class="text-xl font-bold text-[var(--foreground)]"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i>" Skill Evolution"</h2>
+            <h2 class="text-xl font-bold text-[var(--foreground)]"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i>{crate::t!(" Evolução de skills", " Skill Evolution")}</h2>
 
             {move || {
                 if loading.get() {
-                    view! { <div class="text-[var(--muted-foreground)]">"Loading skill evolution data..."</div> }.into_any()
+                    view! { <div class="text-[var(--muted-foreground)]">{crate::t!("Carregando a evolução das skills...", "Loading skill evolution data...")}</div> }.into_any()
                 } else if let Some(err) = error_msg.get() {
                     view! { <div class="text-[var(--color-error)]">{err}</div> }.into_any()
                 } else {
@@ -118,18 +118,18 @@ pub fn SkillEvolutionPanel() -> impl IntoView {
                         <div class="space-y-4">
                             // Tier distribution
                             <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">"Skill Hierarchy ("{s.total_contracts}" contracts)"</h3>
+                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">{crate::t!("Hierarquia de skills (", "Skill Hierarchy (")}{s.total_contracts}{crate::t!(" contratos)", " contracts)")}</h3>
                                 <div class="grid grid-cols-3 gap-2">
                                     <div class="text-center p-2 rounded bg-[var(--accent)] bg-opacity-20">
-                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-target" aria-hidden="true"></i>" Planning"</div>
+                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-target" aria-hidden="true"></i>{crate::t!(" Planejamento", " Planning")}</div>
                                         <div class="text-lg font-bold">{s.planning_tier}</div>
                                     </div>
                                     <div class="text-center p-2 rounded bg-[var(--accent)] bg-opacity-20">
-                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-gear" aria-hidden="true"></i>" Functional"</div>
+                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-gear" aria-hidden="true"></i>{crate::t!(" Funcional", " Functional")}</div>
                                         <div class="text-lg font-bold">{s.functional_tier}</div>
                                     </div>
                                     <div class="text-center p-2 rounded bg-[var(--accent)] bg-opacity-20">
-                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-wrench" aria-hidden="true"></i>" Atomic"</div>
+                                        <div class="text-xs text-[var(--muted-foreground)]"><i class="ph ph-wrench" aria-hidden="true"></i>{crate::t!(" Atômica", " Atomic")}</div>
                                         <div class="text-lg font-bold">{s.atomic_tier}</div>
                                     </div>
                                 </div>
@@ -137,14 +137,14 @@ pub fn SkillEvolutionPanel() -> impl IntoView {
 
                             // Evolution graph summary
                             <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">"Evolution Graph"</h3>
+                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">{crate::t!("Grafo de evolução", "Evolution Graph")}</h3>
                                 <div class="flex gap-4 text-sm">
                                     <div>
-                                        <span class="text-[var(--muted-foreground)]">"Nodes: "</span>
+                                        <span class="text-[var(--muted-foreground)]">{crate::t!("Nós: ", "Nodes: ")}</span>
                                         <span class="font-bold">{s.graph_nodes}</span>
                                     </div>
                                     <div>
-                                        <span class="text-[var(--muted-foreground)]">"Edges: "</span>
+                                        <span class="text-[var(--muted-foreground)]">{crate::t!("Arestas: ", "Edges: ")}</span>
                                         <span class="font-bold">{s.graph_edges}</span>
                                     </div>
                                 </div>
@@ -168,18 +168,18 @@ pub fn SkillEvolutionPanel() -> impl IntoView {
 
                             // Pipeline status
                             <div class="p-3 rounded border border-[var(--border)] bg-[var(--card)]">
-                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">"Pipeline Status"</h3>
+                                <h3 class="text-sm font-bold text-[var(--foreground)] mb-2">{crate::t!("Estado do pipeline", "Pipeline Status")}</h3>
                                 <div class="space-y-1 text-sm">
                                     <div class="flex justify-between">
-                                        <span class="text-[var(--muted-foreground)]">"Skill Miner"</span>
+                                        <span class="text-[var(--muted-foreground)]">{crate::t!("Minerador de skills", "Skill Miner")}</span>
                                         <span class={if s.miner_status == "available" { "text-[var(--color-success)]" } else { "text-[var(--color-warning)]" }}>
-                                            {if s.miner_status == "available" { "Available" } else { "Unavailable" }}
+                                            {if s.miner_status == "available" { {crate::t!("Disponível", "Available")} } else { {crate::t!("Indisponível", "Unavailable")} }}
                                         </span>
                                     </div>
                                     <div class="flex justify-between">
-                                        <span class="text-[var(--muted-foreground)]">"Trajectory Compiler"</span>
+                                        <span class="text-[var(--muted-foreground)]">{crate::t!("Compilador de trajetórias", "Trajectory Compiler")}</span>
                                         <span class={if s.trajectory_status == "available" { "text-[var(--color-success)]" } else { "text-[var(--color-warning)]" }}>
-                                            {if s.trajectory_status == "available" { "Available" } else { "Unavailable" }}
+                                            {if s.trajectory_status == "available" { {crate::t!("Disponível", "Available")} } else { {crate::t!("Indisponível", "Unavailable")} }}
                                         </span>
                                     </div>
                                 </div>

@@ -124,12 +124,17 @@ pub fn VncStream(
                         active_session.set(Some(s.id.clone()));
                     } else {
                         state.set(VncState::Disconnected);
-                        error_msg.set(Some("Nenhuma sessão ativa.".into()));
+                        error_msg.set(Some(
+                            crate::t!("Nenhuma sessão ativa.", "No active session.").into(),
+                        ));
                     }
                 }
                 Err(e) => {
                     state.set(VncState::Disconnected);
-                    error_msg.set(Some(format!("Erro ao listar sessões: {e}")));
+                    error_msg.set(Some(crate::tf!(
+                        "Erro ao listar sessões: {e}",
+                        "Error listing sessions: {e}"
+                    )));
                 }
             }
         });
@@ -376,20 +381,20 @@ pub fn VncStream(
                 <span class="vnc-status-text">
                     {move || match state.get() {
                         VncState::Connecting => "Conectando...".to_string(),
-                        VncState::Connected if fps.get() > 0.0 => format!("Ao vivo ({:.0} FPS)", fps.get()),
+                        VncState::Connected if fps.get() > 0.0 => crate::tf!("Ao vivo ({:.0} FPS)", "Live ({:.0} FPS)", fps.get()),
                         VncState::Connected => "Conectado, aguardando imagem".to_string(),
                         VncState::Fallback => "Screenshot fallback".to_string(),
                         VncState::Disconnected => "Desconectado".to_string(),
                     }}
                 </span>
                 {move || controlling.get().then(|| view! {
-                    <span class="vnc-badge vnc-badge-controlling"><i class="ph ph-game-controller" aria-hidden="true"></i>" Controlando"</span>
+                    <span class="vnc-badge vnc-badge-controlling"><i class="ph ph-game-controller" aria-hidden="true"></i>{crate::t!(" Controlando", " Controlling")}</span>
                 })}
             </div>
 
             // Canvas (sempre presente, visível quando conectado).
             <canvas id="vnc-canvas-el" class="vnc-canvas" tabindex="0"
-                    aria-label="Tela do computador remoto"
+                    aria-label={crate::t!("Tela do computador remoto", "Remote computer screen")}
                     style:display=move || if state.get() == VncState::Connected { "" } else { "none" }
                     on:click=move |ev: web_sys::MouseEvent| {
                         if controlling.get_untracked() {
@@ -431,18 +436,18 @@ pub fn VncStream(
                             {move || {
                                 if !url.is_empty() {
                                     view! {
-                                        <img class="vnc-fallback-img" src=url.clone() alt="Screenshot fallback" />
+                                        <img class="vnc-fallback-img" src=url.clone() alt={crate::t!("Tela reserva", "Screenshot fallback")} />
                                     }.into_any()
                                 } else {
                                     view! {
                                         <div class="vnc-fallback-placeholder">
-                                            <p>{"Nenhum frame disponível."}</p>
+                                            <p>{{crate::t!("Nenhum frame disponível.", "No frame available.")}}</p>
                                         </div>
                                     }.into_any()
                                 }
                             }}
                             <div class="vnc-fallback-overlay">
-                                <p>{"Conexão perdida — tentando reconectar..."}</p>
+                                <p>{{crate::t!("Conexão perdida — tentando reconectar...", "Connection lost — trying to reconnect...")}}</p>
                             </div>
                         </div>
                     }.into_any()
@@ -450,7 +455,7 @@ pub fn VncStream(
                     view! {
                         <div class="vnc-loading">
                             <div class="spinner"></div>
-                            <p>{"Conectando ao stream..."}</p>
+                            <p>{{crate::t!("Conectando ao stream...", "Connecting to the stream...")}}</p>
                         </div>
                     }.into_any()
                 } else {
@@ -467,7 +472,7 @@ pub fn VncStream(
             <div class="vnc-controls">
                 <Show when=move || controlling.get()
                       fallback=move || view! {
-                          <button class="cta-primary" aria-label="Assumir controle do computador remoto" on:click=move |_: web_sys::MouseEvent| {
+                          <button class="cta-primary" aria-label={crate::t!("Assumir controle do computador remoto", "Take control of the remote computer")} on:click=move |_: web_sys::MouseEvent| {
                               let sid = active_session.get().unwrap_or_default();
                               let ctrl = controlling;
                               let err = error_msg;
@@ -486,10 +491,10 @@ pub fn VncStream(
                                   }
                               });
                           }>
-                              {"Assumir Controle"}
+                              {{crate::t!("Assumir Controle", "Take control")}}
                           </button>
                       }>
-                    <button class="cta-secondary" aria-label="Liberar controle do computador remoto" on:click=move |_: web_sys::MouseEvent| {
+                    <button class="cta-secondary" aria-label={crate::t!("Liberar controle do computador remoto", "Release control of the remote computer")} on:click=move |_: web_sys::MouseEvent| {
                         let sid = active_session.get().unwrap_or_default();
                         let ctrl = controlling;
                         let err = error_msg;
@@ -502,15 +507,15 @@ pub fn VncStream(
                                 &req,
                             ).await {
                                 Ok(_) => ctrl.set(false),
-                                Err(e) => err.set(Some(format!("Release failed: {e}"))),
+                                Err(e) => err.set(Some(crate::tf!("Falha ao liberar: {e}", "Release failed: {e}"))),
                             }
                         });
                     }>
-                        {"Liberar Controle"}
+                        {{crate::t!("Liberar Controle", "Release control")}}
                     </button>
                 </Show>
-                <button class="cta-secondary" aria-label="Capturar screenshot da sessão remota" on:click=capture_screenshot>
-                    <i class="ph ph-camera" aria-hidden="true"></i>" Capturar Tela"
+                <button class="cta-secondary" aria-label={crate::t!("Capturar screenshot da sessão remota", "Capture a screenshot of the remote session")} on:click=capture_screenshot>
+                    <i class="ph ph-camera" aria-hidden="true"></i>{crate::t!(" Capturar Tela", " Capture screen")}
                 </button>
             </div>
         </div>
@@ -527,7 +532,10 @@ fn erro_de_controle(e: &str) -> String {
         "Não deu para assumir o controle: a sessão ainda não está ativa (nenhum quadro chegou) ou outra pessoa já está no controle."
             .to_string()
     } else {
-        format!("Não deu para assumir o controle: {e}")
+        crate::tf!(
+            "Não deu para assumir o controle: {e}",
+            "Could not take control: {e}"
+        )
     }
 }
 

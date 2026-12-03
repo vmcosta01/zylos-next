@@ -27,6 +27,26 @@ async-trait = "0.1"
 anyhow = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 
+[target.'cfg(windows)'.dependencies]
+# F17.10: sandbox nativo (AppContainer + Job Object).
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Isolation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Memory",
+    "Win32_System_Pipes",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(unix)'.dependencies]
+# F17.11/17.12: sandbox nativo (Landlock + seccomp no Linux, Seatbelt no macOS).
+libc = "0.2"
+
 [dev-dependencies]
 criterion = { workspace = true }
 proptest = { workspace = true }

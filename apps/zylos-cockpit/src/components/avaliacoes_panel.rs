@@ -99,7 +99,13 @@ pub fn PainelAvaliacoes() -> impl IntoView {
         let n = nome.get_untracked();
         let c = casos_do_texto(&casos.get_untracked());
         if n.trim().is_empty() || c.is_empty() {
-            falha.set(Some("Dê um nome e pelo menos um caso.".into()));
+            falha.set(Some(
+                crate::t!(
+                    "Dê um nome e pelo menos um caso.",
+                    "Give it a name and at least one case."
+                )
+                .into(),
+            ));
             return;
         }
         falha.set(None);
@@ -126,7 +132,13 @@ pub fn PainelAvaliacoes() -> impl IntoView {
             .map(|b| json!({"bot": b}))
             .collect();
         if ds.is_empty() || lados.is_empty() {
-            falha.set(Some("Escolha o dataset e pelo menos um bot.".into()));
+            falha.set(Some(
+                crate::t!(
+                    "Escolha o dataset e pelo menos um bot.",
+                    "Choose the dataset and at least one bot."
+                )
+                .into(),
+            ));
             return;
         }
         let mut corpo = json!({"dataset": ds, "lados": lados});
@@ -154,27 +166,27 @@ pub fn PainelAvaliacoes() -> impl IntoView {
         <div class="runs-panel">
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Avaliações"</h2>
-                    <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                    <h2>{crate::t!("Avaliações", "Evaluations")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
                 </div>
-                <h3>"Datasets"</h3>
+                <h3>{crate::t!("Datasets", "Datasets")}</h3>
                 {move || datasets.get().into_iter().map(|d| view! {
                     <div class="run-item">
                         <strong>{txt(&d["nome"])}</strong>
-                        <span class="muted">{format!("{} casos", d["casos"])}</span>
+                        <span class="muted">{crate::tf!("{} casos", "{} cases", d["casos"])}</span>
                         <code class="run-task">{txt(&d["id"])}</code>
                     </div>
                 }).collect_view()}
                 <details>
-                    <summary>"Novo dataset"</summary>
-                    <input class="input" placeholder="Nome" aria-label="Nome do dataset"
+                    <summary>{crate::t!("Novo dataset", "New dataset")}</summary>
+                    <input class="input" placeholder={crate::t!("Nome", "Name")} aria-label={crate::t!("Nome do dataset", "Dataset name")}
                         prop:value=move || nome.get() on:input=move |ev| nome.set(event_target_value(&ev)) />
-                    <textarea class="input" rows="5" aria-label="Casos"
-                        placeholder="Um caso por linha: pergunta => resposta esperada"
+                    <textarea class="input" rows="5" aria-label={crate::t!("Casos", "Cases")}
+                        placeholder={crate::t!("Um caso por linha: pergunta => resposta esperada", "One case per line: question => expected answer")}
                         prop:value=move || casos.get() on:input=move |ev| casos.set(event_target_value(&ev))></textarea>
-                    <button class="btn btn-primary" on:click=criar>"Criar"</button>
+                    <button class="btn btn-primary" on:click=criar>{crate::t!("Criar", "Create")}</button>
                 </details>
-                <h3>"Experimentos"</h3>
+                <h3>{crate::t!("Experimentos", "Experiments")}</h3>
                 {move || experimentos.get().into_iter().map(|x| {
                     let id = txt(&x["id"]);
                     view! {
@@ -188,19 +200,19 @@ pub fn PainelAvaliacoes() -> impl IntoView {
             </div>
             <div class="runs-timeline">
                 {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
-                <h3>"Rodar experimento"</h3>
+                <h3>{crate::t!("Rodar experimento", "Run experiment")}</h3>
                 <div class="timeline-row">
-                    <select class="input" aria-label="Dataset" on:change=move |ev| dataset.set(event_target_value(&ev))>
-                        <option value="">"Dataset..."</option>
+                    <select class="input" aria-label={crate::t!("Dataset", "Dataset")} on:change=move |ev| dataset.set(event_target_value(&ev))>
+                        <option value="">{crate::t!("Dataset...", "Dataset...")}</option>
                         {move || datasets.get().into_iter().map(|d| view! {
                             <option value={txt(&d["id"])}>{txt(&d["nome"])}</option>
                         }).collect_view()}
                     </select>
-                    <input class="input" placeholder="Bots, separados por vírgula" aria-label="Bots"
+                    <input class="input" placeholder={crate::t!("Bots, separados por vírgula", "Bots, comma-separated")} aria-label={crate::t!("Bots", "Bots")}
                         prop:value=move || bots.get() on:input=move |ev| bots.set(event_target_value(&ev)) />
-                    <input class="input" placeholder="Bot juiz (opcional)" aria-label="Bot juiz"
+                    <input class="input" placeholder={crate::t!("Bot juiz (opcional)", "Judge bot (optional)")} aria-label={crate::t!("Bot juiz", "Judge bot")}
                         prop:value=move || juiz.get() on:input=move |ev| juiz.set(event_target_value(&ev)) />
-                    <button class="btn btn-primary" on:click=rodar>"Rodar"</button>
+                    <button class="btn btn-primary" on:click=rodar>{crate::t!("Rodar", "Run")}</button>
                 </div>
                 {move || aberto.get().map(|x| {
                     let id = txt(&x["id"]);
@@ -217,7 +229,7 @@ pub fn PainelAvaliacoes() -> impl IntoView {
                     let rodadas = x["rodadas"].as_array().cloned().unwrap_or_default().into_iter().map(|r| view! {
                         <li class="timeline-step">
                             <div class="timeline-row">
-                                <span class="timeline-n">{format!("lado {}", r["lado"].as_u64().unwrap_or(0) + 1)}</span>
+                                <span class="timeline-n">{crate::tf!("lado {}", "side {}", r["lado"].as_u64().unwrap_or(0) + 1)}</span>
                                 <span>{format!("{:.0}%", r["nota"].as_f64().unwrap_or(0.0) * 100.0)}</span>
                                 <code>{txt(&r["caso_id"])}</code>
                                 <span class="muted">{txt(&r["estado"])}</span>
@@ -229,10 +241,10 @@ pub fn PainelAvaliacoes() -> impl IntoView {
                     view! {
                         <div>
                             <h3>{txt(&x["dataset_nome"])}</h3>
-                            <p class="muted">{format!("{} · {}/{} casos", txt(&x["estado"]), x["rodadas"].as_array().map(|a| a.len()).unwrap_or(0), x["total"])}</p>
-                            {rodando.then(|| view! { <button class="btn btn-sm" on:click=move |_| abrir(id.clone())>"Atualizar"</button> })}
+                            <p class="muted">{crate::tf!("{} · {}/{} casos", "{} · {}/{} cases", txt(&x["estado"]), x["rodadas"].as_array().map(|a| a.len()).unwrap_or(0), x["total"])}</p>
+                            {rodando.then(|| view! { <button class="btn btn-sm" on:click=move |_| abrir(id.clone())>{crate::t!("Atualizar", "Refresh")}</button> })}
                             <table class="eval-table">
-                                <thead><tr><th>"Lado"</th><th>"Nota"</th><th>"Custo"</th><th>"Tempo médio"</th><th>"Falhas"</th></tr></thead>
+                                <thead><tr><th>{crate::t!("Lado", "Side")}</th><th>{crate::t!("Nota", "Score")}</th><th>{crate::t!("Custo", "Cost")}</th><th>{crate::t!("Tempo médio", "Average time")}</th><th>{crate::t!("Falhas", "Failures")}</th></tr></thead>
                                 <tbody>{linhas}</tbody>
                             </table>
                             <ol class="timeline">{rodadas}</ol>

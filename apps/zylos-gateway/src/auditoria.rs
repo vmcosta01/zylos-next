@@ -137,6 +137,8 @@ pub fn acao(metodo: &Method, caminho: &str) -> Option<&'static str> {
         ("POST", ["hermes", "desktop", "relay", "devices", _, "recusar"]) => "celular.recusar",
         ("DELETE", ["hermes", "desktop", "relay", "tokens", "revoke"]) => "celular.revogar",
         ("DELETE", ["celular", "eu"]) => "celular.desparear",
+        ("POST", ["aprovacoes", _, "link"]) => "aprovacao.criar_link",
+        ("POST", ["aprovacoes", "link", _]) => "aprovacao.decidir_link",
         _ => return None,
     })
 }
@@ -146,13 +148,20 @@ pub async fn auditar(State(a): State<Arc<Auditoria>>, req: Request, next: Next) 
     let Some(nome) = acao(req.method(), req.uri().path()) else {
         return next.run(req).await;
     };
-    let mut caminho = req.uri().path().to_string();
+    let caminho = req.uri().path().to_string();
+    // O link assinado não registra o token (ele é a autorização).
+    let mut caminho = match caminho.strip_prefix("/api/v1/aprovacoes/link/") {
+        Some(_) => "/api/v1/aprovacoes/link/…".to_string(),
+        None => caminho,
+    };
     // F29: pedido feito pelo celular leva o aparelho junto (autoria = quem pareou).
     if let Some(a) = req.extensions().get::<crate::relay_api::AparelhoAtivo>() {
         caminho = format!("{caminho} [aparelho {}]", a.id);
     }
     let quem = req.extensions().get::<Identidade>().cloned();
     let resp = next.run(req).await;
+    // Rota pública (o link assinado): quem decidiu vem na resposta.
+    let quem = quem.or_else(|| resp.extensions().get::<Identidade>().cloned());
     let (tenant, ator) = quem
         .map(|q| (q.tenant, q.dono))
         .unwrap_or_else(|| ("?".into(), "?".into()));

@@ -2,8 +2,10 @@
 //!
 //! - Tokens: cria (o valor aparece uma vez), lista e revoga `/api/v1/tokens`.
 //! - Cofre: guarda e apaga chaves em `/api/v1/cofre` (a lista só traz os nomes).
+//! - Canais (F15 15.8): gera o código para `/vincular` no Telegram, lista e desfaz vínculos.
 //!
-//! [`validade`] e [`escopos_do_formulario`] são puras e testadas fora do navegador.
+//! [`validade`], [`escopos_do_formulario`] e [`comando_vincular`] são puras e testadas fora
+//! do navegador.
 
 use leptos::prelude::*;
 use serde_json::{json, Value};
@@ -17,9 +19,9 @@ pub fn validade(expira_em: i64, agora: i64) -> String {
     let dias = (expira_em - agora).div_euclid(86_400);
     match expira_em - agora {
         s if s <= 0 => "venceu".into(),
-        _ if dias == 0 => "vence hoje".into(),
-        _ if dias == 1 => "vence amanhã".into(),
-        _ => format!("vence em {dias} dias"),
+        _ if dias == 0 => crate::t!("vence hoje", "due today").into(),
+        _ if dias == 1 => crate::t!("vence amanhã", "due tomorrow").into(),
+        _ => crate::tf!("vence em {dias} dias", "due in {dias} days"),
     }
 }
 
@@ -29,6 +31,17 @@ pub fn escopos_do_formulario(so_le: bool) -> Vec<&'static str> {
         vec!["ler"]
     } else {
         vec!["ler", "escrever"]
+    }
+}
+
+/// O que mandar no canal com o código: `/vincular ABCD EFGH` (em dois blocos, para ler).
+pub fn comando_vincular(codigo: &str) -> String {
+    let c: String = codigo.chars().filter(|c| !c.is_whitespace()).collect();
+    if c.chars().count() == 8 {
+        let (a, b) = c.split_at(c.char_indices().nth(4).map(|(i, _)| i).unwrap_or(0));
+        format!("/vincular {a} {b}")
+    } else {
+        format!("/vincular {c}")
     }
 }
 
@@ -46,6 +59,8 @@ pub fn PainelTokens() -> impl IntoView {
     let novo = RwSignal::new(None::<String>);
     let chave_nome = RwSignal::new(String::new());
     let chave_valor = RwSignal::new(String::new());
+    let vinculos = RwSignal::new(Vec::<Value>::new());
+    let codigo = RwSignal::new(None::<(String, i64)>);
     let falha = RwSignal::new(None::<String>);
     let aviso = RwSignal::new(None::<String>);
     let msg = |e: String| crate::ui_error::user_message(&e);
@@ -60,6 +75,10 @@ pub fn PainelTokens() -> impl IntoView {
                 Ok(v) => chaves.set(v["chaves"].as_array().cloned().unwrap_or_default()),
                 Err(e) => falha.set(Some(msg(e))),
             }
+            match crate::gateway_http::get_json::<Value>("/api/v1/canais/vinculos").await {
+                Ok(v) => vinculos.set(v["vinculos"].as_array().cloned().unwrap_or_default()),
+                Err(e) => falha.set(Some(msg(e))),
+            }
         });
     };
     carregar();
@@ -68,7 +87,11 @@ pub fn PainelTokens() -> impl IntoView {
         let n = nome.get_untracked();
         if n.trim().is_empty() {
             falha.set(Some(
-                "Dê um nome ao token (por exemplo, cli do notebook).".into(),
+                crate::t!(
+                    "Dê um nome ao token (por exemplo, cli do notebook).",
+                    "Give the token a name (for example, laptop cli)."
+                )
+                .into(),
             ));
             return;
         }
@@ -101,7 +124,7 @@ pub fn PainelTokens() -> impl IntoView {
             )
             .await
             {
-                Ok(_) => aviso.set(Some("Token revogado.".into())),
+                Ok(_) => aviso.set(Some(crate::t!("Token revogado.", "Token revoked.").into())),
                 Err(e) => falha.set(Some(msg(e))),
             }
             carregar();
@@ -111,7 +134,13 @@ pub fn PainelTokens() -> impl IntoView {
     let guardar = move |_| {
         let (n, v) = (chave_nome.get_untracked(), chave_valor.get_untracked());
         if n.trim().is_empty() || v.trim().is_empty() {
-            falha.set(Some("Nome (como OPENAI_API_KEY) e valor.".into()));
+            falha.set(Some(
+                crate::t!(
+                    "Nome (como OPENAI_API_KEY) e valor.",
+                    "Name (like OPENAI_API_KEY) and value."
+                )
+                .into(),
+            ));
             return;
         }
         wasm_bindgen_futures::spawn_local(async move {
@@ -122,10 +151,49 @@ pub fn PainelTokens() -> impl IntoView {
             .await
             {
                 Ok(_) => {
-                    aviso.set(Some("Guardado no cofre.".into()));
+                    aviso.set(Some(
+                        crate::t!("Guardado no cofre.", "Saved in the vault.").into(),
+                    ));
                     chave_valor.set(String::new());
                 }
                 Err(e) => falha.set(Some(e)),
+            }
+            carregar();
+        });
+    };
+
+    let gerar_codigo = move |_| {
+        falha.set(None);
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::post_json_detalhado::<Value, Value>(
+                "/api/v1/canais/vinculos/codigo",
+                &json!({}),
+            )
+            .await
+            {
+                Ok(v) => codigo.set(Some((
+                    txt(&v["codigo"]),
+                    v["expira_em"].as_i64().unwrap_or(0),
+                ))),
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    };
+
+    let desvincular = move |canal: String, usuario: String| {
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::delete_json::<Value, Value>(
+                &format!(
+                    "/api/v1/canais/vinculos/{}/{}",
+                    crate::auth::url_encode(&canal),
+                    crate::auth::url_encode(&usuario)
+                ),
+                &json!({}),
+            )
+            .await
+            {
+                Ok(_) => aviso.set(Some("Vínculo desfeito.".into())),
+                Err(e) => falha.set(Some(msg(e))),
             }
             carregar();
         });
@@ -139,7 +207,9 @@ pub fn PainelTokens() -> impl IntoView {
             )
             .await
             {
-                Ok(_) => aviso.set(Some("Apagado do cofre.".into())),
+                Ok(_) => aviso.set(Some(
+                    crate::t!("Apagado do cofre.", "Deleted from the vault.").into(),
+                )),
                 Err(e) => falha.set(Some(msg(e))),
             }
             carregar();
@@ -150,27 +220,27 @@ pub fn PainelTokens() -> impl IntoView {
         <div class="runs-panel">
             <div class="runs-list">
                 <div class="runs-head">
-                    <h2>"Tokens pessoais"</h2>
-                    <button class="btn btn-sm" on:click=move |_| carregar()>"Atualizar"</button>
+                    <h2>{crate::t!("Tokens pessoais", "Personal tokens")}</h2>
+                    <button class="btn btn-sm" on:click=move |_| carregar()>{crate::t!("Atualizar", "Refresh")}</button>
                 </div>
-                <p class="muted">"Para a CLI (zylos-cli login), scripts e clientes MCP. O valor aparece uma vez só."</p>
-                <input class="input" placeholder="nome (cli do notebook)" aria-label="Nome do token"
+                <p class="muted">{crate::t!("Para a CLI (zylos-cli login), scripts e clientes MCP. O valor aparece uma vez só.", "For the CLI (zylos-cli login), scripts and MCP clients. The value shows only once.")}</p>
+                <input class="input" placeholder={crate::t!("nome (cli do notebook)", "name (laptop cli)")} aria-label={crate::t!("Nome do token", "Token name")}
                     prop:value=move || nome.get() on:input=move |ev| nome.set(event_target_value(&ev)) />
-                <label class="muted">"Validade (dias)"
-                    <input class="input" type="number" min="1" max="365" aria-label="Validade em dias"
+                <label class="muted">{crate::t!("Validade (dias)", "Validity (days)")}
+                    <input class="input" type="number" min="1" max="365" aria-label={crate::t!("Validade em dias", "Validity in days")}
                         prop:value=move || dias.get() on:input=move |ev| dias.set(event_target_value(&ev)) />
                 </label>
                 <label class="muted">
                     <input type="checkbox" prop:checked=move || so_le.get()
                         on:change=move |ev| so_le.set(event_target_checked(&ev)) />
-                    " Só leitura"
+                    {crate::t!(" Só leitura", " Read-only")}
                 </label>
-                <button class="btn btn-sm btn-primary" on:click=criar>"Criar token"</button>
+                <button class="btn btn-sm btn-primary" on:click=criar>{crate::t!("Criar token", "Create token")}</button>
                 {move || novo.get().map(|t| view! {
                     <div class="aviso" role="status">
-                        <strong>"Copie agora; ele não aparece de novo:"</strong>
+                        <strong>{crate::t!("Copie agora; ele não aparece de novo:", "Copy it now; it will not show again:")}</strong>
                         <code class="token-novo">{t}</code>
-                        <button class="btn btn-sm" on:click=move |_| novo.set(None)>"Já copiei"</button>
+                        <button class="btn btn-sm" on:click=move |_| novo.set(None)>{crate::t!("Já copiei", "I copied it")}</button>
                     </div>
                 })}
                 {move || tokens.get().into_iter().map(|t| {
@@ -180,26 +250,50 @@ pub fn PainelTokens() -> impl IntoView {
                         <div class="run-item">
                             <strong>{txt(&t["nome"])}</strong>
                             <span class="muted">{format!("{} · {} · {}", txt(&t["dono"]), escopos, validade(t["expira_em"].as_i64().unwrap_or(0), agora()))}</span>
-                            <button class="btn btn-sm btn-danger" on:click=move |_| revogar(id.clone())>"Revogar"</button>
+                            <button class="btn btn-sm btn-danger" on:click=move |_| revogar(id.clone())>{crate::t!("Revogar", "Revoke")}</button>
                         </div>
                     }
                 }).collect_view()}
 
                 <div class="runs-head">
-                    <h2>"Cofre do tenant"</h2>
+                    <h2>{crate::t!("Cofre do tenant", "Tenant vault")}</h2>
                 </div>
-                <p class="muted">"Chaves de provedor e tokens de integração só deste tenant. A lista mostra só os nomes."</p>
-                <input class="input" placeholder="OPENAI_API_KEY" aria-label="Nome da chave"
+                <p class="muted">{crate::t!("Chaves de provedor e tokens de integração só deste tenant. A lista mostra só os nomes.", "Provider keys and integration tokens for this tenant only. The list shows only the names.")}</p>
+                <input class="input" placeholder="OPENAI_API_KEY" aria-label={crate::t!("Nome da chave", "Key name")}
                     prop:value=move || chave_nome.get() on:input=move |ev| chave_nome.set(event_target_value(&ev)) />
-                <input class="input" type="password" autocomplete="off" aria-label="Valor da chave"
+                <input class="input" type="password" autocomplete="off" aria-label={crate::t!("Valor da chave", "Key value")}
                     prop:value=move || chave_valor.get() on:input=move |ev| chave_valor.set(event_target_value(&ev)) />
-                <button class="btn btn-sm btn-primary" on:click=guardar>"Guardar"</button>
+                <button class="btn btn-sm btn-primary" on:click=guardar>{crate::t!("Guardar", "Save")}</button>
                 {move || chaves.get().into_iter().map(|c| {
                     let n = txt(&c["nome"]);
                     view! {
                         <div class="run-item">
                             <strong>{n.clone()}</strong>
-                            <button class="btn btn-sm btn-danger" on:click=move |_| apagar_chave(n.clone())>"Apagar"</button>
+                            <button class="btn btn-sm btn-danger" on:click=move |_| apagar_chave(n.clone())>{crate::t!("Apagar", "Delete")}</button>
+                        </div>
+                    }
+                }).collect_view()}
+                <div class="runs-head">
+                    <h2>{crate::t!("Telegram e outros canais", "Telegram and other channels")}</h2>
+                </div>
+                <p class="muted">{crate::t!("Para aprovar e mandar tarefas pelo Telegram, vincule a sua conta: gere um código e mande a linha abaixo no chat do bot. O código vale 10 minutos e uma vez só.", "To approve and send tasks over Telegram, link your account: generate a code and send the line below in the bot chat. The code is valid for 10 minutes and works once.")}</p>
+                <button class="btn btn-sm btn-primary" on:click=gerar_codigo>{crate::t!("Vincular Telegram", "Link Telegram")}</button>
+                {move || codigo.get().map(|(c, exp)| view! {
+                    <div class="aviso" role="status">
+                        <strong>{crate::t!("Mande no chat do bot:", "Send in the bot chat:")}</strong>
+                        <code class="token-novo">{comando_vincular(&c)}</code>
+                        <span class="muted">{format!(" ({} min)", ((exp - agora()).max(0) + 59) / 60)}</span>
+                        <button class="btn btn-sm" on:click=move |_| { codigo.set(None); carregar(); }>{crate::t!("Pronto", "Done")}</button>
+                    </div>
+                })}
+                {move || vinculos.get().into_iter().map(|v| {
+                    let (canal, usuario) = (txt(&v["canal"]), txt(&v["usuario"]));
+                    let (c2, u2) = (canal.clone(), usuario.clone());
+                    view! {
+                        <div class="run-item">
+                            <strong>{format!("{canal} {usuario}")}</strong>
+                            <span class="muted">{txt(&v["dono"])}</span>
+                            <button class="btn btn-sm btn-danger" on:click=move |_| desvincular(c2.clone(), u2.clone())>{crate::t!("Desvincular", "Unlink")}</button>
                         </div>
                     }
                 }).collect_view()}
@@ -224,6 +318,12 @@ mod tests {
             validade(agora + 12 * 86_400 + 10, agora),
             "vence em 12 dias"
         );
+    }
+
+    #[test]
+    fn comando_para_o_canal() {
+        assert_eq!(comando_vincular("ABCDEFGH"), "/vincular ABCD EFGH");
+        assert_eq!(comando_vincular(" XY "), "/vincular XY");
     }
 
     #[test]
