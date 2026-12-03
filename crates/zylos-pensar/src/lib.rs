@@ -10,6 +10,7 @@ pub mod chaves;
 pub mod conversa;
 pub mod descoberta;
 pub mod linguas;
+pub mod permissoes;
 pub mod provedores;
 pub mod texto;
 

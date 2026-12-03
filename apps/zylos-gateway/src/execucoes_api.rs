@@ -523,19 +523,22 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         p: zylos_agente::subagentes::PedidoDelegacao,
     ) -> Result<String, String> {
         let bot = p.perfil.clone().unwrap_or_else(|| p.bot_pai.clone());
-        // O subagente pertence a quem é dono da execução pai.
-        let quem = self
-            .0
-            .execucoes
-            .get(&p.pai_id)
-            .and_then(|e| {
-                e.value().execucao.lock().ok().map(|x| Identidade {
-                    tenant: x.tenant.clone(),
-                    dono: x.dono.clone(),
-                    papeis: vec![crate::identidade::Papel::Operador],
-                })
+        // O subagente pertence a quem é dono da execução pai e herda o modo de permissão
+        // dele (37.4): um pai no modo plano não ganha um filho que escreve.
+        let pai = self.0.execucoes.get(&p.pai_id).and_then(|e| {
+            e.value().execucao.lock().ok().map(|x| {
+                (
+                    Identidade {
+                        tenant: x.tenant.clone(),
+                        dono: x.dono.clone(),
+                        papeis: vec![crate::identidade::Papel::Operador],
+                    },
+                    x.aprovacao.modo,
+                )
             })
-            .unwrap_or_else(Identidade::local);
+        });
+        let modo = pai.as_ref().map(|(_, m)| *m);
+        let quem = pai.map(|(q, _)| q).unwrap_or_else(Identidade::local);
         let inicio = Inicio {
             tarefa: p.tarefa,
             historico: Vec::new(),
@@ -545,6 +548,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             pai: Some((p.pai_id, p.profundidade)),
             anexos: Vec::new(),
             quem,
+            modo,
         };
         match iniciar(&self.0, &bot, inicio).await {
             Ok((id, _)) => Ok(id),
@@ -671,6 +675,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/cancelar", post(post_cancelar))
         .route("/execucoes/:id/decidir", post(post_decidir))
         .route("/execucoes/:id/responder", post(post_responder))
+        .route("/execucoes/:id/modo", post(post_modo))
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
         .with_state(st)
 }
@@ -689,6 +694,9 @@ struct PedidoExecutar {
     /// Coleções de documentos já indexadas (o cockpit indexa a pasta solta no chat).
     #[serde(default)]
     colecoes: Vec<String>,
+    /// Modo de permissão desta execução (37.4); sem ele, vale o do `bot.toml`.
+    #[serde(default)]
+    modo: Option<zylos_agente::ModoPermissao>,
 }
 
 /// Mais anexos aceitos numa execução.
@@ -786,6 +794,8 @@ pub(crate) struct Inicio {
     pub(crate) anexos: Vec<crate::files_api::Guardado>,
     /// Quem pediu (F16): a execução fica no tenant e no dono dele.
     pub(crate) quem: Identidade,
+    /// Modo de permissão pedido (37.4); `None` = o do `bot.toml`.
+    pub(crate) modo: Option<zylos_agente::ModoPermissao>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -1387,7 +1397,13 @@ pub(crate) async fn iniciar(
         tarefa,
         historico: pedido.historico,
         limites,
-        aprovacao: m.pronto.bot.agente.aprovacao.clone(),
+        aprovacao: {
+            let mut a = m.pronto.bot.agente.aprovacao.clone();
+            if let Some(modo) = pedido.modo {
+                a.modo = modo;
+            }
+            a
+        },
         conversa_id: pedido.conversa_id,
     });
     if let Some(id) = pedido.id {
@@ -1732,6 +1748,7 @@ async fn post_executar(
         pai: None,
         anexos,
         quem,
+        modo: pedido.modo,
     };
     match iniciar(&st, &nome, inicio).await {
         Ok((id, _)) => (
@@ -1994,6 +2011,66 @@ async fn post_decidir(
         axum::http::HeaderValue::from_static("</api/v1/aprovacoes>; rel=\"successor-version\""),
     );
     resp
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PedidoModo {
+    modo: String,
+    #[serde(default)]
+    quem: Option<String>,
+}
+
+/// Troca o modo de permissão (37.4) de uma execução parada esperando alguém (aprovação ou
+/// resposta). Rodando, a troca espera a próxima parada: o laço trabalha numa cópia e a
+/// gravaria por cima.
+async fn post_modo(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Json(p): Json<PedidoModo>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
+    let modo = match p.modo.parse::<zylos_agente::ModoPermissao>() {
+        Ok(m) => m,
+        Err(m) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "modo-invalido",
+                "Modo de permissão desconhecido",
+                m,
+            )
+        }
+    };
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return nao_encontrada(&id);
+    };
+    let copia = match entrada.execucao.lock() {
+        Ok(mut e) if e.estado.aguardando() => {
+            let quem_trocou = p.quem.clone().unwrap_or_else(|| quem.dono.clone());
+            e.trocar_modo(modo, Some(&quem_trocou));
+            e.clone()
+        }
+        Ok(e) => {
+            return problema_simples(
+                StatusCode::CONFLICT,
+                "execucao-nao-parada",
+                "Só dá para trocar o modo com a execução parada",
+                format!(
+                    "a execução está em {:?}; troque quando ela parar para aprovação ou resposta",
+                    e.estado
+                ),
+            )
+        }
+        Err(_) => return nao_encontrada(&id),
+    };
+    if let Some(b) = st.banco.clone() {
+        let c = copia.clone();
+        tokio::task::spawn_blocking(move || b.salvar(&c));
+    }
+    Json(json!({"modo": modo, "descricao": modo.descricao()})).into_response()
 }
 
 /// Aplica a decisão humana e retoma a execução em segundo plano.

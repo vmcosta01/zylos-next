@@ -261,6 +261,7 @@ pub async fn receber(
                 pai: None,
                 anexos: Vec::new(),
                 quem: eu.clone(),
+                modo: None,
             };
             match iniciar(st, bot, inicio).await {
                 Ok((_, e)) => {

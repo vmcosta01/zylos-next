@@ -13,7 +13,9 @@ pub mod codigo;
 pub mod computador;
 pub mod embutidas;
 pub mod idempotencia;
-pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
+pub use embutidas::{
+    interna, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
+};
 #[cfg(feature = "memoria")]
 pub mod documentos;
 pub mod interface;

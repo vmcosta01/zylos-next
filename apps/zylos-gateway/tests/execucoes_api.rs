@@ -2108,3 +2108,70 @@ async fn logout_derruba_os_tokens_pessoais_da_sessao() {
     let (s, _) = pedir_como(&app, &do_b, Method::GET, "/api/v1/execucoes", None).await;
     assert_eq!(s, StatusCode::OK);
 }
+
+// ---------------------------------------------------------------- modos de permissão (37.4)
+
+#[tokio::test]
+async fn modo_sem_perguntar_nao_para_esperando_aprovacao() {
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/cuidadoso/executar",
+        Some(json!({"tarefa": "conta", "modo": "sem_perguntar"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let v = esperar(&app, &id, |e| e != "rodando" && e != "pendente").await;
+    assert_ne!(v["estado"], "aguardando_aprovacao", "{v}");
+    assert_eq!(v["aprovacao"]["modo"], "sem_perguntar");
+
+    // Modo que não existe: 422 antes de começar.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/cuidadoso/executar",
+        Some(json!({"tarefa": "conta", "modo": "tudo_liberado"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn trocar_modo_de_execucao_parada() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let rota = format!("/api/v1/execucoes/{id}/modo");
+
+    let (s, v) = pedir(&app, Method::POST, &rota, Some(json!({"modo": "nada"}))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+
+    let (s, v) = pedir(&app, Method::POST, &rota, Some(json!({"modo": "manual"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["modo"], "manual");
+    let (_, e) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+    assert_eq!(e["aprovacao"]["modo"], "manual");
+    let passo = e["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["tipo"] == "modo")
+        .cloned()
+        .expect("sem passo de troca de modo");
+    assert_eq!(passo["detalhe"]["de"], "aceitar_edicoes");
+
+    // Depois de terminar, não dá mais para trocar.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    esperar(&app, &id, |e| e == "concluida").await;
+    let (s, _) = pedir(&app, Method::POST, &rota, Some(json!({"modo": "plano"}))).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+}

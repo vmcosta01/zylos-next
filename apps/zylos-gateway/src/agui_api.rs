@@ -210,6 +210,7 @@ async fn rodar(
             pai: None,
             anexos: Vec::new(),
             quem,
+            modo: None,
         },
     )
     .await

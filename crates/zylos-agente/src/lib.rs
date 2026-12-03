@@ -20,6 +20,7 @@ pub mod efeitos;
 pub mod ferramentas_texto;
 pub mod governanca;
 pub mod mascara_provedor;
+pub mod modos;
 pub mod objetivo;
 mod plano;
 pub mod programa;
@@ -39,7 +40,8 @@ use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 use zylos_egress::cerca;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
-use zylos_pensar::bots::{casa_padrao, SecaoAprovacao};
+pub use zylos_pensar::bots::ModoPermissao;
+use zylos_pensar::bots::{casa_padrao, casa_regra, SecaoAprovacao};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
 
 pub use cerebro::{Cerebro, CerebroComReserva, CerebroProvedor, Repeticao};
@@ -69,14 +71,25 @@ pub const LIMITE_REPETICAO: u32 = 5;
 /// A ferramenta precisa de aprovação humana? `sempre` vence `nunca`; sem regra, vale o efeito.
 /// Só olha o nome: no laço vale [`precisa_aprovacao_no`], que também cobre as ferramentas
 /// com o mesmo efeito.
+///
+/// Os modos de permissão (37.4) também contam: no modo plano e no manual, tudo o que escreve
+/// pede aprovação (então fica fora dos programas do code mode), e uma regra `negar` só com o
+/// nome tira a ferramenta dos programas.
 pub fn precisa_aprovacao(perfil: &Perfil, cfg: &SecaoAprovacao) -> bool {
+    if cfg.negar.iter().any(|p| casa_padrao(p, &perfil.nome)) {
+        return true;
+    }
+    let escreve = !matches!(perfil.efeito, Efeito::Leitura | Efeito::Rede);
+    if escreve && cfg.modo == ModoPermissao::Plano {
+        return true;
+    }
     if cfg.sempre.iter().any(|p| casa_padrao(p, &perfil.nome)) {
         return true;
     }
     if cfg.nunca.iter().any(|p| casa_padrao(p, &perfil.nome)) {
         return false;
     }
-    perfil.pede_aprovacao_por_padrao()
+    (escreve && cfg.modo == ModoPermissao::Manual) || perfil.pede_aprovacao_por_padrao()
 }
 
 /// Força de um efeito que escreve; `None` para quem só lê.
@@ -117,14 +130,66 @@ pub fn sempre_por_efeito(perfil: &Perfil, cfg: &SecaoAprovacao, ferramentas: &Re
 
 /// [`precisa_aprovacao`] olhando o registro: um `nunca` com o nome exato ainda vence a
 /// extensão por efeito, mas um `sempre` com o nome exato vence tudo.
+///
+/// Não olha o modo de permissão: para isso vale [`escolha_da_chamada`].
 pub fn precisa_aprovacao_no(perfil: &Perfil, cfg: &SecaoAprovacao, ferramentas: &Registro) -> bool {
-    if cfg.sempre.iter().any(|p| casa_padrao(p, &perfil.nome)) {
+    precisa_aprovacao_com_args(perfil, &Value::Null, cfg, ferramentas)
+}
+
+/// [`precisa_aprovacao_no`] com os argumentos da chamada: as regras `sempre` e `nunca` podem
+/// ter argumentos (`arquivos.escrever(caminho: docs/**)`, 37.4). Regra com argumentos não
+/// casa quando os argumentos não vêm.
+pub fn precisa_aprovacao_com_args(
+    perfil: &Perfil,
+    argumentos: &Value,
+    cfg: &SecaoAprovacao,
+    ferramentas: &Registro,
+) -> bool {
+    if cfg
+        .sempre
+        .iter()
+        .any(|r| casa_regra(r, &perfil.nome, argumentos))
+    {
         return true;
     }
-    if cfg.nunca.iter().any(|p| casa_padrao(p, &perfil.nome)) {
+    if cfg
+        .nunca
+        .iter()
+        .any(|r| casa_regra(r, &perfil.nome, argumentos))
+    {
         return false;
     }
     sempre_por_efeito(perfil, cfg, ferramentas) || perfil.pede_aprovacao_por_padrao()
+}
+
+/// O que o modo de permissão da execução (37.4) manda fazer com esta chamada: rodar, perguntar
+/// à pessoa ou negar sem perguntar. `exige_pessoa` = a governança (egress) exigiu aprovação ou
+/// a pessoa já negou algo parecido nesta execução.
+pub fn escolha_da_chamada(
+    perfil: &Perfil,
+    argumentos: &Value,
+    cfg: &SecaoAprovacao,
+    ferramentas: &Registro,
+    exige_pessoa: bool,
+) -> modos::Escolha {
+    let negada = cfg
+        .negar
+        .iter()
+        .find(|r| casa_regra(r, &perfil.nome, argumentos))
+        .map(String::as_str);
+    let permitida = cfg
+        .nunca
+        .iter()
+        .any(|r| casa_regra(r, &perfil.nome, argumentos));
+    modos::escolher(
+        cfg.modo,
+        perfil.efeito,
+        precisa_aprovacao_com_args(perfil, argumentos, cfg, ferramentas),
+        permitida,
+        negada,
+        exige_pessoa,
+        revisor::roda_codigo(perfil, argumentos),
+    )
 }
 
 /// Ferramentas que a pessoa negou nesta execução (não conta o que o revisor mandou para ela).
@@ -158,6 +223,14 @@ fn cobre_negada(negadas: &[String], perfil: &Perfil, argumentos: &Value) -> Opti
         .iter()
         .find(|n| codigo || grupo(n) == grupo(&perfil.nome))
         .cloned()
+}
+
+/// A mensagem de sistema com o aviso do modo de permissão (37.4), quando o modo tem um.
+fn sistema_do_modo(e: &Execucao) -> std::borrow::Cow<'_, str> {
+    match modos::aviso_sistema(e.aprovacao.modo) {
+        Some(a) => std::borrow::Cow::Owned(format!("{}\n\n{a}", e.sistema)),
+        None => std::borrow::Cow::Borrowed(&e.sistema),
+    }
 }
 
 impl Execucao {
@@ -195,6 +268,23 @@ impl Execucao {
             motivos_aprovacao: Default::default(),
             rejeicoes_objetivo: 0,
         }
+    }
+
+    /// Troca o modo de permissão (37.4) e deixa um passo `modo` no rastro. Devolve `false`
+    /// quando já estava nesse modo (nada muda).
+    pub fn trocar_modo(&mut self, modo: ModoPermissao, quem: Option<&str>) -> bool {
+        let de = self.aprovacao.modo;
+        if de == modo {
+            return false;
+        }
+        self.aprovacao.modo = modo;
+        let i = self.novo_passo(
+            TipoPasso::Modo,
+            json!({"de": de.as_str(), "para": modo.as_str(), "quem": quem}),
+        );
+        self.fechar_passo(i);
+        self.atualizada_em = Utc::now();
+        true
     }
 
     fn novo_passo(&mut self, tipo: TipoPasso, detalhe: Value) -> usize {
@@ -354,6 +444,36 @@ impl Agente {
     /// O veredito da governança para uma chamada (Liberar se a ferramenta não existe:
     /// a chamada falha adiante com "ferramenta desconhecida").
     /// Se a chamada roda porque uma pessoa aprovou: o último passo de aprovação e quem.
+    /// [`escolha_da_chamada`] com as ferramentas que o laço trata por dentro (37.4):
+    /// `plano.apresentar` sempre vai para a pessoa no modo plano, e `humano.perguntar` é negada
+    /// no modo sem perguntar (não há ninguém para responder).
+    fn escolha(&self, e: &Execucao, c: &ChamadaFerramenta, exige_pessoa: bool) -> modos::Escolha {
+        let modo = e.aprovacao.modo;
+        if c.nome == zylos_ferramentas::PLANO_APRESENTAR {
+            // Subagente no modo plano não para a execução esperando a pessoa: quem apresenta
+            // o plano é a execução principal.
+            return if modo == ModoPermissao::Plano && e.pai_id.is_none() {
+                modos::Escolha::Perguntar
+            } else {
+                modos::Escolha::Rodar
+            };
+        }
+        if c.nome == zylos_ferramentas::PERGUNTA && modo == ModoPermissao::SemPerguntar {
+            return modos::Escolha::Negar(modos::MSG_SEM_PERGUNTAR.to_string());
+        }
+        match self.ferramentas.perfil(&c.nome) {
+            Some(p) => escolha_da_chamada(
+                p,
+                &c.argumentos,
+                &e.aprovacao,
+                &self.ferramentas,
+                exige_pessoa,
+            ),
+            // Ferramenta desconhecida: o erro vem da própria chamada.
+            None => modos::Escolha::Rodar,
+        }
+    }
+
     fn aprovacao_de(&self, e: &Execucao, c: &ChamadaFerramenta) -> Option<(u32, Option<String>)> {
         // Liberada pelo revisor nesta volta (só a chamada exata, pelo id).
         if let Some(&n) = e.liberadas_revisor.get(&c.id) {
@@ -547,6 +667,31 @@ impl Agente {
         .await;
         let inicio = Instant::now();
         let base = e.gasto.segundos_ativos;
+        let mut pendentes = pendentes;
+        if decisao.aprovar
+            && e.aprovacao.modo == ModoPermissao::Plano
+            && pendentes
+                .iter()
+                .any(|c| c.nome == zylos_ferramentas::PLANO_APRESENTAR)
+        {
+            // 37.4: plano aprovado. O que veio junto e o modo plano negava não roda (não foi
+            // isso que a pessoa aprovou); depois sai do modo plano.
+            let (ficam, fora): (Vec<_>, Vec<_>) = pendentes
+                .into_iter()
+                .partition(|c| !matches!(self.escolha(e, c, false), modos::Escolha::Negar(_)));
+            pendentes = ficam;
+            for c in fora {
+                e.mensagens.push(Mensagem::ResultadoFerramenta {
+                    id_chamada: c.id.clone(),
+                    partes: vec![Parte::texto(format!(
+                        "Não executada ({}): veio junto com plano.apresentar, antes de o plano ser aprovado. Chame de novo agora, se ainda fizer sentido.",
+                        c.nome
+                    ))],
+                    erro: true,
+                });
+            }
+            e.trocar_modo(ModoPermissao::AceitarEdicoes, decisao.quem.as_deref());
+        }
         if decisao.aprovar {
             // F32.4: a pessoa confirmou repetir uma chamada de resultado desconhecido.
             if let Some(l) = &self.efeitos {
@@ -645,7 +790,7 @@ impl Agente {
                     )
                 }
             } else if self.ferramentas.perfil(&c.nome).is_some_and(|p| {
-                precisa_aprovacao_no(p, &e.aprovacao, &self.ferramentas)
+                self.escolha(e, &c, false) == modos::Escolha::Perguntar
                     && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
             }) {
                 format!(
@@ -768,14 +913,16 @@ impl Agente {
                 .await;
 
             let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
+            let sistema = sistema_do_modo(e);
             let resposta = tokio::select! {
                 biased;
                 _ = cancelar.cancelled() => None,
                 r = tokio::time::timeout(
                     restante,
-                    self.cerebro.pensar(&e.sistema, &e.mensagens, &definicoes),
+                    self.cerebro.pensar(&sistema, &e.mensagens, &definicoes),
                 ) => Some(r),
             };
+            drop(sistema);
             e.fechar_passo(i);
             e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
             let resposta = match resposta {
@@ -893,6 +1040,8 @@ impl Agente {
                     self.ferramentas
                         .perfil(zylos_ferramentas::PERGUNTA)
                         .is_some()
+                        // Sem perguntar (37.4): a pergunta volta negada em executar_chamadas.
+                        && e.aprovacao.modo != ModoPermissao::SemPerguntar
                 })
             {
                 let pergunta = p.argumentos["pergunta"]
@@ -937,19 +1086,28 @@ impl Agente {
                 }
             }
             let negadas = negadas_pela_pessoa(e);
+            // Modo de permissão (37.4): só vai para a pessoa o que o modo manda perguntar; o
+            // que ele nega volta como erro em `executar_chamadas`, sem parar a execução.
             let pedem: Vec<&ChamadaFerramenta> = resposta
                 .chamadas
                 .iter()
                 .filter(|c| {
                     self.ferramentas.perfil(&c.nome).is_some_and(|p| {
-                        (precisa_aprovacao_no(p, &e.aprovacao, &self.ferramentas)
-                            || motivos.contains_key(&c.id)
-                            || cobre_negada(&negadas, p, &c.argumentos).is_some())
-                            && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
+                        let exige = motivos.contains_key(&c.id)
+                            || cobre_negada(&negadas, p, &c.argumentos).is_some();
+                        let plano = c.nome == zylos_ferramentas::PLANO_APRESENTAR;
+                        self.escolha(e, c, exige) == modos::Escolha::Perguntar
+                            && (plano || !e.aprovadas.contains(&p.assinatura(&c.argumentos)))
                     })
                 })
                 .collect();
-            let pedem = self.revisar_pedidos(e, pedem, &motivos, cancelar).await;
+            // O revisor automático só age nos modos que o usam (manual = a pessoa decide tudo).
+            let pedem = if e.aprovacao.modo.usa_revisor() {
+                self.revisar_pedidos(e, pedem, &motivos, cancelar).await
+            } else {
+                e.liberadas_revisor.clear();
+                pedem
+            };
             if !pedem.is_empty() {
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
@@ -1192,6 +1350,18 @@ impl Agente {
                     })
                 }
             };
+            // Modo de permissão (37.4): o que o modo nega não roda em nenhum caminho (nem
+            // depois de uma aprovação dada antes de trocar de modo).
+            let negar = negar.or_else(|| {
+                let exige = matches!(d.veredito, governanca::Veredito::ExigirAprovacao { .. })
+                    || self.ferramentas.perfil(&c.nome).is_some_and(|p| {
+                        cobre_negada(&negadas_pela_pessoa(e), p, &c.argumentos).is_some()
+                    });
+                match self.escolha(e, c, exige) {
+                    modos::Escolha::Negar(m) => Some(m),
+                    _ => None,
+                }
+            });
             if let Some(m) = negar {
                 prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
             }
@@ -1209,6 +1379,15 @@ impl Agente {
                         .map_err(ErroFerramenta::falhou),
                 };
                 plano_mudou |= r.is_ok();
+                prontos.insert(c.id.clone(), r);
+            } else if c.nome == zylos_ferramentas::PLANO_APRESENTAR && !prontos.contains_key(&c.id)
+            {
+                let r = self.ferramentas.validar(&c.nome, &c.argumentos).map(|()| {
+                    Saida::texto(format!(
+                        "Plano registrado. Modo de permissão atual: {}. Pode seguir com o trabalho e manter o plano em dia com plano.atualizar.",
+                        e.aprovacao.modo
+                    ))
+                });
                 prontos.insert(c.id.clone(), r);
             }
         }

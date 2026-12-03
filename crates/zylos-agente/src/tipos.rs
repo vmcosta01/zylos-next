@@ -135,6 +135,8 @@ pub enum TipoPasso {
     Compactacao,
     /// O juiz de objetivo conferiu a resposta final contra as evidências (F32.3).
     Verificacao,
+    /// O modo de permissão mudou (37.4): `{de, para, quem}`.
+    Modo,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
