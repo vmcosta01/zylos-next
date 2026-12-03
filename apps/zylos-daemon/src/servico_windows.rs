@@ -95,9 +95,13 @@ pub fn instalar(opcoes: &OpcoesInstalar) -> anyhow::Result<String> {
         }
     }
 
-    // Configurações adicionais exigem handle aberto com CHANGE_CONFIG
+    // Configurações adicionais exigem handle aberto com CHANGE_CONFIG; ações de recuperação do
+    // tipo Restart exigem também SERVICE_START (senão o Windows responde "Access is denied").
     let servico = manager
-        .open_service(NOME_SERVICO, ServiceAccess::CHANGE_CONFIG)
+        .open_service(
+            NOME_SERVICO,
+            ServiceAccess::CHANGE_CONFIG | ServiceAccess::START,
+        )
         .context("falha ao reabrir serviço para configurações extras")?;
 
     servico
