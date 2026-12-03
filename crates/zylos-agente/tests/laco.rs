@@ -1808,3 +1808,65 @@ async fn recuperar_escrita_local_continua_pedindo_confirmacao() {
     assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
     assert!(feitas.lock().unwrap().is_empty());
 }
+
+// ---- F32.3: juiz de objetivo por evidência ----
+
+#[tokio::test]
+async fn terminei_sem_evidencia_volta_ao_modelo_e_ele_corrige() {
+    let c = Roteiro::com(vec![
+        texto("Rodei os testes e todos passaram."),
+        texto("Não rodei os testes: não tenho ferramenta para isso aqui."),
+    ]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas())
+        .com_juiz_objetivo(Arc::new(objetivo::JuizHeuristico));
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.rejeicoes_objetivo, 1);
+    let v: Vec<_> = e
+        .passos
+        .iter()
+        .filter(|p| p.tipo == TipoPasso::Verificacao)
+        .collect();
+    assert_eq!(v.len(), 2);
+    assert_eq!(v[0].detalhe["resultado"]["veredito"], "sem_evidencia");
+    assert_eq!(v[1].detalhe["resultado"]["veredito"], "comprovado");
+    // O modelo recebeu o motivo da recusa.
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains("verificação do zylos"))
+    )));
+}
+
+#[tokio::test]
+async fn terminei_falso_insistente_falha_com_sem_evidencia() {
+    let c = Roteiro::com(vec![
+        texto("Criei o arquivo README.md."),
+        texto("Criei o arquivo README.md, pode conferir."),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas())
+        .com_juiz_objetivo(Arc::new(objetivo::JuizHeuristico));
+    let e = a
+        .executar(pedido("crie o README.md"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemEvidencia));
+    assert!(e.erro.unwrap().starts_with("sem evidência"));
+}
+
+#[tokio::test]
+async fn conclusao_com_evidencia_passa_de_primeira() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("m1", "matematica.calcular", json!({"expressao": "17*23"}))]),
+        texto("Dá 391. Terminei."),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas())
+        .com_juiz_objetivo(Arc::new(objetivo::JuizHeuristico));
+    let e = a
+        .executar(pedido("calcule 17*23"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.rejeicoes_objetivo, 0);
+}
