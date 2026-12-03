@@ -57,11 +57,7 @@ pub fn token(ambiente: &dyn Fn(&str) -> Option<String>) -> Option<String> {
 }
 
 /// Monta a forja e o clone da fila (com tempo limite e o token na lista do que esconder).
-pub fn montar(
-    c: &ConfigArquivo,
-    pasta: &Path,
-    token: &str,
-) -> Result<(Github, GitLocal), String> {
+pub fn montar(c: &ConfigArquivo, pasta: &Path, token: &str) -> Result<(Github, GitLocal), String> {
     let (dono, nome) = c
         .repositorio
         .split_once('/')

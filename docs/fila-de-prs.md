@@ -91,10 +91,24 @@ lista e 1 que quebra o teste. A fila entrega 9 no master (8 na primeira rodada e
 depois do sim), isola o quebrado em 6 testes pela divisão ao meio, resolve os 2 conflitos
 atualizando os ramos e não faz nenhum merge sem aprovação.
 
+## Rodada automática e botões (gateway)
+
+Com `<pasta de dados>/prs/config.json` presente, o gateway liga a fila:
+
+- `ZYLOS_PRS_INTERVALO_MIN=30` (mínimo 5) faz uma rodada a cada 30 minutos. Sem a variável,
+  a fila só roda quando alguém pede.
+- O pedido de sim chega no Telegram com os botões **Pode entrar** e **Agora não**. Só vai
+  para os chats listados em `ZYLOS_TELEGRAM_CHATS` (com `*` não vai, porque não há lista de
+  quem pode aprovar). O botão leva o commit: se o PR recebeu um commit novo depois do pedido,
+  o sim não vale e chega um pedido novo.
+- Rotas: `GET /prs/estado`, `POST /prs/rodar` (`{"simular": true}` só mostra) e
+  `POST /prs/<n>/nao`. **Não existe rota HTTP para dar o sim**, de propósito: um agente com
+  acesso ao gateway poderia aprovar o próprio PR. O sim vem da CLI ou do botão no Telegram.
+- Simular não muda nada: nem o estado, nem avisos, nem comentários.
+
 ## Ainda não ligado (próximos lotes)
 
-- Rodada automática pelo daemon e avisos no Telegram e no cockpit (hoje: relatório na CLI).
-- Botão de sim no cockpit e no Telegram (hoje: `zylos prs sim`).
+- Botão de sim no cockpit (precisa de confirmação de que é o Victor, não um agente).
 - Investigador com modelo (34.5, PR #123) no lugar do investigador básico, e correção proposta
   no próprio PR.
 - Conflito de lógica indo para um revisor de outro modelo.

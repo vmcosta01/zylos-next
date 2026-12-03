@@ -471,8 +471,9 @@ async fn rodar_dentro(
         Ok(s) => s,
         Err(e) => {
             r.adiados.extend(candidatos.iter().map(|p| p.numero));
-            r.erros
-                .push(format!("não li o master ({e}); o lote fica para a próxima rodada"));
+            r.erros.push(format!(
+                "não li o master ({e}); o lote fica para a próxima rodada"
+            ));
             return r;
         }
     };

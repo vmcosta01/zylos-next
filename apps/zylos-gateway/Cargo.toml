@@ -33,6 +33,7 @@ zylos-evidence-ledger = { workspace = true }
 zylos-browser-takeover = { workspace = true }
 zylos-goals = { workspace = true }
 zylos-pensar = { workspace = true }
+zylos-prs = { workspace = true }
 zylos-rastreador = { workspace = true }
 zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }

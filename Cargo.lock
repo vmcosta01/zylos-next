@@ -17002,6 +17002,7 @@ dependencies = [
  "zylos-migracoes",
  "zylos-pensar",
  "zylos-personalities",
+ "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",
  "zylos-sentinel",

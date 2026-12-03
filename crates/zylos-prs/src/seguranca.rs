@@ -208,7 +208,10 @@ mod tests {
         let t = mascarar("xghp_ABCDEFGHIJ1 e Tk9aX2bC7dE4fG1hJ8kL3mN6pQ0rS5tU2vW e 0123456789abcdef0123456789abcdef01234567", &[]);
         assert!(!t.contains("ABCDEFGHIJ1"), "{t}");
         assert!(!t.contains("Tk9aX2"), "{t}");
-        assert!(t.contains("0123456789abcdef0123456789abcdef01234567"), "{t}");
+        assert!(
+            t.contains("0123456789abcdef0123456789abcdef01234567"),
+            "{t}"
+        );
         assert!(mascarar("task-scheduler", &[]).contains("task-scheduler"));
     }
 
