@@ -70,7 +70,7 @@ async fn subir(com_entrada: bool, auth_obrigatoria: bool) -> Ambiente {
     let app = axum::Router::new()
         .nest(
             "/api/v1",
-            create_computer_view_router(h).merge(create_webrtc_relay_router(relay)),
+            create_computer_view_router(h.clone()).merge(create_webrtc_relay_router(relay)),
         )
         .layer(axum::middleware::from_fn_with_state(
             ApiAuth::new(auth_obrigatoria.then(|| svc.clone())),
@@ -82,7 +82,8 @@ async fn subir(com_entrada: bool, auth_obrigatoria: bool) -> Ambiente {
     Ambiente {
         http: format!("http://127.0.0.1:{porta}"),
         ws: format!("ws://127.0.0.1:{porta}"),
-        handle,
+        // O handle já ligado ao relay: o mapa sessão → tenant é o mesmo que o WebSocket consulta.
+        handle: h,
         falso,
         svc,
         _srv: srv,
@@ -90,7 +91,7 @@ async fn subir(com_entrada: bool, auth_obrigatoria: bool) -> Ambiente {
 }
 
 fn token(a: &Ambiente, usuario: &str, roles: &[&str]) -> String {
-    token_em(a, "t1", usuario, roles)
+    token_em(a, "local", usuario, roles)
 }
 
 fn token_em(a: &Ambiente, tenant: &str, usuario: &str, roles: &[&str]) -> String {
@@ -105,7 +106,15 @@ fn token_em(a: &Ambiente, tenant: &str, usuario: &str, roles: &[&str]) -> String
         .access_token
 }
 
+/// Sessão do tenant local, o da instalação (a tela desta máquina é só dele).
 fn nova_sessao(h: &ComputerViewHandle) -> String {
+    let id = nova_sessao_sem_tenant(h);
+    h.tenant_das_sessoes.insert(id.clone(), "local".into());
+    id
+}
+
+/// Sessão sem tenant registrado: só a identidade do modo local a enxerga.
+fn nova_sessao_sem_tenant(h: &ComputerViewHandle) -> String {
     let id = h
         .manager
         .create_session(CreateSessionRequest {
@@ -197,7 +206,7 @@ async fn so_o_dono_da_concessao_injeta_e_o_dono_vem_do_jwt() {
         .control_lease
         .unwrap();
     assert_eq!(
-        lease.user_id, "t1:alice",
+        lease.user_id, "local:alice",
         "o dono (tenant:sub) vem do JWT, não do corpo"
     );
 
@@ -227,7 +236,7 @@ async fn so_o_dono_da_concessao_injeta_e_o_dono_vem_do_jwt() {
 async fn sem_login_obrigatorio_ninguem_tem_identidade_e_nada_e_injetado() {
     // Gateway em modo local (sem segredo): o token nem é verificado, então não há usuário.
     let a = subir(true, false).await;
-    let id = nova_sessao(&a.handle);
+    let id = nova_sessao_sem_tenant(&a.handle);
     // Assumir/liberar controle é ação de administrador logado: sem segredo, o gateway recusa (503).
     assert_eq!(
         reqwest::Client::new()
@@ -340,7 +349,10 @@ async fn soltar_tecla_passa_depois_da_enxurrada_e_depois_de_perder_o_controle() 
     tecla(&mut ws, "Shift", true).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(registrado(&a).contains(&"tecla Shift true".to_string()));
-    a.handle.manager.release_control(&id, "t1:alice").unwrap();
+    a.handle
+        .manager
+        .release_control(&id, "local:alice")
+        .unwrap();
     tecla(&mut ws, "Shift", false).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     let r = registrado(&a);
@@ -400,6 +412,12 @@ async fn empurrar_quadro(a: &Ambiente, id: &str, tok: &str, corpo: &'static [u8]
 const PNG_FALSO: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
 
 fn sessao_vnc(h: &ComputerViewHandle) -> String {
+    let id = sessao_vnc_sem_tenant(h);
+    h.tenant_das_sessoes.insert(id.clone(), "local".into());
+    id
+}
+
+fn sessao_vnc_sem_tenant(h: &ComputerViewHandle) -> String {
     let id = h
         .manager
         .create_session(CreateSessionRequest {
@@ -496,7 +514,10 @@ async fn so_uma_sessao_por_vez_usa_o_mouse_e_o_teclado_da_maquina() {
     assert_eq!(registrado(&a), vec!["clique 1,1 left".to_string()]);
 
     // Alice larga o controle: a vez passa ao Bob.
-    a.handle.manager.release_control(&s1, "t1:alice").unwrap();
+    a.handle
+        .manager
+        .release_control(&s1, "local:alice")
+        .unwrap();
     clicar(&mut ws_b, 3).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
@@ -554,8 +575,8 @@ async fn screenshot_nao_fotografa_o_computador_sem_a_captura_local_nem_em_sessao
     // Só este teste mexe nesta variável (cada arquivo de teste é um processo próprio).
     std::env::remove_var(zylos_gateway::computer_view_api::CAPTURA_LOCAL_ENV);
     let a = subir(false, false).await;
-    let local = nova_sessao(&a.handle);
-    let vnc = sessao_vnc(&a.handle);
+    let local = nova_sessao_sem_tenant(&a.handle);
+    let vnc = sessao_vnc_sem_tenant(&a.handle);
     let get = |id: String| {
         let url = format!("{}/api/v1/computer-view/sessions/{id}/screenshot", a.http);
         async move { reqwest::get(url).await.unwrap().status().as_u16() }
@@ -618,20 +639,32 @@ async fn toque_avisa_que_nao_e_suportado_e_nao_injeta() {
 async fn mesmo_sub_em_outro_tenant_nao_e_o_mesmo_dono() {
     let a = subir(true, true).await;
     let id = nova_sessao(&a.handle);
-    let alice_t1 = token_em(&a, "t1", "alice", &["admin"]);
+    let alice_local = token_em(&a, "local", "alice", &["admin"]);
     let alice_t2 = token_em(&a, "t2", "alice", &["admin"]);
-    assert_eq!(assumir(&a, &id, &alice_t1, "{}").await, 200);
+    assert_eq!(assumir(&a, &id, &alice_local, "{}").await, 200);
 
-    // A "alice" do tenant t2 tem o mesmo `sub` e é admin, mas não é a dona da concessão do t1.
-    let mut ws_t2 = conectar(&a, &id, &alice_t2).await;
-    clicar(&mut ws_t2, 7).await;
-    assert!(aviso(&mut ws_t2).await.contains("outra pessoa"));
+    // A "alice" do tenant t2 tem o mesmo `sub` e é admin, mas a sessão é do tenant local: o WebSocket nem
+    // abre (404), então ela não assiste à tela nem injeta nada.
+    let recusa = tokio_tungstenite::connect_async(format!(
+        "{}/api/v1/ws/computer-view/{id}?access_token={alice_t2}",
+        a.ws
+    ))
+    .await;
+    match recusa {
+        Err(tokio_tungstenite::tungstenite::Error::Http(r)) => assert_eq!(r.status().as_u16(), 404),
+        outro => panic!(
+            "o t2 não pode abrir o WebSocket da sessão do tenant local: {:?}",
+            outro.map(|_| ())
+        ),
+    }
+    // Nem assumir o controle pela API.
+    assert_eq!(assumir(&a, &id, &alice_t2, "{}").await, 404);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(registrado(&a).is_empty(), "outro tenant não injeta");
 
     // A dona de verdade segue injetando.
-    let mut ws_t1 = conectar(&a, &id, &alice_t1).await;
-    clicar(&mut ws_t1, 10).await;
+    let mut ws_local = conectar(&a, &id, &alice_local).await;
+    clicar(&mut ws_local, 10).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(registrado(&a), vec!["clique 10,1 left".to_string()]);
 }
@@ -654,4 +687,26 @@ async fn mesmo_dono_sem_papel_admin_nao_injeta() {
     tecla(&mut ws, "a", true).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(registrado(&a).is_empty(), "sem papel admin nada é injetado");
+}
+
+#[tokio::test]
+async fn websocket_de_sessao_que_nao_existe_nao_cria_canal() {
+    // Mesmo no modo local (sem tenant), um id inventado não abre WebSocket nem ocupa vaga no
+    // teto de sessões do relay.
+    let a = subir(true, false).await;
+    for i in 0..3 {
+        let r = tokio_tungstenite::connect_async(format!(
+            "{}/api/v1/ws/computer-view/inventada-{i}",
+            a.ws
+        ))
+        .await;
+        match r {
+            Err(tokio_tungstenite::tungstenite::Error::Http(r)) => {
+                assert_eq!(r.status().as_u16(), 404)
+            }
+            outro => panic!("sessão inventada abriu: {:?}", outro.map(|_| ())),
+        }
+    }
+    let relay = a.handle.relay.as_ref().unwrap();
+    assert_eq!(relay.sessions.len(), 0, "nenhum canal criado");
 }

@@ -172,29 +172,7 @@ impl ContextRoomStore {
 
     async fn initialize_schema(&self) -> Result<()> {
         let conn = self.conn.lock().await;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS context_rooms (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
-                tenant_id TEXT NOT NULL,
-                bundle_json TEXT NOT NULL DEFAULT '{}',
-                metadata TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_context_rooms_tenant ON context_rooms(tenant_id);
-
-            CREATE TABLE IF NOT EXISTS context_room_snapshots (
-                id TEXT PRIMARY KEY,
-                room_id TEXT NOT NULL,
-                bundle_json TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                tag TEXT,
-                FOREIGN KEY (room_id) REFERENCES context_rooms(id)
-            );
-            CREATE INDEX IF NOT EXISTS idx_snapshots_room ON context_room_snapshots(room_id);",
-        )?;
+        zylos_migracoes::aplicar_nomeado(&conn, "salas_contexto", MIGRACOES).map(|_| ())?;
         Ok(())
     }
 
@@ -451,6 +429,9 @@ impl<T> OptionalExt<T> for std::result::Result<T, rusqlite::Error> {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// F18.3: as migrações do esquema `salas_contexto`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/context_room/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

@@ -66,60 +66,7 @@ impl ContextGraph {
 
     /// Initialize database schema (static version that takes &Connection directly)
     fn initialize_schema_static(conn: &Connection) -> Result<()> {
-        // Nodes table
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS context_nodes (
-                id TEXT PRIMARY KEY,
-                content TEXT NOT NULL,
-                scope TEXT NOT NULL,
-                owner_id TEXT NOT NULL,
-                content_hash TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                ttl_secs INTEGER,
-                embedding BLOB,
-                tags TEXT,
-                CHECK (scope IN ('global', 'team', 'agent', 'task'))
-            )",
-            [],
-        )?;
-
-        // Edges table
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS context_edges (
-                from_id TEXT NOT NULL,
-                to_id TEXT NOT NULL,
-                relation TEXT NOT NULL,
-                weight REAL NOT NULL DEFAULT 1.0,
-                created_at TEXT NOT NULL,
-                PRIMARY KEY (from_id, to_id, relation),
-                FOREIGN KEY (from_id) REFERENCES context_nodes(id) ON DELETE CASCADE,
-                FOREIGN KEY (to_id) REFERENCES context_nodes(id) ON DELETE CASCADE
-            )",
-            [],
-        )?;
-
-        // Indexes for performance
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_nodes_scope ON context_nodes(scope)",
-            [],
-        )?;
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_nodes_owner ON context_nodes(owner_id)",
-            [],
-        )?;
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_nodes_hash ON context_nodes(content_hash)",
-            [],
-        )?;
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_edges_from ON context_edges(from_id)",
-            [],
-        )?;
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_edges_to ON context_edges(to_id)",
-            [],
-        )?;
-
+        zylos_migracoes::aplicar_nomeado(conn, "grafo_contexto", MIGRACOES_GRAFO)?;
         info!("Context graph schema initialized");
         Ok(())
     }
@@ -536,6 +483,9 @@ pub struct GraphStats {
     pub edge_count: usize,
     pub scope_counts: HashMap<MemoryScope, usize>,
 }
+
+/// F18.3: as migrações do esquema `grafo_contexto`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES_GRAFO: &[&str] = &[include_str!("../migracoes/context_graph/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

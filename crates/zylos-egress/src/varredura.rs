@@ -92,6 +92,9 @@ pub struct Achado {
 pub struct Segredos {
     hashes: HashSet<(usize, [u8; 32])>,
     tamanhos: BTreeSet<usize>,
+    /// O nome de quem tem nome (a chave no cofre, a variável de ambiente), para o SOAR saber
+    /// qual segredo revogar quando o egress barra um vazamento (F21.7). Nunca o valor.
+    nomes: std::collections::HashMap<(usize, [u8; 32]), String>,
 }
 
 impl Segredos {
@@ -113,10 +116,44 @@ impl Segredos {
         true
     }
 
+    /// Acrescenta um valor com nome (a chave no cofre, por exemplo).
+    pub fn acrescentar_nomeado(&mut self, nome: &str, valor: &str) -> bool {
+        if !self.acrescentar(valor) {
+            return false;
+        }
+        let v = valor.trim();
+        self.nomes
+            .insert((v.len(), hash(v.as_bytes())), nome.to_string());
+        true
+    }
+
     /// Junta os segredos de `outro` (o cofre, por exemplo).
     pub fn juntar(&mut self, outro: &Segredos) {
         self.hashes.extend(outro.hashes.iter().copied());
         self.tamanhos.extend(outro.tamanhos.iter().copied());
+        for (k, v) in &outro.nomes {
+            self.nomes.insert(*k, v.clone());
+        }
+    }
+
+    /// Os nomes dos segredos que aparecem em `texto` (só os que têm nome).
+    pub fn nomes_em(&self, texto: &str) -> BTreeSet<String> {
+        let b = texto.as_bytes();
+        let mut v = BTreeSet::new();
+        if self.nomes.is_empty() {
+            return v;
+        }
+        for &n in &self.tamanhos {
+            if n > b.len() {
+                continue;
+            }
+            for w in b.windows(n) {
+                if let Some(nome) = self.nomes.get(&(n, hash(w))) {
+                    v.insert(nome.clone());
+                }
+            }
+        }
+        v
     }
 
     pub fn len(&self) -> usize {
@@ -422,5 +459,22 @@ mod tests {
         let v = json!({"t": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345"});
         let j = serde_json::to_string(&varrer(&v, &[], &Segredos::novo())).unwrap();
         assert!(!j.contains("abcdefghij"), "{j}");
+    }
+
+    #[test]
+    fn nomes_dos_segredos_achados() {
+        let mut s = Segredos::novo();
+        s.acrescentar_nomeado("GITHUB_TOKEN", "ghp_valor_bem_comprido_123");
+        s.acrescentar("sem-nome-mas-longo");
+        let mut t = Segredos::novo();
+        t.juntar(&s);
+        assert_eq!(
+            t.nomes_em("mandei ghp_valor_bem_comprido_123 e sem-nome-mas-longo")
+                .into_iter()
+                .collect::<Vec<_>>(),
+            ["GITHUB_TOKEN"]
+        );
+        assert!(t.nomes_em("nada aqui").is_empty());
+        assert!(!s.acrescentar_nomeado("CURTO", "abc"));
     }
 }

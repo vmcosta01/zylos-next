@@ -249,7 +249,8 @@ impl Gateway {
             .com_rastreios(p.join("rastreios"), true)
             .com_documentos(p.join("documentos"))
             .com_avaliacoes(p.join("avaliacoes"))
-            .com_fluxos(p.join("fluxos"));
+            .com_fluxos(p.join("fluxos"))
+            .com_vinculos(zylos_gateway::vinculos::em(p.join("vinculos.db")));
         // F14: o livro de evidências fica ligado como no gateway de verdade.
         let livro = Arc::new(zylos_gateway::livro::LivroGateway::em_memoria().await);
         let st = st.com_livro(livro.clone());
@@ -681,6 +682,31 @@ async fn canal_por_webhook_com_aprovacao() {
             .json(&json!({"conversa": "whats-5511", "texto": texto}))
             .send()
     };
+    // F15 15.8: a conta do canal só conversa depois de vinculada a uma pessoa do zylos.
+    let v: Value = enviar("oi").await.unwrap().json().await.unwrap();
+    assert!(
+        v["respostas"][0]["texto"]
+            .as_str()
+            .unwrap()
+            .contains("/vincular"),
+        "{v}"
+    );
+    let (s, c) = gw.post("/canais/vinculos/codigo", json!({})).await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    let codigo = c["codigo"].as_str().unwrap().to_string();
+    let v: Value = enviar(&format!("/vincular {codigo}"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        !v["respostas"][0]["texto"]
+            .as_str()
+            .unwrap()
+            .contains("ainda não"),
+        "{v}"
+    );
     let v: Value = enviar("quanto é (17*23)+sqrt(144)?")
         .await
         .unwrap()
