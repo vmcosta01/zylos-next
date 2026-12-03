@@ -36,11 +36,6 @@ const RESERVADOS: &[(&str, &str, &str)] = &[
         "25.3",
         "celular: PWA e pareamento (25.3) e o app Android pareado com o desktop (F29, decisão do Victor de 2026-12-01)",
     ),
-    (
-        "zylos-soar",
-        "20.5",
-        "o gateway trocou o motor do SOAR por fluxos (F21, ADR-063); decidir no F20 se o crate e o webhook.rs sem autenticação vão para arquivo/ junto com o /soar/events do daemon",
-    ),
 ];
 
 fn raiz() -> PathBuf {
