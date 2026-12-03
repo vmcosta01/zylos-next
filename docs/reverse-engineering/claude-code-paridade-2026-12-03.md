@@ -127,3 +127,15 @@ do Victor; mudanças em workflows, permissões, cofre e limites de gasto nunca e
 **Prova de pronto:** 10 PRs de teste num repositório de exemplo, 2 com conflito e 1 que quebra o
 CI: o zylos entrega 9 no master em lotes, isola o quebrado pela divisão ao meio e resolve os 2
 conflitos, sem nenhum merge sem aprovação.
+
+## Complemento aprovado em 2026-12-03: modelo, raciocínio e controles do chat
+
+O Victor perguntou pela troca de modelo, pela escolha de modo e pelos outros controles do app do Claude. No `master`, cada bot tem o modelo fixo no `bot.toml` e uma lista de reservas (`[modelos] reserva`); o chat tem alguns comandos com barra (#125); não há troca de modelo no meio da conversa, nível de esforço, modo rápido, editar e refazer, nem interruptores por conversa. A escolha de modo já é o 37.4, que ganha o botão no chat.
+
+| Item | Prio | O que entra | Esforço |
+|---|---|---|---|
+| 37.23 | P1 | Seletor de modelo e de esforço no chat, `/modelo` e `/esforco`, lista única dos modelos de todos os provedores, aviso de custo e de cache perdido | 3 |
+| 37.24 | P1 | Níveis de raciocínio traduzidos por provedor (thinking da Anthropic, reasoning_effort da OpenAI e equivalentes) e raciocínio visível dobrado no chat | 3 |
+| 37.25 | P2 | Modo rápido ou de prioridade quando o provedor oferece | 1 a 2 |
+| 37.26 | P1 | Editar mensagem enviada e refazer a resposta com versões, inclusive com outro modelo; conversa temporária sem memória | 4 |
+| 37.27 | P2 | Interruptores por conversa: busca na web, pesquisa profunda, conectores | 3 |
