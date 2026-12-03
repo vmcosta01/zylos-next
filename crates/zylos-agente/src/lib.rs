@@ -249,6 +249,9 @@ pub struct Agente {
     governanca: Arc<dyn governanca::Governanca>,
     /// Quadro de agentes na mesma pasta (F34.3): avisos de arquivo e mensagens.
     coordenacao: Option<Arc<coordenacao::QuadroCoordenacao>>,
+    /// Orientações que chegaram com a execução rodando (F32 32.11), por id de execução.
+    /// Entram como mensagem da pessoa antes da próxima chamada ao modelo.
+    orientacoes: std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
     /// Livro de efeitos externos (F32.4): reivindicação atômica por chave de idempotência.
     efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
     /// Code mode (F30): quem roda `programa.executar`.
@@ -283,6 +286,7 @@ impl Agente {
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
             coordenacao: None,
+            orientacoes: Default::default(),
             efeitos: None,
             programas: None,
             juiz: None,
@@ -443,6 +447,45 @@ impl Agente {
                 q.registrar_leitura(&e.id, &abs, &conteudo);
             }
         }
+    }
+
+    /// Deixa uma orientação para a execução `id`: ela entra antes do próximo passo, sem
+    /// parar o trabalho (comentar no meio, F32 32.11). Execução que já terminou nunca a lê.
+    pub fn orientar(&self, id: &str, texto: impl Into<String>) {
+        let texto = texto.into();
+        if texto.trim().is_empty() {
+            return;
+        }
+        self.orientacoes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(id.to_string())
+            .or_default()
+            .push(texto);
+    }
+
+    /// Põe na conversa as orientações que esperam (se houver). Devolve quantas entraram.
+    fn aplicar_orientacoes(&self, e: &mut Execucao) -> usize {
+        let novas = self
+            .orientacoes
+            .lock()
+            .unwrap_or_else(|x| x.into_inner())
+            .remove(&e.id)
+            .unwrap_or_default();
+        if novas.is_empty() {
+            return 0;
+        }
+        let texto = novas
+            .iter()
+            .map(|o| format!("Orientação recebida durante o trabalho: {}", o.trim()))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        // Duas mensagens seguidas da pessoa viram uma (alguns provedores exigem alternar).
+        match e.mensagens.last_mut() {
+            Some(Mensagem::Usuario { partes }) => partes.push(Parte::texto(texto)),
+            _ => e.mensagens.push(Mensagem::usuario(texto)),
+        }
+        novas.len()
     }
 
     /// Liga o juiz de objetivo (F32.3): a execução só conclui quando a resposta final tem
@@ -654,7 +697,7 @@ impl Agente {
             duravel::Retomada::Repetir(v) => {
                 e.estado = EstadoExecucao::Rodando;
                 let inicio = Instant::now();
-                let base = e.gasto.segundos_ativos;
+                let base = e.gasto.base_relogio();
                 if let Fim::Para = self.executar_chamadas(e, v, &cancelar, inicio, base).await {
                     return;
                 }
@@ -715,7 +758,7 @@ impl Agente {
         )
         .await;
         let inicio = Instant::now();
-        let base = e.gasto.segundos_ativos;
+        let base = e.gasto.base_relogio();
         if decisao.aprovar {
             // F32.4: a pessoa confirmou repetir uma chamada de resultado desconhecido.
             if let Some(l) = &self.efeitos {
@@ -834,7 +877,7 @@ impl Agente {
         }
         if !outras.is_empty() {
             let inicio = Instant::now();
-            let base = e.gasto.segundos_ativos;
+            let base = e.gasto.base_relogio();
             if let Fim::Para = self
                 .executar_chamadas(e, outras, &cancelar, inicio, base)
                 .await
@@ -922,11 +965,11 @@ impl Agente {
     async fn continuar(&self, e: &mut Execucao, cancelar: &CancellationToken) {
         e.estado = EstadoExecucao::Rodando;
         let inicio = Instant::now();
-        let base = e.gasto.segundos_ativos;
+        let base = e.gasto.base_relogio();
         let definicoes = self.ferramentas.definicoes();
         let mut vazias = 0u32;
         loop {
-            e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
+            e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
             if cancelar.is_cancelled() {
                 return self
                     .terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
@@ -948,6 +991,7 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
                     .await;
             }
+            self.aplicar_orientacoes(e);
             self.compactar_se_preciso(e).await;
             self.entregar_avisos(e);
 
@@ -966,7 +1010,7 @@ impl Agente {
                 ) => Some(r),
             };
             e.fechar_passo(i);
-            e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
+            e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
             let resposta = match resposta {
                 None => {
                     return self
@@ -1099,7 +1143,10 @@ impl Agente {
             if let Some(p) = resposta
                 .chamadas
                 .iter()
-                .find(|c| c.nome == zylos_ferramentas::PERGUNTA)
+                .find(|c| {
+                    c.nome == zylos_ferramentas::PERGUNTA
+                        && zylos_ferramentas::embutidas::segue_sem_esperar(&c.argumentos).is_none()
+                })
                 .filter(|_| {
                     self.ferramentas
                         .perfil(zylos_ferramentas::PERGUNTA)
@@ -1110,14 +1157,7 @@ impl Agente {
                     .as_str()
                     .unwrap_or_default()
                     .to_string();
-                let opcoes = p.argumentos["opcoes"]
-                    .as_array()
-                    .map(|l| {
-                        l.iter()
-                            .filter_map(|o| o.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let opcoes = zylos_ferramentas::embutidas::rotulos(&p.argumentos);
                 let campos = p.argumentos["campos"]
                     .as_array()
                     .cloned()
@@ -1436,7 +1476,7 @@ impl Agente {
             .filter(|c| c.nome == zylos_ferramentas::DELEGAR)
             .count()
             .max(1);
-        let orcamento = subagentes_orcamento(e, delegacoes, base + inicio.elapsed().as_secs_f64());
+        let orcamento = subagentes_orcamento(e, delegacoes, e.gasto.ativos_desde(base, inicio));
         let foto = e.clone();
         let foto_ref = &foto;
         let orcamento_ref = &orcamento;
@@ -1501,17 +1541,24 @@ impl Agente {
             e.gasto.chamadas_ferramenta += 1;
             let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
             let mut custo_filho = None;
+            let mut parado_filho = 0.0;
             let mut uso_ajudante = None;
             let mut interface = None;
             let mut fontes = Vec::new();
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
             // `computador.*`, 19.G2).
             let mut extra_rastro = None;
+            let mut cartao = None;
             // Code mode: as chamadas de dentro do programa viram passos filhos.
             let mut filhos: Vec<programa::Filho> = Vec::new();
             let mut externo_no_programa = false;
             let (mut partes, erro) = match r {
                 Ok(s) => {
+                    cartao = s
+                        .dados
+                        .as_ref()
+                        .map(|d| d["cartao"].clone())
+                        .filter(|v| v.is_object() && c.nome == zylos_ferramentas::PERGUNTA);
                     if c.nome == zylos_ferramentas::programa::PROGRAMA {
                         if let Some(d) = s.dados.as_ref() {
                             filhos =
@@ -1541,6 +1588,14 @@ impl Agente {
                         .filter(|_| {
                             c.nome == zylos_ferramentas::DELEGAR || c.nome == ajudantes::PERGUNTAR
                         });
+                    if c.nome == zylos_ferramentas::DELEGAR {
+                        parado_filho = s
+                            .dados
+                            .as_ref()
+                            .and_then(|d| d["segundos_parado"].as_f64())
+                            .unwrap_or(0.0)
+                            .max(0.0);
+                    }
                     if c.nome == ajudantes::PERGUNTAR {
                         uso_ajudante = s.dados.as_ref().map(|d| ajudantes::uso_de(d).0);
                     }
@@ -1670,6 +1725,8 @@ impl Agente {
                     Err(m) => json!({ "erro": m }),
                 };
             }
+            // A espera da filha por uma pessoa não conta no prazo do pai (B7).
+            e.gasto.segundos_esperando_subagentes += parado_filho;
             if let Some(cf) = custo_filho {
                 // O custo do subagente (ou do modelo ajudante) entra no pai (no passo e no
                 // total).
@@ -1706,6 +1763,19 @@ impl Agente {
                 )
                 .await;
             }
+            if let Some(k) = cartao {
+                self.emitir(
+                    &EventoAgente::Cartao {
+                        id_chamada: c.id.clone(),
+                        pergunta: k["pergunta"].as_str().unwrap_or_default().to_string(),
+                        opcoes: k["opcoes"].as_array().cloned().unwrap_or_default(),
+                        recomendada: k["recomendada"].as_u64().unwrap_or(0) as usize,
+                        motivo: k["motivo"].as_str().unwrap_or_default().to_string(),
+                    },
+                    e,
+                )
+                .await;
+            }
             if let Some(componente) = interface {
                 self.emitir(
                     &EventoAgente::Interface {
@@ -1717,7 +1787,7 @@ impl Agente {
                 .await;
             }
         }
-        e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
+        e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
         if cancelada || cancelar.is_cancelled() {
             self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
                 .await;
@@ -1925,6 +1995,7 @@ impl Agente {
             "execucao_id": fim.execucao_id,
             "estado": fim.estado,
             "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
+            "segundos_parado": fim.segundos_parado,
             "falhou": falhou,
         })))
     }

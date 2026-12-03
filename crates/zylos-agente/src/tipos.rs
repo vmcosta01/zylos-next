@@ -167,6 +167,15 @@ pub struct Gasto {
     pub chamadas_ferramenta: u32,
     /// Tempo ativo acumulado (sem a espera por aprovação).
     pub segundos_ativos: f64,
+    /// Tempo que esta execução passou esperando subagentes parados à espera de uma pessoa
+    /// (aprovação ou resposta). Não conta no limite de tempo: a mãe não morre de prazo
+    /// enquanto a filha espera alguém (B7).
+    #[serde(default, skip_serializing_if = "e_zero")]
+    pub segundos_esperando_subagentes: f64,
+}
+
+fn e_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Gasto {
@@ -179,6 +188,17 @@ impl Gasto {
 
     pub fn somar_custo(&mut self, c: f64) {
         self.custo_usd = Some(self.custo_usd.unwrap_or(0.0) + c);
+    }
+
+    /// Ponto de partida do relógio de uma volta do laço (ver [`Gasto::ativos_desde`]).
+    pub fn base_relogio(&self) -> f64 {
+        self.segundos_ativos + self.segundos_esperando_subagentes
+    }
+
+    /// Segundos ativos desde `base` (de [`Gasto::base_relogio`]) e `inicio`, sem o tempo que
+    /// subagentes passaram esperando uma pessoa nesta volta.
+    pub fn ativos_desde(&self, base: f64, inicio: std::time::Instant) -> f64 {
+        (base + inicio.elapsed().as_secs_f64() - self.segundos_esperando_subagentes).max(0.0)
     }
 }
 
@@ -340,6 +360,17 @@ pub enum EventoAgente {
         /// Campos de formulário (`humano.perguntar` com `campos`); vazio = resposta livre.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         campos: Vec<serde_json::Value>,
+    },
+    /// `humano.perguntar` com recomendação (F31 31.5): a pergunta virou cartão e o agente
+    /// segue na recomendada sem esperar. A escolha da pessoa chega depois como orientação.
+    Cartao {
+        id_chamada: String,
+        pergunta: String,
+        /// `{rotulo, consequencia}`.
+        opcoes: Vec<serde_json::Value>,
+        recomendada: usize,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        motivo: String,
     },
     /// Uma ferramenta devolveu um componente para a tela desenhar (tabela, gráfico).
     Interface {

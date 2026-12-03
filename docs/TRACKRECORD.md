@@ -79,7 +79,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
+| F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84, #93 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
 | F34 Ideias dos repositórios urgentes (02/12) | 25 | 0 | ⬜ | #98 (plano) |
 | F32 Lições da rodada de concorrentes de 2026-12-01 | 16 | 0 | ⬜ | #94 (plano) |
@@ -496,10 +496,10 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 |---|---|---|---|---|---|
 | 31.1 | Núcleo `zylos-empresa::projeto` (estados, checklist, chat, cartões, avisos e resumo, memória, lembretes) | 🟡 | #84 | `crates/zylos-empresa/src/projeto.rs`; `Empresa.instrucoes`/`pastas`, `Tarefa.checklist`/`lembrar_em`, `Situacao::Parada`; 10 testes (`estados_da_conversa`, `so_a_pessoa_escolhe_e_uma_vez`, `fora_os_avisos_viram_um_resumo`, `memoria_um_arquivo_por_assunto`, `empresa_antiga_continua_lendo`...) | `cargo test -p zylos-empresa` 18/18 e clippy `-D warnings` limpos; ✅ quando a API (31.2) usar o núcleo de ponta a ponta |
 | 31.2 | API `/api/v1/projetos/:nome/...` com tenant (SSE vai com 31.3) | 🟡 | #84 | `apps/zylos-gateway/src/projetos_api.rs`: lista, projeto com conversas e estado, chat (principal, todas, por conversa), cartões (abrir, escolher só com papel que aprova, fechar), parar com lembrete e retomar, memória por assunto, presença com resumo; testes `tests/projetos_api.rs` (5) | `cargo test -p zylos-gateway --test projetos_api` 5/5 e `--test empresas_api` 4/4; clippy do gateway limpo; ✅ quando o cockpit (31.7) usar as rotas |
-| 31.3 | Ferramentas do coordenador e laço acordado por evento | ⬜ | — | — | — |
-| 31.4 | Abrir conversa sem esperar; estado e checklist ligados à execução | ⬜ | — | — | — |
-| 31.5 | Cartões com recomendação no `humano.perguntar`, caixa única e Telegram | ⬜ | — | — | — |
-| 31.6 | Presença e resumo quando a pessoa está fora | ⬜ | — | — | — |
+| 31.3 | Ferramentas do coordenador e laço acordado por evento | 🟡 | #93 | `apps/zylos-gateway/src/coordenador.rs`: 9 ferramentas `projeto.*` (abrir_conversa, mensagem_conversa, listar_conversas, ler_conversa, decidir, memoria.ler, memoria.gravar, lembrete, concluir) só na execução do coordenador (`iniciar_com` com ferramentas extras); fila por projeto que acorda com a mensagem da pessoa, a mudança de estado de conversa e o cartão respondido, uma volta por vez; resposta vai para o chat; SSE `GET /projetos/:nome/eventos`; testes `tests/coordenador.rs` (2) e 3 de unidade no núcleo | `cargo test -p zylos-gateway --test coordenador` 2/2, `--test projetos_api` 5/5, `--test empresas_api` 4/4, `-p zylos-empresa` verde; clippy limpo; ✅ com o modelo real no noturno (31.9) |
+| 31.4 | Abrir conversa sem esperar; estado e checklist ligados à execução | 🟡 | #93 | `abrir_conversa` cria a tarefa, põe a execução para rodar e volta na hora; um vigia por conversa copia o plano para o checklist, o resultado, o custo e a situação, guarda o aviso (resumo de quem está fora) e acorda o coordenador; mensagem da pessoa numa conversa parada abre outra execução com o histórico | teste `pessoa_pede_coordenador_abre_conversa_e_responde_quando_ela_termina` cobre abrir, terminar, acordar, retomar com histórico e o resumo; vigia não volta depois de reiniciar o gateway (limite anotado no módulo) |
+| 31.5 | Cartões com recomendação no `humano.perguntar`, caixa única e Telegram | 🟡 | #93 | `humano.perguntar` aceita opções `{rotulo, consequencia}`, `recomendada`, `motivo` e `sem_volta`; com recomendada e sem `sem_volta` o agente segue sem parar e o evento `Cartao` abre o cartão no projeto (`coordenador::ParaProjeto`); pergunta que para vira cartão `sem_volta` e a escolha responde a execução; escolha num cartão com conversa trabalhando entra como orientação (32.11: `Agente::orientar`, `POST /execucoes/:id/orientar`, mensagem da pessoa ou do coordenador numa conversa trabalhando) | `cargo test -p zylos-gateway --test coordenador` 3/3 (`cartao_da_conversa_nao_para_e_a_escolha_entra_no_proximo_passo`), `-p zylos-agente --test laco orientacao_entra_no_proximo_passo_sem_parar`, `-p zylos-ferramentas humano`; caixa única e Telegram: `--test coordenador cartao_vai_para_a_caixa_e_responder_la_ou_no_projeto_fecha_o_outro`, `--test canais_api cartao_do_projeto_chega_ao_telegram_e_o_botao_responde` |
+| 31.6 | Presença e resumo quando a pessoa está fora | 🟡 | #84, #93 | Presença e resumo na volta (`POST /presenca`, `FilaAvisos`) desde o #84; no #93 o relógio dos projetos (`coordenador::relogio`, a cada 20 s no agendador) manda o resumo de quem está fora para o Telegram depois de 10 min quietos (`FilaAvisos::resumo_de_fora`, sem repetir), devolve conversas cujo lembrete venceu e acorda o coordenador; 32.7: `projeto.acordar_em` grava em `agenda.json`, recuo 1 min → 4 h, desiste em 10, avisa na primeira falha e ao desistir | `-p zylos-empresa` (`agenda_marca_vence_e_recua_ate_desistir`, `resumo_de_fora_espera_ficar_quieto_e_nao_repete`), `-p zylos-gateway --test coordenador acordar_em_fica_gravado_e_o_relogio_acorda_o_coordenador`, `--test canais_api resumo_de_quem_esta_fora_vai_para_o_telegram`; contador na bandeja do desktop fica no 31.8 |
 | 31.7 | Cockpit: aba Projetos com testes de navegador | ⬜ | — | — | — |
 | 31.8 | Desktop: contador, link `zylos://projeto`, worktree por conversa | ⬜ | — | — | — |
 | 31.9 | Avaliação do coordenador no noturno | ⬜ | — | — | — |
@@ -882,6 +882,18 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - Doc: `docs/coordenacao-e-sessao-longa.md`. Rust: ok.
 - Falta para ✅: o aceite com modelo real (34.19: 30 funcionalidades em 10 sessões sem a pessoa) no PC do Victor. Linhas 34.3 e 34.19 da tabela atualizadas.
 - A revisão por GhostCLI não rodou: o workflow `delegar` não está registrado no GitHub (não está no master), e este thread não tem o PC ligado.
+
+### 2026-12-02 — F31 lote 3: o coordenador acorda por evento
+
+- #84 (lotes 1 e 2) com CI verde e mesclado no `master` (`19e1dcc`).
+- 31.3 🟡 e 31.4 🟡 no #93: módulo `coordenador.rs` no gateway. O coordenador é o bot do chefe geral; não fica rodando, acorda por evento e junta os eventos que chegam enquanto trabalha numa volta só.
+- As ferramentas `projeto.*` entram só na execução do coordenador, por `iniciar_com` (o `montar` agora aceita ferramentas extras). As conversas não veem essas ferramentas (o teste confere).
+- Achado: a delegação para a GhostCLI pelo workflow `delegar` ainda não existe no `master`, então este lote foi feito sem ela.
+- Itens da F32 que caem na F31 (32.6, 32.7, 32.10, 32.11) distribuídos pelos lotes no `docs/PLANO-100.md`.
+- 31.5 🟡 (parte) e 32.11 (parte de projeto) no mesmo #93: cartão com recomendação não para o agente; a escolha e qualquer mensagem numa conversa trabalhando entram no próximo passo dela. Achado no teste: a conversa podia abrir o cartão antes de ficar registrada no projeto (corrida); agora o id da execução é gerado antes de ela começar.
+- 31.5 completo no #93 (lote 4b): o cartão vai para a caixa única (`Ponte::abrir_cartao`; os dados do cartão ficam nos argumentos do pedido, então a ligação sobrevive a reiniciar) e para o Telegram com um botão por opção. Toda resposta passa por `projetos_api::responder_cartao`, que fecha o pedido na caixa. Cartão não vira regra "sempre permitir". CI do #93 tinha falhado por `docs/ferramentas.md` velho e por links da doc para itens privados; corrigido.
+- 31.6 🟡 e 32.7 no #93 (lote 5): relógio dos projetos com despertares do coordenador que sobrevivem a reiniciar e recuam até 4 h, lembretes das conversas que voltam sozinhos e resumo de quem está fora no Telegram. A fila do coordenador agora devolve o resultado da volta a quem espera (`acordar_e_esperar`), que é como o despertar sabe se precisa tentar de novo.
+
 ### 2026-12-02 — F32 aprovada
 Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 relatórios novos, comparação e 16 itens. O Victor aprovou todos como tarefas (PR #94).
 
@@ -896,6 +908,16 @@ Rodada de 17 concorrentes: 11 repositórios pelo espectro (rascunho pela GhostCL
 ### 2026-12-02 — Itens do CÓRTEX entram nas fases (#99)
 
 Análise do harness do Victor (`~/.claude`) com duas auditorias contexto-zero (`evals/audits/cortex-analise-audit.md` e `-v2.md`). Victor aprovou distribuir os 22 itens nas fases abertas. C21 fora (colide com C16). C0 vai em PR próprio.
+
+### 2026-12-02 — F31: bugs B7 e B14 da rodada 2 de testes reais
+
+Achados pela rodada 2 (`regressao/bugs-rodada-2-ghostcli.md`), consertados com teste no #93.
+
+- B7 (alta): a aprovação pedida por um subagente não aparecia na execução-mãe, e a mãe voltava vazia. Causa: a mãe ficava "rodando" sem saber da filha parada, e o relógio dela corria enquanto ninguém aprovava, então ela estourava o limite de tempo. Agora `GET /execucoes/:pai` mostra `aguardando_subagente`, o fluxo do pai avisa (`zylos.subagente_aguardando` e `zylos.subagente_retomou`), o cockpit mostra o pedido no pai, `decidir`/`responder` no pai chegam ao subagente, e canais e conversas de projeto tratam o pai como esperando a pessoa. A espera não conta no prazo do pai (`gasto.segundos_esperando_subagentes`). Teste: `aprovacao_do_subagente_aparece_na_mae_e_a_decisao_chega_nele` (mãe com prazo de 2 s, pessoa demora 2,5 s, mãe conclui com a resposta da filha).
+- B14 (baixa): `agente.delegar` agora recebe a lista dos bots da instalação; `perfil` só aceita esses nomes, e nome inventado volta como erro com a lista, sem criar filha. Testes: `delegar_lista_os_bots_e_recusa_nome_inventado` e `delegar_so_aceita_os_bots_que_existem`.
+- A GhostCLI não foi usada: o workflow `delegar` não está neste ramo e a chave só funciona no PC do Victor.
+- Fica aberto: teto de delegações por execução (a rodada viu um pedido de 10 criar 25).
+- Merge com o master de 03/12: o juiz de evidência da F32.3 recusava a resposta do coordenador ("Pronto: ..."), que só repassa o que a conversa fez. A execução do coordenador (a que recebe as ferramentas `projeto.*`) agora não passa por esse juiz; as conversas continuam passando.
 
 ### 2026-12-02 — F34.1 e F34.2: raio de explosão de comandos e portão de regressão
 

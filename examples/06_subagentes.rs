@@ -53,6 +53,7 @@ impl Delegador for DelegadorLocal {
                 resposta: e.resposta,
                 erro: e.erro,
                 gasto: e.gasto,
+                segundos_parado: 0.0,
             }
         });
         self.filhas.lock().await.insert(id.clone(), tarefa);

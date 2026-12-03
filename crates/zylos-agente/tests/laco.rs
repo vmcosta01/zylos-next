@@ -1043,6 +1043,7 @@ impl subagentes::Delegador for DelegadorFalso {
                 custo_usd: Some(0.4),
                 ..Default::default()
             },
+            segundos_parado: 0.0,
         }
     }
 }
@@ -1527,6 +1528,60 @@ async fn pagina_comum_segue_com_o_aviso_de_externo() {
     let visto = ultimo_resultado_visto(&c);
     assert!(visto.starts_with("<conteudo_externo_"), "{visto}");
     assert!(e.passos.iter().all(|p| p.detalhe.get("injecao").is_none()));
+}
+
+/// F32 32.11: orientação que chega com a execução rodando entra no próximo passo, sem parar.
+#[tokio::test]
+async fn orientacao_entra_no_proximo_passo_sem_parar() {
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(
+            vec![
+                Ok(chamadas(&[(
+                    "c1",
+                    "matematica.calcular",
+                    json!({"expressao": "1+1"}),
+                )])),
+                Ok(texto("Pronto, com vírgula.")),
+            ]
+            .into(),
+        ),
+        demora: Some(Duration::from_millis(300)),
+        ..Default::default()
+    });
+    let a = Arc::new(Agente::novo(c.clone(), Registro::com_embutidas()));
+    let mut e = Execucao::nova(pedido("some 1+1"));
+    let id = e.id.clone();
+    // Antes de começar: junta-se à mensagem da tarefa (nada de duas mensagens seguidas).
+    a.orientar(&id, "responda em português");
+    let a2 = a.clone();
+    let rodando = tokio::spawn(async move {
+        a2.executar_existente(&mut e, CancellationToken::new())
+            .await;
+        e
+    });
+    // No meio da primeira chamada ao modelo: entra depois do resultado da ferramenta.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    a.orientar(&id, "use vírgula como separador decimal");
+    let e = rodando.await.unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let vistos = c.vistos.lock().unwrap().clone();
+    assert_eq!(vistos.len(), 2);
+    match &vistos[0][..] {
+        [Mensagem::Usuario { partes }] => {
+            assert_eq!(partes.len(), 2);
+            assert!(
+                matches!(&partes[1], Parte::Texto { texto } if texto.contains("responda em português"))
+            );
+        }
+        outro => panic!("primeira chamada: {outro:?}"),
+    }
+    let ultima = vistos[1].last().unwrap();
+    assert!(
+        matches!(ultima, Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains("vírgula como separador"))),
+        "{ultima:?}"
+    );
+    // Nada sobra para outra execução.
+    a.orientar("outra", "x");
 }
 
 /// F32.1: a página tenta fechar a cerca com a etiqueta antiga (fixa) e falar de fora dela.

@@ -34,6 +34,10 @@ pub struct Delegado {
     pub resposta: Option<String>,
     pub erro: Option<String>,
     pub gasto: Gasto,
+    /// Quanto a filha (ou uma neta) ficou parada esperando uma pessoa: o pai desconta isso
+    /// do próprio limite de tempo.
+    #[serde(default)]
+    pub segundos_parado: f64,
 }
 
 #[async_trait]

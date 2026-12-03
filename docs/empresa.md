@@ -102,8 +102,9 @@ rápido e abre **conversas** (tarefas do quadro, cada uma com sua execução) pa
 trabalho. Cada conversa mostra um estado: trabalhando, precisa de você, pronta para revisão,
 concluída, falhou ou parada.
 
-Arquivos novos na pasta da empresa (o núcleo já está em `zylos-empresa::projeto`; a API, as
-ferramentas do coordenador e a aba Projetos chegam nos próximos lotes):
+Arquivos novos na pasta da empresa (o núcleo está em `zylos-empresa::projeto`, a API em
+`/api/v1/projetos` e o coordenador em `zylos-gateway::coordenador`; a aba Projetos chega
+num próximo lote):
 
 | Arquivo | O que guarda |
 |---|---|
@@ -111,6 +112,7 @@ ferramentas do coordenador e a aba Projetos chegam nos próximos lotes):
 | `chat.jsonl` | O chat do projeto e de cada conversa, uma mensagem por linha |
 | `cartoes.json` | Cartões de decisão: pergunta, 2 a 4 opções, uma recomendada; só a pessoa escolhe |
 | `avisos.json` | Avisos que esperam enquanto você está fora; viram um só resumo quando você volta |
+| `agenda.json` | Quando o coordenador marcou para voltar (`projeto.acordar_em`), com tentativas e último erro |
 | `memoria/<assunto>.md` | Memória do projeto, um arquivo por assunto, até 4 KB cada |
 
 Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais.
@@ -129,3 +131,62 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | `POST /api/v1/projetos/:nome/conversas/:id/retomar` | Volta a conversa parada |
 | `GET /api/v1/projetos/:nome/memoria`, `GET/PUT/DELETE .../memoria/:assunto` | Memória do projeto, um arquivo por assunto |
 | `POST /api/v1/projetos/:nome/presenca` | Marca que você está olhando; se estava fora há 30 minutos ou mais, devolve o resumo dos avisos |
+| `GET /api/v1/projetos/:nome/eventos` | SSE: `mensagem`, `cartao`, `conversa`, `aviso` e `memoria` assim que mudam |
+
+### O coordenador
+
+O coordenador é o bot do cargo no topo. Ele não fica rodando: acorda quando você escreve no
+chat principal, quando uma conversa muda de estado (precisa de você, terminou, falhou) e
+quando você responde um cartão. O que chega enquanto ele trabalha entra junto na volta
+seguinte; nunca há dois coordenadores do mesmo projeto ao mesmo tempo. A resposta final de
+cada volta aparece no chat (se ele responder só `(sem resposta)`, nada aparece).
+
+A cada volta ele recebe as instruções do projeto, a memória, a lista de conversas com o
+estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
+
+| Ferramenta | O que faz |
+|---|---|
+| `projeto.abrir_conversa` | Cria a conversa (tarefa do quadro) com um cargo e põe para rodar, sem esperar |
+| `projeto.mensagem_conversa` | Manda mensagem a uma conversa que já parou; ela volta com o histórico |
+| `projeto.listar_conversas`, `projeto.ler_conversa` | Estado, checklist, resultado e últimas mensagens |
+| `projeto.decidir` | Abre um cartão: 2 a 4 opções, uma recomendada; só você escolhe |
+| `projeto.memoria.ler`, `projeto.memoria.gravar` | Memória do projeto, um arquivo por assunto |
+| `projeto.lembrete` | Põe a conversa de lado até uma data |
+| `projeto.acordar_em` | Marca quando o coordenador volta a olhar o projeto, com o motivo |
+| `projeto.concluir` | Marca a conversa como concluída |
+
+Cada conversa tem um vigia: ele copia o plano da execução para o checklist e, no fim, o
+resultado, o custo e a situação para a tarefa. Se você está fora, o aviso espera para o
+resumo. Escrever numa conversa que já parou faz ela voltar a trabalhar; escrever numa
+conversa que ainda trabalha entra como orientação no próximo passo dela, sem parar
+(`POST /api/v1/execucoes/:id/orientar` faz o mesmo para qualquer execução).
+
+Quando o agente de uma conversa pergunta com `humano.perguntar` dando opções
+`{rotulo, consequencia}` e uma `recomendada`, a pergunta vira cartão no projeto e ele segue
+na recomendada; se você escolher outra, a escolha chega a ele no próximo passo. Com
+`sem_volta`, ele espera: o cartão sai marcado e a sua escolha responde a pergunta. Os gastos do
+coordenador e das conversas entram no orçamento do cargo de cada um.
+
+### O relógio dos projetos
+
+A cada 20 segundos o gateway confere os projetos:
+
+- **Despertares** (`projeto.acordar_em`): quando a hora chega, o coordenador acorda com o
+  motivo que deixou. A marca fica em `agenda.json`, então vale depois de reiniciar. Se ele
+  não puder trabalhar (provedor fora, sem bot, orçamento), tenta de novo com recuo de 1, 2,
+  4... minutos, até 4 h entre tentativas, e desiste depois de 10. Na primeira falha e quando
+  desiste, o chat recebe um aviso.
+- **Lembretes das conversas** (`projeto.lembrete`): a conversa volta para a lista na hora e o
+  coordenador fica sabendo.
+- **Resumo de quem está fora**: com o Telegram ligado (`ZYLOS_TELEGRAM_CHATS` listando os
+  chats), os avisos que esperam viram um resumo no Telegram depois de 10 minutos sem aviso
+  novo (`ZYLOS_RESUMO_QUIETO_MIN`). Cada aviso vai uma vez; quando você volta ao projeto, o
+  resumo completo continua em `POST /presenca`.
+
+Todo cartão aberto também vai para a **caixa única de aprovações** (ferramenta
+`projeto.cartao`, "bot" `projeto <nome>`). Lá, aprovar escolhe a opção recomendada, ou a de
+`{"decisao": "aprovar", "opcao": N}` em `POST /api/v1/aprovacoes/:id/decidir`, e negar retira
+o cartão. Se o Telegram estiver ligado com `ZYLOS_TELEGRAM_CHATS` listando os chats, o cartão
+chega lá com um botão por opção (a recomendada com ★), e tocar num botão responde o cartão.
+Respondido num lugar, o pedido sai da caixa. O Telegram só recebe cartões da instalação
+(tenant local), e com `*` não manda cartão a ninguém.

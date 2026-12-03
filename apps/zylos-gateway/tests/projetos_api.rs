@@ -415,6 +415,7 @@ async fn ao_voltar_os_avisos_viram_um_resumo() {
             aviso(1, "Consertar o login", EstadoConversa::ProntaParaRevisao),
             aviso(2, "Deploy", EstadoConversa::Falhou),
         ],
+        ..Default::default()
     };
     loja.gravar_avisos("site", &fila).unwrap();
     let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;

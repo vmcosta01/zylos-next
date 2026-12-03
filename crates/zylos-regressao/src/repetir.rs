@@ -131,6 +131,7 @@ fn delegado_gravado(
         resposta,
         erro,
         gasto: Default::default(),
+        segundos_parado: 0.0,
     }
 }
 
