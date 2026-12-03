@@ -45,6 +45,7 @@ fn prefixo(t: Tipo) -> &'static str {
         Tipo::Email => "EMAIL",
         Tipo::Telefone => "TELEFONE",
         Tipo::Iban => "IBAN",
+        Tipo::Senha => "SENHA",
     }
 }
 

@@ -524,6 +524,10 @@ mod tests {
     /// Iguais nas duas línguas: nomes próprios, siglas, exemplos e nomes de variáveis.
     const IGUAIS: &[&str] = &[
         ".env",
+        "SKILL.md",
+        "ffmpeg",
+        "skill.py",
+        "skill.py util.py",
         "Alice",
         "BRAVE_API_KEY",
         "CSV",

@@ -160,6 +160,25 @@ impl Tradutor {
                     "responder": format!("/api/v1/execucoes/{run}/responder"),
                 },
             })],
+            EventoAgente::Cartao {
+                id_chamada,
+                pergunta,
+                opcoes,
+                recomendada,
+                motivo,
+            } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.cartao",
+                "value": {
+                    "execucaoId": run,
+                    "idChamada": id_chamada,
+                    "pergunta": pergunta,
+                    "opcoes": opcoes,
+                    "recomendada": recomendada,
+                    "motivo": motivo,
+                    "orientar": format!("/api/v1/execucoes/{run}/orientar"),
+                },
+            })],
             EventoAgente::Interface {
                 id_chamada,
                 componente,
@@ -226,6 +245,7 @@ impl Tradutor {
                         Some(MotivoFim::Repeticao) => "repeticao",
                         Some(MotivoFim::ErroProvedor) => "erro_provedor",
                         Some(MotivoFim::Recusa) => "recusa",
+                        Some(MotivoFim::RespostaVazia) => "resposta_vazia",
                         Some(MotivoFim::SemEvidencia) => "sem_evidencia",
                         _ => "falhou",
                     };

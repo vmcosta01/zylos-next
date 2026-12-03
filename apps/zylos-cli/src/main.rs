@@ -28,6 +28,7 @@ mod portao;
 mod prs;
 mod rastrear;
 mod rotina;
+mod servico;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -39,13 +40,10 @@ use tracing_subscriber::EnvFilter;
 #[command(name = "zylos", version, about = "Zylos-Next CLI")]
 struct Cli {
     /// Gateway URL (overrides ZYLOS_GATEWAY_URL)
-    #[arg(
-        long,
-        global = true,
-        env = "ZYLOS_GATEWAY_URL",
-        default_value = "http://localhost:3000"
-    )]
-    gateway_url: String,
+    /// Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão
+    /// http://localhost:3000.
+    #[arg(long, global = true, env = "ZYLOS_GATEWAY_URL")]
+    gateway_url: Option<String>,
 
     /// Output format: json or table
     #[arg(long, global = true, default_value = "table")]
@@ -86,6 +84,11 @@ enum Commands {
     Config {
         #[command(subcommand)]
         action: ConfigAction,
+    },
+    /// O zylos como serviço do sistema: instalar, remover, iniciar, parar, estado
+    Servico {
+        #[command(subcommand)]
+        action: servico::ServicoAcao,
     },
     /// Manage SOAR playbooks and events
     Soar {
@@ -266,42 +269,42 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    let gateway_url = servico::resolver_gateway(cli.gateway_url.take());
     http::definir_token(cli.token.clone().or_else(login::token_guardado));
     let client = http::cliente(std::time::Duration::from_secs(30))?;
 
     match cli.command {
-        Commands::Status => cmd_status(&client, &cli.gateway_url).await?,
-        Commands::Portao(a) => portao::rodar(a, &cli.gateway_url, cli.format == "json").await?,
-        Commands::Login => login::login(&cli.gateway_url).await?,
+        Commands::Servico { action } => servico::rodar(&action)?,
+        Commands::Status => cmd_status(&client, &gateway_url).await?,
+        Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
+        Commands::Login => login::login(&gateway_url).await?,
         Commands::Logout => login::logout()?,
-        Commands::Canais { action } => canais::rodar(&client, &cli.gateway_url, action).await?,
+        Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Agent { action } => match action {
-            AgentAction::List => cmd_agent_list(&client, &cli.gateway_url).await?,
-            AgentAction::Inspect { id } => {
-                cmd_agent_inspect(&client, &cli.gateway_url, &id).await?
-            }
+            AgentAction::List => cmd_agent_list(&client, &gateway_url).await?,
+            AgentAction::Inspect { id } => cmd_agent_inspect(&client, &gateway_url, &id).await?,
         },
         Commands::Task { action } => match action {
             TaskAction::Submit { spec_path } => {
-                cmd_task_submit(&client, &cli.gateway_url, &spec_path).await?
+                cmd_task_submit(&client, &gateway_url, &spec_path).await?
             }
-            TaskAction::Status { id } => cmd_task_status(&client, &cli.gateway_url, &id).await?,
-            TaskAction::Cancel { id } => cmd_task_cancel(&client, &cli.gateway_url, &id).await?,
+            TaskAction::Status { id } => cmd_task_status(&client, &gateway_url, &id).await?,
+            TaskAction::Cancel { id } => cmd_task_cancel(&client, &gateway_url, &id).await?,
         },
         Commands::Config { action } => match action {
-            ConfigAction::Show => cmd_config_show(&client, &cli.gateway_url).await?,
+            ConfigAction::Show => cmd_config_show(&client, &gateway_url).await?,
             ConfigAction::Validate { path } => cmd_config_validate(&path)?,
         },
         Commands::Soar { action } => match action {
-            SoarAction::ListPlaybooks => cmd_soar_list_playbooks(&client, &cli.gateway_url).await?,
+            SoarAction::ListPlaybooks => cmd_soar_list_playbooks(&client, &gateway_url).await?,
             SoarAction::SubmitEvent { event_path } => {
-                cmd_soar_submit_event(&client, &cli.gateway_url, &event_path).await?
+                cmd_soar_submit_event(&client, &gateway_url, &event_path).await?
             }
         },
         Commands::Bot { action } => match action {
             BotAction::Perguntar { nome, pergunta } => {
-                cmd_bot_perguntar(&cli.gateway_url, &nome, &pergunta).await?
+                cmd_bot_perguntar(&gateway_url, &nome, &pergunta).await?
             }
             BotAction::Executar {
                 nome,
@@ -309,7 +312,7 @@ async fn main() -> Result<()> {
                 sem_esperar,
             } => {
                 executar::executar(
-                    &cli.gateway_url,
+                    &gateway_url,
                     &nome,
                     &tarefa,
                     sem_esperar,
@@ -321,9 +324,9 @@ async fn main() -> Result<()> {
                 execucao,
                 recusar,
                 motivo,
-            } => executar::decidir(&cli.gateway_url, &execucao, !recusar, motivo).await?,
+            } => executar::decidir(&gateway_url, &execucao, !recusar, motivo).await?,
             BotAction::Responder { execucao, resposta } => {
-                executar::responder(&cli.gateway_url, &execucao, &resposta).await?
+                executar::responder(&gateway_url, &execucao, &resposta).await?
             }
         },
         Commands::Provedores { action } => {
@@ -333,13 +336,13 @@ async fn main() -> Result<()> {
                     (format!("provedores/{nome}/modelos"), texto_dos_modelos)
                 }
                 ProvedoresAction::Descobrir { rede, adicionar } => {
-                    return cmd_descobrir(&cli.gateway_url, rede, adicionar).await;
+                    return cmd_descobrir(&gateway_url, rede, adicionar).await;
                 }
             };
-            cmd_provedores(&cli.gateway_url, &caminho, formatar).await?
+            cmd_provedores(&gateway_url, &caminho, formatar).await?
         }
         Commands::Eval { action } => {
-            avaliar::eval(&cli.gateway_url, cli.format == "json", action).await?
+            avaliar::eval(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
@@ -406,21 +409,21 @@ async fn main() -> Result<()> {
             }
         }
         Commands::Custo { desde, bot } => {
-            avaliar::custo(&cli.gateway_url, cli.format == "json", &desde, bot).await?
+            avaliar::custo(&gateway_url, cli.format == "json", &desde, bot).await?
         }
         Commands::Evidencias { action } => {
-            evidencias::evidencias(&cli.gateway_url, cli.format == "json", action).await?
+            evidencias::evidencias(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Evolucao { action } => {
-            evolucao::evolucao(&cli.gateway_url, cli.format == "json", action).await?
+            evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Rastros { action } => {
-            avaliar::rastros(&cli.gateway_url, cli.format == "json", action).await?
+            avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Doutor => doutor::doutor(cli.format == "json").await?,
         Commands::Sandbox { action } => doutor::sandbox(action).await?,
-        Commands::Logs { tail } => cmd_logs(&client, &cli.gateway_url, tail).await?,
+        Commands::Logs { tail } => cmd_logs(&client, &gateway_url, tail).await?,
     }
 
     Ok(())
@@ -1253,15 +1256,30 @@ mod tests {
 
     #[test]
     fn cli_default_gateway() {
-        let cli = Cli::try_parse_from(["zylos", "status"]).unwrap();
-        assert_eq!(cli.gateway_url, "http://localhost:3000");
+        // Sem --gateway-url fica vazio e o endereço vem do gateway.json do serviço (F20.7),
+        // senão de http://localhost:3000 (ver servico::resolver_gateway).
+        if std::env::var_os("ZYLOS_GATEWAY_URL").is_none() {
+            let cli = Cli::try_parse_from(["zylos", "status"]).unwrap();
+            assert_eq!(cli.gateway_url, None);
+        }
+    }
+
+    #[test]
+    fn cli_servico_estado_json() {
+        let cli = Cli::try_parse_from(["zylos", "servico", "estado", "--json"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Servico {
+                action: servico::ServicoAcao::Estado { json: true }
+            }
+        ));
     }
 
     #[test]
     fn cli_custom_gateway() {
         let cli =
             Cli::try_parse_from(["zylos", "--gateway-url", "http://gw:8080", "status"]).unwrap();
-        assert_eq!(cli.gateway_url, "http://gw:8080");
+        assert_eq!(cli.gateway_url.as_deref(), Some("http://gw:8080"));
     }
 
     #[test]

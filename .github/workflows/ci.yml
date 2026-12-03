@@ -394,6 +394,43 @@ jobs:
           cargo test -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
           cargo test -p zylos-sandbox --lib nativo -- --nocapture
 
+  servico:
+    # F20: o zylos-daemon mantém o gateway de verdade vivo (sobe, anuncia em gateway.json,
+    # volta sozinho depois de um kill, encerra limpo). No Windows também instala como serviço
+    # do sistema com uma conta comum (não LocalSystem), que é o aceite da fase.
+    name: Serviço do sistema (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      RUSTFLAGS: "--cap-lints warn"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: servico
+      - name: Dependências do gateway (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+      - name: Testes do daemon e da CLI
+        run: cargo test -p zylos-daemon -p zylos-cli
+      - name: Binários
+        run: cargo build -p zylos-gateway -p zylos-daemon -p zylos-cli
+      - name: Ponta a ponta com o gateway de verdade
+        shell: bash
+        run: scripts/e2e-servico.sh target/debug
+      - name: Serviço do Windows com conta comum (instalar, kill, parar, remover)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/e2e-servico-windows.ps1 -Bin target\debug
+
   docs:
     name: Documentation
     runs-on: ubuntu-latest

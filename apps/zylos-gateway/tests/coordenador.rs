@@ -1,0 +1,762 @@
+//! O coordenador dos projetos (F31, 31.3 e 31.4) contra um modelo falso nesta máquina:
+//! a pessoa escreve, o coordenador abre uma conversa sem esperar, a conversa termina, o
+//! coordenador acorda e responde; cartão respondido acorda o coordenador; mensagem numa
+//! conversa parada faz ela voltar; e tudo sai no SSE do projeto.
+
+use std::time::{Duration, Instant};
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use axum::{routing::post, Json, Router};
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use zylos_ferramentas::Registro;
+use zylos_gateway::execucoes_api::{create_execucoes_router, ExecucoesState};
+use zylos_gateway::precos::Precos;
+use zylos_pensar::Config;
+
+fn resposta(texto: &str) -> Json<Value> {
+    Json(json!({
+        "choices": [{"message": {"content": texto}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 10}
+    }))
+}
+
+fn chamada(nome: &str, args: Value) -> Json<Value> {
+    Json(json!({
+        "choices": [{"message": {"content": null, "tool_calls": [{
+            "id": "c1", "type": "function",
+            "function": {"name": nome, "arguments": args.to_string()}
+        }]}, "finish_reason": "tool_calls"}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 10}
+    }))
+}
+
+/// O coordenador abre uma conversa quando a pessoa pede trabalho e responde aos eventos;
+/// o dev responde à tarefa e, numa segunda volta, à mensagem nova.
+async fn subir_falso() -> String {
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(|Json(c): Json<Value>| async move {
+            let msgs = c["messages"].as_array().cloned().unwrap_or_default();
+            let primeiro = msgs
+                .iter()
+                .find(|m| m["role"] == "user")
+                .and_then(|m| m["content"].as_str())
+                .unwrap_or_default()
+                .to_string();
+            let ultima = msgs.last().cloned().unwrap_or(Value::Null);
+            if primeiro.contains("Você coordena o projeto") {
+                // O coordenador vê as ferramentas do projeto (e só ele).
+                let tem = c["tools"]
+                    .as_array()
+                    .is_some_and(|t| t.iter().any(|x| x["function"]["name"] == "projeto__abrir_conversa"));
+                assert!(tem, "o coordenador deveria ter projeto.abrir_conversa");
+                if ultima["role"] == "tool" {
+                    let r = ultima["content"].as_str().unwrap_or_default();
+                    return resposta(&format!("Feito. {r}"));
+                }
+                if primeiro.contains("escreveu no chat: Corrija o rodapé") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "Corrigir o rodapé", "tarefa": "Corrija o rodapé do site.", "cargo": "dev"}),
+                    );
+                }
+                if primeiro.contains("escreveu no chat: Pinte o botão") {
+                    return chamada(
+                        "projeto__abrir_conversa",
+                        json!({"titulo": "Pintar o botão", "tarefa": "Pinte o botão.", "cargo": "dev"}),
+                    );
+                }
+                if primeiro.contains("escreveu no chat: Volte depois") {
+                    return chamada(
+                        "projeto__acordar_em",
+                        json!({"quando": "2026-01-01T09:00:00-03:00", "motivo": "ver o deploy"}),
+                    );
+                }
+                if primeiro.contains("Você marcou para voltar agora") && primeiro.contains("ver o deploy") {
+                    return resposta("Voltei: o deploy está ok.");
+                }
+                if primeiro.contains("escolheu \"Seguir\"") {
+                    return resposta("Vou seguir, como você escolheu.");
+                }
+                if primeiro.contains("está concluída") {
+                    return resposta("Pronto: o rodapé foi corrigido.");
+                }
+                return resposta("(sem resposta)");
+            }
+            let tem_projeto = c["tools"]
+                .as_array()
+                .is_some_and(|t| t.iter().any(|x| x["function"]["name"].as_str().is_some_and(|n| n.starts_with("projeto__"))));
+            assert!(!tem_projeto, "a conversa não deveria ver as ferramentas do projeto");
+            if primeiro.contains("Pinte o botão") {
+                let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
+                return match ferramentas {
+                    // Pergunta com recomendação: vira cartão e o agente segue.
+                    0 => chamada(
+                        "humano__perguntar",
+                        json!({
+                            "pergunta": "Qual cor?",
+                            "opcoes": [
+                                {"rotulo": "Azul", "consequencia": "Fica como o logo."},
+                                {"rotulo": "Verde", "consequencia": "Destaca mais."}
+                            ],
+                            "recomendada": 0
+                        }),
+                    ),
+                    // Trabalho demorado: a pessoa escolhe enquanto isso.
+                    1 => {
+                        tokio::time::sleep(Duration::from_millis(1500)).await;
+                        chamada("matematica__calcular", json!({"expressao": "1+1"}))
+                    }
+                    _ => {
+                        let orientado = msgs.iter().any(|m| {
+                            m["role"] == "user"
+                                && m["content"].to_string().contains("escolheu \\\"Verde\\\"")
+                        });
+                        resposta(if orientado { "Usei verde." } else { "Usei azul." })
+                    }
+                };
+            }
+            let quantos = msgs.iter().filter(|m| m["role"] == "user").count();
+            if quantos > 1 {
+                resposta("Cabeçalho também corrigido.")
+            } else {
+                resposta("Rodapé corrigido.")
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    end
+}
+
+async fn montar() -> (tempfile::TempDir, Router) {
+    montar_com(false).await
+}
+
+async fn montar_com(caixa: bool) -> (tempfile::TempDir, Router) {
+    let (d, app, _) = montar_tudo(caixa).await;
+    (d, app)
+}
+
+/// Com `caixa`, liga a caixa única de aprovações (e a rota dela) ao estado. Devolve
+/// também o estado, para os testes baterem o relógio dos projetos.
+async fn montar_tudo(caixa: bool) -> (tempfile::TempDir, Router, ExecucoesState) {
+    let end = subir_falso().await;
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(
+        d.path().join("provedores.toml"),
+        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"),
+    )
+    .unwrap();
+    std::fs::write(d.path().join(".env"), "FALSA_KEY=sk-falsa\n").unwrap();
+    for nome in ["coordenador", "dev"] {
+        let b = d.path().join("bots").join(nome);
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"humano.*\", \"matematica.*\"]\n",
+        )
+        .unwrap();
+        std::fs::write(b.join("ALMA.md"), format!("Você é {nome}.")).unwrap();
+    }
+    let cfg = Config {
+        pasta_bots: d.path().join("bots"),
+        arquivo_chaves: d.path().join(".env"),
+        provedores_extra: Some(d.path().join("provedores.toml")),
+        tempo_limite: Duration::from_secs(30),
+    };
+    let precos = Precos::de_json(
+        r#"{"modelos": {"m": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0}}}"#,
+    )
+    .unwrap();
+    let mut st = ExecucoesState::novo(cfg, precos, Registro::com_nativas())
+        .com_espacos(d.path().join("espacos"))
+        .com_empresas(d.path().join("empresas"));
+    let mut rotas = Router::new();
+    if caixa {
+        use zylos_gateway::approvals_api::{create_approvals_router, ApprovalsState};
+        let store = zylos_approval::ApprovalStore::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        store.run_migrations().await.unwrap();
+        let store = std::sync::Arc::new(store);
+        let ponte = zylos_gateway::caixa_aprovacoes::Ponte::nova(store.clone());
+        st = st.com_caixa(ponte.clone());
+        rotas = create_approvals_router(ApprovalsState::new(store).with_ponte(ponte));
+    }
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st.clone()).merge(rotas))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    (d, app, st)
+}
+
+/// Os cartões de projeto pendentes na caixa única.
+async fn cartoes_na_caixa(app: &Router) -> Vec<Value> {
+    let (_, v) = pedir(app, Method::GET, "/api/v1/approvals", None).await;
+    v["approvals"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a["tool_name"] == "projeto.cartao")
+        .collect()
+}
+
+async fn esperar_na_caixa(app: &Router, n: usize) -> Vec<Value> {
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let l = cartoes_na_caixa(app).await;
+        if l.len() == n {
+            return l;
+        }
+        assert!(Instant::now() < ate, "a caixa tem {l:#?}, esperava {n}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+}
+
+async fn pedir(app: &Router, m: Method, uri: &str, corpo: Option<Value>) -> (StatusCode, Value) {
+    let mut b = Request::builder().method(m).uri(uri);
+    let body = match corpo {
+        Some(c) => {
+            b = b.header("content-type", "application/json");
+            Body::from(c.to_string())
+        }
+        None => Body::empty(),
+    };
+    let r = app.clone().oneshot(b.body(body).unwrap()).await.unwrap();
+    let s = r.status();
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    (s, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+const SITE: &str = r#"
+nome = "site"
+missao = "Manter o site no ar"
+instrucoes = "Responda em português."
+
+[[cargos]]
+id = "coordenador"
+titulo = "Coordenador"
+bot = "coordenador"
+
+[[cargos]]
+id = "dev"
+titulo = "Dev"
+bot = "dev"
+chefe = "coordenador"
+"#;
+
+async fn criar(app: &Router) {
+    let (s, v) = pedir(
+        app,
+        Method::POST,
+        "/api/v1/empresas",
+        Some(json!({"toml": SITE})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+}
+
+fn textos(v: &Value) -> Vec<String> {
+    v["mensagens"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|m| {
+                    format!(
+                        "{}: {}",
+                        m["autor"]["tipo"].as_str().unwrap_or("?"),
+                        m["texto"].as_str().unwrap_or("")
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Espera o chat (`conversa`) ter uma mensagem com `trecho`.
+async fn esperar_no_chat(app: &Router, conversa: &str, trecho: &str) -> Vec<String> {
+    let ate = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (_, v) = pedir(
+            app,
+            Method::GET,
+            &format!("/api/v1/projetos/site/chat?conversa={conversa}"),
+            None,
+        )
+        .await;
+        let t = textos(&v);
+        if t.iter().any(|m| m.contains(trecho)) {
+            return t;
+        }
+        assert!(
+            Instant::now() < ate,
+            "não chegou \"{trecho}\" no chat {conversa}: {t:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pessoa_pede_coordenador_abre_conversa_e_responde_quando_ela_termina() {
+    let (_d, app) = montar().await;
+    criar(&app).await;
+
+    // O SSE do projeto, aberto antes de tudo.
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/projetos/site/eventos")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let mut fluxo = r.into_body().into_data_stream();
+    let sse = tokio::spawn(async move {
+        let mut visto = String::new();
+        let ate = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < ate {
+            match tokio::time::timeout(Duration::from_secs(1), fluxo.next()).await {
+                Ok(Some(Ok(b))) => {
+                    visto.push_str(&String::from_utf8_lossy(&b));
+                    if visto.contains("event: conversa") && visto.contains("Pronto: o rodapé") {
+                        break;
+                    }
+                }
+                Ok(_) => break,
+                Err(_) => continue,
+            }
+        }
+        visto
+    });
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Corrija o rodapé"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+
+    // O coordenador abriu a conversa sem esperar e, quando ela terminou, respondeu.
+    let principal = esperar_no_chat(&app, "principal", "Pronto: o rodapé foi corrigido.").await;
+    assert!(
+        principal[0].starts_with("pessoa: Corrija o rodapé"),
+        "{principal:#?}"
+    );
+    assert!(
+        principal
+            .iter()
+            .any(|m| m.starts_with("coordenador: Feito. Conversa #1 (Corrigir o rodapé) aberta")),
+        "{principal:#?}"
+    );
+    let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+    let c = &p["conversas"][0];
+    assert_eq!(c["id"], 1);
+    assert_eq!(c["estado"], "concluida", "{c}");
+    assert_eq!(c["resultado"], "Rodapé corrigido.");
+    assert_eq!(c["cargo"], "dev");
+    // Ninguém estava olhando: o aviso esperou para o resumo.
+    assert!(p["avisos_esperando"].as_u64().unwrap() >= 1, "{p}");
+
+    let conversa = esperar_no_chat(&app, "1", "Rodapé corrigido.").await;
+    assert!(
+        conversa[0].starts_with("coordenador: Corrija o rodapé do site."),
+        "{conversa:#?}"
+    );
+
+    let visto = sse.await.unwrap();
+    assert!(visto.contains("event: mensagem"), "{visto}");
+    assert!(visto.contains("event: conversa"), "{visto}");
+
+    // A pessoa fala com a conversa parada: ela volta a trabalhar com o histórico.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Agora o cabeçalho", "conversa": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+    esperar_no_chat(&app, "1", "Cabeçalho também corrigido.").await;
+    let ate = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+        if p["conversas"][0]["resultado"] == "Cabeçalho também corrigido." {
+            assert_eq!(p["conversas"][0]["estado"], "concluida");
+            break;
+        }
+        assert!(Instant::now() < ate, "{p}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // Quem volta recebe um resumo só.
+    let (_, r) = pedir(&app, Method::POST, "/api/v1/projetos/site/presenca", None).await;
+    assert_eq!(r["estava_fora"], true);
+    assert!(
+        r["resumo"].as_str().unwrap().contains("Corrigir o rodapé"),
+        "{r}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cartao_respondido_acorda_o_coordenador() {
+    let (_d, app) = montar().await;
+    criar(&app).await;
+    let (s, c) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/cartoes",
+        Some(json!({
+            "pergunta": "Publicar a versão nova?",
+            "opcoes": [
+                {"rotulo": "Seguir", "consequencia": "Publica hoje."},
+                {"rotulo": "Esperar", "consequencia": "Fica para amanhã."}
+            ],
+            "recomendada": 0
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    let id = c["id"].as_u64().unwrap();
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/cartoes/{id}/escolher"),
+        Some(json!({"opcao": 0})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    esperar_no_chat(&app, "principal", "Vou seguir, como você escolheu.").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cartao_da_conversa_nao_para_e_a_escolha_entra_no_proximo_passo() {
+    let (_d, app) = montar().await;
+    criar(&app).await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Pinte o botão"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED);
+
+    // A pergunta da conversa virou cartão no projeto, com a recomendada.
+    let ate = Instant::now() + Duration::from_secs(30);
+    let cartao = loop {
+        let (_, v) = pedir(
+            &app,
+            Method::GET,
+            "/api/v1/projetos/site/cartoes?abertos=true",
+            None,
+        )
+        .await;
+        if let Some(c) = v["cartoes"].as_array().and_then(|a| a.first()).cloned() {
+            break c;
+        }
+        if Instant::now() > ate {
+            let (_, chat) = pedir(
+                &app,
+                Method::GET,
+                "/api/v1/projetos/site/chat?conversa=todas",
+                None,
+            )
+            .await;
+            let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+            let exec = p["conversas"][0]["execucao_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let (_, x) = pedir(
+                &app,
+                Method::GET,
+                &format!("/api/v1/execucoes/{exec}"),
+                None,
+            )
+            .await;
+            panic!("o cartão não apareceu: {:#?} {p} {x}", textos(&chat));
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    assert_eq!(cartao["pergunta"], "Qual cor?");
+    assert_eq!(cartao["tarefa"], 1);
+    assert_eq!(cartao["recomendada"], 0);
+    assert_eq!(cartao["sem_volta"], false);
+    assert_eq!(cartao["opcoes"][1]["consequencia"], "Destaca mais.");
+
+    // A conversa segue trabalhando enquanto o cartão está aberto.
+    let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+    assert_eq!(p["conversas"][0]["estado"], "precisa_de_voce", "{p}");
+
+    // A pessoa escolhe a outra opção no meio do trabalho: entra no próximo passo.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/cartoes/{}/escolher", cartao["id"]),
+        Some(json!({"opcao": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let ate = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+        let c = &p["conversas"][0];
+        if c["estado"] == "concluida" {
+            assert_eq!(c["resultado"], "Usei verde.", "{c}");
+            // Terminada, a execução não aceita mais orientação.
+            let exec = c["execucao_id"].as_str().unwrap();
+            let (s, _) = pedir(
+                &app,
+                Method::POST,
+                &format!("/api/v1/execucoes/{exec}/orientar"),
+                Some(json!({"texto": "mais uma coisa"})),
+            )
+            .await;
+            assert_eq!(s, StatusCode::CONFLICT);
+            break;
+        }
+        assert!(Instant::now() < ate, "{p}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cartao_vai_para_a_caixa_e_responder_la_ou_no_projeto_fecha_o_outro() {
+    let (_d, app) = montar_com(true).await;
+    criar(&app).await;
+    let novo = |pergunta: &str| {
+        json!({
+            "pergunta": pergunta,
+            "opcoes": [
+                {"rotulo": "Seguir", "consequencia": "Publica hoje."},
+                {"rotulo": "Esperar", "consequencia": "Fica para amanhã."}
+            ],
+            "recomendada": 0,
+            "motivo": "os testes passaram"
+        })
+    };
+    let (s, c) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/cartoes",
+        Some(novo("Publicar a versão nova?")),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    let id = c["id"].as_u64().unwrap();
+
+    // O cartão aparece na caixa, do "bot" projeto site, com as opções no resumo.
+    let l = esperar_na_caixa(&app, 1).await;
+    assert_eq!(l[0]["bot_id"], "projeto site");
+    let resumo = l[0]["summary"].as_str().unwrap();
+    assert!(resumo.contains("Publicar a versão nova?"), "{resumo}");
+    assert!(resumo.contains("recomendada: Seguir"), "{resumo}");
+
+    // Opção que não existe: recusada antes de decidir.
+    let pedido = l[0]["id"].as_str().unwrap().to_string();
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/aprovacoes/{pedido}/decidir"),
+        Some(json!({"decisao": "aprovar", "opcao": 5})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Aprovar na caixa com a opção 1 escolhe "Esperar" no projeto.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/aprovacoes/{pedido}/decidir"),
+        Some(json!({"decisao": "aprovar", "opcao": 1})),
+    )
+    .await;
+    assert!(s.is_success(), "{s} {v}");
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/cartoes", None).await;
+        let c = v["cartoes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"].as_u64() == Some(id))
+            .cloned()
+            .unwrap();
+        if !c["escolha"].is_null() {
+            assert_eq!(c["escolha"]["opcao"], 1, "{c}");
+            break;
+        }
+        assert!(Instant::now() < ate, "a escolha da caixa não chegou: {c}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    esperar_na_caixa(&app, 0).await;
+
+    // Respondido no projeto, o pedido sai da caixa.
+    let (_, c2) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/cartoes",
+        Some(novo("Avisar os clientes?")),
+    )
+    .await;
+    esperar_na_caixa(&app, 1).await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/cartoes/{}/escolher", c2["id"]),
+        Some(json!({"opcao": 0})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    esperar_na_caixa(&app, 0).await;
+
+    // Negar na caixa retira o cartão.
+    let (_, c3) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/cartoes",
+        Some(novo("Trocar o logo?")),
+    )
+    .await;
+    let l = esperar_na_caixa(&app, 1).await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!(
+            "/api/v1/aprovacoes/{}/decidir",
+            l[0]["id"].as_str().unwrap()
+        ),
+        Some(json!({"decisao": "negar"})),
+    )
+    .await;
+    assert!(s.is_success());
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, v) = pedir(
+            &app,
+            Method::GET,
+            "/api/v1/projetos/site/cartoes?abertos=true",
+            None,
+        )
+        .await;
+        let aberto = v["cartoes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == c3["id"]);
+        if !aberto {
+            break;
+        }
+        assert!(Instant::now() < ate, "negar na caixa não retirou o cartão");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+}
+
+/// 32.7: o coordenador marca quando volta; a marca fica gravada no projeto e o relógio o
+/// acorda com o motivo. Sem bot, a volta falha, a pessoa fica sabendo e ele tenta de novo.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn acordar_em_fica_gravado_e_o_relogio_acorda_o_coordenador() {
+    let (d, app, st) = montar_tudo(false).await;
+    criar(&app).await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Volte depois para ver o deploy"})),
+    )
+    .await;
+    assert!(s.is_success());
+    esperar_no_chat(&app, "principal", "Marcado (#1)").await;
+    let agenda: Value = serde_json::from_str(
+        &std::fs::read_to_string(d.path().join("empresas/site/agenda.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        agenda["despertares"][0]["motivo"], "ver o deploy",
+        "{agenda}"
+    );
+
+    // A data já passou: a próxima batida acorda o coordenador, e a marca sai da agenda.
+    let n = zylos_gateway::coordenador::relogio(&st, chrono::Utc::now()).await;
+    assert_eq!(n, 1);
+    esperar_no_chat(&app, "principal", "Voltei: o deploy está ok.").await;
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let a = std::fs::read_to_string(d.path().join("empresas/site/agenda.json")).unwrap();
+        let a: Value = serde_json::from_str(&a).unwrap();
+        if a["despertares"].as_array().unwrap().is_empty() {
+            break;
+        }
+        assert!(Instant::now() < ate, "o despertar não saiu da agenda: {a}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+
+    // Um projeto cujo coordenador não tem bot: a volta falha e o despertar recua 1 min.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/empresas",
+        Some(json!({"toml": "nome = \"sem-bot\"\nmissao = \"x\"\n\n[[cargos]]\nid = \"chefe\"\ntitulo = \"Chefe\"\nbot = \"fantasma\"\n"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let arq = d.path().join("empresas/sem-bot/agenda.json");
+    std::fs::write(
+        &arq,
+        json!({"proximo_id": 1, "despertares": [{
+            "id": 1, "quando": "2026-01-01T00:00:00Z", "motivo": "conferir", "dono": "voce",
+            "criado_em": "2026-01-01T00:00:00Z"
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    let antes = chrono::Utc::now();
+    zylos_gateway::coordenador::relogio(&st, antes).await;
+    let ate = Instant::now() + Duration::from_secs(10);
+    let d1 = loop {
+        let a: Value = serde_json::from_str(&std::fs::read_to_string(&arq).unwrap()).unwrap();
+        let d1 = a["despertares"][0].clone();
+        if d1["tentativas"] == 1 {
+            break d1;
+        }
+        assert!(Instant::now() < ate, "a falha não foi anotada: {a}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    assert!(
+        d1["ultimo_erro"].as_str().unwrap().contains("fantasma"),
+        "{d1}"
+    );
+    let quando = chrono::DateTime::parse_from_rfc3339(d1["quando"].as_str().unwrap()).unwrap();
+    assert!(quando.with_timezone(&chrono::Utc) > antes, "{d1}");
+    let (_, v) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/sem-bot/chat?conversa=principal",
+        None,
+    )
+    .await;
+    assert!(
+        textos(&v)
+            .iter()
+            .any(|m| m.contains("não acordou para \"conferir\"")),
+        "{:#?}",
+        textos(&v)
+    );
+    // Antes do recuo vencer, a batida seguinte não tenta de novo.
+    assert_eq!(
+        zylos_gateway::coordenador::relogio(&st, chrono::Utc::now()).await,
+        0
+    );
+}
