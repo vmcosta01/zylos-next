@@ -5,6 +5,7 @@ pub mod agui_api;
 pub mod analytics_api;
 pub mod api_auth;
 pub mod approvals_api;
+pub mod assimilador_api;
 pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
@@ -18,6 +19,7 @@ pub mod cockpit_servido;
 pub mod cofre_tenant;
 pub mod computer_view_api;
 pub mod config;
+pub mod coordenador;
 pub mod cotas;
 pub mod crawl_api;
 pub mod crdt_sync;
@@ -210,6 +212,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     );
     // Pausas do agente aparecem na caixa de aprovações (e decidir lá destrava a execução).
     let ponte_aprovacoes = caixa_aprovacoes::Ponte::nova(approval_sqlite_store.clone());
+    let approval_sqlite_store_skills = approval_sqlite_store.clone();
     // F18.8: saúde detalhada (só quem administra a instalação).
     let saude_detalhada = saude::rotas(approval_sqlite_store.clone());
     let approvals_state = approvals_api::ApprovalsState::new(approval_sqlite_store)
@@ -270,7 +273,10 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     }
     let failures = failures_api::create_failures_router(failures_store);
     // Registro de contratos de skills: pasta `ZYLOS_SKILLS_DIR` (padrão `data/skills`).
-    let skills_registry = skills_api::create_skills_router(skills_api::SkillsState::do_ambiente());
+    // F33: o assimilador pede aprovação na mesma caixa para instalar plugins portados.
+    let skills_registry = skills_api::create_skills_router(
+        skills_api::SkillsState::do_ambiente().com_aprovacoes(approval_sqlite_store_skills),
+    );
     // Federação: nós de `ZYLOS_FEDERATION_PEERS`, sondados pelo health de cada um.
     let federation =
         federation_api::create_federation_router(federation_api::FederationState::do_ambiente());

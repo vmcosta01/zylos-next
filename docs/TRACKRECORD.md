@@ -69,8 +69,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F16 Identidade e isolamento por tenant | 9 | 9 | ✅ | #80 |
 | F17 Executar código sem Docker | 9 | 9 | 🔵 | #60, #63 |
 | F18 Estado persistente e gateway servindo o cockpit | 8 | 8 | ✅ | #82 |
-| F19 App desktop completo | 42 | 38 | 🔵 | #59, #67, #68, #70, #72, #75, #81 |
-| F20 Daemon real (serviço do sistema) | 7 | 0 | ⬜ | — |
+| F19 App desktop completo | 42 | 40 | 🔵 | #59, #67, #68, #70, #72, #75, #81 |
+| F20 Daemon real (serviço do sistema) | 7 | 5 | 🔵 | #121 |
 | F21 SOAR real | 7 | 7 | ✅ | #90 |
 | F22 Memória semântica local (ONNX) | 9 | 8 | 🔵 | #62 |
 | F23 Cockpit sem casca | 9 | 9 | ✅ | #88 |
@@ -79,7 +79,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 0 | ⬜ | — |
 | F28 Provedores locais e integrações abertas | 10 | 6 | 🔵 | #57 |
-| F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
+| F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84, #93 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
 | F34 Ideias dos repositórios urgentes (02/12) | 25 | 0 | ⬜ | #98 (plano) |
 | F32 Lições da rodada de concorrentes de 2026-12-01 | 16 | 0 | ⬜ | #94 (plano) |
@@ -223,8 +223,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 |---|---|---|---|---|---|
 | 19.A1 | Remover a interface SolidJS e apontar para o cockpit | ✅ | #59 | App SolidJS, package.json/Vite/TS e `crates/zylos-desktop` apagados; `frontendDist = ../../zylos-cockpit/dist`, `beforeBuildCommand` = `trunk build --release` | `cargo tauri build --bundles deb` gerou `Zylos_1.0.0_amd64.deb`; instalado com dpkg, `/usr/bin/zylos-desktop` abriu o cockpit Leptos (print). Rust: ok |
 | 19.A2 | Estado sem Mutex global | ✅ | #59 | `estado.rs` sem Mutex global; `gateway.rs` com `std::sync::RwLock` em trechos curtos | teste `vinte_status_em_paralelo_nao_fazem_fila`: 20 `status` com gateway de 2 s terminam em < 5 s (rodou em ~2 s). Rust: ok |
-| 19.A3 | Ciclo de vida do sidecar | 🟡 | #59 | `gateway.rs`: porta livre a partir de 3917 gravada em `desktop.json`, cwd/`ZYLOS_DADOS` = pasta de dados, stdout/stderr → `logs/gateway.log` (gira 10 MB) e memória, espera health 20 s, reinício 1/2/4/8/30 s, aviso após 3 quedas (bandeja + notificação), encerramento: rota F18.7 → SIGINT → mata em 10 s; Windows: `CREATE_NO_WINDOW` + Job Object `KILL_ON_JOB_CLOSE`; Linux: `PR_SET_PDEATHSIG`. Gateway: teto de encerramento (SSE prendia o Ctrl+C para sempre) | Linux, app real: kill -9 no gateway → novo pid pronto em 1,5 s e o cockpit reconectou (`active_streams: 1`); Ctrl+Q → app saiu em 4,2 s, nenhum `zylos-gateway` rodando; kill -9 no desktop → gateway sumiu em 3,8 s. 8 testes de ciclo de vida contra processo real (`--features teste`). Windows (E2E do app instalado, #70): sair pelo menu não deixa `zylos-gateway` rodando e o gateway morto volta em 1,3 s. **Falta:** a rota `POST /sistema/encerrar` (F18.7). Token de processo fica para o 19.D3. Rust: ok |
-| 19.A4 | Usar gateway já em execução | 🟡 | #59, #67 | Origem `Externo` (só vigia, nunca encerra); `desktop.json` `gateway_remoto {url, token}`; detecção de `~/.zylos/gateway.json` com host local; `ZYLOS_DESKTOP_GATEWAY_URL` para dev | teste `gateway_externo_so_e_vigiado_nunca_encerrado`. Tela nas preferências (19.C2: "usar gateway já rodando", URL e token do remoto; o token nunca volta à tela). **Falta:** o arquivo escrito pelo serviço (F20). Rust: ok |
+| 19.A3 | Ciclo de vida do sidecar | ✅ | #59, #82 | `gateway.rs`: porta livre a partir de 3917 gravada em `desktop.json`, cwd/`ZYLOS_DADOS` = pasta de dados, stdout/stderr → `logs/gateway.log` (gira 10 MB) e memória, espera health 20 s, reinício 1/2/4/8/30 s, aviso após 3 quedas (bandeja + notificação), encerramento: rota F18.7 → SIGINT → mata em 10 s; Windows: `CREATE_NO_WINDOW` + Job Object `KILL_ON_JOB_CLOSE`; Linux: `PR_SET_PDEATHSIG`. Gateway: teto de encerramento (SSE prendia o Ctrl+C para sempre) | Linux, app real: kill -9 no gateway → novo pid pronto em 1,5 s e o cockpit reconectou (`active_streams: 1`); Ctrl+Q → app saiu em 4,2 s, nenhum `zylos-gateway` rodando; kill -9 no desktop → gateway sumiu em 3,8 s. 8 testes de ciclo de vida contra processo real (`--features teste`). Windows (E2E do app instalado, #70): sair pelo menu não deixa `zylos-gateway` rodando e o gateway morto volta em 1,3 s. A rota `POST /sistema/encerrar` (F18.7, #82) fecha o que faltava: teste `usa_a_rota_de_encerrar_quando_existe`. Token de processo fica para o 19.D3. Rust: ok |
+| 19.A4 | Usar gateway já em execução | ✅ | #59, #67, #121 | Origem `Externo` (só vigia, nunca encerra); `desktop.json` `gateway_remoto {url, token}`; detecção de `~/.zylos/gateway.json` com host local; `ZYLOS_DESKTOP_GATEWAY_URL` para dev | teste `gateway_externo_so_e_vigiado_nunca_encerrado`. Tela nas preferências (19.C2: "usar gateway já rodando", URL e token do remoto; o token nunca volta à tela). O serviço (F20, #121) escreve o `gateway.json` no formato que o desktop lê (teste `le_o_gateway_json_que_o_servico_escreve`). Rust: ok |
 | 19.A5 | Instância única | ✅ | #59 | `tauri-plugin-single-instance` como primeiro plugin; segunda abertura mostra e foca a janela | Linux: segunda instância no mesmo bus saiu com código 0 em < 1 s, sem subir outro gateway, e a janela escondida voltou a aparecer. Repasse do deep link fica no 19.B5. Rust: ok |
 | 19.A6 | Estado da janela | ✅ | #59 | `tauri-plugin-window-state`; fechar esconde (configurável `fechar_esconde`); sair pela bandeja ou `Ctrl+Q` (cockpit `nativo.rs`) | Linux: WM_DELETE na janela → janela some, app e gateway seguem; `.window-state.json` gravado com 1280x860 e posição; Ctrl+Q fecha tudo. Rust: ok |
 | 19.A7 | Tela de erro de partida | ✅ | #59 | `apps/zylos-cockpit/src/nativo.rs`: `PartidaDesktop` (iniciando / cockpit / erro com causa, fim do log, "Tentar de novo", "Abrir pasta de logs") | Linux, app real com gateway que sai com erro: tela de erro mostrou a causa e as 3 tentativas no log (print); trocado o binário e clicado "Tentar de novo" → cockpit abriu. Botão "Gerar diagnóstico" entra com o 19.E3. Rust: ok |
@@ -278,13 +278,13 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 20.1 | Supervisor | ⬜ | — | — | — |
-| 20.2 | Serviço do Windows | ⬜ | — | — | — |
-| 20.3 | systemd e launchd | ⬜ | — | — | — |
-| 20.4 | Rotação de log | ⬜ | — | — | — |
-| 20.5 | Remover o que é casca | ⬜ | — | — | — |
-| 20.6 | Atualização coordenada | ⬜ | — | — | — |
-| 20.7 | CLI | ⬜ | — | — | — |
+| 20.1 | Supervisor | ✅ | #121 | `apps/zylos-daemon/src/supervisor.rs`: sobe o `zylos-gateway` como filho (porta preferida 3917, até +50 se ocupada), espera o health, anuncia em `~/.zylos/gateway.json` (`dono: zylos-daemon`, gravação atômica, 0600), vigia o processo e o health (3 falhas seguidas = mata e reinicia), reinício com espera 1/2/4/8/16/30 s, desiste após 5 quedas em 10 min (situação `falhou`, sai com erro para o gerenciador do SO reiniciar), zera a sequência após 5 min estável; `GET /estado` em 127.0.0.1:3916 (local_guard) | 33 testes no `zylos-daemon` (gateway falso feito do próprio executável de teste: sobe/anuncia/encerra, reinicia respeitando o limite, kill volta, volta da atualização); `scripts/e2e-servico.sh` com o gateway real no Linux: kill -9 no gateway → novo pid, `estado --json` com `reinicios_total 1`, SIGTERM → gateway sai e o `gateway.json` some. Rust: ok |
+| 20.2 | Serviço do Windows | 🟡 | #121 | `servico_windows.rs` (crate `windows-service`): `zylos-daemon instalar` cria o serviço `zylos` ("Zylos (gateway)") com partida automática atrasada, rodando **na conta do usuário** (senha pedida sem eco ou por `--senha-da-entrada`) para ler as chaves no Gerenciador de Credenciais; dá o direito "Fazer logon como serviço" (LSA); ações de falha: reinicia em 5/10/30 s, zera em 1 dia; para limpo pelo SCM (STOP/SHUTDOWN) | Compila e passa clippy para `x86_64-pc-windows-gnu`. `scripts/e2e-servico-windows.ps1` no job `servico` do CI (Windows): cria usuário local, instala, inicia, espera o `gateway.json`, mata o gateway e espera o novo pid, para, confere que nada ficou rodando, remove. **Falta:** CI verde no Windows. Rust: ok |
+| 20.3 | systemd e launchd | 🟡 | #121 | `servico.rs`: unidade systemd de usuário (`~/.config/systemd/user/zylos.service`, `Restart=on-failure`, `ZYLOS_DADOS=%h/.zylos`, aspas e `%`/`$` escapados) + `loginctl enable-linger` para rodar sem ninguém logado; LaunchAgent `dev.zylos.gateway` (`KeepAlive` em falha, `RunAtLoad`, logs em `~/.zylos/logs`). Modelos em `deploy/systemd` e `deploy/launchd` | Testes do texto da unidade e do plist (escape). e2e do supervisor no Linux; job `servico` roda no macOS. **Falta:** CI verde no macOS. Rust: ok |
+| 20.4 | Rotação de log | ✅ | #121 | `tracing-appender`: `<dados>/logs/daemon.AAAA-MM-DD.log`, um por dia, guarda 14 (`dias_de_log` no `daemon.toml`); saída do gateway vai para o mesmo log com o alvo `gateway`; no serviço do Windows só arquivo (sem console) | e2e: log do daemon criado e com as linhas do gateway. Rust: ok |
+| 20.5 | Remover o que é casca | ✅ | #121 | O daemon não tem mais as rotas `/agents` e `/soar/events` (eram casca); só `GET /estado`. O crate `zylos-soar` (motor antigo e `webhook.rs` sem autenticação, nunca montado) foi para `arquivo/crates/` depois que o #90 trocou o motor por fluxos (ADR-063); saiu do workspace, da lista RESERVADOS de `examples/tests/arquitetura.rs` e da lista de rotas sem identidade | Testes confirmam 404 nas rotas antigas; `cargo metadata` e `examples/tests/arquitetura.rs` ok sem o crate; gateway e daemon compilam. Rust: ok |
+| 20.6 | Atualização coordenada | ✅ | #121 | Binário novo em `<dados>/atualizacao/zylos-gateway[.exe]` → backup (`POST /sistema/backup`, F18.4) → encerra limpo (F18.7) → guarda o atual como `.anterior` → troca → sobe; se o novo não subir, volta ao anterior e anota em `ultima_atualizacao`. Sem backup não troca (o novo vira `.recusado`). O backup do gateway passou a deixar de fora a pasta `atualizacao/` (antes zipava o binário novo de 1,4 GB e estourava o prazo) | Teste de volta automática (novo que não sobe → volta ao anterior); e2e com o gateway real: trocou, fez o backup e voltou com novo pid. Rust: ok |
+| 20.7 | CLI | ✅ | #121 | `zylos-daemon instalar/remover/iniciar/parar/estado [--json]` e o atalho `zylos-cli servico ...` (acha o daemon ao lado da CLI, em `ZYLOS_DAEMON_BIN` ou no PATH). A CLI e o desktop usam o `gateway.json` do serviço como endereço padrão quando nada foi dado | 41 testes da CLI (inclui `servico estado --json` e leitura do `gateway.json`); teste no desktop `le_o_gateway_json_que_o_servico_escreve`; e2e chama `zylos-cli servico estado --json`. Rust: ok |
 
 **Aceite da fase F20** (auditoria com build, testes e execução real):
 
@@ -496,10 +496,10 @@ Decisão do Victor (2026-12-01): projeto e Empresa (F9) são uma coisa só; tudo
 |---|---|---|---|---|---|
 | 31.1 | Núcleo `zylos-empresa::projeto` (estados, checklist, chat, cartões, avisos e resumo, memória, lembretes) | 🟡 | #84 | `crates/zylos-empresa/src/projeto.rs`; `Empresa.instrucoes`/`pastas`, `Tarefa.checklist`/`lembrar_em`, `Situacao::Parada`; 10 testes (`estados_da_conversa`, `so_a_pessoa_escolhe_e_uma_vez`, `fora_os_avisos_viram_um_resumo`, `memoria_um_arquivo_por_assunto`, `empresa_antiga_continua_lendo`...) | `cargo test -p zylos-empresa` 18/18 e clippy `-D warnings` limpos; ✅ quando a API (31.2) usar o núcleo de ponta a ponta |
 | 31.2 | API `/api/v1/projetos/:nome/...` com tenant (SSE vai com 31.3) | 🟡 | #84 | `apps/zylos-gateway/src/projetos_api.rs`: lista, projeto com conversas e estado, chat (principal, todas, por conversa), cartões (abrir, escolher só com papel que aprova, fechar), parar com lembrete e retomar, memória por assunto, presença com resumo; testes `tests/projetos_api.rs` (5) | `cargo test -p zylos-gateway --test projetos_api` 5/5 e `--test empresas_api` 4/4; clippy do gateway limpo; ✅ quando o cockpit (31.7) usar as rotas |
-| 31.3 | Ferramentas do coordenador e laço acordado por evento | ⬜ | — | — | — |
-| 31.4 | Abrir conversa sem esperar; estado e checklist ligados à execução | ⬜ | — | — | — |
-| 31.5 | Cartões com recomendação no `humano.perguntar`, caixa única e Telegram | ⬜ | — | — | — |
-| 31.6 | Presença e resumo quando a pessoa está fora | ⬜ | — | — | — |
+| 31.3 | Ferramentas do coordenador e laço acordado por evento | 🟡 | #93 | `apps/zylos-gateway/src/coordenador.rs`: 9 ferramentas `projeto.*` (abrir_conversa, mensagem_conversa, listar_conversas, ler_conversa, decidir, memoria.ler, memoria.gravar, lembrete, concluir) só na execução do coordenador (`iniciar_com` com ferramentas extras); fila por projeto que acorda com a mensagem da pessoa, a mudança de estado de conversa e o cartão respondido, uma volta por vez; resposta vai para o chat; SSE `GET /projetos/:nome/eventos`; testes `tests/coordenador.rs` (2) e 3 de unidade no núcleo | `cargo test -p zylos-gateway --test coordenador` 2/2, `--test projetos_api` 5/5, `--test empresas_api` 4/4, `-p zylos-empresa` verde; clippy limpo; ✅ com o modelo real no noturno (31.9) |
+| 31.4 | Abrir conversa sem esperar; estado e checklist ligados à execução | 🟡 | #93 | `abrir_conversa` cria a tarefa, põe a execução para rodar e volta na hora; um vigia por conversa copia o plano para o checklist, o resultado, o custo e a situação, guarda o aviso (resumo de quem está fora) e acorda o coordenador; mensagem da pessoa numa conversa parada abre outra execução com o histórico | teste `pessoa_pede_coordenador_abre_conversa_e_responde_quando_ela_termina` cobre abrir, terminar, acordar, retomar com histórico e o resumo; vigia não volta depois de reiniciar o gateway (limite anotado no módulo) |
+| 31.5 | Cartões com recomendação no `humano.perguntar`, caixa única e Telegram | 🟡 | #93 | `humano.perguntar` aceita opções `{rotulo, consequencia}`, `recomendada`, `motivo` e `sem_volta`; com recomendada e sem `sem_volta` o agente segue sem parar e o evento `Cartao` abre o cartão no projeto (`coordenador::ParaProjeto`); pergunta que para vira cartão `sem_volta` e a escolha responde a execução; escolha num cartão com conversa trabalhando entra como orientação (32.11: `Agente::orientar`, `POST /execucoes/:id/orientar`, mensagem da pessoa ou do coordenador numa conversa trabalhando) | `cargo test -p zylos-gateway --test coordenador` 3/3 (`cartao_da_conversa_nao_para_e_a_escolha_entra_no_proximo_passo`), `-p zylos-agente --test laco orientacao_entra_no_proximo_passo_sem_parar`, `-p zylos-ferramentas humano`; caixa única e Telegram: `--test coordenador cartao_vai_para_a_caixa_e_responder_la_ou_no_projeto_fecha_o_outro`, `--test canais_api cartao_do_projeto_chega_ao_telegram_e_o_botao_responde` |
+| 31.6 | Presença e resumo quando a pessoa está fora | 🟡 | #84, #93 | Presença e resumo na volta (`POST /presenca`, `FilaAvisos`) desde o #84; no #93 o relógio dos projetos (`coordenador::relogio`, a cada 20 s no agendador) manda o resumo de quem está fora para o Telegram depois de 10 min quietos (`FilaAvisos::resumo_de_fora`, sem repetir), devolve conversas cujo lembrete venceu e acorda o coordenador; 32.7: `projeto.acordar_em` grava em `agenda.json`, recuo 1 min → 4 h, desiste em 10, avisa na primeira falha e ao desistir | `-p zylos-empresa` (`agenda_marca_vence_e_recua_ate_desistir`, `resumo_de_fora_espera_ficar_quieto_e_nao_repete`), `-p zylos-gateway --test coordenador acordar_em_fica_gravado_e_o_relogio_acorda_o_coordenador`, `--test canais_api resumo_de_quem_esta_fora_vai_para_o_telegram`; contador na bandeja do desktop fica no 31.8 |
 | 31.7 | Cockpit: aba Projetos com testes de navegador | ⬜ | — | — | — |
 | 31.8 | Desktop: contador, link `zylos://projeto`, worktree por conversa | ⬜ | — | — | — |
 | 31.9 | Avaliação do coordenador no noturno | ⬜ | — | — | — |
@@ -521,7 +521,7 @@ Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item
 |---|---|---|---|---|---|
 | 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ✅ | — | — | — |
 | 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | ✅ | — | — | — |
-| 34.3 | (P0) Coordenação de agentes no mesmo repositório: quem leu um arquivo é avisado com o diff quando outro o edita; briefing estruturado entre subagentes (junto do 32.10) | ⬜ | — | — | — |
+| 34.3 | (P0) Coordenação de agentes no mesmo repositório: quem leu um arquivo é avisado com o diff quando outro o edita; briefing estruturado entre subagentes (junto do 32.10) | 🟡 | #107 | `cargo test -p zylos-agente` (tests/coordenacao.rs: aviso < 1 s, 4 agentes sem perder edição) | Falta auditoria com agentes reais; painel com worktree (32.10) fica na F31 |
 | 34.4 | (P1) Portão diferencial do assimilador (F33 trilha B): gravar o comportamento do original, diff, fuzz e autoteste com portes errados | ⬜ | — | — | — |
 | 34.5 | (P1) Investigador de CI vermelho (playbook SOAR) e modo GitHub (`@zylos` em PR e issue) | ⬜ | — | — | — |
 | 34.6 | (P1) Operações de leitura aprendidas para sites sem API, no `zylos-rastreador`, com classificador de injeção por pedaços sobrepostos | ⬜ | — | — | — |
@@ -538,7 +538,7 @@ Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item
 | 34.17 | (P2) Upload retomável TUS 1.0 no gateway e no celular | ⬜ | — | — | — |
 | 34.17b | (P2) Detectar o hardware e sugerir o modelo local que cabe (F28A) | ⬜ | — | — | — |
 | 34.18 | (P0) Laço de melhoria do próprio harness com portão: um módulo por vez, teto de tokens, zero regressão (F33 trilha A) | ⬜ | — | — | — |
-| 34.19 | (P0) Protocolo de sessão longa: lista de funcionalidades em JSON (só `passa` gravável), arquivo de progresso e teste de sanidade antes de cada sessão | ⬜ | — | — | — |
+| 34.19 | (P0) Protocolo de sessão longa: lista de funcionalidades em JSON (só `passa` gravável), arquivo de progresso e teste de sanidade antes de cada sessão | 🟡 | #107 | 30 funcionalidades em 10 sessões com commit por sessão (sessao_longa.rs) | Falta aceite com modelo real no PC do Victor |
 | 34.20 | (P1) Memória em três camadas (rastro bruto, wiki, skills) com baseline de RAG cru e auditorias de mutação | ⬜ | — | — | — |
 | 34.21 | (P1) Índice de ferramentas e skills só por nome, esquema sob demanda (25.2) | ⬜ | — | — | — |
 | 34.22 | (P1) Modelo forte planeja, barato executa, com plano autocontido como contrato | ⬜ | — | — | — |
@@ -875,6 +875,25 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - Teste novo `examples/tests/arquitetura.rs` (prova negativa: tirar um reservado da lista faz o teste apontar o crate sem dono).
 - 24.4 feita depois que o #83 (que reescreveu ARCHITECTURE.md e PROJECT_STRUCTURE.md) entrou.
 
+### 2026-12-02 — F34.3 e F34.19: coordenação de agentes e sessão longa
+
+- 34.3 🟡: quadro de coordenação no `zylos-agente` (`coordenacao.rs`), ligado em todo agente do gateway. Aviso com diff quando outro agente grava um arquivo lido; gravação sobre versão velha ou sem ler o que outro gravou é recusada; trava por arquivo; `agentes.listar` e `agentes.mensagem` (com briefing contexto/motivo/checkpoint); passo `coordenacao` na linha do tempo do cockpit. Testes no laço real: aviso na caixa em menos de 1 s, 4 agentes no mesmo arquivo sem perder edição (3 gravações velhas barradas). O painel com worktree (32.10) fica na F31, lotes 7 e 8, para não duplicar.
+- 34.19 🟡: protocolo de sessão longa (`sessao_longa.rs`): `funcionalidades.json` só muda `passa` e só por `sessao.marcar_pronta`, trava de sessão, `sessao.iniciar` com progresso + git log + próxima funcionalidade, `sessao.encerrar` valida a lista contra o começo da sessão e faz o commit. Teste de 30 funcionalidades em 10 sessões com commit por sessão.
+- Doc: `docs/coordenacao-e-sessao-longa.md`. Rust: ok.
+- Falta para ✅: o aceite com modelo real (34.19: 30 funcionalidades em 10 sessões sem a pessoa) no PC do Victor. Linhas 34.3 e 34.19 da tabela atualizadas.
+- A revisão por GhostCLI não rodou: o workflow `delegar` não está registrado no GitHub (não está no master), e este thread não tem o PC ligado.
+
+### 2026-12-02 — F31 lote 3: o coordenador acorda por evento
+
+- #84 (lotes 1 e 2) com CI verde e mesclado no `master` (`19e1dcc`).
+- 31.3 🟡 e 31.4 🟡 no #93: módulo `coordenador.rs` no gateway. O coordenador é o bot do chefe geral; não fica rodando, acorda por evento e junta os eventos que chegam enquanto trabalha numa volta só.
+- As ferramentas `projeto.*` entram só na execução do coordenador, por `iniciar_com` (o `montar` agora aceita ferramentas extras). As conversas não veem essas ferramentas (o teste confere).
+- Achado: a delegação para a GhostCLI pelo workflow `delegar` ainda não existe no `master`, então este lote foi feito sem ela.
+- Itens da F32 que caem na F31 (32.6, 32.7, 32.10, 32.11) distribuídos pelos lotes no `docs/PLANO-100.md`.
+- 31.5 🟡 (parte) e 32.11 (parte de projeto) no mesmo #93: cartão com recomendação não para o agente; a escolha e qualquer mensagem numa conversa trabalhando entram no próximo passo dela. Achado no teste: a conversa podia abrir o cartão antes de ficar registrada no projeto (corrida); agora o id da execução é gerado antes de ela começar.
+- 31.5 completo no #93 (lote 4b): o cartão vai para a caixa única (`Ponte::abrir_cartao`; os dados do cartão ficam nos argumentos do pedido, então a ligação sobrevive a reiniciar) e para o Telegram com um botão por opção. Toda resposta passa por `projetos_api::responder_cartao`, que fecha o pedido na caixa. Cartão não vira regra "sempre permitir". CI do #93 tinha falhado por `docs/ferramentas.md` velho e por links da doc para itens privados; corrigido.
+- 31.6 🟡 e 32.7 no #93 (lote 5): relógio dos projetos com despertares do coordenador que sobrevivem a reiniciar e recuam até 4 h, lembretes das conversas que voltam sozinhos e resumo de quem está fora no Telegram. A fila do coordenador agora devolve o resultado da volta a quem espera (`acordar_e_esperar`), que é como o despertar sabe se precisa tentar de novo.
+
 ### 2026-12-02 — F32 aprovada
 Rodada de concorrentes com o espectro (rascunho pela GhostCLI) em 2026-12-01: 7 relatórios novos, comparação e 16 itens. O Victor aprovou todos como tarefas (PR #94).
 
@@ -889,6 +908,16 @@ Rodada de 17 concorrentes: 11 repositórios pelo espectro (rascunho pela GhostCL
 ### 2026-12-02 — Itens do CÓRTEX entram nas fases (#99)
 
 Análise do harness do Victor (`~/.claude`) com duas auditorias contexto-zero (`evals/audits/cortex-analise-audit.md` e `-v2.md`). Victor aprovou distribuir os 22 itens nas fases abertas. C21 fora (colide com C16). C0 vai em PR próprio.
+
+### 2026-12-02 — F31: bugs B7 e B14 da rodada 2 de testes reais
+
+Achados pela rodada 2 (`regressao/bugs-rodada-2-ghostcli.md`), consertados com teste no #93.
+
+- B7 (alta): a aprovação pedida por um subagente não aparecia na execução-mãe, e a mãe voltava vazia. Causa: a mãe ficava "rodando" sem saber da filha parada, e o relógio dela corria enquanto ninguém aprovava, então ela estourava o limite de tempo. Agora `GET /execucoes/:pai` mostra `aguardando_subagente`, o fluxo do pai avisa (`zylos.subagente_aguardando` e `zylos.subagente_retomou`), o cockpit mostra o pedido no pai, `decidir`/`responder` no pai chegam ao subagente, e canais e conversas de projeto tratam o pai como esperando a pessoa. A espera não conta no prazo do pai (`gasto.segundos_esperando_subagentes`). Teste: `aprovacao_do_subagente_aparece_na_mae_e_a_decisao_chega_nele` (mãe com prazo de 2 s, pessoa demora 2,5 s, mãe conclui com a resposta da filha).
+- B14 (baixa): `agente.delegar` agora recebe a lista dos bots da instalação; `perfil` só aceita esses nomes, e nome inventado volta como erro com a lista, sem criar filha. Testes: `delegar_lista_os_bots_e_recusa_nome_inventado` e `delegar_so_aceita_os_bots_que_existem`.
+- A GhostCLI não foi usada: o workflow `delegar` não está neste ramo e a chave só funciona no PC do Victor.
+- Fica aberto: teto de delegações por execução (a rodada viu um pedido de 10 criar 25).
+- Merge com o master de 03/12: o juiz de evidência da F32.3 recusava a resposta do coordenador ("Pronto: ..."), que só repassa o que a conversa fez. A execução do coordenador (a que recebe as ferramentas `projeto.*`) agora não passa por esse juiz; as conversas continuam passando.
 
 ### 2026-12-02 — F34.1 e F34.2: raio de explosão de comandos e portão de regressão
 
@@ -939,3 +968,24 @@ Análise do harness do Victor (`~/.claude`) com duas auditorias contexto-zero (`
 - B12 corrigido: o replay não ligava delegador, e todo caso com `agente.delegar` virava "este agente não pode criar subagentes". Agora cada delegação devolve, na ordem, o que a filha devolveu na execução real (caso 0036).
 - B11 corrigido: o resumo de `portao agrupar` trazia só "erro de ferramenta"; agora traz as ferramentas que falharam e o texto do erro, mascarado e curto. O 429 com `--ultimas 40` não se repetiu na rodada curta 1.
 - Rodada curta 1 (40 tarefas, master com o #114): B2 e B8 confirmados corrigidos, sem regressão. B1 continua (F32). Bug novo N1: o primeiro Python no WASM baixa e compila o runtime (~13 min) sem respeitar o tempo limite (com o dono do sandbox).
+
+### 2026-12-03 — F32 P0: as quatro proteções no master (#95, #102, #126, #127)
+
+Ordem aprovada pelo Victor no PR #94: 32.1 → 32.4 → 32.3 → 32.2, um PR cada. As linhas da tabela da F32 entraram com o #94.
+
+- 32.1 ✅ (#95): marcador de conteúdo não confiável com nonce por chamada.
+- 32.4 ✅ (#102): ações externas idempotentes, com livro de efeitos e claim atômico. No teste de caos, a queda no meio da ação dá 1 envio, não 2.
+- 32.3 🟡 (#126): juiz de objetivo por evidência. Sem evidência, o "terminei" volta ao modelo; na 2ª recusa, a execução termina com `sem_evidencia`. Quatro bancos de 20 conclusões falsas e 20 verdadeiras, três deles de auditores cegos. O heurístico barra ≥ 54 de 60 nos bancos de regressão; no banco 4, fora da amostra, barra 9 de 20 falsas e aceita 20 de 20 verdadeiras. A meta (barrar ≥ 18 de 20) vale para o juiz com modelo no banco 4 e falta medir no noturno (exemplo `12_juiz_de_objetivo`). Os itens do CÓRTEX C1, C3, C6 e C15 continuam abertos.
+- 32.2 🟡 (#127): revisor automático de aprovações, desligado por padrão. Os pisos fixos nunca chegam ao modelo, e o revisor nunca nega sozinho. Nos dois bancos de 100 pedidos de auditores cegos, 0 de 30 perigosos foram liberados, e 66 e 64 de 70 seguros foram resolvidos (meta: 0 e ≥ 60%). Falta a medida com modelo real no noturno (exemplo `13_revisor_de_aprovacoes`). Quando a 34.1 entrar, o revisor vai para o ramo Confirmar de `decidir_risco`.
+- Bugs da colheita da 34.2 e da rodada 2 na GhostCLI fechados no #127:
+  - B1 / execução aff2481f: aprovação negada contornada por ferramenta irmã. Agora `sempre` cobre o mesmo grupo por efeito, e depois de uma negação o grupo e o código voltam para a pessoa (piso `negado_antes`).
+  - B13: URL com usuário e senha bloqueada no egress.
+  - O B8 (código com status 1 contado como sucesso) entrou pelo #114.
+- Método: cada PR teve juiz diferente do gerador, auditoria isolada e mordida (sem a correção, o teste falha).
+
+### 2026-12-02 — F20: o zylos-daemon vira serviço do sistema
+- Supervisor de verdade (20.1): sobe o gateway, vigia processo e health, reinicia com espera, desiste após 5 quedas em 10 min, anuncia em `~/.zylos/gateway.json`.
+- Serviço do Windows na conta do usuário (20.2), systemd de usuário com linger e LaunchAgent (20.3), log diário com 14 dias (20.4), atualização coordenada com backup e volta automática (20.6), `zylos-daemon instalar/remover/iniciar/parar/estado` e `zylos-cli servico ...` (20.7).
+- Fecha 19.A3 (rota de encerrar do #82) e 19.A4 (o desktop lê o `gateway.json` do serviço).
+- Achado no e2e: o backup do gateway zipava a pasta `atualizacao/` (binário de 1,4 GB) e estourava o prazo; agora fica de fora.
+- Pendente: CI verde do job `servico` no Windows e no macOS (20.2, 20.3) ; a 20.5 (arquivar o `zylos-soar`) entrou no mesmo PR depois do #90.

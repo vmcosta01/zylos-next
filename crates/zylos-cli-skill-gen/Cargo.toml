@@ -1,0 +1,17 @@
+[package]
+name = "zylos-cli-skill-gen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "F33 trilha B / item 34.8: gera skill a partir do --help de qualquer CLI instalada e verifica rodando"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tempfile = { workspace = true }
+zylos-skills = { path = "../zylos-skills" }
+
+[lints]
+workspace = true

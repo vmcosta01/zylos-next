@@ -967,6 +967,18 @@ A suíte tem 20 tarefas com ferramentas falsas determinísticas: 5 de um passo, 
 ### Estimativa
 12 a 16 dias, em 7 PRs: núcleo (31.1), API (31.2), coordenador (31.3, 31.4), cartões (31.5), resumo (31.6), cockpit (31.7), desktop e avaliação (31.8, 31.9). Depende de F15, F16 e F18; 31.8 usa o que a F19 já entregou.
 
+### O que a F32 põe na F31
+A F32 (comparação de 2026-12-01, #94) tem quatro itens que caem nos projetos. A parte de projeto entra nos lotes da F31; o resto fica nas fases que a F32 indica.
+
+| Item da F32 | Parte que entra na F31 | Lote | Fica fora (fase) |
+|---|---|---|---|
+| 32.11 Comentar no artefato sem parar | Mensagem da pessoa (ou do coordenador) numa conversa **trabalhando** entra como orientação no próximo passo do agente, em vez de ser recusada; comentário preso a um item do checklist | 31.5 | Comentar numa captura ou num diff na tela, e o E2E do desktop (F23, F19) |
+| 32.7 O bot agenda a si mesmo | `projeto.acordar_em(quando, motivo)`: o coordenador marca quando volta, gravado no projeto (sobrevive a reiniciar), com nova tentativa e recuo até 4 h se o provedor cair e aviso se falhar; o lembrete da conversa usa o mesmo relógio | 31.6 | O agendamento de qualquer bot pelo daemon (F20) |
+| 32.10 Agentes paralelos com worktree e voltar no tempo | Conversa de código ganha worktree próprio, diff para revisar e checkpoints com voltar (reaproveita o 25.1c); a barra de conversas com estado é a aba Projetos | 31.7 e 31.8 | Painel geral de agentes fora de projeto (F23) |
+| 32.6 Curador de memória | Na volta noturna, o coordenador propõe mudanças na memória do projeto como diff num cartão; nada é apagado | 31.9 | Curador de memória e skills dos bots e memória versionada em git (F20, F22, F25) |
+
+Aceites somados aos da F31: uma mensagem numa conversa trabalhando muda o próximo passo dela; um `acordar_em` de 2 minutos sobrevive a reiniciar o gateway; 4 conversas de código no mesmo repositório rodam sem conflito e voltar a um checkpoint restaura arquivos e conversa; a proposta de memória só vale depois de aprovada no cartão.
+
 ---
 
 ## F34. Ideias dos repositórios urgentes e concorrentes de 02/12 (25 itens)

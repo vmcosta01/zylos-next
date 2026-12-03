@@ -43,6 +43,9 @@ pub enum IntegrationError {
         detail: String,
     },
 
+    #[error("Spec inválida: {0}")]
+    InvalidSpec(String),
+
     #[error("HITL approval required for action {action} on {provider}")]
     ApprovalRequired { provider: String, action: String },
 

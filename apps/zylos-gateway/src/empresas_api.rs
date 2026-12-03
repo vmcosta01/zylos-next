@@ -55,6 +55,8 @@ pub struct Empresas {
     pulsos: DashMap<String, String>,
     /// Último acesso de cada pessoa a cada projeto (F31), para juntar avisos.
     pub(crate) presencas: DashMap<String, chrono::DateTime<chrono::Utc>>,
+    /// Fila do coordenador e eventos ao vivo de cada projeto (F31).
+    pub(crate) coordenacao: crate::coordenador::Coordenacao,
 }
 
 impl Empresas {
@@ -64,6 +66,7 @@ impl Empresas {
             trava: tokio::sync::Mutex::new(()),
             pulsos: DashMap::new(),
             presencas: DashMap::new(),
+            coordenacao: Default::default(),
         }
     }
 
@@ -85,7 +88,7 @@ impl Empresas {
     }
 
     /// O tenant local e cada tenant que já tem pasta, com a loja de cada um.
-    fn todos_os_tenants(&self) -> Vec<(String, Loja)> {
+    pub(crate) fn todos_os_tenants(&self) -> Vec<(String, Loja)> {
         let mut v = vec![(
             zylos_agente::TENANT_LOCAL.to_string(),
             Loja::nova(self.loja.raiz.clone()),
@@ -345,6 +348,8 @@ pub fn agendar(st: ExecucoesState) {
         loop {
             t.tick().await;
             disparar_pulsos(&st, chrono::Local::now());
+            // F31: despertares do coordenador, lembretes das conversas e resumo de fora.
+            crate::coordenador::relogio(&st, chrono::Utc::now()).await;
         }
     });
 }
@@ -425,7 +430,7 @@ pub fn rotas() -> Router<ExecucoesState> {
 }
 
 /// Bots do organograma que ainda não existem (aviso, não erro: dá para criar depois).
-fn bots_faltando(st: &ExecucoesState, e: &Empresa) -> Vec<String> {
+pub(crate) fn bots_faltando(st: &ExecucoesState, e: &Empresa) -> Vec<String> {
     let mut v: Vec<String> = e
         .cargos
         .iter()

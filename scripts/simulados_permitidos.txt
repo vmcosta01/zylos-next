@@ -4,7 +4,6 @@
 # OU se uma linha daqui sobrar (a fase removeu o caso e esqueceu de apagar a linha).
 # Cada fase do docs/PLANO-100.md apaga as suas linhas. A meta é este arquivo vazio.
 # Código de verdade que precisa da palavra pode marcar a linha com `// SIMULADO: motivo, issue #N`.
-apps/zylos-daemon/src/main.rs | In production | 1 | rotas SOAR do daemon com resposta fixa | F20
 crates/zylos-integrations/src/executor.rs | In production | 1 | checagem de egress local em vez do sentinela | F14
 crates/zylos-memory-system/src/memory_kind.rs | placeholder implementation | 1 | classificação de memória provisória | F22
 crates/zylos-router/src/channels/wechat.rs | In production | 1 | parâmetros do WeChat fixos | F25

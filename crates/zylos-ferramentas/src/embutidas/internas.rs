@@ -76,15 +76,31 @@ impl Interna {
     }
 
     pub fn delegar() -> Self {
+        Self::delegar_para(&[])
+    }
+
+    /// `agente.delegar` com os bots que existem nesta instalação: o esquema só aceita esses
+    /// nomes em `perfil` e a descrição os lista, para o modelo não inventar um (B14). Lista
+    /// vazia = qualquer nome (o registro de referência e quem não sabe os bots).
+    pub fn delegar_para(bots: &[String]) -> Self {
+        let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo.".to_string();
+        let mut perfil = json!({"type": "string", "maxLength": 64});
+        if !bots.is_empty() {
+            descricao.push_str(&format!(
+                " Bots que existem (use um destes nomes, exato): {}.",
+                bots.join(", ")
+            ));
+            perfil = json!({"type": "string", "enum": bots});
+        }
         Interna {
             perfil: Perfil::novo(
                 DELEGAR,
-                "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo.",
+                descricao,
                 json!({
                     "type": "object",
                     "properties": {
                         "tarefa": {"type": "string", "minLength": 1, "maxLength": 20000},
-                        "perfil": {"type": "string", "maxLength": 64},
+                        "perfil": perfil,
                         "max_passos": {"type": "integer", "minimum": 1, "maximum": 100}
                     },
                     "required": ["tarefa"],
@@ -109,5 +125,34 @@ impl Ferramenta for Interna {
             "{} só funciona dentro de uma execução do agente",
             self.perfil.nome
         )))
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::Registro;
+
+    #[test]
+    fn delegar_so_aceita_os_bots_que_existem() {
+        let bots = ["calc".to_string(), "revisor".to_string()];
+        let mut r = Registro::novo();
+        r.registrar(Interna::delegar_para(&bots)).unwrap();
+        let p = r.perfil(DELEGAR).unwrap();
+        assert!(p.descricao.contains("calc, revisor"), "{}", p.descricao);
+        assert!(r
+            .validar(DELEGAR, &json!({"tarefa": "x", "perfil": "revisor"}))
+            .is_ok());
+        let erro = r
+            .validar(DELEGAR, &json!({"tarefa": "x", "perfil": "inventado"}))
+            .unwrap_err()
+            .to_string();
+        assert!(erro.contains("calc") && erro.contains("revisor"), "{erro}");
+        // Sem lista, qualquer nome passa (a referência das ferramentas).
+        let mut r = Registro::novo();
+        r.registrar(Interna::delegar()).unwrap();
+        assert!(r
+            .validar(DELEGAR, &json!({"tarefa": "x", "perfil": "inventado"}))
+            .is_ok());
     }
 }

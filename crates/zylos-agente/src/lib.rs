@@ -15,6 +15,7 @@ pub mod ajudantes;
 pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cerebro;
+pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
 pub mod ferramentas_texto;
@@ -24,7 +25,9 @@ pub mod objetivo;
 mod plano;
 pub mod programa;
 pub mod rastro;
+mod resumo;
 pub mod revisor;
+pub mod sessao_longa;
 pub mod subagentes;
 pub mod tipos;
 
@@ -65,6 +68,14 @@ pub enum ErroAgente {
 /// Quantas repetições seguidas da mesma chamada geram aviso e quantas param a execução.
 pub const AVISO_REPETICAO: u32 = 3;
 pub const LIMITE_REPETICAO: u32 = 5;
+
+/// Quantas vezes o laço lembra o modelo que a resposta veio vazia antes de desistir (B3).
+pub const LIMITE_VAZIAS: u32 = 1;
+
+/// O lembrete quando a resposta final vem vazia.
+const AVISO_VAZIA: &str = "[aviso do zylos] Sua última resposta veio vazia. Escreva agora a \
+     resposta final para a pessoa: o resultado do que você fez ou, se não conseguiu, o que \
+     faltou. Não afirme ter feito algo que nenhuma ferramenta confirmou.";
 
 /// A ferramenta precisa de aprovação humana? `sempre` vence `nunca`; sem regra, vale o efeito.
 /// Só olha o nome: no laço vale [`precisa_aprovacao_no`], que também cobre as ferramentas
@@ -236,6 +247,11 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
+    /// Quadro de agentes na mesma pasta (F34.3): avisos de arquivo e mensagens.
+    coordenacao: Option<Arc<coordenacao::QuadroCoordenacao>>,
+    /// Orientações que chegaram com a execução rodando (F32 32.11), por id de execução.
+    /// Entram como mensagem da pessoa antes da próxima chamada ao modelo.
+    orientacoes: std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
     /// Livro de efeitos externos (F32.4): reivindicação atômica por chave de idempotência.
     efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
     /// Code mode (F30): quem roda `programa.executar`.
@@ -269,11 +285,215 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
+            coordenacao: None,
+            orientacoes: Default::default(),
             efeitos: None,
             programas: None,
             juiz: None,
             revisor: None,
         }
+    }
+
+    /// Liga a coordenação com os outros agentes da mesma pasta (F34.3): avisa quando outro
+    /// agente grava um arquivo que este leu e recusa gravar sobre uma versão que ele não viu.
+    pub fn com_coordenacao(mut self, q: Arc<coordenacao::QuadroCoordenacao>) -> Self {
+        self.coordenacao = Some(q);
+        self
+    }
+
+    /// A pasta da execução, canônica, se já existe.
+    fn raiz_canonica(&self, e: &Execucao) -> Option<std::path::PathBuf> {
+        self.pasta_da(e).and_then(|p| p.canonicalize().ok())
+    }
+
+    /// Entrega ao modelo o que chegou na caixa de coordenação desde a última volta: junto do
+    /// último resultado de ferramenta (ou como mensagem, se não há resultado pendente).
+    fn entregar_avisos(&self, e: &mut Execucao) {
+        let Some(q) = &self.coordenacao else { return };
+        if let Some(r) = self.raiz_canonica(e) {
+            q.entrar(&e.id, &e.bot, &r);
+        }
+        let avisos = q.drenar(&e.id);
+        if avisos.is_empty() {
+            return;
+        }
+        let texto = avisos
+            .iter()
+            .map(coordenacao::Aviso::texto)
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({ "avisos": serde_json::to_value(&avisos).unwrap_or(Value::Null) }),
+        );
+        let i = e.passos.len() - 1;
+        e.fechar_passo(i);
+        match e.mensagens.last_mut() {
+            Some(Mensagem::ResultadoFerramenta { partes, .. }) => partes.push(Parte::texto(texto)),
+            _ => e.mensagens.push(Mensagem::usuario(texto)),
+        }
+    }
+
+    async fn trancar_gravacoes(
+        &self,
+        e: &Execucao,
+        chamadas: &[ChamadaFerramenta],
+    ) -> Vec<tokio::sync::OwnedMutexGuard<()>> {
+        let (Some(q), Some(raiz)) = (&self.coordenacao, self.raiz_canonica(e)) else {
+            return Vec::new();
+        };
+        let arquivos = chamadas
+            .iter()
+            .flat_map(|c| {
+                let mut v = coordenacao::caminhos_gravados(&c.nome, &c.argumentos);
+                // A leitura também trava: o quadro registra o que o modelo viu, sem outro
+                // agente gravar entre a leitura e o registro (senão a gravação dele se perde).
+                if c.nome == coordenacao::LE {
+                    v.extend(c.argumentos["caminho"].as_str().map(str::to_string));
+                }
+                v
+            })
+            .filter_map(|rel| zylos_ferramentas::arquivos::resolver(&raiz, &rel).ok())
+            .collect();
+        q.trancar(arquivos).await
+    }
+
+    /// Antes de rodar as gravações de arquivo de uma volta: recusa as que mexem nos arquivos
+    /// do protocolo de sessão longa (F34.19) ou que desfariam o trabalho de outro agente
+    /// (F34.3). Devolve, por chamada liberada, os arquivos que ela grava.
+    fn conferir_gravacoes(
+        &self,
+        e: &Execucao,
+        chamadas: &[ChamadaFerramenta],
+        prontos: &mut std::collections::HashMap<String, Result<Saida, ErroFerramenta>>,
+    ) -> std::collections::HashMap<String, Vec<(std::path::PathBuf, String)>> {
+        let mut gravacoes = std::collections::HashMap::new();
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return gravacoes;
+        };
+        let protegidos: Vec<String> = [sessao_longa::FUNCIONALIDADES, sessao_longa::TRAVA]
+            .iter()
+            .map(|a| {
+                raiz.join(sessao_longa::PASTA)
+                    .join(a)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+                    .to_lowercase()
+            })
+            .collect();
+        if let Some(q) = &self.coordenacao {
+            q.entrar(&e.id, &e.bot, &raiz);
+        }
+        for c in chamadas {
+            if prontos.contains_key(&c.id) || self.ferramentas.perfil(&c.nome).is_none() {
+                continue;
+            }
+            let mut alvos = Vec::new();
+            let mut negar = None;
+            for rel in coordenacao::caminhos_gravados(&c.nome, &c.argumentos) {
+                // Caminho inválido: a própria ferramenta explica o erro.
+                let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, &rel) else {
+                    continue;
+                };
+                let rel = rel_de(&raiz, &abs);
+                let chave = abs.to_string_lossy().replace('\\', "/").to_lowercase();
+                if protegidos.contains(&chave) {
+                    negar = Some(format!(
+                        "{rel} é do protocolo de sessão longa: só o campo passa muda, e só por \
+                         {}.",
+                        sessao_longa::MARCAR
+                    ));
+                    break;
+                }
+                if let Some(q) = &self.coordenacao {
+                    let disco = std::fs::read(&abs).ok();
+                    if let Err(m) = q.conferir_escrita(&e.id, &abs, &rel, disco.as_deref()) {
+                        negar = Some(m);
+                        break;
+                    }
+                }
+                alvos.push((abs, rel));
+            }
+            match negar {
+                Some(m) => {
+                    prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
+                }
+                None if !alvos.is_empty() => {
+                    gravacoes.insert(c.id.clone(), alvos);
+                }
+                None => {}
+            }
+        }
+        gravacoes
+    }
+
+    /// Depois de uma chamada que deu certo: registra no quadro o que foi lido ou gravado.
+    fn registrar_arquivos(
+        &self,
+        e: &Execucao,
+        c: &ChamadaFerramenta,
+        gravados: Option<Vec<(std::path::PathBuf, String)>>,
+    ) {
+        let Some(q) = &self.coordenacao else { return };
+        if let Some(g) = gravados {
+            for (abs, rel) in g {
+                if let Ok(depois) = std::fs::read(&abs) {
+                    q.registrar_escrita(&e.id, &abs, &rel, &depois);
+                }
+            }
+            return;
+        }
+        if c.nome != coordenacao::LE {
+            return;
+        }
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return;
+        };
+        let rel = c.argumentos["caminho"].as_str().unwrap_or_default();
+        if let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, rel) {
+            if let Ok(conteudo) = std::fs::read(&abs) {
+                q.registrar_leitura(&e.id, &abs, &conteudo);
+            }
+        }
+    }
+
+    /// Deixa uma orientação para a execução `id`: ela entra antes do próximo passo, sem
+    /// parar o trabalho (comentar no meio, F32 32.11). Execução que já terminou nunca a lê.
+    pub fn orientar(&self, id: &str, texto: impl Into<String>) {
+        let texto = texto.into();
+        if texto.trim().is_empty() {
+            return;
+        }
+        self.orientacoes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(id.to_string())
+            .or_default()
+            .push(texto);
+    }
+
+    /// Põe na conversa as orientações que esperam (se houver). Devolve quantas entraram.
+    fn aplicar_orientacoes(&self, e: &mut Execucao) -> usize {
+        let novas = self
+            .orientacoes
+            .lock()
+            .unwrap_or_else(|x| x.into_inner())
+            .remove(&e.id)
+            .unwrap_or_default();
+        if novas.is_empty() {
+            return 0;
+        }
+        let texto = novas
+            .iter()
+            .map(|o| format!("Orientação recebida durante o trabalho: {}", o.trim()))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        // Duas mensagens seguidas da pessoa viram uma (alguns provedores exigem alternar).
+        match e.mensagens.last_mut() {
+            Some(Mensagem::Usuario { partes }) => partes.push(Parte::texto(texto)),
+            _ => e.mensagens.push(Mensagem::usuario(texto)),
+        }
+        novas.len()
     }
 
     /// Liga o juiz de objetivo (F32.3): a execução só conclui quando a resposta final tem
@@ -485,7 +705,7 @@ impl Agente {
             duravel::Retomada::Repetir(v) => {
                 e.estado = EstadoExecucao::Rodando;
                 let inicio = Instant::now();
-                let base = e.gasto.segundos_ativos;
+                let base = e.gasto.base_relogio();
                 if let Fim::Para = self.executar_chamadas(e, v, &cancelar, inicio, base).await {
                     return;
                 }
@@ -546,7 +766,7 @@ impl Agente {
         )
         .await;
         let inicio = Instant::now();
-        let base = e.gasto.segundos_ativos;
+        let base = e.gasto.base_relogio();
         if decisao.aprovar {
             // F32.4: a pessoa confirmou repetir uma chamada de resultado desconhecido.
             if let Some(l) = &self.efeitos {
@@ -665,7 +885,7 @@ impl Agente {
         }
         if !outras.is_empty() {
             let inicio = Instant::now();
-            let base = e.gasto.segundos_ativos;
+            let base = e.gasto.base_relogio();
             if let Fim::Para = self
                 .executar_chamadas(e, outras, &cancelar, inicio, base)
                 .await
@@ -692,6 +912,9 @@ impl Agente {
     }
 
     async fn terminar(&self, e: &mut Execucao, estado: EstadoExecucao, motivo: MotivoFim) {
+        if let Some(q) = &self.coordenacao {
+            q.sair(&e.id);
+        }
         e.estado = estado;
         e.motivo_fim = Some(motivo);
         if e.erro.is_none() && estado == EstadoExecucao::Falhou {
@@ -712,8 +935,23 @@ impl Agente {
                 MotivoFim::Repeticao => {
                     format!("repetiu a mesma chamada {LIMITE_REPETICAO} vezes seguidas")
                 }
+                MotivoFim::RespostaVazia => {
+                    "o modelo terminou sem escrever uma resposta".to_string()
+                }
                 _ => "falhou".to_string(),
             });
+        }
+        // B6: quem parou no meio (tempo, passos, orçamento) não volta de mãos vazias.
+        if matches!(
+            motivo,
+            MotivoFim::LimiteTempo
+                | MotivoFim::LimitePassos
+                | MotivoFim::Orcamento
+                | MotivoFim::Repeticao
+                | MotivoFim::RespostaVazia
+        ) && e.resposta.as_deref().is_none_or(|r| r.trim().is_empty())
+        {
+            e.resposta = Some(resumo::parcial(e));
         }
         self.emitir(
             &EventoAgente::Terminou {
@@ -735,10 +973,11 @@ impl Agente {
     async fn continuar(&self, e: &mut Execucao, cancelar: &CancellationToken) {
         e.estado = EstadoExecucao::Rodando;
         let inicio = Instant::now();
-        let base = e.gasto.segundos_ativos;
+        let base = e.gasto.base_relogio();
         let definicoes = self.ferramentas.definicoes();
+        let mut vazias = 0u32;
         loop {
-            e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
+            e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
             if cancelar.is_cancelled() {
                 return self
                     .terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
@@ -760,7 +999,9 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
                     .await;
             }
+            self.aplicar_orientacoes(e);
             self.compactar_se_preciso(e).await;
+            self.entregar_avisos(e);
 
             let numero = e.gasto.chamadas_modelo + 1;
             let i = e.novo_passo(TipoPasso::Pensamento, json!({}));
@@ -777,7 +1018,7 @@ impl Agente {
                 ) => Some(r),
             };
             e.fechar_passo(i);
-            e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
+            e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
             let resposta = match resposta {
                 None => {
                     return self
@@ -835,6 +1076,28 @@ impl Agente {
             let gasto = e.gasto.clone();
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
 
+            if resposta.chamadas.is_empty()
+                && texto.trim().is_empty()
+                && resposta.motivo_parada != MotivoParada::Recusa
+            {
+                // B3: resposta vazia não é "concluída". Lembra o modelo uma vez; se vier
+                // vazia de novo, falha com o resumo do que foi feito.
+                // A volta vazia fica com um texto curto: alguns provedores recusam uma
+                // mensagem do assistente sem conteúdo, e a alternância precisa continuar.
+                e.mensagens.pop();
+                e.mensagens.push(Mensagem::Assistente {
+                    partes: vec![Parte::texto("(sem resposta)")],
+                    chamadas: vec![],
+                });
+                if vazias < LIMITE_VAZIAS {
+                    vazias += 1;
+                    e.mensagens.push(Mensagem::usuario(AVISO_VAZIA));
+                    continue;
+                }
+                return self
+                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::RespostaVazia)
+                    .await;
+            }
             if resposta.chamadas.is_empty() {
                 let recusa = resposta.motivo_parada == MotivoParada::Recusa;
                 if let (false, Some(j)) = (recusa, &self.juiz) {
@@ -888,7 +1151,10 @@ impl Agente {
             if let Some(p) = resposta
                 .chamadas
                 .iter()
-                .find(|c| c.nome == zylos_ferramentas::PERGUNTA)
+                .find(|c| {
+                    c.nome == zylos_ferramentas::PERGUNTA
+                        && zylos_ferramentas::embutidas::segue_sem_esperar(&c.argumentos).is_none()
+                })
                 .filter(|_| {
                     self.ferramentas
                         .perfil(zylos_ferramentas::PERGUNTA)
@@ -899,14 +1165,7 @@ impl Agente {
                     .as_str()
                     .unwrap_or_default()
                     .to_string();
-                let opcoes = p.argumentos["opcoes"]
-                    .as_array()
-                    .map(|l| {
-                        l.iter()
-                            .filter_map(|o| o.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let opcoes = zylos_ferramentas::embutidas::rotulos(&p.argumentos);
                 let campos = p.argumentos["campos"]
                     .as_array()
                     .cloned()
@@ -1197,6 +1456,9 @@ impl Agente {
             }
             decisoes.insert(c.id.clone(), d);
         }
+        // F34.3: os arquivos lidos ou gravados nesta volta ficam travados até o registro no quadro.
+        let _travas = self.trancar_gravacoes(e, &chamadas).await;
+        let mut gravacoes = self.conferir_gravacoes(e, &chamadas, &mut prontos);
         let mut plano_mudou = false;
         for c in &chamadas {
             if c.nome == zylos_ferramentas::PLANO_ESCREVER
@@ -1222,7 +1484,7 @@ impl Agente {
             .filter(|c| c.nome == zylos_ferramentas::DELEGAR)
             .count()
             .max(1);
-        let orcamento = subagentes_orcamento(e, delegacoes, base + inicio.elapsed().as_secs_f64());
+        let orcamento = subagentes_orcamento(e, delegacoes, e.gasto.ativos_desde(base, inicio));
         let foto = e.clone();
         let foto_ref = &foto;
         let orcamento_ref = &orcamento;
@@ -1287,17 +1549,24 @@ impl Agente {
             e.gasto.chamadas_ferramenta += 1;
             let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
             let mut custo_filho = None;
+            let mut parado_filho = 0.0;
             let mut uso_ajudante = None;
             let mut interface = None;
             let mut fontes = Vec::new();
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
             // `computador.*`, 19.G2).
             let mut extra_rastro = None;
+            let mut cartao = None;
             // Code mode: as chamadas de dentro do programa viram passos filhos.
             let mut filhos: Vec<programa::Filho> = Vec::new();
             let mut externo_no_programa = false;
             let (mut partes, erro) = match r {
                 Ok(s) => {
+                    cartao = s
+                        .dados
+                        .as_ref()
+                        .map(|d| d["cartao"].clone())
+                        .filter(|v| v.is_object() && c.nome == zylos_ferramentas::PERGUNTA);
                     if c.nome == zylos_ferramentas::programa::PROGRAMA {
                         if let Some(d) = s.dados.as_ref() {
                             filhos =
@@ -1327,6 +1596,14 @@ impl Agente {
                         .filter(|_| {
                             c.nome == zylos_ferramentas::DELEGAR || c.nome == ajudantes::PERGUNTAR
                         });
+                    if c.nome == zylos_ferramentas::DELEGAR {
+                        parado_filho = s
+                            .dados
+                            .as_ref()
+                            .and_then(|d| d["segundos_parado"].as_f64())
+                            .unwrap_or(0.0)
+                            .max(0.0);
+                    }
                     if c.nome == ajudantes::PERGUNTAR {
                         uso_ajudante = s.dados.as_ref().map(|d| ajudantes::uso_de(d).0);
                     }
@@ -1357,6 +1634,9 @@ impl Agente {
                 }
                 Err(err) => (vec![Parte::texto(err.to_string())], true),
             };
+            if !erro {
+                self.registrar_arquivos(e, &c, gravacoes.remove(&c.id));
+            }
             cortar_partes(&mut partes, e.limites.max_caracteres_resultado);
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
@@ -1453,6 +1733,8 @@ impl Agente {
                     Err(m) => json!({ "erro": m }),
                 };
             }
+            // A espera da filha por uma pessoa não conta no prazo do pai (B7).
+            e.gasto.segundos_esperando_subagentes += parado_filho;
             if let Some(cf) = custo_filho {
                 // O custo do subagente (ou do modelo ajudante) entra no pai (no passo e no
                 // total).
@@ -1489,6 +1771,19 @@ impl Agente {
                 )
                 .await;
             }
+            if let Some(k) = cartao {
+                self.emitir(
+                    &EventoAgente::Cartao {
+                        id_chamada: c.id.clone(),
+                        pergunta: k["pergunta"].as_str().unwrap_or_default().to_string(),
+                        opcoes: k["opcoes"].as_array().cloned().unwrap_or_default(),
+                        recomendada: k["recomendada"].as_u64().unwrap_or(0) as usize,
+                        motivo: k["motivo"].as_str().unwrap_or_default().to_string(),
+                    },
+                    e,
+                )
+                .await;
+            }
             if let Some(componente) = interface {
                 self.emitir(
                     &EventoAgente::Interface {
@@ -1500,7 +1795,7 @@ impl Agente {
                 .await;
             }
         }
-        e.gasto.segundos_ativos = base + inicio.elapsed().as_secs_f64();
+        e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
         if cancelada || cancelar.is_cancelled() {
             self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
                 .await;
@@ -1708,6 +2003,7 @@ impl Agente {
             "execucao_id": fim.execucao_id,
             "estado": fim.estado,
             "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
+            "segundos_parado": fim.segundos_parado,
             "falhou": falhou,
         })))
     }
@@ -1942,6 +2238,14 @@ fn subagentes_orcamento(e: &Execucao, n: usize, segundos: f64) -> LimitesPedidos
 }
 
 /// Estimativa simples: 4 caracteres por token.
+/// Caminho relativo à raiz, com `/`.
+fn rel_de(raiz: &std::path::Path, abs: &std::path::Path) -> String {
+    abs.strip_prefix(raiz)
+        .unwrap_or(abs)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
 pub fn tokens_estimados(e: &Execucao) -> usize {
     let mut c = e.sistema.len();
     for m in &e.mensagens {

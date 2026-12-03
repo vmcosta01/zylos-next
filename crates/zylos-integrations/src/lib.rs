@@ -12,6 +12,7 @@ pub mod linear;
 pub mod manifest;
 pub mod notion;
 pub mod oauth;
+pub mod openapi;
 pub mod slack;
 
 pub use channel::{ChannelAdapter, ChannelRegistry, MessageId, OutboundMessage, SendResult};
