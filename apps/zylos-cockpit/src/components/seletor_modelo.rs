@@ -531,7 +531,7 @@ pub fn SeletorModelo(escolha: Escolha) -> impl IntoView {
     view! {
         <div class="model-picker" role="group" aria-label={crate::t!("Modelo e raciocínio", "Model and reasoning")}>
             <label class="model-picker-item">
-                <i class="ph ph-cpu" aria-hidden="true"></i>
+                <i class="ph ph-robot" aria-hidden="true"></i>
                 <select
                     class="input input-sm"
                     aria-label={crate::t!("Modelo", "Model")}

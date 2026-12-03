@@ -2270,3 +2270,6 @@ body {
   padding-left: var(--space-2);
   margin-top: var(--space-1);
 }
+/* A caixa de mensagem fica presa embaixo (sticky) e, com o seletor de modelo (F37.23), ficou
+   mais alta: o que rola para a vista (botão de aprovar, por exemplo) para acima dela. */
+.cockpit-layout .chat-messages * { scroll-margin-bottom: 260px; }
