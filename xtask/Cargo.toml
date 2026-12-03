@@ -18,6 +18,8 @@ toml = "0.8"
 chrono = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 wasmparser = "0.236"
+# `cargo xtask plugins`: transforma o módulo do plugin em componente sem imports WASI.
+wit-component = "0.247"
 rustc-demangle = "0.1"
 zylos-skills = { path = "../crates/zylos-skills" }
 zylos-browser = { path = "../crates/zylos-browser" }
