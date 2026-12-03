@@ -15,6 +15,11 @@
 //! Cada conversa guarda as últimas trocas como histórico do agente. Enquanto uma execução
 //! espera aprovação, a próxima mensagem ("sim" ou "não") decide; enquanto espera resposta,
 //! a próxima mensagem é a resposta.
+//!
+//! **Preempção (F35.10):** se a mesma pessoa manda outra mensagem enquanto o bot ainda está
+//! trabalhando na anterior, a execução anterior é cancelada sem responder nada, e uma nova
+//! começa com as duas mensagens no histórico. Sai uma resposta só, já com o contexto novo.
+//! `ZYLOS_CANAIS_PREEMPCAO=0` desliga (volta a enfileirar).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -50,6 +55,9 @@ enum Pendente {
 struct Conversa {
     historico: Vec<Mensagem>,
     pendente: Option<Pendente>,
+    /// Tenant de quem escreveu por último. Num grupo com pessoas de tenants diferentes, o
+    /// histórico de um não vira contexto das tarefas do outro (F16, auditoria).
+    tenant: Option<String>,
 }
 
 /// O estado dos canais: uma conversa por `canal:id`, com uma trava para as mensagens da
@@ -57,6 +65,43 @@ struct Conversa {
 #[derive(Default)]
 pub struct Canais {
     conversas: DashMap<String, Arc<tokio::sync::Mutex<Conversa>>>,
+    /// Execução em andamento por conversa e quem a pediu (F35.10). Fica fora da trava da
+    /// conversa para a mensagem nova poder cancelar a anterior.
+    rodando: DashMap<String, (String, String)>,
+    /// Execuções canceladas por preempção: terminam sem responder.
+    preemptadas: DashMap<String, ()>,
+}
+
+fn preempcao_ligada() -> bool {
+    !matches!(
+        crate::bots_api::ambiente("ZYLOS_CANAIS_PREEMPCAO")
+            .as_deref()
+            .map(str::trim),
+        Some("0") | Some("nao") | Some("não") | Some("false")
+    )
+}
+
+/// Mensagem nova da mesma pessoa cancela a execução que ainda roda nesta conversa.
+fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
+    if msg.starts_with('/') || !preempcao_ligada() {
+        return;
+    }
+    let Some((id, dono)) = st.canais.rodando.get(chave).map(|v| v.value().clone()) else {
+        return;
+    };
+    if dono != quem {
+        return;
+    }
+    let rodando = st
+        .execucoes
+        .get(&id)
+        .and_then(|e| e.value().execucao.lock().ok().map(|x| x.estado))
+        .is_some_and(|s| matches!(s, EstadoExecucao::Rodando | EstadoExecucao::Pendente));
+    if rodando {
+        tracing::info!(execucao = %id, "canal: mensagem nova cancela a anterior");
+        st.canais.preemptadas.insert(id.clone(), ());
+        let _ = crate::execucoes_api::cancelar(st, &id);
+    }
 }
 
 /// Uma resposta para mandar de volta.
@@ -117,6 +162,7 @@ pub async fn receber(
         return Vec::new();
     }
     let chave = format!("{canal}:{conversa}");
+    preemptar(st, &chave, quem, msg);
     let trava = st
         .canais
         .conversas
@@ -124,8 +170,32 @@ pub async fn receber(
         .or_default()
         .clone();
     let mut c = trava.lock().await;
+    // F15 15.8: a conta do canal precisa estar vinculada a uma pessoa do zylos.
+    if let Some(codigo) = msg
+        .strip_prefix("/vincular")
+        .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+    {
+        return vec![texto(vincular(st, canal, quem, codigo.trim()).await)];
+    }
+    let v = st.vinculos.clone();
+    let (canal_dono, quem_dono) = (canal.to_string(), quem.to_string());
+    let vinculo = tokio::task::spawn_blocking(move || v.de(&canal_dono, &quem_dono))
+        .await
+        .ok()
+        .flatten();
+    let Some(vinculo) = vinculo else {
+        return vec![texto(SEM_VINCULO)];
+    };
+    let eu = vinculo.identidade();
+    if c.tenant.as_deref() != Some(eu.tenant.as_str()) {
+        c.historico.clear();
+        c.tenant = Some(eu.tenant.clone());
+    }
     if msg == "/start" {
-        return vec![texto("Olá! Mande sua pergunta ou tarefa.")];
+        return vec![texto(format!(
+            "Olá, {}! Mande sua pergunta ou tarefa.",
+            eu.dono
+        ))];
     }
     if msg == "/esquecer" {
         *c = Conversa::default();
@@ -138,10 +208,16 @@ pub async fn receber(
                     "Responda \"sim\" para aprovar ou \"não\" para recusar.",
                 )];
             };
+            if !eu.pode_aprovar() || tenant_da_execucao(st, &id).as_deref() != Some(&eu.tenant) {
+                return vec![texto(format!(
+                    "{} não pode decidir esta aprovação.",
+                    eu.dono
+                ))];
+            }
             let d = Decisao {
                 aprovar,
                 motivo: (!aprovar).then(|| format!("recusado no {canal}")),
-                quem: Some(format!("{canal}:{quem}")),
+                quem: Some(eu.dono.clone()),
                 resposta: None,
             };
             c.pendente = None;
@@ -151,10 +227,16 @@ pub async fn receber(
             st.execucoes.get(&id).map(|e| e.value().clone())
         }
         Some(Pendente::Pergunta(id)) => {
+            if !eu.pode_executar() || tenant_da_execucao(st, &id).as_deref() != Some(&eu.tenant) {
+                return vec![texto(format!(
+                    "{} não pode responder por esta execução.",
+                    eu.dono
+                ))];
+            }
             let d = Decisao {
                 aprovar: true,
                 motivo: None,
-                quem: Some(format!("{canal}:{quem}")),
+                quem: Some(eu.dono.clone()),
                 resposta: Some(msg.to_string()),
             };
             c.pendente = None;
@@ -164,6 +246,12 @@ pub async fn receber(
             st.execucoes.get(&id).map(|e| e.value().clone())
         }
         None => {
+            if !eu.pode_executar() {
+                return vec![texto(format!(
+                    "{} não tem papel para começar tarefas (precisa de operador ou admin).",
+                    eu.dono
+                ))];
+            }
             let inicio = Inicio {
                 tarefa: msg.to_string(),
                 historico: c.historico.clone(),
@@ -172,8 +260,7 @@ pub async fn receber(
                 id: None,
                 pai: None,
                 anexos: Vec::new(),
-                // F16: ainda no tenant local; o lote 2 passa a identidade de quem pediu.
-                quem: crate::identidade::Identidade::local(),
+                quem: eu.clone(),
             };
             match iniciar(st, bot, inicio).await {
                 Ok((_, e)) => {
@@ -199,9 +286,21 @@ pub async fn receber(
     let Some(entrada) = entrada else {
         return vec![texto("Não achei a execução desta conversa.")];
     };
+    if let Ok(id) = entrada.execucao.lock().map(|x| x.id.clone()) {
+        st.canais
+            .rodando
+            .insert(chave.clone(), (id, quem.to_string()));
+    }
     // Dá tempo de a retomada sair de "aguardando" antes de esperar de novo.
     tokio::time::sleep(Duration::from_millis(20)).await;
     let e = esperar_fim(&entrada, ESPERA, true).await;
+    st.canais
+        .rodando
+        .remove_if(&chave, |_, (id, _)| *id == e.id);
+    if st.canais.preemptadas.remove(&e.id).is_some() {
+        // Uma mensagem nova tomou o lugar desta: quem responde é a nova.
+        return Vec::new();
+    }
     match e.estado {
         EstadoExecucao::Concluida => {
             let r = e.resposta.clone().unwrap_or_default();
@@ -257,6 +356,75 @@ pub async fn receber(
         ))],
         EstadoExecucao::Rodando | EstadoExecucao::Pendente => vec![texto(
             "Ainda estou trabalhando nisso; acompanhe pelo cockpit.",
+        )],
+    }
+}
+
+const SEM_VINCULO: &str = "Esta conta ainda não está ligada a ninguém no zylos. No cockpit ou no \
+app, aba Tokens, toque em \"Vincular Telegram\" (ou rode `zylos canais vincular`) e mande aqui: \
+/vincular CÓDIGO";
+
+/// O tenant de uma execução em memória.
+fn tenant_da_execucao(st: &ExecucoesState, id: &str) -> Option<String> {
+    let e = st.execucoes.get(id)?;
+    let x = e.value().execucao.lock().ok()?;
+    Some(x.tenant.clone())
+}
+
+/// `/vincular CÓDIGO` num canal.
+async fn vincular(st: &ExecucoesState, canal: &str, quem: &str, codigo: &str) -> String {
+    if codigo.is_empty() {
+        return "Mande /vincular seguido do código que o zylos mostrou.".into();
+    }
+    let v = st.vinculos.clone();
+    let (canal, quem, codigo) = (canal.to_string(), quem.to_string(), codigo.to_string());
+    match tokio::task::spawn_blocking(move || v.vincular(&codigo, &canal, &quem)).await {
+        Ok(Ok(Some(vin))) => format!(
+            "Pronto: esta conta agora age como {} (tenant {}).",
+            vin.dono, vin.tenant
+        ),
+        Ok(Ok(None)) => "Código errado ou vencido. Gere outro no zylos.".into(),
+        Ok(Err(e)) => {
+            tracing::error!(erro = %e, "vínculo de canal falhou");
+            "Não consegui vincular agora; tente de novo.".into()
+        }
+        Err(e) => {
+            tracing::error!(erro = %e, "vínculo de canal falhou");
+            "Não consegui vincular agora; tente de novo.".into()
+        }
+    }
+}
+
+/// Um botão "Aprovar"/"Recusar" apertado: só vale para a aprovação que ele mostrava. Um botão
+/// de uma mensagem antiga não decide a aprovação que estiver pendente agora.
+pub async fn receber_botao(
+    st: &ExecucoesState,
+    canal: &str,
+    conversa: &str,
+    bot: &str,
+    quem: &str,
+    aprovar: bool,
+    execucao: &str,
+) -> Vec<Resposta> {
+    let chave = format!("{canal}:{conversa}");
+    let atual = match st.canais.conversas.get(&chave).map(|c| c.value().clone()) {
+        Some(c) => c.lock().await.pendente.clone(),
+        None => None,
+    };
+    match atual {
+        Some(Pendente::Aprovacao(id)) if !execucao.is_empty() && id.starts_with(execucao) => {
+            receber(
+                st,
+                canal,
+                conversa,
+                bot,
+                quem,
+                if aprovar { "sim" } else { "não" },
+            )
+            .await
+        }
+        _ => vec![texto(
+            "Esse botão é de uma aprovação que já não está pendente.",
         )],
     }
 }
@@ -375,6 +543,31 @@ fn partir(t: &str) -> Vec<String> {
     cs.chunks(4000).map(|c| c.iter().collect()).collect()
 }
 
+/// Manda um texto simples num chat (o SOAR usa para avisar). `true` se o Telegram aceitou.
+pub(crate) async fn enviar_texto(
+    cli: &reqwest::Client,
+    tg: &Telegram,
+    chat: i64,
+    texto: &str,
+) -> bool {
+    let mut ok = true;
+    for parte in partir(texto) {
+        let corpo = serde_json::json!({"chat_id": chat, "text": parte});
+        match cli.post(tg.url("sendMessage")).json(&corpo).send().await {
+            Ok(r) if r.status().is_success() => {}
+            Ok(r) => {
+                tracing::warn!(status = %r.status(), "telegram: sendMessage recusado");
+                ok = false;
+            }
+            Err(e) => {
+                tracing::warn!(erro = %e.without_url(), "telegram: sendMessage falhou");
+                ok = false;
+            }
+        }
+    }
+    ok
+}
+
 async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
     let (t, teclado) = match r {
         Resposta::Texto { texto } => (texto.clone(), None),
@@ -437,7 +630,7 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
             }
             for u in lista {
                 offset = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
-                let (chat, quem, texto) = if let Some(cb) = u.get("callback_query") {
+                let (chat, quem, texto, botao) = if let Some(cb) = u.get("callback_query") {
                     let dado = cb["data"].as_str().unwrap_or("");
                     let _ = cli
                         .post(tg.url("answerCallbackQuery"))
@@ -447,12 +640,8 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                     (
                         cb["message"]["chat"]["id"].as_i64(),
                         cb["from"]["id"].to_string(),
-                        if dado.starts_with("sim:") {
-                            "sim"
-                        } else {
-                            "não"
-                        }
-                        .to_string(),
+                        String::new(),
+                        botao(dado),
                     )
                 } else {
                     let m = &u["message"];
@@ -460,6 +649,7 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                         m["chat"]["id"].as_i64(),
                         m["from"]["id"].to_string(),
                         m["text"].as_str().unwrap_or("").to_string(),
+                        None,
                     )
                 };
                 let Some(chat) = chat else { continue };
@@ -476,15 +666,54 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                         .json(&json!({"chat_id": chat, "action": "typing"}))
                         .send()
                         .await;
-                    for r in
-                        receber(&st, "telegram", &chat.to_string(), &tg.bot, &quem, &texto).await
-                    {
+                    let conversa = chat.to_string();
+                    let respostas = match botao {
+                        Some((aprovar, id)) => {
+                            receber_botao(&st, "telegram", &conversa, &tg.bot, &quem, aprovar, &id)
+                                .await
+                        }
+                        None => receber(&st, "telegram", &conversa, &tg.bot, &quem, &texto).await,
+                    };
+                    for r in respostas {
                         enviar(&cli, &tg, chat, &r).await;
                     }
                 });
             }
         }
     })
+}
+
+/// Manda um aviso (sem conversa) aos chats do Telegram listados em `ZYLOS_TELEGRAM_CHATS`.
+/// Com `*` (todos) não manda: não há lista de quem recebe. Devolve para quantos chats foi.
+pub async fn avisar(texto: &str) -> usize {
+    let Some(tg) = Telegram::do_ambiente() else {
+        return 0;
+    };
+    let Some(chats) = tg.chats.clone() else {
+        return 0;
+    };
+    let cli = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap_or_default();
+    let r = Resposta::Texto {
+        texto: texto.to_string(),
+    };
+    for chat in &chats {
+        enviar(&cli, &tg, *chat, &r).await;
+    }
+    chats.len()
+}
+
+/// O `callback_data` dos botões de aprovação: `sim:<id>` ou `nao:<id>`.
+fn botao(dado: &str) -> Option<(bool, String)> {
+    let (lado, id) = dado.split_once(':')?;
+    let aprovar = match lado {
+        "sim" => true,
+        "nao" => false,
+        _ => return None,
+    };
+    Some((aprovar, id.to_string()))
 }
 
 /// Liga os canais configurados no ambiente.

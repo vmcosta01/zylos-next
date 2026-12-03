@@ -58,6 +58,9 @@ pub struct Decisao {
     pub veredito: Veredito,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub achados: Vec<Achado>,
+    /// Raio de explosão do comando de shell da chamada (34.1), quando ela roda um.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risco: Option<zylos_risco_comando::Avaliacao>,
 }
 
 impl Decisao {
@@ -65,8 +68,70 @@ impl Decisao {
         Decisao {
             veredito: Veredito::Liberar,
             achados: Vec::new(),
+            risco: None,
         }
     }
+}
+
+/// O código de shell (ou Python/JavaScript) que a chamada vai rodar, e em que linguagem.
+/// `codigo.executar*` e `sandbox.*` com `linguagem` + `codigo`; ferramentas com `comando`.
+pub fn codigo_da_chamada(chamada: &ChamadaFerramenta) -> Option<(String, String)> {
+    let a = &chamada.argumentos;
+    let nome = chamada.nome.as_str();
+    if nome.starts_with("codigo.executar") || nome.starts_with("sandbox.") {
+        if let Some(c) = a.get("codigo").and_then(|v| v.as_str()) {
+            let l = a
+                .get("linguagem")
+                .and_then(|v| v.as_str())
+                .unwrap_or("python");
+            return Some((l.to_string(), c.to_string()));
+        }
+    }
+    for campo in ["comando", "command", "cmd", "shell"] {
+        if let Some(c) = a.get(campo).and_then(|v| v.as_str()) {
+            return Some(("bash".into(), c.to_string()));
+        }
+    }
+    None
+}
+
+/// Estágio 1 da governança de comandos (34.1, primeiro estágio do 32.2): o raio de explosão.
+/// Catastrófico bloqueia sempre; confirmar pede uma pessoa (ou o revisor 32.2, quando
+/// existir); seguro e baixo passam, com o baixo registrado no rastro.
+pub fn decidir_risco(chamada: &ChamadaFerramenta) -> Option<Decisao> {
+    let (linguagem, codigo) = codigo_da_chamada(chamada)?;
+    // A pasta da execução não chega aqui; o código roda nela (ou em `/work` no contêiner), e
+    // caminho relativo que sai dela com `..` já pede confirmação.
+    let ctx = zylos_risco_comando::ContextoRisco::do_ambiente(None).com_pasta_extra("/work");
+    let a = zylos_risco_comando::avaliar_codigo(&linguagem, &codigo, &ctx);
+    use zylos_risco_comando::RaioDeExplosao as R;
+    let veredito = match a.nivel {
+        R::Seguro => return None,
+        R::Baixo => Veredito::Liberar,
+        R::Confirmar => Veredito::ExigirAprovacao {
+            motivos: a
+                .achados
+                .iter()
+                .filter(|x| x.nivel == R::Confirmar)
+                .map(|x| match &x.alvo {
+                    Some(alvo) => format!("comando de risco: {} ({alvo})", x.motivo),
+                    None => format!("comando de risco: {}", x.motivo),
+                })
+                .collect(),
+        },
+        R::Catastrofico => Veredito::Bloquear {
+            motivo: format!(
+                "{} destruiria o que não tem volta e não pode ser liberado nem com aprovação:\n{}",
+                chamada.nome,
+                a.explicacao().trim_end()
+            ),
+        },
+    };
+    Some(Decisao {
+        veredito,
+        achados: Vec::new(),
+        risco: Some(a),
+    })
 }
 
 /// Uma chamada que aconteceu (ou foi barrada), para o livro de evidências.
@@ -112,6 +177,10 @@ pub struct RegistroChamada {
     pub tenant: Option<String>,
     pub dono: Option<String>,
     pub instante: chrono::DateTime<chrono::Utc>,
+    /// Nomes (nunca valores) dos segredos conhecidos que estavam nos argumentos: o SOAR usa
+    /// para saber o que revogar (F21.7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub segredos: Vec<String>,
 }
 
 /// Quem guarda as evidências (o gateway liga o `zylos-evidence-ledger`).
@@ -181,6 +250,33 @@ pub trait Governanca: Send + Sync {
     }
 }
 
+/// Todos os textos (valores e chaves) de um JSON, um por linha, sem o escape do JSON.
+fn textos(v: &serde_json::Value) -> String {
+    fn andar(v: &serde_json::Value, s: &mut String) {
+        match v {
+            serde_json::Value::String(t) => {
+                s.push_str(t);
+                s.push('\n');
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|x| andar(x, s)),
+            serde_json::Value::Object(o) => {
+                for (k, x) in o {
+                    s.push_str(k);
+                    s.push('\n');
+                    andar(x, s);
+                }
+            }
+            outro => {
+                s.push_str(&outro.to_string());
+                s.push('\n');
+            }
+        }
+    }
+    let mut s = String::new();
+    andar(v, &mut s);
+    s
+}
+
 /// Troca, nos argumentos, cada valor onde houve achado de segredo ou chave de API por
 /// `"[removido pelo egress]"`. É o que vai para o rastro de uma chamada bloqueada.
 pub fn redigir(argumentos: &serde_json::Value, achados: &[Achado]) -> serde_json::Value {
@@ -242,6 +338,8 @@ pub struct GovernancaEgress {
     permitir_dominios: Vec<String>,
     segredos: Arc<Segredos>,
     livro: Option<Arc<dyn Livro>>,
+    /// Tenant da execução, gravado em cada [`RegistroChamada`] (o SOAR abre o incidente nele).
+    tenant: Option<String>,
 }
 
 impl Default for GovernancaEgress {
@@ -265,7 +363,14 @@ impl GovernancaEgress {
                 .collect(),
             segredos,
             livro: None,
+            tenant: None,
         }
+    }
+
+    /// O tenant da execução, para os registros do livro.
+    pub fn com_tenant(mut self, tenant: &str) -> Self {
+        self.tenant = Some(tenant.to_string());
+        self
     }
 
     /// Grava cada chamada neste livro.
@@ -282,6 +387,19 @@ impl GovernancaEgress {
 
     /// A decisão sem `async`, para quem não está num laço.
     pub fn decidir(&self, chamada: &ChamadaFerramenta, perfil: &Perfil) -> Decisao {
+        // 34.1: o comando de shell antes de tudo. Bloqueio e aprovação daqui vencem o egress.
+        let risco = decidir_risco(chamada);
+        if let Some(d) = &risco {
+            if d.veredito != Veredito::Liberar {
+                return d.clone();
+            }
+        }
+        let mut d = self.decidir_egress(chamada, perfil);
+        d.risco = risco.and_then(|r| r.risco);
+        d
+    }
+
+    fn decidir_egress(&self, chamada: &ChamadaFerramenta, perfil: &Perfil) -> Decisao {
         if !perfil.envia_para_fora {
             return Decisao::liberar();
         }
@@ -318,6 +436,7 @@ impl GovernancaEgress {
                     ),
                 },
                 achados,
+                risco: None,
             };
         }
         let hosts = varredura::hosts(&chamada.argumentos);
@@ -325,6 +444,7 @@ impl GovernancaEgress {
             return Decisao {
                 veredito: Veredito::Liberar,
                 achados,
+                risco: None,
             };
         }
         let motivos: Vec<String> = tipos
@@ -337,7 +457,11 @@ impl GovernancaEgress {
         } else {
             Veredito::ExigirAprovacao { motivos }
         };
-        Decisao { veredito, achados }
+        Decisao {
+            veredito,
+            achados,
+            risco: None,
+        }
     }
 }
 
@@ -374,9 +498,22 @@ impl Governanca for GovernancaEgress {
             injecao_suspeita: feito.injecao_suspeita,
             aprovacao_passo: feito.aprovacao.map(|(p, _)| p),
             aprovado_por: feito.aprovacao.and_then(|(_, q)| q.map(str::to_string)),
-            tenant: None,
+            tenant: self.tenant.clone(),
             dono: None,
             instante: chrono::Utc::now(),
+            segredos: if feito
+                .decisao
+                .achados
+                .iter()
+                .any(|a| a.tipo == Tipo::Segredo)
+            {
+                self.segredos
+                    .nomes_em(&textos(&chamada.argumentos))
+                    .into_iter()
+                    .collect()
+            } else {
+                Vec::new()
+            },
         };
         Some(livro.registrar(r).await)
     }
@@ -431,6 +568,27 @@ mod tests {
         assert_eq!(d.achados.len(), 1);
     }
 
+    /// Rodada 2 na GhostCLI (B13): só `web.ler` recusava URL com usuário e senha.
+    #[test]
+    fn url_com_usuario_e_senha_e_bloqueada_em_qualquer_ferramenta_que_sai() {
+        let g = GovernancaEgress::default();
+        for e in [Efeito::Rede, Efeito::EscritaExterna] {
+            let d = g.decidir(
+                &chamada(json!({"url": "https://ana:s3nh4@api.exemplo.com/v1"})),
+                &perfil(e),
+            );
+            assert!(
+                matches!(d.veredito, Veredito::Bloquear { .. }),
+                "{e:?}: {d:?}"
+            );
+        }
+        let d = g.decidir(
+            &chamada(json!({"url": "https://api.exemplo.com/v1"})),
+            &perfil(Efeito::Rede),
+        );
+        assert_eq!(d.veredito, Veredito::Liberar);
+    }
+
     #[test]
     fn so_varre_o_que_sai() {
         let g = GovernancaEgress::default();
@@ -464,6 +622,60 @@ mod tests {
             &p,
         );
         assert!(matches!(d.veredito, Veredito::Bloquear { .. }));
+    }
+
+    fn codigo(linguagem: &str, c: &str) -> ChamadaFerramenta {
+        ChamadaFerramenta {
+            id: "1".into(),
+            nome: "codigo.executar".into(),
+            argumentos: json!({"linguagem": linguagem, "codigo": c}),
+        }
+    }
+
+    #[test]
+    fn raio_de_explosao_vem_antes_do_egress() {
+        let g = GovernancaEgress::default();
+        let p = Perfil::novo("codigo.executar", "", json!({}), Efeito::EscritaLocal);
+        // Catastrófico: bloqueia, mesmo sendo escrita local (que o egress nem olha).
+        for c in ["rm -rf ~", "find / -delete", "dd if=/dev/zero of=/dev/sda"] {
+            let d = g.decidir(&codigo("bash", c), &p);
+            assert!(
+                matches!(d.veredito, Veredito::Bloquear { .. }),
+                "{c}: {d:?}"
+            );
+            assert_eq!(
+                d.risco.as_ref().unwrap().nivel,
+                zylos_risco_comando::RaioDeExplosao::Catastrofico
+            );
+        }
+        let d = g.decidir(
+            &codigo(
+                "python",
+                "import shutil, os\nshutil.rmtree(os.path.expanduser('~'))",
+            ),
+            &p,
+        );
+        assert!(matches!(d.veredito, Veredito::Bloquear { .. }), "{d:?}");
+        // Alvo desconhecido: vai para uma pessoa.
+        match g.decidir(&codigo("bash", "rm -rf \"$ALVO\""), &p).veredito {
+            Veredito::ExigirAprovacao { motivos } => {
+                assert!(motivos[0].contains("comando de risco"), "{motivos:?}")
+            }
+            v => panic!("{v:?}"),
+        }
+        // Baixo: passa e fica no rastro.
+        let d = g.decidir(&codigo("bash", "rm -rf build"), &p);
+        assert_eq!(d.veredito, Veredito::Liberar);
+        assert_eq!(
+            d.risco.unwrap().nivel,
+            zylos_risco_comando::RaioDeExplosao::Baixo
+        );
+        // Seguro: nada.
+        assert_eq!(g.decidir(&codigo("bash", "ls -la"), &p), Decisao::liberar());
+        assert_eq!(
+            g.decidir(&codigo("python", "print(1)"), &p),
+            Decisao::liberar()
+        );
     }
 
     #[test]

@@ -45,6 +45,9 @@ pub struct ComputerViewHandle {
     pub espera_reconexao: std::time::Duration,
     /// Relay por onde os frames chegam ao cockpit; sem ele a rota de frames responde 503.
     pub relay: Option<crate::webrtc_relay::WebRtcRelayState>,
+    /// Tenant de cada sessão (id → tenant), gravado na criação. É o mesmo mapa do relay (ver
+    /// `with_relay`), para o WebSocket de quem assiste também conferir o tenant.
+    pub tenant_das_sessoes: crate::webrtc_relay::TenantDasSessoes,
 }
 
 // Safety: ComputerSessionManager wraps a DashMap which is Sync.
@@ -58,6 +61,7 @@ impl ComputerViewHandle {
             vnc_permitidos: Arc::new(Vec::new()),
             espera_reconexao: std::time::Duration::from_secs(1),
             relay: None,
+            tenant_das_sessoes: Default::default(),
         }
     }
 
@@ -75,6 +79,13 @@ impl ComputerViewHandle {
 
     /// Liga o relay (o mesmo estado do `webrtc_relay`) para a rota de frames funcionar.
     pub fn with_relay(mut self, relay: crate::webrtc_relay::WebRtcRelayState) -> Self {
+        self.tenant_das_sessoes = relay.tenant_das_sessoes.clone();
+        let manager = self.manager.clone();
+        let _ = relay.sessao_existe.set(Arc::new(move |id: &str| {
+            manager
+                .get_session(id)
+                .is_some_and(|s| s.state != SessionState::Terminated.as_str())
+        }));
         self.relay = Some(relay);
         self
     }
@@ -128,6 +139,14 @@ where
     let mut publicados = 0;
     for s in handle.manager.list_active_sessions() {
         if s.vnc_url.is_some() || relay.viewers(&s.id) == 0 {
+            continue;
+        }
+        // F16: o monitor desta máquina só vai para sessões do tenant da instalação.
+        if handle
+            .tenant_das_sessoes
+            .get(&s.id)
+            .is_some_and(|t| !crate::identidade::eh_tenant_da_instalacao(t.value()))
+        {
             continue;
         }
         match capturar(&s.id) {
@@ -348,10 +367,15 @@ fn parece_imagem(b: &[u8]) -> bool {
 /// passar por aqui).
 async fn push_frame(
     State(handle): State<ComputerViewHandle>,
-    _quem: Identidade,
+    quem: Identidade,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
+    if !do_tenant(&handle, &id, &quem) {
+        return nao_encontrada(&id);
+    }
+    // Dentro do tenant, quem empurra quadro segue a regra de antes (o agente usa o próprio
+    // token, que pode não ter papel de operador); com a entrada ligada, a recusa vem abaixo.
     let Some(relay) = handle.relay.as_ref() else {
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "relay_unavailable", None)
             .into_response();
@@ -420,12 +444,85 @@ fn error_response(status: StatusCode, error: &str, detail: Option<String>) -> im
     )
 }
 
-/// `GET /computer-view/sessions` — lista todas as sessões ativas.
+/// A sessão é do tenant de quem pede? Sessão sem tenant gravado (não criada por esta API) só
+/// aparece para o modo local. Outro tenant recebe 404, como se a sessão não existisse.
+fn do_tenant(handle: &ComputerViewHandle, id: &str, quem: &Identidade) -> bool {
+    crate::webrtc_relay::sessao_do_tenant(&handle.tenant_das_sessoes, id, quem)
+}
+
+fn nao_encontrada(id: &str) -> Response {
+    error_response(
+        StatusCode::NOT_FOUND,
+        "session_not_found",
+        Some(format!("Session '{id}' not found")),
+    )
+    .into_response()
+}
+
+fn sem_permissao() -> Response {
+    error_response(
+        StatusCode::FORBIDDEN,
+        "sem_permissao",
+        Some("seu papel não mexe em sessões de visão do computador (leitor só assiste)".into()),
+    )
+    .into_response()
+}
+
+/// Teto de sessões abertas por tenant (`ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT`, padrão 8).
+fn sessoes_por_tenant() -> usize {
+    std::env::var("ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(8)
+}
+
+/// Quantas sessões do tenant seguem abertas (não terminadas).
+fn sessoes_vivas_do_tenant(handle: &ComputerViewHandle, tenant: &str) -> usize {
+    handle
+        .tenant_das_sessoes
+        .iter()
+        .filter(|e| e.value() == tenant)
+        .filter(|e| {
+            handle
+                .manager
+                .get_session(e.key())
+                .is_some_and(|s| s.state != SessionState::Terminated.as_str())
+        })
+        .count()
+}
+
+/// A sessão existe e é local (sem VNC: a tela é a desta máquina)?
+fn eh_local(handle: &ComputerViewHandle, id: &str) -> bool {
+    handle
+        .manager
+        .get_session(id)
+        .is_some_and(|s| s.vnc_url.is_none())
+}
+
+/// 403: a tela (e o teclado) desta máquina são só de quem administra a instalação.
+fn tela_da_maquina() -> Response {
+    error_response(
+        StatusCode::FORBIDDEN,
+        "tela_da_instalacao",
+        Some(
+            "a tela desta máquina é só de quem administra a instalação; use uma sessão VNC".into(),
+        ),
+    )
+    .into_response()
+}
+
+/// `GET /computer-view/sessions` — lista as sessões ativas do tenant de quem pede.
 async fn list_sessions(
     State(handle): State<ComputerViewHandle>,
-    _quem: Identidade,
+    quem: Identidade,
 ) -> impl IntoResponse {
-    let sessions = handle.manager.list_active_sessions();
+    let sessions: Vec<_> = handle
+        .manager
+        .list_active_sessions()
+        .into_iter()
+        .filter(|s| do_tenant(&handle, &s.id, &quem))
+        .collect();
     Json(serde_json::json!({
         "sessions": sessions,
         "total": sessions.len(),
@@ -435,9 +532,12 @@ async fn list_sessions(
 /// `GET /computer-view/sessions/:id` — detalhes de uma sessão específica.
 async fn get_session(
     State(handle): State<ComputerViewHandle>,
-    _quem: Identidade,
+    quem: Identidade,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
+    if !do_tenant(&handle, &id, &quem) {
+        return nao_encontrada(&id);
+    }
     match handle.manager.get_session(&id) {
         Some(session) => Json(serde_json::json!({ "session": session })).into_response(),
         None => error_response(
@@ -461,9 +561,28 @@ struct CreateSessionBody {
 /// `POST /computer-view/sessions` — cria uma nova sessão de computer view.
 async fn create_session(
     State(handle): State<ComputerViewHandle>,
-    _quem: Identidade,
+    quem: Identidade,
     Json(body): Json<CreateSessionBody>,
 ) -> impl IntoResponse {
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
+    // Sessão local (sem VNC) mostra a tela desta máquina: só para quem administra a instalação.
+    if body.vnc_endpoint.is_none() && !quem.administra_a_instalacao() {
+        return tela_da_maquina();
+    }
+    // Teto por tenant (F16, auditoria): um tenant não ocupa todas as vagas do relay.
+    let teto = sessoes_por_tenant();
+    if sessoes_vivas_do_tenant(&handle, &quem.tenant) >= teto {
+        return error_response(
+            StatusCode::TOO_MANY_REQUESTS,
+            "sessoes_do_tenant",
+            Some(format!(
+                "o tenant já tem {teto} sessões abertas (ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT); encerre uma"
+            )),
+        )
+        .into_response();
+    }
     let req = CreateSessionRequest {
         bot_id: body.bot_id,
         vnc_endpoint: body.vnc_endpoint,
@@ -471,6 +590,9 @@ async fn create_session(
     };
     let vnc = req.vnc_endpoint.clone();
     let session = handle.manager.create_session(req);
+    handle
+        .tenant_das_sessoes
+        .insert(session.id.clone(), quem.tenant.clone());
     // Sessão com servidor VNC permitido: o gateway passa a ler o framebuffer dele.
     if let Some(alvo) = vnc.and_then(|u| alvo_vnc(&u, &handle.vnc_permitidos)) {
         tokio::spawn(rfb_para_o_relay(handle.clone(), session.id.clone(), alvo));
@@ -485,9 +607,15 @@ async fn create_session(
 /// `DELETE /computer-view/sessions/:id` — encerra uma sessão.
 async fn terminate_session(
     State(handle): State<ComputerViewHandle>,
-    _quem: Identidade,
+    quem: Identidade,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
+    if !do_tenant(&handle, &id, &quem) {
+        return nao_encontrada(&id);
+    }
+    if !quem.pode_executar() {
+        return sem_permissao();
+    }
     match handle.manager.update_state(&id, SessionState::Terminated) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => {
@@ -499,10 +627,16 @@ async fn terminate_session(
 /// `POST /computer-view/sessions/:id/control` — solicita controle da sessão (lease).
 async fn take_control(
     State(handle): State<ComputerViewHandle>,
-    _quem: Identidade,
+    quem: Identidade,
     Path(id): Path<String>,
     Json(req): Json<TakeControlRequest>,
 ) -> impl IntoResponse {
+    if !do_tenant(&handle, &id, &quem) {
+        return nao_encontrada(&id);
+    }
+    if eh_local(&handle, &id) && !quem.administra_a_instalacao() {
+        return tela_da_maquina();
+    }
     match handle.manager.take_control(&id, req) {
         Ok(session) => (
             StatusCode::OK,
@@ -524,10 +658,13 @@ struct ReleaseControlBody {
 /// `DELETE /computer-view/sessions/:id/control` — libera o controle da sessão.
 async fn release_control(
     State(handle): State<ComputerViewHandle>,
-    _quem: Identidade,
+    quem: Identidade,
     Path(id): Path<String>,
     Json(body): Json<ReleaseControlBody>,
 ) -> impl IntoResponse {
+    if !do_tenant(&handle, &id, &quem) {
+        return nao_encontrada(&id);
+    }
     match handle.manager.release_control(&id, &body.user_id) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => error_response(StatusCode::CONFLICT, "release_failed", Some(e)).into_response(),
@@ -540,9 +677,15 @@ async fn release_control(
 /// (`ZYLOS_COMPUTER_VIEW_CAPTURE=1`) e numa sessão que não seja VNC (a tela dela é de outro lugar).
 async fn get_screenshot(
     State(handle): State<ComputerViewHandle>,
-    _quem: Identidade,
+    quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
+    if !do_tenant(&handle, &id, &quem) {
+        return nao_encontrada(&id);
+    }
+    if eh_local(&handle, &id) && !quem.administra_a_instalacao() {
+        return tela_da_maquina();
+    }
     match handle.manager.get_session(&id) {
         None => {
             return error_response(
@@ -661,6 +804,239 @@ mod tests {
 
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// App em que cada pedido diz quem é pelos cabeçalhos `x-tenant` e `x-papel` (o que o
+    /// middleware de login faria a partir do token).
+    fn app_com_tenants(handle: ComputerViewHandle) -> Router {
+        async fn quem(mut req: Request<Body>, next: axum::middleware::Next) -> Response {
+            let id = {
+                let h = |n: &str| {
+                    req.headers()
+                        .get(n)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                let (tenant, papel) = (h("x-tenant"), h("x-papel"));
+                Identidade {
+                    dono: format!("{tenant}:pessoa"),
+                    tenant,
+                    papeis: vec![crate::identidade::Papel::do_texto(&papel).unwrap()],
+                }
+            };
+            req.extensions_mut().insert(id);
+            next.run(req).await
+        }
+        create_computer_view_router(handle).layer(axum::middleware::from_fn(quem))
+    }
+
+    async fn como(
+        app: &Router,
+        tenant: &str,
+        papel: &str,
+        metodo: &str,
+        uri: &str,
+        corpo: &str,
+    ) -> (StatusCode, serde_json::Value) {
+        let mut r = Request::builder()
+            .method(metodo)
+            .uri(uri)
+            .header("x-tenant", tenant)
+            .header("x-papel", papel);
+        if !corpo.is_empty() {
+            r = r.header("content-type", "application/json");
+        }
+        let resp = app
+            .clone()
+            .oneshot(r.body(Body::from(corpo.to_string())).unwrap())
+            .await
+            .unwrap();
+        let s = resp.status();
+        let b = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (s, serde_json::from_slice(&b).unwrap_or_default())
+    }
+
+    /// Achado da auditoria da F16: outro tenant (até um leitor) listava, encerrava e assumia
+    /// sessões de visão do computador. Agora cada sessão é do tenant de quem a criou.
+    #[tokio::test]
+    async fn sessoes_sao_do_tenant_de_quem_criou() {
+        let relay = crate::webrtc_relay::WebRtcRelayState::new();
+        let handle = ComputerViewHandle::new().with_relay(relay.clone());
+        let app = app_com_tenants(handle.clone());
+        // A tela desta máquina (sessão sem VNC) é só da instalação: o admin da acme não a abre,
+        // nem a fotografa; o dono do tenant local, sim.
+        let (s, v) = como(
+            &app,
+            "acme",
+            "admin",
+            "POST",
+            "/computer-view/sessions",
+            r#"{"bot_id":"b"}"#,
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+        assert_eq!(v["error"], "tela_da_instalacao", "{v}");
+        let (s, v) = como(
+            &app,
+            "local",
+            "dono_tenant",
+            "POST",
+            "/computer-view/sessions",
+            r#"{"bot_id":"b"}"#,
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        // A acme usa sessão de outro computador (VNC).
+        let (s, v) = como(
+            &app,
+            "acme",
+            "operador",
+            "POST",
+            "/computer-view/sessions",
+            r#"{"bot_id":"b","vnc_endpoint":"vnc://10.0.0.5:5900"}"#,
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        let id = v["session"]["id"].as_str().unwrap().to_string();
+        let uma = format!("/computer-view/sessions/{id}");
+
+        // Outro tenant, mesmo admin: não vê, não encerra, não assume, não empurra quadro.
+        let (_, v) = como(&app, "outra", "admin", "GET", "/computer-view/sessions", "").await;
+        assert_eq!(v["total"], 0, "{v}");
+        for (metodo, uri, corpo) in [
+            ("GET", uma.clone(), ""),
+            ("DELETE", uma.clone(), ""),
+            ("GET", format!("{uma}/screenshot"), ""),
+            (
+                "POST",
+                format!("{uma}/control"),
+                r#"{"user_id":"outra:pessoa"}"#,
+            ),
+            ("DELETE", format!("{uma}/control"), r#"{"user_id":"x"}"#),
+        ] {
+            let (s, v) = como(&app, "outra", "admin", metodo, &uri, corpo).await;
+            assert_eq!(s, StatusCode::NOT_FOUND, "{metodo} {uri}: {v}");
+        }
+        let png = b"\x89PNG\r\n\x1a\n0000".to_vec();
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::post(format!("{uma}/frame"))
+                    .header("x-tenant", "outra")
+                    .header("x-papel", "admin")
+                    .body(Body::from(png))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        // O WebSocket de quem assiste confere o mesmo mapa.
+        let fora = Identidade {
+            tenant: "outra".into(),
+            dono: "outra:pessoa".into(),
+            papeis: vec![crate::identidade::Papel::Admin],
+        };
+        assert!(!crate::webrtc_relay::sessao_do_tenant(
+            &relay.tenant_das_sessoes,
+            &id,
+            &fora
+        ));
+        assert!(!crate::webrtc_relay::sessao_do_tenant(
+            &relay.tenant_das_sessoes,
+            "sessao-que-nao-existe",
+            &fora
+        ));
+
+        // Mesmo tenant: o leitor vê, mas não encerra nem cria.
+        let (_, v) = como(&app, "acme", "viewer", "GET", "/computer-view/sessions", "").await;
+        assert_eq!(v["total"], 1, "{v}");
+        let (s, _) = como(&app, "acme", "viewer", "GET", &uma, "").await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _) = como(&app, "acme", "viewer", "DELETE", &uma, "").await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _) = como(
+            &app,
+            "acme",
+            "viewer",
+            "POST",
+            "/computer-view/sessions",
+            r#"{"bot_id":"b"}"#,
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let dentro = Identidade {
+            tenant: "acme".into(),
+            dono: "acme:pessoa".into(),
+            papeis: vec![crate::identidade::Papel::Leitor],
+        };
+        assert!(crate::webrtc_relay::sessao_do_tenant(
+            &relay.tenant_das_sessoes,
+            &id,
+            &dentro
+        ));
+        // O operador do tenant encerra.
+        let (s, _) = como(&app, "acme", "operador", "DELETE", &uma, "").await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn cada_tenant_tem_teto_de_sessoes() {
+        let handle =
+            ComputerViewHandle::new().with_relay(crate::webrtc_relay::WebRtcRelayState::new());
+        let app = app_com_tenants(handle.clone());
+        let vnc = r#"{"bot_id":"b","vnc_endpoint":"vnc://10.0.0.5:5900"}"#;
+        let mut ids = Vec::new();
+        for _ in 0..sessoes_por_tenant() {
+            let (s, v) = como(
+                &app,
+                "acme",
+                "operador",
+                "POST",
+                "/computer-view/sessions",
+                vnc,
+            )
+            .await;
+            assert_eq!(s, StatusCode::CREATED, "{v}");
+            ids.push(v["session"]["id"].as_str().unwrap().to_string());
+        }
+        let (s, v) = como(
+            &app,
+            "acme",
+            "operador",
+            "POST",
+            "/computer-view/sessions",
+            vnc,
+        )
+        .await;
+        assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{v}");
+        // O teto é por tenant: outro tenant segue criando.
+        let (s, _) = como(
+            &app,
+            "beta",
+            "operador",
+            "POST",
+            "/computer-view/sessions",
+            vnc,
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        // Encerrar libera a vaga.
+        let uri = format!("/computer-view/sessions/{}", ids[0]);
+        let (s, _) = como(&app, "acme", "operador", "DELETE", &uri, "").await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        let (s, _) = como(
+            &app,
+            "acme",
+            "operador",
+            "POST",
+            "/computer-view/sessions",
+            vnc,
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
     }
 
     // Regressão: no axum 0.7 `{id}` é texto literal; as rotas por sessão respondiam sempre 404

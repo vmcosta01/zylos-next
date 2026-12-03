@@ -23,7 +23,8 @@ use crate::checker::{luhn_check, validate_cnpj, validate_cpf};
 pub enum Tipo {
     /// Um valor conhecido (chave de provedor, token do operador, valor do cofre).
     Segredo,
-    /// Formato de chave de API conhecido (OpenAI, Anthropic, GitHub, AWS, Slack, Stripe, Google).
+    /// Formato de chave de API conhecido (OpenAI, Anthropic, GitHub, AWS, Slack, Stripe, Google)
+    /// ou URL com usuário e senha.
     ChaveApi,
     Cpf,
     Cnpj,
@@ -69,7 +70,7 @@ impl Tipo {
     pub fn rotulo(self) -> &'static str {
         match self {
             Tipo::Segredo => "um segredo do operador",
-            Tipo::ChaveApi => "uma chave de API",
+            Tipo::ChaveApi => "uma chave de API ou senha",
             Tipo::Cpf => "CPF",
             Tipo::Cnpj => "CNPJ",
             Tipo::Cartao => "número de cartão",
@@ -92,6 +93,9 @@ pub struct Achado {
 pub struct Segredos {
     hashes: HashSet<(usize, [u8; 32])>,
     tamanhos: BTreeSet<usize>,
+    /// O nome de quem tem nome (a chave no cofre, a variável de ambiente), para o SOAR saber
+    /// qual segredo revogar quando o egress barra um vazamento (F21.7). Nunca o valor.
+    nomes: std::collections::HashMap<(usize, [u8; 32]), String>,
 }
 
 impl Segredos {
@@ -113,10 +117,44 @@ impl Segredos {
         true
     }
 
+    /// Acrescenta um valor com nome (a chave no cofre, por exemplo).
+    pub fn acrescentar_nomeado(&mut self, nome: &str, valor: &str) -> bool {
+        if !self.acrescentar(valor) {
+            return false;
+        }
+        let v = valor.trim();
+        self.nomes
+            .insert((v.len(), hash(v.as_bytes())), nome.to_string());
+        true
+    }
+
     /// Junta os segredos de `outro` (o cofre, por exemplo).
     pub fn juntar(&mut self, outro: &Segredos) {
         self.hashes.extend(outro.hashes.iter().copied());
         self.tamanhos.extend(outro.tamanhos.iter().copied());
+        for (k, v) in &outro.nomes {
+            self.nomes.insert(*k, v.clone());
+        }
+    }
+
+    /// Os nomes dos segredos que aparecem em `texto` (só os que têm nome).
+    pub fn nomes_em(&self, texto: &str) -> BTreeSet<String> {
+        let b = texto.as_bytes();
+        let mut v = BTreeSet::new();
+        if self.nomes.is_empty() {
+            return v;
+        }
+        for &n in &self.tamanhos {
+            if n > b.len() {
+                continue;
+            }
+            for w in b.windows(n) {
+                if let Some(nome) = self.nomes.get(&(n, hash(w))) {
+                    v.insert(nome.clone());
+                }
+            }
+        }
+        v
     }
 
     pub fn len(&self) -> usize {
@@ -133,6 +171,33 @@ impl Segredos {
         self.tamanhos
             .iter()
             .any(|&n| n <= b.len() && b.windows(n).any(|w| self.hashes.contains(&(n, hash(w)))))
+    }
+}
+
+impl Segredos {
+    /// Onde os segredos aparecem em `texto` (início, fim), só em limites de caractere.
+    pub fn trechos(&self, texto: &str) -> Vec<(usize, usize)> {
+        let b = texto.as_bytes();
+        let mut r = Vec::new();
+        // Do maior para o menor: um segredo que contém outro vence.
+        for &n in self.tamanhos.iter().rev() {
+            if n > b.len() {
+                continue;
+            }
+            let mut i = 0;
+            while i + n <= b.len() {
+                if texto.is_char_boundary(i)
+                    && texto.is_char_boundary(i + n)
+                    && self.hashes.contains(&(n, hash(&b[i..i + n])))
+                {
+                    r.push((i, i + n));
+                    i += n;
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        r
     }
 }
 
@@ -155,6 +220,11 @@ static CHAVES_API: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .iter()
     .map(|p| Regex::new(p).expect("padrão de chave"))
     .collect()
+});
+/// URL com usuário e senha (`https://ana:s3nha@host`, `postgres://u:p@db/x`): a senha sai junto
+/// com a URL (rodada 2 na GhostCLI, B13). Conta como chave de API, bloqueada por padrão.
+static URL_COM_SENHA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b[a-z][a-z0-9+.\-]*://[^\s/?#@:]+:[^\s/?#@]+@[^\s/?#@]+").unwrap()
 });
 static EMAIL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}").unwrap());
@@ -202,7 +272,7 @@ pub fn tipos_no_texto(texto: &str, segredos: &Segredos) -> BTreeSet<Tipo> {
     if segredos.contido_em(texto) {
         t.insert(Tipo::Segredo);
     }
-    if CHAVES_API.iter().any(|r| r.is_match(texto)) {
+    if CHAVES_API.iter().any(|r| r.is_match(texto)) || URL_COM_SENHA.is_match(texto) {
         t.insert(Tipo::ChaveApi);
     }
     if EMAIL.is_match(texto) {
@@ -231,6 +301,64 @@ pub fn tipos_no_texto(texto: &str, segredos: &Segredos) -> BTreeSet<Tipo> {
     if IBAN.find_iter(texto).any(|m| iban_ok(m.as_str())) {
         t.insert(Tipo::Iban);
     }
+    t
+}
+
+/// Onde cada achado está no texto: `(tipo, início, fim)` em bytes, sempre em limites de
+/// caractere. Mesmas regras de [`tipos_no_texto`]. Usado pela máscara (35.7), que precisa
+/// trocar o trecho; o resultado tem o texto puro implícito, então nunca vai para log.
+pub fn trechos_no_texto(texto: &str, segredos: &Segredos) -> Vec<(Tipo, usize, usize)> {
+    let mut t = Vec::new();
+    for (i, f) in segredos.trechos(texto) {
+        t.push((Tipo::Segredo, i, f));
+    }
+    for r in CHAVES_API.iter() {
+        t.extend(
+            r.find_iter(texto)
+                .map(|m| (Tipo::ChaveApi, m.start(), m.end())),
+        );
+    }
+    t.extend(
+        EMAIL
+            .find_iter(texto)
+            .map(|m| (Tipo::Email, m.start(), m.end())),
+    );
+    t.extend(
+        CPF.find_iter(texto)
+            .filter(|m| validate_cpf(m.as_str()))
+            .map(|m| (Tipo::Cpf, m.start(), m.end())),
+    );
+    t.extend(
+        CNPJ.find_iter(texto)
+            .filter(|m| validate_cnpj(m.as_str()))
+            .map(|m| (Tipo::Cnpj, m.start(), m.end())),
+    );
+    t.extend(
+        CARTAO
+            .find_iter(texto)
+            .filter(|m| {
+                let d = digitos(m.as_str());
+                (13..=19).contains(&d.len())
+                    && luhn_check(&d)
+                    && !(d.len() == 14 && validate_cnpj(&d))
+            })
+            .map(|m| (Tipo::Cartao, m.start(), m.end())),
+    );
+    t.extend(
+        TELEFONE
+            .find_iter(texto)
+            .filter(|m| {
+                let d = digitos(m.as_str());
+                let d = d.strip_prefix("55").filter(|r| r.len() >= 10).unwrap_or(&d);
+                (10..=11).contains(&d.len()) && !validate_cpf(d)
+            })
+            .map(|m| (Tipo::Telefone, m.start(), m.end())),
+    );
+    t.extend(
+        IBAN.find_iter(texto)
+            .filter(|m| iban_ok(m.as_str()))
+            .map(|m| (Tipo::Iban, m.start(), m.end())),
+    );
     t
 }
 
@@ -322,6 +450,27 @@ mod tests {
             .into_iter()
             .map(Tipo::nome)
             .collect()
+    }
+
+    #[test]
+    fn url_com_usuario_e_senha_e_credencial() {
+        for u in [
+            "veja http://user:senha@exemplo.com/",
+            "https://ana:s3nh4!@api.exemplo.com.br/v1?x=1",
+            "postgres://app:segredo@db.interno:5432/prod",
+            "git clone https://x-access-token:abc123@github.com/o/r.git",
+        ] {
+            assert!(tipos(u).contains(&"chave_api"), "{u}");
+        }
+        for u in [
+            "https://exemplo.com/a:b@c",
+            "https://ana@exemplo.com/",
+            "mailto:ana@exemplo.com",
+            "git@github.com:o/r.git",
+            "https://exemplo.com/?q=a:b",
+        ] {
+            assert!(!tipos(u).contains(&"chave_api"), "{u}");
+        }
     }
 
     #[test]
@@ -422,5 +571,22 @@ mod tests {
         let v = json!({"t": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345"});
         let j = serde_json::to_string(&varrer(&v, &[], &Segredos::novo())).unwrap();
         assert!(!j.contains("abcdefghij"), "{j}");
+    }
+
+    #[test]
+    fn nomes_dos_segredos_achados() {
+        let mut s = Segredos::novo();
+        s.acrescentar_nomeado("GITHUB_TOKEN", "ghp_valor_bem_comprido_123");
+        s.acrescentar("sem-nome-mas-longo");
+        let mut t = Segredos::novo();
+        t.juntar(&s);
+        assert_eq!(
+            t.nomes_em("mandei ghp_valor_bem_comprido_123 e sem-nome-mas-longo")
+                .into_iter()
+                .collect::<Vec<_>>(),
+            ["GITHUB_TOKEN"]
+        );
+        assert!(t.nomes_em("nada aqui").is_empty());
+        assert!(!s.acrescentar_nomeado("CURTO", "abc"));
     }
 }

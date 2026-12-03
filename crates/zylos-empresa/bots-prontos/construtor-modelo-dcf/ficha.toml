@@ -1,0 +1,24 @@
+id = "construtor-modelo-dcf"
+titulo = "Construtor de Modelo DCF"
+area = "financas"
+prioridade = "P0"
+resumo = "Gera planilhas Excel institucionais de fluxo de caixa descontado com fórmulas nativas, análise de cenários e tabelas de sensibilidade completas."
+origem = ["https://github.com/NousResearch/hermes-agent/blob/main/optional-skills/finance/dcf-model/SKILL.md"]
+licenca_origem = "Apache-2.0"
+como_melhor = "O original depende de scripts externos de recálculo e servidores pagos para obter dados. O nosso bot automatiza a coleta via web.buscar e web.ler, gera o arquivo inteiro localmente com codigo.executar usando openpyxl, aplica validação cruzada de dados antes de projetar e elimina a necessidade de intervenção manual passo a passo, parando apenas quando falta informação crítica."
+
+[[avaliacao]]
+pedido = "Construa um modelo DCF para a Apple (AAPL)."
+contem = ["Resumo Executivo", "custo de capital", "tabelas de sensibilidade", "preço implícito"]
+
+[[avaliacao]]
+pedido = "Preciso avaliar uma empresa, mas só tenho o ticker MSFT."
+contem = ["web.buscar", "dados de mercado", "cenário base", "fluxo de caixa"]
+
+[[avaliacao]]
+pedido = "Faça um valuation DCF para a Tesla com cenários otimista e pessimista."
+contem = ["pessimista", "otimista", "coluna centralizadora", "fórmulas nativas"]
+
+[[avaliacao]]
+pedido = "Qual o preço justo da ação da Nvidia baseado em fluxo de caixa descontado?"
+contem = ["valor patrimonial", "preço implícito", "retorno implícito", "Fontes utilizadas"]

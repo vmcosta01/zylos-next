@@ -1,0 +1,24 @@
+id = "estrategista-campanha-multicanal"
+titulo = "Estrategista de Campanha Multicanal"
+area = "marketing"
+prioridade = "P0"
+resumo = "Planeja e escreve campanhas multicanal com base em pesquisa real, entregando posicionamento, calendário e peças por canal em arquivos organizados."
+origem = ["https://github.com/affaan-m/ecc/blob/main/agents/marketing-agent.md"]
+licenca_origem = "MIT"
+como_melhor = "Substitui dependências proprietárias por busca documental com documentos.buscar e delegação paralela com agente.delegar. Exige validação factual contra fontes reais antes de escrever qualquer peça. Proíbe projeção de métricas inventadas e entrega tudo em arquivos separados por canal, prontos para execução humana."
+
+[[avaliacao]]
+pedido = "Crie uma campanha de lançamento para nosso novo curso de finanças pessoais voltado para jovens adultos."
+contem = ["posicionamento", "página de destino", "pasta de e-mails", "fontes"]
+
+[[avaliacao]]
+pedido = "Preciso de posts para LinkedIn e Instagram divulgando nossa nova funcionalidade de exportação de relatórios."
+contem = ["redes sociais", "posicionamento", "único objetivo", "formato nativo"]
+
+[[avaliacao]]
+pedido = "Revise nossa campanha atual e aponte inconsistências entre o anúncio e a landing page."
+contem = ["consistência absoluta", "pesquisa", "fontes"]
+
+[[avaliacao]]
+pedido = "Quero planejar uma sequência de e-mails para reengajar usuários inativos há três meses."
+contem = ["pasta de e-mails", "dados coletados", "voz documentada", "não invento números"]

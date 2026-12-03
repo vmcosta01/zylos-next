@@ -11,12 +11,19 @@ use std::time::Duration;
 use zylos_sandbox::executor::{Executor, Linguagem, PedidoExecucao, ResultadoExecucao};
 use zylos_sandbox::executor_nativo::ExecutorNativo;
 
-async fn nativo(teste: &str) -> Option<ExecutorNativo> {
+/// Um teste por vez. No Linux e no macOS o `RLIMIT_NPROC` é do usuário, não da execução: o
+/// teto de cada sandbox é o que o usuário já tem mais `MAX_PROCESSOS`, medido na largada.
+/// Com a fork bomb rodando ao lado, outro teste que abre subprocessos pode receber `EAGAIN`
+/// (falhou assim no CI do #97). A vez fica com o teste até ele terminar.
+static VEZ: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn nativo(teste: &str) -> Option<(ExecutorNativo, tokio::sync::MutexGuard<'static, ()>)> {
+    let vez = VEZ.lock().await;
     let e = ExecutorNativo::do_ambiente(&|k| std::env::var(k).ok());
     let d = e.verificar().await;
     if d.disponivel {
         eprintln!("nativo: {}", d.detalhe);
-        return Some(e);
+        return Some((e, vez));
     }
     if std::env::var("ZYLOS_EXIGIR_NATIVO").as_deref() == Ok("1") {
         panic!("{teste}: ZYLOS_EXIGIR_NATIVO=1, mas o executor nativo não está disponível: {d:?}");
@@ -58,7 +65,7 @@ impl Drop for Prova {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn arquivos_fora_da_pasta_ficam_fechados() {
-    let Some(e) = nativo("arquivos_fora_da_pasta_ficam_fechados").await else {
+    let Some((e, _vez)) = nativo("arquivos_fora_da_pasta_ficam_fechados").await else {
         return;
     };
     let id = format!("{:x}", rand_id());
@@ -114,7 +121,7 @@ async fn arquivos_fora_da_pasta_ficam_fechados() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn um_agente_nao_le_a_pasta_do_outro() {
-    let Some(e) = nativo("um_agente_nao_le_a_pasta_do_outro").await else {
+    let Some((e, _vez)) = nativo("um_agente_nao_le_a_pasta_do_outro").await else {
         return;
     };
     let a = tempfile::tempdir().unwrap();
@@ -139,7 +146,7 @@ async fn um_agente_nao_le_a_pasta_do_outro() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rede_fechada_inclusive_localhost() {
-    let Some(e) = nativo("rede_fechada_inclusive_localhost").await else {
+    let Some((e, _vez)) = nativo("rede_fechada_inclusive_localhost").await else {
         return;
     };
     let ouvinte = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -202,7 +209,7 @@ async fn rede_fechada_inclusive_localhost() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn segredos_do_processo_nao_passam() {
-    let Some(e) = nativo("segredos_do_processo_nao_passam").await else {
+    let Some((e, _vez)) = nativo("segredos_do_processo_nao_passam").await else {
         return;
     };
     std::env::set_var("ZYLOS_SEGREDO_TESTE_NATIVO", "chave-que-nao-pode-vazar");
@@ -237,7 +244,7 @@ async fn segredos_do_processo_nao_passam() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nenhum_processo_sobrevive_ao_fim() {
-    let Some(e) = nativo("nenhum_processo_sobrevive_ao_fim").await else {
+    let Some((e, _vez)) = nativo("nenhum_processo_sobrevive_ao_fim").await else {
         return;
     };
     let d = tempfile::tempdir().unwrap();
@@ -255,7 +262,7 @@ async fn nenhum_processo_sobrevive_ao_fim() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn fork_bomb_e_contida() {
-    let Some(e) = nativo("fork_bomb_e_contida").await else {
+    let Some((e, _vez)) = nativo("fork_bomb_e_contida").await else {
         return;
     };
     let d = tempfile::tempdir().unwrap();
@@ -281,7 +288,7 @@ async fn fork_bomb_e_contida() {
 #[tokio::test(flavor = "multi_thread")]
 async fn sem_python_no_path_bash_e_node_explicam() {
     // Bash no Windows não existe neste executor: o erro diz o que fazer.
-    let Some(e) = nativo("sem_python_no_path_bash_e_node_explicam").await else {
+    let Some((e, _vez)) = nativo("sem_python_no_path_bash_e_node_explicam").await else {
         return;
     };
     if !cfg!(windows) {
@@ -328,7 +335,7 @@ fn eh_root() -> bool {
 /// grupo; no Windows o Job Object recusa a memória (`MemoryError` nos filhos).
 #[tokio::test(flavor = "multi_thread")]
 async fn memoria_somada_dos_processos_e_cortada() {
-    let Some(e) = nativo("memoria_somada_dos_processos_e_cortada").await else {
+    let Some((e, _vez)) = nativo("memoria_somada_dos_processos_e_cortada").await else {
         return;
     };
     let d = tempfile::tempdir().unwrap();
@@ -355,7 +362,7 @@ async fn memoria_somada_dos_processos_e_cortada() {
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn nao_mexe_em_outros_processos() {
-    let Some(e) = nativo("nao_mexe_em_outros_processos").await else {
+    let Some((e, _vez)) = nativo("nao_mexe_em_outros_processos").await else {
         return;
     };
     let d = tempfile::tempdir().unwrap();
@@ -416,7 +423,7 @@ fn limite_de_arquivos() -> (u64, u64) {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn link_em_zylos_nao_leva_o_host_para_fora() {
-    let Some(e) = nativo("link_em_zylos_nao_leva_o_host_para_fora").await else {
+    let Some((e, _vez)) = nativo("link_em_zylos_nao_leva_o_host_para_fora").await else {
         return;
     };
     let d = tempfile::tempdir().unwrap();
@@ -449,7 +456,7 @@ async fn link_em_zylos_nao_leva_o_host_para_fora() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn filho_que_sai_do_grupo_tambem_morre() {
-    let Some(e) = nativo("filho_que_sai_do_grupo_tambem_morre").await else {
+    let Some((e, _vez)) = nativo("filho_que_sai_do_grupo_tambem_morre").await else {
         return;
     };
     let d = tempfile::tempdir().unwrap();

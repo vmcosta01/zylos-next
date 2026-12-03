@@ -108,9 +108,24 @@ impl Playbook {
         let state_names: HashMap<&str, &PlaybookState> =
             self.states.iter().map(|s| (s.name.as_str(), s)).collect();
 
+        // F21.1: condições e gatilhos são conferidos aqui, não na execução.
+        for trigger in &self.triggers {
+            crate::condicao::compilar(&trigger.expression).map_err(|e| {
+                SoarError::PlaybookParse(format!("gatilho {:?} inválido: {e}", trigger.expression))
+            })?;
+        }
+
         // Verify all transitions reference existing states
         for state in &self.states {
             for transition in &state.next {
+                if let Some(c) = &transition.condition {
+                    crate::condicao::compilar(c).map_err(|e| {
+                        SoarError::PlaybookParse(format!(
+                            "estado '{}': condição {c:?} inválida: {e}",
+                            state.name
+                        ))
+                    })?;
+                }
                 if !state_names.contains_key(transition.to.as_str()) {
                     return Err(SoarError::PlaybookParse(format!(
                         "state '{}' transitions to unknown state '{}'",
@@ -182,7 +197,7 @@ impl PlaybookCursor {
     pub fn advance(
         &mut self,
         playbook: &Playbook,
-        _context: &serde_json::Value,
+        context: &serde_json::Value,
     ) -> Result<Option<String>> {
         let state = playbook.find_state(&self.current_state).ok_or_else(|| {
             SoarError::PlaybookParse(format!(
@@ -195,17 +210,16 @@ impl PlaybookCursor {
             return Ok(None);
         }
 
-        self.completed_states.push(self.current_state.clone());
-
-        // Find matching transition
+        // A primeira transição cuja condição é verdadeira no contexto (sem condição = sempre).
         for transition in &state.next {
-            if let Some(ref _condition) = transition.condition {
-                // TODO: implement condition evaluation against context
-                // For now, take the first transition with a matching condition
-                // or fall through to unconditional transitions
-                continue;
+            if let Some(ref condition) = transition.condition {
+                if !crate::condicao::avaliar(condition, context)
+                    .map_err(|e| SoarError::PlaybookParse(format!("condição {condition:?}: {e}")))?
+                {
+                    continue;
+                }
             }
-            // Unconditional transition
+            self.completed_states.push(self.current_state.clone());
             self.current_state = transition.to.clone();
             let next_state = playbook.find_state(&self.current_state).ok_or_else(|| {
                 SoarError::PlaybookParse(format!(
@@ -217,17 +231,11 @@ impl PlaybookCursor {
             return Ok(Some(self.current_state.clone()));
         }
 
-        // If we have conditional transitions, take the first one as default
-        if let Some(transition) = state.next.first() {
-            self.current_state = transition.to.clone();
-            let next_state = playbook.find_state(&self.current_state).ok_or_else(|| {
-                SoarError::PlaybookParse(format!(
-                    "transition target '{}' not found",
-                    self.current_state
-                ))
-            })?;
-            self.awaiting_approval = next_state.approval_required;
-            return Ok(Some(self.current_state.clone()));
+        if !state.next.is_empty() {
+            return Err(SoarError::PlaybookParse(format!(
+                "estado '{}': nenhuma condição de transição é verdadeira",
+                state.name
+            )));
         }
 
         // Variante Err.
@@ -340,10 +348,40 @@ states:
     }
 
     #[test]
+    fn condicao_falsa_vai_para_o_outro_ramo() {
+        let playbook = Playbook::from_yaml(SAMPLE_PLAYBOOK).unwrap();
+        let mut cursor = PlaybookCursor::new(&playbook);
+        let ctx = serde_json::json!({"triage": {"false_positive": true}});
+        assert_eq!(
+            cursor.advance(&playbook, &ctx).unwrap(),
+            Some("closed".to_string())
+        );
+        // Nenhuma condição verdadeira: erro, não um ramo qualquer.
+        let mut cursor = PlaybookCursor::new(&playbook);
+        let err = cursor
+            .advance(&playbook, &serde_json::json!({}))
+            .unwrap_err();
+        assert!(err.to_string().contains("nenhuma condição"), "{err}");
+        assert_eq!(cursor.current_state, "triage");
+    }
+
+    #[test]
+    fn condicao_com_erro_recusa_o_playbook() {
+        let yaml = SAMPLE_PLAYBOOK.replace(
+            "triage.confirmed_breach == true",
+            "triage.confirmed_breach = true",
+        );
+        let err = Playbook::from_yaml(&yaml).unwrap_err();
+        assert!(err.to_string().contains("inválida"), "{err}");
+        let yaml = SAMPLE_PLAYBOOK.replace("&& event.severity", "&& && event.severity");
+        assert!(Playbook::from_yaml(&yaml).is_err());
+    }
+
+    #[test]
     fn cursor_advances_through_states() {
         let playbook = Playbook::from_yaml(SAMPLE_PLAYBOOK).unwrap();
         let mut cursor = PlaybookCursor::new(&playbook);
-        let ctx = serde_json::json!({});
+        let ctx = serde_json::json!({"triage": {"confirmed_breach": true}});
 
         assert_eq!(cursor.current_state, "triage");
 

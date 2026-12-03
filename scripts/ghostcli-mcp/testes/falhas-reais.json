@@ -1,0 +1,66 @@
+{
+  "_sobre": "10 falhas reais da GhostCLI, reproduzidas por um servidor falso nos testes. 'capturada' = resposta gravada de uma chamada de verdade em 2026-12-02 (scripts/ghostcli-mcp/testes/ao-vivo.test.mjs confere que o formato não mudou). 'registrada' = vista em execução anterior e anotada em ~/.claude/scripts/claude-por-ghostcli.mjs; o corpo foi reconstruído no formato de erro da GhostCLI.",
+  "casos": [
+    {
+      "nome": "chave_invalida",
+      "origem": "capturada 2026-12-02",
+      "resposta": { "status": 401, "body": "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Invalid or revoked API key\"}}" },
+      "esperado": ["HTTP 401", "Invalid or revoked API key", "GHOSTCLI_API_KEY"]
+    },
+    {
+      "nome": "sem_cabecalho_de_chave",
+      "origem": "capturada 2026-12-02",
+      "resposta": { "status": 401, "body": "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Missing Authorization: Bearer <key> header\"}}" },
+      "esperado": ["HTTP 401", "Missing Authorization"]
+    },
+    {
+      "nome": "modelo_inexistente",
+      "origem": "capturada 2026-12-02",
+      "resposta": { "status": 404, "body": "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: modelo-que-nao-existe\"}}" },
+      "esperado": ["HTTP 404", "model: modelo-que-nao-existe", "modelos"]
+    },
+    {
+      "nome": "mensagens_vazias",
+      "origem": "capturada 2026-12-02",
+      "resposta": { "status": 400, "body": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"messages: at least one message is required\"}}" },
+      "esperado": ["HTTP 400", "at least one message is required"]
+    },
+    {
+      "nome": "json_invalido",
+      "origem": "capturada 2026-12-02",
+      "resposta": { "status": 400, "body": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid JSON\"}}" },
+      "esperado": ["HTTP 400", "Invalid JSON"]
+    },
+    {
+      "nome": "rota_inexistente",
+      "origem": "capturada 2026-12-02 (formato de erro diferente: sem \"type\":\"error\")",
+      "resposta": { "status": 404, "body": "{\"error\":{\"message\":\"Unknown API route: /v1/nao-existe\",\"type\":\"not_found\",\"code\":\"unknown_route\"}}" },
+      "esperado": ["HTTP 404", "Unknown API route"]
+    },
+    {
+      "nome": "resposta_cortada_com_200",
+      "origem": "capturada 2026-12-02 (200 com stop_reason max_tokens: o texto chega pela metade sem erro)",
+      "resposta": { "status": 200, "body": "{\"id\":\"msg_01vuqrjotbbR56A5qDeAQkiQ\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Oi! Tudo bem? Como posso ajudar você hoje? Se precisar de\"}],\"model\":\"claude-sonnet-5-5\",\"stop_reason\":\"max_tokens\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":372,\"output_tokens\":31}}" },
+      "sucesso": true,
+      "esperado": ["Se precisar de", "CORTADA", "saída 31"]
+    },
+    {
+      "nome": "ip_fora_da_allowlist",
+      "origem": "registrada 2026-08-27 (GhostCLI 30 min fora por allowlist de IP; 403 permission_error)",
+      "resposta": { "status": 403, "body": "{\"type\":\"error\",\"error\":{\"type\":\"permission_error\",\"message\":\"IP not allowed for this API key\"}}" },
+      "esperado": ["HTTP 403", "allowlist", "dashboard#chaves"]
+    },
+    {
+      "nome": "sem_resposta_no_prazo",
+      "origem": "registrada 2026-08-27 (latência de 39-60 s numa pergunta trivial; o servidor precisa desistir com mensagem clara)",
+      "comportamento": "pendurar",
+      "esperado": ["não respondeu em"]
+    },
+    {
+      "nome": "servico_inalcancavel",
+      "origem": "registrada 2026-08-27 (GhostCLI fora; a conexão não completa)",
+      "comportamento": "recusar_conexao",
+      "esperado": ["não alcancei a GhostCLI"]
+    }
+  ]
+}

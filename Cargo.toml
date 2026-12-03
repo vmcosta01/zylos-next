@@ -12,6 +12,7 @@ members = [
     "crates/zylos-adapters",
     "crates/zylos-agent-shield",
     "crates/zylos-agente",
+    "crates/zylos-assinatura",
     "crates/zylos-analytics",
     "crates/zylos-approval",
     "crates/zylos-audit-log",
@@ -23,6 +24,7 @@ members = [
     "crates/zylos-egress",
     "crates/zylos-empresa",
     "crates/zylos-evidence-ledger",
+    "crates/zylos-evolucao",
     "crates/zylos-ferramentas",
     "crates/zylos-fluxos",
     "crates/zylos-goals",
@@ -32,12 +34,15 @@ members = [
     "crates/zylos-live-comm",
     "crates/zylos-memory-sync",
     "crates/zylos-memory-system",
+    "crates/zylos-migracoes",
     "crates/zylos-mobile",
     "crates/zylos-panel",
     "crates/zylos-pensar",
     "crates/zylos-personalities",
     "crates/zylos-rag",
     "crates/zylos-rastreador",
+    "crates/zylos-regressao",
+    "crates/zylos-risco-comando",
     "crates/zylos-router",
     "crates/zylos-sandbox",
     "crates/zylos-search-mcp",
@@ -85,7 +90,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # Web framework (para apps)
 axum = { version = "0.7", features = ["ws", "json"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 
 # Database
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -122,19 +127,24 @@ zylos-skills = { path = "crates/zylos-skills" }
 zylos-soar = { path = "crates/zylos-soar" }
 
 zylos-goals = { path = "crates/zylos-goals" }
+zylos-migracoes = { path = "crates/zylos-migracoes" }
 
 zylos-browser-takeover = { path = "crates/zylos-browser-takeover" }
 zylos-browser = { path = "crates/zylos-browser" }
 zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
+zylos-evolucao = { path = "crates/zylos-evolucao" }
 zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
+zylos-regressao = { path = "crates/zylos-regressao" }
+zylos-risco-comando = { path = "crates/zylos-risco-comando" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
 zylos-agente = { path = "crates/zylos-agente" }
 zylos-vault = { path = "crates/zylos-vault" }
 zylos-egress = { path = "crates/zylos-egress" }
+zylos-assinatura = { path = "crates/zylos-assinatura" }
 zylos-search-mcp = { path = "crates/zylos-search-mcp" }
 async-stream = "0.3"
 serde_urlencoded = "0.7"
