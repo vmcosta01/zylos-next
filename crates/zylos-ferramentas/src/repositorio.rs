@@ -454,12 +454,14 @@ impl Ferramenta for EditarVarios {
             .filter(|v| v.1.is_none())
             .map(|v| v.0.as_str())
             .collect();
-        Ok(Saida::texto(format!(
+        let saida = Saida::texto(format!(
             "Editei {} arquivo(s): {}.",
             arquivos.len(),
             lista.join(", ")
         ))
-        .com_dados(json!({"arquivos": trocas, "criados": novos})))
+        .com_dados(json!({"arquivos": trocas, "criados": novos}));
+        let gravados: Vec<std::path::PathBuf> = arquivos.keys().cloned().collect();
+        Ok(crate::lsp::anexar_nota(saida, &raiz, &gravados).await)
     }
 }
 
@@ -810,6 +812,13 @@ impl Ferramenta for AbrirPr {
 
 /// As ferramentas locais do agente de código (sem rede).
 pub fn locais() -> Vec<Arc<dyn Ferramenta>> {
+    // 37.18: diagnósticos, definição e referências pelo servidor de linguagem.
+    let mut v = crate::lsp::todas();
+    v.extend(locais_sem_lsp());
+    v
+}
+
+fn locais_sem_lsp() -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(Mapa::default()),
         Arc::new(EditarVarios::default()),
