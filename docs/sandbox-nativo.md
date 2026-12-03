@@ -239,6 +239,10 @@ do Victor.
 - **Perfil AppContainer único**: todas as execuções usam o perfil `zylos.sandbox`; a pasta
   dele em `%LOCALAPPDATA%\Packages\zylos.sandbox\AC` é gravável e compartilhada entre
   execuções e pastas de trabalho (um canal entre agentes, sem acesso a dados do usuário).
+- **`RLIMIT_NPROC` é do usuário** (Linux e macOS): execuções simultâneas do mesmo usuário
+  dividem a conta. Uma fork bomb numa sandbox pode fazer outra, que larga logo depois,
+  receber `EAGAIN` ao abrir subprocessos até a primeira morrer (no máximo o tempo limite).
+  Não vaza nada, só atrasa; isolar de verdade pediria um cgroup `pids` por execução.
 - **Root no Linux** ignora `RLIMIT_NPROC`: a fork bomb só é contida pelo tempo limite e
   pela morte do grupo no fim. Rode o zylos como usuário comum.
 - **Windows com o serviço de firewall parado**: o bloqueio de rede do AppContainer depende

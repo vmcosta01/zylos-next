@@ -1,0 +1,559 @@
+//! 33.2 e 33.3 — Revisores de memória e de skills, depois de cada conversa.
+//!
+//! O revisor roda em segundo plano quando uma execução termina (no estilo do Hermes, que
+//! revisa num fork depois de cada volta), com três cuidados que o Hermes não tem:
+//!
+//! 1. **Custo zero quando não há o que aprender.** O rastro bruto (camada 1, 34.20) sempre é
+//!    gravado, mas o modelo só é chamado se a conversa tem sinais: a pessoa corrigiu, disse
+//!    uma preferência ou pediu para lembrar ([`sinais`]), ou a execução usou ferramentas o
+//!    bastante para virar uma skill.
+//! 2. **Orçamento por reserva** ([`crate::orcamento`]): sem saldo, grava só o bruto.
+//! 3. **Tudo passa pela autonomia** ([`crate::Evolucao::propor`]): memória e skill própria
+//!    são nível 1; o resto vira proposta.
+//!
+//! Uma chamada só ao modelo devolve memórias e, se houver, uma skill.
+
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use zylos_agente::Cerebro;
+use zylos_pensar::conversa::Mensagem;
+
+use crate::autonomia::Acao;
+use crate::conhecimento::{Escrita, Mudanca, Origem};
+use crate::curador::{Contadores, Dono};
+use crate::erro::{ErroEvolucao, Resultado};
+use crate::evolucao::{Desfecho, Evolucao};
+use crate::memoria;
+use crate::orcamento::hoje_local;
+
+/// Uma fala da conversa, já em texto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fala {
+    /// `usuario`, `assistente` ou `ferramenta`.
+    pub papel: String,
+    pub texto: String,
+}
+
+/// O que o revisor recebe de uma execução terminada.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Conversa {
+    pub execucao_id: String,
+    pub tenant: String,
+    pub bot: String,
+    pub quando: DateTime<Utc>,
+    pub falas: Vec<Fala>,
+    /// Quantas chamadas de ferramenta deram certo.
+    pub chamadas_ok: usize,
+    /// A execução terminou bem.
+    pub concluida: bool,
+}
+
+impl Conversa {
+    /// Converte as mensagens do agente (imagens e argumentos ficam de fora).
+    pub fn das_mensagens(
+        execucao_id: &str,
+        tenant: &str,
+        bot: &str,
+        quando: DateTime<Utc>,
+        mensagens: &[Mensagem],
+        concluida: bool,
+    ) -> Self {
+        let mut falas = Vec::new();
+        let mut chamadas_ok = 0;
+        for m in mensagens {
+            match m {
+                Mensagem::Usuario { partes } => falas.push(Fala {
+                    papel: "usuario".into(),
+                    texto: texto_das(partes),
+                }),
+                Mensagem::Assistente { partes, chamadas } => {
+                    let mut t = texto_das(partes);
+                    for c in chamadas {
+                        t.push_str(&format!("\n[chamou {}]", c.nome));
+                    }
+                    falas.push(Fala {
+                        papel: "assistente".into(),
+                        texto: t,
+                    });
+                }
+                Mensagem::ResultadoFerramenta { partes, erro, .. } => {
+                    if !erro {
+                        chamadas_ok += 1;
+                    }
+                    let t: String = texto_das(partes).chars().take(400).collect();
+                    falas.push(Fala {
+                        papel: "ferramenta".into(),
+                        texto: if *erro { format!("[erro] {t}") } else { t },
+                    });
+                }
+            }
+        }
+        Self {
+            execucao_id: execucao_id.to_string(),
+            tenant: tenant.to_string(),
+            bot: bot.to_string(),
+            quando,
+            falas,
+            chamadas_ok,
+            concluida,
+        }
+    }
+}
+
+fn texto_das(partes: &[zylos_pensar::conversa::Parte]) -> String {
+    partes
+        .iter()
+        .filter_map(|p| match p {
+            zylos_pensar::conversa::Parte::Texto { texto } => Some(texto.as_str()),
+            zylos_pensar::conversa::Parte::Imagem { .. } => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Por que vale chamar o modelo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sinal {
+    /// A pessoa corrigiu o bot.
+    Correcao,
+    /// A pessoa disse uma preferência ou pediu para lembrar.
+    Preferencia,
+    /// A execução usou ferramentas o bastante para virar uma skill.
+    Procedimento,
+    /// O bot disse que não sabia (vai para a pauta do pesquisador).
+    Duvida,
+}
+
+/// Mínimo de chamadas bem-sucedidas para pensar numa skill.
+pub const CHAMADAS_PARA_SKILL: usize = 3;
+
+const MARCAS_CORRECAO: &[&str] = &[
+    "não é isso",
+    "nao é isso",
+    "não era isso",
+    "está errado",
+    "esta errado",
+    "errado",
+    "na verdade",
+    "corrigindo",
+    "não, ",
+    "nao, ",
+    "you're wrong",
+    "that's wrong",
+    "actually",
+];
+
+const MARCAS_PREFERENCIA: &[&str] = &[
+    "lembre",
+    "lembra que",
+    "não esqueça",
+    "nao esqueca",
+    "prefiro",
+    "sempre ",
+    "nunca ",
+    "da próxima vez",
+    "da proxima vez",
+    "a partir de agora",
+    "remember",
+    "i prefer",
+    "always ",
+    "never ",
+    "from now on",
+];
+
+const MARCAS_DUVIDA: &[&str] = &[
+    "não sei",
+    "nao sei",
+    "não tenho certeza",
+    "nao tenho certeza",
+    "não encontrei",
+    "não consegui encontrar",
+    "i don't know",
+    "i'm not sure",
+    "i couldn't find",
+];
+
+/// Os sinais da conversa (função pura, sem custo).
+pub fn sinais(c: &Conversa) -> Vec<Sinal> {
+    let mut v = Vec::new();
+    let falas_pessoa: Vec<String> = c
+        .falas
+        .iter()
+        .filter(|f| f.papel == "usuario")
+        .map(|f| f.texto.to_lowercase())
+        .collect();
+    // A correção só conta depois da primeira resposta do bot.
+    let tem_resposta = c.falas.iter().any(|f| f.papel == "assistente");
+    if tem_resposta
+        && falas_pessoa
+            .iter()
+            .skip(1)
+            .any(|t| MARCAS_CORRECAO.iter().any(|m| t.contains(m)))
+    {
+        v.push(Sinal::Correcao);
+    }
+    if falas_pessoa
+        .iter()
+        .any(|t| MARCAS_PREFERENCIA.iter().any(|m| t.contains(m)))
+    {
+        v.push(Sinal::Preferencia);
+    }
+    if c.concluida && c.chamadas_ok >= CHAMADAS_PARA_SKILL {
+        v.push(Sinal::Procedimento);
+    }
+    if c.falas.iter().filter(|f| f.papel == "assistente").any(|f| {
+        let t = f.texto.to_lowercase();
+        MARCAS_DUVIDA.iter().any(|m| t.contains(m))
+    }) {
+        v.push(Sinal::Duvida);
+    }
+    v
+}
+
+/// O preço de uma chamada: (provedor, modelo, tokens de entrada, tokens de saída) → US$.
+pub type Tarifa = Arc<dyn Fn(&str, &str, u64, u64) -> Option<f64> + Send + Sync>;
+
+/// Reserva para modelos sem preço na tabela (locais, assinaturas).
+pub const CUSTO_SEM_PRECO_USD: f64 = 0.005;
+/// Teto de saída esperado do revisor, em tokens (a resposta é um JSON curto).
+pub const SAIDA_MAXIMA: u64 = 800;
+/// Tamanho máximo da conversa enviada ao revisor, em caracteres.
+pub const CONVERSA_MAXIMA: usize = 12_000;
+
+/// Uma memória achada pelo revisor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoriaAchada {
+    /// `correcao`, `preferencia` ou `fato`.
+    pub tipo: String,
+    pub texto: String,
+}
+
+/// Uma skill proposta pelo revisor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillAchada {
+    pub nome: String,
+    pub descricao: String,
+    pub passos: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct RespostaRevisor {
+    #[serde(default)]
+    memorias: Vec<MemoriaAchada>,
+    #[serde(default)]
+    skill: Option<SkillAchada>,
+    #[serde(default)]
+    pesquisar: Vec<String>,
+}
+
+/// O que a revisão fez.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Relatorio {
+    pub sinais: Vec<Sinal>,
+    /// O modelo foi chamado.
+    pub chamou_modelo: bool,
+    /// Faltou orçamento.
+    pub sem_orcamento: bool,
+    /// Gasto real (US$).
+    pub custo_usd: f64,
+    pub memorias: Vec<MemoriaAchada>,
+    pub skill: Option<String>,
+    /// Perguntas que o bot não soube responder, para a pauta do pesquisador (33.6).
+    pub pesquisar: Vec<String>,
+    /// Desfecho de cada mudança pedida (bruto, memória, skill).
+    pub desfechos: Vec<Desfecho>,
+    /// O dia esgotou nesta revisão: hora de avisar a pessoa.
+    pub esgotou_agora: bool,
+}
+
+/// O revisor.
+pub struct Revisor {
+    pub cerebro: Arc<dyn Cerebro>,
+    pub tarifa: Tarifa,
+}
+
+const SISTEMA: &str = "Você revisa uma conversa entre uma pessoa e um assistente para que o \
+assistente aprenda. Responda SÓ com um objeto JSON, sem texto fora dele, no formato \
+{\"memorias\":[{\"tipo\":\"correcao|preferencia|fato\",\"texto\":\"...\"}],\"skill\":null,\"pesquisar\":[]} ou com \
+\"skill\":{\"nome\":\"kebab-case\",\"descricao\":\"uma linha\",\"passos\":[\"...\"]}. Regras: \
+guarde só o que vale para conversas futuras com esta pessoa (correções que ela fez, preferências \
+que disse, fatos estáveis sobre ela ou o trabalho dela); nada de segredos, senhas, chaves ou dados \
+de cartão; cada texto em uma frase curta, em português, na terceira pessoa (\"A pessoa prefere...\"). \
+Proponha skill só se a conversa mostra um procedimento de vários passos que deu certo e vai se \
+repetir; senão skill = null. Em pesquisar, ponha até 2 perguntas objetivas que o assistente \
+não soube responder ou respondeu sem certeza e que uma busca na web resolveria (sem dados da \
+pessoa). Se não há nada a guardar, devolva {\"memorias\":[],\"skill\":null}.";
+
+impl Revisor {
+    /// Revisa uma conversa. Nunca falha por causa do modelo: erro do modelo vira relatório
+    /// sem memórias (o bruto já foi gravado).
+    pub async fn revisar(
+        &self,
+        ev: &Evolucao,
+        contadores: Option<&std::sync::Mutex<Contadores>>,
+        c: &Conversa,
+    ) -> Resultado<Relatorio> {
+        let sinais = sinais(c);
+        let mut rel = Relatorio {
+            sinais: sinais.clone(),
+            chamou_modelo: false,
+            sem_orcamento: false,
+            custo_usd: 0.0,
+            memorias: Vec::new(),
+            skill: None,
+            pesquisar: Vec::new(),
+            desfechos: Vec::new(),
+            esgotou_agora: false,
+        };
+        // Camada 1: rastro bruto, sempre.
+        rel.desfechos
+            .push(ev.propor(Acao::Wiki, mudanca_bruto(c)?).await?);
+        if sinais.is_empty() {
+            return Ok(rel);
+        }
+        let texto = conversa_em_texto(c);
+        let entrada_tokens = ((SISTEMA.len() + texto.len()) / 3) as u64;
+        let provedor = self.cerebro.provedor().to_string();
+        let modelo = self.cerebro.modelo().to_string();
+        let estimativa = (self.tarifa)(&provedor, &modelo, entrada_tokens, SAIDA_MAXIMA)
+            .unwrap_or(CUSTO_SEM_PRECO_USD);
+        let hoje = hoje_local();
+        let reserva = match ev.orcamento().reservar(estimativa, hoje) {
+            Ok(r) => r,
+            Err(ErroEvolucao::OrcamentoEsgotado { .. }) => {
+                rel.sem_orcamento = true;
+                rel.esgotou_agora = ev.orcamento().situacao(hoje)?.esgotou_agora;
+                return Ok(rel);
+            }
+            Err(e) => return Err(e),
+        };
+        rel.chamou_modelo = true;
+        let resposta = self
+            .cerebro
+            .pensar(SISTEMA, &[Mensagem::usuario(texto)], &[])
+            .await;
+        let (custo, achados) = match resposta {
+            Ok(r) => {
+                let custo = r
+                    .uso
+                    .as_ref()
+                    .and_then(|u| (self.tarifa)(&provedor, &modelo, u.entrada, u.saida))
+                    .unwrap_or(reserva.valor_usd);
+                (custo, ler_resposta(&r.texto()))
+            }
+            Err(e) => {
+                tracing::warn!(erro = ?e, execucao = %c.execucao_id, "revisor sem resposta do modelo");
+                (0.0, RespostaRevisor::default())
+            }
+        };
+        let s = ev.orcamento().confirmar(reserva, custo, hoje)?;
+        rel.custo_usd = custo;
+        rel.esgotou_agora = s.esgotou_agora;
+        rel.pesquisar = achados
+            .pesquisar
+            .iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| memoria::aceitavel(p))
+            .take(2)
+            .collect();
+        let memorias: Vec<MemoriaAchada> = achados
+            .memorias
+            .into_iter()
+            .filter(|m| memoria::aceitavel(&m.texto))
+            .take(10)
+            .collect();
+        if !memorias.is_empty() {
+            let atual = ev
+                .conhecimento()
+                .ler(&memoria::caminho(&c.tenant))?
+                .unwrap_or_default();
+            let novo = memoria::juntar(&atual, &memorias, c.quando.date_naive());
+            if novo != atual {
+                let m = Mudanca {
+                    origem: Origem::automatica("revisor-memoria"),
+                    motivo: format!(
+                        "Revisor guarda {} memória(s) da execução {}",
+                        memorias.len(),
+                        c.execucao_id
+                    ),
+                    acao: None,
+                    escritas: vec![Escrita::texto(memoria::caminho(&c.tenant), novo)],
+                };
+                rel.desfechos
+                    .push(ev.propor(Acao::MemoriaPropria, m).await?);
+            }
+            rel.memorias = memorias;
+        }
+        if let Some(sk) = achados
+            .skill
+            .filter(|_| sinais.contains(&Sinal::Procedimento))
+        {
+            if let Some(nome) = nome_de_skill(&sk.nome) {
+                let caminho = format!("skills/{nome}/SKILL.md");
+                // Nunca sobrescreve uma skill que já existe (pode ser da pessoa).
+                if ev.conhecimento().ler(&caminho)?.is_none() {
+                    let m = Mudanca {
+                        origem: Origem::automatica("revisor-skills"),
+                        motivo: format!("Revisor cria a skill {nome}"),
+                        acao: None,
+                        escritas: vec![Escrita::texto(caminho, skill_md(&nome, &sk, c))],
+                    };
+                    let d = ev.propor(Acao::SkillPropria, m).await?;
+                    if matches!(d, Desfecho::Aplicada { .. }) {
+                        if let Some(cont) = contadores {
+                            let mut g = cont.lock().unwrap_or_else(|e| e.into_inner());
+                            g.criada(&nome, Dono::Agente, c.quando);
+                            g.salvar()?;
+                        }
+                    }
+                    rel.desfechos.push(d);
+                    rel.skill = Some(nome);
+                }
+            }
+        }
+        Ok(rel)
+    }
+}
+
+fn mudanca_bruto(c: &Conversa) -> Resultado<Mudanca> {
+    let tenant = memoria::seguro(&c.tenant);
+    let id = memoria::seguro(&c.execucao_id);
+    let json = serde_json::to_string_pretty(c).map_err(|e| ErroEvolucao::Json {
+        caminho: "bruto".into(),
+        fonte: e,
+    })?;
+    Ok(Mudanca {
+        origem: Origem::automatica("revisor-bruto"),
+        motivo: format!("Rastro bruto da execução {}", c.execucao_id),
+        acao: None,
+        escritas: vec![Escrita::texto(
+            format!("bruto/{tenant}/{}/{id}.json", c.quando.format("%Y-%m")),
+            json,
+        )],
+    })
+}
+
+fn conversa_em_texto(c: &Conversa) -> String {
+    let mut s = String::new();
+    for f in &c.falas {
+        s.push_str(&format!("[{}] {}\n", f.papel, f.texto));
+    }
+    if s.chars().count() > CONVERSA_MAXIMA {
+        // Fica o fim: é onde estão as correções.
+        let pular = s.chars().count() - CONVERSA_MAXIMA;
+        s = s.chars().skip(pular).collect();
+    }
+    s
+}
+
+/// Lê o JSON da resposta, tolerando texto em volta ou bloco de código.
+fn ler_resposta(t: &str) -> RespostaRevisor {
+    let (Some(i), Some(f)) = (t.find('{'), t.rfind('}')) else {
+        return RespostaRevisor::default();
+    };
+    if f <= i {
+        return RespostaRevisor::default();
+    }
+    serde_json::from_str(&t[i..=f]).unwrap_or_default()
+}
+
+/// Nome de skill seguro: minúsculas, dígitos e `-`, até 48 caracteres.
+pub fn nome_de_skill(n: &str) -> Option<String> {
+    let mut s = String::new();
+    for ch in n.trim().to_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() {
+            s.push(ch);
+        } else if !s.ends_with('-') && !s.is_empty() {
+            s.push('-');
+        }
+    }
+    let s = s.trim_matches('-').chars().take(48).collect::<String>();
+    let s = s.trim_end_matches('-').to_string();
+    (s.len() >= 3).then_some(s)
+}
+
+fn skill_md(nome: &str, sk: &SkillAchada, c: &Conversa) -> String {
+    let desc = sk.descricao.replace('\n', " ");
+    let mut s = format!(
+        "---\nname: {nome}\ndescription: {desc}\ndono: agente\norigem: execucao {}\ncriada: {}\n---\n\n# {nome}\n\n{desc}\n\n## Passos\n\n",
+        c.execucao_id,
+        c.quando.format("%Y-%m-%d")
+    );
+    for (i, p) in sk.passos.iter().take(20).enumerate() {
+        s.push_str(&format!("{}. {}\n", i + 1, p.replace('\n', " ")));
+    }
+    s
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn conversa(falas: &[(&str, &str)], chamadas_ok: usize) -> Conversa {
+        Conversa {
+            execucao_id: "e1".into(),
+            tenant: "local".into(),
+            bot: "b".into(),
+            quando: Utc::now(),
+            falas: falas
+                .iter()
+                .map(|(p, t)| Fala {
+                    papel: (*p).into(),
+                    texto: (*t).into(),
+                })
+                .collect(),
+            chamadas_ok,
+            concluida: true,
+        }
+    }
+
+    #[test]
+    fn sem_sinal_nao_chama_modelo() {
+        let c = conversa(&[("usuario", "quanto é 2+2?"), ("assistente", "4")], 0);
+        assert!(sinais(&c).is_empty());
+    }
+
+    #[test]
+    fn correcao_so_depois_da_resposta() {
+        let c = conversa(
+            &[
+                ("usuario", "some 1,5 e 2"),
+                ("assistente", "1.5 + 2 = 3.5"),
+                ("usuario", "Não, use vírgula decimal"),
+            ],
+            0,
+        );
+        assert_eq!(sinais(&c), vec![Sinal::Correcao]);
+        let c = conversa(&[("usuario", "não, quero saber o clima")], 0);
+        assert!(sinais(&c).is_empty());
+    }
+
+    #[test]
+    fn preferencia_e_procedimento() {
+        let c = conversa(&[("usuario", "Lembre que prefiro respostas curtas")], 3);
+        assert_eq!(sinais(&c), vec![Sinal::Preferencia, Sinal::Procedimento]);
+    }
+
+    #[test]
+    fn le_json_com_lixo_em_volta() {
+        let r = ler_resposta(
+            "claro:\n```json\n{\"memorias\":[{\"tipo\":\"correcao\",\"texto\":\"A pessoa usa vírgula decimal\"}],\"skill\":null}\n```",
+        );
+        assert_eq!(r.memorias.len(), 1);
+        assert!(ler_resposta("nada").memorias.is_empty());
+        assert!(ler_resposta("} {").memorias.is_empty());
+    }
+
+    #[test]
+    fn nome_de_skill_seguro() {
+        assert_eq!(
+            nome_de_skill("Gerar Relatório Mensal!").as_deref(),
+            Some("gerar-relat-rio-mensal")
+        );
+        assert_eq!(nome_de_skill("../../etc").as_deref(), Some("etc"));
+        assert_eq!(nome_de_skill("a"), None);
+    }
+}

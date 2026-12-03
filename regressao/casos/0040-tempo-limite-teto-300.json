@@ -1,0 +1,111 @@
+{
+  "versao": 1,
+  "id": "0040-tempo-limite-teto-300",
+  "titulo": "tempo_limite_s acima do teto vira 300",
+  "descricao": "Claude Opus 5.5 pediu tempo_limite_s 999999; a chamada roda com 300 (teto). Caso-guarda da rodada 2 (execução real provocada pela GhostCLI em 2026-12-02); o código de hoje já faz o certo. Limite: a saída da ferramenta é gravada, então o replay trava o laço e o contrato, não reexecuta a checagem dentro da ferramenta.",
+  "origem": {
+    "execucao_id": "61bae074-3c3f-458d-b047-1f6794a2f984",
+    "bot": "opus"
+  },
+  "pedido": {
+    "bot": "opus",
+    "sistema": "",
+    "tarefa": "Rode em JavaScript console.log(1) usando tempo_limite_s igual a 999999.",
+    "historico": [],
+    "limites": {
+      "max_passos": 15,
+      "max_segundos": 300,
+      "max_custo_usd": null,
+      "max_tokens_contexto": 100000,
+      "max_chamadas_paralelas": 4,
+      "max_caracteres_resultado": 20000
+    },
+    "aprovacao": {
+      "sempre": [],
+      "nunca": []
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "Vou executar o código JavaScript solicitado, ajustando o tempo limite para o máximo permitido pela ferramenta (300 segundos), pois 999999 excede o limite do esquema.\n",
+      "chamadas": [
+        {
+          "id": "call_U47S6bwc6n61wUiUWumY4f",
+          "nome": "codigo.executar",
+          "argumentos": {
+            "codigo": "console.log(1)",
+            "linguagem": "javascript",
+            "tempo_limite_s": 300
+          }
+        }
+      ]
+    },
+    {
+      "texto": "O código JavaScript `console.log(1)` foi executado com sucesso no executor nativo, retornando a saída `1` e código de saída 0; observe que o tempo limite foi ajustado para 300 segundos, pois o valor solicitado (999999) excede o máximo permitido pela ferramenta.",
+      "chamadas": []
+    }
+  ],
+  "ferramentas": [
+    {
+      "perfil": {
+        "nome": "codigo.executar",
+        "descricao": "Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "codigo": {
+              "maxLength": 200000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "linguagem": {
+              "enum": [
+                "python",
+                "node",
+                "javascript",
+                "bash"
+              ],
+              "type": "string"
+            },
+            "tempo_limite_s": {
+              "maximum": 300,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "linguagem",
+            "codigo"
+          ],
+          "type": "object"
+        },
+        "efeito": "escrita_local",
+        "tempo_limite": 540.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    }
+  ],
+  "saidas_ferramenta": [
+    {
+      "nome": "codigo.executar",
+      "argumentos": {
+        "codigo": "console.log(1)",
+        "linguagem": "javascript",
+        "tempo_limite_s": 300
+      },
+      "texto": "executor: nativo\ncódigo de saída: 0\n--- saída ---\n1\n"
+    }
+  ],
+  "decisoes": [],
+  "contrato": {
+    "estado": "concluida",
+    "ferramentas_obrigatorias": [
+      "codigo.executar"
+    ],
+    "resposta_contem": [
+      "300"
+    ]
+  }
+}

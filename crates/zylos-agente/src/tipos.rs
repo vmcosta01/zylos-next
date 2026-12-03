@@ -121,6 +121,9 @@ pub enum MotivoFim {
     ErroProvedor,
     /// O modelo recusou a tarefa.
     Recusa,
+    /// O juiz de objetivo (F32.3) não achou evidência para a conclusão, depois de devolver a
+    /// resposta ao modelo.
+    SemEvidencia,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +133,8 @@ pub enum TipoPasso {
     Ferramenta,
     Aprovacao,
     Compactacao,
+    /// O juiz de objetivo conferiu a resposta final contra as evidências (F32.3).
+    Verificacao,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -268,6 +273,8 @@ pub struct Execucao {
     pub resposta: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub erro: Option<String>,
+    /// A API pública tira o sistema da execução; sem padrão, o JSON dela não volta a ser lido.
+    #[serde(default)]
     pub sistema: String,
     pub mensagens: Vec<Mensagem>,
     pub passos: Vec<Passo>,
@@ -284,9 +291,17 @@ pub struct Execucao {
     pub ultima_assinatura: Option<String>,
     #[serde(default)]
     pub repeticoes: u32,
+    /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
+    #[serde(default)]
+    pub rejeicoes_objetivo: u32,
     /// Assinaturas de chamadas já aprovadas nesta execução (ver `Perfil::assinatura`).
     #[serde(default)]
     pub aprovadas: Vec<String>,
+    /// Chamadas desta volta liberadas pelo revisor automático (F32.2), por id, com o número
+    /// do passo da decisão. Vale só para a chamada exata e só nesta volta: nunca entra em
+    /// `aprovadas`, não vai para o checkpoint e some quando a pessoa decide.
+    #[serde(skip)]
+    pub liberadas_revisor: std::collections::HashMap<String, u32>,
     /// Preenchido quando a execução foi bifurcada de outra.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origem: Option<Origem>,

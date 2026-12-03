@@ -719,11 +719,15 @@ async fn desinstalar() -> Result<String> {
     if !s.success() {
         bail!("o desinstalador saiu com {s}");
     }
-    // O desinstalador se copia para o temporário e termina depois.
+    // O desinstalador se copia para o temporário (Un_A.exe ou Au_.exe) e termina depois.
+    // No Windows ARM64 ele roda emulado (o NSIS é x86) e leva de 70 s a mais de 90 s, então
+    // o prazo é longo e, enquanto essa cópia estiver viva, o teste continua esperando.
     let exe = pasta.join("zylos-desktop.exe");
-    let fim = Instant::now() + Duration::from_secs(90);
+    let inicio = Instant::now();
+    let fim = inicio + Duration::from_secs(300);
     while exe.exists() {
         if Instant::now() >= fim {
+            let desinstaladores = processos::listar(&["un_a", "au_"]);
             let vivos: Vec<String> = ["zylos-desktop", processos::GATEWAY]
                 .iter()
                 .flat_map(|n| {
@@ -733,18 +737,27 @@ async fn desinstalar() -> Result<String> {
                 })
                 .collect();
             bail!(
-                "{} continua lá depois de desinstalar (processos do Zylos vivos: {})",
+                "{} continua lá {} s depois de desinstalar (processos do Zylos vivos: {}; desinstalador: {})",
                 exe.display(),
+                inicio.elapsed().as_secs(),
                 if vivos.is_empty() {
                     "nenhum".to_string()
                 } else {
                     vivos.join(", ")
+                },
+                if desinstaladores.is_empty() {
+                    "terminou".to_string()
+                } else {
+                    desinstaladores.join(", ")
                 }
             );
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    Ok("desinstalado em modo silencioso; o executável saiu".into())
+    Ok(format!(
+        "desinstalado em modo silencioso; o executável saiu em {} s",
+        inicio.elapsed().as_secs()
+    ))
 }
 
 // ---------------------------------------------------------------- controle do computador

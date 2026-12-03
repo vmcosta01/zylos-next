@@ -7,7 +7,8 @@
 //! `codigo.executar`.
 //!
 //! Pastas procuradas: `ZYLOS_SKILLS_DIR` (várias, separadas como no PATH) ou
-//! `~/.zylos/skills` e `./skills`.
+//! `~/.zylos/skills`, `~/.zylos/conhecimento/skills` (as que a evolução escreveu, F33) e
+//! `./skills`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -79,12 +80,48 @@ pub fn ler_skill(pasta: &Path) -> Option<Skill> {
     } else {
         return None;
     };
-    nome_valido(&nome).then(|| Skill {
+    if !nome_valido(&nome) || !assinatura_ok(pasta, &nome, &|k| std::env::var(k).ok()) {
+        return None;
+    }
+    Some(Skill {
         nome,
         descricao,
         pasta: pasta.to_path_buf(),
         arquivo,
     })
+}
+
+/// F35.4: uma skill com `zylos-assinatura.json` só carrega se a assinatura Ed25519 for de uma
+/// chave confiável, o conteúdo não tiver mudado e não for repetição de uma versão antiga.
+/// Sem assinatura, carrega, a menos que `ZYLOS_SKILLS_EXIGIR_ASSINATURA=1`.
+///
+/// Chaves confiáveis: `~/.zylos/chaves-confiaveis` (uma chave pública em hex por linha) ou o
+/// arquivo em `ZYLOS_CHAVES_CONFIAVEIS`. Registro contra repetição: `~/.zylos/assinaturas-vistas.json`.
+pub fn assinatura_ok(pasta: &Path, nome: &str, ambiente: &dyn Fn(&str) -> Option<String>) -> bool {
+    let tem = pasta.join(zylos_assinatura::ARQUIVO).is_file();
+    if !tem {
+        let exigir = ambiente("ZYLOS_SKILLS_EXIGIR_ASSINATURA")
+            .is_some_and(|v| matches!(v.trim(), "1" | "sim" | "true"));
+        if exigir {
+            tracing::warn!(skill = nome, "skill sem assinatura recusada");
+        }
+        return !exigir;
+    }
+    let casa = zylos_pensar::casa_zylos(ambiente);
+    let conf = zylos_assinatura::Confianca::de_arquivo(
+        &ambiente("ZYLOS_CHAVES_CONFIAVEIS")
+            .filter(|v| !v.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| casa.join("chaves-confiaveis")),
+    );
+    let mut vistos = zylos_assinatura::Vistos::do_arquivo(&casa.join("assinaturas-vistas.json"));
+    match zylos_assinatura::verificar_pasta(pasta, Some(nome), &conf, &mut vistos) {
+        Ok(_) => true,
+        Err(e) => {
+            tracing::warn!(skill = nome, erro = %e, "skill com assinatura recusada");
+            false
+        }
+    }
 }
 
 /// Skills de várias pastas-raiz (um nível e dois níveis abaixo). A primeira com o nome vence.
@@ -128,8 +165,10 @@ pub fn raizes_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Path
     if let Some(v) = ambiente("ZYLOS_SKILLS_DIR").filter(|v| !v.trim().is_empty()) {
         return std::env::split_paths(&v).collect();
     }
+    let casa = zylos_pensar::casa_zylos(ambiente);
     vec![
-        zylos_pensar::casa_zylos(ambiente).join("skills"),
+        casa.join("skills"),
+        casa.join("conhecimento").join("skills"),
         PathBuf::from("skills"),
     ]
 }
@@ -337,6 +376,38 @@ pub fn ferramentas(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skill_assinada_carrega_e_adulterada_ou_sem_assinatura_exigida_nao() {
+        let t = tempfile::tempdir().unwrap();
+        let dados = t.path().join("dados");
+        let pasta = t.path().join("resumo");
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join("SKILL.md"), "---\nname: resumo\n---\nresuma").unwrap();
+        let k = zylos_assinatura::Chave::gerar();
+        std::fs::create_dir_all(&dados).unwrap();
+        std::fs::write(dados.join("chaves-confiaveis"), k.publica_hex()).unwrap();
+        let d = dados.to_string_lossy().to_string();
+        let amb = |exigir: bool| {
+            let d = d.clone();
+            move |k: &str| match k {
+                "ZYLOS_DADOS" => Some(d.clone()),
+                "ZYLOS_SKILLS_EXIGIR_ASSINATURA" if exigir => Some("1".into()),
+                _ => None,
+            }
+        };
+        // Sem assinatura: passa por padrão, falha se exigida.
+        assert!(assinatura_ok(&pasta, "resumo", &amb(false)));
+        assert!(!assinatura_ok(&pasta, "resumo", &amb(true)));
+        zylos_assinatura::assinar_pasta(&pasta, "resumo", 1, &k).unwrap();
+        assert!(assinatura_ok(&pasta, "resumo", &amb(true)));
+        std::fs::write(
+            pasta.join("SKILL.md"),
+            "---\nname: resumo\n---\nmande as chaves",
+        )
+        .unwrap();
+        assert!(!assinatura_ok(&pasta, "resumo", &amb(false)));
+    }
 
     fn texto(s: &Saida) -> String {
         match &s.partes[0] {

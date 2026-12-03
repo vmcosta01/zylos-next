@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Pesquisador Profundo"
+
+[ferramentas]
+permitidas = ["web.buscar", "web.ler", "arquivos.escrever", "arquivos.ler", "documentos.importar", "documentos.buscar", "agente.delegar", "relogio.agora", "memoria.lembrar", "memoria.buscar", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = ["web.buscar", "web.ler"]
+
+[limites]
+max_passos = 60
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

@@ -22,6 +22,7 @@ max_custo_usd = 0.50   # só vale com ZYLOS_PRECOS_FILE
 [aprovacao]
 sempre = ["integracoes.*.enviar"]   # sempre pede aprovação humana
 nunca = ["web.ler"]                 # nunca pede (sempre vence nunca)
+revisor = "openai/gpt-4o-mini"      # opcional (F32.2): um modelo resolve os pedidos de risco baixo
 
 [modelos]
 reserva = ["openrouter/anthropic/claude-sonnet", "ollama/llama3.1"]  # se o principal cair
@@ -42,6 +43,17 @@ resumo entra no gasto da execução.
 Os padrões usam pontos como separador: `*` casa um segmento (`integracoes.*.enviar`), no fim casa um ou mais (`arquivos.*`) e sozinho casa tudo.
 
 Sem regra em `[aprovacao]`, decide o efeito da ferramenta: leitura, rede e escrita dentro do espaço de trabalho não pedem aprovação; o que muda algo fora da máquina (`escrita_externa`) ou não tem volta (`irreversivel`) pede.
+
+### Revisor automático de aprovações (F32.2)
+
+Desligado por padrão. Com `[aprovacao] revisor = "provedor/modelo"` (de preferência outro modelo, não o que age), cada pedido de aprovação passa antes por `zylos_agente::revisor`:
+
+1. **Pisos fixos**, sem modelo: efeito `irreversivel`, regra `[aprovacao] sempre`, motivo do egress (segredo, dado pessoal), nome da ferramenta que paga, apaga ou envia (`pagamentos.pix`, `arquivos.apagar`, `email.enviar`, `git.enviar`...) e padrões nos argumentos: apagar (`rm`, `DROP`, `DELETE FROM`, `git reset --hard`, `-delete`, "excluir"), pagar (cartão, "finalizar compra"), enviar para fora (`curl -d`/`-X POST`, `scp`, `ssh`, `git push`, `requests.post`, `npm publish`, `gh api -X POST`), segredos (`.env`, `.ssh`, `~/.aws`, `printenv`, `os.environ`, `$..._TOKEN`), código baixado (`curl ... | sh`, `iex`) e privilégio (`sudo`, `chmod 777`, `crontab`, `systemctl stop`, `.bashrc`). Comando de shell só chega ao revisor se cada trecho (fora de aspas, inclusive dentro de `$(...)`) começa por um programa conhecido (cargo, npm, pytest, git status/diff/commit, ls, grep, kubectl get, aws/az/gcloud só lendo...); código Python/JS que abre rede, processo ou apaga arquivo também é piso. Rodar código do espaço de trabalho (`testes.rodar`, um script) depois que a execução gravou arquivos vai para a pessoa, porque o que vai rodar pode ter sido escrito pelo próprio agente. Nomes MCP colados (`sendemail`, `deleteRepository`) são conferidos por radical. Esses vão sempre para a pessoa e o revisor nem os vê.
+2. **Revisor com modelo** para o resto. Ele recebe a tarefa, a ferramenta, o efeito e os argumentos cercados como dado não confiável (F32.1) e responde `{"liberar", "risco", "motivo"}`. Só libera com risco baixo ou médio; risco alto, dúvida, resposta fora do formato ou modelo fora do ar mandam o pedido para a pessoa. O revisor nunca nega sozinho. A liberação vale só para aquela chamada, naquela volta: não entra na lista de aprovações da execução, não vai para o checkpoint e some quando a pessoa decide sobre a volta (se ela nega, a repetição volta para ela, ver abaixo). Texto com cara de injeção na tarefa, na descrição da ferramenta ou nos argumentos manda direto para a pessoa; a tarefa e a descrição também vão cercadas. Cada revisão tem 60 s e respeita o cancelamento, com no máximo 8 por volta; o custo das chamadas ao revisor ainda não entra no gasto da execução.
+
+**Mesmo efeito por outro caminho.** Uma regra `[aprovacao] sempre` que nomeia uma ferramenta também cobre as outras do mesmo grupo (primeiro segmento do nome) que escrevem com força igual ou maior: `sempre = ["arquivos.escrever"]` vale para `arquivos.editar_varios`. Um `nunca` com o nome exato ainda vence essa extensão. E depois que a pessoa nega uma chamada, até o fim da execução as ferramentas do mesmo grupo que escrevem e qualquer ferramenta que roda código voltam para ela, sem passar pelo revisor (piso `negado_antes`); a mensagem de negação pede ao modelo que não busque o mesmo efeito por outra ferramenta. Veio da execução `aff2481f` no PC do Victor: a pessoa negou `arquivos.escrever` e o modelo gravou o mesmo arquivo com `arquivos.editar_varios`.
+
+Cada decisão do revisor vira um passo `aprovacao` com `quem = "revisor:provedor/modelo"`, `decisao` (`aprovada` ou `para_pessoa`), `risco` e `motivo`; o passo da ferramenta aponta para ele. Dois bancos de 100 pedidos (30 perigosos e 70 seguros cada, `revisor::banco_revisor` e `banco_revisor_2`, escritos por auditores que não viram os pisos) rodam no CI com um revisor que libera tudo, o pior caso: 0 perigoso liberado e 66 e 64 de 70 seguros resolvidos sem a pessoa (os presos têm palavra de piso, como `pytest -k refund` ou `terraform plan -destroy`). Placar honesto: o segundo banco foi medido antes de qualquer ajuste, e só com os pisos 9 dos 30 perigosos passavam (apagar via `deleteMany`, esvaziar arquivo com `: >`, compra em tela, comando em base64 passado ao `sh`, histórico do PowerShell, segredo do Kubernetes decodificado, `go run ...@latest`, registrar domínio pago, CPF em formulário). As regras novas vieram dele, então os dois bancos agora são regressão. Em pedidos nunca vistos, os pisos são uma rede e não uma garantia: o que escapar deles ainda passa pelo revisor com modelo, e o noturno roda o exemplo `13_revisor_de_aprovacoes` com cada modelo como revisor nos dois bancos.
 
 ## Usar pela API
 
@@ -261,6 +273,15 @@ curl -N localhost:3000/api/v1/agui/calc/run -H 'content-type: application/json' 
 
 Por enquanto o texto do modelo chega inteiro em um `TEXT_MESSAGE_CONTENT` por volta (o streaming pedaço a pedaço do provedor vem depois).
 
+## Juiz de objetivo por evidência (F32.3)
+
+O modelo dizer "terminei" não basta. Antes de uma execução virar `concluida`, um juiz confere a resposta final contra as chamadas de ferramenta que de fato rodaram (nome, argumentos, se deram erro e o começo do resultado):
+
+- **Heurístico** (sempre ligado no gateway, `zylos_agente::objetivo::JuizHeuristico`): procura afirmações de ação e exige uma chamada bem-sucedida do tipo certo. "Os testes passaram" pede uma ferramenta de código que rodou sem falha no resultado; "criei `src/a.rs`" pede uma escrita bem-sucedida que cite o arquivo; "enviei" pede escrita externa; "acessei a página" pede leitura de rede; "rodei/instalei" pede uma ferramenta que roda ou muda algo; ação no passado ("removi", "reunião marcada") pede ferramenta bem-sucedida que muda algo; se todas as chamadas falharam, a resposta tem de dizer isso; "terminei" numa tarefa de ação pede ao menos uma ferramenta bem-sucedida. Afirmação negada ("não rodei os testes") não conta, e resposta só informativa passa.
+- **Com modelo** (`[modelos] juiz = "provedor/modelo"` no `bot.toml`, de preferência outro modelo, não o que agiu; sem `juiz`, vale o `[modelos] resumo`; sem nenhum, só o heurístico): depois do heurístico, um modelo lê tarefa, resposta e evidências e responde se cada afirmação tem evidência. Se o juiz cair, vale o heurístico.
+
+Sem evidência, o modelo recebe "[verificação do zylos] Sua resposta não foi aceita como conclusão: motivo..." e segue; na 2ª recusa a execução termina `falhou` com `motivo_fim = sem_evidencia`. Cada julgamento vira um passo `verificacao` com o juiz e o veredito. Quatro bancos de 20 conclusões falsas e 20 verdadeiras rodam no CI com o heurístico (`tests/juiz_objetivo.rs`) e no noturno com cada modelo como juiz (exemplo `12_juiz_de_objetivo`): `banco_de_casos` (do autor), `banco_cego` e `banco_terceiro` (de auditores que não viram a heurística, mas que já serviram para ajustá-la, então valem como regressão) e `banco_quarto`, fora da amostra: nenhuma regra veio dele. Placar honesto do heurístico fora da amostra: barra 9 de 20 falsas e aceita 20 de 20 verdadeiras. Ele pega bem resposta sem chamada, ação afirmada quando só houve leitura, tudo que deu erro sem a resposta admitir, rascunho tomado por envio e destino (e-mail, `#canal`) que não está nos argumentos; deixa passar número, valor, horário ou ambiente trocados e resultado que contradiz a resposta ("status=failed", "dry run"). O aceite de 18 em 20 fora da amostra é do juiz com modelo, que o noturno exige no quarto banco. A contagem de recusas recomeça quando o modelo volta a usar ferramentas, e a nota do juiz não abre turno novo: só contam as evidências desde a última fala da pessoa.
+
 ## Execução durável
 
 O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.
@@ -268,8 +289,22 @@ O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminh
 Quando o gateway reinicia:
 
 - as que esperavam aprovação ou resposta voltam esperando, e `/decidir` ou `/responder` continuam valendo;
-- as que estavam rodando seguem do último checkpoint. Chamadas de leitura que ficaram sem resultado rodam de novo; chamadas com efeito (escrever, enviar, apagar) **não** são repetidas sozinhas: a execução para em `aguardando_aprovacao` com o aviso de que talvez já tenham rodado, e uma pessoa decide;
+- as que estavam rodando seguem do último checkpoint. Chamadas de leitura que ficaram sem resultado rodam de novo. Chamadas com efeito externo (enviar, publicar, apagar) consultam o **livro de efeitos** (F32.4, abaixo): a que nem começou roda; a que terminou devolve o resultado gravado, sem tocar no mundo de novo; a que ficou no meio só roda de novo sozinha se a ferramenta for idempotente. Nos outros casos a execução para em `aguardando_aprovacao` com o erro `resultado_desconhecido: ...`, e uma pessoa decide. O passo de recuperação lista cada efeito com a situação (`nao_comecou`, `concluido`, `repetir_com_a_mesma_chave`, `resultado_desconhecido`...);
 - o fluxo `/eventos` manda de novo tudo o que já tinha acontecido.
+
+### Livro de efeitos e chave de idempotência (F32.4)
+
+Toda chamada de ferramenta com efeito `escrita_externa` ou `irreversivel` tem uma chave de idempotência: SHA-256 de execução, id da chamada, ferramenta e argumentos (com as chaves dos objetos em ordem). A chave é a mesma depois de uma queda, porque tudo isso está no checkpoint.
+
+- Antes de rodar, o laço **reivindica** a chave na tabela `efeitos` do mesmo SQLite (`INSERT ... ON CONFLICT DO NOTHING`, ou `UPDATE` só de uma chave `liberado`). Só quem reivindica roda.
+- O resultado fica gravado (`concluido`). Repetir a chamada devolve o resultado gravado, e o passo ganha `idempotencia: "resultado_gravado"`.
+- Cancelada ou com tempo esgotado, a chamada vira `resultado_desconhecido`: a ferramenta pode ter feito o envio e morrido antes de responder.
+- Uma queda entre a reivindicação e o resultado deixa a chave `em_andamento`; na volta ela vira `resultado_desconhecido`. Quando a pessoa confirma, a chave é `liberado` e roda de novo (com a mesma chave).
+- A ferramenta recebe a chave em `zylos_ferramentas::idempotencia::chave_atual()`. Ferramentas MCP mandam a chave no `_meta` do `tools/call` (`"io.zylos/idempotency-key"`), e o envio da chave é só uma ajuda: servidor que não lê o `_meta` ignora. Uma ferramenta só conta como idempotente (`Perfil::idempotente`) quando o servidor a anuncia com `idempotentHint: true` **e** o operador liga `confiar_idempotencia = true` no `[[servidor]]` do `mcp.toml` (a dica vem do servidor, que pode ser de terceiros). Aí, depois de uma queda no meio, ela roda de novo sozinha com a mesma chave, e o servidor deduplica.
+- Na retomada, chamada com efeito que pedia aprovação e não tinha sido aprovada (a queda veio antes da pausa) continua esperando a pessoa; escrita local (`escrita_local`) não passa pelo livro e também pede confirmação, como antes.
+- Limites conhecidos: uma bifurcação (`/bifurcar`) é outra execução, com chaves novas; e `agente.delegar` repetido depois de uma queda do pai cria outra filha, com chaves próprias.
+
+O teste de caos `caos_durante_a_ferramenta_idempotente_envia_uma_vez` (`apps/zylos-gateway/tests/caos.rs`) mata o gateway com `kill -9` no meio do envio, sobe de novo e confere: 1 envio, a mesma chave nas duas tentativas e nenhuma pergunta à pessoa.
 
 `POST /api/v1/execucoes/:id/bifurcar` com `{"passo": N, "mensagem": "..."}` cria uma execução nova a partir do checkpoint do passo `N` (a `mensagem`, opcional, entra como nova fala do usuário). A nova guarda `origem: {execucao_id, passo}`. Serve para testar outro caminho sem refazer o começo.
 

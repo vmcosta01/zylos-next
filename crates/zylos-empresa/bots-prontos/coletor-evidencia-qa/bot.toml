@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Coletor de Evidência QA"
+
+[ferramentas]
+permitidas = ["navegador.abrir", "navegador.captura", "navegador.clicar", "navegador.ler", "mobile.captura", "mobile.tela", "mobile.tocar", "arquivos.escrever", "arquivos.ler", "relogio.agora", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = ["navegador.clicar", "mobile.tocar"]
+
+[limites]
+max_passos = 40
+max_custo_usd = 0.5
+
+[egress]
+bloquear = ["segredo", "chave_api"]

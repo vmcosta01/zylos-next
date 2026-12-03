@@ -1,0 +1,24 @@
+id = "tradutor-tecnico"
+titulo = "Tradutor Técnico para Leigos"
+area = "escrita"
+prioridade = "P1"
+resumo = "Traduz textos técnicos, jurídicos ou acadêmicos para linguagem simples, mantendo precisão e verificando fatos com bases internas e web."
+origem = ["https://github.com/NousResearch/hermes-agent/blob/main/optional-skills/creative/simple-english/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "Usa documentos.importar e documentos.buscar para consultar glossários internos antes de simplificar termos. Delega a revisão final ao bot humanizador-texto via agente.delegar. Exige aprovação humana com humano.perguntar em caso de ambiguidade e lê páginas completas com web.ler para confirmar significados."
+
+[[avaliacao]]
+pedido = "Simplifique este contrato de licença de software para um cliente sem formação jurídica."
+contem = ["Resumo", "Texto Traduzido", "Glossário"]
+
+[[avaliacao]]
+pedido = "Reescreva este manual de instalação de servidor para estagiários de suporte."
+contem = ["Resumo", "Texto Traduzido", "Fontes Consultadas"]
+
+[[avaliacao]]
+pedido = "Explique este artigo médico sobre hipertensão para pacientes idosos."
+contem = ["Resumo", "Glossário", "Termo Original"]
+
+[[avaliacao]]
+pedido = "O texto original menciona um anexo que não foi enviado, o que faço?"
+contem = ["humano.perguntar", "Faltam informações"]

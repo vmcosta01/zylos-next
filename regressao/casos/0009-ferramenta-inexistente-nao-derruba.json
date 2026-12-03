@@ -1,0 +1,43 @@
+{
+  "versao": 1,
+  "id": "0009-ferramenta-inexistente-nao-derruba",
+  "titulo": "ferramenta com nome errado não derruba a execução",
+  "descricao": "Guarda: o modelo errou o nome da ferramenta. A execução volta o erro para o modelo e segue até a resposta.",
+  "origem": {
+    "referencia": "laço do agente"
+  },
+  "pedido": {
+    "bot": "regressao",
+    "sistema": "Você é o assistente do zylos.",
+    "tarefa": "Que horas são?",
+    "limites": {
+      "max_passos": 10,
+      "max_segundos": 30
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "c1",
+          "nome": "relogio.agoraa",
+          "argumentos": {}
+        }
+      ]
+    },
+    {
+      "texto": "Não consegui consultar o relógio."
+    }
+  ],
+  "ferramentas": [],
+  "saidas_ferramenta": [],
+  "decisoes": [],
+  "contrato": {
+    "estado": "concluida",
+    "motivo_fim": "resposta",
+    "resposta_contem": [
+      "relógio"
+    ]
+  }
+}
