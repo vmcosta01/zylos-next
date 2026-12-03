@@ -116,6 +116,7 @@ async fn o_agente_ve_a_tela_e_toca() {
         pasta_trabalho: Some(d.path().join("espaco")),
         bot: None,
         tenant: None,
+        dono: None,
     };
     let texto = |s: &zylos_ferramentas::Saida| match &s.partes[0] {
         zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
