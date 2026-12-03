@@ -1237,7 +1237,7 @@ O desktop depende de F15 (aprovação única para a notificação), F17 (código
 
 **Ordem.** 35.3 → 35.2 → 35.1 (fecham o ciclo pedir, gastar e provar, junto com 32.2 e 32.3); depois 35.4 com a 32.9, 35.6 com a F16, 35.7 com a F14, 35.5, 35.8, 35.9 com a F33; por último os P2 (35.10 a 35.12). Notas que entram em itens existentes: cron com claim atômico e fencing (TrustClaw) na 32.4; verificação por traces reais do subagente (elephant-goldfish) na 32.3.
 
-## F37. Paridade com o Claude Code e o zylos cuidando dos próprios PRs (proposta de 2026-12-03, aguardando o ok do Victor)
+## F37. Paridade com o Claude Code e o zylos cuidando dos próprios PRs (aprovada pelo Victor em 2026-12-03, todos os 22 itens)
 
 Levantamento completo em `docs/reverse-engineering/claude-code-paridade-2026-12-03.md` (66 páginas da documentação oficial do Claude Code cruzadas com o `master`, o plano e os PRs abertos). Cerca de 90 a 108 dias, em blocos independentes.
 

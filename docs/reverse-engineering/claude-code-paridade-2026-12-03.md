@@ -2,8 +2,7 @@
 
 Pedido do Victor (03/12): colocar no plano o zylos cuidando dos próprios PRs de ponta a ponta e
 levantar, a fundo, as funcionalidades do Claude Code (CLI, desktop, web e SDK de agentes) que
-faltam no zylos. Resultado: a fase **F37**, com 22 itens, que precisa do ok do Victor antes de
-qualquer código.
+faltam no zylos. Resultado: a fase **F37**, com 22 itens, aprovada pelo Victor em 2026-12-03.
 
 ## Como foi feito
 
@@ -53,7 +52,7 @@ qualquer código.
 | Contexto em 3 camadas | 35.8; preempção de mensagens 35.10 |
 | Painel de agentes com worktree e rewind | 32.10; lotes 6 a 10 da F31 (worktree e "voltar a um passo" por conversa) |
 
-## F37 — Paridade com o Claude Code (proposta, 22 itens)
+## F37 — Paridade com o Claude Code (22 itens, aprovada em 2026-12-03)
 
 Prioridade: **P0** muda o dia a dia do Victor e destrava outros itens; **P1** traz o zylos ao nível
 do Claude Code; **P2** é acabamento. Esforço em dias de trabalho de uma thread. Tudo em Rust.
