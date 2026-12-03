@@ -436,8 +436,23 @@ pub fn ChatPanel() -> impl IntoView {
     let scroll_ref = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
         let _ = messages.get(); // trigger on change
+                                // Um pedido de aprovação ou uma pergunta do bot também descem a tela: a caixa de
+                                // mensagem fica presa embaixo e cobriria o botão de aprovar.
+        let _ = live.with(|l| {
+            l.as_ref()
+                .map(|l| (l.aprovacao.is_some(), l.pergunta.is_some()))
+        });
         if let Some(el) = scroll_ref.get() {
             el.set_scroll_top(el.scroll_height());
+        }
+        // Na casca v2.1 quem rola é a página, não a lista.
+        if let Some(w) = web_sys::window() {
+            let fim = w
+                .document()
+                .and_then(|d| d.document_element())
+                .map(|e| e.scroll_height())
+                .unwrap_or(0);
+            w.scroll_to_with_x_and_y(0.0, f64::from(fim));
         }
     });
 
