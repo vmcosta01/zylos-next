@@ -54,6 +54,10 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
     steps:
       - uses: actions/checkout@v4
+        # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
+        # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
+        env:
+          HOME: ${{ runner.temp }}
       - name: Target fora do checkout (o checkout apaga a pasta a cada job)
         run: Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_DIR=$env:RUNNER_WORKSPACE\target-noturno"
       - name: Python, Node e Windows do PC
@@ -136,6 +140,10 @@ jobs:
             echo "rodar=sim" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@v4
+        # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
+        # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
+        env:
+          HOME: ${{ runner.temp }}
         if: steps.pronto.outputs.rodar == 'sim'
       # O Rust já está instalado no PC. A action dtolnay/rust-toolchain roda com
       # `shell: bash`, que cai no WSL ali, então o passo só confere a versão.
