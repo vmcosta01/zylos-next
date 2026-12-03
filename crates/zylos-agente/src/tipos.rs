@@ -121,6 +121,9 @@ pub enum MotivoFim {
     ErroProvedor,
     /// O modelo recusou a tarefa.
     Recusa,
+    /// O juiz de objetivo (F32.3) não achou evidência para a conclusão, depois de devolver a
+    /// resposta ao modelo.
+    SemEvidencia,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +133,8 @@ pub enum TipoPasso {
     Ferramenta,
     Aprovacao,
     Compactacao,
+    /// O juiz de objetivo conferiu a resposta final contra as evidências (F32.3).
+    Verificacao,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -266,6 +271,9 @@ pub struct Execucao {
     pub ultima_assinatura: Option<String>,
     #[serde(default)]
     pub repeticoes: u32,
+    /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
+    #[serde(default)]
+    pub rejeicoes_objetivo: u32,
     /// Assinaturas de chamadas já aprovadas nesta execução (ver `Perfil::assinatura`).
     #[serde(default)]
     pub aprovadas: Vec<String>,
