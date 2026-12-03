@@ -15,6 +15,11 @@
 //! Cada conversa guarda as últimas trocas como histórico do agente. Enquanto uma execução
 //! espera aprovação, a próxima mensagem ("sim" ou "não") decide; enquanto espera resposta,
 //! a próxima mensagem é a resposta.
+//!
+//! **Preempção (F35.10):** se a mesma pessoa manda outra mensagem enquanto o bot ainda está
+//! trabalhando na anterior, a execução anterior é cancelada sem responder nada, e uma nova
+//! começa com as duas mensagens no histórico. Sai uma resposta só, já com o contexto novo.
+//! `ZYLOS_CANAIS_PREEMPCAO=0` desliga (volta a enfileirar).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -60,6 +65,43 @@ struct Conversa {
 #[derive(Default)]
 pub struct Canais {
     conversas: DashMap<String, Arc<tokio::sync::Mutex<Conversa>>>,
+    /// Execução em andamento por conversa e quem a pediu (F35.10). Fica fora da trava da
+    /// conversa para a mensagem nova poder cancelar a anterior.
+    rodando: DashMap<String, (String, String)>,
+    /// Execuções canceladas por preempção: terminam sem responder.
+    preemptadas: DashMap<String, ()>,
+}
+
+fn preempcao_ligada() -> bool {
+    !matches!(
+        crate::bots_api::ambiente("ZYLOS_CANAIS_PREEMPCAO")
+            .as_deref()
+            .map(str::trim),
+        Some("0") | Some("nao") | Some("não") | Some("false")
+    )
+}
+
+/// Mensagem nova da mesma pessoa cancela a execução que ainda roda nesta conversa.
+fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
+    if msg.starts_with('/') || !preempcao_ligada() {
+        return;
+    }
+    let Some((id, dono)) = st.canais.rodando.get(chave).map(|v| v.value().clone()) else {
+        return;
+    };
+    if dono != quem {
+        return;
+    }
+    let rodando = st
+        .execucoes
+        .get(&id)
+        .and_then(|e| e.value().execucao.lock().ok().map(|x| x.estado))
+        .is_some_and(|s| matches!(s, EstadoExecucao::Rodando | EstadoExecucao::Pendente));
+    if rodando {
+        tracing::info!(execucao = %id, "canal: mensagem nova cancela a anterior");
+        st.canais.preemptadas.insert(id.clone(), ());
+        let _ = crate::execucoes_api::cancelar(st, &id);
+    }
 }
 
 /// Uma resposta para mandar de volta.
@@ -120,6 +162,7 @@ pub async fn receber(
         return Vec::new();
     }
     let chave = format!("{canal}:{conversa}");
+    preemptar(st, &chave, quem, msg);
     let trava = st
         .canais
         .conversas
@@ -243,9 +286,21 @@ pub async fn receber(
     let Some(entrada) = entrada else {
         return vec![texto("Não achei a execução desta conversa.")];
     };
+    if let Ok(id) = entrada.execucao.lock().map(|x| x.id.clone()) {
+        st.canais
+            .rodando
+            .insert(chave.clone(), (id, quem.to_string()));
+    }
     // Dá tempo de a retomada sair de "aguardando" antes de esperar de novo.
     tokio::time::sleep(Duration::from_millis(20)).await;
     let e = esperar_fim(&entrada, ESPERA, true).await;
+    st.canais
+        .rodando
+        .remove_if(&chave, |_, (id, _)| *id == e.id);
+    if st.canais.preemptadas.remove(&e.id).is_some() {
+        // Uma mensagem nova tomou o lugar desta: quem responde é a nova.
+        return Vec::new();
+    }
     match e.estado {
         EstadoExecucao::Concluida => {
             let r = e.resposta.clone().unwrap_or_default();

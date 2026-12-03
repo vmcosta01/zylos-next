@@ -1272,13 +1272,22 @@ pub(crate) fn cerebros_do_bot(
         .as_deref()
         .or(modelos.resumo.as_deref())
         .and_then(um);
+    // F35.7: segredos do operador e valores do cofre (e chaves, CPF, cartão...) nunca vão ao
+    // provedor; o modelo vê marcas como [[SEGREDO_1]] e a resposta volta com os valores aqui.
+    let mut segredos = (*st.segredos).clone();
+    for v in cofre.values() {
+        segredos.acrescentar(v);
+    }
+    let envolver = |c: Arc<dyn zylos_agente::Cerebro>| {
+        zylos_agente::mascara_provedor::CerebroMascarado::envolver(c, segredos.clone())
+    };
     // Revisor de aprovações (F32.2): só com `[aprovacao] revisor`; desligado por padrão.
     let revisor = pronto.bot.agente.aprovacao.revisor.as_deref().and_then(um);
     (
-        zylos_agente::CerebroComReserva::ou_unico(todos),
-        resumidor,
-        juiz,
-        revisor,
+        envolver(zylos_agente::CerebroComReserva::ou_unico(todos)),
+        resumidor.map(envolver),
+        juiz.map(envolver),
+        revisor.map(envolver),
     )
 }
 
