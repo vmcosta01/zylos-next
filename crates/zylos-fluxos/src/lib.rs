@@ -130,6 +130,11 @@ pub struct Fluxo {
     /// filtro. O incidente entra como `{{entrada.incidente.*}}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub incidente: Option<GatilhoIncidente>,
+    /// Gatilho por evento interno do barramento (`ZylosEvent`). Quando presente,
+    /// o fluxo dispara automaticamente quando um evento casa com o filtro.
+    /// Desligado por padrão (campo ausente = sem gatilho de evento).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gatilho_evento: Option<GatilhoEvento>,
 }
 
 /// Gatilho de incidente (F21): playbook SOAR = fluxo com este gatilho.
@@ -165,6 +170,20 @@ impl Fluxo {
                 .unwrap_or(false),
         }
     }
+}
+
+/// Filtro de gatilho por evento interno.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatilhoEvento {
+    /// Nome do tipo de evento (`TaskCompleted`, `AgentStateChanged`, etc.).
+    /// Usa o nome da variante do `ZylosEvent` (tag serde `event_type`).
+    pub evento: String,
+    /// Filtra pelo bot/agente de origem. Vazio ou ausente = qualquer bot.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub bot: String,
+    /// Limite de disparos por minuto para este gatilho (0 = sem limite).
+    #[serde(default)]
+    pub max_por_minuto: u32,
 }
 
 /// Um problema encontrado na validação.
@@ -426,6 +445,14 @@ pub fn validar(f: &Fluxo) -> Vec<Problema> {
             }
         }
     }
+    if let Some(g) = &f.gatilho_evento {
+        if g.evento.trim().is_empty() {
+            out.push(problema(
+                None,
+                "gatilho_evento.evento não pode ser vazio".to_string(),
+            ));
+        }
+    }
     out
 }
 
@@ -578,6 +605,7 @@ pub fn resumo(f: &Fluxo) -> Value {
         "agenda": f.agenda,
         "webhook": f.webhook,
         "incidente": f.incidente,
+        "gatilho_evento": f.gatilho_evento,
     })
 }
 
@@ -649,6 +677,56 @@ mod tests {
         let mut f2 = f.clone();
         f2.nome = "Resumo cedo".into();
         assert_eq!(g, f2);
+    }
+
+    #[test]
+    fn gatilho_evento_valida_e_serializa() {
+        let mut f = exemplo();
+        // Fluxo antigo sem gatilho segue válido.
+        assert!(f.gatilho_evento.is_none());
+        assert_eq!(validar(&f), vec![]);
+
+        // Gatilho com evento vazio é problema.
+        f.gatilho_evento = Some(GatilhoEvento {
+            evento: String::new(),
+            bot: String::new(),
+            max_por_minuto: 0,
+        });
+        assert!(validar(&f)
+            .iter()
+            .any(|p| p.mensagem.contains("gatilho_evento.evento")));
+
+        // Gatilho válido.
+        f.gatilho_evento = Some(GatilhoEvento {
+            evento: "TaskCompleted".into(),
+            bot: "redator".into(),
+            max_por_minuto: 5,
+        });
+        assert_eq!(validar(&f), vec![]);
+
+        // Ida e volta em JSON mantém o campo.
+        let json = serde_json::to_value(&f).unwrap();
+        assert_eq!(json["gatilho_evento"]["evento"], "TaskCompleted");
+        let back: Fluxo = serde_json::from_value(json).unwrap();
+        assert_eq!(back.gatilho_evento, f.gatilho_evento);
+
+        // TOML também.
+        let toml_str = para_toml(&f).unwrap();
+        assert!(toml_str.contains("gatilho_evento"));
+        let back2 = de_toml(&toml_str).unwrap();
+        assert_eq!(back2.gatilho_evento, f.gatilho_evento);
+    }
+
+    #[test]
+    fn fluxo_antigo_sem_gatilho_carrega_igual() {
+        let json = json!({
+            "id": "sem-gatilho", "nome": "Antigo",
+            "nos": [{"id": "e", "tipo": "entrada"}, {"id": "s", "tipo": "saida"}],
+            "arestas": [{"de": "e", "para": "s"}]
+        });
+        let f: Fluxo = serde_json::from_value(json).unwrap();
+        assert!(f.gatilho_evento.is_none());
+        assert_eq!(validar(&f), vec![]);
     }
 
     #[test]

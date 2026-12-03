@@ -31,8 +31,124 @@ use zylos_agente::{
     LimitesPedidos, Observador, PedidoExecucao, Precificador,
 };
 use zylos_ferramentas::Registro;
+use zylos_memory_system::{ContextGraph, ContextQuery, MemoryScope};
 use zylos_pensar::conversa::UsoConversa;
+use zylos_pensar::memoria_prompt::{Fato, FonteMemoria, PerfilUsuario};
 use zylos_pensar::{Config, ErroPensar, LIMITE_PERGUNTA};
+
+/// Fonte de memória/perfil para `[memoria_prompt]`. Isola por `(tenant, dono_bot, usuario)`;
+/// fatos de outro usuário/tenant nunca entram aqui. Falhas viram `Err` — o módulo registra
+/// aviso e segue só com a ALMA.
+struct FonteMemoriaGateway {
+    grafo: Arc<ContextGraph>,
+    personalities: Arc<crate::personalities_api::PersonalitiesHandleInner>,
+}
+
+#[async_trait::async_trait]
+impl FonteMemoria for FonteMemoriaGateway {
+    async fn buscar_fatos(
+        &self,
+        tenant: &str,
+        dono: &str,
+        usuario: &str,
+        _mensagem: &str,
+        max_fatos: usize,
+    ) -> Result<Vec<Fato>, String> {
+        // Escopo triplo: o owner_id da memória das ferramentas é `t:<tenant>/<bot>` ou `<bot>`
+        // (ver `memoria::dono`). Aqui buscamos apenas fatos desse bot/tenant; o filtro por
+        // usuário é feito via tag `usuario:<id>` gravada na escrita. Fatos sem essa tag
+        // (pré-injeção) são IGNORADOS — não entram como fallback. Precisam ser re-lembrados
+        // para aparecer no prompt.
+        let owner = match tenant {
+            "local" | "" => dono.to_string(),
+            t => format!("t:{}/{dono}", t.escape_default()),
+        };
+        let tag_usuario = format!(
+            "usuario:{}",
+            zylos_ferramentas::memoria::normalizar(usuario)
+        );
+        // Filtra por tag já na consulta: evita que muitos fatos de outros usuários ocupem
+        // o limite e deixem o usuário certo sem nada. O `ContextQuery.tags` exige que TODAS
+        // as tags listadas estejam presentes no nó.
+        let query = ContextQuery {
+            scope: Some(MemoryScope::Agent),
+            owner_id: Some(owner),
+            tags: vec![tag_usuario.clone()],
+            limit: Some(max_fatos),
+            ..Default::default()
+        };
+        let nos = self.grafo.query(query).await.map_err(|e| e.to_string())?;
+        let fatos: Vec<Fato> = nos
+            .into_iter()
+            .map(|n| {
+                let texto = match n.content.get("texto").and_then(serde_json::Value::as_str) {
+                    Some(t) => t.to_string(),
+                    None => {
+                        tracing::debug!(
+                            node_id = %n.id.as_str(),
+                            "nó da memória sem campo `texto`; ignorado na injeção"
+                        );
+                        String::new()
+                    }
+                };
+                Fato {
+                    texto,
+                    relevancia: None,
+                }
+            })
+            .filter(|f| !f.texto.is_empty())
+            .take(max_fatos)
+            .collect();
+        Ok(fatos)
+    }
+
+    async fn perfil_usuario(
+        &self,
+        tenant: &str,
+        usuario: &str,
+    ) -> Result<Option<PerfilUsuario>, String> {
+        // Isolamento por inquilino: o slug do perfil é `t:<tenant>/<usuario>` para tenants
+        // que não sejam o local; o local segue com o slug simples `<usuario>` para manter
+        // compatibilidade com perfis já gravados. Assim, dois tenants com o mesmo nome de
+        // usuário nunca compartilham o mesmo perfil. Convenção documentada em
+        // `personalities_api::slug_com_tenant`.
+        let slug = match tenant {
+            "local" | "" => usuario.to_string(),
+            t => format!("t:{}/{}", t.escape_default(), usuario),
+        };
+        let reg = &self.personalities.registry;
+        match reg.get_by_slug(&slug).await {
+            Ok(Some(p)) => {
+                let mut partes = Vec::new();
+                if !p.communication_style.language.is_empty() {
+                    partes.push(format!("idioma={}", p.communication_style.language));
+                }
+                if !p.communication_style.tone.is_empty() {
+                    partes.push(format!("tom={}", p.communication_style.tone));
+                }
+                if !p.communication_style.verbosity.is_empty() {
+                    partes.push(format!("verbosidade={}", p.communication_style.verbosity));
+                }
+                if p.communication_style.use_emojis {
+                    partes.push("usa_emoji".into());
+                }
+                if partes.is_empty() && !p.description.is_empty() {
+                    return Ok(Some(PerfilUsuario {
+                        resumo: p.description.clone(),
+                    }));
+                }
+                if partes.is_empty() {
+                    return Ok(None);
+                }
+                Ok(Some(PerfilUsuario {
+                    resumo: partes.join(", "),
+                }))
+            }
+            Ok(None) => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
 
 /// Execuções guardadas em memória; ao passar disto, as terminadas mais antigas saem.
 pub const MAX_GUARDADAS: usize = 500;
@@ -158,6 +274,17 @@ pub struct ExecucoesState {
     pub soar: Arc<crate::soar_api::Incidentes>,
     /// Contas de canal vinculadas a pessoas (F15 15.8).
     pub vinculos: Arc<crate::vinculos::Vinculos>,
+    /// Grafo de memória das ferramentas (`memoria.db`), quando disponível; usado pelo
+    /// `[memoria_prompt]` para injetar fatos do usuário no prompt de sistema. `None` = sem
+    /// injeção (comportamento anterior).
+    pub memoria_grafo: Option<Arc<zylos_memory_system::ContextGraph>>,
+    /// Registro de personalidades (`personalidades.db`), quando disponível; usado pelo
+    /// `[memoria_prompt] perfil = true` para injetar resumo do perfil do usuário.
+    pub personalities: Option<Arc<crate::personalities_api::PersonalitiesHandleInner>>,
+    /// Barramento de eventos internos (`ZylosEvent`). Quando presente, o gateway publica
+    /// `TaskCompleted` ao fim de cada execução de bot, permitindo que fluxos com
+    /// `gatilho_evento` reajam ao resultado. `None` = sem publicação (testes unitários).
+    pub event_bus: Option<zylos_live_comm::EventBus>,
 }
 
 impl ExecucoesState {
@@ -219,7 +346,28 @@ impl ExecucoesState {
                 }),
             otlp: zylos_agente::rastro::ExportadorOtlp::do_ambiente(&crate::bots_api::ambiente)
                 .map(Arc::new),
+            memoria_grafo: None,
+            personalities: None,
+            event_bus: None,
         }
+    }
+
+    /// Liga o barramento de eventos internos; sem ele, `TaskCompleted` não é publicado.
+    pub fn com_event_bus(mut self, bus: zylos_live_comm::EventBus) -> Self {
+        self.event_bus = Some(bus);
+        self
+    }
+
+    /// Liga a injeção de memória/perfil no prompt de sistema (`[memoria_prompt]`). Sem chamar
+    /// este método, os campos ficam `None` e o comportamento é idêntico ao anterior.
+    pub fn com_memoria_prompt(
+        mut self,
+        grafo: Arc<zylos_memory_system::ContextGraph>,
+        personalities: Arc<crate::personalities_api::PersonalitiesHandleInner>,
+    ) -> Self {
+        self.memoria_grafo = Some(grafo);
+        self.personalities = Some(personalities);
+        self
     }
 
     /// Manda as pausas para a caixa de aprovações e escuta as decisões tomadas lá.
@@ -1066,12 +1214,53 @@ where
     let e2 = entrada.clone();
     let agente = m.agente;
     let st2 = st.clone();
+    // Publicação de TaskCompleted ao fim: clona o que precisa antes do spawn.
+    let bus = st.event_bus.clone();
+    // Profundidade calculada aqui (fora do spawn) porque `profundidade()` precisa do
+    // `ExecucoesState`, que não está disponível dentro da tarefa assíncrona.
+    let prof = profundidade(st, &execucao);
     tokio::spawn(async move {
         let _vez = e2.vez.lock().await;
+        let t0 = std::time::Instant::now();
         let fim = tarefa(agente, execucao, cancelar).await;
         revisar_se_terminou(&st2, &fim).await;
         if let Ok(mut g) = e2.execucao.lock() {
-            *g = fim;
+            *g = fim.clone();
+        }
+        // Publica TaskCompleted quando a execução termina (ok ou falha).
+        if let Some(bus) = &bus {
+            if fim.estado.terminou() {
+                let outcome = match fim.estado {
+                    EstadoExecucao::Concluida => "ok".to_string(),
+                    EstadoExecucao::Falhou => {
+                        let msg = fim.erro.as_deref().unwrap_or("");
+                        if msg.contains("cota") || msg.contains("limite") || msg.contains("teto") {
+                            "orcamento_atingido".to_string()
+                        } else {
+                            "falhou".to_string()
+                        }
+                    }
+                    EstadoExecucao::Cancelada => "cancelado".to_string(),
+                    _ => "desconhecido".to_string(),
+                };
+                let ev = zylos_live_comm::event_types::ZylosEvent::TaskCompleted(
+                    zylos_live_comm::event_types::TaskCompleted {
+                        task_id: fim.id.clone(),
+                        agent_id: fim.bot.clone(),
+                        outcome,
+                        duration_ms: t0.elapsed().as_millis() as u64,
+                        profundidade: prof,
+                    },
+                );
+                let topic = format!("{}.execucao.fim", fim.tenant);
+                if let Err(e) = bus.publish(&topic, ev, 1).await {
+                    tracing::warn!(
+                        erro = %e,
+                        execucao = %fim.id,
+                        "não publicou TaskCompleted no barramento"
+                    );
+                }
+            }
         }
     });
     entrada
@@ -1374,8 +1563,39 @@ pub(crate) async fn iniciar(
     if let Some(nota) = nota_anexos(&pedido.anexos) {
         tarefa.push_str(&nota);
     }
+    // Injeção de memória/perfil no prompt de sistema (`[memoria_prompt]`). Quando ativo e com
+    // fonte disponível, monta ALMA + bloco delimitado; senão, só ALMA (comportamento anterior).
+    let mut sistema = if m.pronto.bot.agente.memoria_prompt.ativo {
+        match (&st.memoria_grafo, &st.personalities) {
+            (Some(grafo), Some(pers)) => {
+                let fonte = FonteMemoriaGateway {
+                    grafo: grafo.clone(),
+                    personalities: pers.clone(),
+                };
+                zylos_pensar::memoria_prompt::montar(
+                    &m.pronto.bot.alma,
+                    &tarefa,
+                    &m.pronto.bot.agente.memoria_prompt,
+                    &pedido.quem.tenant,
+                    nome,
+                    &pedido.quem.dono,
+                    &fonte,
+                )
+                .await
+            }
+            _ => {
+                tracing::warn!(
+                    bot = %nome,
+                    tenant = %pedido.quem.tenant,
+                    "memoria_prompt ativo mas sem fonte (grafo ou personalidades); seguindo só com ALMA"
+                );
+                m.pronto.bot.alma.clone()
+            }
+        }
+    } else {
+        m.pronto.bot.alma.clone()
+    };
     // F33: o que a evolução aprendeu com este tenant entra no fim da mensagem de sistema.
-    let mut sistema = m.pronto.bot.alma.clone();
     if let Some(evo) = &st.evolucao {
         if let Some(t) = crate::evolucao_api::trecho_de_memoria(evo, &pedido.quem.tenant) {
             sistema.push_str(&t);
@@ -2241,5 +2461,156 @@ mod tests {
         let (s, v) = pedir(&app, "GET", "/execucoes", Value::Null).await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["execucoes"], json!([]));
+    }
+
+    /// Abre um grafo em memória e grava fatos exatamente como `memoria.lembrar` faria:
+    /// owner_id = `t:<tenant>/<bot>` ou `<bot>`, tag `usuario:<id_normalizado>`.
+    async fn fonte_com_grafo_em_memoria() -> (FonteMemoriaGateway, Arc<ContextGraph>) {
+        let grafo = Arc::new(ContextGraph::open(":memory:").expect("grafo em memória deve abrir"));
+        // Registry de personalidades em memória para os testes de perfil.
+        let reg = zylos_personalities::PersonalityRegistry::open("sqlite://:memory:")
+            .await
+            .expect("registry em memória");
+        let personalities =
+            Arc::new(crate::personalities_api::PersonalitiesHandleInner { registry: reg });
+        let fonte = FonteMemoriaGateway {
+            grafo: grafo.clone(),
+            personalities,
+        };
+        (fonte, grafo)
+    }
+
+    async fn gravar_fato(
+        grafo: &ContextGraph,
+        tenant: &str,
+        bot: &str,
+        usuario: &str,
+        texto: &str,
+    ) {
+        let owner = match tenant {
+            "local" | "" => bot.to_string(),
+            t => format!("t:{}/{bot}", t.escape_default()),
+        };
+        let tag = format!(
+            "usuario:{}",
+            zylos_ferramentas::memoria::normalizar(usuario)
+        );
+        let mut no = zylos_memory_system::ContextNode::new(
+            serde_json::json!({"texto": texto}),
+            MemoryScope::Agent,
+            owner,
+        );
+        no.tags = vec![tag];
+        grafo.add_node(no).await.expect("add_node");
+    }
+
+    #[tokio::test]
+    async fn buscar_fatos_isola_usuarios_do_mesmo_bot_e_tenant() {
+        let (fonte, grafo) = fonte_com_grafo_em_memoria().await;
+        // Dois usuários do mesmo bot no tenant local.
+        gravar_fato(&grafo, "local", "calc", "alice", "alice gosta de Rust").await;
+        gravar_fato(&grafo, "local", "calc", "bob", "bob prefere Go").await;
+        // Mais fatos de alice para provar que o limite não corta o bob.
+        for i in 0..5 {
+            gravar_fato(&grafo, "local", "calc", "alice", &format!("extra-{i}")).await;
+        }
+
+        let alice = fonte
+            .buscar_fatos("local", "calc", "alice", "", 10)
+            .await
+            .unwrap();
+        let bob = fonte
+            .buscar_fatos("local", "calc", "bob", "", 10)
+            .await
+            .unwrap();
+
+        assert!(
+            alice
+                .iter()
+                .all(|f| f.texto.contains("alice") || f.texto.starts_with("extra")),
+            "alice recebeu fato que não é dela: {:?}",
+            alice
+        );
+        assert_eq!(bob.len(), 1, "bob deveria ter só 1 fato: {:?}", bob);
+        assert!(bob[0].texto.contains("bob"), "bob recebeu fato errado");
+        // Nenhum fato do alice vazou para o bob.
+        assert!(
+            !bob.iter().any(|f| f.texto.contains("Rust")),
+            "fato da alice vazou para o bob"
+        );
+    }
+
+    #[tokio::test]
+    async fn buscar_fatos_isola_tenants_diferentes() {
+        let (fonte, grafo) = fonte_com_grafo_em_memoria().await;
+        gravar_fato(&grafo, "acme", "calc", "carlos", "segredo da acme").await;
+        gravar_fato(&grafo, "globex", "calc", "carlos", "segredo da globex").await;
+
+        let acme = fonte
+            .buscar_fatos("acme", "calc", "carlos", "", 10)
+            .await
+            .unwrap();
+        let globex = fonte
+            .buscar_fatos("globex", "calc", "carlos", "", 10)
+            .await
+            .unwrap();
+
+        assert_eq!(acme.len(), 1);
+        assert!(acme[0].texto.contains("acme"));
+        assert_eq!(globex.len(), 1);
+        assert!(globex[0].texto.contains("globex"));
+        // Sem vazamento cruzado.
+        assert!(!acme.iter().any(|f| f.texto.contains("globex")));
+        assert!(!globex.iter().any(|f| f.texto.contains("acme")));
+    }
+
+    #[tokio::test]
+    async fn perfil_usuario_isola_tenants_com_mesmo_nome() {
+        use zylos_personalities::{Division, PersonalityProfile};
+
+        let (fonte, _grafo) = fonte_com_grafo_em_memoria().await;
+        let reg = &fonte.personalities.registry;
+
+        // Mesmo slug de usuário em dois tenants diferentes → slugs distintos no banco.
+        let mut p_acme = PersonalityProfile::new("t:acme/carlos", "Carlos ACME", Division::Custom);
+        p_acme.communication_style.tone = "formal".into();
+        reg.create(&p_acme).await.unwrap();
+
+        let mut p_globex =
+            PersonalityProfile::new("t:globex/carlos", "Carlos Globex", Division::Custom);
+        p_globex.communication_style.tone = "casual".into();
+        reg.create(&p_globex).await.unwrap();
+
+        let perfil_acme = fonte
+            .perfil_usuario("acme", "carlos")
+            .await
+            .unwrap()
+            .expect("perfil da acme");
+        let perfil_globex = fonte
+            .perfil_usuario("globex", "carlos")
+            .await
+            .unwrap()
+            .expect("perfil da globex");
+
+        assert!(
+            perfil_acme.resumo.contains("formal"),
+            "perfil da acme deveria ser formal: {}",
+            perfil_acme.resumo
+        );
+        assert!(
+            perfil_globex.resumo.contains("casual"),
+            "perfil da globex deveria ser casual: {}",
+            perfil_globex.resumo
+        );
+        // Sem vazamento: cada tenant vê só o seu.
+        assert!(!perfil_acme.resumo.contains("casual"));
+        assert!(!perfil_globex.resumo.contains("formal"));
+
+        // Tenant local usa slug simples (sem prefixo), então não colide com `t:acme/carlos`.
+        let perfil_local = fonte.perfil_usuario("local", "carlos").await.unwrap();
+        assert!(
+            perfil_local.is_none(),
+            "local não deveria ver o perfil da acme/globex"
+        );
     }
 }

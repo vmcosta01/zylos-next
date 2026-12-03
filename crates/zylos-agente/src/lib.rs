@@ -66,10 +66,13 @@ pub enum ErroAgente {
 pub const AVISO_REPETICAO: u32 = 3;
 pub const LIMITE_REPETICAO: u32 = 5;
 
-/// A ferramenta precisa de aprovação humana? `sempre` vence `nunca`; sem regra, vale o efeito.
-/// Só olha o nome: no laço vale [`precisa_aprovacao_no`], que também cobre as ferramentas
-/// com o mesmo efeito.
+/// A ferramenta precisa de aprovação humana? `aprovacao_obrigatoria` ignora `[aprovacao] nunca`;
+/// depois, `sempre` vence `nunca`; sem regra, vale o efeito. Só olha o nome: no laço vale
+/// [`precisa_aprovacao_no`], que também cobre as ferramentas com o mesmo efeito.
 pub fn precisa_aprovacao(perfil: &Perfil, cfg: &SecaoAprovacao) -> bool {
+    if perfil.aprovacao_obrigatoria {
+        return true;
+    }
     if cfg.sempre.iter().any(|p| casa_padrao(p, &perfil.nome)) {
         return true;
     }
@@ -118,6 +121,10 @@ pub fn sempre_por_efeito(perfil: &Perfil, cfg: &SecaoAprovacao, ferramentas: &Re
 /// [`precisa_aprovacao`] olhando o registro: um `nunca` com o nome exato ainda vence a
 /// extensão por efeito, mas um `sempre` com o nome exato vence tudo.
 pub fn precisa_aprovacao_no(perfil: &Perfil, cfg: &SecaoAprovacao, ferramentas: &Registro) -> bool {
+    // Aprovação obrigatória (ex.: skills.publicar) não se desliga com `[aprovacao] nunca`.
+    if perfil.aprovacao_obrigatoria {
+        return true;
+    }
     if cfg.sempre.iter().any(|p| casa_padrao(p, &perfil.nome)) {
         return true;
     }
@@ -1162,6 +1169,7 @@ impl Agente {
             pasta_trabalho: self.pasta_da(e),
             bot: Some(e.bot.clone()),
             tenant: Some(e.tenant.clone()),
+            dono: Some(e.dono.clone()),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =

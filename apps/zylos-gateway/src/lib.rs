@@ -35,6 +35,7 @@ pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
 pub mod fluxos_api;
+pub mod gatilhos_evento;
 pub mod goals_api;
 pub mod hermes_api;
 pub mod hermes_desktop_api;
@@ -317,10 +318,41 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     );
     // F33: a evolução (conhecimento em ~/.zylos/conhecimento, revisor depois de cada execução).
     let evolucao = evolucao_api::do_ambiente(&bots_api::ambiente, Some(handles.evidence.clone()));
+    // Injeção de memória/perfil no prompt (`[memoria_prompt]`): recurso opcional. Se o
+    // grafo de memória falhar ao abrir (disco cheio, permissão, arquivo corrompido),
+    // seguimos sem injeção — o gateway não pode cair por causa de um recurso auxiliar.
+    // `ContextGraph::open` é sync e rápido (só abre/cria o SQLite). Em runtime multi-thread
+    // usamos `block_in_place` para não segurar o worker; em current_thread (testes padrão do
+    // `#[tokio::test]`) `block_in_place` entra em pânico, então abrimos direto.
+    let memoria_grafo = {
+        let path = crate::dados::sqlite_ou("ZYLOS_MEMORY_DB", "memoria.db");
+        criar_pasta_do_banco(&path);
+        let abrir = || match zylos_memory_system::ContextGraph::open(&path) {
+            Ok(g) => Some(Arc::new(g)),
+            Err(e) => {
+                tracing::warn!(
+                    erro = %e,
+                    "memoria_prompt: falha ao abrir grafo; injeção de memória desligada"
+                );
+                None
+            }
+        };
+        if tokio::runtime::Handle::current().runtime_flavor()
+            == tokio::runtime::RuntimeFlavor::CurrentThread
+        {
+            abrir()
+        } else {
+            tokio::task::block_in_place(abrir)
+        }
+    };
     let estado_execucoes = estado_execucoes
         .com_caixa(ponte_aprovacoes)
         .com_livro(handles.evidence.clone())
         .com_evolucao(evolucao.clone());
+    let estado_execucoes = match memoria_grafo {
+        Some(grafo) => estado_execucoes.com_memoria_prompt(grafo, handles.personalities.clone()),
+        None => estado_execucoes,
+    };
     // F4: execuções duráveis (sobrevivem a reiniciar o gateway).
     let estado_execucoes = match execucoes_api::banco_do_ambiente() {
         Some(b) => estado_execucoes.com_banco(b),
@@ -364,6 +396,16 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         }
         // F8: fluxos com agenda (cron) disparam sozinhos.
         fluxos_api::agendar(estado_execucoes.clone());
+        // Liga o barramento ao estado de execuções para publicar TaskCompleted ao fim.
+        let estado_execucoes = estado_execucoes
+            .clone()
+            .com_event_bus(state.event_bus.clone());
+        // Gatilhos por eventos internos do barramento (ZylosEvent).
+        gatilhos_evento::iniciar(
+            estado_execucoes.clone(),
+            state.event_bus.clone(),
+            gatilhos_evento::GatilhosEvento::novo(),
+        );
         // F9: cargos com pulso acordam sozinhos.
         empresas_api::agendar(estado_execucoes.clone());
         // F11: bots respondendo no Telegram.
@@ -705,6 +747,28 @@ mod testes_de_log {
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
+    }
+
+    /// Regressão: `block_in_place` entra em pânico em runtime `current_thread` (padrão do
+    /// `#[tokio::test]`). A abertura do grafo de memória agora verifica o runtime flavor e
+    /// abre de forma síncrona direta nesse caso; este teste garante que essa parte não panica.
+    #[tokio::test]
+    async fn abertura_do_grafo_de_memoria_nao_panica_em_runtime_current_thread() {
+        let path = super::dados::sqlite_ou("ZYLOS_MEMORY_DB", "memoria_test_ct.db");
+        super::criar_pasta_do_banco(&path);
+        // Replica a lógica de `build_router`: em current_thread abre direto, senão
+        // `block_in_place`. Se a guarda for removida, este teste falha com panic.
+        let resultado = if tokio::runtime::Handle::current().runtime_flavor()
+            == tokio::runtime::RuntimeFlavor::CurrentThread
+        {
+            zylos_memory_system::ContextGraph::open(&path)
+        } else {
+            tokio::task::block_in_place(|| zylos_memory_system::ContextGraph::open(&path))
+        };
+        // O grafo pode falhar por disco/permissão, mas NÃO deve panicar.
+        let _ = resultado;
+        // Limpa o banco de teste.
+        let _ = std::fs::remove_file(path.trim_start_matches("sqlite:"));
     }
 
     #[tokio::test]

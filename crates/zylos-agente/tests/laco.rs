@@ -465,6 +465,29 @@ async fn regra_sempre_vence_nunca() {
 }
 
 #[tokio::test]
+async fn aprovacao_obrigatoria_ignora_nunca() {
+    use zylos_ferramentas::{Efeito, Perfil};
+    let perfil = Perfil::novo(
+        "skills.publicar",
+        "",
+        json!({"type":"object"}),
+        Efeito::EscritaLocal,
+    )
+    .com_aprovacao_obrigatoria(true);
+    let cfg = SecaoAprovacao {
+        nunca: vec!["skills.*".into()],
+        ..Default::default()
+    };
+    assert!(zylos_agente::precisa_aprovacao(&perfil, &cfg));
+    // O laço usa a versão que olha as ferramentas irmãs: ela também não pode pular.
+    assert!(zylos_agente::precisa_aprovacao_no(
+        &perfil,
+        &cfg,
+        &Registro::com_embutidas()
+    ));
+}
+
+#[tokio::test]
 async fn resultado_grande_e_cortado() {
     let c = Roteiro::com(vec![
         chamadas(&[("g", "notas.anotar", json!({"texto": "x"}))]),

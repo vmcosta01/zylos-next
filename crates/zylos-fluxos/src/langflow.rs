@@ -195,6 +195,7 @@ pub fn importar(v: &Value, id: &str) -> Result<(Fluxo, Vec<String>), String> {
             entradas_agenda: None,
             webhook: false,
             incidente: None,
+            gatilho_evento: None,
         },
         avisos,
     ))
