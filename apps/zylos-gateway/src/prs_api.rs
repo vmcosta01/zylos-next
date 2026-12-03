@@ -24,10 +24,13 @@ use zylos_prs::ciclo::{Ambiente, Avisos, InvestigadorBasico};
 use zylos_prs::forja::Forja;
 use zylos_prs::{Aviso, Estado, Relatorio};
 
-/// A fila ligada: onde ficam config, estado e clone, e a trava de uma rodada por vez.
+/// Uma só trava no processo inteiro para tudo que lê e grava `estado.json` (rodada, botões,
+/// rotas): duas instâncias de [`PrsGateway`] não podem gravar uma por cima da outra.
+static TRAVA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// A fila ligada: onde ficam config, estado e clone.
 pub struct PrsGateway {
     pasta: PathBuf,
-    trava: tokio::sync::Mutex<()>,
 }
 
 impl PrsGateway {
@@ -39,24 +42,23 @@ impl PrsGateway {
 /// Liga só se `<dados>/prs/config.json` existe.
 pub fn do_ambiente() -> Option<Arc<PrsGateway>> {
     let pasta = arquivo::pasta_em(&zylos_pensar::casa_zylos(&|k| std::env::var(k).ok()));
-    pasta.join("config.json").exists().then(|| {
-        Arc::new(PrsGateway {
-            pasta,
-            trava: tokio::sync::Mutex::new(()),
-        })
-    })
+    pasta
+        .join("config.json")
+        .exists()
+        .then(|| Arc::new(PrsGateway { pasta }))
 }
 
 /// Rodada em segundo plano a cada `ZYLOS_PRS_INTERVALO_MIN` minutos (mínimo 5).
 pub fn ligar_laco(g: Arc<PrsGateway>) {
-    let Some(minutos) = std::env::var("ZYLOS_PRS_INTERVALO_MIN")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .filter(|m| *m >= 5)
-    else {
+    let Ok(valor) = std::env::var("ZYLOS_PRS_INTERVALO_MIN") else {
+        return;
+    };
+    let Some(minutos) = valor.trim().parse::<u64>().ok().filter(|m| *m >= 5) else {
+        tracing::warn!(valor = %valor, "fila de PRs: ZYLOS_PRS_INTERVALO_MIN precisa ser 5 ou mais; rodada automática desligada");
         return;
     };
     let Ok(h) = tokio::runtime::Handle::try_current() else {
+        tracing::warn!("fila de PRs: sem runtime do tokio; rodada automática desligada");
         return;
     };
     tracing::info!(minutos, "fila de PRs: rodada automática ligada");
@@ -65,10 +67,12 @@ pub fn ligar_laco(g: Arc<PrsGateway>) {
         t.tick().await;
         loop {
             t.tick().await;
-            let Ok(_trava) = g.trava.try_lock() else {
+            let Ok(_trava) = TRAVA.try_lock() else {
+                tracing::info!("fila de PRs: rodada automática pulada, outra está em curso");
                 continue;
             };
             if let Err(e) = rodada(&g, false).await {
+                let e = zylos_prs::seguranca::mascarar(&e, &[]);
                 tracing::warn!(erro = %e, "fila de PRs: rodada falhou");
                 crate::canais_api::avisar(&format!("A fila de PRs não rodou: {e}")).await;
             }
@@ -136,7 +140,7 @@ pub async fn sim_por_botao(numero: u64, sha_prefixo: &str, canal: &str) -> Strin
     let Some(g) = do_ambiente() else {
         return "A fila de PRs está desligada.".into();
     };
-    let _trava = g.trava.lock().await;
+    let _trava = TRAVA.lock().await;
     let cfg = match arquivo::ler(&g.pasta) {
         Ok(c) => c,
         Err(e) => return e,
@@ -184,7 +188,7 @@ pub async fn nao_por_botao(numero: u64) -> String {
 }
 
 async fn tirar_sim(g: &PrsGateway, numero: u64) -> String {
-    let _trava = g.trava.lock().await;
+    let _trava = TRAVA.lock().await;
     let caminho = g.estado_arq();
     let mut estado = match Estado::ler(&caminho) {
         Ok(e) => e,
@@ -237,7 +241,7 @@ async fn rota_rodar(
 ) -> Resposta {
     let Some(g) = st else { return desligada() };
     let simular = corpo.map(|Json(c)| c.simular).unwrap_or(false);
-    let Ok(_trava) = g.trava.try_lock() else {
+    let Ok(_trava) = TRAVA.try_lock() else {
         return (
             StatusCode::CONFLICT,
             Json(json!({"error": "já tem uma rodada da fila acontecendo"})),
@@ -288,7 +292,6 @@ mod tests {
     fn ligada(d: &tempfile::TempDir) -> Option<Arc<PrsGateway>> {
         Some(Arc::new(PrsGateway {
             pasta: d.path().to_path_buf(),
-            trava: tokio::sync::Mutex::new(()),
         }))
     }
 
