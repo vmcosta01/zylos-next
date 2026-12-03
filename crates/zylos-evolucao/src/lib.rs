@@ -1,0 +1,63 @@
+//! # zylos-evolucao — o zylos aprende sozinho (F33, trilha A)
+//!
+//! - [`conhecimento`]: repositório git em `~/.zylos/conhecimento/`, em camadas (bruto, wiki,
+//!   memória, skills, arquivo); cada mudança é um commit e uma entrada no livro de evidências.
+//! - [`autonomia`]: níveis 0 (observa), 1 (sozinho com resumo), 2 (pede) e o piso (nunca).
+//! - [`orcamento`]: teto diário (US$ 0,30), por reserva; ao bater o teto a evolução para e avisa.
+//! - [`curador`]: curador ocioso de skills com contadores `usos` e `vistas`; arquiva, nunca apaga.
+//! - [`revisor`] e [`memoria`]: revisores de memória e de skills depois de cada conversa e o
+//!   trecho de memória que entra no começo da próxima.
+//! - [`pesquisador`]: pauta do que o bot não soube e pesquisa na web quando ocioso (33.6).
+//! - [`portao`]: portão 33.4 = laço da 34.18 (um módulo por vez, zero regressão no conhecido e no separado).
+//! - [`resumo`]: resumo diário do que mudou sozinho.
+//! - [`evolucao`]: a porta única ([`Evolucao::propor`]) que liga tudo isso.
+//!
+//! # Examples
+//! ```no_run
+//! # async fn exemplo() -> Result<(), zylos_evolucao::ErroEvolucao> {
+//! use std::sync::Arc;
+//! use zylos_evolucao::{Acao, Escrita, Evolucao, LivroEmMemoria, Mudanca, Origem, Pastas, Politica};
+//! let ev = Evolucao::abrir(
+//!     Pastas::na_casa(std::path::Path::new("/home/ana/.zylos")),
+//!     Politica::default(),
+//!     Arc::new(LivroEmMemoria::default()),
+//! )?;
+//! let d = ev
+//!     .propor(
+//!         Acao::MemoriaPropria,
+//!         Mudanca {
+//!             origem: Origem::automatica("revisor-memoria"),
+//!             motivo: "Ana prefere respostas curtas".into(),
+//!             acao: None,
+//!             escritas: vec![Escrita::texto("memoria/preferencias.md", "- respostas curtas\n")],
+//!         },
+//!     )
+//!     .await?;
+//! # let _ = d;
+//! # Ok(())
+//! # }
+//! ```
+
+mod arquivo;
+pub mod autonomia;
+pub mod conhecimento;
+pub mod curador;
+mod erro;
+pub mod evolucao;
+pub mod memoria;
+pub mod orcamento;
+pub mod pesquisador;
+pub mod portao;
+pub mod resumo;
+pub mod revisor;
+
+pub use autonomia::{Acao, Decisao, Exigencia, Nivel, Politica};
+pub use conhecimento::{Commit, Conhecimento, Conteudo, Escrita, MetaCommit, Mudanca, Origem};
+pub use erro::{ErroEvolucao, Resultado};
+pub use evolucao::{
+    Desfecho, EstadoProposta, Evolucao, LivroEmMemoria, LivroEvolucao, Pastas, Proposta,
+    RegistroEvolucao, TIPO_EVIDENCIA,
+};
+pub use orcamento::{OrcamentoDiario, Reserva, Situacao, TETO_PADRAO_USD};
+pub use resumo::ResumoDiario;
+pub use revisor::{Conversa, Fala, Revisor, Sinal, Tarifa};

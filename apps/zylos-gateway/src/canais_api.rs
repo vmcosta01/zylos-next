@@ -628,6 +628,28 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
     })
 }
 
+/// Manda um aviso (sem conversa) aos chats do Telegram listados em `ZYLOS_TELEGRAM_CHATS`.
+/// Com `*` (todos) não manda: não há lista de quem recebe. Devolve para quantos chats foi.
+pub async fn avisar(texto: &str) -> usize {
+    let Some(tg) = Telegram::do_ambiente() else {
+        return 0;
+    };
+    let Some(chats) = tg.chats.clone() else {
+        return 0;
+    };
+    let cli = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap_or_default();
+    let r = Resposta::Texto {
+        texto: texto.to_string(),
+    };
+    for chat in &chats {
+        enviar(&cli, &tg, *chat, &r).await;
+    }
+    chats.len()
+}
+
 /// O `callback_data` dos botões de aprovação: `sim:<id>` ou `nao:<id>`.
 fn botao(dado: &str) -> Option<(bool, String)> {
     let (lado, id) = dado.split_once(':')?;

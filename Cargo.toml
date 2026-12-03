@@ -23,6 +23,7 @@ members = [
     "crates/zylos-egress",
     "crates/zylos-empresa",
     "crates/zylos-evidence-ledger",
+    "crates/zylos-evolucao",
     "crates/zylos-ferramentas",
     "crates/zylos-fluxos",
     "crates/zylos-goals",
@@ -130,6 +131,7 @@ zylos-migracoes = { path = "crates/zylos-migracoes" }
 zylos-browser-takeover = { path = "crates/zylos-browser-takeover" }
 zylos-browser = { path = "crates/zylos-browser" }
 zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
+zylos-evolucao = { path = "crates/zylos-evolucao" }
 zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
