@@ -6,6 +6,7 @@ edition = "2021"
 description = "Multi-agent swarm orchestration with task decomposition, dependency DAGs, and execution scheduling for zylos-gateway"
 
 [dependencies]
+zylos-migracoes = { workspace = true, features = ["sqlx"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
@@ -18,6 +19,7 @@ hex = "0.4"
 petgraph = "0.6"
 
 [dev-dependencies]
+tempfile = { workspace = true }
 tokio = { version = "1", features = ["test-util", "macros", "rt-multi-thread"] }
 
 [lints]

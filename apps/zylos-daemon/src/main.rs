@@ -267,12 +267,59 @@ async fn soar_list_playbooks() -> Json<serde_json::Value> {
 }
 
 /// Accept a SOAR event for processing
-async fn soar_submit_event(Json(payload): Json<serde_json::Value>) -> Json<serde_json::Value> {
-    info!(event = %payload, "SOAR event received by daemon");
+/// Variável com o token que `POST /soar/events` exige (16 caracteres ou mais). Sem ela, a rota
+/// fica desligada: a trava "só desta máquina" protege do navegador, não de outro processo local.
+const TOKEN_ENV: &str = "ZYLOS_DAEMON_TOKEN";
+
+/// O pedido traz `Authorization: Bearer <ZYLOS_DAEMON_TOKEN>`? Comparação em tempo constante.
+fn token_confere(
+    headers: &axum::http::HeaderMap,
+) -> Result<(), (axum::http::StatusCode, &'static str)> {
+    use axum::http::StatusCode;
+    let Some(esperado) = std::env::var(TOKEN_ENV).ok().filter(|t| t.len() >= 16) else {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "defina ZYLOS_DAEMON_TOKEN (16 caracteres ou mais) para ligar esta rota",
+        ));
+    };
+    let veio = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    let (a, b) = (veio.as_bytes(), esperado.as_bytes());
+    let mut dif = (a.len() ^ b.len()) as u8;
+    for (i, x) in b.iter().enumerate() {
+        dif |= x ^ a.get(i).copied().unwrap_or(0);
+    }
+    if dif == 0 && a.len() == b.len() {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::UNAUTHORIZED,
+            "token do daemon ausente ou errado",
+        ))
+    }
+}
+
+async fn soar_submit_event(
+    headers: axum::http::HeaderMap,
+    Json(payload): Json<serde_json::Value>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if let Err(e) = token_confere(&headers) {
+        return e.into_response();
+    }
+    // Só o tamanho no log: o corpo vem de fora e não deve forjar linhas de log.
+    info!(
+        bytes = payload.to_string().len(),
+        "SOAR event received by daemon"
+    );
     Json(serde_json::json!({
         "status": "accepted",
         "event": payload
     }))
+    .into_response()
 }
 
 async fn shutdown_signal() {
@@ -516,8 +563,39 @@ mod tests {
         // curl, zylos-cli, healthcheck de systemd/Docker: sem Origin, Host local.
         let h = status("GET", "/health", &[("host", "127.0.0.1:9090")]).await;
         assert_eq!(h, StatusCode::OK);
-        let p = status("POST", "/soar/events", &[("host", "localhost:9090"), JSON]).await;
+        let p = status(
+            "POST",
+            "/soar/events",
+            &[("host", "localhost:9090"), JSON, com_token()],
+        )
+        .await;
         assert_eq!(p, StatusCode::OK);
+    }
+
+    const TOKEN_TESTE: &str = "token-do-daemon-de-teste";
+
+    /// Liga a rota com um token de teste (mesmo valor em todos os testes) e devolve o cabeçalho.
+    fn com_token() -> (&'static str, &'static str) {
+        std::env::set_var(TOKEN_ENV, TOKEN_TESTE);
+        ("authorization", "Bearer token-do-daemon-de-teste")
+    }
+
+    #[tokio::test]
+    async fn post_local_sem_token_ou_com_token_errado_e_recusado() {
+        let _ = com_token();
+        let sem = status("POST", "/soar/events", &[("host", "localhost:9090"), JSON]).await;
+        assert_eq!(sem, StatusCode::UNAUTHORIZED);
+        let errado = status(
+            "POST",
+            "/soar/events",
+            &[
+                ("host", "localhost:9090"),
+                JSON,
+                ("authorization", "Bearer token-do-daemon-de-testX"),
+            ],
+        )
+        .await;
+        assert_eq!(errado, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]
@@ -531,6 +609,7 @@ mod tests {
                 ("host", "127.0.0.1:9090"),
                 ("origin", "http://localhost:3001"),
                 JSON,
+                com_token(),
             ],
         )
         .await;

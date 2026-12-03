@@ -18,6 +18,7 @@ path = "src/main.rs"
 input-injection = ["dep:enigo"]
 
 [dependencies]
+zylos-migracoes = { workspace = true, features = ["sqlx"] }
 enigo = { version = "0.3", optional = true }
 zylos-memory-system = { workspace = true }
 zylos-live-comm = { workspace = true }
@@ -26,7 +27,6 @@ zylos-skills = { workspace = true }
 # F33 trilha B: assimilador (34.4, 33.10) e skills a partir do --help (34.8).
 zylos-assimilator = { path = "../../crates/zylos-assimilator", features = ["wasm"] }
 zylos-cli-skill-gen = { path = "../../crates/zylos-cli-skill-gen" }
-zylos-soar = { path = "../../crates/zylos-soar" }
 zylos-adapters = { workspace = true }
 zylos-memory-sync = { workspace = true }
 zylos-agent-shield = { workspace = true }
@@ -74,10 +74,13 @@ zylos-sentinel = { path = "../../crates/zylos-sentinel" }
 zylos-integrations = { path = "../../crates/zylos-integrations" }
 serde_yaml = "0.9.34"
 rusqlite = { workspace = true }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tempfile = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 sha2 = { workspace = true }
+hmac = "0.12"
 hex = { workspace = true }
 rand = { workspace = true }
 base64 = "0.22"

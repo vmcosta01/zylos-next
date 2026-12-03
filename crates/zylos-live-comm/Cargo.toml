@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+zylos-migracoes = { workspace = true }
 zylos-skills = { path = "../zylos-skills" }
 zylos-approval = { path = "../zylos-approval" }
 tokio = { workspace = true }

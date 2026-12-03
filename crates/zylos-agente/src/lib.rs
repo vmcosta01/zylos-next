@@ -11,12 +11,16 @@
 //! O cérebro é um trait ([`Cerebro`]) para que os testes usem roteiros fixos.
 
 pub mod agui;
+pub mod ajudantes;
 pub mod avaliacao;
 pub mod cerebro;
 pub mod duravel;
+pub mod efeitos;
 pub mod ferramentas_texto;
 pub mod governanca;
+pub mod objetivo;
 mod plano;
+pub mod programa;
 pub mod rastro;
 pub mod subagentes;
 pub mod tipos;
@@ -102,6 +106,7 @@ impl Execucao {
             pai_id: None,
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
+            rejeicoes_objetivo: 0,
         }
     }
 
@@ -144,6 +149,12 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
+    /// Livro de efeitos externos (F32.4): reivindicação atômica por chave de idempotência.
+    efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
+    /// Code mode (F30): quem roda `programa.executar`.
+    programas: Option<Arc<dyn zylos_ferramentas::programa::Programas>>,
+    /// Juiz de objetivo por evidência (F32.3): confere o "terminei" antes de concluir.
+    juiz: Option<Arc<dyn objetivo::JuizObjetivo>>,
 }
 
 enum Fim {
@@ -170,7 +181,71 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
+            efeitos: None,
+            programas: None,
+            juiz: None,
         }
+    }
+
+    /// Liga o juiz de objetivo (F32.3): a execução só conclui quando a resposta final tem
+    /// evidência de ferramenta para o que afirma. O gateway liga o heurístico sempre e o com
+    /// modelo quando o bot tem `[modelos] juiz`.
+    pub fn com_juiz_objetivo(mut self, j: Arc<dyn objetivo::JuizObjetivo>) -> Self {
+        self.juiz = Some(j);
+        self
+    }
+
+    /// Liga o livro de efeitos (F32.4). O gateway passa o SQLite das execuções
+    /// ([`duravel::Banco`]), para a reivindicação sobreviver junto com o checkpoint.
+    pub fn com_efeitos(mut self, l: Arc<dyn efeitos::LivroEfeitos>) -> Self {
+        self.efeitos = Some(l);
+        self
+    }
+
+    /// Liga o code mode (F30): registra `programa.executar`, que roda em `p`.
+    /// Liga `modelo.perguntar` com os modelos de `[modelos] ajudantes`. Chame depois de
+    /// `com_precificador` (o custo de cada pergunta usa a tabela de preços) e antes de
+    /// `com_programas` (para o namespace `modelo` aparecer no code mode).
+    pub fn com_ajudantes(mut self, a: Vec<ajudantes::Ajudante>) -> Self {
+        if self.ferramentas.perfil(ajudantes::PERGUNTAR).is_none() {
+            if let Some(t) = ajudantes::ModeloPerguntar::novo(a, self.precificador.clone()) {
+                self.ferramentas
+                    .registrar(t)
+                    .expect("modelo.perguntar é válida");
+            }
+        }
+        self
+    }
+
+    pub fn com_programas(mut self, p: Arc<dyn zylos_ferramentas::programa::Programas>) -> Self {
+        if self
+            .ferramentas
+            .perfil(zylos_ferramentas::programa::PROGRAMA)
+            .is_none()
+        {
+            let linguagens = p.linguagens();
+            let ns = zylos_ferramentas::programa_api::namespaces(programa::perfis_do_programa(
+                &self.ferramentas,
+                None,
+            ));
+            self.ferramentas
+                .registrar(zylos_ferramentas::programa::ProgramaExecutar::novo(
+                    &linguagens,
+                    &ns,
+                ))
+                .expect("programa.executar é válida");
+            self.ferramentas
+                .registrar(zylos_ferramentas::programa::ProgramaExecutar::api())
+                .expect("programa.api é válida");
+            let skills = p.skills();
+            if !skills.is_empty() {
+                self.ferramentas
+                    .registrar(zylos_ferramentas::programa::SalvarPrograma::novo(skills))
+                    .expect("programa.salvar é válida");
+            }
+        }
+        self.programas = Some(p);
+        self
     }
 
     /// Troca a governança. O padrão é o egress com o `[egress]` padrão e sem segredos
@@ -280,12 +355,14 @@ impl Agente {
     }
 
     /// Continua uma execução que estava rodando quando o processo caiu (ver [`duravel`]).
-    /// Leituras sem resultado rodam de novo; chamada com efeito sem resultado para em
-    /// `aguardando_aprovacao` para uma pessoa confirmar.
+    /// Leituras sem resultado rodam de novo. Com o livro de efeitos (F32.4), chamada com efeito
+    /// que não começou roda, a que terminou devolve o resultado gravado e a que ficou no meio
+    /// roda de novo com a mesma chave só se a ferramenta for idempotente; senão para em
+    /// `aguardando_aprovacao` com `resultado_desconhecido` para uma pessoa confirmar.
     pub async fn recuperar(&self, e: &mut Execucao, cancelar: CancellationToken) {
-        match duravel::preparar_retomada(e, &self.ferramentas) {
+        match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
             duravel::Retomada::Continuar => self.continuar(e, &cancelar).await,
-            duravel::Retomada::RepetirLeituras(v) => {
+            duravel::Retomada::Repetir(v) => {
                 e.estado = EstadoExecucao::Rodando;
                 let inicio = Instant::now();
                 let base = e.gasto.segundos_ativos;
@@ -339,6 +416,22 @@ impl Agente {
         let inicio = Instant::now();
         let base = e.gasto.segundos_ativos;
         if decisao.aprovar {
+            // F32.4: a pessoa confirmou repetir uma chamada de resultado desconhecido.
+            if let Some(l) = &self.efeitos {
+                for c in &pendentes {
+                    let k = efeitos::chave(&e.id, c);
+                    if l.consultar(&k).ok().flatten().is_some_and(|r| {
+                        // Em andamento também: a marcação de desconhecido pode ter falhado.
+                        matches!(
+                            r.estado,
+                            efeitos::EstadoEfeito::ResultadoDesconhecido
+                                | efeitos::EstadoEfeito::EmAndamento
+                        )
+                    }) {
+                        let _ = l.liberar(&k);
+                    }
+                }
+            }
             for c in &pendentes {
                 if let Some(p) = self.ferramentas.perfil(&c.nome) {
                     let a = p.assinatura(&c.argumentos);
@@ -611,14 +704,49 @@ impl Agente {
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
 
             if resposta.chamadas.is_empty() {
+                let recusa = resposta.motivo_parada == MotivoParada::Recusa;
+                if let (false, Some(j)) = (recusa, &self.juiz) {
+                    // F32.3: o "terminei" só vale com evidência de ferramenta.
+                    let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
+                    let v = j.julgar(&e.tarefa, &texto, &ev).await;
+                    let i = e.novo_passo(
+                        TipoPasso::Verificacao,
+                        json!({"juiz": j.nome(), "resultado": v, "evidencias": ev.len()}),
+                    );
+                    e.fechar_passo(i);
+                    if !v.comprovado() {
+                        e.rejeicoes_objetivo += 1;
+                        if e.rejeicoes_objetivo >= objetivo::MAX_REJEICOES {
+                            e.resposta = Some(texto);
+                            e.erro = Some(format!(
+                                "sem evidência: o juiz recusou a conclusão {} vezes ({})",
+                                e.rejeicoes_objetivo,
+                                v.motivo()
+                            ));
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemEvidencia)
+                                .await;
+                        }
+                        e.mensagens.push(Mensagem::usuario(format!(
+                            "{} Sua resposta não foi aceita como conclusão: {}. \
+                             Use as ferramentas para fazer e comprovar o que falta, ou responda \
+                             dizendo com clareza o que não foi feito. Não afirme o que não rodou.",
+                            objetivo::NOTA_VERIFICACAO,
+                            v.motivo()
+                        )));
+                        continue;
+                    }
+                }
                 e.resposta = Some(texto);
-                let motivo = if resposta.motivo_parada == MotivoParada::Recusa {
+                let motivo = if recusa {
                     MotivoFim::Recusa
                 } else {
                     MotivoFim::Resposta
                 };
                 return self.terminar(e, EstadoExecucao::Concluida, motivo).await;
             }
+            // O modelo voltou a trabalhar: a contagem de recusas do juiz recomeça.
+            e.rejeicoes_objetivo = 0;
             if Self::passou_do_orcamento(e) {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
@@ -705,6 +833,66 @@ impl Agente {
         }
     }
 
+    /// Roda uma ferramenta. As com efeito externo ganham a chave de idempotência (F32.4) e,
+    /// com o livro ligado, só rodam se reivindicarem a chave.
+    async fn chamar_com_livro(
+        &self,
+        c: &ChamadaFerramenta,
+        registro: &Registro,
+        ctx: &Contexto,
+        reaproveitadas: &std::sync::Mutex<std::collections::HashSet<String>>,
+    ) -> Result<Saida, ErroFerramenta> {
+        let com_efeito = registro
+            .perfil(&c.nome)
+            .is_some_and(|p| matches!(p.efeito, Efeito::EscritaExterna | Efeito::Irreversivel));
+        if !com_efeito {
+            return registro.chamar(&c.nome, c.argumentos.clone(), ctx).await;
+        }
+        let k = efeitos::chave(&ctx.id_execucao, c);
+        let rodar = || {
+            zylos_ferramentas::idempotencia::com_chave(
+                k.clone(),
+                registro.chamar(&c.nome, c.argumentos.clone(), ctx),
+            )
+        };
+        let Some(l) = &self.efeitos else {
+            return rodar().await;
+        };
+        match l.reivindicar(&k, &ctx.id_execucao, &c.id, &c.nome) {
+            Ok(efeitos::Reivindicacao::Nova) => {
+                let r = rodar().await;
+                let gravou = if efeitos::resultado_certo(&r) {
+                    l.concluir(&k, &r)
+                } else {
+                    l.marcar_desconhecido(&k)
+                };
+                if let Err(err) = gravou {
+                    tracing::warn!(erro = %err, chave = %k, "não gravou o efeito no livro");
+                }
+                r
+            }
+            Ok(efeitos::Reivindicacao::Concluida(r)) => {
+                if let Ok(mut m) = reaproveitadas.lock() {
+                    m.insert(c.id.clone());
+                }
+                r
+            }
+            Ok(efeitos::Reivindicacao::Ocupada(estado)) => Err(ErroFerramenta::falhou(format!(
+                "Não executada: esta mesma chamada já está {} (F32.4). Não envie de novo, nem \
+                 com outros argumentos: o efeito pode já ter acontecido. Diga à pessoa que é \
+                 preciso confirmar no zylos antes de repetir.",
+                match estado {
+                    efeitos::EstadoEfeito::EmAndamento => "em andamento",
+                    _ => "com resultado desconhecido depois de uma queda",
+                }
+            ))),
+            Err(err) => Err(ErroFerramenta::falhou(format!(
+                "Não executada: o livro de efeitos não respondeu ({err}); sem ele não dá para \
+                 garantir que o efeito não se repita."
+            ))),
+        }
+    }
+
     /// Executa as chamadas de uma volta e põe os resultados no histórico.
     async fn executar_chamadas(
         &self,
@@ -741,6 +929,7 @@ impl Agente {
             cancelar: cancelar.clone(),
             pasta_trabalho: self.pasta_da(e),
             bot: Some(e.bot.clone()),
+            tenant: Some(e.tenant.clone()),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
@@ -751,6 +940,10 @@ impl Agente {
             let d = self.governar(e, c).await;
             let negar = match &d.veredito {
                 governanca::Veredito::Liberar => None,
+                governanca::Veredito::Bloquear { motivo } if d.risco.is_some() => Some(format!(
+                    "Bloqueada pela governança de comandos: {motivo}\nNão tente de outro jeito; \
+                     se a pessoa quer isto, ela roda por conta própria."
+                )),
                 governanca::Veredito::Bloquear { motivo } => {
                     Some(format!("Bloqueada pelo egress: {motivo}. Não envie isto."))
                 }
@@ -815,6 +1008,8 @@ impl Agente {
         };
         let registro = &self.ferramentas;
         let ctx_ref = &ctx;
+        let reaproveitadas = std::sync::Mutex::new(std::collections::HashSet::<String>::new());
+        let reaproveitadas_ref = &reaproveitadas;
         let resultados: Vec<(ChamadaFerramenta, Result<_, ErroFerramenta>, f64)> =
             stream::iter(chamadas.into_iter().map(|c| async move {
                 let t = Instant::now();
@@ -826,9 +1021,18 @@ impl Agente {
                     {
                         self.delegar(&c, foto_ref, orcamento_ref, ctx_ref).await
                     }
+                    None if c.nome == zylos_ferramentas::programa::PROGRAMA
+                        && self.programas.is_some() =>
+                    {
+                        self.rodar_programa(&c, foto_ref, ctx_ref).await
+                    }
+                    None if c.nome == zylos_ferramentas::programa::PROGRAMA_API
+                        && self.programas.is_some() =>
+                    {
+                        programa::api(registro, foto_ref, &c.argumentos)
+                    }
                     None => {
-                        registro
-                            .chamar(&c.nome, c.argumentos.clone(), ctx_ref)
+                        self.chamar_com_livro(&c, registro, ctx_ref, reaproveitadas_ref)
                             .await
                     }
                 };
@@ -843,13 +1047,24 @@ impl Agente {
             e.gasto.chamadas_ferramenta += 1;
             let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
             let mut custo_filho = None;
+            let mut uso_ajudante = None;
             let mut interface = None;
             let mut fontes = Vec::new();
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
             // `computador.*`, 19.G2).
             let mut extra_rastro = None;
+            // Code mode: as chamadas de dentro do programa viram passos filhos.
+            let mut filhos: Vec<programa::Filho> = Vec::new();
+            let mut externo_no_programa = false;
             let (mut partes, erro) = match r {
                 Ok(s) => {
+                    if c.nome == zylos_ferramentas::programa::PROGRAMA {
+                        if let Some(d) = s.dados.as_ref() {
+                            filhos =
+                                serde_json::from_value(d["filhos"].clone()).unwrap_or_default();
+                            externo_no_programa = d["externo"].as_bool().unwrap_or(false);
+                        }
+                    }
                     extra_rastro = s
                         .dados
                         .as_ref()
@@ -869,7 +1084,12 @@ impl Agente {
                         .dados
                         .as_ref()
                         .and_then(|d| d["custo_usd"].as_f64())
-                        .filter(|_| c.nome == zylos_ferramentas::DELEGAR);
+                        .filter(|_| {
+                            c.nome == zylos_ferramentas::DELEGAR || c.nome == ajudantes::PERGUNTAR
+                        });
+                    if c.nome == ajudantes::PERGUNTAR {
+                        uso_ajudante = s.dados.as_ref().map(|d| ajudantes::uso_de(d).0);
+                    }
                     let erro = s
                         .dados
                         .as_ref()
@@ -901,7 +1121,9 @@ impl Agente {
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
             // mensagem de erro (um cabeçalho ou corpo de resposta pode vir dentro dela).
-            let externo = efeito == Some(Efeito::Rede) || c.nome.starts_with("mcp.");
+            // Code mode: programa que leu rede ou MCP por dentro também traz conteúdo de terceiros.
+            let externo =
+                externo_no_programa || efeito == Some(Efeito::Rede) || c.nome.starts_with("mcp.");
             let injecao =
                 (!erro || externo).then(|| zylos_egress::injecao::avaliar(&texto_de(&partes)));
             let suspeita = injecao.as_ref().is_some_and(|a| a.suspeita());
@@ -933,13 +1155,27 @@ impl Agente {
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
             }
+            if c.nome == zylos_ferramentas::programa::PROGRAMA {
+                detalhe["chamadas_programa"] = json!(filhos.len());
+            }
             if let Some(m) = &marcador_cerca {
                 detalhe["cerca"] = json!(m);
+            }
+            if reaproveitadas
+                .lock()
+                .map(|r| r.contains(&c.id))
+                .unwrap_or(false)
+            {
+                // F32.4: não rodou de novo; o resultado veio do livro de efeitos.
+                detalhe["idempotencia"] = json!("resultado_gravado");
             }
             let decisao = decisoes
                 .remove(&c.id)
                 .unwrap_or_else(governanca::Decisao::liberar);
-            if decisao.veredito != governanca::Veredito::Liberar || !decisao.achados.is_empty() {
+            if decisao.veredito != governanca::Veredito::Liberar
+                || !decisao.achados.is_empty()
+                || decisao.risco.is_some()
+            {
                 if matches!(decisao.veredito, governanca::Veredito::Bloquear { .. }) {
                     // O rastro vai para a tela e para o OTLP: o segredo não vai junto.
                     detalhe["argumentos"] = governanca::redigir(&c.argumentos, &decisao.achados);
@@ -978,11 +1214,16 @@ impl Agente {
                 };
             }
             if let Some(cf) = custo_filho {
-                // O custo do subagente entra no pai (no passo e no total).
+                // O custo do subagente (ou do modelo ajudante) entra no pai (no passo e no
+                // total).
                 e.passos[i].custo_usd = Some(cf);
                 e.gasto.somar_custo(cf);
             }
+            if let Some(u) = uso_ajudante {
+                e.gasto.somar_uso(&u);
+            }
             e.fechar_passo(i);
+            self.registrar_filhos(e, numero, filhos).await;
             e.mensagens.push(Mensagem::ResultadoFerramenta {
                 id_chamada: c.id.clone(),
                 partes,
@@ -1029,6 +1270,143 @@ impl Agente {
     }
 
     /// `agente.delegar`: cria a filha, avisa (para o cockpit desenhar a árvore) e espera.
+    /// Roda `programa.executar` (F30): o programa do modelo no sandbox, com cada chamada de
+    /// dentro passando pela [`programa::PonteAgente`].
+    async fn rodar_programa(
+        &self,
+        c: &ChamadaFerramenta,
+        e: &Execucao,
+        ctx: &Contexto,
+    ) -> Result<Saida, ErroFerramenta> {
+        let Some(p) = self.programas.clone() else {
+            return Err(ErroFerramenta::falhou(
+                "o code mode não está ligado neste bot",
+            ));
+        };
+        self.ferramentas.validar(&c.nome, &c.argumentos)?;
+        let pasta = ctx
+            .pasta_trabalho
+            .clone()
+            .unwrap_or_else(|| std::env::temp_dir().join("zylos-programas").join(&e.id));
+        let ponte = Arc::new(programa::PonteAgente {
+            registro: self.ferramentas.clone(),
+            governanca: self.governanca.clone(),
+            ctx: ctx.clone(),
+            execucao_id: e.id.clone(),
+            bot: e.bot.clone(),
+            aprovacao: e.aprovacao.clone(),
+            pai: c.id.clone(),
+            seq: Default::default(),
+            filhos: Default::default(),
+        });
+        let a = &c.argumentos;
+        let (linguagem, codigo) = match a["skill"].as_str().filter(|s| !s.is_empty()) {
+            Some(nome) => {
+                let (l, cod) = zylos_ferramentas::programa::programa_da_skill(&p.skills(), nome)
+                    .map_err(ErroFerramenta::falhou)?;
+                (
+                    a["linguagem"].as_str().map(str::to_string).unwrap_or(l),
+                    cod,
+                )
+            }
+            None => match a["codigo"].as_str().filter(|s| !s.trim().is_empty()) {
+                Some(cod) => (
+                    a["linguagem"].as_str().unwrap_or("javascript").to_string(),
+                    cod.to_string(),
+                ),
+                None => {
+                    return Err(ErroFerramenta::falhou(
+                        "passe `codigo` (com `linguagem`) ou `skill`",
+                    ))
+                }
+            },
+        };
+        let codigo = if a.get("entrada").is_some_and(|v| !v.is_null()) || a["skill"].is_string() {
+            zylos_ferramentas::programa::com_entrada(&linguagem, &codigo, &a["entrada"])
+        } else {
+            codigo
+        };
+        let (linguagem, codigo) = (linguagem.as_str(), codigo.as_str());
+        let r = tokio::select! {
+            biased;
+            _ = ctx.cancelar.cancelled() => return Err(ErroFerramenta::Cancelada),
+            r = p.executar(linguagem, codigo, pasta, ponte.clone()) => r,
+        };
+        let filhos = ponte.tirar_filhos();
+        let r = r.map_err(ErroFerramenta::falhou)?;
+        let externo = filhos
+            .iter()
+            .any(|f| f.efeito == Some(Efeito::Rede) && !f.erro);
+        Ok(
+            Saida::texto(r.para_modelo(e.limites.max_caracteres_resultado)).com_dados(json!({
+                "falhou": !r.ok(),
+                "externo": externo,
+                "filhos": filhos,
+                "programa": {
+                    "linguagem": linguagem,
+                    "codigo": codigo,
+                    "duracao_ms": r.duracao_ms,
+                    "ferramentas_ms": r.ferramentas_ms,
+                    "morto": r.morto,
+                },
+            })),
+        )
+    }
+
+    /// Cada chamada de dentro de um programa vira um passo filho (`pai` = passo do programa),
+    /// com a evidência no livro como uma chamada direta.
+    async fn registrar_filhos(&self, e: &mut Execucao, pai: u32, filhos: Vec<programa::Filho>) {
+        let (id, bot) = (e.id.clone(), e.bot.clone());
+        for f in filhos {
+            e.gasto.chamadas_ferramenta += 1;
+            let mut detalhe = json!({
+                "id_chamada": f.chamada.id,
+                "nome": f.chamada.nome,
+                "argumentos": f.chamada.argumentos,
+                "erro": f.erro,
+                "duracao_s": f.duracao_s,
+                "pai": pai,
+            });
+            if f.decisao.veredito != governanca::Veredito::Liberar || !f.decisao.achados.is_empty()
+            {
+                if matches!(f.decisao.veredito, governanca::Veredito::Bloquear { .. }) {
+                    detalhe["argumentos"] =
+                        governanca::redigir(&f.chamada.argumentos, &f.decisao.achados);
+                }
+                detalhe["egress"] = serde_json::to_value(&f.decisao).unwrap_or(Value::Null);
+            }
+            let j = e.novo_passo(TipoPasso::Ferramenta, detalhe);
+            // `modelo.perguntar` de dentro do programa: tokens e custo na conta da execução.
+            if let Some(d) = &f.dados {
+                let (u, custo) = ajudantes::uso_de(d);
+                e.gasto.somar_uso(&u);
+                if let Some(cf) = custo {
+                    e.passos[j].custo_usd = Some(cf);
+                    e.gasto.somar_custo(cf);
+                }
+            }
+            let feito = governanca::Feito {
+                passo: e.passos[j].numero,
+                partes: &f.partes,
+                erro: f.erro,
+                decisao: &f.decisao,
+                injecao_suspeita: false,
+                aprovacao: None,
+            };
+            let ctx_gov = governanca::CtxGov {
+                execucao_id: &id,
+                bot: &bot,
+            };
+            if let Some(r) = self.governanca.depois(&f.chamada, &feito, &ctx_gov).await {
+                e.passos[j].detalhe["evidencia"] = match r {
+                    Ok(ev) => serde_json::to_value(&ev).unwrap_or(Value::Null),
+                    Err(m) => json!({ "erro": m }),
+                };
+            }
+            e.fechar_passo(j);
+        }
+    }
+
     async fn delegar(
         &self,
         c: &ChamadaFerramenta,

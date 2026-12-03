@@ -19,6 +19,7 @@ pub mod executor_nativo;
 pub mod executor_wasm;
 pub mod executor_wsl;
 pub mod plugin_skill;
+pub mod programa;
 pub mod testes;
 pub mod wasm_sandbox;
 
