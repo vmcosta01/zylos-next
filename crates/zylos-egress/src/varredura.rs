@@ -23,7 +23,8 @@ use crate::checker::{luhn_check, validate_cnpj, validate_cpf};
 pub enum Tipo {
     /// Um valor conhecido (chave de provedor, token do operador, valor do cofre).
     Segredo,
-    /// Formato de chave de API conhecido (OpenAI, Anthropic, GitHub, AWS, Slack, Stripe, Google).
+    /// Formato de chave de API conhecido (OpenAI, Anthropic, GitHub, AWS, Slack, Stripe, Google)
+    /// ou URL com usuário e senha.
     ChaveApi,
     Cpf,
     Cnpj,
@@ -69,7 +70,7 @@ impl Tipo {
     pub fn rotulo(self) -> &'static str {
         match self {
             Tipo::Segredo => "um segredo do operador",
-            Tipo::ChaveApi => "uma chave de API",
+            Tipo::ChaveApi => "uma chave de API ou senha",
             Tipo::Cpf => "CPF",
             Tipo::Cnpj => "CNPJ",
             Tipo::Cartao => "número de cartão",
@@ -220,6 +221,11 @@ static CHAVES_API: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .map(|p| Regex::new(p).expect("padrão de chave"))
     .collect()
 });
+/// URL com usuário e senha (`https://ana:s3nha@host`, `postgres://u:p@db/x`): a senha sai junto
+/// com a URL (rodada 2 na GhostCLI, B13). Conta como chave de API, bloqueada por padrão.
+static URL_COM_SENHA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b[a-z][a-z0-9+.\-]*://[^\s/?#@:]+:[^\s/?#@]+@[^\s/?#@]+").unwrap()
+});
 static EMAIL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}").unwrap());
 static CPF: LazyLock<Regex> =
@@ -266,7 +272,7 @@ pub fn tipos_no_texto(texto: &str, segredos: &Segredos) -> BTreeSet<Tipo> {
     if segredos.contido_em(texto) {
         t.insert(Tipo::Segredo);
     }
-    if CHAVES_API.iter().any(|r| r.is_match(texto)) {
+    if CHAVES_API.iter().any(|r| r.is_match(texto)) || URL_COM_SENHA.is_match(texto) {
         t.insert(Tipo::ChaveApi);
     }
     if EMAIL.is_match(texto) {
@@ -444,6 +450,27 @@ mod tests {
             .into_iter()
             .map(Tipo::nome)
             .collect()
+    }
+
+    #[test]
+    fn url_com_usuario_e_senha_e_credencial() {
+        for u in [
+            "veja http://user:senha@exemplo.com/",
+            "https://ana:s3nh4!@api.exemplo.com.br/v1?x=1",
+            "postgres://app:segredo@db.interno:5432/prod",
+            "git clone https://x-access-token:abc123@github.com/o/r.git",
+        ] {
+            assert!(tipos(u).contains(&"chave_api"), "{u}");
+        }
+        for u in [
+            "https://exemplo.com/a:b@c",
+            "https://ana@exemplo.com/",
+            "mailto:ana@exemplo.com",
+            "git@github.com:o/r.git",
+            "https://exemplo.com/?q=a:b",
+        ] {
+            assert!(!tipos(u).contains(&"chave_api"), "{u}");
+        }
     }
 
     #[test]

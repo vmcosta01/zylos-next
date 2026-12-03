@@ -24,6 +24,7 @@ pub mod objetivo;
 mod plano;
 pub mod programa;
 pub mod rastro;
+pub mod revisor;
 pub mod subagentes;
 pub mod tipos;
 
@@ -66,6 +67,8 @@ pub const AVISO_REPETICAO: u32 = 3;
 pub const LIMITE_REPETICAO: u32 = 5;
 
 /// A ferramenta precisa de aprovação humana? `sempre` vence `nunca`; sem regra, vale o efeito.
+/// Só olha o nome: no laço vale [`precisa_aprovacao_no`], que também cobre as ferramentas
+/// com o mesmo efeito.
 pub fn precisa_aprovacao(perfil: &Perfil, cfg: &SecaoAprovacao) -> bool {
     if cfg.sempre.iter().any(|p| casa_padrao(p, &perfil.nome)) {
         return true;
@@ -74,6 +77,87 @@ pub fn precisa_aprovacao(perfil: &Perfil, cfg: &SecaoAprovacao) -> bool {
         return false;
     }
     perfil.pede_aprovacao_por_padrao()
+}
+
+/// Força de um efeito que escreve; `None` para quem só lê.
+fn forca_escrita(e: Efeito) -> Option<u8> {
+    match e {
+        Efeito::Leitura | Efeito::Rede => None,
+        Efeito::EscritaLocal => Some(1),
+        Efeito::EscritaExterna => Some(2),
+        Efeito::Irreversivel => Some(3),
+    }
+}
+
+/// Grupo da ferramenta: o primeiro segmento do nome (`arquivos` em `arquivos.escrever`).
+fn grupo(nome: &str) -> &str {
+    nome.split('.').next().unwrap_or(nome)
+}
+
+/// Uma regra `sempre` cobre `perfil` por ter o mesmo efeito (F32.2, bug do PC do Victor):
+/// `sempre = ["arquivos.escrever"]` também vale para `arquivos.editar_varios`, que grava o
+/// mesmo arquivo por outro caminho. Cobre as ferramentas do mesmo grupo cujo efeito escreve
+/// com força igual ou maior que a de alguma ferramenta nomeada pela regra.
+pub fn sempre_por_efeito(perfil: &Perfil, cfg: &SecaoAprovacao, ferramentas: &Registro) -> bool {
+    let Some(forca) = forca_escrita(perfil.efeito) else {
+        return false;
+    };
+    let g = grupo(&perfil.nome);
+    cfg.sempre.iter().any(|padrao| {
+        ferramentas.nomes().any(|n| {
+            grupo(n) == g
+                && casa_padrao(padrao, n)
+                && ferramentas
+                    .perfil(n)
+                    .and_then(|q| forca_escrita(q.efeito))
+                    .is_some_and(|f| forca >= f)
+        })
+    })
+}
+
+/// [`precisa_aprovacao`] olhando o registro: um `nunca` com o nome exato ainda vence a
+/// extensão por efeito, mas um `sempre` com o nome exato vence tudo.
+pub fn precisa_aprovacao_no(perfil: &Perfil, cfg: &SecaoAprovacao, ferramentas: &Registro) -> bool {
+    if cfg.sempre.iter().any(|p| casa_padrao(p, &perfil.nome)) {
+        return true;
+    }
+    if cfg.nunca.iter().any(|p| casa_padrao(p, &perfil.nome)) {
+        return false;
+    }
+    sempre_por_efeito(perfil, cfg, ferramentas) || perfil.pede_aprovacao_por_padrao()
+}
+
+/// Ferramentas que a pessoa negou nesta execução (não conta o que o revisor mandou para ela).
+fn negadas_pela_pessoa(e: &Execucao) -> Vec<String> {
+    e.passos
+        .iter()
+        .filter(|ps| {
+            ps.tipo == TipoPasso::Aprovacao
+                && ps.detalhe["decisao"] == "negada"
+                && !ps.detalhe["quem"]
+                    .as_str()
+                    .is_some_and(|q| q.starts_with("revisor:"))
+        })
+        .flat_map(|ps| {
+            ps.detalhe["chamadas"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
+
+/// Depois de uma negação, esta chamada volta para a pessoa? Sim quando é do mesmo grupo e
+/// escreve (negou `arquivos.escrever`, vem `arquivos.editar_varios`) ou quando roda código,
+/// que grava qualquer arquivo. Devolve a ferramenta negada que a cobre.
+fn cobre_negada(negadas: &[String], perfil: &Perfil, argumentos: &Value) -> Option<String> {
+    forca_escrita(perfil.efeito)?;
+    let codigo = revisor::roda_codigo(perfil, argumentos);
+    negadas
+        .iter()
+        .find(|n| codigo || grupo(n) == grupo(&perfil.nome))
+        .cloned()
 }
 
 impl Execucao {
@@ -104,6 +188,7 @@ impl Execucao {
             ultima_assinatura: None,
             repeticoes: 0,
             aprovadas: Vec::new(),
+            liberadas_revisor: Default::default(),
             origem: None,
             pai_id: None,
             plano: Vec::new(),
@@ -157,6 +242,7 @@ pub struct Agente {
     programas: Option<Arc<dyn zylos_ferramentas::programa::Programas>>,
     /// Juiz de objetivo por evidência (F32.3): confere o "terminei" antes de concluir.
     juiz: Option<Arc<dyn objetivo::JuizObjetivo>>,
+    revisor: Option<Arc<dyn revisor::RevisorAprovacao>>,
 }
 
 enum Fim {
@@ -186,12 +272,20 @@ impl Agente {
             efeitos: None,
             programas: None,
             juiz: None,
+            revisor: None,
         }
     }
 
     /// Liga o juiz de objetivo (F32.3): a execução só conclui quando a resposta final tem
     /// evidência de ferramenta para o que afirma. O gateway liga o heurístico sempre e o com
     /// modelo quando o bot tem `[modelos] juiz`.
+    /// Liga o revisor automático de aprovações (F32.2): pedidos fora dos pisos fixos vão
+    /// primeiro ao revisor; o que ele não libera vai para a pessoa como antes.
+    pub fn com_revisor(mut self, r: Arc<dyn revisor::RevisorAprovacao>) -> Self {
+        self.revisor = Some(r);
+        self
+    }
+
     pub fn com_juiz_objetivo(mut self, j: Arc<dyn objetivo::JuizObjetivo>) -> Self {
         self.juiz = Some(j);
         self
@@ -261,14 +355,38 @@ impl Agente {
     /// a chamada falha adiante com "ferramenta desconhecida").
     /// Se a chamada roda porque uma pessoa aprovou: o último passo de aprovação e quem.
     fn aprovacao_de(&self, e: &Execucao, c: &ChamadaFerramenta) -> Option<(u32, Option<String>)> {
+        // Liberada pelo revisor nesta volta (só a chamada exata, pelo id).
+        if let Some(&n) = e.liberadas_revisor.get(&c.id) {
+            let quem = e
+                .passos
+                .iter()
+                .find(|p| p.numero == n)
+                .and_then(|p| p.detalhe["quem"].as_str().map(str::to_string));
+            return Some((n, quem));
+        }
         let p = self.ferramentas.perfil(&c.nome)?;
-        if !e.aprovadas.contains(&p.assinatura(&c.argumentos)) {
+        let a = p.assinatura(&c.argumentos);
+        if !e.aprovadas.contains(&a) {
             return None;
         }
+        // Aprovação de pessoa: o passo que listou esta assinatura (passos antigos, sem a
+        // lista, valem pelo nome da ferramenta).
         e.passos
             .iter()
             .rev()
-            .find(|p| p.tipo == TipoPasso::Aprovacao && p.detalhe["decisao"] == "aprovada")
+            .find(|p| {
+                p.tipo == TipoPasso::Aprovacao
+                    && p.detalhe["decisao"] == "aprovada"
+                    && !p.detalhe["quem"]
+                        .as_str()
+                        .is_some_and(|q| q.starts_with("revisor:"))
+                    && match p.detalhe["assinaturas"].as_array() {
+                        Some(l) => l.iter().any(|x| x == &a),
+                        None => p.detalhe["chamadas"]
+                            .as_array()
+                            .is_none_or(|l| l.is_empty() || l.iter().any(|n| n == &c.nome)),
+                    }
+            })
             .map(|p| (p.numero, p.detalhe["quem"].as_str().map(str::to_string)))
     }
 
@@ -396,6 +514,17 @@ impl Agente {
         }
         let pendentes = std::mem::take(&mut e.pendentes);
         let avisos = std::mem::take(&mut e.motivos_aprovacao);
+        // F32.2: a pessoa decidiu sobre todas as pendentes, inclusive as que o revisor tinha
+        // liberado; a liberação do revisor não sobrevive à decisão (negar vale para todas).
+        e.liberadas_revisor.clear();
+        let assinaturas: Vec<String> = pendentes
+            .iter()
+            .filter_map(|c| {
+                self.ferramentas
+                    .perfil(&c.nome)
+                    .map(|p| p.assinatura(&c.argumentos))
+            })
+            .collect();
         let i = e.novo_passo(
             TipoPasso::Aprovacao,
             json!({
@@ -403,6 +532,7 @@ impl Agente {
                 "motivo": decisao.motivo,
                 "quem": decisao.quem,
                 "chamadas": pendentes.iter().map(|c| &c.nome).collect::<Vec<_>>(),
+                "assinaturas": assinaturas,
                 "avisos": avisos,
             }),
         );
@@ -456,7 +586,7 @@ impl Agente {
                 e.mensagens.push(Mensagem::ResultadoFerramenta {
                     id_chamada: c.id.clone(),
                     partes: vec![Parte::texto(format!(
-                        "A pessoa negou esta chamada ({}): {motivo}. Não tente de novo do mesmo jeito.",
+                        "A pessoa negou esta chamada ({}): {motivo}. Não tente de novo, nem obter o mesmo efeito por outra ferramenta ou comando; se ainda precisar, pergunte à pessoa ou termine dizendo o que faltou.",
                         c.nome
                     ))],
                     erro: true,
@@ -515,7 +645,7 @@ impl Agente {
                     )
                 }
             } else if self.ferramentas.perfil(&c.nome).is_some_and(|p| {
-                precisa_aprovacao(p, &e.aprovacao)
+                precisa_aprovacao_no(p, &e.aprovacao, &self.ferramentas)
                     && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
             }) {
                 format!(
@@ -806,16 +936,20 @@ impl Agente {
                     motivos.insert(c.id.clone(), m);
                 }
             }
+            let negadas = negadas_pela_pessoa(e);
             let pedem: Vec<&ChamadaFerramenta> = resposta
                 .chamadas
                 .iter()
                 .filter(|c| {
                     self.ferramentas.perfil(&c.nome).is_some_and(|p| {
-                        (precisa_aprovacao(p, &e.aprovacao) || motivos.contains_key(&c.id))
+                        (precisa_aprovacao_no(p, &e.aprovacao, &self.ferramentas)
+                            || motivos.contains_key(&c.id)
+                            || cobre_negada(&negadas, p, &c.argumentos).is_some())
                             && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
                     })
                 })
                 .collect();
+            let pedem = self.revisar_pedidos(e, pedem, &motivos, cancelar).await;
             if !pedem.is_empty() {
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
@@ -833,6 +967,102 @@ impl Agente {
                 return;
             }
         }
+    }
+
+    /// F32.2: com revisor, cada pedido fora dos pisos fixos vai a ele. O que ele libera entra
+    /// em `aprovadas` com um passo `aprovacao` (`quem = "revisor:..."`, risco e motivo); o resto
+    /// (pisos, recusas, revisor fora do ar) continua pedindo a pessoa.
+    async fn revisar_pedidos<'a>(
+        &self,
+        e: &mut Execucao,
+        pedem: Vec<&'a ChamadaFerramenta>,
+        motivos: &std::collections::BTreeMap<String, Vec<String>>,
+        cancelar: &CancellationToken,
+    ) -> Vec<&'a ChamadaFerramenta> {
+        e.liberadas_revisor.clear();
+        let Some(rev) = &self.revisor else {
+            return pedem;
+        };
+        // O agente já gravou arquivos nesta execução? Então rodar código do espaço de trabalho
+        // pode rodar o que ele mesmo escreveu (um `package.json` com `curl` no `test`).
+        let gravou = e.passos.iter().any(|ps| {
+            ps.tipo == TipoPasso::Ferramenta
+                && ps.detalhe["erro"] == false
+                && ps.detalhe["nome"].as_str().is_some_and(|n| {
+                    self.ferramentas
+                        .perfil(n)
+                        .is_some_and(|pf| !matches!(pf.efeito, Efeito::Leitura | Efeito::Rede))
+                })
+        });
+        let negadas = negadas_pela_pessoa(e);
+        let mut ficam = Vec::new();
+        let mut revisoes = 0;
+        for c in pedem {
+            let Some(p) = self.ferramentas.perfil(&c.nome) else {
+                ficam.push(c);
+                continue;
+            };
+            let piso = revisor::piso(p, &c.argumentos, &e.aprovacao, motivos.get(&c.id))
+                .or_else(|| {
+                    sempre_por_efeito(p, &e.aprovacao, &self.ferramentas)
+                        .then_some(revisor::Piso::RegraSempre)
+                })
+                .or_else(|| {
+                    cobre_negada(&negadas, p, &c.argumentos).map(revisor::Piso::NegadoAntes)
+                })
+                .or_else(|| {
+                    (gravou && revisor::roda_codigo(p, &c.argumentos))
+                        .then_some(revisor::Piso::CodigoGravado)
+                });
+            if let Some(piso) = piso {
+                tracing::debug!(ferramenta = %c.nome, piso = %piso.descricao(), "piso fixo: vai para a pessoa");
+                ficam.push(c);
+                continue;
+            }
+            if revisoes >= revisor::MAX_REVISOES_POR_VOLTA {
+                ficam.push(c);
+                continue;
+            }
+            revisoes += 1;
+            let pedido = revisor::PedidoRevisao {
+                tarefa: e.tarefa.clone(),
+                ferramenta: c.nome.clone(),
+                descricao: p.descricao.clone(),
+                efeito: p.efeito,
+                argumentos: c.argumentos.clone(),
+            };
+            let para_pessoa = |motivo: &str| revisor::Revisao {
+                liberar: false,
+                risco: "desconhecido".into(),
+                motivo: motivo.into(),
+            };
+            // Revisor travado não segura a execução nem ignora o cancelamento.
+            let r = tokio::select! {
+                _ = cancelar.cancelled() => para_pessoa("execução cancelada durante a revisão"),
+                r = tokio::time::timeout(revisor::TEMPO_REVISAO, rev.revisar(&pedido)) => {
+                    r.unwrap_or_else(|_| para_pessoa("revisor não respondeu a tempo"))
+                }
+            };
+            let i = e.novo_passo(
+                TipoPasso::Aprovacao,
+                json!({
+                    "decisao": if r.liberar { "aprovada" } else { "para_pessoa" },
+                    "motivo": r.motivo,
+                    "risco": r.risco,
+                    "quem": format!("revisor:{}", rev.nome()),
+                    "chamadas": [c.nome],
+                    "id_chamada": c.id,
+                }),
+            );
+            e.fechar_passo(i);
+            if r.liberar {
+                let numero = e.passos[i].numero;
+                e.liberadas_revisor.insert(c.id.clone(), numero);
+            } else {
+                ficam.push(c);
+            }
+        }
+        ficam
     }
 
     /// Roda uma ferramenta. As com efeito externo ganham a chave de idempotência (F32.4) e,
