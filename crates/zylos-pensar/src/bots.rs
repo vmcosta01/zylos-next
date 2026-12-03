@@ -143,6 +143,10 @@ pub struct SecaoEspaco {
     /// na pasta real pede aprovação.
     #[serde(default)]
     pub somente_leitura: bool,
+    /// F37.2: não ler `ZYLOS.md`, `AGENTS.md`, `CLAUDE.md` nem as regras da pasta (nem o
+    /// `ZYLOS.md` da pasta de dados do zylos).
+    #[serde(default)]
+    pub ignorar_instrucoes: bool,
 }
 
 /// `[ferramentas]` do `bot.toml`: quais o bot pode usar. Aceita curinga no fim (`arquivos.*`).

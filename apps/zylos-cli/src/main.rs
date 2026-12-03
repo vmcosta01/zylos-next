@@ -22,6 +22,7 @@ mod evidencias;
 mod evolucao;
 mod executar;
 mod http;
+mod instrucoes;
 mod login;
 mod mobile;
 mod portao;
@@ -93,6 +94,11 @@ enum Commands {
     Soar {
         #[command(subcommand)]
         action: SoarAction,
+    },
+    /// Instruções de projeto (ZYLOS.md, AGENTS.md, CLAUDE.md e .zylos/regras)
+    Instrucoes {
+        #[command(subcommand)]
+        action: instrucoes::InstrucoesAcao,
     },
     /// Perguntar a um bot (o zylos pensa sozinho)
     Bot {
@@ -296,6 +302,9 @@ async fn main() -> Result<()> {
                 cmd_soar_submit_event(&client, &gateway_url, &event_path).await?
             }
         },
+        Commands::Instrucoes { action } => {
+            instrucoes::rodar(&cli.gateway_url, action, cli.format == "json").await?
+        }
         Commands::Bot { action } => match action {
             BotAction::Perguntar { nome, pergunta } => {
                 cmd_bot_perguntar(&gateway_url, &nome, &pergunta).await?

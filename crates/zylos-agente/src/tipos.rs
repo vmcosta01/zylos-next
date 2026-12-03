@@ -298,6 +298,19 @@ pub struct Execucao {
     /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
     #[serde(default)]
     pub rejeicoes_objetivo: u32,
+    /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
+    /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instrucoes_carregadas: Vec<String>,
+    /// F37.2: as instruções do começo (usuário e raiz) já foram para a mensagem de sistema.
+    /// Uma bifurcação herda isto e não as põe de novo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub instrucoes_iniciais: bool,
+    /// F37.2: as que entraram junto de um resultado de ferramenta (subpasta, regra por
+    /// caminho). Somem daqui quando a compactação apaga esses resultados, e voltam no próximo
+    /// toque.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instrucoes_tocadas: Vec<String>,
     /// Assinaturas de chamadas já aprovadas nesta execução (ver `Perfil::assinatura`).
     #[serde(default)]
     pub aprovadas: Vec<String>,
