@@ -523,8 +523,8 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         p: zylos_agente::subagentes::PedidoDelegacao,
     ) -> Result<String, String> {
         let bot = p.perfil.clone().unwrap_or_else(|| p.bot_pai.clone());
-        // O subagente pertence a quem é dono da execução pai e herda o modo de permissão
-        // dele (37.4): um pai no modo plano não ganha um filho que escreve.
+        // O subagente pertence a quem é dono da execução pai e fica com o mais restrito entre
+        // o modo dele e o do bot filho (37.4): um pai no modo plano não ganha um filho que escreve.
         let pai = self.0.execucoes.get(&p.pai_id).and_then(|e| {
             e.value().execucao.lock().ok().map(|x| {
                 (
@@ -1400,7 +1400,16 @@ pub(crate) async fn iniciar(
         aprovacao: {
             let mut a = m.pronto.bot.agente.aprovacao.clone();
             if let Some(modo) = pedido.modo {
-                a.modo = modo;
+                if pedido.pai.is_some() {
+                    // Subagente: fica com o mais restrito entre o modo do pai e o do bot.
+                    a.modo = a.modo.mais_restrito(modo);
+                } else if modo.afrouxa(a.modo) && !pedido.quem.papel_amplo() {
+                    return Err(Box::new(sem_permissao(
+                        "afrouxar o modo de permissão do bot",
+                    )));
+                } else {
+                    a.modo = modo;
+                }
             }
             a
         },
@@ -2017,8 +2026,6 @@ async fn post_decidir(
 #[serde(deny_unknown_fields)]
 struct PedidoModo {
     modo: String,
-    #[serde(default)]
-    quem: Option<String>,
 }
 
 /// Troca o modo de permissão (37.4) de uma execução parada esperando alguém (aprovação ou
@@ -2049,8 +2056,10 @@ async fn post_modo(
     };
     let copia = match entrada.execucao.lock() {
         Ok(mut e) if e.estado.aguardando() => {
-            let quem_trocou = p.quem.clone().unwrap_or_else(|| quem.dono.clone());
-            e.trocar_modo(modo, Some(&quem_trocou));
+            if modo.afrouxa(e.aprovacao.modo) && !quem.papel_amplo() {
+                return sem_permissao("afrouxar o modo de permissão");
+            }
+            e.trocar_modo(modo, Some(&quem.dono));
             e.clone()
         }
         Ok(e) => {

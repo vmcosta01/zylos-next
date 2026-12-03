@@ -41,7 +41,9 @@ use tokio_util::sync::CancellationToken;
 use zylos_egress::cerca;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
 pub use zylos_pensar::bots::ModoPermissao;
-use zylos_pensar::bots::{casa_padrao, casa_regra, regra_cita, SecaoAprovacao};
+use zylos_pensar::bots::{
+    casa_padrao, casa_regra, casa_regra_restritiva, regra_cita, SecaoAprovacao,
+};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
 
 pub use cerebro::{Cerebro, CerebroComReserva, CerebroProvedor, Repeticao};
@@ -147,10 +149,11 @@ pub fn precisa_aprovacao_com_args(
     cfg: &SecaoAprovacao,
     ferramentas: &Registro,
 ) -> bool {
+    // `sempre` segura: na dúvida (lista, `..`, maiúsculas), casa. `nunca` solta: só casa certo.
     if cfg
         .sempre
         .iter()
-        .any(|r| casa_regra(r, &perfil.nome, argumentos))
+        .any(|r| casa_regra_restritiva(r, &perfil.nome, argumentos))
     {
         return true;
     }
@@ -177,7 +180,7 @@ pub fn escolha_da_chamada(
     let negada = cfg
         .negar
         .iter()
-        .find(|r| casa_regra(r, &perfil.nome, argumentos))
+        .find(|r| casa_regra_restritiva(r, &perfil.nome, argumentos))
         .map(String::as_str);
     let permitida = cfg
         .nunca
@@ -280,6 +283,8 @@ impl Execucao {
             return false;
         }
         self.aprovacao.modo = modo;
+        // Liberação do revisor não atravessa troca de modo.
+        self.liberadas_revisor.clear();
         let i = self.novo_passo(
             TipoPasso::Modo,
             json!({"de": de.as_str(), "para": modo.as_str(), "quem": quem}),
@@ -655,7 +660,7 @@ impl Agente {
                 "quem": decisao.quem,
                 "chamadas": pendentes.iter().map(|c| &c.nome).collect::<Vec<_>>(),
                 "assinaturas": assinaturas,
-                "avisos": avisos,
+                "avisos": &avisos,
             }),
         );
         e.fechar_passo(i);
@@ -671,16 +676,27 @@ impl Agente {
         let base = e.gasto.segundos_ativos;
         let mut pendentes = pendentes;
         if decisao.aprovar
-            && e.aprovacao.modo == ModoPermissao::Plano
             && pendentes
                 .iter()
                 .any(|c| c.nome == zylos_ferramentas::PLANO_APRESENTAR)
         {
-            // 37.4: plano aprovado. O que veio junto e o modo plano negava não roda (não foi
-            // isso que a pessoa aprovou); depois sai do modo plano.
-            let (ficam, fora): (Vec<_>, Vec<_>) = pendentes
-                .into_iter()
-                .partition(|c| !matches!(self.escolha(e, c, false), modos::Escolha::Negar(_)));
+            // 37.4: plano aprovado. A aprovação é do plano, não do que veio junto: só segue o
+            // que rodaria sem perguntar no modo plano (leitura sem aviso do egress). Vale mesmo
+            // se o modo foi trocado enquanto o plano esperava.
+            let negadas = negadas_pela_pessoa(e);
+            let mut como_plano = e.clone();
+            como_plano.aprovacao.modo = ModoPermissao::Plano;
+            let (ficam, fora): (Vec<_>, Vec<_>) = pendentes.into_iter().partition(|c| {
+                if c.nome == zylos_ferramentas::PLANO_APRESENTAR {
+                    return true;
+                }
+                let exige = avisos.contains_key(&c.id)
+                    || self
+                        .ferramentas
+                        .perfil(&c.nome)
+                        .is_some_and(|p| cobre_negada(&negadas, p, &c.argumentos).is_some());
+                self.escolha(&como_plano, c, exige) == modos::Escolha::Rodar
+            });
             pendentes = ficam;
             for c in fora {
                 e.mensagens.push(Mensagem::ResultadoFerramenta {
@@ -692,7 +708,9 @@ impl Agente {
                     erro: true,
                 });
             }
-            e.trocar_modo(ModoPermissao::AceitarEdicoes, decisao.quem.as_deref());
+            if e.aprovacao.modo == ModoPermissao::Plano {
+                e.trocar_modo(ModoPermissao::AceitarEdicoes, decisao.quem.as_deref());
+            }
         }
         if decisao.aprovar {
             // F32.4: a pessoa confirmou repetir uma chamada de resultado desconhecido.

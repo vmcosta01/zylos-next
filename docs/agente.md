@@ -72,13 +72,26 @@ Cada execução roda num modo, que diz o que pode acontecer sem perguntar. O pad
 
 Os pisos de segurança continuam valendo em todos os modos: o egress (segredo ou dado pessoal
 saindo) sempre pede uma pessoa (no `sem_perguntar`, nega), e o bloqueio da governança de
-comandos não roda nunca. O subagente herda o modo do pai; no modo plano ele não para a
+comandos não roda nunca. O subagente fica com o mais restrito entre o modo do pai e o do bot
+filho; no modo plano ele não para a
 execução para apresentar plano (quem apresenta é a execução principal).
 
 **Trocar de modo no meio.** `POST /api/v1/execucoes/:id/modo {"modo": "manual"}` (ou
 `zylos-cli bot modo <execucao> manual`) troca o modo de uma execução parada esperando
 aprovação ou resposta; rodando, a troca é recusada com 409 e vale na próxima parada. Cada
 troca vira um passo `modo` no rastro, com `de`, `para` e `quem`.
+
+**Quem pode afrouxar.** Pedir um modo mais solto que o do bot (ao começar) ou que o atual (no
+meio) só vale para o dono do tenant ou um admin; os outros papéis levam 403. A ordem, do mais
+restrito ao mais solto: `plano`, `manual`, `sem_perguntar`, `aceitar_edicoes`/`automatico`.
+Apertar o modo qualquer um que mexe na execução pode. O `quem` do passo é sempre quem fez o
+pedido (a identidade do login), não um campo do corpo.
+
+**Regras `negar` e `sempre` na dúvida casam.** Uma regra com argumento
+(`arquivos.escrever(caminho: docs/**)`) só libera (`nunca`) quando o valor é um texto simples
+que casa com o padrão. Para `negar` e `sempre` é o contrário: valor que não é texto, caminho
+com `..` ou diferença só de maiúsculas contam como casar, para que um desvio no argumento não
+escape da regra.
 
 **Regras com argumentos.** `sempre`, `nunca` e a lista nova `negar` aceitam argumentos entre
 parênteses, com glob no valor (`*` não atravessa `/`, `**` atravessa, `?` é um caractere):

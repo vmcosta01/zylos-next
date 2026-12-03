@@ -96,6 +96,33 @@ impl ModoPermissao {
         )
     }
 
+    /// Quanto o modo segura sem uma pessoa: quanto maior, menos coisa roda sozinha. Plano
+    /// (só leitura) > manual (leitura e regras `nunca`) > sem perguntar (também grava na pasta
+    /// de trabalho, mas nega o resto) > aceitar edições e automático (também o que o revisor
+    /// libera).
+    pub fn restricao(self) -> u8 {
+        match self {
+            ModoPermissao::Plano => 3,
+            ModoPermissao::Manual => 2,
+            ModoPermissao::SemPerguntar => 1,
+            ModoPermissao::AceitarEdicoes | ModoPermissao::Automatico => 0,
+        }
+    }
+
+    /// Trocar de `de` para este modo deixa mais coisa rodar sem a pessoa?
+    pub fn afrouxa(self, de: ModoPermissao) -> bool {
+        self.restricao() < de.restricao()
+    }
+
+    /// O mais restrito dos dois (o subagente nunca fica mais solto que o pai nem que o bot dele).
+    pub fn mais_restrito(self, outro: ModoPermissao) -> ModoPermissao {
+        if outro.restricao() > self.restricao() {
+            outro
+        } else {
+            self
+        }
+    }
+
     /// Para `skip_serializing_if`.
     pub fn e_padrao(&self) -> bool {
         *self == ModoPermissao::AceitarEdicoes
@@ -171,13 +198,17 @@ pub fn validar_regra(regra: &str) -> Result<(), String> {
     partes(regra).map(|_| ())
 }
 
-/// O valor de `campo` (com pontos para objetos aninhados) como texto, se for texto, número
-/// ou booleano.
-fn valor(argumentos: &Value, campo: &str) -> Option<String> {
+/// O valor de `campo` (com pontos para objetos aninhados).
+fn campo_de<'a>(argumentos: &'a Value, campo: &str) -> Option<&'a Value> {
     let mut v = argumentos;
     for seg in campo.split('.') {
         v = v.as_object()?.get(seg)?;
     }
+    Some(v)
+}
+
+/// O valor como texto, se for texto, número ou booleano.
+fn escalar(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => Some(s.clone()),
         Value::Number(n) => Some(n.to_string()),
@@ -216,9 +247,31 @@ pub fn casa_regra(regra: &str, nome: &str, argumentos: &Value) -> bool {
     };
     casa_padrao(padrao, nome)
         && pares.iter().all(|(campo, glob)| {
-            valor(argumentos, campo)
+            campo_de(argumentos, campo)
+                .and_then(escalar)
                 .and_then(|v| normalizar(&v))
                 .is_some_and(|v| casa_glob(glob, &v))
+        })
+}
+
+/// [`casa_regra`] para regras que seguram (`negar`, `sempre`): na dúvida, casa. Um campo que
+/// existe mas não dá para conferir (lista, objeto, caminho com `..`) conta como coberto, e a
+/// comparação ignora maiúsculas (no Windows e no macOS `Src/x` é o mesmo arquivo que `src/x`).
+/// Campo ausente continua não casando: a chamada não fala daquilo.
+pub fn casa_regra_restritiva(regra: &str, nome: &str, argumentos: &Value) -> bool {
+    let Ok((padrao, pares)) = partes(regra) else {
+        return false;
+    };
+    casa_padrao(padrao, nome)
+        && pares.iter().all(|(campo, glob)| {
+            let Some(v) = campo_de(argumentos, campo) else {
+                return false;
+            };
+            match escalar(v).map(|t| normalizar(&t)) {
+                Some(Some(t)) => casa_glob(&glob.to_lowercase(), &t.to_lowercase()),
+                // Não é texto, ou tem `..`: não dá para provar que fica fora da regra.
+                _ => true,
+            }
         })
 }
 
@@ -369,6 +422,56 @@ mod tests {
         }
         assert!(validar_regra("arquivos.escrever( caminho : docs/** )").is_ok());
         assert!(validar_regra("git.*").is_ok());
+    }
+
+    #[test]
+    fn regra_restritiva_casa_na_duvida() {
+        let r = "arquivos.escrever(caminho: segredos/**)";
+        let n = "arquivos.escrever";
+        assert!(casa_regra_restritiva(
+            r,
+            n,
+            &json!({"caminho": "segredos/x"})
+        ));
+        assert!(casa_regra_restritiva(
+            r,
+            n,
+            &json!({"caminho": "Segredos/X"})
+        ));
+        assert!(casa_regra_restritiva(
+            r,
+            n,
+            &json!({"caminho": "segredos/../outro/x"})
+        ));
+        assert!(casa_regra_restritiva(
+            r,
+            n,
+            &json!({"caminho": ["segredos/x"]})
+        ));
+        assert!(!casa_regra_restritiva(r, n, &json!({"caminho": "docs/x"})));
+        assert!(!casa_regra_restritiva(
+            r,
+            n,
+            &json!({"outro": "segredos/x"})
+        ));
+        // A versão de permitir continua estrita.
+        assert!(!casa_regra(r, n, &json!({"caminho": "Segredos/X"})));
+        assert!(!casa_regra(
+            r,
+            n,
+            &json!({"caminho": "segredos/../outro/x"})
+        ));
+    }
+
+    #[test]
+    fn restricao_dos_modos() {
+        use ModoPermissao::*;
+        assert!(AceitarEdicoes.afrouxa(Plano));
+        assert!(SemPerguntar.afrouxa(Manual));
+        assert!(!Plano.afrouxa(AceitarEdicoes));
+        assert!(!Automatico.afrouxa(AceitarEdicoes));
+        assert_eq!(AceitarEdicoes.mais_restrito(Plano), Plano);
+        assert_eq!(Manual.mais_restrito(SemPerguntar), Manual);
     }
 
     #[test]

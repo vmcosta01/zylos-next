@@ -152,6 +152,10 @@ async fn pasta() -> tempfile::TempDir {
         ),
         ("inquilino", "provedor = \"do-tenant\"\nmodelo = \"m\"\n"),
         (
+            "rigido",
+            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\"]\n\n[aprovacao]\nmodo = \"manual\"\n",
+        ),
+        (
             "lerdo",
             "provedor = \"lento\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"*\"]\n",
         ),
@@ -2174,4 +2178,76 @@ async fn trocar_modo_de_execucao_parada() {
     esperar(&app, &id, |e| e == "concluida").await;
     let (s, _) = pedir(&app, Method::POST, &rota, Some(json!({"modo": "plano"}))).await;
     assert_eq!(s, StatusCode::CONFLICT);
+}
+
+/// Revisão da 37.4: só dono do tenant ou admin afrouxa o modo (ao começar ou no meio).
+#[tokio::test]
+async fn so_papel_amplo_afrouxa_o_modo() {
+    let d = pasta().await;
+    let st = estado(d.path());
+    let operador = |mut req: axum::extract::Request, next: axum::middleware::Next| async move {
+        req.extensions_mut()
+            .insert(zylos_gateway::identidade::Identidade {
+                tenant: zylos_gateway::identidade::Identidade::local().tenant,
+                dono: "local:bia".into(),
+                papeis: vec![zylos_gateway::identidade::Papel::Operador],
+            });
+        next.run(req).await
+    };
+    let app = Router::new().nest(
+        "/api/v1",
+        zylos_gateway::execucoes_api::create_execucoes_router(st)
+            .layer(axum::middleware::from_fn(operador)),
+    );
+
+    // O bot é `manual`; o operador não pode começar mais solto.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/rigido/executar",
+        Some(json!({"tarefa": "conta", "modo": "aceitar_edicoes"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+
+    // Mais restrito pode.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/cuidadoso/executar",
+        Some(json!({"tarefa": "conta", "modo": "manual"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let rota = format!("/api/v1/execucoes/{id}/modo");
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &rota,
+        Some(json!({"modo": "automatico"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, v) = pedir(&app, Method::POST, &rota, Some(json!({"modo": "plano"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // `quem` não vem mais do corpo: o passo registra o dono da identidade.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &rota,
+        Some(json!({"modo": "plano", "quem": "outra pessoa"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, e) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+    let passo = e["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["tipo"] == "modo")
+        .cloned()
+        .expect("sem passo de troca de modo");
+    assert_eq!(passo["detalhe"]["quem"], "local:bia");
 }

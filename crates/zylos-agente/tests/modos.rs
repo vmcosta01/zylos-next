@@ -414,3 +414,60 @@ fn programa_nao_ve_escrita_no_modo_plano_nem_no_manual() {
     cfg.sempre = vec!["arquivos.escrever(caminho: .github/**)".into()];
     assert!(precisa_aprovacao(escrever, &cfg));
 }
+
+/// Revisão da 37.4: desvios no argumento não escapam de uma regra `negar`.
+#[tokio::test]
+async fn regra_negar_casa_na_duvida() {
+    let c = roteiro(vec![
+        chamadas(&[
+            ("w1", "arquivos.escrever", json!({"caminho": "SRC/main.rs"})),
+            (
+                "w2",
+                "arquivos.escrever",
+                json!({"caminho": "docs/../src/x.rs"}),
+            ),
+            ("w3", "arquivos.escrever", json!({"caminho": ["src/a.rs"]})),
+            (
+                "w4",
+                "arquivos.escrever",
+                json!({"caminho": ".\\src\\b.rs"}),
+            ),
+        ]),
+        texto("ok"),
+    ]);
+    let (r, feitas) = registro();
+    let mut p = pedido(ModoPermissao::AceitarEdicoes);
+    p.aprovacao.negar = vec!["arquivos.escrever(caminho: src/**)".into()];
+    let e = Agente::novo(c, r)
+        .executar(p, CancellationToken::new())
+        .await;
+    for id in ["w1", "w2", "w3", "w4"] {
+        let (msg, erro) = resultado(&e, id);
+        assert!(erro && msg.contains("negar"), "{id}: {msg}");
+    }
+    assert!(feitas.lock().unwrap().is_empty());
+}
+
+/// Revisão da 37.4: trocar o modo enquanto o plano espera não libera a escrita que veio junto.
+#[tokio::test]
+async fn trocar_modo_antes_de_aprovar_o_plano_nao_libera_escrita() {
+    let c = roteiro(vec![
+        chamadas(&[
+            ("a1", "plano.apresentar", json!({"resumo": "plano"})),
+            ("w1", "arquivos.escrever", json!({"caminho": "x"})),
+        ]),
+        texto("ok"),
+    ]);
+    let (r, feitas) = registro();
+    let a = Agente::novo(c, r);
+    let mut e = a
+        .executar(pedido(ModoPermissao::Plano), CancellationToken::new())
+        .await;
+    assert!(e.trocar_modo(ModoPermissao::AceitarEdicoes, Some("ana")));
+    a.retomar(&mut e, decisao(true), CancellationToken::new())
+        .await
+        .unwrap();
+    let (msg, erro) = resultado(&e, "w1");
+    assert!(erro, "{msg}");
+    assert!(feitas.lock().unwrap().is_empty());
+}
