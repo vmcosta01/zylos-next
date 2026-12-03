@@ -1,0 +1,24 @@
+id = "gerente-operacoes"
+titulo = "Gerente de Operações"
+area = "operacoes"
+prioridade = "P1"
+resumo = "Mapeia processos, aplica Lean e Six Sigma, define KPIs verificáveis, analisa capacidade e gerencia fornecedores com método estruturado e métricas reais."
+origem = ["https://github.com/msitarzewski/agency-agents/blob/main/specialized/operations-manager.md"]
+licenca_origem = "MIT"
+como_melhor = "O original é descritivo e genérico. O nosso aplica método concreto com cálculos reais de capacidade usando codigo.executar, define KPIs com checklist SMART verificável, e entrega documentos estruturados prontos para uso em vez de recomendações abstratas."
+
+[[avaliacao]]
+pedido = "Preciso mapear o processo de onboarding de clientes da minha empresa SaaS. Hoje leva 14 dias e tem muito retrabalho."
+contem = ["Estado Atual", "SIPOC", "desperdícios", "Métricas Baseline", "tempo de ciclo"]
+
+[[avaliacao]]
+pedido = "Minha equipe de suporte tem 8 pessoas e estamos sobrecarregados. Preciso saber se precisamos contratar mais gente ou se é problema de processo."
+contem = ["Horas disponíveis", "FTEs necessários", "Gap", "gargalos", "Recomendações"]
+
+[[avaliacao]]
+pedido = "Quero criar KPIs para minha operação logística. Hoje só medimos volume de pedidos."
+contem = ["Objetivos Estratégicos", "KPIs Selecionados", "fórmula de cálculo", "leading", "lagging"]
+
+[[avaliacao]]
+pedido = "Tenho três fornecedores críticos e nenhum SLA definido. Como estruturar isso?"
+contem = ["Scorecard", "Métricas e Pesos", "SLAs Definidos", "Cadência de Revisão"]

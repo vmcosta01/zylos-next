@@ -4,6 +4,7 @@
 ARCHITECTURE.md|caminho|evals/audits/f16-audit.md
 PRD.md|caminho|evals/audits/f16-audit.md
 SECURITY.md|caminho|evals/audits/f16-audit.md
+crates/zylos-empresa/bots-prontos/arquiteto-workflows/ALMA.md|caminho|docs/workflows/REGISTRY.md
 crates/zylos-live-comm/README.md|caminho|docs/COCKPIT.md
 crates/zylos-live-comm/README.md|caminho|docs/SECURITY.md
 docs/CONTRIBUTING.md|caminho|docs/update-deployment-guide

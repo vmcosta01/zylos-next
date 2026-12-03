@@ -152,6 +152,8 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
+    /// Evolução (F33): memória no começo da execução e revisão no fim. `None` = desligada.
+    pub evolucao: Option<Arc<crate::evolucao_api::EvolucaoGateway>>,
     /// Incidentes do SOAR (F21).
     pub soar: Arc<crate::soar_api::Incidentes>,
     /// Contas de canal vinculadas a pessoas (F15 15.8).
@@ -177,6 +179,7 @@ impl ExecucoesState {
             soar: Arc::new(crate::soar_api::Incidentes::do_ambiente()),
             segredos,
             livro: None,
+            evolucao: None,
             cofres: Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
                 &crate::bots_api::ambiente,
             )),
@@ -227,6 +230,12 @@ impl ExecucoesState {
         s.juntar(&livro.segredos_do_cofre);
         self.segredos = Arc::new(s);
         self.livro = Some(livro);
+        self
+    }
+
+    /// Liga a evolução (F33).
+    pub fn com_evolucao(mut self, e: Option<Arc<crate::evolucao_api::EvolucaoGateway>>) -> Self {
+        self.evolucao = e;
         self
     }
 
@@ -940,7 +949,7 @@ async fn montar(
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let (cerebro, resumidor, juiz) = cerebros_do_bot(st, &pronto, &cofre);
+    let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);
     // O egress desta execução também conhece os valores do cofre do tenant.
     let segredos = if cofre.is_empty() {
         st.segredos.clone()
@@ -991,6 +1000,9 @@ async fn montar(
         Some(j) => Arc::new(zylos_agente::objetivo::JuizModelo::novo(j)),
         None => Arc::new(zylos_agente::objetivo::JuizHeuristico),
     });
+    if let Some(r) = revisor {
+        agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
+    }
     agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
     // Code mode (F30): o bot pode escrever um programa que chama as ferramentas.
     let cm = &pronto.bot.agente.codigo_modo;
@@ -1054,14 +1066,62 @@ where
     let cancelar = entrada.cancelar.clone();
     let e2 = entrada.clone();
     let agente = m.agente;
+    let st2 = st.clone();
     tokio::spawn(async move {
         let _vez = e2.vez.lock().await;
         let fim = tarefa(agente, execucao, cancelar).await;
+        revisar_se_terminou(&st2, &fim).await;
         if let Ok(mut g) = e2.execucao.lock() {
             *g = fim;
         }
     });
     entrada
+}
+
+/// F33: se alguma execução está rodando e quando foi a última atividade (para o curador e
+/// o pesquisador só trabalharem com o zylos ocioso).
+pub(crate) fn atividade(st: &ExecucoesState) -> (bool, Option<chrono::DateTime<chrono::Utc>>) {
+    let mut rodando = false;
+    let mut ultima = None;
+    for e in st.execucoes.iter() {
+        if let Ok(g) = e.execucao.lock() {
+            if matches!(g.estado, EstadoExecucao::Rodando | EstadoExecucao::Pendente) {
+                rodando = true;
+            }
+            ultima = ultima.max(Some(g.atualizada_em));
+        }
+    }
+    (rodando, ultima)
+}
+
+/// F33: execução que terminou (concluída ou com falha) conta os usos de skill; se é de
+/// primeiro nível, vai para o revisor da evolução em segundo plano. As que esperam uma
+/// pessoa ficam de fora (voltam a rodar depois).
+async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
+    let Some(evo) = st.evolucao.clone() else {
+        return;
+    };
+    if !matches!(
+        fim.estado,
+        zylos_agente::tipos::EstadoExecucao::Concluida
+            | zylos_agente::tipos::EstadoExecucao::Falhou
+    ) {
+        return;
+    }
+    // Subexecuções contam uso de skill, mas a revisão é da conversa de primeiro nível.
+    crate::evolucao_api::contar_usos(&evo, fim);
+    if fim.pai_id.is_some() {
+        return;
+    }
+    match cerebro_do_bot(st, &fim.tenant, &fim.bot).await {
+        Ok(cerebro) => crate::evolucao_api::revisar_em_segundo_plano(
+            evo,
+            cerebro,
+            st.precos.clone(),
+            crate::evolucao_api::conversa_da(fim),
+        ),
+        Err(e) => tracing::debug!(erro = %e, bot = %fim.bot, "revisão sem modelo"),
+    }
 }
 
 /// Carrega o bot, monta o agente e começa a execução em segundo plano.
@@ -1178,9 +1238,10 @@ fn integracoes_do_tenant(
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
 /// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
 /// fora com um aviso no log: a execução não deve parar por causa da reserva.
-/// Principal (com reservas), resumidor e juiz de objetivo do bot.
+/// Principal (com reservas), resumidor, juiz de objetivo e revisor de aprovações do bot.
 pub(crate) type CerebrosDoBot = (
     Arc<dyn zylos_agente::Cerebro>,
+    Option<Arc<dyn zylos_agente::Cerebro>>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
 );
@@ -1212,10 +1273,22 @@ pub(crate) fn cerebros_do_bot(
         .as_deref()
         .or(modelos.resumo.as_deref())
         .and_then(um);
+    // F35.7: segredos do operador e valores do cofre (e chaves, CPF, cartão...) nunca vão ao
+    // provedor; o modelo vê marcas como [[SEGREDO_1]] e a resposta volta com os valores aqui.
+    let mut segredos = (*st.segredos).clone();
+    for v in cofre.values() {
+        segredos.acrescentar(v);
+    }
+    let envolver = |c: Arc<dyn zylos_agente::Cerebro>| {
+        zylos_agente::mascara_provedor::CerebroMascarado::envolver(c, segredos.clone())
+    };
+    // Revisor de aprovações (F32.2): só com `[aprovacao] revisor`; desligado por padrão.
+    let revisor = pronto.bot.agente.aprovacao.revisor.as_deref().and_then(um);
     (
-        zylos_agente::CerebroComReserva::ou_unico(todos),
-        resumidor,
-        juiz,
+        envolver(zylos_agente::CerebroComReserva::ou_unico(todos)),
+        resumidor.map(envolver),
+        juiz.map(envolver),
+        revisor.map(envolver),
     )
 }
 
@@ -1302,9 +1375,16 @@ pub(crate) async fn iniciar(
     if let Some(nota) = nota_anexos(&pedido.anexos) {
         tarefa.push_str(&nota);
     }
+    // F33: o que a evolução aprendeu com este tenant entra no fim da mensagem de sistema.
+    let mut sistema = m.pronto.bot.alma.clone();
+    if let Some(evo) = &st.evolucao {
+        if let Some(t) = crate::evolucao_api::trecho_de_memoria(evo, &pedido.quem.tenant) {
+            sistema.push_str(&t);
+        }
+    }
     let mut execucao = Execucao::nova(PedidoExecucao {
         bot: nome.to_string(),
-        sistema: m.pronto.bot.alma.clone(),
+        sistema,
         tarefa,
         historico: pedido.historico,
         limites,

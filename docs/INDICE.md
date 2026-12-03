@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-541 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+582 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 63 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 4, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 221 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 262 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -34,8 +34,8 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: SOAR](#operação-soar) (15)
 - [Guias por tema](#guias-por-tema) (17)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (38)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (66)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (77)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (68)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (44)
 - [Outros documentos](#outros-documentos) (3)
@@ -485,7 +485,46 @@ README de cada pacote do workspace.
 - [zylos-computer-view](../crates/zylos-computer-view/README.md) · `crates/zylos-computer-view/README.md`
 - [zylos-documentos](../crates/zylos-documentos/README.md) · `crates/zylos-documentos/README.md`
 - [zylos-egress](../crates/zylos-egress/README.md) · `crates/zylos-egress/README.md`
+- [Bots prontos](../crates/zylos-empresa/bots-prontos/LEIA-ME.md) · `crates/zylos-empresa/bots-prontos/LEIA-ME.md`
+- [Arquiteto de Workflows](../crates/zylos-empresa/bots-prontos/arquiteto-workflows/ALMA.md) · `crates/zylos-empresa/bots-prontos/arquiteto-workflows/ALMA.md`
+- [Auditor de Acessibilidade](../crates/zylos-empresa/bots-prontos/auditor-acessibilidade/ALMA.md) · `crates/zylos-empresa/bots-prontos/auditor-acessibilidade/ALMA.md`
+- [Automatizador de Desktop](../crates/zylos-empresa/bots-prontos/automatizador-desktop/ALMA.md) · `crates/zylos-empresa/bots-prontos/automatizador-desktop/ALMA.md`
+- [Automatizador de Navegador](../crates/zylos-empresa/bots-prontos/automatizador-navegador/ALMA.md) · `crates/zylos-empresa/bots-prontos/automatizador-navegador/ALMA.md`
+- [Avaliador de Agentes](../crates/zylos-empresa/bots-prontos/avaliador-agentes/ALMA.md) · `crates/zylos-empresa/bots-prontos/avaliador-agentes/ALMA.md`
+- [Coletor de Evidência QA](../crates/zylos-empresa/bots-prontos/coletor-evidencia-qa/ALMA.md) · `crates/zylos-empresa/bots-prontos/coletor-evidencia-qa/ALMA.md`
+- [Companheiro de Cuidado a Idosos](../crates/zylos-empresa/bots-prontos/companheiro-cuidado-idosos/ALMA.md) · `crates/zylos-empresa/bots-prontos/companheiro-cuidado-idosos/ALMA.md`
+- [Construtor de Modelo DCF](../crates/zylos-empresa/bots-prontos/construtor-modelo-dcf/ALMA.md) · `crates/zylos-empresa/bots-prontos/construtor-modelo-dcf/ALMA.md`
+- [Consultor de Mudança Organizacional](../crates/zylos-empresa/bots-prontos/consultor-mudanca-organizacional/ALMA.md) · `crates/zylos-empresa/bots-prontos/consultor-mudanca-organizacional/ALMA.md`
+- [Criador de Equipes de Bots](../crates/zylos-empresa/bots-prontos/criador-equipes-bots/ALMA.md) · `crates/zylos-empresa/bots-prontos/criador-equipes-bots/ALMA.md`
+- [Depurador Sistemático](../crates/zylos-empresa/bots-prontos/depurador-sistematico/ALMA.md) · `crates/zylos-empresa/bots-prontos/depurador-sistematico/ALMA.md`
+- [Designer anti-slop de interfaces](../crates/zylos-empresa/bots-prontos/designer-interfaces/ALMA.md) · `crates/zylos-empresa/bots-prontos/designer-interfaces/ALMA.md`
+- [Documentador Técnico](../crates/zylos-empresa/bots-prontos/documentador-tecnico/ALMA.md) · `crates/zylos-empresa/bots-prontos/documentador-tecnico/ALMA.md`
+- [Gestor de Documentos da Casa](../crates/zylos-empresa/bots-prontos/documentos-casa/ALMA.md) · `crates/zylos-empresa/bots-prontos/documentos-casa/ALMA.md`
+- [Engenheiro Mobile](../crates/zylos-empresa/bots-prontos/engenheiro-mobile/ALMA.md) · `crates/zylos-empresa/bots-prontos/engenheiro-mobile/ALMA.md`
+- [Entrevistador de Marca](../crates/zylos-empresa/bots-prontos/entrevistador-marca/ALMA.md) · `crates/zylos-empresa/bots-prontos/entrevistador-marca/ALMA.md`
+- [Escritor de Artigos](../crates/zylos-empresa/bots-prontos/escritor-artigos/ALMA.md) · `crates/zylos-empresa/bots-prontos/escritor-artigos/ALMA.md`
+- [Estrategista de Campanha Multicanal](../crates/zylos-empresa/bots-prontos/estrategista-campanha-multicanal/ALMA.md) · `crates/zylos-empresa/bots-prontos/estrategista-campanha-multicanal/ALMA.md`
+- [Gerente de Operações](../crates/zylos-empresa/bots-prontos/gerente-operacoes/ALMA.md) · `crates/zylos-empresa/bots-prontos/gerente-operacoes/ALMA.md`
+- [Gerente de Produto](../crates/zylos-empresa/bots-prontos/gerente-produto/ALMA.md) · `crates/zylos-empresa/bots-prontos/gerente-produto/ALMA.md`
+- [Humanizador de Texto](../crates/zylos-empresa/bots-prontos/humanizador-texto/ALMA.md) · `crates/zylos-empresa/bots-prontos/humanizador-texto/ALMA.md`
+- [Investigador OSINT de Registros Públicos](../crates/zylos-empresa/bots-prontos/investigador-osint/ALMA.md) · `crates/zylos-empresa/bots-prontos/investigador-osint/ALMA.md`
+- [Loop de Verificação](../crates/zylos-empresa/bots-prontos/loop-verificacao/ALMA.md) · `crates/zylos-empresa/bots-prontos/loop-verificacao/ALMA.md`
+- [Modelador Financeiro Integrado](../crates/zylos-empresa/bots-prontos/modelador-financeiro-integrado/ALMA.md) · `crates/zylos-empresa/bots-prontos/modelador-financeiro-integrado/ALMA.md`
+- [Monitor de Inteligência Competitiva](../crates/zylos-empresa/bots-prontos/monitor-competitivo/ALMA.md) · `crates/zylos-empresa/bots-prontos/monitor-competitivo/ALMA.md`
+- [Onboarding de Codebase](../crates/zylos-empresa/bots-prontos/onboarding-codebase/ALMA.md) · `crates/zylos-empresa/bots-prontos/onboarding-codebase/ALMA.md`
+- [Operador de Celular Android](../crates/zylos-empresa/bots-prontos/operador-celular-android/ALMA.md) · `crates/zylos-empresa/bots-prontos/operador-celular-android/ALMA.md`
+- [Otimizador de SEO Técnico](../crates/zylos-empresa/bots-prontos/otimizador-seo-tecnico/ALMA.md) · `crates/zylos-empresa/bots-prontos/otimizador-seo-tecnico/ALMA.md`
+- [Painel de Dados Interativo](../crates/zylos-empresa/bots-prontos/painel-dados/ALMA.md) · `crates/zylos-empresa/bots-prontos/painel-dados/ALMA.md`
+- [Pesquisador Profundo](../crates/zylos-empresa/bots-prontos/pesquisador-profundo/ALMA.md) · `crates/zylos-empresa/bots-prontos/pesquisador-profundo/ALMA.md`
+- [Planejador de Viagens](../crates/zylos-empresa/bots-prontos/planejador-viagens/ALMA.md) · `crates/zylos-empresa/bots-prontos/planejador-viagens/ALMA.md`
+- [Preparador de Consultas de Saúde](../crates/zylos-empresa/bots-prontos/preparador-saude/ALMA.md) · `crates/zylos-empresa/bots-prontos/preparador-saude/ALMA.md`
+- [Revisor de Código](../crates/zylos-empresa/bots-prontos/revisor-codigo/ALMA.md) · `crates/zylos-empresa/bots-prontos/revisor-codigo/ALMA.md`
+- [Revisor de Segurança](../crates/zylos-empresa/bots-prontos/revisor-seguranca/ALMA.md) · `crates/zylos-empresa/bots-prontos/revisor-seguranca/ALMA.md`
+- [Fluxo TDD](../crates/zylos-empresa/bots-prontos/tdd-workflow/ALMA.md) · `crates/zylos-empresa/bots-prontos/tdd-workflow/ALMA.md`
+- [Tradutor Técnico para Leigos](../crates/zylos-empresa/bots-prontos/tradutor-tecnico/ALMA.md) · `crates/zylos-empresa/bots-prontos/tradutor-tecnico/ALMA.md`
+- [Tutor Personalizado](../crates/zylos-empresa/bots-prontos/tutor-personalizado/ALMA.md) · `crates/zylos-empresa/bots-prontos/tutor-personalizado/ALMA.md`
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
+- [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
 - [zylos-hermes-adapter](../crates/zylos-hermes-adapter/README.md) · `crates/zylos-hermes-adapter/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
@@ -525,11 +564,13 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: The-Swarm-Corporation/AgentOS](reverse-engineering/agentos-swarmcorp-report.md) · `docs/reverse-engineering/agentos-swarmcorp-report.md`
 - [Relatório de engenharia reversa por leitura: goodnight000/api-anything](reverse-engineering/api-anything-report.md) · `docs/reverse-engineering/api-anything-report.md`
 - [Relatório de engenharia reversa por leitura: tencentqqgylab/appagent](reverse-engineering/appagent-report.md) · `docs/reverse-engineering/appagent-report.md`
+- [Relatório Revisado: Lacunas da Arquitetura de Bots do Zylos vs Concorrentes](reverse-engineering/arquitetura-bots-lacunas-2026-12-02.md) · `docs/reverse-engineering/arquitetura-bots-lacunas-2026-12-02.md`
 - [Relatório consolidado: artigos e páginas sobre harness (rodada F34, seção 1.16)](reverse-engineering/artigos-harness-report.md) · `docs/reverse-engineering/artigos-harness-report.md`
 - [Relatório de engenharia reversa por leitura: aiming-lab/AutoHarness](reverse-engineering/autoharness-aiming-report.md) · `docs/reverse-engineering/autoharness-aiming-report.md`
 - [Relatório de engenharia reversa por leitura: tigerless-labs/autoharness](reverse-engineering/autoharness-report.md) · `docs/reverse-engineering/autoharness-report.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/AutoMemory](reverse-engineering/automemory-report.md) · `docs/reverse-engineering/automemory-report.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/AutoSwarm](reverse-engineering/autoswarm-report.md) · `docs/reverse-engineering/autoswarm-report.md`
+- [Bots prontos dos concorrentes: catálogo para o zylos (2026-12-02)](reverse-engineering/bots-prontos-2026-12-02.md) · `docs/reverse-engineering/bots-prontos-2026-12-02.md`
 - [Relatório de engenharia reversa por leitura: boxlite-ai/boxlite](reverse-engineering/boxlite-report.md) · `docs/reverse-engineering/boxlite-report.md`
 - [Engenharia Reversa: browser-use](reverse-engineering/browser-use-report.md) · `docs/reverse-engineering/browser-use-report.md`
 - [Relatório de engenharia reversa por leitura: anthropics/claude-code-action](reverse-engineering/claude-code-action-report.md) · `docs/reverse-engineering/claude-code-action-report.md`

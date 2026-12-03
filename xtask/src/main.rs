@@ -7,6 +7,7 @@ mod capturas;
 mod deriva;
 mod docs;
 mod icones;
+mod quarentena;
 mod skills;
 mod wasm_peso;
 
@@ -45,6 +46,10 @@ cargo xtask <comando>
       Auditor de deriva entre documento e código (F33, 33.16): caminhos, linhas, pacotes,
       binários, comandos do xtask, rotas do gateway e referências dos runbooks YAML. Falha se
       aparecer erro que não está em docs/deriva/base.txt; --base regrava a linha de base.
+
+  quarentena --base <Cargo.lock antigo> [--lock Cargo.lock]
+      Falha se uma versão de dependência que entrou no Cargo.lock foi publicada no
+      crates.io há menos de 72 h (F35.11). Exceções com motivo em quarentena.toml.
 
   ajuda
       Mostra esta lista.
@@ -96,6 +101,7 @@ fn main() -> Result<()> {
         "links" => docs::rodar_links(args),
         "indice" => docs::rodar_indice(args),
         "deriva" => deriva::rodar(args),
+        "quarentena" => quarentena::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),

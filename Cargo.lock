@@ -15924,14 +15924,17 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "chrono",
  "fontcull",
  "fontcull-skrifa",
+ "reqwest 0.12.28",
  "rustc-demangle",
  "serde",
  "serde_json",
  "serde_yaml",
  "tempfile",
  "tokio",
+ "toml 0.8.23",
  "ttf2woff2",
  "wasmparser 0.236.1",
  "woff2-patched",
@@ -16535,6 +16538,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-assinatura"
+version = "1.0.0"
+dependencies = [
+ "ed25519-dalek",
+ "hex",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "zylos-audit-log"
 version = "0.1.0"
 dependencies = [
@@ -16590,6 +16607,7 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "uuid",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -16639,6 +16657,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing-subscriber",
  "zylos-agente",
+ "zylos-browser",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-rag",
@@ -16833,7 +16852,9 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml 0.8.23",
+ "toml_edit 0.22.27",
  "zylos-fluxos",
+ "zylos-pensar",
 ]
 
 [[package]]
@@ -16852,6 +16873,24 @@ dependencies = [
  "tokio",
  "uuid",
  "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-evolucao"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+ "zylos-agente",
+ "zylos-pensar",
 ]
 
 [[package]]
@@ -16899,6 +16938,7 @@ dependencies = [
  "tracing",
  "url",
  "walkdir",
+ "zylos-assinatura",
  "zylos-browser",
  "zylos-memory-system",
  "zylos-pensar",
@@ -16970,6 +17010,7 @@ dependencies = [
  "zylos-egress",
  "zylos-empresa",
  "zylos-evidence-ledger",
+ "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-fluxos",
  "zylos-goals",

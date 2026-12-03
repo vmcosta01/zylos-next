@@ -27,6 +27,7 @@ pub mod empresas_api;
 pub mod encerramento;
 pub mod eventos_painel;
 pub mod evidence_api;
+pub mod evolucao_api;
 pub mod execucoes_api;
 pub mod failures_api;
 pub mod federation_api;
@@ -315,14 +316,21 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         precos::Precos::do_ambiente(),
         registro,
     );
+    // F33: a evolução (conhecimento em ~/.zylos/conhecimento, revisor depois de cada execução).
+    let evolucao = evolucao_api::do_ambiente(&bots_api::ambiente, Some(handles.evidence.clone()));
     let estado_execucoes = estado_execucoes
         .com_caixa(ponte_aprovacoes)
-        .com_livro(handles.evidence.clone());
+        .com_livro(handles.evidence.clone())
+        .com_evolucao(evolucao.clone());
     // F4: execuções duráveis (sobrevivem a reiniciar o gateway).
     let estado_execucoes = match execucoes_api::banco_do_ambiente() {
         Some(b) => estado_execucoes.com_banco(b),
         None => estado_execucoes,
     };
+    // F33: curador e pesquisador trabalham quando o zylos fica ocioso.
+    if let Some(evo) = &estado_execucoes.evolucao {
+        evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());
+    }
     // F21: Sentinel e egress (segredo barrado) mandam incidentes para o SOAR.
     let _ = para_soar.0.set(estado_execucoes.clone());
     soar_api::ligar_egress(&estado_execucoes);
@@ -583,6 +591,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(approvals)
                 .merge(spaces)
                 .merge(failures)
+                .merge(evolucao_api::router(evolucao))
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)
