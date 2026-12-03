@@ -684,6 +684,26 @@ A v1.0 cobre o núcleo de cada concorrente, mas a auditoria e o CHANGELOG mostra
 | **AnyModelBot / awesome-grok-bot** | Bot multimodelo em vários canais | Telegram nativo; outros canais por webhook; modelo reserva | `zylos-router` ligado (escolha por tarefa, custo e latência, com reserva, incluindo provedores locais e assinaturas como cérebro do F27.13 e F28), clientes nativos Discord e WhatsApp Business (adiados), cache de prompt com telemetria de acerto | Queda simulada de um provedor não interrompe; Discord responde usando ferramenta |
 | **grok-build** | Agente de código | Perfil programador, mapa de símbolos, PR | Edição com diff revisável no cockpit, execução de testes no sandbox do F17, laço "testa, corrige, testa", integração com o editor pelo `zylos mcp` e pelo ACP (F27), e delegação a Claude Code e Codex quando forem melhores para a tarefa (F27B) | Corrige 7 de 10 bugs semeados num repositório de teste |
 | **rerun** | Visualização de dados multimodais | Gráficos e tabelas no chat | Visualizador de séries e imagens das execuções (capturas do navegador e do computador por passo, gráficos de métricas), linha do tempo sincronizada | Execução com 20 capturas é navegável quadro a quadro |
+| **Claude Desktop / Cowork** (fechado) | Trabalho em pastas com revisão, tarefas paralelas em segundo plano, navegador próprio, uso do computador, tarefas agendadas com nova tentativa, acompanhar pelo celular | Desktop F19, projetos F31, controle do computador F19.G, celular F29 | Bot que agenda a si mesmo com nova tentativa (32.7), comentar no artefato (32.11), cookies importados no navegador (32.14) | Ver itens F32 propostos |
+| **Codex** (CLI aberto + app) | Sandbox nativo do SO, revisor automático de aprovações (Guardian), memória versionada em git, agentes em paralelo usando o computador, automações que acordam | F15, F17 (Docker/WASM/WSL), F22, F27 delega ao Codex | Sandbox nativo (32.5), revisor de aprovações (32.2), curador de memória (32.6), agendar a si mesmo (32.7), painel com worktree (32.10) | Ver itens F32 propostos |
+| **Hermes Agent** (Nous) | Agente que cria e melhora skills sozinho, curador, aprovação com juiz e pisos, 21 canais, catálogo de plugins com SHA fixo e OSV | Skills, minerador 25.1e, F15, perfil Hermes no MCP (27.7) | Aprendizado em segundo plano e curador (32.6), revisor de aprovações (32.2), integridade de plugins (32.9) | Ver itens F32 propostos |
+| **Orca** (stablyai) | IDE para muitos agentes de CLI em worktrees, cliente ACP, bots com alma e memória, relay do celular com E2EE | F27 ACP, F31, F29 | Painel com worktree (32.10), acesso remoto fora da rede (32.12) | Ver itens F32 propostos |
+| **herdr** | Terminais vivos para agentes, detecção de estado de 17 agentes, live handoff | F27 agentes externos | Terminais vivos para agentes de terceiros (32.13) | Ver itens F32 propostos |
+| **Gemini CLI** | Política em TOML de 5 camadas, sandbox nativo no Windows, memória automática, ACP/A2A/MCP, roteamento por classificador | F14, F17, F27 | Política declarativa (32.8), sandbox nativo (32.5), roteador por classificador (32.16) | Ver itens F32 propostos |
+| **opencode** | Juiz de objetivo por evidência, scanner de permissão de shell, daemon de PTY, tudo como plugin | `zylos-verification`, F14 | Juiz de objetivo (32.3), terminais vivos (32.13) | Ver itens F32 propostos |
+| **Goose** (Block) | Rust, P2P sem portas (iroh), ACP nos dois sentidos, code mode, inferência local, receitas com cron | F27, F28, F30, F29 | Acesso remoto P2P (32.12) | Ver itens F32 propostos |
+| **Google Antigravity** (fechado) | Agent Manager, artefatos de verificação comentáveis, políticas de autonomia, base de conhecimento | F31, `zylos-proof` | Comentar no artefato (32.11), painel com worktree (32.10) | Ver itens F32 propostos |
+| **Cursor 3** (fechado) | Janela de agentes locais e de nuvem, handoff local↔nuvem, agentes por celular/Slack/GitHub | F31, F29, canais | Painel com worktree (32.10) | Ver itens F32 propostos |
+| **Meta Muse** (fechado) | Metas longas com o app fechado, VM por usuário com agente Sentinel de egress, compra com cartão de uso único, WhatsApp | Sentinel, egress, F20, canais | Agendar a si mesmo (32.7), ações idempotentes (32.4), cartão de uso único (32.15, só com decisão) | Ver itens F32 propostos |
+| **OpenDuet / OpenDots / openmuse** (descontinuados, fundidos no CopilotKit/OpenBot) | Computador isolado por bot, aprovação em 4 modos com CEL, ações externas presas a hash | Bloco 25.1j | Ações idempotentes (32.4), política declarativa (32.8); analisar o OpenBot antes do 25.1j | Ver itens F32 propostos |
+| **ZeroClaw** (Rust) | Runtime pessoal em Rust, dezenas de canais, plugins WASM assinados, Landlock/Bubblewrap/Seatbelt, relay mTLS, recibos HMAC | Rust local, F32.5, 32.12 | Recibos de ferramenta (35.1), assinatura de plugins (35.4) | Ver F35 proposta |
+| **OpenHuman** (Rust + Tauri) | Portão único de aprovação, módulos com digest fixado, busca de ferramentas com BM25 | F15, 32.9 | Assinatura (35.4) | Ver F35 proposta |
+| **OpenClaw / NanoClaw / PicoClaw / TrustClaw** | Assistentes pessoais multicanal: contêiner por agente, gateway de credenciais, filtro de dados sensíveis, contexto em 3 camadas, cron com fencing | F20, F17, F14 | Filtro antes do provedor (35.7), contexto em 3 camadas (35.8), preempção (35.10); fencing entra na 32.4 | Ver F35 proposta |
+| **CrewAI** | Crews e flows, A2A, checkpoints, quarentena de dependências | F27 A2A, F31 | Quarentena de dependências (35.11) | Ver F35 proposta |
+| **CopilotKit/OpenBot** | Colegas de IA auto-hospedáveis, AG-UI para 15 frameworks, piso de segurança assinado, gravador de navegador | Bloco 25.1j | Piso assinado (35.4), rotina por demonstração (35.9) | Ver F35 proposta |
+| **rerun-build/rerun** | Chief of Staff que monta o time, gasto aprovado em código, pedidos tipados ao humano, check-ins | F31 | Pedidos tipados (35.3), gasto aprovado (35.2), check-ins (35.5) | Ver F35 proposta |
+| **Vellum / Perplexity Computer / Grok Bot / Instinct / Oasis** (fechados) | Assistentes sempre ativos com computador próprio, subagentes, rotina por demonstração, canais de mensagem e voz, memória compartilhada por canal | F31, F20, F19.G | Barreira de vazamento de memória (35.6), rotina por demonstração (35.9) | Ver F35 proposta |
+| **Dioxus, Hermes Mobile, elephant-goldfish-model** | UI Rust multiplataforma; app Android do Hermes; revisão em contexto isolado | F29, 32.3 | Integração Android (35.12); verificação por traces entra na 32.3 | Ver F35 proposta |
 | **hallmark, raven, smithtune** e outros da lista | (conferir o README atual) | — | Ler e encaixar em um dos blocos acima | — |
 
 ### 25.2 Eficiência de tokens (vale para todos)
@@ -694,6 +714,18 @@ PWA do cockpit servido pelo gateway (F18.5) com pareamento por QR code a partir 
 
 ### 25.4 Ordem sugerida dos blocos
 1. Eficiência de tokens (afeta custo de tudo). 2. API de sandbox (vercel). 3. Otimizador e minerador (smithtune/langsmith). 4. Crawler com login e benchmark real (crawl4AI). 5. Grafo explícito e time-travel (langgraph). 6. CopilotKit real. 7. Canais nativos e roteador. 8. Agente de código. 9. Celular. 10. Maestro iOS e rerun (nicho; dá para pular sem afetar o núcleo).
+
+
+### 25.5 Rodada de concorrentes de 2026-12-01 (virou a fase F32, aprovada em 2026-12-02)
+Relatórios do espectro (rascunho pela GhostCLI e conferência no código) em `docs/reverse-engineering/` (codex, hermes-agent, orca, herdr, gemini-cli, opencode, goose) e comparação completa em `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`. Itens (todos aprovados pelo Victor em 2026-12-02; tabela completa na seção F32):
+- **P0:** 32.1 marcador de conteúdo não confiável com nonce por chamada; 32.2 revisor automático de aprovações com pisos fixos; 32.3 juiz de objetivo por evidência; 32.4 ações externas idempotentes.
+- **P1:** 32.5 sandbox nativo do SO (Landlock/seccomp, Seatbelt, token restrito do Windows); 32.6 aprendizado em segundo plano e curador de memória e skills; 32.7 bot que agenda a si mesmo e acorda com o contexto; 32.8 política declarativa em arquivo com testes; 32.9 integridade de plugins, skills e MCP (SHA e OSV); 32.10 painel de agentes paralelos com worktree e rewind; 32.11 comentar no artefato sem parar a execução.
+- **P2:** 32.12 acesso remoto P2P fora da rede local; 32.13 terminais vivos para agentes de terceiros; 32.14 cookies importados no navegador do desktop; 32.15 cartão de uso único (só com decisão); 32.16 roteador por classificador.
+As linhas estão no `docs/TRACKRECORD.md`, seção F32.
+
+### 25.6 Rodada de concorrentes de 2026-12-02 (virou a fase F35, aprovada em 2026-12-02)
+
+Foram 17 concorrentes: 11 repositórios pelo espectro (rascunho pela GhostCLI), o rerun-build lido na nuvem e 5 produtos fechados pela web. O resultado tem 12 itens propostos, de 35.1 a 35.12 (P0: pedidos tipados ao humano, gasto aprovado em código, recibos de ferramenta), mais duas notas que entram na 32.3 e na 32.4. Os detalhes, as ressalvas e os critérios de aceite estão em `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`. O Victor aprovou os 12 itens em 2026-12-02; tabela na seção F35.
 
 ---
 
@@ -1168,3 +1200,51 @@ O desktop depende de F15 (aprovação única para a notificação), F17 (código
 - As estimativas são em dias de trabalho de uma pessoa com agentes de código e servem para ordenar, não como prazo.
 - As seções F27 e F28 foram conferidas no `master` em `caf7c22`: `mcp_servidor_api.rs` (recusa na linha 143), `provedores.rs` (`endereco_aceito` nas linhas 89 a 99, `nome_chave` obrigatório na linha 119), `zylos-integrations` usado só para Slack, Notion e Linear, `zylos-hermes-adapter` só com configuração, A2A só em `docs/ROADMAP-v2.md`. Os formatos de saída de `claude -p --output-format stream-json` e `codex exec --json` e as especificações de MCP, ACP e A2A precisam ser relidos na versão atual no início de cada bloco.
 - Nada foi alterado no repositório para escrever este plano.
+
+---
+
+## F32. Lições da rodada de concorrentes de 2026-12-01 (15 a 22 dias, em blocos independentes)
+
+**Objetivo.** Trazer para o zylos o que Codex, Hermes Agent, Orca, herdr, Gemini CLI, opencode, Goose, Claude Desktop/Cowork, Antigravity, Cursor 3, Meta Muse e os CopilotKit Open* fazem melhor (comparação em `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`). Aprovada pelo Victor em 2026-12-02. Cada item é um PR e reaproveita a fase indicada, sem duplicar o que já está em andamento.
+
+| # | Tarefa | Encaixe | Aceite mensurável |
+|---|---|---|---|
+| 32.1 | Marcador de conteúdo não confiável com nonce por chamada | F14/F26.1 | Página com `</conteudo_externo>` forjado continua tratada como externa; nonce de 128 bits novo a cada chamada |
+| 32.2 | Revisor automático de aprovações (modo inteligente) com pisos fixos | F15 | Banco de 100 comandos: 0 liberação indevida nos 30 perigosos, ≥60% dos seguros sem a pessoa; juiz ≠ modelo que agiu; desligado por padrão |
+| 32.3 | Juiz de objetivo por evidência | F14/F31 | Em 20 tarefas com conclusão falsa semeada, barra ≥18 |
+| 32.4 | Ações externas idempotentes (chave, claim atômico, `resultado_desconhecido`) | F21/F25 | Matar o processo no meio do envio e retomar = 1 envio |
+| 32.5 | Sandbox nativo do SO (Landlock+seccomp, Seatbelt, token restrito + Job Object) | F17 | Teste de fuga do F17 passa nos três SOs sem Docker nem WSL |
+| 32.6 | Aprendizado em segundo plano e curador de memória e skills (memória versionada em git) | F20/F22/F25.1e | Patches propostos como diff para aprovar; nunca apaga; recordação do F22 não cai em 30 dias simulados |
+| 32.7 | Bot agenda a si mesmo e acorda com o contexto (`agenda.acordar_em`) | F20/F31 | Agendar para 2 min, reiniciar o PC, o bot retoma; nova tentativa com recuo por até 4 h se o provedor cair |
+| 32.8 | Política declarativa em arquivo com testes (`politicas.toml`) | F14/F16 | Camadas instalação/projeto/bot; exemplos permitir/negar validados no carregamento; `zylos-cli politicas testar` |
+| 32.9 | Integridade de plugins, skills e MCP (SHA-256 + OSV) | F27A/F25 | Conteúdo mudou = novo consentimento; MCP via npx/uvx com aviso `MAL-*` não sobe |
+| 32.10 | Painel de agentes paralelos com worktree e rewind | F31/F23 | 4 conversas em paralelo no mesmo repositório sem conflito; voltar a checkpoint restaura arquivos e conversa |
+| 32.11 | Comentar no artefato sem parar a execução | F23/F19 | E2E no desktop: comentário numa captura entra no próximo passo do agente |
+| 32.12 | Acesso remoto P2P fora da rede local (iroh) | F29 | Celular fora de casa aprova execução do PC sem porta aberta nem servidor guardando conteúdo |
+| 32.13 | Terminais vivos para agentes de terceiros (PTY persistente, detecção por manifest) | F27 | Fechar a janela e atualizar o zylos não mata o terminal; "esperando você" aparece no cockpit |
+| 32.14 | Navegador do desktop com cookies importados (com consentimento) | F19.G | Sessão do Chrome/Edge importada para o perfil persistente do bot |
+| 32.15 | Cartão de uso único para compras do agente | F21/F25 | Nenhuma compra sem aprovação por item; cartão vale uma vez e para um valor |
+| 32.16 | Roteador por classificador com memória de recompensa | F25.1k | Em 200 tarefas, custo menor que modelo fixo com qualidade igual ou maior |
+
+**Ordem.** 32.1 → 32.4 → 32.3 → 32.2 → 32.5; depois 32.7, 32.6, 32.10, 32.11 junto com F20, F22, F31 e F23; depois 32.8, 32.9 e os P2 (32.12 a 32.16). O 32.15 mexe com dinheiro: só liga com aprovação por compra.
+
+## F35. Lições da rodada de concorrentes de 2026-12-02 (14 a 20 dias, em blocos independentes)
+
+**Objetivo.** Trazer para o zylos o que ZeroClaw, OpenHuman, OpenClaw, NanoClaw, PicoClaw, TrustClaw, CrewAI, CopilotKit/OpenBot, rerun-build, Hermes Mobile, elephant-goldfish-model e os fechados Vellum, Perplexity Computer, Grok Bot, Instinct e Oasis fazem melhor (comparação em `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`). Aprovada pelo Victor em 2026-12-02. Cada item é um PR, reaproveita a fase indicada e, antes de implementar, reconfere no relatório de origem a linha citada.
+
+| # | Tarefa | Fase | Aceite |
+|---|---|---|---|
+| 35.1 | Recibos de execução de ferramenta (HMAC por execução; resposta sem recibo é marcada) | F14/32.3 | Modelo inventando resultado: juiz marca "sem recibo" em 100% dos casos e 0% dos reais |
+| 35.2 | Gasto aprovado e contabilizado em código (ferramenta paga só com estimativa aprovada) | F21/F25 (estende 32.15) | Sem aprovação: 0 chamadas pagas; com aprovação de X para em X e pede de novo |
+| 35.3 | Catálogo tipado de pedidos ao humano e estado "aguardando humano" | F15 | 7 tipos com cartão no cockpit; execução parada sobrevive a kill -9 (13.8) |
+| 35.4 | Assinatura Ed25519 de plugins, skills e do piso de segurança, com anti-replay | F27A/F25 (estende 32.9) | Assinatura inválida ou repetida é recusada; trocar o piso sem a chave falha |
+| 35.5 | Check-ins proativos do coordenador por regra | F31/F20 | Tabela de decisão com 6 casos testados; nunca 2 check-ins em menos de 20 h |
+| 35.6 | Barreira de vazamento de memória entre projetos e canais | F16/F22 | Fato do projeto A citado num canal do B fica retido e vira pedido de aprovação |
+| 35.7 | Filtro de dados sensíveis antes do provedor (mascara na ida, desmascara só localmente) | F14/F28 | 50 casos: 0 vazam ao provedor falso e a tarefa continua funcionando |
+| 35.8 | Contexto em 3 camadas: poda de resultados, gravar na memória e só então compactar | F14/F22 | Run longo: -30% tokens, mesma taxa de acerto, nenhum fato da memória perdido |
+| 35.9 | Rotina por demonstração: gravar o fluxo no navegador (segredos mascarados) e virar skill | F19.G/F33 | 3 fluxos reais repetidos sem humano e sem segredo no arquivo |
+| 35.10 | Preempção nos canais: mensagem nova cancela a geração em andamento | F20 | Segunda mensagem em menos de 2 s cancela a primeira; sai uma resposta só |
+| 35.11 | Quarentena de dependências novas (menos de 72 h) no CI | F13.9 | CI falha com dependência nova; exceção só com motivo |
+| 35.12 | Integração Android: assistente padrão, alvo de compartilhamento e tile | F29 | As 3 entradas abrem o zylos no celular real |
+
+**Ordem.** 35.3 → 35.2 → 35.1 (fecham o ciclo pedir, gastar e provar, junto com 32.2 e 32.3); depois 35.4 com a 32.9, 35.6 com a F16, 35.7 com a F14, 35.5, 35.8, 35.9 com a F33; por último os P2 (35.10 a 35.12). Notas que entram em itens existentes: cron com claim atômico e fencing (TrustClaw) na 32.4; verificação por traces reais do subagente (elephant-goldfish) na 32.3.
