@@ -344,7 +344,15 @@ impl Agente {
         };
         let arquivos = chamadas
             .iter()
-            .flat_map(|c| coordenacao::caminhos_gravados(&c.nome, &c.argumentos))
+            .flat_map(|c| {
+                let mut v = coordenacao::caminhos_gravados(&c.nome, &c.argumentos);
+                // A leitura também trava: o quadro registra o que o modelo viu, sem outro
+                // agente gravar entre a leitura e o registro (senão a gravação dele se perde).
+                if c.nome == coordenacao::LE {
+                    v.extend(c.argumentos["caminho"].as_str().map(str::to_string));
+                }
+                v
+            })
             .filter_map(|rel| zylos_ferramentas::arquivos::resolver(&raiz, &rel).ok())
             .collect();
         q.trancar(arquivos).await
@@ -1448,7 +1456,7 @@ impl Agente {
             }
             decisoes.insert(c.id.clone(), d);
         }
-        // F34.3: os arquivos gravados nesta volta ficam travados até o registro no quadro.
+        // F34.3: os arquivos lidos ou gravados nesta volta ficam travados até o registro no quadro.
         let _travas = self.trancar_gravacoes(e, &chamadas).await;
         let mut gravacoes = self.conferir_gravacoes(e, &chamadas, &mut prontos);
         let mut plano_mudou = false;
