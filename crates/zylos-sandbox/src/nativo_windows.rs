@@ -10,7 +10,7 @@
 use std::ffi::{c_void, OsStr, OsString};
 use std::mem::{size_of, zeroed};
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
 use sha2::{Digest, Sha256};
@@ -55,8 +55,7 @@ use windows_sys::Win32::System::Threading::{
     InitializeProcThreadAttributeList, OpenProcess, ResumeThread, TerminateProcess,
     UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
     CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST,
-    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
     PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
@@ -322,6 +321,24 @@ pub fn conceder(caminho: &Path, sid: &Sid, mascara: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// Pastas que já dão leitura a "ALL APPLICATION PACKAGES" numa instalação padrão do Windows.
+fn ja_legivel(p: &Path) -> bool {
+    let base = |var: &str| std::env::var_os(var).map(PathBuf::from);
+    let s = p.to_string_lossy().to_lowercase();
+    [
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "SystemRoot",
+    ]
+    .iter()
+    .filter_map(|v| base(v))
+    .any(|b| {
+        let b = b.to_string_lossy().to_lowercase();
+        !b.is_empty() && (s == b || s.starts_with(&format!("{b}\\")))
+    })
+}
+
 /// O sistema tem AppContainer (Windows 8+; o zylos exige Windows 10+).
 pub fn disponivel() -> Result<(), (String, String)> {
     sid_perfil().map(|_| ()).map_err(|e| {
@@ -525,19 +542,9 @@ impl Drop for ListaAtributos {
 
 /// Dá ao AppContainer o acesso de que ele precisa: modificar na pasta de trabalho (pela
 /// capability da pasta) e ler a instalação do interpretador (pelo SID do perfil).
-/// SID de "ALL RESTRICTED APPLICATION PACKAGES" (S-1-15-2-2).
-///
-/// O zylos cria o processo como AppContainer de menos privilégio (LPAC): o grupo "ALL
-/// APPLICATION PACKAGES" (S-1-15-2-1), que lê quase todo `C:\Windows` e `Program Files`,
-/// deixa de valer. Só abre o que dá acesso ao pacote, às capabilities do token ou a este
-/// grupo, que o Windows põe só no que um app restrito precisa para rodar (DLLs do sistema).
-pub fn sid_pacotes_restritos() -> Result<Sid, String> {
-    sid_texto("S-1-15-2-2")
-}
-
-/// SID a partir do texto (`S-1-...`).
-pub fn sid_texto(sid: &str) -> Result<Sid, String> {
-    let texto = largo(OsStr::new(sid));
+/// SID de "ALL APPLICATION PACKAGES" (S-1-15-2-1), o grupo que `Program Files` já libera.
+pub fn sid_todos_os_pacotes() -> Result<Sid, String> {
+    let texto = largo(OsStr::new("S-1-15-2-1"));
     let mut p: PSID = null_mut();
     unsafe {
         if ConvertStringSidToSidW(texto.as_ptr(), &mut p) == 0 {
@@ -553,43 +560,18 @@ pub fn sid_texto(sid: &str) -> Result<Sid, String> {
 /// pasta do sistema fora de `Program Files` (ex.: `C:\Python314`, instalado "para todos").
 pub fn comando_liberar(pasta: &Path) -> String {
     format!(
-        "icacls \"{}\" /grant \"*S-1-15-2-2:(OI)(CI)RX\"",
+        "icacls \"{}\" /grant \"*S-1-15-2-1:(OI)(CI)RX\"",
         pasta.display()
     )
 }
 
-/// Pastas que o Windows já deixa ler a qualquer app isolado, inclusive LPAC (Program Files e
-/// a pasta do Windows dão leitura a "ALL RESTRICTED APPLICATION PACKAGES" por herança, que o
-/// `tem_ace` não enxerga por causa dos direitos genéricos).
-fn ja_legivel(p: &Path) -> bool {
-    let base = |var: &str| std::env::var_os(var).map(std::path::PathBuf::from);
-    let s = p.to_string_lossy().to_lowercase();
-    [
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramW6432",
-        "SystemRoot",
-    ]
-    .iter()
-    .filter_map(|v| base(v))
-    .any(|b| {
-        let b = b.to_string_lossy().to_lowercase();
-        !b.is_empty() && (s == b || s.starts_with(&format!("{b}\\")))
-    })
-}
-
 fn preparar_acessos(l: &Lancamento, perfil: &Sid, cap: &Sid) -> Result<(), String> {
     conceder(&l.pasta, cap, ACESSO_MODIFICAR)?;
-    let restritos = sid_pacotes_restritos()?;
+    let todos = sid_todos_os_pacotes()?;
     for r in &l.leitura {
-        // Já legível para o processo (Program Files e o Windows dão leitura aos dois grupos
-        // de pacotes; o perfil ou "ALL RESTRICTED APPLICATION PACKAGES" com ACE explícita):
-        // nada a fazer. "ALL APPLICATION PACKAGES" sozinho não conta mais (LPAC).
-        if !r.exists()
-            || ja_legivel(r)
-            || tem_ace(r, perfil, ACESSO_LEITURA)
-            || tem_ace(r, &restritos, ACESSO_LEITURA)
-        {
+        // Program Files e Windows, ou uma pasta que já libera "ALL APPLICATION PACKAGES"
+        // (o mesmo tratamento de Program Files): nada a fazer.
+        if ja_legivel(r) || !r.exists() || tem_ace(r, &todos, ACESSO_LEITURA) {
             continue;
         }
         conceder(r, perfil, ACESSO_LEITURA).map_err(|e| {
@@ -643,37 +625,10 @@ fn memoria_do_job(job: HANDLE) -> u64 {
     total
 }
 
-/// Como o processo nasce: LPAC (padrão) e capabilities extras do Windows, por nome.
-#[derive(Debug, Clone)]
-pub(crate) struct Modo {
-    pub lpac: bool,
-    pub extras: Vec<&'static str>,
-}
-
-impl Default for Modo {
-    fn default() -> Self {
-        // `registryRead`: sem ele o Python 3.14 nem abre em LPAC (0xC0000022, medido no PC
-        // do Victor em 03/12).
-        Modo {
-            lpac: true,
-            extras: vec!["registryRead"],
-        }
-    }
-}
-
 pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
-    rodar_com(l, &Modo::default())
-}
-
-pub(crate) fn rodar_com(l: &Lancamento, modo: &Modo) -> Result<SaidaBruta, String> {
     let perfil = sid_perfil()?;
     let cap = sid_capability(&nome_capability_pasta(&l.pasta))?;
     preparar_acessos(l, &perfil, &cap)?;
-    let extras = modo
-        .extras
-        .iter()
-        .map(|n| sid_capability(n))
-        .collect::<Result<Vec<_>, _>>()?;
 
     let (saida_r, saida_w) = pipe_herdavel()?;
     let (erros_r, erros_w) = pipe_herdavel()?;
@@ -700,13 +655,10 @@ pub(crate) fn rodar_com(l: &Lancamento, modo: &Modo) -> Result<SaidaBruta, Strin
 
     let job = criar_job(l.memoria_bytes)?;
 
-    let mut caps: Vec<SID_AND_ATTRIBUTES> = std::iter::once(&cap)
-        .chain(extras.iter())
-        .map(|s| SID_AND_ATTRIBUTES {
-            Sid: s.ptr(),
-            Attributes: SE_GROUP_ENABLED,
-        })
-        .collect();
+    let mut caps = [SID_AND_ATTRIBUTES {
+        Sid: cap.ptr(),
+        Attributes: SE_GROUP_ENABLED,
+    }];
     let seg = SECURITY_CAPABILITIES {
         AppContainerSid: perfil.ptr(),
         Capabilities: caps.as_mut_ptr(),
@@ -714,22 +666,13 @@ pub(crate) fn rodar_com(l: &Lancamento, modo: &Modo) -> Result<SaidaBruta, Strin
         Reserved: 0,
     };
     let herdados: [HANDLE; 3] = [entrada.0, saida_w.0, erros_w.0];
-    // PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT: AppContainer de menos privilégio.
-    let lpac: u32 = 1;
-    let mut attrs = ListaAtributos::nova(if modo.lpac { 3 } else { 2 })?;
+    let mut attrs = ListaAtributos::nova(2)?;
     unsafe {
         attrs.por(
             PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
             &seg as *const _ as *const c_void,
             size_of::<SECURITY_CAPABILITIES>(),
         )?;
-        if modo.lpac {
-            attrs.por(
-                PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
-                &lpac as *const u32 as *const c_void,
-                size_of::<u32>(),
-            )?;
-        }
         attrs.por(
             PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
             herdados.as_ptr() as *const c_void,
@@ -851,8 +794,6 @@ pub(crate) fn rodar_com(l: &Lancamento, modo: &Modo) -> Result<SaidaBruta, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-    use std::time::Duration;
 
     fn texto(v: &[u16]) -> String {
         String::from_utf16_lossy(&v[..v.len() - 1])
@@ -894,10 +835,10 @@ mod tests {
 
     #[test]
     fn comando_para_liberar_a_pasta_do_python() {
-        assert!(sid_pacotes_restritos().is_ok());
+        assert!(sid_todos_os_pacotes().is_ok());
         assert_eq!(
             comando_liberar(Path::new(r"C:\Python314")),
-            r#"icacls "C:\Python314" /grant "*S-1-15-2-2:(OI)(CI)RX""#
+            r#"icacls "C:\Python314" /grant "*S-1-15-2-1:(OI)(CI)RX""#
         );
     }
 
@@ -910,208 +851,5 @@ mod tests {
         assert!(tem_ace(d.path(), &cap, ACESSO_MODIFICAR));
         // Idempotente.
         conceder(d.path(), &cap, ACESSO_MODIFICAR).unwrap();
-    }
-    /// B4 da rodada 2: código no AppContainer lia `win.ini` e o `hosts`, que o Windows
-    /// libera para "ALL APPLICATION PACKAGES". Como LPAC, só o que o zylos concede ou o que
-    /// um app restrito precisa para rodar fica legível. Usa o `cmd.exe` do sistema para não
-    /// depender do Python. Imprime também o ACL e o modo sem LPAC, para comparar.
-    #[test]
-    fn lpac_nao_le_arquivos_do_windows() {
-        let raiz = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap();
-        let alvos = [
-            raiz.join("win.ini"),
-            raiz.join(r"System32\drivers\etc\hosts"),
-            raiz.join(r"System32\drivers\etc\services"),
-        ];
-        let todos = sid_texto("S-1-15-2-1").unwrap();
-        let restritos = sid_pacotes_restritos().unwrap();
-        for a in alvos.iter().chain([&raiz, &raiz.join("System32")]) {
-            eprintln!(
-                "ACL {}: todos os pacotes={} pacotes restritos={}",
-                a.display(),
-                tem_ace(a, &todos, ACESSO_LEITURA),
-                tem_ace(a, &restritos, ACESSO_LEITURA)
-            );
-        }
-        let mut script = String::from("echo INICIO");
-        for a in &alvos {
-            script.push_str(&format!(
-                // Sem aspas: o caminho não tem espaço e as aspas viram `\"` na linha de
-                // comando, que o cmd não entende.
-                " & (type {} >NUL && echo LEU {})",
-                a.display(),
-                a.display()
-            ));
-        }
-        script.push_str(" & hostname & echo FIM");
-        let rodar_modo = |modo: Modo| {
-            let d = tempfile::tempdir().unwrap();
-            let l = Lancamento {
-                programa: raiz.join(r"System32\cmd.exe"),
-                argumentos: vec!["/d".into(), "/c".into(), script.clone().into()],
-                pasta: d.path().to_path_buf(),
-                temporaria: d.path().join("tmp"),
-                leitura: vec![],
-                // O CreateProcessW de um AppContainer troca LOCALAPPDATA, TEMP e afins
-                // pela pasta do perfil e falha com erro 203 se elas não existirem.
-                ambiente: vec![
-                    ("SystemRoot".into(), raiz.clone().into_os_string()),
-                    ("windir".into(), raiz.clone().into_os_string()),
-                    ("PATH".into(), raiz.join("System32").into_os_string()),
-                    ("TEMP".into(), d.path().into()),
-                    ("TMP".into(), d.path().into()),
-                    ("USERPROFILE".into(), d.path().into()),
-                    ("APPDATA".into(), d.path().into()),
-                    ("LOCALAPPDATA".into(), d.path().into()),
-                ],
-                tempo_limite: Duration::from_secs(30),
-                memoria_bytes: 256 * 1024 * 1024,
-                reserva_virtual_bytes: 0,
-            };
-            let r = rodar_com(&l, &modo).map(|s| {
-                (
-                    String::from_utf8_lossy(&s.saida).into_owned(),
-                    String::from_utf8_lossy(&s.erros).into_owned(),
-                )
-            });
-            eprintln!("{modo:?}: {r:?}");
-            r
-        };
-        rodar_modo(Modo {
-            lpac: false,
-            extras: vec![],
-        })
-        .expect("AppContainer comum");
-        let _ = rodar_modo(Modo {
-            lpac: true,
-            extras: vec!["registryRead", "lpacCom"],
-        });
-        let (saida, erros) = rodar_modo(Modo::default()).expect("LPAC");
-        assert!(
-            saida.contains("INICIO") && saida.contains("FIM"),
-            "o cmd não rodou"
-        );
-        // Medido em 03/12: win.ini, hosts e services continuam legíveis mesmo em LPAC, porque
-        // o próprio Windows dá leitura a "ALL RESTRICTED APPLICATION PACKAGES" nesses
-        // arquivos. Só fica registrado; o que o LPAC tira é o nome da máquina.
-        for a in &alvos {
-            eprintln!(
-                "LPAC lê {}: {}",
-                a.display(),
-                saida.contains(&format!("LEU {}", a.display()))
-            );
-        }
-        let nome = std::env::var("COMPUTERNAME").unwrap_or_default();
-        assert!(
-            nome.is_empty() || !saida.to_uppercase().contains(&nome.to_uppercase()),
-            "o nome da máquina apareceu dentro da sandbox: {saida} {erros}"
-        );
-    }
-
-    /// Diagnóstico do LPAC com interpretadores reais: roda `python -c` e `node -e` em cada
-    /// combinação de modo e imprime o resultado (não falha; o teste de fumaça é quem cobra).
-    #[test]
-    fn lpac_com_interpretadores_reais() {
-        let raiz = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap();
-        let achar = |nome: &str| {
-            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-                .map(|d| d.join(nome))
-                .find(|p| {
-                    p.is_file()
-                        && !p
-                            .to_string_lossy()
-                            .to_ascii_lowercase()
-                            .contains("windowsapps")
-                })
-        };
-        let modos = [
-            Modo {
-                lpac: false,
-                extras: vec![],
-            },
-            Modo::default(),
-            Modo {
-                lpac: true,
-                extras: vec!["registryRead"],
-            },
-            Modo {
-                lpac: true,
-                extras: vec!["registryRead", "lpacCom"],
-            },
-            Modo {
-                lpac: true,
-                extras: vec![
-                    "registryRead",
-                    "lpacCom",
-                    "lpacAppExperience",
-                    "lpacCryptoServices",
-                    "lpacIdentityServices",
-                    "lpacInstrumentation",
-                    "lpacPnPNotifications",
-                    "lpacServicesManagement",
-                    "lpacSessionManagement",
-                ],
-            },
-        ];
-        for (nome, args) in [
-            (
-                "python.exe",
-                vec!["-c", "import socket;print(6*7, socket.gethostname())"],
-            ),
-            (
-                "node.exe",
-                vec!["-e", "console.log(6*7, require('os').hostname())"],
-            ),
-        ] {
-            let Some(prog) = achar(nome) else {
-                eprintln!("{nome}: não está no PATH");
-                continue;
-            };
-            let pasta_prog = prog.parent().unwrap().to_path_buf();
-            eprintln!(
-                "{}: pasta {} pacotes restritos={}",
-                nome,
-                pasta_prog.display(),
-                tem_ace(
-                    &pasta_prog,
-                    &sid_pacotes_restritos().unwrap(),
-                    ACESSO_LEITURA
-                )
-            );
-            for modo in &modos {
-                let d = tempfile::tempdir().unwrap();
-                let l = Lancamento {
-                    programa: prog.clone(),
-                    argumentos: args.iter().map(|a| (*a).into()).collect(),
-                    pasta: d.path().to_path_buf(),
-                    temporaria: d.path().join("tmp"),
-                    leitura: vec![pasta_prog.clone()],
-                    ambiente: vec![
-                        ("SystemRoot".into(), raiz.clone().into_os_string()),
-                        ("windir".into(), raiz.clone().into_os_string()),
-                        ("PATH".into(), raiz.join("System32").into_os_string()),
-                        ("TEMP".into(), d.path().into()),
-                        ("TMP".into(), d.path().into()),
-                        ("USERPROFILE".into(), d.path().into()),
-                        ("APPDATA".into(), d.path().into()),
-                        ("LOCALAPPDATA".into(), d.path().into()),
-                    ],
-                    tempo_limite: Duration::from_secs(30),
-                    memoria_bytes: 512 * 1024 * 1024,
-                    reserva_virtual_bytes: 0,
-                };
-                let r = rodar_com(&l, modo).map(|s| {
-                    (
-                        s.codigo,
-                        String::from_utf8_lossy(&s.saida).trim().to_owned(),
-                        String::from_utf8_lossy(&s.erros)
-                            .chars()
-                            .take(300)
-                            .collect::<String>(),
-                    )
-                });
-                eprintln!("{nome} {modo:?}: {r:?}");
-            }
-        }
     }
 }

@@ -223,7 +223,14 @@ do Victor.
 - **Arquivos movidos para a pasta com ACL protegido** podem ficar ilegíveis para a sandbox
   (o Windows mantém o ACL num `move` dentro do mesmo disco).
 - **Leitura do sistema**: o código lê o que "ALL APPLICATION PACKAGES" lê no Windows e o
-  que está em `/usr`, `/etc`, `/opt` no Linux e no macOS. Não ponha segredos do zylos em
+  que está em `/usr`, `/etc`, `/opt` no Linux e no macOS. No Windows isso inclui
+  `C:\Windows\win.ini`, `System32\drivers\etc\hosts` e `services`, e o nome da máquina (B4
+  da rodada 2). O modo LPAC foi medido no PC do Victor em 03/12 e não resolve: esses arquivos
+  dão leitura também a "ALL RESTRICTED APPLICATION PACKAGES", e o Python só abre em LPAC com
+  a capability `registryRead`, que devolve o nome da máquina (e o `socket.gethostname()` do
+  Python passa a falhar). Fechar exigiria mudar o ACL de arquivos do sistema, o que o zylos
+  não faz. Esses arquivos não guardam segredos; para isolar também a leitura do sistema, use
+  WASM, WSL ou Docker. Não ponha segredos do zylos em
   `/etc` ou `/opt` (use a pasta de dados do usuário, que a sandbox não vê).
 - **Raiz de leitura do interpretador**: a pasta dele, ou a de cima quando ele está num
   `bin/` com `lib/` ou `include/` ao lado. Nunca a raiz do disco, a pasta pessoal, algo

@@ -42,7 +42,8 @@ mesmo diagnóstico.
 
 ## Runtimes WebAssembly
 
-Baixados na primeira execução para `~/.zylos/runtimes/` (ou `ZYLOS_RUNTIMES_DIR`), com
+Baixados e compilados em segundo plano quando o gateway sobe (se o WASM está na escada) ou,
+se ainda faltarem, na primeira execução, para `~/.zylos/runtimes/` (ou `ZYLOS_RUNTIMES_DIR`), com
 **SHA-256 fixado no código**; arquivo com hash diferente é recusado e apagado.
 
 | Runtime | Origem | Tamanho | Licença | SHA-256 |
@@ -50,7 +51,10 @@ Baixados na primeira execução para `~/.zylos/runtimes/` (ou `ZYLOS_RUNTIMES_DI
 | `python-3.12.0.wasm` | [VMware Wasm Labs, webassembly-language-runtimes](https://github.com/vmware-labs/webassembly-language-runtimes/releases/tag/python%2F3.12.0%2B20231211-040d5a6) | 26 MB | PSF-2.0 (CPython), Apache-2.0 (build) | `e5dc5a39…f7a763` |
 | `qjs-wasi-0.10.1.wasm` | [QuickJS-ng v0.10.1](https://github.com/quickjs-ng/quickjs/releases/tag/v0.10.1) | 1,4 MB | MIT | `7612b78d…6a7c` |
 
-- `zylos-cli sandbox baixar-runtimes` baixa os dois agora.
+- `zylos-cli sandbox baixar-runtimes` baixa e compila os dois agora.
+- Baixar e compilar contam no tempo limite da execução (N1): se não couberem, o preparo segue
+  em segundo plano e a execução responde "preparando o Python pela primeira vez…", sem rodar
+  o código. Num PC comum, o download leva minutos e a compilação, outros minutos.
 - `ZYLOS_RUNTIMES_DOWNLOAD=0` proíbe o download (copie os arquivos para a pasta à mão).
 - `ZYLOS_RUNTIME_PYTHON_URL` e `ZYLOS_RUNTIME_JS_URL` apontam para um espelho interno; o hash
   continua o mesmo.
