@@ -112,3 +112,66 @@ fn contrato_vazio_passa_e_cada_item_reprova() {
     let v = avaliar_contrato(&c, &e);
     assert_eq!(v.falhas.len(), 4, "{:?}", v.falhas);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subagente_gravado_volta_igual_no_replay() {
+    let caso: crate::Caso = serde_json::from_value(serde_json::json!({
+        "versao": 1,
+        "id": "delegar",
+        "titulo": "delegar",
+        "origem": {"referencia": "teste"},
+        "pedido": {"bot": "regressao", "tarefa": "Pesquise e resuma."},
+        "respostas_modelo": [
+            {"texto": "", "chamadas": [{"id": "c1", "nome": "agente.delegar",
+                "argumentos": {"tarefa": "pesquisar"}}]},
+            {"texto": "Resumo: o subagente achou 3 fontes."}
+        ],
+        "saidas_ferramenta": [{"nome": "agente.delegar", "argumentos": {"tarefa": "pesquisar"},
+            "texto": "Subagente regressao (execução filha-1) terminou em Concluida.\n\nAchei 3 fontes."}],
+        "contrato": {"estado": "concluida", "resposta_contem": ["3 fontes"]}
+    }))
+    .unwrap();
+    let r = rodar_caso(&caso).await;
+    assert!(r.veredito.passou, "{:?}", r.veredito.falhas);
+    let resultado = r
+        .execucao
+        .mensagens
+        .iter()
+        .find_map(|m| match m {
+            zylos_pensar::conversa::Mensagem::ResultadoFerramenta { partes, erro, .. } => {
+                Some((texto(partes), *erro))
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        resultado,
+        (
+            "Subagente regressao (execução filha-1) terminou em Concluida.\n\nAchei 3 fontes."
+                .to_string(),
+            false
+        )
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resumo_do_grupo_traz_o_erro_da_ferramenta() {
+    let casos = carregar_casos(&pasta_padrao()).unwrap();
+    let e = repetir(
+        &casos
+            .iter()
+            .find(|(_, c)| c.id == "0009-ferramenta-inexistente-nao-derruba")
+            .unwrap()
+            .1,
+    )
+    .await;
+    let g = agrupar([&e]);
+    assert_eq!(g.len(), 1, "{g:?}");
+    assert!(g[0].resumo.contains("[relogio.agoraa]"), "{}", g[0].resumo);
+    assert!(
+        !g[0].resumo.contains("erro de ferramenta"),
+        "{}",
+        g[0].resumo
+    );
+    assert!(g[0].resumo.len() > 40, "{}", g[0].resumo);
+}

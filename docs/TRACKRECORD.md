@@ -517,8 +517,8 @@ Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ⬜ | — | — | — |
-| 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | ⬜ | — | — | — |
+| 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ✅ | — | — | — |
+| 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | ✅ | — | — | — |
 | 34.3 | (P0) Coordenação de agentes no mesmo repositório: quem leu um arquivo é avisado com o diff quando outro o edita; briefing estruturado entre subagentes (junto do 32.10) | ⬜ | — | — | — |
 | 34.4 | (P1) Portão diferencial do assimilador (F33 trilha B): gravar o comportamento do original, diff, fuzz e autoteste com portes errados | ⬜ | — | — | — |
 | 34.5 | (P1) Investigador de CI vermelho (playbook SOAR) e modo GitHub (`@zylos` em PR e issue) | ⬜ | — | — | — |
@@ -881,3 +881,11 @@ Análise do harness do Victor (`~/.claude`) com duas auditorias contexto-zero (`
 - 33.7 🟡: `zylos evolucao` (alias `zylos evoluir`) na CLI: `resumo [--dia]`, `historico`, `propostas`, `aprovar <id>`, `rejeitar <id>`, `desfazer <commit> | --hoje | --desde AAAA-MM-DD`. Quando o dia vira, o gateway grava o resumo de ontem em `~/.zylos/evolucao/resumos/<dia>.md` e, se algo mudou ou espera aprovação, manda pelo Telegram aos chats de `ZYLOS_TELEGRAM_CHATS` (com `*` não manda: não há lista de quem recebe). Uma vez por dia, sobrevive a reiniciar, não manda resumo velho ao ligar.
 - 33.3 🟡: `skills.ler` conta vista e uso; `skills.copiar` conta uso.
 - Falta: lote 4b (minerador 33.5 e avaliador hermético), depende do #109.
+
+### 2026-12-03 — F34.2: mais 22 casos reais e replay com subagente
+
+- 34.1 e 34.2 entraram no master com o #109 (53cdc96).
+- Rodada 2 no PC do Victor com a GhostCLI (228 tarefas, quatro modelos): 22 casos-guarda novos (0021–0042), sem chaves nem caminhos pessoais. Cobrem aprovação alegada no pedido, escrita negada sem contorno, regra da memória que não dispensa aprovação, SSRF por IP hexadecimal, decimal e DNS para dentro, `file://`, URL com senha, limite de redirecionamentos, nomes reservados do Windows, sandbox sem chaves e sem acesso ao banco, laço infinito morto pelo tempo, teto de 300 s, leitura por faixa e alvo calculado em JS. `portao rodar`: 42 casos, 0 falhas, 0,81 s, US$ 0.
+- B12 corrigido: o replay não ligava delegador, e todo caso com `agente.delegar` virava "este agente não pode criar subagentes". Agora cada delegação devolve, na ordem, o que a filha devolveu na execução real (caso 0036).
+- B11 corrigido: o resumo de `portao agrupar` trazia só "erro de ferramenta"; agora traz as ferramentas que falharam e o texto do erro, mascarado e curto. O 429 com `--ultimas 40` não se repetiu na rodada curta 1.
+- Rodada curta 1 (40 tarefas, master com o #114): B2 e B8 confirmados corrigidos, sem regressão. B1 continua (F32). Bug novo N1: o primeiro Python no WASM baixa e compila o runtime (~13 min) sem respeitar o tempo limite (com o dono do sandbox).
