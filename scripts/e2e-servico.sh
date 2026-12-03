@@ -11,13 +11,17 @@ BIN="$(cd "${1:-target/debug}" && pwd)"
 EXT=""; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXT=".exe";; esac
 DAEMON="$BIN/zylos-daemon$EXT"; GATEWAY="$BIN/zylos-gateway$EXT"; CLI="$BIN/zylos-cli$EXT"
 CASA="$(mktemp -d)"
+# No Windows o daemon acha a casa pela API de pastas do sistema (dirs::home_dir), que ignora
+# USERPROFILE: o gateway.json vai para o perfil real do runner, não para a casa temporária.
+PERFIL_REAL=""; [ -n "$EXT" ] && PERFIL_REAL="$(cygpath -u "$USERPROFILE")"
 # Cópia do gateway: o passo de atualização troca o binário no lugar.
 mkdir -p "$CASA/bin" && cp "$GATEWAY" "$CASA/bin/" && GATEWAY="$CASA/bin/zylos-gateway$EXT"
 export HOME="$CASA" USERPROFILE="$CASA" ZYLOS_DADOS="$CASA/.zylos" ZYLOS_GATEWAY_BIN="$GATEWAY" RUST_LOG=info
 # Portas próprias para não brigar com nada do runner.
 mkdir -p "$ZYLOS_DADOS"
 printf 'porta_estado = 39160\nporta_gateway = 39170\nintervalo_saude_s = 2\n' > "$ZYLOS_DADOS/daemon.toml"
-ANUNCIO="$CASA/.zylos/gateway.json"
+ANUNCIO="${PERFIL_REAL:-$CASA}/.zylos/gateway.json"
+rm -f "$ANUNCIO"
 
 campo() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p" "$ANUNCIO" | head -1; }
 esperar() { # esperar <segundos> <comando...>
