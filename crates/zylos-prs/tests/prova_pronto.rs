@@ -15,7 +15,7 @@ use zylos_prs::forja::{ErroForja, Forja};
 use zylos_prs::git::GitLocal;
 use zylos_prs::modelo::{ArquivoMudado, Check, EstadoCheck, Pr, StatusArquivo};
 use zylos_prs::regras::RegraAutoMerge;
-use zylos_prs::{rodar, Estado, Origem};
+use zylos_prs::{rodar, Aviso, Estado, Origem};
 
 const VAR_VERIFICAR: &str = "ZYLOS_PROVA_VERIFICAR";
 
@@ -236,8 +236,8 @@ struct AvisosGuardados(Mutex<Vec<String>>);
 
 #[async_trait]
 impl Avisos for AvisosGuardados {
-    async fn avisar(&self, texto: &str) {
-        self.0.lock().unwrap().push(texto.to_string());
+    async fn avisar(&self, aviso: &Aviso) {
+        self.0.lock().unwrap().push(aviso.texto.clone());
     }
 }
 
@@ -373,6 +373,28 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
         }
     }
     let avisos = AvisosGuardados(Mutex::new(vec![]));
+
+    // Simulando antes: nada sai e o estado não muda (senão a rodada de verdade não avisaria).
+    let antes = estado.clone();
+    let simulada = rodar(
+        Ambiente {
+            forja: &forja,
+            repo: &mut repo,
+            avisos: &avisos,
+            investigador: &InvestigadorBasico,
+        },
+        &mut estado,
+        &Config {
+            simular: true,
+            ..cfg.clone()
+        },
+        "2026-12-03T11:30:00Z",
+    )
+    .await;
+    assert_eq!(estado, antes);
+    assert!(avisos.0.lock().unwrap().is_empty());
+    assert!(forja.mesclados.lock().unwrap().is_empty());
+    assert!(!simulada.mesclados.is_empty(), "{}", simulada.texto());
 
     let r = rodar(
         Ambiente {

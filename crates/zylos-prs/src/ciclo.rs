@@ -2,6 +2,7 @@
 //! separa quem pode entrar (sim do Victor ou regra aprovada), testa em lotes, faz o merge na
 //! ordem e avisa o que ficou para trás. O daemon chama [`rodar`] de tempos em tempos.
 
+pub use crate::aviso::Aviso;
 use crate::ci::{self, Acao};
 use crate::estado::{Estado, MergeFeito};
 use crate::fila::{self, Bancada};
@@ -30,7 +31,7 @@ impl Repositorio for GitLocal {
 /// Para onde vão os avisos (Telegram, cockpit). Padrão: só o relatório.
 #[async_trait]
 pub trait Avisos: Send + Sync {
-    async fn avisar(&self, texto: &str);
+    async fn avisar(&self, aviso: &Aviso);
 }
 
 /// Não avisa ninguém (os avisos ficam no relatório).
@@ -38,7 +39,7 @@ pub struct SemAvisos;
 
 #[async_trait]
 impl Avisos for SemAvisos {
-    async fn avisar(&self, _texto: &str) {}
+    async fn avisar(&self, _aviso: &Aviso) {}
 }
 
 /// Investigador de CI vermelho (34.5). Devolve o texto para o PR e quanto custou em dólares.
@@ -264,7 +265,27 @@ fn dia(agora: &str) -> String {
 }
 
 /// Uma rodada completa. `agora` em ISO 8601 (UTC).
+///
+/// Em `simular` nada sai daqui: o estado recebido não muda (a rodada trabalha numa cópia) e
+/// ninguém é avisado; só o relatório diz o que seria feito.
 pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: &str) -> Relatorio {
+    if cfg.simular {
+        let mut copia = estado.clone();
+        let amb = Ambiente {
+            avisos: &SemAvisos,
+            ..amb
+        };
+        return rodar_dentro(amb, &mut copia, cfg, agora).await;
+    }
+    rodar_dentro(amb, estado, cfg, agora).await
+}
+
+async fn rodar_dentro(
+    amb: Ambiente<'_>,
+    estado: &mut Estado,
+    cfg: &Config,
+    agora: &str,
+) -> Relatorio {
     let mut r = Relatorio::default();
     let Ambiente {
         forja,
@@ -338,11 +359,13 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
                             r.ci_vermelho
                                 .push((pr.numero, format!("{}: {motivo}", c.nome)));
                             let aviso = format!("{}:{}:ci:{}", pr.numero, pr.sha, c.nome);
-                            if !estado.avisados.contains(&aviso) {
-                                let hoje = dia(agora);
-                                let cabe = estado.gasto_do_dia(&hoje)
-                                    + investigador.custo_estimado()
-                                    <= cfg.teto_dia_usd;
+                            let hoje = dia(agora);
+                            let cabe = estado.gasto_do_dia(&hoje) + investigador.custo_estimado()
+                                <= cfg.teto_dia_usd;
+                            let ja = estado.avisados.contains(&aviso)
+                                || (!cabe
+                                    && estado.avisados.contains(&format!("{aviso}:teto:{hoje}")));
+                            if !ja {
                                 let texto = if cabe {
                                     let (t, custo) = investigador
                                         .investigar(pr, &c.nome, &motivo, log.as_deref())
@@ -355,8 +378,17 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
                                         c.nome, cfg.teto_dia_usd
                                     )
                                 };
-                                if cfg.simular || forja.comentar(pr.numero, &texto).await.is_ok() {
-                                    estado.avisados.insert(aviso);
+                                // Sem orçamento, o aviso vale só para hoje: amanhã investiga.
+                                let marca = if cabe {
+                                    aviso
+                                } else {
+                                    format!("{aviso}:teto:{hoje}")
+                                };
+                                if !estado.avisados.contains(&marca)
+                                    && (cfg.simular
+                                        || forja.comentar(pr.numero, &texto).await.is_ok())
+                                {
+                                    estado.avisados.insert(marca);
                                 }
                             }
                         }
@@ -421,7 +453,9 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
                         motivos.join("; "),
                         pr.numero
                     );
-                    avisos.avisar(&texto).await;
+                    avisos
+                        .avisar(&Aviso::sim(texto.clone(), pr.numero, pr.sha.clone()))
+                        .await;
                     r.avisos.push(texto);
                 }
                 r.esperando_sim.push((pr.numero, motivos));
@@ -433,7 +467,15 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
         return r;
     }
 
-    let antes = forja.sha_principal().await.ok();
+    let antes = match forja.sha_principal().await {
+        Ok(s) => s,
+        Err(e) => {
+            r.adiados.extend(candidatos.iter().map(|p| p.numero));
+            r.erros
+                .push(format!("não li o master ({e}); o lote fica para a próxima rodada"));
+            return r;
+        }
+    };
     let saida = fila::processar(
         &candidatos,
         fila::Opcoes {
@@ -481,7 +523,7 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
         return r;
     }
     // O master mudou enquanto o lote era testado: o teste não vale mais.
-    if forja.sha_principal().await.ok() != antes {
+    if forja.sha_principal().await.ok().as_deref() != Some(antes.as_str()) {
         r.adiados.extend(saida.aprovados.iter().map(|p| p.numero));
         r.erros
             .push("o master mudou durante o teste do lote; tento de novo na próxima rodada".into());
@@ -510,6 +552,16 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
                 }
                 Ok(Atualizacao::JaEstava) => {}
                 Ok(Atualizacao::Conflito { arquivos }) => {
+                    if estado.avisar_uma_vez(format!("{}:{}:conflito", pr.numero, pr.sha)) {
+                        let texto = format!(
+                            "Este PR passou no teste do lote, mas na hora do merge conflita com o master em: {}. Não é um conflito de lista que eu resolva sozinho; precisa de revisão.",
+                            arquivos.join(", ")
+                        );
+                        if let Err(e) = forja.comentar(pr.numero, &texto).await {
+                            r.erros
+                                .push(format!("#{}: não comentei o conflito: {e}", pr.numero));
+                        }
+                    }
                     r.conflitos.push((pr.numero, arquivos));
                     continue;
                 }
@@ -552,7 +604,7 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
 
     if !r.mesclados.is_empty() {
         let texto = r.texto();
-        avisos.avisar(&texto).await;
+        avisos.avisar(&Aviso::texto(texto)).await;
     }
     r
 }
@@ -644,9 +696,16 @@ async fn conferir_master(
             }
         }
     }
-    // Guarda só os 50 merges mais recentes.
-    let excesso = estado.merges.len().saturating_sub(50);
-    estado.merges.drain(..excesso);
+    // Guarda só os 50 merges mais recentes, mas nunca esquece um que ainda não foi conferido.
+    let mut excesso = estado.merges.len().saturating_sub(50);
+    estado.merges.retain(|m| {
+        if excesso > 0 && m.conferido {
+            excesso -= 1;
+            false
+        } else {
+            true
+        }
+    });
 }
 
 #[cfg(test)]

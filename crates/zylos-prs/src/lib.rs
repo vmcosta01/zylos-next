@@ -13,6 +13,8 @@
 //! - [`ciclo`]: a rodada completa que o daemon chama.
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
 
+pub mod arquivo;
+pub mod aviso;
 pub mod ci;
 pub mod ciclo;
 pub mod conflitos;
@@ -24,6 +26,7 @@ pub mod modelo;
 pub mod regras;
 pub mod seguranca;
 
+pub use aviso::Aviso;
 pub use ciclo::{rodar, Ambiente, Config, Relatorio};
 pub use estado::Estado;
 pub use modelo::{ArquivoMudado, Origem, Pr, StatusArquivo};

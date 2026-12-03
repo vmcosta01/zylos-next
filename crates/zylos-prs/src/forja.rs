@@ -116,7 +116,10 @@ pub fn arquivo_do_json(v: &Value) -> Option<ArquivoMudado> {
         "added" => StatusArquivo::Adicionado,
         "removed" => StatusArquivo::Removido,
         "renamed" => StatusArquivo::Renomeado {
-            de: v["previous_filename"].as_str().unwrap_or("").to_string(),
+            de: v["previous_filename"]
+                .as_str()
+                .filter(|d| !d.is_empty())?
+                .to_string(),
         },
         _ => StatusArquivo::Modificado,
     };
@@ -199,7 +202,8 @@ impl Github {
             .1)
     }
 
-    /// Lê todas as páginas de uma lista (page=N, 100 por página, até 10 páginas).
+    /// Lê todas as páginas de uma lista (page=N, 100 por página, até 10 páginas). Lista que
+    /// não acaba nas 10 páginas é erro: diff, commits ou checks pela metade não valem.
     async fn paginas(&self, caminho: &str, campo: Option<&str>) -> Result<Vec<Value>, ErroForja> {
         let mut tudo = vec![];
         let sep = if caminho.contains('?') { '&' } else { '?' };
@@ -214,10 +218,12 @@ impl Github {
             let n = lista.len();
             tudo.extend(lista);
             if n < 100 {
-                break;
+                return Ok(tudo);
             }
         }
-        Ok(tudo)
+        Err(ErroForja::Resposta(format!(
+            "a lista de {caminho} passa de 1000 itens; não confiro pela metade"
+        )))
     }
 }
 
@@ -234,7 +240,12 @@ impl Forja for Github {
 
     async fn arquivos(&self, numero: u64) -> Result<Vec<ArquivoMudado>, ErroForja> {
         let v = self.paginas(&format!("pulls/{numero}/files"), None).await?;
-        let arquivos: Vec<ArquivoMudado> = v.iter().filter_map(arquivo_do_json).collect();
+        // Uma entrada que não dá para ler derruba a lista inteira: nada de diff parcial.
+        let arquivos: Vec<ArquivoMudado> = v
+            .iter()
+            .map(arquivo_do_json)
+            .collect::<Option<_>>()
+            .ok_or_else(|| ErroForja::Resposta("arquivo do diff sem nome ou status".into()))?;
         // A API para em 3000 arquivos; diff incompleto não pode valer para regra nenhuma.
         if arquivos.len() >= 3000 {
             return Err(ErroForja::Resposta(
@@ -264,7 +275,23 @@ impl Forja for Github {
         let v = self
             .paginas(&format!("commits/{sha}/check-runs"), Some("check_runs"))
             .await?;
-        Ok(v.iter()
+        // Statuses antigos (`commits/{sha}/status`) também contam: um vermelho ali barra o PR.
+        let st = self.get(&format!("commits/{sha}/status")).await?;
+        let statuses = st["statuses"].as_array().cloned().unwrap_or_default();
+        let mut lista: Vec<Check> = statuses
+            .iter()
+            .map(|s| Check {
+                id: 0,
+                nome: s["context"].as_str().unwrap_or("status").to_string(),
+                estado: match s["state"].as_str() {
+                    Some("success") => EstadoCheck::Verde,
+                    Some("pending") => EstadoCheck::Rodando,
+                    _ => EstadoCheck::Vermelho,
+                },
+                execucao: None,
+            })
+            .collect();
+        lista.extend(v.iter()
             .map(|c| {
                 let do_actions = c["app"]["slug"].as_str() == Some("github-actions");
                 Check {
@@ -282,8 +309,8 @@ impl Forja for Github {
                         None
                     },
                 }
-            })
-            .collect())
+            }));
+        Ok(lista)
     }
 
     async fn log_check(&self, check: &Check) -> Result<Option<String>, ErroForja> {

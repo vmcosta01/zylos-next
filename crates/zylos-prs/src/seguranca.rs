@@ -12,6 +12,7 @@ pub enum Recusa {
     BaseErrada(String),
     AutorDeFora(String),
     CommitDeFora(String),
+    SemCommits,
 }
 
 impl std::fmt::Display for Recusa {
@@ -23,6 +24,7 @@ impl std::fmt::Display for Recusa {
             Recusa::CommitDeFora(a) => {
                 write!(f, "tem commit de {a}, que não está na lista de autores")
             }
+            Recusa::SemCommits => write!(f, "não consegui ver os commits dele"),
         }
     }
 }
@@ -43,6 +45,9 @@ pub fn conferir(
     let permitido = |a: &str| autores.iter().any(|x| x.eq_ignore_ascii_case(a));
     if !permitido(&pr.autor) {
         return Err(Recusa::AutorDeFora(pr.autor.clone()));
+    }
+    if autores_commits.is_empty() {
+        return Err(Recusa::SemCommits);
     }
     if let Some(a) = autores_commits.iter().find(|a| !permitido(a)) {
         return Err(Recusa::CommitDeFora(a.clone()));
@@ -75,12 +80,14 @@ pub fn mascarar(texto: &str, segredos: &[String]) -> String {
     let mut resto = t.as_str();
     'fora: while !resto.is_empty() {
         for p in PREFIXOS {
-            if resto.starts_with(p) && limite_antes(&saida) {
+            // Prefixos curtos e comuns em texto ("sk-", "AKIA") só valem no começo de palavra.
+            let curto = matches!(*p, "sk-" | "AKIA");
+            if resto.starts_with(p) && (!curto || limite_antes(&saida)) {
                 let fim = resto[p.len()..]
                     .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
                     .map(|i| i + p.len())
                     .unwrap_or(resto.len());
-                if fim - p.len() >= 12 {
+                if fim - p.len() >= 10 {
                     saida.push_str(p);
                     saida.push_str("***");
                     resto = &resto[fim..];
@@ -92,6 +99,7 @@ pub fn mascarar(texto: &str, segredos: &[String]) -> String {
         saida.push(c);
         resto = &resto[c.len_utf8()..];
     }
+    let mut saida = mascarar_aleatorios(&saida);
     // Blocos de chave privada inteiros.
     while let Some(i) = saida.find("-----BEGIN ") {
         let fim = saida[i..]
@@ -100,6 +108,33 @@ pub fn mascarar(texto: &str, segredos: &[String]) -> String {
             .unwrap_or(saida.len());
         saida.replace_range(i..fim, "[chave privada escondida]");
     }
+    saida
+}
+
+/// Sequência longa (32+) de letras, números, `_` e `-` com maiúscula, minúscula e número
+/// misturados: tem cara de chave sem prefixo conhecido. (Hash de commit é só minúscula e
+/// número, então continua visível.)
+fn mascarar_aleatorios(t: &str) -> String {
+    let parte = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let mut saida = String::with_capacity(t.len());
+    let mut palavra = String::new();
+    let fechar = |palavra: &mut String, saida: &mut String| {
+        let suspeita = palavra.len() >= 32
+            && palavra.chars().any(|c| c.is_ascii_uppercase())
+            && palavra.chars().any(|c| c.is_ascii_lowercase())
+            && palavra.chars().any(|c| c.is_ascii_digit());
+        saida.push_str(if suspeita { "***" } else { palavra.as_str() });
+        palavra.clear();
+    };
+    for c in t.chars() {
+        if parte(c) {
+            palavra.push(c);
+        } else {
+            fechar(&mut palavra, &mut saida);
+            saida.push(c);
+        }
+    }
+    fechar(&mut palavra, &mut saida);
     saida
 }
 
@@ -162,6 +197,19 @@ mod tests {
             conferir(&b, "master", &autores, &[]),
             Err(Recusa::BaseErrada(_))
         ));
+    }
+
+    #[test]
+    fn sem_commits_e_mascara_nova() {
+        assert_eq!(
+            conferir(&pr(), "master", &["zylos-bot".into()], &[]),
+            Err(Recusa::SemCommits)
+        );
+        let t = mascarar("xghp_ABCDEFGHIJ1 e Tk9aX2bC7dE4fG1hJ8kL3mN6pQ0rS5tU2vW e 0123456789abcdef0123456789abcdef01234567", &[]);
+        assert!(!t.contains("ABCDEFGHIJ1"), "{t}");
+        assert!(!t.contains("Tk9aX2"), "{t}");
+        assert!(t.contains("0123456789abcdef0123456789abcdef01234567"), "{t}");
+        assert!(mascarar("task-scheduler", &[]).contains("task-scheduler"));
     }
 
     #[test]

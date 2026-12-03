@@ -6,12 +6,11 @@
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
-use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use zylos_prs::arquivo::{self, ConfigArquivo};
 use zylos_prs::ciclo::{Ambiente, InvestigadorBasico, SemAvisos};
-use zylos_prs::forja::{Forja, Github};
-use zylos_prs::git::GitLocal;
-use zylos_prs::{Config, Estado};
+use zylos_prs::forja::Forja;
+use zylos_prs::Estado;
 
 #[derive(Subcommand)]
 pub enum PrsAcao {
@@ -34,57 +33,17 @@ pub enum PrsAcao {
     Estado,
 }
 
-/// Arquivo de configuração: a fila mais onde está o repositório e como testar.
-#[derive(Debug, Serialize, Deserialize)]
-struct ConfigArquivo {
-    /// `dono/nome` no GitHub.
-    repositorio: String,
-    #[serde(default = "api_padrao")]
-    api: String,
-    /// Comando do teste do lote, ex.: ["cargo", "test", "--workspace"].
-    comando_teste: Vec<String>,
-    #[serde(default = "minutos_padrao")]
-    tempo_limite_min: u64,
-    #[serde(flatten)]
-    fila: Config,
-}
-
-fn api_padrao() -> String {
-    "https://api.github.com".into()
-}
-fn minutos_padrao() -> u64 {
-    60
-}
-
 fn pasta() -> PathBuf {
-    zylos_pensar::casa_zylos(&|k| std::env::var(k).ok()).join("prs")
+    arquivo::pasta_em(&zylos_pensar::casa_zylos(&|k| std::env::var(k).ok()))
 }
 
 fn token() -> Result<String> {
-    std::env::var("ZYLOS_GITHUB_TOKEN")
-        .or_else(|_| std::env::var("GITHUB_TOKEN"))
-        .ok()
-        .filter(|t| !t.trim().is_empty())
-        .map(|t| t.trim().to_string())
+    arquivo::token(&|k| std::env::var(k).ok())
         .context("defina ZYLOS_GITHUB_TOKEN com um token do GitHub")
 }
 
 fn ler_config() -> Result<ConfigArquivo> {
-    let c = pasta().join("config.json");
-    let t = std::fs::read_to_string(&c).with_context(|| {
-        format!(
-            "sem configuração em {}; veja docs/fila-de-prs.md para o modelo",
-            c.display()
-        )
-    })?;
-    serde_json::from_str(&t).context("config.json inválido")
-}
-
-fn forja(c: &ConfigArquivo, token: &str) -> Result<Github> {
-    let Some((dono, repo)) = c.repositorio.split_once('/') else {
-        bail!("repositorio deve ser dono/nome");
-    };
-    Ok(Github::novo(&c.api, dono, repo, token, &c.fila.principal))
+    arquivo::ler(&pasta()).map_err(anyhow::Error::msg)
 }
 
 pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
@@ -110,11 +69,8 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             let mut c = ler_config()?;
             c.fila.simular |= simular;
             let token = token()?;
-            let f = forja(&c, &token)?;
-            let mut repo = GitLocal::novo(pasta().join("repo"), c.comando_teste.clone());
-            repo.principal = c.fila.principal.clone();
-            repo.tempo_limite = std::time::Duration::from_secs(c.tempo_limite_min * 60);
-            repo.segredos = vec![token.clone()];
+            let (f, mut repo) =
+                arquivo::montar(&c, &pasta(), &token).map_err(anyhow::Error::msg)?;
             let mut estado = Estado::ler(&estado_arq)?;
             let agora = chrono::Utc::now().to_rfc3339();
             // O teste do lote é síncrono e longo: fora das threads do tokio.
@@ -140,7 +96,7 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
         }
         PrsAcao::Sim { numero } => {
             let c = ler_config()?;
-            let f = forja(&c, &token()?)?;
+            let (f, _) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
             let pr = f
                 .prs_abertos()
                 .await?

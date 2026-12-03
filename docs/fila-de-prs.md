@@ -47,7 +47,7 @@ Ficam em `regras` na configuração. Exemplo "só documentação, até 50 linhas
 
 A regra confere cada arquivo do diff (e o nome antigo dos renomeados). Um arquivo fora dos
 caminhos tira o PR da regra. Nunca entram sem o sim, mesmo com uma regra `**`:
-`.github/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `scripts/**`,
+`.github/**`, ``Cargo.toml`, `Cargo.lock`, `deny.toml` e `rust-toolchain.toml` (em qualquer pasta), `.cargo/`, `scripts/**`,
 `*.sh`, `*.ps1`, `*.bat`, `*.cmd`, `build.rs`, o próprio `crates/zylos-prs/**`, e qualquer
 caminho com cofre, vault, aprovação, permissão, orçamento, limites, segredo ou secret.
 
