@@ -147,7 +147,7 @@
 
 ### 11.1 Escopo
 
-Delta de 22 commits (2026-11-29 a 2026-12-02), 174 arquivos, +11.076/−399 linhas. Release 3.81.0 e 3.82.0. Escopo aqui: só código, sem README/marketing; diffs de lockfile não examinados. Área dominante: o pacote novo `phone-host/` (`@claude-flow/phone-host`, publicado 1.0.0→1.2.0), a política de ferramentas do mcp-bridge e o modo "shared MCP" do ruflo-console.
+Delta de 22 commits (2026-11-29 a 2026-12-02), 497 arquivos, +20.748/−905 linhas (`git diff --stat 2d4180f c61201eb`); a contagem de 174 arquivos/+11.076/−399 de um rascunho anterior não bateu com o diff real e foi substituída pela saída bruta do git. Boa parte do volume é lockfile, snapshot de teste e o bundle JS compilado versionado em `phone-host/bundle/` (não examinado — ver §11.1). Release 3.81.0 e 3.82.0. Escopo aqui: só código, sem README/marketing; diffs de lockfile não examinados. Área dominante: o pacote novo `phone-host/` (`@claude-flow/phone-host`, publicado 1.0.0→1.2.0), a política de ferramentas do mcp-bridge e o modo "shared MCP" do ruflo-console.
 
 ### 11.2 O que mudou no código, por área
 
@@ -181,3 +181,5 @@ Delta de 22 commits (2026-11-29 a 2026-12-02), 174 arquivos, +11.076/−399 linh
 - Cadência de commits/autores no intervalo (clone raso do relatório original).
 
 **Método:** esta seção (§11) foi rascunhada pela GhostCLI a partir de resumos do diff `2d4180f..c61201eb94c4c47dae03239f0f6da2de43cba23d`; a conferência pelo espectro releu o diff e os arquivos tocados contra o clone (`git diff`/`git show`/`grep -n`), corrigindo caminhos, contagens de linha e uma referência cruzada inexistente (§9.1); nada do código foi executado.
+
+Revisão de segunda lente (contexto limpo): 12 afirmações reconferidas, 1 correção.
