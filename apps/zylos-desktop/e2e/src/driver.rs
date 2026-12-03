@@ -381,9 +381,14 @@ pub async fn perguntar(c: &Client, texto: &str) -> Result<()> {
             .and_then(|v| v.as_str().map(String::from))
             .unwrap_or_default();
         eprintln!("[aviso] botão de enviar coberto ({e}); avisos na tela: {avisos:?}; clicando pela página");
-        c.execute("document.querySelector('.chat-send-btn').click(); return true;", vec![])
-            .await
-            .map_err(|e2| anyhow!("botão de enviar: {e} / pela página: {e2} (avisos na tela: {avisos:?})"))?;
+        c.execute(
+            "document.querySelector('.chat-send-btn').click(); return true;",
+            vec![],
+        )
+        .await
+        .map_err(|e2| {
+            anyhow!("botão de enviar: {e} / pela página: {e2} (avisos na tela: {avisos:?})")
+        })?;
     }
     Ok(())
 }
