@@ -152,6 +152,8 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
+    /// Incidentes do SOAR (F21).
+    pub soar: Arc<crate::soar_api::Incidentes>,
     /// Contas de canal vinculadas a pessoas (F15 15.8).
     pub vinculos: Arc<crate::vinculos::Vinculos>,
 }
@@ -172,6 +174,7 @@ impl ExecucoesState {
         ));
         let segredos = Arc::new(crate::segredos_operador::do_processo(&cfg));
         ExecucoesState {
+            soar: Arc::new(crate::soar_api::Incidentes::do_ambiente()),
             segredos,
             livro: None,
             cofres: Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
@@ -282,6 +285,12 @@ impl ExecucoesState {
     }
 
     /// Outra pasta de fluxos (testes).
+    /// Outra pasta de incidentes do SOAR (testes).
+    pub fn com_soar(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.soar = Arc::new(crate::soar_api::Incidentes::novo(raiz));
+        self
+    }
+
     pub fn com_fluxos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.fluxos = Arc::new(crate::fluxos_api::Fluxos::novo(raiz));
         self
@@ -645,6 +654,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::planos_api::router())
         .merge(crate::desempenho_api::router())
         .merge(crate::ci_api::router())
+        .merge(crate::soar_api::rotas())
         .merge(crate::empresas_api::rotas())
         .merge(crate::projetos_api::rotas())
         .merge(crate::documentos_api::rotas())
@@ -933,19 +943,20 @@ async fn montar(
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let (cerebro, resumidor) = cerebros_do_bot(st, &pronto, &cofre);
+    let (cerebro, resumidor, juiz) = cerebros_do_bot(st, &pronto, &cofre);
     // O egress desta execução também conhece os valores do cofre do tenant.
     let segredos = if cofre.is_empty() {
         st.segredos.clone()
     } else {
         let mut s = (*st.segredos).clone();
-        for v in cofre.values() {
-            s.acrescentar(v);
+        for (nome, v) in cofre.iter() {
+            s.acrescentar_nomeado(nome, v);
         }
         Arc::new(s)
     };
     let mut governanca =
-        zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos);
+        zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos)
+            .com_tenant(tenant);
     if let Some(l) = &st.livro {
         governanca = governanca.com_livro(l.clone());
     }
@@ -958,6 +969,8 @@ async fn montar(
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).
     if let Some(b) = &st.banco {
         agente = agente.com_observador(Arc::new(Gravador(b.clone())));
+        // F32.4: a reivindicação dos efeitos externos fica no mesmo SQLite do checkpoint.
+        agente = agente.com_efeitos(b.clone());
     }
     agente = agente.com_observador(Arc::new(Espelho(vaga.clone())));
     // F34.12: "bot terminou" para os gatilhos do projeto.
@@ -977,6 +990,12 @@ async fn montar(
     if !ajudantes.is_empty() {
         agente = agente.com_ajudantes(ajudantes);
     }
+    // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
+    // modelo (de preferência outro, não o que agiu) confere depois do heurístico.
+    agente = agente.com_juiz_objetivo(match juiz {
+        Some(j) => Arc::new(zylos_agente::objetivo::JuizModelo::novo(j)),
+        None => Arc::new(zylos_agente::objetivo::JuizHeuristico),
+    });
     agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
     // Code mode (F30): o bot pode escrever um programa que chama as ferramentas.
     let cm = &pronto.bot.agente.codigo_modo;
@@ -1164,14 +1183,18 @@ fn integracoes_do_tenant(
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
 /// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
 /// fora com um aviso no log: a execução não deve parar por causa da reserva.
+/// Principal (com reservas), resumidor e juiz de objetivo do bot.
+pub(crate) type CerebrosDoBot = (
+    Arc<dyn zylos_agente::Cerebro>,
+    Option<Arc<dyn zylos_agente::Cerebro>>,
+    Option<Arc<dyn zylos_agente::Cerebro>>,
+);
+
 pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
     cofre: &crate::cofre_tenant::Valores,
-) -> (
-    Arc<dyn zylos_agente::Cerebro>,
-    Option<Arc<dyn zylos_agente::Cerebro>>,
-) {
+) -> CerebrosDoBot {
     let amb = &crate::bots_api::ambiente;
     let do_cofre = |k: &str| cofre.get(k).cloned();
     let um = |alvo: &str| match zylos_pensar::preparar_alvo_com_cofre(
@@ -1187,7 +1210,18 @@ pub(crate) fn cerebros_do_bot(
     let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto).em_arc()];
     todos.extend(modelos.reserva.iter().filter_map(|a| um(a)));
     let resumidor = modelos.resumo.as_deref().and_then(um);
-    (zylos_agente::CerebroComReserva::ou_unico(todos), resumidor)
+    // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e
+    // diferente do principal); sem nenhum dos dois, só o heurístico.
+    let juiz = modelos
+        .juiz
+        .as_deref()
+        .or(modelos.resumo.as_deref())
+        .and_then(um);
+    (
+        zylos_agente::CerebroComReserva::ou_unico(todos),
+        resumidor,
+        juiz,
+    )
 }
 
 /// Os modelos de `[modelos] ajudantes`. Alvo mal configurado fica de fora com um aviso.
@@ -1504,6 +1538,7 @@ async fn post_bifurcar(
     e.motivo_fim = None;
     e.resposta = None;
     e.erro = None;
+    e.rejeicoes_objetivo = 0;
     e.pendentes.clear();
     e.criada_em = chrono::Utc::now();
     e.atualizada_em = e.criada_em;

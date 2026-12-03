@@ -157,6 +157,12 @@ pub trait Executor: Send + Sync {
     async fn disponivel(&self) -> bool {
         self.verificar().await.disponivel
     }
+    /// Pode rodar esta linguagem agora? Por padrão é o [`Executor::verificar`]; quem acha
+    /// o interpretador de cada linguagem na hora (o `nativo`) responde por linguagem, para a
+    /// escada passar adiante em vez de escolher um executor que vai recusar (B2, rodada 2).
+    async fn verificar_linguagem(&self, _linguagem: Linguagem) -> Disponibilidade {
+        self.verificar().await
+    }
     async fn executar(&self, pedido: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao>;
 }
 
@@ -199,7 +205,7 @@ impl Escada {
                 motivos.push(format!("{}: não roda {}", e.nome(), linguagem.nome()));
                 continue;
             }
-            let d = e.verificar().await;
+            let d = e.verificar_linguagem(linguagem).await;
             if d.disponivel {
                 return Ok(e.clone());
             }
@@ -384,6 +390,51 @@ mod tests {
         let erro = e.escolher(Bash).await.err().unwrap().to_string();
         assert!(erro.contains("docker: desligado (ligue)"), "{erro}");
         assert!(erro.contains("wasm: não roda bash"), "{erro}");
+    }
+
+    /// Como o `nativo` com Node mas sem Python utilizável: diz que roda Python nas
+    /// capacidades e está disponível, mas não para Python.
+    struct SemPython;
+
+    #[async_trait]
+    impl Executor for SemPython {
+        fn nome(&self) -> &'static str {
+            "nativo"
+        }
+        fn capacidades(&self) -> Capacidades {
+            Capacidades {
+                linguagens: vec![Linguagem::Python, Linguagem::Javascript],
+                pacotes_nativos: true,
+                rede_possivel: false,
+                isolamento: Isolamento::Medio,
+                observacao: String::new(),
+            }
+        }
+        async fn verificar(&self) -> Disponibilidade {
+            Disponibilidade::sim("node ok")
+        }
+        async fn verificar_linguagem(&self, l: Linguagem) -> Disponibilidade {
+            if l == Linguagem::Python {
+                Disponibilidade::nao("python não está instalado neste computador", "instale")
+            } else {
+                self.verificar().await
+            }
+        }
+        async fn executar(&self, _: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+            unreachable!()
+        }
+    }
+
+    /// B2 (rodada 2): Python ia para o nativo, que falhava; agora passa para o WASM.
+    #[tokio::test]
+    async fn linguagem_indisponivel_passa_para_o_proximo() {
+        use Linguagem::*;
+        let e = Escada::nova(vec![
+            Arc::new(SemPython),
+            falso("wasm", true, &[Python, Javascript]),
+        ]);
+        assert_eq!(e.escolher(Python).await.unwrap().nome(), "wasm");
+        assert_eq!(e.escolher(Javascript).await.unwrap().nome(), "nativo");
     }
 
     #[test]

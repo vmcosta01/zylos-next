@@ -26,7 +26,9 @@ const PLANO: &str = r#"{"objetivo": "Somar dois números na CLI",
 async fn falso(State(p): State<Pedidos>, Json(c): Json<Value>) -> Json<Value> {
     let pedido = c["messages"]
         .as_array()
-        .and_then(|m| m.last())
+        // O pedido é a primeira mensagem do usuário: o juiz de objetivo (F32.3) pode
+        // acrescentar mensagens depois dela.
+        .and_then(|m| m.iter().find(|m| m["role"] == "user"))
         .and_then(|m| m["content"].as_str())
         .unwrap_or_default()
         .to_string();

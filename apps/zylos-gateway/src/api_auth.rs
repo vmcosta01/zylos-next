@@ -112,7 +112,14 @@ pub fn rota_publica(path: &str) -> bool {
     matches!(
         path,
         "/api/v1/health" | "/api/v1/cockpit/health" | "/api/v1/auth/login" | "/api/v1/auth/refresh"
-    )
+    ) || webhook_do_soar(path)
+}
+
+/// `POST /api/v1/soar/webhook/:origem` (F21): quem chama é o GitHub, um monitor, um SIEM,
+/// sem token; a autenticação é a assinatura HMAC da origem, conferida no handler.
+fn webhook_do_soar(path: &str) -> bool {
+    path.strip_prefix("/api/v1/soar/webhook/")
+        .is_some_and(|o| !o.is_empty() && !o.contains('/'))
 }
 
 /// Rotas que aceitam `?access_token=` (navegador não envia cabeçalho).

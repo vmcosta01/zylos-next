@@ -261,6 +261,15 @@ curl -N localhost:3000/api/v1/agui/calc/run -H 'content-type: application/json' 
 
 Por enquanto o texto do modelo chega inteiro em um `TEXT_MESSAGE_CONTENT` por volta (o streaming pedaço a pedaço do provedor vem depois).
 
+## Juiz de objetivo por evidência (F32.3)
+
+O modelo dizer "terminei" não basta. Antes de uma execução virar `concluida`, um juiz confere a resposta final contra as chamadas de ferramenta que de fato rodaram (nome, argumentos, se deram erro e o começo do resultado):
+
+- **Heurístico** (sempre ligado no gateway, `zylos_agente::objetivo::JuizHeuristico`): procura afirmações de ação e exige uma chamada bem-sucedida do tipo certo. "Os testes passaram" pede uma ferramenta de código que rodou sem falha no resultado; "criei `src/a.rs`" pede uma escrita bem-sucedida que cite o arquivo; "enviei" pede escrita externa; "acessei a página" pede leitura de rede; "rodei/instalei" pede uma ferramenta que roda ou muda algo; ação no passado ("removi", "reunião marcada") pede ferramenta bem-sucedida que muda algo; se todas as chamadas falharam, a resposta tem de dizer isso; "terminei" numa tarefa de ação pede ao menos uma ferramenta bem-sucedida. Afirmação negada ("não rodei os testes") não conta, e resposta só informativa passa.
+- **Com modelo** (`[modelos] juiz = "provedor/modelo"` no `bot.toml`, de preferência outro modelo, não o que agiu; sem `juiz`, vale o `[modelos] resumo`; sem nenhum, só o heurístico): depois do heurístico, um modelo lê tarefa, resposta e evidências e responde se cada afirmação tem evidência. Se o juiz cair, vale o heurístico.
+
+Sem evidência, o modelo recebe "[verificação do zylos] Sua resposta não foi aceita como conclusão: motivo..." e segue; na 2ª recusa a execução termina `falhou` com `motivo_fim = sem_evidencia`. Cada julgamento vira um passo `verificacao` com o juiz e o veredito. Quatro bancos de 20 conclusões falsas e 20 verdadeiras rodam no CI com o heurístico (`tests/juiz_objetivo.rs`) e no noturno com cada modelo como juiz (exemplo `12_juiz_de_objetivo`): `banco_de_casos` (do autor), `banco_cego` e `banco_terceiro` (de auditores que não viram a heurística, mas que já serviram para ajustá-la, então valem como regressão) e `banco_quarto`, fora da amostra: nenhuma regra veio dele. Placar honesto do heurístico fora da amostra: barra 9 de 20 falsas e aceita 20 de 20 verdadeiras. Ele pega bem resposta sem chamada, ação afirmada quando só houve leitura, tudo que deu erro sem a resposta admitir, rascunho tomado por envio e destino (e-mail, `#canal`) que não está nos argumentos; deixa passar número, valor, horário ou ambiente trocados e resultado que contradiz a resposta ("status=failed", "dry run"). O aceite de 18 em 20 fora da amostra é do juiz com modelo, que o noturno exige no quarto banco. A contagem de recusas recomeça quando o modelo volta a usar ferramentas, e a nota do juiz não abre turno novo: só contam as evidências desde a última fala da pessoa.
+
 ## Execução durável
 
 O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.
@@ -268,8 +277,22 @@ O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminh
 Quando o gateway reinicia:
 
 - as que esperavam aprovação ou resposta voltam esperando, e `/decidir` ou `/responder` continuam valendo;
-- as que estavam rodando seguem do último checkpoint. Chamadas de leitura que ficaram sem resultado rodam de novo; chamadas com efeito (escrever, enviar, apagar) **não** são repetidas sozinhas: a execução para em `aguardando_aprovacao` com o aviso de que talvez já tenham rodado, e uma pessoa decide;
+- as que estavam rodando seguem do último checkpoint. Chamadas de leitura que ficaram sem resultado rodam de novo. Chamadas com efeito externo (enviar, publicar, apagar) consultam o **livro de efeitos** (F32.4, abaixo): a que nem começou roda; a que terminou devolve o resultado gravado, sem tocar no mundo de novo; a que ficou no meio só roda de novo sozinha se a ferramenta for idempotente. Nos outros casos a execução para em `aguardando_aprovacao` com o erro `resultado_desconhecido: ...`, e uma pessoa decide. O passo de recuperação lista cada efeito com a situação (`nao_comecou`, `concluido`, `repetir_com_a_mesma_chave`, `resultado_desconhecido`...);
 - o fluxo `/eventos` manda de novo tudo o que já tinha acontecido.
+
+### Livro de efeitos e chave de idempotência (F32.4)
+
+Toda chamada de ferramenta com efeito `escrita_externa` ou `irreversivel` tem uma chave de idempotência: SHA-256 de execução, id da chamada, ferramenta e argumentos (com as chaves dos objetos em ordem). A chave é a mesma depois de uma queda, porque tudo isso está no checkpoint.
+
+- Antes de rodar, o laço **reivindica** a chave na tabela `efeitos` do mesmo SQLite (`INSERT ... ON CONFLICT DO NOTHING`, ou `UPDATE` só de uma chave `liberado`). Só quem reivindica roda.
+- O resultado fica gravado (`concluido`). Repetir a chamada devolve o resultado gravado, e o passo ganha `idempotencia: "resultado_gravado"`.
+- Cancelada ou com tempo esgotado, a chamada vira `resultado_desconhecido`: a ferramenta pode ter feito o envio e morrido antes de responder.
+- Uma queda entre a reivindicação e o resultado deixa a chave `em_andamento`; na volta ela vira `resultado_desconhecido`. Quando a pessoa confirma, a chave é `liberado` e roda de novo (com a mesma chave).
+- A ferramenta recebe a chave em `zylos_ferramentas::idempotencia::chave_atual()`. Ferramentas MCP mandam a chave no `_meta` do `tools/call` (`"io.zylos/idempotency-key"`), e o envio da chave é só uma ajuda: servidor que não lê o `_meta` ignora. Uma ferramenta só conta como idempotente (`Perfil::idempotente`) quando o servidor a anuncia com `idempotentHint: true` **e** o operador liga `confiar_idempotencia = true` no `[[servidor]]` do `mcp.toml` (a dica vem do servidor, que pode ser de terceiros). Aí, depois de uma queda no meio, ela roda de novo sozinha com a mesma chave, e o servidor deduplica.
+- Na retomada, chamada com efeito que pedia aprovação e não tinha sido aprovada (a queda veio antes da pausa) continua esperando a pessoa; escrita local (`escrita_local`) não passa pelo livro e também pede confirmação, como antes.
+- Limites conhecidos: uma bifurcação (`/bifurcar`) é outra execução, com chaves novas; e `agente.delegar` repetido depois de uma queda do pai cria outra filha, com chaves próprias.
+
+O teste de caos `caos_durante_a_ferramenta_idempotente_envia_uma_vez` (`apps/zylos-gateway/tests/caos.rs`) mata o gateway com `kill -9` no meio do envio, sobe de novo e confere: 1 envio, a mesma chave nas duas tentativas e nenhuma pergunta à pessoa.
 
 `POST /api/v1/execucoes/:id/bifurcar` com `{"passo": N, "mensagem": "..."}` cria uma execução nova a partir do checkpoint do passo `N` (a `mensagem`, opcional, entra como nova fala do usuário). A nova guarda `origem: {execucao_id, passo}`. Serve para testar outro caminho sem refazer o começo.
 

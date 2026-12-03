@@ -1,0 +1,38 @@
+{
+  "id": "soar-segredo-vazado",
+  "nome": "Segredo barrado pelo egress",
+  "descricao": "Quando o egress barra um bot tentando mandar um segredo do cofre para fora: pede aprovação na caixa, revoga a chave no cofre do tenant e avisa no Telegram. Troque a chave no serviço de origem depois.",
+  "incidente": {
+    "filtro": "origem == \"egress\" && categoria == \"segredo_vazado\""
+  },
+  "nos": [
+    {"id": "incidente", "tipo": "entrada", "rotulo": "Incidente", "posicao": {"x": 0, "y": 0}},
+    {"id": "tem_nome", "tipo": "condicao", "rotulo": "Sabe qual chave?", "posicao": {"x": 260, "y": 0},
+     "config": {"expressao": "incidente.dados.segredos != []"}},
+    {"id": "aprovar", "tipo": "humano", "rotulo": "Revogar?", "posicao": {"x": 520, "y": -80},
+     "config": {
+       "mensagem": "O bot {{entrada.incidente.dados.bot}} tentou mandar {{entrada.incidente.dados.segredos}} para fora em {{entrada.incidente.dados.ferramenta}} (barrado). Revogar do cofre?",
+       "espera_segundos": 3600
+     }},
+    {"id": "revogar", "tipo": "ferramenta", "rotulo": "Revogar no cofre", "posicao": {"x": 780, "y": -80},
+     "config": {"ferramenta": "soar.revogar_segredo", "argumentos": {"nomes": "{{entrada.incidente.dados.segredos}}"}}},
+    {"id": "avisar", "tipo": "ferramenta", "rotulo": "Avisar no Telegram", "posicao": {"x": 1040, "y": -80},
+     "config": {"ferramenta": "soar.avisar", "argumentos": {
+       "texto": "zylos SOAR: {{entrada.incidente.titulo}}. Revoguei {{entrada.incidente.dados.segredos}} do cofre. Troque a chave no serviço de origem."
+     }}},
+    {"id": "feito", "tipo": "saida", "rotulo": "Revogado", "posicao": {"x": 1300, "y": -80},
+     "config": {"valor": "{{revogar.revogados}}"}},
+    {"id": "so_avisar", "tipo": "ferramenta", "rotulo": "Avisar (sem nome)", "posicao": {"x": 520, "y": 80},
+     "config": {"ferramenta": "soar.avisar", "argumentos": {
+       "texto": "zylos SOAR: {{entrada.incidente.titulo}}. O egress barrou, mas o segredo não está no cofre do tenant; confira as variáveis do gateway."
+     }}}
+  ],
+  "arestas": [
+    {"de": "incidente", "para": "tem_nome"},
+    {"de": "tem_nome", "para": "aprovar", "porta": "verdadeiro"},
+    {"de": "aprovar", "para": "revogar"},
+    {"de": "revogar", "para": "avisar"},
+    {"de": "avisar", "para": "feito"},
+    {"de": "tem_nome", "para": "so_avisar", "porta": "falso"}
+  ]
+}

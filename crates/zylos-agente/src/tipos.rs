@@ -22,6 +22,8 @@ pub struct Limites {
     pub max_chamadas_paralelas: u8,
     /// Resultado de ferramenta maior que isto é cortado.
     pub max_caracteres_resultado: usize,
+    /// Sem juiz de objetivo (F32.3): só quando quem chama pede (`LimitesPedidos`).
+    pub sem_juiz_objetivo: bool,
 }
 
 impl Default for Limites {
@@ -33,6 +35,7 @@ impl Default for Limites {
             max_tokens_contexto: 100_000,
             max_chamadas_paralelas: 4,
             max_caracteres_resultado: 20_000,
+            sem_juiz_objetivo: false,
         }
     }
 }
@@ -63,6 +66,7 @@ impl Limites {
         if let Some(c) = pedido.max_custo_usd {
             self.max_custo_usd = Some(self.max_custo_usd.map_or(c, |a| a.min(c)));
         }
+        self.sem_juiz_objetivo |= pedido.sem_juiz_objetivo;
         self
     }
 }
@@ -74,6 +78,11 @@ pub struct LimitesPedidos {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// Pula o juiz de objetivo (F32.3) nesta execução. Para fluxos que já têm a própria
+    /// conferência e cuja resposta é texto, não ação: o plano forte/barato (F34.22) manda o
+    /// bot forte revisar contra o "pronto quando".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sem_juiz_objetivo: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +130,9 @@ pub enum MotivoFim {
     ErroProvedor,
     /// O modelo recusou a tarefa.
     Recusa,
+    /// O juiz de objetivo (F32.3) não achou evidência para a conclusão, depois de devolver a
+    /// resposta ao modelo.
+    SemEvidencia,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +142,8 @@ pub enum TipoPasso {
     Ferramenta,
     Aprovacao,
     Compactacao,
+    /// O juiz de objetivo conferiu a resposta final contra as evidências (F32.3).
+    Verificacao,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -248,6 +262,8 @@ pub struct Execucao {
     pub resposta: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub erro: Option<String>,
+    /// A API pública tira o sistema da execução; sem padrão, o JSON dela não volta a ser lido.
+    #[serde(default)]
     pub sistema: String,
     pub mensagens: Vec<Mensagem>,
     pub passos: Vec<Passo>,
@@ -264,6 +280,9 @@ pub struct Execucao {
     pub ultima_assinatura: Option<String>,
     #[serde(default)]
     pub repeticoes: u32,
+    /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
+    #[serde(default)]
+    pub rejeicoes_objetivo: u32,
     /// Assinaturas de chamadas já aprovadas nesta execução (ver `Perfil::assinatura`).
     #[serde(default)]
     pub aprovadas: Vec<String>,

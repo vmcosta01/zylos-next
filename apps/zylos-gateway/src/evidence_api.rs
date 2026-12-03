@@ -174,6 +174,7 @@ mod testes {
                     tenant: None,
                     dono: None,
                     instante: chrono::Utc::now(),
+                    segredos: Vec::new(),
                 })
                 .await
                 .unwrap();
