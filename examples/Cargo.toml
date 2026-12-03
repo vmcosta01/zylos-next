@@ -59,6 +59,10 @@ path = "08_fluxo_programatico.rs"
 name = "09_matematica_dez_vezes"
 path = "09_matematica_dez_vezes.rs"
 
+[[example]]
+name = "11_codigo_modo"
+path = "11_codigo_modo.rs"
+
 [lints]
 workspace = true
 
@@ -66,5 +70,17 @@ workspace = true
 toml = "0.8"
 
 [[example]]
+name = "delegar"
+path = "delegar.rs"
+
+[[example]]
 name = "10_pagina_que_forja_a_cerca"
 path = "10_pagina_que_forja_a_cerca.rs"
+
+[[example]]
+name = "12_juiz_de_objetivo"
+path = "12_juiz_de_objetivo.rs"
+
+[[example]]
+name = "13_revisor_de_aprovacoes"
+path = "13_revisor_de_aprovacoes.rs"

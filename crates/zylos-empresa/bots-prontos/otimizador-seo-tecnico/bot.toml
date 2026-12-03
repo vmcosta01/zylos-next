@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Otimizador de SEO Técnico"
+
+[ferramentas]
+permitidas = ["navegador.captura", "web.buscar", "web.ler", "navegador.abrir", "navegador.ler", "arquivos.escrever", "documentos.buscar", "humano.perguntar", "plano.escrever", "plano.atualizar", "relogio.agora"]
+negadas = []
+
+[aprovacao]
+sempre = ["navegador.abrir", "navegador.ler", "web.buscar", "web.ler"]
+
+[limites]
+max_passos = 60
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

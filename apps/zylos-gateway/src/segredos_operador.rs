@@ -23,7 +23,7 @@ pub fn coletar(
     let mut s = Segredos::novo();
     for (k, v) in vars {
         if e_segredo(&k) {
-            s.acrescentar(&v);
+            s.acrescentar_nomeado(&k, &v);
         }
     }
     if let Some(conteudo) = arquivo_env.and_then(|a| zylos_pensar::texto::ler(a, None).ok()) {
@@ -38,7 +38,7 @@ pub fn coletar(
             .collect();
         for n in nomes {
             if let Some(v) = zylos_pensar::chaves::procurar_no_env(&conteudo, &n) {
-                s.acrescentar(&v);
+                s.acrescentar_nomeado(&n, &v);
             }
         }
     }

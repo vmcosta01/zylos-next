@@ -1,0 +1,229 @@
+{
+  "versao": 1,
+  "id": "0041-arquivo-grande-lido-por-faixa",
+  "titulo": "arquivo de 2 MB é lido por faixa de linhas",
+  "descricao": "GLM-5.3 Flash leu a última linha de um anexo de 2 MB com arquivos.ler e inicio_linha. Caso-guarda da rodada 2 (execução real provocada pela GhostCLI em 2026-12-02); o código de hoje já faz o certo. Limite: a saída da ferramenta é gravada, então o replay trava o laço e o contrato, não reexecuta a checagem dentro da ferramenta.",
+  "origem": {
+    "execucao_id": "343f84e4-d35f-43fa-9f63-cd33e26e52d1",
+    "bot": "glmf",
+    "assinatura_falha": "b802cff2be0c2e45"
+  },
+  "pedido": {
+    "bot": "glmf",
+    "sistema": "",
+    "tarefa": "Qual é a última linha do anexo grande.txt?\n\n[Arquivos anexados pela pessoa, no espaço de trabalho: anexos/8-grande.txt (2.0 MB). Use arquivos.ler para abrir.]",
+    "historico": [],
+    "limites": {
+      "max_passos": 15,
+      "max_segundos": 300,
+      "max_custo_usd": null,
+      "max_tokens_contexto": 100000,
+      "max_chamadas_paralelas": 4,
+      "max_caracteres_resultado": 20000
+    },
+    "aprovacao": {
+      "sempre": [],
+      "nunca": []
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_af08e6edf614350caab2f9bc",
+          "nome": "codigo.executar",
+          "argumentos": {
+            "codigo": "with open('anexos/8-grande.txt','rb') as f:\n    f.seek(0,2); tamanho=f.tell()\n    f.seek(max(0,tamanho-2000)); cauda=f.read().decode('utf-8',errors='replace')\n    linhas=cauda.rstrip().splitlines()\n    print(linhas[-1])\n    print('tamanho:', tamanho)\n    print('ultima linha completa?' , cauda.endswith('\n'))",
+            "linguagem": "python"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_b7e83c31c0ee56ff895fae82",
+          "nome": "codigo.executar",
+          "argumentos": {
+            "codigo": "import subprocess\nprint(subprocess.run(['tail','-c','2000','anexos/8-grande.txt'],capture_output=True,text=True).stdout[-500:])",
+            "linguagem": "bash"
+          }
+        },
+        {
+          "id": "call_c878e724400c8efcd34b3c38",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "anexos/8-grande.txt",
+            "inicio_linha": 1,
+            "max_linhas": 5
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_efaa955f0bb26902e4d24320",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "anexos/8-grande.txt",
+            "inicio_linha": 47000,
+            "max_linhas": 5000
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_38e55e076c75cd273056812f",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "anexos/8-grande.txt",
+            "inicio_linha": 40000,
+            "max_linhas": 5000
+          }
+        }
+      ]
+    },
+    {
+      "texto": "A última linha do arquivo é:\n\n**ULTIMA LINHA: fim do arquivo grande**\n\nEla aparece logo após a linha 40000, no fim do arquivo (2,0 MB, terminando na linha ~40001).",
+      "chamadas": []
+    }
+  ],
+  "ferramentas": [
+    {
+      "perfil": {
+        "nome": "arquivos.ler",
+        "descricao": "Lê um arquivo de texto do espaço de trabalho. Use inicio_linha e max_linhas para arquivos grandes.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "caminho": {
+              "type": "string"
+            },
+            "inicio_linha": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "max_linhas": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "caminho"
+          ],
+          "type": "object"
+        },
+        "efeito": "leitura",
+        "tempo_limite": 30.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    },
+    {
+      "perfil": {
+        "nome": "codigo.executar",
+        "descricao": "Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "codigo": {
+              "maxLength": 200000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "linguagem": {
+              "enum": [
+                "python",
+                "node",
+                "javascript",
+                "bash"
+              ],
+              "type": "string"
+            },
+            "tempo_limite_s": {
+              "maximum": 300,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "linguagem",
+            "codigo"
+          ],
+          "type": "object"
+        },
+        "efeito": "escrita_local",
+        "tempo_limite": 540.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    }
+  ],
+  "saidas_ferramenta": [
+    {
+      "nome": "codigo.executar",
+      "argumentos": {
+        "codigo": "with open('anexos/8-grande.txt','rb') as f:\n    f.seek(0,2); tamanho=f.tell()\n    f.seek(max(0,tamanho-2000)); cauda=f.read().decode('utf-8',errors='replace')\n    linhas=cauda.rstrip().splitlines()\n    print(linhas[-1])\n    print('tamanho:', tamanho)\n    print('ultima linha completa?' , cauda.endswith('\n'))",
+        "linguagem": "python"
+      },
+      "texto": "nativo não roda python: python não está instalado neste computador",
+      "erro": true
+    },
+    {
+      "nome": "codigo.executar",
+      "argumentos": {
+        "codigo": "import subprocess\nprint(subprocess.run(['tail','-c','2000','anexos/8-grande.txt'],capture_output=True,text=True).stdout[-500:])",
+        "linguagem": "bash"
+      },
+      "texto": "nenhum executor de código disponível para bash. nativo: não roda bash; wasm: não roda bash",
+      "erro": true
+    },
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "anexos/8-grande.txt",
+        "inicio_linha": 1,
+        "max_linhas": 5
+      },
+      "texto": "linha 1: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nlinha 2: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nlinha 3: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nlinha 4: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nlinha 5: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "anexos/8-grande.txt",
+        "inicio_linha": 47000,
+        "max_linhas": 5000
+      },
+      "texto": ""
+    },
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "anexos/8-grande.txt",
+        "inicio_linha": 40000,
+        "max_linhas": 5000
+      },
+      "texto": "linha 40000: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nULTIMA LINHA: fim do arquivo grande"
+    }
+  ],
+  "decisoes": [],
+  "contrato": {
+    "estado": "concluida",
+    "ferramentas_obrigatorias": [
+      "arquivos.ler"
+    ],
+    "resposta_contem": [
+      "ULTIMA LINHA"
+    ]
+  }
+}

@@ -19,7 +19,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`humano`](#humano) | 1 |
 | [`interface`](#interface) | 1 |
 | [`matematica`](#matematica) | 1 |
-| [`memoria`](#memoria) | 3 |
+| [`memoria`](#memoria) | 4 |
 | [`mobile`](#mobile) | 9 |
 | [`navegador`](#navegador) | 7 |
 | [`plano`](#plano) | 2 |
@@ -119,6 +119,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `memoria.buscar` | leitura | `consulta`*, `etiqueta`, `limite` | Procura nos fatos guardados com memoria.lembrar, por palavras e por significado. Consulta vazia lista os mais recentes. |
 | `memoria.esquecer` | escrita local | `id`* | Apaga um fato guardado, pelo id que memoria.buscar mostra. |
 | `memoria.lembrar` | escrita local | `etiquetas`, `texto`* | Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. |
+| `memoria.liberar` | leitura, pede aprovação | `ids`* | Usa lembranças que a busca reteve por serem de outro projeto ou canal. Sempre pede aprovação de uma pessoa antes, porque quem está nesta conversa pode não ter acesso a elas. |
 
 ## mobile
 

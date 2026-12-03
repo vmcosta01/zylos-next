@@ -657,17 +657,7 @@ fn compute_fingerprint(text: &str) -> String {
 // ---------------------------------------------------------------------------
 
 async fn run_audit_migrations(pool: &SqlitePool) -> Result<(), ShieldError> {
-    sqlx::query("CREATE TABLE IF NOT EXISTS shield_audit (id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, event_type TEXT NOT NULL, actor TEXT NOT NULL, target TEXT NOT NULL, details TEXT NOT NULL, severity TEXT NOT NULL, fingerprint TEXT NOT NULL)")
-        .execute(pool).await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_shield_audit_ts ON shield_audit(timestamp)")
-        .execute(pool)
-        .await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_shield_audit_severity ON shield_audit(severity)")
-        .execute(pool)
-        .await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_shield_audit_event ON shield_audit(event_type)")
-        .execute(pool)
-        .await?;
+    zylos_migracoes::aplicar_sqlx(pool, MIGRACOES).await?;
     Ok(())
 }
 
@@ -725,6 +715,9 @@ fn row_to_audit_entry(row: &sqlx::sqlite::SqliteRow) -> AuditEntry {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/// F18.3: as migrações do banco, em ordem (a versão é a `PRAGMA user_version`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {
@@ -988,5 +981,39 @@ mod memory_pool_regression {
                 .unwrap()
                 .expect("tabela deve existir em todas as consultas");
         }
+    }
+
+    /// F18.3: um banco criado antes do padrão de migrações (versão 0, com dados) abre na nova
+    /// versão sem perder nada e fica na última versão.
+    #[tokio::test]
+    async fn banco_da_versao_anterior_abre_na_nova() {
+        let d = tempfile::tempdir().unwrap();
+        let url = format!("sqlite:{}", d.path().join("antigo.db").display());
+        {
+            let op = <sqlx::sqlite::SqliteConnectOptions as std::str::FromStr>::from_str(&url)
+                .unwrap()
+                .create_if_missing(true);
+            let p = sqlx::SqlitePool::connect_with(op).await.unwrap();
+            sqlx::raw_sql(super::MIGRACOES[0])
+                .execute(&p)
+                .await
+                .unwrap();
+            sqlx::raw_sql("INSERT INTO shield_audit (id, timestamp, event_type, actor, target, details, severity, fingerprint) VALUES ('a1', '2026-01-01T00:00:00Z', 'pii_detected', 'x', 'y', 'z', 'low', 'f')").execute(&p).await.unwrap();
+            p.close().await;
+        }
+        let r = super::AgentShield::new(super::ShieldConfig::default(), Some(&url))
+            .await
+            .unwrap();
+        let p = r.pool.as_ref().unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM shield_audit")
+            .fetch_one(p)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+        let v: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(p)
+            .await
+            .unwrap();
+        assert_eq!(v, super::MIGRACOES.len() as i64);
     }
 }

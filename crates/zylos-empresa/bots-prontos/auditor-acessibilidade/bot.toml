@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Auditor de Acessibilidade"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.listar", "arquivos.procurar", "navegador.abrir", "navegador.captura", "navegador.clicar", "navegador.digitar", "navegador.ler", "web.buscar", "web.ler", "humano.perguntar", "relogio.agora"]
+negadas = []
+
+[aprovacao]
+sempre = ["navegador.abrir", "navegador.clicar", "navegador.digitar", "navegador.ler", "web.buscar", "web.ler"]
+
+[limites]
+max_passos = 40
+max_custo_usd = 0.6
+
+[egress]
+bloquear = ["segredo", "chave_api"]

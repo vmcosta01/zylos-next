@@ -4,10 +4,12 @@
 //! dos eventos AG-UI para replay. O [`Gravador`] é um [`Observador`]: basta ligá-lo ao agente.
 //!
 //! Na subida, [`Banco::carregar`] devolve as execuções. As que estavam rodando passam por
-//! [`preparar_retomada`]: chamadas de leitura que ficaram sem resultado rodam de novo; as
-//! que têm efeito (enviar, apagar) **não** são repetidas sozinhas, a execução para em
-//! `aguardando_aprovacao` para uma pessoa confirmar. Isso evita mandar o mesmo e-mail duas
-//! vezes.
+//! [`preparar_retomada`]: chamadas de leitura que ficaram sem resultado rodam de novo. As
+//! que têm efeito (enviar, apagar) consultam o livro de efeitos (F32.4, [`crate::efeitos`],
+//! tabela `efeitos` deste banco): a que não começou roda, a concluída devolve o resultado
+//! gravado, e a que ficou no meio só roda de novo se a ferramenta for idempotente; senão a
+//! execução para em `aguardando_aprovacao` com `resultado_desconhecido` para uma pessoa
+//! confirmar. Isso evita mandar o mesmo e-mail duas vezes.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -15,9 +17,10 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
-use zylos_ferramentas::Registro;
+use zylos_ferramentas::{Efeito, Registro};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem};
 
+use crate::efeitos::{self, EstadoEfeito, LivroEfeitos};
 use crate::{EstadoExecucao, EventoAgente, Execucao, Observador, TipoPasso};
 #[cfg(test)]
 use crate::{DONO_LOCAL, TENANT_LOCAL};
@@ -28,6 +31,9 @@ pub enum ErroBanco {
     Sqlite(#[from] rusqlite::Error),
     #[error("execução gravada ilegível: {0}")]
     Json(#[from] serde_json::Error),
+    /// Já existe uma execução com este id em outro tenant: nada é gravado (F16).
+    #[error("a execução {0} é de outro tenant")]
+    OutroTenant(String),
 }
 
 pub struct Banco {
@@ -53,6 +59,17 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   corpo_json TEXT NOT NULL,
   criado_em TEXT NOT NULL,
   PRIMARY KEY (execucao_id, passo)
+);
+CREATE TABLE IF NOT EXISTS efeitos (
+  chave TEXT PRIMARY KEY,
+  execucao_id TEXT NOT NULL,
+  id_chamada TEXT NOT NULL,
+  ferramenta TEXT NOT NULL,
+  estado TEXT NOT NULL,
+  resultado_json TEXT,
+  tentativas INTEGER NOT NULL DEFAULT 1,
+  criado_em TEXT NOT NULL,
+  atualizado_em TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS eventos (
   execucao_id TEXT NOT NULL,
@@ -138,11 +155,12 @@ impl Banco {
         let estado = serde_json::to_value(e.estado)?;
         let c = self.conn();
         let tx = c.unchecked_transaction()?;
-        tx.execute(
+        let mudou = tx.execute(
             "INSERT INTO execucoes (id, bot, conversa_id, estado, origem_id, origem_passo, corpo_json, criada_em, atualizada_em, tenant, dono)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET estado = excluded.estado, corpo_json = excluded.corpo_json,
-               atualizada_em = excluded.atualizada_em",
+               atualizada_em = excluded.atualizada_em
+             WHERE execucoes.tenant = excluded.tenant",
             params![
                 e.id,
                 e.bot,
@@ -157,12 +175,53 @@ impl Banco {
                 e.dono,
             ],
         )?;
+        // F16: o id já era de outro tenant (o UPDATE do conflito não casou). Nada de checkpoint
+        // nem de corpo trocado: a transação cai sem commit.
+        if mudou == 0 {
+            return Err(ErroBanco::OutroTenant(e.id.clone()));
+        }
         tx.execute(
             "INSERT OR REPLACE INTO checkpoints (execucao_id, passo, corpo_json, criado_em) VALUES (?1, ?2, ?3, ?4)",
             params![e.id, e.passos.len() as i64, corpo, chrono::Utc::now().to_rfc3339()],
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Custo de cada execução do tenant criada desde `desde` (id e US$), lido do corpo gravado.
+    /// Serve à cota diária: as execuções que já saíram da memória também contam.
+    pub fn custos_desde(
+        &self,
+        tenant: &str,
+        desde: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Vec<(String, f64)>, ErroBanco> {
+        let c = self.conn();
+        let mut q = c.prepare(
+            "SELECT id, corpo_json FROM execucoes WHERE tenant = ?1 AND criada_em >= ?2",
+        )?;
+        let linhas = q.query_map(params![tenant, desde.to_rfc3339()], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut v = Vec::new();
+        for l in linhas {
+            let (id, corpo) = l?;
+            let custo = serde_json::from_str::<Value>(&corpo)
+                .ok()
+                .and_then(|j| j.pointer("/gasto/custo_usd").and_then(Value::as_f64))
+                .unwrap_or(0.0);
+            v.push((id, custo));
+        }
+        Ok(v)
+    }
+
+    /// Já há uma execução gravada com este id (de qualquer tenant)?
+    pub fn existe(&self, id: &str) -> Result<bool, ErroBanco> {
+        let n: i64 = self.conn().query_row(
+            "SELECT COUNT(*) FROM execucoes WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
     }
 
     /// Acrescenta eventos AG-UI a partir da posição `desde` (0 = primeiro).
@@ -265,6 +324,122 @@ impl Banco {
     }
 }
 
+/// O livro de efeitos (F32.4) no mesmo SQLite das execuções: a reivindicação e o checkpoint
+/// sobrevivem juntos a um `kill -9`.
+impl crate::efeitos::LivroEfeitos for Banco {
+    fn reivindicar(
+        &self,
+        chave: &str,
+        execucao: &str,
+        id_chamada: &str,
+        ferramenta: &str,
+    ) -> Result<crate::efeitos::Reivindicacao, String> {
+        use crate::efeitos::{resultado_de_json, EstadoEfeito, Reivindicacao};
+        let agora = chrono::Utc::now().to_rfc3339();
+        let c = self.conn();
+        let e = |x: rusqlite::Error| x.to_string();
+        // Atômico: INSERT que não sobrescreve, ou UPDATE condicionado a `liberado`.
+        let inseriu = c
+            .execute(
+                "INSERT INTO efeitos (chave, execucao_id, id_chamada, ferramenta, estado, tentativas, criado_em, atualizado_em)
+                 VALUES (?1, ?2, ?3, ?4, 'em_andamento', 1, ?5, ?5) ON CONFLICT(chave) DO NOTHING",
+                params![chave, execucao, id_chamada, ferramenta, agora],
+            )
+            .map_err(e)?;
+        if inseriu == 1 {
+            return Ok(Reivindicacao::Nova);
+        }
+        let reabriu = c
+            .execute(
+                "UPDATE efeitos SET estado = 'em_andamento', tentativas = tentativas + 1, atualizado_em = ?2
+                 WHERE chave = ?1 AND estado = 'liberado'",
+                params![chave, agora],
+            )
+            .map_err(e)?;
+        if reabriu == 1 {
+            return Ok(Reivindicacao::Nova);
+        }
+        let (estado, resultado): (String, Option<String>) = c
+            .query_row(
+                "SELECT estado, resultado_json FROM efeitos WHERE chave = ?1",
+                params![chave],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(e)?;
+        let estado = EstadoEfeito::de_texto(&estado).unwrap_or(EstadoEfeito::ResultadoDesconhecido);
+        Ok(match estado {
+            EstadoEfeito::Concluido => match resultado
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .as_ref()
+                .and_then(resultado_de_json)
+            {
+                Some(r) => Reivindicacao::Concluida(r),
+                None => Reivindicacao::Ocupada(EstadoEfeito::ResultadoDesconhecido),
+            },
+            outro => Reivindicacao::Ocupada(outro),
+        })
+    }
+
+    fn concluir(
+        &self,
+        chave: &str,
+        r: &Result<zylos_ferramentas::Saida, zylos_ferramentas::ErroFerramenta>,
+    ) -> Result<(), String> {
+        let corpo = crate::efeitos::resultado_para_json(r).to_string();
+        self.conn()
+            .execute(
+                "UPDATE efeitos SET estado = 'concluido', resultado_json = ?2, atualizado_em = ?3 WHERE chave = ?1",
+                params![chave, corpo, chrono::Utc::now().to_rfc3339()],
+            )
+            .map(|_| ())
+            .map_err(|x| x.to_string())
+    }
+
+    fn marcar_desconhecido(&self, chave: &str) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "UPDATE efeitos SET estado = 'resultado_desconhecido', atualizado_em = ?2
+                 WHERE chave = ?1 AND estado <> 'concluido'",
+                params![chave, chrono::Utc::now().to_rfc3339()],
+            )
+            .map(|_| ())
+            .map_err(|x| x.to_string())
+    }
+
+    fn liberar(&self, chave: &str) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "UPDATE efeitos SET estado = 'liberado', atualizado_em = ?2
+                 WHERE chave = ?1 AND estado <> 'concluido'",
+                params![chave, chrono::Utc::now().to_rfc3339()],
+            )
+            .map(|_| ())
+            .map_err(|x| x.to_string())
+    }
+
+    fn consultar(&self, chave: &str) -> Result<Option<crate::efeitos::RegistroEfeito>, String> {
+        self.conn()
+            .query_row(
+                "SELECT estado, resultado_json, tentativas FROM efeitos WHERE chave = ?1",
+                params![chave],
+                |r| {
+                    let estado: String = r.get(0)?;
+                    let resultado: Option<String> = r.get(1)?;
+                    let tentativas: i64 = r.get(2)?;
+                    Ok(crate::efeitos::RegistroEfeito {
+                        chave: chave.to_string(),
+                        estado: crate::efeitos::EstadoEfeito::de_texto(&estado)
+                            .unwrap_or(crate::efeitos::EstadoEfeito::ResultadoDesconhecido),
+                        resultado: resultado.and_then(|s| serde_json::from_str(&s).ok()),
+                        tentativas: tentativas as u32,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|x| x.to_string())
+    }
+}
+
 /// Grava a execução a cada evento que muda o histórico.
 pub struct Gravador(pub Arc<Banco>);
 
@@ -292,9 +467,11 @@ impl Observador for Gravador {
 pub enum Retomada {
     /// Nada pendente: chamar o modelo de novo.
     Continuar,
-    /// Chamadas de leitura sem resultado: rodar de novo e seguir.
-    RepetirLeituras(Vec<ChamadaFerramenta>),
-    /// Havia chamada com efeito sem resultado: parou para uma pessoa confirmar.
+    /// Chamadas sem resultado que podem rodar de novo sem repetir efeito: leituras, efeitos
+    /// que não chegaram a começar, efeitos concluídos (o livro devolve o resultado gravado) e
+    /// efeitos idempotentes (rodam com a mesma chave).
+    Repetir(Vec<ChamadaFerramenta>),
+    /// Havia chamada com efeito de resultado desconhecido: parou para uma pessoa confirmar.
     Confirmar,
 }
 
@@ -324,34 +501,102 @@ pub fn sem_resultado(e: &Execucao) -> Vec<ChamadaFerramenta> {
         .collect()
 }
 
+/// Situação de uma chamada com efeito na retomada (vai para o passo de recuperação).
+fn situacao(
+    e: &Execucao,
+    c: &ChamadaFerramenta,
+    ferramentas: &Registro,
+    livro: Option<&dyn LivroEfeitos>,
+) -> (&'static str, bool) {
+    // Ferramenta que não está no registro agora (servidor MCP fora do ar, integração
+    // desligada) conta como "com efeito": não dá para saber se repetir é seguro.
+    let Some(p) = ferramentas.perfil(&c.nome) else {
+        return ("ferramenta_ausente", true);
+    };
+    if p.efeito.so_le() {
+        return ("leitura", false);
+    }
+    // Só escrita externa e irreversível passam pelo livro; escrita local continua pedindo
+    // confirmação, como antes do F32.4.
+    if !matches!(p.efeito, Efeito::EscritaExterna | Efeito::Irreversivel) {
+        return ("sem_livro", true);
+    }
+    // Pedia aprovação e ninguém aprovou (a queda veio antes da pausa): a pessoa decide.
+    if crate::precisa_aprovacao_no(p, &e.aprovacao, ferramentas)
+        && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
+    {
+        return ("aguardando_aprovacao", true);
+    }
+    let Some(l) = livro else {
+        return ("sem_livro", true);
+    };
+    let k = efeitos::chave(&e.id, c);
+    match l.consultar(&k) {
+        // A reivindicação vem antes da ferramenta: sem linha, ela nem começou.
+        Ok(None) => ("nao_comecou", false),
+        Ok(Some(r)) if r.estado == EstadoEfeito::Concluido => ("concluido", false),
+        // Liberada (uma pessoa confirmou) e ainda não reivindicada: também não começou.
+        Ok(Some(r)) if r.estado == EstadoEfeito::Liberado => ("liberado", false),
+        Ok(Some(_)) if p.idempotente => {
+            if l.liberar(&k).is_ok() {
+                ("repetir_com_a_mesma_chave", false)
+            } else {
+                ("resultado_desconhecido", true)
+            }
+        }
+        Ok(Some(_)) => {
+            if let Err(err) = l.marcar_desconhecido(&k) {
+                tracing::warn!(erro = %err, chave = %k, "não marcou resultado_desconhecido");
+            }
+            ("resultado_desconhecido", true)
+        }
+        Err(_) => ("livro_indisponivel", true),
+    }
+}
+
 /// Prepara uma execução interrompida (estado `rodando` ou `pendente`) para continuar.
-pub fn preparar_retomada(e: &mut Execucao, ferramentas: &Registro) -> Retomada {
+pub fn preparar_retomada(
+    e: &mut Execucao,
+    ferramentas: &Registro,
+    livro: Option<&dyn LivroEfeitos>,
+) -> Retomada {
     let faltam = sem_resultado(e);
+    let situacoes: Vec<(&'static str, bool)> = faltam
+        .iter()
+        .map(|c| situacao(e, c, ferramentas, livro))
+        .collect();
     let i = e.novo_passo(
         TipoPasso::Aprovacao,
-        json!({"recuperacao": true, "sem_resultado": faltam.iter().map(|c| &c.nome).collect::<Vec<_>>()}),
+        json!({
+            "recuperacao": true,
+            "sem_resultado": faltam.iter().map(|c| &c.nome).collect::<Vec<_>>(),
+            "efeitos": faltam.iter().zip(&situacoes)
+                .filter(|(_, (s, _))| *s != "leitura")
+                .map(|(c, (s, _))| json!({"nome": c.nome, "situacao": s}))
+                .collect::<Vec<_>>(),
+        }),
     );
     e.fechar_passo(i);
     if faltam.is_empty() {
         return Retomada::Continuar;
     }
-    // Ferramenta que não está no registro agora (servidor MCP fora do ar, integração
-    // desligada) conta como "com efeito": não dá para saber se repetir é seguro.
-    let com_efeito = faltam.iter().any(|c| {
-        !ferramentas
-            .perfil(&c.nome)
-            .is_some_and(|p| p.efeito.so_le())
-    });
-    if com_efeito {
+    if situacoes.iter().any(|(_, confirmar)| *confirmar) {
+        let desconhecido = situacoes
+            .iter()
+            .any(|(s, _)| *s == "resultado_desconhecido");
         e.pendentes = faltam;
         e.estado = EstadoExecucao::AguardandoAprovacao;
-        e.erro = Some(
+        e.erro = Some(if desconhecido {
+            "resultado_desconhecido: o zylos reiniciou no meio de uma chamada com efeito e não \
+             sabe se ela terminou; confirme se ela deve rodar de novo"
+                .into()
+        } else {
             "o zylos reiniciou durante uma chamada com efeito; confirme se ela deve rodar de novo"
-                .into(),
-        );
+                .into()
+        });
         Retomada::Confirmar
     } else {
-        Retomada::RepetirLeituras(faltam)
+        Retomada::Repetir(faltam)
     }
 }
 
@@ -379,6 +624,26 @@ mod tests {
             nome: nome.into(),
             argumentos: json!({}),
         }
+    }
+
+    #[test]
+    fn livro_de_efeitos_no_sqlite_cumpre_o_contrato_e_sobrevive_a_reabrir() {
+        crate::efeitos::testes::contrato(&Banco::em_memoria().unwrap());
+        let d = tempfile::tempdir().unwrap();
+        let caminho = d.path().join("execucoes.db");
+        {
+            let b = Banco::abrir(&caminho).unwrap();
+            assert_eq!(
+                b.reivindicar("k", "e", "c", "f").unwrap(),
+                crate::efeitos::Reivindicacao::Nova
+            );
+        }
+        // "Queda": outro processo abre o mesmo arquivo e não consegue reivindicar.
+        let b = Banco::abrir(&caminho).unwrap();
+        assert_eq!(
+            b.reivindicar("k", "e", "c", "f").unwrap(),
+            crate::efeitos::Reivindicacao::Ocupada(EstadoEfeito::EmAndamento)
+        );
     }
 
     #[test]
@@ -453,6 +718,31 @@ mod tests {
     }
 
     #[test]
+    fn id_de_outro_tenant_nao_sobrescreve_a_execucao() {
+        let b = Banco::em_memoria().unwrap();
+        let mut vitima = execucao();
+        vitima.resposta = Some("da vítima".into());
+        b.salvar(&vitima).unwrap();
+        assert!(b.existe(&vitima.id).unwrap());
+        assert!(!b.existe("nao-existe").unwrap());
+        // Outro tenant grava com o mesmo id: recusado, e nada muda no banco.
+        let mut forjada = vitima.clone();
+        forjada.tenant = "acme".into();
+        forjada.dono = "acme:eva".into();
+        forjada.resposta = Some("forjada".into());
+        assert!(matches!(b.salvar(&forjada), Err(ErroBanco::OutroTenant(_))));
+        let todas = b.carregar(10).unwrap();
+        assert_eq!(todas.len(), 1);
+        assert_eq!(todas[0].execucao.resposta.as_deref(), Some("da vítima"));
+        assert_eq!(todas[0].execucao.tenant, TENANT_LOCAL);
+        // O próprio tenant segue atualizando a sua.
+        vitima.resposta = Some("nova".into());
+        b.salvar(&vitima).unwrap();
+        let todas = b.carregar(10).unwrap();
+        assert_eq!(todas[0].execucao.resposta.as_deref(), Some("nova"));
+    }
+
+    #[test]
     fn grava_e_carrega() {
         let d = tempfile::tempdir().unwrap();
         let b = Banco::abrir(&d.path().join("x.db")).unwrap();
@@ -498,8 +788,8 @@ mod tests {
             partes: vec![Parte::texto("2")],
             erro: false,
         });
-        match preparar_retomada(&mut e, &reg) {
-            Retomada::RepetirLeituras(v) => assert_eq!(v[0].id, "b"),
+        match preparar_retomada(&mut e, &reg, None) {
+            Retomada::Repetir(v) => assert_eq!(v[0].id, "b"),
             outra => panic!("{outra:?}"),
         }
 
@@ -532,7 +822,7 @@ mod tests {
             partes: vec![],
             chamadas: vec![chamada("x", "email.enviar")],
         });
-        assert_eq!(preparar_retomada(&mut e, &reg), Retomada::Confirmar);
+        assert_eq!(preparar_retomada(&mut e, &reg, None), Retomada::Confirmar);
         assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
         assert_eq!(e.pendentes[0].id, "x");
 
@@ -542,10 +832,10 @@ mod tests {
             partes: vec![],
             chamadas: vec![chamada("m", "mcp.fora.enviar")],
         });
-        assert_eq!(preparar_retomada(&mut e, &reg), Retomada::Confirmar);
+        assert_eq!(preparar_retomada(&mut e, &reg, None), Retomada::Confirmar);
 
         // Nada pendente.
         let mut e = execucao();
-        assert_eq!(preparar_retomada(&mut e, &reg), Retomada::Continuar);
+        assert_eq!(preparar_retomada(&mut e, &reg, None), Retomada::Continuar);
     }
 }

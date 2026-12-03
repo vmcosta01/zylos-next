@@ -180,22 +180,7 @@ impl TaskStore {
     }
 
     fn init_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS durable_tasks (
-                id TEXT PRIMARY KEY,
-                payload TEXT NOT NULL,
-                state TEXT NOT NULL DEFAULT 'queued',
-                lease_id TEXT,
-                lease_until TEXT,
-                consecutive_failures INTEGER NOT NULL DEFAULT 0,
-                next_retry_at TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_tasks_state ON durable_tasks(state);
-            CREATE INDEX IF NOT EXISTS idx_tasks_lease ON durable_tasks(lease_until);
-            CREATE INDEX IF NOT EXISTS idx_tasks_retry ON durable_tasks(next_retry_at);",
-        )
+        zylos_migracoes::aplicar_nomeado(conn, "tarefas_comm", MIGRACOES).map(|_| ())
     }
 
     /// Get current timestamp from the database (database-as-clock pattern).
@@ -500,6 +485,9 @@ impl TaskStore {
         )
     }
 }
+
+/// F18.3: as migrações do esquema `tarefas_comm`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/task_durability/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

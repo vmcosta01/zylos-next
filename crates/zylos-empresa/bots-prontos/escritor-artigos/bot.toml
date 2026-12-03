@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Escritor de Artigos"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.escrever", "web.buscar", "web.ler", "documentos.buscar", "memoria.lembrar", "memoria.buscar", "agente.delegar", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = ["web.buscar", "web.ler"]
+
+[limites]
+max_passos = 40
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

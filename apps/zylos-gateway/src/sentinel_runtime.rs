@@ -6,7 +6,7 @@
 //!   janela de métricas, roda detecção Z-score + regras YAML, propõe
 //!   remediações no gate HITL e envia tudo ao Axiom (dataset
 //!   `AXIOM_SENTINEL_DATASET`, fallback `AXIOM_DATASET`).
-//! - Eventos de remediação são encaminhados ao `SoarOrchestrator`.
+//! - Eventos de remediação viram incidentes do SOAR (F21, `soar_api::ParaIncidentes`).
 //!
 //! Rotas (sob `/api/v1`):
 //! - `GET  /sentinel/metrics` — snapshot atual, séries (ring buffer), anomalias, alertas
@@ -246,36 +246,17 @@ pub trait SoarForwarder: Send + Sync {
     fn forward(&self, events: Vec<SoarRemediationEvent>);
 }
 
-/// Encaminha ao `SoarOrchestrator` real (assíncrono, fire-and-forget).
-pub struct OrchestratorForwarder(pub Arc<zylos_soar::orchestrator::SoarOrchestrator>);
-
-/// Converte evento do Sentinel para o tipo do SOAR.
-pub fn to_soar_event(ev: SoarRemediationEvent) -> zylos_soar::ZylosSecurityEvent {
-    let severity: zylos_soar::Severity =
-        serde_json::from_value(Value::String(ev.severity)).unwrap_or(zylos_soar::Severity::Medium);
-    zylos_soar::ZylosSecurityEvent::new(
-        ev.source,
-        severity,
-        zylos_soar::EventCategory::Anomaly,
-        ev.title,
-        ev.description,
-        ev.affected_assets,
-        ev.raw_payload,
-    )
-}
-
-impl SoarForwarder for OrchestratorForwarder {
-    fn forward(&self, events: Vec<SoarRemediationEvent>) {
-        for ev in events {
-            let orch = self.0.clone();
-            let event = to_soar_event(ev);
-            tokio::spawn(async move {
-                if let Err(e) = orch.process_event(event).await {
-                    warn!(error = %e, "SOAR falhou ao processar evento do Sentinel");
-                }
-            });
-        }
-    }
+/// O corpo de incidente do SOAR (F21) para uma remediação do Sentinel; o encaminhador
+/// real é o `soar_api::ParaIncidentes`.
+pub fn corpo_do_incidente(ev: &SoarRemediationEvent) -> Value {
+    serde_json::json!({
+        "titulo": ev.title,
+        "descricao": ev.description,
+        "severidade": ev.severity,
+        "categoria": "remediacao_sentinela",
+        "ativos": ev.affected_assets,
+        "dados": ev.raw_payload,
+    })
 }
 
 /// Encaminhador que guarda eventos (testes / SOAR ausente).
@@ -1020,9 +1001,10 @@ pub(crate) mod tests {
             .any(|e| e["kind"] == "sentinel_remediation" && e["status"] == "pending_approval"));
         let soar = fwd.0.lock().unwrap().clone();
         assert_eq!(soar.len(), 1);
-        let converted = to_soar_event(soar[0].clone());
-        assert_eq!(converted.severity, zylos_soar::Severity::High);
-        assert_eq!(converted.category, zylos_soar::EventCategory::Anomaly);
+        let corpo = corpo_do_incidente(&soar[0]);
+        let inc = crate::soar_api::normalizar("sentinela", None, &corpo).unwrap();
+        assert_eq!(inc["severidade"], "alta");
+        assert_eq!(inc["categoria"], "remediacao_sentinela");
     }
 
     #[tokio::test]

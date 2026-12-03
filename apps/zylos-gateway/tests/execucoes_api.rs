@@ -1615,6 +1615,26 @@ async fn tokens_pessoais_com_escopo_e_revogacao() {
     )
     .await;
     assert_eq!(s, StatusCode::FORBIDDEN, "escopo ler não executa");
+    // O upgrade de WebSocket é GET, mas nos sockets que escrevem não é leitura (F16, auditoria).
+    for uri in [
+        "/api/v1/ws/computer-view/qualquer",
+        "/api/v1/crdt/sync/doc-1",
+    ] {
+        let r = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .header(header::AUTHORIZATION, format!("Bearer {so_le}"))
+                    .header(header::UPGRADE, "websocket")
+                    .header(header::CONNECTION, "upgrade")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "{uri}");
+    }
 
     let (s, _) = pedir_como(
         &app,
@@ -1688,6 +1708,84 @@ async fn tokens_pessoais_com_escopo_e_revogacao() {
     )
     .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+/// Achado da auditoria da F16: um token pessoal criado no modo local (sem login, como dono da
+/// máquina) não pode continuar valendo quando o login é ligado; o de quem entrou continua.
+#[tokio::test]
+async fn token_do_modo_local_nao_vale_depois_do_login() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::{TokenConfig, TokenService};
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+
+    let d = pasta().await;
+    let st = estado(d.path());
+    // Antes: gateway sem ZYLOS_AUTH_SECRET.
+    let local = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st.clone()),
+        )
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let (s, v) = pedir_como(
+        &local,
+        "qualquer",
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "script", "expira_em_dias": 365})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["ficha"]["criado_sem_login"], true);
+    assert_eq!(v["ficha"]["papeis"], json!(["dono_tenant"]));
+    let antigo = v["token"].as_str().unwrap().to_string();
+
+    // Depois: o login é ligado, com o mesmo banco de tokens.
+    let svc = TokenService::new(TokenConfig {
+        secret: "segredo-de-teste-f16-0123456789abcdef".into(),
+        ..TokenConfig::default()
+    })
+    .unwrap();
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st),
+        )
+        .layer(axum::middleware::from_fn_with_state(auth, exigir_auth));
+    for (metodo, url) in [
+        (Method::GET, "/api/v1/execucoes"),
+        (Method::GET, "/api/v1/tokens"),
+    ] {
+        let (s, v) = pedir_como(&app, &antigo, metodo, url, None).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{url}: {v}");
+    }
+
+    // Um token criado com login continua valendo.
+    let ana = svc
+        .create_token(&CreateTokenRequest {
+            user_id: "ana".into(),
+            tenant_id: "acme".into(),
+            roles: vec!["operador".into()],
+            name: None,
+        })
+        .unwrap()
+        .access_token;
+    let (s, v) = pedir_como(
+        &app,
+        &ana,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(json!({"nome": "cli"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(v["ficha"]["criado_sem_login"], false);
+    let novo = v["token"].as_str().unwrap().to_string();
+    let (s, _) = pedir_como(&app, &novo, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::OK);
 }
 
 /// F16 16.7: cota de execuções simultâneas e de custo diário por tenant.
@@ -1957,4 +2055,73 @@ fn coordenacao_e_sessao_longa_ficam_no_registro() {
     ] {
         assert!(r.perfil(n).is_some(), "{n}");
     }
+}
+
+/// F16 (auditoria): o token pessoal fica preso à sessão de login que o criou; o logout dela o
+/// derruba (antes ele seguia valendo por até 365 dias).
+#[tokio::test]
+async fn logout_derruba_os_tokens_pessoais_da_sessao() {
+    use zylos_auth::tokens::CreateTokenRequest;
+    use zylos_auth::TokenConfig;
+    use zylos_gateway::api_auth::{exigir_auth, ApiAuth};
+    use zylos_gateway::auth_api::{create_auth_router_with, AuthState};
+
+    let d = pasta().await;
+    std::env::set_var("ZYLOS_REVOKED_DB", d.path().join("revogados.db"));
+    let st = estado(d.path());
+    let auth = AuthState::new(
+        TokenConfig {
+            secret: "segredo-de-teste-f16-logout-0123456789".into(),
+            ..TokenConfig::default()
+        },
+        None,
+    )
+    .com_tokens(st.tokens.clone());
+    let svc = auth.token_service().unwrap();
+    let api = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let app = Router::new()
+        .nest(
+            "/api/v1",
+            zylos_gateway::execucoes_api::create_execucoes_router(st)
+                .merge(create_auth_router_with(auth)),
+        )
+        .layer(axum::middleware::from_fn_with_state(api, exigir_auth));
+    let jwt = |sub: &str| {
+        svc.create_token(&CreateTokenRequest {
+            user_id: sub.into(),
+            tenant_id: "acme".into(),
+            roles: vec!["admin".into()],
+            name: None,
+        })
+        .unwrap()
+        .access_token
+    };
+    let (sessao_a, sessao_b) = (jwt("ana"), jwt("ana"));
+    let criar = |s: String| {
+        let app = app.clone();
+        async move {
+            let (st, v) = pedir_como(
+                &app,
+                &s,
+                Method::POST,
+                "/api/v1/tokens",
+                Some(json!({"nome": "cli"})),
+            )
+            .await;
+            assert_eq!(st, StatusCode::CREATED, "{v}");
+            v["token"].as_str().unwrap().to_string()
+        }
+    };
+    let (do_a, do_b) = (criar(sessao_a.clone()).await, criar(sessao_b.clone()).await);
+    for t in [&do_a, &do_b] {
+        let (s, _) = pedir_como(&app, t, Method::GET, "/api/v1/execucoes", None).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    // Logout da sessão A: o token dela cai; o da sessão B segue.
+    let (s, _) = pedir_como(&app, &sessao_a, Method::POST, "/api/v1/auth/logout", None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = pedir_como(&app, &do_a, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _) = pedir_como(&app, &do_b, Method::GET, "/api/v1/execucoes", None).await;
+    assert_eq!(s, StatusCode::OK);
 }

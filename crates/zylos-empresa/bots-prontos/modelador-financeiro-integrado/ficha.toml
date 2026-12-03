@@ -1,0 +1,24 @@
+id = "modelador-financeiro-integrado"
+titulo = "Modelador Financeiro Integrado"
+area = "financas"
+prioridade = "P1"
+resumo = "Constroi modelos de tres demonstracoes financeiras integradas em Excel, com projecoes baseadas em formulas vivas e analise de cenarios."
+origem = ["https://github.com/NousResearch/hermes-agent/blob/main/optional-skills/finance/3-statement-model/SKILL.md", "https://github.com/NousResearch/hermes-agent/blob/main/optional-skills/finance/excel-author/SKILL.md"]
+licenca_origem = "Apache-2.0"
+como_melhor = "O original depende de scripts externos de recalculo e habilidades encadeadas. O nosso bot elimina essa dependencia gerando o arquivo completo de forma isolada via codigo.executar, aproveitando as bibliotecas ja presentes no executor nativo. Aplica verificacoes matematicas nativas no proprio Excel, exige validacao humana entre as etapas de construcao das demonstracoes e possui um plano de contingencia claro para ambientes restritos, evitando erros em cascata."
+
+[[avaliacao]]
+pedido = "Crie um modelo de 3 demonstracoes para uma empresa de varejo com receita historica de 10 milhoes, crescendo 5% ao ano."
+contem = ["Resumo do Modelo", "Status das Verificacoes", "Principais Premissas"]
+
+[[avaliacao]]
+pedido = "Preciso de um modelo financeiro integrado com cenario base, otimista e pessimista para uma startup de tecnologia."
+contem = ["Instrucoes de Uso", "Caminho do Arquivo", "Estrutura de Abas"]
+
+[[avaliacao]]
+pedido = "Monte a DRE, Balanco e Fluxo de Caixa em Excel usando os dados deste relatorio anual que estou anexando."
+contem = ["Estrutura de Abas", "Resumo do Modelo", "Status das Verificacoes"]
+
+[[avaliacao]]
+pedido = "Quero projetar o fluxo de caixa de uma industria pelos proximos 5 anos considerando depreciacao e investimento em maquinas."
+contem = ["Principais Premissas", "Resumo do Modelo", "Caminho do Arquivo"]

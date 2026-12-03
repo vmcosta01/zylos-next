@@ -1,5 +1,5 @@
 //! Registro de contratos de skills: guarda e lista o que o Editor de Skills salva, numa pasta do
-//! gateway (`ZYLOS_SKILLS_DIR`, padrão `data/skills`), um arquivo JSON por skill.
+//! gateway (`ZYLOS_SKILLS_DIR`, padrão `<pasta de dados>/contratos-skills`), um arquivo JSON por skill.
 //!
 //! ## Endpoints (sob `/api/v1`)
 //! - `GET    /skills/contracts`         lista `{ contracts: [{ name, description, category, updated_at }] }`
@@ -52,9 +52,12 @@ impl SkillsState {
         Self { dir: dir.into() }
     }
 
-    /// Pasta de `ZYLOS_SKILLS_DIR` (padrão `data/skills`).
+    /// Pasta de `ZYLOS_SKILLS_DIR` (padrão `<pasta de dados>/contratos-skills`).
     pub fn do_ambiente() -> Self {
-        Self::new(std::env::var("ZYLOS_SKILLS_DIR").unwrap_or_else(|_| "data/skills".to_string()))
+        Self::new(crate::dados::caminho_ou(
+            "ZYLOS_SKILLS_DIR",
+            "contratos-skills",
+        ))
     }
 }
 
