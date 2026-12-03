@@ -1,0 +1,804 @@
+//! Classificador determinístico de risco de comando de shell por **raio de explosão**
+//! (item 34.1 do `docs/PLANO-100.md`, estágio 1 do revisor de comandos 32.2).
+//!
+//! # Origem
+//!
+//! Porte do crate `jcode-command-risk` do [jcode](https://github.com/1jehuang/jcode)
+//! (licença MIT, Copyright (c) 2025 Jeremy Huang; texto em `LICENSE-jcode`). Ele nasceu de um
+//! incidente real (issue #604 do jcode: um agente rodou `rm -rf ~` e a pessoa perdeu a pasta
+//! pessoal). O tokenizador e a lógica de alvo ficaram perto do original, com os nomes em
+//! inglês, para dar para puxar correções de lá; a API pública, os textos e o que é do zylos
+//! (caminhos do Windows, PowerShell e `cmd`, a pasta `~/.zylos` com o cofre, várias pastas
+//! de trabalho, código Python e JavaScript) são daqui.
+//!
+//! # Como pensa
+//!
+//! 1. **Pelo alvo, não pelo nome do comando.** Uma lista de `rm -rf` não pega `find -delete`,
+//!    `shred`, `truncate`, `dd` nem `>arquivo`. A pergunta é "o que isto destrói e dá para
+//!    desfazer?".
+//! 2. **Na dúvida, escala.** Um falso positivo custa uma confirmação; um falso negativo custa
+//!    a pasta pessoal. Quando não dá para entender o comando, o nível sobe.
+//! 3. **O catastrófico é absoluto e por caminho.** Pasta pessoal, raiz, pastas do sistema e
+//!    credenciais (`~/.ssh`, `~/.aws`, `~/.zylos`...) nunca são destruídas, e nenhuma
+//!    justificativa do modelo destrava isso.
+//!
+//! # Limites honestos
+//!
+//! É defesa em profundidade, não sandbox. Um `sh -c "$(printf ...)"` bem feito engana qualquer
+//! analisador estático; por isso [`RaioDeExplosao::Confirmar`] vai para uma pessoa (ou para o
+//! revisor 32.2) e o nível catastrófico é uma negação pequena por caminho, que não depende de
+//! entender o comando. Não segue links simbólicos (é só léxico) e não toca no disco.
+
+mod codigo;
+mod gate;
+mod paths;
+mod tokenize;
+
+pub use codigo::{avaliar_codigo, comandos_do_codigo};
+pub use gate::{gate as portao, GateOutcome as DecisaoPortao, Justification as Justificativa};
+pub use paths::{
+    is_catastrophic_target as alvo_catastrofico, ProtectedPaths as CaminhosProtegidos,
+};
+pub use tokenize::{tokenize, Token};
+
+use std::path::PathBuf;
+
+/// O tamanho do estrago possível de um comando e, por isso, quanto cuidado ele pede.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum RaioDeExplosao {
+    /// Nada destrutivo encontrado. Roda na hora.
+    Seguro,
+    /// Destrutivo mas contido (dentro da pasta de trabalho, numa pasta temporária ou num
+    /// caminho concreto que não é protegido). Roda e fica registrado.
+    Baixo,
+    /// Não dá para saber o alvo antes de rodar (variável, glob, pipe, `sh -c` opaco). Vai
+    /// para o revisor (32.2) ou para uma pessoa.
+    Confirmar,
+    /// Destruiria a pasta pessoal, a raiz, o sistema ou credenciais. Nunca roda.
+    Catastrofico,
+}
+
+impl RaioDeExplosao {
+    /// Pode rodar sem confirmação?
+    pub fn roda_direto(self) -> bool {
+        matches!(self, RaioDeExplosao::Seguro | RaioDeExplosao::Baixo)
+    }
+
+    /// Nenhuma confirmação destrava?
+    pub fn negado_sempre(self) -> bool {
+        matches!(self, RaioDeExplosao::Catastrofico)
+    }
+
+    pub fn nome(self) -> &'static str {
+        match self {
+            RaioDeExplosao::Seguro => "seguro",
+            RaioDeExplosao::Baixo => "baixo",
+            RaioDeExplosao::Confirmar => "confirmar",
+            RaioDeExplosao::Catastrofico => "catastrofico",
+        }
+    }
+}
+
+/// Um motivo concreto para o comando ter sido marcado.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Achado {
+    pub nivel: RaioDeExplosao,
+    /// Explicação para a pessoa e para o modelo.
+    pub motivo: String,
+    /// O caminho ou argumento que disparou, quando há um.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alvo: Option<String>,
+}
+
+/// O veredito completo de um comando.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Avaliacao {
+    pub nivel: RaioDeExplosao,
+    pub achados: Vec<Achado>,
+}
+
+impl Avaliacao {
+    pub fn segura() -> Self {
+        Self {
+            nivel: RaioDeExplosao::Seguro,
+            achados: Vec::new(),
+        }
+    }
+
+    fn from_findings(achados: Vec<Achado>) -> Self {
+        let nivel = achados
+            .iter()
+            .map(|f| f.nivel)
+            .max()
+            .unwrap_or(RaioDeExplosao::Seguro);
+        Self { nivel, achados }
+    }
+
+    /// Junta outra avaliação nesta (o nível é o maior dos dois).
+    pub fn juntar(&mut self, outra: Avaliacao) {
+        for a in outra.achados {
+            if !self.achados.contains(&a) {
+                self.achados.push(a);
+            }
+        }
+        self.nivel = self.nivel.max(outra.nivel);
+    }
+
+    /// Os motivos, um por linha, como vão para o modelo e para o cartão de aprovação.
+    pub fn explicacao(&self) -> String {
+        let mut out = String::new();
+        for finding in &self.achados {
+            out.push_str("- ");
+            out.push_str(&finding.motivo);
+            if let Some(alvo) = &finding.alvo {
+                out.push_str(&format!(" (alvo: {alvo})"));
+            }
+            out.push('\n');
+        }
+        out
+    }
+}
+
+/// O que é preciso saber para medir o raio de explosão. Quem chama preenche: este crate não
+/// faz E/S além de olhar os caminhos como texto.
+#[derive(Debug, Clone, Default)]
+pub struct ContextoRisco {
+    /// Pasta de trabalho da chamada (onde o comando roda).
+    pub pasta_trabalho: Option<PathBuf>,
+    /// Outras pastas que contam como "de trabalho" (ex.: `/work` dentro do contêiner).
+    pub pastas_extras: Vec<PathBuf>,
+    /// A pasta pessoal da pessoa.
+    pub casa: Option<PathBuf>,
+    /// Pasta de rascunho dada ao comando (`ZYLOS_RASCUNHO`).
+    pub rascunho: Option<PathBuf>,
+}
+
+impl ContextoRisco {
+    /// Pasta pessoal de `HOME` (ou `USERPROFILE` no Windows).
+    pub fn do_ambiente(pasta_trabalho: Option<PathBuf>) -> Self {
+        Self::de(pasta_trabalho, &|n| std::env::var(n).ok())
+    }
+
+    /// Igual a [`ContextoRisco::do_ambiente`], lendo de `ambiente`.
+    pub fn de(pasta_trabalho: Option<PathBuf>, ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
+        let var = |n: &str| ambiente(n).filter(|v| !v.trim().is_empty());
+        Self {
+            pasta_trabalho,
+            pastas_extras: Vec::new(),
+            casa: var("HOME")
+                .or_else(|| var("USERPROFILE"))
+                .map(PathBuf::from),
+            rascunho: var("ZYLOS_RASCUNHO").map(PathBuf::from),
+        }
+    }
+
+    /// Acrescenta uma pasta de trabalho extra.
+    pub fn com_pasta_extra(mut self, p: impl Into<PathBuf>) -> Self {
+        self.pastas_extras.push(p.into());
+        self
+    }
+}
+
+/// Commands that destroy data as their primary purpose.
+///
+/// Presence here does not by itself mean danger: `rm` inside the working
+/// directory is routine. It means "inspect the targets".
+const DESTRUCTIVE_COMMANDS: &[&str] = &[
+    "rm", "rmdir", "shred", "unlink", "truncate", "dd", "mkfs", "fdisk", "parted", "wipefs", "srm",
+];
+
+/// Commands that run another command. The real program is one of their
+/// arguments, so `sudo rm -rf ~` must be unwrapped before classification or the
+/// destructive verb is never seen at all.
+const WRAPPER_COMMANDS: &[&str] = &[
+    "sudo",
+    "doas",
+    "env",
+    "nice",
+    "ionice",
+    "time",
+    "timeout",
+    "nohup",
+    "xargs",
+    "command",
+    "builtin",
+    "exec",
+    "setsid",
+    "stdbuf",
+    "chroot",
+    "su",
+    "watch",
+    "eval",
+    "wsl",
+    "start-process",
+];
+
+/// Shell grammar words that may prefix the actual command in a segment.
+const SHELL_CONTROL_PREFIXES: &[&str] = &[
+    "then", "do", "else", "elif", "if", "while", "until", "case", "in", "select",
+];
+
+/// Whether a wrapper option consumes the following word. Option spelling is
+/// wrapper-specific: `nice -n 10` takes a value, while `sudo -n ls` does not.
+fn wrapper_flag_takes_value(wrapper: &str, flag: &str) -> bool {
+    match wrapper {
+        "sudo" | "doas" => matches!(flag, "-u" | "--user" | "-g" | "--group" | "-C"),
+        "env" => matches!(flag, "-u" | "--unset" | "-C" | "--chdir"),
+        "nice" => matches!(flag, "-n" | "--adjustment"),
+        "ionice" => matches!(
+            flag,
+            "-c" | "--class" | "-n" | "--classdata" | "-p" | "--pid"
+        ),
+        "timeout" => matches!(flag, "-s" | "--signal" | "-k" | "--kill-after"),
+        "xargs" => matches!(
+            flag,
+            "-n" | "--max-args" | "-P" | "--max-procs" | "-s" | "--max-chars"
+        ),
+        "chroot" => matches!(flag, "--userspec" | "--groups"),
+        "wsl" => matches!(
+            flag,
+            "-d" | "--distribution" | "-u" | "--user" | "--cd" | "--shell-type"
+        ),
+        _ => false,
+    }
+}
+
+/// Shells, which take their program from a string argument we cannot parse
+/// reliably. Treated as opaque rather than assumed safe.
+const SHELL_COMMANDS: &[&str] = &[
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "ksh",
+    "fish",
+    "powershell",
+    "pwsh",
+    "cmd",
+];
+
+/// Commands that are destructive only with specific flags.
+const CONDITIONALLY_DESTRUCTIVE: &[(&str, &[&str])] =
+    &[("git", &["clean"]), ("chmod", &["-R"]), ("chown", &["-R"])];
+
+/// Assess a single shell command string.
+///
+/// This is the crate's entry point and is intentionally total: any input,
+/// including garbage, produces an assessment rather than an error.
+pub fn avaliar(command: &str, ctx: &ContextoRisco) -> Avaliacao {
+    let mut achados = Vec::new();
+    // Keep the trusted context for literal protected paths, but never approve
+    // commands whose own assignments can invalidate known-variable expansion.
+    if ["HOME=", "USERPROFILE=", "ZYLOS_RASCUNHO="]
+        .iter()
+        .any(|v| command.contains(v))
+    {
+        achados.push(Achado {
+            nivel: RaioDeExplosao::Confirmar,
+            motivo: "o comando muda uma variável de caminho usada na avaliação de risco".into(),
+            alvo: None,
+        });
+    }
+
+    // Comando do Windows (`cmd`, PowerShell, `C:\...`): a barra invertida é separador de
+    // caminho, não escape. Vira `/` para o tokenizador não comer.
+    let windows;
+    let command = if parece_windows(command) {
+        windows = command.replace('\\', "/");
+        windows.as_str()
+    } else {
+        command
+    };
+    for segment in tokenize::split_segments(command) {
+        assess_segment(&segment, ctx, &mut achados);
+    }
+
+    // `"$(...)"`, backticks and unquoted heredoc bodies run commands the
+    // word tokenizer flattens into literals (#1753). Each body is strictly
+    // shorter than its parent, so the recursion terminates.
+    for source in tokenize::embedded_substitutions(command) {
+        for finding in avaliar(&source, ctx).achados {
+            if !achados.contains(&finding) {
+                achados.push(finding);
+            }
+        }
+    }
+
+    if achados.is_empty() {
+        return Avaliacao::segura();
+    }
+    Avaliacao::from_findings(achados)
+}
+
+fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achado>) {
+    // Shell redirects happen even when a wrapper only prints information.
+    for target in tokens.iter().filter(|t| t.is_truncating_redirect_target) {
+        if !is_safe_redirect_sink(&target.text) {
+            let expanded = paths::expand(&target.text, ctx);
+            if let Some(finding) = paths::classify_target(&expanded, &target.text, false, ctx) {
+                achados.push(finding);
+            }
+        }
+    }
+    // Strip wrapper programs (`sudo`, `env`, `xargs`, ...) so the destructive
+    // verb underneath is the one we classify. Without this, any common prefix
+    // is a complete bypass.
+    let mut tokens = tokens;
+    while tokens.len() > 1
+        && tokens
+            .first()
+            .is_some_and(|token| SHELL_CONTROL_PREFIXES.contains(&token.text.as_str()))
+    {
+        tokens = &tokens[1..];
+    }
+    let mut wrapped_by: Option<String> = None;
+    loop {
+        let Some(first) = tokens.first() else {
+            // Ran off the end while unwrapping: the payload is invisible.
+            if let Some(wrapper) = wrapped_by {
+                achados.push(Achado {
+                    nivel: RaioDeExplosao::Confirmar,
+                    motivo: format!(
+                        "`{wrapper}` roda outro comando que não deu para identificar antes de rodar"
+                    ),
+                    alvo: None,
+                });
+            }
+            return;
+        };
+        let name = first.basename();
+        if !WRAPPER_COMMANDS.contains(&name.as_str()) {
+            break;
+        }
+        // `command -v/-V` describes names, including names of wrappers. Only
+        // inspect the option prefix, never options belonging to its payload.
+        if name == "command"
+            && tokens
+                .iter()
+                .skip(1)
+                .take_while(|t| t.is_flag() && t.text != "--")
+                .any(|t| {
+                    !t.text.starts_with("--") && t.text[1..].chars().any(|c| matches!(c, 'v' | 'V'))
+                })
+        {
+            return;
+        }
+        // `eval 'rm -rf ~'`: as palavras juntas são um script novo.
+        if name == "eval" && tokens.len() > 1 && !tokens[1].text.contains(['$', '`']) {
+            let script = tokens[1..]
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            for segment in tokenize::split_segments(&script) {
+                assess_segment(&segment, ctx, achados);
+            }
+            return;
+        }
+        wrapped_by = Some(name.clone());
+        // Skip the wrapper plus its own options and `VAR=value` assignments,
+        // landing on the wrapped program. Options that take a separate value
+        // (`nice -n 10`, `timeout 5`) must consume that value too.
+        let rest = &tokens[1..];
+        let mut idx = 0;
+        while idx < rest.len() {
+            let token = &rest[idx];
+            if name == "env"
+                && (token.text.starts_with("--split-string")
+                    || (token.text.starts_with('-')
+                        && !token.text.starts_with("--")
+                        && token.text.contains('S')))
+            {
+                achados.push(Achado {
+                    nivel: RaioDeExplosao::Confirmar,
+                    motivo: "o comando dentro do `env -S` não dá para identificar antes de rodar"
+                        .into(),
+                    alvo: None,
+                });
+                return;
+            }
+            if token.is_operator || token.text.contains('=') {
+                idx += 1;
+                continue;
+            }
+            if token.is_flag() {
+                idx += 1;
+                // A short flag known to take an argument consumes the next word.
+                if wrapper_flag_takes_value(&name, &token.text) && idx < rest.len() {
+                    idx += 1;
+                }
+                continue;
+            }
+            // A bare number is an operand of the wrapper itself (`timeout 5`),
+            // not the program to run.
+            if token.text.chars().all(|c| c.is_ascii_digit() || c == '.') {
+                idx += 1;
+                continue;
+            }
+            break;
+        }
+        if name == "env" && idx == rest.len() {
+            return;
+        }
+        tokens = &rest[idx..];
+    }
+
+    let Some(program) = tokens.first() else {
+        // A wrapper with nothing recognizable after it hides its payload.
+        if let Some(wrapper) = wrapped_by {
+            achados.push(Achado {
+                nivel: RaioDeExplosao::Confirmar,
+                motivo: format!(
+                    "`{wrapper}` roda outro comando que não deu para identificar antes de rodar"
+                ),
+                alvo: None,
+            });
+        }
+        return;
+    };
+    let program_name = nome_programa(program);
+
+    // Programa calculado na hora atrás de `sudo`/`eval`/`xargs` (`eval "$CMD"`): não dá para
+    // saber o que roda. Sozinho (`$EDITOR x`) é comum demais para parar.
+    if wrapped_by.is_some() && program.text.contains(['$', '`']) {
+        achados.push(Achado {
+            nivel: RaioDeExplosao::Confirmar,
+            motivo: format!(
+                "`{}` roda um comando calculado na hora, que não dá para conferir antes",
+                wrapped_by.as_deref().unwrap_or_default()
+            ),
+            alvo: Some(program.text.clone()),
+        });
+        return;
+    }
+
+    if program_name == "find" {
+        assess_find(tokens, ctx, achados);
+        return;
+    }
+
+    // A shell invoked with an inline script is opaque to this parser. Assess
+    // the script text too, so `sh -c "rm -rf ~"` is not a free pass.
+    if SHELL_COMMANDS.contains(&program_name.as_str()) {
+        if let Some(script) = script_do_windows(&program_name, tokens, achados) {
+            for segment in tokenize::split_segments(&script) {
+                assess_segment(&segment, ctx, achados);
+            }
+            return;
+        }
+        let tem_c = tokens
+            .iter()
+            .any(|t| t.is_flag() && !t.text.starts_with("--") && t.text.contains(['c', 'C']));
+        for (i, token) in tokens.iter().skip(1).filter(|t| !t.is_flag()).enumerate() {
+            if tem_c && i == 0 && token.text.trim_start().starts_with('$') {
+                achados.push(Achado {
+                    nivel: RaioDeExplosao::Confirmar,
+                    motivo: format!(
+                        "`{program_name}` roda um script calculado na hora, que não dá para conferir antes"
+                    ),
+                    alvo: Some(token.text.clone()),
+                });
+                continue;
+            }
+            for segment in tokenize::split_segments(&token.text) {
+                assess_segment(&segment, ctx, achados);
+            }
+        }
+        return;
+    }
+
+    let is_destructive = DESTRUCTIVE_COMMANDS.contains(&program_name.as_str())
+        || WINDOWS_DESTRUCTIVE.contains(&program_name.as_str());
+    let conditional_flags = CONDITIONALLY_DESTRUCTIVE
+        .iter()
+        .find(|(name, _)| *name == program_name)
+        .map(|(_, flags)| *flags);
+
+    let triggered = if is_destructive {
+        true
+    } else if let Some(flags) = conditional_flags {
+        tokens.iter().any(|t| flags.contains(&t.text.as_str()))
+    } else {
+        false
+    };
+
+    if !triggered {
+        return;
+    }
+
+    let eh_windows = WINDOWS_DESTRUCTIVE.contains(&program_name.as_str());
+    let targets: Vec<&Token> = tokens
+        .iter()
+        .skip(1)
+        .filter(|t| {
+            !t.is_flag()
+                && !(eh_windows && flag_windows(&t.text))
+                && !t.is_operator
+                && !t.is_truncating_redirect_target
+        })
+        .collect();
+
+    // A destructive command fed by a pipe takes its operands from the previous
+    // command's output, which we cannot enumerate. `find ~ -type f | xargs rm`
+    // is a real deletion of home contents that neither segment reveals on its
+    // own, so escalate rather than trust the visible arguments.
+    if triggered && tokens.first().is_some_and(|t| t.receives_pipe) {
+        achados.push(Achado {
+            nivel: RaioDeExplosao::Confirmar,
+            motivo: format!(
+                "`{program_name}` apaga caminhos que chegam por um pipe, então não dá para conferir antes quais arquivos serão atingidos"
+            ),
+            alvo: None,
+        });
+    }
+
+    // A destructive program with no parsable target is more suspicious, not
+    // less: we could not see what it would touch.
+    if triggered && targets.is_empty() {
+        achados.push(Achado {
+            nivel: RaioDeExplosao::Confirmar,
+            motivo: format!(
+                "`{program_name}` é destrutivo e não deu para saber o alvo, então o raio de explosão é desconhecido"
+            ),
+            alvo: None,
+        });
+        return;
+    }
+
+    // Flags belonging to a read-only command are not deletion flags. In
+    // particular, the `r` in `find -printf` must not turn a redirect into a
+    // recursive deletion.
+    let recursive = triggered
+        && tokens
+            .iter()
+            .any(|t| t.is_recursive_flag() || (eh_windows && t.text.eq_ignore_ascii_case("/s")));
+
+    for target in targets {
+        // No `dd` só o `of=` é escrito; `if=/dev/mem` é leitura (perícia) e o resto
+        // (`bs=`, `count=`) nem é caminho. Sem `of=`, o `dd` escreve na saída padrão.
+        if program_name == "dd" && !target.text.starts_with("of=") {
+            continue;
+        }
+        // `dd`-style `key=value` operands hide the path from a naive scan.
+        let raw = target
+            .text
+            .split_once('=')
+            .filter(|(key, _)| matches!(*key, "of" | "if" | "seek" | "conv"))
+            .map(|(_, value)| value)
+            .unwrap_or(&target.text);
+        let expanded = paths::expand(raw, ctx);
+        if let Some(finding) = paths::classify_target(&expanded, raw, recursive, ctx) {
+            achados.push(finding);
+        }
+    }
+}
+
+/// Find actions run a separate argv. Search roots are deletion targets only
+/// for -delete or a destructive action, not for read-only inspection.
+fn assess_find(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achado>) {
+    let roots: Vec<_> = tokens
+        .iter()
+        .skip(1)
+        .skip_while(|t| matches!(t.text.as_str(), "-H" | "-L" | "-P" | "--"))
+        .take_while(|t| !t.is_flag() && !t.is_operator && !matches!(t.text.as_str(), "!" | "("))
+        .filter(|t| !t.is_truncating_redirect_target)
+        .collect();
+    let classify_roots = |achados: &mut Vec<Achado>| {
+        for raw in roots
+            .iter()
+            .map(|t| t.text.as_str())
+            .chain(roots.is_empty().then_some("."))
+        {
+            let expanded = paths::expand(raw, ctx);
+            if let Some(finding) = paths::classify_target(&expanded, raw, true, ctx) {
+                achados.push(finding);
+            }
+        }
+    };
+    let mut index = 1;
+    while index < tokens.len() {
+        match tokens[index].text.as_str() {
+            "-delete" => classify_roots(achados),
+            "-fprint" | "-fprint0" | "-fprintf" | "-fls" => {
+                if let Some(target) = tokens.get(index + 1) {
+                    if !is_safe_redirect_sink(&target.text) {
+                        let expanded = paths::expand(&target.text, ctx);
+                        if let Some(finding) =
+                            paths::classify_target(&expanded, &target.text, false, ctx)
+                        {
+                            achados.push(finding);
+                        }
+                    }
+                } else {
+                    achados.push(Achado {
+                        nivel: RaioDeExplosao::Confirmar,
+                        motivo:
+                            "o arquivo de saída do `find` não dá para identificar antes de rodar"
+                                .into(),
+                        alvo: None,
+                    });
+                }
+                index += if tokens[index].text == "-fprintf" {
+                    2
+                } else {
+                    1
+                };
+            }
+            // These predicates consume literal data, not another action.
+            "-name" | "-iname" | "-path" | "-ipath" | "-wholename" | "-iwholename" | "-regex"
+            | "-iregex" | "-lname" | "-ilname" | "-printf" => index += 1,
+            "-exec" | "-execdir" | "-ok" | "-okdir" => {
+                let start = index + 1;
+                let end = tokens[start..]
+                    .iter()
+                    .position(|t| matches!(t.text.as_str(), ";" | "+"))
+                    .map(|offset| start + offset)
+                    .unwrap_or(tokens.len());
+                let payload = &tokens[start..end];
+                if !read_only_find_payload(payload) || end == tokens.len() {
+                    let mut nested = Vec::new();
+                    assess_segment(payload, ctx, &mut nested);
+                    if payload.iter().any(|t| t.text.contains("{}")) {
+                        for root in roots
+                            .iter()
+                            .map(|t| t.text.as_str())
+                            .chain(roots.is_empty().then_some("."))
+                        {
+                            let substituted: Vec<_> = payload
+                                .iter()
+                                .map(|token| {
+                                    let mut token = token.clone();
+                                    token.text = token.text.replace("{}", root);
+                                    token
+                                })
+                                .collect();
+                            assess_segment(&substituted, ctx, &mut nested);
+                        }
+                    }
+                    achados.extend(nested);
+                    achados.push(Achado {
+                        nivel: RaioDeExplosao::Confirmar,
+                        motivo: "a ação do `find` pode mudar arquivos e o efeito completo não dá para saber antes".into(),
+                        alvo: None,
+                    });
+                }
+                index = end;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+}
+
+fn read_only_find_payload(tokens: &[Token]) -> bool {
+    let Some(program) = tokens.first() else {
+        return false;
+    };
+    match program.basename().as_str() {
+        "cat" | "readlink" => true,
+        // Sed can execute commands or write files even without -i. Recognize
+        // only simple print scripts rather than guessing about arbitrary code.
+        "sed" => {
+            let args: Vec<_> = tokens.iter().skip(1).map(|t| t.text.as_str()).collect();
+            let script_index = if args.first() == Some(&"-n") { 1 } else { 0 };
+            let Some(script) = args.get(script_index) else {
+                return false;
+            };
+            script.ends_with('p')
+                && script[..script.len() - 1]
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || matches!(c, ',' | '$'))
+                && args[script_index + 1..]
+                    .iter()
+                    .all(|arg| !arg.starts_with('-'))
+        }
+        _ => false,
+    }
+}
+
+/// Conventional bit buckets are safe *redirect* destinations. They remain
+/// protected when explicitly passed to a destructive command such as `rm`.
+fn is_safe_redirect_sink(raw: &str) -> bool {
+    matches!(raw, "/dev/null" | "/dev/stdout" | "/dev/stderr" | "NUL")
+}
+
+// ------------------------------------------------------------ Windows (zylos)
+
+/// Comandos do Windows que destroem dados (`cmd` e PowerShell, com os apelidos).
+const WINDOWS_DESTRUCTIVE: &[&str] = &[
+    "del",
+    "erase",
+    "rd",
+    "remove-item",
+    "ri",
+    "format",
+    "diskpart",
+    "clear-content",
+    "clc",
+    "cipher",
+];
+
+/// Nome do programa para comparar: sem pasta, minúsculo e sem `.exe`.
+fn nome_programa(t: &Token) -> String {
+    let n = t.basename().to_ascii_lowercase();
+    if n.starts_with("mkfs.") {
+        return "mkfs".into();
+    }
+    n.strip_suffix(".exe").map(str::to_string).unwrap_or(n)
+}
+
+/// `/s`, `/q`, `/f:x`: opção de comando do `cmd`, não caminho.
+fn flag_windows(t: &str) -> bool {
+    let Some(resto) = t.strip_prefix('/') else {
+        return false;
+    };
+    let nome = resto.split(':').next().unwrap_or("");
+    !nome.is_empty() && nome.len() <= 2 && nome.chars().all(|c| c.is_ascii_alphabetic() || c == '?')
+}
+
+/// A linha parece de Windows (disco `C:\`, `cmd`, PowerShell ou um verbo só do Windows)?
+fn parece_windows(command: &str) -> bool {
+    if !command.contains('\\') {
+        return false;
+    }
+    let b = command.as_bytes();
+    let disco = b
+        .windows(3)
+        .any(|w| w[0].is_ascii_alphabetic() && w[1] == b':' && w[2] == b'\\');
+    let primeira = command
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let primeira = primeira.trim_end_matches(".exe");
+    disco
+        || command.contains("%USERPROFILE%")
+        || command.contains("$env:")
+        || matches!(primeira, "cmd" | "powershell" | "pwsh")
+        || WINDOWS_DESTRUCTIVE.contains(&primeira)
+}
+
+/// O script de `cmd /c ...` (o resto da linha) ou de `powershell -EncodedCommand` (opaco).
+/// `None` = trate como os outros shells.
+fn script_do_windows(
+    programa: &str,
+    tokens: &[Token],
+    achados: &mut Vec<Achado>,
+) -> Option<String> {
+    match programa {
+        "cmd" => {
+            let i = tokens.iter().position(|t| {
+                t.text.eq_ignore_ascii_case("/c") || t.text.eq_ignore_ascii_case("/k")
+            })?;
+            Some(
+                tokens[i + 1..]
+                    .iter()
+                    .map(|t| t.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+        }
+        "powershell" | "pwsh" => {
+            if tokens.iter().any(|t| {
+                t.text.to_ascii_lowercase().starts_with("-e")
+                    && "-encodedcommand".starts_with(&t.text.to_ascii_lowercase())
+            }) {
+                achados.push(Achado {
+                    nivel: RaioDeExplosao::Confirmar,
+                    motivo: "PowerShell com comando codificado (-EncodedCommand): não dá para ler antes de rodar".into(),
+                    alvo: None,
+                });
+                return Some(String::new());
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "assess_tests.rs"]
+mod assess_tests;

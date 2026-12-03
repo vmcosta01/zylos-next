@@ -635,6 +635,33 @@ async fn rodar_com(
     })
 }
 
+/// O `capacidades` vê um `python3` no PATH, mas o preparo pode tê-lo recusado (atalho da
+/// Microsoft Store, pasta pessoal, versão que não roda na sandbox): aí a linguagem não está
+/// disponível, e a escada tenta o próximo executor (WASM) em vez de falhar aqui (B2).
+fn dica_falta(linguagem: Linguagem) -> String {
+    match linguagem {
+        Linguagem::Bash if cfg!(windows) => {
+            "no Windows o executor nativo não roda Bash; use Docker ou WSL".into()
+        }
+        _ => format!("{} não está instalado neste computador", linguagem.nome()),
+    }
+}
+
+fn disponibilidade_de(i: &Interpretadores, linguagem: Linguagem, detalhe: &str) -> Disponibilidade {
+    if i.de(linguagem).is_some() {
+        Disponibilidade::sim(detalhe.to_string())
+    } else {
+        Disponibilidade::nao(
+            dica_falta(linguagem),
+            match linguagem {
+                Linguagem::Python => "instale o Python ou aponte ZYLOS_NATIVO_PYTHON",
+                Linguagem::Javascript => "instale o Node ou aponte ZYLOS_NATIVO_NODE",
+                Linguagem::Bash => "use Docker, Podman ou WSL",
+            },
+        )
+    }
+}
+
 #[async_trait]
 impl Executor for ExecutorNativo {
     fn nome(&self) -> &'static str {
@@ -675,6 +702,13 @@ impl Executor for ExecutorNativo {
         }
     }
 
+    async fn verificar_linguagem(&self, linguagem: Linguagem) -> Disponibilidade {
+        match self.preparo().await {
+            Ok(p) => disponibilidade_de(&p.interpretadores, linguagem, &p.detalhe),
+            Err((d, r)) => Disponibilidade::nao(d, r),
+        }
+    }
+
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
         let preparo = self
             .preparo()
@@ -687,12 +721,7 @@ impl Executor for ExecutorNativo {
             ErroExecucao::LinguagemNaoSuportada {
                 executor: NOME.into(),
                 linguagem: p.linguagem.nome().into(),
-                dica: match p.linguagem {
-                    Linguagem::Bash if cfg!(windows) => {
-                        "no Windows o executor nativo não roda Bash; use Docker ou WSL".into()
-                    }
-                    _ => format!("{} não está instalado neste computador", p.linguagem.nome()),
-                },
+                dica: dica_falta(p.linguagem),
             }
         })?;
         rodar_com(i, p).await
@@ -716,6 +745,27 @@ mod tests {
         assert!(v.iter().any(|(k, val)| k == "ZYLOS_WORK" && val == "/w"));
         assert!(v.iter().any(|(k, _)| k == "PATH"));
         assert!(v.iter().any(|(k, _)| k == "PYTHONNOUSERSITE"));
+    }
+
+    /// B2 (rodada 2): Python no PATH, mas recusado no preparo. Antes o nativo dizia
+    /// "disponível" para Python e falhava na execução, e o pedido nunca chegava ao WASM.
+    #[test]
+    fn linguagem_sem_interpretador_nao_esta_disponivel() {
+        let node = Interpretador {
+            programa: PathBuf::from("/usr/bin/node"),
+            raizes: vec![],
+            variaveis: vec![],
+        };
+        let i = Interpretadores {
+            python: None,
+            node: Some(node),
+            bash: None,
+        };
+        let js = disponibilidade_de(&i, Linguagem::Javascript, "ok");
+        assert!(js.disponivel);
+        let py = disponibilidade_de(&i, Linguagem::Python, "ok");
+        assert!(!py.disponivel);
+        assert!(py.detalhe.contains("python não está instalado"), "{py:?}");
     }
 
     #[test]

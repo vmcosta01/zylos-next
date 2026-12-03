@@ -23,6 +23,10 @@ on:
         description: "Modelo da GhostCLI"
         required: false
         default: "claude-sonnet-5-5"
+      no_log:
+        description: "sim = também imprime as respostas no log do job (threads na nuvem não baixam artefatos: o armazenamento deles fica fora do proxy)"
+        required: false
+        default: "nao"
       paralelo:
         description: "Pedidos ao mesmo tempo"
         required: false
@@ -31,9 +35,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: runner-zylos-noturno-delegar
-  cancel-in-progress: false
+# Sem grupo de concorrência: o GitHub guarda só UM disparo pendente por grupo e cancela os
+# outros, e várias frentes disparam ao mesmo tempo. O runner zylos-noturno roda um job por vez,
+# então os disparos já esperam na fila dele sem se cancelar.
 
 jobs:
   delegar:
@@ -51,6 +55,8 @@ jobs:
       PEDIDOS_B64: ${{ inputs.pedidos }}
       ZYLOS_DELEGAR_PARALELO: ${{ inputs.paralelo }}
       ZYLOS_TETO_CUSTO_USD: "3"
+      # Rascunho de arquivo inteiro passa fácil de 2 min (o padrão do zylos-pensar).
+      ZYLOS_PENSAR_TEMPO_LIMITE_S: "600"
     steps:
       - name: Tem chave?
         run: |
@@ -70,13 +76,15 @@ jobs:
           printf 'provedor = "ghostcli"\nmodelo = "%s"\n' "$MODELO" > "$raiz/bots/delegar/bot.toml"
           echo "Você trabalha no zylos-next." > "$raiz/bots/delegar/ALMA.md"
           printf '%s' "$PEDIDOS_B64" | base64 -d > "$raiz/pedidos.tgz"
+          # --force-local: no Git Bash o caminho vira "C:/...", e sem isso o tar acha que
+          # "C:" é um computador remoto ("Cannot connect to C: resolve failed").
           # Só arquivos comuns .md, sem caminho absoluto nem "..".
-          tar tzf "$raiz/pedidos.tgz" | while read -r n; do
+          tar --force-local -tzf "$raiz/pedidos.tgz" | while read -r n; do
             case "$n" in
               /*|*..*) echo "::error::caminho recusado no pacote"; exit 1 ;;
             esac
           done
-          tar xzf "$raiz/pedidos.tgz" -C "$raiz/pedidos" --no-same-owner
+          tar --force-local -xzf "$raiz/pedidos.tgz" -C "$raiz/pedidos" --no-same-owner
           find "$raiz/pedidos" -type l -delete
           find "$raiz/pedidos" -mindepth 2 -name '*.md' -exec mv -t "$raiz/pedidos" {} +
           ls "$raiz/pedidos"
@@ -101,6 +109,16 @@ jobs:
         run: |
           cargo build -q -p zylos-exemplos --example delegar || cargo build -q -j 1 -p zylos-exemplos --example delegar
           "$CARGO_TARGET_DIR/debug/examples/delegar" 2>&1 | tee "$SAIDA/log.txt"
+      - name: Respostas no log
+        if: always() && inputs.no_log == 'sim'
+        run: |
+          for f in "$SAIDA"/*.resposta.md "$SAIDA"/*.erro.txt; do
+            [ -f "$f" ] || continue
+            echo "=====INICIO $(basename "$f")====="
+            cat "$f"
+            echo
+            echo "=====FIM $(basename "$f")====="
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

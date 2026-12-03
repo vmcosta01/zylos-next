@@ -80,7 +80,8 @@ aprovação → revogação no cofre) e `incidente_com_login_e_validacao`.
   nas outras 3 rotas de decisão; B3 o resumo do pedido é texto do autor e não diz qual segredo a revogação apaga
   (o motor devia acrescentar o nome), junto do `decidido_por` vindo do corpo.
 - **Achado 14 da auditoria 1 (registrado, não corrigido):** o crate `zylos-soar` ficou como biblioteca; o
-  `webhook.rs` dele não tem autenticação, mas não é montado em nenhum binário.
+  `webhook.rs` dele não tem autenticação, mas não é montado em nenhum binário. Sem app dono depois do F21, o
+  crate fica reservado para a tarefa 20.5 em `examples/tests/arquitetura.rs` (teste do F24).
 - **Fora do F21:** o `apps/zylos-daemon` ainda tem um `POST /soar/events` próprio, só atrás do `local_guard`
   (nota N5 da auditoria do F16, registrada para F20/F26).
 - Os YAML antigos (`playbooks/*.yaml`, `docs/soar/runbooks/*.yaml`) não são mais carregados no boot do
