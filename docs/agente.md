@@ -346,6 +346,31 @@ Quando o gateway reinicia:
 - as que estavam rodando seguem do último checkpoint. Chamadas de leitura que ficaram sem resultado rodam de novo. Chamadas com efeito externo (enviar, publicar, apagar) consultam o **livro de efeitos** (F32.4, abaixo): a que nem começou roda; a que terminou devolve o resultado gravado, sem tocar no mundo de novo; a que ficou no meio só roda de novo sozinha se a ferramenta for idempotente. Nos outros casos a execução para em `aguardando_aprovacao` com o erro `resultado_desconhecido: ...`, e uma pessoa decide. O passo de recuperação lista cada efeito com a situação (`nao_comecou`, `concluido`, `repetir_com_a_mesma_chave`, `resultado_desconhecido`...);
 - o fluxo `/eventos` manda de novo tudo o que já tinha acontecido.
 
+### Inteligência de código: erros na hora e "ir para definição" (37.18)
+
+Quando o agente grava um arquivo de código (`arquivos.escrever`, `arquivos.editar`,
+`arquivos.editar_varios`), o zylos pergunta a um servidor de linguagem quais erros ele vê e
+junta a lista no fim da resposta da ferramenta. Assim o agente corrige o erro de tipo antes de
+compilar ou abrir PR. Só acontece quando o arquivo está num projeto (tem `Cargo.toml`,
+`package.json`, `pyproject.toml` ou `go.mod` acima dele) e o servidor está instalado.
+
+| Linguagem | Servidor | Arquivos |
+|---|---|---|
+| Rust | `rust-analyzer` | `.rs` |
+| Python | `pyright-langserver --stdio` | `.py` |
+| TypeScript/JavaScript | `typescript-language-server --stdio` | `.ts .tsx .js .jsx .mjs .cjs` |
+| Go | `gopls` | `.go` |
+
+Ferramentas (só leitura): `codigo.diagnosticos` (erros e avisos de um arquivo),
+`codigo.definicao` (onde um símbolo foi definido) e `codigo.referencias` (quem usa). Linha e
+coluna começam em 1. O servidor fica aberto por projeto e é reaproveitado entre chamadas; a
+primeira chamada num projeto grande pode demorar enquanto ele indexa.
+
+Ajustes: `ZYLOS_LSP=desligado` desliga tudo; `ZYLOS_LSP_APOS_EDITAR=desligado` desliga só a
+lista depois de gravar; `ZYLOS_LSP_ESPERA_EDICAO_S` (padrão 20) é quanto a gravação espera
+pelos erros; `ZYLOS_LSP_RUST`, `ZYLOS_LSP_PYTHON`, `ZYLOS_LSP_TYPESCRIPT` e `ZYLOS_LSP_GO`
+trocam o comando do servidor.
+
 ### Livro de efeitos e chave de idempotência (F32.4)
 
 Toda chamada de ferramenta com efeito `escrita_externa` ou `irreversivel` tem uma chave de idempotência: SHA-256 de execução, id da chamada, ferramenta e argumentos (com as chaves dos objetos em ordem). A chave é a mesma depois de uma queda, porque tudo isso está no checkpoint.
