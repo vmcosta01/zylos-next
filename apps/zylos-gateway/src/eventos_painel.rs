@@ -222,6 +222,18 @@ pub async fn get_painel(
     Sse::new(fluxo).keep_alive(KeepAlive::default())
 }
 
+/// `projetos_esperando` lê os quadros no disco: roda fora do laço do runtime para não segurar
+/// as outras tarefas a cada painel aberto.
+async fn projetos_fora_do_laco(
+    st: &ExecucoesState,
+    quem: &crate::identidade::Identidade,
+) -> Vec<Value> {
+    let (st, quem) = (st.clone(), quem.clone());
+    tokio::task::spawn_blocking(move || crate::coordenador::projetos_esperando(&st, &quem))
+        .await
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,16 +326,4 @@ mod tests {
         assert_eq!(r["pendencias"].as_array().unwrap().len(), 1);
         assert_eq!(r["trabalhando"], 1);
     }
-}
-
-/// `projetos_esperando` lê os quadros no disco: roda fora do laço do runtime para não segurar
-/// as outras tarefas a cada painel aberto.
-async fn projetos_fora_do_laco(
-    st: &ExecucoesState,
-    quem: &crate::identidade::Identidade,
-) -> Vec<Value> {
-    let (st, quem) = (st.clone(), quem.clone());
-    tokio::task::spawn_blocking(move || crate::coordenador::projetos_esperando(&st, &quem))
-        .await
-        .unwrap_or_default()
 }
