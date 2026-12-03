@@ -180,15 +180,19 @@ async fn le_raiz_no_comeco_e_subpasta_ao_tocar() {
     let sistemas = roteiro.sistemas.lock().unwrap();
     assert!(sistemas.iter().all(|s| s == &sistemas[0]));
     assert!(e.instrucoes_iniciais);
-    assert!(
-        e.instrucoes_carregadas.len() >= 8,
+    // Começo: usuário, AGENTS, CLAUDE, ZYLOS, importado, regra geral. Tocadas: subpasta e regra.
+    assert_eq!(
+        e.instrucoes_carregadas.len(),
+        6,
         "{:?}",
         e.instrucoes_carregadas
     );
+    assert_eq!(e.instrucoes_tocadas.len(), 2, "{:?}", e.instrucoes_tocadas);
     // A execução gravada (checkpoint) leva a lista e volta igual.
     let v: Value = serde_json::to_value(&e).unwrap();
     let de_volta: Execucao = serde_json::from_value(v).unwrap();
     assert_eq!(de_volta.instrucoes_carregadas, e.instrucoes_carregadas);
+    assert_eq!(de_volta.instrucoes_tocadas, e.instrucoes_tocadas);
 }
 
 #[tokio::test]

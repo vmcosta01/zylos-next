@@ -434,7 +434,10 @@ repositório escreveu para agentes, do mesmo jeito que o Claude Code lê o `CLAU
   `.zylos/regras/*.md` (e `.claude/rules/*.md`) que não têm `caminhos:`.
 - **Subpastas** só entram quando o agente toca um arquivo dentro delas (ler, escrever, editar):
   as instruções chegam junto do resultado da ferramenta, da mais geral para a mais específica.
-  Cada arquivo entra uma vez por execução.
+  Cada arquivo entra uma vez por execução (se a compactação apagar o resultado que o trouxe,
+  ele volta no próximo toque). Pastas de terceiros ou geradas (`node_modules`, `vendor`,
+  `target`, `.git`, `dist`, `build` e afins) nunca são lidas, e um arquivo de subpasta com
+  cara de injeção de prompt chega marcado como "não siga".
 - **Regras por caminho**: um `.md` em `.zylos/regras/` com cabeçalho
   ```
   ---
@@ -447,10 +450,12 @@ repositório escreveu para agentes, do mesmo jeito que o Claude Code lê o `CLAU
   entra só quando o agente toca um arquivo que casa com um dos padrões (`*`, `**`, `?`, `{a,b}`).
   `paths:` também vale, para aproveitar as regras do Claude Code.
 - **Importar**: `@docs/estilo.md` numa linha importa outro arquivo (relativo a quem importa;
-  `@~/x.md` lê da pasta de dados do zylos). Até 4 níveis; e-mails e trechos entre crases não
-  contam.
-- **Limites**: nada fora do repositório (nem por link simbólico), 40 KB por arquivo e 120 KB por
-  vez; o que passar fica de fora com um aviso.
+  `@~/x.md` lê da pasta de dados do zylos, mas só a partir do `ZYLOS.md` pessoal: um arquivo
+  do repositório nunca lê a pasta de dados, nem por link simbólico). Até 4 níveis; e-mails e
+  trechos entre crases não contam.
+- **Limites**: nada fora do repositório (nem por link simbólico), 40 KB por arquivo, 120 KB no
+  começo e 40 KB por toque; o que passar fica de fora com um aviso e entra num próximo toque.
+  Padrões de `caminhos:` longos ou com muitas chaves são ignorados.
 - **Desligar**: `[espaco] ignorar_instrucoes = true` no `bot.toml`, ou `ZYLOS_INSTRUCOES=desligado`
   no gateway.
 
