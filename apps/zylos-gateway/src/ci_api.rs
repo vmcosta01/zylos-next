@@ -120,6 +120,12 @@ async fn post_metricas(quem: Identidade, Json(pedido): Json<PedirMetricas>) -> R
         return *resp;
     }
 
+    if pedido.runs.len() > 10_000 {
+        return recusa(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "no máximo 10.000 execuções por pedido",
+        );
+    }
     let metricas = zylos_soar::ci_repair::metricas(&pedido.runs);
     (StatusCode::OK, Json(metricas)).into_response()
 }
@@ -130,7 +136,9 @@ async fn post_mencao(quem: Identidade, Json(pedido): Json<PedirMencao>) -> Respo
         return *resp;
     }
 
-    let mencao = zylos_soar::ci_repair::mencao(&pedido.corpo, "@zylos");
+    // Comentário do GitHub tem no máximo 65.536 caracteres; o resto não é lido.
+    let corpo: String = pedido.corpo.chars().take(65_536).collect();
+    let mencao = zylos_soar::ci_repair::mencao(&corpo, "@zylos");
     let resposta = RespostaMencao {
         acionado: mencao.is_some(),
         pedido: mencao.map(|m| m.pedido),

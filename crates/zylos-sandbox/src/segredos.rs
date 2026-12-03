@@ -103,11 +103,11 @@ impl Cofre {
             if permitido {
                 // Substitui marcador pelo valor real nos cabeçalhos
                 // Segurança: valores reais são armazenados como UTF-8 válido na criação
-                let valor_str = std::str::from_utf8(&entrada.valor_real)
-                    .expect("valor real deve ser UTF-8 válido");
+                // O valor veio de uma String em `guardar`, então é UTF-8; sem pânico mesmo assim.
+                let valor_str = String::from_utf8_lossy(&entrada.valor_real);
                 for (_, v) in cabecalhos.iter_mut() {
                     if v.contains(&entrada.marcador) {
-                        *v = v.replace(&entrada.marcador, valor_str);
+                        *v = v.replace(&entrada.marcador, &valor_str);
                     }
                 }
                 // Substitui marcador pelo valor real no corpo (binário seguro)

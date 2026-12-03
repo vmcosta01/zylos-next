@@ -479,58 +479,57 @@ pub fn para_pedacos(modais: &[PedacoModal]) -> Vec<Pedaco> {
 
 /// Extrai IDs de pedaços não-texto citados na resposta.
 pub fn citacoes(resposta: &str, modais: &[PedacoModal]) -> Vec<String> {
-    let mut ids: Vec<String> = Vec::new();
     let resp_lower = resposta.to_lowercase();
+    // (posição da primeira menção, id): a lista sai na ordem em que a resposta cita.
+    let mut achados: Vec<(usize, String)> = Vec::new();
 
     for modal in modais {
-        if modal.modalidade == Modalidade::Texto {
-            continue;
-        }
-
-        let citado = match modal.modalidade {
-            Modalidade::Figura => {
-                // Extrai número do texto "[Figura N]"
-                if let Some(num) = extrair_numero(&modal.texto, "[Figura ") {
-                    let padrao1 = format!("[figura {}]", num);
-                    let padrao2 = format!("figura {}", num);
-                    resp_lower.contains(padrao1.as_str()) || resp_lower.contains(padrao2.as_str())
-                } else {
-                    false
-                }
-            }
-            Modalidade::Tabela => {
-                if let Some(num) = extrair_numero(&modal.texto, "[Tabela ") {
-                    let padrao1 = format!("[tabela {}]", num);
-                    let padrao2 = format!("tabela {}", num);
-                    resp_lower.contains(padrao1.as_str()) || resp_lower.contains(padrao2.as_str())
-                } else {
-                    false
-                }
-            }
-            Modalidade::Equacao => {
-                if let Some(num) = extrair_numero(&modal.texto, "[Equação ") {
-                    let padrao1 = format!("[equação {}]", num);
-                    let padrao2 = format!("equação {}", num);
-                    let padrao3 = format!("equacao {}", num);
-                    resp_lower.contains(padrao1.as_str())
-                        || resp_lower.contains(padrao2.as_str())
-                        || resp_lower.contains(padrao3.as_str())
-                } else {
-                    false
-                }
-            }
-            Modalidade::Texto => false,
+        let nomes: &[&str] = match modal.modalidade {
+            Modalidade::Figura => &["figura"],
+            Modalidade::Tabela => &["tabela"],
+            Modalidade::Equacao => &["equação", "equacao"],
+            Modalidade::Texto => continue,
         };
-
-        // Também aceita citação pelo próprio ID
-        let citado_por_id = resp_lower.contains(modal.id.to_lowercase().as_str());
-
-        if (citado || citado_por_id) && !ids.contains(&modal.id) {
-            ids.push(modal.id.clone());
+        let prefixo = match modal.modalidade {
+            Modalidade::Figura => "[Figura ",
+            Modalidade::Tabela => "[Tabela ",
+            _ => "[Equação ",
+        };
+        let mut pos: Option<usize> = None;
+        if let Some(num) = extrair_numero(&modal.texto, prefixo) {
+            for nome in nomes {
+                if let Some(p) = mencao(&resp_lower, &format!("{nome} {num}")) {
+                    pos = Some(pos.map_or(p, |q: usize| q.min(p)));
+                }
+            }
+        }
+        if let Some(p) = resp_lower.find(modal.id.to_lowercase().as_str()) {
+            pos = Some(pos.map_or(p, |q| q.min(p)));
+        }
+        if let Some(p) = pos {
+            if !achados.iter().any(|(_, id)| id == &modal.id) {
+                achados.push((p, modal.id.clone()));
+            }
         }
     }
 
-    ids
+    achados.sort_by_key(|(p, _)| *p);
+    achados.into_iter().map(|(_, id)| id).collect()
+}
+
+/// Primeira posição de `padrao` em `texto` que não continua com outro dígito
+/// ("figura 2" não casa com "figura 21").
+fn mencao(texto: &str, padrao: &str) -> Option<usize> {
+    let mut inicio = 0;
+    while let Some(rel) = texto[inicio..].find(padrao) {
+        let p = inicio + rel;
+        let fim = p + padrao.len();
+        if !texto[fim..].starts_with(|c: char| c.is_ascii_digit()) {
+            return Some(p);
+        }
+        inicio = fim;
+    }
+    None
 }
 
 fn extrair_numero(texto: &str, prefixo: &str) -> Option<String> {
@@ -1144,5 +1143,11 @@ mod testes {
         assert_eq!(eqs.len(), 2);
         assert_eq!(eqs[0], "\\frac{x}{y}");
         assert_eq!(eqs[1], "e^{i}");
+    }
+
+    #[test]
+    fn figura_2_nao_casa_com_figura_21() {
+        assert_eq!(mencao("veja a figura 21", "figura 2"), None);
+        assert_eq!(mencao("figura 21 e figura 2.", "figura 2"), Some(12));
     }
 }
