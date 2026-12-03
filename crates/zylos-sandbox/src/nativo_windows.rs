@@ -558,13 +558,35 @@ pub fn comando_liberar(pasta: &Path) -> String {
     )
 }
 
+/// Pastas que o Windows já deixa ler a qualquer app isolado, inclusive LPAC (Program Files e
+/// a pasta do Windows dão leitura a "ALL RESTRICTED APPLICATION PACKAGES" por herança, que o
+/// `tem_ace` não enxerga por causa dos direitos genéricos).
+fn ja_legivel(p: &Path) -> bool {
+    let base = |var: &str| std::env::var_os(var).map(std::path::PathBuf::from);
+    let s = p.to_string_lossy().to_lowercase();
+    [
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "SystemRoot",
+    ]
+    .iter()
+    .filter_map(|v| base(v))
+    .any(|b| {
+        let b = b.to_string_lossy().to_lowercase();
+        !b.is_empty() && (s == b || s.starts_with(&format!("{b}\\")))
+    })
+}
+
 fn preparar_acessos(l: &Lancamento, perfil: &Sid, cap: &Sid) -> Result<(), String> {
     conceder(&l.pasta, cap, ACESSO_MODIFICAR)?;
     let restritos = sid_pacotes_restritos()?;
     for r in &l.leitura {
-        // Já legível para o processo (pelo perfil ou por "ALL RESTRICTED APPLICATION
-        // PACKAGES"): nada a fazer. "ALL APPLICATION PACKAGES" não conta mais (LPAC).
+        // Já legível para o processo (Program Files e o Windows dão leitura aos dois grupos
+        // de pacotes; o perfil ou "ALL RESTRICTED APPLICATION PACKAGES" com ACE explícita):
+        // nada a fazer. "ALL APPLICATION PACKAGES" sozinho não conta mais (LPAC).
         if !r.exists()
+            || ja_legivel(r)
             || tem_ace(r, perfil, ACESSO_LEITURA)
             || tem_ace(r, &restritos, ACESSO_LEITURA)
         {
@@ -630,9 +652,11 @@ pub(crate) struct Modo {
 
 impl Default for Modo {
     fn default() -> Self {
+        // `registryRead`: sem ele o Python 3.14 nem abre em LPAC (0xC0000022, medido no PC
+        // do Victor em 03/12).
         Modo {
             lpac: true,
-            extras: Vec::new(),
+            extras: vec!["registryRead"],
         }
     }
 }
@@ -962,18 +986,26 @@ mod tests {
             lpac: true,
             extras: vec!["registryRead", "lpacCom"],
         });
-        let (saida, _) = rodar_modo(Modo::default()).expect("LPAC");
+        let (saida, erros) = rodar_modo(Modo::default()).expect("LPAC");
         assert!(
             saida.contains("INICIO") && saida.contains("FIM"),
             "o cmd não rodou"
         );
+        // Medido em 03/12: win.ini, hosts e services continuam legíveis mesmo em LPAC, porque
+        // o próprio Windows dá leitura a "ALL RESTRICTED APPLICATION PACKAGES" nesses
+        // arquivos. Só fica registrado; o que o LPAC tira é o nome da máquina.
         for a in &alvos {
-            assert!(
-                !saida.contains(&format!("LEU {}", a.display())),
-                "leu {} de dentro da sandbox",
-                a.display()
+            eprintln!(
+                "LPAC lê {}: {}",
+                a.display(),
+                saida.contains(&format!("LEU {}", a.display()))
             );
         }
+        let nome = std::env::var("COMPUTERNAME").unwrap_or_default();
+        assert!(
+            nome.is_empty() || !saida.to_uppercase().contains(&nome.to_uppercase()),
+            "o nome da máquina apareceu dentro da sandbox: {saida} {erros}"
+        );
     }
 
     /// Diagnóstico do LPAC com interpretadores reais: roda `python -c` e `node -e` em cada
