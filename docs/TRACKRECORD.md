@@ -837,3 +837,9 @@ Análise do harness do Victor (`~/.claude`) com duas auditorias contexto-zero (`
 
 - Victor pediu um visual mais próximo de um app de conversa e perguntou se alguma função tinha sumido. A tabela das 44 telas (`/mnt/project-files/redesenho-cockpit/onde-fica-cada-tela.md`) mostrou que nenhuma sumiu; a lateral passou a mostrar as 7 áreas abertas no lugar. Aprovado pelo cartão às 21:25Z.
 - Do Hermes Agent vieram os comandos com barra e o painel de atalhos; juntar telas irmãs em abas e os estados padrão de carregando/vazio/erro ficam como próximos passos.
+
+### 2026-12-03 — 19.E1: versão de teste assinada publicada (v1.1.0-beta.3)
+
+- Victor publicou a `v1.1.0-beta.3` depois do #101. O workflow Release terminou verde e o release tem os instaladores `x64-setup.exe`, `arm64-setup.exe` e o AppImage, cada um com o seu `.sig`, e o `latest.json` com `windows-x86_64`, `windows-aarch64` e `linux-x86_64`.
+- As três assinaturas foram conferidas com a chave pública do `tauri.conf.json` (`minisign-verify`, o mesmo que o atualizador usa): todas válidas. A do `latest.json` é a mesma do `.sig` de cada arquivo.
+- O "Deploy Production" que roda em toda tag falha no "Pre-Deploy Validation" desde a v1.0.0; não tem relação com o app desktop.
