@@ -203,6 +203,7 @@ impl Buscador for BuscaDoGateway {
             cancelar: tokio_util::sync::CancellationToken::new(),
             pasta_trabalho: None,
             bot: None,
+            tenant: None,
         };
         let saida = reg
             .chamar(

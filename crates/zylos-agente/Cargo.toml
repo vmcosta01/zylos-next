@@ -10,6 +10,7 @@ description = "O laço do agente do zylos: pensar, usar ferramenta, observar e r
 zylos-pensar = { workspace = true }
 zylos-ferramentas = { workspace = true }
 zylos-egress = { workspace = true }
+zylos-risco-comando = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -29,6 +30,9 @@ jsonschema = { workspace = true }
 [dev-dependencies]
 axum = { workspace = true }
 tempfile = "3"
+# code mode de verdade (WASM) nos testes do F30
+zylos-ferramentas = { workspace = true, features = ["codigo"] }
+zylos-sandbox = { workspace = true }
 
 [lints]
 workspace = true

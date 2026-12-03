@@ -16,6 +16,9 @@ services:
       - ZYLOS_DB_PATH=/var/lib/zylos/data/zylos.db
       # O gateway lê ZYLOS_LISTEN (apps/zylos-gateway/src/config.rs); porta = EXPOSE/healthcheck.
       - ZYLOS_LISTEN=0.0.0.0:8080
+      # Fora do container o gateway só atende com login: defina ZYLOS_AUTH_SECRET (32+ bytes)
+      # no ambiente. Sem ele, só o healthcheck de dentro do container responde (F16).
+      - ZYLOS_AUTH_SECRET=${ZYLOS_AUTH_SECRET:-}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/api/v1/health"]
       interval: 30s

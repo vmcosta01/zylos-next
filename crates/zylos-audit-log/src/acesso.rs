@@ -43,25 +43,7 @@ impl AcessoStore {
     }
 
     pub async fn migrar(&self) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS acesso_audit (
-                id TEXT PRIMARY KEY,
-                tenant TEXT NOT NULL,
-                ator TEXT NOT NULL,
-                acao TEXT NOT NULL,
-                alvo TEXT NOT NULL,
-                status INTEGER NOT NULL,
-                sucesso INTEGER NOT NULL,
-                criado_em TEXT NOT NULL
-            )",
-        )
-        .execute(&self.pool)
-        .await?;
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_acesso_tenant ON acesso_audit(tenant, criado_em DESC)",
-        )
-        .execute(&self.pool)
-        .await?;
+        zylos_migracoes::aplicar_sqlx_nomeado(&self.pool, "acessos", MIGRACOES).await?;
         Ok(())
     }
 
@@ -106,6 +88,9 @@ impl AcessoStore {
         .await
     }
 }
+
+/// F18.3: as migrações do esquema `acessos`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/acessos/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

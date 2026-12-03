@@ -12,7 +12,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
 use sqlx::Row;
 use std::path::PathBuf;
 use std::str::FromStr;
-use tracing::{info, warn};
+use tracing::warn;
 use zeroize::Zeroizing;
 
 const DB_FILENAME: &str = "integration_tokens.db";
@@ -89,56 +89,7 @@ impl TokenStore {
     }
 
     async fn run_migrations(pool: &SqlitePool) -> Result<()> {
-        sqlx::query(
-            r#"
-            CREATE TABLE IF NOT EXISTS integration_tokens (
-                id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                provider_slug TEXT NOT NULL,
-                access_token_encrypted BLOB NOT NULL,
-                refresh_token_encrypted BLOB,
-                expires_at INTEGER NOT NULL,
-                scopes TEXT NOT NULL,
-                token_type TEXT NOT NULL DEFAULT 'Bearer',
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                UNIQUE(user_id, provider_slug)
-            )
-            "#,
-        )
-        .execute(pool)
-        .await?;
-
-        sqlx::query(
-            r#"
-            CREATE TABLE IF NOT EXISTS integration_audit_log (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id TEXT NOT NULL,
-                provider_slug TEXT NOT NULL,
-                action TEXT NOT NULL,
-                decided_by TEXT NOT NULL,
-                decision_hash TEXT NOT NULL,
-                status TEXT NOT NULL,
-                executed_at INTEGER NOT NULL
-            )
-            "#,
-        )
-        .execute(pool)
-        .await?;
-
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_tokens_user_provider ON integration_tokens(user_id, provider_slug)",
-        )
-        .execute(pool)
-        .await?;
-
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_audit_user_provider ON integration_audit_log(user_id, provider_slug)",
-        )
-        .execute(pool)
-        .await?;
-
-        info!("Integration token database migrations complete");
+        zylos_migracoes::aplicar_sqlx_nomeado(pool, "integracoes", MIGRACOES).await?;
         Ok(())
     }
 
@@ -320,3 +271,6 @@ impl TokenStore {
             .map_err(|e| IntegrationError::Encryption(format!("Decryption failed: {}", e)))
     }
 }
+
+/// F18.3: as migrações do esquema `integracoes`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../../migracoes/integracoes/001_inicial.sql")];

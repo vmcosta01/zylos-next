@@ -16468,10 +16468,12 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16498,6 +16500,8 @@ dependencies = [
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-pensar",
+ "zylos-risco-comando",
+ "zylos-sandbox",
 ]
 
 [[package]]
@@ -16510,6 +16514,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16541,6 +16546,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16563,6 +16569,7 @@ dependencies = [
  "tracing",
  "uuid",
  "yrs",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16593,10 +16600,12 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16628,10 +16637,12 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "tracing-subscriber",
+ "zylos-agente",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-rag",
  "zylos-rastreador",
+ "zylos-regressao",
  "zylos-sandbox",
 ]
 
@@ -16819,6 +16830,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -16888,6 +16900,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-rag",
+ "zylos-risco-comando",
  "zylos-sandbox",
  "zylos-search-mcp",
  "zylos-vlm-ocr",
@@ -16917,6 +16930,7 @@ dependencies = [
  "enigo",
  "futures-util",
  "hex",
+ "hmac",
  "qrcode",
  "rand 0.8.8",
  "reqwest 0.12.28",
@@ -16938,6 +16952,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "yrs",
+ "zip",
  "zylos-adapters",
  "zylos-agent-shield",
  "zylos-agente",
@@ -16959,13 +16974,13 @@ dependencies = [
  "zylos-live-comm",
  "zylos-memory-sync",
  "zylos-memory-system",
+ "zylos-migracoes",
  "zylos-pensar",
  "zylos-personalities",
  "zylos-rag",
  "zylos-rastreador",
  "zylos-sentinel",
  "zylos-skills",
- "zylos-soar",
  "zylos-swarm-orchestrator",
  "zylos-vault",
  "zylos-verification",
@@ -16984,6 +16999,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17037,6 +17053,7 @@ dependencies = [
  "uuid",
  "zeroize",
  "zylos-agent-shield",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17067,6 +17084,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "zylos-approval",
+ "zylos-migracoes",
  "zylos-skills",
 ]
 
@@ -17080,9 +17098,11 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17112,6 +17132,17 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-migracoes"
+version = "1.0.0"
+dependencies = [
+ "rusqlite",
+ "sqlx",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -17170,10 +17201,12 @@ dependencies = [
  "serde_yaml",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17220,6 +17253,31 @@ dependencies = [
  "url",
  "zylos-ferramentas",
  "zylos-pensar",
+]
+
+[[package]]
+name = "zylos-regressao"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-util",
+ "zylos-agente",
+ "zylos-ferramentas",
+ "zylos-pensar",
+]
+
+[[package]]
+name = "zylos-risco-comando"
+version = "1.0.0"
+dependencies = [
+ "regex",
+ "serde",
+ "tempfile",
 ]
 
 [[package]]
@@ -17326,6 +17384,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17348,7 +17407,9 @@ dependencies = [
  "tower",
  "tower-http 0.5.2",
  "uuid",
+ "zylos-fluxos",
  "zylos-live-comm",
+ "zylos-risco-comando",
 ]
 
 [[package]]
@@ -17362,9 +17423,11 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17383,6 +17446,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zeroize",
+ "zylos-migracoes",
 ]
 
 [[package]]

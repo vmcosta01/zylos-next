@@ -98,63 +98,16 @@ impl EventRouter {
         Ok(false)
     }
 
-    /// Simple expression evaluator for trigger conditions.
-    /// Supports basic equality: `event.field == "value"` or `event.field == 123`.
+    /// Avalia o gatilho com a linguagem de condições (F21.1). O evento fica em `event.*`
+    /// e também na raiz (`severity == "critical"`).
     fn evaluate_expression(&self, expr: &str, event_value: &Value) -> Result<bool> {
-        if let Some((path, expected_raw)) = expr.split_once("==") {
-            let path = path.trim().strip_prefix("event.").unwrap_or(path.trim());
-            let expected_raw = expected_raw.trim();
-
-            let expected_value = parse_literal(expected_raw);
-
-            match get_nested_value(event_value, path) {
-                // Variante Some.
-                Some(actual) => Ok(actual == &expected_value),
-                // Variante None.
-                None => Ok(false),
-            }
-        } else if let Some((path, expected_raw)) = expr.split_once("!=") {
-            let path = path.trim().strip_prefix("event.").unwrap_or(path.trim());
-            let expected_raw = expected_raw.trim();
-
-            let expected_value = parse_literal(expected_raw);
-
-            match get_nested_value(event_value, path) {
-                // Variante Some.
-                Some(actual) => Ok(actual != &expected_value),
-                // Variante None.
-                None => Ok(true), // field missing != value is true
-            }
-        } else {
-            // Fallback: treat as existence check (truthy)
-            let path = expr.trim().strip_prefix("event.").unwrap_or(expr.trim());
-            // Variante Ok.
-            Ok(get_nested_value(event_value, path).is_some())
+        let mut ctx = event_value.clone();
+        if let Value::Object(o) = &mut ctx {
+            o.insert("event".into(), event_value.clone());
         }
+        crate::condicao::avaliar(expr, &ctx)
+            .map_err(|e| crate::error::SoarError::PlaybookParse(format!("gatilho {expr:?}: {e}")))
     }
-}
-
-fn parse_literal(raw: &str) -> Value {
-    let trimmed = raw.trim();
-    if (trimmed.starts_with('"') && trimmed.ends_with('"'))
-        || (trimmed.starts_with('\'') && trimmed.ends_with('\''))
-    {
-        Value::String(trimmed[1..trimmed.len() - 1].to_string())
-    } else if let Ok(n) = trimmed.parse::<i64>() {
-        Value::Number(serde_json::Number::from(n))
-    } else if let Ok(b) = trimmed.parse::<bool>() {
-        Value::Bool(b)
-    } else {
-        Value::String(trimmed.to_string())
-    }
-}
-
-fn get_nested_value<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
-    let mut current = value;
-    for key in path.split('.') {
-        current = current.get(key)?;
-    }
-    Some(current)
 }
 
 impl Default for EventRouter {
@@ -258,6 +211,16 @@ states:
         let dispatched = router.route(&event).unwrap();
 
         assert_eq!(dispatched.len(), 0);
+    }
+
+    #[test]
+    fn gatilho_com_severidade_ordenada() {
+        let router = EventRouter::new();
+        let alta = serde_json::to_value(make_event(EventCategory::Breach, Severity::High)).unwrap();
+        let baixa = serde_json::to_value(make_event(EventCategory::Breach, Severity::Low)).unwrap();
+        let expr = "event.severity >= \"alta\" && category == \"breach\"";
+        assert!(router.evaluate_expression(expr, &alta).unwrap());
+        assert!(!router.evaluate_expression(expr, &baixa).unwrap());
     }
 
     #[test]
