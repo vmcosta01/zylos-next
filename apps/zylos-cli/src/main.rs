@@ -19,11 +19,14 @@ mod avaliar;
 mod canais;
 mod doutor;
 mod evidencias;
+mod evolucao;
 mod executar;
 mod http;
 mod login;
 mod mobile;
+mod portao;
 mod rastrear;
+mod rotina;
 mod servico;
 
 use anyhow::{Context, Result};
@@ -110,6 +113,11 @@ enum Commands {
     Crawl(rastrear::ArgsCrawl),
     /// Roda fluxos de teste YAML num Android pelo adb (sem modelo)
     Mobile(mobile::ArgsMobile),
+    /// Rotina por demonstração: grave um fluxo no navegador e repita sem ninguém
+    Rotina {
+        #[command(subcommand)]
+        action: rotina::RotinaAcao,
+    },
     /// Quanto as execuções do agente gastaram
     Custo {
         /// Janela, em dias (7d, 30d)
@@ -123,6 +131,12 @@ enum Commands {
         #[command(subcommand)]
         action: evidencias::EvidenciasAcao,
     },
+    /// O que o zylos aprendeu sozinho: resumo, histórico, propostas, desfazer
+    #[command(alias = "evoluir")]
+    Evolucao {
+        #[command(subcommand)]
+        action: evolucao::EvolucaoAcao,
+    },
     /// Rastros das execuções do agente
     Rastros {
         #[command(subcommand)]
@@ -135,6 +149,8 @@ enum Commands {
     },
     /// Diagnóstico desta máquina: quais executores de código existem e o que falta
     Doutor,
+    /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
+    Portao(portao::ArgsPortao),
     /// Prepara executores de código (runtimes WASM, distro WSL)
     Sandbox {
         #[command(subcommand)]
@@ -255,6 +271,7 @@ async fn main() -> Result<()> {
     match cli.command {
         Commands::Servico { action } => servico::rodar(&action)?,
         Commands::Status => cmd_status(&client, &gateway_url).await?,
+        Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
@@ -323,6 +340,7 @@ async fn main() -> Result<()> {
         }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
+        Commands::Rotina { action } => rotina::rotina(action).await?,
         Commands::Modelos { action } => {
             let amb = |k: &str| std::env::var(k).ok();
             match action {
@@ -389,6 +407,9 @@ async fn main() -> Result<()> {
         }
         Commands::Evidencias { action } => {
             evidencias::evidencias(&gateway_url, cli.format == "json", action).await?
+        }
+        Commands::Evolucao { action } => {
+            evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?

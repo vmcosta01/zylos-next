@@ -18,7 +18,22 @@ impl YamlRunbook {
     }
 
     /// Execute a shell command and return (exit_code, stdout, stderr).
+    ///
+    /// 34.1: o comando passa antes pelo classificador de raio de explosão. O catastrófico
+    /// (pasta pessoal, raiz, sistema, credenciais) nunca roda. O "confirmar" roda: o runbook é
+    /// escrito pela pessoa e os de perícia gravam em `$EVIDENCE_DIR`, que só se sabe na hora.
     fn run_command(cmd: &str, _timeout_secs: Option<u32>) -> Result<(i32, String, String)> {
+        let risco = zylos_risco_comando::avaliar(
+            cmd,
+            &zylos_risco_comando::ContextoRisco::do_ambiente(std::env::current_dir().ok()),
+        );
+        if risco.nivel.negado_sempre() {
+            return Err(SoarError::Execution(format!(
+                "comando recusado pelo classificador de risco (catastrófico): '{}'\n{}",
+                cmd,
+                risco.explicacao().trim_end()
+            )));
+        }
         let output = if cfg!(target_os = "windows") {
             Command::new("cmd").args(["/C", cmd]).output()
         } else {
@@ -155,6 +170,14 @@ impl SoarRunnable for YamlRunbook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comando_catastrofico_nao_roda() {
+        let e = YamlRunbook::run_command("rm -rf ~", None).unwrap_err();
+        assert!(e.to_string().contains("catastrófico"), "{e}");
+        let e = YamlRunbook::run_command("echo ok && rm -rf /", None).unwrap_err();
+        assert!(e.to_string().contains("catastrófico"), "{e}");
+    }
     use crate::loader::{RunbookMetadata, RunbookStep};
 
     #[tokio::test]

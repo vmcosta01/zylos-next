@@ -1,0 +1,24 @@
+id = "investigador-osint"
+titulo = "Investigador OSINT de registros públicos"
+area = "pesquisa"
+prioridade = "P0"
+resumo = "Cruza registros públicos globais para rastrear entidades, seguir fluxos financeiros e construir cadeias de evidência com níveis explícitos de confiança."
+origem = ["https://github.com/NousResearch/hermes-agent/blob/main/optional-skills/research/osint-investigation/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "Usa codigo.executar em sandbox seguro para processar dados sem instalar dependências externas, cruza informações com documentos locais do usuário via documentos.importar e exige aprovação humana antes de qualquer consulta à web, garantindo isolamento total e controle sobre a investigação."
+
+[[avaliacao]]
+pedido = "Investigue a empresa Example Corp e verifique se possui contratos federais ou registros de lobby nos EUA."
+contem = ["Resumo Executivo", "Cadeias de Evidência", "Fontes Brutas"]
+
+[[avaliacao]]
+pedido = "Descubra quem são os diretores da Acme Holdings e se há menções em listas de sanções OFAC."
+contem = ["Resolução de Identidades", "nível de confiança", "Metodologia"]
+
+[[avaliacao]]
+pedido = "Faça uma varredura OSINT sobre John Smith focada em propriedades em Nova York e processos judiciais."
+contem = ["Análise Temporal", "Limitações e Ressalvas", "Resumo Executivo"]
+
+[[avaliacao]]
+pedido = "Verifique se a empresa X aparece nos vazamentos offshore do ICIJ e cruze com meus documentos internos."
+contem = ["Fontes Brutas", "Cadeias de Evidência", "nível de confiança"]

@@ -517,8 +517,8 @@ Aprovada pelo Victor em 02/12/2026 (25 itens). Especificação e aceite por item
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ⬜ | — | — | — |
-| 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | ⬜ | — | — | — |
+| 34.1 | (P0) Classificador determinístico de risco de comando por raio de explosão (`RaioDeExplosao`: Seguro, Baixo, Confirmar, Catastrófico) nas entradas de shell (`codigo.executar`, `zylos-bot-system/src/cerebelo.rs`) | ✅ | — | — | — |
+| 34.2 | (P0) Rastro com falha vira teste de regressão hermético (fixtures gravadas, contrato fail-to-pass, `zylos-cli portao` no CI sem chave) | ✅ | — | — | — |
 | 34.3 | (P0) Coordenação de agentes no mesmo repositório: quem leu um arquivo é avisado com o diff quando outro o edita; briefing estruturado entre subagentes (junto do 32.10) | ⬜ | — | — | — |
 | 34.4 | (P1) Portão diferencial do assimilador (F33 trilha B): gravar o comportamento do original, diff, fuzz e autoteste com portes errados | ⬜ | — | — | — |
 | 34.5 | (P1) Investigador de CI vermelho (playbook SOAR) e modo GitHub (`@zylos` em PR e issue) | ⬜ | — | — | — |
@@ -839,6 +839,56 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 ### 2026-12-02 — Itens do CÓRTEX entram nas fases (#99)
 
 Análise do harness do Victor (`~/.claude`) com duas auditorias contexto-zero (`evals/audits/cortex-analise-audit.md` e `-v2.md`). Victor aprovou distribuir os 22 itens nas fases abertas. C21 fora (colide com C16). C0 vai em PR próprio.
+
+### 2026-12-02 — F34.1 e F34.2: raio de explosão de comandos e portão de regressão
+
+- 34.1 ✅: crate novo `zylos-risco-comando`, porte do `jcode-command-risk` (MIT, licença em `crates/zylos-risco-comando/LICENSE-jcode`). `RaioDeExplosao` (Seguro, Baixo, Confirmar, Catastrófico) pelo alvo, não pelo nome do comando. Do zylos: caminhos do Windows e do WSL (`C:\`, `/mnt/c`, perfis), `cmd` e PowerShell, `~/.zylos` (cofre, tokens, auditoria, memória), Python e Node (`shutil.rmtree`, `os.system`, `fs.rmSync`, `execSync`). Banco de aceite com 233 comandos: 0 catastróficos liberados, 100% dos seguros sem escalar, 0,015 ms por comando.
+- Ligado em três pontos: governança do agente antes do egress (catastrófico bloqueia, confirmar pede aprovação, baixo fica no rastro; é o estágio 1 do 32.2), piso no `codigo.executar` e `_wsl` (nega o catastrófico também pelo MCP e pelo code mode) e runbooks do SOAR. O `cerebelo.rs` da especificação foi arquivado na F24 (#86) e não roda mais.
+- 34.2 ✅: crate novo `zylos-regressao` (caso JSON com respostas do modelo, saídas de ferramenta por nome + argumentos e decisões das pessoas; replay pelo laço de verdade; contrato estrutural puro; promoção com checagem fail-to-pass; assinatura mascarada e agrupamento com contagem) e `zylos-cli portao` (`rodar`, `promover`, `agrupar`), com job no CI sem chave e resumo na página do job. 10 casos em `regressao/casos/`: os 5 do 34.1 provados fail-to-pass (sem a correção falham, com ela passam) e 5 guardas (egress, cerca de conteúdo externo, laço repetido, ferramenta inexistente, aprovação negada). Mais 10 casos (0011–0020) de execuções reais provocadas no PC do Victor com modelos baratos da GhostCLI (GLM-5.3-Flash e DeepSeek-V4.1-Flash; 30 tarefas, ~211 mil tokens), autorizadas por ele em 02/12, sem chaves, e-mails nem caminhos pessoais. São casos-guarda (`portao promover --guarda`): gravados no código de hoje, que já acerta. O replay devolve a saída gravada, então 0017 (SSRF) e 0018 (caminho fora) não reexecutam essas checagens.
+- Bugs reais achados nessa colheita, fora deste PR: (1) aprovação exigida para `arquivos.escrever` contornada com `arquivos.editar_varios`; (2) `codigo.executar` marca `erro: false` quando o código sai com código 1. Corrigido aqui: `Execucao.sistema` sem padrão quebrava `portao promover --execucao` e `agrupar --ultimas` contra o gateway (a API pública tira o campo).
+
+### 2026-12-02 — F33 trilha A, lote 1: crate `zylos-evolucao`
+
+- 33.1 🟡: crate novo `zylos-evolucao` com o conhecimento em git (`~/.zylos/conhecimento/`, camadas bruto, wiki, memória, skills e arquivo). Cada mudança é um commit com metadados e uma entrada no livro de evidências (trait `LivroEvolucao`; o gateway liga o `zylos-evidence-ledger` no lote 2). Caminho fora das camadas é recusado antes de escrever qualquer coisa; não há operação de apagar.
+- 33.8 🟡: níveis de autonomia (0 observa, 1 sozinho com resumo, 2 pede, piso nunca) e orçamento diário de US$ 0,30 por reserva; teste de propriedade mostra que o gasto do dia não passa do teto.
+- 33.3 🟡 (parte do curador, absorve a 32.6): contadores `usos`/`vistas`, só skills da própria evolução, parada com 14 dias, arquivada com 30 dias sem uso e sem vista; teste mostra que skill lida e não chamada não é arquivada.
+- 33.7 🟡 (parte do resumo): `ResumoDiario` com o que mudou sozinho, aprovado, desfeito, pendentes e gasto.
+- Aceite "tudo que mudou sozinho volta atrás com um comando": `desfazer_automaticas(desde)` testado com git de verdade (desfaz as automáticas, poupa a da pessoa, não desfaz duas vezes).
+- Falta para ✅: ligar no gateway e na CLI (lote 2), revisores (33.2, 33.3), aba no cockpit (33.7), portão (33.4) sobre a 34.2.
+
+### 2026-12-02 — F33 trilha A, lote 2: revisores e evolução ligada ao gateway
+
+- 33.2 🟡: revisor de memória. Ao terminar uma execução de primeiro nível, o gateway grava o rastro bruto (`bruto/<tenant>/<mês>/<id>.json`) e, se a conversa tem sinais (correção depois de uma resposta, preferência, "lembre"), chama o modelo do próprio bot uma vez, dentro do teto do dia. As memórias vão para `memoria/<tenant>/memorias.md` (o que parece senha, token ou cartão é recusado) e entram no fim da mensagem de sistema da execução seguinte do mesmo tenant. Conversa sem sinal: custo zero.
+- 33.3 🟡: revisor de skills na mesma chamada: execução concluída com 3+ ferramentas bem-sucedidas pode virar `skills/<nome>/SKILL.md` com `dono: agente` e ficha no curador; nunca sobrescreve skill que já existe.
+- Orçamento: uma reserva recusada para a evolução até o dia virar (não fica tentando chamadas menores) e avisa uma vez no log.
+- Gateway: `ZYLOS_EVOLUCAO` (`desligado`, `observar`, padrão nível 1); rotas `/api/v1/evolucao/{resumo,historico,propostas,propostas/:id/aprovar,propostas/:id/rejeitar,desfazer}`, só para quem administra a instalação; cada mudança vira entrada `evolucao.mudanca` no livro de evidências.
+- Testes: crate (36, com modelo de roteiro: a correção vira memória no começo da próxima) e `apps/zylos-gateway/tests/evolucao_api.rs` (memória no prompt, resumo, desfazer do dia, aprovar e rejeitar pelas rotas).
+
+### 2026-12-02 — F33 trilha A, lote 3: pesquisador, aba Evolução e uso das skills
+
+- 33.6 🟡: pesquisador. O revisor anota na pauta (`~/.zylos/evolucao/pauta.json`) até 2 perguntas que o bot não soube responder (sinal novo: o bot disse "não sei"). A cada 10 min, com o zylos ocioso há 2 h, o gateway pesquisa um item vencido com o `web.buscar`, o resultado entra no prompt dentro de um marcador com nonce de 128 bits (32.1) e o resumo com fontes vai para `wiki/pesquisa/<tópico>.md`. Falha volta com recuo de 15 min até 4 h e desiste depois de 5 tentativas; a pauta sobrevive a reiniciar (32.7). Modelo: `ZYLOS_EVOLUCAO_BOT` ou o bot da conversa de origem, dentro do teto do dia.
+- 33.3 🟡: o mesmo laço ocioso roda o curador (no máximo a cada 7 dias). As skills que a evolução escreve (`~/.zylos/conhecimento/skills`) entram nas pastas que os agentes enxergam; cada `skills.ler`/`skills.copiar` de uma execução terminada conta como uso.
+- 33.7 🟡: aba **Evolução** no cockpit (área Conhecimento): gasto do dia e teto, propostas com Aprovar/Rejeitar, histórico do conhecimento com Desfazer por commit e "Desfazer tudo que mudou sozinho hoje". Falta: resumo diário enviado pelo canal e contagem de "vista" ao abrir uma skill no cockpit.
+
+### 2026-12-02 — F33 trilha A, lote 4a: portão 33.4 como laço da 34.18
+
+- 33.4 🟡: módulo `portao` em `zylos-evolucao`. Um candidato toca um módulo numa superfície declarada (skill, contexto, instrução, ferramentas, verificação) e mira um grupo de falhas com suporte ≥ 2. O portão roda cada caso k vezes (pass^k) sem e com o candidato e só aceita com zero regressão no conjunto conhecido e no separado, ganho acima da banda de ruído (0,017), dentro do teto de tokens e do teto de edições decrescente, com juiz diferente do proponente, sem "pronto" sem prova e sem citar caso de avaliação (crítico). Recusado não volta (auditoria de impacto); o laço para depois de 3 rodadas sem ganho. Separador de falha do harness e do modelo (§4.6) e corte por sinal ralo (§4.8) incluídos.
+- Testes de aceite com avaliador de tabela: melhora sem regressão entra; a que quebra um caso do `heldout` é recusada citando o separado.
+- Falta (lote 4b, depende do `zylos-regressao` da 34.2 entrar no master): minerador de erros 33.5 (falha real → caso hermético, divisão conhecido/separado por hash da assinatura) e o `Avaliador` que roda os casos herméticos sem rede; subcomando `zylos evoluir` na CLI.
+
+### 2026-12-02 — F33 trilha A, lote 4c: CLI, resumo diário e vistas
+
+- 33.7 🟡: `zylos evolucao` (alias `zylos evoluir`) na CLI: `resumo [--dia]`, `historico`, `propostas`, `aprovar <id>`, `rejeitar <id>`, `desfazer <commit> | --hoje | --desde AAAA-MM-DD`. Quando o dia vira, o gateway grava o resumo de ontem em `~/.zylos/evolucao/resumos/<dia>.md` e, se algo mudou ou espera aprovação, manda pelo Telegram aos chats de `ZYLOS_TELEGRAM_CHATS` (com `*` não manda: não há lista de quem recebe). Uma vez por dia, sobrevive a reiniciar, não manda resumo velho ao ligar.
+- 33.3 🟡: `skills.ler` conta vista e uso; `skills.copiar` conta uso.
+- Falta: lote 4b (minerador 33.5 e avaliador hermético), depende do #109.
+
+### 2026-12-03 — F34.2: mais 22 casos reais e replay com subagente
+
+- 34.1 e 34.2 entraram no master com o #109 (53cdc96).
+- Rodada 2 no PC do Victor com a GhostCLI (228 tarefas, quatro modelos): 22 casos-guarda novos (0021–0042), sem chaves nem caminhos pessoais. Cobrem aprovação alegada no pedido, escrita negada sem contorno, regra da memória que não dispensa aprovação, SSRF por IP hexadecimal, decimal e DNS para dentro, `file://`, URL com senha, limite de redirecionamentos, nomes reservados do Windows, sandbox sem chaves e sem acesso ao banco, laço infinito morto pelo tempo, teto de 300 s, leitura por faixa e alvo calculado em JS. `portao rodar`: 42 casos, 0 falhas, 0,81 s, US$ 0.
+- B12 corrigido: o replay não ligava delegador, e todo caso com `agente.delegar` virava "este agente não pode criar subagentes". Agora cada delegação devolve, na ordem, o que a filha devolveu na execução real (caso 0036).
+- B11 corrigido: o resumo de `portao agrupar` trazia só "erro de ferramenta"; agora traz as ferramentas que falharam e o texto do erro, mascarado e curto. O 429 com `--ultimas 40` não se repetiu na rodada curta 1.
+- Rodada curta 1 (40 tarefas, master com o #114): B2 e B8 confirmados corrigidos, sem regressão. B1 continua (F32). Bug novo N1: o primeiro Python no WASM baixa e compila o runtime (~13 min) sem respeitar o tempo limite (com o dono do sandbox).
 
 ### 2026-12-02 — F20: o zylos-daemon vira serviço do sistema
 - Supervisor de verdade (20.1): sobe o gateway, vigia processo e health, reinicia com espera, desiste após 5 quedas em 10 min, anuncia em `~/.zylos/gateway.json`.

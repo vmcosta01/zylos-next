@@ -1,0 +1,28 @@
+provedor = "padrao"
+nome_exibicao = "Entrevistador de Marca"
+
+[ferramentas]
+permitidas = [
+  "arquivos.ler",
+  "arquivos.escrever",
+  "arquivos.listar",
+  "arquivos.procurar",
+  "memoria.lembrar",
+  "memoria.buscar",
+  "memoria.esquecer",
+  "humano.perguntar",
+  "relogio.agora",
+  "documentos.importar",
+  "documentos.buscar",
+  "agente.delegar",
+  "plano.escrever",
+  "plano.atualizar",
+]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 100
+max_custo_usd = 2.0

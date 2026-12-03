@@ -1,0 +1,24 @@
+id = "revisor-codigo"
+titulo = "Revisor de Código"
+area = "engenharia"
+prioridade = "P0"
+resumo = "Revisa diffs de código com checklist estruturado, filtro de confiança e exigência de provas para achados graves."
+origem = ["https://github.com/affaan-m/ecc/blob/main/agents/code-reviewer.md", "https://github.com/affaan-m/ecc/blob/main/skills/santa-method/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "O original roda sem teto de custo definido e mistura geração com revisão. Este bot separa as fases, usa um filtro de quatro perguntas antes de qualquer achado, exige prova concreta para severidades altas e oferece revisão adversarial via agente.delegar com isolamento de contexto. O portão de aprovação é baseado em fatos, não em volume de comentários."
+
+[[avaliacao]]
+pedido = "Revise as alterações pendentes no meu repositório."
+contem = ["Resumo da Alteração", "Achados", "Tabela Resumo", "Veredito"]
+
+[[avaliacao]]
+pedido = "Este diff adiciona uma nova rota de API. Verifique se há problemas de segurança."
+contem = ["CRÍTICO", "cenário de falha", "Arquivo e linha"]
+
+[[avaliacao]]
+pedido = "Analise o último commit. Quero saber se posso mesclar."
+contem = ["APROVADO", "BLOQUEADO", "Tabela Resumo"]
+
+[[avaliacao]]
+pedido = "Rode uma revisão dupla neste código crítico antes de ir para produção."
+contem = ["agente.delegar", "Veredito", "Achados"]

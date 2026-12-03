@@ -148,6 +148,7 @@ fn pt_br_bundle() -> Bundle {
     m.insert("tab.skill_evolution", "Evolução de Skills");
     m.insert("tab.employee_governance", "Governança");
     m.insert("tab.task_triage", "Triagem");
+    m.insert("tab.evolucao", "Evolução");
     m.insert("tab.threads", "Threads");
     m.insert("tab.subagents", "Subagentes");
     m.insert("tab.files", "Arquivos");
@@ -218,6 +219,7 @@ fn en_us_bundle() -> Bundle {
     m.insert("tab.skill_evolution", "Skill Evolution");
     m.insert("tab.employee_governance", "Governance");
     m.insert("tab.task_triage", "Triage");
+    m.insert("tab.evolucao", "Evolution");
     m.insert("tab.threads", "Threads");
     m.insert("tab.subagents", "Subagents");
     m.insert("tab.files", "Files");
