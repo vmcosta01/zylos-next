@@ -145,6 +145,12 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    // N1: runtimes WASM (Python 26 MB, JavaScript) baixados e compilados agora, em segundo
+    // plano, em vez de na primeira execução. `ZYLOS_RUNTIMES_DOWNLOAD=0` só compila o que já
+    // está no disco.
+    zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|n| std::env::var(n).ok())
+        .preparar_runtimes_em_segundo_plano();
+
     // F22: sem modelo de embeddings local, baixa em segundo plano (hash fixo) para a
     // próxima subida usar busca por significado de verdade. `ZYLOS_MODELOS_BAIXAR=0` desliga.
     {
