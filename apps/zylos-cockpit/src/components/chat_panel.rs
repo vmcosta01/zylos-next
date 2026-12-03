@@ -22,6 +22,9 @@ pub struct ChatMessage {
     pub content: String,
     pub timestamp_ms: u64,
     pub model: Option<String>,
+    /// O raciocínio que o modelo mostrou (F37.24), dobrado embaixo do nome.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raciocinio: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,11 +225,24 @@ pub(crate) async fn start_run(
     task: &str,
     anexos: &[super::anexos::Anexo],
 ) -> Result<Option<String>, String> {
+    start_run_com(bot_name, task, anexos, None).await
+}
+
+/// Como [`start_run`], com o modelo e o raciocínio escolhidos no seletor (F37.23, F37.24).
+pub(crate) async fn start_run_com(
+    bot_name: &str,
+    task: &str,
+    anexos: &[super::anexos::Anexo],
+    escolha: Option<&super::seletor_modelo::EscolhaFixa>,
+) -> Result<Option<String>, String> {
     let url = crate::gateway_http::api_url(&format!(
         "/api/v1/bots/{}/executar",
         crate::auth::url_encode(bot_name)
     ))?;
-    let body = super::anexos::corpo_executar(task, anexos);
+    let mut body = super::anexos::corpo_executar(task, anexos);
+    if let Some(e) = escolha {
+        e.aplicar(&mut body);
+    }
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
         .header("Content-Type", "application/json")
         .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
@@ -267,6 +283,7 @@ fn to_chat(m: crate::chat_store::StoredMessage) -> ChatMessage {
             timestamp_ms as u64
         },
         model: None,
+        raciocinio: None,
     }
 }
 
@@ -356,6 +373,9 @@ pub fn ChatPanel() -> impl IntoView {
     let live = RwSignal::new(None::<super::execucao_ao_vivo::AoVivo>);
     // Arquivos soltos na tela, que vão com a próxima mensagem (F19.B7).
     let anexos = super::anexos::Anexos::novo();
+    // Modelo e raciocínio escolhidos no chat (F37.23, F37.24), por bot.
+    let escolha = super::seletor_modelo::Escolha::nova();
+    Effect::new(move |_| escolha.trocar_bot(selected_bot.get()));
     let spaces = crate::spaces::use_spaces();
     let active_space = move || {
         spaces
@@ -428,7 +448,31 @@ pub fn ChatPanel() -> impl IntoView {
             return;
         }
         let bot_name = bot.unwrap();
+        // `/modelo` e `/esforco` mexem no seletor e não vão ao bot.
+        if let Some(c) = super::seletor_modelo::comando(&text) {
+            let resposta = escolha.executar(c);
+            messages.update(|m| {
+                m.push(ChatMessage {
+                    role: MessageRole::User,
+                    content: text.clone(),
+                    timestamp_ms: now_ms(),
+                    model: None,
+                    raciocinio: None,
+                });
+                m.push(ChatMessage {
+                    role: MessageRole::System,
+                    content: resposta,
+                    timestamp_ms: now_ms(),
+                    model: None,
+                    raciocinio: None,
+                });
+            });
+            input_text.set(String::new());
+            state.set(ChatState::Active);
+            return;
+        }
         let lista_anexos = anexos.tirar();
+        let fixa = escolha.agora();
         let conteudo = match super::anexos::linha_na_conversa(&lista_anexos) {
             Some(l) => format!("{text}\n\n{l}"),
             None => text.clone(),
@@ -438,6 +482,7 @@ pub fn ChatPanel() -> impl IntoView {
             content: conteudo,
             timestamp_ms: now_ms(),
             model: None,
+            raciocinio: None,
         };
         messages.update(|m| m.push(user_msg));
         input_text.set(String::new());
@@ -463,12 +508,15 @@ pub fn ChatPanel() -> impl IntoView {
             };
             let tid = ensure_thread(thread_id, &space, &bot_name, &display).await;
             persist(tid.as_deref(), "user", &text, save_warning).await;
-            match start_run(&bot_name, &text, &lista_anexos).await {
+            match start_run_com(&bot_name, &text, &lista_anexos, Some(&fixa)).await {
                 Ok(Some(run_id)) => {
                     live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
                     let ainda = ainda_atual.clone();
+                    let modelo_usado = fixa.nome.clone();
                     let iniciou = super::execucao_ao_vivo::acompanhar(live, move |fim| {
                         let answer = fim.texto_final();
+                        let pensado =
+                            (!fim.raciocinio.trim().is_empty()).then(|| fim.raciocinio.clone());
                         let tid = tid.clone();
                         let mostrar = ainda();
                         let guardar = answer.clone();
@@ -482,7 +530,8 @@ pub fn ChatPanel() -> impl IntoView {
                                     role: MessageRole::Bot,
                                     content: answer,
                                     timestamp_ms: now_ms(),
-                                    model: None,
+                                    model: modelo_usado.clone(),
+                                    raciocinio: pensado,
                                 })
                             });
                             state.set(ChatState::Active);
@@ -526,6 +575,7 @@ pub fn ChatPanel() -> impl IntoView {
                             content: answer,
                             timestamp_ms: now_ms(),
                             model: None,
+                            raciocinio: None,
                         };
                         messages.update(|m| m.push(bot_msg));
                         state.set(ChatState::Active);
@@ -672,6 +722,8 @@ pub fn ChatPanel() -> impl IntoView {
                                             msg.role.label().to_string()
                                         };
                                         let content = msg.content.clone();
+                                        let pensado = msg.raciocinio.clone();
+                                        let modelo = msg.model.clone();
                                         let is_user = msg.role == MessageRole::User;
                                         let is_system = msg.role == MessageRole::System;
                                         let css_role = if is_user { "user" } else if is_system { "system" } else { "agent" };
@@ -683,7 +735,9 @@ pub fn ChatPanel() -> impl IntoView {
                                                         <div class="message-header">
                                                             <div class="message-avatar">{initials.clone()}</div>
                                                             <span>{role_label}</span>
+                                                            {modelo.map(|m| view! { <span class="message-model">{m}</span> })}
                                                         </div>
+                                                        {pensado.map(|t| view! { <super::execucao_ao_vivo::RaciocinioDobrado texto=t /> })}
                                                     }.into_any()
                                                 } else {
                                                     ().into_any()
@@ -738,6 +792,7 @@ pub fn ChatPanel() -> impl IntoView {
                         if selected_bot.get().is_some() {
                             let disabled = matches!(state.get(), ChatState::Loading);
                             view! {
+                                <super::seletor_modelo::SeletorModelo escolha=escolha />
                                 <super::anexos::ListaAnexos estado=anexos />
                                 <div class="chat-input-wrapper">
                                     <textarea

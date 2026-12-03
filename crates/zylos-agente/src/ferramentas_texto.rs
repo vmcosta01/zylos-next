@@ -47,9 +47,10 @@ pub fn sistema(sistema: &str, ferramentas: &[DefinicaoFerramenta]) -> String {
 fn texto(partes: &[Parte]) -> String {
     partes
         .iter()
-        .map(|p| match p {
-            Parte::Texto { texto } => texto.as_str(),
-            Parte::Imagem { .. } => "[imagem]",
+        .filter_map(|p| match p {
+            Parte::Texto { texto } => Some(texto.as_str()),
+            Parte::Imagem { .. } => Some("[imagem]"),
+            Parte::Raciocinio { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")

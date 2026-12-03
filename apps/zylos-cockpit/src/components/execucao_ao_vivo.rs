@@ -38,6 +38,8 @@ pub struct Pergunta {
 pub struct AoVivo {
     pub execucao_id: String,
     pub texto: String,
+    /// O raciocínio que o modelo mostrou (F37.24), dobrado na tela.
+    pub raciocinio: String,
     pub ferramentas: Vec<Cartao>,
     /// Chamadas à espera de aprovação (nome e argumentos).
     pub aprovacao: Option<Vec<(String, String)>>,
@@ -93,6 +95,14 @@ impl AoVivo {
             }
             "TEXT_MESSAGE_CONTENT" => self
                 .texto
+                .push_str(ev["delta"].as_str().unwrap_or_default()),
+            "REASONING_MESSAGE_START" => {
+                if !self.raciocinio.is_empty() {
+                    self.raciocinio.push_str("\n\n");
+                }
+            }
+            "REASONING_MESSAGE_CONTENT" => self
+                .raciocinio
                 .push_str(ev["delta"].as_str().unwrap_or_default()),
             "TOOL_CALL_START" => self.ferramentas.push(Cartao {
                 id: s(ev, "toolCallId"),
@@ -315,6 +325,20 @@ async fn acao(id: &str, acao: &str, corpo: Value) -> Result<(), String> {
 }
 
 /// Barra, cartões, aprovação e pergunta da execução em andamento.
+/// O raciocínio do modelo, fechado por padrão (como no app do Claude): abre com um clique.
+#[component]
+pub fn RaciocinioDobrado(texto: String) -> impl IntoView {
+    view! {
+        <details class="reasoning-card">
+            <summary>
+                <i class="ph ph-brain" aria-hidden="true"></i>
+                " " {crate::t!("Raciocínio do modelo", "Model reasoning")}
+            </summary>
+            <div class="reasoning-text">{texto}</div>
+        </details>
+    }
+}
+
 #[component]
 pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
     let resposta = RwSignal::new(String::new());
@@ -479,6 +503,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                         <button class="btn btn-sm" on:click=move |_| mandar("cancelar", serde_json::json!({}))>{crate::t!("Parar", "Stop")}</button>
                     })}
                 </div>
+                {(!e.raciocinio.is_empty()).then(|| view! { <RaciocinioDobrado texto=e.raciocinio.clone() /> })}
                 {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}
                 {fontes}
                 {plano}
@@ -552,6 +577,24 @@ mod tests {
             &json!({"type": "RUN_FINISHED", "result": {"resposta": "pronto"}}),
         );
         assert_eq!(e.texto_final(), "pronto");
+    }
+
+    #[test]
+    fn raciocinio_fica_separado_do_texto() {
+        let mut e = AoVivo::novo("x");
+        for ev in [
+            json!({"type": "REASONING_START", "messageId": "r1"}),
+            json!({"type": "REASONING_MESSAGE_START", "messageId": "r1"}),
+            json!({"type": "REASONING_MESSAGE_CONTENT", "messageId": "r1", "delta": "somo"}),
+            json!({"type": "REASONING_MESSAGE_START", "messageId": "r2"}),
+            json!({"type": "REASONING_MESSAGE_CONTENT", "messageId": "r2", "delta": "confiro"}),
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m1"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "4"}),
+        ] {
+            e.aplicar(None, &ev);
+        }
+        assert_eq!(e.raciocinio, "somo\n\nconfiro");
+        assert_eq!(e.texto, "4");
     }
 
     #[test]

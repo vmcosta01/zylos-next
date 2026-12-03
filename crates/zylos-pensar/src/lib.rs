@@ -11,6 +11,7 @@ pub mod conversa;
 pub mod descoberta;
 pub mod linguas;
 pub mod provedores;
+pub mod raciocinio;
 pub mod texto;
 
 use std::path::PathBuf;

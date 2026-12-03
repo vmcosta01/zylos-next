@@ -119,6 +119,15 @@ pub struct SecaoModelos {
     /// Use um modelo diferente do principal. Sem ele, vale só o juiz heurístico.
     #[serde(default)]
     pub juiz: Option<String>,
+    /// Nível de raciocínio padrão do bot (F37.24): `baixo`, `medio`, `alto`, `muito_alto` ou
+    /// `maximo`. Sem ele, o padrão do provedor. O chat pode trocar por conversa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raciocinio: Option<crate::raciocinio::NivelRaciocinio>,
+    /// Modelos (`provedor/modelo`) que outros tenants podem escolher no chat além do
+    /// principal, das reservas e dos ajudantes (F37.23). O tenant da instalação escolhe
+    /// qualquer modelo configurado.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permitidos: Vec<String>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).

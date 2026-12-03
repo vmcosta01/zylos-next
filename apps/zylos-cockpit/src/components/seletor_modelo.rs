@@ -1,0 +1,668 @@
+//! Seletor de modelo e de raciocínio no chat (F37.23 e F37.24), como no app do Claude.
+//!
+//! - Uma lista só com os modelos de todos os provedores configurados (`GET /api/v1/modelos`),
+//!   com o preço quando o operador tem a tabela.
+//! - O nível de raciocínio: padrão do bot, baixo, médio, alto, muito alto ou máximo.
+//! - Comandos no chat: `/modelo` (lista), `/modelo nome` (troca), `/modelo padrao` (volta ao do
+//!   bot), `/esforco nivel` (ou `/raciocinio nivel`).
+//! - Aviso de custo quando o escolhido é mais caro que o do bot, quando não há preço e quando o
+//!   raciocínio é muito alto ou máximo.
+//!
+//! A escolha vale por bot e fica guardada neste navegador. Vai em cada mensagem como `modelo` e
+//! `raciocinio` no corpo de `POST /api/v1/bots/:nome/executar`.
+//!
+//! Os comandos `/plano` e `/modo` são do F37.4 (modos de permissão); aqui só `/modelo`,
+//! `/esforco` e `/raciocinio`.
+
+use leptos::prelude::*;
+use serde::Deserialize;
+use serde_json::Value;
+
+/// Um modelo da lista do gateway.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Modelo {
+    pub alvo: String,
+    pub provedor: String,
+    pub modelo: String,
+    #[serde(default)]
+    pub entrada_por_milhao_usd: Option<f64>,
+    #[serde(default)]
+    pub saida_por_milhao_usd: Option<f64>,
+    #[serde(default)]
+    pub do_bot: bool,
+    #[serde(default)]
+    pub reserva: bool,
+}
+
+/// Os níveis de raciocínio, do mais leve ao mais pesado: (chave, rótulo).
+pub const NIVEIS: [(&str, &str); 5] = [
+    ("baixo", "baixo"),
+    ("medio", "médio"),
+    ("alto", "alto"),
+    ("muito_alto", "muito alto"),
+    ("maximo", "máximo"),
+];
+
+/// Um comando com barra que mexe no modelo ou no raciocínio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Comando {
+    /// `/modelo` sem nada: mostra a lista e o atual.
+    ListarModelos,
+    /// `/modelo x`; `None` = voltar ao do bot.
+    Modelo(Option<String>),
+    /// `/esforco` sem nada: mostra os níveis.
+    ListarNiveis,
+    /// `/esforco x`; `None` = voltar ao do bot.
+    Raciocinio(Option<String>),
+}
+
+fn eh_padrao(t: &str) -> bool {
+    matches!(
+        t.to_lowercase().as_str(),
+        "padrao" | "padrão" | "do bot" | "default"
+    )
+}
+
+/// Lê `/modelo`, `/esforco` e `/raciocinio` no começo da mensagem. Outro texto = `None` (vai
+/// como mensagem normal; `/plano` e `/modo` seguem para o F37.4).
+pub fn comando(texto: &str) -> Option<Comando> {
+    let t = texto.trim();
+    let (cabeca, resto) = match t.split_once(char::is_whitespace) {
+        Some((c, r)) => (c, r.trim()),
+        None => (t, ""),
+    };
+    match cabeca.to_lowercase().as_str() {
+        "/modelo" | "/model" => Some(if resto.is_empty() {
+            Comando::ListarModelos
+        } else if eh_padrao(resto) {
+            Comando::Modelo(None)
+        } else {
+            Comando::Modelo(Some(resto.to_string()))
+        }),
+        "/esforco" | "/esforço" | "/raciocinio" | "/raciocínio" | "/effort" => {
+            Some(if resto.is_empty() {
+                Comando::ListarNiveis
+            } else if eh_padrao(resto) {
+                Comando::Raciocinio(None)
+            } else {
+                Comando::Raciocinio(Some(resto.to_string()))
+            })
+        }
+        _ => None,
+    }
+}
+
+/// O nível pelo nome que a pessoa digitou (`alto`, `Máximo`, `muito alto`, `xhigh`).
+pub fn achar_nivel(pedido: &str) -> Option<&'static str> {
+    let p = pedido.trim().to_lowercase().replace([' ', '-'], "_");
+    let chave = match p.as_str() {
+        "baixo" | "low" | "minimo" | "mínimo" => "baixo",
+        "medio" | "médio" | "medium" => "medio",
+        "alto" | "high" => "alto",
+        "muito_alto" | "xhigh" | "extra" => "muito_alto",
+        "maximo" | "máximo" | "max" => "maximo",
+        _ => return None,
+    };
+    Some(chave)
+}
+
+pub fn rotulo_nivel(chave: &str) -> &'static str {
+    NIVEIS
+        .iter()
+        .find(|(k, _)| *k == chave)
+        .map(|(_, r)| *r)
+        .unwrap_or("padrão do bot")
+}
+
+/// Acha o modelo pelo que a pessoa digitou: o alvo exato (`anthropic/claude-opus-5-5`), o nome
+/// do modelo exato (`claude-opus-5-5`) ou, se só um modelo contém o texto, esse.
+pub fn achar_modelo<'a>(lista: &'a [Modelo], pedido: &str) -> Result<&'a Modelo, String> {
+    let p = pedido.trim().to_lowercase();
+    if let Some(m) = lista.iter().find(|m| m.alvo.to_lowercase() == p) {
+        return Ok(m);
+    }
+    let exatos: Vec<&Modelo> = lista
+        .iter()
+        .filter(|m| m.modelo.to_lowercase() == p)
+        .collect();
+    if exatos.len() == 1 {
+        return Ok(exatos[0]);
+    }
+    let parecidos: Vec<&Modelo> = if exatos.is_empty() {
+        lista
+            .iter()
+            .filter(|m| m.alvo.to_lowercase().contains(&p))
+            .collect()
+    } else {
+        exatos
+    };
+    match parecidos.as_slice() {
+        [um] => Ok(um),
+        [] => Err(format!(
+            "Não achei o modelo \"{pedido}\". Digite /modelo para ver a lista."
+        )),
+        varios => Err(format!(
+            "\"{pedido}\" combina com {} modelos ({}). Escreva o nome inteiro.",
+            varios.len(),
+            varios
+                .iter()
+                .take(5)
+                .map(|m| m.alvo.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+/// Custo de referência de um modelo: entrada + saída por milhão (o que pesa numa conversa).
+fn custo_ref(m: &Modelo) -> Option<f64> {
+    Some(m.entrada_por_milhao_usd? + m.saida_por_milhao_usd?)
+}
+
+/// O aviso que aparece embaixo do seletor. `None` = nada a dizer (é o do bot, sem raciocínio
+/// pesado).
+pub fn aviso_de_custo(
+    lista: &[Modelo],
+    escolhido: Option<&str>,
+    raciocinio: Option<&str>,
+) -> Option<String> {
+    let mut avisos = Vec::new();
+    let do_bot = lista.iter().find(|m| m.do_bot);
+    let escolhido = escolhido.filter(|a| do_bot.is_none_or(|d| d.alvo != *a));
+    if let Some(alvo) = escolhido {
+        let novo = lista.iter().find(|m| m.alvo == alvo);
+        match (do_bot.and_then(custo_ref), novo.and_then(custo_ref)) {
+            (Some(a), Some(b)) if a > 0.0 && b > a * 1.05 => avisos.push(format!(
+                "Este modelo custa cerca de {:.1} vezes o do bot por mensagem.",
+                b / a
+            )),
+            (Some(a), Some(b)) if a > 0.0 && b < a * 0.95 => avisos.push(format!(
+                "Este modelo é mais barato que o do bot (cerca de {:.0}% do preço), mas pode errar mais.",
+                b / a * 100.0
+            )),
+            (_, None) => avisos.push(
+                "O zylos não sabe o preço deste modelo (falta na tabela de preços): confira no provedor antes de usar muito."
+                    .to_string(),
+            ),
+            _ => {}
+        }
+        avisos.push(
+            "Trocar de modelo no meio da conversa perde o cache do provedor: a próxima mensagem sai a preço cheio."
+                .to_string(),
+        );
+    }
+    if matches!(raciocinio, Some("muito_alto" | "maximo")) {
+        avisos.push(
+            "Raciocínio muito alto ou máximo gasta bem mais tokens e demora mais. Use para problemas difíceis."
+                .to_string(),
+        );
+    }
+    (!avisos.is_empty()).then(|| avisos.join(" "))
+}
+
+/// Texto da resposta a `/modelo` sem nada: o atual e a lista por provedor.
+pub fn texto_da_lista(lista: &[Modelo], escolhido: Option<&str>) -> String {
+    if lista.is_empty() {
+        return "Nenhum modelo disponível: configure um provedor com chave em Configurações."
+            .into();
+    }
+    let atual = escolhido
+        .map(str::to_string)
+        .or_else(|| {
+            lista
+                .iter()
+                .find(|m| m.do_bot)
+                .map(|m| format!("{} (do bot)", m.alvo))
+        })
+        .unwrap_or_else(|| "o do bot".into());
+    let mut s = format!("Modelo atual: {atual}.\nModelos disponíveis:");
+    let mut provedor = "";
+    for m in lista {
+        if m.provedor != provedor {
+            provedor = &m.provedor;
+            s.push_str(&format!("\n• {provedor}:"));
+        }
+        let preco = match (m.entrada_por_milhao_usd, m.saida_por_milhao_usd) {
+            (Some(e), Some(o)) => format!(" (US$ {e}/{o} por milhão)"),
+            _ => String::new(),
+        };
+        s.push_str(&format!(" {}{preco};", m.modelo));
+    }
+    s.push_str("\nPara trocar: /modelo nome. Para voltar: /modelo padrao.");
+    s
+}
+
+/// A escolha atual do chat (por bot) e a lista do gateway.
+#[derive(Clone, Copy)]
+pub struct Escolha {
+    pub bot: RwSignal<Option<String>>,
+    pub modelo: RwSignal<Option<String>>,
+    pub raciocinio: RwSignal<Option<String>>,
+    pub lista: RwSignal<Vec<Modelo>>,
+    /// Nível padrão do bot (`[modelos] raciocinio`), para mostrar.
+    pub raciocinio_do_bot: RwSignal<Option<String>>,
+}
+
+const CHAVE_LOCAL: &str = "zylos.chat.escolha.";
+
+fn ler_local(bot: &str) -> (Option<String>, Option<String>) {
+    let Some(st) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else {
+        return (None, None);
+    };
+    let Some(v) = st
+        .get_item(&format!("{CHAVE_LOCAL}{bot}"))
+        .ok()
+        .flatten()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return (None, None);
+    };
+    let s = |k: &str| v[k].as_str().map(str::to_string);
+    (s("modelo"), s("raciocinio"))
+}
+
+fn gravar_local(bot: &str, modelo: Option<&str>, raciocinio: Option<&str>) {
+    if let Some(st) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let v = serde_json::json!({"modelo": modelo, "raciocinio": raciocinio});
+        let _ = st.set_item(&format!("{CHAVE_LOCAL}{bot}"), &v.to_string());
+    }
+}
+
+/// A escolha guardada no envio de uma mensagem ([`Escolha::agora`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EscolhaFixa {
+    pub modelo: Option<String>,
+    pub raciocinio: Option<String>,
+    /// O modelo que responde (o escolhido ou o do bot), para mostrar na resposta.
+    pub nome: Option<String>,
+}
+
+impl EscolhaFixa {
+    /// Põe `modelo` e `raciocinio` no corpo do `executar` (só o que foi escolhido).
+    pub fn aplicar(&self, corpo: &mut Value) {
+        if let Some(m) = &self.modelo {
+            corpo["modelo"] = Value::String(m.clone());
+        }
+        if let Some(r) = &self.raciocinio {
+            corpo["raciocinio"] = Value::String(r.clone());
+        }
+    }
+}
+
+impl Escolha {
+    pub fn nova() -> Self {
+        Escolha {
+            bot: RwSignal::new(None),
+            modelo: RwSignal::new(None),
+            raciocinio: RwSignal::new(None),
+            lista: RwSignal::new(Vec::new()),
+            raciocinio_do_bot: RwSignal::new(None),
+        }
+    }
+
+    /// Troca de bot: lê a escolha guardada dele e pede a lista ao gateway.
+    pub fn trocar_bot(self, bot: Option<String>) {
+        if self.bot.get_untracked() == bot {
+            return;
+        }
+        self.bot.set(bot.clone());
+        self.lista.set(Vec::new());
+        self.raciocinio_do_bot.set(None);
+        let Some(b) = bot else {
+            self.modelo.set(None);
+            self.raciocinio.set(None);
+            return;
+        };
+        let (m, r) = ler_local(&b);
+        self.modelo.set(m);
+        self.raciocinio.set(r);
+        self.recarregar();
+    }
+
+    pub fn recarregar(self) {
+        let Some(b) = self.bot.get_untracked() else {
+            return;
+        };
+        wasm_bindgen_futures::spawn_local(async move {
+            let caminho = format!("/api/v1/modelos?bot={}", crate::auth::url_encode(&b));
+            let r = crate::gateway_http::get_json::<Value>(&caminho).await;
+            // O componente pode ter sumido, ou o bot pode ter mudado, durante a espera.
+            if self.bot.try_get_untracked().flatten().as_deref() != Some(b.as_str()) {
+                return;
+            }
+            match r {
+                Ok(v) => {
+                    let lista: Vec<Modelo> =
+                        serde_json::from_value(v["modelos"].clone()).unwrap_or_default();
+                    // Modelo guardado que saiu da lista (provedor sem chave, modelo
+                    // aposentado): volta ao do bot em vez de falhar na próxima mensagem.
+                    let sumiu =
+                        self.modelo.try_get_untracked().flatten().is_some_and(|m| {
+                            !lista.is_empty() && !lista.iter().any(|x| x.alvo == m)
+                        });
+                    self.lista.try_set(lista);
+                    self.raciocinio_do_bot
+                        .try_set(v["bot"]["raciocinio"].as_str().map(str::to_string));
+                    if sumiu {
+                        self.modelo.try_set(None);
+                        self.guardar();
+                    }
+                }
+                // Gateway sem `/modelos` (antigo): o seletor só mostra o padrão.
+                Err(_) => {
+                    self.lista.try_set(Vec::new());
+                }
+            }
+        });
+    }
+
+    fn guardar(self) {
+        if let Some(b) = self.bot.try_get_untracked().flatten() {
+            gravar_local(
+                &b,
+                self.modelo.try_get_untracked().flatten().as_deref(),
+                self.raciocinio.try_get_untracked().flatten().as_deref(),
+            );
+        }
+    }
+
+    /// A escolha deste momento, para a mensagem que está saindo: trocar o seletor enquanto
+    /// ela roda não muda o que foi pedido nem o nome mostrado na resposta.
+    pub fn agora(self) -> EscolhaFixa {
+        EscolhaFixa {
+            modelo: self.modelo.get_untracked(),
+            raciocinio: self.raciocinio.get_untracked(),
+            nome: self.nome_atual(),
+        }
+    }
+
+    pub fn definir_modelo(self, alvo: Option<String>) {
+        self.modelo.set(alvo);
+        self.guardar();
+    }
+
+    pub fn definir_raciocinio(self, nivel: Option<String>) {
+        self.raciocinio.set(nivel);
+        self.guardar();
+    }
+
+    /// O nome do modelo para mostrar na mensagem (o escolhido ou o do bot).
+    pub fn nome_atual(self) -> Option<String> {
+        self.modelo.get_untracked().or_else(|| {
+            self.lista
+                .with_untracked(|l| l.iter().find(|m| m.do_bot).map(|m| m.alvo.clone()))
+        })
+    }
+
+    /// Executa um comando com barra. Devolve o texto que aparece no chat.
+    pub fn executar(self, c: Comando) -> String {
+        match c {
+            Comando::ListarModelos => self
+                .lista
+                .with_untracked(|l| texto_da_lista(l, self.modelo.get_untracked().as_deref())),
+            Comando::Modelo(None) => {
+                self.definir_modelo(None);
+                "Pronto: as próximas mensagens usam o modelo do bot.".into()
+            }
+            Comando::Modelo(Some(pedido)) => {
+                let achado = self.lista.with_untracked(|l| {
+                    // Sem lista (gateway antigo ou provedor que não lista): aceita o nome
+                    // inteiro `provedor/modelo` como foi digitado; o gateway confere.
+                    if l.is_empty() && pedido.contains('/') {
+                        return Ok(pedido.trim().to_string());
+                    }
+                    achar_modelo(l, &pedido).map(|m| m.alvo.clone())
+                });
+                match achado {
+                    Ok(alvo) => {
+                        self.definir_modelo(Some(alvo.clone()));
+                        let aviso = self.lista.with_untracked(|l| {
+                            aviso_de_custo(
+                                l,
+                                Some(&alvo),
+                                self.raciocinio.get_untracked().as_deref(),
+                            )
+                        });
+                        format!(
+                            "Pronto: as próximas mensagens usam {alvo}.{}",
+                            aviso.map(|a| format!(" {a}")).unwrap_or_default()
+                        )
+                    }
+                    Err(e) => e,
+                }
+            }
+            Comando::ListarNiveis => {
+                let atual = self
+                    .raciocinio
+                    .get_untracked()
+                    .map(|r| rotulo_nivel(&r).to_string())
+                    .unwrap_or_else(|| "padrão do bot".into());
+                format!(
+                    "Raciocínio atual: {atual}. Níveis: baixo, médio, alto, muito alto e máximo. Para trocar: /esforco alto. Para voltar: /esforco padrao."
+                )
+            }
+            Comando::Raciocinio(None) => {
+                self.definir_raciocinio(None);
+                "Pronto: o raciocínio volta ao padrão do bot.".into()
+            }
+            Comando::Raciocinio(Some(p)) => match achar_nivel(&p) {
+                Some(n) => {
+                    self.definir_raciocinio(Some(n.to_string()));
+                    let aviso = matches!(n, "muito_alto" | "maximo")
+                        .then_some(" Isso gasta bem mais tokens e demora mais.")
+                        .unwrap_or_default();
+                    format!("Pronto: raciocínio {}.{aviso}", rotulo_nivel(n))
+                }
+                None => format!(
+                    "Não conheço o nível \"{p}\". Use baixo, médio, alto, muito alto ou máximo."
+                ),
+            },
+        }
+    }
+}
+
+/// A barra acima da caixa de mensagem: modelo, raciocínio e o aviso de custo.
+#[component]
+pub fn SeletorModelo(escolha: Escolha) -> impl IntoView {
+    let opcoes_modelo = move || {
+        let lista = escolha.lista.get();
+        let atual = escolha.modelo.get();
+        let do_bot = lista
+            .iter()
+            .find(|m| m.do_bot)
+            .map(|m| format!("Do bot ({})", m.modelo))
+            .unwrap_or_else(|| "Do bot".into());
+        let mut grupos: Vec<(String, Vec<Modelo>)> = Vec::new();
+        for m in lista {
+            match grupos.iter_mut().find(|(p, _)| *p == m.provedor) {
+                Some((_, v)) => v.push(m),
+                None => grupos.push((m.provedor.clone(), vec![m])),
+            }
+        }
+        let grupos = grupos
+            .into_iter()
+            .map(|(p, ms)| {
+                let itens = ms
+                    .into_iter()
+                    .map(|m| {
+                        let sel = atual.as_deref() == Some(m.alvo.as_str());
+                        let preco = match (m.entrada_por_milhao_usd, m.saida_por_milhao_usd) {
+                            (Some(e), Some(o)) => format!(" · US$ {e}/{o}"),
+                            _ => String::new(),
+                        };
+                        view! { <option value=m.alvo.clone() selected=sel>{format!("{}{preco}", m.modelo)}</option> }
+                    })
+                    .collect_view();
+                view! { <optgroup label=p>{itens}</optgroup> }
+            })
+            .collect_view();
+        view! {
+            <option value="" selected=atual.is_none()>{do_bot}</option>
+            {grupos}
+        }
+    };
+    let opcoes_nivel = move || {
+        let atual = escolha.raciocinio.get();
+        let do_bot = escolha
+            .raciocinio_do_bot
+            .get()
+            .map(|r| format!("Padrão do bot ({})", rotulo_nivel(&r)))
+            .unwrap_or_else(|| "Padrão do bot".into());
+        let itens = NIVEIS
+            .iter()
+            .map(|(k, r)| {
+                let sel = atual.as_deref() == Some(*k);
+                view! { <option value=*k selected=sel>{*r}</option> }
+            })
+            .collect_view();
+        view! {
+            <option value="" selected=atual.is_none()>{do_bot}</option>
+            {itens}
+        }
+    };
+    let aviso = move || {
+        let lista = escolha.lista.get();
+        aviso_de_custo(
+            &lista,
+            escolha.modelo.get().as_deref(),
+            escolha.raciocinio.get().as_deref(),
+        )
+    };
+    view! {
+        <div class="model-picker" role="group" aria-label={crate::t!("Modelo e raciocínio", "Model and reasoning")}>
+            <label class="model-picker-item">
+                <i class="ph ph-cpu" aria-hidden="true"></i>
+                <select
+                    class="input input-sm"
+                    aria-label={crate::t!("Modelo", "Model")}
+                    on:change=move |ev| {
+                        let v = event_target_value(&ev);
+                        escolha.definir_modelo((!v.is_empty()).then_some(v));
+                    }
+                >{opcoes_modelo}</select>
+            </label>
+            <label class="model-picker-item">
+                <i class="ph ph-brain" aria-hidden="true"></i>
+                <select
+                    class="input input-sm"
+                    aria-label={crate::t!("Raciocínio", "Reasoning")}
+                    on:change=move |ev| {
+                        let v = event_target_value(&ev);
+                        escolha.definir_raciocinio((!v.is_empty()).then_some(v));
+                    }
+                >{opcoes_nivel}</select>
+            </label>
+            {move || aviso().map(|a| view! { <p class="model-picker-warning" role="status"><i class="ph ph-warning" aria-hidden="true"></i> " " {a}</p> })}
+        </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn m(alvo: &str, preco: Option<(f64, f64)>, do_bot: bool) -> Modelo {
+        let (p, n) = alvo.split_once('/').unwrap();
+        Modelo {
+            alvo: alvo.into(),
+            provedor: p.into(),
+            modelo: n.into(),
+            entrada_por_milhao_usd: preco.map(|x| x.0),
+            saida_por_milhao_usd: preco.map(|x| x.1),
+            do_bot,
+            reserva: false,
+        }
+    }
+
+    fn lista() -> Vec<Modelo> {
+        vec![
+            m("anthropic/claude-sonnet-5-5", Some((2.0, 10.0)), true),
+            m("anthropic/claude-opus-5-5", Some((4.0, 20.0)), false),
+            m("anthropic/claude-haiku-5-5", Some((0.1, 0.5)), false),
+            m("ghostcli/claude-opus-5-5", None, false),
+            m("ollama/qwen3:8b", None, false),
+        ]
+    }
+
+    #[test]
+    fn le_os_comandos() {
+        assert_eq!(comando("/modelo"), Some(Comando::ListarModelos));
+        assert_eq!(
+            comando("  /MODELO   opus "),
+            Some(Comando::Modelo(Some("opus".into())))
+        );
+        assert_eq!(comando("/modelo padrão"), Some(Comando::Modelo(None)));
+        assert_eq!(comando("/esforco"), Some(Comando::ListarNiveis));
+        assert_eq!(
+            comando("/esforço máximo"),
+            Some(Comando::Raciocinio(Some("máximo".into())))
+        );
+        assert_eq!(
+            comando("/raciocinio padrao"),
+            Some(Comando::Raciocinio(None))
+        );
+        // Os do F37.4 e o texto normal passam direto.
+        assert_eq!(comando("/plano arrume o README"), None);
+        assert_eq!(comando("/modo manual"), None);
+        assert_eq!(comando("/modelos"), None);
+        assert_eq!(comando("qual /modelo usar?"), None);
+    }
+
+    #[test]
+    fn acha_modelo_pelo_nome() {
+        let l = lista();
+        assert_eq!(
+            achar_modelo(&l, "anthropic/claude-opus-5-5").unwrap().alvo,
+            "anthropic/claude-opus-5-5"
+        );
+        assert_eq!(
+            achar_modelo(&l, "haiku").unwrap().alvo,
+            "anthropic/claude-haiku-5-5"
+        );
+        assert_eq!(
+            achar_modelo(&l, "qwen3:8b").unwrap().alvo,
+            "ollama/qwen3:8b"
+        );
+        // Mesmo nome em dois provedores: pede o nome inteiro.
+        let e = achar_modelo(&l, "claude-opus-5-5").unwrap_err();
+        assert!(e.contains("2 modelos"), "{e}");
+        assert!(achar_modelo(&l, "gpt-9").unwrap_err().contains("Não achei"));
+    }
+
+    #[test]
+    fn niveis_em_portugues() {
+        assert_eq!(achar_nivel("Máximo"), Some("maximo"));
+        assert_eq!(achar_nivel("muito alto"), Some("muito_alto"));
+        assert_eq!(achar_nivel("médio"), Some("medio"));
+        assert_eq!(achar_nivel("enorme"), None);
+        assert_eq!(rotulo_nivel("muito_alto"), "muito alto");
+    }
+
+    #[test]
+    fn aviso_de_custo_compara_com_o_do_bot() {
+        let l = lista();
+        assert_eq!(aviso_de_custo(&l, None, None), None);
+        let a = aviso_de_custo(&l, Some("anthropic/claude-opus-5-5"), None).unwrap();
+        assert!(a.contains("2.0 vezes"), "{a}");
+        assert!(a.contains("cache"), "{a}");
+        let a = aviso_de_custo(&l, Some("anthropic/claude-haiku-5-5"), None).unwrap();
+        assert!(a.contains("mais barato"), "{a}");
+        let a = aviso_de_custo(&l, Some("ollama/qwen3:8b"), None).unwrap();
+        assert!(a.contains("não sabe o preço"), "{a}");
+        let a = aviso_de_custo(&l, None, Some("maximo")).unwrap();
+        assert!(a.contains("mais tokens"), "{a}");
+        assert_eq!(aviso_de_custo(&l, None, Some("baixo")), None);
+    }
+
+    #[test]
+    fn lista_em_texto() {
+        let t = texto_da_lista(&lista(), None);
+        assert!(
+            t.starts_with("Modelo atual: anthropic/claude-sonnet-5-5 (do bot)."),
+            "{t}"
+        );
+        assert!(t.contains("• ollama: qwen3:8b;"), "{t}");
+        assert!(t.contains("claude-opus-5-5 (US$ 4/20 por milhão)"), "{t}");
+        assert!(texto_da_lista(&[], None).contains("Nenhum modelo"));
+    }
+}

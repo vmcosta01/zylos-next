@@ -196,6 +196,14 @@ async fn rodar(
         },
         None => LimitesPedidos::default(),
     };
+    // F37.23 e F37.24: modelo e raciocínio escolhidos no cliente.
+    let escolha = match crate::execucoes_api::escolha_do_pedido(
+        e.forwarded_props.get("modelo").and_then(|v| v.as_str()),
+        e.forwarded_props.get("raciocinio").and_then(|v| v.as_str()),
+    ) {
+        Ok(x) => x,
+        Err(motivo) => return invalido(motivo),
+    };
     let id = e.run_id.filter(|r| id_valido(r));
     let conversa_id = e.thread_id.filter(|t| id_valido(t));
     match iniciar(
@@ -210,6 +218,7 @@ async fn rodar(
             pai: None,
             anexos: Vec::new(),
             quem,
+            escolha,
         },
     )
     .await
