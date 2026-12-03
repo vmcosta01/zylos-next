@@ -90,6 +90,17 @@ impl SoarOrchestrator {
         Self { state }
     }
 
+    /// Uma cópia das entradas da trilha de auditoria do estado, com a verificação de cada
+    /// assinatura (`true` = assinada pela chave deste orquestrador).
+    pub async fn auditoria(&self) -> Vec<(crate::audit::AuditEntry, bool)> {
+        let s = self.state.read().await;
+        s.audit_trail
+            .entries()
+            .iter()
+            .map(|e| (e.clone(), s.audit_trail.verify(e)))
+            .collect()
+    }
+
     /// List all registered playbooks.
     pub async fn list_playbooks(&self) -> Vec<serde_json::Value> {
         let state = self.state.read().await;
@@ -111,7 +122,10 @@ impl SoarOrchestrator {
     /// Process a single event: route → execute playbooks → record audit → publish to AG-UI.
     #[allow(clippy::needless_borrows_for_generic_args)]
     pub async fn process_event(&self, event: ZylosSecurityEvent) -> Result<PipelineResult> {
-        let state = self.state.read().await;
+        // Escrita: a trilha de auditoria é a do estado (chave de quem montou o orquestrador),
+        // não uma trilha descartável com chave fixa (F21.5).
+        let mut guarda = self.state.write().await;
+        let state = &mut *guarda;
 
         // Publish incoming security event to AG-UI dashboard
         if let Some(ref bus) = state.event_bus {
@@ -153,12 +167,9 @@ impl SoarOrchestrator {
                 "soar-orchestrator",
             );
 
-            // Placeholder audit trail for execution tracking.
-            // In production, this would be a shared mutable audit store.
-            let mut exec_audit = AuditTrail::new(b"placeholder");
             let mut executor = PlaybookExecutor::new(
                 &state.registry,
-                &mut exec_audit,
+                &mut state.audit_trail,
                 state.executor_config.clone(),
             );
 
@@ -313,6 +324,13 @@ states:
         assert_eq!(result.execution_results.len(), 1);
         assert!(result.execution_results[0].success);
         assert_eq!(result.execution_results[0].states_executed, 1);
+        // F21.5: a execução grava na trilha do estado, assinada com a chave dele.
+        let trilha = orch.auditoria().await;
+        assert!(
+            !trilha.is_empty(),
+            "a execução tem de ficar na trilha do estado"
+        );
+        assert!(trilha.iter().all(|(_, ok)| *ok));
     }
 
     #[tokio::test]

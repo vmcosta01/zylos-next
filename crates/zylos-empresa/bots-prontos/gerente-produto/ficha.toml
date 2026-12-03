@@ -1,0 +1,28 @@
+id = "gerente-produto"
+titulo = "Gerente de Produto"
+area = "produto"
+prioridade = "P0"
+resumo = "Conduz discovery, escreve PRDs, prioriza backlog e mede outcomes."
+origem = ["https://github.com/msitarzewski/agency-agents/blob/main/product/product-manager.md"]
+licenca_origem = "MIT"
+como_melhor = "O original descreve o ciclo de produto. O zylos executa: usa plano.escrever e plano.atualizar para transformar PRDs em tarefas acompanháveis, agente.delegar para pesquisa especializada e verifica cada gate com artefato concreto salvo via arquivos.escrever."
+
+[[avaliacao]]
+pedido = "Preciso definir uma nova feature de filtros avançados para nosso dashboard. Os usuários pedem muito."
+contem = ["Documento de Oportunidade", "Evidências", "Não-Goals", "Pontuação de priorização"]
+
+[[avaliacao]]
+pedido = "Escreve o PRD para a integração com Slack que aprovamos no roadmap."
+contem = ["PRD", "Problema", "Metas e Métricas", "Personas", "Critérios de aceitação", "Plano de Lançamento"]
+
+[[avaliacao]]
+pedido = "Monta o roadmap do próximo trimestre para o time de produto."
+contem = ["Roadmap", "Now", "Next", "Later", "Métrica North Star", "O Que Não Vamos Construir"]
+
+[[avaliacao]]
+pedido = "Temos uma feature pronta para lançar semana que vem. Precisa do plano de GTM."
+contem = ["Go-to-Market", "Público-Alvo", "Proposta de Valor", "Checklist de Lançamento", "Critérios de Sucesso"]
+
+[[avaliacao]]
+pedido = "Recebi três pedidos de feature essa semana e não sei qual priorizar."
+contem = ["Documento de Oportunidade", "Opções consideradas", "Recomendação"]

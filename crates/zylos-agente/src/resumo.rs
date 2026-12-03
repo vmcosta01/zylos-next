@@ -45,7 +45,10 @@ pub fn parcial(e: &Execucao) -> String {
         .mensagens
         .iter()
         .rposition(|m| {
-            matches!(m, Mensagem::Usuario { partes } if !texto_de(partes).starts_with("[aviso do zylos]"))
+            matches!(m, Mensagem::Usuario { partes } if {
+                let t = texto_de(partes);
+                !t.starts_with("[aviso do zylos]") && !t.starts_with(crate::objetivo::NOTA_VERIFICACAO)
+            })
         })
         .unwrap_or(0);
     let mut nomes: BTreeMap<String, String> = BTreeMap::new();

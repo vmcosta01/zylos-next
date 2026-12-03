@@ -100,6 +100,7 @@ impl SecaoCodigoModo {
 /// reserva = ["openrouter/anthropic/claude-sonnet", "ollama/llama3.1"]
 /// resumo = "openai/gpt-4o-mini"
 /// ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash"]
+/// juiz = "ghostcli/claude-sonnet-5-5"
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -114,6 +115,10 @@ pub struct SecaoModelos {
     /// programa do code mode). O primeiro é o padrão.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ajudantes: Vec<String>,
+    /// Juiz de objetivo (F32.3): confere se a resposta final tem evidência de ferramenta.
+    /// Use um modelo diferente do principal. Sem ele, vale só o juiz heurístico.
+    #[serde(default)]
+    pub juiz: Option<String>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
@@ -177,6 +182,11 @@ pub struct SecaoAprovacao {
     /// segue) ou `parar` (a execução é cancelada).
     #[serde(default, skip_serializing_if = "AoExpirar::e_padrao")]
     pub ao_expirar: AoExpirar,
+    /// Revisor automático (F32.2, modo "inteligente"): `"provedor/modelo"` que resolve sozinho
+    /// os pedidos de risco baixo e médio. Desligado por padrão. Pisos fixos (apagar, pagar,
+    /// enviar para fora, segredos, irreversível, regra `sempre`) vão sempre para a pessoa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisor: Option<String>,
 }
 
 /// `[aprovacao] ao_expirar`.

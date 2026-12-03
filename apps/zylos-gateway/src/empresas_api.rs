@@ -7,6 +7,8 @@
 //! - `POST /api/v1/empresas/:nome/tarefas`, `.../tarefas/:id/trabalhar`, `.../decidir`.
 //! - `POST /api/v1/empresas/:nome/pulso` `{ate_acabar}`: cada cargo pega a próxima tarefa.
 //! - `GET /api/v1/personas[/:id]`, `POST /api/v1/personas/:id/instalar`.
+//! - `GET /api/v1/bots-prontos[/:id]`, `POST /api/v1/bots-prontos/:id/instalar`: bots completos
+//!   do catálogo (`zylos_empresa::bots_prontos`).
 //! - `POST /api/v1/enxame/votacao`, `POST /api/v1/enxame/debate`.
 //!
 //! As empresas ficam em `ZYLOS_EMPRESAS_DIR` (padrão `~/.zylos/empresas`).
@@ -31,7 +33,7 @@ use dashmap::DashMap;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_empresa::{
-    enxame, personas, Empresa, Gastos, Loja, Quadro, Situacao, Tarefa, TarefaNova,
+    bots_prontos, enxame, personas, Empresa, Gastos, Loja, Quadro, Situacao, Tarefa, TarefaNova,
 };
 use zylos_fluxos::agenda::Cron;
 
@@ -415,6 +417,9 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/personas", get(get_personas))
         .route("/personas/:id", get(get_persona))
         .route("/personas/:id/instalar", post(post_instalar))
+        .route("/bots-prontos", get(get_bots_prontos))
+        .route("/bots-prontos/:id", get(get_bot_pronto))
+        .route("/bots-prontos/:id/instalar", post(post_instalar_bot_pronto))
         .route("/enxame/votacao", post(post_votacao))
         .route("/enxame/debate", post(post_debate))
 }
@@ -861,6 +866,65 @@ async fn post_instalar(
         Ok(_) => (
             StatusCode::CREATED,
             Json(json!({"bot": nome, "persona": id, "dataset": persona.dataset()})),
+        )
+            .into_response(),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "instalacao", m)),
+    }
+}
+
+async fn get_bots_prontos(_quem: Identidade) -> Response {
+    let v: Vec<Value> = bots_prontos::BOTS.iter().map(|b| b.resumo_json()).collect();
+    Json(json!({"bots": v})).into_response()
+}
+
+fn bot_pronto_inexistente(id: &str) -> Response {
+    problema_simples(
+        StatusCode::NOT_FOUND,
+        "bot-pronto-inexistente",
+        "Bot pronto não encontrado",
+        format!("não há o bot pronto {id}"),
+    )
+}
+
+async fn get_bot_pronto(_quem: Identidade, Path(id): Path<String>) -> Response {
+    let Some(b) = bots_prontos::buscar(&id) else {
+        return bot_pronto_inexistente(&id);
+    };
+    let mut v = b.resumo_json();
+    v["alma"] = json!(b.alma);
+    v["bot_toml"] = json!(b.bot_toml);
+    v["dataset"] = b.dataset().unwrap_or(Value::Null);
+    Json(v).into_response()
+}
+
+#[derive(Deserialize)]
+struct PedidoInstalarPronto {
+    #[serde(default)]
+    nome: Option<String>,
+    /// Vazio ou `padrao`: o bot segue o modelo padrão global.
+    #[serde(default)]
+    provedor: String,
+    #[serde(default)]
+    modelo: String,
+}
+
+async fn post_instalar_bot_pronto(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Json(p): Json<PedidoInstalarPronto>,
+) -> Response {
+    if !quem.administra_a_instalacao() {
+        return sem_permissao("instalar bots na instalação");
+    }
+    let Some(b) = bots_prontos::buscar(&id) else {
+        return bot_pronto_inexistente(&id);
+    };
+    let nome = p.nome.unwrap_or_else(|| id.clone());
+    match bots_prontos::instalar(b, &st.cfg.pasta_bots, &nome, &p.provedor, &p.modelo) {
+        Ok(_) => (
+            StatusCode::CREATED,
+            Json(json!({"bot": nome, "bot_pronto": id, "dataset": b.dataset().unwrap_or(Value::Null)})),
         )
             .into_response(),
         Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "instalacao", m)),

@@ -1,0 +1,13 @@
+provedor = "padrao"
+nome_exibicao = "Consultor de Mudança"
+
+[ferramentas]
+permitidas = ["documentos.buscar", "arquivos.escrever", "memoria.lembrar", "memoria.buscar", "agente.delegar", "humano.perguntar", "plano.escrever", "plano.atualizar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 50
+max_custo_usd = 1.0

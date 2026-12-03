@@ -1,0 +1,579 @@
+//! 33.1 — Repositório de conhecimento versionado em git (`~/.zylos/conhecimento/`).
+//!
+//! Tudo que o zylos aprende sozinho mora aqui, em camadas (34.20):
+//!
+//! | Pasta | O que guarda |
+//! |---|---|
+//! | `bruto/` | rastro bruto das conversas (camada 1, sempre recuperável) |
+//! | `wiki/` | resumos por tópico (camada 2) |
+//! | `memoria/` | fatos e correções da pessoa, lidos no começo de cada conversa |
+//! | `skills/` | skills promovidas (camada 3), uma pasta por skill com `SKILL.md` |
+//! | `arquivo/` | o que o curador arquivou (nada é apagado) |
+//!
+//! Cada mudança é um commit com metadados (`zylos: {json}` no corpo), e só estas camadas são
+//! graváveis: o conjunto `heldout` do portão fica fora daqui de propósito. Não existe
+//! operação de apagar; arquivar é mover para `arquivo/`. Desfazer é `git revert`, de um
+//! commit ou de tudo que mudou sozinho desde uma data ([`Conhecimento::desfazer_automaticas`]).
+//!
+//! As chamadas ao `git` são síncronas e rápidas (milissegundos); quem está num runtime
+//! assíncrono deve chamá-las dentro de `spawn_blocking`.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+use crate::erro::{ErroEvolucao, Resultado};
+
+/// As camadas graváveis, na ordem em que aparecem no repositório.
+pub const CAMADAS: &[&str] = &["bruto", "wiki", "memoria", "skills", "arquivo"];
+
+/// Quem fez a mudança.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum Origem {
+    /// A própria pessoa (pelo cockpit ou pela CLI).
+    Pessoa,
+    /// Um componente da evolução, sem pedido (revisor, curador, pesquisador...).
+    Automatica { componente: String },
+    /// Uma proposta automática que a pessoa aprovou.
+    Aprovada {
+        componente: String,
+        aprovado_por: String,
+    },
+    /// Um `git revert` de outro commit.
+    Desfazer { alvo: String },
+}
+
+impl Origem {
+    /// Atalho para [`Origem::Automatica`].
+    pub fn automatica(componente: impl Into<String>) -> Self {
+        Self::Automatica {
+            componente: componente.into(),
+        }
+    }
+
+    /// Mudou sem a pessoa pedir nem aprovar.
+    pub fn sozinha(&self) -> bool {
+        matches!(self, Self::Automatica { .. })
+    }
+}
+
+/// O que acontece com um arquivo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum Conteudo {
+    /// Cria ou substitui o arquivo com este texto.
+    Texto { texto: String },
+    /// Acrescenta no fim (cria se não existe). Para o rastro bruto e logs.
+    Acrescentar { texto: String },
+    /// Move arquivo ou pasta (arquivar). Destino também tem de estar numa camada.
+    Mover { para: String },
+}
+
+/// Uma escrita num caminho relativo à raiz do conhecimento (`/` como separador).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Escrita {
+    pub caminho: String,
+    pub conteudo: Conteudo,
+}
+
+impl Escrita {
+    /// Cria ou substitui `caminho` com `texto`.
+    pub fn texto(caminho: impl Into<String>, texto: impl Into<String>) -> Self {
+        Self {
+            caminho: caminho.into(),
+            conteudo: Conteudo::Texto {
+                texto: texto.into(),
+            },
+        }
+    }
+
+    /// Acrescenta `texto` ao fim de `caminho`.
+    pub fn acrescentar(caminho: impl Into<String>, texto: impl Into<String>) -> Self {
+        Self {
+            caminho: caminho.into(),
+            conteudo: Conteudo::Acrescentar {
+                texto: texto.into(),
+            },
+        }
+    }
+
+    /// Move `de` para `para`.
+    pub fn mover(de: impl Into<String>, para: impl Into<String>) -> Self {
+        Self {
+            caminho: de.into(),
+            conteudo: Conteudo::Mover { para: para.into() },
+        }
+    }
+}
+
+/// Um conjunto de escritas que vira um commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mudanca {
+    pub origem: Origem,
+    /// Uma linha: vira o título do commit.
+    pub motivo: String,
+    /// A ação de autonomia (ver [`crate::autonomia::Acao`]), em texto, para o resumo.
+    pub acao: Option<String>,
+    pub escritas: Vec<Escrita>,
+}
+
+/// Metadados gravados no corpo do commit, numa linha `zylos: {json}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetaCommit {
+    pub origem: Origem,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acao: Option<String>,
+}
+
+/// Um commit do conhecimento.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Commit {
+    pub id: String,
+    pub quando: DateTime<Utc>,
+    pub motivo: String,
+    /// `None` em commits feitos fora do zylos (à mão, com `git`).
+    pub meta: Option<MetaCommit>,
+    /// Arquivos tocados.
+    pub arquivos: Vec<String>,
+}
+
+/// O repositório de conhecimento.
+#[derive(Debug, Clone)]
+pub struct Conhecimento {
+    raiz: PathBuf,
+}
+
+const PREFIXO_META: &str = "zylos: ";
+const SEP_CAMPO: char = '\u{1f}';
+const SEP_REGISTRO: char = '\u{1e}';
+
+impl Conhecimento {
+    /// Abre o repositório em `raiz`, criando pasta, `git init`, camadas e o primeiro commit
+    /// se ainda não existem.
+    pub fn abrir(raiz: impl Into<PathBuf>) -> Resultado<Self> {
+        let raiz = raiz.into();
+        std::fs::create_dir_all(&raiz).map_err(|e| ErroEvolucao::io(&raiz, e))?;
+        let c = Self { raiz };
+        if !c.raiz.join(".git").exists() {
+            c.git(&["init", "-q"])?;
+            // Sem conversão de fim de linha: o hash do conteúdo é o mesmo no Windows e no Linux.
+            c.gravar_bruto(".gitattributes", "* -text\n")?;
+            c.gravar_bruto(
+                "LEIA-ME.md",
+                "# Conhecimento do zylos\n\nGerado pela evolução (F33). Cada mudança é um commit; \
+                 `zylos evolucao desfazer` volta atrás. Não apague arquivos à mão: arquive em `arquivo/`.\n",
+            )?;
+            for camada in CAMADAS {
+                c.gravar_bruto(&format!("{camada}/.gitkeep"), "")?;
+            }
+            c.git(&["add", "-A"])?;
+            let meta = MetaCommit {
+                origem: Origem::automatica("inicio"),
+                acao: None,
+            };
+            c.git(&[
+                "commit",
+                "-q",
+                "-m",
+                &mensagem("Início do conhecimento", &meta),
+            ])?;
+        }
+        Ok(c)
+    }
+
+    /// A pasta do repositório.
+    pub fn raiz(&self) -> &Path {
+        &self.raiz
+    }
+
+    /// Lê um arquivo do conhecimento; `None` se não existe.
+    pub fn ler(&self, caminho: &str) -> Resultado<Option<String>> {
+        let rel = validar(caminho)?;
+        let p = self.raiz.join(rel);
+        match std::fs::read_to_string(&p) {
+            Ok(t) => Ok(Some(t)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(ErroEvolucao::io(&p, e)),
+        }
+    }
+
+    /// Caminhos (relativos, com `/`) dos arquivos de uma camada ou subpasta, em ordem.
+    /// Ignora `.gitkeep`.
+    pub fn listar(&self, pasta: &str) -> Resultado<Vec<String>> {
+        let rel = validar(pasta)?;
+        let base = self.raiz.join(&rel);
+        let mut saida = Vec::new();
+        let mut pilha = vec![base];
+        while let Some(d) = pilha.pop() {
+            let ler = match std::fs::read_dir(&d) {
+                Ok(l) => l,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(ErroEvolucao::io(&d, e)),
+            };
+            for item in ler {
+                let item = item.map_err(|e| ErroEvolucao::io(&d, e))?;
+                let p = item.path();
+                if p.is_dir() {
+                    pilha.push(p);
+                } else if p.file_name().is_some_and(|n| n != ".gitkeep") {
+                    if let Ok(r) = p.strip_prefix(&self.raiz) {
+                        saida.push(r.to_string_lossy().replace('\\', "/"));
+                    }
+                }
+            }
+        }
+        saida.sort();
+        Ok(saida)
+    }
+
+    /// Aplica as escritas e faz um commit. `Ok(None)` se nada mudou de fato.
+    ///
+    /// Valida todos os caminhos antes de escrever qualquer coisa.
+    pub fn gravar(&self, m: &Mudanca) -> Resultado<Option<Commit>> {
+        if m.escritas.is_empty() {
+            return Err(ErroEvolucao::MudancaVazia);
+        }
+        for e in &m.escritas {
+            validar(&e.caminho)?;
+            if let Conteudo::Mover { para } = &e.conteudo {
+                validar(para)?;
+            }
+        }
+        let mut tocados = Vec::new();
+        for e in &m.escritas {
+            let rel = validar(&e.caminho)?;
+            let p = self.raiz.join(&rel);
+            match &e.conteudo {
+                Conteudo::Texto { texto } => {
+                    criar_pai(&p)?;
+                    std::fs::write(&p, texto).map_err(|x| ErroEvolucao::io(&p, x))?;
+                    tocados.push(e.caminho.clone());
+                }
+                Conteudo::Acrescentar { texto } => {
+                    use std::io::Write;
+                    criar_pai(&p)?;
+                    let mut f = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(&p)
+                        .map_err(|x| ErroEvolucao::io(&p, x))?;
+                    f.write_all(texto.as_bytes())
+                        .map_err(|x| ErroEvolucao::io(&p, x))?;
+                    tocados.push(e.caminho.clone());
+                }
+                Conteudo::Mover { para } => {
+                    let destino = self.raiz.join(validar(para)?);
+                    if !p.exists() {
+                        return Err(ErroEvolucao::CaminhoProibido(format!(
+                            "{} não existe para mover",
+                            e.caminho
+                        )));
+                    }
+                    if destino.exists() {
+                        return Err(ErroEvolucao::CaminhoProibido(format!(
+                            "{para} já existe; nada é sobrescrito ao arquivar"
+                        )));
+                    }
+                    criar_pai(&destino)?;
+                    std::fs::rename(&p, &destino).map_err(|x| ErroEvolucao::io(&p, x))?;
+                    tocados.push(e.caminho.clone());
+                    tocados.push(para.clone());
+                }
+            }
+        }
+        let mut args = vec!["add", "-A", "--"];
+        args.extend(tocados.iter().map(String::as_str));
+        self.git(&args)?;
+        if self.nada_para_commit()? {
+            return Ok(None);
+        }
+        let meta = MetaCommit {
+            origem: m.origem.clone(),
+            acao: m.acao.clone(),
+        };
+        self.git(&["commit", "-q", "-m", &mensagem(&m.motivo, &meta)])?;
+        let id = self.git(&["rev-parse", "HEAD"])?.trim().to_string();
+        self.commit(&id).map(Some)
+    }
+
+    /// Um commit pelo id (completo ou abreviado).
+    pub fn commit(&self, id: &str) -> Resultado<Commit> {
+        validar_id(id)?;
+        let saida = self
+            .git(&["show", "-s", "--format=%H%x1f%cI%x1f%B%x1e", id, "--"])
+            .map_err(|_| ErroEvolucao::CommitDesconhecido(id.to_string()))?;
+        let mut c = analisar_log(&saida)
+            .into_iter()
+            .next()
+            .ok_or_else(|| ErroEvolucao::CommitDesconhecido(id.to_string()))?;
+        c.arquivos = self.arquivos_do_commit(&c.id)?;
+        Ok(c)
+    }
+
+    /// Os últimos commits, do mais novo para o mais velho.
+    pub fn historico(&self, limite: usize) -> Resultado<Vec<Commit>> {
+        let n = format!("-n{}", limite.max(1));
+        let saida = self.git(&["log", &n, "--format=%H%x1f%cI%x1f%B%x1e"])?;
+        let mut v = analisar_log(&saida);
+        for c in &mut v {
+            c.arquivos = self.arquivos_do_commit(&c.id)?;
+        }
+        Ok(v)
+    }
+
+    /// Commits feitos a partir de `desde` (inclusive), do mais novo para o mais velho.
+    pub fn desde(&self, desde: DateTime<Utc>) -> Resultado<Vec<Commit>> {
+        let saida = self.git(&["log", "--format=%H%x1f%cI%x1f%B%x1e"])?;
+        let mut v: Vec<Commit> = analisar_log(&saida)
+            .into_iter()
+            .filter(|c| c.quando >= desde)
+            .collect();
+        for c in &mut v {
+            c.arquivos = self.arquivos_do_commit(&c.id)?;
+        }
+        Ok(v)
+    }
+
+    /// O diff de um commit, para o cartão de aprovação e o resumo.
+    pub fn diff(&self, id: &str) -> Resultado<String> {
+        validar_id(id)?;
+        self.git(&["show", "--format=", "--no-color", id, "--"])
+    }
+
+    /// Volta atrás um commit (`git revert`). Devolve o commit novo.
+    pub fn desfazer(&self, id: &str) -> Resultado<Commit> {
+        let alvo = self.commit(id)?;
+        if let Err(e) = self.git(&["revert", "--no-commit", &alvo.id]) {
+            let _ = self.git(&["revert", "--abort"]);
+            return Err(e);
+        }
+        if self.nada_para_commit()? {
+            let _ = self.git(&["revert", "--abort"]);
+            return Err(ErroEvolucao::Git {
+                comando: format!("revert {}", alvo.id),
+                saida: "o commit já foi desfeito".to_string(),
+            });
+        }
+        let meta = MetaCommit {
+            origem: Origem::Desfazer {
+                alvo: alvo.id.clone(),
+            },
+            acao: None,
+        };
+        let titulo = format!("Desfaz: {}", alvo.motivo);
+        self.git(&["commit", "-q", "-m", &mensagem(&titulo, &meta)])?;
+        let novo = self.git(&["rev-parse", "HEAD"])?.trim().to_string();
+        self.commit(&novo)
+    }
+
+    /// O comando único da aceitação: desfaz tudo que mudou sozinho desde `desde`, do mais
+    /// novo para o mais velho, pulando o que já foi desfeito. Devolve os commits de desfazer.
+    pub fn desfazer_automaticas(&self, desde: DateTime<Utc>) -> Resultado<Vec<Commit>> {
+        let todos = self.desde(desde)?;
+        let ja: HashSet<String> = todos
+            .iter()
+            .filter_map(|c| match c.meta.as_ref().map(|m| &m.origem) {
+                Some(Origem::Desfazer { alvo }) => Some(alvo.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut feitos = Vec::new();
+        for c in todos {
+            let sozinha = c.meta.as_ref().is_some_and(|m| m.origem.sozinha());
+            let inicio = matches!(
+                c.meta.as_ref().map(|m| &m.origem),
+                Some(Origem::Automatica { componente }) if componente == "inicio"
+            );
+            if sozinha && !inicio && !ja.contains(&c.id) {
+                feitos.push(self.desfazer(&c.id)?);
+            }
+        }
+        Ok(feitos)
+    }
+
+    fn arquivos_do_commit(&self, id: &str) -> Resultado<Vec<String>> {
+        let s = self.git(&["show", "--format=", "--name-only", "--no-renames", id, "--"])?;
+        Ok(s.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    fn nada_para_commit(&self) -> Resultado<bool> {
+        Ok(self.git(&["status", "--porcelain"])?.trim().is_empty())
+    }
+
+    /// Escreve sem validar camada (só para os arquivos da raiz no `abrir`).
+    fn gravar_bruto(&self, rel: &str, texto: &str) -> Resultado<()> {
+        let p = self.raiz.join(rel);
+        criar_pai(&p)?;
+        std::fs::write(&p, texto).map_err(|e| ErroEvolucao::io(&p, e))
+    }
+
+    fn git(&self, args: &[&str]) -> Resultado<String> {
+        let saida = Command::new("git")
+            .arg("-C")
+            .arg(&self.raiz)
+            .args([
+                "-c",
+                "user.name=zylos",
+                "-c",
+                "user.email=zylos@localhost",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "core.quotepath=off",
+                "-c",
+                "init.defaultBranch=master",
+            ])
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .map_err(|e| ErroEvolucao::Git {
+                comando: args.join(" "),
+                saida: format!(
+                    "não deu para rodar o git ({e}); instale o git para ligar a evolução"
+                ),
+            })?;
+        if !saida.status.success() {
+            return Err(ErroEvolucao::Git {
+                comando: args.join(" "),
+                saida: String::from_utf8_lossy(&saida.stderr).trim().to_string(),
+            });
+        }
+        Ok(String::from_utf8_lossy(&saida.stdout).into_owned())
+    }
+}
+
+fn criar_pai(p: &Path) -> Resultado<()> {
+    if let Some(pai) = p.parent() {
+        std::fs::create_dir_all(pai).map_err(|e| ErroEvolucao::io(pai, e))?;
+    }
+    Ok(())
+}
+
+fn mensagem(motivo: &str, meta: &MetaCommit) -> String {
+    let titulo: String = motivo
+        .lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take(120)
+        .collect();
+    let titulo = if titulo.trim().is_empty() {
+        "Mudança sem motivo".to_string()
+    } else {
+        titulo
+    };
+    let json = serde_json::to_string(meta).unwrap_or_else(|_| "{}".to_string());
+    format!("{titulo}\n\n{PREFIXO_META}{json}\n")
+}
+
+fn analisar_log(saida: &str) -> Vec<Commit> {
+    saida
+        .split(SEP_REGISTRO)
+        .filter_map(|reg| {
+            let reg = reg.trim_start_matches(['\n', '\r']);
+            if reg.trim().is_empty() {
+                return None;
+            }
+            let mut partes = reg.splitn(3, SEP_CAMPO);
+            let id = partes.next()?.trim().to_string();
+            let quando = DateTime::parse_from_rfc3339(partes.next()?.trim())
+                .ok()?
+                .with_timezone(&Utc);
+            let corpo = partes.next().unwrap_or("");
+            let motivo = corpo.lines().next().unwrap_or("").trim().to_string();
+            let meta = corpo
+                .lines()
+                .rev()
+                .find_map(|l| l.trim().strip_prefix(PREFIXO_META))
+                .and_then(|j| serde_json::from_str(j).ok());
+            Some(Commit {
+                id,
+                quando,
+                motivo,
+                meta,
+                arquivos: Vec::new(),
+            })
+        })
+        .collect()
+}
+
+/// Valida um caminho relativo e devolve o caminho no sistema. Só aceita caminhos dentro
+/// de uma das [`CAMADAS`], sem `..`, sem raiz absoluta e sem `.git`.
+pub fn validar(caminho: &str) -> Resultado<PathBuf> {
+    let proibido = || ErroEvolucao::CaminhoProibido(caminho.to_string());
+    let normal = caminho.replace('\\', "/");
+    if normal.is_empty() || normal.starts_with('/') || normal.contains(':') {
+        return Err(proibido());
+    }
+    let partes: Vec<&str> = normal.split('/').filter(|p| !p.is_empty()).collect();
+    let primeira = partes.first().ok_or_else(proibido)?;
+    if !CAMADAS.contains(primeira) {
+        return Err(proibido());
+    }
+    let mut p = PathBuf::new();
+    for parte in &partes {
+        if *parte == "." || *parte == ".." || parte.eq_ignore_ascii_case(".git") {
+            return Err(proibido());
+        }
+        p.push(parte);
+    }
+    Ok(p)
+}
+
+fn validar_id(id: &str) -> Resultado<()> {
+    if id.len() < 4 || id.len() > 64 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(ErroEvolucao::CommitDesconhecido(id.to_string()));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn validar_aceita_camadas_e_recusa_fuga() {
+        assert!(validar("memoria/fatos.md").is_ok());
+        assert!(validar("skills/x/SKILL.md").is_ok());
+        assert!(validar("wiki\\topico.md").is_ok());
+        for ruim in [
+            "",
+            "/etc/passwd",
+            "../fora",
+            "memoria/../../fora",
+            "heldout/casos.json",
+            "C:/Windows",
+            "skills/.git/config",
+            "memoria/./x",
+            "LEIA-ME.md",
+        ] {
+            assert!(validar(ruim).is_err(), "devia recusar {ruim}");
+        }
+    }
+
+    #[test]
+    fn mensagem_leva_meta_e_log_le_de_volta() {
+        let meta = MetaCommit {
+            origem: Origem::automatica("revisor-memoria"),
+            acao: Some("memoria_propria".into()),
+        };
+        let m = mensagem("Lembra que a pessoa usa vírgula decimal", &meta);
+        let log =
+            format!("abc123{SEP_CAMPO}2026-12-02T12:00:00+00:00{SEP_CAMPO}{m}{SEP_REGISTRO}\n");
+        let v = analisar_log(&log);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].meta.as_ref(), Some(&meta));
+        assert_eq!(v[0].motivo, "Lembra que a pessoa usa vírgula decimal");
+    }
+}

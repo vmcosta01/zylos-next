@@ -316,6 +316,51 @@ impl Ferramenta for Esquecer {
     }
 }
 
+/// Nome da ferramenta que libera lembranças retidas pela barreira entre escopos (F35.6).
+pub const LIBERAR: &str = "memoria.liberar";
+
+struct Liberar {
+    perfil: Perfil,
+    grafo: Arc<ContextGraph>,
+}
+
+#[async_trait]
+impl Ferramenta for Liberar {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let ids: Vec<&str> = a["ids"]
+            .as_array()
+            .map(|l| l.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let mut linhas = Vec::new();
+        let mut itens = Vec::new();
+        for id_txt in ids {
+            let Ok(id) = id_txt.parse::<NodeId>() else {
+                continue;
+            };
+            // Só memória do próprio bot (e tenant).
+            if let Some(n) = self.grafo.get_node(id).await.map_err(falha)? {
+                if n.scope == MemoryScope::Agent && n.owner_id == dono(ctx) {
+                    linhas.push(format!("- {} (id {})", texto_de(&n), n.id));
+                    itens.push(json!({"id": n.id.as_str(), "texto": texto_de(&n), "criada_em": n.created_at, "etiquetas": n.tags}));
+                }
+            }
+        }
+        if linhas.is_empty() {
+            return Err(ErroFerramenta::falhou("nenhuma dessas lembranças existe"));
+        }
+        Ok(Saida::texto(format!(
+            "{}\n{}",
+            crate::MEMORIA_LIBERADA,
+            linhas.join("\n")
+        ))
+        .com_dados(json!({ "itens": itens, "liberado": true })))
+    }
+}
+
 /// As três ferramentas sobre um grafo já aberto (busca só por palavras).
 pub fn ferramentas(grafo: Arc<ContextGraph>) -> Vec<Arc<dyn Ferramenta>> {
     ferramentas_com(grafo, None)
@@ -376,8 +421,23 @@ pub fn ferramentas_com(
                 }),
                 Efeito::EscritaLocal,
             ),
-            grafo,
+            grafo: grafo.clone(),
             vetores,
+        }),
+        Arc::new(Liberar {
+            perfil: Perfil::novo(
+                LIBERAR,
+                "Usa lembranças que a busca reteve por serem de outro projeto ou canal. Sempre pede aprovação de uma pessoa antes, porque quem está nesta conversa pode não ter acesso a elas.",
+                json!({
+                    "type": "object",
+                    "properties": {"ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20}},
+                    "required": ["ids"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            )
+            .com_aprovacao_por_padrao(true),
+            grafo,
         }),
     ]
 }
@@ -489,6 +549,43 @@ mod tests {
             .await
             .unwrap();
         assert!(!texto(&s).contains("Tirei"), "{}", texto(&s));
+    }
+
+    #[tokio::test]
+    async fn liberar_pede_aprovacao_e_so_devolve_memoria_do_bot() {
+        let d = tempfile::tempdir().unwrap();
+        let fs = do_arquivo(d.path()).unwrap();
+        let (lembrar, buscar, liberar) = (fs[0].clone(), fs[1].clone(), fs[3].clone());
+        assert_eq!(liberar.perfil().nome, LIBERAR);
+        assert!(liberar.perfil().pede_aprovacao_por_padrao());
+        let a = ctx("ana");
+        let s = lembrar
+            .executar(
+                json!({"texto": "orçamento do projeto A é 50 mil", "etiquetas": ["escopo:projeto:a"]}),
+                &a,
+            )
+            .await
+            .unwrap();
+        let id = s.dados.unwrap()["id"].as_str().unwrap().to_string();
+        // A etiqueta de escopo chega intacta na busca (a barreira do agente depende disso).
+        let s = buscar
+            .executar(json!({"consulta": "orçamento"}), &a)
+            .await
+            .unwrap();
+        assert_eq!(
+            s.dados.unwrap()["itens"][0]["etiquetas"],
+            json!(["escopo:projeto:a"])
+        );
+        let s = liberar
+            .executar(json!({"ids": [id.clone()]}), &a)
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("50 mil"));
+        // Outro bot não libera memória alheia.
+        assert!(liberar
+            .executar(json!({"ids": [id]}), &ctx("beto"))
+            .await
+            .is_err());
     }
 
     #[tokio::test]

@@ -33,7 +33,12 @@ pub struct LivroGateway {
     senha: Option<String>,
     /// Os valores guardados no cofre (só o hash), para o egress.
     pub segredos_do_cofre: zylos_egress::varredura::Segredos,
+    /// Chamado quando o egress barra uma chamada com segredo (F21.7): vira incidente do SOAR.
+    ao_barrar_segredo: std::sync::OnceLock<AoBarrar>,
 }
+
+/// O aviso de segredo barrado (ver [`LivroGateway::ao_barrar_segredo`]).
+pub type AoBarrar = Arc<dyn Fn(&RegistroChamada) + Send + Sync>;
 
 impl LivroGateway {
     pub async fn abrir(banco: &str, chaves: LedgerKeys) -> Result<Self, String> {
@@ -47,7 +52,13 @@ impl LivroGateway {
             cofre: None,
             senha: None,
             segredos_do_cofre: Default::default(),
+            ao_barrar_segredo: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Liga o aviso de segredo barrado pelo egress (uma vez; o gateway liga ao SOAR).
+    pub fn ao_barrar_segredo(&self, f: AoBarrar) {
+        let _ = self.ao_barrar_segredo.set(f);
     }
 
     /// Só para testes e para quem desliga a persistência.
@@ -147,6 +158,13 @@ impl LivroGateway {
 #[async_trait]
 impl Livro for LivroGateway {
     async fn registrar(&self, r: RegistroChamada) -> Result<Evidencia, String> {
+        let barrou_segredo = r.veredito_egress == "bloquear"
+            && r.achados.iter().any(|a| a == "segredo" || a == "chave_api");
+        if barrou_segredo {
+            if let Some(f) = self.ao_barrar_segredo.get() {
+                f(&r);
+            }
+        }
         let payload = serde_json::to_value(&r).map_err(|e| e.to_string())?;
         let e = self
             .anexar(AppendRequest {
@@ -256,6 +274,7 @@ mod testes {
             tenant: None,
             dono: None,
             instante: chrono::Utc::now(),
+            segredos: Vec::new(),
         }
     }
 
