@@ -30,6 +30,7 @@ pub mod spaces_rail;
 pub mod tokens_panel;
 pub use agents_panel::AgentsPanel;
 pub mod assimilador_panel;
+pub mod evolucao_panel;
 pub mod lazy_roster;
 pub mod memory_timeline;
 pub mod personalities_panel;

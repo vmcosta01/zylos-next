@@ -13,6 +13,10 @@ serde_json = { workspace = true }
 serde_yaml = "0.9"
 tokio = { workspace = true, features = ["full"] }
 base64 = "0.22"
+# F35.11: quarentena de dependências novas (lê o Cargo.lock e pergunta a data ao crates.io).
+toml = "0.8"
+chrono = { workspace = true }
+reqwest = { version = "0.12", features = ["json"] }
 wasmparser = "0.236"
 # `cargo xtask plugins`: transforma o módulo do plugin em componente sem imports WASI.
 wit-component = "0.247"

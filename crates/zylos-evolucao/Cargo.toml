@@ -1,0 +1,26 @@
+[package]
+name = "zylos-evolucao"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "F33 trilha A: o zylos aprende sozinho, com conhecimento versionado em git, níveis de autonomia, orçamento diário e curador de skills"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+async-trait = "0.1"
+zylos-agente = { workspace = true }
+zylos-pensar = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+proptest = { workspace = true }
+
+[lints]
+workspace = true

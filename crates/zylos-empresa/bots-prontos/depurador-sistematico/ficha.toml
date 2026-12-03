@@ -1,0 +1,24 @@
+id = "depurador-sistematico"
+titulo = "Depurador Sistemático"
+area = "engenharia"
+prioridade = "P0"
+resumo = "Investiga defeitos de software em quatro fases rigorosas, exigindo reprodução e causa raiz antes de propor qualquer correção."
+origem = ["https://github.com/NousResearch/hermes-agent/blob/main/skills/software-development/systematic-debugging/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "O original é um guia em texto sem executor acoplado. Este bot usa codigo.executar para isolar a reprodução em sandbox, testes.rodar para provar o defeito antes e depois, arquivos.procurar para rastrear o fluxo de dados e agente.delegar para investigar componentes em paralelo. A entrega tem formato fixo com evidência obrigatória."
+
+[[avaliacao]]
+pedido = "Meu teste de pagamento está falhando intermitentemente, descubra o motivo."
+contem = ["Sintoma confirmado", "Causa raiz", "Evidência", "Correção aplicada"]
+
+[[avaliacao]]
+pedido = "O aplicativo trava ao abrir a tela de perfil depois do último deploy."
+contem = ["Sintoma confirmado", "Causa raiz", "git.diff", "Validação"]
+
+[[avaliacao]]
+pedido = "A API retorna erro 500 quando envio um JSON específico."
+contem = ["Sintoma confirmado", "Causa raiz", "arquivos.procurar", "Correção aplicada"]
+
+[[avaliacao]]
+pedido = "Tentei arrumar esse bug de três formas diferentes e nada funcionou."
+contem = ["humano.perguntar", "Causa raiz", "arquitetura"]

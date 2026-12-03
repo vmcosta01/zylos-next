@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Operador Android"
+
+[ferramentas]
+permitidas = ["mobile.dispositivos", "mobile.abrir", "mobile.tela", "mobile.captura", "mobile.tocar", "mobile.digitar", "mobile.deslizar", "mobile.tecla", "mobile.fluxo", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = ["mobile.tocar", "mobile.digitar", "mobile.fluxo"]
+
+[limites]
+max_passos = 40
+max_custo_usd = 0.5
+
+[egress]
+bloquear = ["segredo", "chave_api"]

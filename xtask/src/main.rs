@@ -6,6 +6,7 @@
 mod capturas;
 mod icones;
 mod plugins;
+mod quarentena;
 mod skills;
 mod wasm_peso;
 
@@ -36,6 +37,9 @@ cargo xtask <comando>
   plugins [--conferir]
       Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para
       wasm32-unknown-unknown e grava o componente em crates/zylos-sandbox/tests/plugins/.
+  quarentena --base <Cargo.lock antigo> [--lock Cargo.lock]
+      Falha se uma versão de dependência que entrou no Cargo.lock foi publicada no
+      crates.io há menos de 72 h (F35.11). Exceções com motivo em quarentena.toml.
 
   ajuda
       Mostra esta lista.
@@ -85,6 +89,7 @@ fn main() -> Result<()> {
         "icones" => icones::rodar(args),
         "wasm-peso" => wasm_peso::rodar(args),
         "plugins" => plugins::rodar(args),
+        "quarentena" => quarentena::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),
