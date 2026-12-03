@@ -26,13 +26,13 @@ O README raiz declara quatro falhas que o pacote corrige: desalinhamento entre h
 
 **Model vs user-invoked.** User-invoked (engineering): ask-matt, grill-with-docs, triage, improve-codebase-architecture, setup-matt-pocock-skills, to-spec, to-tickets, implement, implement-spec, wayfinder, retro. Model-invoked: prototype, diagnosing-bugs, research, tdd, domain-modeling, codebase-design, code-review, pr, wizard (`skills/engineering/README.md:9-34`). A divisão é um design explícito de carga cognitiva: `writing-for-agents` teoriza que material só alcançado por "context pointers" escapa da carga de contexto, e que a escolha model/user-invoked é mecânica documentada (`SKILL-MECHANICS.md:7-21`) [SÓ-DOC].
 
-**Roteador.** `ask-matt` (SKILL.md:9, `disable-model-invocation: true` linha 4) roteia sobre as skills do repo; manda ler o SKILL.md da skill antes de recomendar, pois os resumos são só orientação (SKILL.md:11).
+**Roteador.** `ask-matt` (frontmatter `description`, SKILL.md:3: "A router over the skills in this repo"; `disable-model-invocation: true` linha 4) roteia sobre as skills do repo; manda ler o SKILL.md da skill antes de recomendar, pois os resumos são só orientação (SKILL.md:11).
 
 **Setup por repo.** `setup-matt-pocock-skills` configura tracker (GitHub padrão se o remote aponta para GitHub, GitLab, `.scratch/` local), gravado em `docs/agents/issue-tracker.md`; Section C cria `GLOSSARY.md` + `docs/adr/` na raiz por padrão, multi-contexto (`GLOSSARY-MAP.md`) só com sinais de monorepo (SKILL.md:61-63); edita CLAUDE.md ou AGENTS.md (nunca ambos) atualizando um bloco `## Agent skills` in-place (SKILL.md:76-108). Os docs em `docs/agents/*.md` funcionam como "contrato" lido pelas demais skills.
 
 **Regras de manutenção** [SÓ-DOC]: toda skill promovida precisa de entrada no README e `plugin.json`, docs humanas em `docs/<bucket>/<skill>.md` com quatro secções (`CLAUDE.md:17`), `ask-matt` mantido atualizado (`CLAUDE.md:21`), sem em-dashes na prosa (`CLAUDE.md:25`), subagentes com janela de contexto nova (`CLAUDE.md:27`), symlinks via `scripts/link-skills.sh` (`CLAUDE.md:23`). Verificação de frontmatter via scripts de changeset (`package.json:11-15`).
 
-**GLOSSARY raiz** [SÓ-DOC]: termos **Issue tracker**, **Issue**, **Decision ticket**, **Triage role** com alias a evitar (`GLOSSARY.md:7-29`). Vocabulário interno de `codebase-design` (module, interface, depth, seam, adapter, leverage, locality) é obrigatório e "component/service/API/boundary" é proibido em relatórios e revisões (SKILL.md:12-22).
+**GLOSSARY raiz** [SÓ-DOC]: termos **Issue tracker**, **Issue**, **Decision ticket**, **Triage role** com alias a evitar (`GLOSSARY.md:7-29`). Vocabulário interno de `codebase-design` (module, interface, depth, seam, adapter, leverage, locality) é obrigatório e "component/service/API/boundary" é proibido em relatórios e revisões (SKILL.md:12-28; adapter/leverage/locality são definidos nas linhas 24-28, fora do intervalo 12-22 citado no rascunho).
 
 ## 4. Skills de engenharia
 
@@ -163,3 +163,5 @@ Grande parte do repositório é documentação de referência, não lógica exec
 ## 11. Método e conferência
 
 Rascunho inicial gerado por GhostCLI a partir de resumos ancorados do repositório (não da leitura direta de cada arquivo linha a linha). Conferência pelo espectro: releitura de cada âncora `arquivo:linha` contra um clone raso (`git clone --depth 1`) de `github.com/mattpocock/skills` @ `793bb19`, com `grep -n`/`sed -n` para confirmar texto e número de linha, e correção in-loco de citações erradas, contagens e uma seção duplicada (fusão das partes A+B). Nada do código ou dos scripts do repositório foi executado; dependency-cruiser, husky, shellcheck etc. permanecem [SÓ-DOC]. Onde a conferência não teve como resolver a afirmação contra o código (ex.: alegações sobre comportamento em runtime, cobertura de uso real), ela já estava marcada `[SÓ-DOC]` ou `[NÃO-VERIFICADO]` no rascunho e foi mantida.
+
+Revisão de segunda lente (contexto limpo): 32 afirmações reconferidas, 2 correções.

@@ -130,3 +130,5 @@ Números reais desta rodada de conferência:
 - Contagens agregadas (arquivos versionados, extensões por tipo, arquivos por diretório de 2 níveis, arquivos em `.github/workflows/`, `scripts/agent-eval/`, `src/search/`, `src/upgrade/`, `docs/benchmarks`) foram recontadas com `git ls-files`/`wc -l` reais e todas bateram com os números do rascunho, exceto onde indicado acima.
 
 O clone usado para esta conferência é **raso** (`git clone --depth`, sem histórico completo) e **só leitura**: nenhum comando do repositório `codegraph` foi executado, nenhuma dependência foi instalada (`npm install` não foi rodado), e nenhum script do próprio projeto (`build`, `test`, `gate`, etc.) foi disparado. Toda verificação se deu por leitura de arquivo, `grep`/`rg`, `git ls-files`, `wc -l` e `git log`.
+
+Revisão de segunda lente (contexto limpo): 45 afirmações reconferidas, 0 correções.
