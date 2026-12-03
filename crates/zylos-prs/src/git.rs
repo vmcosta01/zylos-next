@@ -105,6 +105,9 @@ impl GitLocal {
                 "commit.gpgsign=false",
                 "-c",
                 "core.autocrlf=false",
+                // Com a base no bloco, a união sabe se um lado apagou ou mudou uma linha.
+                "-c",
+                "merge.conflictStyle=diff3",
             ])
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -142,6 +145,17 @@ impl GitLocal {
 
     /// Cria (uma vez) a worktree da fila e a deixa limpa no commit pedido.
     fn preparar(&self, em: &str) -> Result<(), ErroGit> {
+        if self.preparar_uma_vez(em).is_ok() {
+            return Ok(());
+        }
+        // Worktree quebrada (registro podado, pasta apagada pela metade): recria do zero.
+        let wt = self.pasta_trabalho();
+        let _ = std::fs::remove_dir_all(&wt);
+        let _ = self.git(&["worktree", "prune"]);
+        self.preparar_uma_vez(em)
+    }
+
+    fn preparar_uma_vez(&self, em: &str) -> Result<(), ErroGit> {
         let wt = self.pasta_trabalho();
         if !wt.join(".git").exists() {
             let _ = self.git(&["worktree", "prune"]);
@@ -215,6 +229,12 @@ impl GitLocal {
             };
         };
         let mut c = Command::new(prog);
+        #[cfg(unix)]
+        {
+            // Grupo próprio, para o tempo limite matar também os netos (rustc, testes).
+            use std::os::unix::process::CommandExt;
+            c.process_group(0);
+        }
         c.args(args)
             .current_dir(self.pasta_trabalho())
             .env_clear()
@@ -234,28 +254,25 @@ impl GitLocal {
                 }
             }
         };
-        let ler = |r: Option<Box<dyn Read + Send>>| {
-            std::thread::spawn(move || {
-                let mut v = Vec::new();
-                if let Some(mut r) = r {
-                    let _ = r.read_to_end(&mut v);
-                }
-                v
-            })
-        };
-        let o = ler(filho
-            .stdout
-            .take()
-            .map(|s| Box::new(s) as Box<dyn Read + Send>));
-        let e = ler(filho
-            .stderr
-            .take()
-            .map(|s| Box::new(s) as Box<dyn Read + Send>));
+        let pid = filho.id();
+        let o = ler_com_teto(
+            filho
+                .stdout
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Read + Send>),
+        );
+        let e = ler_com_teto(
+            filho
+                .stderr
+                .take()
+                .map(|s| Box::new(s) as Box<dyn Read + Send>),
+        );
         let inicio = Instant::now();
         let status = loop {
             match filho.try_wait() {
                 Ok(Some(s)) => break Some(s),
                 Ok(None) if inicio.elapsed() > self.tempo_limite => {
+                    matar_arvore(pid);
                     let _ = filho.kill();
                     let _ = filho.wait();
                     break None;
@@ -264,8 +281,13 @@ impl GitLocal {
                 Err(_) => break None,
             }
         };
-        let mut saida = String::from_utf8_lossy(&o.join().unwrap_or_default()).into_owned();
-        saida.push_str(&String::from_utf8_lossy(&e.join().unwrap_or_default()));
+        // Um neto que sobreviveu pode segurar o pipe aberto: não espera por ele para sempre.
+        let espera = Duration::from_secs(10);
+        let mut saida =
+            String::from_utf8_lossy(&o.recv_timeout(espera).unwrap_or_default()).into_owned();
+        saida.push_str(&String::from_utf8_lossy(
+            &e.recv_timeout(espera).unwrap_or_default(),
+        ));
         match status {
             Some(s) if s.success() => ResultadoTeste::Verde,
             Some(s) => ResultadoTeste::Vermelho {
@@ -324,12 +346,65 @@ impl GitLocal {
         self.buscar()?;
         let principal = self.ref_remota(&self.principal);
         self.preparar(&principal)?;
-        self.wt(&["revert", "--no-edit", sha])?;
-        let ramo = format!("zylos/reverte-{numero}");
+        // A fila faz squash, mas um merge feito à mão tem dois pais e pede `-m 1`.
+        let pais = self.wt(&["rev-list", "--parents", "-n", "1", sha])?;
+        if pais.split_whitespace().count() > 2 {
+            self.wt(&["revert", "--no-edit", "-m", "1", sha])?;
+        } else {
+            self.wt(&["revert", "--no-edit", sha])?;
+        }
+        // Com o commit no nome: a segunda reversão do mesmo PR não esbarra na primeira.
+        let curto: String = sha.chars().take(12).collect();
+        let ramo = format!("zylos/reverte-{numero}-{curto}");
         let destino = format!("HEAD:refs/heads/{ramo}");
         self.wt(&["push", "--quiet", &self.remoto, &destino])?;
         Ok(ramo)
     }
+}
+
+/// Teto da saída guardada de cada pipe do teste (o fim é o que interessa).
+const TETO_SAIDA: usize = 1 << 20;
+
+/// Lê o pipe numa thread, guardando só o último `TETO_SAIDA` de bytes.
+fn ler_com_teto(r: Option<Box<dyn Read + Send>>) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut v = Vec::new();
+        if let Some(mut r) = r {
+            let mut buf = [0u8; 8192];
+            loop {
+                match r.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        v.extend_from_slice(&buf[..n]);
+                        if v.len() > 2 * TETO_SAIDA {
+                            v.drain(..v.len() - TETO_SAIDA);
+                        }
+                    }
+                }
+            }
+        }
+        let _ = tx.send(v);
+    });
+    rx
+}
+
+/// Mata o processo do teste e os filhos dele.
+fn matar_arvore(pid: u32) {
+    #[cfg(unix)]
+    let _ = Command::new("kill")
+        .args(["-KILL", &format!("-{pid}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    #[cfg(windows)]
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 impl Bancada for GitLocal {

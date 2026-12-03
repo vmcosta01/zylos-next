@@ -37,7 +37,6 @@ const LISTAS: &[&str] = &[
     "CHANGELOG.md",
     "**/CHANGELOG.md",
     "docs/TRACKRECORD.md",
-    ".gitignore",
 ];
 
 /// Diz se o conflito neste arquivo pode ser resolvido sozinho.
@@ -63,7 +62,7 @@ fn marcador(l: &str, m: &str) -> bool {
 pub fn tem_marcadores(conteudo: &str) -> bool {
     conteudo.lines().any(|l| {
         let l = l.trim_end_matches('\r');
-        marcador(l, "<<<<<<<") || l == "=======" || marcador(l, ">>>>>>>")
+        marcador(l, "<<<<<<<") || marcador(l, ">>>>>>>")
     })
 }
 
@@ -116,7 +115,7 @@ pub fn resolver_uniao(caminho: &str, conteudo: &str) -> Result<Resolucao, ErroCo
             }
             parte = Parte::Base;
             tem_base = true;
-        } else if l == "=======" {
+        } else if l == "=======" && parte != Parte::Fora {
             if parte != Parte::Nossa && parte != Parte::Base {
                 return Err(ErroConflito::Malformado(format!(
                     "separador solto na linha {linha}"
@@ -129,7 +128,13 @@ pub fn resolver_uniao(caminho: &str, conteudo: &str) -> Result<Resolucao, ErroCo
                     "fechamento solto na linha {linha}"
                 )));
             }
-            if tem_base {
+            if !tem_base {
+                // Sem a base não dá para saber se um lado apagou uma linha: não une às cegas.
+                return Err(ErroConflito::NaoSimples(
+                    "bloco sem a base (diff3); não dá para conferir o que foi apagado".into(),
+                ));
+            }
+            {
                 let mudou = base.iter().any(|b| {
                     !nossa.iter().any(|x| x.trim_end() == b.trim_end())
                         || !deles.iter().any(|x| x.trim_end() == b.trim_end())
@@ -144,7 +149,8 @@ pub fn resolver_uniao(caminho: &str, conteudo: &str) -> Result<Resolucao, ErroCo
                 saida.push((*x).to_string());
             }
             for x in &deles {
-                if !nossa.iter().any(|y| y.trim_end() == x.trim_end()) {
+                // Linha em branco não conta como repetida: é o espaçamento de quem escreveu.
+                if x.trim().is_empty() || !nossa.iter().any(|y| y.trim_end() == x.trim_end()) {
                     saida.push((*x).to_string());
                 }
             }
@@ -187,7 +193,7 @@ mod tests {
 
     #[test]
     fn duas_entradas_viram_as_duas() {
-        let t = "# Mudanças\n- a\n<<<<<<< HEAD\n- b\n=======\n- c\n>>>>>>> ramo\n";
+        let t = "# Mudanças\n- a\n<<<<<<< HEAD\n- b\n||||||| base\n=======\n- c\n>>>>>>> ramo\n";
         let r = resolver_uniao("CHANGELOG.md", t).unwrap();
         assert_eq!(r.texto, "# Mudanças\n- a\n- b\n- c\n");
         assert_eq!(r.blocos, 1);
@@ -195,7 +201,7 @@ mod tests {
 
     #[test]
     fn linha_igual_nao_duplica_e_crlf_fica() {
-        let t = "x\r\n<<<<<<< HEAD\r\n- b\r\n=======\r\n- b\r\n- c\r\n>>>>>>> r\r\n";
+        let t = "x\r\n<<<<<<< HEAD\r\n- b\r\n||||||| b\r\n=======\r\n- b\r\n- c\r\n>>>>>>> r\r\n";
         let r = resolver_uniao("CHANGELOG.md", t).unwrap();
         assert_eq!(r.texto, "x\r\n- b\r\n- c\r\n");
     }
@@ -225,10 +231,22 @@ mod tests {
             resolver_uniao("CHANGELOG.md", "<<<<<<< HEAD\na\n=======\nb\n"),
             Err(ErroConflito::Malformado(_))
         ));
-        assert!(matches!(
+        // Sublinhado de título (setext) fora de bloco não é marcador.
+        assert_eq!(
             resolver_uniao("CHANGELOG.md", "a\n=======\nb\n"),
-            Err(ErroConflito::Malformado(_))
+            Err(ErroConflito::SemMarcadores)
+        );
+        let setext = "Título\n=======\n<<<<<<< HEAD\n- b\n||||||| base\n=======\n- c\n>>>>>>> r\n";
+        assert_eq!(
+            resolver_uniao("CHANGELOG.md", setext).unwrap().texto,
+            "Título\n=======\n- b\n- c\n"
+        );
+        // Sem a base, não une às cegas.
+        assert!(matches!(
+            resolver_uniao("CHANGELOG.md", "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> r\n"),
+            Err(ErroConflito::NaoSimples(_))
         ));
+        assert_eq!(tipo_do_arquivo(".gitignore"), Tipo::Logica);
         assert!(matches!(
             resolver_uniao("CHANGELOG.md", "<<<<<<< a\n<<<<<<< b\n"),
             Err(ErroConflito::Malformado(_))
