@@ -293,6 +293,18 @@ impl ErroFerramenta {
 pub trait Ferramenta: Send + Sync {
     fn perfil(&self) -> &Perfil;
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta>;
+
+    /// Aprovação que depende do alvo da chamada, não só da ferramenta: uma ação num celular
+    /// de verdade pede aprovação, a mesma ação no emulador não (29.C3). `Some(motivo)` pede
+    /// aprovação mesmo com `[aprovacao] nunca` genérico; só um padrão `nunca` explícito para a
+    /// ferramenta (não `*`) a dispensa.
+    async fn aprovacao_pelo_alvo(
+        &self,
+        _argumentos: &Value,
+        _cancelar: &Cancelamento,
+    ) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -483,6 +495,17 @@ impl Registro {
 
     pub fn perfil(&self, nome: &str) -> Option<&Perfil> {
         self.entradas.get(nome).map(|e| e.ferramenta.perfil())
+    }
+
+    /// Veja [`Ferramenta::aprovacao_pelo_alvo`].
+    pub async fn aprovacao_pelo_alvo(
+        &self,
+        nome: &str,
+        argumentos: &Value,
+        cancelar: &Cancelamento,
+    ) -> Option<String> {
+        let f = self.entradas.get(nome)?.ferramenta.clone();
+        f.aprovacao_pelo_alvo(argumentos, cancelar).await
     }
 
     /// Só as ferramentas que `permite` aceita.

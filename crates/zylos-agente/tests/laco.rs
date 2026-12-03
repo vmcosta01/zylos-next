@@ -1774,3 +1774,128 @@ async fn conclusao_com_evidencia_passa_de_primeira() {
     assert_eq!(e.estado, EstadoExecucao::Concluida);
     assert_eq!(e.rejeicoes_objetivo, 0);
 }
+
+/// Imita `mobile.tocar`: escrita local (não pede aprovação), mas o alvo pode ser um celular
+/// de verdade (29.C3).
+struct TocarCelular {
+    perfil: Perfil,
+    feitas: Arc<Mutex<Vec<String>>>,
+}
+
+#[async_trait]
+impl Ferramenta for TocarCelular {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let s = a["aparelho"].as_str().unwrap_or_default().to_string();
+        self.feitas.lock().unwrap().push(s);
+        Ok(Saida::texto("toquei"))
+    }
+    async fn aprovacao_pelo_alvo(&self, a: &Value, _: &CancellationToken) -> Option<String> {
+        let s = a["aparelho"].as_str().unwrap_or_default();
+        (!s.starts_with("emulator-")).then(|| format!("ação num celular de verdade ({s})"))
+    }
+}
+
+fn com_tocar() -> (Registro, Arc<Mutex<Vec<String>>>) {
+    let feitas = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::com_embutidas();
+    r.registrar(TocarCelular {
+        perfil: Perfil::novo(
+            "mobile.tocar",
+            "toca",
+            json!({"type":"object","properties":{"aparelho":{"type":"string"}}}),
+            Efeito::EscritaLocal,
+        ),
+        feitas: feitas.clone(),
+    })
+    .unwrap();
+    (r, feitas)
+}
+
+#[tokio::test]
+async fn aparelho_real_pede_aprovacao() {
+    let roteiro = |serial: &str| {
+        Roteiro::com(vec![
+            chamadas(&[("t1", "mobile.tocar", json!({"aparelho": serial}))]),
+            texto("ok"),
+        ])
+    };
+    // Emulador: segue a regra do bot (escrita local não pede).
+    let (r, feitas) = com_tocar();
+    let e = Agente::novo(roteiro("emulator-5554"), r)
+        .executar(pedido("toca"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(feitas.lock().unwrap().len(), 1);
+
+    // Celular de verdade: pausa com o motivo e só toca depois do sim.
+    let (r, feitas) = com_tocar();
+    let a = Agente::novo(roteiro("192.168.0.7:5555"), r);
+    let mut e = a.executar(pedido("toca"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(e.motivos_aprovacao["t1"][0].contains("celular de verdade"));
+    assert!(feitas.lock().unwrap().is_empty());
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: Some("victor".into()),
+            resposta: None,
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(
+        *feitas.lock().unwrap(),
+        vec!["192.168.0.7:5555".to_string()]
+    );
+
+    // `nunca = ["*"]` não dispensa; um padrão escrito para a ferramenta dispensa.
+    for (nunca, espera) in [
+        ("*", EstadoExecucao::AguardandoAprovacao),
+        ("mobile.*", EstadoExecucao::Concluida),
+        ("mobile.tocar", EstadoExecucao::Concluida),
+    ] {
+        let (r, _) = com_tocar();
+        let mut p = pedido("toca");
+        p.aprovacao.nunca = vec![nunca.into()];
+        let e = Agente::novo(roteiro("R58M123ABC"), r)
+            .executar(p, CancellationToken::new())
+            .await;
+        assert_eq!(e.estado, espera, "nunca = {nunca}");
+    }
+
+    // Junto com uma pergunta, a ação no celular não roda sem aprovação.
+    let (r, feitas) = com_tocar();
+    let c = Roteiro::com(vec![
+        chamadas(&[
+            ("p1", "humano.perguntar", json!({"pergunta": "Posso?"})),
+            ("t1", "mobile.tocar", json!({"aparelho": "R58M123ABC"})),
+        ]),
+        texto("ok"),
+    ]);
+    let a = Agente::novo(c, r);
+    let mut e = a.executar(pedido("toca"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoResposta);
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: true,
+            motivo: None,
+            quem: Some("ana".into()),
+            resposta: Some("sim".into()),
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(feitas.lock().unwrap().is_empty());
+    assert!(resultados(&e)
+        .iter()
+        .any(|(id, t, erro)| id == "t1" && *erro && t.contains("pede aprovação")));
+}

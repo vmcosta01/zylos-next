@@ -1,18 +1,21 @@
-//! PhoneRelayPanel — pareamento real de dispositivos móveis.
+//! Painel do celular (F29, 29.B6) — pareamento em dois passos com o PC.
 //!
 //! Consome o gateway (`apps/zylos-gateway/src/relay_api.rs`):
+//! - `GET    /api/v1/hermes/desktop/relay/celular` — a porta do celular está ligada? endereços
 //! - `POST   /api/v1/hermes/desktop/relay/pair-code` — código de 5 min + QR em SVG
-//! - `GET    /api/v1/hermes/desktop/relay/devices` — dispositivos pareados
-//! - `DELETE /api/v1/hermes/desktop/relay/tokens/revoke` — revoga dispositivo
+//! - `GET    /api/v1/hermes/desktop/relay/devices` — aparelhos (pendentes com o número)
+//! - `POST   /api/v1/hermes/desktop/relay/devices/:id/confirmar|recusar`
+//! - `DELETE /api/v1/hermes/desktop/relay/tokens/revoke` — revoga um aparelho
+//! - `POST   /api/v1/hermes/desktop/relay/trocar-identidade` — certificado novo, zera aparelhos
 //!
-//! O relay de tela ainda não tem sessão no gateway: a área de preview mostra
-//! estado vazio (nenhuma imagem simulada).
+//! Estados (APP_FLOW §1): carregando, vazio, erro, porta desligada (Parear desabilitado com
+//! o motivo), código vencido, pendente com número de conferência, revogar com confirmação.
 //!
 //! ## CSS Classes
 //! - `phone-relay-panel` — container raiz
 //! - `qr-placeholder` — área do QR code
 //! - `device-list` / `device-card` — lista e card de dispositivo
-//! - `relay-screen relay-inactive` — preview sem sessão
+//! - `device-pendente` — card de pedido de pareamento
 //! - `pair-btn` — botões de ação
 
 use leptos::prelude::*;
@@ -24,7 +27,7 @@ use crate::ui_error::user_message;
 
 const BASE: &str = "/api/v1/hermes/desktop/relay";
 
-/// Dispositivo pareado, como devolvido pelo gateway.
+/// Aparelho, como devolvido pelo gateway.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PairedDevice {
     pub id: String,
@@ -34,6 +37,16 @@ pub struct PairedDevice {
     pub paired_at: u64,
     /// Unix seconds.
     pub last_seen: u64,
+    /// `pendente`, `ativo`, `vencido` ou `legado`.
+    #[serde(default = "estado_ativo")]
+    pub estado: String,
+    /// Número de conferência (só pendente).
+    #[serde(default)]
+    pub conferencia: Option<String>,
+}
+
+fn estado_ativo() -> String {
+    "ativo".into()
 }
 
 impl PairedDevice {
@@ -45,6 +58,21 @@ impl PairedDevice {
             _ => "\u{1f4df}",
         }
     }
+
+    /// Está esperando a confirmação no PC.
+    pub fn pendente(&self) -> bool {
+        self.estado == "pendente"
+    }
+
+    /// Rótulo do estado para a lista.
+    pub fn rotulo_estado(&self) -> &'static str {
+        match self.estado.as_str() {
+            "ativo" => "Ligado",
+            "pendente" => "Esperando confirmação",
+            "vencido" => "Vencido (30 dias sem uso): pareie de novo",
+            _ => "Pareado antes da versão nova: revogue e pareie de novo",
+        }
+    }
 }
 
 /// Código de pareamento emitido pelo gateway.
@@ -54,6 +82,40 @@ pub struct PairCode {
     pub expires_at: u64,
     pub payload: String,
     pub qr_svg: String,
+}
+
+/// Estado da porta do celular.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct EstadoPorta {
+    #[serde(default)]
+    pub ligada: bool,
+    #[serde(default)]
+    pub enderecos: Vec<String>,
+    #[serde(default)]
+    pub erro: Option<String>,
+}
+
+impl EstadoPorta {
+    /// Por que o botão Parear está desabilitado; `None` quando pode parear.
+    pub fn motivo_sem_parear(&self) -> Option<String> {
+        if self.ligada {
+            return None;
+        }
+        Some(match &self.erro {
+            Some(e) => format!("O acesso do celular não ligou: {e}"),
+            None => "Ligue \"Permitir acesso do celular\" nas Preferências para parear".into(),
+        })
+    }
+
+    /// "Acesso ligado em 192.168.0.10" (só o IP do primeiro endereço).
+    pub fn resumo(&self) -> Option<String> {
+        let primeiro = self.enderecos.first()?;
+        let ip = primeiro
+            .rsplit_once(':')
+            .map(|(h, _)| h.trim_matches(|c| c == '[' || c == ']'))
+            .unwrap_or(primeiro);
+        Some(format!("Acesso ligado em {ip}"))
+    }
 }
 
 #[derive(Deserialize)]
@@ -81,25 +143,89 @@ fn now_secs() -> u64 {
     (js_sys::Date::now() / 1000.0) as u64
 }
 
-/// Componente principal do painel Phone Relay
+/// Chave "Permitir acesso do celular" (só no desktop): reinicia o gateway embutido.
+#[component]
+pub fn ChaveDoCelular() -> impl IntoView {
+    let ligada = RwSignal::new(false);
+    let ocupado = RwSignal::new(false);
+    let msg = RwSignal::new(None::<String>);
+    spawn_local(async move {
+        if let Ok(v) =
+            crate::nativo::invocar::<serde_json::Value>("config_desktop", serde_json::json!({}))
+                .await
+        {
+            ligada.set(v["config"]["celular"].as_bool().unwrap_or(false));
+        }
+    });
+    let mudar = move |ev: leptos::ev::Event| {
+        let ligar = event_target_checked(&ev);
+        ocupado.set(true);
+        msg.set(Some(if ligar {
+            "Ligando…".into()
+        } else {
+            "Desligando…".into()
+        }));
+        spawn_local(async move {
+            match crate::nativo::invocar::<()>(
+                "definir_celular",
+                serde_json::json!({ "ligar": ligar }),
+            )
+            .await
+            {
+                Ok(()) => {
+                    crate::nativo::esperar_gateway_voltar().await;
+                    ligada.set(ligar);
+                    msg.set(None);
+                }
+                Err(e) => msg.set(Some(e)),
+            }
+            ocupado.set(false);
+        });
+    };
+    view! {
+        <label style="display:flex;gap:8px;align-items:center;min-height:44px">
+            <input type="checkbox" data-teste="chave-celular" aria-label="Permitir acesso do celular"
+                prop:checked=move || ligada.get() disabled=move || ocupado.get() on:change=mudar />
+            "Permitir acesso do celular"
+        </label>
+        <p style="color:var(--ink-2);margin:0">
+            "Abre a porta 3918 com conexão cifrada só para celulares pareados. Fora de casa, use o Tailscale."
+        </p>
+        {move || msg.get().map(|m| view! { <p role="status" style="margin:0">{m}</p> })}
+    }
+}
+
+/// Componente principal do painel do celular.
 #[component]
 pub fn PhoneRelayPanel() -> impl IntoView {
     let devices = RwSignal::new(Vec::<PairedDevice>::new());
+    let porta = RwSignal::new(EstadoPorta::default());
     let loading = RwSignal::new(true);
     let error = RwSignal::new(None::<String>);
+    let aviso = RwSignal::new(None::<String>);
     let pair_code = RwSignal::new(None::<PairCode>);
+    let enviando = RwSignal::new(None::<String>);
+    let revogar_qual = RwSignal::new(None::<String>);
+    let trocar_confirma = RwSignal::new(false);
     let now = RwSignal::new(now_secs());
 
     let show_err = move |e: String| {
-        web_sys::console::warn_1(&format!("relay: {e}").into());
+        web_sys::console::warn_1(&format!("celular: {e}").into());
         error.set(Some(user_message(&e)));
     };
 
     let reload = move || {
         spawn_local(async move {
+            if let Ok(p) = get_json::<EstadoPorta>(&format!("{BASE}/celular")).await {
+                porta.set(p);
+            }
             match get_json::<DevicesResponse>(&format!("{BASE}/devices")).await {
                 Ok(r) => {
                     error.set(None);
+                    // Chegou um pedido enquanto o QR estava na tela: o QR some.
+                    if r.devices.iter().any(PairedDevice::pendente) {
+                        pair_code.set(None);
+                    }
                     devices.set(r.devices);
                 }
                 Err(e) => show_err(e),
@@ -109,14 +235,16 @@ pub fn PhoneRelayPanel() -> impl IntoView {
     };
     reload();
 
-    // Relógio para contagem regressiva do código e atualização periódica da lista.
+    // Relógio da contagem regressiva; com QR ou pedido na tela, a lista atualiza a cada 2 s.
     let ticks = StoredValue::new(0u32);
     let interval = set_interval_with_handle(
         move || {
             now.set(now_secs());
             let t = ticks.get_value() + 1;
             ticks.set_value(t);
-            if t.is_multiple_of(10) {
+            let atento = pair_code.with_untracked(Option::is_some)
+                || devices.with_untracked(|d| d.iter().any(PairedDevice::pendente));
+            if t.is_multiple_of(if atento { 2 } else { 10 }) {
                 reload();
             }
         },
@@ -142,74 +270,170 @@ pub fn PhoneRelayPanel() -> impl IntoView {
         });
     };
 
+    let decidir = move |id: String, acao: &'static str| {
+        enviando.set(Some(id.clone()));
+        spawn_local(async move {
+            match post_json::<_, serde_json::Value>(
+                &format!("{BASE}/devices/{id}/{acao}"),
+                &serde_json::json!({}),
+            )
+            .await
+            {
+                Ok(_) => aviso.set(Some(if acao == "confirmar" {
+                    "Celular pareado".into()
+                } else {
+                    "Pedido recusado".into()
+                })),
+                Err(e) if e.contains("409") => aviso.set(Some("O pedido venceu".into())),
+                Err(e) => show_err(e),
+            }
+            enviando.set(None);
+            reload();
+        });
+    };
+
     let revoke = move |id: String| {
+        enviando.set(Some(id.clone()));
         spawn_local(async move {
             let body = serde_json::json!({ "device_id": id });
             match delete_json::<_, serde_json::Value>(&format!("{BASE}/tokens/revoke"), &body).await
             {
-                Ok(_) => devices.update(|d| d.retain(|x| x.id != id)),
+                Ok(_) => {
+                    devices.update(|d| d.retain(|x| x.id != id));
+                    aviso.set(Some("Revogado".into()));
+                }
                 Err(e) => show_err(e),
             }
+            revogar_qual.set(None);
+            enviando.set(None);
+        });
+    };
+
+    let trocar = move |_| {
+        trocar_confirma.set(false);
+        enviando.set(Some("identidade".into()));
+        spawn_local(async move {
+            match post_json::<_, serde_json::Value>(
+                &format!("{BASE}/trocar-identidade"),
+                &serde_json::json!({}),
+            )
+            .await
+            {
+                Ok(_) => {
+                    pair_code.set(None);
+                    aviso.set(Some(
+                        "Identidade trocada: gere um QR novo para cada celular".into(),
+                    ));
+                    if crate::nativo::no_desktop() {
+                        let _ = crate::nativo::invocar::<()>(
+                            "reiniciar_gateway",
+                            serde_json::json!({}),
+                        )
+                        .await;
+                        crate::nativo::esperar_gateway_voltar().await;
+                    }
+                }
+                Err(e) => show_err(e),
+            }
+            enviando.set(None);
+            reload();
         });
     };
 
     view! {
         <div class="phone-relay-panel">
             <header class="panel-header">
-                <h2>{"\u{1f4f2} Phone Relay"}</h2>
-                <p class="panel-subtitle">{{crate::t!("Gerencie dispositivos pareados e relay de tela", "Manage paired devices and screen relay")}}</p>
+                <h2>{crate::t!("\u{1f4f2} Celular", "\u{1f4f2} Phone")}</h2>
+                <p class="panel-subtitle">
+                    {move || porta.get().resumo().unwrap_or_else(|| crate::t!("Celulares pareados com este PC", "Phones paired with this PC").into())}
+                </p>
             </header>
-            {move || error.get().map(|e| view! { <div class="relay-error" role="alert">{e}</div> })}
+            {move || error.get().map(|e| view! {
+                <div class="relay-error" role="alert">{e}" "
+                    <button class="pair-btn" on:click=move |_| reload()>{"Tentar de novo"}</button>
+                </div>
+            })}
+            {move || aviso.get().map(|a| view! { <div class="relay-ok" role="status">{a}</div> })}
 
             <section class="qr-section">
-                <h3>{{crate::t!("Parear Novo Dispositivo", "Pair new device")}}</h3>
+                <h3>{crate::t!("Parear um celular", "Pair a phone")}</h3>
                 {move || {
-                    let code = pair_code.get().filter(|c| remaining_secs(c.expires_at, now.get()) > 0);
-                    match code {
-                        Some(c) => {
-                            let left = remaining_secs(c.expires_at, now.get());
+                    let n = now.get();
+                    match pair_code.get() {
+                        Some(c) if remaining_secs(c.expires_at, n) > 0 => {
+                            let left = remaining_secs(c.expires_at, n);
                             view! {
                                 <div class="qr-placeholder">
                                     <div class="qr-inner">
                                         <div class="qr-svg" inner_html=c.qr_svg.clone()></div>
                                         <code class="qr-code">{c.code.clone()}</code>
                                         <p class="qr-hint">
-                                            {crate::tf!("Escaneie com o app Zylos Mobile — expira em {}:{:02}", "Scan with the Zylos Mobile app — expires in {}:{:02}", left / 60, left % 60)}
+                                            {crate::tf!("Leia com o app zylos no celular ou digite o código — vence em {}:{:02}", "Scan with the zylos app on your phone or type the code — expires in {}:{:02}", left / 60, left % 60)}
                                         </p>
                                     </div>
                                 </div>
                             }.into_any()
                         }
-                        None => view! {
-                            <div class="qr-placeholder">
-                                <div class="qr-inner">
-                                    <p class="qr-hint">{{crate::t!("Gere um código para parear um celular (válido por 5 minutos).", "Generate a code to pair a phone (valid for 5 minutes).")}}</p>
-                                    <button class="pair-btn" on:click=new_code>{{crate::t!("Gerar código de pareamento", "Generate pairing code")}}</button>
-                                </div>
-                            </div>
+                        Some(_) => view! {
+                            <div class="qr-placeholder"><div class="qr-inner">
+                                <p class="qr-hint">{crate::t!("O código venceu", "The code expired")}</p>
+                                <button class="pair-btn" on:click=new_code>{crate::t!("Gerar outro", "Generate another")}</button>
+                            </div></div>
                         }.into_any(),
+                        None => {
+                            let motivo = porta.get().motivo_sem_parear();
+                            let desabilitado = motivo.is_some();
+                            view! {
+                                <div class="qr-placeholder"><div class="qr-inner">
+                                    <p class="qr-hint">
+                                        {motivo.unwrap_or_else(|| "Gere um código para parear um celular (vale 5 minutos).".into())}
+                                    </p>
+                                    <button class="pair-btn" data-teste="parear" on:click=new_code disabled=desabilitado>
+                                        {"Parear"}
+                                    </button>
+                                </div></div>
+                            }.into_any()
+                        }
                     }
                 }}
             </section>
 
             <section class="devices-section">
-                <h3>{{crate::t!("Dispositivos Pareados", "Paired devices")}}</h3>
+                <h3>{crate::t!("Aparelhos", "Devices")}</h3>
                 {move || {
                     if loading.get() {
-                        view! { <p class="relay-loading">{{crate::t!("Carregando dispositivos...", "Loading devices...")}}</p> }.into_any()
+                        view! { <p class="relay-loading">{crate::t!("Carregando aparelhos...", "Loading devices...")}</p> }.into_any()
                     } else if devices.with(|d| d.is_empty()) {
-                        view! { <p class="relay-empty">{{crate::t!("Nenhum dispositivo pareado.", "No paired devices.")}}</p> }.into_any()
+                        view! { <p class="relay-empty">{crate::t!("Nenhum celular pareado", "No paired phones")}</p> }.into_any()
                     } else {
                         ().into_any()
                     }
                 }}
                 <div class="device-list">
                     <For each=move || devices.get()
-                         key=|d| d.id.clone()
+                         key=|d| (d.id.clone(), d.estado.clone())
                          children=move |dev| {
                              let id = dev.id.clone();
                              let last_seen = dev.last_seen;
-                             let paired_at = dev.paired_at;
+                             let ocupado = { let id = id.clone(); move || enviando.get().as_deref() == Some(id.as_str()) };
+                             if dev.pendente() {
+                                 let conf = dev.conferencia.clone().unwrap_or_default();
+                                 let (a, b) = (id.clone(), id.clone());
+                                 let ocupado2 = ocupado.clone();
+                                 return view! {
+                                     <div class="device-card device-pendente" data-teste="aparelho-pendente">
+                                         <p>{format!("{} quer parear — confira o número {conf} no celular", dev.name)}</p>
+                                         <div class="device-actions">
+                                             <button class="pair-btn" data-teste="confirmar" disabled=ocupado
+                                                 on:click=move |_| decidir(a.clone(), "confirmar")>{"Confirmar"}</button>
+                                             <button class="pair-btn" disabled=ocupado2
+                                                 on:click=move |_| decidir(b.clone(), "recusar")>{"Recusar"}</button>
+                                         </div>
+                                     </div>
+                                 }.into_any();
+                             }
+                             let (pedir, fazer, cancelar) = (id.clone(), id.clone(), id.clone());
+                             let mostrar = move || revogar_qual.get().as_deref() == Some(cancelar.as_str());
                              view! {
                                  <div class="device-card">
                                      <div class="device-header">
@@ -217,28 +441,42 @@ pub fn PhoneRelayPanel() -> impl IntoView {
                                          <span class="device-name">{dev.name.clone()}</span>
                                      </div>
                                      <div class="device-meta">
+                                         <span class="device-status-label">{dev.rotulo_estado()}</span>
                                          <span class="device-last-seen">
-                                             {move || crate::tf!("Último contato: {}", "Last contact: {}", relative_time(last_seen, now.get()))}
-                                         </span>
-                                         <span class="device-status-label">
-                                             {move || crate::tf!("Pareado {}", "Paired {}", relative_time(paired_at, now.get()))}
+                                             {move || crate::tf!("Última vez: {}", "Last seen: {}", relative_time(last_seen, now.get()))}
                                          </span>
                                      </div>
                                      <div class="device-actions">
-                                         <button class="pair-btn" on:click=move |_| revoke(id.clone())>
-                                             {{crate::t!("Revogar", "Revoke")}}
-                                         </button>
+                                         <Show when=move || !mostrar() fallback=move || {
+                                             let f = fazer.clone();
+                                             view! {
+                                                 <span>{crate::t!("Revogar este celular?", "Revoke this phone?")}</span>
+                                                 <button class="pair-btn" disabled=ocupado.clone() on:click=move |_| revoke(f.clone())>{crate::t!("Revogar", "Revoke")}</button>
+                                                 <button class="pair-btn" on:click=move |_| revogar_qual.set(None)>{crate::t!("Cancelar", "Cancel")}</button>
+                                             }
+                                         }>
+                                             {let p = pedir.clone(); view! {
+                                                 <button class="pair-btn" on:click=move |_| revogar_qual.set(Some(p.clone()))>{crate::t!("Revogar", "Revoke")}</button>
+                                             }}
+                                         </Show>
                                      </div>
                                  </div>
-                             }
+                             }.into_any()
                          }
                     />
                 </div>
             </section>
 
             <section class="relay-section">
-                <h3>{{crate::t!("Relay de Tela", "Screen relay")}}</h3>
-                <crate::components::vnc_canvas::VncStream />
+                <h3>{crate::t!("Identidade deste PC", "This PC's identity")}</h3>
+                <Show when=move || trocar_confirma.get() fallback=move || view! {
+                    <button class="pair-btn" on:click=move |_| trocar_confirma.set(true)
+                        disabled=move || enviando.get().is_some()>{crate::t!("Trocar identidade do PC", "Change PC identity")}</button>
+                }>
+                    <p>{crate::t!("Todos os celulares vão precisar de QR novo.", "Every phone will need a new QR code.")}</p>
+                    <button class="pair-btn" on:click=trocar>{crate::t!("Trocar", "Change")}</button>
+                    <button class="pair-btn" on:click=move |_| trocar_confirma.set(false)>{crate::t!("Cancelar", "Cancel")}</button>
+                </Show>
             </section>
         </div>
     }
@@ -258,11 +496,39 @@ mod tests {
 
     #[test]
     fn test_parse_pair_code_payload() {
-        let raw = r#"{"code":"ABCD-EFGH","expires_at":300,"payload":"zylos-relay://pair?code=ABCD-EFGH","qr_svg":"<svg/>"}"#;
+        let raw = r#"{"code":"ABCD-EFGH","expires_at":300,"payload":"zylos://parear?c=ABCD-EFGH","qr_svg":"<svg/>"}"#;
         let c: PairCode = serde_json::from_str(raw).unwrap();
         assert_eq!(c.code, "ABCD-EFGH");
         assert_eq!(remaining_secs(c.expires_at, 100), 200);
         assert_eq!(remaining_secs(c.expires_at, 400), 0);
+    }
+
+    #[test]
+    fn aparelho_pendente_e_estados() {
+        let raw = r#"{"total":1,"devices":[{"id":"dev-1","name":"Pixel","platform":"android","paired_at":10,"last_seen":20,"estado":"pendente","conferencia":"4821"}]}"#;
+        let r: DevicesResponse = serde_json::from_str(raw).unwrap();
+        assert!(r.devices[0].pendente());
+        assert_eq!(r.devices[0].conferencia.as_deref(), Some("4821"));
+        let mut d = r.devices[0].clone();
+        d.estado = "vencido".into();
+        assert!(d.rotulo_estado().contains("30 dias"));
+    }
+
+    #[test]
+    fn porta_desligada_desabilita_parear_com_motivo() {
+        let p = EstadoPorta::default();
+        assert!(p.motivo_sem_parear().unwrap().contains("Preferências"));
+        let p = EstadoPorta {
+            erro: Some("a porta 3918 está em uso por outro programa".into()),
+            ..Default::default()
+        };
+        assert!(p.motivo_sem_parear().unwrap().contains("3918"));
+        let p: EstadoPorta = serde_json::from_str(
+            r#"{"ligada":true,"enderecos":["192.168.0.10:3918","[fd7a::1]:3918"]}"#,
+        )
+        .unwrap();
+        assert!(p.motivo_sem_parear().is_none());
+        assert_eq!(p.resumo().unwrap(), "Acesso ligado em 192.168.0.10");
     }
 
     #[test]
@@ -282,6 +548,8 @@ mod tests {
             platform: "ios".into(),
             paired_at: 0,
             last_seen: 0,
+            estado: "ativo".into(),
+            conferencia: None,
         };
         assert_eq!(d.icon(), "\u{1f4f1}");
         d.platform = "other".into();

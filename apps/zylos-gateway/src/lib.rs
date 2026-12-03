@@ -13,6 +13,7 @@ pub mod backup;
 pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
+pub mod celular;
 pub mod channels_api;
 pub mod cockpit_servido;
 pub mod cofre_tenant;
@@ -177,6 +178,21 @@ pub fn camada_de_log() -> CamadaDeLog {
 
 /// Build the consolidated API gateway router
 pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
+    build_roteadores(state, handles).principal
+}
+
+/// Os dois roteadores do gateway, com os mesmos estados por dentro (F29).
+pub struct Roteadores {
+    /// Porta principal: por fora, `local_guard::so_desta_maquina`.
+    pub principal: Router,
+    /// Porta do celular: as mesmas rotas, com `celular::acesso::so_celular` por fora.
+    pub celular: Router,
+    /// Pareamento compartilhado (o `main` põe os dados do QR quando liga a porta).
+    pub relay: relay_api::RelayState,
+}
+
+/// Monta a porta principal e a do celular sobre o mesmo roteador.
+pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // Sub-routers that consume their own state internally return Router<()>
     let cockpit = create_cockpit_router(state.event_bus.clone());
     // Separate SQLite-backed approval store for the REST API (list/resolve)
@@ -550,7 +566,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     crdt_sync::spawn_gc_task(&crdt_state);
     let crdt = crdt_sync::create_crdt_sync_router(crdt_state);
 
-    Router::new()
+    let relay = relay_api::RelayState::from_env();
+    let base = Router::new()
         .merge(root_health)
         .nest(
             "/api/v1",
@@ -590,9 +607,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(threads_api::create_threads_router(
                     threads_api::ThreadsStore::from_env().expect("threads store"),
                 ))
-                .merge(relay_api::create_relay_router(
-                    relay_api::RelayState::from_env(),
-                ))
+                .merge(relay_api::create_relay_router(relay.clone()))
                 .merge(reactions_api::create_reactions_router(
                     reactions_api::ReactionsState::from_env(),
                 ))
@@ -673,9 +688,20 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 ));
             }
             cors
-        })
+        });
+    Roteadores {
         // Camada mais externa: roda antes de tudo, inclusive da resposta de CORS ao preflight.
-        .layer(axum::middleware::from_fn(local_guard::so_desta_maquina))
+        principal: base
+            .clone()
+            .layer(axum::middleware::from_fn(local_guard::so_desta_maquina)),
+        // A do celular troca o `local_guard` pela própria trava (token de aparelho, lista de
+        // rotas, sem `Origin`).
+        celular: base.layer(axum::middleware::from_fn_with_state(
+            relay.clone(),
+            celular::acesso::so_celular,
+        )),
+        relay,
+    }
 }
 
 #[cfg(test)]

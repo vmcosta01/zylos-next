@@ -1,24 +1,35 @@
-//! Phone Relay — pareamento real de dispositivos móveis (store SQLite).
+//! Pareamento de celulares (fase F29, tarefa 29.B1; antes "Phone Relay").
+//!
+//! Pareamento em dois passos (ADR-F29-9): quem tem o código cria um aparelho **pendente**
+//! com um número de conferência de 4 dígitos; o token só passa a valer quando alguém que
+//! administra a instalação confirma no PC, vendo o mesmo número. O aparelho herda a
+//! identidade (tenant, dono, papéis) de quem gerou o código.
 //!
 //! Rotas (montadas sob `/api/v1`):
-//! - `POST   /hermes/desktop/relay/pair-code` — gera código de pareamento (5 min) + QR SVG
-//! - `POST   /hermes/desktop/relay/pair` — dispositivo confirma o código; recebe token (uma vez)
-//! - `GET    /hermes/desktop/relay/devices` — lista dispositivos pareados
-//! - `DELETE /hermes/desktop/relay/tokens/revoke` — revoga (apaga) o dispositivo e seu token
+//! - `POST   /hermes/desktop/relay/pair-code` — gera código (5 min) + QR SVG (admin)
+//! - `POST   /hermes/desktop/relay/pair` — o aparelho consome o código; recebe token
+//!   (inativo) e número de conferência, uma vez só
+//! - `GET    /hermes/desktop/relay/devices` — aparelhos do tenant (admin)
+//! - `POST   /hermes/desktop/relay/devices/:id/confirmar` — ativa o pendente (admin)
+//! - `POST   /hermes/desktop/relay/devices/:id/recusar` — apaga o pendente (admin)
+//! - `DELETE /hermes/desktop/relay/tokens/revoke` — revoga o aparelho (admin)
 //!
-//! Só o hash SHA-256 do token e do código é persistido. Banco: `ZYLOS_RELAY_DB`
-//! (padrão `<pasta de dados>/relay.db`; `:memory:` nos testes).
+//! Token: `zyl_cel_<id>_<segredo>`; só o SHA-256 do token e do código vai ao banco. O token
+//! vence depois de 30 dias sem uso (cada uso só atualiza `last_seen`). Banco:
+//! `ZYLOS_RELAY_DB` (padrão `<pasta de dados>/relay.db`; `:memory:` nos testes).
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::identidade::IdentidadeAdmin;
+use crate::celular::acesso::{AparelhoPendente, PelaPortaDoCelular};
+use crate::identidade::{Identidade, IdentidadeAdmin, Papel};
 use axum::{
-    extract::State,
+    extract::{ConnectInfo, Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{delete, get, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use rand::Rng;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -29,10 +40,49 @@ use sha2::{Digest, Sha256};
 /// Validade do código de pareamento, em segundos.
 pub const PAIR_CODE_TTL_SECS: u64 = 300;
 
+/// Quanto um aparelho pendente espera a confirmação no PC, em segundos.
+pub const PENDENTE_TTL_SECS: u64 = 120;
+
+/// Um token sem uso por mais que isto deixa de valer (30 dias).
+pub const TOKEN_OCIOSO_SECS: u64 = 30 * 24 * 3600;
+
+/// Erros seguidos de código que fecham o pareamento (SEGURANCA S2).
+pub const ERROS_ATE_FECHAR: i64 = 10;
+
+/// Quanto o pareamento fica fechado depois de [`ERROS_ATE_FECHAR`] erros, em segundos.
+pub const FECHADO_POR_SECS: u64 = 300;
+
+/// Prefixo dos tokens de aparelho.
+pub const PREFIXO_TOKEN: &str = "zyl_cel_";
+
 /// Alfabeto do código (sem 0/O/1/I para leitura fácil).
 const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-/// Dispositivo pareado (nunca inclui o token).
+/// Estado de um aparelho na lista.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EstadoAparelho {
+    /// Consumiu o código e espera a confirmação no PC; o token ainda não vale.
+    Pendente,
+    /// Confirmado; o token vale.
+    Ativo,
+    /// Ativo, mas sem uso há mais de 30 dias; o token não vale mais.
+    Vencido,
+    /// Pareado antes do F29 (sem confirmação nem identidade); o token não vale.
+    Legado,
+}
+
+impl EstadoAparelho {
+    fn do_banco(s: &str) -> Self {
+        match s {
+            "pendente" => Self::Pendente,
+            "ativo" => Self::Ativo,
+            _ => Self::Legado,
+        }
+    }
+}
+
+/// Aparelho pareado (nunca inclui o token).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RelayDevice {
     pub id: String,
@@ -42,6 +92,10 @@ pub struct RelayDevice {
     pub paired_at: u64,
     /// Unix seconds.
     pub last_seen: u64,
+    pub estado: EstadoAparelho,
+    /// Número de conferência; só aparece enquanto pendente.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conferencia: Option<String>,
 }
 
 /// Código emitido para o QR.
@@ -55,11 +109,48 @@ pub struct PairCode {
     pub qr_svg: String,
 }
 
+/// O que o aparelho recebe ao consumir o código (uma vez só).
+#[derive(Debug, Clone)]
+pub struct Pareamento {
+    pub device: RelayDevice,
+    /// Token completo `zyl_cel_<id>_<segredo>`; inativo até a confirmação.
+    pub token: String,
+    /// Número de 4 dígitos que o PC também mostra.
+    pub conferencia: String,
+}
+
+/// Aparelho com token válido: quem ele representa.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AparelhoAtivo {
+    pub id: String,
+    pub nome: String,
+    pub identidade: Identidade,
+}
+
+/// Resultado de conferir um token de aparelho.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Autenticacao {
+    Ativo(AparelhoAtivo),
+    /// Token certo, mas o PC ainda não confirmou.
+    Pendente {
+        id: String,
+        conferencia: String,
+    },
+    /// Token desconhecido, revogado, vencido, legado ou mal formado.
+    Invalido,
+}
+
 /// Erros do store.
 #[derive(Debug)]
 pub enum RelayError {
     InvalidCode,
     NotFound,
+    /// O pedido não está pendente (já confirmado) ou já venceu.
+    NaoPendente,
+    /// Pareamento fechado até `ate` (Unix seconds) por erros demais.
+    Fechado {
+        ate: u64,
+    },
     Db(String),
 }
 
@@ -73,6 +164,11 @@ fn sha256_hex(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
 }
 
+/// Agora, em segundos Unix (o relógio que o store usa).
+pub fn agora() -> u64 {
+    now_secs()
+}
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -80,11 +176,17 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// Normaliza o código digitado (maiúsculas, sem hífen/espaço).
+/// Normaliza o código digitado: maiúsculas, sem hífen/espaço; 0 e O valem o mesmo, 1 e I
+/// também (APP_FLOW §2). O alfabeto não gera nenhum dos quatro, então um código com eles é
+/// erro de digitação e não casa com nada.
 fn normalize_code(code: &str) -> String {
     code.chars()
         .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_uppercase())
+        .map(|c| match c.to_ascii_uppercase() {
+            '0' => 'O',
+            '1' => 'I',
+            o => o,
+        })
         .collect()
 }
 
@@ -102,6 +204,33 @@ fn random_hex(bytes: usize) -> String {
     hex::encode(buf)
 }
 
+fn papeis_texto(p: &[Papel]) -> String {
+    p.iter().map(|p| p.texto()).collect::<Vec<_>>().join(",")
+}
+
+fn papeis_do_texto(s: &str) -> Vec<Papel> {
+    let mut v: Vec<Papel> = s.split(',').filter_map(Papel::do_texto).collect();
+    v.sort();
+    v.dedup();
+    if v.is_empty() {
+        v.push(Papel::Leitor);
+    }
+    v
+}
+
+/// Separa `zyl_cel_<id>_<segredo>` em id; `None` se o formato não bate.
+fn id_do_token(token: &str) -> Option<&str> {
+    let resto = token.strip_prefix(PREFIXO_TOKEN)?;
+    let (id, segredo) = resto.rsplit_once('_')?;
+    let ok = id.starts_with("dev-")
+        && id.len() <= 40
+        && segredo.len() == 64
+        && segredo
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    ok.then_some(id)
+}
+
 /// Renderiza `data` como QR code SVG.
 pub fn qr_svg(data: &str) -> Result<String, String> {
     let code = qrcode::QrCode::new(data.as_bytes()).map_err(|e| e.to_string())?;
@@ -112,13 +241,16 @@ pub fn qr_svg(data: &str) -> Result<String, String> {
         .build())
 }
 
-/// Store SQLite de dispositivos e códigos de pareamento.
+/// Store SQLite de aparelhos e códigos de pareamento.
 pub struct RelayStore {
     conn: Mutex<Connection>,
 }
 
 impl RelayStore {
-    /// Abre (ou cria) o banco. `":memory:"` abre em memória.
+    /// Abre (ou cria) o banco e migra o esquema antigo. `":memory:"` abre em memória.
+    ///
+    /// Aparelhos de antes do F29 ficam `legado`: aparecem na lista para revogar, mas o
+    /// token deles não vale (nunca passaram pela confirmação nem têm identidade).
     pub fn open(path: &str) -> Result<Self, RelayError> {
         let conn = if path == ":memory:" {
             Connection::open_in_memory()?
@@ -138,8 +270,8 @@ impl RelayStore {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Emite um código novo válido até `now + PAIR_CODE_TTL_SECS`.
-    pub fn issue_code(&self, now: u64) -> Result<(String, u64), RelayError> {
+    /// Emite um código novo válido até `now + PAIR_CODE_TTL_SECS`, guardando quem gerou.
+    pub fn issue_code(&self, now: u64, quem: &Identidade) -> Result<(String, u64), RelayError> {
         let code = random_code();
         let expires_at = now + PAIR_CODE_TTL_SECS;
         let c = self.conn();
@@ -148,107 +280,274 @@ impl RelayStore {
             params![now as i64],
         )?;
         c.execute(
-            "INSERT INTO relay_pair_codes (code_hash, expires_at) VALUES (?1, ?2)",
-            params![sha256_hex(&normalize_code(&code)), expires_at as i64],
+            "INSERT INTO relay_pair_codes (code_hash, expires_at, tenant, dono, papeis)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                sha256_hex(&normalize_code(&code)),
+                expires_at as i64,
+                quem.tenant,
+                quem.dono,
+                papeis_texto(&quem.papeis)
+            ],
         )?;
         Ok((code, expires_at))
     }
 
-    /// Consome o código (uso único) e cria o dispositivo. Retorna `(device, token)`.
+    /// Consome o código (uso único) e cria o aparelho **pendente**, com a identidade de quem
+    /// gerou o código. O token devolvido só vale depois de [`RelayStore::confirmar`].
+    ///
+    /// Erros seguidos contam no banco: o décimo fecha o pareamento por 5 min (`Fechado`) e
+    /// fica no registro de auditoria; um acerto zera a conta. Fechado, o código nem é
+    /// consultado (e continua valendo para depois).
     pub fn pair(
         &self,
         code: &str,
         name: &str,
         platform: &str,
         now: u64,
-    ) -> Result<(RelayDevice, String), RelayError> {
+    ) -> Result<Pareamento, RelayError> {
         let hash = sha256_hex(&normalize_code(code));
         let mut c = self.conn();
         let tx = c.transaction()?;
-        let expires: Option<i64> = tx
+        let fechado_ate: i64 = tx.query_row(
+            "SELECT fechado_ate FROM relay_tentativas WHERE chave = 1",
+            [],
+            |r| r.get(0),
+        )?;
+        if (fechado_ate as u64) > now {
+            return Err(RelayError::Fechado {
+                ate: fechado_ate as u64,
+            });
+        }
+        tx.execute(
+            "DELETE FROM relay_devices WHERE estado = 'pendente' AND pendente_ate <= ?1",
+            params![now as i64],
+        )?;
+        let codigo: Option<(i64, String, String, String)> = tx
             .query_row(
-                "SELECT expires_at FROM relay_pair_codes WHERE code_hash = ?1",
+                "SELECT expires_at, tenant, dono, papeis FROM relay_pair_codes
+                 WHERE code_hash = ?1",
                 params![hash],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
         tx.execute(
             "DELETE FROM relay_pair_codes WHERE code_hash = ?1",
             params![hash],
         )?;
-        match expires {
-            Some(exp) if (exp as u64) > now => {}
+        let (tenant, dono, papeis) = match codigo {
+            Some((exp, t, d, p)) if (exp as u64) > now => (t, d, p),
             _ => {
+                let erros: i64 = tx.query_row(
+                    "UPDATE relay_tentativas SET erros = erros + 1 WHERE chave = 1
+                     RETURNING erros",
+                    [],
+                    |r| r.get(0),
+                )?;
+                if erros >= ERROS_ATE_FECHAR {
+                    let ate = now + FECHADO_POR_SECS;
+                    tx.execute(
+                        "UPDATE relay_tentativas SET erros = 0, fechado_ate = ?1 WHERE chave = 1",
+                        params![ate as i64],
+                    )?;
+                    tracing::warn!(
+                        target: "auditoria",
+                        ate,
+                        "celular: pareamento fechado por {ERROS_ATE_FECHAR} códigos errados"
+                    );
+                    tx.commit()?;
+                    return Err(RelayError::Fechado { ate });
+                }
                 tx.commit()?;
                 return Err(RelayError::InvalidCode);
             }
-        }
-        let token = random_hex(32);
-        let device = RelayDevice {
-            id: format!("dev-{}", random_hex(8)),
-            name: name.to_string(),
-            platform: platform.to_string(),
-            paired_at: now,
-            last_seen: now,
         };
+        tx.execute("UPDATE relay_tentativas SET erros = 0 WHERE chave = 1", [])?;
+        let id = format!("dev-{}", random_hex(8));
+        let token = format!("{PREFIXO_TOKEN}{id}_{}", random_hex(32));
+        let conferencia = format!("{:04}", rand::thread_rng().gen_range(0..10_000u32));
         tx.execute(
-            "INSERT INTO relay_devices (id, name, platform, token_hash, paired_at, last_seen)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+            "INSERT INTO relay_devices (id, name, platform, token_hash, paired_at, last_seen,
+                 tenant, dono, papeis, estado, conferencia, pendente_ate)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 'pendente', ?9, ?10)",
             params![
-                device.id,
-                device.name,
-                device.platform,
+                id,
+                name,
+                platform,
                 sha256_hex(&token),
-                now as i64
+                now as i64,
+                tenant,
+                dono,
+                papeis,
+                conferencia,
+                (now + PENDENTE_TTL_SECS) as i64
             ],
         )?;
         tx.commit()?;
-        Ok((device, token))
+        Ok(Pareamento {
+            device: RelayDevice {
+                id,
+                name: name.to_string(),
+                platform: platform.to_string(),
+                paired_at: now,
+                last_seen: now,
+                estado: EstadoAparelho::Pendente,
+                conferencia: Some(conferencia.clone()),
+            },
+            token,
+            conferencia,
+        })
     }
 
-    /// Dispositivos pareados, mais recentes primeiro.
-    pub fn list(&self) -> Result<Vec<RelayDevice>, RelayError> {
+    /// Ativa um aparelho pendente do tenant. Pendente vencido é apagado e dá `NaoPendente`.
+    pub fn confirmar(&self, tenant: &str, id: &str, now: u64) -> Result<(), RelayError> {
         let c = self.conn();
+        let linha: Option<(String, i64)> = c
+            .query_row(
+                "SELECT estado, pendente_ate FROM relay_devices WHERE id = ?1 AND tenant = ?2",
+                params![id, tenant],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        match linha {
+            None => Err(RelayError::NotFound),
+            Some((estado, ate)) if estado == "pendente" && (ate as u64) > now => {
+                c.execute(
+                    "UPDATE relay_devices SET estado = 'ativo', conferencia = NULL,
+                         last_seen = ?1 WHERE id = ?2",
+                    params![now as i64, id],
+                )?;
+                Ok(())
+            }
+            Some((estado, _)) => {
+                if estado == "pendente" {
+                    c.execute("DELETE FROM relay_devices WHERE id = ?1", params![id])?;
+                }
+                Err(RelayError::NaoPendente)
+            }
+        }
+    }
+
+    /// Recusa (apaga) um aparelho pendente do tenant.
+    pub fn recusar(&self, tenant: &str, id: &str) -> Result<(), RelayError> {
+        let n = self.conn().execute(
+            "DELETE FROM relay_devices WHERE id = ?1 AND tenant = ?2 AND estado = 'pendente'",
+            params![id, tenant],
+        )?;
+        if n == 0 {
+            Err(RelayError::NotFound)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Aparelhos do tenant, mais recentes primeiro. Some com os pendentes vencidos.
+    pub fn list(&self, tenant: &str, now: u64) -> Result<Vec<RelayDevice>, RelayError> {
+        let c = self.conn();
+        c.execute(
+            "DELETE FROM relay_devices WHERE estado = 'pendente' AND pendente_ate <= ?1",
+            params![now as i64],
+        )?;
         let mut st = c.prepare(
-            "SELECT id, name, platform, paired_at, last_seen FROM relay_devices
+            "SELECT id, name, platform, paired_at, last_seen, estado, conferencia
+             FROM relay_devices WHERE tenant = ?1
              ORDER BY paired_at DESC, id",
         )?;
-        let rows = st.query_map([], |r| {
+        let rows = st.query_map(params![tenant], |r| {
+            let last_seen = r.get::<_, i64>(4)? as u64;
+            let mut estado = EstadoAparelho::do_banco(&r.get::<_, String>(5)?);
+            if estado == EstadoAparelho::Ativo && last_seen + TOKEN_OCIOSO_SECS <= now {
+                estado = EstadoAparelho::Vencido;
+            }
             Ok(RelayDevice {
                 id: r.get(0)?,
                 name: r.get(1)?,
                 platform: r.get(2)?,
                 paired_at: r.get::<_, i64>(3)? as u64,
-                last_seen: r.get::<_, i64>(4)? as u64,
+                last_seen,
+                estado,
+                conferencia: r.get(6)?,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    /// Valida um token de dispositivo e atualiza `last_seen`.
-    pub fn authenticate(&self, token: &str, now: u64) -> Result<Option<String>, RelayError> {
+    /// Confere um token de aparelho. Ativo e dentro do prazo atualiza `last_seen` (o
+    /// segredo não muda); o resto não muda nada no banco.
+    pub fn authenticate(&self, token: &str, now: u64) -> Result<Autenticacao, RelayError> {
+        let Some(id) = id_do_token(token) else {
+            return Ok(Autenticacao::Invalido);
+        };
         let c = self.conn();
-        let id: Option<String> = c
+        type Linha = (
+            String,
+            String,
+            i64,
+            String,
+            String,
+            String,
+            Option<String>,
+            i64,
+        );
+        let linha: Option<Linha> = c
             .query_row(
-                "SELECT id FROM relay_devices WHERE token_hash = ?1",
-                params![sha256_hex(token)],
-                |r| r.get(0),
+                "SELECT name, estado, last_seen, tenant, dono, papeis, conferencia, pendente_ate
+                 FROM relay_devices WHERE id = ?1 AND token_hash = ?2",
+                params![id, sha256_hex(token)],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                    ))
+                },
             )
             .optional()?;
-        if let Some(id) = &id {
-            c.execute(
-                "UPDATE relay_devices SET last_seen = ?1 WHERE id = ?2",
-                params![now as i64, id],
-            )?;
+        let Some((nome, estado, last_seen, tenant, dono, papeis, conferencia, ate)) = linha else {
+            return Ok(Autenticacao::Invalido);
+        };
+        match EstadoAparelho::do_banco(&estado) {
+            EstadoAparelho::Pendente if (ate as u64) > now => Ok(Autenticacao::Pendente {
+                id: id.to_string(),
+                conferencia: conferencia.unwrap_or_default(),
+            }),
+            EstadoAparelho::Ativo if (last_seen as u64) + TOKEN_OCIOSO_SECS > now => {
+                c.execute(
+                    "UPDATE relay_devices SET last_seen = ?1 WHERE id = ?2",
+                    params![now.max(last_seen as u64) as i64, id],
+                )?;
+                Ok(Autenticacao::Ativo(AparelhoAtivo {
+                    id: id.to_string(),
+                    nome,
+                    identidade: Identidade {
+                        tenant,
+                        dono,
+                        papeis: papeis_do_texto(&papeis),
+                    },
+                }))
+            }
+            _ => Ok(Autenticacao::Invalido),
         }
-        Ok(id)
     }
 
-    /// Revoga o dispositivo (token deixa de valer).
-    pub fn revoke(&self, device_id: &str) -> Result<(), RelayError> {
+    /// Apaga todos os aparelhos e códigos (troca de identidade do PC). Devolve quantos
+    /// aparelhos saíram.
+    pub fn revogar_todos(&self) -> Result<usize, RelayError> {
+        let c = self.conn();
+        c.execute("DELETE FROM relay_pair_codes", [])?;
+        Ok(c.execute("DELETE FROM relay_devices", [])?)
+    }
+
+    /// Revoga o aparelho do tenant (o token deixa de valer).
+    pub fn revoke(&self, tenant: &str, device_id: &str) -> Result<(), RelayError> {
         let n = self.conn().execute(
-            "DELETE FROM relay_devices WHERE id = ?1",
-            params![device_id],
+            "DELETE FROM relay_devices WHERE id = ?1 AND tenant = ?2",
+            params![device_id, tenant],
         )?;
         if n == 0 {
             Err(RelayError::NotFound)
@@ -262,6 +561,33 @@ impl RelayStore {
 #[derive(Clone)]
 pub struct RelayState {
     pub store: Arc<RelayStore>,
+    /// Pedidos de pareamento por origem (só a porta do celular passa a origem).
+    pub limite: Arc<crate::celular::acesso::LimitePorOrigem>,
+    /// Com a porta do celular ligada: endereços, impressão do certificado e nome do PC que
+    /// vão no QR. Desligada, o QR leva só o código.
+    pub qr: Arc<std::sync::RwLock<Option<DadosQr>>>,
+    /// Por que a porta do celular não ligou (porta ocupada, certificado), para o painel.
+    pub erro_porta: Arc<std::sync::RwLock<Option<String>>>,
+}
+
+/// O que o QR leva além do código (29.B3).
+#[derive(Debug, Clone)]
+pub struct DadosQr {
+    pub enderecos: Vec<std::net::SocketAddr>,
+    pub impressao: String,
+    pub nome_pc: String,
+}
+
+impl RelayState {
+    /// Conteúdo do QR para um código.
+    pub fn payload(&self, codigo: &str) -> String {
+        match &*self.qr.read().unwrap_or_else(|p| p.into_inner()) {
+            Some(q) => {
+                crate::celular::tls::payload_qr(codigo, &q.enderecos, &q.impressao, &q.nome_pc)
+            }
+            None => format!("zylos://parear?c={codigo}"),
+        }
+    }
 }
 
 impl RelayState {
@@ -274,6 +600,9 @@ impl RelayState {
         });
         Self {
             store: Arc::new(store),
+            limite: Arc::default(),
+            qr: Arc::default(),
+            erro_porta: Arc::default(),
         }
     }
 
@@ -281,6 +610,9 @@ impl RelayState {
     pub fn in_memory() -> Self {
         Self {
             store: Arc::new(RelayStore::open(":memory:").expect("sqlite em memória")),
+            limite: Arc::default(),
+            qr: Arc::default(),
+            erro_porta: Arc::default(),
         }
     }
 }
@@ -293,6 +625,16 @@ fn db_err(e: RelayError) -> Response {
     match e {
         RelayError::InvalidCode => err(StatusCode::BAD_REQUEST, "invalid_or_expired_code"),
         RelayError::NotFound => err(StatusCode::NOT_FOUND, "device_not_found"),
+        RelayError::NaoPendente => err(StatusCode::CONFLICT, "nao_pendente_ou_vencido"),
+        RelayError::Fechado { ate } => {
+            let espera = ate.saturating_sub(now_secs()).max(1);
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(axum::http::header::RETRY_AFTER, espera.to_string())],
+                Json(json!({ "error": "pareamento_fechado", "tentar_em": ate })),
+            )
+                .into_response()
+        }
         RelayError::Db(d) => {
             tracing::error!(error = %d, "relay store");
             err(StatusCode::INTERNAL_SERVER_ERROR, "relay_store_error")
@@ -300,12 +642,15 @@ fn db_err(e: RelayError) -> Response {
     }
 }
 
-async fn post_pair_code(State(st): State<RelayState>, _quem: IdentidadeAdmin) -> Response {
-    let (code, expires_at) = match st.store.issue_code(now_secs()) {
+async fn post_pair_code(
+    State(st): State<RelayState>,
+    IdentidadeAdmin(quem): IdentidadeAdmin,
+) -> Response {
+    let (code, expires_at) = match st.store.issue_code(now_secs(), &quem) {
         Ok(v) => v,
         Err(e) => return db_err(e),
     };
-    let payload = format!("zylos-relay://pair?code={code}");
+    let payload = st.payload(&code);
     match qr_svg(&payload) {
         Ok(svg) => (
             StatusCode::CREATED,
@@ -324,11 +669,15 @@ async fn post_pair_code(State(st): State<RelayState>, _quem: IdentidadeAdmin) ->
     }
 }
 
+/// Pedido de pareamento. Aceita os nomes do F29 (`codigo`, `nome`, `plataforma`) e os
+/// antigos.
 #[derive(Deserialize)]
-struct PairRequest {
+pub struct PairRequest {
+    #[serde(alias = "codigo")]
     code: String,
+    #[serde(alias = "nome")]
     device_name: String,
-    #[serde(default)]
+    #[serde(default, alias = "plataforma")]
     platform: Option<String>,
 }
 
@@ -338,8 +687,30 @@ async fn post_pair(
     _quem: IdentidadeAdmin,
     Json(req): Json<PairRequest>,
 ) -> Response {
+    // A porta principal só atende a própria máquina (local_guard): sem conta por origem.
+    parear(&st, None, req)
+}
+
+/// Consome o código e responde `{device, token, conferencia}` (201). Compartilhado com a
+/// rota de pareamento da porta do celular, que passa a `origem`: pública dá 403
+/// (`origem_publica`); mais de 5 pedidos por minuto da mesma origem dá 429.
+pub fn parear(st: &RelayState, origem: Option<IpAddr>, req: PairRequest) -> Response {
+    if let Some(ip) = origem {
+        if !crate::celular::acesso::origem_privada(ip) {
+            tracing::warn!(target: "auditoria", %ip, "celular: pareamento de origem pública recusado");
+            return err(StatusCode::FORBIDDEN, "origem_publica");
+        }
+        if !st.limite.permitir(ip, now_secs()) {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(axum::http::header::RETRY_AFTER, "60")],
+                Json(json!({ "error": "pedidos_demais" })),
+            )
+                .into_response();
+        }
+    }
     let name = req.device_name.trim();
-    if name.is_empty() || name.len() > 100 {
+    if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
         return err(StatusCode::BAD_REQUEST, "invalid_device_name");
     }
     let platform = match req
@@ -353,17 +724,25 @@ async fn post_pair(
         _ => "other",
     };
     match st.store.pair(&req.code, name, platform, now_secs()) {
-        Ok((device, token)) => (
+        Ok(p) => (
             StatusCode::CREATED,
-            Json(json!({ "device": device, "token": token })),
+            Json(json!({
+                "device": p.device,
+                "token": p.token,
+                "conferencia": p.conferencia,
+                "pendente_ate": p.device.paired_at + PENDENTE_TTL_SECS,
+            })),
         )
             .into_response(),
         Err(e) => db_err(e),
     }
 }
 
-async fn get_devices(State(st): State<RelayState>, _quem: IdentidadeAdmin) -> Response {
-    match st.store.list() {
+async fn get_devices(
+    State(st): State<RelayState>,
+    IdentidadeAdmin(quem): IdentidadeAdmin,
+) -> Response {
+    match st.store.list(&quem.tenant, now_secs()) {
         Ok(devices) => Json(json!({ "total": devices.len(), "devices": devices })).into_response(),
         Err(e) => db_err(e),
     }
@@ -376,14 +755,145 @@ struct RevokeRequest {
     device_id: String,
 }
 
+async fn post_confirmar(
+    State(st): State<RelayState>,
+    IdentidadeAdmin(quem): IdentidadeAdmin,
+    Path(id): Path<String>,
+) -> Response {
+    match st.store.confirmar(&quem.tenant, &id, now_secs()) {
+        Ok(()) => {
+            tracing::info!(target: "auditoria", aparelho = %id, por = %quem.dono, "celular: pareamento confirmado");
+            Json(json!({ "confirmado": true, "device_id": id })).into_response()
+        }
+        Err(e) => db_err(e),
+    }
+}
+
+async fn post_recusar(
+    State(st): State<RelayState>,
+    IdentidadeAdmin(quem): IdentidadeAdmin,
+    Path(id): Path<String>,
+) -> Response {
+    match st.store.recusar(&quem.tenant, &id) {
+        Ok(()) => {
+            tracing::warn!(target: "auditoria", aparelho = %id, por = %quem.dono, "celular: pareamento recusado");
+            Json(json!({ "recusado": true, "device_id": id })).into_response()
+        }
+        Err(e) => db_err(e),
+    }
+}
+
 async fn delete_revoke(
     State(st): State<RelayState>,
-    _quem: IdentidadeAdmin,
+    IdentidadeAdmin(quem): IdentidadeAdmin,
     Json(req): Json<RevokeRequest>,
 ) -> Response {
-    match st.store.revoke(&req.device_id) {
+    match st.store.revoke(&quem.tenant, &req.device_id) {
         Ok(()) => Json(json!({ "revoked": true, "device_id": req.device_id })).into_response(),
         Err(e) => db_err(e),
+    }
+}
+
+/// `POST /api/v1/celular/parear` — o mesmo pareamento, com a origem do socket quando o
+/// pedido vem pela porta do celular (sem endereço lá, a origem conta como pública: 403).
+async fn post_celular_parear(
+    State(st): State<RelayState>,
+    conexao: Option<ConnectInfo<SocketAddr>>,
+    porta: Option<Extension<PelaPortaDoCelular>>,
+    Json(req): Json<PairRequest>,
+) -> Response {
+    let origem = porta.map(|_| {
+        conexao
+            .map(|ConnectInfo(a)| a.ip())
+            .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+    });
+    parear(&st, origem, req)
+}
+
+/// `GET /api/v1/celular/eu` — o aparelho pergunta o próprio estado (o app consulta a cada
+/// 2 s enquanto pendente). Só existe pela porta do celular.
+async fn get_celular_eu(
+    ativo: Option<Extension<AparelhoAtivo>>,
+    pendente: Option<Extension<AparelhoPendente>>,
+) -> Response {
+    match (ativo, pendente) {
+        (Some(Extension(a)), _) => Json(json!({
+            "id": a.id,
+            "nome": a.nome,
+            "estado": EstadoAparelho::Ativo,
+        }))
+        .into_response(),
+        (None, Some(Extension(p))) => Json(json!({
+            "id": p.id,
+            "estado": EstadoAparelho::Pendente,
+            "conferencia": p.conferencia,
+        }))
+        .into_response(),
+        (None, None) => err(StatusCode::NOT_FOUND, "so_pela_porta_do_celular"),
+    }
+}
+
+/// `DELETE /api/v1/celular/eu` — Desparear pelo celular: revoga o próprio token no PC.
+async fn delete_celular_eu(
+    State(st): State<RelayState>,
+    ativo: Option<Extension<AparelhoAtivo>>,
+) -> Response {
+    let Some(Extension(a)) = ativo else {
+        return err(StatusCode::NOT_FOUND, "so_pela_porta_do_celular");
+    };
+    match st.store.revoke(&a.identidade.tenant, &a.id) {
+        Ok(()) => {
+            tracing::info!(target: "auditoria", aparelho = %a.id, "celular: despareado pelo próprio celular");
+            Json(json!({ "revogado": true, "device_id": a.id })).into_response()
+        }
+        Err(e) => db_err(e),
+    }
+}
+
+/// `GET /hermes/desktop/relay/celular` — estado da porta do celular para o painel do PC.
+async fn get_estado_celular(State(st): State<RelayState>, _quem: IdentidadeAdmin) -> Response {
+    let qr = st.qr.read().unwrap_or_else(|p| p.into_inner()).clone();
+    let erro = st
+        .erro_porta
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    Json(json!({
+        "ligada": qr.is_some(),
+        "enderecos": qr.as_ref().map(|q| q.enderecos.iter().map(|a| a.to_string()).collect::<Vec<_>>()).unwrap_or_default(),
+        "impressao": qr.as_ref().map(|q| q.impressao.clone()),
+        "nome_pc": qr.as_ref().map(|q| q.nome_pc.clone()),
+        "erro": erro,
+    }))
+    .into_response()
+}
+
+/// `POST /hermes/desktop/relay/trocar-identidade` — gera certificado novo e desfaz todos os
+/// pareamentos (SEGURANCA E5). O certificado novo vale depois que o gateway reinicia (o
+/// desktop reinicia em seguida); até lá nenhum aparelho antigo entra, porque os tokens
+/// sumiram.
+async fn post_trocar_identidade(
+    State(st): State<RelayState>,
+    IdentidadeAdmin(quem): IdentidadeAdmin,
+) -> Response {
+    let pasta = crate::celular::tls::pasta_padrao();
+    let nome = crate::celular::tls::nome_do_pc();
+    let store = st.store.clone();
+    let r = tokio::task::spawn_blocking(move || {
+        let n = store.revogar_todos()?;
+        let id = crate::celular::tls::IdentidadeTls::trocar(&pasta, &nome)
+            .map_err(|e| RelayError::Db(e.to_string()))?;
+        Ok::<_, RelayError>((n, id.impressao))
+    })
+    .await;
+    match r {
+        Ok(Ok((n, impressao))) => {
+            tracing::warn!(target: "auditoria", por = %quem.dono, aparelhos = n, "celular: identidade do PC trocada");
+            Json(json!({ "impressao": impressao, "aparelhos_revogados": n, "reiniciar": true }))
+                .into_response()
+        }
+        Ok(Err(e)) => db_err(e),
+        Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "relay_store_error"),
     }
 }
 
@@ -393,12 +903,30 @@ pub fn create_relay_router(state: RelayState) -> Router {
         .route("/hermes/desktop/relay/pair-code", post(post_pair_code))
         .route("/hermes/desktop/relay/pair", post(post_pair))
         .route("/hermes/desktop/relay/devices", get(get_devices))
+        .route(
+            "/hermes/desktop/relay/devices/:id/confirmar",
+            post(post_confirmar),
+        )
+        .route(
+            "/hermes/desktop/relay/devices/:id/recusar",
+            post(post_recusar),
+        )
         .route("/hermes/desktop/relay/tokens/revoke", delete(delete_revoke))
+        .route("/hermes/desktop/relay/celular", get(get_estado_celular))
+        .route(
+            "/hermes/desktop/relay/trocar-identidade",
+            post(post_trocar_identidade),
+        )
+        .route("/celular/parear", post(post_celular_parear))
+        .route("/celular/eu", get(get_celular_eu).delete(delete_celular_eu))
         .with_state(state)
 }
 
 /// F18.3: as migrações do esquema `relay`, em ordem (versão na tabela `zylos_migracoes`).
-const MIGRACOES: &[&str] = &[include_str!("../migracoes/relay_api/001_inicial.sql")];
+const MIGRACOES: &[&str] = &[
+    include_str!("../migracoes/relay_api/001_inicial.sql"),
+    include_str!("../migracoes/relay_api/002_celular.sql"),
+];
 
 #[cfg(test)]
 mod tests {
@@ -406,6 +934,7 @@ mod tests {
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
+    use zylos_agente::TENANT_LOCAL;
 
     async fn call(
         app: &Router,
@@ -434,35 +963,192 @@ mod tests {
         )
     }
 
+    fn eu() -> Identidade {
+        Identidade::local()
+    }
+
+    /// Pareia e confirma; devolve (id, token).
+    fn ativo(s: &RelayStore, now: u64) -> (String, String) {
+        let (code, _) = s.issue_code(now, &eu()).unwrap();
+        let p = s.pair(&code, "Pixel", "android", now).unwrap();
+        s.confirmar(TENANT_LOCAL, &p.device.id, now).unwrap();
+        (p.device.id, p.token)
+    }
+
     #[test]
     fn codigo_expira_e_e_uso_unico() {
         let s = RelayStore::open(":memory:").unwrap();
-        let (code, exp) = s.issue_code(1000).unwrap();
+        let (code, exp) = s.issue_code(1000, &eu()).unwrap();
         assert_eq!(exp, 1000 + PAIR_CODE_TTL_SECS);
         assert!(matches!(
             s.pair(&code, "x", "ios", exp),
             Err(RelayError::InvalidCode)
         ));
-        let (code, _) = s.issue_code(1000).unwrap();
+        let (code, _) = s.issue_code(1000, &eu()).unwrap();
         let lower = code.to_lowercase().replace('-', "");
-        let (dev, token) = s.pair(&lower, "Pixel", "android", 1001).unwrap();
-        assert_eq!(token.len(), 64);
+        let p = s.pair(&lower, "Pixel", "android", 1001).unwrap();
+        assert!(p.token.starts_with("zyl_cel_dev-"));
+        assert_eq!(p.conferencia.len(), 4);
         assert!(matches!(
             s.pair(&code, "y", "ios", 1002),
             Err(RelayError::InvalidCode)
         ));
-        assert_eq!(s.authenticate(&token, 1500).unwrap(), Some(dev.id.clone()));
-        assert_eq!(s.list().unwrap()[0].last_seen, 1500);
-        s.revoke(&dev.id).unwrap();
-        assert_eq!(s.authenticate(&token, 1600).unwrap(), None);
-        assert!(matches!(s.revoke(&dev.id), Err(RelayError::NotFound)));
+    }
+
+    #[test]
+    fn codigo_normaliza_caixa_hifen_e_zero_um() {
+        assert_eq!(normalize_code("ab cd-ef0g1"), "ABCDEFOGI");
+        assert_eq!(normalize_code("O0-I1"), normalize_code("00-11"));
+    }
+
+    #[test]
+    fn aparelho_pendente_nao_acessa() {
+        let s = RelayStore::open(":memory:").unwrap();
+        let (code, _) = s.issue_code(10, &eu()).unwrap();
+        let p = s.pair(&code, "Pixel", "android", 11).unwrap();
+        assert_eq!(
+            s.authenticate(&p.token, 12).unwrap(),
+            Autenticacao::Pendente {
+                id: p.device.id.clone(),
+                conferencia: p.conferencia.clone()
+            }
+        );
+        let lista = s.list(TENANT_LOCAL, 12).unwrap();
+        assert_eq!(lista[0].estado, EstadoAparelho::Pendente);
+        assert_eq!(
+            lista[0].conferencia.as_deref(),
+            Some(p.conferencia.as_str())
+        );
+    }
+
+    #[test]
+    fn confirmar_ativa_token_e_aparelho_herda_identidade() {
+        let s = RelayStore::open(":memory:").unwrap();
+        let quem = Identidade {
+            tenant: "acme".into(),
+            dono: "acme:ana".into(),
+            papeis: vec![Papel::Aprovador, Papel::Operador],
+        };
+        let (code, _) = s.issue_code(10, &quem).unwrap();
+        let p = s.pair(&code, "Pixel", "android", 11).unwrap();
+        // Outro tenant não vê nem confirma.
+        assert!(matches!(
+            s.confirmar(TENANT_LOCAL, &p.device.id, 12),
+            Err(RelayError::NotFound)
+        ));
+        assert!(s.list(TENANT_LOCAL, 12).unwrap().is_empty());
+        s.confirmar("acme", &p.device.id, 12).unwrap();
+        let Autenticacao::Ativo(a) = s.authenticate(&p.token, 13).unwrap() else {
+            panic!("devia estar ativo")
+        };
+        assert_eq!(
+            a.identidade,
+            Identidade {
+                papeis: vec![Papel::Operador, Papel::Aprovador],
+                ..quem
+            }
+        );
+        assert_eq!(a.id, p.device.id);
+        let lista = s.list("acme", 13).unwrap();
+        assert_eq!(lista[0].estado, EstadoAparelho::Ativo);
+        assert!(lista[0].conferencia.is_none());
+        // Confirmar de novo não é pendente.
+        assert!(matches!(
+            s.confirmar("acme", &p.device.id, 14),
+            Err(RelayError::NaoPendente)
+        ));
+    }
+
+    #[test]
+    fn pendente_vence_em_dois_minutos_e_recusar_apaga() {
+        let s = RelayStore::open(":memory:").unwrap();
+        let (code, _) = s.issue_code(10, &eu()).unwrap();
+        let p = s.pair(&code, "Pixel", "android", 10).unwrap();
+        let tarde = 10 + PENDENTE_TTL_SECS;
+        assert_eq!(
+            s.authenticate(&p.token, tarde).unwrap(),
+            Autenticacao::Invalido
+        );
+        assert!(matches!(
+            s.confirmar(TENANT_LOCAL, &p.device.id, tarde),
+            Err(RelayError::NaoPendente)
+        ));
+        assert!(s.list(TENANT_LOCAL, tarde).unwrap().is_empty());
+
+        let (code, _) = s.issue_code(10, &eu()).unwrap();
+        let p = s.pair(&code, "Pixel", "android", 10).unwrap();
+        s.recusar(TENANT_LOCAL, &p.device.id).unwrap();
+        assert_eq!(
+            s.authenticate(&p.token, 11).unwrap(),
+            Autenticacao::Invalido
+        );
+        assert!(matches!(
+            s.recusar(TENANT_LOCAL, &p.device.id),
+            Err(RelayError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn token_vence_com_30_dias_sem_uso_e_uso_renova() {
+        let s = RelayStore::open(":memory:").unwrap();
+        let (id, token) = ativo(&s, 100);
+        let quase = 100 + TOKEN_OCIOSO_SECS - 1;
+        assert!(matches!(
+            s.authenticate(&token, quase).unwrap(),
+            Autenticacao::Ativo(_)
+        ));
+        // O uso atualizou last_seen: mais 29 dias ainda vale.
+        let depois = quase + TOKEN_OCIOSO_SECS - 1;
+        assert!(matches!(
+            s.authenticate(&token, depois).unwrap(),
+            Autenticacao::Ativo(_)
+        ));
+        let vencido = depois + TOKEN_OCIOSO_SECS;
+        assert_eq!(
+            s.authenticate(&token, vencido).unwrap(),
+            Autenticacao::Invalido
+        );
+        let lista = s.list(TENANT_LOCAL, vencido).unwrap();
+        assert_eq!(
+            (lista[0].id.as_str(), lista[0].estado),
+            (id.as_str(), EstadoAparelho::Vencido)
+        );
+    }
+
+    #[test]
+    fn token_mal_formado_ou_revogado_e_invalido() {
+        let s = RelayStore::open(":memory:").unwrap();
+        let (id, token) = ativo(&s, 10);
+        for ruim in [
+            "",
+            "zyl_cel_",
+            "Bearer x",
+            &token[..token.len() - 1],
+            &token.replace("zyl_cel_", "zyl_xxx_"),
+        ] {
+            assert_eq!(
+                s.authenticate(ruim, 11).unwrap(),
+                Autenticacao::Invalido,
+                "{ruim}"
+            );
+        }
+        // Segredo de um aparelho com o id de outro não passa.
+        let (_, outro) = ativo(&s, 10);
+        let (_, segredo) = outro.rsplit_once('_').unwrap();
+        let trocado = format!("{PREFIXO_TOKEN}{id}_{segredo}");
+        assert_eq!(
+            s.authenticate(&trocado, 11).unwrap(),
+            Autenticacao::Invalido
+        );
+        assert!(matches!(s.revoke("outro", &id), Err(RelayError::NotFound)));
+        s.revoke(TENANT_LOCAL, &id).unwrap();
+        assert_eq!(s.authenticate(&token, 12).unwrap(), Autenticacao::Invalido);
     }
 
     #[test]
     fn token_nao_e_persistido_em_claro() {
         let s = RelayStore::open(":memory:").unwrap();
-        let (code, _) = s.issue_code(10).unwrap();
-        let (_, token) = s.pair(&code, "a", "ios", 11).unwrap();
+        let (_, token) = ativo(&s, 10);
         let stored: String = s
             .conn()
             .query_row("SELECT token_hash FROM relay_devices", [], |r| r.get(0))
@@ -476,16 +1162,55 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub").join("relay.db");
         let p = path.to_str().unwrap();
-        {
+        let token = {
             let s = RelayStore::open(p).unwrap();
-            let (code, _) = s.issue_code(10).unwrap();
-            s.pair(&code, "a", "ios", 11).unwrap();
+            ativo(&s, 10).1
+        };
+        let s = RelayStore::open(p).unwrap();
+        assert_eq!(s.list(TENANT_LOCAL, 11).unwrap().len(), 1);
+        assert!(matches!(
+            s.authenticate(&token, 11).unwrap(),
+            Autenticacao::Ativo(_)
+        ));
+    }
+
+    #[test]
+    fn banco_antigo_migra_e_aparelho_antigo_fica_legado() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("relay.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE relay_devices (id TEXT PRIMARY KEY, name TEXT NOT NULL,
+                    platform TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+                    paired_at INTEGER NOT NULL, last_seen INTEGER NOT NULL);
+                 CREATE TABLE relay_pair_codes (code_hash TEXT PRIMARY KEY,
+                    expires_at INTEGER NOT NULL);",
+            )
+            .unwrap();
+            let antigo = "a".repeat(64);
+            c.execute(
+                "INSERT INTO relay_devices VALUES ('dev-velho', 'iPhone', 'ios', ?1, 5, 5)",
+                params![sha256_hex(&antigo)],
+            )
+            .unwrap();
         }
-        assert_eq!(RelayStore::open(p).unwrap().list().unwrap().len(), 1);
+        let p = path.to_str().unwrap();
+        let s = RelayStore::open(p).unwrap();
+        let lista = s.list(TENANT_LOCAL, 10).unwrap();
+        assert_eq!(lista[0].estado, EstadoAparelho::Legado);
+        assert_eq!(
+            s.authenticate(&"a".repeat(64), 10).unwrap(),
+            Autenticacao::Invalido
+        );
+        // Abrir de novo (já migrado) não falha, e o fluxo novo funciona no banco migrado.
+        let s = RelayStore::open(p).unwrap();
+        ativo(&s, 20);
+        s.revoke(TENANT_LOCAL, "dev-velho").unwrap();
     }
 
     #[tokio::test]
-    async fn rotas_pair_code_pair_devices_revoke() {
+    async fn rotas_pareamento_confirmacao_e_revogacao() {
         let app = create_relay_router(RelayState::in_memory())
             .layer(axum::middleware::from_fn(crate::identidade::modo_local));
         let (st, v) = call(&app, "GET", "/hermes/desktop/relay/devices", None).await;
@@ -497,7 +1222,7 @@ mod tests {
         let code = v["code"].as_str().unwrap().to_string();
         assert_eq!(code.len(), 9);
         assert!(v["qr_svg"].as_str().unwrap().contains("<svg"));
-        assert!(v["payload"].as_str().unwrap().ends_with(&code));
+        assert_eq!(v["payload"], format!("zylos://parear?c={code}"));
 
         let (st, v) = call(
             &app,
@@ -509,22 +1234,58 @@ mod tests {
         assert_eq!(st, StatusCode::BAD_REQUEST);
         assert_eq!(v["error"], "invalid_or_expired_code");
 
+        for nome in ["", "  ", &"x".repeat(101), "a\nb"] {
+            let (st, v) = call(
+                &app,
+                "POST",
+                "/hermes/desktop/relay/pair",
+                Some(json!({"codigo": code, "nome": nome})),
+            )
+            .await;
+            assert_eq!(
+                (st, v["error"].as_str()),
+                (StatusCode::BAD_REQUEST, Some("invalid_device_name"))
+            );
+        }
+
         let (st, v) = call(
             &app,
             "POST",
             "/hermes/desktop/relay/pair",
-            Some(json!({"code": code, "device_name": "Pixel 8", "platform": "Android"})),
+            Some(json!({"codigo": code, "nome": "Pixel 8", "plataforma": "Android"})),
         )
         .await;
         assert_eq!(st, StatusCode::CREATED);
         assert_eq!(v["device"]["platform"], "android");
-        assert_eq!(v["token"].as_str().unwrap().len(), 64);
+        assert_eq!(v["device"]["estado"], "pendente");
+        let conferencia = v["conferencia"].as_str().unwrap().to_string();
+        assert!(v["token"].as_str().unwrap().starts_with(PREFIXO_TOKEN));
         let id = v["device"]["id"].as_str().unwrap().to_string();
 
         let (_, v) = call(&app, "GET", "/hermes/desktop/relay/devices", None).await;
         assert_eq!(v["total"], 1);
         assert_eq!(v["devices"][0]["name"], "Pixel 8");
+        assert_eq!(v["devices"][0]["conferencia"], conferencia);
         assert!(v["devices"][0].get("token_hash").is_none());
+
+        let confirmar = format!("/hermes/desktop/relay/devices/{id}/confirmar");
+        let (st, _) = call(&app, "POST", &confirmar, None).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, v) = call(&app, "POST", &confirmar, None).await;
+        assert_eq!(
+            (st, v["error"].as_str()),
+            (StatusCode::CONFLICT, Some("nao_pendente_ou_vencido"))
+        );
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/hermes/desktop/relay/devices/dev-x/recusar",
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+        let (_, v) = call(&app, "GET", "/hermes/desktop/relay/devices", None).await;
+        assert_eq!(v["devices"][0]["estado"], "ativo");
 
         let revoke = "/hermes/desktop/relay/tokens/revoke";
         let (st, _) = call(&app, "DELETE", revoke, Some(json!({"device_id": id}))).await;
@@ -533,5 +1294,107 @@ mod tests {
         assert_eq!(st, StatusCode::NOT_FOUND);
         let (_, v) = call(&app, "GET", "/hermes/desktop/relay/devices", None).await;
         assert_eq!(v["total"], 0);
+    }
+
+    #[test]
+    fn pareamento_fecha_depois_de_10_erros_e_acerto_zera() {
+        let s = RelayStore::open(":memory:").unwrap();
+        let errar = |now| s.pair("ZZZZ-ZZZZ", "x", "ios", now);
+        let (bom, _) = s.issue_code(10, &eu()).unwrap();
+        // Nove erros, um acerto: a conta zera.
+        for _ in 0..ERROS_ATE_FECHAR - 1 {
+            assert!(matches!(errar(11), Err(RelayError::InvalidCode)));
+        }
+        s.pair(&bom, "Pixel", "android", 11).unwrap();
+        for _ in 0..ERROS_ATE_FECHAR - 1 {
+            assert!(matches!(errar(12), Err(RelayError::InvalidCode)));
+        }
+        // O décimo seguido fecha por 5 min, e fechado nem o código certo entra.
+        let (bom, _) = s.issue_code(13, &eu()).unwrap();
+        let ate = 12 + FECHADO_POR_SECS;
+        assert!(matches!(errar(12), Err(RelayError::Fechado { ate: a }) if a == ate));
+        assert!(matches!(
+            s.pair(&bom, "x", "ios", 100),
+            Err(RelayError::Fechado { .. })
+        ));
+        // Reabre sozinho; o código não foi gasto enquanto fechado.
+        assert!(s.pair(&bom, "Pixel", "android", ate).is_ok());
+    }
+
+    #[tokio::test]
+    async fn rota_responde_429_fechado_e_403_origem_publica() {
+        let st = RelayState::in_memory();
+        for _ in 0..ERROS_ATE_FECHAR {
+            let _ = st.store.pair("ZZZZ-ZZZZ", "x", "ios", now_secs());
+        }
+        let req = || PairRequest {
+            code: "ZZZZ-ZZZZ".into(),
+            device_name: "x".into(),
+            platform: None,
+        };
+        let r = parear(&st, None, req());
+        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(r.headers().contains_key(axum::http::header::RETRY_AFTER));
+        let r = parear(&st, Some("8.8.8.8".parse().unwrap()), req());
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+
+        let st = RelayState::in_memory();
+        let ip = Some("192.168.0.9".parse().unwrap());
+        for _ in 0..crate::celular::acesso::PEDIDOS_POR_MINUTO {
+            assert_eq!(parear(&st, ip, req()).status(), StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(
+            parear(&st, ip, req()).status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+
+    #[test]
+    fn qr_leva_enderecos_e_impressao_com_a_porta_ligada() {
+        let st = RelayState::in_memory();
+        assert_eq!(st.payload("ABCD-EFGH"), "zylos://parear?c=ABCD-EFGH");
+        *st.qr.write().unwrap() = Some(DadosQr {
+            enderecos: vec!["192.168.0.10:3918".parse().unwrap()],
+            impressao: "ab".repeat(32),
+            nome_pc: "PC".into(),
+        });
+        let p = st.payload("ABCD-EFGH");
+        assert!(
+            p.starts_with("zylos://parear?c=ABCD-EFGH&e=192.168.0.10%3A3918&f=abab"),
+            "{p}"
+        );
+        assert!(p.ends_with("&n=PC"));
+    }
+
+    #[tokio::test]
+    async fn so_quem_administra_gera_codigo_e_confirma() {
+        let app = create_relay_router(RelayState::in_memory()).layer(axum::middleware::from_fn(
+            |mut req: axum::extract::Request, next: axum::middleware::Next| async move {
+                req.extensions_mut().insert(Identidade {
+                    tenant: TENANT_LOCAL.into(),
+                    dono: "local:leitor".into(),
+                    papeis: vec![Papel::Leitor],
+                });
+                next.run(req).await
+            },
+        ));
+        for (m, uri) in [
+            ("POST", "/hermes/desktop/relay/pair-code"),
+            ("GET", "/hermes/desktop/relay/devices"),
+            ("POST", "/hermes/desktop/relay/devices/dev-1/confirmar"),
+            ("POST", "/hermes/desktop/relay/devices/dev-1/recusar"),
+        ] {
+            let (st, _) = call(&app, m, uri, None).await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "{m} {uri}");
+        }
+    }
+
+    #[test]
+    fn token_so_aceita_hex_minusculo() {
+        let min = format!("zyl_cel_dev-abc_{}", "a".repeat(64));
+        assert_eq!(id_do_token(&min), Some("dev-abc"));
+        let mai = format!("zyl_cel_dev-abc_{}", "A".repeat(64));
+        assert_eq!(id_do_token(&mai), None);
+        assert_eq!(id_do_token("zyl_cel_dev-abc_curto"), None);
     }
 }

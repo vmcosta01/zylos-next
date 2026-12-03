@@ -57,6 +57,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | Execução sem Docker | F17 | Executar código sem Docker no Windows | F17 no PR #60; 17.6 auditada no Windows com WSL (#63); aceite no desktop depende do F19 |
 | Memória semântica | F22 | Memória semântica local (F22) | 88% no top 5 confirmado no CI; PR #62 |
 | Desktop | F19 (Blocos A, B, C, E primeiro; o que depende de F15/F17/F18 liga quando chegar) | F19 desktop | lote 1 no #59; lotes 2 a 5 no #67 |
+| Celular | F29 | Planejar app celular ligado ao desktop | etapa A (documentos em `docs/f29-celular/`) |
 | Próximas (abrir quando as dependências fecharem) | F27A (após F16), F20 (após F18), F21 (após F15), F23 (após F18), F24, F25, F27B/C | — | — |
 
 ## Resumo por fase
@@ -82,7 +83,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 0 | 🔵 | — |
 | F34 Ideias dos repositórios urgentes (02/12) | 25 | 0 | ⬜ | #98 (plano) |
-| **Total** | **243** | **127** | | |
+| F29 Celular (app Android + bots no celular) | 27 | 1 | 🔵 | #92 |
+| **Total** | **270** | **128** | | |
 
 ---
 
@@ -375,13 +377,13 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | 25.1m | rerun: visualizador de capturas/séries por passo, linha do tempo navegável (20 capturas) | ⬜ | — | — | — |
 | 25.1n | hallmark, raven e demais: reler README e encaixar | ⬜ | — | — | — |
 | 25.2 | Eficiência de tokens: tokens por tarefa ≤ LangGraph | ⬜ | — | — | — |
-| 25.3 | Celular: PWA + pareamento por QR, aprovar pelo celular | ⬜ | — | — | — |
+| 25.3 | Celular: PWA + pareamento por QR, aprovar pelo celular | ➖ | — | Absorvida e ampliada pela F29 (decisão do Victor, 2026-12-01); o aceite "aprovar pelo celular" virou o 29.G1 | — |
 
 **Aceite da fase F25** (auditoria com build, testes e execução real):
 
 - [ ] Cada linha da tabela 25.1 com seu aceite mensurável cumprido
 - [ ] Tokens por tarefa ≤ LangGraph
-- [ ] Aprovar pelo celular
+- [ ] Aprovar pelo celular (vem do 29.G1)
 
 ### F26 — Qualidade, segurança e release 2.0
 
@@ -465,6 +467,41 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 - [x] Modelo sem tool calling usa matematica.* em 8/10: exemplo 09 com `suporta_ferramentas = false` (o pedido vai sem `tools`), GLM-5.3-Flash 10/10 e DeepSeek-V4.1-Flash 8/10 pela GhostCLI no PC do Victor (2026-11-30, 4309d66). Falta repetir com um modelo local pequeno no Ollama.
 - [ ] API sem MCP vira ferramenta via OpenAPI sem código
 
+### F29 — Celular
+
+Plano: [docs/f29-celular/PLANO.md](./f29-celular/PLANO.md) · PRD, arquitetura, segurança, fluxo das telas, testes e decisões na mesma pasta. Escopo escolhido pelo Victor em 2026-12-01: tudo, com Kotlin só no plugin de acessibilidade.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 29.A1 | Pacote de documentos F29 com revisão de juiz ≠ autor | ✅ | (este PR) | `docs/f29-celular/` v1.2: PRD, ARQUITETURA, SEGURANCA, APP_FLOW, TESTES, PLANO, DECISOES | 3 rodadas de juiz pela GhostCLI ([REVISAO-A](./f29-celular/REVISAO-A.md)): GLM-5.3 reprovou a v1.0 (20 achados, 3 críticos), GPT-6-Astra reprovou a v1.1 (5 novos, 1 crítico), GPT-6-Astra aprovou a v1.2. Rust: ok (só documentos) |
+| 29.B1 | Pareamento guarda a identidade de quem gerou; token `zyl_cel_` | 🟡 | #92 | `relay_api.rs`: consumir o código cria aparelho **pendente** com número de conferência; `confirmar`/`recusar` no PC (admin); identidade de quem gerou o código (tenant, dono, papéis) herdada; token `zyl_cel_<id>_<segredo>` só como SHA-256; 30 dias sem uso vence; pendente vence em 2 min; banco antigo migra (aparelho antigo fica `legado`, sem acesso); lista/confirmar/revogar por tenant | 12 testes no `relay_api` (pendente não acessa, confirmar ativa e herda identidade, outro tenant não vê, vencimentos, token mal formado/trocado, migração). Mordida: aceitar pendente como ativo e revogar sem tenant derrubam 5. Rust: ok |
+| 29.B2 | Limite de tentativas do pareamento | 🟡 | #92 | 10 códigos errados seguidos fecham o pareamento por 5 min (429 + `Retry-After`, tabela `relay_tentativas`, auditoria); acerto zera; pela porta do celular, só origem privada (RFC 1918, 100.64/10, link-local, ULA, loopback) e 5 pedidos/min por origem (`celular/acesso.rs`) | `pareamento_fecha_depois_de_10_erros_e_acerto_zera`, `pareamento_limite_por_ip`, `pareamento_origem_publica_recusada`, rota 429/403. Mordida: 4 testes caem. Rust: ok |
+| 29.B3 | Certificado próprio e QR com endereços e fingerprint | 🟡 | #92 | `celular/tls.rs`: ECDSA por `rcgen`, guardado em `~/.zylos/celular` (chave 0600), corrompido gera outro, `trocar()`; TLS só 1.3 (`rustls`/ring); QR `zylos://parear?c=&e=&f=&n=` com IP da LAN, Tailscale ou `ZYLOS_CELULAR_ENDERECOS` | 4 testes (persiste entre reinícios, troca, corrompido, payload exato) + 1 no `relay_api`. Rodada real: impressão do log = SHA-256 do DER servido pelo `openssl s_client`. Rust: ok |
+| 29.B4 | Porta do celular + `so_celular` + `/celular/parear` + `/celular/eu` | 🟡 | #92 | `build_roteadores`: mesmas rotas, `so_celular` por fora (Origin 403, lista de rotas 403, token de aparelho; pendente só vê `/celular/eu`; 401 com `erro: aparelho`); `celular/porta.rs` com TLS (hyper + tokio-rustls), `ZYLOS_CELULAR=1`, `ZYLOS_CELULAR_ENDERECO`; porta ocupada não derruba o gateway | `tests/celular.rs` no roteador completo: sem token 401, Origin 403, varredura de todas as rotas do gateway (só a lista passa), dois passos, origem pública/sem endereço 403, formulário 415, cliente Rust com impressão fixada (aceita a certa, recusa outra, texto puro não recebe HTTP). Rodada real do binário com `ZYLOS_CELULAR=1`: 401/403 certos, TLS 1.2 recusado. Mordida: sem Origin e sem lista, 2 testes caem. Rust: ok |
+| 29.B5 | `exigir_auth` aceita o aparelho; autoria e aparelho na evidência | 🟡 | #92 | `exigir_auth` usa a identidade do aparelho nos dois modos; decisão exige `pode_aprovar` e a autoria do corpo vira o dono de quem pareou; auditoria grava `[aparelho dev-…]` e as ações de pareamento | Unitários nos 3 modos (local, segredo, multi-tenant) e leitor sem decisão; ponta a ponta aprovando um pedido real pelo celular e lendo a auditoria no PC. Mordida: 1 teste cai em cada caso. Rust: ok |
+| 29.B6 | Desktop e cockpit: preferência Celular, QR, aparelhos online | 🟡 | #92 | Desktop: `celular` na config vira `ZYLOS_CELULAR=1`, comando `definir_celular`. Gateway: `GET relay/celular`, `POST relay/trocar-identidade`. Cockpit: seção Celular nas Preferências e painel pelo APP_FLOW §1 (motivo do Parear desabilitado, QR vencido, pendente com número e Confirmar/Recusar, estados, revogar com confirmação, trocar identidade). E2E Windows: cenário novo (chave, QR, cliente fixado pareia, PC confirma) | Unitários (desktop e cockpit), `trocar_identidade_invalida_aparelhos`, clippy WASM. **Falta:** o cenário do E2E rodar no Windows (CI) e "online" pelo canal (29.F1). Rust: ok |
+| 29.C1 | Trait `Aparelho` com `AparelhoAdb` | 🟡 | #92 | `mobile.rs`: trait `Aparelho` (primitivas `tela`, `tocar_em`, `digitar`, `tecla`, `deslizar`, `tamanho`, `abrir_app/url`, `parar/limpar_app`, `captura`; `esperar`, `esperar_sumir`, `ponto_de`, `deslizar_para` prontos), `Dispositivo` (= `AparelhoAdb`) implementa; `rodar_fluxo` recebe `&dyn Aparelho`; argumento `aparelho` (serial validado; `cel:` responde "29.F") | Testes atuais de `mobile.*` e de `zylos-cli mobile` passam sem mudança. Rust: ok |
+| 29.C2 | `mobile.parear_wifi` e aparelhos por Wi-Fi | 🟡 | #92 | `adb pair` com código de 6 dígitos e `adb connect`, conferindo o texto (o `connect` sai 0 mesmo falhando); só `ip:porta` da rede local; `EscritaExterna` (sempre pede aprovação), código marcado sensível; `mobile.dispositivos` devolve `conexao` e `real` e avisa do Wi-Fi; `docs/mobile.md` | `wifi_pareia_e_celular_real_pede_aprovacao` (adb falso: pareia, código errado, IP público, par incompleto, connect que falha). **Falta:** o emulador com `adb tcpip` na CI. Rust: ok |
+| 29.C3 | Aprovação por alvo (aparelho real pede) | 🟡 | #92 | `Ferramenta::aprovacao_pelo_alvo` (padrão `None`) e `Registro::aprovacao_pelo_alvo`; o agente junta o motivo aos da governança no laço e no caminho da pergunta; `nunca = ["*"]` não dispensa, `mobile.*` explícito dispensa; ações `mobile.*` pedem em serial não `emulator-*`, em `cel:` e em aparelho desconhecido; `tela`/`captura` não pedem | `aparelho_real_pede_aprovacao` (emulador roda, Wi-Fi pausa com motivo e roda depois do sim, `*` x `mobile.*`, junto com pergunta não roda) + teste nas ferramentas. Mordida: tirar a exigência do laço derruba o do agente; `aparelho_real` só `cel:` derruba o das ferramentas. Rust: ok |
+| 29.D1 | 20 telas rotuladas e linha de base | ⬜ | — | — | — |
+| 29.D2 | Localização árvore + OCR + coordenada (≥ 95%) | ⬜ | — | — | — |
+| 29.D3 | Verificação depois da ação e modo cuidadoso | ⬜ | — | — | — |
+| 29.D4 | 10 tarefas no emulador + relatório + Artemis | ⬜ | — | — | — |
+| 29.E1 | App Tauri v2 Android com proxy local e TLS fixado | ⬜ | — | — | — |
+| 29.E2 | Pareamento no app, token no keystore | ⬜ | — | — | — |
+| 29.E3 | Cockpit com layout de celular | ⬜ | — | — | — |
+| 29.E4 | Notificação de aprovação + serviço em primeiro plano | ⬜ | — | — | — |
+| 29.F1 | Canal WS de ações e `AparelhoRemoto` | ⬜ | — | — | — |
+| 29.F2 | Plugin Kotlin de acessibilidade + ponte Rust | ⬜ | — | — | — |
+| 29.F3 | Travas no celular: chave local, apps proibidos, Parar | ⬜ | — | — | — |
+| 29.F4 | Fluxo YAML de exemplo pelo app | ⬜ | — | — | — |
+| 29.G1 | E2E completo no emulador (aprovar pelo celular) | ⬜ | — | — | — |
+| 29.G2 | APK no release | ⬜ | — | — | — |
+| 29.G3 | iOS de simulador no CI | ⬜ | — | — | — |
+| 29.G4 | Docs do usuário, runbook, POPs, handoff | ⬜ | — | — | — |
+| 29.G5 | Auditoria isolada da fase | ⬜ | — | — | — |
+
+**Aceite da fase F29:** os 12 itens da Definition of Done do [PRD](./f29-celular/PRD.md#5-definition-of-done-fase), cada um com evidência da auditoria no log.
 ### F30 — Code mode
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
@@ -758,6 +795,15 @@ Decisão do Victor (2026-12-02): sem fase nova; cada item entra na fase indicada
 - E2E no app instalado, Windows x64 e arm64 (head `e87f43d`, todos os cenários ✅): arrasto OLE de verdade de um arquivo e de uma pasta até o campo do chat, e o diálogo nativo de pasta nas Preferências.
 - Achados do E2E: o shell recusa caminho com `/` (a pasta temporária do runner mistura separadores; o teste troca por `\`); um aviso (toast) do cenário anterior cobria o botão, então o teste clica pela página; o `DoDragDrop` ficava preso para sempre quando o arrasto começava sem botão apertado numa janela própria (o OLE não ganha a captura do mouse e nunca vê o soltar). Agora o arrasto começa numa janelinha de origem, como no Explorer, com prazo de 60 s, desistência da fonte e prazo de 6 min por cenário, para nunca mais prender o job.
 - Falta no F19: 19.A3 (depende do F18.7), 19.A4 (depende do F20) e 19.D5 (assinatura do macOS, conta Apple).
+
+### 2026-12-01 — F29 Celular aberta
+
+- Levantamento do que já havia: `mobile.*` sobre `adb` (F11), pareamento do `relay_api.rs` (token não autenticava nada), painel `phone_relay_panel.rs`, PWA do cockpit, relay da fase 8 apagado no F19 lote 1, `crates/zylos-mobile` órfão, 25.3 não iniciada.
+- Victor escolheu o escopo completo com exceção Kotlin. 25.3 passa a ➖ (absorvida pela F29). Documentos da etapa A em `docs/f29-celular/`; revisão de juiz pela GhostCLI.
+- 29.A1 ✅: documentos v1.2 aprovados pelo juiz na rodada 3 (GPT-6-Astra pela GhostCLI). Etapa B liberada.
+- 29.B1–B6 🟡 (#92): gateway do celular entregue com testes e mordida; revisão do lote B pela GhostCLI ([REVISAO-B](./f29-celular/REVISAO-B.md)): GPT-6-Astra reprovou com 6 achados; corrigidos 3 (ACL da chave no Windows via `icacls`, E2E não engole JSON ruim, token só hex minúsculo), 1 já atendido (limite por origem), 2 mantidos com justificativa (trava global de erros, `match e {}`). B ainda 🟡: falta o E2E no Windows e a auditoria isolada.
+- CI do #92: a varredura `rotas_com_identidade` pedia o registro das 3 rotas `/celular` (autenticam pelo aparelho, não pela Identidade); entraram na lista com o motivo.
+- 29.C1–C3 🟡 (#92): trait `Aparelho`, `mobile.parear_wifi`, aprovação pelo alvo (celular de verdade sempre pede; emulador segue o bot). Revisão do lote C ([REVISAO-C](./f29-celular/REVISAO-C.md)): GPT-6-Astra reprovou com 6 achados; corrigidos 2 (alvo fixo sem serial e celular de verdade só pelo argumento, que fecha a corrida entre aprovar e agir; mensagem de IPv6), 2 não procedem (caminho da pergunta já coberto por teste, `ParearWifi` compila), 2 mantidos (captura é leitura, alias do plano). C ainda 🟡: falta o emulador por Wi-Fi na CI e a auditoria isolada.
 
 ### 2026-12-02 — B2 e B8 da rodada 2 de testes reais (GhostCLI)
 

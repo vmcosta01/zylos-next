@@ -74,6 +74,14 @@ pub fn precisa_aprovacao(perfil: &Perfil, cfg: &SecaoAprovacao) -> bool {
     perfil.pede_aprovacao_por_padrao()
 }
 
+/// `[aprovacao] nunca` dispensa a aprovação pelo alvo (celular de verdade) só com um padrão
+/// escrito para a ferramenta, como `mobile.tocar` ou `mobile.*`; `*` sozinho não basta.
+pub fn dispensa_aprovacao_pelo_alvo(nome: &str, cfg: &SecaoAprovacao) -> bool {
+    cfg.nunca
+        .iter()
+        .any(|p| p.trim() != "*" && casa_padrao(p, nome))
+}
+
 impl Execucao {
     pub fn nova(p: PedidoExecucao) -> Self {
         let agora = Utc::now();
@@ -268,6 +276,22 @@ impl Agente {
             .rev()
             .find(|p| p.tipo == TipoPasso::Aprovacao && p.detalhe["decisao"] == "aprovada")
             .map(|p| (p.numero, p.detalhe["quem"].as_str().map(str::to_string)))
+    }
+
+    /// O motivo de aprovação que vem do alvo da chamada (29.C3), já descontado o `nunca`
+    /// explícito.
+    async fn exigencia_do_alvo(
+        &self,
+        e: &Execucao,
+        c: &ChamadaFerramenta,
+        cancelar: &CancellationToken,
+    ) -> Option<String> {
+        if dispensa_aprovacao_pelo_alvo(&c.nome, &e.aprovacao) {
+            return None;
+        }
+        self.ferramentas
+            .aprovacao_pelo_alvo(&c.nome, &c.argumentos, cancelar)
+            .await
     }
 
     async fn governar(&self, e: &Execucao, c: &ChamadaFerramenta) -> governanca::Decisao {
@@ -512,10 +536,16 @@ impl Agente {
                         decisao.motivo.as_deref().unwrap_or("sem motivo informado")
                     )
                 }
-            } else if self.ferramentas.perfil(&c.nome).is_some_and(|p| {
-                precisa_aprovacao(p, &e.aprovacao)
-                    && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
-            }) {
+            } else if self
+                .ferramentas
+                .perfil(&c.nome)
+                .is_some_and(|p| !e.aprovadas.contains(&p.assinatura(&c.argumentos)))
+                && (self
+                    .ferramentas
+                    .perfil(&c.nome)
+                    .is_some_and(|p| precisa_aprovacao(p, &e.aprovacao))
+                    || self.exigencia_do_alvo(e, &c, &cancelar).await.is_some())
+            {
                 format!(
                     "Não executada ({}): pede aprovação e veio junto com uma pergunta. Chame de novo se ainda fizer sentido.",
                     c.nome
@@ -802,6 +832,9 @@ impl Agente {
                     self.governar(e, c).await.veredito
                 {
                     motivos.insert(c.id.clone(), m);
+                }
+                if let Some(m) = self.exigencia_do_alvo(e, c, cancelar).await {
+                    motivos.entry(c.id.clone()).or_insert_with(Vec::new).push(m);
                 }
             }
             let pedem: Vec<&ChamadaFerramenta> = resposta
