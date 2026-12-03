@@ -182,6 +182,11 @@ pub struct SecaoAprovacao {
     /// segue) ou `parar` (a execução é cancelada).
     #[serde(default, skip_serializing_if = "AoExpirar::e_padrao")]
     pub ao_expirar: AoExpirar,
+    /// Revisor automático (F32.2, modo "inteligente"): `"provedor/modelo"` que resolve sozinho
+    /// os pedidos de risco baixo e médio. Desligado por padrão. Pisos fixos (apagar, pagar,
+    /// enviar para fora, segredos, irreversível, regra `sempre`) vão sempre para a pessoa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisor: Option<String>,
 }
 
 /// `[aprovacao] ao_expirar`.
