@@ -111,6 +111,9 @@ impl Entrada {
 #[derive(Clone)]
 pub struct ExecucoesState {
     pub cfg: Arc<Config>,
+    /// Quadro dos agentes que trabalham na mesma pasta (F34.3): avisos de arquivo mudado,
+    /// recusa de gravação sobre versão velha e `agentes.*`.
+    pub coordenacao: Arc<zylos_agente::coordenacao::QuadroCoordenacao>,
     pub cliente: reqwest::Client,
     pub precos: Arc<crate::precos::Precos>,
     /// Todas as ferramentas que o gateway conhece; cada bot vê só as do seu `[ferramentas]`.
@@ -161,8 +164,21 @@ pub struct ExecucoesState {
 }
 
 impl ExecucoesState {
-    pub fn novo(cfg: Config, precos: crate::precos::Precos, ferramentas: Registro) -> Self {
+    pub fn novo(cfg: Config, precos: crate::precos::Precos, mut ferramentas: Registro) -> Self {
         let cfg = Arc::new(cfg);
+        // F34.3 e F34.19: `agentes.*` e `sessao.*` ficam no registro; cada bot só as vê se o
+        // `[ferramentas]` dele permitir.
+        let coordenacao = zylos_agente::coordenacao::QuadroCoordenacao::novo();
+        for f in zylos_agente::coordenacao::ferramentas(coordenacao.clone())
+            .into_iter()
+            .chain(zylos_agente::sessao_longa::ferramentas())
+        {
+            if ferramentas.perfil(&f.perfil().nome).is_none() {
+                if let Err(e) = ferramentas.registrar_arc(f) {
+                    tracing::warn!(erro = %e, "ferramenta de coordenação recusada");
+                }
+            }
+        }
         let cliente = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -176,6 +192,7 @@ impl ExecucoesState {
         ));
         let segredos = Arc::new(crate::segredos_operador::do_processo(&cfg));
         ExecucoesState {
+            coordenacao,
             soar: Arc::new(crate::soar_api::Incidentes::do_ambiente()),
             segredos,
             livro: None,
@@ -966,6 +983,7 @@ async fn montar(
         governanca = governanca.com_livro(l.clone());
     }
     let mut agente = Agente::novo(cerebro, ferramentas)
+        .com_coordenacao(st.coordenacao.clone())
         .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_espacos(st.espacos_do_tenant(tenant));

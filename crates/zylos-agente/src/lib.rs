@@ -15,6 +15,7 @@ pub mod ajudantes;
 pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cerebro;
+pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
 pub mod ferramentas_texto;
@@ -26,6 +27,7 @@ pub mod programa;
 pub mod rastro;
 mod resumo;
 pub mod revisor;
+pub mod sessao_longa;
 pub mod subagentes;
 pub mod tipos;
 
@@ -245,6 +247,8 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
+    /// Quadro de agentes na mesma pasta (F34.3): avisos de arquivo e mensagens.
+    coordenacao: Option<Arc<coordenacao::QuadroCoordenacao>>,
     /// Livro de efeitos externos (F32.4): reivindicação atômica por chave de idempotência.
     efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
     /// Code mode (F30): quem roda `programa.executar`.
@@ -278,10 +282,166 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
+            coordenacao: None,
             efeitos: None,
             programas: None,
             juiz: None,
             revisor: None,
+        }
+    }
+
+    /// Liga a coordenação com os outros agentes da mesma pasta (F34.3): avisa quando outro
+    /// agente grava um arquivo que este leu e recusa gravar sobre uma versão que ele não viu.
+    pub fn com_coordenacao(mut self, q: Arc<coordenacao::QuadroCoordenacao>) -> Self {
+        self.coordenacao = Some(q);
+        self
+    }
+
+    /// A pasta da execução, canônica, se já existe.
+    fn raiz_canonica(&self, e: &Execucao) -> Option<std::path::PathBuf> {
+        self.pasta_da(e).and_then(|p| p.canonicalize().ok())
+    }
+
+    /// Entrega ao modelo o que chegou na caixa de coordenação desde a última volta: junto do
+    /// último resultado de ferramenta (ou como mensagem, se não há resultado pendente).
+    fn entregar_avisos(&self, e: &mut Execucao) {
+        let Some(q) = &self.coordenacao else { return };
+        if let Some(r) = self.raiz_canonica(e) {
+            q.entrar(&e.id, &e.bot, &r);
+        }
+        let avisos = q.drenar(&e.id);
+        if avisos.is_empty() {
+            return;
+        }
+        let texto = avisos
+            .iter()
+            .map(coordenacao::Aviso::texto)
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({ "avisos": serde_json::to_value(&avisos).unwrap_or(Value::Null) }),
+        );
+        let i = e.passos.len() - 1;
+        e.fechar_passo(i);
+        match e.mensagens.last_mut() {
+            Some(Mensagem::ResultadoFerramenta { partes, .. }) => partes.push(Parte::texto(texto)),
+            _ => e.mensagens.push(Mensagem::usuario(texto)),
+        }
+    }
+
+    async fn trancar_gravacoes(
+        &self,
+        e: &Execucao,
+        chamadas: &[ChamadaFerramenta],
+    ) -> Vec<tokio::sync::OwnedMutexGuard<()>> {
+        let (Some(q), Some(raiz)) = (&self.coordenacao, self.raiz_canonica(e)) else {
+            return Vec::new();
+        };
+        let arquivos = chamadas
+            .iter()
+            .flat_map(|c| coordenacao::caminhos_gravados(&c.nome, &c.argumentos))
+            .filter_map(|rel| zylos_ferramentas::arquivos::resolver(&raiz, &rel).ok())
+            .collect();
+        q.trancar(arquivos).await
+    }
+
+    /// Antes de rodar as gravações de arquivo de uma volta: recusa as que mexem nos arquivos
+    /// do protocolo de sessão longa (F34.19) ou que desfariam o trabalho de outro agente
+    /// (F34.3). Devolve, por chamada liberada, os arquivos que ela grava.
+    fn conferir_gravacoes(
+        &self,
+        e: &Execucao,
+        chamadas: &[ChamadaFerramenta],
+        prontos: &mut std::collections::HashMap<String, Result<Saida, ErroFerramenta>>,
+    ) -> std::collections::HashMap<String, Vec<(std::path::PathBuf, String)>> {
+        let mut gravacoes = std::collections::HashMap::new();
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return gravacoes;
+        };
+        let protegidos: Vec<String> = [sessao_longa::FUNCIONALIDADES, sessao_longa::TRAVA]
+            .iter()
+            .map(|a| {
+                raiz.join(sessao_longa::PASTA)
+                    .join(a)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+                    .to_lowercase()
+            })
+            .collect();
+        if let Some(q) = &self.coordenacao {
+            q.entrar(&e.id, &e.bot, &raiz);
+        }
+        for c in chamadas {
+            if prontos.contains_key(&c.id) || self.ferramentas.perfil(&c.nome).is_none() {
+                continue;
+            }
+            let mut alvos = Vec::new();
+            let mut negar = None;
+            for rel in coordenacao::caminhos_gravados(&c.nome, &c.argumentos) {
+                // Caminho inválido: a própria ferramenta explica o erro.
+                let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, &rel) else {
+                    continue;
+                };
+                let rel = rel_de(&raiz, &abs);
+                let chave = abs.to_string_lossy().replace('\\', "/").to_lowercase();
+                if protegidos.contains(&chave) {
+                    negar = Some(format!(
+                        "{rel} é do protocolo de sessão longa: só o campo passa muda, e só por \
+                         {}.",
+                        sessao_longa::MARCAR
+                    ));
+                    break;
+                }
+                if let Some(q) = &self.coordenacao {
+                    let disco = std::fs::read(&abs).ok();
+                    if let Err(m) = q.conferir_escrita(&e.id, &abs, &rel, disco.as_deref()) {
+                        negar = Some(m);
+                        break;
+                    }
+                }
+                alvos.push((abs, rel));
+            }
+            match negar {
+                Some(m) => {
+                    prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
+                }
+                None if !alvos.is_empty() => {
+                    gravacoes.insert(c.id.clone(), alvos);
+                }
+                None => {}
+            }
+        }
+        gravacoes
+    }
+
+    /// Depois de uma chamada que deu certo: registra no quadro o que foi lido ou gravado.
+    fn registrar_arquivos(
+        &self,
+        e: &Execucao,
+        c: &ChamadaFerramenta,
+        gravados: Option<Vec<(std::path::PathBuf, String)>>,
+    ) {
+        let Some(q) = &self.coordenacao else { return };
+        if let Some(g) = gravados {
+            for (abs, rel) in g {
+                if let Ok(depois) = std::fs::read(&abs) {
+                    q.registrar_escrita(&e.id, &abs, &rel, &depois);
+                }
+            }
+            return;
+        }
+        if c.nome != coordenacao::LE {
+            return;
+        }
+        let Some(raiz) = self.raiz_canonica(e) else {
+            return;
+        };
+        let rel = c.argumentos["caminho"].as_str().unwrap_or_default();
+        if let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, rel) {
+            if let Ok(conteudo) = std::fs::read(&abs) {
+                q.registrar_leitura(&e.id, &abs, &conteudo);
+            }
         }
     }
 
@@ -701,6 +861,9 @@ impl Agente {
     }
 
     async fn terminar(&self, e: &mut Execucao, estado: EstadoExecucao, motivo: MotivoFim) {
+        if let Some(q) = &self.coordenacao {
+            q.sair(&e.id);
+        }
         e.estado = estado;
         e.motivo_fim = Some(motivo);
         if e.erro.is_none() && estado == EstadoExecucao::Falhou {
@@ -786,6 +949,7 @@ impl Agente {
                     .await;
             }
             self.compactar_se_preciso(e).await;
+            self.entregar_avisos(e);
 
             let numero = e.gasto.chamadas_modelo + 1;
             let i = e.novo_passo(TipoPasso::Pensamento, json!({}));
@@ -1244,6 +1408,9 @@ impl Agente {
             }
             decisoes.insert(c.id.clone(), d);
         }
+        // F34.3: os arquivos gravados nesta volta ficam travados até o registro no quadro.
+        let _travas = self.trancar_gravacoes(e, &chamadas).await;
+        let mut gravacoes = self.conferir_gravacoes(e, &chamadas, &mut prontos);
         let mut plano_mudou = false;
         for c in &chamadas {
             if c.nome == zylos_ferramentas::PLANO_ESCREVER
@@ -1404,6 +1571,9 @@ impl Agente {
                 }
                 Err(err) => (vec![Parte::texto(err.to_string())], true),
             };
+            if !erro {
+                self.registrar_arquivos(e, &c, gravacoes.remove(&c.id));
+            }
             cortar_partes(&mut partes, e.limites.max_caracteres_resultado);
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
@@ -1989,6 +2159,14 @@ fn subagentes_orcamento(e: &Execucao, n: usize, segundos: f64) -> LimitesPedidos
 }
 
 /// Estimativa simples: 4 caracteres por token.
+/// Caminho relativo à raiz, com `/`.
+fn rel_de(raiz: &std::path::Path, abs: &std::path::Path) -> String {
+    abs.strip_prefix(raiz)
+        .unwrap_or(abs)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
 pub fn tokens_estimados(e: &Execucao) -> usize {
     let mut c = e.sistema.len();
     for m in &e.mensagens {

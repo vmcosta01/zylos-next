@@ -2040,6 +2040,23 @@ async fn auditoria_registra_acessos_por_tenant() {
     assert_eq!(v["registros"], json!([]));
 }
 
+/// F34.3 e F34.19: `agentes.*` e `sessao.*` estão no registro, mas só para quem permitir.
+#[test]
+fn coordenacao_e_sessao_longa_ficam_no_registro() {
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path());
+    let r = st.ferramentas.read().unwrap();
+    for n in [
+        "agentes.listar",
+        "agentes.mensagem",
+        "sessao.iniciar",
+        "sessao.marcar_pronta",
+        "sessao.encerrar",
+    ] {
+        assert!(r.perfil(n).is_some(), "{n}");
+    }
+}
+
 /// F16 (auditoria): o token pessoal fica preso à sessão de login que o criou; o logout dela o
 /// derruba (antes ele seguia valendo por até 365 dias).
 #[tokio::test]

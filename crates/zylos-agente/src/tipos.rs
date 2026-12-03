@@ -135,6 +135,8 @@ pub enum TipoPasso {
     Ferramenta,
     Aprovacao,
     Compactacao,
+    /// Avisos de outros agentes da mesma pasta entregues ao modelo (F34.3).
+    Coordenacao,
     /// O juiz de objetivo conferiu a resposta final contra as evidências (F32.3).
     Verificacao,
 }
