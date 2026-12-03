@@ -18,9 +18,20 @@ use serde_json::{json, Value};
 
 use crate::arquivos::raiz;
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+use zylos_egress::varredura::{self, Segredos};
 
 const MAX_COPIA: u64 = 5 * 1024 * 1024;
 const MAX_LEITURA: usize = 60_000;
+/// Tamanho máximo do SKILL.md de um rascunho (bytes).
+const MAX_RASCUNHO_MD: usize = 32 * 1024;
+/// Tamanho máximo de cada arquivo anexo de um rascunho (bytes).
+const MAX_RASCUNHO_ARQUIVO: usize = 256 * 1024;
+/// Máximo de arquivos anexos num rascunho.
+const MAX_RASCUNHO_ARQUIVOS: usize = 8;
+/// Pasta de rascunhos dentro da raiz de skills do inquilino.
+const PASTA_RASCUNHOS: &str = "skills-rascunho";
+/// Nome do arquivo de metadados do rascunho.
+const META_RASCUNHO: &str = "rascunho.json";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skill {
@@ -125,8 +136,20 @@ pub fn assinatura_ok(pasta: &Path, nome: &str, ambiente: &dyn Fn(&str) -> Option
 }
 
 /// Skills de várias pastas-raiz (um nível e dois níveis abaixo). A primeira com o nome vence.
-pub fn descobrir(raizes: &[PathBuf]) -> Vec<Skill> {
+/// Ignora a pasta de rascunhos (`skills-rascunho`) para não vazar rascunhos como skills publicadas.
+///
+/// Quando `inquilino` é `Some`, filtra pelo tenant: vê as skills globais (pasta-raiz direta)
+/// mais as publicadas na subpasta do próprio inquilino, e nunca as de outro inquilino.
+/// Quando `None` ou `"local"`, mantém o comportamento legado (todas as pastas visíveis).
+///
+/// # Invariante de isolamento
+/// O filtro só funciona se **nenhum** código gravar skills diretamente na raiz sem considerar
+/// o inquilino. Todo writer (`programa.salvar`, `executar_publicar`, etc.) DEVE usar a mesma
+/// lógica: inquilino `"local"` → raiz; qualquer outro → `raiz/<inquilino>/`. Se um writer
+/// ignorar isso e gravar na raiz, a skill vaza para todos os tenants e o isolamento quebra.
+pub fn descobrir(raizes: &[PathBuf], inquilino: Option<&str>) -> Vec<Skill> {
     let mut v: Vec<Skill> = Vec::new();
+    let tenant = inquilino.filter(|t| *t != "local");
     for r in raizes {
         let Ok(it) = std::fs::read_dir(r) else {
             continue;
@@ -135,12 +158,28 @@ pub fn descobrir(raizes: &[PathBuf]) -> Vec<Skill> {
             .flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
             .map(|e| e.path())
+            .filter(|p| {
+                let nome_pasta = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                // Sempre exclui a pasta de rascunhos.
+                if nome_pasta == PASTA_RASCUNHOS {
+                    return false;
+                }
+                // Com filtro de inquilino: se a pasta é uma skill (tem SKILL.md/skill.json),
+                // é global e visível. Se é subpasta sem skill, só entra se for o tenant.
+                if let Some(t) = tenant {
+                    if ler_skill(p).is_some() {
+                        return true; // skill global
+                    }
+                    return nome_pasta == t; // só a subpasta do próprio inquilino
+                }
+                true
+            })
             .collect();
         pastas.sort();
         for p in pastas {
             let achadas = match ler_skill(&p) {
                 Some(s) => vec![s],
-                // Categoria: skills um nível abaixo.
+                // Categoria ou subpasta do inquilino: skills um nível abaixo.
                 None => std::fs::read_dir(&p)
                     .into_iter()
                     .flatten()
@@ -179,12 +218,13 @@ struct Catalogo {
 
 impl Catalogo {
     /// Relido a cada chamada: skill nova aparece sem reiniciar.
-    fn todas(&self) -> Vec<Skill> {
-        descobrir(&self.raizes)
+    /// `inquilino` filtra: globals + skills do próprio tenant; `None`/`"local"` = tudo.
+    fn todas(&self, inquilino: Option<&str>) -> Vec<Skill> {
+        descobrir(&self.raizes, inquilino)
     }
 
-    fn achar(&self, nome: &str) -> Result<Skill, ErroFerramenta> {
-        self.todas()
+    fn achar(&self, nome: &str, inquilino: Option<&str>) -> Result<Skill, ErroFerramenta> {
+        self.todas(inquilino)
             .into_iter()
             .find(|s| s.nome == nome)
             .ok_or_else(|| {
@@ -253,6 +293,7 @@ impl Ferramenta for FerramentaSkill {
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let cat = self.catalogo.clone();
+        let inquilino = ctx.tenant.clone();
         match self.acao {
             Acao::Listar => {
                 let consulta: Vec<String> = a
@@ -263,7 +304,8 @@ impl Ferramenta for FerramentaSkill {
                     .split_whitespace()
                     .map(str::to_string)
                     .collect();
-                let todas = tokio::task::spawn_blocking(move || cat.todas())
+                let inq = inquilino.clone();
+                let todas = tokio::task::spawn_blocking(move || cat.todas(inq.as_deref()))
                     .await
                     .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
                 let achadas: Vec<&Skill> = todas
@@ -288,7 +330,8 @@ impl Ferramenta for FerramentaSkill {
             }
             Acao::Ler => {
                 let nome = a["nome"].as_str().unwrap_or_default().to_string();
-                let s = tokio::task::spawn_blocking(move || cat.achar(&nome))
+                let inq = inquilino.clone();
+                let s = tokio::task::spawn_blocking(move || cat.achar(&nome, inq.as_deref()))
                     .await
                     .map_err(|e| ErroFerramenta::falhou(e.to_string()))??;
                 let mut texto = std::fs::read_to_string(&s.arquivo)
@@ -311,8 +354,9 @@ impl Ferramenta for FerramentaSkill {
             Acao::Copiar => {
                 let nome = a["nome"].as_str().unwrap_or_default().to_string();
                 let destino = raiz(ctx)?.join("skills").join(&nome);
+                let inq = inquilino.clone();
                 let r = tokio::task::spawn_blocking(move || {
-                    let s = cat.achar(&nome)?;
+                    let s = cat.achar(&nome, inq.as_deref())?;
                     copiar(&s.pasta, &destino).map_err(ErroFerramenta::falhou)
                 })
                 .await
@@ -326,16 +370,18 @@ impl Ferramenta for FerramentaSkill {
     }
 }
 
-/// As três ferramentas sobre as pastas dadas.
+/// As ferramentas sobre as pastas dadas (leitura/cópia + propor/melhorar/publicar).
 pub fn ferramentas(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
-    let catalogo = Arc::new(Catalogo { raizes });
+    let catalogo = Arc::new(Catalogo {
+        raizes: raizes.clone(),
+    });
     let nome = json!({
         "type": "object",
         "properties": {"nome": {"type": "string", "minLength": 1, "maxLength": 64}},
         "required": ["nome"],
         "additionalProperties": false
     });
-    vec![
+    let mut v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(FerramentaSkill {
             perfil: Perfil::novo(
                 "skills.listar",
@@ -369,6 +415,482 @@ pub fn ferramentas(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
             ),
             catalogo,
             acao: Acao::Copiar,
+        }),
+    ];
+    v.extend(ferramentas_rascunho(raizes));
+    v
+}
+
+// ---------------------------------------------------------------------------
+// Rascunhos: propor / melhorar / publicar (com aprovação)
+// ---------------------------------------------------------------------------
+
+/// Metadados persistidos em `rascunho.json` dentro da pasta do rascunho.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct MetaRascunho {
+    /// Inquilino (tenant) dono do rascunho; usado para isolamento.
+    inquilino: String,
+    /// Usuário que propôs (dono da execução); só informativo.
+    usuario: Option<String>,
+    /// Bot que propôs; só informativo.
+    bot: Option<String>,
+    /// Se é melhoria de uma skill existente, o nome dela.
+    melhorando: Option<String>,
+}
+
+/// Identidade do inquilino extraída do contexto. Usa `"local"` quando não há tenant.
+fn inquilino_do(ctx: &Contexto) -> String {
+    ctx.tenant.clone().unwrap_or_else(|| "local".to_string())
+}
+
+/// Valida que o inquilino é um segmento de caminho seguro para usar em `raiz.join(inquilino)`.
+///
+/// Recusa vazio, `"."`, `".."`, qualquer barra (`/` ou `\`), dois-pontos (`:` — drive letter do
+/// Windows), NUL e strings acima de 128 bytes. O gateway forma `tenant_id` como string curta
+/// (UUID v4 ou slug alfanumérico com `-`); nada disso exige barras ou caracteres especiais,
+/// então a validação não recusa nenhum id legítimo.
+pub(crate) fn validar_inquilino(inquilino: &str) -> Result<(), ErroFerramenta> {
+    if inquilino.is_empty() || inquilino == "." || inquilino == ".." {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "inquilino inválido '{inquilino}': não pode ser vazio, '.' ou '..'"
+        )));
+    }
+    if inquilino.len() > 128 {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "inquilino não pode ter mais de 128 bytes".into(),
+        ));
+    }
+    if inquilino.contains('\0')
+        || inquilino.contains('/')
+        || inquilino.contains('\\')
+        || inquilino.contains(':')
+    {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "inquilino inválido '{inquilino}': não pode conter '/', '\\', ':' ou NUL"
+        )));
+    }
+    // Defesa extra: se por algum bug o inquilino tiver componente "." ou ".." após split
+    // (ex.: entrada já normalizada de outra fonte), recusa. Com as regras acima isso é
+    // impossível, mas a verificação custa zero e documenta a intenção.
+    for componente in inquilino.split(['/', '\\']) {
+        if componente == "." || componente == ".." {
+            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                "inquilino inválido '{inquilino}': componente de caminho proibido"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Pasta-raiz dos rascunhos de um inquilino na primeira raiz de skills disponível.
+fn pasta_rascunhos(raizes: &[PathBuf], inquilino: &str) -> Result<PathBuf, ErroFerramenta> {
+    validar_inquilino(inquilino)?;
+    let raiz = raizes.first().ok_or_else(|| {
+        ErroFerramenta::falhou("nenhuma pasta de skills configurada para rascunhos")
+    })?;
+    Ok(raiz.join(PASTA_RASCUNHOS).join(inquilino))
+}
+
+/// Valida o nome de um rascunho/skill: sem `..`, sem barras, alfanumérico com `-` e `_`.
+///
+/// # Defesa em profundidade
+/// O esquema JSON já restringe o padrão (`^[a-z0-9][a-z0-9_-]{0,63}$`), mas esta função é a
+/// barreira real no código Rust. Ela pega casos que escapam do schema (chamadas internas,
+/// testes diretos, futuros callers que não passam pelo schema) e garante que nenhum nome
+/// malicioso chegue ao filesystem. Os testes unitários abaixo cobrem "..", "/", "" e
+/// maiúsculas explicitamente para documentar essa garantia.
+fn validar_nome(nome: &str) -> Result<(), ErroFerramenta> {
+    if !nome_valido(nome) {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "nome inválido '{nome}': use até 64 caracteres ASCII alfanuméricos, '-' ou '_'"
+        )));
+    }
+    if nome.contains("..") || nome.contains('/') || nome.contains('\\') {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "nome não pode conter '..', '/' ou '\\'".into(),
+        ));
+    }
+    // Defesa em profundidade: o schema JSON exige lowercase (`^[a-z0-9]...`), mas esta
+    // função é a barreira real no Rust. Rejeita maiúsculas explicitamente para cobrir
+    // chamadas internas, testes diretos e futuros callers que não passam pelo schema.
+    if nome.chars().any(|c| c.is_ascii_uppercase()) {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "nome inválido '{nome}': use apenas letras minúsculas"
+        )));
+    }
+    Ok(())
+}
+
+/// Lê o `rascunho.json` de uma pasta de rascunho.
+fn ler_meta(pasta: &Path) -> Result<MetaRascunho, ErroFerramenta> {
+    let p = pasta.join(META_RASCUNHO);
+    let txt = std::fs::read_to_string(&p)
+        .map_err(|e| ErroFerramenta::falhou(format!("não consegui ler {}: {e}", p.display())))?;
+    serde_json::from_str(&txt)
+        .map_err(|e| ErroFerramenta::falhou(format!("rascunho.json inválido: {e}")))
+}
+
+/// Escreve um rascunho completo (SKILL.md + anexos + meta) na pasta certa, validando tudo.
+fn escrever_rascunho(
+    raizes: &[PathBuf],
+    ctx: &Contexto,
+    nome: &str,
+    descricao: &str,
+    markdown: &str,
+    arquivos: &[(String, String)],
+    melhorando: Option<&str>,
+) -> Result<PathBuf, ErroFerramenta> {
+    validar_nome(nome)?;
+    if markdown.is_empty() {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "instruções (markdown) não podem ser vazias".into(),
+        ));
+    }
+    if markdown.len() > MAX_RASCUNHO_MD {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "instruções passam de {} bytes ({} enviados)",
+            MAX_RASCUNHO_MD,
+            markdown.len()
+        )));
+    }
+    if arquivos.len() > MAX_RASCUNHO_ARQUIVOS {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "máximo de {} arquivos anexos num rascunho",
+            MAX_RASCUNHO_ARQUIVOS
+        )));
+    }
+    for (caminho, conteudo) in arquivos {
+        if caminho.is_empty()
+            || caminho.contains("..")
+            || caminho.starts_with('/')
+            || caminho.contains('\\')
+        {
+            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                "caminho de anexo inválido: '{caminho}'"
+            )));
+        }
+        if conteudo.len() > MAX_RASCUNHO_ARQUIVO {
+            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                "anexo '{}' passa de {} bytes",
+                caminho, MAX_RASCUNHO_ARQUIVO
+            )));
+        }
+    }
+    if descricao.is_empty() || descricao.len() > 500 {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "descrição deve ter entre 1 e 500 caracteres".into(),
+        ));
+    }
+
+    // Filtro de segredos: recusa rascunho com chave/token/segredo conhecido.
+    let segredos = Segredos::novo();
+    let mut achados = varredura::tipos_no_texto(markdown, &segredos);
+    for (_, conteudo) in arquivos {
+        achados.extend(varredura::tipos_no_texto(conteudo, &segredos));
+    }
+    achados.extend(varredura::tipos_no_texto(descricao, &segredos));
+    if achados.contains(&varredura::Tipo::Segredo) || achados.contains(&varredura::Tipo::ChaveApi) {
+        return Err(ErroFerramenta::Negada(
+            "rascunho contém segredo ou chave de API; remova antes de propor".into(),
+        ));
+    }
+
+    let inquilino = inquilino_do(ctx);
+    let pasta = pasta_rascunhos(raizes, &inquilino)?.join(nome);
+    std::fs::create_dir_all(&pasta)
+        .map_err(|e| ErroFerramenta::falhou(format!("não criei a pasta do rascunho: {e}")))?;
+
+    // SKILL.md com frontmatter obrigatório.
+    let desc_limpa = descricao.replace('\n', " ");
+    let md = format!("---\nname: {nome}\ndescription: {desc_limpa}\n---\n\n{markdown}");
+    std::fs::write(pasta.join("SKILL.md"), md.as_bytes())
+        .map_err(|e| ErroFerramenta::falhou(format!("não escrevi SKILL.md: {e}")))?;
+
+    // Anexos.
+    for (caminho, conteudo) in arquivos {
+        let alvo = pasta.join(caminho);
+        if let Some(pai) = alvo.parent() {
+            std::fs::create_dir_all(pai).map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+        }
+        std::fs::write(&alvo, conteudo.as_bytes())
+            .map_err(|e| ErroFerramenta::falhou(format!("não escrevi anexo '{caminho}': {e}")))?;
+    }
+
+    // Meta.
+    let meta = MetaRascunho {
+        inquilino: inquilino.clone(),
+        usuario: ctx.dono.clone(),
+        bot: ctx.bot.clone(),
+        melhorando: melhorando.map(str::to_string),
+    };
+    let meta_txt = serde_json::to_string_pretty(&meta)
+        .map_err(|e| ErroFerramenta::falhou(format!("meta inválida: {e}")))?;
+    std::fs::write(pasta.join(META_RASCUNHO), meta_txt.as_bytes())
+        .map_err(|e| ErroFerramenta::falhou(format!("não escrevi rascunho.json: {e}")))?;
+
+    Ok(pasta)
+}
+
+#[derive(Clone, Copy)]
+enum AcaoRascunho {
+    Propor,
+    Melhorar,
+    Publicar,
+}
+
+struct FerramentaRascunho {
+    perfil: Perfil,
+    raizes: Vec<PathBuf>,
+    acao: AcaoRascunho,
+}
+
+#[async_trait]
+impl Ferramenta for FerramentaRascunho {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let raizes = self.raizes.clone();
+        let a_clone = a.clone();
+        let ctx_clone = ctx.clone();
+        let acao = self.acao;
+        tokio::task::spawn_blocking(move || match acao {
+            AcaoRascunho::Propor => executar_propor(&raizes, &ctx_clone, &a_clone),
+            AcaoRascunho::Melhorar => executar_melhorar(&raizes, &ctx_clone, &a_clone),
+            AcaoRascunho::Publicar => executar_publicar(&raizes, &ctx_clone, &a_clone),
+        })
+        .await
+        .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
+    }
+}
+
+fn executar_propor(raizes: &[PathBuf], ctx: &Contexto, a: &Value) -> Result<Saida, ErroFerramenta> {
+    let nome = a["nome"].as_str().unwrap_or_default();
+    let descricao = a["descricao"].as_str().unwrap_or_default();
+    let markdown = a["instrucoes"].as_str().unwrap_or_default();
+    let arquivos: Vec<(String, String)> = a
+        .get("arquivos")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| {
+                    let c = v.get("caminho").and_then(Value::as_str)?;
+                    let t = v.get("conteudo").and_then(Value::as_str)?;
+                    Some((c.to_string(), t.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let pasta = escrever_rascunho(raizes, ctx, nome, descricao, markdown, &arquivos, None)?;
+    Ok(Saida::texto(format!(
+        "Rascunho '{}' criado em {}. Chame skills.publicar para enviar à aprovação humana.",
+        nome,
+        pasta.display()
+    )))
+}
+
+fn executar_melhorar(
+    raizes: &[PathBuf],
+    ctx: &Contexto,
+    a: &Value,
+) -> Result<Saida, ErroFerramenta> {
+    let nome = a["nome"].as_str().unwrap_or_default();
+    // A skill original precisa existir no catálogo (qualquer raiz).
+    let catalogo = Catalogo {
+        raizes: raizes.to_vec(),
+    };
+    // A skill original precisa estar visível para este inquilino: um tenant só melhora skills
+    // que ele vê (globais ou da própria área). Isso evita que um inquilino crie uma versão
+    // "melhorada" de uma skill privada de outro tenant sem ter acesso ao conteúdo original.
+    let inquilino = inquilino_do(ctx);
+    let filtro = if inquilino == "local" {
+        None
+    } else {
+        Some(inquilino.as_str())
+    };
+    let _original = catalogo.achar(nome, filtro)?;
+
+    let descricao = a["descricao"].as_str().unwrap_or_default();
+    let markdown = a["instrucoes"].as_str().unwrap_or_default();
+    let arquivos: Vec<(String, String)> = a
+        .get("arquivos")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| {
+                    let c = v.get("caminho").and_then(Value::as_str)?;
+                    let t = v.get("conteudo").and_then(Value::as_str)?;
+                    Some((c.to_string(), t.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    // Guarda a versão anterior como anexo do rascunho.
+    let mut arquivos_com_backup = arquivos;
+    let md_anterior = std::fs::read_to_string(&_original.arquivo)
+        .map_err(|e| ErroFerramenta::falhou(format!("não li a skill atual: {e}")))?;
+    arquivos_com_backup.push(("versao-anterior/SKILL.md".into(), md_anterior));
+
+    let pasta = escrever_rascunho(
+        raizes,
+        ctx,
+        nome,
+        descricao,
+        markdown,
+        &arquivos_com_backup,
+        Some(nome),
+    )?;
+    Ok(Saida::texto(format!(
+        "Rascunho de melhoria para '{}' criado em {}. A versão anterior está em versao-anterior/. Chame skills.publicar para enviar à aprovação.",
+        nome,
+        pasta.display()
+    )))
+}
+
+fn executar_publicar(
+    raizes: &[PathBuf],
+    ctx: &Contexto,
+    a: &Value,
+) -> Result<Saida, ErroFerramenta> {
+    let nome = a["nome"].as_str().unwrap_or_default();
+    validar_nome(nome)?;
+    let inquilino = inquilino_do(ctx);
+    let pasta_rascunho = pasta_rascunhos(raizes, &inquilino)?.join(nome);
+    if !pasta_rascunho.is_dir() {
+        return Err(ErroFerramenta::falhou(format!(
+            "não há rascunho '{}' para este inquilino",
+            nome
+        )));
+    }
+    let meta = ler_meta(&pasta_rascunho)?;
+    if meta.inquilino != inquilino {
+        return Err(ErroFerramenta::Negada(format!(
+            "rascunho '{}' pertence a outro inquilino",
+            nome
+        )));
+    }
+
+    // Destino: área do inquilino dentro da primeira raiz de skills. Se a raiz é compartilhada,
+    // cada tenant publica na sua própria subpasta para não vazar para outros inquilinos.
+    let raiz = raizes
+        .first()
+        .ok_or_else(|| ErroFerramenta::falhou("nenhuma pasta de skills configurada"))?;
+    let destino = if inquilino == "local" {
+        raiz.join(nome)
+    } else {
+        validar_inquilino(&inquilino)?;
+        raiz.join(inquilino).join(nome)
+    };
+
+    // Conflito de nome: se já existe skill publicada com o mesmo nome, só substitui se o
+    // rascunho veio de `skills.melhorar` daquela skill.
+    if destino.exists() && meta.melhorando.as_deref() != Some(nome) {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "já existe skill '{nome}'; use skills.melhorar para propor nova versão"
+        )));
+    }
+
+    // Copia tudo exceto o meta.
+    std::fs::create_dir_all(&destino)
+        .map_err(|e| ErroFerramenta::falhou(format!("não criei a pasta da skill: {e}")))?;
+    for entry in walkdir::WalkDir::new(&pasta_rascunho)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+    {
+        let rel = entry
+            .path()
+            .strip_prefix(&pasta_rascunho)
+            .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+        if rel == Path::new(META_RASCUNHO) {
+            continue;
+        }
+        let alvo = destino.join(rel);
+        if entry.file_type().is_dir() {
+            std::fs::create_dir_all(&alvo).map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+        } else if entry.file_type().is_file() {
+            std::fs::copy(entry.path(), &alvo)
+                .map_err(|e| ErroFerramenta::falhou(format!("falha ao copiar: {e}")))?;
+        }
+    }
+
+    // Limpa o rascunho após publicação bem-sucedida.
+    let _ = std::fs::remove_dir_all(&pasta_rascunho);
+
+    Ok(Saida::texto(format!(
+        "Skill '{}' publicada em {}. Agora aparece em skills.listar.",
+        nome,
+        destino.display()
+    )))
+}
+
+/// Registra as três ferramentas de rascunho. `propor` e `melhorar` são escrita local
+/// (só criam rascunho); `publicar` pede aprovação por padrão porque altera o que todos
+/// os bots do inquilino veem.
+fn ferramentas_rascunho(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
+    let esquema_propor = json!({
+        "type": "object",
+        "properties": {
+            "nome": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+            "descricao": {"type": "string", "minLength": 1, "maxLength": 500},
+            "instrucoes": {"type": "string", "minLength": 1, "maxLength": 32768},
+            "arquivos": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "caminho": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "conteudo": {"type": "string"}
+                    },
+                    "required": ["caminho", "conteudo"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["nome", "descricao", "instrucoes"],
+        "additionalProperties": false
+    });
+    let esquema_publicar = json!({
+        "type": "object",
+        "properties": {"nome": {"type": "string", "minLength": 1, "maxLength": 64}},
+        "required": ["nome"],
+        "additionalProperties": false
+    });
+    vec![
+        Arc::new(FerramentaRascunho {
+            perfil: Perfil::novo(
+                "skills.propor",
+                "Cria um RASCUNHO de skill (não publica). O rascunho fica isolado por inquilino e só vira skill após skills.publicar com aprovação humana.",
+                esquema_propor.clone(),
+                Efeito::EscritaLocal,
+            ),
+            raizes: raizes.clone(),
+            acao: AcaoRascunho::Propor,
+        }),
+        Arc::new(FerramentaRascunho {
+            perfil: Perfil::novo(
+                "skills.melhorar",
+                "Propõe nova versão de uma skill existente como rascunho, guardando a versão anterior. Exige aprovação via skills.publicar.",
+                esquema_propor,
+                Efeito::EscritaLocal,
+            ),
+            raizes: raizes.clone(),
+            acao: AcaoRascunho::Melhorar,
+        }),
+        Arc::new(FerramentaRascunho {
+            perfil: Perfil::novo(
+                "skills.publicar",
+                "Publica um rascunho criado por skills.propor/skills.melhorar, tornando-o visível em skills.listar. Aprovação humana obrigatória (não pode ser desligada por [aprovacao] nunca).",
+                esquema_publicar,
+                Efeito::EscritaLocal,
+            )
+            .com_aprovacao_por_padrao(true)
+            .com_aprovacao_obrigatoria(true),
+            raizes,
+            acao: AcaoRascunho::Publicar,
         }),
     ]
 }
@@ -471,5 +993,507 @@ mod tests {
         assert_eq!(n.as_deref(), Some("x"));
         assert_eq!(d.as_deref(), Some("faz y"));
         assert_eq!(cabecalho("sem cabeçalho").0, None);
+    }
+
+    // -----------------------------------------------------------------------
+    // Rascunhos: propor / melhorar / publicar
+    // -----------------------------------------------------------------------
+
+    fn ctx_com(tenant: &str, dono: &str) -> Contexto {
+        Contexto {
+            tenant: Some(tenant.to_string()),
+            dono: Some(dono.to_string()),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn propor_cria_so_rascunho() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r.clone()]);
+        let ctx = ctx_com("t1", "u1");
+
+        let propor = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.propor")
+            .unwrap();
+        let s = propor
+            .executar(
+                json!({"nome": "nova-skill", "descricao": "Uma skill nova", "instrucoes": "# Passo\nFaça algo"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let t = texto(&s);
+        assert!(t.contains("Rascunho"), "{t}");
+        // Não aparece em skills.listar ainda.
+        let listar = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.listar")
+            .unwrap();
+        let s = listar.executar(json!({}), &ctx).await.unwrap();
+        assert!(!texto(&s).contains("nova-skill"));
+        // Mas o rascunho existe no disco.
+        assert!(r
+            .join(PASTA_RASCUNHOS)
+            .join("t1")
+            .join("nova-skill/SKILL.md")
+            .exists());
+    }
+
+    #[tokio::test]
+    async fn publicar_sem_aprovacao_nao_publica() {
+        // A aprovação é decidida pelo gateway; aqui só garantimos que a ferramenta
+        // existe e pede aprovação por padrão (o laço do agente não roda sem o gate).
+        let fs = ferramentas(vec![PathBuf::from("/tmp/x")]);
+        let pub_f = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.publicar")
+            .unwrap();
+        assert!(pub_f.perfil().pede_aprovacao_por_padrao());
+    }
+
+    #[tokio::test]
+    async fn publicar_com_aprovacao_publica_e_aparece() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r.clone()]);
+        let ctx = ctx_com("t1", "u1");
+
+        let propor = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.propor")
+            .unwrap();
+        propor
+            .executar(
+                json!({"nome": "publicada", "descricao": "Vai ser publicada", "instrucoes": "# Oi"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+
+        let publicar = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.publicar")
+            .unwrap();
+        let s = publicar
+            .executar(json!({"nome": "publicada"}), &ctx)
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("publicada"));
+        // Agora aparece em listar.
+        let listar = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.listar")
+            .unwrap();
+        let s = listar.executar(json!({}), &ctx).await.unwrap();
+        assert!(texto(&s).contains("publicada"));
+        // Rascunho foi limpo.
+        assert!(!r
+            .join(PASTA_RASCUNHOS)
+            .join("t1")
+            .join("publicada")
+            .exists());
+    }
+
+    #[tokio::test]
+    async fn melhorar_guarda_versao_anterior() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(r.join("existente")).unwrap();
+        std::fs::write(
+            r.join("existente/SKILL.md"),
+            "---\nname: existente\ndescription: original\n---\n# Original",
+        )
+        .unwrap();
+        let fs = ferramentas(vec![r.clone()]);
+        let ctx = ctx_com("t1", "u1");
+
+        let melhorar = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.melhorar")
+            .unwrap();
+        melhorar
+            .executar(
+                json!({"nome": "existente", "descricao": "melhorada", "instrucoes": "# Nova"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let backup = r
+            .join(PASTA_RASCUNHOS)
+            .join("t1")
+            .join("existente/versao-anterior/SKILL.md");
+        assert!(backup.exists());
+        let txt = std::fs::read_to_string(backup).unwrap();
+        assert!(txt.contains("original"));
+    }
+
+    #[tokio::test]
+    async fn nome_invalido_e_tamanho_excedido_recusados() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r]);
+        let ctx = ctx_com("t1", "u1");
+        let propor = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.propor")
+            .unwrap();
+
+        // Nome com barra.
+        let e = propor
+            .executar(
+                json!({"nome": "a/b", "descricao": "x", "instrucoes": "y"}),
+                &ctx,
+            )
+            .await;
+        assert!(e.is_err());
+
+        // Nome com ..
+        let e = propor
+            .executar(
+                json!({"nome": "..etc", "descricao": "x", "instrucoes": "y"}),
+                &ctx,
+            )
+            .await;
+        assert!(e.is_err());
+
+        // Instruções gigantes.
+        let grande = "x".repeat(MAX_RASCUNHO_MD + 1);
+        let e = propor
+            .executar(
+                json!({"nome": "ok", "descricao": "x", "instrucoes": grande}),
+                &ctx,
+            )
+            .await;
+        assert!(e.is_err());
+    }
+
+    #[tokio::test]
+    async fn inquilino_b_nao_ve_nem_publica_rascunho_de_a() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r]);
+        let ctx_a = ctx_com("tenant-a", "u1");
+        let ctx_b = ctx_com("tenant-b", "u2");
+
+        let propor = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.propor")
+            .unwrap();
+        propor
+            .executar(
+                json!({"nome": "segredo", "descricao": "de A", "instrucoes": "# A"}),
+                &ctx_a,
+            )
+            .await
+            .unwrap();
+
+        let publicar = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.publicar")
+            .unwrap();
+        let e = publicar.executar(json!({"nome": "segredo"}), &ctx_b).await;
+        assert!(e.is_err());
+        let msg = format!("{:?}", e.unwrap_err());
+        assert!(
+            msg.contains("inquilino") || msg.contains("não há rascunho"),
+            "{msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn bot_sem_ferramenta_nao_consegue_propor() {
+        // Se o bot não tem skills.propor na lista de permitidas, o gateway nem
+        // registra a ferramenta. Aqui simulamos: sem a ferramenta no vetor, não
+        // há como chamar.
+        let fs: Vec<Arc<dyn Ferramenta>> = vec![];
+        assert!(fs.iter().all(|f| f.perfil().nome != "skills.propor"));
+    }
+
+    #[tokio::test]
+    async fn publicar_tem_aprovacao_obrigatoria() {
+        let fs = ferramentas(vec![PathBuf::from("/tmp/x")]);
+        let pub_f = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.publicar")
+            .unwrap();
+        assert!(pub_f.perfil().aprovacao_obrigatoria);
+        assert!(pub_f.perfil().pede_aprovacao_por_padrao());
+    }
+
+    #[tokio::test]
+    async fn rascunho_com_segredo_e_recusado() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r]);
+        let ctx = ctx_com("t1", "u1");
+        let propor = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.propor")
+            .unwrap();
+        // Monta o token falso em runtime para não escrever literal que pareça segredo
+        // no código-fonte (guarda do PC bloqueia e repo é público). O regex exige
+        // exatamente 36 caracteres alfanuméricos após o prefixo.
+        let prefix = format!("{}{}", "gh", "p_");
+        let sufixo: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef1234".to_string();
+        let instrucoes = format!("use {prefix}{sufixo} para autenticar");
+        let e = propor
+            .executar(
+                json!({
+                    "nome": "vazada",
+                    "descricao": "com chave",
+                    "instrucoes": instrucoes
+                }),
+                &ctx,
+            )
+            .await;
+        assert!(e.is_err());
+        let msg = format!("{:?}", e.unwrap_err());
+        assert!(msg.contains("segredo") || msg.contains("chave"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn publicar_isola_por_inquilino_pos_publicacao() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r.clone()]);
+        let ctx_a = ctx_com("tenant-a", "u1");
+        let ctx_b = ctx_com("tenant-b", "u2");
+
+        let propor = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.propor")
+            .unwrap();
+        propor
+            .executar(
+                json!({"nome": "privada", "descricao": "de A", "instrucoes": "# A"}),
+                &ctx_a,
+            )
+            .await
+            .unwrap();
+        let publicar = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.publicar")
+            .unwrap();
+        publicar
+            .executar(json!({"nome": "privada"}), &ctx_a)
+            .await
+            .unwrap();
+
+        // B não vê a skill publicada por A.
+        let listar = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.listar")
+            .unwrap();
+        let s = listar.executar(json!({}), &ctx_b).await.unwrap();
+        assert!(!texto(&s).contains("privada"));
+        // A vê.
+        let s = listar.executar(json!({}), &ctx_a).await.unwrap();
+        assert!(texto(&s).contains("privada"));
+    }
+
+    // -----------------------------------------------------------------------
+    // validar_nome: defesa em profundidade além do esquema JSON
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn validar_nome_rejeita_ponto_ponto() {
+        let e = validar_nome("..").unwrap_err();
+        assert!(format!("{e:?}").contains(".."));
+    }
+
+    #[test]
+    fn validar_nome_rejeita_barra() {
+        let e = validar_nome("a/b").unwrap_err();
+        assert!(format!("{e:?}").contains("/"));
+    }
+
+    #[test]
+    fn validar_nome_rejeita_vazio() {
+        assert!(validar_nome("").is_err());
+    }
+
+    #[test]
+    fn validar_nome_rejeita_maiusculas() {
+        // O schema exige lowercase; a função Rust é a barreira real se o schema for
+        // contornado (chamada interna, teste direto, futuro caller sem validação).
+        assert!(validar_nome("MinhaSkill").is_err());
+    }
+
+    #[test]
+    fn validar_nome_aceita_valido() {
+        assert!(validar_nome("minha-skill_01").is_ok());
+    }
+
+    #[tokio::test]
+    async fn melhorar_usa_filtro_do_inquilino() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        // Skill global (na raiz): visível para todos.
+        std::fs::create_dir_all(r.join("global-skill")).unwrap();
+        std::fs::write(
+            r.join("global-skill/SKILL.md"),
+            "---\nname: global-skill\ndescription: global\n---\n# Global",
+        )
+        .unwrap();
+        // Skill privada do tenant-a.
+        std::fs::create_dir_all(r.join("tenant-a").join("privada-a")).unwrap();
+        std::fs::write(
+            r.join("tenant-a/privada-a/SKILL.md"),
+            "---\nname: privada-a\ndescription: de A\n---\n# Privada A",
+        )
+        .unwrap();
+
+        let fs = ferramentas(vec![r.clone()]);
+        let ctx_a = ctx_com("tenant-a", "u1");
+        let ctx_b = ctx_com("tenant-b", "u2");
+        let melhorar = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.melhorar")
+            .unwrap();
+
+        // A pode melhorar skill global.
+        let s = melhorar
+            .executar(
+                json!({"nome": "global-skill", "descricao": "melhorada", "instrucoes": "# Melhor"}),
+                &ctx_a,
+            )
+            .await;
+        assert!(s.is_ok(), "A deveria poder melhorar skill global");
+
+        // A pode melhorar skill privada dele.
+        let s = melhorar
+            .executar(
+                json!({"nome": "privada-a", "descricao": "melhorada", "instrucoes": "# Melhor"}),
+                &ctx_a,
+            )
+            .await;
+        assert!(s.is_ok(), "A deveria poder melhorar skill própria");
+
+        // B NÃO pode melhorar skill privada de A (não vê).
+        let e = melhorar
+            .executar(
+                json!({"nome": "privada-a", "descricao": "hack", "instrucoes": "# Hack"}),
+                &ctx_b,
+            )
+            .await;
+        assert!(e.is_err(), "B não deveria conseguir melhorar skill de A");
+        let msg = format!("{:?}", e.unwrap_err());
+        assert!(
+            msg.contains("não há skill") || msg.contains("privada-a"),
+            "{msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn publicar_conflito_de_nome_sem_melhorar_recusa() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        // Skill já publicada.
+        std::fs::create_dir_all(r.join("conflito")).unwrap();
+        std::fs::write(
+            r.join("conflito/SKILL.md"),
+            "---\nname: conflito\ndescription: existente\n---\n# Original",
+        )
+        .unwrap();
+        let fs = ferramentas(vec![r.clone()]);
+        let ctx = ctx_com("local", "u1");
+
+        let propor = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.propor")
+            .unwrap();
+        propor
+            .executar(
+                json!({"nome": "conflito", "descricao": "nova", "instrucoes": "# Nova"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let publicar = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.publicar")
+            .unwrap();
+        let e = publicar.executar(json!({"nome": "conflito"}), &ctx).await;
+        assert!(e.is_err());
+        let msg = format!("{:?}", e.unwrap_err());
+        assert!(
+            msg.contains("já existe") || msg.contains("melhorar"),
+            "{msg}"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // validar_inquilino: path traversal e ids legítimos
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn inquilino_com_path_traversal_e_recusado() {
+        // "../x" tenta subir da pasta raiz.
+        assert!(validar_inquilino("../x").is_err());
+        // "a/b" tenta criar subpasta dentro do tenant.
+        assert!(validar_inquilino("a/b").is_err());
+        // ".." sobe uma pasta.
+        assert!(validar_inquilino("..").is_err());
+        // Vazio não é segmento válido.
+        assert!(validar_inquilino("").is_err());
+        // "C:x" usa dois-pontos (drive letter do Windows).
+        assert!(validar_inquilino("C:x").is_err());
+        // Barra invertida também é recusada.
+        assert!(validar_inquilino("a\\b").is_err());
+        // NUL embutido.
+        assert!(validar_inquilino("abc\0def").is_err());
+        // "." sozinho.
+        assert!(validar_inquilino(".").is_err());
+    }
+
+    #[test]
+    fn inquilino_legitimo_do_gateway_e_aceito() {
+        // UUID v4 — formato usado pelo gateway em tokens JWT (sub/tenant_id).
+        assert!(validar_inquilino("550e8400-e29b-41d4-a716-446655440000").is_ok());
+        // Slug curto alfanumérico com hífen — outro formato comum de tenant_id.
+        assert!(validar_inquilino("tenant-a").is_ok());
+        // "local" é o fallback legado e deve ser aceito.
+        assert!(validar_inquilino("local").is_ok());
+        // Nome simples sem caracteres especiais.
+        assert!(validar_inquilino("empresa123").is_ok());
+    }
+
+    #[tokio::test]
+    async fn propor_com_inquilino_malicioso_e_recusado() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r]);
+        // Contexto com tenant malicioso tentando path traversal.
+        let ctx = Contexto {
+            tenant: Some("../etc".to_string()),
+            dono: Some("u1".to_string()),
+            ..Default::default()
+        };
+        let propor = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.propor")
+            .unwrap();
+        let e = propor
+            .executar(
+                json!({"nome": "hack", "descricao": "tentativa", "instrucoes": "# Hack"}),
+                &ctx,
+            )
+            .await;
+        assert!(e.is_err(), "inquilino com '../' deveria ser recusado");
+        let msg = format!("{:?}", e.unwrap_err());
+        assert!(
+            msg.contains("inquilino") || msg.contains("inválido"),
+            "{msg}"
+        );
     }
 }

@@ -302,8 +302,9 @@ fn raizes_dos_agentes() -> Vec<PathBuf> {
 const MAX_INSTRUCOES: usize = 60_000;
 
 /// A lista de `GET /skills/instaladas` para estas pastas.
-fn listar_instaladas(raizes: &[PathBuf]) -> serde_json::Value {
-    let lista: Vec<serde_json::Value> = zylos_ferramentas::skills::descobrir(raizes)
+/// Só as skills globais e as do inquilino `tenant` (as de outro inquilino ficam de fora).
+fn listar_instaladas(raizes: &[PathBuf], tenant: &str) -> serde_json::Value {
+    let lista: Vec<serde_json::Value> = zylos_ferramentas::skills::descobrir(raizes, Some(tenant))
         .iter()
         .map(|s| {
             serde_json::json!({
@@ -320,8 +321,8 @@ fn listar_instaladas(raizes: &[PathBuf]) -> serde_json::Value {
 }
 
 /// Uma skill com as instruções (cortadas em `MAX_INSTRUCOES`), se existir nestas pastas.
-fn ler_instalada(raizes: &[PathBuf], nome: &str) -> Option<serde_json::Value> {
-    let s = zylos_ferramentas::skills::descobrir(raizes)
+fn ler_instalada(raizes: &[PathBuf], tenant: &str, nome: &str) -> Option<serde_json::Value> {
+    let s = zylos_ferramentas::skills::descobrir(raizes, Some(tenant))
         .into_iter()
         .find(|s| s.nome == nome)?;
     let mut conteudo = std::fs::read_to_string(&s.arquivo).unwrap_or_default();
@@ -341,18 +342,18 @@ fn ler_instalada(raizes: &[PathBuf], nome: &str) -> Option<serde_json::Value> {
 }
 
 /// `GET /skills/instaladas` — as skills instaladas que os agentes enxergam.
-async fn get_instaladas(_quem: Identidade) -> Response {
+async fn get_instaladas(quem: Identidade) -> Response {
     let raizes = raizes_dos_agentes();
-    let corpo = tokio::task::spawn_blocking(move || listar_instaladas(&raizes))
+    let corpo = tokio::task::spawn_blocking(move || listar_instaladas(&raizes, &quem.tenant))
         .await
         .unwrap_or_else(|_| serde_json::json!({"skills": [], "pastas": []}));
     Json(corpo).into_response()
 }
 
 /// `GET /skills/instaladas/:nome` — a skill com as instruções.
-async fn get_instalada(_quem: Identidade, UrlPath(nome): UrlPath<String>) -> Response {
+async fn get_instalada(quem: Identidade, UrlPath(nome): UrlPath<String>) -> Response {
     let raizes = raizes_dos_agentes();
-    let achada = tokio::task::spawn_blocking(move || ler_instalada(&raizes, &nome))
+    let achada = tokio::task::spawn_blocking(move || ler_instalada(&raizes, &quem.tenant, &nome))
         .await
         .ok()
         .flatten();
@@ -422,18 +423,18 @@ mod tests {
         std::fs::create_dir_all(d.path().join("vazia")).unwrap();
         let raizes = vec![d.path().to_path_buf()];
 
-        let l = listar_instaladas(&raizes);
+        let l = listar_instaladas(&raizes, "local");
         let skills = l["skills"].as_array().unwrap();
         assert_eq!(skills.len(), 1, "{l}");
         assert_eq!(skills[0]["nome"], "resumir");
         assert_eq!(skills[0]["descricao"], "Resume textos");
         assert_eq!(l["pastas"][0], d.path().display().to_string());
 
-        let s = ler_instalada(&raizes, "resumir").unwrap();
+        let s = ler_instalada(&raizes, "local", "resumir").unwrap();
         let c = s["conteudo"].as_str().unwrap();
         assert!(c.starts_with("---\nname: resumir"));
         assert!(c.len() <= MAX_INSTRUCOES, "corta em {MAX_INSTRUCOES}");
-        assert!(ler_instalada(&raizes, "vazia").is_none());
-        assert!(ler_instalada(&raizes, "nao-existe").is_none());
+        assert!(ler_instalada(&raizes, "local", "vazia").is_none());
+        assert!(ler_instalada(&raizes, "local", "nao-existe").is_none());
     }
 }

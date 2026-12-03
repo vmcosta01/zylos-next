@@ -16919,6 +16919,7 @@ dependencies = [
  "walkdir",
  "zylos-assinatura",
  "zylos-browser",
+ "zylos-egress",
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-rag",

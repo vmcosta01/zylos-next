@@ -102,7 +102,8 @@ pub struct Perfil {
     #[serde(default)]
     pub campos_sensiveis: Vec<String>,
     /// Pede aprovação por padrão mesmo sem o efeito pedir (ex.: `computador.*`, que age na
-    /// máquina do usuário). `None` = vale o efeito. A seção `[aprovacao]` do bot vence.
+    /// máquina do usuário). `None` = vale o efeito. A seção `[aprovacao]` do bot vence,
+    /// exceto quando `aprovacao_obrigatoria` é `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aprovacao_por_padrao: Option<bool>,
     /// Repetir a chamada com a mesma chave de idempotência não repete o efeito (F32.4): a
@@ -111,6 +112,10 @@ pub struct Perfil {
     /// sozinho as que declaram isto; as outras param para uma pessoa confirmar.
     #[serde(default)]
     pub idempotente: bool,
+    /// Aprovação humana obrigatória: ignora `[aprovacao] nunca` do bot. Use para ações
+    /// que alteram estado compartilhado ou irreversível (ex.: publicar skill).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub aprovacao_obrigatoria: bool,
 }
 
 fn verdadeiro() -> bool {
@@ -135,6 +140,7 @@ impl Perfil {
             campos_sensiveis: Vec::new(),
             aprovacao_por_padrao: None,
             idempotente: false,
+            aprovacao_obrigatoria: false,
         }
     }
 
@@ -147,6 +153,12 @@ impl Perfil {
     /// Força pedir (ou não) aprovação por padrão, independentemente do efeito.
     pub fn com_aprovacao_por_padrao(mut self, pede: bool) -> Self {
         self.aprovacao_por_padrao = Some(pede);
+        self
+    }
+
+    /// Marca a aprovação como obrigatória: `[aprovacao] nunca` do bot é ignorado.
+    pub fn com_aprovacao_obrigatoria(mut self, obriga: bool) -> Self {
+        self.aprovacao_obrigatoria = obriga;
         self
     }
 

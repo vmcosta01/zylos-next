@@ -23,6 +23,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`mobile`](#mobile) | 9 |
 | [`navegador`](#navegador) | 7 |
 | [`plano`](#plano) | 2 |
+| [`programa`](#programa) | 1 |
 | [`relogio`](#relogio) | 1 |
 | [`skills`](#skills) | 3 |
 | [`testes`](#testes) | 1 |
@@ -154,6 +155,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `plano.atualizar` | leitura | `descricao`, `estado`*, `id`* | Muda o estado de um item do plano (pendente, fazendo, feito, cancelado) e, se quiser, a descrição. |
 | `plano.escrever` | leitura | `itens`* | Escreve (ou reescreve) o plano da tarefa: uma lista curta de passos. Use no começo de tarefas com várias etapas e mantenha atualizado com plano.atualizar. |
 
+## programa
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `programa.salvar` | escrita local, aprovação obrigatória | `codigo`*, `descricao`*, `entrada`, `linguagem`*, `nome`* | Salva um programa que funcionou como skill reutilizável (`SKILL.md` + `programa.js` ou `programa.py`). Aprovação humana obrigatória (não pode ser desligada por `[aprovacao] nunca`). A skill fica isolada na área do inquilino; outro tenant não a vê. Depois, rode com `programa.executar {skill, entrada}`. |
+
 ## relogio
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -167,6 +174,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `skills.copiar` | escrita local | `nome`* | Copia os arquivos de uma skill para skills/<nome>/ no espaço de trabalho, para rodar com codigo.executar. |
 | `skills.ler` | leitura | `nome`* | Lê as instruções completas de uma skill e a lista dos seus arquivos. |
 | `skills.listar` | leitura | `consulta` | Lista as skills disponíveis (procedimentos prontos), com nome e descrição. Filtre por palavras com consulta. |
+| `skills.melhorar` | escrita local | `arquivos`, `descricao`*, `instrucoes`*, `nome`* | Propõe nova versão de uma skill existente como rascunho, guardando a versão anterior em versao-anterior/. Exige aprovação via skills.publicar. |
+| `skills.propor` | escrita local | `arquivos`, `descricao`*, `instrucoes`*, `nome`* | Cria um RASCUNHO de skill (não publica). O rascunho fica isolado por inquilino e só vira skill após skills.publicar com aprovação humana. |
+| `skills.publicar` | escrita local, aprovação obrigatória | `nome`* | Publica um rascunho criado por skills.propor/skills.melhorar, tornando-o visível em skills.listar. Aprovação humana obrigatória (não pode ser desligada por `[aprovacao] nunca`). Skill publicada fica isolada por inquilino. |
 
 ## testes
 

@@ -16,6 +16,10 @@ mas o texto é sempre nosso: nada copiado.
   é isolado por tenant + bot + usuário; falha na fonte segue só com a ALMA.
   **Fatos gravados antes desta versão não têm a etiqueta de usuário** e, por isso, não entram
   na memória automática; para que passem a entrar, precisam ser lembrados de novo pelo usuário.
+  Skills auto-propostas: o bot só pode criar/melhorar skills se tiver `skills.propor`,
+  `skills.melhorar` e `skills.publicar` em `[ferramentas] permitidas` (padrão: não tem).
+  Rascunhos ficam isolados por inquilino em `skills-rascunho/<tenant>/` e só viram skill
+  após aprovação humana via `skills.publicar`.
 - `ALMA.md`: começa com `# Título` e tem as seções `## Como trabalho`, `## Regras`,
   `## Quando paro e pergunto` e `## Como entrego`. Entre 1,5 KB e 32 KB. Só cita
   ferramentas que o bot pode usar.

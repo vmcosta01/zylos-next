@@ -273,6 +273,7 @@ impl SalvarPrograma {
             Efeito::EscritaLocal,
         );
         perfil.aprovacao_por_padrao = Some(true);
+        perfil.aprovacao_obrigatoria = true;
         perfil.envia_para_fora = false;
         SalvarPrograma { perfil, raizes }
     }
@@ -284,14 +285,23 @@ impl Ferramenta for SalvarPrograma {
         &self.perfil
     }
 
-    async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let raiz = self
             .raizes
             .first()
             .ok_or_else(|| ErroFerramenta::falhou("nenhuma pasta de skills configurada"))?;
         let nome = a["nome"].as_str().unwrap_or_default();
         let linguagem = a["linguagem"].as_str().unwrap_or_default();
-        let pasta = raiz.join(nome);
+        // Isolamento por inquilino: igual a `executar_publicar` em skills.rs. O inquilino
+        // "local" grava na raiz (legado); qualquer outro grava na subpasta do tenant para
+        // que `descobrir` filtre corretamente e um inquilino não veja skills do outro.
+        let inquilino = ctx.tenant.clone().unwrap_or_else(|| "local".to_string());
+        let pasta = if inquilino == "local" {
+            raiz.join(nome)
+        } else {
+            crate::skills::validar_inquilino(&inquilino)?;
+            raiz.join(&inquilino).join(nome)
+        };
         if pasta.exists() {
             return Err(ErroFerramenta::falhou(format!(
                 "já existe uma skill {nome}; escolha outro nome"
@@ -336,7 +346,7 @@ impl Ferramenta for SalvarPrograma {
 
 /// O código de uma skill de programa: (linguagem, código). Procura em `raizes`.
 pub fn programa_da_skill(raizes: &[PathBuf], nome: &str) -> Result<(String, String), String> {
-    let skill = crate::skills::descobrir(raizes)
+    let skill = crate::skills::descobrir(raizes, None)
         .into_iter()
         .find(|s| s.nome == nome)
         .ok_or_else(|| format!("skill {nome} não encontrada"))?;
@@ -385,6 +395,41 @@ mod tests {
         );
         assert!(com_entrada("python", "x", &json!([1]))
             .starts_with("import json as _j\nentrada = _j.loads(\"[1]\")"));
+    }
+
+    #[tokio::test]
+    async fn salvar_tem_aprovacao_obrigatoria() {
+        let d = tempfile::tempdir().unwrap();
+        let t = SalvarPrograma::novo(vec![d.path().to_path_buf()]);
+        assert!(t.perfil().aprovacao_obrigatoria);
+        assert!(t.perfil().pede_aprovacao_por_padrao());
+    }
+
+    #[tokio::test]
+    async fn salvar_isola_por_inquilino() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let t = SalvarPrograma::novo(vec![r.clone()]);
+        let ctx_a = Contexto {
+            tenant: Some("tenant-a".to_string()),
+            ..Default::default()
+        };
+        let a = json!({"nome": "privada", "descricao": "de A", "linguagem": "javascript",
+                       "codigo": "return 1;"});
+        t.executar(a, &ctx_a).await.unwrap();
+
+        // A skill fica na área do inquilino A, não na raiz.
+        assert!(r.join("tenant-a").join("privada").is_dir());
+        assert!(!r.join("privada").exists());
+
+        // B não vê a skill de A via descobrir (filtro por tenant).
+        let skills_b = crate::skills::descobrir(std::slice::from_ref(&r), Some("tenant-b"));
+        assert!(!skills_b.iter().any(|s| s.nome == "privada"));
+
+        // A vê.
+        let skills_a = crate::skills::descobrir(std::slice::from_ref(&r), Some("tenant-a"));
+        assert!(skills_a.iter().any(|s| s.nome == "privada"));
     }
 
     #[test]
