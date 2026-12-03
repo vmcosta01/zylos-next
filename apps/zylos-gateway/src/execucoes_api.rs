@@ -924,9 +924,23 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .with_state(st)
 }
 
+/// Um turno anterior da conversa do chat (F37.26).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TurnoHistorico {
+    papel: String,
+    texto: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PedidoExecutar {
+    /// Mensagens anteriores da conversa do chat (F37.26), da mais antiga para a mais nova.
+    #[serde(default)]
+    historico: Vec<TurnoHistorico>,
+    /// Conversa temporária (F37.26): sem memória do tenant e sem as ferramentas de memória.
+    #[serde(default)]
+    temporaria: bool,
     tarefa: String,
     #[serde(default)]
     conversa_id: Option<String>,
@@ -975,6 +989,7 @@ pub(crate) fn escolha_do_pedido(
     Ok(zylos_agente::EscolhaModelo {
         modelo: modelo.map(str::to_string),
         raciocinio,
+        temporaria: false,
     })
 }
 
@@ -1285,6 +1300,10 @@ async fn montar(
         }
         Err(_) => Registro::novo(),
     };
+    // F37.26: conversa temporária não lê nem grava a memória.
+    if escolha.temporaria {
+        ferramentas.remover_prefixo("memoria.");
+    }
     let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
         None => None,
         // A pasta fixa é uma pasta desta máquina, a mesma para toda execução do bot: só o tenant
@@ -1543,6 +1562,10 @@ async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
     let Some(evo) = st.evolucao.clone() else {
         return;
     };
+    // F37.26: conversa temporária não ensina nada à evolução.
+    if fim.escolha.temporaria {
+        return;
+    }
     if !matches!(
         fim.estado,
         zylos_agente::tipos::EstadoExecucao::Concluida
@@ -1850,7 +1873,7 @@ pub(crate) async fn iniciar_com(
     }
     // F33: o que a evolução aprendeu com este tenant entra no fim da mensagem de sistema.
     let mut sistema = m.pronto.bot.alma.clone();
-    if let Some(evo) = &st.evolucao {
+    if let Some(evo) = st.evolucao.as_ref().filter(|_| !pedido.escolha.temporaria) {
         if let Some(t) = crate::evolucao_api::trecho_de_memoria(evo, &pedido.quem.tenant) {
             sistema.push_str(&t);
         }
@@ -2244,8 +2267,22 @@ async fn post_executar(
             }
         }
     }
+    let historico = match historico_do_pedido(&pedido.historico) {
+        Ok(h) => h,
+        Err(motivo) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "historico-invalido",
+                "Histórico inválido",
+                motivo,
+            )
+        }
+    };
     let escolha = match escolha_do_pedido(pedido.modelo.as_deref(), pedido.raciocinio.as_deref()) {
-        Ok(e) => e,
+        Ok(e) => zylos_agente::EscolhaModelo {
+            temporaria: pedido.temporaria,
+            ..e
+        },
         Err(motivo) => {
             return problema_simples(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -2264,8 +2301,9 @@ async fn post_executar(
     }
     let inicio = Inicio {
         tarefa,
-        historico: Vec::new(),
-        conversa_id: pedido.conversa_id,
+        historico,
+        // Conversa temporária não fica ligada a uma conversa guardada.
+        conversa_id: pedido.conversa_id.filter(|_| !pedido.temporaria),
         limites: pedido.limites,
         id: None,
         pai: None,
@@ -2905,5 +2943,115 @@ mod tests {
         let (s, v) = pedir(&app, "GET", "/execucoes", Value::Null).await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["execucoes"], json!([]));
+    }
+}
+
+/// Converte o histórico do pedido do chat em mensagens do pensar (F37.26).
+/// Limites: 100 turnos, 40 000 caracteres por texto, 400 000 no total.
+fn historico_do_pedido(
+    t: &[TurnoHistorico],
+) -> Result<Vec<zylos_pensar::conversa::Mensagem>, String> {
+    const MAX_TURNOS: usize = 100;
+    const MAX_TEXTO: usize = 40_000;
+    const MAX_TOTAL: usize = 400_000;
+
+    if t.len() > MAX_TURNOS {
+        return Err(format!(
+            "histórico tem {} turnos; o máximo é {MAX_TURNOS}",
+            t.len()
+        ));
+    }
+    let mut total = 0usize;
+    let mut msgs = Vec::with_capacity(t.len());
+    for (i, turno) in t.iter().enumerate() {
+        if turno.texto.trim().is_empty() {
+            continue; // texto vazio é pulado
+        }
+        if turno.texto.chars().count() > MAX_TEXTO {
+            return Err(format!(
+                "texto do turno {} é longo demais; o máximo é {MAX_TEXTO} caracteres",
+                i + 1
+            ));
+        }
+        total += turno.texto.chars().count();
+        if total > MAX_TOTAL {
+            return Err(format!(
+                "histórico é longo demais; o total máximo é {MAX_TOTAL} caracteres"
+            ));
+        }
+        let parte = zylos_pensar::conversa::Parte::texto(turno.texto.clone());
+        let msg = match turno.papel.as_str() {
+            "usuario" | "user" => zylos_pensar::conversa::Mensagem::Usuario {
+                partes: vec![parte],
+            },
+            "assistente" | "assistant" => zylos_pensar::conversa::Mensagem::Assistente {
+                partes: vec![parte],
+                chamadas: vec![],
+            },
+            outro => {
+                return Err(format!(
+                    "papel \"{outro}\" no turno {} não é válido; use usuario ou assistente",
+                    i + 1
+                ))
+            }
+        };
+        msgs.push(msg);
+    }
+    Ok(msgs)
+}
+
+#[cfg(test)]
+mod testes_historico {
+    use super::*;
+
+    fn turno(papel: &str, texto: &str) -> TurnoHistorico {
+        TurnoHistorico {
+            papel: papel.into(),
+            texto: texto.into(),
+        }
+    }
+
+    #[test]
+    fn converte_os_dois_papeis() {
+        let t = vec![turno("usuario", "oi"), turno("assistant", "olá")];
+        let m = historico_do_pedido(&t).unwrap();
+        assert_eq!(m.len(), 2);
+        assert!(matches!(
+            &m[0],
+            zylos_pensar::conversa::Mensagem::Usuario { partes } if partes.len() == 1
+        ));
+        assert!(matches!(
+            &m[1],
+            zylos_pensar::conversa::Mensagem::Assistente { partes, chamadas }
+                if partes.len() == 1 && chamadas.is_empty()
+        ));
+    }
+
+    #[test]
+    fn papel_invalido() {
+        let t = vec![turno("sistema", "x")];
+        assert!(historico_do_pedido(&t).is_err());
+    }
+
+    #[test]
+    fn limite_de_turnos() {
+        let t: Vec<TurnoHistorico> = (0..101).map(|_| turno("usuario", "x")).collect();
+        assert!(historico_do_pedido(&t).is_err());
+        let t: Vec<TurnoHistorico> = (0..100).map(|_| turno("usuario", "x")).collect();
+        assert!(historico_do_pedido(&t).is_ok());
+    }
+
+    #[test]
+    fn limite_total() {
+        let texto = "a".repeat(40_000);
+        let t: Vec<TurnoHistorico> = (0..11).map(|_| turno("usuario", &texto)).collect();
+        assert!(historico_do_pedido(&t).is_err());
+    }
+
+    #[test]
+    fn texto_vazio_e_pulado() {
+        let t = vec![turno("usuario", "  "), turno("user", "oi")];
+        let m = historico_do_pedido(&t).unwrap();
+        assert_eq!(m.len(), 1);
     }
 }

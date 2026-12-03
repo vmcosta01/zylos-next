@@ -91,6 +91,24 @@ pub async fn save_message(thread_id: &str, role: &str, content: &str) -> Result<
     Ok(())
 }
 
+/// Corpo do pedido de corte de mensagens.
+#[derive(Debug, Clone, Serialize)]
+struct CortarMensagens {
+    manter: usize,
+}
+
+/// Apaga da thread tudo depois das `manter` primeiras mensagens (F37.26: edição
+/// de mensagem enviada e refazer de resposta). Não persiste nada novo.
+pub async fn cortar_mensagens(thread_id: &str, manter: usize) -> Result<(), String> {
+    let path = format!(
+        "/api/v1/threads/{}/messages/cortar",
+        crate::auth::url_encode(thread_id)
+    );
+    let _: serde_json::Value =
+        crate::gateway_http::post_json(&path, &CortarMensagens { manter }).await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
