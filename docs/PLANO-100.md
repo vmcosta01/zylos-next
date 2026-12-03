@@ -1248,3 +1248,39 @@ O desktop depende de F15 (aprovação única para a notificação), F17 (código
 | 35.12 | Integração Android: assistente padrão, alvo de compartilhamento e tile | F29 | As 3 entradas abrem o zylos no celular real |
 
 **Ordem.** 35.3 → 35.2 → 35.1 (fecham o ciclo pedir, gastar e provar, junto com 32.2 e 32.3); depois 35.4 com a 32.9, 35.6 com a F16, 35.7 com a F14, 35.5, 35.8, 35.9 com a F33; por último os P2 (35.10 a 35.12). Notas que entram em itens existentes: cron com claim atômico e fencing (TrustClaw) na 32.4; verificação por traces reais do subagente (elephant-goldfish) na 32.3.
+
+## F37. Paridade com o Claude Code e o zylos cuidando dos próprios PRs (aprovada pelo Victor em 2026-12-03: 22 itens, mais 37.23 a 37.27 no mesmo dia)
+
+Levantamento completo em `docs/reverse-engineering/claude-code-paridade-2026-12-03.md` (66 páginas da documentação oficial do Claude Code cruzadas com o `master`, o plano e os PRs abertos). Cerca de 90 a 108 dias, em blocos independentes.
+
+| Item | Prio | O que entra |
+|---|---|---|
+| 37.1 | P0 | O zylos cuida dos próprios PRs: branch, PR em rascunho, fila de merge em lotes com divisão ao meio quando o lote falha, conflitos, vigia de CI, merge só com o sim do Victor ou por regra aprovada (liga com 34.5 e F33 trilha D) |
+| 37.2 | P0 | Instruções de projeto em arquivo (`ZYLOS.md`, lê `AGENTS.md`/`CLAUDE.md`), hierarquia por pasta, `@import`, regras por caminho, comando de criação |
+| 37.3 | P0 | Ganchos do laço do agente (antes/depois de ferramenta, aprovação, fim de turno, compactação, sessão, arquivo mudou, subagente) que bloqueiam, reescrevem ou acrescentam contexto |
+| 37.4 | P0 | Modos de permissão nomeados (manual, aceitar edições, plano, automático, sem perguntar), botão de modo no chat e regras com curinga por ferramenta e argumento |
+| 37.5 | P1 | Checkpoints e voltar atrás em qualquer execução (código, conversa ou os dois) |
+| 37.6 | P1 | `/contexto` e `/compactar` com foco, compactação ociosa |
+| 37.7 | P1 | Cache de prompt nos provedores, com taxa de acerto no custo |
+| 37.8 | P1 | `/objetivo` com condição de término verificada a cada turno |
+| 37.9 | P1 | Conselheiro: modelo forte consultado só nos momentos difíceis |
+| 37.10 | P1 | Resposta em formato garantido por esquema JSON |
+| 37.11 | P1 | Comandos com barra do usuário e embutidos que faltam |
+| 37.12 | P1 | Skills completas (carregamento progressivo, cabeçalho, rodar como subagente, recarga) |
+| 37.13 | P1 | Subagentes declarados em arquivo, com memória, worktree e limites |
+| 37.14 | P1 | Trabalho em segundo plano visível, Monitor de processo longo |
+| 37.15 | P1 | Fluxos de muitos agentes re-executáveis e divisão de mudança grande em worktrees |
+| 37.16 | P1 | Cliente MCP completo (OAuth, elicitation, recursos, prompts, tarefas longas) |
+| 37.17 | P1 | Revisão de código sob pedido com corrigir/comentar e revisão profunda verificada |
+| 37.18 | P1 | Inteligência de código via LSP (erros de tipo após cada edição, definição e referências) |
+| 37.19 | P2 | Eventos de fora entrando na execução em andamento e aprovação pelo chat |
+| 37.20 | P2 | Modo sem tela (`zylos -p`) e SDK de biblioteca |
+| 37.21 | P2 | Sessões portáteis: nome, exportar, retomar em outra máquina, link `zylos://` |
+| 37.22 | P2 | Acabamento de interface: barra de status, estilos, resumo ao voltar, pergunta lateral, voz, diff com comentário, prévia do app |
+| 37.23 | P1 | Trocar modelo e esforço no meio de qualquer conversa: seletor no chat, `/modelo` e `/esforco`, lista única dos modelos de todos os provedores, aviso de custo e de cache perdido (generaliza o lote 10 da F31) |
+| 37.24 | P1 | Nível de raciocínio (baixo a máximo) traduzido por provedor e raciocínio visível, dobrado no chat (hoje é descartado em `zylos-pensar::conversa`) |
+| 37.25 | P2 | Modo rápido ou de prioridade quando o provedor oferece, com aviso de custo |
+| 37.26 | P1 | Editar mensagem já enviada e refazer a resposta com versões navegáveis (também com outro modelo); conversa temporária sem memória |
+| 37.27 | P2 | Interruptores no chat: busca na web, pesquisa profunda e conectores ligados ou desligados por conversa |
+
+**Ordem.** 37.1 primeiro; 37.2, 37.3 e 37.4 em paralelo; 37.18 logo depois; o resto junto das fases ligadas (37.5 e 37.14 com 32.10, 37.7 com F25, 37.9 com 34.22, 37.12 e 37.16 depois de 34.21); P2 por último.
