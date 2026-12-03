@@ -54,7 +54,7 @@ pub async fn rodar(base: &str, acao: InstrucoesAcao, json: bool) -> Result<()> {
             Ok(())
         }
         InstrucoesAcao::Iniciar { bot, sem_esperar } => {
-            crate::executar::executar(base, &bot, instrucoes::PEDIDO_INICIAR, sem_esperar, json)
+            crate::executar::executar(base, &bot, instrucoes::PEDIDO_INICIAR, sem_esperar, json, None)
                 .await
         }
     }

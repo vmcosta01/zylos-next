@@ -164,6 +164,10 @@ async fn pasta() -> tempfile::TempDir {
         ),
         ("inquilino", "provedor = \"do-tenant\"\nmodelo = \"m\"\n"),
         (
+            "rigido",
+            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\"]\n\n[aprovacao]\nmodo = \"manual\"\n",
+        ),
+        (
             "lerdo",
             "provedor = \"lento\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"*\"]\n",
         ),
@@ -2242,4 +2246,143 @@ async fn logout_derruba_os_tokens_pessoais_da_sessao() {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let (s, _) = pedir_como(&app, &do_b, Method::GET, "/api/v1/execucoes", None).await;
     assert_eq!(s, StatusCode::OK);
+}
+
+// ---------------------------------------------------------------- modos de permissão (37.4)
+
+#[tokio::test]
+async fn modo_sem_perguntar_nao_para_esperando_aprovacao() {
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/cuidadoso/executar",
+        Some(json!({"tarefa": "conta", "modo": "sem_perguntar"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let v = esperar(&app, &id, |e| e != "rodando" && e != "pendente").await;
+    assert_ne!(v["estado"], "aguardando_aprovacao", "{v}");
+    assert_eq!(v["aprovacao"]["modo"], "sem_perguntar");
+
+    // Modo que não existe: 422 antes de começar.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/cuidadoso/executar",
+        Some(json!({"tarefa": "conta", "modo": "tudo_liberado"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn trocar_modo_de_execucao_parada() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let rota = format!("/api/v1/execucoes/{id}/modo");
+
+    let (s, v) = pedir(&app, Method::POST, &rota, Some(json!({"modo": "nada"}))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+
+    let (s, v) = pedir(&app, Method::POST, &rota, Some(json!({"modo": "manual"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["modo"], "manual");
+    let (_, e) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+    assert_eq!(e["aprovacao"]["modo"], "manual");
+    let passo = e["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["tipo"] == "modo")
+        .cloned()
+        .expect("sem passo de troca de modo");
+    assert_eq!(passo["detalhe"]["de"], "aceitar_edicoes");
+
+    // Depois de terminar, não dá mais para trocar.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    esperar(&app, &id, |e| e == "concluida").await;
+    let (s, _) = pedir(&app, Method::POST, &rota, Some(json!({"modo": "plano"}))).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+}
+
+/// Revisão da 37.4: só dono do tenant ou admin afrouxa o modo (ao começar ou no meio).
+#[tokio::test]
+async fn so_papel_amplo_afrouxa_o_modo() {
+    let d = pasta().await;
+    let st = estado(d.path());
+    let operador = |mut req: axum::extract::Request, next: axum::middleware::Next| async move {
+        req.extensions_mut()
+            .insert(zylos_gateway::identidade::Identidade {
+                tenant: zylos_gateway::identidade::Identidade::local().tenant,
+                dono: "local:bia".into(),
+                papeis: vec![zylos_gateway::identidade::Papel::Operador],
+            });
+        next.run(req).await
+    };
+    let app = Router::new().nest(
+        "/api/v1",
+        zylos_gateway::execucoes_api::create_execucoes_router(st)
+            .layer(axum::middleware::from_fn(operador)),
+    );
+
+    // O bot é `manual`; o operador não pode começar mais solto.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/rigido/executar",
+        Some(json!({"tarefa": "conta", "modo": "aceitar_edicoes"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+
+    // Mais restrito pode.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/cuidadoso/executar",
+        Some(json!({"tarefa": "conta", "modo": "manual"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let rota = format!("/api/v1/execucoes/{id}/modo");
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &rota,
+        Some(json!({"modo": "automatico"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, v) = pedir(&app, Method::POST, &rota, Some(json!({"modo": "plano"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // `quem` não vem mais do corpo: o passo registra o dono da identidade.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &rota,
+        Some(json!({"modo": "plano", "quem": "outra pessoa"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, e) = pedir(&app, Method::GET, &format!("/api/v1/execucoes/{id}"), None).await;
+    let passo = e["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["tipo"] == "modo")
+        .cloned()
+        .expect("sem passo de troca de modo");
+    assert_eq!(passo["detalhe"]["quem"], "local:bia");
 }

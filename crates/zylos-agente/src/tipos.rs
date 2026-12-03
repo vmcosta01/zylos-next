@@ -142,6 +142,8 @@ pub enum TipoPasso {
     /// Ganchos do dono rodaram fora de uma ferramenta (F37.3): fim de turno, compactação,
     /// início e fim, pedido de aprovação.
     Gancho,
+    /// O modo de permissão mudou (37.4): `{de, para, quem}`.
+    Modo,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

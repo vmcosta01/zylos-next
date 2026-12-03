@@ -8,7 +8,7 @@ mod relogio;
 use std::sync::Arc;
 
 pub use humano::{opcoes_do_cartao, rotulos, segue_sem_esperar, Perguntar, PERGUNTA};
-pub use internas::{interna, Interna, DELEGAR, PLANO_ATUALIZAR, PLANO_ESCREVER};
+pub use internas::{interna, Interna, DELEGAR, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER};
 pub use matematica::{avaliar, Calculadora};
 pub use relogio::Relogio;
 
@@ -22,6 +22,7 @@ pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Perguntar::default()),
         Arc::new(Interna::plano_escrever()),
         Arc::new(Interna::plano_atualizar()),
+        Arc::new(Interna::plano_apresentar()),
         Arc::new(Interna::delegar()),
     ]
 }

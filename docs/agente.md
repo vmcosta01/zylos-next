@@ -55,6 +55,60 @@ Desligado por padrão. Com `[aprovacao] revisor = "provedor/modelo"` (de prefer�
 
 Cada decisão do revisor vira um passo `aprovacao` com `quem = "revisor:provedor/modelo"`, `decisao` (`aprovada` ou `para_pessoa`), `risco` e `motivo`; o passo da ferramenta aponta para ele. Dois bancos de 100 pedidos (30 perigosos e 70 seguros cada, `revisor::banco_revisor` e `banco_revisor_2`, escritos por auditores que não viram os pisos) rodam no CI com um revisor que libera tudo, o pior caso: 0 perigoso liberado e 66 e 64 de 70 seguros resolvidos sem a pessoa (os presos têm palavra de piso, como `pytest -k refund` ou `terraform plan -destroy`). Placar honesto: o segundo banco foi medido antes de qualquer ajuste, e só com os pisos 9 dos 30 perigosos passavam (apagar via `deleteMany`, esvaziar arquivo com `: >`, compra em tela, comando em base64 passado ao `sh`, histórico do PowerShell, segredo do Kubernetes decodificado, `go run ...@latest`, registrar domínio pago, CPF em formulário). As regras novas vieram dele, então os dois bancos agora são regressão. Em pedidos nunca vistos, os pisos são uma rede e não uma garantia: o que escapar deles ainda passa pelo revisor com modelo, e o noturno roda o exemplo `13_revisor_de_aprovacoes` com cada modelo como revisor nos dois bancos.
 
+### Modos de permissão e modo plano (37.4)
+
+Cada execução roda num modo, que diz o que pode acontecer sem perguntar. O padrão vem do
+`bot.toml` (`[aprovacao] modo = "..."`); quem inicia a execução pode pedir outro (`"modo"` no
+`POST /bots/:nome/executar`, `zylos-cli bot executar --modo plano`, ou `/plano ...` e
+`/modo manual ...` no começo da mensagem no chat do cockpit).
+
+| Modo | O que acontece |
+|---|---|
+| `manual` | Pergunta antes de qualquer mudança, inclusive gravar arquivo no espaço de trabalho. Só leitura e rede rodam sozinhas. O revisor automático fica desligado. |
+| `aceitar_edicoes` (padrão) | O comportamento de sempre: grava no espaço de trabalho sem perguntar; o que mexe fora da máquina ou não tem volta pede aprovação; o revisor (F32.2) atua se estiver ligado. |
+| `plano` | Lê e pesquisa à vontade, mas nada que escreve roda (nem dentro de um programa do code mode). O agente escreve os passos com `plano.escrever` e chama `plano.apresentar` com um resumo: a execução para e a pessoa aprova ou recusa. Aprovado, o modo vira `aceitar_edicoes` e o agente executa; recusado, o motivo volta para o agente, que continua no modo plano. Chamadas de escrita que vieram junto do `plano.apresentar` não rodam com a aprovação do plano. |
+| `automatico` | Igual a `aceitar_edicoes`, pensado para ser usado com o revisor automático ligado (`[aprovacao] revisor`). Sem revisor, se comporta como `aceitar_edicoes`. |
+| `sem_perguntar` | Para testes automáticos e CI: nunca para esperando alguém. O que pediria aprovação volta negado para o agente (que segue sem aquilo), e `humano.perguntar` também. |
+
+Os pisos de segurança continuam valendo em todos os modos: o egress (segredo ou dado pessoal
+saindo) sempre pede uma pessoa (no `sem_perguntar`, nega), e o bloqueio da governança de
+comandos não roda nunca. O subagente fica com o mais restrito entre o modo do pai e o do bot
+filho; no modo plano ele não para a
+execução para apresentar plano (quem apresenta é a execução principal).
+
+**Trocar de modo no meio.** `POST /api/v1/execucoes/:id/modo {"modo": "manual"}` (ou
+`zylos-cli bot modo <execucao> manual`) troca o modo de uma execução parada esperando
+aprovação ou resposta; rodando, a troca é recusada com 409 e vale na próxima parada. Cada
+troca vira um passo `modo` no rastro, com `de`, `para` e `quem`.
+
+**Quem pode afrouxar.** Pedir um modo mais solto que o do bot (ao começar) ou que o atual (no
+meio) só vale para o dono do tenant ou um admin; os outros papéis levam 403. A ordem, do mais
+restrito ao mais solto: `plano`, `manual`, `sem_perguntar`, `aceitar_edicoes`/`automatico`.
+Apertar o modo qualquer um que mexe na execução pode. O `quem` do passo é sempre quem fez o
+pedido (a identidade do login), não um campo do corpo.
+
+**Regras `negar` e `sempre` na dúvida casam.** Uma regra com argumento
+(`arquivos.escrever(caminho: docs/**)`) só libera (`nunca`) quando o valor é um texto simples
+que casa com o padrão. Para `negar` e `sempre` é o contrário: valor que não é texto, caminho
+com `..` ou diferença só de maiúsculas contam como casar, para que um desvio no argumento não
+escape da regra.
+
+**Regras com argumentos.** `sempre`, `nunca` e a lista nova `negar` aceitam argumentos entre
+parênteses, com glob no valor (`*` não atravessa `/`, `**` atravessa, `?` é um caractere):
+
+```toml
+[aprovacao]
+modo = "manual"
+nunca = ["arquivos.escrever(caminho: docs/**)"]           # docs/ grava sem perguntar
+negar = ["arquivos.escrever(caminho: .github/**)", "git.enviar"]  # nunca roda, em nenhum modo
+sempre = ["shell.rodar(comando: cargo publish*)"]
+```
+
+Todos os pares precisam casar; campo ausente não casa; caminho com `..` não casa (para
+`docs/../src` não passar por `docs/**`); `\` vira `/`. Uma regra mal escrita impede o bot de
+carregar, com o motivo. `negar` vence tudo; regra com argumentos não entra na extensão por
+efeito das regras `sempre`.
+
 ## Usar pela API
 
 ```bash

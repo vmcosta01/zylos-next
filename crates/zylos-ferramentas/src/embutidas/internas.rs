@@ -12,10 +12,15 @@ use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 pub const PLANO_ESCREVER: &str = "plano.escrever";
 pub const PLANO_ATUALIZAR: &str = "plano.atualizar";
 pub const DELEGAR: &str = "agente.delegar";
+/// Modo plano (37.4): o agente mostra o plano e espera a pessoa aprovar antes de mexer.
+pub const PLANO_APRESENTAR: &str = "plano.apresentar";
 
 /// O laço do agente trata esta ferramenta por dentro?
 pub fn interna(nome: &str) -> bool {
-    matches!(nome, PLANO_ESCREVER | PLANO_ATUALIZAR | DELEGAR)
+    matches!(
+        nome,
+        PLANO_ESCREVER | PLANO_ATUALIZAR | PLANO_APRESENTAR | DELEGAR
+    )
 }
 
 pub struct Interna {
@@ -68,6 +73,24 @@ impl Interna {
                         "descricao": {"type": "string", "minLength": 1, "maxLength": 500}
                     },
                     "required": ["id", "estado"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
+    }
+
+    pub fn plano_apresentar() -> Self {
+        Interna {
+            perfil: Perfil::novo(
+                PLANO_APRESENTAR,
+                "Só no modo plano: mostra o plano à pessoa e espera ela aprovar. Escreva antes os passos com plano.escrever; aqui vai um resumo curto, em português simples, do que vai mudar e por quê. Aprovado, você sai do modo plano e pode executar; recusado, você recebe o motivo e ajusta o plano.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "resumo": {"type": "string", "minLength": 1, "maxLength": 8000}
+                    },
+                    "required": ["resumo"],
                     "additionalProperties": false
                 }),
                 Efeito::Leitura,

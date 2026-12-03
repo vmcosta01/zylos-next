@@ -339,6 +339,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         pai: None,
         anexos: Vec::new(),
         quem: p.quem.clone(),
+        modo: None,
     };
     let entrada = match iniciar_com(st, &chefe.bot, inicio, ferramentas(p)).await {
         Ok((_, entrada)) => entrada,
@@ -529,6 +530,7 @@ async fn lancar_execucao(
         pai: None,
         anexos: Vec::new(),
         quem: p.quem.clone(),
+        modo: None,
     };
     let r = iniciar_com(&p.st, bot, inicio, Vec::new()).await;
     let loja = p.loja();

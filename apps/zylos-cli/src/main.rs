@@ -220,7 +220,13 @@ enum BotAction {
         /// Só inicia e imprime o id, sem acompanhar
         #[arg(long)]
         sem_esperar: bool,
+        /// Modo de permissão: manual, aceitar_edicoes, plano, automatico ou sem_perguntar
+        /// (para testes automáticos). Sem ele, vale o do bot.toml.
+        #[arg(long)]
+        modo: Option<String>,
     },
+    /// Troca o modo de permissão de uma execução parada esperando aprovação ou resposta
+    Modo { execucao: String, modo: String },
     /// Aprova ou recusa o que uma execução está esperando
     Decidir {
         execucao: String,
@@ -317,6 +323,7 @@ async fn main() -> Result<()> {
                 nome,
                 tarefa,
                 sem_esperar,
+                modo,
             } => {
                 executar::executar(
                     &gateway_url,
@@ -324,8 +331,12 @@ async fn main() -> Result<()> {
                     &tarefa,
                     sem_esperar,
                     cli.format == "json",
+                    modo.as_deref(),
                 )
                 .await?
+            }
+            BotAction::Modo { execucao, modo } => {
+                executar::trocar_modo(&gateway_url, &execucao, &modo).await?
             }
             BotAction::Decidir {
                 execucao,

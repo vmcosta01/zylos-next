@@ -5,6 +5,9 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+pub use crate::permissoes::{
+    casa_regra, casa_regra_restritiva, regra_cita, validar_regra, ModoPermissao,
+};
 use crate::texto::{self, ErroTexto};
 
 /// Tamanho máximo do `ALMA.md` (vai inteiro em cada pergunta e custa tokens).
@@ -191,6 +194,14 @@ pub struct SecaoAprovacao {
     /// enviar para fora, segredos, irreversível, regra `sempre`) vão sempre para a pessoa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisor: Option<String>,
+    /// Modo de permissão (37.4): `manual`, `aceitar_edicoes` (padrão, o comportamento de
+    /// sempre), `plano`, `automatico` ou `sem_perguntar`. A execução pode trocar de modo.
+    #[serde(default, skip_serializing_if = "ModoPermissao::e_padrao")]
+    pub modo: ModoPermissao,
+    /// Regras que negam a chamada em qualquer modo, sem perguntar (37.4). Aceitam argumentos:
+    /// `arquivos.escrever(caminho: src/**)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub negar: Vec<String>,
 }
 
 /// `[aprovacao] ao_expirar`.
@@ -393,6 +404,15 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
     let cfg: BotToml = toml::from_str(&txt)
         .map_err(|e| ErroBot::MalFeito(format!("bot.toml inválido: {}", e.message())))?;
     cfg.egress.validar().map_err(ErroBot::MalFeito)?;
+    for r in cfg
+        .aprovacao
+        .sempre
+        .iter()
+        .chain(&cfg.aprovacao.nunca)
+        .chain(&cfg.aprovacao.negar)
+    {
+        validar_regra(r).map_err(|m| ErroBot::MalFeito(format!("[aprovacao] regra {r:?}: {m}")))?;
+    }
     let alma = ler_arquivo(&pasta.join("ALMA.md"), LIMITE_ALMA, "ALMA.md")?;
     let modelo = cfg
         .modelo
