@@ -2,7 +2,7 @@
 
 **Auditor:** agente adversarial independente (instância isolada, fora da cadeia v1→v2→v3)
 **Alvo:** `zylos-next`
-**Manifesto:** `C:/Users/<usuario>/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md` (v3.0 — 22 conceitos + 7 anti-slop)
+**Manifesto:** `../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md` (v3.0 — 22 conceitos + 7 anti-slop)
 **Data:** 2026-10-30 06:18 (-03:00)
 **Snapshot:** MEMORY.md `bff061e2…`, HANDOFF_0.md `1f9a7a9b…`, HANDOFF_1.md `32194d89…`, HANDOFF_2.md `1a164178…`, TASKS.md `317aa98e…`, EVALUATION.md `27a38f57…`, TESTING.md `4a1ec5be…`, AGENTS.md `edd1e201…`, `evals/audits/fase2-audit-adversarial-minimax.md` `5a2b09d5…`, `crates/zylos-memory-system/src/context_graph.rs` `d1ac01a9…`
 

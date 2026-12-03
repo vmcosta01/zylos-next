@@ -341,7 +341,7 @@ Esta auditoria v3 usou abordagem diferente: leu TODOS os documentos envolvidos e
 ## Referências
 
 - [AGENTS.md](../../AGENTS.md) — Regras enforceáveis e protocolo de dupla auditoria
-- [Manifesto Conceitos-Desenvolvimento-IA v3.0](file:///C:/Users/<usuario>/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md) — 22 conceitos + 7 princípios anti-slop
+- [Manifesto Conceitos-Desenvolvimento-IA v3.0](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) — 22 conceitos + 7 princípios anti-slop
 - [fase0-fase1-audit.md](./fase0-fase1-audit.md) — Auditoria v1 (CHANGES_REQUIRED)
 - [fase0-fase1-audit-v2.md](./fase0-fase1-audit-v2.md) — Auditoria v2 (APPROVED, agora superseded)
 - [MEMORY.md](../../MEMORY.md) — Estado atual (stale, requer atualização)

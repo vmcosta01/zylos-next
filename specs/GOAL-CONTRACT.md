@@ -119,7 +119,7 @@ echo "✅ verify-gate passed"
 | `verify.cmd` que sempre passa | Teste inútil | Cmd deve falhar se resultado estiver errado |
 
 ## Referências
-- [Manifesto Conceito #5](file:///C:/Users/<usuario>/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md) — Spec Antes de Código
-- [Manifesto Conceito #9](file:///C:/Users/<usuario>/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md) — Code Review Gate
+- [Manifesto Conceito #5](../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) — Spec Antes de Código
+- [Manifesto Conceito #9](../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) — Code Review Gate
 - [DESIGN.md](./DESIGN.md) para schemas tipados
 - [TESTING.md](../TESTING.md) para estratégia de testes

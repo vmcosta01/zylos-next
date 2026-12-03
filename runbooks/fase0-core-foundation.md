@@ -207,7 +207,7 @@ Todo task segue: `READ → UNDERSTAND → PLAN → IMPLEMENT → TEST → REVIEW
 
 - **Master Plan**: `C:/Users/<usuario>/AppData/Local/hermes/cache/scratch/zylos-next-master-plan.md` (linhas 1-358: Fase 0 detalhada)
 - **zylos-core source**: `crates/zylos-core/src/lib.rs`
-- **Manifesto**: `C:\Users\<usuario>\.claude\CONCEITOS-DESENVOLVIMENTO-IA.md`
+- **Manifesto**: `../docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
 - **Workspace root**: `Cargo.toml`
 - **CI config**: `.github/workflows/ci.yml`
 - **ADRs**: `DECISIONS.md`

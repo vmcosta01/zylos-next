@@ -216,5 +216,5 @@
 - **Alternativas Rejeitadas:** Manter dois motores (duplica execução, aprovação e trilha); `evalexpr` para condições (traz funções e atribuição).
 
 ## Referências
-- [Manifesto Conceito #7](file:///C:/Users/<usuario>/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md) — Documentos Vivos
+- [Manifesto Conceito #7](docs/CONCEITOS-DESENVOLVIMENTO-IA.md) — Documentos Vivos
 - [ARCHITECTURE.md](./ARCHITECTURE.md) para detalhes técnicos de cada decisão

@@ -4,7 +4,7 @@
 // poupando o limite da Anthropic. Sem dependências: JSON-RPC por linha, Node >= 18 (fetch nativo).
 //
 // Instalação no PC: copiar para ~/.claude/mcp/ e registrar com
-//   claude mcp add --scope user ghostcli -- node %USERPROFILE%/.claude/mcp/ghostcli-mcp.mjs
+//   claude mcp add --scope user ghostcli -- node "$HOME/.claude/mcp/ghostcli-mcp.mjs"
 //
 // Chave: GHOSTCLI_API_KEY do ambiente; se ausente (app aberto antes da variável existir), lê do
 // registro HKCU\Environment (desligável com GHOSTCLI_SEM_REGISTRO=1). Nunca é impressa nem devolvida.

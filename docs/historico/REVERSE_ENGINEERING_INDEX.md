@@ -6,6 +6,8 @@
 
 ## Relatórios entregues
 
+Caminhos relativos à raiz do repositório. Os que começam com `C:/Users/<usuario>/` eram arquivos locais e não estão no repositório.
+
 | # | Repositório | Caminho | Tamanho |
 |---|-------------|---------|---------|
 | 1 | AnyModelBot | `C:/Users/<usuario>/AppData/Local/hermes/cache/scratch/anymodelbot-reverse-engineering.md` | 16.956 B |
