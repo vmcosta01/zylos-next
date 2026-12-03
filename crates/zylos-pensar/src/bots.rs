@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-pub use crate::permissoes::{casa_regra, validar_regra, ModoPermissao};
+pub use crate::permissoes::{casa_regra, regra_cita, validar_regra, ModoPermissao};
 use crate::texto::{self, ErroTexto};
 
 /// Tamanho máximo do `ALMA.md` (vai inteiro em cada pergunta e custa tokens).

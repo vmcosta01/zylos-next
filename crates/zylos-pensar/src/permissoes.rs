@@ -198,6 +198,14 @@ fn normalizar(v: &str) -> Option<String> {
     Some(s)
 }
 
+/// A regra fala desta ferramenta, sem olhar os argumentos? Serve para quem não tem os
+/// argumentos na mão (a lista de ferramentas de um programa do code mode): lá, uma regra
+/// `sempre` ou `negar` com argumentos precisa valer para a ferramenta inteira, senão o
+/// programa passaria por cima dela. Regra mal escrita não casa.
+pub fn regra_cita(regra: &str, nome: &str) -> bool {
+    partes(regra).is_ok_and(|(padrao, _)| casa_padrao(padrao, nome))
+}
+
 /// A regra cobre a chamada `nome` com estes `argumentos`? Sem parênteses, é o padrão de nome
 /// de sempre ([`casa_padrao`]). Com parênteses, todos os pares `campo: glob` precisam casar;
 /// campo ausente, valor que não é texto/número/booleano ou caminho com `..` não casa. Regra
@@ -361,6 +369,23 @@ mod tests {
         }
         assert!(validar_regra("arquivos.escrever( caminho : docs/** )").is_ok());
         assert!(validar_regra("git.*").is_ok());
+    }
+
+    #[test]
+    fn regra_cita_ignora_os_argumentos() {
+        assert!(regra_cita(
+            "arquivos.escrever(caminho: src/**)",
+            "arquivos.escrever"
+        ));
+        assert!(regra_cita("arquivos.*", "arquivos.escrever"));
+        assert!(!regra_cita(
+            "arquivos.escrever(caminho: src/**)",
+            "arquivos.ler"
+        ));
+        assert!(!regra_cita(
+            "arquivos.escrever(caminho",
+            "arquivos.escrever"
+        ));
     }
 
     #[test]

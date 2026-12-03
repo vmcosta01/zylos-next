@@ -404,4 +404,13 @@ fn programa_nao_ve_escrita_no_modo_plano_nem_no_manual() {
     assert!(!precisa_aprovacao(escrever, &cfg));
     cfg.negar = vec!["arquivos.*".into()];
     assert!(precisa_aprovacao(escrever, &cfg));
+    // Regra com argumentos vale para a ferramenta inteira dentro de um programa.
+    let mut cfg = SecaoAprovacao {
+        negar: vec!["arquivos.escrever(caminho: src/**)".into()],
+        ..Default::default()
+    };
+    assert!(precisa_aprovacao(escrever, &cfg));
+    cfg.negar.clear();
+    cfg.sempre = vec!["arquivos.escrever(caminho: .github/**)".into()];
+    assert!(precisa_aprovacao(escrever, &cfg));
 }

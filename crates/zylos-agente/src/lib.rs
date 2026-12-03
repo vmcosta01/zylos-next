@@ -41,7 +41,7 @@ use tokio_util::sync::CancellationToken;
 use zylos_egress::cerca;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
 pub use zylos_pensar::bots::ModoPermissao;
-use zylos_pensar::bots::{casa_padrao, casa_regra, SecaoAprovacao};
+use zylos_pensar::bots::{casa_padrao, casa_regra, regra_cita, SecaoAprovacao};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
 
 pub use cerebro::{Cerebro, CerebroComReserva, CerebroProvedor, Repeticao};
@@ -73,17 +73,19 @@ pub const LIMITE_REPETICAO: u32 = 5;
 /// com o mesmo efeito.
 ///
 /// Os modos de permissão (37.4) também contam: no modo plano e no manual, tudo o que escreve
-/// pede aprovação (então fica fora dos programas do code mode), e uma regra `negar` só com o
-/// nome tira a ferramenta dos programas.
+/// pede aprovação (então fica fora dos programas do code mode). Sem os argumentos, uma regra
+/// `negar` ou `sempre` com argumentos vale para a ferramenta inteira: o programa não pode
+/// chamar `arquivos.escrever` se `negar = ["arquivos.escrever(caminho: src/**)"]`.
 pub fn precisa_aprovacao(perfil: &Perfil, cfg: &SecaoAprovacao) -> bool {
-    if cfg.negar.iter().any(|p| casa_padrao(p, &perfil.nome)) {
+    let cita = |r: &String| regra_cita(r, &perfil.nome);
+    if cfg.negar.iter().any(cita) {
         return true;
     }
     let escreve = !matches!(perfil.efeito, Efeito::Leitura | Efeito::Rede);
     if escreve && cfg.modo == ModoPermissao::Plano {
         return true;
     }
-    if cfg.sempre.iter().any(|p| casa_padrao(p, &perfil.nome)) {
+    if cfg.sempre.iter().any(cita) {
         return true;
     }
     if cfg.nunca.iter().any(|p| casa_padrao(p, &perfil.nome)) {
