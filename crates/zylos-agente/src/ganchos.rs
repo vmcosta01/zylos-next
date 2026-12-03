@@ -200,21 +200,38 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     if perfil.efeito.so_le() {
         return false;
     }
-    let texto = c.argumentos.to_string();
-    texto.contains(ARQUIVO_APROVACOES)
-        || (texto.contains("ganchos.toml")
-            && (ESCREVEM_ARQUIVO.contains(&c.nome.as_str())
-                || c.nome.starts_with("codigo.")
-                || c.nome.starts_with("sandbox.")
-                || c.nome.starts_with("terminal.")
-                || c.nome.starts_with("shell.")))
+    let protegido = |t: &str| {
+        let t = t.to_lowercase().replace('\\', "/");
+        t.contains(ARQUIVO_APROVACOES) || t.contains("ganchos.toml")
+    };
+    if c.nome.starts_with("arquivos.") {
+        // Ferramenta de arquivo: só os caminhos contam (o conteúdo pode citar o nome à vontade).
+        return caminhos_mudados(&c.argumentos).iter().any(|p| protegido(p));
+    }
+    // Quem roda código ou comando: qualquer menção ao arquivo nos argumentos barra.
+    const RODAM: &[&str] = &[
+        "codigo.",
+        "sandbox.",
+        "terminal.",
+        "shell.",
+        "testes.",
+        "programa.",
+        "mcp.",
+    ];
+    if !RODAM.iter().any(|p| c.nome.starts_with(p)) {
+        return false;
+    }
+    let texto = c.argumentos.to_string().to_lowercase();
+    protegido(&texto)
+        || (texto.contains("ganchos") && (texto.contains(".zylos") || texto.contains("aprovad")))
 }
 
 /// A governança de sempre, mais os ganchos de `antes_ferramenta`. É a que o code mode recebe,
 /// e é por ela que o laço decide (aprovação e execução).
 pub struct GovernancaComGanchos {
     pub interna: Arc<dyn Governanca>,
-    pub ganchos: Arc<GanchosAgente>,
+    /// Sem ganchos, ainda vale a proteção dos arquivos de regras.
+    pub ganchos: Option<Arc<GanchosAgente>>,
     pub base: Entrada,
     pub pasta: Option<PathBuf>,
 }
@@ -242,10 +259,12 @@ impl Governanca for GovernancaComGanchos {
                 ..d
             };
         }
+        let Some(ganchos) = &self.ganchos else {
+            return d;
+        };
         let mut base = self.base.clone();
         base.execucao_id = ctx.execucao_id.to_string();
-        let r = self
-            .ganchos
+        let r = ganchos
             .antes_ferramenta(&base, chamada, self.pasta.as_deref())
             .await;
         combinar(d, &r)
@@ -443,6 +462,35 @@ mod tests {
         assert!(!mexe_nos_ganchos(
             &ch("arquivos.escrever", json!({"caminho": "src/main.rs"})),
             &p
+        ));
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "arquivos.escrever",
+                json!({"caminho": "C:\\X\\.zylos\\GANCHOS.TOML"})
+            ),
+            &p
+        ));
+        assert!(!mexe_nos_ganchos(
+            &ch(
+                "arquivos.escrever",
+                json!({"caminho": "docs/a.md", "conteudo": "veja ganchos.toml"})
+            ),
+            &p
+        ));
+        let cod = Perfil::novo("codigo.executar", "", json!({}), Efeito::EscritaLocal);
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "codigo.executar",
+                json!({"codigo": "rm ~/.zylos/Ganchos.toml"})
+            ),
+            &cod
+        ));
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "terminal.rodar",
+                json!({"comando": "cd .zylos && echo > ganchos-aprovados.json"})
+            ),
+            &cod
         ));
         let leitura = Perfil::novo("arquivos.ler", "", json!({}), Efeito::Leitura);
         assert!(!mexe_nos_ganchos(

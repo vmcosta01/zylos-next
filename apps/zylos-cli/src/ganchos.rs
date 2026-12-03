@@ -54,8 +54,11 @@ pub fn rodar(a: ArgsGanchos) -> Result<()> {
     match a.acao.unwrap_or(AcaoGanchos::Listar) {
         AcaoGanchos::Listar => {
             let bots = zylos_pensar::Config::do_ambiente().pasta_bots;
-            let mut fontes =
-                zylos_ganchos::fontes_padrao(&casa, &bots, a.bot.as_deref(), a.projeto.as_deref());
+            let mut fontes: Vec<PathBuf> =
+                zylos_ganchos::fontes_padrao(&casa, &bots, a.bot.as_deref(), a.projeto.as_deref())
+                    .iter()
+                    .map(|p| zylos_ganchos::normalizar(p))
+                    .collect();
             // As já aprovadas aparecem sempre (mesmo de outros bots ou projetos).
             for f in ap.fontes() {
                 let p = PathBuf::from(f);
@@ -70,13 +73,13 @@ pub fn rodar(a: ArgsGanchos) -> Result<()> {
             let caminho = absoluto(&arquivo)?;
             let texto = std::fs::read_to_string(&caminho)
                 .with_context(|| format!("não consegui ler {}", caminho.display()))?;
-            let fonte = caminho.display().to_string();
+            let fonte = zylos_ganchos::normalizar(&caminho).display().to_string();
             let ganchos = zylos_ganchos::ler_toml(&texto, &fonte).map_err(|m| anyhow!(m))?;
             println!("Regras em {fonte}:\n");
             for g in &ganchos {
                 println!("{}", explicar(g));
             }
-            if ap.aprovado(&fonte) == Some(texto.as_str()) {
+            if matches!(ap.aprovado(&fonte), Some(Ok(t)) if t == texto) {
                 println!("\nEsta versão já está aprovada.");
                 return Ok(());
             }
@@ -91,7 +94,7 @@ pub fn rodar(a: ArgsGanchos) -> Result<()> {
         }
         AcaoGanchos::Remover { arquivo } => {
             let fonte = absoluto(&arquivo)
-                .map(|p| p.display().to_string())
+                .map(|p| zylos_ganchos::normalizar(&p).display().to_string())
                 .unwrap_or_else(|_| arquivo.display().to_string());
             if !ap.remover(&fonte) {
                 bail!("{fonte} não estava aprovado");

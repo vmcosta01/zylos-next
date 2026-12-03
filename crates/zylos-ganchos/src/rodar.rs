@@ -18,6 +18,8 @@ use crate::{Entrada, Gancho, Resposta};
 
 /// Quanto de stdout/stderr é lido de um comando.
 pub const MAX_SAIDA: usize = 16 * 1024;
+/// Quanto do stdout é lido para achar o JSON (uma reescrita de resultado pode ser grande).
+const MAX_LIDO: u64 = 256 * 1024;
 
 /// O que um gancho devolveu: uma resposta ou uma falha (com o motivo).
 #[derive(Debug, Clone, PartialEq)]
@@ -31,21 +33,24 @@ fn cortar(b: &[u8]) -> String {
     t.trim().to_string()
 }
 
-/// Interpreta o stdout de um comando que saiu com 0.
-pub fn de_stdout(stdout: &str) -> Resposta {
+/// Interpreta o stdout de um comando que saiu com 0. Começou com `{` e não é a resposta
+/// esperada (erro de digitação, campo desconhecido): é falha, nunca "libera".
+pub fn de_stdout(stdout: &str) -> Saida {
     let t = stdout.trim();
     if t.is_empty() {
-        return Resposta::default();
+        return Saida::Resposta(Resposta::default());
     }
     if t.starts_with('{') {
-        if let Ok(r) = serde_json::from_str::<Resposta>(t) {
-            return r;
-        }
+        return match serde_json::from_str::<Resposta>(t) {
+            Ok(r) => Saida::Resposta(r),
+            Err(e) => Saida::Falhou(format!("a resposta em JSON não é a esperada: {e}")),
+        };
     }
-    Resposta {
-        contexto: Some(t.to_string()),
+    let c: String = t.chars().take(MAX_SAIDA).collect();
+    Saida::Resposta(Resposta {
+        contexto: Some(c),
         ..Default::default()
-    }
+    })
 }
 
 pub async fn rodar_comando(g: &Gancho, entrada: &Entrada, pasta: Option<&Path>) -> Saida {
@@ -94,14 +99,17 @@ pub async fn rodar_comando(g: &Gancho, entrada: &Entrada, pasta: Option<&Path>) 
         let ler_out = async {
             let mut b = Vec::new();
             if let Some(o) = out.as_mut() {
-                let _ = o.take(MAX_SAIDA as u64 * 4).read_to_end(&mut b).await;
+                let _ = (&mut *o).take(MAX_LIDO).read_to_end(&mut b).await;
+                // O resto vai para o ralo: um filho que escreve muito não trava no cano cheio.
+                let _ = tokio::io::copy(o, &mut tokio::io::sink()).await;
             }
             b
         };
         let ler_err = async {
             let mut b = Vec::new();
             if let Some(o) = err.as_mut() {
-                let _ = o.take(MAX_SAIDA as u64 * 4).read_to_end(&mut b).await;
+                let _ = (&mut *o).take(MAX_LIDO).read_to_end(&mut b).await;
+                let _ = tokio::io::copy(o, &mut tokio::io::sink()).await;
             }
             b
         };
@@ -116,9 +124,10 @@ pub async fn rodar_comando(g: &Gancho, entrada: &Entrada, pasta: Option<&Path>) 
         )),
         Ok((Err(e), _, _)) => Saida::Falhou(format!("`{cmd}`: {e}")),
         Ok((Ok(st), o, e)) => {
+            let inteiro = String::from_utf8_lossy(&o).to_string();
             let (o, e) = (cortar(&o), cortar(&e));
             match st.code() {
-                Some(0) => Saida::Resposta(de_stdout(&o)),
+                Some(0) => de_stdout(&inteiro),
                 Some(2) => Saida::Resposta(Resposta {
                     decisao: Some(crate::Decisao::Bloquear),
                     motivo: Some(if e.is_empty() { o } else { e }),
@@ -160,7 +169,9 @@ pub async fn rodar_http(g: &Gancho, entrada: &Entrada) -> Saida {
     };
     let status = r.status();
     let corpo = match r.bytes().await {
-        Ok(b) => cortar(&b),
+        Ok(b) => String::from_utf8_lossy(&b[..b.len().min(MAX_LIDO as usize)])
+            .trim()
+            .to_string(),
         Err(e) => return Saida::Falhou(format!("POST {url}: {e}")),
     };
     if !status.is_success() {

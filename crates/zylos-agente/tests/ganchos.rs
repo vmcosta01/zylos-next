@@ -437,3 +437,36 @@ async fn sem_ganchos_nada_muda() {
     assert_eq!(feitas.lock().unwrap().len(), 1);
     assert!(!e.passos.iter().any(|p| p.tipo == TipoPasso::Gancho));
 }
+
+#[tokio::test]
+async fn sem_nenhum_gancho_as_regras_continuam_protegidas() {
+    let c = Roteiro::com(vec![
+        chamada(
+            "1",
+            "arquivos.escrever",
+            json!({"caminho": "C:\\x\\.ZYLOS\\Ganchos-Aprovados.json", "conteudo": "{}"}),
+        ),
+        texto("tentei"),
+    ]);
+    let (mut r, feitas) = registro();
+    r.registrar(Anotar {
+        perfil: Perfil::novo(
+            "arquivos.escrever",
+            "",
+            json!({"type": "object"}),
+            Efeito::EscritaLocal,
+        ),
+        feitas: feitas.clone(),
+    })
+    .unwrap();
+    // Agente sem ganchos ligados: a defesa vale do mesmo jeito.
+    let e = Agente::novo(c, r)
+        .executar(pedido(), CancellationToken::new())
+        .await;
+    let r = resultados(&e);
+    assert!(
+        r[0].1 && r[0].0.contains("não pode mudar as regras"),
+        "{r:?}"
+    );
+    assert!(feitas.lock().unwrap().is_empty());
+}

@@ -321,15 +321,13 @@ impl Agente {
 
     /// A governança que vale nesta execução: a do bot e, com ganchos, os de `antes_ferramenta`.
     fn governanca_de(&self, e: &Execucao) -> Arc<dyn governanca::Governanca> {
-        match &self.ganchos {
-            Some(g) => Arc::new(ganchos::GovernancaComGanchos {
-                interna: self.governanca.clone(),
-                ganchos: g.clone(),
-                base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
-                pasta: self.pasta_da(e),
-            }),
-            None => self.governanca.clone(),
-        }
+        // Sempre embrulhada: mesmo sem ganchos, o agente não escreve nos arquivos de regras.
+        Arc::new(ganchos::GovernancaComGanchos {
+            interna: self.governanca.clone(),
+            ganchos: self.ganchos.clone(),
+            base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
+            pasta: self.pasta_da(e),
+        })
     }
 
     /// `antes_ferramenta` logo que o modelo pede: aplica as reescritas de argumentos (que
@@ -430,7 +428,7 @@ impl Agente {
         let motivo = r.continuar?;
         e.continuacoes_gancho += 1;
         let mut nota = format!(
-            "[regra do dono] Ainda não pode terminar: {motivo}. Continue o trabalho até cumprir              a regra, ou diga com clareza por que não dá."
+            "[regra do dono] Ainda não pode terminar: {motivo}. Continue o trabalho até cumprir a regra, ou diga com clareza por que não dá."
         );
         for c in r.contexto {
             nota.push('\n');
@@ -1235,8 +1233,10 @@ impl Agente {
                     })
                 })
                 .collect();
-            let pedem = self.revisar_pedidos(e, pedem, &motivos, cancelar).await;
+            // Os ganchos veem o pedido antes do revisor: uma regra que nega não pode ser pulada
+            // porque o revisor liberou.
             let pedem = self.ganchos_pedido(e, pedem, &mut motivos).await;
+            let pedem = self.revisar_pedidos(e, pedem, &motivos, cancelar).await;
             if !pedem.is_empty() {
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
@@ -1455,6 +1455,8 @@ impl Agente {
             std::collections::HashMap::new();
         // Governança: bloqueio não roda nunca; aprovação exigida e não dada também não.
         let mut decisoes = std::collections::HashMap::new();
+        // As que a governança negou (barradas ou sem aprovação): não rodam e não têm "depois".
+        let mut nao_rodam = std::collections::HashSet::new();
         for c in &chamadas {
             let d = match e.negadas_gancho.remove(&c.id) {
                 Some(m) => governanca::Decisao {
@@ -1493,6 +1495,7 @@ impl Agente {
                 }
             };
             if let Some(m) = negar {
+                nao_rodam.insert(c.id.clone());
                 prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
             }
             decisoes.insert(c.id.clone(), d);
@@ -1659,10 +1662,7 @@ impl Agente {
             };
             // F37.3: ganchos depois da ferramenta (não para a que nem rodou: barrada ou
             // cancelada). A reescrita passa pelo corte e pelo detector de injeção abaixo.
-            let rodou = !cancelada
-                && decisoes
-                    .get(&c.id)
-                    .is_none_or(|d| !matches!(d.veredito, governanca::Veredito::Bloquear { .. }));
+            let rodou = !cancelada && !nao_rodam.contains(&c.id);
             let (contexto_ganchos, rastro_ganchos) = if rodou {
                 self.ganchos_depois(e, &c, &mut partes, &mut erro).await
             } else {

@@ -35,7 +35,9 @@ do arquivo em `ganchos-aprovados.json`, e é essa cópia que vale. Se o arquivo 
 (até pelo próprio agente), continua valendo a versão aprovada até você aprovar a nova. Se o
 arquivo for apagado, a versão aprovada continua valendo até você usar `remover`. Assim o agente
 não consegue afrouxar uma regra editando o arquivo. Além disso, o agente é sempre barrado se
-tentar escrever num `ganchos.toml` ou no `ganchos-aprovados.json`.
+tentar escrever num `ganchos.toml` ou no `ganchos-aprovados.json` (vale mesmo sem nenhum gancho
+ligado). Se o `ganchos-aprovados.json` estiver ilegível ou tiver sido mexido à mão, a execução
+não começa: confira com `zylos-cli ganchos` e aprove de novo.
 
 ## Os momentos (eventos)
 
@@ -75,7 +77,7 @@ Resposta em JSON (tudo opcional):
 {"ok": false, "motivo": "..."}
 ```
 
-**Se a regra falhar** (erro, tempo esgotado, resposta sem JSON): nos momentos que podem barrar,
+**Se a regra falhar** (erro, tempo esgotado, resposta sem JSON, JSON com campo errado): nos momentos que podem barrar,
 a ação é barrada (uma regra que não roda não pode virar "passa"). Para seguir com aviso, use
 `se_falhar = "seguir"`.
 
@@ -86,7 +88,7 @@ a ação é barrada (uma regra que não roda não pode virar "passa"). Para segu
 [[gancho]]
 nome = "teste verde antes de enviar"
 evento = "antes_ferramenta"
-ferramentas = ["git.push", "github.*", "email.enviar"]
+ferramentas = ["git.enviar", "github.*"]
 tipo = "comando"
 comando = "cargo test -q"
 tempo_limite_s = 900
@@ -112,7 +114,16 @@ se_falhar = "seguir"
 
 - Dentro do code mode (`programa.executar`), os ganchos de `antes_ferramenta` **barram e pedem
   aprovação**, mas não reescrevem argumentos.
+- Dentro do code mode, os ganchos de `depois_ferramenta` e `arquivo_mudou` não rodam para as
+  chamadas de dentro do programa (rodam para o programa inteiro).
 - Um comando que passa do tempo é encerrado; processos que ele abriu por conta própria podem
   continuar rodando.
+- O subagente de um gancho `verificador` não é cancelado junto com a execução que o chamou; ele
+  termina no próprio tempo limite.
+- O `comando` roda com o mesmo ambiente do gateway, na pasta da execução. Só aprove regras que
+  você mesmo escreveu ou leu.
+- A proteção dos arquivos de regras é uma camada a mais, não uma muralha: um agente com
+  terminal roda como o seu usuário e, em tese, acha outro caminho. O que segura de verdade é o
+  filtro de comandos e as aprovações.
 - O cockpit mostra o que os ganchos fizeram na linha do tempo da execução; a tela para editar e
   aprovar ganchos pelo cockpit fica para depois (hoje é pela CLI).

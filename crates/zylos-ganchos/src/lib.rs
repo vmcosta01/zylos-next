@@ -23,7 +23,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use aprovacoes::{estado, Aprovacoes, EstadoFonte, Situacao};
+pub use aprovacoes::{estado, normalizar, Aprovacoes, EstadoFonte, Situacao};
 pub use config::{casa_padrao, ler_toml, Evento, Gancho, SeFalhar, Tipo};
 pub use rodar::Saida;
 
@@ -68,7 +68,7 @@ pub enum Decisao {
 
 /// O que um gancho responde. Tudo opcional; `{}` (ou nada) libera.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Resposta {
     pub decisao: Option<Decisao>,
     pub motivo: Option<String>,
@@ -121,6 +121,16 @@ impl Resposta {
             inicio = i + 1;
         }
         None
+    }
+
+    /// Diz alguma coisa (um veredito, uma reescrita ou uma nota); `{}` solto não diz nada.
+    pub fn decide(&self) -> bool {
+        self.ok.is_some()
+            || self.decisao.is_some()
+            || self.continuar.is_some()
+            || self.argumentos.is_some()
+            || self.resultado.is_some()
+            || self.contexto.is_some()
     }
 
     fn quer_bloquear(&self) -> bool {
@@ -242,6 +252,21 @@ impl Ganchos {
         )
     }
 
+    /// Como [`Ganchos::carregar`], mas uma fonte aprovada que não dá para ler (cópia mexida,
+    /// TOML que esta versão não entende) é erro: quem chama não roda sem as regras.
+    pub fn carregar_estrito(
+        fontes: &[PathBuf],
+        ap: &Aprovacoes,
+    ) -> Result<(Ganchos, Vec<String>), String> {
+        for e in aprovacoes::estado(fontes, ap) {
+            let aprovada = !matches!(e.situacao, Situacao::Pendente | Situacao::Ausente);
+            if let (true, Some(m)) = (aprovada, e.erro) {
+                return Err(m);
+            }
+        }
+        Ok(Ganchos::carregar(fontes, ap))
+    }
+
     pub fn com_avaliadores(mut self, a: Arc<dyn Avaliadores>) -> Self {
         self.avaliadores = Some(a);
         self
@@ -278,7 +303,12 @@ impl Ganchos {
                 Saida::Falhou(m) => {
                     let m = format!("o gancho '{}' falhou: {m}", g.nome);
                     if g.bloqueia_se_falhar() {
-                        r.bloquear = Some(m);
+                        // No fim do turno, "barrar" é não deixar terminar.
+                        if ev == Evento::FimTurno {
+                            r.continuar = Some(m);
+                        } else {
+                            r.bloquear = Some(m);
+                        }
                         return r;
                     }
                     r.avisos.push(m);
@@ -373,7 +403,9 @@ impl Ganchos {
             }
         };
         match Resposta::de_texto(&texto) {
-            Some(r) => Saida::Resposta(r),
+            // Do modelo, só vale uma resposta que diz algo (um `{}` solto não libera).
+            Some(r) if r.decide() => Saida::Resposta(r),
+            Some(_) => Saida::Falhou("o modelo respondeu um JSON vazio".into()),
             None => {
                 let t: String = texto.chars().take(200).collect();
                 Saida::Falhou(format!("resposta sem o JSON esperado: {t}"))
@@ -444,6 +476,26 @@ mod tests {
         assert!(Resposta::de_texto("sem json { quebrado").is_none());
         let r = Resposta::de_texto("{x} depois {\"decisao\":\"pedir_aprovacao\"}").unwrap();
         assert_eq!(r.decisao, Some(Decisao::PedirAprovacao));
+    }
+
+    #[tokio::test]
+    async fn json_quebrado_e_falha_nunca_libera() {
+        assert!(matches!(rodar::de_stdout(""), rodar::Saida::Resposta(_)));
+        assert!(matches!(
+            rodar::de_stdout("{\"decisao\": \"bloqeuar\"}"),
+            rodar::Saida::Falhou(_)
+        ));
+        assert!(matches!(
+            rodar::de_stdout("{\"decisão\": \"bloquear\"}"),
+            rodar::Saida::Falhou(_)
+        ));
+        assert!(matches!(
+            rodar::de_stdout("só um texto"),
+            rodar::Saida::Resposta(Resposta {
+                contexto: Some(_),
+                ..
+            })
+        ));
     }
 
     #[tokio::test]
@@ -580,7 +632,7 @@ mod tests {
             std::fs::write(&a, t).unwrap();
             std::fs::write(&b, t.replace("\"x\"", "\"y\"")).unwrap();
             let mut ap = Aprovacoes::abrir(&d.path().join("ap.json")).unwrap();
-            ap.aprovar(&a.display().to_string(), t);
+            ap.aprovar(&normalizar(&a).display().to_string(), t);
             let (gs, avisos) = Ganchos::carregar(&[a, b], &ap);
             assert_eq!(gs.lista().len(), 1);
             assert_eq!(gs.lista()[0].nome, "x");
