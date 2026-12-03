@@ -25,6 +25,7 @@ mod http;
 mod login;
 mod mobile;
 mod portao;
+mod prs;
 mod rastrear;
 mod rotina;
 
@@ -133,6 +134,11 @@ enum Commands {
     Evolucao {
         #[command(subcommand)]
         action: evolucao::EvolucaoAcao,
+    },
+    /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
+    Prs {
+        #[command(subcommand)]
+        action: prs::PrsAcao,
     },
     /// Rastros das execuções do agente
     Rastros {
@@ -408,6 +414,7 @@ async fn main() -> Result<()> {
         Commands::Evolucao { action } => {
             evolucao::evolucao(&cli.gateway_url, cli.format == "json", action).await?
         }
+        Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Rastros { action } => {
             avaliar::rastros(&cli.gateway_url, cli.format == "json", action).await?
         }

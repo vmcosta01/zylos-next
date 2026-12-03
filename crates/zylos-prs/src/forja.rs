@@ -1,0 +1,492 @@
+//! A "forja" é o servidor dos PRs (GitHub). O trait deixa a fila testável sem rede; a
+//! implementação de verdade usa a API REST (e uma chamada GraphQL para marcar como pronto,
+//! que a REST não tem).
+
+use crate::modelo::{ArquivoMudado, Check, EstadoCheck, Pr, StatusArquivo};
+use crate::seguranca::mascarar;
+use async_trait::async_trait;
+use serde_json::{json, Value};
+
+/// Erro ao falar com a forja.
+#[derive(Debug, thiserror::Error)]
+pub enum ErroForja {
+    #[error("o GitHub recusou ({status}): {mensagem}")]
+    Recusou { status: u16, mensagem: String },
+    #[error("falha de rede: {0}")]
+    Rede(String),
+    #[error("resposta inesperada: {0}")]
+    Resposta(String),
+}
+
+/// O que a fila precisa do servidor de PRs.
+#[async_trait]
+pub trait Forja: Send + Sync {
+    /// PRs abertos contra qualquer base (a fila filtra).
+    async fn prs_abertos(&self) -> Result<Vec<Pr>, ErroForja>;
+    /// Arquivos do diff do PR.
+    async fn arquivos(&self, numero: u64) -> Result<Vec<ArquivoMudado>, ErroForja>;
+    /// Logins de quem fez os commits do PR.
+    async fn autores_commits(&self, numero: u64) -> Result<Vec<String>, ErroForja>;
+    /// Checks de um commit.
+    async fn checks(&self, sha: &str) -> Result<Vec<Check>, ErroForja>;
+    /// Log de um check (pode não existir).
+    async fn log_check(&self, check: &Check) -> Result<Option<String>, ErroForja>;
+    /// Roda de novo os jobs que falharam de uma execução.
+    async fn rodar_de_novo(&self, execucao: u64) -> Result<(), ErroForja>;
+    /// Tira o PR do rascunho.
+    async fn marcar_pronto(&self, numero: u64) -> Result<(), ErroForja>;
+    async fn comentar(&self, numero: u64, texto: &str) -> Result<(), ErroForja>;
+    /// Merge (squash) do PR, só se a ponta ainda for `sha`. Devolve o commit no master.
+    async fn merge(&self, numero: u64, sha: &str, titulo: &str) -> Result<String, ErroForja>;
+    async fn apagar_ramo(&self, ramo: &str) -> Result<(), ErroForja>;
+    /// Abre um PR. Devolve o número.
+    async fn abrir_pr(
+        &self,
+        ramo: &str,
+        titulo: &str,
+        corpo: &str,
+        rascunho: bool,
+    ) -> Result<u64, ErroForja>;
+    /// Commit atual do ramo principal.
+    async fn sha_principal(&self) -> Result<String, ErroForja>;
+}
+
+/// GitHub pela API REST.
+pub struct Github {
+    cliente: reqwest::Client,
+    api: String,
+    dono: String,
+    repo: String,
+    token: String,
+    principal: String,
+}
+
+impl std::fmt::Debug for Github {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Github")
+            .field("api", &self.api)
+            .field("repo", &format!("{}/{}", self.dono, self.repo))
+            .field("token", &"***")
+            .finish()
+    }
+}
+
+/// Converte o estado de um check run do GitHub.
+pub fn estado_check(status: &str, conclusao: Option<&str>) -> EstadoCheck {
+    if status != "completed" {
+        return EstadoCheck::Rodando;
+    }
+    match conclusao.unwrap_or("") {
+        "success" => EstadoCheck::Verde,
+        "cancelled" => EstadoCheck::Cancelado,
+        "timed_out" => EstadoCheck::TempoEsgotado,
+        "skipped" | "neutral" | "stale" => EstadoCheck::Neutro,
+        _ => EstadoCheck::Vermelho,
+    }
+}
+
+/// Id da execução do GitHub Actions a partir do `details_url` de um check run deste repositório.
+pub fn execucao_do_link(link: &str, dono: &str, repo: &str) -> Option<u64> {
+    let prefixo = format!("https://github.com/{dono}/{repo}/actions/runs/");
+    let resto = link.strip_prefix(&prefixo)?;
+    resto.split('/').next()?.parse().ok()
+}
+
+/// Lê um PR do JSON da API.
+pub fn pr_do_json(v: &Value) -> Option<Pr> {
+    let base_repo = v["base"]["repo"]["full_name"].as_str();
+    let head_repo = v["head"]["repo"]["full_name"].as_str();
+    Some(Pr {
+        numero: v["number"].as_u64()?,
+        titulo: v["title"].as_str().unwrap_or("").to_string(),
+        ramo: v["head"]["ref"].as_str()?.to_string(),
+        base: v["base"]["ref"].as_str()?.to_string(),
+        sha: v["head"]["sha"].as_str()?.to_string(),
+        autor: v["user"]["login"].as_str().unwrap_or("").to_string(),
+        rascunho: v["draft"].as_bool().unwrap_or(false),
+        // Sem repositório de origem (fork apagado) também conta como fork.
+        de_fork: head_repo.is_none() || head_repo != base_repo,
+        criado_em: v["created_at"].as_str().unwrap_or("").to_string(),
+    })
+}
+
+/// Lê um arquivo do diff do JSON da API.
+pub fn arquivo_do_json(v: &Value) -> Option<ArquivoMudado> {
+    let status = match v["status"].as_str()? {
+        "added" => StatusArquivo::Adicionado,
+        "removed" => StatusArquivo::Removido,
+        "renamed" => StatusArquivo::Renomeado {
+            de: v["previous_filename"].as_str().unwrap_or("").to_string(),
+        },
+        _ => StatusArquivo::Modificado,
+    };
+    Some(ArquivoMudado {
+        caminho: v["filename"].as_str()?.to_string(),
+        adicionadas: v["additions"].as_u64().unwrap_or(0) as u32,
+        removidas: v["deletions"].as_u64().unwrap_or(0) as u32,
+        status,
+    })
+}
+
+impl Github {
+    pub fn novo(api: &str, dono: &str, repo: &str, token: &str, principal: &str) -> Self {
+        Github {
+            cliente: reqwest::Client::builder()
+                .user_agent("zylos-prs")
+                .build()
+                .unwrap_or_default(),
+            api: api.trim_end_matches('/').to_string(),
+            dono: dono.to_string(),
+            repo: repo.to_string(),
+            token: token.to_string(),
+            principal: principal.to_string(),
+        }
+    }
+
+    fn url(&self, caminho: &str) -> String {
+        format!("{}/repos/{}/{}/{}", self.api, self.dono, self.repo, caminho)
+    }
+
+    fn esconder(&self, t: &str) -> String {
+        mascarar(t, std::slice::from_ref(&self.token))
+    }
+
+    async fn pedir(
+        &self,
+        metodo: reqwest::Method,
+        url: &str,
+        corpo: Option<Value>,
+    ) -> Result<(u16, Value), ErroForja> {
+        let mut r = self
+            .cliente
+            .request(metodo, url)
+            .bearer_auth(&self.token)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28");
+        if let Some(c) = corpo {
+            r = r.json(&c);
+        }
+        let resp = r
+            .send()
+            .await
+            .map_err(|e| ErroForja::Rede(self.esconder(&e.to_string())))?;
+        let status = resp.status().as_u16();
+        let texto = resp
+            .text()
+            .await
+            .map_err(|e| ErroForja::Rede(self.esconder(&e.to_string())))?;
+        let v: Value = serde_json::from_str(&texto).unwrap_or(Value::String(texto));
+        if !(200..300).contains(&status) {
+            let m = v["message"].as_str().map(String::from).unwrap_or_else(|| {
+                v.as_str()
+                    .unwrap_or("sem detalhe")
+                    .chars()
+                    .take(300)
+                    .collect()
+            });
+            return Err(ErroForja::Recusou {
+                status,
+                mensagem: self.esconder(&m),
+            });
+        }
+        Ok((status, v))
+    }
+
+    async fn get(&self, caminho: &str) -> Result<Value, ErroForja> {
+        Ok(self
+            .pedir(reqwest::Method::GET, &self.url(caminho), None)
+            .await?
+            .1)
+    }
+
+    /// Lê todas as páginas de uma lista (page=N, 100 por página, até 10 páginas).
+    async fn paginas(&self, caminho: &str, campo: Option<&str>) -> Result<Vec<Value>, ErroForja> {
+        let mut tudo = vec![];
+        let sep = if caminho.contains('?') { '&' } else { '?' };
+        for pagina in 1..=10 {
+            let v = self
+                .get(&format!("{caminho}{sep}per_page=100&page={pagina}"))
+                .await?;
+            let lista = match campo {
+                Some(c) => v[c].as_array().cloned().unwrap_or_default(),
+                None => v.as_array().cloned().unwrap_or_default(),
+            };
+            let n = lista.len();
+            tudo.extend(lista);
+            if n < 100 {
+                break;
+            }
+        }
+        Ok(tudo)
+    }
+}
+
+#[async_trait]
+impl Forja for Github {
+    async fn prs_abertos(&self) -> Result<Vec<Pr>, ErroForja> {
+        Ok(self
+            .paginas("pulls?state=open", None)
+            .await?
+            .iter()
+            .filter_map(pr_do_json)
+            .collect())
+    }
+
+    async fn arquivos(&self, numero: u64) -> Result<Vec<ArquivoMudado>, ErroForja> {
+        let v = self.paginas(&format!("pulls/{numero}/files"), None).await?;
+        let arquivos: Vec<ArquivoMudado> = v.iter().filter_map(arquivo_do_json).collect();
+        // A API para em 3000 arquivos; diff incompleto não pode valer para regra nenhuma.
+        if arquivos.len() >= 3000 {
+            return Err(ErroForja::Resposta(
+                "diff grande demais para conferir arquivo a arquivo".into(),
+            ));
+        }
+        Ok(arquivos)
+    }
+
+    async fn autores_commits(&self, numero: u64) -> Result<Vec<String>, ErroForja> {
+        let v = self
+            .paginas(&format!("pulls/{numero}/commits"), None)
+            .await?;
+        Ok(v.iter()
+            .map(|c| {
+                c["author"]["login"]
+                    .as_str()
+                    // Commit sem conta do GitHub ligada: usa o nome, que não vai bater com a lista.
+                    .or_else(|| c["commit"]["author"]["name"].as_str())
+                    .unwrap_or("desconhecido")
+                    .to_string()
+            })
+            .collect())
+    }
+
+    async fn checks(&self, sha: &str) -> Result<Vec<Check>, ErroForja> {
+        let v = self
+            .paginas(&format!("commits/{sha}/check-runs"), Some("check_runs"))
+            .await?;
+        Ok(v.iter()
+            .map(|c| {
+                let do_actions = c["app"]["slug"].as_str() == Some("github-actions");
+                Check {
+                    id: c["id"].as_u64().unwrap_or(0),
+                    nome: c["name"].as_str().unwrap_or("").to_string(),
+                    estado: estado_check(
+                        c["status"].as_str().unwrap_or(""),
+                        c["conclusion"].as_str(),
+                    ),
+                    execucao: if do_actions {
+                        c["details_url"]
+                            .as_str()
+                            .and_then(|l| execucao_do_link(l, &self.dono, &self.repo))
+                    } else {
+                        None
+                    },
+                }
+            })
+            .collect())
+    }
+
+    async fn log_check(&self, check: &Check) -> Result<Option<String>, ErroForja> {
+        if check.execucao.is_none() {
+            return Ok(None);
+        }
+        match self.get(&format!("actions/jobs/{}/logs", check.id)).await {
+            Ok(Value::String(s)) => Ok(Some(self.esconder(&s))),
+            Ok(v) => Ok(Some(self.esconder(&v.to_string()))),
+            Err(ErroForja::Recusou {
+                status: 404 | 410, ..
+            }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn rodar_de_novo(&self, execucao: u64) -> Result<(), ErroForja> {
+        self.pedir(
+            reqwest::Method::POST,
+            &self.url(&format!("actions/runs/{execucao}/rerun-failed-jobs")),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn marcar_pronto(&self, numero: u64) -> Result<(), ErroForja> {
+        let v = self.get(&format!("pulls/{numero}")).await?;
+        let Some(id) = v["node_id"].as_str() else {
+            return Err(ErroForja::Resposta("PR sem node_id".into()));
+        };
+        let corpo = json!({
+            "query": "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }",
+            "variables": { "id": id },
+        });
+        let (_, r) = self
+            .pedir(
+                reqwest::Method::POST,
+                &format!("{}/graphql", self.api),
+                Some(corpo),
+            )
+            .await?;
+        if let Some(e) = r["errors"].as_array().and_then(|e| e.first()) {
+            return Err(ErroForja::Resposta(self.esconder(&e.to_string())));
+        }
+        Ok(())
+    }
+
+    async fn comentar(&self, numero: u64, texto: &str) -> Result<(), ErroForja> {
+        self.pedir(
+            reqwest::Method::POST,
+            &self.url(&format!("issues/{numero}/comments")),
+            Some(json!({ "body": self.esconder(texto) })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn merge(&self, numero: u64, sha: &str, titulo: &str) -> Result<String, ErroForja> {
+        let (_, v) = self
+            .pedir(
+                reqwest::Method::PUT,
+                &self.url(&format!("pulls/{numero}/merge")),
+                Some(json!({
+                    "sha": sha,
+                    "merge_method": "squash",
+                    "commit_title": format!("{titulo} (#{numero})"),
+                })),
+            )
+            .await?;
+        v["sha"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| ErroForja::Resposta("merge sem sha".into()))
+    }
+
+    async fn apagar_ramo(&self, ramo: &str) -> Result<(), ErroForja> {
+        match self
+            .pedir(
+                reqwest::Method::DELETE,
+                &self.url(&format!("git/refs/heads/{ramo}")),
+                None,
+            )
+            .await
+        {
+            Ok(_)
+            | Err(ErroForja::Recusou {
+                status: 422 | 404, ..
+            }) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn abrir_pr(
+        &self,
+        ramo: &str,
+        titulo: &str,
+        corpo: &str,
+        rascunho: bool,
+    ) -> Result<u64, ErroForja> {
+        let (_, v) = self
+            .pedir(
+                reqwest::Method::POST,
+                &self.url("pulls"),
+                Some(json!({
+                    "title": titulo,
+                    "body": self.esconder(corpo),
+                    "head": ramo,
+                    "base": self.principal,
+                    "draft": rascunho,
+                })),
+            )
+            .await?;
+        v["number"]
+            .as_u64()
+            .ok_or_else(|| ErroForja::Resposta("PR sem número".into()))
+    }
+
+    async fn sha_principal(&self) -> Result<String, ErroForja> {
+        let v = self.get(&format!("branches/{}", self.principal)).await?;
+        v["commit"]["sha"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| ErroForja::Resposta("ramo principal sem commit".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_pr_e_detecta_fork() {
+        let v = json!({
+            "number": 12, "title": "docs", "draft": true, "created_at": "2026-12-03T00:00:00Z",
+            "user": {"login": "zylos-bot"},
+            "head": {"ref": "zylos/x", "sha": "abc", "repo": {"full_name": "d/r"}},
+            "base": {"ref": "master", "repo": {"full_name": "d/r"}},
+        });
+        let p = pr_do_json(&v).unwrap();
+        assert_eq!(p.numero, 12);
+        assert!(p.rascunho);
+        assert!(!p.de_fork);
+        let mut f = v.clone();
+        f["head"]["repo"] = json!({"full_name": "outro/r"});
+        assert!(pr_do_json(&f).unwrap().de_fork);
+        f["head"]["repo"] = Value::Null;
+        assert!(pr_do_json(&f).unwrap().de_fork);
+    }
+
+    #[test]
+    fn le_arquivo_renomeado() {
+        let a = arquivo_do_json(&json!({
+            "filename": "docs/b.md", "status": "renamed", "previous_filename": ".github/a.yml",
+            "additions": 3, "deletions": 1
+        }))
+        .unwrap();
+        assert_eq!(
+            a.status,
+            StatusArquivo::Renomeado {
+                de: ".github/a.yml".into()
+            }
+        );
+    }
+
+    #[test]
+    fn estados_e_execucao() {
+        assert_eq!(estado_check("in_progress", None), EstadoCheck::Rodando);
+        assert_eq!(
+            estado_check("completed", Some("success")),
+            EstadoCheck::Verde
+        );
+        assert_eq!(
+            estado_check("completed", Some("cancelled")),
+            EstadoCheck::Cancelado
+        );
+        assert_eq!(
+            estado_check("completed", Some("skipped")),
+            EstadoCheck::Neutro
+        );
+        assert_eq!(
+            estado_check("completed", Some("failure")),
+            EstadoCheck::Vermelho
+        );
+        assert_eq!(
+            execucao_do_link("https://github.com/d/r/actions/runs/42/job/7", "d", "r"),
+            Some(42)
+        );
+        assert_eq!(
+            execucao_do_link("https://github.com/outro/r/actions/runs/42/job/7", "d", "r"),
+            None
+        );
+    }
+
+    #[test]
+    fn debug_nao_mostra_token() {
+        let g = Github::novo(
+            "https://api.github.com",
+            "d",
+            "r",
+            "ghp_segredo1234567890",
+            "master",
+        );
+        assert!(!format!("{g:?}").contains("segredo"));
+    }
+}

@@ -16648,6 +16648,7 @@ dependencies = [
  "chrono",
  "clap",
  "reqwest 0.12.28",
+ "serde",
  "serde_json",
  "serde_yaml",
  "tempfile",
@@ -16659,6 +16660,8 @@ dependencies = [
  "zylos-browser",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
+ "zylos-pensar",
+ "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",
  "zylos-regressao",
@@ -17229,6 +17232,20 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-prs"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

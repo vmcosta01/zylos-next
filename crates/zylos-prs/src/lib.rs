@@ -1,0 +1,29 @@
+//! # zylos-prs — o zylos cuida dos próprios PRs (F37, item 37.1)
+//!
+//! - [`fila`]: lotes testados em cima do master; lote vermelho é dividido ao meio até achar o
+//!   PR culpado.
+//! - [`conflitos`]: conflito de lista (CHANGELOG, trackrecord) é resolvido sozinho; conflito de
+//!   lógica vai para revisão.
+//! - [`ci`]: falha passageira roda de novo uma vez; falha real vai para o investigador (34.5).
+//! - [`regras`]: merge sem perguntar só dentro de uma regra aprovada pelo Victor, conferindo o
+//!   diff de verdade; workflows, cofre, permissões e limites nunca entram sozinhos.
+//! - [`seguranca`]: só PRs do zylos ou do Victor, nunca de fork; logs sem segredos.
+//! - [`git`]: clone dedicado e worktree da fila; nunca força push.
+//! - [`forja`]: GitHub (REST) atrás de um trait.
+//! - [`ciclo`]: a rodada completa que o daemon chama.
+//! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
+
+pub mod ci;
+pub mod ciclo;
+pub mod conflitos;
+pub mod estado;
+pub mod fila;
+pub mod forja;
+pub mod git;
+pub mod modelo;
+pub mod regras;
+pub mod seguranca;
+
+pub use ciclo::{rodar, Ambiente, Config, Relatorio};
+pub use estado::Estado;
+pub use modelo::{ArquivoMudado, Origem, Pr, StatusArquivo};
