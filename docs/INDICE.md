@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-582 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+583 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 63 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 4, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 262 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 263 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -34,11 +34,11 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: SOAR](#operação-soar) (15)
 - [Guias por tema](#guias-por-tema) (17)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (77)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (76)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (68)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
-- [Histórico (arquivado)](#histórico-arquivado) (44)
-- [Outros documentos](#outros-documentos) (3)
+- [Histórico (arquivado)](#histórico-arquivado) (45)
+- [Outros documentos](#outros-documentos) (4)
 
 ## Manifesto e regras do agente
 
@@ -540,7 +540,6 @@ README de cada pacote do workspace.
 - [zylos-search-mcp](../crates/zylos-search-mcp/README.md) · `crates/zylos-search-mcp/README.md`
 - [zylos-sentinel](../crates/zylos-sentinel/README.md) · `crates/zylos-sentinel/README.md`
 - [zylos-skills](../crates/zylos-skills/README.md) · `crates/zylos-skills/README.md`
-- [zylos-soar](../crates/zylos-soar/README.md) · `crates/zylos-soar/README.md`
 - [zylos-swarm-orchestrator](../crates/zylos-swarm-orchestrator/README.md) · `crates/zylos-swarm-orchestrator/README.md`
 - [zylos-vault](../crates/zylos-vault/README.md) · `crates/zylos-vault/README.md`
 - [zylos-verification](../crates/zylos-verification/README.md) · `crates/zylos-verification/README.md`
@@ -672,6 +671,7 @@ Documentos de fases antigas, mantidos para consulta.
 - [zylos-model-config](../arquivo/crates/zylos-model-config/README.md) · `arquivo/crates/zylos-model-config/README.md`
 - [zylos-proof](../arquivo/crates/zylos-proof/README.md) · `arquivo/crates/zylos-proof/README.md`
 - [zylos-resolver](../arquivo/crates/zylos-resolver/README.md) · `arquivo/crates/zylos-resolver/README.md`
+- [zylos-soar](../arquivo/crates/zylos-soar/README.md) · `arquivo/crates/zylos-soar/README.md`
 - [zylos-spaces](../arquivo/crates/zylos-spaces/README.md) · `arquivo/crates/zylos-spaces/README.md`
 - [zylos-task-durability](../arquivo/crates/zylos-task-durability/README.md) · `arquivo/crates/zylos-task-durability/README.md`
 - [zylos-templates](../arquivo/crates/zylos-templates/README.md) · `arquivo/crates/zylos-templates/README.md`
@@ -711,3 +711,4 @@ Arquivos que ainda não têm seção própria.
 - [O que o CÓRTEX tem que o zylos-next deveria ter](../analises/cortex-2026-12-01.md) · `analises/cortex-2026-12-01.md`
 - [Como o CÓRTEX auditava e orquestrava, e o que levar para o zylos](../analises/cortex-auditoria-orquestracao-2026-12-02.md) · `analises/cortex-auditoria-orquestracao-2026-12-02.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
+- [Registro do PR #108 — F33 trilha C (índice, deriva e correção pelos documentos)](trackrecord.d/108.md) · `docs/trackrecord.d/108.md`

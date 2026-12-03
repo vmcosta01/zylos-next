@@ -3,6 +3,7 @@
 # que não está aqui; corrigir um documento tira a linha na próxima --base.
 ARCHITECTURE.md|caminho|evals/audits/f16-audit.md
 PRD.md|caminho|evals/audits/f16-audit.md
+PROJECT_STRUCTURE.md|caminho|crates/zylos-soar
 SECURITY.md|caminho|evals/audits/f16-audit.md
 crates/zylos-empresa/bots-prontos/arquiteto-workflows/ALMA.md|caminho|docs/workflows/REGISTRY.md
 crates/zylos-live-comm/README.md|caminho|docs/COCKPIT.md
@@ -17,6 +18,7 @@ docs/runbooks/monitoring-observability.md|caminho|docs/dashboards
 docs/runbooks/zylos-cli.md|caminho|docs/architecture/phase3-agent-orchestration.md
 docs/runbooks/zylos-cockpit.md|caminho|docs/architecture/adr-042-leptos-wasm.md
 docs/runbooks/zylos-daemon.md|caminho|docs/architecture/phase3-agent-orchestration.md
+docs/soar/RUNBOOK_AUTHORING_GUIDE.md|caminho|crates/zylos-soar/src/runnable.rs
 docs/soar/runbooks/cortex-patterns.runbook.yaml|binário|zylos-panel --bin judge
 docs/soar/runbooks/cortex-patterns.runbook.yaml|pacote|zylos-cerebelo
 docs/soar/runbooks/cortex-patterns.runbook.yaml|pacote|zylos-learn
@@ -167,15 +169,19 @@ runbooks/fase4-sandbox-isolation.md|caminho|crates/zylos-docker/src
 runbooks/fase4-sandbox-isolation.md|pacote|zylos-docker
 runbooks/fase5-skills-registry.md|caminho|skills/my-new-skill
 runbooks/fase5-skills-registry.md|caminho|skills/my-new-skill/SKILL.md
-runbooks/fase6-soar-orchestration.md|binário|zylos-soar --bin validate-runbooks
+runbooks/fase6-soar-orchestration.md|caminho|crates/zylos-soar/src
+runbooks/fase6-soar-orchestration.md|caminho|crates/zylos-soar/src/lib.rs
 runbooks/fase6-soar-orchestration.md|caminho|docs/soar/runbooks/my-runbook.yaml
+runbooks/fase6-soar-orchestration.md|pacote|zylos-soar
 runbooks/fase7a-proof-verification.md|caminho|crates/zylos-proof/src
 runbooks/fase7a-proof-verification.md|caminho|crates/zylos-proof/src/lib.rs
 runbooks/fase7a-proof-verification.md|pacote|zylos-proof
 runbooks/fase7b-task-durability.md|caminho|crates/zylos-task-durability/src
 runbooks/fase7b-task-durability.md|caminho|crates/zylos-task-durability/src/lib.rs
 runbooks/fase7b-task-durability.md|pacote|zylos-task-durability
+runbooks/fase7c-external-patterns.md|caminho|crates/zylos-soar/src/triage_message.rs
 runbooks/fase7c-external-patterns.md|caminho|crates/zylos-task-durability/src
+runbooks/fase7c-external-patterns.md|pacote|zylos-soar
 runbooks/fase7c-external-patterns.md|pacote|zylos-task-durability
 runbooks/proof-verification.md|caminho|crates/zylos-proof/src/lib.rs
 runbooks/rb-accessibility-audit.md|caminho|apps/zylos-cockpit/style.css
@@ -186,6 +192,9 @@ runbooks/rb-zylos-desktop-app.md|caminho|crates/zylos-desktop
 runbooks/rb-zylos-model-config.md|pacote|zylos-model-config
 runbooks/rb-zylos-spaces.md|pacote|zylos-spaces
 runbooks/resolver-conflicts.md|caminho|crates/zylos-resolver/src/lib.rs
+runbooks/soar-incident-response.md|caminho|crates/zylos-soar/src
+runbooks/soar-incident-response.md|caminho|crates/zylos-soar/src/lib.rs
+runbooks/soar-incident-response.md|caminho|crates/zylos-soar/src/router.rs
 runbooks/vlm-ocr-sidecar.md|caminho|crates/zylos-vlm-ocr/examples/svg_demo.rs
 runbooks/vlm-ocr-sidecar.md|caminho|crates/zylos-vlm-ocr/src/png.rs
 runbooks/vlm-ocr-sidecar.md|caminho|evals/audits/vlm-ocr-audit.md
