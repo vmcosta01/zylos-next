@@ -290,6 +290,7 @@ impl Execucao {
             instrucoes_tocadas: Vec::new(),
             continuacoes_gancho: 0,
             negadas_gancho: Default::default(),
+            escolha: Default::default(),
         }
     }
 
@@ -1551,6 +1552,12 @@ impl Agente {
                     "modelo": self.cerebro.modelo(),
                 });
             }
+            let pensado = resposta.raciocinio();
+            if !pensado.trim().is_empty() {
+                // F37.24: o raciocínio visível vai para o chat (dobrado), antes da resposta.
+                self.emitir(&EventoAgente::Raciocinio { texto: pensado }, e)
+                    .await;
+            }
             let texto = resposta.texto();
             if !texto.trim().is_empty() {
                 self.emitir(
@@ -2665,6 +2672,7 @@ impl Agente {
                 ))];
             }
         }
+        tirar_raciocinio(e);
         let i = e.novo_passo(
             TipoPasso::Compactacao,
             json!({ "camada": "poda", "podados": podar.len(), "na_memoria": guardou }),
@@ -2784,6 +2792,7 @@ impl Agente {
             }
         }
         if removidos > 0 {
+            tirar_raciocinio(e);
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
                 json!({ "removidos": removidos, "resumiu": resumiu }),
@@ -2792,6 +2801,16 @@ impl Agente {
             self.emitir(&EventoAgente::Compactou { removidos }, e).await;
             self.ganchos_contexto(e, zylos_ganchos::Evento::DepoisCompactar)
                 .await;
+        }
+    }
+}
+
+/// Depois de mexer no histórico, o raciocínio assinado não vale mais: a Anthropic recusa
+/// (400) blocos `thinking` de uma conversa que não é mais a que os gerou. Tira todos.
+fn tirar_raciocinio(e: &mut Execucao) {
+    for m in e.mensagens.iter_mut() {
+        if let Mensagem::Assistente { partes, .. } = m {
+            partes.retain(|p| !matches!(p, Parte::Raciocinio { .. }));
         }
     }
 }
@@ -2845,6 +2864,9 @@ fn caracteres_partes(partes: &[Parte]) -> usize {
             Parte::Texto { texto } => texto.len(),
             // Imagem: estimativa grosseira e fixa.
             Parte::Imagem { .. } => 4_000,
+            Parte::Raciocinio { texto, cifrado, .. } => {
+                texto.len() + cifrado.as_ref().map_or(0, String::len)
+            }
         })
         .sum()
 }

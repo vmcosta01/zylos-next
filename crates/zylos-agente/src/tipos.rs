@@ -344,6 +344,26 @@ pub struct Execucao {
     /// rodam nem com aprovação; ficam no checkpoint.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub negadas_gancho: std::collections::BTreeMap<String, String>,
+    /// Modelo e raciocínio escolhidos no chat para esta execução (F37.23 e F37.24), em vez dos
+    /// do bot. Fica guardado para a execução voltar igual depois de reiniciar o gateway.
+    #[serde(default, skip_serializing_if = "EscolhaModelo::vazia")]
+    pub escolha: EscolhaModelo,
+}
+
+/// O que a pessoa escolheu no chat: outro modelo (`"provedor/modelo"`) e o nível de
+/// raciocínio. Vazio = o do bot.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EscolhaModelo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modelo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raciocinio: Option<zylos_pensar::raciocinio::NivelRaciocinio>,
+}
+
+impl EscolhaModelo {
+    pub fn vazia(&self) -> bool {
+        self.modelo.is_none() && self.raciocinio.is_none()
+    }
 }
 
 /// Um passo do plano da execução.
@@ -364,6 +384,10 @@ pub enum EventoAgente {
         numero: u32,
     },
     Texto {
+        texto: String,
+    },
+    /// O raciocínio que o modelo mostrou antes da resposta (F37.24).
+    Raciocinio {
         texto: String,
     },
     ChamadaFerramenta {

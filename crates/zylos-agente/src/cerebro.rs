@@ -10,6 +10,7 @@ use zylos_pensar::conversa::{
 };
 use zylos_pensar::linguas::ErroProvedor;
 use zylos_pensar::provedores::{Provedor, SuporteFerramentas};
+use zylos_pensar::raciocinio::NivelRaciocinio;
 use zylos_pensar::BotPronto;
 
 use crate::ferramentas_texto;
@@ -65,6 +66,29 @@ pub struct CerebroProvedor {
     repeticao: Repeticao,
     /// Do `bot.toml` (vence) ou da ficha do provedor.
     suporte: SuporteFerramentas,
+    /// Nível de raciocínio (F37.24); `None` = padrão do provedor.
+    raciocinio: Option<NivelRaciocinio>,
+}
+
+/// Pares (endereço, modelo) que recusaram o nível de raciocínio com 400: dali em diante o
+/// pedido sai sem ele.
+fn sem_raciocinio() -> &'static std::sync::Mutex<std::collections::HashSet<(String, String)>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<(String, String)>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// 400 que fala do campo de raciocínio (`reasoning_effort`, `thinking`, `output_config`…).
+fn recusa_por_raciocinio(e: &ErroProvedor) -> bool {
+    match e {
+        ErroProvedor::Recusou { status, trecho } if *status == 400 || *status == 422 => {
+            let t = trecho.to_lowercase();
+            ["reasoning", "thinking", "effort", "output_config", "budget"]
+                .iter()
+                .any(|k| t.contains(k))
+        }
+        _ => false,
+    }
 }
 
 /// Resultado das sondagens de `suporta_ferramentas = "auto"`, por (endereço, modelo). Vive o
@@ -185,7 +209,14 @@ impl CerebroProvedor {
                 .agente
                 .suporta_ferramentas
                 .unwrap_or(bot.provedor.suporta_ferramentas),
+            raciocinio: None,
         }
+    }
+
+    /// Pede ao modelo este nível de raciocínio (F37.24).
+    pub fn com_raciocinio(mut self, n: Option<NivelRaciocinio>) -> Self {
+        self.raciocinio = n;
+        self
     }
 
     /// Força o modo de ferramentas (vence o do bot e o da ficha).
@@ -221,6 +252,10 @@ impl CerebroProvedor {
     ) -> Result<RespostaConversa, ErroProvedor> {
         let mut espera = self.repeticao.espera_inicial;
         let mut tentativa = 0;
+        let chave_sem = (self.provedor.endereco.clone(), self.modelo.clone());
+        let mut raciocinio = self
+            .raciocinio
+            .filter(|_| !sem_raciocinio().lock().unwrap().contains(&chave_sem));
         loop {
             let pedido = PedidoConversa {
                 provedor: &self.provedor,
@@ -233,9 +268,19 @@ impl CerebroProvedor {
                 max_tokens,
                 temperatura: self.temperatura,
                 tempo_limite: self.tempo_limite,
+                raciocinio,
             };
             match conversar(&self.cliente, pedido).await {
                 Ok(r) => return Ok(r),
+                // Modelo que não aceita nível de raciocínio: lembra e tenta de novo sem ele.
+                Err(e) if raciocinio.is_some() && recusa_por_raciocinio(&e) => {
+                    tracing::warn!(
+                        modelo = %self.modelo,
+                        "o modelo recusou o nível de raciocínio; seguindo sem ele"
+                    );
+                    sem_raciocinio().lock().unwrap().insert(chave_sem.clone());
+                    raciocinio = None;
+                }
                 Err(e) if passageiro(&e) && tentativa < self.repeticao.tentativas => {
                     tentativa += 1;
                     tracing::warn!(

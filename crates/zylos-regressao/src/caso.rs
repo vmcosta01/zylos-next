@@ -117,7 +117,7 @@ fn texto(partes: &[Parte]) -> String {
         .iter()
         .filter_map(|p| match p {
             Parte::Texto { texto } => Some(texto.as_str()),
-            Parte::Imagem { .. } => None,
+            Parte::Imagem { .. } | Parte::Raciocinio { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")

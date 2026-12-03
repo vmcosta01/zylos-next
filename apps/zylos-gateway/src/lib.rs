@@ -50,6 +50,7 @@ pub mod livro;
 pub mod local_guard;
 pub mod mcp_servidor_api;
 pub mod memory_api;
+pub mod modelos_api;
 pub mod notification_router;
 pub mod orchestrate_api;
 pub mod password_masking;

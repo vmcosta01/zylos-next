@@ -98,6 +98,20 @@ async fn subir_falso() -> String {
             }),
         )
         .route(
+            "/pensa/chat/completions",
+            post(|Json(c): Json<Value>| async move {
+                // Devolve o raciocínio em campo próprio (como DeepSeek e vLLM), dizendo qual
+                // esforço chegou no pedido.
+                Json(json!({
+                    "choices": [{"message": {
+                        "content": "Resposta pensada.",
+                        "reasoning_content": format!("esforço pedido: {}", c["reasoning_effort"].as_str().unwrap_or("nenhum"))
+                    }, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+                }))
+            }),
+        )
+        .route(
             "/fora/chat/completions",
             post(|| async {
                 (
@@ -139,6 +153,7 @@ async fn pasta() -> tempfile::TempDir {
              [[provedor]]\nnome = \"chefe\"\nlingua = \"openai_chat\"\nendereco = \"{end}/chefe\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"fora\"\nlingua = \"openai_chat\"\nendereco = \"{end}/fora\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"do-tenant\"\nlingua = \"openai_chat\"\nendereco = \"{end}/cofre\"\nnome_chave = \"TENANT_KEY\"\nsuporta_ferramentas = true\n\n\
+             [[provedor]]\nnome = \"pensa\"\nlingua = \"openai_chat\"\nendereco = \"{end}/pensa\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"lento\"\nlingua = \"openai_chat\"\nendereco = \"{end}/lento\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"
         ),
     )
@@ -154,6 +169,7 @@ async fn pasta() -> tempfile::TempDir {
             "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"*\"]\n\n[aprovacao]\nsempre = [\"matematica.calcular\"]\n",
         ),
         ("mudo", "provedor = \"falso\"\nmodelo = \"m\"\n"),
+        ("pensador", "provedor = \"pensa\"\nmodelo = \"m\"\n"),
         (
             "resiliente",
             "provedor = \"fora\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\"]\n\n[modelos]\nreserva = [\"inexistente/x\", \"falso/m\"]\n",
@@ -2385,4 +2401,95 @@ async fn so_papel_amplo_afrouxa_o_modo() {
         .cloned()
         .expect("sem passo de troca de modo");
     assert_eq!(passo["detalhe"]["quem"], "local:bia");
+}
+
+/// F37.23: o modelo escolhido no chat troca o do bot (até de provedor) só nesta execução e
+/// fica guardado nela; nome ruim, provedor que não existe e nível desconhecido dão 422.
+#[tokio::test]
+async fn modelo_escolhido_no_chat_vence_o_do_bot() {
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/resiliente/executar",
+        Some(json!({"tarefa": "Quanto é (17*23)+sqrt(144)?", "modelo": "falso/m"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let v = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    assert_eq!(v["estado"], "concluida", "{v}");
+    assert_eq!(v["escolha"]["modelo"], "falso/m");
+    let pensou = v["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["tipo"] == "pensamento")
+        .unwrap()
+        .clone();
+    // Sem a escolha, o "resiliente" tentaria o provedor "fora" antes.
+    assert_eq!(pensou["detalhe"]["provedor"], "falso", "{pensou}");
+
+    for (corpo, tipo) in [
+        (
+            json!({"tarefa": "x", "raciocinio": "enorme"}),
+            "escolha-invalida",
+        ),
+        (
+            json!({"tarefa": "x", "modelo": "um modelo com espaço"}),
+            "escolha-invalida",
+        ),
+        (
+            json!({"tarefa": "x", "modelo": "inexistente/x"}),
+            "modelo-indisponivel",
+        ),
+    ] {
+        let (s, v) = pedir(
+            &app,
+            Method::POST,
+            "/api/v1/bots/calc/executar",
+            Some(corpo),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert!(
+            v["type"].as_str().unwrap_or_default().ends_with(tipo),
+            "{v}"
+        );
+    }
+}
+
+/// F37.24: o nível vai ao provedor (`reasoning_effort`), o raciocínio que volta fica na
+/// conversa e sai nos eventos REASONING_* do AG-UI, separado da resposta.
+#[tokio::test]
+async fn raciocinio_vai_ao_provedor_e_volta_visivel() {
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/pensador/executar",
+        Some(json!({"tarefa": "pense", "raciocinio": "máximo"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let v = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    assert_eq!(v["estado"], "concluida", "{v}");
+    assert_eq!(v["resposta"], "Resposta pensada.");
+    assert_eq!(v["escolha"]["raciocinio"], "maximo");
+    let tudo = v["mensagens"].to_string();
+    assert!(tudo.contains("esforço pedido: high"), "{tudo}");
+    let req = Request::builder()
+        .uri(format!("/api/v1/execucoes/{id}/eventos"))
+        .body(Body::empty())
+        .unwrap();
+    let evs = ler_sse(&app, req).await;
+    let t = tipos(&evs);
+    let r = t
+        .iter()
+        .position(|x| x == "REASONING_MESSAGE_CONTENT")
+        .expect("sem raciocínio");
+    let m = t.iter().position(|x| x == "TEXT_MESSAGE_CONTENT").unwrap();
+    assert!(r < m, "{t:?}");
+    assert_eq!(evs[r].1["delta"], "esforço pedido: high");
 }

@@ -2227,3 +2227,49 @@ body {
 .tabela-comparacao th, .tabela-comparacao td { border-bottom: 1px solid var(--color-border); padding: .25rem .6rem; text-align: left; }
 .rastro-lado-a-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 @media (max-width: 900px) { .rastro-lado-a-lado { grid-template-columns: 1fr; } }
+
+/* F37.23 e F37.24: seletor de modelo e raciocínio, e o raciocínio dobrado */
+.model-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+}
+.model-picker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+.model-picker-item select {
+  max-width: 22rem;
+}
+.model-picker-warning {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--warn, var(--ink-2));
+}
+.message-model {
+  margin-left: var(--space-2);
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--ink-2);
+}
+.reasoning-card {
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.reasoning-card summary {
+  cursor: pointer;
+}
+.reasoning-text {
+  white-space: pre-wrap;
+  border-left: 2px solid var(--border);
+  padding-left: var(--space-2);
+  margin-top: var(--space-1);
+}
+/* A caixa de mensagem fica presa embaixo (sticky) e, com o seletor de modelo (F37.23), ficou
+   mais alta: o que rola para a vista (botão de aprovar, por exemplo) para acima dela. */
+.cockpit-layout .chat-messages * { scroll-margin-bottom: 260px; }

@@ -35,6 +35,7 @@ pub mod lazy_roster;
 pub mod memory_timeline;
 pub mod personalities_panel;
 pub mod security_panel;
+pub mod seletor_modelo;
 pub mod sentinel_panel;
 pub mod skill_evolution_panel;
 pub mod skills_panel;
