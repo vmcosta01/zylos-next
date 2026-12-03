@@ -2,8 +2,8 @@
 //!
 //! 1. só muda o documento escolhido e os pares dele (nada de "aproveitar" e mexer em outro);
 //! 2. `.md` e `.runbook.yaml` mudam juntos: corrigir um e deixar o par velho é deriva nova;
-//! 3. o YAML passa no esquema `docs/soar/runbook-schema.yaml` e carrega como `RunbookSpec` do
-//!    `zylos-soar` (o mesmo tipo que o SOAR executa), com ids únicos e `on_success`/`on_failure`
+//! 3. o YAML passa no esquema `docs/soar/runbook-schema.yaml` e carrega no formato do SOAR
+//!    (`runbook::RunbookSpec`, com os campos obrigatórios dele), com ids únicos e `on_success`/`on_failure`
 //!    apontando para passos que existem;
 //! 4. o `.md` continua com título;
 //! 5. a correção não cria deriva nova (auditor da 33.16 no conteúdo proposto).
@@ -27,7 +27,7 @@ pub struct Correcao {
 /// Esquema dos runbooks YAML do SOAR.
 pub const ESQUEMA_RUNBOOK: &str = "docs/soar/runbook-schema.yaml";
 
-/// Confere um runbook YAML: esquema, carga pelo `zylos-soar` e grafo de passos.
+/// Confere um runbook YAML: esquema, carga no formato do SOAR e grafo de passos.
 pub fn conferir_runbook_yaml(raiz: &Path, texto: &str) -> Result<(), Vec<String>> {
     let mut erros = Vec::new();
     let valor: serde_yaml::Value = match serde_yaml::from_str(texto) {
@@ -58,7 +58,7 @@ pub fn conferir_runbook_yaml(raiz: &Path, texto: &str) -> Result<(), Vec<String>
             Err(e) => erros.push(format!("esquema ilegível: {e}")),
         }
     }
-    match serde_yaml::from_str::<zylos_soar::loader::RunbookSpec>(texto) {
+    match serde_yaml::from_str::<crate::runbook::RunbookSpec>(texto) {
         Err(e) => erros.push(format!("o SOAR não carrega: {e}")),
         Ok(spec) => {
             let mut ids = BTreeSet::new();

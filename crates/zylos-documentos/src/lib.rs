@@ -17,6 +17,7 @@ pub mod familia;
 pub mod indice;
 pub mod metodo;
 pub mod portao;
+pub mod runbook;
 
 pub use busca::{sugerir, Incidente, Sugestao};
 pub use familia::{Autonomia, Familia, Tipo};
