@@ -108,13 +108,55 @@ O registro de uma execução traz `situacao` (`rodando`, `ok`, `falhou` ou `canc
 `origem` (`manual`, `agenda` ou `webhook`), `nos` (o estado final de cada bloco),
 `saidas` (os blocos `saida` que rodaram) e `resultados` (a saída de cada bloco).
 
-## Agenda e webhook
+## Agenda, webhook e gatilhos por evento
 
 - **Agenda.** O gateway olha os fluxos a cada 20 segundos e dispara uma vez por minuto
   os que têm `agenda` casando com a hora local. As entradas vêm de `entradas_agenda`.
 - **Webhook.** Com `webhook = true`, o gateway cria um segredo na primeira gravação
   (`<id>/segredo`). O endereço completo aparece em `webhook_caminho`. Um segredo errado
   recebe `404`.
+- **Gatilho por evento.** Com `gatilho_evento`, o fluxo dispara automaticamente quando
+  um evento interno do barramento (`ZylosEvent`) casa com o filtro. O campo é opcional;
+  sem ele, o fluxo só roda por agenda, webhook ou chamada manual.
+
+```toml
+[gatilho_evento]
+evento = "TaskCompleted"   # nome da variante do ZylosEvent
+bot = "redator"            # opcional: filtra pelo bot/agente de origem
+max_por_minuto = 5         # opcional: limite de disparos por minuto (0 = sem limite)
+```
+
+Os eventos publicados hoje no barramento pelo gateway são:
+
+- **`TaskCompleted`** — publicado ao fim de toda execução de bot (manual, agenda,
+  webhook ou disparada por evento). Carrega `task_id`, `agent_id` (o bot),
+  `outcome` (`ok`, `falhou`, `cancelado` ou `orcamento_atingido` quando o erro
+  menciona cota/limite/teto), `duration_ms` e `profundidade` (nível da cadeia de
+  gatilhos; 0 para execuções iniciadas por pessoa/agenda/webhook). Tópico:
+  `<tenant>.execucao.fim`.
+- **`AgentStateChanged`** — mudança de estado do bot durante a execução.
+- **`ApprovalRequested`** — pedido de aprovação humana.
+- **`Custom`** — eventos dos subsistemas (`ApprovalResolved`, `ApprovalAutoResolved`,
+  `SentinelAlert`, etc.). O nome do filtro é o campo `name` do evento, não a
+  string `"Custom"`.
+
+Variantes como `MemoryUpdated`, `DagProgressChanged` e `SkillInvoked` existem no
+tipo `ZylosEvent` mas **não são publicadas pelo gateway atualmente**; filtros por
+elas nunca casarão até que um publicador seja adicionado. O filtro por `bot` usa o
+`agent_id` do evento quando disponível (`AgentStateChanged`, `TaskCompleted` e
+`SkillInvoked`).
+
+### Proteções
+
+- **Isolamento por tenant.** Evento de um inquilino nunca dispara fluxo de outro.
+- **Sem laço infinito.** Cada disparo carrega a profundidade da cadeia; acima de 3
+  níveis o gatilho é ignorado. Um bot não é redisparado pelo evento da própria execução.
+- **Limite de frequência.** `max_por_minuto` descarta excessos com aviso nos logs.
+- **Chave global.** `ZYLOS_GATILHOS_EVENTO=0` desliga todos os gatilhos por evento.
+- **Resiliência.** Erro ao disparar não derruba o barramento nem o gateway.
+
+As entradas do fluxo disparado por evento trazem `evento` (nome), `topico`, `dados`
+(payload do evento) e `profundidade` (nível da cadeia).
 
 ## Importar do langflow
 

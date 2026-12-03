@@ -217,7 +217,7 @@ pub async fn trabalhar(
     if let Some(r) = resta {
         p["limites"] = json!({"max_custo_usd": r});
     }
-    let r = rodar_agente(st, quem, &bot, &p).await;
+    let r = rodar_agente(st, quem, &bot, &p, 0).await;
     let _g = em.trava.lock().await;
     let mut q = loja.quadro(nome);
     let mut g = loja.gastos(nome);
@@ -296,7 +296,7 @@ pub async fn planejar(
         }
     }
     let p = json!({"tarefa": zylos_empresa::pedido_de_plano(&e, texto)});
-    let r = rodar_agente(st, quem, &chefe.bot, &p).await;
+    let r = rodar_agente(st, quem, &chefe.bot, &p, 0).await;
     let (saida, falha) = match r {
         Ok(s) => (s, None),
         Err((m, s)) => (s, Some(m)),
@@ -970,9 +970,12 @@ async fn post_votacao(
         ));
     }
     let carga = json!({"tarefa": p.pergunta});
-    let rs =
-        futures_util::future::join_all(p.bots.iter().map(|b| rodar_agente(&st, &quem, b, &carga)))
-            .await;
+    let rs = futures_util::future::join_all(
+        p.bots
+            .iter()
+            .map(|b| rodar_agente(&st, &quem, b, &carga, 0)),
+    )
+    .await;
     let mut custo = 0.0;
     let mut respostas = Vec::new();
     let mut validas: Vec<(usize, String, String)> = Vec::new();
@@ -1000,6 +1003,7 @@ async fn post_votacao(
                 &quem,
                 j,
                 &json!({"tarefa": enxame::pedido_juiz(&p.pergunta, &lista)}),
+                0,
             )
             .await;
             let (t, c, e) = texto_ou_erro(&r);
@@ -1062,7 +1066,7 @@ async fn post_debate(
     for _ in 0..rodadas {
         for l in [&p.a, &p.b] {
             let pedido = enxame::pedido_debate(&p.tema, &l.lado, &historico);
-            let r = rodar_agente(&st, &quem, &l.bot, &json!({"tarefa": pedido})).await;
+            let r = rodar_agente(&st, &quem, &l.bot, &json!({"tarefa": pedido}), 0).await;
             let (t, c, e) = texto_ou_erro(&r);
             custo += c;
             if let Some(m) = e {
@@ -1080,6 +1084,7 @@ async fn post_debate(
         &quem,
         &p.juiz,
         &json!({"tarefa": enxame::pedido_conclusao(&p.tema, &historico)}),
+        0,
     )
     .await;
     let (conclusao, c, e) = texto_ou_erro(&r);

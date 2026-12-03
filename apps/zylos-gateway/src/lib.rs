@@ -35,6 +35,7 @@ pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
 pub mod fluxos_api;
+pub mod gatilhos_evento;
 pub mod goals_api;
 pub mod hermes_api;
 pub mod hermes_desktop_api;
@@ -395,6 +396,16 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         }
         // F8: fluxos com agenda (cron) disparam sozinhos.
         fluxos_api::agendar(estado_execucoes.clone());
+        // Liga o barramento ao estado de execuções para publicar TaskCompleted ao fim.
+        let estado_execucoes = estado_execucoes
+            .clone()
+            .com_event_bus(state.event_bus.clone());
+        // Gatilhos por eventos internos do barramento (ZylosEvent).
+        gatilhos_evento::iniciar(
+            estado_execucoes.clone(),
+            state.event_bus.clone(),
+            gatilhos_evento::GatilhosEvento::novo(),
+        );
         // F9: cargos com pulso acordam sozinhos.
         empresas_api::agendar(estado_execucoes.clone());
         // F11: bots respondendo no Telegram.

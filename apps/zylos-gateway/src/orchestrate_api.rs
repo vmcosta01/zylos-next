@@ -543,11 +543,13 @@ pub fn avaliar_condicao(p: &Value) -> Result<Value, String> {
 }
 
 /// Nó `agente`: uma execução do bot `action` com `payload.tarefa`.
+/// `profundidade_evento` vem do `Contexto` do fluxo; 0 para chamadas fora de gatilho por evento.
 pub(crate) async fn rodar_agente(
     motor: &ExecucoesState,
     quem: &crate::identidade::Identidade,
     bot: &str,
     p: &Value,
+    profundidade_evento: u32,
 ) -> Result<Value, (String, Value)> {
     let tarefa = p
         .get("tarefa")
@@ -569,13 +571,21 @@ pub(crate) async fn rodar_agente(
             .unwrap_or(600)
             .saturating_add(30),
     );
+    // Propaga a profundidade da cadeia de gatilhos por evento: a execução filha
+    // herda N+1 para que o TaskCompleted publicado no fim carregue o nível correto.
+    // Fora de gatilho por evento, profundidade_evento é 0 e pai fica None.
+    let pai = if profundidade_evento > 0 {
+        Some((String::new(), profundidade_evento))
+    } else {
+        None
+    };
     let inicio = Inicio {
         tarefa,
         historico: Vec::new(),
         conversa_id: None,
         limites,
         id: None,
-        pai: None,
+        pai,
         anexos: Vec::new(),
         quem: quem.clone(),
     };
@@ -709,6 +719,10 @@ pub struct Contexto {
     pub rotulo: Option<String>,
     /// Em nome de quem os nós `agente` rodam (F16); `None` é o tenant local.
     pub quem: Option<crate::identidade::Identidade>,
+    /// Profundidade da cadeia de gatilhos por evento (0 = manual/agenda/webhook).
+    /// Propagada às execuções filhas disparadas por nós `agente` para que o
+    /// `TaskCompleted` publicado no fim carregue a profundidade correta.
+    pub profundidade_evento: u32,
 }
 
 impl Contexto {
@@ -955,6 +969,7 @@ async fn rodar_no(
                 ctx.quem.as_ref().unwrap_or(&local),
                 &node.action,
                 &payload,
+                ctx.profundidade_evento,
             )
             .await
         }

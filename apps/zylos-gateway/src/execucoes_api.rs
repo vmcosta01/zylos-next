@@ -281,6 +281,10 @@ pub struct ExecucoesState {
     /// Registro de personalidades (`personalidades.db`), quando disponível; usado pelo
     /// `[memoria_prompt] perfil = true` para injetar resumo do perfil do usuário.
     pub personalities: Option<Arc<crate::personalities_api::PersonalitiesHandleInner>>,
+    /// Barramento de eventos internos (`ZylosEvent`). Quando presente, o gateway publica
+    /// `TaskCompleted` ao fim de cada execução de bot, permitindo que fluxos com
+    /// `gatilho_evento` reajam ao resultado. `None` = sem publicação (testes unitários).
+    pub event_bus: Option<zylos_live_comm::EventBus>,
 }
 
 impl ExecucoesState {
@@ -344,7 +348,14 @@ impl ExecucoesState {
                 .map(Arc::new),
             memoria_grafo: None,
             personalities: None,
+            event_bus: None,
         }
+    }
+
+    /// Liga o barramento de eventos internos; sem ele, `TaskCompleted` não é publicado.
+    pub fn com_event_bus(mut self, bus: zylos_live_comm::EventBus) -> Self {
+        self.event_bus = Some(bus);
+        self
     }
 
     /// Liga a injeção de memória/perfil no prompt de sistema (`[memoria_prompt]`). Sem chamar
@@ -1203,12 +1214,53 @@ where
     let e2 = entrada.clone();
     let agente = m.agente;
     let st2 = st.clone();
+    // Publicação de TaskCompleted ao fim: clona o que precisa antes do spawn.
+    let bus = st.event_bus.clone();
+    // Profundidade calculada aqui (fora do spawn) porque `profundidade()` precisa do
+    // `ExecucoesState`, que não está disponível dentro da tarefa assíncrona.
+    let prof = profundidade(st, &execucao);
     tokio::spawn(async move {
         let _vez = e2.vez.lock().await;
+        let t0 = std::time::Instant::now();
         let fim = tarefa(agente, execucao, cancelar).await;
         revisar_se_terminou(&st2, &fim).await;
         if let Ok(mut g) = e2.execucao.lock() {
-            *g = fim;
+            *g = fim.clone();
+        }
+        // Publica TaskCompleted quando a execução termina (ok ou falha).
+        if let Some(bus) = &bus {
+            if fim.estado.terminou() {
+                let outcome = match fim.estado {
+                    EstadoExecucao::Concluida => "ok".to_string(),
+                    EstadoExecucao::Falhou => {
+                        let msg = fim.erro.as_deref().unwrap_or("");
+                        if msg.contains("cota") || msg.contains("limite") || msg.contains("teto") {
+                            "orcamento_atingido".to_string()
+                        } else {
+                            "falhou".to_string()
+                        }
+                    }
+                    EstadoExecucao::Cancelada => "cancelado".to_string(),
+                    _ => "desconhecido".to_string(),
+                };
+                let ev = zylos_live_comm::event_types::ZylosEvent::TaskCompleted(
+                    zylos_live_comm::event_types::TaskCompleted {
+                        task_id: fim.id.clone(),
+                        agent_id: fim.bot.clone(),
+                        outcome,
+                        duration_ms: t0.elapsed().as_millis() as u64,
+                        profundidade: prof,
+                    },
+                );
+                let topic = format!("{}.execucao.fim", fim.tenant);
+                if let Err(e) = bus.publish(&topic, ev, 1).await {
+                    tracing::warn!(
+                        erro = %e,
+                        execucao = %fim.id,
+                        "não publicou TaskCompleted no barramento"
+                    );
+                }
+            }
         }
     });
     entrada

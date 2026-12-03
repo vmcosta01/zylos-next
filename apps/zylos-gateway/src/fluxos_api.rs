@@ -120,7 +120,7 @@ impl Fluxos {
         f
     }
 
-    /// Quem roda o fluxo quando ninguém pediu na hora (agenda, webhook): o dono dele, no
+    /// Quem roda o fluxo quando ninguém pediu na hora (agenda, webhook, evento): o dono dele, no
     /// tenant dele, como operador.
     pub(crate) fn em_nome_do_dono(&self, id: &str) -> Identidade {
         Identidade {
@@ -132,8 +132,8 @@ impl Fluxos {
         }
     }
 
-    /// A visão de cada tenant que tem fluxos (o local sempre), para a agenda.
-    fn todos_os_tenants(&self) -> Vec<Fluxos> {
+    /// A visão de cada tenant que tem fluxos (o local sempre), para a agenda e gatilhos.
+    pub(crate) fn todos_os_tenants(&self) -> Vec<Fluxos> {
         let mut v = vec![self.clone()];
         let outros = std::fs::read_dir(self.dir.join(PASTA_TENANTS))
             .into_iter()
@@ -378,12 +378,19 @@ pub fn lancar(
             let _ = tx2.send(e);
         });
         let _ = tx.send(json!({"tipo": "inicio", "execucao_id": id_exec, "fluxo": f.id}));
+        // Profundidade da cadeia de gatilhos por evento: vem das entradas quando o fluxo
+        // foi disparado por evento; manual/agenda/webhook não têm o campo (default 0).
+        let prof_evento = entradas
+            .get("profundidade")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
         let ctx = Contexto {
             entradas: entradas.clone(),
             avisar: Some(avisar),
             cancelar: Some(cancelar.clone()),
             rotulo: Some(f.id.clone()),
             quem: Some(quem),
+            profundidade_evento: prof_evento,
         };
         let (situacao, resultado, erro) = match dag(&f) {
             Err(e) => ("falhou", Value::Null, Some(e)),

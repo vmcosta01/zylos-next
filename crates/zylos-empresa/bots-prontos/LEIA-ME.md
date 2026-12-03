@@ -27,5 +27,29 @@ mas o texto é sempre nosso: nada copiado.
 financas, juridico, atendimento, produto, operacoes, empresa, celular-computador, nichos,
 pessoal.
 
+## Gatilho por evento (fluxos)
+
+Fluxos podem disparar automaticamente quando um evento interno ocorre. Declare no
+fluxo (não no `bot.toml`):
+
+```toml
+[gatilho_evento]
+evento = "AgentStateChanged"   # nome da variante ou do Custom publicado
+bot = "redator"                # opcional: filtra pelo agent_id/bot de origem
+max_por_minuto = 5             # opcional: limite de disparos/minuto
+```
+
+O gatilho é desligado por padrão (campo ausente = sem gatilho). A chave global
+`ZYLOS_GATILHOS_EVENTO=0` desliga todos. Os eventos publicados hoje pelo gateway
+são `TaskCompleted` (fim de execução de bot, com `outcome` e `profundidade`),
+`AgentStateChanged`, `ApprovalRequested` e os `Custom` (`ApprovalResolved`,
+`SentinelAlert`, etc.). Variantes como `MemoryUpdated`, `DagProgressChanged` e
+`SkillInvoked` existem no tipo mas não têm publicador ativo — filtros por elas
+nunca casarão até que um seja adicionado. Proteções: isolamento por tenant,
+profundidade máxima de cadeia (3), anti-laço (bot não se redispara) e rate limit.
+Detalhes em `docs/fluxos.md`.
+
+---
+
 Novo bot: crie a pasta, acrescente o id em `lista.rs` e rode
 `cargo test -p zylos-empresa --test bots_prontos`.
