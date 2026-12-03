@@ -16503,6 +16503,7 @@ dependencies = [
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-pensar",
+ "zylos-risco-comando",
  "zylos-sandbox",
 ]
 
@@ -16654,11 +16655,13 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "tracing-subscriber",
+ "zylos-agente",
  "zylos-browser",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-rag",
  "zylos-rastreador",
+ "zylos-regressao",
  "zylos-sandbox",
 ]
 
@@ -16899,6 +16902,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-rag",
+ "zylos-risco-comando",
  "zylos-sandbox",
  "zylos-search-mcp",
  "zylos-vlm-ocr",
@@ -17253,6 +17257,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-regressao"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-util",
+ "zylos-agente",
+ "zylos-ferramentas",
+ "zylos-pensar",
+]
+
+[[package]]
+name = "zylos-risco-comando"
+version = "1.0.0"
+dependencies = [
+ "regex",
+ "serde",
+ "tempfile",
+]
+
+[[package]]
 name = "zylos-router"
 version = "1.0.0"
 dependencies = [
@@ -17381,6 +17410,7 @@ dependencies = [
  "uuid",
  "zylos-fluxos",
  "zylos-live-comm",
+ "zylos-risco-comando",
 ]
 
 [[package]]

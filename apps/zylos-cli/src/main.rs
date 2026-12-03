@@ -23,6 +23,7 @@ mod executar;
 mod http;
 mod login;
 mod mobile;
+mod portao;
 mod rastrear;
 mod rotina;
 
@@ -138,6 +139,8 @@ enum Commands {
     },
     /// Diagnóstico desta máquina: quais executores de código existem e o que falta
     Doutor,
+    /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
+    Portao(portao::ArgsPortao),
     /// Prepara executores de código (runtimes WASM, distro WSL)
     Sandbox {
         #[command(subcommand)]
@@ -256,6 +259,7 @@ async fn main() -> Result<()> {
 
     match cli.command {
         Commands::Status => cmd_status(&client, &cli.gateway_url).await?,
+        Commands::Portao(a) => portao::rodar(a, &cli.gateway_url, cli.format == "json").await?,
         Commands::Login => login::login(&cli.gateway_url).await?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &cli.gateway_url, action).await?,
