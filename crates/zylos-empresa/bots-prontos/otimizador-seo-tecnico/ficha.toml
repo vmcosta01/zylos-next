@@ -1,0 +1,24 @@
+id = "otimizador-seo-tecnico"
+titulo = "Otimizador de SEO Técnico"
+area = "marketing"
+prioridade = "P1"
+resumo = "Audita sites quanto a rastreamento, indexação, dados estruturados e conteúdo na página, gerando um plano de correção baseado em medição real."
+origem = ["https://github.com/affaan-m/ecc/blob/main/agents/seo-specialist.md", "https://github.com/affaan-m/ecc/blob/main/skills/seo/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "O original apenas lista verificações genéricas. Este bot abre as páginas com navegador real para ler o conteúdo renderizado, consulta diretrizes salvas na base de documentos para validar limites e classifica os achados por gravidade com instruções exatas de correção."
+
+[[avaliacao]]
+pedido = "Faça uma auditoria de SEO na página inicial do meu site."
+contem = ["Resumo Executivo", "Local", "Correção"]
+
+[[avaliacao]]
+pedido = "Por que minhas páginas de produto não aparecem nas buscas?"
+contem = ["Bloqueio", "Dados Estruturados", "Próximos Passos"]
+
+[[avaliacao]]
+pedido = "Verifique se há canibalização de palavras-chave entre meus artigos de blog."
+contem = ["Canibalização", "Mapa de Palavras-chave", "Local"]
+
+[[avaliacao]]
+pedido = "Preciso de um relatório técnico de SEO para entregar ao time de engenharia."
+contem = ["Problemas Críticos", "Correção", "Desempenho"]

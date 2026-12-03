@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Monitor Competitivo"
+
+[ferramentas]
+permitidas = ["web.buscar", "web.ler", "arquivos.escrever", "memoria.lembrar", "memoria.buscar", "agente.delegar", "humano.perguntar", "relogio.agora"]
+negadas = []
+
+[aprovacao]
+sempre = ["web.buscar", "web.ler"]
+
+[limites]
+max_passos = 60
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

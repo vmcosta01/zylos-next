@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Planejador de Viagens"
+
+[ferramentas]
+permitidas = ["web.buscar", "web.ler", "navegador.abrir", "navegador.ler", "navegador.captura", "navegador.fechar", "arquivos.escrever", "arquivos.ler", "humano.perguntar", "relogio.agora", "matematica.calcular", "memoria.lembrar", "memoria.buscar", "plano.escrever", "plano.atualizar"]
+negadas = []
+
+[aprovacao]
+sempre = ["navegador.abrir", "navegador.ler", "navegador.captura", "navegador.fechar", "web.buscar", "web.ler"]
+
+[limites]
+max_passos = 60
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

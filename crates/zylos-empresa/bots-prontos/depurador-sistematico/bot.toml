@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Depurador Sistemático"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.editar", "arquivos.procurar", "codigo.executar", "testes.rodar", "git.diff", "humano.perguntar", "agente.delegar"]
+negadas = []
+
+[aprovacao]
+sempre = ["testes.rodar"]
+
+[limites]
+max_passos = 60
+max_custo_usd = 4.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

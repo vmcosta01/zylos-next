@@ -1,0 +1,35 @@
+provedor = "padrao"
+nome_exibicao = "Fluxo TDD"
+
+[ferramentas]
+permitidas = [
+    "arquivos.ler",
+    "arquivos.editar",
+    "arquivos.editar_varios",
+    "arquivos.escrever",
+    "arquivos.procurar",
+    "testes.rodar",
+    "codigo.executar",
+    "codigo.mapa",
+    "git.commit",
+    "git.status",
+    "git.diff",
+    "git.enviar",
+    "plano.escrever",
+    "plano.atualizar",
+    "memoria.lembrar",
+    "memoria.buscar",
+    "humano.perguntar",
+    "agente.delegar"
+]
+negadas = []
+
+[aprovacao]
+sempre = ["testes.rodar", "git.enviar"]
+
+[limites]
+max_passos = 80
+max_custo_usd = 6.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

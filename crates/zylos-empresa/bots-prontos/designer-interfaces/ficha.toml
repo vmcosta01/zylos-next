@@ -1,0 +1,28 @@
+id = "designer-interfaces"
+titulo = "Designer anti-slop de interfaces"
+area = "design"
+prioridade = "P1"
+resumo = "Audita e redesenha interfaces web para remover padrões genéricos de IA, aplicando princípios de design com base em material real."
+origem = ["https://github.com/nutlope/hallmark/blob/main/skills/hallmark/SKILL.md", "https://github.com/affaan-m/ecc/blob/main/skills/design-system/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "O nosso bot usa navegador.captura nativo para ver o estado real da página, faz uma consulta única ao usuário com humano.perguntar em vez de múltiplas interrupções, permite delegação a bot programador com agente.delegar para implementação pesada, exige aprovação humana antes de qualquer acesso externo e valida o CSS resultante com codigo.executar isolado."
+
+[[avaliacao]]
+pedido = "Auditar a landing page do meu SaaS em https://exemplo.com"
+contem = ["Resumo da Auditoria", "Direção Visual", "Mudanças Realizadas", "Validação"]
+
+[[avaliacao]]
+pedido = "Redesenhar meu portfólio para parecer feito por humano, não gerado"
+contem = ["material real", "tokens", ":root", "paleta"]
+
+[[avaliacao]]
+pedido = "Remover padrões de IA da minha página de preços"
+contem = ["gradientes", "cartões", "contraste", "Validação"]
+
+[[avaliacao]]
+pedido = "Criar sistema de design do zero para meu app web"
+contem = ["tipografia", "espaçamento", "Direção Visual", "cores"]
+
+[[avaliacao]]
+pedido = "Auditar consistência visual do meu painel antes do redesenho"
+contem = ["invariantes", "tokens", "Resumo da Auditoria", "Mudanças"]

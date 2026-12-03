@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Investigador OSINT"
+
+[ferramentas]
+permitidas = ["web.buscar", "web.ler", "arquivos.escrever", "arquivos.ler", "codigo.executar", "documentos.importar", "documentos.buscar", "humano.perguntar", "relogio.agora", "plano.escrever", "plano.atualizar"]
+negadas = []
+
+[aprovacao]
+sempre = ["web.buscar", "web.ler"]
+
+[limites]
+max_passos = 200
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]
