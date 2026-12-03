@@ -1,0 +1,40 @@
+{
+  "id": "soar-ci-falhou",
+  "nome": "GitHub Actions falhou",
+  "descricao": "Quando um workflow do GitHub Actions termina com falha: o investigador lê o log e o playbook abre uma issue com o laudo. Ligue a origem `github` (POST /api/v1/soar/origens) e aponte o webhook do repositório (evento workflow_run) para /api/v1/soar/webhook/github. Precisa de GITHUB_TOKEN no cofre.",
+  "incidente": {
+    "filtro": "origem == \"github\" && categoria == \"falha_ci\" && severidade >= \"alta\""
+  },
+  "nos": [
+    {"id": "incidente", "tipo": "entrada", "rotulo": "Incidente", "posicao": {"x": 0, "y": 0}},
+    {"id": "investigar", "tipo": "agente", "rotulo": "Investigar o log", "posicao": {"x": 260, "y": 0},
+     "config": {
+       "bot": "investigador",
+       "tarefa": "O workflow falhou: {{entrada.incidente.titulo}}.\n{{entrada.incidente.descricao}}\nLeia o log da execução em {{entrada.incidente.dados.workflow_run.html_url}} e diga a causa provável e o que fazer.",
+       "limites": {"max_passos": 12}
+     }},
+    {"id": "tem_repo", "tipo": "condicao", "rotulo": "Sabe o repositório?", "posicao": {"x": 520, "y": 0},
+     "config": {"expressao": "incidente.dados.repository.full_name != nulo && investigar.resposta != \"\""}},
+    {"id": "abrir_issue", "tipo": "ferramenta", "rotulo": "Abrir issue", "posicao": {"x": 780, "y": -80},
+     "config": {
+       "ferramenta": "soar.abrir_issue",
+       "argumentos": {
+         "repo": "{{entrada.incidente.dados.repository.full_name}}",
+         "titulo": "CI falhou: {{entrada.incidente.dados.workflow_run.name}} em {{entrada.incidente.dados.workflow_run.head_branch}}",
+         "corpo": "{{investigar.resposta}}\n\nExecução: {{entrada.incidente.dados.workflow_run.html_url}}\nIncidente zylos: {{entrada.incidente.id}}",
+         "sem_aprovacao": true
+       }
+     }},
+    {"id": "laudo", "tipo": "saida", "rotulo": "Laudo", "posicao": {"x": 1040, "y": -80},
+     "config": {"valor": "{{abrir_issue.url}}"}},
+    {"id": "sem_repo", "tipo": "saida", "rotulo": "Sem repositório", "posicao": {"x": 780, "y": 80},
+     "config": {"valor": "{{investigar.resposta}}"}}
+  ],
+  "arestas": [
+    {"de": "incidente", "para": "investigar"},
+    {"de": "investigar", "para": "tem_repo"},
+    {"de": "tem_repo", "para": "abrir_issue", "porta": "verdadeiro"},
+    {"de": "abrir_issue", "para": "laudo"},
+    {"de": "tem_repo", "para": "sem_repo", "porta": "falso"}
+  ]
+}

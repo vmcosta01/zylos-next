@@ -15924,14 +15924,17 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "chrono",
  "fontcull",
  "fontcull-skrifa",
+ "reqwest 0.12.28",
  "rustc-demangle",
  "serde",
  "serde_json",
  "serde_yaml",
  "tempfile",
  "tokio",
+ "toml 0.8.23",
  "ttf2woff2",
  "wasmparser 0.236.1",
  "woff2-patched",
@@ -16500,6 +16503,7 @@ dependencies = [
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-pensar",
+ "zylos-risco-comando",
  "zylos-sandbox",
 ]
 
@@ -16530,6 +16534,20 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "zylos-assinatura"
+version = "1.0.0"
+dependencies = [
+ "ed25519-dalek",
+ "hex",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -16588,6 +16606,7 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "uuid",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -16636,10 +16655,13 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "tracing-subscriber",
+ "zylos-agente",
+ "zylos-browser",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-rag",
  "zylos-rastreador",
+ "zylos-regressao",
  "zylos-sandbox",
 ]
 
@@ -16833,6 +16855,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-evolucao"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+ "zylos-agente",
+ "zylos-pensar",
+]
+
+[[package]]
 name = "zylos-exemplos"
 version = "1.0.0"
 dependencies = [
@@ -16877,10 +16917,12 @@ dependencies = [
  "tracing",
  "url",
  "walkdir",
+ "zylos-assinatura",
  "zylos-browser",
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-rag",
+ "zylos-risco-comando",
  "zylos-sandbox",
  "zylos-search-mcp",
  "zylos-vlm-ocr",
@@ -16910,6 +16952,7 @@ dependencies = [
  "enigo",
  "futures-util",
  "hex",
+ "hmac",
  "qrcode",
  "rand 0.8.8",
  "reqwest 0.12.28",
@@ -16945,6 +16988,7 @@ dependencies = [
  "zylos-egress",
  "zylos-empresa",
  "zylos-evidence-ledger",
+ "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-fluxos",
  "zylos-goals",
@@ -16959,7 +17003,6 @@ dependencies = [
  "zylos-rastreador",
  "zylos-sentinel",
  "zylos-skills",
- "zylos-soar",
  "zylos-swarm-orchestrator",
  "zylos-vault",
  "zylos-verification",
@@ -17235,6 +17278,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-regressao"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-util",
+ "zylos-agente",
+ "zylos-ferramentas",
+ "zylos-pensar",
+]
+
+[[package]]
+name = "zylos-risco-comando"
+version = "1.0.0"
+dependencies = [
+ "regex",
+ "serde",
+ "tempfile",
+]
+
+[[package]]
 name = "zylos-router"
 version = "1.0.0"
 dependencies = [
@@ -17361,7 +17429,9 @@ dependencies = [
  "tower",
  "tower-http 0.5.2",
  "uuid",
+ "zylos-fluxos",
  "zylos-live-comm",
+ "zylos-risco-comando",
 ]
 
 [[package]]

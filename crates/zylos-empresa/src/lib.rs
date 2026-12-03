@@ -15,6 +15,7 @@
 //! `avisos.json` e `memoria/`.
 
 pub mod bots_prontos;
+pub mod checkins;
 pub mod enxame;
 pub mod personas;
 pub mod projeto;

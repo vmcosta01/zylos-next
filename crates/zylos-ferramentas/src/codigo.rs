@@ -289,6 +289,12 @@ fn texto_resultado(r: &ResultadoExecucao, artefatos: &[Value]) -> String {
     texto
 }
 
+/// B8 (rodada 2): código que sai com erro (exceção, `exit(1)`, morto por tempo ou memória)
+/// volta como passo com erro, não como sucesso com o erro escondido no texto.
+fn falhou(r: &ResultadoExecucao) -> bool {
+    r.codigo_saida != 0 || r.morto
+}
+
 fn erro_ferramenta(e: ErroExecucao) -> ErroFerramenta {
     ErroFerramenta::falhou(e.to_string())
 }
@@ -373,6 +379,21 @@ impl Ferramenta for Executar {
             ErroFerramenta::ArgumentosInvalidos(format!("linguagem desconhecida: {nome_ling}"))
         })?;
         let codigo = a["codigo"].as_str().unwrap_or_default().to_string();
+        // 34.1: piso que vale em todo caminho (laço do agente, servidor MCP, code mode). O
+        // catastrófico nunca roda; o "confirmar" é decidido antes, pela governança do laço.
+        let risco = zylos_risco_comando::avaliar_codigo(
+            linguagem.nome(),
+            &codigo,
+            &zylos_risco_comando::ContextoRisco::do_ambiente(Some(raiz.clone()))
+                .com_pasta_extra("/work"),
+        );
+        if risco.nivel.negado_sempre() {
+            return Err(ErroFerramenta::Negada(format!(
+                "comando destruiria o que não tem volta (pasta pessoal, sistema ou credenciais) e \
+                 não roda nem com aprovação:\n{}",
+                risco.explicacao().trim_end()
+            )));
+        }
         let tempo = a
             .get("tempo_limite_s")
             .and_then(Value::as_u64)
@@ -405,6 +426,7 @@ impl Ferramenta for Executar {
             "linguagem": linguagem.nome(),
             "artefatos": arts,
             "morto": r.morto,
+            "falhou": falhou(&r),
         })))
     }
 }
@@ -511,6 +533,7 @@ impl Ferramenta for ExecutarWasm {
             "retorno": s.retorno,
             "artefatos": arts,
             "morto": r.morto,
+            "falhou": falhou(&r),
             "duracao_ms": s.duracao.as_millis() as u64,
         })))
     }
@@ -643,6 +666,29 @@ mod tests {
         assert!(!t.contains("tmp-"), "temporários não são artefatos: {t}");
     }
 
+    /// 34.1: o catastrófico é negado na própria ferramenta, antes de escolher executor.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn catastrofico_nunca_roda() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().join("e")),
+            ..Default::default()
+        };
+        let f = Executar::novo(op_wasm(d.path()));
+        for (l, c) in [
+            ("bash", "rm -rf ~"),
+            ("bash", "sudo rm -rf / --no-preserve-root"),
+            ("python", "import shutil\nshutil.rmtree('/etc')"),
+            ("node", "require('fs').rmSync('/usr', {recursive: true})"),
+        ] {
+            let e = f
+                .executar(json!({"linguagem": l, "codigo": c}), &ctx)
+                .await
+                .unwrap_err();
+            assert!(matches!(e, ErroFerramenta::Negada(_)), "{c}: {e}");
+        }
+    }
+
     /// Ponta a ponta pela ferramenta, só com WASM: "média com Python" e o arquivo criado.
     #[tokio::test(flavor = "multi_thread")]
     async fn media_com_python_sem_docker() {
@@ -684,6 +730,42 @@ mod tests {
             .to_string();
         assert!(e.contains("nenhum executor"), "{e}");
         assert!(e.contains("wasm: não roda bash"), "{e}");
+    }
+
+    /// B8 (rodada 2): exceção, `exit(1)` e `process.exit(3)` voltavam com `falhou` ausente,
+    /// e o laço do agente marcava o passo como sucesso.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn codigo_que_sai_com_erro_vira_passo_com_erro() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().join("e")),
+            ..Default::default()
+        };
+        let f = Executar::novo(op_wasm(d.path()));
+        for (ling, codigo, saida) in [
+            ("python", "raise ValueError('quebrou')", 1),
+            ("python", "import sys\nsys.exit(1)", 1),
+            ("javascript", "throw new Error('quebrou')", 1),
+            ("javascript", "std.exit(3)", 3),
+        ] {
+            let s = f
+                .executar(json!({"linguagem": ling, "codigo": codigo}), &ctx)
+                .await
+                .unwrap();
+            let dados = s.dados.clone().unwrap();
+            assert_eq!(
+                dados["falhou"],
+                json!(true),
+                "{ling}: {codigo}: {}",
+                texto(&s)
+            );
+            assert_eq!(dados["codigo_saida"], json!(saida), "{ling}: {}", texto(&s));
+        }
+        let s = f
+            .executar(json!({"linguagem": "python", "codigo": "print(1)"}), &ctx)
+            .await
+            .unwrap();
+        assert_eq!(s.dados.unwrap()["falhou"], json!(false));
     }
 
     /// Um módulo .wasm (em texto WAT) chamado por função e como programa WASI.

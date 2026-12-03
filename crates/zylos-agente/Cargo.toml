@@ -10,6 +10,7 @@ description = "O laço do agente do zylos: pensar, usar ferramenta, observar e r
 zylos-pensar = { workspace = true }
 zylos-ferramentas = { workspace = true }
 zylos-egress = { workspace = true }
+zylos-risco-comando = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

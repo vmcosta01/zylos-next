@@ -402,6 +402,12 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Security => view! { <ExtraHost tab=Tab::Security /> }.into_any(),
         Tab::Awareness => view! { <ExtraHost tab=Tab::Awareness /> }.into_any(),
         Tab::SkillEvolution => view! { <ExtraHost tab=Tab::SkillEvolution /> }.into_any(),
+        Tab::Evolucao => view! {
+            <div class="tab-panel tab-panel-evolucao">
+                <crate::components::evolucao_panel::PainelEvolucao />
+            </div>
+        }
+        .into_any(),
         Tab::EmployeeGovernance => view! { <ExtraHost tab=Tab::EmployeeGovernance /> }.into_any(),
         Tab::TaskTriage => view! { <ExtraHost tab=Tab::TaskTriage /> }.into_any(),
         Tab::Threads => view! { <SpaceScopedHost tab=Tab::Threads /> }.into_any(),

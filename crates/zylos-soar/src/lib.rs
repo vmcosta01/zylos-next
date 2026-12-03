@@ -4,6 +4,8 @@
 
 /// Módulo audit.
 pub mod audit;
+/// Linguagem de condições (F21.1), a mesma dos fluxos.
+pub use zylos_fluxos::expressao as condicao;
 /// Módulo error.
 pub mod error;
 /// Módulo event.
