@@ -403,7 +403,9 @@ fn conceder_direito_logon_servico(conta: &str) -> anyhow::Result<()> {
     };
     use windows_sys::Win32::Security::{LookupAccountNameW, PSID, SID_NAME_USE};
 
-    let nome = largo(conta);
+    // O LookupAccountNameW não entende o prefixo ".\" (máquina local) que o SCM usa: sem ele,
+    // o nome solto acha a conta local.
+    let nome = largo(conta.strip_prefix(".\\").unwrap_or(conta));
     // 1. SID da conta (primeira chamada só mede os buffers).
     let mut tam_sid: u32 = 0;
     let mut tam_dominio: u32 = 0;
