@@ -367,10 +367,19 @@ pub async fn perguntar(c: &Client, texto: &str) -> Result<()> {
     .await
     .map_err(|e| anyhow!("escrever no chat: {e}"))?;
     let enviar = esperar(c, ".chat-send-btn", Duration::from_secs(5)).await?;
-    enviar
-        .click()
-        .await
-        .map_err(|e| anyhow!("botão de enviar: {e}"))?;
+    if let Err(e) = enviar.click().await {
+        // Diz o que está por cima: os avisos (toasts) abertos na tela.
+        let avisos = c
+            .execute(
+                "return [...document.querySelectorAll('.toast-item')].map(t => t.innerText.trim()).join(' | ');",
+                vec![],
+            )
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_default();
+        return Err(anyhow!("botão de enviar: {e} (avisos na tela: {avisos:?})"));
+    }
     Ok(())
 }
 
