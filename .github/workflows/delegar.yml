@@ -130,13 +130,13 @@ jobs:
           tar --force-local -tzf "$raiz/pedidos.tgz" > "$raiz/lista.txt" 2>/dev/null || { echo "::error::pedidos não é um tar.gz"; exit 1; }
           while read -r n; do
             case "$n" in
-              /*|*..*) echo "::error::caminho recusado no pacote"; exit 1 ;;
+              /*|*..*|*:*|*\\*) echo "::error::caminho recusado no pacote"; exit 1 ;;
             esac
           done < "$raiz/lista.txt"
           tar --force-local -xzf "$raiz/pedidos.tgz" -C "$raiz/pedidos" --no-same-owner 2>/dev/null
           rm -f "$raiz/pedidos.tgz" "$raiz/lista.txt"
           find "$raiz/pedidos" -type l -delete
-          find "$raiz/pedidos" -mindepth 2 -name '*.md' -exec mv -t "$raiz/pedidos" {} +
+          find "$raiz/pedidos" -mindepth 2 -name '*.md' -exec mv -n -t "$raiz/pedidos" {} +
           echo "$(find "$raiz/pedidos" -maxdepth 1 -name '*.md' | wc -l) pedidos"
           ws="$RUNNER_WORKSPACE"
           command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
@@ -171,19 +171,22 @@ jobs:
           [ -f "$RAIZ/chave.pub.pem" ] || { echo "::error::sem chave pública"; exit 1; }
           cd "$cif"
           tar --force-local -czf saida.tgz -C "$SAIDA" .
-          # Envelope: chave AES aleatória cifrada com RSA-OAEP(SHA-256); dados com AES-256-CBC.
+          # Envelope: chave aleatória cifrada com RSA-OAEP(SHA-256); dados com AES-256-CBC + HMAC-SHA256.
           # Sem fim de linha: o openssl do Windows grava "\r\n" e o -pass file: guardaria o \r.
           printf '%s' "$(openssl rand -hex 32 | tr -d '\r\n')" > k.txt
           openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass file:k.txt -in saida.tgz -out saida.enc
           openssl pkeyutl -encrypt -pubin -inkey "$RAIZ/chave.pub.pem" \
             -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 \
             -in k.txt -out chave.enc
+          # Encrypt-then-MAC: o `openssl enc` não faz GCM, então o HMAC dá a integridade.
+          openssl dgst -sha256 -mac HMAC -macopt "key:$(cat k.txt)" -r saida.enc | cut -d' ' -f1 > saida.mac
           rm -f k.txt saida.tgz
           # Tudo o que sai a partir daqui é cifrado; o sha256 confere se o log perdeu linha.
           echo "=====DELEGAR-CHAVE====="
           base64 -w 76 chave.enc
           echo "=====DELEGAR-DADOS====="
           base64 -w 76 saida.enc
+          echo "=====DELEGAR-MAC $(cat saida.mac)====="
           echo "=====DELEGAR-SHA256 $(cat chave.enc saida.enc | sha256sum | cut -d' ' -f1)====="
           echo "=====DELEGAR-FIM====="
       - uses: actions/upload-artifact@v4

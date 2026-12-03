@@ -32,7 +32,7 @@ disparar() {
   [ -f "$dir/publica.b64" ] || erro "rode antes: $0 chave $dir"
   ls "$pasta"/*.md >/dev/null 2>&1 || erro "nenhum .md em $pasta"
   local pedidos desde
-  pedidos="$(tar czf - -C "$pasta" --exclude='*/*' $(cd "$pasta" && ls *.md) | base64 -w0)"
+  pedidos="$(cd "$pasta" && find . -maxdepth 1 -type f -name '*.md' -print0 | tar --null -czf - -T - | base64 -w0)"
   desde="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   gh api -X POST "repos/$REPO/actions/workflows/delegar.yml/dispatches" \
     -f ref="${ZYLOS_REF:-master}" \
@@ -65,7 +65,7 @@ abrir() {
   # Tira o carimbo de hora que o GitHub põe no começo de cada linha.
   sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//; s/\r$//' "$arq" > "$tmp/limpo.txt"
   awk '/^=====DELEGAR-CHAVE=====$/{m=1;next} /^=====DELEGAR-DADOS=====$/{m=0} m' "$tmp/limpo.txt" | base64 -d > "$tmp/chave.enc"
-  awk '/^=====DELEGAR-DADOS=====$/{m=1;next} /^=====DELEGAR-SHA256/{m=0} m' "$tmp/limpo.txt" | base64 -d > "$tmp/saida.enc"
+  awk '/^=====DELEGAR-DADOS=====$/{m=1;next} /^=====DELEGAR-(MAC|SHA256)/{m=0} m' "$tmp/limpo.txt" | base64 -d > "$tmp/saida.enc"
   local esperado obtido
   esperado="$(sed -n 's/^=====DELEGAR-SHA256 \([0-9a-f]*\)=====$/\1/p' "$tmp/limpo.txt" | head -n 1)"
   obtido="$(cat "$tmp/chave.enc" "$tmp/saida.enc" | sha256sum | cut -d' ' -f1)"
@@ -75,6 +75,12 @@ abrir() {
     -in "$tmp/chave.enc" -out "$tmp/k.cru"
   # Execuções antigas gravaram a senha com "\r\n" (openssl do Windows); a senha é só o hex.
   tr -d '\r\n' < "$tmp/k.cru" > "$tmp/k.txt"
+  local mac
+  mac="$(sed -n 's/^=====DELEGAR-MAC \([0-9a-f]*\)=====$/\1/p' "$tmp/limpo.txt" | head -n 1)"
+  if [ -n "$mac" ]; then
+    [ "$mac" = "$(openssl dgst -sha256 -mac HMAC -macopt "key:$(cat "$tmp/k.txt")" -r "$tmp/saida.enc" | cut -d' ' -f1)" ] \
+      || erro "HMAC não confere: o bloco foi alterado"
+  fi
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass "file:$tmp/k.txt" -in "$tmp/saida.enc" -out "$tmp/saida.tgz"
   mkdir -p "$destino"
   tar xzf "$tmp/saida.tgz" -C "$destino" --no-same-owner
