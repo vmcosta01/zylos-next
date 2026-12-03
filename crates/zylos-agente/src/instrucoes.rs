@@ -1,0 +1,843 @@
+//! F37.2: instruções de projeto em arquivo, como o `CLAUDE.md` do Claude Code.
+//!
+//! O agente que trabalha numa pasta fixa (um repositório já aprovado) lê as regras que o próprio
+//! repositório escreveu para agentes:
+//!
+//! - no começo: `<casa>/ZYLOS.md` (do usuário), depois na raiz `AGENTS.md`, `CLAUDE.md`,
+//!   `ZYLOS.md`, `.zylos/ZYLOS.md` e `ZYLOS.local.md` (o último vence), e as regras de
+//!   `.zylos/regras/` (ou `.claude/rules/`) sem `caminhos:`;
+//! - ao tocar um caminho: os mesmos nomes nas subpastas até ele, do geral ao específico, e as
+//!   regras cujo `caminhos:` casa com ele;
+//! - `@caminho` importa outro arquivo (até [`MAX_IMPORTACAO`] níveis).
+//!
+//! Nada sai da raiz (nem por link simbólico); a casa só serve para o arquivo do usuário e para
+//! importações `@~/...`. Cada arquivo entra uma vez por execução (`carregadas`).
+
+use std::path::{Component, Path, PathBuf};
+
+use serde_json::Value;
+
+/// Os nomes lidos em cada pasta, nesta ordem: o último vence num conflito.
+pub const NOMES: [&str; 5] = [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "ZYLOS.md",
+    ".zylos/ZYLOS.md",
+    "ZYLOS.local.md",
+];
+/// Pastas com regras por caminho (`*.md`, com cabeçalho `caminhos:` ou `paths:`).
+pub const PASTAS_DE_REGRAS: [&str; 2] = [".zylos/regras", ".claude/rules"];
+pub const MAX_ARQUIVO: usize = 40_000;
+pub const MAX_TOTAL: usize = 120_000;
+pub const MAX_IMPORTACAO: usize = 4;
+/// Teto de arquivos de regra lidos (repositório estranho com milhares de `.md`).
+const MAX_REGRAS: usize = 200;
+
+/// O pedido de `zylos instrucoes iniciar`: o bot lê o repositório e escreve o primeiro arquivo.
+pub const PEDIDO_INICIAR: &str = "Escreva o arquivo ZYLOS.md na raiz desta pasta, com as \
+instruções que um agente precisa para trabalhar neste repositório. Antes, leia o que existe: \
+README, arquivos de build e de dependências (Cargo.toml, package.json, pyproject.toml, go.mod e \
+afins), a configuração de CI, os AGENTS.md/CLAUDE.md que já existirem e o mapa do código \
+(codigo.mapa). O ZYLOS.md deve ter, curto e em tópicos: o que o projeto é; como compilar, \
+testar e rodar o lint (os comandos exatos); a organização das pastas; as convenções de código \
+e de commit que você viu de fato; e cuidados (o que não mexer, segredos, arquivos gerados). \
+Não invente: só o que você confirmou nos arquivos. Se já houver AGENTS.md ou CLAUDE.md, não \
+repita o conteúdo deles: importe com @AGENTS.md ou @CLAUDE.md e escreva só o que falta. Se o \
+ZYLOS.md já existir, proponha melhorias em vez de apagar.";
+
+/// De onde vêm as instruções de uma execução.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Origens {
+    /// A pasta fixa (repositório aprovado).
+    pub raiz: Option<PathBuf>,
+    /// A pasta de dados do zylos: `<casa>/ZYLOS.md` vale para todo repositório.
+    pub casa: Option<PathBuf>,
+}
+
+/// Por que um arquivo entrou.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum Motivo {
+    Usuario,
+    Raiz,
+    Subpasta,
+    Regra { caminhos: Vec<String> },
+    Importado { por: String },
+    Aviso,
+}
+
+/// Um arquivo de instrução lido (ou um aviso do que ficou de fora).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Fonte {
+    /// Relativo à raiz com `/`, ou `~/...` para a casa.
+    pub caminho: String,
+    pub motivo: Motivo,
+    pub texto: String,
+}
+
+/// O que entra no começo da execução. Sem `raiz`, só o arquivo do usuário.
+pub fn do_inicio(
+    raiz: Option<&Path>,
+    casa: Option<&Path>,
+    carregadas: &mut Vec<String>,
+) -> Vec<Fonte> {
+    let mut l = Leitor::novo(raiz, casa, carregadas);
+    if let Some(c) = l.casa.clone() {
+        l.arquivo(&c.join("ZYLOS.md"), Motivo::Usuario, 0);
+    }
+    if let Some(r) = l.raiz.clone() {
+        l.pasta(&r, Motivo::Raiz);
+        for regra in regras(&r) {
+            if regra.caminhos.is_empty() {
+                l.regra(&regra);
+            }
+        }
+    }
+    l.fim()
+}
+
+/// O que passa a valer porque o agente tocou estes caminhos (relativos à raiz ou absolutos
+/// dentro dela). Caminho fora da raiz é ignorado.
+pub fn ao_tocar(
+    raiz: &Path,
+    casa: Option<&Path>,
+    tocados: &[String],
+    carregadas: &mut Vec<String>,
+) -> Vec<Fonte> {
+    let mut l = Leitor::novo(Some(raiz), casa, carregadas);
+    let Some(r) = l.raiz.clone() else {
+        return Vec::new();
+    };
+    let relativos: Vec<PathBuf> = tocados.iter().filter_map(|t| relativo(&r, t)).collect();
+    if relativos.is_empty() {
+        return Vec::new();
+    }
+    for rel in &relativos {
+        // As pastas do caminho, da mais geral para a mais específica (a raiz já entrou).
+        let alvo = r.join(rel);
+        let ate = if alvo.is_dir() {
+            rel.clone()
+        } else {
+            rel.parent().map(Path::to_path_buf).unwrap_or_default()
+        };
+        let mut atual = r.clone();
+        for c in ate.components() {
+            if let Component::Normal(n) = c {
+                atual.push(n);
+                l.pasta(&atual, Motivo::Subpasta);
+            }
+        }
+    }
+    let todas = regras(&r);
+    if todas.iter().any(|g| !g.caminhos.is_empty()) {
+        let textos: Vec<String> = relativos.iter().map(|p| com_barras(p)).collect();
+        for regra in todas.iter().filter(|g| !g.caminhos.is_empty()) {
+            if textos.iter().any(|t| regra.casa(t)) {
+                l.regra(regra);
+            }
+        }
+    }
+    l.fim()
+}
+
+/// Os caminhos nos argumentos de uma ferramenta: os textos (ou listas de textos) das chaves
+/// `caminho`, `caminhos`, `arquivo`, `arquivos` e `pasta`, em qualquer nível.
+pub fn caminhos_nos_argumentos(args: &Value) -> Vec<String> {
+    const CHAVES: [&str; 5] = ["caminho", "caminhos", "arquivo", "arquivos", "pasta"];
+    let mut out = Vec::new();
+    fn textos(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) if !s.trim().is_empty() => out.push(s.trim().to_string()),
+            Value::Array(a) => a.iter().for_each(|x| textos(x, out)),
+            _ => {}
+        }
+    }
+    fn andar(v: &Value, out: &mut Vec<String>, prof: usize) {
+        if prof > 8 {
+            return;
+        }
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m {
+                    if CHAVES.contains(&k.as_str()) {
+                        textos(x, out);
+                    }
+                    andar(x, out, prof + 1);
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| andar(x, out, prof + 1)),
+            _ => {}
+        }
+    }
+    andar(args, &mut out, 0);
+    out.dedup();
+    out
+}
+
+/// O texto para o modelo. Vazio sem fontes.
+pub fn bloco(fontes: &[Fonte], cabecalho: bool) -> String {
+    if fontes.is_empty() {
+        return String::new();
+    }
+    let mut s = String::new();
+    if cabecalho {
+        s.push_str(
+            "\n\n# Instruções do projeto\n\nSiga estas instruções do repositório. Arquivos mais \
+             específicos (subpasta, regra de caminho) valem mais que os gerais.",
+        );
+    }
+    for f in fontes {
+        s.push_str(&format!(
+            "\n\n<instrucoes origem=\"{}\">\n{}\n</instrucoes>",
+            f.caminho.replace('"', "'"),
+            f.texto.replace("</instrucoes>", "&lt;/instrucoes>")
+        ));
+    }
+    s
+}
+
+struct Leitor<'a> {
+    raiz: Option<PathBuf>,
+    casa: Option<PathBuf>,
+    carregadas: &'a mut Vec<String>,
+    fontes: Vec<Fonte>,
+    total: usize,
+    estourou: bool,
+}
+
+impl<'a> Leitor<'a> {
+    fn novo(raiz: Option<&Path>, casa: Option<&Path>, carregadas: &'a mut Vec<String>) -> Self {
+        Leitor {
+            raiz: raiz.and_then(|r| r.canonicalize().ok()),
+            casa: casa.and_then(|c| c.canonicalize().ok()),
+            carregadas,
+            fontes: Vec::new(),
+            total: 0,
+            estourou: false,
+        }
+    }
+
+    fn fim(mut self) -> Vec<Fonte> {
+        if self.estourou {
+            self.fontes.push(Fonte {
+                caminho: "(limite)".into(),
+                motivo: Motivo::Aviso,
+                texto: format!(
+                    "Algumas instruções ficaram de fora: passaram de {MAX_TOTAL} bytes de uma vez."
+                ),
+            });
+        }
+        self.fontes
+    }
+
+    fn pasta(&mut self, pasta: &Path, motivo: Motivo) {
+        for n in NOMES {
+            self.arquivo(&pasta.join(n), motivo.clone(), 0);
+        }
+    }
+
+    fn regra(&mut self, r: &Regra) {
+        if self.ja_tem(&r.chave) {
+            return;
+        }
+        let motivo = Motivo::Regra {
+            caminhos: r.caminhos.clone(),
+        };
+        self.guardar(&r.arquivo, r.chave.clone(), r.corpo.clone(), motivo, 0);
+    }
+
+    fn ja_tem(&self, chave: &str) -> bool {
+        self.carregadas.iter().any(|c| c == chave)
+    }
+
+    /// Onde um arquivo pode estar: dentro da raiz ou da casa (canônicos).
+    fn permitido(&self, canonico: &Path) -> bool {
+        self.raiz.as_ref().is_some_and(|r| canonico.starts_with(r))
+            || self.casa.as_ref().is_some_and(|c| canonico.starts_with(c))
+    }
+
+    fn arquivo(&mut self, caminho: &Path, motivo: Motivo, prof: usize) {
+        let Ok(canonico) = caminho.canonicalize() else {
+            return;
+        };
+        if !canonico.is_file() || !self.permitido(&canonico) {
+            return;
+        }
+        let chave = canonico.to_string_lossy().into_owned();
+        if self.ja_tem(&chave) {
+            return;
+        }
+        let Some(texto) = ler(&canonico) else {
+            return;
+        };
+        self.guardar(&canonico, chave, texto, motivo, prof);
+    }
+
+    fn guardar(&mut self, arquivo: &Path, chave: String, texto: String, m: Motivo, prof: usize) {
+        if texto.trim().is_empty() {
+            return;
+        }
+        // Marca antes de importar: um ciclo a → b → a para aqui.
+        self.carregadas.push(chave);
+        if self.total + texto.len() > MAX_TOTAL {
+            self.estourou = true;
+            return;
+        }
+        self.total += texto.len();
+        let nome = self.exibir(arquivo);
+        let imports = if prof < MAX_IMPORTACAO {
+            importacoes(&texto)
+        } else {
+            Vec::new()
+        };
+        self.fontes.push(Fonte {
+            caminho: nome.clone(),
+            motivo: m,
+            texto,
+        });
+        let dir = arquivo.parent().map(Path::to_path_buf).unwrap_or_default();
+        for i in imports {
+            let alvo = match (i.strip_prefix("~/"), &self.casa) {
+                (Some(resto), Some(c)) => c.join(resto),
+                (Some(_), None) => continue,
+                (None, _) => dir.join(&i),
+            };
+            // Importação relativa fica na mesma árvore de quem importou (raiz ou casa).
+            if let Ok(c) = alvo.canonicalize() {
+                let na_raiz = self.raiz.as_ref().is_some_and(|r| arquivo.starts_with(r));
+                let fora = if i.starts_with("~/") {
+                    !self.casa.as_ref().is_some_and(|k| c.starts_with(k))
+                } else if na_raiz {
+                    !self.raiz.as_ref().is_some_and(|r| c.starts_with(r))
+                } else {
+                    !self.casa.as_ref().is_some_and(|k| c.starts_with(k))
+                };
+                if fora {
+                    continue;
+                }
+            }
+            self.arquivo(&alvo, Motivo::Importado { por: nome.clone() }, prof + 1);
+        }
+    }
+
+    fn exibir(&self, p: &Path) -> String {
+        if let Some(r) = &self.raiz {
+            if let Ok(rel) = p.strip_prefix(r) {
+                return com_barras(rel);
+            }
+        }
+        if let Some(c) = &self.casa {
+            if let Ok(rel) = p.strip_prefix(c) {
+                return format!("~/{}", com_barras(rel));
+            }
+        }
+        p.display().to_string()
+    }
+}
+
+/// Lê UTF-8 e corta em [`MAX_ARQUIVO`] numa fronteira de caractere.
+fn ler(p: &Path) -> Option<String> {
+    let bytes = std::fs::read(p).ok()?;
+    let mut t = String::from_utf8(bytes).ok()?;
+    if t.len() > MAX_ARQUIVO {
+        let mut fim = MAX_ARQUIVO;
+        while !t.is_char_boundary(fim) {
+            fim -= 1;
+        }
+        let tamanho = t.len();
+        t.truncate(fim);
+        t.push_str(&format!(
+            "\n[cortado: o arquivo tem {tamanho} bytes; só os primeiros {fim} entraram]"
+        ));
+    }
+    Some(t)
+}
+
+fn com_barras(p: &Path) -> String {
+    p.components()
+        .filter_map(|c| match c {
+            Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// O caminho tocado relativo à raiz (canônica), sem sair dela. `None` se sai.
+fn relativo(raiz: &Path, tocado: &str) -> Option<PathBuf> {
+    let p = Path::new(tocado);
+    let rel = if p.is_absolute() {
+        // Pode não existir ainda (arquivo novo): canonicaliza o que existir do começo.
+        let c = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        c.strip_prefix(raiz).ok()?.to_path_buf()
+    } else {
+        p.to_path_buf()
+    };
+    let mut limpo = PathBuf::new();
+    for c in rel.components() {
+        match c {
+            Component::Normal(n) => limpo.push(n),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !limpo.pop() {
+                    return None;
+                }
+            }
+            Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    // Link simbólico no meio que leva para fora: a pasta existente mais funda tem de ficar
+    // dentro da raiz.
+    let mut existente = raiz.join(&limpo);
+    while !existente.exists() {
+        if !existente.pop() {
+            return None;
+        }
+    }
+    existente
+        .canonicalize()
+        .ok()?
+        .starts_with(raiz)
+        .then_some(limpo)
+}
+
+/// Os `@caminho` de um texto, fora de blocos de código e de trechos entre crases.
+fn importacoes(texto: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cerca = false;
+    for linha in texto.lines() {
+        if linha.trim_start().starts_with("```") {
+            cerca = !cerca;
+            continue;
+        }
+        if cerca {
+            continue;
+        }
+        // Tira os trechos entre crases simples.
+        let mut sem_crase = String::new();
+        let mut dentro = false;
+        for ch in linha.chars() {
+            if ch == '`' {
+                dentro = !dentro;
+                sem_crase.push(' ');
+            } else if !dentro {
+                sem_crase.push(ch);
+            }
+        }
+        for token in sem_crase.split_whitespace() {
+            let Some(resto) = token.strip_prefix('@') else {
+                continue;
+            };
+            let resto = resto.trim_end_matches([',', ';', ')', ']']);
+            let resto = resto.strip_suffix('.').unwrap_or(resto);
+            if resto.is_empty() || resto.contains('@') || resto.contains("://") {
+                continue;
+            }
+            // Só o que parece arquivo: tem extensão ou barra (evita "@fulano").
+            if !(resto.contains('.') || resto.contains('/')) {
+                continue;
+            }
+            if !out.iter().any(|x| x == resto) {
+                out.push(resto.to_string());
+            }
+        }
+    }
+    out
+}
+
+struct Regra {
+    arquivo: PathBuf,
+    chave: String,
+    caminhos: Vec<String>,
+    padroes: Vec<glob::Pattern>,
+    corpo: String,
+}
+
+impl Regra {
+    fn casa(&self, rel: &str) -> bool {
+        let op = glob::MatchOptions {
+            case_sensitive: true,
+            require_literal_separator: true,
+            require_literal_leading_dot: false,
+        };
+        self.padroes.iter().any(|p| p.matches_with(rel, op))
+    }
+}
+
+/// As regras de `.zylos/regras/` e `.claude/rules/` (recursivo, só dentro da raiz).
+fn regras(raiz: &Path) -> Vec<Regra> {
+    let mut arquivos = Vec::new();
+    for p in PASTAS_DE_REGRAS {
+        coletar_md(&raiz.join(p), &mut arquivos, 0);
+    }
+    arquivos.sort();
+    arquivos.truncate(MAX_REGRAS);
+    arquivos
+        .into_iter()
+        .filter_map(|a| {
+            let c = a.canonicalize().ok()?;
+            if !c.starts_with(raiz) {
+                return None;
+            }
+            let texto = ler(&c)?;
+            let (caminhos, corpo) = cabecalho(&texto);
+            let padroes = caminhos
+                .iter()
+                .flat_map(|p| expandir_chaves(p))
+                .filter_map(|p| glob::Pattern::new(p.trim_start_matches("./")).ok())
+                .collect();
+            Some(Regra {
+                chave: c.to_string_lossy().into_owned(),
+                arquivo: c,
+                caminhos,
+                padroes,
+                corpo,
+            })
+        })
+        .collect()
+}
+
+fn coletar_md(dir: &Path, out: &mut Vec<PathBuf>, prof: usize) {
+    if prof > 6 || out.len() >= MAX_REGRAS {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        let Ok(t) = e.file_type() else { continue };
+        if t.is_dir() {
+            coletar_md(&p, out, prof + 1);
+        } else if p.extension().is_some_and(|x| x == "md") {
+            out.push(p);
+        }
+    }
+}
+
+/// Separa o cabeçalho `---` do corpo e lê `caminhos:`/`paths:` (lista YAML simples ou em
+/// colchetes). Sem cabeçalho, o texto todo é o corpo.
+fn cabecalho(texto: &str) -> (Vec<String>, String) {
+    let t = texto.strip_prefix('\u{feff}').unwrap_or(texto);
+    let mut linhas = t.lines();
+    if linhas.next().map(str::trim) != Some("---") {
+        return (Vec::new(), t.to_string());
+    }
+    let mut cab = Vec::new();
+    let mut fechou = false;
+    for l in linhas.by_ref() {
+        if l.trim() == "---" {
+            fechou = true;
+            break;
+        }
+        cab.push(l);
+    }
+    if !fechou {
+        return (Vec::new(), t.to_string());
+    }
+    let corpo = linhas.collect::<Vec<_>>().join("\n");
+    let mut caminhos = Vec::new();
+    let mut na_lista = false;
+    for l in cab {
+        let s = l.trim();
+        if let Some(v) = s
+            .strip_prefix("caminhos:")
+            .or_else(|| s.strip_prefix("paths:"))
+        {
+            let v = v.trim();
+            na_lista = v.is_empty();
+            if let Some(dentro) = v.strip_prefix('[').and_then(|x| x.strip_suffix(']')) {
+                caminhos.extend(
+                    dividir_fora_de_chaves(dentro)
+                        .into_iter()
+                        .map(|x| sem_aspas(&x))
+                        .filter(|x| !x.is_empty()),
+                );
+            } else if !v.is_empty() {
+                caminhos.push(sem_aspas(v));
+            }
+        } else if na_lista {
+            match s.strip_prefix('-') {
+                Some(item) => {
+                    let item = sem_aspas(item.trim());
+                    if !item.is_empty() {
+                        caminhos.push(item);
+                    }
+                }
+                None if s.is_empty() => {}
+                None => na_lista = false,
+            }
+        }
+    }
+    (caminhos, corpo)
+}
+
+fn sem_aspas(s: &str) -> String {
+    s.trim()
+        .trim_matches(|c| c == '"' || c == '\'')
+        .trim()
+        .to_string()
+}
+
+/// Divide por vírgula, menos as que estão dentro de `{...}`.
+fn dividir_fora_de_chaves(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut atual = String::new();
+    let mut nivel = 0usize;
+    for ch in s.chars() {
+        match ch {
+            '{' => {
+                nivel += 1;
+                atual.push(ch);
+            }
+            '}' => {
+                nivel = nivel.saturating_sub(1);
+                atual.push(ch);
+            }
+            ',' if nivel == 0 => out.push(std::mem::take(&mut atual)),
+            _ => atual.push(ch),
+        }
+    }
+    out.push(atual);
+    out
+}
+
+/// `a/{b,c}/*.rs` → `a/b/*.rs`, `a/c/*.rs` (aninhado também). Limite de 64 resultados.
+fn expandir_chaves(p: &str) -> Vec<String> {
+    let Some(ini) = p.find('{') else {
+        return vec![p.to_string()];
+    };
+    let mut nivel = 0usize;
+    let mut fim = None;
+    for (i, ch) in p[ini..].char_indices() {
+        match ch {
+            '{' => nivel += 1,
+            '}' => {
+                nivel -= 1;
+                if nivel == 0 {
+                    fim = Some(ini + i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(fim) = fim else {
+        return vec![p.to_string()];
+    };
+    let (antes, meio, depois) = (&p[..ini], &p[ini + 1..fim], &p[fim + 1..]);
+    let mut out = Vec::new();
+    for opcao in dividir_fora_de_chaves(meio) {
+        for x in expandir_chaves(&format!("{antes}{opcao}{depois}")) {
+            if out.len() >= 64 {
+                return out;
+            }
+            out.push(x);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use serde_json::json;
+
+    fn escreve(p: &Path, rel: &str, texto: &str) {
+        let c = p.join(rel);
+        std::fs::create_dir_all(c.parent().unwrap()).unwrap();
+        std::fs::write(c, texto).unwrap();
+    }
+
+    fn nomes(f: &[Fonte]) -> Vec<&str> {
+        f.iter().map(|f| f.caminho.as_str()).collect()
+    }
+
+    #[test]
+    fn ordem_na_raiz_e_usuario_primeiro() {
+        let r = tempfile::tempdir().unwrap();
+        let casa = tempfile::tempdir().unwrap();
+        escreve(casa.path(), "ZYLOS.md", "u");
+        for n in NOMES {
+            escreve(r.path(), n, n);
+        }
+        let mut c = Vec::new();
+        let f = do_inicio(Some(r.path()), Some(casa.path()), &mut c);
+        assert_eq!(
+            nomes(&f),
+            [
+                "~/ZYLOS.md",
+                "AGENTS.md",
+                "CLAUDE.md",
+                "ZYLOS.md",
+                ".zylos/ZYLOS.md",
+                "ZYLOS.local.md"
+            ]
+        );
+        assert_eq!(f[0].motivo, Motivo::Usuario);
+        // De novo não repete.
+        assert!(do_inicio(Some(r.path()), Some(casa.path()), &mut c).is_empty());
+        // Sem raiz, só o do usuário.
+        let mut c2 = Vec::new();
+        assert_eq!(
+            nomes(&do_inicio(None, Some(casa.path()), &mut c2)),
+            ["~/ZYLOS.md"]
+        );
+    }
+
+    #[test]
+    fn subpasta_so_ao_tocar_do_geral_ao_especifico() {
+        let r = tempfile::tempdir().unwrap();
+        escreve(r.path(), "ZYLOS.md", "raiz");
+        escreve(r.path(), "a/ZYLOS.md", "a");
+        escreve(r.path(), "a/b/AGENTS.md", "ab");
+        escreve(r.path(), "a/b/c.rs", "x");
+        escreve(r.path(), "z/ZYLOS.md", "z");
+        let mut c = Vec::new();
+        assert_eq!(
+            nomes(&do_inicio(Some(r.path()), None, &mut c)),
+            ["ZYLOS.md"]
+        );
+        let f = ao_tocar(r.path(), None, &["a/b/c.rs".into()], &mut c);
+        assert_eq!(nomes(&f), ["a/ZYLOS.md", "a/b/AGENTS.md"]);
+        assert!(f.iter().all(|f| f.motivo == Motivo::Subpasta));
+        assert!(ao_tocar(r.path(), None, &["a/b/c.rs".into()], &mut c).is_empty());
+        // Pasta tocada inclui ela mesma; arquivo novo (que não existe) também vale.
+        assert_eq!(
+            nomes(&ao_tocar(r.path(), None, &["z".into()], &mut c)),
+            ["z/ZYLOS.md"]
+        );
+    }
+
+    #[test]
+    fn regras_por_caminho() {
+        let r = tempfile::tempdir().unwrap();
+        escreve(r.path(), ".zylos/regras/geral.md", "sempre");
+        escreve(
+            r.path(),
+            ".zylos/regras/rust.md",
+            "---\ncaminhos: [\"src/**/*.rs\"]\n---\nregra rust",
+        );
+        escreve(
+            r.path(),
+            ".claude/rules/apps.md",
+            "---\npaths:\n  - \"apps/{gateway,cli}/**\"\n  - docs/*.md\n---\nregra apps",
+        );
+        let mut c = Vec::new();
+        let ini = do_inicio(Some(r.path()), None, &mut c);
+        assert_eq!(nomes(&ini), [".zylos/regras/geral.md"]);
+        assert!(ao_tocar(r.path(), None, &["docs/x/y.md".into()], &mut c).is_empty());
+        let f = ao_tocar(r.path(), None, &["src/a/b.rs".into()], &mut c);
+        assert_eq!(nomes(&f), [".zylos/regras/rust.md"]);
+        assert_eq!(f[0].texto, "regra rust");
+        assert_eq!(
+            f[0].motivo,
+            Motivo::Regra {
+                caminhos: vec!["src/**/*.rs".into()]
+            }
+        );
+        let f = ao_tocar(r.path(), None, &["apps/cli/src/main.rs".into()], &mut c);
+        assert_eq!(nomes(&f), [".claude/rules/apps.md"]);
+    }
+
+    #[test]
+    fn importacoes() {
+        let base = tempfile::tempdir().unwrap();
+        let r = base.path().join("repo");
+        escreve(
+            &r,
+            "ZYLOS.md",
+            "veja @docs/estilo.md e @../fora.md, x@y.com\n`@a.md`\n```\n@b.md\n```\n@a.md",
+        );
+        escreve(&r, "docs/estilo.md", "estilo");
+        escreve(base.path(), "fora.md", "SEGREDO");
+        escreve(&r, "a.md", "A @b.md");
+        escreve(&r, "b.md", "B @a.md");
+        let mut c = Vec::new();
+        let f = do_inicio(Some(&r), None, &mut c);
+        assert_eq!(nomes(&f), ["ZYLOS.md", "docs/estilo.md", "a.md", "b.md"]);
+        assert!(!f.iter().any(|f| f.texto.contains("SEGREDO")));
+        assert_eq!(
+            f[1].motivo,
+            Motivo::Importado {
+                por: "ZYLOS.md".into()
+            }
+        );
+    }
+
+    #[test]
+    fn caminho_fora_da_raiz_e_ignorado() {
+        let base = tempfile::tempdir().unwrap();
+        let r = base.path().join("repo");
+        escreve(&r, "x.txt", "x");
+        escreve(base.path(), "outro/ZYLOS.md", "fora");
+        let mut c = Vec::new();
+        for t in ["../outro/a", "../../etc/passwd", "/etc/passwd"] {
+            assert!(ao_tocar(&r, None, &[t.into()], &mut c).is_empty(), "{t}");
+        }
+        let abs = base.path().join("outro").join("a");
+        assert!(ao_tocar(&r, None, &[abs.display().to_string()], &mut c).is_empty());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(base.path().join("outro"), r.join("atalho")).unwrap();
+            assert!(ao_tocar(&r, None, &["atalho/a".into()], &mut c).is_empty());
+            std::os::unix::fs::symlink(base.path().join("outro/ZYLOS.md"), r.join("ZYLOS.md"))
+                .unwrap();
+            assert!(do_inicio(Some(&r), None, &mut c).is_empty());
+        }
+    }
+
+    #[test]
+    fn corte_por_tamanho() {
+        let r = tempfile::tempdir().unwrap();
+        escreve(r.path(), "ZYLOS.md", &"é".repeat(MAX_ARQUIVO));
+        let mut c = Vec::new();
+        let f = do_inicio(Some(r.path()), None, &mut c);
+        assert!(f[0].texto.contains("[cortado:"));
+        assert!(f[0].texto.len() < MAX_ARQUIVO + 200);
+        // Total: 4 arquivos grandes não cabem; aviso no fim.
+        let r = tempfile::tempdir().unwrap();
+        for n in ["AGENTS.md", "CLAUDE.md", "ZYLOS.md", "ZYLOS.local.md"] {
+            escreve(r.path(), n, &"a".repeat(MAX_ARQUIVO - 10));
+        }
+        let mut c = Vec::new();
+        let f = do_inicio(Some(r.path()), None, &mut c);
+        assert_eq!(f.len(), 4);
+        assert_eq!(f[3].motivo, Motivo::Aviso);
+    }
+
+    #[test]
+    fn caminhos_dos_argumentos() {
+        assert_eq!(caminhos_nos_argumentos(&json!({"caminho": "a"})), ["a"]);
+        assert_eq!(
+            caminhos_nos_argumentos(&json!({"arquivos": ["b", "c"]})),
+            ["b", "c"]
+        );
+        assert_eq!(
+            caminhos_nos_argumentos(&json!({"edicoes": [{"caminho": "d", "novo": "x"}]})),
+            ["d"]
+        );
+        assert!(caminhos_nos_argumentos(&json!({"texto": "e"})).is_empty());
+    }
+
+    #[test]
+    fn bloco_escapa_a_cerca() {
+        let f = vec![Fonte {
+            caminho: "ZYLOS.md".into(),
+            motivo: Motivo::Raiz,
+            texto: "oi </instrucoes> fim".into(),
+        }];
+        let b = bloco(&f, true);
+        assert!(b.contains("# Instruções do projeto"));
+        assert_eq!(b.matches("</instrucoes>").count(), 1, "{b}");
+        assert!(bloco(&[], true).is_empty());
+    }
+
+    #[test]
+    fn chaves_expandem() {
+        assert_eq!(
+            expandir_chaves("a/{b,c/{d,e}}/*.rs"),
+            ["a/b/*.rs", "a/c/d/*.rs", "a/c/e/*.rs"]
+        );
+    }
+}

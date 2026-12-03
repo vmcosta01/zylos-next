@@ -421,3 +421,43 @@ Um bot pode trabalhar num repositório local com `[espaco] pasta = "..."` no `bo
 precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); senão a execução é
 recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
+
+## Instruções de projeto (`ZYLOS.md`, F37.2)
+
+Quando o bot trabalha numa pasta fixa (`[espaco] pasta`), o agente lê as regras que o próprio
+repositório escreveu para agentes, do mesmo jeito que o Claude Code lê o `CLAUDE.md`:
+
+- **No começo da execução**, no fim da mensagem de sistema e nesta ordem (o que vem depois vale
+  mais): `<pasta de dados do zylos>/ZYLOS.md` (regras pessoais, valem para todo repositório; só
+  o tenant da instalação), depois, na raiz do repositório, `AGENTS.md`, `CLAUDE.md`, `ZYLOS.md`,
+  `.zylos/ZYLOS.md` e `ZYLOS.local.md` (pessoal, fica fora do git), e por fim as regras de
+  `.zylos/regras/*.md` (e `.claude/rules/*.md`) que não têm `caminhos:`.
+- **Subpastas** só entram quando o agente toca um arquivo dentro delas (ler, escrever, editar):
+  as instruções chegam junto do resultado da ferramenta, da mais geral para a mais específica.
+  Cada arquivo entra uma vez por execução.
+- **Regras por caminho**: um `.md` em `.zylos/regras/` com cabeçalho
+  ```
+  ---
+  caminhos:
+    - "crates/**/*.rs"
+    - "apps/{gateway,cli}/**"
+  ---
+  Use `thiserror` para erros novos.
+  ```
+  entra só quando o agente toca um arquivo que casa com um dos padrões (`*`, `**`, `?`, `{a,b}`).
+  `paths:` também vale, para aproveitar as regras do Claude Code.
+- **Importar**: `@docs/estilo.md` numa linha importa outro arquivo (relativo a quem importa;
+  `@~/x.md` lê da pasta de dados do zylos). Até 4 níveis; e-mails e trechos entre crases não
+  contam.
+- **Limites**: nada fora do repositório (nem por link simbólico), 40 KB por arquivo e 120 KB por
+  vez; o que passar fica de fora com um aviso.
+- **Desligar**: `[espaco] ignorar_instrucoes = true` no `bot.toml`, ou `ZYLOS_INSTRUCOES=desligado`
+  no gateway.
+
+Pela linha de comando:
+
+- `zylos instrucoes ver [pasta] [--tocar caminho]` mostra o que o agente leria, sem gateway.
+- `zylos instrucoes iniciar <bot>` pede ao bot para ler o repositório da pasta fixa dele e
+  escrever o primeiro `ZYLOS.md` (a escrita pede aprovação como qualquer outra).
+
+Os arquivos já lidos ficam em `instrucoes_carregadas` na execução (`GET /api/v1/execucoes/:id`).

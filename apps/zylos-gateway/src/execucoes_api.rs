@@ -981,6 +981,16 @@ async fn montar(
     if st.caixa.is_some() {
         agente = agente.com_observador(Arc::new(ParaCaixa(st.clone())));
     }
+    // F37.2: instruções de projeto. As da pasta só com pasta fixa (já aprovada); a do usuário
+    // (`<casa>/ZYLOS.md`) só para o tenant da instalação, que é o dono desta máquina.
+    if !pronto.bot.agente.espaco.ignorar_instrucoes && instrucoes_ligadas() {
+        let casa = crate::identidade::eh_tenant_da_instalacao(tenant)
+            .then(|| zylos_pensar::casa_zylos(&crate::bots_api::ambiente));
+        agente = agente.com_instrucoes(zylos_agente::instrucoes::Origens {
+            raiz: pasta_fixa.clone(),
+            casa,
+        });
+    }
     if let Some(p) = pasta_fixa {
         agente = agente.com_pasta_fixa(p);
     }
@@ -1038,6 +1048,12 @@ async fn montar(
         vaga,
         pronto,
     })
+}
+
+/// `ZYLOS_INSTRUCOES=desligado` desliga a leitura de `ZYLOS.md`/`AGENTS.md`/`CLAUDE.md` (F37.2).
+fn instrucoes_ligadas() -> bool {
+    !crate::bots_api::ambiente("ZYLOS_INSTRUCOES")
+        .is_some_and(|v| matches!(v.trim(), "desligado" | "0" | "nao" | "não" | "false"))
 }
 
 /// Põe a execução no mapa com o agente e roda `tarefa` em segundo plano.

@@ -19,6 +19,7 @@ pub mod duravel;
 pub mod efeitos;
 pub mod ferramentas_texto;
 pub mod governanca;
+pub mod instrucoes;
 pub mod mascara_provedor;
 pub mod objetivo;
 mod plano;
@@ -194,6 +195,8 @@ impl Execucao {
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
             rejeicoes_objetivo: 0,
+            instrucoes_carregadas: Vec::new(),
+            instrucoes_iniciais: false,
         }
     }
 
@@ -243,6 +246,8 @@ pub struct Agente {
     /// Juiz de objetivo por evidência (F32.3): confere o "terminei" antes de concluir.
     juiz: Option<Arc<dyn objetivo::JuizObjetivo>>,
     revisor: Option<Arc<dyn revisor::RevisorAprovacao>>,
+    /// F37.2: de onde vêm as instruções de projeto (`ZYLOS.md` e companhia).
+    instrucoes: Option<instrucoes::Origens>,
 }
 
 enum Fim {
@@ -265,6 +270,7 @@ impl Agente {
             observadores: Vec::new(),
             espacos: None,
             pasta_fixa: None,
+            instrucoes: None,
             delegador: None,
             profundidade: 0,
             resumidor: None,
@@ -422,6 +428,53 @@ impl Agente {
         self
     }
 
+    /// F37.2: lê as instruções de projeto. `raiz` é a pasta fixa (um repositório já aprovado):
+    /// `ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, as das subpastas que o agente tocar e as regras de
+    /// `.zylos/regras/`. `casa` é a pasta de dados do zylos (`<casa>/ZYLOS.md` vale para tudo).
+    pub fn com_instrucoes(mut self, o: instrucoes::Origens) -> Self {
+        self.instrucoes = (o.raiz.is_some() || o.casa.is_some()).then_some(o);
+        self
+    }
+
+    /// Põe as instruções do começo (usuário, raiz e regras sem caminho) no fim da mensagem de
+    /// sistema, uma vez por execução.
+    fn carregar_instrucoes(&self, e: &mut Execucao) {
+        let Some(o) = &self.instrucoes else { return };
+        if e.instrucoes_iniciais {
+            return;
+        }
+        e.instrucoes_iniciais = true;
+        let fontes = instrucoes::do_inicio(
+            o.raiz.as_deref(),
+            o.casa.as_deref(),
+            &mut e.instrucoes_carregadas,
+        );
+        e.sistema.push_str(&instrucoes::bloco(&fontes, true));
+    }
+
+    /// As instruções que passam a valer porque esta chamada tocou uma subpasta ou um arquivo
+    /// coberto por uma regra com `caminhos:`.
+    fn instrucoes_ao_tocar(&self, e: &mut Execucao, c: &ChamadaFerramenta) -> Option<String> {
+        let o = self.instrucoes.as_ref()?;
+        let raiz = o.raiz.as_deref()?;
+        let tocados = instrucoes::caminhos_nos_argumentos(&c.argumentos);
+        if tocados.is_empty() {
+            return None;
+        }
+        let fontes = instrucoes::ao_tocar(
+            raiz,
+            o.casa.as_deref(),
+            &tocados,
+            &mut e.instrucoes_carregadas,
+        );
+        (!fontes.is_empty()).then(|| {
+            format!(
+                "Instruções do projeto que valem para o que você acabou de tocar (siga-as):{}",
+                instrucoes::bloco(&fontes, false)
+            )
+        })
+    }
+
     /// A pasta de trabalho de uma execução, se o agente tem espaços.
     pub fn pasta_de(&self, id_execucao: &str) -> Option<std::path::PathBuf> {
         if let Some(p) = &self.pasta_fixa {
@@ -462,6 +515,7 @@ impl Agente {
     /// Roda uma tarefa nova até o fim (ou até parar para aprovação).
     pub async fn executar(&self, pedido: PedidoExecucao, cancelar: CancellationToken) -> Execucao {
         let mut e = Execucao::nova(pedido);
+        self.carregar_instrucoes(&mut e);
         self.emitir(&EventoAgente::Iniciou, &mut e).await;
         self.continuar(&mut e, &cancelar).await;
         e
@@ -470,6 +524,7 @@ impl Agente {
     /// Continua uma execução que está em [`EstadoExecucao::Pendente`] (criada com
     /// [`Execucao::nova`]). Útil quando quem chama precisa do id antes de começar.
     pub async fn executar_existente(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        self.carregar_instrucoes(e);
         self.emitir(&EventoAgente::Iniciou, e).await;
         self.continuar(e, &cancelar).await;
     }
@@ -1383,6 +1438,13 @@ impl Agente {
                     "Aviso: você fez esta mesma chamada {vezes} vezes seguidas. Mude de abordagem; \
                      na {LIMITE_REPETICAO}ª a execução para."
                 )));
+            }
+            // F37.2: tocou numa subpasta com ZYLOS.md (ou numa regra por caminho)? As
+            // instruções dela chegam junto do resultado, fora da cerca de conteúdo externo.
+            if !erro {
+                if let Some(t) = self.instrucoes_ao_tocar(e, &c) {
+                    partes.push(Parte::texto(t));
+                }
             }
             let resumo = resumo(&partes);
             let mut detalhe = json!({
