@@ -5,7 +5,7 @@
 ## Localização do Plano Mestre
 
 O plano mestre detalhado com todas as fases, tasks, critérios de aceite e estimativas está em:
-- **Desenvolvimento local:** `C:\Users\Paulo\AppData\Local\hermes\cache\scratch\zylos-next-master-plan.md`
+- **Desenvolvimento local:** `C:\Users\<usuario>\AppData\Local\hermes\cache\scratch\zylos-next-master-plan.md`
 - **Versão no repositório:** Deve ser copiada para `docs/MASTER_PLAN.md` após aprovação
 
 ## Resumo das Fases

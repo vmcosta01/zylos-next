@@ -1,7 +1,7 @@
 # crewAI: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/crewaiinc/crewai` (pedido como `crewaiinc/crewai`; o `remote -v` do clone é `https://github.com/crewaiinc/crewai.git` e os manifests declaram `Repository = "https://github.com/crewAIInc/crewAI"`, mesma URL com outra caixa; sem redirecionamento observado) @ `3335573b5cee7650492303b64cf9da97995b75bf` (commit de 2026-12-01 11:14:39 -0800, "fix: generate unique tool-call IDs (#10046)").
-> Clone lido: `C:/Users/Paulo/espectro-repos/crewai` (git raso, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/crewai` (git raso, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/doc/docstring e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

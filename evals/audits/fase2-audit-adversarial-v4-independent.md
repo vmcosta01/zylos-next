@@ -1,8 +1,8 @@
 # Auditoria Adversarial Independente — Zylos-Next (Fases 0–2)
 
 **Auditor:** agente adversarial independente (instância isolada, fora da cadeia v1→v2→v3)
-**Alvo:** `C:/Users/Paulo/zylos-next`
-**Manifesto:** `C:/Users/Paulo/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md` (v3.0 — 22 conceitos + 7 anti-slop)
+**Alvo:** `zylos-next`
+**Manifesto:** `C:/Users/<usuario>/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md` (v3.0 — 22 conceitos + 7 anti-slop)
 **Data:** 2026-10-30 06:18 (-03:00)
 **Snapshot:** MEMORY.md `bff061e2…`, HANDOFF_0.md `1f9a7a9b…`, HANDOFF_1.md `32194d89…`, HANDOFF_2.md `1a164178…`, TASKS.md `317aa98e…`, EVALUATION.md `27a38f57…`, TESTING.md `4a1ec5be…`, AGENTS.md `edd1e201…`, `evals/audits/fase2-audit-adversarial-minimax.md` `5a2b09d5…`, `crates/zylos-memory-system/src/context_graph.rs` `d1ac01a9…`
 
@@ -121,7 +121,7 @@ Da tabela "Arquivos Obrigatórios por Projeto" do Manifesto (#19): **14/15 prese
 - `0` marcadores TODO/FIXME/HACK em `crates/`+`apps/` — não porque não existam, mas porque o gate que deveria detectá-los nunca roda (A3).
 
 ### A8 — INFO — Divergências de ambiente
-`rust-toolchain.toml` fixa `stable` + `wasm32-unknown-unknown`; `ci.yml` tem job `msrv` com 1.82 (`rust-version = "1.82"` no workspace) — 1.82 não está instalado localmente, logo o MSRV não foi verificado. `MEMORY.md:11` afirma "sqlite3 3.47.0 instalado" — **verdadeiro** (existe em `C:/Users/Paulo/AppData/Local/Programs/sqlite3/sqlite3.exe`, 3.47.0), apenas não está no PATH do shell MSYS. `wasm-pack 0.15.0` e `wasmtime 50.0.0` confirmados.
+`rust-toolchain.toml` fixa `stable` + `wasm32-unknown-unknown`; `ci.yml` tem job `msrv` com 1.82 (`rust-version = "1.82"` no workspace) — 1.82 não está instalado localmente, logo o MSRV não foi verificado. `MEMORY.md:11` afirma "sqlite3 3.47.0 instalado" — **verdadeiro** (existe em `C:/Users/<usuario>/AppData/Local/Programs/sqlite3/sqlite3.exe`, 3.47.0), apenas não está no PATH do shell MSYS. `wasm-pack 0.15.0` e `wasmtime 50.0.0` confirmados.
 
 ---
 

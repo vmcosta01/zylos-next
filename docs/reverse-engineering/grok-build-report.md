@@ -1,7 +1,7 @@
 # grok-build: descrição factual
 
 **Alvo:** github.com/xai-org/grok-build, commit `2bdd1d6`.
-**Clone lido (somente leitura):** `C:/Users/Paulo/AppData/Local/Temp/claude/47e879206b499f3c/56bef4a6-839e-4b4f-b263-f6670fb1e8f7/scratchpad/repos/xai-org__grok-build`
+**Clone lido (somente leitura):** `C:/Users/<usuario>/AppData/Local/Temp/claude/47e879206b499f3c/56bef4a6-839e-4b4f-b263-f6670fb1e8f7/scratchpad/repos/xai-org__grok-build`
 **Data:** 2026-11-29.
 
 Todos os caminhos são relativos à raiz desse clone. Nenhum código do repositório foi executado.

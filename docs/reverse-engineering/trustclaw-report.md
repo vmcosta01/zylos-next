@@ -1,7 +1,7 @@
 # TrustClaw: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/ComposioHQ/trustclaw` (pedido como ComposioHQ/trustclaw; `git remote -v` e `package.json` apontam para o mesmo repositório, sem redirecionamento) @ `5b254d6e302b7ef8071e1084c20b4f188d61008b` (commit de 2026-11-16 21:15:01 -0800, "feat(auth): add invite-only signup mode for production deployments (#28)").
-> Clone lido: `C:/Users/Paulo/espectro-repos/trustclaw` (clone raso, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/trustclaw` (clone raso, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/CLAUDE.md/comentário e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

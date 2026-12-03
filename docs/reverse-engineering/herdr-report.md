@@ -1,7 +1,7 @@
 # herdr: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/ogulcancelik/herdr` @ `e8d7d9705a7a2c89cef4dd42079379f05685af87` (commit de 2026-11-20 01:15 +0300).
-> Clone lido: `C:/Users/Paulo/espectro-repos/herdr` (git --depth 1, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/herdr` (git --depth 1, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/MDX/docstring e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

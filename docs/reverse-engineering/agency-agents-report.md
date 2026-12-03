@@ -1,7 +1,7 @@
 # agency-agents — descrição factual (engenharia reversa por leitura de fonte)
 
 Raiz do clone (somente leitura), daqui em diante `<R>`:
-`C:\Users\Paulo\AppData\Local\Temp\claude\47e879206b499f3c\56bef4a6-839e-4b4f-b263-f6670fb1e8f7\scratchpad\repos\msitarzewski__agency-agents`
+`C:\Users\<usuario>\AppData\Local\Temp\claude\47e879206b499f3c\56bef4a6-839e-4b4f-b263-f6670fb1e8f7\scratchpad\repos\msitarzewski__agency-agents`
 
 Nenhum código do repositório foi executado. Toda contagem abaixo veio de `find`/`grep`/`git` rodados sobre `<R>` em 2026-11-29.
 

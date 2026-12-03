@@ -1,7 +1,7 @@
 # NanoClaw: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/nanocoai/nanoclaw` (pedido como `nanocoai/nanoclaw`; `git remote -v` confirma `https://github.com/nanocoai/nanoclaw.git` e o `package.json` declara `"name": "nanoclaw"`; não há redirecionamento nem divergência de nome) @ `2867883a4b4b09f72614a620318d213542c50c50` (commit de 2026-12-01 00:39:28 +0100, "agent-images: v2026.11.0 -> v2026.11.0-20261130T0209 (#4592)").
-> Clone lido: `C:/Users/Paulo/espectro-repos/nanoclaw` (clone raso, somente leitura; nenhum código, build, teste ou script do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/nanoclaw` (clone raso, somente leitura; nenhum código, build, teste ou script do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/doc/CHANGELOG/SKILL.md e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

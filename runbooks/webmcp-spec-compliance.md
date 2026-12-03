@@ -23,7 +23,7 @@ O módulo `webmcp_eval` implementa um eval suite automatizado para validação d
 ## 2. Pré-requisitos
 
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo build -p zylos-browser
 ```
 

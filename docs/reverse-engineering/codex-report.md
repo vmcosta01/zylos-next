@@ -1,7 +1,7 @@
 # Codex (openai/codex): relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/openai/codex` @ `1640c74f1f68f012244c6accb9db485ad006c27e` (commit de 2026-12-01 23:40 +0000).
-> Clone lido: `C:\Users\Paulo\espectro-repos\codex` (git --depth 1, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:\Users\<usuario>\espectro-repos\codex` (git --depth 1, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/docstring e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 
