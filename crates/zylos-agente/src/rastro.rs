@@ -68,6 +68,7 @@ fn tipo_nome(t: TipoPasso) -> &'static str {
         TipoPasso::Ferramenta => "ferramenta",
         TipoPasso::Aprovacao => "aprovacao",
         TipoPasso::Compactacao => "compactacao",
+        TipoPasso::Verificacao => "verificacao",
     }
 }
 
@@ -188,6 +189,11 @@ pub fn spans(e: &Execucao) -> Vec<Span> {
             TipoPasso::Compactacao => {
                 atr.insert("zylos.removidos".into(), d["removidos"].clone());
                 "compactacao".to_string()
+            }
+            TipoPasso::Verificacao => {
+                atr.insert("zylos.juiz".into(), d["juiz"].clone());
+                atr.insert("zylos.veredito".into(), d["resultado"]["veredito"].clone());
+                "verificacao".to_string()
             }
         };
         if let Some(c) = p.custo_usd {

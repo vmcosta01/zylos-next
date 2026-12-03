@@ -18,6 +18,7 @@ pub mod duravel;
 pub mod efeitos;
 pub mod ferramentas_texto;
 pub mod governanca;
+pub mod objetivo;
 mod plano;
 pub mod programa;
 pub mod rastro;
@@ -105,6 +106,7 @@ impl Execucao {
             pai_id: None,
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
+            rejeicoes_objetivo: 0,
         }
     }
 
@@ -151,6 +153,8 @@ pub struct Agente {
     efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
     /// Code mode (F30): quem roda `programa.executar`.
     programas: Option<Arc<dyn zylos_ferramentas::programa::Programas>>,
+    /// Juiz de objetivo por evidência (F32.3): confere o "terminei" antes de concluir.
+    juiz: Option<Arc<dyn objetivo::JuizObjetivo>>,
 }
 
 enum Fim {
@@ -179,7 +183,16 @@ impl Agente {
             governanca: Arc::new(governanca::GovernancaEgress::default()),
             efeitos: None,
             programas: None,
+            juiz: None,
         }
+    }
+
+    /// Liga o juiz de objetivo (F32.3): a execução só conclui quando a resposta final tem
+    /// evidência de ferramenta para o que afirma. O gateway liga o heurístico sempre e o com
+    /// modelo quando o bot tem `[modelos] juiz`.
+    pub fn com_juiz_objetivo(mut self, j: Arc<dyn objetivo::JuizObjetivo>) -> Self {
+        self.juiz = Some(j);
+        self
     }
 
     /// Liga o livro de efeitos (F32.4). O gateway passa o SQLite das execuções
@@ -691,14 +704,49 @@ impl Agente {
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
 
             if resposta.chamadas.is_empty() {
+                let recusa = resposta.motivo_parada == MotivoParada::Recusa;
+                if let (false, Some(j)) = (recusa, &self.juiz) {
+                    // F32.3: o "terminei" só vale com evidência de ferramenta.
+                    let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
+                    let v = j.julgar(&e.tarefa, &texto, &ev).await;
+                    let i = e.novo_passo(
+                        TipoPasso::Verificacao,
+                        json!({"juiz": j.nome(), "resultado": v, "evidencias": ev.len()}),
+                    );
+                    e.fechar_passo(i);
+                    if !v.comprovado() {
+                        e.rejeicoes_objetivo += 1;
+                        if e.rejeicoes_objetivo >= objetivo::MAX_REJEICOES {
+                            e.resposta = Some(texto);
+                            e.erro = Some(format!(
+                                "sem evidência: o juiz recusou a conclusão {} vezes ({})",
+                                e.rejeicoes_objetivo,
+                                v.motivo()
+                            ));
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemEvidencia)
+                                .await;
+                        }
+                        e.mensagens.push(Mensagem::usuario(format!(
+                            "{} Sua resposta não foi aceita como conclusão: {}. \
+                             Use as ferramentas para fazer e comprovar o que falta, ou responda \
+                             dizendo com clareza o que não foi feito. Não afirme o que não rodou.",
+                            objetivo::NOTA_VERIFICACAO,
+                            v.motivo()
+                        )));
+                        continue;
+                    }
+                }
                 e.resposta = Some(texto);
-                let motivo = if resposta.motivo_parada == MotivoParada::Recusa {
+                let motivo = if recusa {
                     MotivoFim::Recusa
                 } else {
                     MotivoFim::Resposta
                 };
                 return self.terminar(e, EstadoExecucao::Concluida, motivo).await;
             }
+            // O modelo voltou a trabalhar: a contagem de recusas do juiz recomeça.
+            e.rejeicoes_objetivo = 0;
             if Self::passou_do_orcamento(e) {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
