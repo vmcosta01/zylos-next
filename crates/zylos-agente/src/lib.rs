@@ -14,6 +14,7 @@ pub mod agui;
 pub mod ajudantes;
 pub mod avaliacao;
 pub mod barreira_memoria;
+pub mod cache_pedidos;
 pub mod cerebro;
 pub mod coordenacao;
 pub mod duravel;
@@ -45,6 +46,7 @@ use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Said
 use zylos_pensar::bots::{casa_padrao, SecaoAprovacao};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
 
+pub use cache_pedidos::{CachePedidos, CerebroComCache};
 pub use cerebro::{Cerebro, CerebroComReserva, CerebroProvedor, Repeticao};
 pub use tipos::*;
 
