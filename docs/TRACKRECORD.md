@@ -1145,6 +1145,12 @@ Ordem aprovada pelo Victor no PR #94: 32.1 → 32.4 → 32.3 → 32.2, um PR cad
 - 🟡 Limite conhecido: o valor do input `pedidos` fica guardado no evento da execução no GitHub. Não aparece em log nem na API pública de execuções, mas não é cifrado. Se quiser fechar isso também, o passo seguinte é cifrar o pedido com uma chave privada guardada como segredo do runner.
 - 🟡 Logs das 125 execuções antigas do `delegar` (2026-12-02 18:02Z a 2026-12-03 18:42Z) continuam públicos; apagar depende do ok do Victor.
 
+### 2026-12-03 — Sandbox: N1 (primeiro Python no WASM) e B4 (limite do Windows) (#124)
+
+- N1 corrigido: o preparo do runtime WASM (download de ~26 MB e compilação) conta dentro do `tempo_limite`. Se não termina a tempo, a execução volta com "preparando o Python pela primeira vez", e o preparo continua em segundo plano; o pedido seguinte reaproveita o mesmo preparo, e um preparo que falhou é tentado de novo. O gateway começa a preparar os runtimes ao ligar (quando o executor `wasm` está ativo) e `zylos-cli sandbox baixar-runtimes` também compila. Teste `preparo_lento_respeita_o_tempo_limite` (servidor que nunca responde, limite de 1 s).
+- B4 documentado como limite do Windows em `docs/sandbox-nativo.md`: no modo nativo, `win.ini`, `hosts`, `services` e o nome da máquina continuam legíveis. O LPAC foi medido no PC do Victor em 03/12 e não resolve (os arquivos têm permissão para todos os pacotes; o Python precisa de `registryRead`, que devolve o nome da máquina). Por decisão do Victor, o LPAC saiu do PR; o patch está guardado. Para isolamento total: WASM, WSL ou Docker.
+- `noturno.yml`: o alvo `sandbox-nativo` roda primeiro os testes de unidade do nativo e segue com os demais passos mesmo se um falhar. Passou no PC do Victor (81c708b).
+
 ### 2026-12-03 — F37 aprovada (#135)
 Levantamento das 66 páginas da documentação oficial do Claude Code (lidas na GhostCLI) cruzado com o master, o plano e os PRs abertos; revisão pelo Opus 5.5 na GhostCLI. O Victor aprovou os 22 itens. Ordem: 37.1 primeiro; 37.2, 37.3 e 37.4 em paralelo; 37.18 logo depois.
 
