@@ -102,6 +102,7 @@ memória com `prlimit` (fora do Node) e o tempo com `timeout -s KILL`.
 | `ZYLOS_CODIGO_MAX_ARTEFATO_MB` | `50` | arquivos maiores aparecem marcados na lista de artefatos |
 | `ZYLOS_RUNTIMES_DIR` | `~/.zylos/runtimes` | onde ficam os runtimes WASM |
 | `ZYLOS_RUNTIMES_DOWNLOAD` | ligado | `0` proíbe o download |
+| `ZYLOS_RUNTIMES_ATRASO_S` | `60` | segundos que o gateway espera, depois de subir, para baixar e compilar os runtimes (não disputa o processador com a abertura da tela); `0` prepara na hora |
 
 ## Testes
 

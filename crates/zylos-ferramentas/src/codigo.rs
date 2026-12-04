@@ -49,6 +49,9 @@ pub struct OpcoesCodigo {
     pub wasm: OpcoesWasm,
     /// Sandbox nativo (`ZYLOS_NATIVO_PYTHON`, `ZYLOS_NATIVO_NODE`).
     pub nativo: ExecutorNativo,
+    /// Espera antes de preparar os runtimes WASM ao subir (`ZYLOS_RUNTIMES_ATRASO_S`,
+    /// padrão 60 s; 0 = na hora), para não disputar CPU com a abertura da interface.
+    pub atraso_preparo: std::time::Duration,
     /// Pasta de dados do zylos (disco da distro WSL).
     pub casa: PathBuf,
     /// Tamanho máximo de um artefato devolvido na lista (o arquivo fica no espaço de qualquer
@@ -68,6 +71,7 @@ impl Default for OpcoesCodigo {
             executores: EXECUTORES_PADRAO.iter().map(|s| s.to_string()).collect(),
             wasm: OpcoesWasm::em(casa.join("runtimes")),
             nativo: ExecutorNativo::default(),
+            atraso_preparo: std::time::Duration::from_secs(60),
             casa,
             max_artefato_bytes: 50 * 1024 * 1024,
         }
@@ -82,6 +86,7 @@ impl OpcoesCodigo {
     /// - `ZYLOS_CODIGO_MEMORIA_MB`, `ZYLOS_CODIGO_MAX_ARTEFATO_MB`
     /// - `ZYLOS_RUNTIMES_DIR` (padrão `~/.zylos/runtimes`), `ZYLOS_RUNTIMES_DOWNLOAD=0`,
     ///   `ZYLOS_RUNTIME_PYTHON_URL`, `ZYLOS_RUNTIME_JS_URL` (espelhos; o hash não muda)
+    /// - `ZYLOS_RUNTIMES_ATRASO_S` (espera antes de preparar os runtimes WASM; padrão 60 s)
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
         let mut o = Self::default();
         let var = |n: &str| ambiente(n).filter(|v| !v.trim().is_empty());
@@ -128,6 +133,15 @@ impl OpcoesCodigo {
         );
         o.wasm.url_python = var("ZYLOS_RUNTIME_PYTHON_URL");
         o.wasm.url_quickjs = var("ZYLOS_RUNTIME_JS_URL");
+        if let Some(v) = var("ZYLOS_RUNTIMES_ATRASO_S") {
+            match v.trim().parse::<u64>() {
+                Ok(s) => o.atraso_preparo = std::time::Duration::from_secs(s),
+                Err(_) => tracing::warn!(
+                    "ZYLOS_RUNTIMES_ATRASO_S={v:?} não é um número de segundos; usando {} s",
+                    o.atraso_preparo.as_secs()
+                ),
+            }
+        }
         o
     }
 
@@ -150,7 +164,17 @@ impl OpcoesCodigo {
     /// plano, para a primeira execução de Python não esperar minutos. Chame dentro do tokio.
     pub fn preparar_runtimes_em_segundo_plano(&self) {
         if self.executores.iter().any(|n| n == "wasm") {
-            ExecutorWasm::novo(self.wasm.clone()).preparar_em_segundo_plano();
+            let wasm = self.wasm.clone();
+            let atraso = self.atraso_preparo;
+            if atraso.is_zero() {
+                ExecutorWasm::novo(wasm).preparar_em_segundo_plano();
+            } else {
+                // Espera antes de baixar/compilar para não disputar CPU com a abertura.
+                tokio::spawn(async move {
+                    tokio::time::sleep(atraso).await;
+                    ExecutorWasm::novo(wasm).preparar_em_segundo_plano();
+                });
+            }
         }
     }
 
@@ -612,6 +636,7 @@ mod tests {
         let amb = |n: &str| match n {
             "ZYLOS_CODIGO_EXECUTORES" => Some("wasm, docker,foo".to_string()),
             "ZYLOS_RUNTIMES_DOWNLOAD" => Some("0".to_string()),
+            "ZYLOS_RUNTIMES_ATRASO_S" => Some("5".to_string()),
             "HOME" => Some("/casa/v".to_string()),
             _ => None,
         };
@@ -625,6 +650,8 @@ mod tests {
         let padrao = OpcoesCodigo::do_ambiente(&|_| None);
         assert_eq!(padrao.executores, EXECUTORES_PADRAO);
         assert!(padrao.wasm.permitir_download);
+        assert_eq!(o.atraso_preparo, Duration::from_secs(5));
+        assert_eq!(padrao.atraso_preparo, Duration::from_secs(60));
     }
 
     #[test]
