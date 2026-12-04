@@ -12,6 +12,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`arquivos`](#arquivos) | 6 |
 | [`codigo`](#codigo) | 4 |
 | [`computador`](#computador) | 6 |
+| [`contexto`](#contexto) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 1 |
@@ -64,6 +65,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
 | `computador.listar_janelas` | leitura, pede aprovação | — | Lista as janelas abertas dos aplicativos que este bot pode usar (id, aplicativo, título, posição e se está em foco). |
 | `computador.tecla` | escrita local, pede aprovação | `modificadores`, `tecla`* | Aperta uma tecla, com modificadores (ex.: tecla "s" com ["ctrl"] salva). Teclas: letras, números, enter, tab, esc, backspace, delete, espaco, cima, baixo, esquerda, direita, home, end, pageup, pagedown, f1 a f12. |
+
+## contexto
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `contexto.recuperar` | leitura | `ate`, `busca`, `chave`*, `de`, `max_linhas` | Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate) ou uma busca por texto. Use quando o resumo não bastar. |
 
 ## documentos
 

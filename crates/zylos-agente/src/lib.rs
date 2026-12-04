@@ -3037,7 +3037,8 @@ pub fn tokens_estimados(e: &Execucao) -> usize {
 /// A partir de quantos caracteres a saída de uma ferramenta vai para o depósito (F39.21).
 /// Leitura de arquivo só passa a compactar no limite antigo (editar pede o texto exato).
 fn limite_ccr(ferramenta: &str, max: usize) -> usize {
-    if ferramenta.starts_with("arquivos.ler") {
+    // Só a leitura de arquivo tem paginação própria; as demais passam pelo CCR.
+    if ferramenta == "arquivos.ler" {
         max
     } else {
         max.min(LIMITE_CCR)

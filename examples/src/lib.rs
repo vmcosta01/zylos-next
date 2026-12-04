@@ -201,9 +201,21 @@ pub fn gravar_para_portao(e: &zylos_agente::Execucao) {
         e.id.chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
             .collect();
+    let nome = if nome.is_empty() {
+        "sem-id".to_string()
+    } else {
+        nome
+    };
     let r = std::fs::create_dir_all(&pasta).and_then(|()| {
         let json = serde_json::to_vec_pretty(e).map_err(std::io::Error::other)?;
-        std::fs::write(pasta.join(format!("{nome}.json")), json)
+        // Ids que viram o mesmo nome não se sobrescrevem: o portão vê todas as execuções.
+        let mut destino = pasta.join(format!("{nome}.json"));
+        let mut n = 2;
+        while destino.exists() {
+            destino = pasta.join(format!("{nome}-{n}.json"));
+            n += 1;
+        }
+        std::fs::write(destino, json)
     });
     if let Err(err) = r {
         eprintln!("aviso: não gravei a execução para o portão do noturno: {err}");
