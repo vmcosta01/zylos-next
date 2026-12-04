@@ -188,3 +188,24 @@ pub fn limites() -> zylos_agente::Limites {
     }
     l
 }
+
+/// F39.8: com `ZYLOS_NOTURNO_EXECUCOES=<pasta>`, grava a execução em JSON para o portão do
+/// noturno (`zylos-portao <pasta>`) dar o motivo com nome quando a qualidade cair. Sem a
+/// variável, não faz nada. Erro de gravação só avisa: o exemplo não falha por isso.
+pub fn gravar_para_portao(e: &zylos_agente::Execucao) {
+    let Some(pasta) = std::env::var_os("ZYLOS_NOTURNO_EXECUCOES") else {
+        return;
+    };
+    let pasta = std::path::PathBuf::from(pasta);
+    let nome: String =
+        e.id.chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+    let r = std::fs::create_dir_all(&pasta).and_then(|()| {
+        let json = serde_json::to_vec_pretty(e).map_err(std::io::Error::other)?;
+        std::fs::write(pasta.join(format!("{nome}.json")), json)
+    });
+    if let Err(err) = r {
+        eprintln!("aviso: não gravei a execução para o portão do noturno: {err}");
+    }
+}

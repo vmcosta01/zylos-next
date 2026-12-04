@@ -18,6 +18,7 @@ members = [
     "crates/zylos-assimilator",
     "crates/zylos-audit-log",
     "crates/zylos-auth",
+    "crates/zylos-avaliacao",
     "crates/zylos-browser",
     "crates/zylos-browser-takeover",
     "crates/zylos-channels",

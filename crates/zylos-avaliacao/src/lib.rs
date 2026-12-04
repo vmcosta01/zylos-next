@@ -1,0 +1,551 @@
+//! Avaliadores nomeados sobre execuções gravadas do zylos e um portão tipado
+//! que explica por que a execução noturna falhou.
+
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+use std::fmt::Write as _;
+use zylos_agente::{Execucao, TipoPasso};
+
+/// Uma nota de 0.0 (ruim) a 1.0 (ótimo) com o valor medido e o porquê.
+pub struct Nota {
+    pub avaliador: &'static str,
+    pub valor: f64,
+    pub medido: serde_json::Value,
+    pub detalhe: String,
+}
+
+/// Um avaliador produz uma nota para uma execução.
+pub trait Avaliador: Send + Sync {
+    fn nome(&self) -> &'static str;
+    fn avaliar(&self, e: &Execucao) -> Nota;
+}
+
+/// Custo da execução: 1.0 até o teto, cai linear até 0 em 2x o teto.
+pub struct Custo {
+    pub teto_usd: f64,
+    pub teto_tokens: u64,
+}
+
+impl Avaliador for Custo {
+    fn nome(&self) -> &'static str {
+        "custo"
+    }
+
+    fn avaliar(&self, e: &Execucao) -> Nota {
+        let (valor, detalhe) = match e.gasto.custo_usd {
+            Some(usd) => {
+                let n = nota_linear(usd, self.teto_usd);
+                (
+                    n,
+                    format!("custo US$ {:.2} com teto US$ {:.2}", usd, self.teto_usd),
+                )
+            }
+            None => {
+                let tokens = e.gasto.tokens_entrada + e.gasto.tokens_saida;
+                let teto = self.teto_tokens as f64;
+                let n = nota_linear(tokens as f64, teto);
+                (
+                    n,
+                    format!(
+                        "{} tokens (sem custo em USD) com teto {}",
+                        tokens, self.teto_tokens
+                    ),
+                )
+            }
+        };
+        Nota {
+            avaliador: self.nome(),
+            valor,
+            medido: serde_json::json!({
+                "custo_usd": e.gasto.custo_usd,
+                "teto_usd": self.teto_usd,
+                "tokens_entrada": e.gasto.tokens_entrada,
+                "tokens_saida": e.gasto.tokens_saida,
+            }),
+            detalhe,
+        }
+    }
+}
+
+/// Valor com duas casas e vírgula decimal ("0,84").
+fn reais(v: f64) -> String {
+    format!("{v:.2}").replace('.', ",")
+}
+
+/// Nota linear: 1.0 até o teto, cai até 0.0 em 2x o teto.
+fn nota_linear(medida: f64, teto: f64) -> f64 {
+    if medida <= teto {
+        1.0
+    } else if medida >= 2.0 * teto {
+        0.0
+    } else {
+        1.0 - (medida - teto) / teto
+    }
+}
+
+/// Trabalho repetido: mesma ferramenta com os mesmos argumentos várias vezes.
+pub struct TrabalhoRepetido {
+    pub max_repeticoes: u32,
+}
+
+/// Assinatura de uma chamada: sha256 do nome + argumentos canônicos (chaves ordenadas).
+fn assinatura(nome: &str, argumentos: &serde_json::Value) -> String {
+    let mut canonical = String::new();
+    escrever_canonico(argumentos, &mut canonical);
+    let mut h = Sha256::new();
+    h.update(nome.as_bytes());
+    h.update(canonical.as_bytes());
+    format!("{:x}", h.finalize())
+}
+
+/// Escreve JSON canônico: objetos com chaves ordenadas.
+fn escrever_canonico(v: &serde_json::Value, saida: &mut String) {
+    match v {
+        serde_json::Value::Object(map) => {
+            saida.push('{');
+            let mut chaves: Vec<&String> = map.keys().collect();
+            chaves.sort();
+            for (i, k) in chaves.iter().enumerate() {
+                if i > 0 {
+                    saida.push(',');
+                }
+                saida.push_str(&serde_json::to_string(k).unwrap_or_default());
+                saida.push(':');
+                escrever_canonico(&map[*k], saida);
+            }
+            saida.push('}');
+        }
+        serde_json::Value::Array(a) => {
+            saida.push('[');
+            for (i, item) in a.iter().enumerate() {
+                if i > 0 {
+                    saida.push(',');
+                }
+                escrever_canonico(item, saida);
+            }
+            saida.push(']');
+        }
+        outro => {
+            saida.push_str(&outro.to_string());
+        }
+    }
+}
+
+impl Avaliador for TrabalhoRepetido {
+    fn nome(&self) -> &'static str {
+        "trabalho_repetido"
+    }
+
+    fn avaliar(&self, e: &Execucao) -> Nota {
+        let mut vistas: HashSet<String> = HashSet::new();
+        let mut maior_repeticao: u32 = 0;
+        let mut exemplo = String::new();
+        for p in &e.passos {
+            if p.tipo != TipoPasso::Ferramenta {
+                continue;
+            }
+            let Some(nome) = p.detalhe.get("nome").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let args = p
+                .detalhe
+                .get("argumentos")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            let sig = assinatura(nome, &args);
+            if !vistas.insert(sig) {
+                maior_repeticao += 1;
+                if exemplo.is_empty() {
+                    exemplo = nome.to_string();
+                }
+            }
+        }
+        let valor = if maior_repeticao <= self.max_repeticoes {
+            1.0
+        } else {
+            // Uma repetição além do máximo já fica abaixo de 0,5 com o máximo padrão (2).
+            self.max_repeticoes as f64 / (maior_repeticao + 1) as f64
+        };
+        Nota {
+            avaliador: self.nome(),
+            valor,
+            medido: serde_json::json!({ "repeticoes": maior_repeticao, "exemplo": exemplo }),
+            detalhe: format!(
+                "{} chamadas repetidas (máximo {})",
+                maior_repeticao, self.max_repeticoes
+            ),
+        }
+    }
+}
+
+/// Sem progresso: maior sequência de chamadas seguidas que não trazem nada novo.
+pub struct SemProgresso {
+    pub janela: usize,
+}
+
+impl Avaliador for SemProgresso {
+    fn nome(&self) -> &'static str {
+        "sem_progresso"
+    }
+
+    fn avaliar(&self, e: &Execucao) -> Nota {
+        let mut vistas: HashSet<String> = HashSet::new();
+        let mut seq_atual: usize = 0;
+        let mut maior_seq: usize = 0;
+        for p in &e.passos {
+            if p.tipo != TipoPasso::Ferramenta {
+                continue;
+            }
+            let nome = p.detalhe.get("nome").and_then(|v| v.as_str()).unwrap_or("");
+            let args = p
+                .detalhe
+                .get("argumentos")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            let sig = assinatura(nome, &args);
+            let erro = p
+                .detalhe
+                .get("erro")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let novo = !erro && vistas.insert(sig);
+            if novo {
+                seq_atual = 0;
+            } else {
+                seq_atual += 1;
+                maior_seq = maior_seq.max(seq_atual);
+            }
+        }
+        let valor = if maior_seq >= self.janela {
+            0.0
+        } else {
+            1.0 - maior_seq as f64 / self.janela as f64
+        };
+        Nota {
+            avaliador: self.nome(),
+            valor,
+            medido: serde_json::json!({ "chamadas_seguidas": maior_seq }),
+            detalhe: format!(
+                "{} chamadas sem trazer nada novo (janela {})",
+                maior_seq, self.janela
+            ),
+        }
+    }
+}
+
+/// Fração de chamadas de ferramenta sem erro.
+pub struct SucessoFerramentas {
+    pub minimo: f64,
+}
+
+impl Avaliador for SucessoFerramentas {
+    fn nome(&self) -> &'static str {
+        "sucesso_ferramentas"
+    }
+
+    fn avaliar(&self, e: &Execucao) -> Nota {
+        let mut total: usize = 0;
+        let mut sem_erro: usize = 0;
+        for p in &e.passos {
+            if p.tipo != TipoPasso::Ferramenta {
+                continue;
+            }
+            total += 1;
+            if !p
+                .detalhe
+                .get("erro")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                sem_erro += 1;
+            }
+        }
+        let fracao = if total == 0 {
+            1.0
+        } else {
+            sem_erro as f64 / total as f64
+        };
+        Nota {
+            avaliador: self.nome(),
+            valor: fracao,
+            medido: serde_json::json!({ "total": total, "sem_erro": sem_erro }),
+            detalhe: format!("{}/{} chamadas sem erro", sem_erro, total),
+        }
+    }
+}
+
+/// Política do portão: piso por avaliador (nota abaixo disso falha).
+pub struct Politica {
+    pub pisos: Vec<(&'static str, f64)>,
+}
+
+impl Default for Politica {
+    fn default() -> Self {
+        Politica {
+            pisos: vec![
+                ("custo", 0.5),
+                ("trabalho_repetido", 0.5),
+                ("sem_progresso", 0.5),
+                ("sucesso_ferramentas", 0.5),
+            ],
+        }
+    }
+}
+
+/// Falha tipada com nome.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum FalhaGate {
+    CustoAlto {
+        execucao: String,
+        usd: Option<f64>,
+        tokens: u64,
+        teto_usd: f64,
+    },
+    TrabalhoRepetido {
+        execucao: String,
+        repeticoes: u32,
+        exemplo: String,
+    },
+    SemProgresso {
+        execucao: String,
+        chamadas_seguidas: usize,
+        janela: usize,
+    },
+    FerramentasFalhando {
+        execucao: String,
+        fracao_sucesso: f64,
+    },
+    ExecucaoComErro {
+        execucao: String,
+        erro: String,
+    },
+}
+
+impl FalhaGate {
+    /// Frase em português explicando a falha.
+    pub fn explicar(&self) -> String {
+        match self {
+            FalhaGate::CustoAlto { execucao, usd, tokens, teto_usd } => match usd {
+                Some(u) => format!(
+                    "custo alto: US$ {} (teto US$ {}) na execução {}",
+                    reais(*u),
+                    reais(*teto_usd),
+                    execucao
+                ),
+                None => format!(
+                    "custo alto: {} tokens sem custo em USD (teto US$ {}) na execução {}",
+                    tokens,
+                    reais(*teto_usd),
+                    execucao
+                ),
+            },
+            FalhaGate::TrabalhoRepetido { execucao, repeticoes, exemplo } => format!(
+                "trabalho repetido: {} chamadas repetidas (exemplo: {}) na execução {}",
+                repeticoes, exemplo, execucao
+            ),
+            FalhaGate::SemProgresso { execucao, chamadas_seguidas, janela } => format!(
+                "sem progresso: {} chamadas seguidas sem trazer nada novo (janela {}) na execução {}",
+                chamadas_seguidas, janela, execucao
+            ),
+            FalhaGate::FerramentasFalhando { execucao, fracao_sucesso } => format!(
+                "ferramentas falhando: {:.0}% de sucesso (abaixo do piso) na execução {}",
+                fracao_sucesso * 100.0,
+                execucao
+            ),
+            FalhaGate::ExecucaoComErro { execucao, erro } => format!(
+                "execução com erro: {} na execução {}",
+                erro, execucao
+            ),
+        }
+    }
+}
+
+/// Resultado do portão sobre um lote de execuções.
+pub struct Veredito {
+    pub notas: Vec<(String, Vec<Nota>)>,
+    pub falhas: Vec<FalhaGate>,
+}
+
+impl Veredito {
+    /// O portão passou?
+    pub fn passou(&self) -> bool {
+        self.falhas.is_empty()
+    }
+
+    /// Relatório em texto: uma linha por execução com as notas, depois as falhas.
+    pub fn relatorio(&self) -> String {
+        let mut s = String::new();
+        for (id, notas) in &self.notas {
+            let _ = write!(s, "{}:", id);
+            for n in notas {
+                let _ = write!(s, " {}={:.2}", n.avaliador, n.valor);
+            }
+            s.push('\n');
+        }
+        if self.falhas.is_empty() {
+            let _ = writeln!(s, "portão: passou");
+        } else {
+            let _ = writeln!(s, "portão: falhou");
+            for f in &self.falhas {
+                let _ = writeln!(s, "- {}", f.explicar());
+            }
+        }
+        s
+    }
+}
+
+/// Os quatro avaliadores com os limites padrão.
+pub fn avaliadores_padrao() -> Vec<Box<dyn Avaliador>> {
+    vec![
+        Box::new(Custo {
+            teto_usd: 0.50,
+            teto_tokens: 200_000,
+        }),
+        Box::new(TrabalhoRepetido { max_repeticoes: 2 }),
+        Box::new(SemProgresso { janela: 6 }),
+        Box::new(SucessoFerramentas { minimo: 0.5 }),
+    ]
+}
+
+/// Avalia várias execuções e aplica a política do portão.
+pub fn avaliar_portao(
+    execs: &[Execucao],
+    avaliadores: &[Box<dyn Avaliador>],
+    politica: &Politica,
+) -> Veredito {
+    let mut notas = Vec::new();
+    let mut falhas = Vec::new();
+    for e in execs {
+        let notas_exec: Vec<Nota> = avaliadores.iter().map(|a| a.avaliar(e)).collect();
+        for n in &notas_exec {
+            let nome = n.avaliador;
+            if let Some((_, piso)) = politica.pisos.iter().find(|(k, _)| *k == nome) {
+                if n.valor < *piso {
+                    falhas.push(falha_para(nome, e, n));
+                }
+            }
+        }
+        if let Some(erro) = &e.erro {
+            falhas.push(FalhaGate::ExecucaoComErro {
+                execucao: e.id.clone(),
+                erro: erro.clone(),
+            });
+        }
+        notas.push((e.id.clone(), notas_exec));
+    }
+    Veredito { notas, falhas }
+}
+
+/// Converte uma nota abaixo do piso na falha tipada correspondente.
+fn falha_para(avaliador: &str, e: &Execucao, n: &Nota) -> FalhaGate {
+    match avaliador {
+        "custo" => FalhaGate::CustoAlto {
+            execucao: e.id.clone(),
+            usd: e.gasto.custo_usd,
+            tokens: e.gasto.tokens_entrada + e.gasto.tokens_saida,
+            teto_usd: n.medido["teto_usd"].as_f64().unwrap_or(0.50),
+        },
+        "trabalho_repetido" => FalhaGate::TrabalhoRepetido {
+            execucao: e.id.clone(),
+            repeticoes: n
+                .medido
+                .get("repeticoes")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32,
+            exemplo: n
+                .medido
+                .get("exemplo")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+        },
+        "sem_progresso" => FalhaGate::SemProgresso {
+            execucao: e.id.clone(),
+            chamadas_seguidas: n
+                .medido
+                .get("chamadas_seguidas")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as usize,
+            janela: 6,
+        },
+        "sucesso_ferramentas" => FalhaGate::FerramentasFalhando {
+            execucao: e.id.clone(),
+            fracao_sucesso: n.valor,
+        },
+        _ => FalhaGate::FerramentasFalhando {
+            execucao: e.id.clone(),
+            fracao_sucesso: n.valor,
+        },
+    }
+}
+
+/// Lê todos os `*.json` de uma pasta como `Execucao`.
+pub fn ler_pasta(pasta: &std::path::Path) -> Result<Vec<Execucao>, String> {
+    let mut execs = Vec::new();
+    let entradas = std::fs::read_dir(pasta)
+        .map_err(|e| format!("não deu para ler a pasta {}: {}", pasta.display(), e))?;
+    let mut caminhos: Vec<std::path::PathBuf> = Vec::new();
+    for entrada in entradas {
+        let entrada = entrada.map_err(|e| e.to_string())?;
+        let caminho = entrada.path();
+        if caminho.extension().and_then(|e| e.to_str()) == Some("json") {
+            caminhos.push(caminho);
+        }
+    }
+    caminhos.sort();
+    for caminho in caminhos {
+        let texto = std::fs::read_to_string(&caminho)
+            .map_err(|e| format!("arquivo ilegível {}: {}", caminho.display(), e))?;
+        let exec: Execucao = serde_json::from_str(&texto)
+            .map_err(|e| format!("arquivo ilegível {}: {}", caminho.display(), e))?;
+        execs.push(exec);
+    }
+    Ok(execs)
+}
+
+/// Execução mínima usada nos testes internos.
+#[cfg(test)]
+pub(crate) fn exec_base() -> Execucao {
+    serde_json::from_value(serde_json::json!({
+        "id": "t0", "bot": "b", "tenant": "t", "dono": "d",
+        "conversa_id": null, "tarefa": "tarefa", "estado": "concluida",
+        "motivo_fim": null, "resposta": null, "erro": null,
+        "sistema": "", "mensagens": [], "passos": [], "pendentes": [],
+        "limites": zylos_agente::Limites::default(), "aprovacao": {},
+        "gasto": zylos_agente::Gasto::default(),
+        "criada_em": "2026-01-01T00:00:00Z", "atualizada_em": "2026-01-01T00:00:00Z",
+        "ultima_assinatura": null, "repeticoes": 0, "rejeicoes_objetivo": 0
+    }))
+    .expect("execução base de teste")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn assinatura_igual_para_argumentos_com_chaves_em_ordem_diferente() {
+        let a = serde_json::json!({ "caminho": "/a", "modo": "r" });
+        let b = serde_json::json!({ "modo": "r", "caminho": "/a" });
+        assert_eq!(assinatura("ler_arquivo", &a), assinatura("ler_arquivo", &b));
+    }
+
+    #[test]
+    fn nota_linear_cai_ate_zero_em_dois_tetos() {
+        assert_eq!(nota_linear(0.25, 0.5), 1.0);
+        assert_eq!(nota_linear(0.75, 0.5), 0.5);
+        assert_eq!(nota_linear(1.0, 0.5), 0.0);
+    }
+
+    #[test]
+    fn custo_com_valores_medidos() {
+        let e = exec_base();
+        let n = Custo {
+            teto_usd: 0.5,
+            teto_tokens: 200_000,
+        }
+        .avaliar(&e);
+        assert!((n.valor - 1.0).abs() < f64::EPSILON);
+    }
+}

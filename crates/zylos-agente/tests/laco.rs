@@ -2029,6 +2029,7 @@ impl revisor::RevisorAprovacao for RevisorFixo {
     async fn revisar(&self, _: &revisor::PedidoRevisao) -> revisor::Revisao {
         *self.chamadas.lock().unwrap() += 1;
         revisor::Revisao {
+            falhou: false,
             liberar: self.liberar,
             risco: if self.liberar { "baixo" } else { "alto" }.into(),
             motivo: "porque sim".into(),
