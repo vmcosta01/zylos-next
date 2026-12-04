@@ -381,8 +381,10 @@ pub async fn laco_ocioso(
 
     let texto = Arc::new(Mutex::new(atual.clone()));
     let suporte = casos.iter().filter(|c| c.grupo == alvo.falha_alvo).count();
-    let usd_por_milhao = {
-        let (p, m) = (juiz.provedor().to_string(), juiz.modelo().to_string());
+    // Preço do mais caro dos dois (juiz e proponente), para o sub-teto não ser estourado
+    // quando o proponente é um modelo mais caro que o do bot.
+    let preco = |c: &Arc<dyn zylos_agente::Cerebro>| {
+        let (p, m) = (c.provedor().to_string(), c.modelo().to_string());
         let e = st.precos.custo_usd(&p, &m, 1_000_000, 0);
         let s = st.precos.custo_usd(&p, &m, 0, 1_000_000);
         match (e, s) {
@@ -391,6 +393,7 @@ pub async fn laco_ocioso(
             _ => 1.0,
         }
     };
+    let usd_por_milhao = preco(&juiz).max(preco(&proponente));
     let cfg = ConfigLaco {
         id: format!("skill-{}", alvo.skill),
         dominio: alvo.skill.clone(),

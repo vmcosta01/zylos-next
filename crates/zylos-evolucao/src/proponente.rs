@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use zylos_agente::Cerebro;
-use zylos_pensar::conversa::Mensagem;
+use zylos_pensar::conversa::{Mensagem, RespostaConversa};
 
 use crate::arquivo::ler_json;
 use crate::erro::Resultado;
@@ -116,6 +116,15 @@ fn extrair_json(texto: &str) -> Option<&str> {
     (fim > ini).then(|| &texto[ini..=fim])
 }
 
+/// Tokens da chamada; sem `uso` (alguns provedores não informam), estima ~4 caracteres por
+/// token, para o sub-teto nunca contar a chamada como grátis.
+fn tokens_usados(r: &RespostaConversa, entrada: &str, saida: &str) -> u64 {
+    match &r.uso {
+        Some(u) => u.entrada + u.saida,
+        None => ((entrada.chars().count() + saida.chars().count()) as u64).div_ceil(4),
+    }
+}
+
 fn ler(m: &Mutex<String>) -> String {
     m.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
@@ -159,7 +168,11 @@ impl Proponente for ProponenteModelo {
         let pedido = self.pedido(&atual, prejudiciais.len());
         let resposta = match self
             .cerebro
-            .pensar(SISTEMA_PROPONENTE, &[Mensagem::usuario(pedido)], &[])
+            .pensar(
+                SISTEMA_PROPONENTE,
+                &[Mensagem::usuario(pedido.clone())],
+                &[],
+            )
             .await
         {
             Ok(r) => r,
@@ -168,12 +181,8 @@ impl Proponente for ProponenteModelo {
                 return vec![];
             }
         };
-        let tokens = resposta
-            .uso
-            .as_ref()
-            .map(|u| u.entrada + u.saida)
-            .unwrap_or(0);
         let texto = resposta.texto();
+        let tokens = tokens_usados(&resposta, &pedido, &texto);
         let Some(bruto) =
             extrair_json(&texto).and_then(|j| serde_json::from_str::<RespostaBruta>(j).ok())
         else {
@@ -182,7 +191,6 @@ impl Proponente for ProponenteModelo {
         };
         let provedor = self.cerebro.provedor();
         let modelo = self.cerebro.modelo();
-        let n = bruto.candidatos.len().max(1) as u64;
         let mut vistos = BTreeSet::new();
         let mut saida = Vec::new();
         for (i, c) in bruto.candidatos.into_iter().enumerate() {
@@ -205,7 +213,7 @@ impl Proponente for ProponenteModelo {
                 texto: t,
                 falha_alvo: self.alvo.falha_alvo.clone(),
                 proponente: format!("proponente:{provedor}/{modelo}"),
-                tokens: tokens / n,
+                tokens: 0,
                 rodada,
                 componente: None,
             };
@@ -214,6 +222,11 @@ impl Proponente for ProponenteModelo {
                 continue;
             }
             saida.push(cand);
+        }
+        // O custo da chamada inteira fica com os aceitos (os descartados também custaram).
+        let n = saida.len().max(1) as u64;
+        for (j, c) in saida.iter_mut().enumerate() {
+            c.tokens = tokens / n + u64::from(j == 0) * (tokens % n);
         }
         saida
     }
@@ -287,8 +300,9 @@ impl Avaliador for AvaliadorModelo {
             .pensar(&sistema, &[Mensagem::usuario(h.pergunta.clone())], &[])
             .await
             .map_err(|e| AvaliadorIndisponivel::new(format!("modelo indisponível: {e:?}")))?;
-        let tokens = r.uso.as_ref().map(|u| u.entrada + u.saida).unwrap_or(0);
-        let resposta = r.texto().to_lowercase();
+        let texto = r.texto();
+        let tokens = tokens_usados(&r, &format!("{sistema}{}", h.pergunta), &texto);
+        let resposta = texto.to_lowercase();
         let passou = h
             .deve_conter
             .iter()
@@ -308,9 +322,7 @@ impl Avaliador for AvaliadorModelo {
 #[cfg(test)]
 mod testes {
     use super::*;
-    use zylos_pensar::conversa::{
-        DefinicaoFerramenta, MotivoParada, Parte, RespostaConversa, UsoConversa,
-    };
+    use zylos_pensar::conversa::{DefinicaoFerramenta, MotivoParada, Parte, UsoConversa};
     use zylos_pensar::linguas::ErroProvedor;
 
     /// Cérebro falso: devolve respostas de uma fila; fila vazia = erro de rede.
@@ -437,6 +449,8 @@ mod testes {
         let v = p.propor(1, &ruins).await;
         let textos: Vec<_> = v.iter().map(|c| c.texto.as_str()).collect();
         assert_eq!(textos, ["bom", "outro bom"]);
+        // Os descartados também custaram: a chamada inteira fica com os aceitos.
+        assert_eq!(v.iter().map(|c| c.tokens).sum::<u64>(), 140);
     }
 
     #[tokio::test]
