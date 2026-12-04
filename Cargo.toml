@@ -41,6 +41,7 @@ members = [
     "crates/zylos-mobile",
     "crates/zylos-panel",
     "crates/zylos-pensar",
+    "crates/zylos-prs",
     "crates/zylos-personalities",
     "crates/zylos-rag",
     "crates/zylos-rastreador",
@@ -137,6 +138,7 @@ zylos-browser = { path = "crates/zylos-browser" }
 zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
 zylos-evolucao = { path = "crates/zylos-evolucao" }
 zylos-pensar = { path = "crates/zylos-pensar" }
+zylos-prs = { path = "crates/zylos-prs" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-regressao = { path = "crates/zylos-regressao" }

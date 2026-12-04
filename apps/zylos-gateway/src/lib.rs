@@ -59,6 +59,7 @@ pub mod personalities_api;
 pub mod phase2_integration;
 pub mod precos;
 pub mod projetos_api;
+pub mod prs_api;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
@@ -338,6 +339,11 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     if let Some(evo) = &estado_execucoes.evolucao {
         evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());
     }
+    // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json).
+    let fila_prs = prs_api::do_ambiente();
+    if let Some(g) = &fila_prs {
+        prs_api::ligar_laco(g.clone());
+    }
     // F21: Sentinel e egress (segredo barrado) mandam incidentes para o SOAR.
     let _ = para_soar.0.set(estado_execucoes.clone());
     soar_api::ligar_egress(&estado_execucoes);
@@ -599,6 +605,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(spaces)
                 .merge(failures)
                 .merge(evolucao_api::router(evolucao))
+                .merge(prs_api::router(fila_prs))
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)
