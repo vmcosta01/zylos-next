@@ -639,9 +639,16 @@ async fn programa_abre_subagentes_em_paralelo_com_vagas_e_custo_no_pai() {
         .iter()
         .all(|p| p.profundidade == 1 && p.pai_id == e.id));
     // Cada filha recebe no máximo um quarto do que sobrava.
-    assert!(pedidos
-        .iter()
-        .all(|p| p.limites.max_custo_usd.unwrap() <= 2.5 + 1e-9));
+    assert!(
+        pedidos
+            .iter()
+            .all(|p| p.limites.max_custo_usd.unwrap() <= 2.5 + 1e-9),
+        "{:?}",
+        pedidos
+            .iter()
+            .map(|p| p.limites.max_custo_usd)
+            .collect::<Vec<_>>()
+    );
     let (txt, erro) = resultado(&e, "p1");
     assert!(!erro, "{txt}");
     assert!(txt.contains("feito: filha-"), "{txt}");

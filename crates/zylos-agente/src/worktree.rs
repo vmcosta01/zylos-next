@@ -33,14 +33,50 @@ pub enum Fechamento {
     Mudou { commits: u32, resumo: String },
 }
 
+/// Pasta vazia, fora de qualquer repositório, para `core.hooksPath`: um caminho relativo seria
+/// lido dentro da worktree, onde o subagente pode escrever um gancho.
+fn sem_ganchos() -> String {
+    static PASTA_VAZIA: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let p = PASTA_VAZIA.get_or_init(|| {
+        let p = std::env::temp_dir().join(format!(
+            "zylos-sem-ganchos-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let _ = std::fs::create_dir_all(&p);
+        p
+    });
+    // Se alguém pôs algo nela, esvazia de novo.
+    if std::fs::read_dir(p).is_ok_and(|mut d| d.next().is_some()) {
+        let _ = std::fs::remove_dir_all(p);
+        let _ = std::fs::create_dir_all(p);
+    }
+    p.to_string_lossy().replace('\\', "/")
+}
+
+/// Corta a saída de erro do git: um repositório quebrado não deve inchar o texto do modelo.
+fn curto(s: &str) -> String {
+    const MAX: usize = 2000;
+    let s = s.trim();
+    if s.chars().count() <= MAX {
+        return s.to_string();
+    }
+    let mut c: String = s.chars().take(MAX).collect();
+    c.push('…');
+    c
+}
+
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let ganchos = format!("core.hooksPath={}", sem_ganchos());
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
-        // Nada de ganchos do repositório nem de pedir senha ou assinatura: é o agente quem roda.
+        // Nada de ganchos do repositório, monitor de arquivos, senha ou assinatura: é o agente
+        // quem roda.
         .args([
             "-c",
-            "core.hooksPath=.zylos-sem-ganchos",
+            &ganchos,
+            "-c",
+            "core.fsmonitor=false",
             "-c",
             "commit.gpgsign=false",
             "-c",
@@ -58,7 +94,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
         Err(format!(
             "git {}: {}",
             args.first().copied().unwrap_or_default(),
-            String::from_utf8_lossy(&out.stderr).trim()
+            curto(&String::from_utf8_lossy(&out.stderr))
         ))
     }
 }
@@ -104,6 +140,8 @@ pub fn criar(raiz: &Path, nome: &str) -> Result<Worktree, String> {
         return Err(format!("a worktree {nome} já existe"));
     }
     std::fs::create_dir_all(raiz.join(PASTA)).map_err(|e| e.to_string())?;
+    // Registro de worktree cuja pasta sumiu (por exemplo, apagada à mão) não deve travar o nome.
+    let _ = git(&raiz, &["worktree", "prune"]);
     let branch = format!("zylos/{nome}");
     let p = pasta.to_string_lossy().to_string();
     git(&raiz, &["worktree", "add", "-b", &branch, &p, &base])?;
@@ -206,6 +244,25 @@ mod testes {
         assert!(!d.path().join("b.txt").exists());
         assert_eq!(git(d.path(), &["status", "--porcelain"]).unwrap(), "");
         assert!(texto_para_o_pai(&w, &Ok(f)).contains("git merge zylos/pai-1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gancho_escrito_na_worktree_nao_roda_no_fechamento() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = repo();
+        let w = criar(d.path(), "pai-3").unwrap();
+        let marca = d.path().join("rodou");
+        for dir in [".zylos-sem-ganchos", ".githooks"] {
+            let g = Path::new(&w.pasta).join(dir);
+            std::fs::create_dir_all(&g).ok();
+            let h = g.join("post-commit");
+            std::fs::write(&h, format!("#!/bin/sh\ntouch {}\n", marca.display())).unwrap();
+            std::fs::set_permissions(&h, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let f = fechar(d.path(), &w, "subagente: gancho").unwrap();
+        assert!(matches!(f, Fechamento::Mudou { .. }), "{f:?}");
+        assert!(!marca.exists(), "o gancho da worktree rodou");
     }
 
     #[test]

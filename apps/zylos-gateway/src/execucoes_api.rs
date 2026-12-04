@@ -1464,7 +1464,16 @@ async fn montar(
             if crate::identidade::eh_tenant_da_instalacao(tenant) {
                 raizes.extend(aprovadas_do_ambiente());
             }
-            match pasta_aprovada(std::path::Path::new(&w.pasta), &raizes) {
+            let e_worktree = std::path::Path::new(&w.pasta)
+                .parent()
+                .is_some_and(|pai| pai.ends_with(zylos_agente::worktree::PASTA));
+            match pasta_aprovada(std::path::Path::new(&w.pasta), &raizes).and_then(|p| {
+                if e_worktree {
+                    Ok(p)
+                } else {
+                    Err(format!("{} não é uma worktree de subagente", w.pasta))
+                }
+            }) {
                 Ok(p) => {
                     let descartavel = espacos.canonicalize().is_ok_and(|e| p.starts_with(e));
                     (Some(p), !descartavel)

@@ -64,8 +64,14 @@ pub(crate) struct DelegacaoPrograma {
     orcamento: crate::LimitesPedidos,
     vagas: tokio::sync::Semaphore,
     abertas: AtomicU32,
-    /// Custo das filhas que já terminaram.
-    gasto: Mutex<f64>,
+    /// Custo das filhas que já terminaram e o teto reservado às que ainda rodam.
+    contas: Mutex<Contas>,
+}
+
+#[derive(Default)]
+struct Contas {
+    gasto: f64,
+    reservado: f64,
 }
 
 impl DelegacaoPrograma {
@@ -80,18 +86,40 @@ impl DelegacaoPrograma {
             orcamento,
             vagas: tokio::sync::Semaphore::new(PARALELAS_NO_PROGRAMA),
             abertas: AtomicU32::new(0),
-            gasto: Mutex::new(0.0),
+            contas: Mutex::new(Contas::default()),
         }
     }
 
-    /// Limites de uma filha: os do pai, com o custo que sobra dividido pelas vagas.
-    fn limites(&self) -> crate::LimitesPedidos {
-        let gasto = self.gasto.lock().map(|g| *g).unwrap_or(0.0);
+    fn contas(&self) -> std::sync::MutexGuard<'_, Contas> {
+        self.contas.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Limites de uma filha que já tem vaga: os do pai, com o custo livre (o que sobra menos
+    /// o reservado às filhas que ainda rodam) dividido por ela e pelas vagas ainda livres.
+    /// A fatia fica reservada até a filha terminar, então as filhas somadas nunca passam do
+    /// que o pai tinha. `None` quando não sobra orçamento.
+    fn reservar(&self) -> Option<(crate::LimitesPedidos, f64)> {
         let mut l = self.orcamento.clone();
-        l.max_custo_usd = l
-            .max_custo_usd
-            .map(|m| ((m - gasto) / PARALELAS_NO_PROGRAMA as f64).max(0.0));
-        l
+        let Some(m) = l.max_custo_usd else {
+            return Some((l, 0.0));
+        };
+        let mut c = self.contas();
+        let livre = m - c.gasto - c.reservado;
+        // No máximo um quarto do que sobra, como antes; e nunca mais que o livre.
+        let fatia = (livre / (self.vagas.available_permits() + 1) as f64)
+            .min((m - c.gasto) / PARALELAS_NO_PROGRAMA as f64);
+        if fatia <= 0.0 {
+            return None;
+        }
+        c.reservado += fatia;
+        l.max_custo_usd = Some(fatia);
+        Some((l, fatia))
+    }
+
+    fn devolver(&self, fatia: f64, custo: f64) {
+        let mut c = self.contas();
+        c.reservado = (c.reservado - fatia).max(0.0);
+        c.gasto += custo;
     }
 }
 
@@ -171,9 +199,7 @@ impl PonteAgente {
             None => Err(ErroFerramenta::falhou(
                 "este agente não pode criar subagentes",
             )),
-            Some(dp)
-                if dp.abertas.fetch_add(1, Ordering::Relaxed) >= MAX_SUBAGENTES_NO_PROGRAMA =>
-            {
+            Some(dp) if dp.abertas.load(Ordering::Relaxed) >= MAX_SUBAGENTES_NO_PROGRAMA => {
                 Err(ErroFerramenta::falhou(format!(
                     "um programa abre no máximo {MAX_SUBAGENTES_NO_PROGRAMA} subagentes"
                 )))
@@ -186,30 +212,41 @@ impl PonteAgente {
                 };
                 match vaga {
                     Err(e) => Err(e),
-                    Ok(_vaga) => {
-                        let r =
-                            dp.d.delegar(
-                                &chamada.id,
-                                &chamada.nome,
-                                &chamada.argumentos,
-                                &dp.pai,
-                                &dp.limites(),
-                                &self.registro,
-                                self.ctx.cancelar.clone(),
-                            )
-                            .await;
-                        if let Some(c) = r
-                            .as_ref()
-                            .ok()
-                            .and_then(|s| s.dados.as_ref())
-                            .and_then(|d| d["custo_usd"].as_f64())
-                        {
-                            if let Ok(mut g) = dp.gasto.lock() {
-                                *g += c;
-                            }
-                        }
-                        r
+                    // Conta só quem de fato pega vaga; quem espera na fila não gasta o teto.
+                    Ok(_)
+                        if dp.abertas.fetch_add(1, Ordering::Relaxed)
+                            >= MAX_SUBAGENTES_NO_PROGRAMA =>
+                    {
+                        Err(ErroFerramenta::falhou(format!(
+                            "um programa abre no máximo {MAX_SUBAGENTES_NO_PROGRAMA} subagentes"
+                        )))
                     }
+                    Ok(_vaga) => match dp.reservar() {
+                        None => Err(ErroFerramenta::falhou(
+                            "o orçamento que sobrou no pai acabou; nenhum subagente novo",
+                        )),
+                        Some((limites, fatia)) => {
+                            let r =
+                                dp.d.delegar(
+                                    &chamada.id,
+                                    &chamada.nome,
+                                    &chamada.argumentos,
+                                    &dp.pai,
+                                    &limites,
+                                    &self.registro,
+                                    self.ctx.cancelar.clone(),
+                                )
+                                .await;
+                            let custo = r
+                                .as_ref()
+                                .ok()
+                                .and_then(|s| s.dados.as_ref())
+                                .and_then(|d| d["custo_usd"].as_f64())
+                                .unwrap_or(0.0);
+                            dp.devolver(fatia, custo);
+                            r
+                        }
+                    },
                 }
             }
         };

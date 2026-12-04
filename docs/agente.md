@@ -826,7 +826,7 @@ return r.map(x => x.status === "fulfilled" ? x.value : x.reason);
 ```
 
 - No máximo 4 subagentes rodam ao mesmo tempo; os outros esperam a vez. Um programa abre até 50.
-- Cada filha recebe no máximo um quarto do orçamento que sobrava no pai quando o programa começou (menos o que as filhas anteriores já gastaram). O custo de cada uma entra no pai, num passo filho do programa, com o id da execução filha (`execucao_filha`).
+- Cada filha recebe no máximo um quarto do orçamento que sobrava no pai quando o programa começou (menos o que as filhas anteriores já gastaram), e essa fatia fica reservada enquanto ela roda: as filhas somadas nunca passam do que o pai tinha. Sem orçamento livre, o programa recebe um erro em vez de abrir a filha. O custo de cada uma entra no pai, num passo filho do programa, com o id da execução filha (`execucao_filha`).
 - Subagente que não conclui vira exceção no programa (use `Promise.allSettled` para não perder as outras).
 - Para repetir o fluxo, salve o programa com `programa.salvar` e rode de novo com `programa.executar {skill, entrada}`.
 

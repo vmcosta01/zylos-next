@@ -180,6 +180,8 @@ impl Delegacao {
             pedido.worktree = Some(w);
         }
         let worktree = pedido.worktree.clone();
+        // Se esta chamada for abandonada no meio (cancelada de fora), a worktree ainda fecha.
+        let mut guarda = GuardaWorktree(raiz.clone().zip(worktree.clone()));
         let tarefa_curta: String = pedido.tarefa.chars().take(60).collect();
         let fechar = |id: String| {
             let (raiz, w) = (raiz.clone(), worktree.clone());
@@ -199,6 +201,7 @@ impl Delegacao {
         let id = match self.delegador.iniciar(pedido).await {
             Ok(id) => id,
             Err(m) => {
+                guarda.0 = None;
                 fechar("que não começou".into()).await;
                 return Err(ErroFerramenta::falhou(m));
             }
@@ -214,6 +217,7 @@ impl Delegacao {
         }
         let fim = self.delegador.esperar(&id, cancelar).await;
         let (mut texto, falhou) = resultado_para_o_pai(&quem, &fim);
+        guarda.0 = None;
         let isolada = fechar(fim.execucao_id.clone()).await;
         if let Some((t, _, _)) = &isolada {
             texto.push_str("\n\n");
@@ -243,5 +247,19 @@ impl Delegacao {
                 })),
             })),
         )
+    }
+}
+
+/// Fecha a worktree quando a chamada de `delegar` é largada antes do fim (o futuro foi
+/// cancelado de fora): sem isso, a worktree e a branch ficariam para trás.
+struct GuardaWorktree(Option<(std::path::PathBuf, crate::worktree::Worktree)>);
+
+impl Drop for GuardaWorktree {
+    fn drop(&mut self) {
+        if let Some((raiz, w)) = self.0.take() {
+            std::thread::spawn(move || {
+                let _ = crate::worktree::fechar(&raiz, &w, "subagente interrompido");
+            });
+        }
     }
 }
