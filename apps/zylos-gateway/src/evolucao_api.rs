@@ -14,6 +14,11 @@
 //! Ambiente: `ZYLOS_EVOLUCAO` = `desligado` (não liga), `observar` (nível 0: só propõe) ou
 //! vazio/`sozinho` (nível 1, o padrão aprovado em 02/12/2026).
 //!
+//! - Com o zylos ocioso, uma vez por dia, o laço de melhoria da F36 ([`laco_ocioso`]) tenta
+//!   melhorar a skill de `estado/heldout/alvo.json` contra `estado/heldout/casos.json`
+//!   (sub-teto US$ 0,05). `ZYLOS_EVOLUCAO_BOT` avalia, `ZYLOS_EVOLUCAO_PROPONENTE` (opcional,
+//!   outro modelo) propõe; `ZYLOS_EVOLUCAO_LACO=desligado` desliga.
+//!
 //! ## Endpoints (sob `/api/v1`, só quem administra a instalação: o conhecimento é da máquina)
 //! - `GET  /evolucao/resumo?dia=AAAA-MM-DD`  resumo do dia (JSON e `markdown`)
 //! - `GET  /evolucao/historico?limite=N`     últimos commits do conhecimento
@@ -278,6 +283,15 @@ pub async fn volta_ociosa(
             "curador rodou"
         );
     }
+    if let Some(r) = laco_ocioso(evo, st, agora).await {
+        tracing::info!(
+            fim = ?r.fim,
+            aceitos = r.aceitos.len(),
+            licoes = r.licoes,
+            gasto_usd = r.gasto_usd,
+            "laço de melhoria rodou"
+        );
+    }
     let mut pauta = evo.pauta.lock().await;
     let item = pauta.proximo(agora)?;
     let bot = std::env::var("ZYLOS_EVOLUCAO_BOT")
@@ -305,6 +319,132 @@ pub async fn volta_ociosa(
             None
         }
     }
+}
+
+/// Intervalo mínimo entre dois laços de melhoria ociosos.
+pub const INTERVALO_LACO: chrono::Duration = chrono::Duration::hours(24);
+/// Sub-teto de um laço ocioso (dentro do teto diário da evolução).
+pub const SUB_TETO_LACO_USD: f64 = 0.05;
+
+/// F36: com o zylos ocioso, roda um laço de melhoria sobre a skill de `estado/heldout/alvo.json`
+/// contra os casos de `estado/heldout/casos.json` (no máximo uma vez por dia). Sem alvo, sem
+/// casos, sem a skill ou sem `ZYLOS_EVOLUCAO_BOT`, não faz nada. `ZYLOS_EVOLUCAO_LACO=desligado`
+/// desliga. Quem propõe pode ser outro bot (`ZYLOS_EVOLUCAO_PROPONENTE`), com outro modelo.
+/// A skill melhorada vai para o conhecimento por `propor`: sozinha se `propria`, senão vira
+/// proposta para a pessoa aprovar.
+pub async fn laco_ocioso(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    agora: DateTime<Utc>,
+) -> Option<zylos_evolucao::laco::RelatorioFinal> {
+    use zylos_evolucao::laco::{rodar_laco, ConfigLaco};
+    use zylos_evolucao::proponente::{ler_alvo, ler_casos, AvaliadorModelo, ProponenteModelo};
+
+    if std::env::var("ZYLOS_EVOLUCAO_LACO").is_ok_and(|v| v.trim() == "desligado") {
+        return None;
+    }
+    let marca = evo.ev.pastas().estado.join("laco-ultimo.txt");
+    let ultimo = std::fs::read_to_string(&marca)
+        .ok()
+        .and_then(|s| DateTime::parse_from_rfc3339(s.trim()).ok())
+        .map(|d| d.with_timezone(&Utc));
+    if ultimo.is_some_and(|u| agora - u < INTERVALO_LACO) {
+        return None;
+    }
+    let pasta = evo.ev.pastas().heldout();
+    let alvo = ler_alvo(&pasta).ok().flatten()?;
+    let casos = ler_casos(&pasta).ok()?;
+    if casos.is_empty() {
+        return None;
+    }
+    let caminho = format!("skills/{}/SKILL.md", alvo.skill);
+    let atual = evo.ev.conhecimento().ler(&caminho).ok().flatten()?;
+    let bot = std::env::var("ZYLOS_EVOLUCAO_BOT")
+        .ok()
+        .filter(|b| !b.trim().is_empty())?;
+    let juiz = crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &bot)
+        .await
+        .map_err(|e| tracing::debug!(erro = %e, bot, "laço sem modelo"))
+        .ok()?;
+    let proponente = match std::env::var("ZYLOS_EVOLUCAO_PROPONENTE")
+        .ok()
+        .filter(|b| !b.trim().is_empty())
+    {
+        Some(b) => crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &b)
+            .await
+            .map_err(|e| tracing::debug!(erro = %e, bot = b, "proponente sem modelo"))
+            .ok()?,
+        None => juiz.clone(),
+    };
+    // Marca antes de rodar: um laço que cai não tenta de novo a cada 10 minutos.
+    let _ = std::fs::write(&marca, agora.to_rfc3339());
+
+    let texto = Arc::new(Mutex::new(atual.clone()));
+    let suporte = casos.iter().filter(|c| c.grupo == alvo.falha_alvo).count();
+    let usd_por_milhao = {
+        let (p, m) = (juiz.provedor().to_string(), juiz.modelo().to_string());
+        let e = st.precos.custo_usd(&p, &m, 1_000_000, 0);
+        let s = st.precos.custo_usd(&p, &m, 0, 1_000_000);
+        match (e, s) {
+            (Some(e), Some(s)) => (e + s) / 2.0,
+            // Sem preço (local, assinatura): conta como barato, o sub-teto ainda limita.
+            _ => 1.0,
+        }
+    };
+    let cfg = ConfigLaco {
+        id: format!("skill-{}", alvo.skill),
+        dominio: alvo.skill.clone(),
+        modo: alvo.modo,
+        sub_teto_usd: SUB_TETO_LACO_USD,
+        usd_por_milhao,
+        suporte_do_alvo: suporte,
+        regras: zylos_evolucao::portao::Regras {
+            rodadas_total: 6,
+            ..Default::default()
+        },
+    };
+    let prop = ProponenteModelo {
+        cerebro: proponente,
+        alvo: alvo.clone(),
+        texto_atual: texto.clone(),
+        por_rodada: 3,
+    };
+    let av = AvaliadorModelo::novo(juiz, casos.clone(), texto.clone());
+    let aval: Vec<_> = casos.iter().map(|c| c.para_aval()).collect();
+    let adotado = texto.clone();
+    let mut adotar = move |c: &zylos_evolucao::portao::Candidato| {
+        *adotado.lock().unwrap_or_else(|e| e.into_inner()) = c.texto.clone();
+    };
+    let hoje = zylos_evolucao::orcamento::hoje_local();
+    let rel = match rodar_laco(&evo.ev, &cfg, &prop, &av, &aval, hoje, &mut adotar).await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!(erro = %e, "laço de melhoria falhou");
+            return None;
+        }
+    };
+    let novo = texto.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if !rel.aceitos.is_empty() && novo.trim() != atual.trim() {
+        let acao = if alvo.propria {
+            zylos_evolucao::Acao::SkillPropria
+        } else {
+            zylos_evolucao::Acao::SkillExterna
+        };
+        let m = zylos_evolucao::Mudanca {
+            origem: zylos_evolucao::Origem::automatica("laco-melhoria"),
+            motivo: format!(
+                "Laço de melhoria melhora a skill {} ({} edição(ões) aceita(s))",
+                alvo.skill,
+                rel.aceitos.len()
+            ),
+            acao: None,
+            escritas: vec![zylos_evolucao::Escrita::texto(caminho, novo)],
+        };
+        if let Err(e) = evo.ev.propor(acao, m).await {
+            tracing::warn!(erro = %e, "laço não conseguiu gravar a skill");
+        }
+    }
+    Some(rel)
 }
 
 /// Que dia resumir agora: o de ontem, uma vez, quando o dia local virou. Na primeira volta

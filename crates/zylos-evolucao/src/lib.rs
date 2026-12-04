@@ -55,6 +55,7 @@ pub mod modos;
 pub mod orcamento;
 pub mod pesquisador;
 pub mod portao;
+pub mod proponente;
 pub mod refletor;
 pub mod resumo;
 pub mod retomada;
