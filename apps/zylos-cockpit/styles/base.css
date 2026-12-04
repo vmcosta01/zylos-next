@@ -2290,3 +2290,8 @@ body {
 }
 .chat-lateral header { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
 .chat-lateral p { margin: 4px 0 0; white-space: pre-wrap; }
+
+/* F37.22: ditado no chat */
+.chat-ditado-btn { background: none; border: 1px solid var(--border, #ccc); border-radius: 50%; width: 2.25rem; height: 2.25rem; cursor: pointer; align-self: flex-end; }
+.chat-ditado-btn.ouvindo { background: var(--danger, #c0392b); color: #fff; border-color: transparent; }
+.chat-ao-voltar { border-left: 3px solid var(--accent, #3b82f6); }

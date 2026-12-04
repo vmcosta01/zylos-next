@@ -810,6 +810,11 @@ execução herdam o que foi desligado.
 Ainda faltam no 37.22: resumo ao voltar, ditado por voz no chat, revisão de diff com
 comentário por linha e prévia do app com verificação automática no desktop.
 
+
+### Parte 2: resumo ao voltar e ditado
+
+- **Resumo ao voltar**: o chat anota no navegador quando cada conversa (Space e bot) foi vista. Ao abrir a conversa depois de 30 min ou mais, se o bot respondeu nesse tempo, aparece um quadro com o número de respostas novas, o começo da última e o botão "pedir resumo", que deixa na caixa uma pergunta lateral (`/lado Resuma...`) para a pessoa mandar.
+- **Ditado**: o botão de microfone ao lado de Enviar escreve na caixa o que a pessoa fala (reconhecimento de voz do navegador; português ou inglês conforme o idioma da tela). Clicar de novo para. Nada é enviado sozinho.
 ## Fluxos em leque e worktrees (F37.15)
 
 Um trabalho grande pode ser dividido entre subagentes de dentro de um programa (`programa.executar`), quando o bot delega:

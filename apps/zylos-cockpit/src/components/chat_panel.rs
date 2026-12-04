@@ -303,6 +303,50 @@ fn to_chat(m: crate::chat_store::StoredMessage) -> ChatMessage {
     }
 }
 
+/// Ausência a partir da qual o chat mostra o resumo ao voltar (F37.22).
+pub const AUSENCIA_MS: u64 = 30 * 60 * 1000;
+
+/// Resumo ao voltar (F37.22): se a pessoa ficou fora pelo menos [`AUSENCIA_MS`] e o bot
+/// respondeu nesse tempo, (quantas respostas novas, começo da última).
+pub fn resumo_ao_voltar(
+    msgs: &[ChatMessage],
+    visto_ms: u64,
+    agora_ms: u64,
+) -> Option<(usize, String)> {
+    if visto_ms == 0 || agora_ms.saturating_sub(visto_ms) < AUSENCIA_MS {
+        return None;
+    }
+    let novas: Vec<&ChatMessage> = msgs
+        .iter()
+        .filter(|m| m.role == MessageRole::Bot && m.timestamp_ms > visto_ms)
+        .collect();
+    let ultima = novas.last()?;
+    let mut comeco: String = ultima.content.chars().take(240).collect();
+    if ultima.content.chars().count() > 240 {
+        comeco.push('…');
+    }
+    Some((novas.len(), comeco))
+}
+
+fn chave_visto(space: &str, bot: &str) -> String {
+    format!("zylos.chat.visto.{space}.{bot}")
+}
+
+/// Quando a pessoa viu esta conversa pela última vez (ms); 0 se nunca.
+fn ler_visto(space: &str, bot: &str) -> u64 {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item(&chave_visto(space, bot)).ok().flatten())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+}
+
+fn marcar_visto(space: &str, bot: &str) {
+    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = s.set_item(&chave_visto(space, bot), &now_ms().to_string());
+    }
+}
+
 /// Conversa guardada do (Space, bot): id da thread e mensagens; `None` se ainda não começou.
 async fn load_conversation(
     space: &str,
@@ -398,6 +442,8 @@ pub fn ChatPanel() -> impl IntoView {
     let ultima_execucao = RwSignal::new(None::<String>);
     // F37.22: pergunta lateral (pergunta, resposta) e a execução dela; não entram na conversa.
     let lateral = RwSignal::new(None::<(String, Option<String>)>);
+    // F37.22: resumo ao voltar (respostas novas, começo da última, desde quando).
+    let ao_voltar = RwSignal::new(None::<(usize, String, u64)>);
     let lateral_vivo = RwSignal::new(None::<super::execucao_ao_vivo::AoVivo>);
     let lateral_rodada = RwSignal::new(0u64);
     Effect::new(move |_| {
@@ -451,6 +497,7 @@ pub fn ChatPanel() -> impl IntoView {
         messages.set(Vec::new());
         thread_id.set(None);
         save_warning.set(false);
+        ao_voltar.set(None);
         let Some(bot) = bot else { return };
         spawn_local(async move {
             let loaded = load_conversation(&space, &bot).await;
@@ -462,6 +509,9 @@ pub fn ChatPanel() -> impl IntoView {
             }
             match loaded {
                 Ok(Some((id, msgs))) => {
+                    let visto = ler_visto(&space, &bot);
+                    ao_voltar
+                        .set(resumo_ao_voltar(&msgs, visto, now_ms()).map(|(n, t)| (n, t, visto)));
                     thread_id.set(Some(id));
                     messages.set(msgs);
                 }
@@ -472,6 +522,18 @@ pub fn ChatPanel() -> impl IntoView {
             }
             state.set(ChatState::Active);
         });
+    });
+
+    // F37.22: a conversa aberta conta como vista (só depois de carregada, para não apagar o
+    // "desde quando" antes do resumo ao voltar).
+    Effect::new(move |_| {
+        let _ = messages.with(Vec::len);
+        if thread_id.get().is_none() {
+            return;
+        }
+        if let Some(bot) = selected_bot.get_untracked() {
+            marcar_visto(&active_space(), &bot);
+        }
     });
 
     // Scroll to bottom when messages change
@@ -959,6 +1021,33 @@ pub fn ChatPanel() -> impl IntoView {
                             view! {
                                 <super::seletor_modelo::SeletorModelo escolha=escolha />
                                 <super::seletor_modo::SeletorModo escolha=escolha_modo />
+                                {move || ao_voltar.get().map(|(n, comeco, desde)| {
+                                    let hora = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(desde as f64))
+                                        .to_locale_time_string("default")
+                                        .as_string()
+                                        .unwrap_or_default();
+                                    let pedido = crate::tf!(
+                                        "/lado Resuma em poucas linhas o que aconteceu nesta conversa desde {hora}.",
+                                        "/btw Summarize in a few lines what happened in this conversation since {hora}."
+                                    );
+                                    view! {
+                                        <aside class="chat-lateral chat-ao-voltar" aria-live="polite">
+                                            <header>
+                                                <span>{crate::tf!(
+                                                    "Enquanto você esteve fora: {n} resposta(s) nova(s) desde {hora}.",
+                                                    "While you were away: {n} new answer(s) since {hora}."
+                                                )}</span>
+                                                <button class="btn-link" on:click=move |_| input_text.set(pedido.clone())>
+                                                    {crate::t!("pedir resumo", "ask for a summary")}
+                                                </button>
+                                                <button class="btn-link" on:click=move |_| ao_voltar.set(None)>
+                                                    {crate::t!("fechar", "close")}
+                                                </button>
+                                            </header>
+                                            <p>{comeco}</p>
+                                        </aside>
+                                    }
+                                })}
                                 {move || lateral.get().map(|(p, r)| view! {
                                     <aside class="chat-lateral" aria-live="polite">
                                         <header>
@@ -989,6 +1078,10 @@ pub fn ChatPanel() -> impl IntoView {
                                         on:keydown=handle_keydown
                                         disabled={move || disabled}
                                     />
+                                    <super::ditado::Ditado
+                                        texto=input_text
+                                        desligado=Signal::derive(move || disabled)
+                                    />
                                     <button
                                         class="chat-send-btn"
                                         on:click=move |_| handle_send()
@@ -1013,6 +1106,31 @@ pub fn ChatPanel() -> impl IntoView {
 #[cfg(test)]
 mod testes_bots {
     use super::*;
+
+    #[test]
+    fn resumo_ao_voltar_so_depois_de_ausencia_e_com_resposta_nova() {
+        let m = |role, t: u64, c: &str| ChatMessage {
+            role,
+            content: c.into(),
+            timestamp_ms: t,
+            model: None,
+            raciocinio: None,
+        };
+        let visto = 1_000_000;
+        let agora = visto + AUSENCIA_MS + 1;
+        let msgs = vec![
+            m(MessageRole::Bot, visto - 1, "velha"),
+            m(MessageRole::User, visto + 5, "oi"),
+            m(MessageRole::Bot, visto + 10, "nova 1"),
+            m(MessageRole::Bot, visto + 20, &"x".repeat(300)),
+        ];
+        let (n, comeco) = resumo_ao_voltar(&msgs, visto, agora).unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(comeco.chars().count(), 241);
+        assert!(resumo_ao_voltar(&msgs, visto, visto + 60_000).is_none());
+        assert!(resumo_ao_voltar(&msgs, 0, agora).is_none());
+        assert!(resumo_ao_voltar(&msgs[..2], visto, agora).is_none());
+    }
 
     #[test]
     fn pergunta_lateral_so_com_texto() {

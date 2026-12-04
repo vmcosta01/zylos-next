@@ -55,6 +55,7 @@ pub mod subagent_status_cards;
 pub use subagent_status_cards::SubagentStatusCards;
 pub mod file_manager;
 pub use file_manager::FileManager;
+pub mod ditado;
 pub mod voice_panel;
 pub use voice_panel::VoicePanel;
 pub mod emoji_reactions;
