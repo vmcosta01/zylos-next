@@ -1,7 +1,7 @@
 # Raven: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/evermind-ai/raven` @ `d5dadc54d8d6c6e6cbfc9910c918c4483618e5b0` (commit de 2026-11-28 01:13 +0800).
-> Clone lido: `C:\Users\Paulo\AppData\Local\Temp\claude\47e879206b499f3c\56bef4a6-839e-4b4f-b263-f6670fb1e8f7\scratchpad\repos\evermind-ai__raven` (somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:\Users\<usuario>\AppData\Local\Temp\claude\47e879206b499f3c\56bef4a6-839e-4b4f-b263-f6670fb1e8f7\scratchpad\repos\evermind-ai__raven` (somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/docstring e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

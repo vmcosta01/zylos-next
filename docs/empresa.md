@@ -3,7 +3,11 @@
 Vários bots trabalham como uma equipe. Cada cargo tem um bot e um chefe. O chefe
 quebra metas em tarefas, os cargos fazem as tarefas na ordem certa e cada execução
 desconta do orçamento do mês. O que sai da empresa espera aprovação humana. No
-cockpit, a aba **Empresas** mostra o organograma, o quadro e o orçamento.
+cockpit, a aba **Projetos** mostra cada empresa como projeto: o chat com o coordenador,
+a barra de conversas com o estado de cada uma (precisa de você, pronta para revisão,
+trabalhando, falhou, parada, concluída) e o checklist, os cartões de decisão com a opção
+recomendada marcada com ★ e o resumo do que aconteceu enquanto você estava fora. Logo
+abaixo, em "Empresas", ficam o organograma, o quadro e o orçamento.
 
 ## Organograma
 
@@ -108,7 +112,8 @@ num próximo lote):
 
 | Arquivo | O que guarda |
 |---|---|
-| `empresa.toml` | Ganha `instrucoes` (valem para toda conversa) e `pastas` (pastas e repositórios ligados) |
+| `empresa.toml` | Ganha `instrucoes` (valem para toda conversa), `pastas` (pastas e repositórios ligados) e `sem_worktree` (desliga a cópia git por conversa) |
+| `worktrees/<id>/` | A cópia git (worktree) de cada conversa, quando uma das `pastas` é um repositório |
 | `chat.jsonl` | O chat do projeto e de cada conversa, uma mensagem por linha |
 | `cartoes.json` | Cartões de decisão: pergunta, 2 a 4 opções, uma recomendada; só a pessoa escolhe |
 | `avisos.json` | Avisos que esperam enquanto você está fora; viram um só resumo quando você volta |
@@ -129,6 +134,10 @@ Empresas criadas antes da F31 abrem sem mudança: os campos novos são opcionais
 | `POST /api/v1/projetos/:nome/cartoes/:id/fechar` | Retira o cartão, ou registra `{opcao}` dita em palavras |
 | `POST /api/v1/projetos/:nome/conversas/:id/parar` | `{lembrar_em?}` (RFC 3339): a conversa volta sozinha na hora marcada |
 | `POST /api/v1/projetos/:nome/conversas/:id/retomar` | Volta a conversa parada |
+| `POST /api/v1/projetos/:nome/conversas/:id/renomear` | `{titulo}` (1 a 80 caracteres) |
+| `POST /api/v1/projetos/:nome/conversas/:id/concluir` | Resolve a conversa que já parou (409 se ainda trabalha); a cópia git sem mudança é apagada com o ramo |
+| `POST /api/v1/projetos/:nome/conversas/:id/ajustar` | `{modelo?, esforco?}`: modelo e esforço (`baixo`: 8 voltas e 3 min; `medio`: 15 voltas; `alto`: os limites do bot) da próxima execução; texto vazio volta ao do bot (422 se inválido) |
+| `POST /api/v1/projetos/:nome/conversas/:id/voltar` | `{passo, mensagem?}`: a conversa volta ao checkpoint daquele passo (o mais próximo abaixo) e continua dali numa execução nova, com a mensagem nova se houver (409 se ainda trabalha). Os arquivos não voltam |
 | `GET /api/v1/projetos/:nome/memoria`, `GET/PUT/DELETE .../memoria/:assunto` | Memória do projeto, um arquivo por assunto |
 | `POST /api/v1/projetos/:nome/presenca` | Marca que você está olhando; se estava fora há 30 minutos ou mais, devolve o resumo dos avisos |
 | `GET /api/v1/projetos/:nome/eventos` | SSE: `mensagem`, `cartao`, `conversa`, `aviso` e `memoria` assim que mudam |
@@ -154,6 +163,39 @@ estado, o fim do chat e o que aconteceu. Só ele tem estas ferramentas:
 | `projeto.lembrete` | Põe a conversa de lado até uma data |
 | `projeto.acordar_em` | Marca quando o coordenador volta a olhar o projeto, com o motivo |
 | `projeto.concluir` | Marca a conversa como concluída |
+| `projeto.renomear_conversa` | Troca o título quando o objetivo da conversa mudou |
+| `projeto.ajustar_conversa` | Troca o modelo (do mesmo provedor do bot) ou o esforço de uma conversa; vale na próxima execução dela |
+| `projeto.propor_memoria` | Propõe o texto novo de um assunto da memória num cartão com a diferença; só muda se você aplicar |
+| `projeto.aparelhos` | Lista os Android ligados (USB ou adb por Wi-Fi); o serial vai em `projeto.abrir_conversa {aparelho}` |
+| `projeto.conectores` | Diz quais conectores (Slack, Notion, Linear, GitHub) estão ligados |
+| `projeto.sugerir_conector` | Abre um cartão pedindo para você ligar um conector que falta (um por conector) |
+
+As conversas têm poucas ferramentas do projeto: `projeto.listar_conversas`,
+`projeto.falar_com_coordenador` (a mensagem aparece no chat principal e acorda o
+coordenador), `projeto.falar_com_conversa` (para outra conversa: se ela trabalha, entra no
+próximo passo dela; se parou, fica no chat dela e o coordenador decide se ela volta),
+`projeto.acompanhar_pr`, `projeto.conectores` e `projeto.sugerir_conector`. Elas não abrem
+conversas, não decidem pelo projeto e não mexem na memória.
+
+**Regra de silêncio.** Quem volta ao projeto lê por cima, então cada mensagem do
+coordenador precisa valer a atenção. Depois de 2 mensagens dele no chat principal sem a
+pessoa responder, ele só fala de novo com um resultado, um bloqueio ou uma pergunta (senão
+responde "(sem resposta)", que não vai para o chat). Se a pessoa escreveu há mais de 30
+minutos, as respostas ficam em até 80 palavras.
+
+**Curador de memória (volta noturna).** Uma vez por dia, a partir de
+`ZYLOS_CURADOR_HORA` (padrão 3 h, no fuso da máquina), cada projeto que teve novidade no
+chat acorda o coordenador para revisar a memória. Ele propõe cada mudança com
+`projeto.propor_memoria`: um cartão mostra a diferença (`-` sai, `+` entra) e nada muda até
+você aplicar. Aplicar guarda a versão anterior em `memoria/.historico/`; nada é apagado.
+
+**Aparelho por conversa.** Aberta com `aparelho` (um serial do `adb`), a conversa usa as
+ferramentas `mobile.*` naquele Android (`adb -s <serial>`), e outra conversa pode usar
+outro aparelho ao mesmo tempo. Só vale se o bot da conversa já pode usar `mobile.*`.
+
+**Depois de reiniciar o zylos**, as conversas que estavam trabalhando ou esperando você
+voltam com as ferramentas do projeto, a cópia git e o aparelho delas, e o coordenador
+volta a ser acordado quando elas terminam.
 
 Cada conversa tem um vigia: ele copia o plano da execução para o checklist e, no fim, o
 resultado, o custo e a situação para a tarefa. Se você está fora, o aviso espera para o
@@ -178,10 +220,32 @@ A cada 20 segundos o gateway confere os projetos:
   desiste, o chat recebe um aviso.
 - **Lembretes das conversas** (`projeto.lembrete`): a conversa volta para a lista na hora e o
   coordenador fica sabendo.
+- **Conversas travadas**: uma conversa em andamento cuja execução sumiu (o zylos reiniciou)
+  ou que está sem novidade há 30 minutos (`ZYLOS_CONVERSA_TRAVADA_MIN`) acorda o
+  coordenador, uma vez por travamento, para ele destravar (mensagem, cartão ou concluir).
+  Esperar uma pessoa não conta como travada.
+- **PRs das conversas**: quando uma conversa abre um PR (`github.abrir_pr`) ou liga um com
+  `projeto.acompanhar_pr {url}`, o relógio olha o PR no GitHub a cada 5 minutos
+  (`ZYLOS_PR_INTERVALO_MIN`; token em `ZYLOS_GITHUB_TOKEN` ou `GITHUB_TOKEN`). CI que
+  falhou, CI que voltou a passar, mudanças pedidas, aprovação, fundido e fechado viram uma
+  linha no chat da conversa e acordam o coordenador, que manda consertar ou conclui. A
+  conversa mostra o selo do PR na aba Projetos.
 - **Resumo de quem está fora**: com o Telegram ligado (`ZYLOS_TELEGRAM_CHATS` listando os
   chats), os avisos que esperam viram um resumo no Telegram depois de 10 minutos sem aviso
   novo (`ZYLOS_RESUMO_QUIETO_MIN`). Cada aviso vai uma vez; quando você volta ao projeto, o
   resumo completo continua em `POST /presenca`.
+
+**Cópia git por conversa.** Quando uma das `pastas` do projeto é um repositório git, cada
+conversa ganha na primeira execução uma cópia própria (`git worktree`) em
+`worktrees/<id>`, no ramo `zylos/<projeto>/conversa-<id>`. As ferramentas de arquivo e de
+shell da conversa ficam presas nessa cópia, e escrever nela não pede aprovação (é
+descartável). O repositório original não muda até alguém juntar o ramo. Ao concluir, a
+cópia sem nenhuma mudança some com o ramo; com mudança, fica para a pessoa revisar.
+
+No **desktop**, o ícone da bandeja acende quando algum projeto espera você (conversas que
+precisam de você mais cartões abertos), o menu ganha "Projetos esperando você" e chega uma
+notificação quando esse número cresce. Tudo abre o projeto na aba Projetos, assim como o
+link `zylos://projeto/<nome>`.
 
 Todo cartão aberto também vai para a **caixa única de aprovações** (ferramenta
 `projeto.cartao`, "bot" `projeto <nome>`). Lá, aprovar escolhe a opção recomendada, ou a de

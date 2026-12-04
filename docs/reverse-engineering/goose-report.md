@@ -1,7 +1,7 @@
 # goose / oi-kit: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/block/goose` (o `Cargo.toml` declara `repository = "https://github.com/aaif-goose/goose"`) @ `8c075f52d5142f95a274ff8e737705682dd3a7dc` (commit de 2026-12-01 11:21:55 +0000).
-> Clone lido: `C:/Users/Paulo/espectro-repos/goose` (git `--depth 1`, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/goose` (git `--depth 1`, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/blog/docstring e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

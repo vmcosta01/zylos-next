@@ -93,7 +93,7 @@ Detalhes, alternativas e consequências em [DECISIONS.md](DECISIONS.md).
 ## Comandos Úteis
 ```bash
 # Build workspace
-cd /c/Users/Paulo/zylos-next && cargo build --workspace
+cd zylos-next && cargo build --workspace
 
 # Check sem compilar
 cargo check --workspace --all-targets
@@ -136,7 +136,7 @@ Antigos (Fase 0):
 Seguir a ordem do PLANO-100 (seção 0) a partir do [TASKS.md](TASKS.md): dupla auditoria da F16 (mergeada no #80; ver [HANDOFF_F16](docs/handoffs/HANDOFF_F16.md)); fechar o F15 (15.8 e os 2 aceites); depois F27A e F18. Em paralelo: F28B (começar antes de a F14 fechar é decisão do Victor), 13.11 e os itens 🟡 do F19. Ponto de partida: [docs/handoffs/HANDOFF_F15.md](docs/handoffs/HANDOFF_F15.md).
 
 ## Referências
-- [Manifesto Conceitos-Desenvolvimento-IA](file:///C:/Users/Paulo/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md)
+- [Manifesto Conceitos-Desenvolvimento-IA](docs/CONCEITOS-DESENVOLVIMENTO-IA.md)
 - [Plano em vigor: PLANO-100](docs/PLANO-100.md) e [TRACKRECORD](docs/TRACKRECORD.md)
 - [Plano de implementação antigo](docs/IMPLEMENTATION_PLAN.md)
 - [DECISIONS.md](./DECISIONS.md) para ADRs completos

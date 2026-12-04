@@ -12002,6 +12002,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
+
+[[package]]
 name = "strength_reduce"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13695,6 +13701,75 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tree-sitter"
+version = "0.27.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37b2bed8f39a73439f3b0b7ed8f452be5d2911b5e9da69d352ef113bb7448fb8"
+dependencies = [
+ "cc",
+ "regex",
+ "serde_json",
+ "streaming-iterator",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-go"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8560a4d2f835cc0d4d2c2e03cbd0dde2f6114b43bc491164238d333e28b16ea"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-javascript"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68204f2abc0627a90bdf06e605f5c470aa26fdcb2081ea553a04bdad756693f5"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-language"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
+
+[[package]]
+name = "tree-sitter-python"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6bf85fd39652e740bf60f46f4cda9492c3a9ad75880575bf14960f775cb74a1c"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-rust"
+version = "0.24.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "439e577dbe07423ec2582ac62c7531120dbfccfa6e5f92406f93dd271a120e45"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-typescript"
+version = "0.23.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c5f76ed8d947a75cc446d5fccd8b602ebf0cde64ccf2ffa434d873d7a575eff"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
 ]
 
 [[package]]
@@ -16025,6 +16100,7 @@ dependencies = [
  "wit-component",
  "woff2-patched",
  "zylos-browser",
+ "zylos-documentos",
  "zylos-skills",
 ]
 
@@ -16750,6 +16826,7 @@ dependencies = [
  "chrono",
  "clap",
  "reqwest 0.12.28",
+ "serde",
  "serde_json",
  "serde_yaml",
  "tempfile",
@@ -16763,6 +16840,7 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-ganchos",
  "zylos-pensar",
+ "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",
  "zylos-regressao",
@@ -16913,6 +16991,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-documentos"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "hex",
+ "jsonschema",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "toml 0.8.23",
+ "tracing",
+ "zylos-evidence-ledger",
+]
+
+[[package]]
 name = "zylos-e2e"
 version = "0.1.0"
 dependencies = [
@@ -16983,12 +17080,16 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "futures",
+ "hex",
  "proptest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "toml 0.8.23",
  "tracing",
  "uuid",
  "zylos-agente",
@@ -17043,6 +17144,7 @@ dependencies = [
  "zylos-assinatura",
  "zylos-browser",
  "zylos-egress",
+ "zylos-grafo-codigo",
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-rag",
@@ -17127,6 +17229,7 @@ dependencies = [
  "zylos-channels",
  "zylos-cli-skill-gen",
  "zylos-computer-view",
+ "zylos-documentos",
  "zylos-egress",
  "zylos-empresa",
  "zylos-evidence-ledger",
@@ -17142,6 +17245,7 @@ dependencies = [
  "zylos-migracoes",
  "zylos-pensar",
  "zylos-personalities",
+ "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",
  "zylos-sentinel",
@@ -17165,6 +17269,23 @@ dependencies = [
  "tokio",
  "uuid",
  "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-grafo-codigo"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "streaming-iterator",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tree-sitter",
+ "tree-sitter-go",
+ "tree-sitter-javascript",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-typescript",
 ]
 
 [[package]]
@@ -17372,6 +17493,20 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-prs"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

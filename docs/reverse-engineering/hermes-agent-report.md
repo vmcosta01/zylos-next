@@ -1,7 +1,7 @@
 # Hermes Agent: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/NousResearch/hermes-agent` @ `1cfadcf0cce07da8d8de3fc18c5cd65c0832c6a5` (commit de 2026-12-01 15:54:25 -0800).
-> Clone lido: `C:/Users/Paulo/espectro-repos/hermes-agent` (git `--depth 1`, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/hermes-agent` (git `--depth 1`, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README, AGENTS.md ou docstring e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

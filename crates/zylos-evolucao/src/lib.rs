@@ -9,6 +9,9 @@
 //!   trecho de memória que entra no começo da próxima.
 //! - [`pesquisador`]: pauta do que o bot não soube e pesquisa na web quando ocioso (33.6).
 //! - [`portao`]: portão 33.4 = laço da 34.18 (um módulo por vez, zero regressão no conhecido e no separado).
+//! - F36 (lições do harness2): [`seletor`] (36.1), [`isolamento`] (36.3), [`contabilidade`]
+//!   (36.6); juiz que falha não pune o candidato (36.2, em [`portao`]); teto por laço (36.5,
+//!   [`OrcamentoLaco`]).
 //! - [`resumo`]: resumo diário do que mudou sozinho.
 //! - [`evolucao`]: a porta única ([`Evolucao::propor`]) que liga tudo isso.
 //!
@@ -41,15 +44,23 @@
 mod arquivo;
 pub mod autonomia;
 pub mod conhecimento;
+pub mod contabilidade;
 pub mod curador;
 mod erro;
 pub mod evolucao;
+pub mod isolamento;
 pub mod memoria;
+pub mod modos;
 pub mod orcamento;
 pub mod pesquisador;
 pub mod portao;
+pub mod refletor;
 pub mod resumo;
+pub mod retomada;
 pub mod revisor;
+pub mod seletor;
+pub mod superficie;
+pub mod vetos;
 
 pub use autonomia::{Acao, Decisao, Exigencia, Nivel, Politica};
 pub use conhecimento::{Commit, Conhecimento, Conteudo, Escrita, MetaCommit, Mudanca, Origem};
@@ -58,6 +69,8 @@ pub use evolucao::{
     Desfecho, EstadoProposta, Evolucao, LivroEmMemoria, LivroEvolucao, Pastas, Proposta,
     RegistroEvolucao, TIPO_EVIDENCIA,
 };
-pub use orcamento::{OrcamentoDiario, Reserva, Situacao, TETO_PADRAO_USD};
+pub use orcamento::{
+    custo_usd, OrcamentoDiario, OrcamentoLaco, Reserva, Situacao, TETO_PADRAO_USD,
+};
 pub use resumo::ResumoDiario;
 pub use revisor::{Conversa, Fala, Revisor, Sinal, Tarifa};

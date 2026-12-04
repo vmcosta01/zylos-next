@@ -1,7 +1,7 @@
 # OpenBot (CopilotKit): relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/CopilotKit/OpenBot` (pedido como "CopilotKit/OpenBot"; `git remote -v` confirma `https://github.com/CopilotKit/OpenBot.git`, manifest raiz `package.json` com `"name": "openbot"`; sem redirecionamento nem nome divergente) @ `3417abe63fe47cd8c617cae59717785ea24f82a4` (commit de 2026-12-01 18:25:09 -0800, "Keep the install token out of every address Desktop and the Recorder open (#2667)").
-> Clone lido: `C:/Users/Paulo/espectro-repos/OpenBot` (clone raso, somente leitura; nenhum código, build, teste ou script do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/OpenBot` (clone raso, somente leitura; nenhum código, build, teste ou script do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/CHANGELOG/doc/comentário e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 > Ressalva estrutural: o **código-fonte do servidor (backend) não está neste repositório**. O `docker-compose.yml` puxa o servidor como imagem publicada (`ghcr.io/copilotkit/openbot`, "PULLED, NEVER BUILT HERE"), e caminhos citados em comentários, como `server/src/config.ts` e `agent-computer/src/shell.ts`, não existem no clone (`git ls-files | grep -c '^server/'` = 0, medido). Toda afirmação sobre comportamento do servidor é, portanto, no máximo "(só doc)".

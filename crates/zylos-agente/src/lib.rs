@@ -14,6 +14,7 @@ pub mod agui;
 pub mod ajudantes;
 pub mod avaliacao;
 pub mod barreira_memoria;
+pub mod cache_pedidos;
 pub mod cerebro;
 pub mod coordenacao;
 pub mod duravel;
@@ -51,6 +52,7 @@ use zylos_pensar::bots::{
 };
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
 
+pub use cache_pedidos::{CachePedidos, CerebroComCache};
 pub use cerebro::{Cerebro, CerebroComReserva, CerebroProvedor, Repeticao};
 pub use tipos::*;
 
@@ -2053,12 +2055,30 @@ impl Agente {
             let itens = e.plano.clone();
             self.emitir(&EventoAgente::Plano { itens }, e).await;
         }
+        // Teto de subagentes por execução (`[limites] max_subagentes`): as delegações além
+        // do que sobra voltam como erro sem criar filha (a rodada 2 viu 10 pedidos virarem 25).
+        let mut vagas = e.limites.max_subagentes.saturating_sub(e.gasto.subagentes);
+        let mut delegacoes = 0;
+        for c in &chamadas {
+            if c.nome != zylos_ferramentas::DELEGAR || prontos.contains_key(&c.id) {
+                continue;
+            }
+            if vagas == 0 {
+                prontos.insert(
+                    c.id.clone(),
+                    Err(ErroFerramenta::falhou(format!(
+                        "limite de {} subagentes nesta execução atingido; faça o resto você mesmo ou junte as partes que faltam numa delegação só já feita",
+                        e.limites.max_subagentes
+                    ))),
+                );
+            } else {
+                vagas -= 1;
+                delegacoes += 1;
+            }
+        }
+        e.gasto.subagentes += delegacoes as u32;
         // Orçamento de cada subagente: o que sobra no pai, dividido entre os desta volta.
-        let delegacoes = chamadas
-            .iter()
-            .filter(|c| c.nome == zylos_ferramentas::DELEGAR)
-            .count()
-            .max(1);
+        let delegacoes = delegacoes.max(1);
         let orcamento = subagentes_orcamento(e, delegacoes, e.gasto.ativos_desde(base, inicio));
         let foto = e.clone();
         let foto_ref = &foto;

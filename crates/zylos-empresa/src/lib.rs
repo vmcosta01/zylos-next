@@ -19,6 +19,7 @@ pub mod checkins;
 pub mod enxame;
 pub mod personas;
 pub mod projeto;
+pub mod worktree;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -63,6 +64,9 @@ pub struct Empresa {
     /// Pastas (ou repositórios clonados) ligadas ao projeto.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pastas: Vec<PathBuf>,
+    /// Desliga a cópia (git worktree) por conversa quando uma das pastas é um repositório.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sem_worktree: bool,
 }
 
 /// O mês de uma data, como os gastos são somados (`AAAA-MM`).
@@ -247,6 +251,21 @@ pub struct Tarefa {
     /// Quando uma conversa parada volta a aparecer (RFC 3339).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lembrar_em: Option<String>,
+    /// O pull request que a conversa acompanha (F31 lote 8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<projeto::PrConversa>,
+    /// A cópia de trabalho (git worktree) só desta conversa (F31 31.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<worktree::WorktreeConversa>,
+    /// O Android (serial do `adb`, USB ou Wi-Fi) em que esta conversa age (F31 lote 9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aparelho: Option<String>,
+    /// Outro modelo (do mesmo provedor do bot) só para esta conversa (F31 lote 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modelo: Option<String>,
+    /// Quanto a conversa pode trabalhar por execução (F31 lote 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub esforco: Option<projeto::Esforco>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -343,6 +362,11 @@ impl Quadro {
             erro: None,
             checklist: Vec::new(),
             lembrar_em: None,
+            pr: None,
+            worktree: None,
+            aparelho: None,
+            modelo: None,
+            esforco: None,
         });
         Ok(id)
     }
@@ -572,6 +596,11 @@ impl Loja {
 
     fn pasta(&self, nome: &str) -> Option<PathBuf> {
         zylos_fluxos::id_valido(nome).then(|| self.raiz.join(nome))
+    }
+
+    /// A pasta de uma empresa (se o nome é válido).
+    pub fn pasta_de(&self, nome: &str) -> Option<PathBuf> {
+        self.pasta(nome)
     }
 
     pub fn ler(&self, nome: &str) -> Option<Empresa> {

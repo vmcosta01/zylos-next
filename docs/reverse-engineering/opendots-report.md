@@ -1,7 +1,7 @@
 # OpenDots — descrição factual (engenharia reversa por leitura de código)
 
 - **Alvo:** github.com/CopilotKit/OpenDots @ `f59b1d32c91ed70eaf8435caace4732ed438acf1` (2026-11-25, merge do PR #188)
-- **Clone analisado (somente leitura):** `C:\Users\Paulo\AppData\Local\Temp\claude\47e879206b499f3c\56bef4a6-839e-4b4f-b263-f6670fb1e8f7\scratchpad\repos\CopilotKit__OpenDots`. Todos os caminhos abaixo são relativos a ele.
+- **Clone analisado (somente leitura):** `C:\Users\<usuario>\AppData\Local\Temp\claude\47e879206b499f3c\56bef4a6-839e-4b4f-b263-f6670fb1e8f7\scratchpad\repos\CopilotKit__OpenDots`. Todos os caminhos abaixo são relativos a ele.
 - **Data da análise:** 2026-11-29. Nenhum código do repositório foi executado.
 - **Convenção:** `[NÃO-VERIFICADO]` = não conferido no clone. "Julgamento" = leitura do analista, não fato.
 

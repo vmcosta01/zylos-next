@@ -1,7 +1,7 @@
 # elephant-goldfish-model (EGM): relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/google/elephant-goldfish-model` (pedido como `google/elephant-goldfish-model`; `git remote -v` e `plugin.json` (`repository`) confirmam o mesmo endereço, sem redirecionamento) @ `f2211869d31deaff59d2b478b824bf82fd7a6f6a` (commit de 2026-12-01 17:28:30 -0800, "Align the architecture guide with current workflows (#510)").
-> Clone lido: `C:/Users/Paulo/espectro-repos/elephant-goldfish-model` (raso, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/elephant-goldfish-model` (raso, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/doc e não foi conferida no código ou configuração que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

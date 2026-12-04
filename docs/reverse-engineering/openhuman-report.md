@@ -1,7 +1,7 @@
 # OpenHuman: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/tinyhumansai/openhuman` (pedido como `tinyhumansai/openhuman`; `git remote -v` e `Cargo.toml` `repository = "https://github.com/tinyhumansai/openhuman"` batem, sem redirecionamento) @ `b566c8270ba066034fe8d089bc3eca7b441edbec` (commit de 2026-12-01 15:53:13 +0530, merge do PR #8780).
-> Clone lido: `C:/Users/Paulo/espectro-repos/openhuman` (git `--depth 1`, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/openhuman` (git `--depth 1`, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/doc/comentário e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Ressalva estrutural: os 21 submódulos `vendor/tiny*` declarados em `.gitmodules` (medido) **não estão populados** no clone (`vendor/tinyagents` vazio). Toda lógica que mora neles (harness de agente, barramento, motores de memória, sandbox nativo, browser) só é descrita aqui pelo lado do host.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.

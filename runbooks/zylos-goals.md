@@ -90,7 +90,7 @@ Todos os relacionamentos são via foreign keys no SQLite. Cascading delete de Go
 
 ### 3.1 Build e testes
 ```bash
-cd /c/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-goals
 # 20 testes: CRUD goals/milestones/KRs, watchers, audit, dashboard, enum roundtrips
 ```
@@ -171,7 +171,7 @@ let audit = store.get_audit_log(&goal.id, 50).await?;
 
 ### 4.1 Verificar se compila
 ```bash
-cd /c/Users/Paulo/zylos-next
+cd zylos-next
 cargo check -p zylos-goals
 ```
 **Esperado:** `Finished` sem erros.

@@ -1,6 +1,6 @@
 # Plano para o zylos-next ficar 100%: governança completa, app desktop de verdade e superioridade sobre os concorrentes
 
-29/11/2026 (revisado em 29/11 com as lacunas de integração e em 30/11 com o ACP completo) · baseado no `master` em `36f3b76` (release v1.0.0) e conferido em `caf7c22` (PR #55, com as 5 travas corrigidas) · entradas: [auditoria de hoje](auditoria-zylos-next-2026-11-29.md), `docs/PLANO.md` (F0 a F12) e leitura direta do código, inclusive de `apps/zylos-desktop`
+29/11/2026 (revisado em 29/11 com as lacunas de integração e em 30/11 com o ACP completo) · baseado no `master` em `36f3b76` (release v1.0.0) e conferido em `caf7c22` (PR #55, com as 5 travas corrigidas) · entradas: auditoria de 29/11 (relatório fora do repositório), `docs/PLANO.md` (F0 a F12) e leitura direta do código, inclusive de `apps/zylos-desktop`
 
 Este documento continua a numeração do `docs/PLANO.md`: as fases novas vão de **F13 a F28**. F27 e F28 entraram na revisão para cobrir as lacunas de integração (MCP, agentes de código, ACP, A2A, provedores locais, HTTP/OpenAPI/Composio); estão numeradas no fim, mas entram cedo na ordem de execução (seção 4). Nada foi alterado no repositório para escrevê-lo.
 
@@ -61,7 +61,7 @@ Uma fase só está pronta quando **todos** os itens abaixo valem para ela. Isso 
 2. **Critério medido igual ao plano.** Se o aceite fala em 200 perguntas, o teste roda 200 perguntas. Se fala em "no Windows", roda num runner `windows-latest`.
 3. **Teste que falha quando a funcionalidade some.** Cada critério de aceite tem pelo menos um teste automatizado que quebra se o comportamento for removido. Teste que só confere que uma struct existe não conta.
 4. **Funciona nos três modos de operação:** local sem login (padrão do guia), local com `ZYLOS_AUTH_SECRET`, e servidor com vários tenants. Cada fase lista o que testa em cada modo.
-5. **Funciona no Windows.** O usuário principal está no Windows (`C:\Users\Paulo\zylos-next`). A partir do F13 o CI tem um job Windows para os crates que importam ali.
+5. **Funciona no Windows.** O usuário principal está no Windows (`zylos-next`). A partir do F13 o CI tem um job Windows para os crates que importam ali.
 6. **Documentação na mesma PR.** `docs/` e o README atualizados; `docs/ferramentas.md` regenerado (`ZYLOS_ATUALIZAR_DOCS=1 cargo test -p zylos-gateway --test referencia_ferramentas`) quando ferramentas mudam.
 7. **CI verde, sem teste ignorado novo.** Testes que dependem de Docker, rede ou provedor real **pulam com mensagem** quando o recurso não existe; nunca falham por ambiente e nunca são marcados `#[ignore]` sem motivo escrito.
 8. **Rustfmt e clippy com `-D warnings`.** `cargo fmt --all` antes de cada push.
@@ -446,7 +446,7 @@ O `src/` SolidJS, `package.json`, `vite.config.ts`, `tsconfig.json` e `index.htm
 | 19.B5 | Deep links | `deep_link.rs` | `zylos://chat/<bot>`, `zylos://execucao/<id>`, `zylos://aprovacao/<id>`, `zylos://fluxo/<id>`, `zylos://instalar-persona/<id>`. Registro do esquema no instalador (NSIS/MSI) e em tempo de execução no Linux. Links validados com lista fechada de rotas; nenhum parâmetro vira comando |
 | 19.B6 | Pergunta rápida | `atalhos.rs`, janela `pergunta_rapida` (rota do cockpit `/rapida`) | Atalho global configurável abre uma janela pequena, sem borda, centralizada: escolhe o bot (último usado), digita, Enter manda; a resposta aparece em streaming ali mesmo, com "abrir no Zylos" para continuar. Arrastar arquivo para a janela anexa |
 | 19.B7 | Arrastar e soltar arquivos | cockpit `chat_panel.rs`, `nativo.rs`, gateway `files_api.rs` | Soltar arquivos ou pastas na janela anexa ao chat (cópia para o espaço de trabalho do bot, com limite de tamanho e aviso). Pastas grandes perguntam "indexar como coleção de documentos?" (RAG, F22) |
-| 19.B8 | Pasta de trabalho local | `comandos.rs` (`escolher_pasta`), `arquivos.rs` | O usuário pode ligar um bot a uma pasta real do computador (ex.: `C:\Users\Paulo\projetos\x`). O desktop registra a pasta no gateway como raiz permitida para aquele bot, com escopo leitura ou leitura+escrita. Escrita fora do espaço padrão sempre pede aprovação na primeira vez |
+| 19.B8 | Pasta de trabalho local | `comandos.rs` (`escolher_pasta`), `arquivos.rs` | O usuário pode ligar um bot a uma pasta real do computador (ex.: `C:\Users\<usuario>\projetos\x`). O desktop registra a pasta no gateway como raiz permitida para aquele bot, com escopo leitura ou leitura+escrita. Escrita fora do espaço padrão sempre pede aprovação na primeira vez |
 | 19.B9 | Chaves no cofre do sistema | `segredos.rs`, gateway | Chaves de provedor digitadas no desktop vão para o Windows Credential Manager (`keyring`), não para `.env` em texto. O gateway embutido recebe as chaves por um canal local no início (variáveis do processo filho ou rota `POST /sistema/chaves` só aceita o token de processo). Migração: oferece importar o `.env` do Hermes existente e apagar o arquivo depois |
 | 19.B10 | Iniciar com o sistema | `tauri-plugin-autostart` | Desligado por padrão; perguntado no assistente. Quando liga, abre minimizado na bandeja |
 | 19.B11 | Menu da aplicação e atalhos | `main.rs` | `Ctrl+N` nova conversa, `Ctrl+K` paleta de comandos (o cockpit já tem `command_palette.rs`), `Ctrl+,` preferências, `Ctrl+Shift+A` aprovações, `F5` recarregar interface, `Ctrl+Q` sair |
@@ -981,6 +981,54 @@ Aceites somados aos da F31: uma mensagem numa conversa trabalhando muda o próxi
 
 ---
 
+## F33. Evolução, aprendizado e correção contínuos (18 a 26 dias)
+
+**Objetivo.** O zylos aprende, lembra, corrige e pesquisa sozinho, sem esperar pedido, no estilo do Hermes Agent mas com portão de avaliação, registro e volta atrás. Também converte skills, plugins, conectores e repositórios de fora em funções nativas em Rust e os melhora. Proposta completa: [F33 — Zylos que evolui, aprende, corrige e assimila o que é de fora](https://claude.ai/artifact/BFew7PFsF2UuYzei3tynho).
+
+**Decisões do Victor (02/12/2026).** Nível 1 de autonomia ligado, com resumo diário. Teto de US$ 0,30 por dia. Código convertido vira plugin Rust/WASM isolado; só entra no núcleo por PR aprovado. Os 25 itens da F34 (PR #98) foram aprovados no mesmo dia; os que a F33 usa estão incorporados na proposta.
+
+**Níveis de autonomia.** 0 observa. 1 faz sozinho e conta no resumo diário (memória e skills próprias, arquivar). 2 pede aprovação (`ALMA.md`, skills de fora, plugins, permissões, PRs de código). Piso, nunca sozinho: cofre, políticas, orçamentos, apagar.
+
+**Trilhas.**
+- **A, aprender sozinho** (crate `zylos-evolucao`): `~/.zylos/conhecimento/` versionado em git, em três camadas (rastro bruto, wiki por tópico, skills promovidas; a wiki nunca tem recall top-5 pior que o bruto, item 34.20). Revisor de memória e de skills depois de cada conversa, curador ocioso com contadores `use` e `view` (34.18), minerador de erros que vira fixture e contrato rodados por `zylos portao` sem rede (32.3, 34.2), pesquisador (32.1, 32.7). O portão é o laço da 34.18: um módulo por vez, zero regressão num `heldout` fora da área gravável, juiz diferente do proponente. Refinamentos dos artigos (`docs/reverse-engineering/artigos-harness-report.md` §4.6–4.16): separar falha do harness de falha do modelo, portão com e sem raciocínio, filtro de ruído empírico, parada por taxa de melhoria, superfície editável declarativa (inclui hooks de ciclo de vida); quem executa não lê a wiki, o proponente lê a auditoria de impacto das skills, e um auditor avisa se a mutação da memória deixar de ser determinística.
+- **B, assimilador**: entrada segura (32.9), gravação do comportamento no sandbox, porte para Rust como plugin `wasm32-wasip2` (WIT) carregado pelo wasmtime do `zylos-sandbox`, testes diferenciais 100% com o portão e o self-test de 5 portes errados da 34.4, cartão de aprovação, promoção ao núcleo só por PR. Primeiro lote: CLIs via `--help` (34.8) e as skills de documentos do Hermes.
+- **C, corrigir pelos documentos**: índice de todos os documentos do manifesto (`docs/CONCEITOS-DESENVOLVIMENTO-IA.md`) em 5 famílias (operacionais com runbooks, playbooks, SOPs, POPs, POTs e SOAR; memória do projeto; contratos; plano e prova; o manifesto). Ciclo: achar o documento, executar pelo SOAR (F21), conferir com o juiz, escrever pós-incidente, corrigir `.md` e `.yaml` juntos, portão de esquema e ensaio no sandbox. Pacote de método da 34.9 (arena, interrogate, log de decisões assinado no ledger). Auditor noturno de deriva.
+
+| # | Tarefa |
+|---|---|
+| 33.1 | Crate `zylos-evolucao` e repositório de conhecimento versionado, cada mudança um commit com evidência no ledger (F14) |
+| 33.2 | Revisor de memória depois de cada conversa, em três camadas (34.20) |
+| 33.3 | Revisor de skills e curador ocioso (absorve a 32.6), contadores `use`/`view` |
+| 33.4 | Portão de avaliação = laço da 34.18 com `heldout` e juiz diferente |
+| 33.5 | Minerador de erros (32.3) com fixtures e contrato offline (34.2) |
+| 33.6 | Pesquisador proativo (32.1, 32.7) |
+| 33.7 | Aba Evolução no cockpit e resumo diário |
+| 33.8 | Orçamento diário (US$ 0,30) e níveis de autonomia |
+| 33.9 | Assimilador: entrada segura e gravação no sandbox (34.4) |
+| 33.10 | Porte para plugin Rust/WASM (WIT) no `zylos-sandbox` |
+| 33.11 | Testes diferenciais e self-test de portes errados (34.4) |
+| 33.12 | Cartão de aprovação e promoção ao núcleo por PR |
+| 33.13 | Conectores declarativos via `zylos-integrations`; CLIs via `--help` (34.8) |
+| 33.14 | Índice dos documentos do manifesto em 5 famílias |
+| 33.15 | Ciclo de correção pelos documentos com o pacote de método (34.9) |
+| 33.16 | Auditor noturno de deriva entre documento e código |
+| 33.17 | Skills de documentos do Hermes como primeiro lote do assimilador |
+
+### Aceite
+- [ ] Uma correção feita pela pessoa numa conversa aparece como memória no começo da próxima, com commit e entrada no ledger
+- [ ] Uma skill proposta que piora qualquer caso do `heldout` é recusada pelo portão; uma que melhora sem regressão entra e aparece no resumo diário
+- [ ] O curador não arquiva skill lida mas não chamada; nada é apagado
+- [ ] Uma falha real vira teste que `zylos portao` roda sem rede e sem chave em menos de 60 s
+- [ ] O gasto do dia nunca passa de US$ 0,30; ao bater o teto, a evolução para e avisa
+- [ ] Uma skill de fora portada passa 100% dos casos gravados e o self-test recusa os 5 portes errados
+- [ ] Um runbook que falhou na execução gera pós-incidente e correção do `.md` e do `.yaml` que passa no esquema e no ensaio
+- [ ] Tudo que mudou sozinho volta atrás com um comando
+
+### Estimativa
+18 a 26 dias, em 10 PRs nas três trilhas. Depende de F14, F21, F22 e dos itens 34.2, 34.4, 34.8, 34.9, 34.18 e 34.20 da F34 (PR #98) (todos aprovados em 02/12/2026). Absorve a 32.6 da F32 (PR #94).
+
+---
+
 ## F34. Ideias dos repositórios urgentes e concorrentes de 02/12 (25 itens)
 
 **Origem.** Rodada de 02/12/2026 sobre os repositórios urgentes, os artigos de harness e os concorrentes da lista do Victor. Cada link tem relatório lido no código em `docs/reverse-engineering/` (método espectro + GhostCLI) e o documento da rodada é [`rodada-urgentes-2026-12-02.md`](./reverse-engineering/rodada-urgentes-2026-12-02.md): a seção 3 tem o aceite mensurável de cada item e a seção 5 diz o que construir, como e por quê. **Aprovada pelo Victor em 02/12/2026** (os 25 itens).
@@ -1284,3 +1332,40 @@ Levantamento completo em `docs/reverse-engineering/claude-code-paridade-2026-12-
 | 37.27 | P2 | Interruptores no chat: busca na web, pesquisa profunda e conectores ligados ou desligados por conversa |
 
 **Ordem.** 37.1 primeiro; 37.2, 37.3 e 37.4 em paralelo; 37.18 logo depois; o resto junto das fases ligadas (37.5 e 37.14 com 32.10, 37.7 com F25, 37.9 com 34.22, 37.12 e 37.16 depois de 34.21); P2 por último.
+
+## F38. Lições da rodada de repositórios de 2026-12-03 (21 a 30 dias, em blocos independentes)
+
+**Objetivo.** Trazer para o zylos o que graphify, codegraph, CodeWiki, ponytail, superpowers, mattpocock/skills, affectUI e a atualização do ruflo fazem melhor (comparação em `docs/reverse-engineering/rodada-2026-12-03.md`). Aprovada pelo Victor em 2026-12-03, incluindo a dependência nova tree-sitter do 38.5. Cada item é um PR e, antes de implementar, reconfere no relatório de origem a linha citada.
+
+| # | Tarefa | Fase | Aceite |
+|---|---|---|---|
+| 38.1 | Doc interna que não mente: teste confere que todo tipo citado no `ARCHITECTURE.md` existe no código | F13 | Tipo inexistente citado deixa o teste vermelho; corrigida a doc, fica verde no CI |
+| 38.2 | Pareamento do celular: token conferido em toda rota do relay, validade do aparelho, teto de aparelhos e queda das conexões abertas ao revogar | F29/F16 | Sem token válido, toda rota responde 401; revogado é recusado na requisição seguinte e a conexão viva cai em até 10 s; teto cheio recusa o pareamento; nenhum token em claro no banco |
+| 38.3 | Celular só lê por padrão: papel por aparelho, padrão "Leitor" | F29 (reforça 32.12) | Aparelho recém-pareado chama 0 ferramentas de mutação; a lista anunciada muda com o papel |
+| 38.4 | O que sai para o celular é lista fechada de campos (`VisaoRemota`) | F29 (princípio do 35.7) | Campo sensível fictício acrescentado ao estado interno não aparece na resposta remota |
+| 38.5 | Mapa de código com ligações (quem chama quem, com arquivo e linha) por árvore sintática (tree-sitter) | F30/F37.18 | Em 30 símbolos sorteados do zylos, chamadores coincidem com o rust-analyzer em ≥ 90%, sem símbolo inexistente |
+| 38.6 | Raio de impacto antes de editar, sobre o 38.5 | F30 (reforça 32.3) | Em 10 commits históricos, o raio aponta ≥ 90% dos arquivos afetados, cada um com arquivo e linha válidos |
+| 38.7 | Ideia vetada não volta: consultar `EstadoProposta::Rejeitada` e recusas da conversa antes de propor, com deduplicação por semelhança | F33 (reforça 36.4) | Em 20 cenários (10 com paráfrase), 0 repropostas |
+| 38.8 | Cache de respostas em pedidos determinísticos repetidos (`CachePedidos`) | F14/F28 | 50 pedidos com 30% de repetição: os repetidos não chamam o modelo; mudar a entrada invalida 100% das respostas guardadas |
+| 38.9 | Regra no 37.8: entrega declarada no início; a tarefa só termina quando ela existe | 37.8 | Em 20 tarefas com entrega ausente, 100% terminam como não concluídas, citando o que faltou |
+| 38.10 | Regra no 37.4: acima de um tamanho, resumo simples aprovado pelo Victor antes de qualquer código | 37.4 | Tarefa grande sem resumo aprovado não gera edição; "teste rápido" passa com registro |
+
+**Ordem.** 38.1 → 38.2 (começa confirmando se `RelayStore::authenticate` está ligado às rotas) → 38.3 → 38.4 → 38.5 → 38.6 → 38.7 → 38.8. As regras 38.9 e 38.10 entram quando o 37.8 e o 37.4 forem feitos.
+
+## F36. Lições do harness2 (Google Research): laço de melhoria mais honesto (8 a 12 dias, depois do PR #105)
+
+**Objetivo.** Trazer para o laço de melhoria do zylos (crate `zylos-evolucao`, F33 e 34.18) o que o Harness² faz melhor: escolher a melhor ideia sem viés, não punir uma ideia quando o juiz quebra, isolar o gabarito, aprender com cada adoção e contabilizar cada rodada. Análise pelo código em `docs/reverse-engineering/harness2-report.md` (seção 7 com o como e o porquê de cada item). Aprovada pelo Victor em 2026-12-03. Todos os itens dependem do PR #105 (`zylos-evolucao`) estar no master.
+
+| # | Tarefa | Fase | Aceite |
+|---|---|---|---|
+| 36.1 | Seletor cego de candidatos (IDs anônimos e ordem embaralhada com semente; a base nunca entra no pool) | F33/34.18 | Avaliador simulado com viés pela base aceita a cópia com ruído em ≥ 80% no modo aberto e ≤ 20% no cego; mesma semente dá a mesma ordem |
+| 36.2 | Falha do juiz não conta como falha do candidato (caso fica fora do denominador; muitas falhas = laço indeciso) | 34.18/32.3 | Juiz sempre indisponível dá `Indecisivo`, não `Recusado`; 1 falha em 10 sai do denominador; reprovação real continua contando |
+| 36.3 | Travas contra vazar o gabarito e avaliador só pelo sandbox (limpeza de ambiente reusa o `zylos-sandbox`) | F33/F17 | Candidato com marcador de veredito é recusado antes do placar; chaves de provedor ausentes no ambiente do avaliador, `PATH`/`HOME` mantidos |
+| 36.4 | Refletor de adoção com lição estruturada (ajudou, atrapalhou, inconclusivo) consultada antes de propor | F33 | Em 5 laços seguidos, 0 reincidências de edição marcada como prejudicial; lição com confiança < 0,3 é descartada |
+| 36.5 | Teto de custo por laço, separado do teto diário | 33.8 | Sub-teto US$ 0,05 com candidatos de US$ 0,02: o 3º é recusado e o diário segue disponível |
+| 36.6 | Conferência contábil de cada laço (todos os candidatos rodaram, sem rótulo repetido, conjunto de teste inalterado) | 34.18 | Laço com 2 de 3 candidatos, rótulo duplicado ou caso de teste alterado falha a conferência |
+| 36.7 | Superfície editável declarada em arquivo, com limite de tamanho e formato por componente | 34.18 | Candidato acima do limite ou skill sem `name:` é recusado antes do avaliador; componente novo no TOML vira editável sem recompilar |
+| 36.8 | Modos paralelo e sequencial do portão, escolhidos por domínio, com o mesmo orçamento | 34.18 | Em 20 skills, o sequencial resolve ≥ 5 que o paralelo recusa; o paralelo é ≥ 40% mais rápido nos que ambos resolvem |
+| 36.9 | Retomada do laço depois de queda, sem gastar de novo | 34.18 | Laço interrompido na rodada 4 retoma na 4 com o mesmo placar; conjunto de teste alterado invalida o checkpoint |
+
+**Ordem.** Depois do PR #105: 36.2 e 36.3 primeiro (sem eles um laço pode adotar mudança pelo motivo errado), depois 36.1; em seguida 36.6, 36.5 e 36.4; por último os P2 (36.7 a 36.9), que entram no aceite da 34.18.

@@ -62,6 +62,9 @@ pub struct Candidato {
     pub rodada: u32,
     /// Quantas linhas mudam (o tamanho da edição).
     pub linhas_mudadas: u32,
+    /// Id do componente no manifesto da superfície (36.7). `None` = nome da `superficie`.
+    #[serde(default)]
+    pub componente: Option<String>,
 }
 
 /// Um caso de avaliação.
@@ -76,18 +79,51 @@ pub struct CasoAval {
     pub marcas: Vec<String>,
 }
 
+/// O juiz (ou a infraestrutura dele) falhou: timeout, modelo fora, sandbox quebrado.
+/// Nunca é falha do candidato (36.2): o caso sai do denominador.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[error("avaliador indisponível: {motivo}")]
+pub struct AvaliadorIndisponivel {
+    pub motivo: String,
+}
+
+impl AvaliadorIndisponivel {
+    pub fn new(motivo: impl Into<String>) -> Self {
+        Self {
+            motivo: motivo.into(),
+        }
+    }
+}
+
+/// Como o avaliador roda o candidato (36.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Execucao {
+    /// Não executa código do candidato (texto lido por modelo, replay hermético).
+    SemCodigo,
+    /// Executa código do candidato só pelo executor do `zylos-sandbox` (ambiente limpo).
+    Sandbox,
+    /// Executa código do candidato direto no processo: o portão recusa.
+    Direto,
+}
+
 /// Quem roda um caso com ou sem o candidato e diz se passou. Para casos herméticos (34.2)
 /// é o replay sem rede; para skills e contexto, uma execução com modelo (custa).
 #[async_trait]
 pub trait Avaliador: Send + Sync {
     /// Nome do juiz (tem de ser diferente do proponente).
     fn nome(&self) -> &str;
-    /// Roda o caso uma vez. `candidato = None` = harness atual.
+    /// Roda o caso uma vez. `candidato = None` = harness atual. `Err` = o juiz falhou
+    /// (não o candidato).
     async fn rodar(
         &self,
         caso: &CasoAval,
         candidato: Option<&Candidato>,
-    ) -> Result<Rodagem, String>;
+    ) -> Result<Rodagem, AvaliadorIndisponivel>;
+    /// Como o código do candidato é executado. Quem executa código tem de dizer `Sandbox`.
+    fn execucao(&self) -> Execucao {
+        Execucao::SemCodigo
+    }
 }
 
 /// Uma rodada de um caso.
@@ -175,7 +211,7 @@ pub fn critico(c: &Candidato, casos: &[CasoAval]) -> Result<(), String> {
             return Err(format!("regra específica de avaliação (`{proibido}`)"));
         }
     }
-    Ok(())
+    crate::isolamento::tripwire_gabarito(&c.texto, crate::isolamento::MARCADORES_VEREDITO)
 }
 
 /// De onde veio a falha (§4.6). Só falha do harness vira alvo de evolução.
@@ -224,6 +260,9 @@ pub struct Placar {
     pub passou: BTreeMap<String, bool>,
     pub tokens: u64,
     pub prontos_sem_prova: u32,
+    /// Casos em que o juiz falhou (36.2): fora do denominador.
+    #[serde(default)]
+    pub indisponiveis: BTreeSet<String>,
 }
 
 impl Placar {
@@ -242,18 +281,25 @@ impl Placar {
     }
 }
 
-/// Roda todos os casos k vezes.
+/// Roda todos os casos k vezes. Caso em que o juiz falha vai para `indisponiveis`.
 pub async fn placar(
     av: &dyn Avaliador,
     casos: &[CasoAval],
     candidato: Option<&Candidato>,
     r: &Regras,
-) -> Result<Placar, String> {
+) -> Placar {
     let mut p = Placar::default();
-    for caso in casos {
+    'casos: for caso in casos {
         let mut ok = true;
         for _ in 0..r.k.max(1) {
-            let g = av.rodar(caso, candidato).await?;
+            let g = match av.rodar(caso, candidato).await {
+                Ok(g) => g,
+                Err(e) => {
+                    tracing::warn!(caso = %caso.id, "{e}");
+                    p.indisponiveis.insert(caso.id.clone());
+                    continue 'casos;
+                }
+            };
             p.tokens += g.tokens;
             if g.pronto_sem_prova {
                 p.prontos_sem_prova += 1;
@@ -265,15 +311,24 @@ pub async fn placar(
         }
         p.passou.insert(caso.id.clone(), ok);
     }
-    Ok(p)
+    p
 }
 
 /// A decisão do portão.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "veredito", rename_all = "snake_case")]
 pub enum Decisao {
-    Aceito { ganho: f64 },
-    Recusado { motivo: String },
+    Aceito {
+        ganho: f64,
+    },
+    Recusado {
+        motivo: String,
+    },
+    /// O juiz falhou em mais da metade dos casos: nada se conclui (36.2).
+    Indecisivo {
+        razao: String,
+        casos_afetados: usize,
+    },
 }
 
 /// Decide um candidato (função pura sobre os placares).
@@ -324,10 +379,43 @@ pub fn decidir(
             novo.prontos_sem_prova
         ));
     }
+    // 36.2: caso em que o juiz falhou sai do denominador. Exceção: se passava na base e o
+    // juiz só falha com o candidato, quem quebrou pode ter sido o candidato (travou o
+    // juiz): conta como regressão, não some.
+    let induzidos: BTreeSet<&String> = novo
+        .indisponiveis
+        .iter()
+        .filter(|id| base.passou.get(*id) == Some(&true))
+        .collect();
+    let fora: BTreeSet<&String> = base
+        .indisponiveis
+        .iter()
+        .chain(novo.indisponiveis.iter())
+        .filter(|id| !induzidos.contains(id))
+        .collect();
+    if !casos.is_empty() && fora.len() * 2 > casos.len() {
+        return Decisao::Indecisivo {
+            razao: format!(
+                "o avaliador falhou em {} de {} casos",
+                fora.len(),
+                casos.len()
+            ),
+            casos_afetados: fora.len(),
+        };
+    }
+    let comuns: BTreeSet<&String> = base
+        .passou
+        .keys()
+        .filter(|id| novo.passou.contains_key(*id) && !fora.contains(id))
+        .collect();
     let regressoes: Vec<&String> = base
         .passou
         .iter()
-        .filter(|(id, passou)| **passou && novo.passou.get(*id) != Some(&true))
+        .filter(|(id, passou)| {
+            **passou
+                && (induzidos.contains(id)
+                    || (comuns.contains(id) && novo.passou.get(*id) != Some(&true)))
+        })
         .map(|(id, _)| id)
         .collect();
     if !regressoes.is_empty() {
@@ -341,7 +429,8 @@ pub fn decidir(
             separados
         ));
     }
-    let ganho = novo.taxa(|_| true) - base.taxa(|_| true);
+    let so_comuns = |id: &str| comuns.iter().any(|c| c.as_str() == id);
+    let ganho = novo.taxa(so_comuns) - base.taxa(so_comuns);
     if ganho <= r.ruido {
         return recusa(format!(
             "ganho {ganho:.3} dentro da banda de ruído {:.3}",
@@ -388,6 +477,16 @@ impl Laco {
                     c.id, c.superficie, c.modulo
                 ));
             }
+            Decisao::Indecisivo {
+                razao,
+                casos_afetados,
+            } => {
+                // Infra quebrada não pune o candidato nem conta para a paciência.
+                self.auditoria.push(format!(
+                    "- indeciso `{}` {:?}/{}: {razao} ({casos_afetados} caso(s))",
+                    c.id, c.superficie, c.modulo
+                ));
+            }
         }
         self.rodada += 1;
     }
@@ -407,7 +506,16 @@ pub async fn avaliar(
     laco: &Laco,
     r: &Regras,
 ) -> Result<(Decisao, Placar, Placar), String> {
-    let base = placar(av, casos, None, r).await?;
+    if av.execucao() == Execucao::Direto {
+        return Ok((
+            Decisao::Recusado {
+                motivo: "o avaliador roda código do candidato fora do sandbox".into(),
+            },
+            Placar::default(),
+            Placar::default(),
+        ));
+    }
+    let base = placar(av, casos, None, r).await;
     let do_alvo: BTreeSet<&str> = casos
         .iter()
         .filter(|k| k.grupo == c.falha_alvo)
@@ -434,7 +542,7 @@ pub async fn avaliar(
             ));
         }
     }
-    let novo = placar(av, casos, Some(c), r).await?;
+    let novo = placar(av, casos, Some(c), r).await;
     let d = decidir(
         c,
         casos,

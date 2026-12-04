@@ -1,7 +1,7 @@
 # OpenClaw: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/openclaw/openclaw` (pedido como `openclaw/openclaw`; `git remote -v` e `package.json` `repository.url` = `git+https://github.com/openclaw/openclaw.git`, sem redirecionamento nem troca de nome) @ `ac0aca0c8e338371447e4b5ffb1acd62ce420b10` (commit de 2026-12-02 02:21:12 +0000, "fix(ci): skip packaged worker tests for unit fixture edits (#210376)").
-> Clone lido: `C:/Users/Paulo/espectro-repos/openclaw` (git `--depth 1`, somente leitura; nenhum código, build, teste ou script do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/openclaw` (git `--depth 1`, somente leitura; nenhum código, build, teste ou script do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/doc/comentário e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

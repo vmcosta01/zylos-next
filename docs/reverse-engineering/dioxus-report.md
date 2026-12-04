@@ -1,7 +1,7 @@
 # dioxus: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/dioxuslabs/dioxus` (pedido como `dioxuslabs/dioxus`; `git remote -v` = `https://github.com/dioxuslabs/dioxus.git`; o `Cargo.toml` raiz declara `repository = "https://github.com/DioxusLabs/dioxus/"`, mesma organização, só muda a caixa; sem redirecionamento nem troca de nome) @ `d1d883956cb9d762e1f14d1429b03e3ccb4234ac` (commit de 2026-11-27 17:51:35 +0000, "dx: vendor OpenSSL in musl builds (#6164)").
-> Clone lido: `C:/Users/Paulo/espectro-repos/dioxus` (git raso, somente leitura; nenhum código, build, teste ou script do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/dioxus` (git raso, somente leitura; nenhum código, build, teste ou script do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/AGENTS/notes/docstring e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

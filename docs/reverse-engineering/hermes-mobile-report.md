@@ -1,7 +1,7 @@
 # hermes-mobile: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/Hy4ri/hermes-mobile` (pedido como `Hy4ri/hermes-mobile`; `git remote -v` aponta para `https://github.com/Hy4ri/hermes-mobile.git`, sem redirecionamento; o pacote Android chama-se `com.m57.hermescontrol`, `app/build.gradle.kts`) @ `1a8ff9ad56e058918c5ec35d6471d7ce649f0e03` (commit de 2026-12-01 19:49:06 +0000, "chore(release): bump version to 3.8.0 (#1932)").
-> Clone lido: `C:/Users/Paulo/espectro-repos/hermes-mobile` (clone raso, somente leitura; nenhum código, build, teste ou script do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/hermes-mobile` (clone raso, somente leitura; nenhum código, build, teste ou script do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/AGENTS/CONTRIBUTING/docs e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

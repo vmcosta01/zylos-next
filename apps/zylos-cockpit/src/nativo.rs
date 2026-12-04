@@ -178,7 +178,7 @@ pub fn ler_pedido(v: &serde_json::Value) -> PedidoAbrir {
     let p = v.get("payload").unwrap_or(v);
     let destino = p["destino"].as_str()?;
     let id = p["execucao_id"].as_str().unwrap_or("");
-    let precisa_id = matches!(destino, "chat" | "fluxo" | "instalar-persona");
+    let precisa_id = matches!(destino, "chat" | "fluxo" | "instalar-persona" | "projeto");
     // Os do menu da aplicação do macOS (19.B11) não levam id.
     let conhecido = precisa_id
         || matches!(
@@ -444,6 +444,10 @@ mod tests {
         }
         let v = serde_json::json!({"destino": "instalar-persona", "execucao_id": "revisor"});
         assert!(ler_pedido(&v).is_some());
+        let v = serde_json::json!({"destino": "projeto", "execucao_id": "site"});
+        assert_eq!(ler_pedido(&v), Some(("projeto".into(), "site".into())));
+        let v = serde_json::json!({"destino": "projeto", "execucao_id": ""});
+        assert_eq!(ler_pedido(&v), None);
     }
 
     #[test]
