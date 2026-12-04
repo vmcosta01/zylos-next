@@ -268,7 +268,7 @@ impl ClienteLsp {
         self.textos
             .lock()
             .ok()
-            .map(|mut t| t.insert(uri.clone(), texto.to_string()))
+            .map(|mut t| t.insert(chave_uri(&uri), texto.to_string()))
             .ok_or("mutex travado (poisoned)")?;
         let (primeira, versao) = {
             let mut versoes = self
@@ -316,9 +316,11 @@ impl ClienteLsp {
         espera: Duration,
         quieto: Duration,
     ) -> Result<Vec<Diagnostico>, String> {
-        let uri = url::Url::from_file_path(caminho)
-            .map_err(|_| "caminho inválido para uri".to_string())?
-            .to_string();
+        let uri = chave_uri(
+            url::Url::from_file_path(caminho)
+                .map_err(|_| "caminho inválido para uri".to_string())?
+                .as_str(),
+        );
         let geracao_inicial = self
             .diagnosticos
             .lock()
@@ -514,6 +516,9 @@ impl ClienteLsp {
         if uri.is_empty() {
             return;
         }
+        // O servidor pode escrever a mesma uri de outro jeito (no Windows, `c%3A` e letra
+        // minúscula): a chave dos mapas é o caminho normalizado.
+        let uri = chave_uri(&uri);
         let textos = self.textos.lock().ok();
         let texto = textos.as_ref().and_then(|t| t.get(&uri)).cloned();
         let mut lista = Vec::new();
@@ -563,5 +568,19 @@ impl ClienteLsp {
             g.0 += 1;
             g.1 = lista;
         }
+    }
+}
+
+/// Chave dos mapas por arquivo: o caminho da uri `file:` normalizado (no Windows, sem
+/// diferença de maiúsculas e com `%3A` decodificado). Outras uris ficam como vieram.
+pub(crate) fn chave_uri(uri: &str) -> String {
+    let caminho = url::Url::parse(uri)
+        .ok()
+        .and_then(|u| u.to_file_path().ok())
+        .map(|p| p.to_string_lossy().into_owned());
+    match caminho {
+        Some(c) if cfg!(windows) => c.to_lowercase(),
+        Some(c) => c,
+        None => uri.to_string(),
     }
 }

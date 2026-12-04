@@ -560,17 +560,36 @@ mod tests {
     }
 
     #[test]
-    fn locais_aceita_todos_formatos() {
-        let loc = json!({"uri": "file:///p/x.rs", "range": {"start": {"line": 2, "character": 3}, "end": {}}});
-        let link = json!({"targetUri": "file:///p/y.rs", "targetSelectionRange": {"start": {"line": 4, "character": 1}}});
-        assert!(locais(&Value::Null).is_empty());
-        assert_eq!(locais(&loc), vec![(PathBuf::from("/p/x.rs"), 2, 3)]);
+    fn chave_uri_igual_para_grafias_diferentes() {
+        use crate::lsp::cliente::chave_uri;
+        let p = std::env::temp_dir().join("a.rs");
+        let u = url::Url::from_file_path(&p).unwrap().to_string();
         assert_eq!(
-            locais(&json!([loc.clone()])),
-            vec![(PathBuf::from("/p/x.rs"), 2, 3)]
+            chave_uri(&u),
+            chave_uri(&u.replace(':', "%3A").replacen("%3A", ":", 1))
         );
+        assert_eq!(chave_uri("untitled:x"), "untitled:x");
+        #[cfg(windows)]
+        assert_eq!(
+            chave_uri("file:///c%3A/a/B.rs"),
+            chave_uri("file:///C:/a/b.rs")
+        );
+    }
+
+    #[test]
+    fn locais_aceita_todos_formatos() {
+        // Caminho absoluto de verdade na plataforma (no Windows, `/p/x.rs` não vira uri `file:`).
+        let base = std::env::temp_dir();
+        let (x, y) = (base.join("x.rs"), base.join("y.rs"));
+        let ux = url::Url::from_file_path(&x).unwrap().to_string();
+        let uy = url::Url::from_file_path(&y).unwrap().to_string();
+        let loc = json!({"uri": ux, "range": {"start": {"line": 2, "character": 3}, "end": {}}});
+        let link = json!({"targetUri": uy, "targetSelectionRange": {"start": {"line": 4, "character": 1}}});
+        assert!(locais(&Value::Null).is_empty());
+        assert_eq!(locais(&loc), vec![(x.clone(), 2, 3)]);
+        assert_eq!(locais(&json!([loc.clone()])), vec![(x, 2, 3)]);
         let r = locais(&json!([link]));
-        assert_eq!(r, vec![(PathBuf::from("/p/y.rs"), 4, 1)]);
+        assert_eq!(r, vec![(y, 4, 1)]);
     }
 
     #[test]
