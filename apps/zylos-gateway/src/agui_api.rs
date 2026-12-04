@@ -171,7 +171,12 @@ async fn rodar(
     let Some(ultima) = e.messages.iter().rposition(|m| m["role"] == "user") else {
         return invalido("messages precisa ter ao menos uma mensagem com role user");
     };
-    let tarefa = conteudo(&e.messages[ultima]);
+    // F37.16: prompt MCP como comando com barra.
+    let tarefa = match crate::mcp_prompts::expandir(&st, &quem, conteudo(&e.messages[ultima])).await
+    {
+        Ok(t) => t,
+        Err(motivo) => return invalido(motivo),
+    };
     let historico: Vec<Mensagem> = e.messages[..ultima]
         .iter()
         .filter_map(|m| {

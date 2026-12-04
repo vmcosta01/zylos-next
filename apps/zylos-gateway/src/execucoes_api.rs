@@ -2713,8 +2713,20 @@ async fn post_executar(
             motivo,
         );
     }
+    // F37.16: `/mcp__servidor__prompt ...` vira o texto do prompt do servidor.
+    let tarefa = match crate::mcp_prompts::expandir(&st, &quem, pedido.tarefa).await {
+        Ok(t) => t,
+        Err(motivo) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "prompt-mcp",
+                "Prompt MCP não expandiu",
+                motivo,
+            )
+        }
+    };
     // F37.17: `/revisao ...` vira o roteiro da revisão de código.
-    let tarefa = interruptores.tarefa(crate::revisao::expandir(pedido.tarefa));
+    let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
     let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
         Ok(t) => t,
         Err(motivo) => {

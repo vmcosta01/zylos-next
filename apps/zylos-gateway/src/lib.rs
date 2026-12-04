@@ -54,6 +54,7 @@ pub mod interruptores;
 pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
+pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
 pub mod modelos_api;

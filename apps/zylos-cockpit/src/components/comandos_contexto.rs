@@ -188,15 +188,27 @@ pub struct ComandoUsuario {
     pub nome: String,
     #[serde(default)]
     pub descricao: String,
+    #[serde(default)]
     pub corpo: String,
+    /// `mcp` = prompt de servidor MCP (F37.16): quem expande é o gateway.
+    #[serde(default)]
+    pub origem: String,
 }
 
-/// Lê `GET /api/v1/comandos?bot=`. Falha = nenhum comando (o chat segue funcionando).
+/// Lê `GET /api/v1/comandos?bot=` e os prompts MCP (`GET /api/v1/mcp/prompts`, F37.16).
+/// Falha = nenhum comando (o chat segue funcionando).
 pub async fn carregar(bot: &str) -> Vec<ComandoUsuario> {
-    let Ok(url) = crate::gateway_http::api_url(&format!(
+    let mut v = ler_lista(&format!(
         "/api/v1/comandos?bot={}",
         crate::auth::url_encode(bot)
-    )) else {
+    ))
+    .await;
+    v.extend(ler_lista("/api/v1/mcp/prompts").await);
+    v
+}
+
+async fn ler_lista(caminho: &str) -> Vec<ComandoUsuario> {
+    let Ok(url) = crate::gateway_http::api_url(caminho) else {
         return Vec::new();
     };
     let Ok(resp) = crate::auth::authed(gloo_net::http::Request::get(&url))
@@ -224,6 +236,10 @@ pub fn expandir(texto: &str, comandos: &[ComandoUsuario]) -> Option<String> {
     let (nome, args) = nome.split_once(char::is_whitespace).unwrap_or((nome, ""));
     let args = args.trim();
     let c = comandos.iter().find(|c| c.nome == nome)?;
+    if c.origem == "mcp" {
+        // O gateway pede o prompt ao servidor; o texto vai como foi digitado.
+        return None;
+    }
     let palavras: Vec<&str> = args.split_whitespace().collect();
     let mut corpo = c.corpo.replace("$ARGUMENTS", args);
     // Do maior para o menor, para `$1` não comer o começo de `$10` (que não existe aqui).
@@ -280,16 +296,19 @@ mod tests {
                 nome: "revisar".into(),
                 descricao: String::new(),
                 corpo: "Revise $ARGUMENTS com cuidado".into(),
+                origem: String::new(),
             },
             ComandoUsuario {
                 nome: "mover".into(),
                 descricao: String::new(),
                 corpo: "Mova $1 para $2".into(),
+                origem: String::new(),
             },
             ComandoUsuario {
                 nome: "resumo".into(),
                 descricao: String::new(),
                 corpo: "Resuma o dia".into(),
+                origem: String::new(),
             },
         ];
         assert_eq!(
@@ -298,6 +317,13 @@ mod tests {
         );
         assert_eq!(expandir("/mover a b", &cs).unwrap(), "Mova a para b");
         assert_eq!(expandir("/resumo", &cs).unwrap(), "Resuma o dia");
+        let mcp = vec![ComandoUsuario {
+            nome: "mcp__git__resumo".into(),
+            descricao: String::new(),
+            corpo: String::new(),
+            origem: "mcp".into(),
+        }];
+        assert_eq!(expandir("/mcp__git__resumo main", &mcp), None);
         assert_eq!(
             expandir("/resumo só o projeto X", &cs).unwrap(),
             "Resuma o dia\n\nsó o projeto X"

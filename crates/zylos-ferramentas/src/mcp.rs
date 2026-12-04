@@ -23,7 +23,7 @@
 //! Sem classificação, toda ferramenta MCP é `escrita_externa` (pede aprovação).
 //!
 //! F37.16: o cliente responde aos pedidos do servidor (`ping`, `roots/list`; `elicitation`
-//! é recusado), pede progresso em cada chamada e espera tarefas longas enquanto o servidor
+//! é recusado), nos dois transportes (no HTTP, lendo o SSE evento a evento), pede progresso em cada chamada e espera tarefas longas enquanto o servidor
 //! manda `notifications/progress` (até 30 min), e anota `tools/list_changed`. Ferramentas
 //! gerais: `mcp.chamar` (lista e chama pelo nome, inclusive o que surgiu depois de conectar),
 //! `mcp.recursos` (lista e lê recursos) e `mcp.prompts` (lista e pega prompts do servidor).
@@ -219,6 +219,65 @@ pub fn responder_servidor(v: &Value) -> Option<Value> {
     })
 }
 
+/// Notificações do servidor que o cliente acompanha: `tools/list_changed` e `progress` (este
+/// só para chamadas em andamento, cujo token foi registrado).
+fn anotar_notificacao(
+    v: &Value,
+    mudou: &std::sync::atomic::AtomicBool,
+    prog: &Progresso,
+    criado: std::time::Instant,
+) {
+    match v.get("method").and_then(Value::as_str) {
+        Some("notifications/tools/list_changed") => mudou.store(true, Ordering::SeqCst),
+        Some("notifications/progress") => {
+            let token = v.pointer("/params/progressToken").map(|t| match t {
+                Value::String(s) => s.clone(),
+                o => o.to_string(),
+            });
+            if let Some(t) = token {
+                let mut m = prog.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(x) = m.get_mut(&t) {
+                    *x = criado.elapsed().as_millis() as u64;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Junta os pedaços de um fluxo SSE e devolve os `data:` de cada evento completo.
+#[derive(Default)]
+struct LeitorSse {
+    resto: String,
+}
+
+impl LeitorSse {
+    fn empurrar(&mut self, pedaco: &str) -> Vec<String> {
+        self.resto.push_str(&pedaco.replace("\r\n", "\n"));
+        let mut eventos = Vec::new();
+        while let Some(i) = self.resto.find("\n\n") {
+            let bloco: String = self.resto.drain(..i + 2).collect();
+            let dados: Vec<&str> = bloco
+                .lines()
+                .filter_map(|l| l.strip_prefix("data:"))
+                .map(|d| d.strip_prefix(' ').unwrap_or(d))
+                .collect();
+            if !dados.is_empty() {
+                eventos.push(dados.join("\n"));
+            }
+        }
+        eventos
+    }
+
+    /// O que sobrou sem a linha em branco final (fim do corpo).
+    fn fim(&mut self) -> Vec<String> {
+        let mut r = self.empurrar("\n\n");
+        self.resto.clear();
+        r.retain(|d| !d.is_empty());
+        r
+    }
+}
+
 fn erro(m: impl Into<String>) -> ErroFerramenta {
     ErroFerramenta::passageiro(m)
 }
@@ -253,26 +312,8 @@ impl ClienteMcp {
                     let Ok(v) = serde_json::from_str::<Value>(&l) else {
                         continue;
                     };
-                    if let Some(m) = v.get("method").and_then(Value::as_str) {
-                        match m {
-                            "notifications/tools/list_changed" => {
-                                mudou.store(true, Ordering::SeqCst);
-                            }
-                            "notifications/progress" => {
-                                let token = v.pointer("/params/progressToken").map(|t| match t {
-                                    Value::String(s) => s.clone(),
-                                    o => o.to_string(),
-                                });
-                                if let Some(t) = token {
-                                    let mut m = prog.lock().unwrap_or_else(|e| e.into_inner());
-                                    // Só vale para chamadas em andamento (o token foi registrado).
-                                    if let Some(x) = m.get_mut(&t) {
-                                        *x = criado.elapsed().as_millis() as u64;
-                                    }
-                                }
-                            }
-                            _ => {}
-                        }
+                    if v.get("method").and_then(Value::as_str).is_some() {
+                        anotar_notificacao(&v, &mudou, &prog, criado);
                         // Pedido do servidor: responde (ping, roots/list, elicitation...).
                         if let Some(r) = responder_servidor(&v) {
                             let mut e = e2.lock().await;
@@ -368,7 +409,12 @@ impl ClienteMcp {
         if let Some(s) = sessao.lock().await.clone() {
             req = req.header("Mcp-Session-Id", s);
         }
-        let r = req
+        if id.is_some() {
+            // Com SSE, o servidor pode demorar (mandando progresso) e até pedir algo no meio:
+            // o teto é o longo; a falta de notícia é conferida evento a evento abaixo.
+            req = req.timeout(TEMPO_LONGO);
+        }
+        let mut r = req
             .send()
             .await
             .map_err(|e| erro(format!("MCP {}: {e}", self.nome)))?;
@@ -386,6 +432,9 @@ impl ClienteMcp {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("")
             .to_string();
+        if status.is_success() && id.is_some() && tipo.contains("text/event-stream") {
+            return self.ler_sse(&mut r, id.unwrap_or_default()).await.map(Some);
+        }
         let corpo = r.text().await.map_err(|e| erro(e.to_string()))?;
         if !status.is_success() {
             let t: String = corpo.chars().take(200).collect();
@@ -394,22 +443,73 @@ impl ClienteMcp {
                 self.nome
             )));
         }
-        let Some(id) = id else { return Ok(None) };
-        if tipo.contains("text/event-stream") {
-            for linha in corpo.lines() {
-                if let Some(d) = linha.strip_prefix("data:") {
-                    if let Ok(v) = serde_json::from_str::<Value>(d.trim()) {
-                        if v.get("id").and_then(Value::as_u64) == Some(id) {
-                            return Ok(Some(v));
-                        }
+        if id.is_none() {
+            return Ok(None);
+        }
+        serde_json::from_str(&corpo)
+            .map(Some)
+            .map_err(|_| erro("a resposta do MCP não é JSON"))
+    }
+
+    /// Lê o fluxo SSE da resposta evento a evento (F37.16): notificações são anotadas,
+    /// pedidos do servidor (`ping`, `roots/list`, `elicitation`...) são respondidos num POST à
+    /// parte, e a resposta com o `id` encerra. 60 s sem nenhum evento é desistência.
+    async fn ler_sse(&self, r: &mut reqwest::Response, id: u64) -> Result<Value, ErroFerramenta> {
+        let mut leitor = LeitorSse::default();
+        loop {
+            let pedaco = tokio::time::timeout(TEMPO_PEDIDO, r.chunk())
+                .await
+                .map_err(|_| erro(format!("MCP {} parou de responder", self.nome)))?
+                .map_err(|e| erro(format!("MCP {}: {e}", self.nome)))?;
+            let eventos = match &pedaco {
+                Some(b) => leitor.empurrar(&String::from_utf8_lossy(b)),
+                None => leitor.fim(),
+            };
+            for d in eventos {
+                let Ok(v) = serde_json::from_str::<Value>(&d) else {
+                    continue;
+                };
+                if v.get("method").and_then(Value::as_str).is_some() {
+                    anotar_notificacao(&v, &self.lista_mudou, &self.progresso, self.criado);
+                    if let Some(resposta) = responder_servidor(&v) {
+                        self.enviar_resposta_http(&resposta).await;
                     }
+                    continue;
+                }
+                if v.get("id").and_then(Value::as_u64) == Some(id) {
+                    return Ok(v);
                 }
             }
-            Err(erro("a resposta SSE do MCP não trouxe o resultado"))
-        } else {
-            serde_json::from_str(&corpo)
-                .map(Some)
-                .map_err(|_| erro("a resposta do MCP não é JSON"))
+            if pedaco.is_none() {
+                return Err(erro("a resposta SSE do MCP não trouxe o resultado"));
+            }
+        }
+    }
+
+    /// Manda ao servidor HTTP a resposta a um pedido dele (sem esperar corpo).
+    async fn enviar_resposta_http(&self, resposta: &Value) {
+        let Transporte::Http {
+            url,
+            cliente,
+            cabecalhos,
+            sessao,
+        } = &self.transporte
+        else {
+            return;
+        };
+        let mut req = cliente
+            .post(url)
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", VERSAO_PROTOCOLO)
+            .json(resposta);
+        for (k, v) in cabecalhos {
+            req = req.header(k, v);
+        }
+        if let Some(s) = sessao.lock().await.clone() {
+            req = req.header("Mcp-Session-Id", s);
+        }
+        if let Err(e) = req.send().await {
+            tracing::debug!(erro = %e, servidor = %self.nome, "resposta ao pedido do servidor MCP falhou");
         }
     }
 
@@ -784,6 +884,11 @@ struct Geral {
     tipo: TipoGeral,
     clientes: Arc<Vec<Arc<ClienteMcp>>>,
     perfil: Perfil,
+}
+
+/// O texto das mensagens de um resultado de `prompts/get`.
+pub fn texto_do_prompt(r: &Value) -> String {
+    textos(r.get("messages"), "/content/text")
 }
 
 /// Texto das mensagens de `prompts/get` ou do conteúdo de `resources/read`.
@@ -1273,6 +1378,109 @@ for linha in sys.stdin:
             .await
             .unwrap();
         assert_eq!(s.partes[0], Parte::texto("olá"));
+    }
+
+    #[test]
+    fn leitor_sse_junta_pedacos_e_varias_linhas() {
+        let mut l = LeitorSse::default();
+        assert!(l.empurrar("event: message\r\ndata: {\"a\":").is_empty());
+        assert_eq!(
+            l.empurrar("1}\r\n\r\ndata: x\n"),
+            vec!["{\"a\":1}".to_string()]
+        );
+        assert_eq!(l.empurrar("data: y\n\n"), vec!["x\ny".to_string()]);
+        assert_eq!(l.empurrar("data: z"), Vec::<String>::new());
+        assert_eq!(l.fim(), vec!["z".to_string()]);
+    }
+
+    /// No meio da resposta SSE o servidor manda progresso e um `ping`; só termina depois que
+    /// o cliente responde o ping num POST à parte (F37.16, pedidos do servidor no HTTP).
+    #[tokio::test]
+    async fn http_atende_pedido_do_servidor_no_meio_do_sse() {
+        use axum::response::IntoResponse;
+        use axum::routing::post;
+        use std::sync::Mutex as M;
+        type Espera = Arc<M<Option<tokio::sync::oneshot::Sender<Value>>>>;
+        let espera: Espera = Arc::new(M::new(None));
+        let e2 = espera.clone();
+        let h = move |axum::Json(m): axum::Json<Value>| {
+            let espera = e2.clone();
+            async move {
+                let met = m["method"].as_str().unwrap_or("").to_string();
+                if met.is_empty() {
+                    // Resposta do cliente a um pedido nosso.
+                    if let Some(tx) = espera.lock().unwrap().take() {
+                        let _ = tx.send(m);
+                    }
+                    return axum::http::StatusCode::ACCEPTED.into_response();
+                }
+                if m.get("id").is_none() {
+                    return axum::http::StatusCode::ACCEPTED.into_response();
+                }
+                if met != "tools/call" {
+                    let r = match met.as_str() {
+                        "tools/list" => {
+                            json!({"tools":[{"name":"lenta","inputSchema":{"type":"object"}}]})
+                        }
+                        _ => json!({"protocolVersion":"2025-06-18"}),
+                    };
+                    return axum::Json(json!({"jsonrpc":"2.0","id":m["id"],"result":r}))
+                        .into_response();
+                }
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                *espera.lock().unwrap() = Some(tx);
+                let id = m["id"].clone();
+                let token = m["params"]["_meta"]["progressToken"].clone();
+                let (stx, srx) = tokio::sync::mpsc::channel::<Result<String, std::io::Error>>(4);
+                tokio::spawn(async move {
+                    let ev = |v: Value| Ok(format!("event: message\ndata: {v}\n\n"));
+                    let _ = stx
+                        .send(ev(json!({"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":token,"progress":1}})))
+                        .await;
+                    let _ = stx
+                        .send(ev(json!({"jsonrpc":"2.0","id":"srv-1","method":"ping"})))
+                        .await;
+                    let resposta = rx.await.unwrap();
+                    assert_eq!(resposta["id"], "srv-1");
+                    let _ = stx
+                        .send(ev(json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"pronto"}]}})))
+                        .await;
+                });
+                let fluxo =
+                    futures::stream::unfold(
+                        srx,
+                        |mut r| async move { r.recv().await.map(|x| (x, r)) },
+                    );
+                (
+                    [("content-type", "text/event-stream")],
+                    axum::body::Body::from_stream(fluxo),
+                )
+                    .into_response()
+            }
+        };
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/mcp", l.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(l, axum::Router::new().route("/mcp", post(h)))
+                .await
+                .unwrap()
+        });
+        let (_c, fs) = ferramentas_do_servidor(&ConfigServidor {
+            nome: "web".into(),
+            url: Some(url),
+            ligado: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let s = tokio::time::timeout(
+            Duration::from_secs(10),
+            fs[0].executar(json!({}), &Contexto::default()),
+        )
+        .await
+        .expect("não travou")
+        .unwrap();
+        assert_eq!(s.partes[0], Parte::texto("pronto"));
     }
 
     #[tokio::test]

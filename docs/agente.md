@@ -226,6 +226,11 @@ Sem `efeito`, as ferramentas do servidor contam como escrita externa e pedem apr
 | `POST /api/v1/mcp/servidores` | Acrescenta um servidor ao arquivo e conecta |
 | `DELETE /api/v1/mcp/servidores/:nome` | Tira do arquivo e desconecta |
 | `POST /api/v1/mcp/recarregar` | Lê o arquivo de novo e reconecta |
+| `GET /api/v1/mcp/prompts` | Prompts dos servidores conectados, como comandos `mcp__<servidor>__<prompt>` (só o tenant da instalação) |
+
+Prompts como comandos com barra (F37.16): no chat ou na API, `/mcp__<servidor>__<prompt> args` é trocado pelo texto que o servidor devolve em `prompts/get`. Argumentos com `nome=valor` (valor com espaço entre aspas) vão para o argumento desse nome; o resto vai inteiro para o primeiro argumento que sobrou. Argumento obrigatório faltando volta 422 com os nomes.
+
+No transporte HTTP, a resposta SSE é lida evento a evento: o progresso renova a espera, e pedidos do servidor no meio da resposta (`ping`, `roots/list`, `elicitation`, que ainda é recusada) são respondidos num POST à parte.
 
 ## O zylos como servidor MCP
 

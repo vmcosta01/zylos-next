@@ -17024,6 +17024,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dom_smoothie",
+ "futures",
  "htmd",
  "jsonschema",
  "regex",
