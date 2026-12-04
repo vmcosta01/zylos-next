@@ -217,7 +217,13 @@ async fn rodar(
     if let Err(motivo) = interruptores.conferir() {
         return invalido(motivo);
     }
-    let tarefa = interruptores.tarefa(tarefa);
+    let tarefa = match crate::interruptores::com_estilo(
+        interruptores.tarefa(tarefa),
+        e.forwarded_props.get("estilo").and_then(|v| v.as_str()),
+    ) {
+        Ok(t) => t,
+        Err(motivo) => return invalido(motivo),
+    };
     let id = e.run_id.filter(|r| id_valido(r));
     let conversa_id = e.thread_id.filter(|t| id_valido(t));
     match iniciar(

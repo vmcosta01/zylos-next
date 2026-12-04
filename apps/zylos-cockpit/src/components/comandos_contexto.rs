@@ -61,6 +61,14 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "modo rápido do provedor (Anthropic e OpenAI); custa mais por token",
     ),
     (
+        "/lado pergunta (ou /btw)",
+        "pergunta rápida respondida ao lado, sem entrar na conversa",
+    ),
+    (
+        "/estilo [conciso|explicativo|padrao]",
+        "estilo das respostas nesta conversa",
+    ),
+    (
         "/web, /pesquisa, /conectores [sim|nao|padrao]",
         "liga ou desliga nesta conversa a busca na web, a pesquisa profunda e os conectores",
     ),

@@ -1043,6 +1043,9 @@ struct PedidoExecutar {
     /// Interruptores da conversa (F37.27): `web`, `pesquisa_profunda`, `conectores`.
     #[serde(default)]
     interruptores: Option<crate::interruptores::Interruptores>,
+    /// Estilo das respostas (F37.22): `conciso` ou `explicativo`.
+    #[serde(default)]
+    estilo: Option<String>,
     /// Esquema JSON da resposta final (F37.10): a resposta volta em `resposta_estruturada`.
     #[serde(default)]
     formato: Option<serde_json::Value>,
@@ -2675,7 +2678,18 @@ async fn post_executar(
         );
     }
     // F37.17: `/revisao ...` vira o roteiro da revisão de código.
-    let mut tarefa = interruptores.tarefa(crate::revisao::expandir(pedido.tarefa));
+    let tarefa = interruptores.tarefa(crate::revisao::expandir(pedido.tarefa));
+    let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
+        Ok(t) => t,
+        Err(motivo) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "estilo-invalido",
+                "Estilo inválido",
+                motivo,
+            )
+        }
+    };
     if !pedido.colecoes.is_empty() {
         match colecoes_citadas(&st, &quem.tenant, &pedido.colecoes) {
             Ok(c) => tarefa.push_str(&nota_colecoes(&c).unwrap_or_default()),

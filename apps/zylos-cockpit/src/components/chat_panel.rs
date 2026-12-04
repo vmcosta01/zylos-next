@@ -268,6 +268,19 @@ pub(crate) async fn start_run_com(
         .ok_or_else(|| "resposta sem execucao_id".into())
 }
 
+/// O começo da tarefa de uma pergunta lateral (F37.22).
+pub const PREFIXO_LATERAL: &str = "[Pergunta lateral: responda curto e direto, sem usar \
+    ferramentas que mudam coisas; isto não faz parte da conversa principal] ";
+
+/// `/lado pergunta` ou `/btw pergunta` → a pergunta; outro texto → `None`.
+pub fn pergunta_lateral(texto: &str) -> Option<String> {
+    let t = texto.trim();
+    let (cabeca, resto) = t.split_once(char::is_whitespace)?;
+    matches!(cabeca.to_lowercase().as_str(), "/lado" | "/btw")
+        .then(|| resto.trim().to_string())
+        .filter(|r| !r.is_empty())
+}
+
 /// Mensagem guardada no gateway → mensagem do chat (`system` e desconhecidos viram Sistema).
 fn to_chat(m: crate::chat_store::StoredMessage) -> ChatMessage {
     let role = match m.role.as_str() {
@@ -383,6 +396,10 @@ pub fn ChatPanel() -> impl IntoView {
     Effect::new(move |_| escolha_modo.trocar_bot(selected_bot.get()));
     // F37.5: a última execução deste chat, para o `/desfazer`.
     let ultima_execucao = RwSignal::new(None::<String>);
+    // F37.22: pergunta lateral (pergunta, resposta) e a execução dela; não entram na conversa.
+    let lateral = RwSignal::new(None::<(String, Option<String>)>);
+    let lateral_vivo = RwSignal::new(None::<super::execucao_ao_vivo::AoVivo>);
+    let lateral_rodada = RwSignal::new(0u64);
     Effect::new(move |_| {
         selected_bot.track();
         ultima_execucao.set(None);
@@ -488,6 +505,49 @@ pub fn ChatPanel() -> impl IntoView {
             return;
         }
         let bot_name = bot.unwrap();
+        // F37.22: `/lado pergunta` (ou `/btw`) responde ao lado, sem entrar na conversa.
+        if let Some(pergunta) = pergunta_lateral(&text) {
+            input_text.set(String::new());
+            // Cada pergunta tem a sua rodada: a resposta de uma antiga não cai na nova.
+            let rodada = lateral_rodada.get_untracked() + 1;
+            lateral_rodada.set(rodada);
+            lateral.set(Some((pergunta.clone(), None)));
+            let fixa = escolha.agora();
+            spawn_local(async move {
+                let tarefa = format!("{PREFIXO_LATERAL}{pergunta}");
+                let atual = move || lateral_rodada.try_get_untracked() == Some(rodada);
+                let responder = move |t: String| {
+                    if atual() {
+                        lateral.try_update(|l| {
+                            if let Some(x) = l {
+                                x.1 = Some(t);
+                            }
+                        });
+                    }
+                };
+                match start_run_com(&bot_name, &tarefa, &[], Some(&fixa), None).await {
+                    Ok(Some(id)) => {
+                        if !atual() {
+                            return;
+                        }
+                        lateral_vivo.try_set(Some(super::execucao_ao_vivo::AoVivo::novo(id)));
+                        if let Err(e) =
+                            super::execucao_ao_vivo::acompanhar(lateral_vivo, move |fim| {
+                                if atual() {
+                                    lateral_vivo.try_set(None);
+                                }
+                                responder(fim.texto_final());
+                            })
+                        {
+                            responder(format!("Não deu para acompanhar a resposta: {e}"));
+                        }
+                    }
+                    Ok(None) => responder("Este gateway não roda execuções.".into()),
+                    Err(e) => responder(crate::ui_error::user_message(&e)),
+                }
+            });
+            return;
+        }
         // `/contexto`, `/compactar` e `/ajuda` (F37.6, F37.11) não vão ao bot.
         if let Some(c) = super::comandos_contexto::comando(&text) {
             let sistema = move |conteudo: String| {
@@ -899,6 +959,22 @@ pub fn ChatPanel() -> impl IntoView {
                             view! {
                                 <super::seletor_modelo::SeletorModelo escolha=escolha />
                                 <super::seletor_modo::SeletorModo escolha=escolha_modo />
+                                {move || lateral.get().map(|(p, r)| view! {
+                                    <aside class="chat-lateral" aria-live="polite">
+                                        <header>
+                                            <span>{format!("Pergunta lateral: {p}")}</span>
+                                            <button class="btn-link" on:click=move |_| lateral.set(None)>
+                                                {crate::t!("fechar", "close")}
+                                            </button>
+                                        </header>
+                                        <p>{r.unwrap_or_else(|| crate::t!("pensando…", "thinking…").to_string())}</p>
+                                    </aside>
+                                })}
+                                <super::barra_status::BarraStatus
+                                    escolha=escolha
+                                    ultima=ultima_execucao
+                                    rodando=Signal::derive(move || live.with(|l| l.is_some()))
+                                />
                                 <super::anexos::ListaAnexos estado=anexos />
                                 <div class="chat-input-wrapper">
                                     <textarea
@@ -937,6 +1013,17 @@ pub fn ChatPanel() -> impl IntoView {
 #[cfg(test)]
 mod testes_bots {
     use super::*;
+
+    #[test]
+    fn pergunta_lateral_so_com_texto() {
+        assert_eq!(
+            pergunta_lateral("/btw o que é X?").as_deref(),
+            Some("o que é X?")
+        );
+        assert_eq!(pergunta_lateral("/Lado  isso"), Some("isso".into()));
+        assert_eq!(pergunta_lateral("/lado"), None);
+        assert_eq!(pergunta_lateral("lado x"), None);
+    }
 
     #[test]
     fn so_um_bot_entra_sozinho() {

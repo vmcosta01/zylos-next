@@ -791,3 +791,16 @@ No chat, por conversa com cada bot (fica guardado no navegador):
 Pela API: `"interruptores": {"web": false, "pesquisa_profunda": true, "conectores": false}`
 no `POST /api/v1/bots/:nome/executar` (ou no `forwardedProps` do AG-UI). Os subagentes da
 execução herdam o que foi desligado.
+
+## Acabamento do chat (F37.22, parte 1)
+
+- **Barra de status**, embaixo do seletor: modelo, raciocínio, modo rápido, interruptores
+  desligados, estilo, contexto usado e cache da última mensagem, e o custo somado da conversa.
+- **Estilo das respostas**: `/estilo conciso` (curto e direto), `/estilo explicativo` (com o
+  porquê e os passos), `/estilo padrao`. Pela API: `"estilo": "conciso"` no `executar` (ou no
+  `forwardedProps` do AG-UI).
+- **Pergunta lateral**: `/lado pergunta` (ou `/btw`) responde num quadro ao lado, sem entrar na
+  conversa nem ser guardada.
+
+Ainda faltam no 37.22: resumo ao voltar, ditado por voz no chat, revisão de diff com
+comentário por linha e prévia do app com verificação automática no desktop.

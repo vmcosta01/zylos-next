@@ -2277,3 +2277,16 @@ body {
 /* F37.14: processos em segundo plano no chat */
 .chat-processos-fundo { display: flex; flex-direction: column; gap: 6px; }
 .processo-ultima { margin: 4px 0 0; padding: 4px 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all; opacity: .8; max-height: 3.6em; overflow: hidden; }
+
+/* F37.22: barra de status do chat e pergunta lateral */
+.chat-barra-status {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 2px 0 6px;
+  font-size: 0.75rem; color: var(--color-text-secondary);
+}
+.chat-barra-status span + span::before { content: "·"; margin-right: 10px; opacity: 0.6; }
+.chat-lateral {
+  margin: 6px 0; padding: 8px 12px; border-left: 3px solid var(--color-border-default);
+  background: var(--color-bg-secondary); border-radius: 6px; font-size: 0.875rem;
+}
+.chat-lateral header { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+.chat-lateral p { margin: 4px 0 0; white-space: pre-wrap; }

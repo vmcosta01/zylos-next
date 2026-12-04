@@ -75,6 +75,23 @@ pub fn herdadas(negar: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// F37.22: a instrução de estilo de resposta junta à tarefa. `Err` = estilo desconhecido.
+pub fn com_estilo(tarefa: String, estilo: Option<&str>) -> Result<String, String> {
+    let instrucao = match estilo.map(str::trim).filter(|e| !e.is_empty()) {
+        None => return Ok(tarefa),
+        Some("conciso") => {
+            "Responda de forma curta e direta: o resultado primeiro, sem rodeios nem repetir a pergunta."
+        }
+        Some("explicativo") => {
+            "Responda explicando: o porquê de cada passo e o que a pessoa precisa saber para fazer sozinha da próxima vez."
+        }
+        Some(_) => return Err("estilo: use conciso ou explicativo".into()),
+    };
+    Ok(format!(
+        "{tarefa}\n\n[Estilo da resposta, escolhido pela pessoa] {instrucao}"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,6 +118,11 @@ mod tests {
         assert!(serde_json::from_str::<Interruptores>(r#"{"wbe": false}"#).is_err());
         let pai = vec!["arquivos.escrever".to_string(), "web.*".to_string()];
         assert_eq!(herdadas(&pai), ["web.*"]);
+        assert_eq!(com_estilo("x".into(), None).unwrap(), "x");
+        assert!(com_estilo("x".into(), Some("conciso"))
+            .unwrap()
+            .contains("curta"));
+        assert!(com_estilo("x".into(), Some("poetico")).is_err());
         // Os padrões casam com os nomes das ferramentas do grupo.
         assert!(zylos_pensar::bots::casa_padrao("web.*", "web.buscar"));
         assert!(zylos_pensar::bots::casa_padrao(
