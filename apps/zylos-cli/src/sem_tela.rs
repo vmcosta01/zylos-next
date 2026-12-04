@@ -47,6 +47,8 @@ pub struct Opcoes {
     pub modo: Option<String>,
     pub modelo: Option<String>,
     pub objetivo: Option<String>,
+    /// Modo rápido/prioridade do provedor (F37.25); `None` = o do bot.
+    pub rapido: Option<bool>,
 }
 
 /// O código de saída de uma execução que parou (pelo JSON de `GET /execucoes/:id`).
@@ -89,6 +91,9 @@ pub fn corpo(o: &Opcoes, esquema: Option<Value>) -> Value {
         if let Some(v) = v {
             c[k] = json!(v);
         }
+    }
+    if let Some(r) = o.rapido {
+        c["rapido"] = json!(r);
     }
     if let Some(e) = esquema {
         c["formato"] = e;
@@ -290,5 +295,11 @@ mod tests {
         assert!(c.get("modelo").is_none());
         assert_eq!(c["formato"]["type"], "object");
         assert!(corpo(&Opcoes::default(), None).get("limites").is_none());
+        assert!(corpo(&Opcoes::default(), None).get("rapido").is_none());
+        let o = Opcoes {
+            rapido: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(corpo(&o, None)["rapido"], false);
     }
 }

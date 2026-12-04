@@ -495,7 +495,8 @@ struct PrecosDoOperador(Arc<crate::precos::Precos>);
 
 impl Precificador for PrecosDoOperador {
     fn custo_usd(&self, provedor: &str, modelo: &str, uso: &UsoConversa) -> Option<f64> {
-        self.0.custo_usd(provedor, modelo, uso.entrada, uso.saida)
+        self.0
+            .custo_usd_modo(provedor, modelo, uso.entrada, uso.saida, uso.rapido)
     }
 }
 
@@ -1031,6 +1032,10 @@ struct PedidoExecutar {
     /// Nível de raciocínio (F37.24): `baixo`, `medio`, `alto`, `muito_alto` ou `maximo`.
     #[serde(default)]
     raciocinio: Option<String>,
+    /// Modo rápido/prioridade do provedor (F37.25): `true` liga, `false` desliga o do bot.
+    /// Custa mais por token; vale só onde o provedor oferece.
+    #[serde(default)]
+    rapido: Option<bool>,
     /// Esquema JSON da resposta final (F37.10): a resposta volta em `resposta_estruturada`.
     #[serde(default)]
     formato: Option<serde_json::Value>,
@@ -1043,6 +1048,7 @@ struct PedidoExecutar {
 pub(crate) fn escolha_do_pedido(
     modelo: Option<&str>,
     raciocinio: Option<&str>,
+    rapido: Option<bool>,
 ) -> Result<zylos_agente::EscolhaModelo, String> {
     let modelo = modelo.map(str::trim).filter(|m| !m.is_empty());
     if let Some(m) = modelo {
@@ -1064,8 +1070,13 @@ pub(crate) fn escolha_do_pedido(
     Ok(zylos_agente::EscolhaModelo {
         modelo: modelo.map(str::to_string),
         raciocinio,
+        rapido,
     })
 }
+
+/// F37.25: o que a pessoa lê ao ligar o modo rápido.
+pub const AVISO_RAPIDO: &str = "Modo rápido ligado: onde o provedor oferece (Anthropic e OpenAI), \
+    cada token custa mais, em geral o dobro ou mais. Nos outros, segue no normal.";
 
 /// `"provedor/modelo"` aceitável (`anthropic/claude-opus-5-5`, `ollama/qwen3:8b`,
 /// `openrouter/meta-llama/llama-3`): sem espaço, sem `..`, até 150 caracteres.
@@ -1379,6 +1390,20 @@ async fn montar(
     // F37.24: o nível de raciocínio escolhido no chat vence o do bot.
     if let Some(n) = escolha.raciocinio {
         pronto.bot.agente.modelos.raciocinio = Some(n);
+    }
+    // F37.25: o modo rápido escolhido no chat vence o do bot. Ligar custa mais: fora do
+    // tenant da instalação, só num bot em que o operador pôs `[modelos] rapido`.
+    if let Some(r) = escolha.rapido {
+        if r && !qualquer_modelo && pronto.bot.agente.modelos.rapido.is_none() {
+            return Err(Box::new(problema_simples(
+                StatusCode::FORBIDDEN,
+                "rapido-nao-permitido",
+                "Modo rápido não liberado",
+                "este bot não libera o modo rápido (o operador decide com [modelos] rapido no bot.toml)"
+                    .into(),
+            )));
+        }
+        pronto.bot.agente.modelos.rapido = Some(r);
     }
     let mut ferramentas = match st.ferramentas.read() {
         Ok(r) => {
@@ -1827,8 +1852,10 @@ pub(crate) fn cerebros_do_bot(
     // F37.24: o raciocínio vale para o principal e as reservas (resumo, juiz e revisor
     // seguem no padrão do provedor: são chamadas pequenas e baratas).
     let n = modelos.raciocinio;
+    let rapido = modelos.rapido.unwrap_or(false);
     let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto)
         .com_raciocinio(n)
+        .com_rapido(rapido)
         .em_arc()];
     todos.extend(modelos.reserva.iter().filter_map(|a| {
         zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, a)
@@ -1836,7 +1863,12 @@ pub(crate) fn cerebros_do_bot(
                 tracing::warn!(bot = %pronto.bot.nome, alvo = a, erro = %e, "reserva de [modelos] ignorada");
             })
             .ok()
-            .map(|p| CerebroProvedor::novo(st.cliente.clone(), &p).com_raciocinio(n).em_arc())
+            .map(|p| {
+                CerebroProvedor::novo(st.cliente.clone(), &p)
+                    .com_raciocinio(n)
+                    .com_rapido(rapido)
+                    .em_arc()
+            })
     }));
     let resumidor = modelos.resumo.as_deref().and_then(um);
     // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e
@@ -2064,6 +2096,14 @@ pub(crate) async fn iniciar_com(
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
     execucao.escolha = escolha;
+    // F37.25: fica anotado se o modo rápido vale de fato (do chat ou do bot, e o provedor tem).
+    let rapido_de_fato = m.pronto.bot.agente.modelos.rapido == Some(true)
+        && zylos_pensar::conversa::aceita_rapido(&m.pronto.provedor.nome, &m.pronto.modelo);
+    execucao.escolha.rapido = match (execucao.escolha.rapido, rapido_de_fato) {
+        (_, true) => Some(true),
+        (Some(true), false) => None,
+        (r, false) => r,
+    };
     if let Some(p) = &papel {
         // Ferramentas fora da lista do papel ficam negadas (e escondidas do modelo).
         let negar = crate::agentes_arquivo::negadas(p, m.agente.ferramentas().nomes());
@@ -2596,7 +2636,11 @@ async fn post_executar(
             }
         }
     }
-    let escolha = match escolha_do_pedido(pedido.modelo.as_deref(), pedido.raciocinio.as_deref()) {
+    let escolha = match escolha_do_pedido(
+        pedido.modelo.as_deref(),
+        pedido.raciocinio.as_deref(),
+        pedido.rapido,
+    ) {
         Ok(e) => e,
         Err(motivo) => {
             return problema_simples(
@@ -2633,16 +2677,23 @@ async fn post_executar(
         },
     };
     match iniciar(&st, &nome, inicio).await {
-        Ok((id, _)) => (
-            StatusCode::ACCEPTED,
-            Json(json!({
+        Ok((id, entrada)) => {
+            let rapido = entrada
+                .execucao
+                .lock()
+                .map(|e| e.escolha.rapido == Some(true))
+                .unwrap_or(false);
+            let mut corpo = json!({
                 "execucao_id": id,
                 "estado": EstadoExecucao::Pendente,
                 "url": format!("/api/v1/execucoes/{id}"),
                 "eventos": format!("/api/v1/execucoes/{id}/eventos"),
-            })),
-        )
-            .into_response(),
+            });
+            if rapido {
+                corpo["aviso"] = json!(AVISO_RAPIDO);
+            }
+            (StatusCode::ACCEPTED, Json(corpo)).into_response()
+        }
         Err(r) => *r,
     }
 }

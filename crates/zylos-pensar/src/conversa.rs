@@ -128,6 +128,9 @@ pub struct UsoConversa {
     pub cache_lido: u64,
     /// Escritos no cache de prompt.
     pub cache_escrito: u64,
+    /// A resposta saiu no modo rápido ou de prioridade (F37.25), que custa mais.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rapido: bool,
 }
 
 /// A resposta de uma volta da conversa.
@@ -181,6 +184,29 @@ pub struct PedidoConversa<'a> {
     pub tempo_limite: Duration,
     /// Quanto o modelo pensa (F37.24). `None` = padrão do provedor.
     pub raciocinio: Option<crate::raciocinio::NivelRaciocinio>,
+    /// Modo rápido ou de prioridade (F37.25), quando o provedor oferece ([`aceita_rapido`]).
+    /// Custa mais por token.
+    pub rapido: bool,
+}
+
+/// O provedor e o modelo têm modo rápido/prioridade que o zylos sabe pedir (F37.25):
+/// a Anthropic (`speed: "fast"`, nos Claude que oferecem) e a OpenAI
+/// (`service_tier: "priority"`). Compatíveis ficam de fora: campo novo pode ser recusado.
+pub fn aceita_rapido(provedor: &str, modelo: &str) -> bool {
+    let m = modelo.to_ascii_lowercase();
+    match provedor {
+        "anthropic" => ["claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-2"]
+            .iter()
+            .any(|p| m.starts_with(p)),
+        "openai" => {
+            m.starts_with("gpt-")
+                || ["o1", "o3", "o4"].iter().any(|p| {
+                    m.strip_prefix(p)
+                        .is_some_and(|r| r.is_empty() || r.starts_with('-'))
+                })
+        }
+        _ => false,
+    }
 }
 
 /// Nome de ferramenta como vai ao provedor: `web.ler` → `web__ler`.
@@ -344,6 +370,9 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
             }
         }
     }
+    if p.rapido && aceita_rapido(&p.provedor.nome, p.modelo) {
+        corpo["service_tier"] = json!("priority");
+    }
     // F37.7: só a OpenAI aceita `prompt_cache_key` (compatíveis podem recusar campo novo).
     if p.provedor.nome == "openai" {
         let chave = format!(
@@ -493,6 +522,9 @@ fn corpo_anthropic(p: &PedidoConversa<'_>) -> Value {
             }
         },
     }
+    if p.rapido && aceita_rapido(&p.provedor.nome, p.modelo) {
+        corpo["speed"] = json!("fast");
+    }
     // F37.7: marca também o fim da conversa e aplica o tempo de vida do cache.
     crate::cache::ajustar_anthropic(&mut corpo, config_cache());
     corpo
@@ -611,6 +643,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["completion_tokens"]),
                 cache_lido: numero(&u["prompt_tokens_details"]["cached_tokens"]),
                 cache_escrito: 0,
+                rapido: matches!(v["service_tier"].as_str(), Some("priority" | "fast")),
             });
             Ok(RespostaConversa {
                 partes,
@@ -675,6 +708,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["output_tokens"]),
                 cache_lido: numero(&u["cache_read_input_tokens"]),
                 cache_escrito: numero(&u["cache_creation_input_tokens"]),
+                rapido: u["speed"].as_str() == Some("fast"),
             });
             Ok(RespostaConversa {
                 partes,
@@ -773,6 +807,7 @@ mod tests {
             temperatura: None,
             tempo_limite: Duration::from_secs(5),
             raciocinio: None,
+            rapido: false,
         }
     }
 
@@ -929,6 +964,66 @@ mod tests {
         assert_eq!(r.motivo_parada, MotivoParada::Ferramenta);
         let u = r.uso.unwrap();
         assert_eq!((u.cache_lido, u.cache_escrito), (100, 50));
+    }
+
+    /// F37.25: o modo rápido só sai para a Anthropic e a OpenAI, nos modelos que o têm, e a
+    /// resposta diz se ele foi usado.
+    #[test]
+    fn modo_rapido_so_onde_o_provedor_oferece() {
+        assert!(aceita_rapido("anthropic", "claude-opus-5-5"));
+        assert!(!aceita_rapido("anthropic", "claude-haiku-5-5"));
+        assert!(aceita_rapido("openai", "gpt-5.6"));
+        assert!(!aceita_rapido("openrouter", "gpt-5.6"));
+        assert!(aceita_rapido("openai", "o3-mini"));
+        assert!(!aceita_rapido("openai", "omni-moderation-latest"));
+        let c = tests_segredo("k");
+        let m = conversa();
+        let f = ferramentas();
+        let pa = Provedor::novo(
+            "anthropic",
+            Lingua::AnthropicMessages,
+            "https://exemplo.invalid/v1",
+            Some("K"),
+        );
+        let mut ped = pedido(&pa, &c, &m, &f);
+        ped.modelo = "claude-opus-5-5";
+        ped.rapido = true;
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert_eq!(corpo["speed"], "fast");
+        ped.modelo = "claude-haiku-5-5";
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert!(corpo.get("speed").is_none());
+        let po = Provedor::novo(
+            "openai",
+            Lingua::OpenaiChat,
+            "https://exemplo.invalid/v1",
+            Some("K"),
+        );
+        let mut ped = pedido(&po, &c, &m, &f);
+        ped.modelo = "gpt-5.6";
+        ped.rapido = true;
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert_eq!(corpo["service_tier"], "priority");
+        let px = prov(Lingua::OpenaiChat);
+        let mut ped = pedido(&px, &c, &m, &f);
+        ped.rapido = true;
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert!(corpo.get("service_tier").is_none());
+
+        let r = extrair_conversa(
+            Lingua::AnthropicMessages,
+            &json!({"content": [{"type": "text", "text": "oi"}], "stop_reason": "end_turn",
+                   "usage": {"input_tokens": 1, "output_tokens": 2, "speed": "fast"}}),
+        )
+        .unwrap();
+        assert!(r.uso.unwrap().rapido);
+        let r = extrair_conversa(
+            Lingua::OpenaiChat,
+            &json!({"choices": [{"message": {"content": "oi"}, "finish_reason": "stop"}],
+                   "service_tier": "default", "usage": {"prompt_tokens": 1, "completion_tokens": 1}}),
+        )
+        .unwrap();
+        assert!(!r.uso.unwrap().rapido);
     }
 
     #[test]

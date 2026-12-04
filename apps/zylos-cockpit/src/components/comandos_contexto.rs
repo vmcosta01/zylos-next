@@ -57,6 +57,10 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "desfaz as mudanças de arquivo da última execução",
     ),
     (
+        "/rapido [sim|nao|padrao]",
+        "modo rápido do provedor (Anthropic e OpenAI); custa mais por token",
+    ),
+    (
         "/revisao [baixo|medio|alto|maximo] [corrigir] [comentar] [alvo]",
         "revisão de código; de alto para cima, cada achado é conferido por outro verificador",
     ),

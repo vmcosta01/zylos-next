@@ -29,6 +29,8 @@ pub const RESERVADOS: &[&str] = &[
     "comandos",
     "modelo",
     "model",
+    "rapido",
+    "fast",
     "esforco",
     "raciocinio",
     "effort",

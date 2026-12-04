@@ -126,6 +126,10 @@ pub struct SecaoModelos {
     /// `maximo`. Sem ele, o padrão do provedor. O chat pode trocar por conversa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raciocinio: Option<crate::raciocinio::NivelRaciocinio>,
+    /// Modo rápido ou de prioridade por padrão (F37.25), onde o provedor oferece. Custa mais
+    /// por token; o chat pode ligar ou desligar por mensagem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rapido: Option<bool>,
     /// Modelos (`provedor/modelo`) que outros tenants podem escolher no chat além do
     /// principal, das reservas e dos ajudantes (F37.23). O tenant da instalação escolhe
     /// qualquer modelo configurado.

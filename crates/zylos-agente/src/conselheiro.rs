@@ -243,6 +243,7 @@ pub fn uso_de(dados: &Value) -> (UsoConversa, Option<f64>) {
             saida: n("saida"),
             cache_lido: n("cache_lido"),
             cache_escrito: n("cache_escrito"),
+            rapido: dados["uso"]["rapido"].as_bool().unwrap_or(false),
         },
         dados["custo_usd"].as_f64(),
     )
@@ -410,6 +411,7 @@ mod tests {
                         saida: 5,
                         cache_lido: 0,
                         cache_escrito: 0,
+                        rapido: false,
                     }),
                 })
             } else {

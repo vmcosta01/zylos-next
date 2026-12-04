@@ -4,7 +4,8 @@
 //!   com o preço quando o operador tem a tabela.
 //! - O nível de raciocínio: padrão do bot, baixo, médio, alto, muito alto ou máximo.
 //! - Comandos no chat: `/modelo` (lista), `/modelo nome` (troca), `/modelo padrao` (volta ao do
-//!   bot), `/esforco nivel` (ou `/raciocinio nivel`).
+//!   bot), `/esforco nivel` (ou `/raciocinio nivel`), `/rapido` (liga, desliga ou volta ao do
+//!   bot o modo rápido/prioridade do provedor, F37.25, com aviso de custo).
 //! - Aviso de custo quando o escolhido é mais caro que o do bot, quando não há preço e quando o
 //!   raciocínio é muito alto ou máximo.
 //!
@@ -54,7 +55,23 @@ pub enum Comando {
     ListarNiveis,
     /// `/esforco x`; `None` = voltar ao do bot.
     Raciocinio(Option<String>),
+    /// `/rapido [sim|nao|padrao]` (F37.25); sem nada liga. `None` = voltar ao do bot.
+    Rapido(Option<bool>),
 }
+
+/// O que veio depois de `/rapido`: `Some(Some(true))` liga, `Some(Some(false))` desliga,
+/// `Some(None)` volta ao do bot; `None` = não entendi.
+pub fn ler_rapido(resto: &str) -> Option<Option<bool>> {
+    match resto.trim().to_lowercase().as_str() {
+        "" | "sim" | "ligar" | "liga" | "on" => Some(Some(true)),
+        "nao" | "não" | "desligar" | "desliga" | "off" => Some(Some(false)),
+        t if eh_padrao(t) => Some(None),
+        _ => None,
+    }
+}
+
+/// O aviso de custo do modo rápido.
+pub const AVISO_RAPIDO: &str = "Modo rápido ligado: onde o provedor oferece (Anthropic e OpenAI), cada token custa mais, em geral o dobro ou mais. Nos outros provedores a mensagem sai no normal.";
 
 fn eh_padrao(t: &str) -> bool {
     matches!(
@@ -88,6 +105,7 @@ pub fn comando(texto: &str) -> Option<Comando> {
                 Comando::Raciocinio(Some(resto.to_string()))
             })
         }
+        "/rapido" | "/rápido" | "/fast" => ler_rapido(resto).map(Comando::Rapido),
         _ => None,
     }
 }
@@ -241,6 +259,14 @@ pub struct Escolha {
     pub lista: RwSignal<Vec<Modelo>>,
     /// Nível padrão do bot (`[modelos] raciocinio`), para mostrar.
     pub raciocinio_do_bot: RwSignal<Option<String>>,
+    /// Modo rápido (F37.25); `None` = o do bot.
+    pub rapido: RwSignal<Option<bool>>,
+}
+
+fn ler_local_rapido(bot: &str) -> Option<bool> {
+    let st = web_sys::window().and_then(|w| w.local_storage().ok().flatten())?;
+    let t = st.get_item(&format!("{CHAVE_LOCAL}{bot}")).ok().flatten()?;
+    serde_json::from_str::<Value>(&t).ok()?["rapido"].as_bool()
 }
 
 const CHAVE_LOCAL: &str = "zylos.chat.escolha.";
@@ -261,9 +287,9 @@ fn ler_local(bot: &str) -> (Option<String>, Option<String>) {
     (s("modelo"), s("raciocinio"))
 }
 
-fn gravar_local(bot: &str, modelo: Option<&str>, raciocinio: Option<&str>) {
+fn gravar_local(bot: &str, modelo: Option<&str>, raciocinio: Option<&str>, rapido: Option<bool>) {
     if let Some(st) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-        let v = serde_json::json!({"modelo": modelo, "raciocinio": raciocinio});
+        let v = serde_json::json!({"modelo": modelo, "raciocinio": raciocinio, "rapido": rapido});
         let _ = st.set_item(&format!("{CHAVE_LOCAL}{bot}"), &v.to_string());
     }
 }
@@ -273,6 +299,7 @@ fn gravar_local(bot: &str, modelo: Option<&str>, raciocinio: Option<&str>) {
 pub struct EscolhaFixa {
     pub modelo: Option<String>,
     pub raciocinio: Option<String>,
+    pub rapido: Option<bool>,
     /// O modelo que responde (o escolhido ou o do bot), para mostrar na resposta.
     pub nome: Option<String>,
 }
@@ -286,6 +313,9 @@ impl EscolhaFixa {
         if let Some(r) = &self.raciocinio {
             corpo["raciocinio"] = Value::String(r.clone());
         }
+        if let Some(r) = self.rapido {
+            corpo["rapido"] = Value::Bool(r);
+        }
     }
 }
 
@@ -297,6 +327,7 @@ impl Escolha {
             raciocinio: RwSignal::new(None),
             lista: RwSignal::new(Vec::new()),
             raciocinio_do_bot: RwSignal::new(None),
+            rapido: RwSignal::new(None),
         }
     }
 
@@ -311,11 +342,13 @@ impl Escolha {
         let Some(b) = bot else {
             self.modelo.set(None);
             self.raciocinio.set(None);
+            self.rapido.set(None);
             return;
         };
         let (m, r) = ler_local(&b);
         self.modelo.set(m);
         self.raciocinio.set(r);
+        self.rapido.set(ler_local_rapido(&b));
         self.recarregar();
     }
 
@@ -362,6 +395,7 @@ impl Escolha {
                 &b,
                 self.modelo.try_get_untracked().flatten().as_deref(),
                 self.raciocinio.try_get_untracked().flatten().as_deref(),
+                self.rapido.try_get_untracked().flatten(),
             );
         }
     }
@@ -372,6 +406,7 @@ impl Escolha {
         EscolhaFixa {
             modelo: self.modelo.get_untracked(),
             raciocinio: self.raciocinio.get_untracked(),
+            rapido: self.rapido.get_untracked(),
             nome: self.nome_atual(),
         }
     }
@@ -444,6 +479,15 @@ impl Escolha {
             Comando::Raciocinio(None) => {
                 self.definir_raciocinio(None);
                 "Pronto: o raciocínio volta ao padrão do bot.".into()
+            }
+            Comando::Rapido(r) => {
+                self.rapido.set(r);
+                self.guardar();
+                match r {
+                    Some(true) => format!("Pronto. {AVISO_RAPIDO}"),
+                    Some(false) => "Pronto: modo rápido desligado nas próximas mensagens.".into(),
+                    None => "Pronto: o modo rápido volta ao padrão do bot.".into(),
+                }
             }
             Comando::Raciocinio(Some(p)) => match achar_nivel(&p) {
                 Some(n) => {
@@ -582,6 +626,21 @@ mod tests {
             m("ghostcli/claude-opus-5-5", None, false),
             m("ollama/qwen3:8b", None, false),
         ]
+    }
+
+    #[test]
+    fn comando_rapido() {
+        assert_eq!(comando("/rapido"), Some(Comando::Rapido(Some(true))));
+        assert_eq!(comando("/rápido não"), Some(Comando::Rapido(Some(false))));
+        assert_eq!(comando("/fast padrao"), Some(Comando::Rapido(None)));
+        assert_eq!(comando("/rapido talvez"), None);
+        let mut c = serde_json::json!({});
+        EscolhaFixa {
+            rapido: Some(true),
+            ..Default::default()
+        }
+        .aplicar(&mut c);
+        assert_eq!(c["rapido"], true);
     }
 
     #[test]

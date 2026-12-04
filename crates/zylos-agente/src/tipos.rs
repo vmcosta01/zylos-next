@@ -183,6 +183,13 @@ pub struct Gasto {
     /// enquanto a filha espera alguém (B7).
     #[serde(default, skip_serializing_if = "e_zero")]
     pub segundos_esperando_subagentes: f64,
+    /// Chamadas ao modelo que saíram no modo rápido (F37.25), que custa mais.
+    #[serde(default, skip_serializing_if = "e_zero_u32")]
+    pub chamadas_rapidas: u32,
+}
+
+fn e_zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 fn e_zero(v: &f64) -> bool {
@@ -193,6 +200,9 @@ impl Gasto {
     pub fn somar_uso(&mut self, u: &UsoConversa) {
         self.tokens_entrada += u.entrada;
         self.tokens_saida += u.saida;
+        if u.rapido {
+            self.chamadas_rapidas += 1;
+        }
         self.tokens_cache_lido += u.cache_lido;
         self.tokens_cache_escrito += u.cache_escrito;
     }
@@ -391,11 +401,14 @@ pub struct EscolhaModelo {
     pub modelo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raciocinio: Option<zylos_pensar::raciocinio::NivelRaciocinio>,
+    /// Modo rápido/prioridade (F37.25): `Some(true)` liga, `Some(false)` desliga o do bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rapido: Option<bool>,
 }
 
 impl EscolhaModelo {
     pub fn vazia(&self) -> bool {
-        self.modelo.is_none() && self.raciocinio.is_none()
+        self.modelo.is_none() && self.raciocinio.is_none() && self.rapido.is_none()
     }
 }
 

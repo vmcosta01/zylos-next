@@ -757,3 +757,22 @@ Pela API: `GET /api/v1/threads/:id/exportar` devolve o arquivo (`formato: zylos-
 que o chat mostra para aquele bot; mensagens `system` do arquivo não entram, até 5000
 mensagens, e a primeira mensagem avisa que o histórico veio de fora (o arquivo pode ser de
 outra pessoa). O link `zylos://sessao/<id>` abre o app do zylos com a sessão no chat.
+
+## Modo rápido do provedor (F37.25)
+
+Onde o provedor oferece um modo rápido ou de prioridade, o zylos sabe pedir:
+
+- Anthropic: `speed: "fast"` em `claude-opus-5-5`, `claude-fable-5-2` e `claude-mythos-5-2`;
+- OpenAI: `service_tier: "priority"` nos modelos `gpt-*` e `o1`/`o3`/`o4`.
+
+Nos outros provedores (inclusive compatíveis com a OpenAI) o pedido sai no normal. Se o
+provedor recusar o campo, o zylos lembra e segue sem ele.
+
+Como ligar: `/rapido` no chat (`/rapido nao` desliga, `/rapido padrao` volta ao do bot),
+`"rapido": true` no `POST /api/v1/bots/:nome/executar`, `--rapido` no `zylos -p`
+(`--rapido false` desliga) ou `rapido = true` em `[modelos]` do `bot.toml`. Fora do tenant da
+instalação, só dá para ligar num bot em que o operador pôs `rapido` em `[modelos]`.
+
+Custo: cada token custa mais, em geral o dobro ou mais. A resposta do `executar` traz `aviso`
+quando o modo vale de fato, o gasto conta `chamadas_rapidas` e o custo usa
+`multiplicador_rapido` da tabela de preços do operador (sem ele, 2x: melhor estimar alto).

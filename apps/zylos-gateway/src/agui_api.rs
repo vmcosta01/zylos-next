@@ -200,6 +200,7 @@ async fn rodar(
     let escolha = match crate::execucoes_api::escolha_do_pedido(
         e.forwarded_props.get("modelo").and_then(|v| v.as_str()),
         e.forwarded_props.get("raciocinio").and_then(|v| v.as_str()),
+        e.forwarded_props.get("rapido").and_then(|v| v.as_bool()),
     ) {
         Ok(x) => x,
         Err(motivo) => return invalido(motivo),

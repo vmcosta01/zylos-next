@@ -88,6 +88,10 @@ struct Cli {
     /// Condição de término (como `/objetivo`)
     #[arg(long)]
     objetivo: Option<String>,
+    /// Modo rápido/prioridade do provedor (Anthropic e OpenAI): custa mais por token.
+    /// `--rapido false` desliga o padrão do bot
+    #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+    rapido: Option<bool>,
 
     #[command(subcommand)]
     command: Option<Commands>,
@@ -339,6 +343,7 @@ async fn main() -> Result<()> {
             modo: cli.modo,
             modelo: cli.modelo,
             objetivo: cli.objetivo,
+            rapido: cli.rapido,
         };
         std::process::exit(sem_tela::rodar(&gateway_url, o, cli.saida).await);
     };
