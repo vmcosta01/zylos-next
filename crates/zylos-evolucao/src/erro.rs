@@ -28,6 +28,12 @@ pub enum ErroEvolucao {
     /// O teto do dia já foi atingido.
     #[error("orçamento do dia esgotado: US$ {gasto:.4} de US$ {teto:.2}")]
     OrcamentoEsgotado { gasto: f64, teto: f64 },
+    /// O laço gastou o sub-teto dele (36.5); o diário pode ter sobra.
+    #[error("o laço esgotou o sub-teto: US$ {gasto:.4} de US$ {sub_teto:.2}")]
+    OrcamentoLacoEsgotado { gasto: f64, sub_teto: f64 },
+    /// O manifesto da superfície editável (36.7) é inválido.
+    #[error("manifesto da superfície inválido: {0}")]
+    Manifesto(String),
     /// Nada para gravar.
     #[error("mudança vazia")]
     MudancaVazia,
