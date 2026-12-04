@@ -25,6 +25,12 @@ pub struct ChatMessage {
     /// O raciocínio que o modelo mostrou (F37.24), dobrado embaixo do nome.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raciocinio: Option<String>,
+    /// Versões de resposta do bot (F37.26); vazio em mensagens nunca refeitas.
+    #[serde(default)]
+    pub versoes: Vec<super::versoes::Versao>,
+    /// Índice da versão ativa dentro de `versoes`.
+    #[serde(default)]
+    pub versao: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,21 +225,33 @@ pub(crate) async fn send_question(bot_name: &str, question: &str) -> Result<Stri
         })
 }
 
+/// Para onde vai a resposta do bot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Alvo {
+    /// Resposta nova: empurra uma mensagem nova no chat.
+    Nova,
+    /// Refazer: adiciona uma versão à mensagem de índice `i`.
+    Versao(usize),
+}
+
 /// Começa uma execução do agente; `Ok(None)` = gateway sem `executar` (use `perguntar`).
 pub(crate) async fn start_run(
     bot_name: &str,
     task: &str,
     anexos: &[super::anexos::Anexo],
 ) -> Result<Option<String>, String> {
-    start_run_com(bot_name, task, anexos, None).await
+    start_run_com(bot_name, task, anexos, None, Vec::new(), false).await
 }
 
-/// Como [`start_run`], com o modelo e o raciocínio escolhidos no seletor (F37.23, F37.24).
+/// Como [`start_run`], com o modelo e o raciocínio escolhidos no seletor (F37.23, F37.24),
+/// histórico da conversa (F37.26) e modo temporário.
 pub(crate) async fn start_run_com(
     bot_name: &str,
     task: &str,
     anexos: &[super::anexos::Anexo],
     escolha: Option<&super::seletor_modelo::EscolhaFixa>,
+    historico: Vec<serde_json::Value>,
+    temporaria: bool,
 ) -> Result<Option<String>, String> {
     let url = crate::gateway_http::api_url(&format!(
         "/api/v1/bots/{}/executar",
@@ -242,6 +260,12 @@ pub(crate) async fn start_run_com(
     let mut body = super::anexos::corpo_executar(task, anexos);
     if let Some(e) = escolha {
         e.aplicar(&mut body);
+    }
+    if !historico.is_empty() {
+        body["historico"] = serde_json::Value::Array(historico);
+    }
+    if temporaria {
+        body["temporaria"] = serde_json::json!(true);
     }
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
         .header("Content-Type", "application/json")
@@ -284,6 +308,8 @@ fn to_chat(m: crate::chat_store::StoredMessage) -> ChatMessage {
         },
         model: None,
         raciocinio: None,
+        versoes: Vec::new(),
+        versao: 0,
     }
 }
 
@@ -373,6 +399,13 @@ pub fn ChatPanel() -> impl IntoView {
     let live = RwSignal::new(None::<super::execucao_ao_vivo::AoVivo>);
     // Arquivos soltos na tela, que vão com a próxima mensagem (F19.B7).
     let anexos = super::anexos::Anexos::novo();
+    // Mensagem do usuário em edição: (índice, texto).
+    let editando = RwSignal::new(None::<(usize, String)>);
+    // Conversa temporária (F37.26): nada é salvo nem cortado, e o pedido leva "temporaria".
+    let temporaria = RwSignal::new(false);
+    // Muda a cada edição e a cada troca de Temporária: resposta de antes da mudança não entra
+    // na tela nem na thread.
+    let geracao = RwSignal::new(0u64);
     // Modelo e raciocínio escolhidos no chat (F37.23, F37.24), por bot.
     let escolha = super::seletor_modelo::Escolha::nova();
     Effect::new(move |_| escolha.trocar_bot(selected_bot.get()));
@@ -432,6 +465,47 @@ pub fn ChatPanel() -> impl IntoView {
         });
     });
 
+    // Interruptor de conversa temporária (F37.26): limpa ao ligar, recarrega ao desligar.
+    let ligar_temp = move || {
+        geracao.update(|g| *g += 1);
+        live.set(None);
+        temporaria.set(true);
+        messages.set(Vec::new());
+        thread_id.set(None);
+        save_warning.set(false);
+        state.set(ChatState::Active);
+    };
+    let desligar_temp = move || {
+        geracao.update(|g| *g += 1);
+        live.set(None);
+        temporaria.set(false);
+        let bot = selected_bot.get_untracked();
+        let space = active_space();
+        messages.set(Vec::new());
+        thread_id.set(None);
+        save_warning.set(false);
+        let Some(bot) = bot else { return };
+        spawn_local(async move {
+            let loaded = load_conversation(&space, &bot).await;
+            let ainda_atual = selected_bot.get_untracked().as_deref() == Some(bot.as_str())
+                && active_space() == space;
+            if !ainda_atual {
+                return;
+            }
+            match loaded {
+                Ok(Some((id, msgs))) => {
+                    thread_id.set(Some(id));
+                    messages.set(msgs);
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = crate::ui_error::report("conversa", &e);
+                }
+            }
+            state.set(ChatState::Active);
+        });
+    };
+
     // Scroll to bottom when messages change
     let scroll_ref = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
@@ -456,54 +530,29 @@ pub fn ChatPanel() -> impl IntoView {
         }
     });
 
-    let handle_send = move || {
-        let text = input_text.get_untracked();
-        let bot = selected_bot.get_untracked();
-        if text.trim().is_empty() || bot.is_none() || anexos.ocupado_agora() {
-            return;
-        }
-        let bot_name = bot.unwrap();
-        // `/modelo` e `/esforco` mexem no seletor e não vão ao bot.
-        if let Some(c) = super::seletor_modelo::comando(&text) {
-            let resposta = escolha.executar(c);
-            messages.update(|m| {
-                m.push(ChatMessage {
-                    role: MessageRole::User,
-                    content: text.clone(),
-                    timestamp_ms: now_ms(),
-                    model: None,
-                    raciocinio: None,
-                });
-                m.push(ChatMessage {
-                    role: MessageRole::System,
-                    content: resposta,
-                    timestamp_ms: now_ms(),
-                    model: None,
-                    raciocinio: None,
-                });
-            });
-            input_text.set(String::new());
-            state.set(ChatState::Active);
-            return;
-        }
-        let lista_anexos = anexos.tirar();
+    // Resposta do bot: nova mensagem (Alvo::Nova) ou versão de uma existente (Alvo::Versao).
+    let responder = move |texto: String,
+                          anexos: Vec<super::anexos::Anexo>,
+                          historico: Vec<serde_json::Value>,
+                          alvo: Alvo,
+                          manter: Option<usize>,
+                          salvar_usuario: bool| {
+        let temporario = temporaria.get_untracked();
+        let minha_geracao = geracao.get_untracked();
+        let text = texto.clone();
+        let lista_anexos = anexos;
         let fixa = escolha.agora();
-        let conteudo = match super::anexos::linha_na_conversa(&lista_anexos) {
+        let user_texto = match super::anexos::linha_na_conversa(&lista_anexos) {
             Some(l) => format!("{text}\n\n{l}"),
             None => text.clone(),
         };
-        let user_msg = ChatMessage {
-            role: MessageRole::User,
-            content: conteudo,
-            timestamp_ms: now_ms(),
-            model: None,
-            raciocinio: None,
+        // Índice da mensagem do usuário em `messages` (para guardar o histórico antes dela).
+        // A mensagem do usuário já está na tela (quem chama põe); aqui só a resposta.
+        let Some(bot_name) = selected_bot.get_untracked() else {
+            return;
         };
-        messages.update(|m| m.push(user_msg));
-        input_text.set(String::new());
         state.set(ChatState::Loading);
         error_msg.set(None);
-
         let space = active_space();
         let display = bots
             .get_untracked()
@@ -519,11 +568,40 @@ pub fn ChatPanel() -> impl IntoView {
                 std::rc::Rc::new(move || {
                     selected_bot.get_untracked().as_deref() == Some(bot_name.as_str())
                         && active_space() == space
+                        && geracao.get_untracked() == minha_geracao
                 })
             };
-            let tid = ensure_thread(thread_id, &space, &bot_name, &display).await;
-            persist(tid.as_deref(), "user", &text, save_warning).await;
-            match start_run_com(&bot_name, &text, &lista_anexos, Some(&fixa)).await {
+            // Em conversa temporária nada é criado, cortado nem gravado na thread.
+            let tid = if temporario {
+                None
+            } else {
+                ensure_thread(thread_id, &space, &bot_name, &display).await
+            };
+            // Edição e refazer: a thread guardada volta ao ponto da mensagem mexida.
+            if let (Some(n), Some(t)) = (manter, tid.as_deref()) {
+                // Sem o corte, a resposta nova ficaria depois das velhas na thread guardada.
+                if let Err(e) = crate::chat_store::cortar_mensagens(t, n).await {
+                    if ainda_atual() {
+                        error_msg.set(Some(e.clone()));
+                        state.set(ChatState::Error(e));
+                    }
+                    return;
+                }
+            }
+            if salvar_usuario && !temporario {
+                persist(tid.as_deref(), "user", &user_texto, save_warning).await;
+            }
+            let hist = historico.clone();
+            match start_run_com(
+                &bot_name,
+                &text,
+                &lista_anexos,
+                Some(&fixa),
+                hist,
+                temporario,
+            )
+            .await
+            {
                 Ok(Some(run_id)) => {
                     live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
                     let ainda = ainda_atual.clone();
@@ -535,20 +613,42 @@ pub fn ChatPanel() -> impl IntoView {
                         let tid = tid.clone();
                         let mostrar = ainda();
                         let guardar = answer.clone();
+                        let alvo = alvo;
+                        let mesma_geracao = geracao.get_untracked() == minha_geracao;
                         wasm_bindgen_futures::spawn_local(async move {
-                            persist(tid.as_deref(), "assistant", &guardar, save_warning).await;
+                            if !temporario && mesma_geracao {
+                                persist(tid.as_deref(), "assistant", &guardar, save_warning).await;
+                            }
                         });
                         live.set(None);
                         if mostrar {
-                            messages.update(|m| {
-                                m.push(ChatMessage {
-                                    role: MessageRole::Bot,
-                                    content: answer,
-                                    timestamp_ms: now_ms(),
-                                    model: modelo_usado.clone(),
-                                    raciocinio: pensado,
-                                })
-                            });
+                            match alvo {
+                                Alvo::Nova => messages.update(|m| {
+                                    m.push(ChatMessage {
+                                        role: MessageRole::Bot,
+                                        content: answer,
+                                        timestamp_ms: now_ms(),
+                                        model: modelo_usado.clone(),
+                                        raciocinio: pensado,
+                                        versoes: Vec::new(),
+                                        versao: 0,
+                                    })
+                                }),
+                                Alvo::Versao(i) => messages.update(|m| {
+                                    if let Some(msg) =
+                                        m.get_mut(i).filter(|x| x.role == MessageRole::Bot)
+                                    {
+                                        super::versoes::adicionar_versao(
+                                            msg,
+                                            super::versoes::Versao {
+                                                content: answer.clone(),
+                                                raciocinio: pensado.clone(),
+                                                model: modelo_usado.clone(),
+                                            },
+                                        );
+                                    }
+                                }),
+                            }
                             state.set(ChatState::Active);
                         }
                     });
@@ -583,16 +683,38 @@ pub fn ChatPanel() -> impl IntoView {
             }
             match send_question(&bot_name, &text).await {
                 Ok(answer) => {
-                    persist(tid.as_deref(), "assistant", &answer, save_warning).await;
+                    if !temporario && geracao.get_untracked() == minha_geracao {
+                        persist(tid.as_deref(), "assistant", &answer, save_warning).await;
+                    }
                     if ainda_atual() {
-                        let bot_msg = ChatMessage {
-                            role: MessageRole::Bot,
-                            content: answer,
-                            timestamp_ms: now_ms(),
-                            model: None,
-                            raciocinio: None,
-                        };
-                        messages.update(|m| m.push(bot_msg));
+                        match alvo {
+                            Alvo::Nova => {
+                                let bot_msg = ChatMessage {
+                                    role: MessageRole::Bot,
+                                    content: answer,
+                                    timestamp_ms: now_ms(),
+                                    model: None,
+                                    raciocinio: None,
+                                    versoes: Vec::new(),
+                                    versao: 0,
+                                };
+                                messages.update(|m| m.push(bot_msg));
+                            }
+                            Alvo::Versao(i) => messages.update(|m| {
+                                if let Some(msg) =
+                                    m.get_mut(i).filter(|x| x.role == MessageRole::Bot)
+                                {
+                                    super::versoes::adicionar_versao(
+                                        msg,
+                                        super::versoes::Versao {
+                                            content: answer.clone(),
+                                            raciocinio: None,
+                                            model: None,
+                                        },
+                                    );
+                                }
+                            }),
+                        }
                         state.set(ChatState::Active);
                     }
                 }
@@ -604,6 +726,60 @@ pub fn ChatPanel() -> impl IntoView {
                 }
             }
         });
+    };
+
+    let handle_send = move || {
+        let text = input_text.get_untracked();
+        let bot = selected_bot.get_untracked();
+        if text.trim().is_empty() || bot.is_none() || anexos.ocupado_agora() {
+            return;
+        }
+        // `/modelo` e `/esforco` mexem no seletor e não vão ao bot.
+        if let Some(c) = super::seletor_modelo::comando(&text) {
+            let resposta = escolha.executar(c);
+            messages.update(|m| {
+                m.push(ChatMessage {
+                    role: MessageRole::User,
+                    content: text.clone(),
+                    timestamp_ms: now_ms(),
+                    model: None,
+                    raciocinio: None,
+                    versoes: Vec::new(),
+                    versao: 0,
+                });
+                m.push(ChatMessage {
+                    role: MessageRole::System,
+                    content: resposta,
+                    timestamp_ms: now_ms(),
+                    model: None,
+                    raciocinio: None,
+                    versoes: Vec::new(),
+                    versao: 0,
+                });
+            });
+            input_text.set(String::new());
+            state.set(ChatState::Active);
+            return;
+        }
+        let lista_anexos = anexos.tirar();
+        let historico = messages.with_untracked(|m| super::versoes::historico_ate(m, m.len()));
+        let conteudo = match super::anexos::linha_na_conversa(&lista_anexos) {
+            Some(l) => format!("{text}\n\n{l}"),
+            None => text.clone(),
+        };
+        messages.update(|m| {
+            m.push(ChatMessage {
+                role: MessageRole::User,
+                content: conteudo,
+                timestamp_ms: now_ms(),
+                model: None,
+                raciocinio: None,
+                versoes: Vec::new(),
+                versao: 0,
+            })
+        });
+        input_text.set(String::new());
+        responder(text, lista_anexos, historico, Alvo::Nova, None, true);
     };
 
     let handle_keydown = move |ev: web_sys::KeyboardEvent| {
@@ -663,6 +839,27 @@ pub fn ChatPanel() -> impl IntoView {
                 </div>
 
                 // Escolha de agente em telas estreitas, onde a lateral some
+                // Interruptor de conversa temporária (F37.26).
+                <button
+                    class="btn btn-ghost btn-sm"
+                    aria-pressed=move || temporaria.get().to_string()
+                    on:click=move |_| {
+                        if temporaria.get_untracked() { desligar_temp() } else { ligar_temp() }
+                    }
+                >{crate::t!("Temporária", "Temporary")}</button>
+                {move || {
+                    temporaria.get().then(|| {
+                        view! {
+                            <div class="temporaria-aviso">
+                                {crate::t!(
+                                    "Conversa temporária: não fica guardada e não usa nem grava memória.",
+                                    "Temporary conversation: not saved and neither uses nor stores memory."
+                                )}
+                            </div>
+                        }
+                    })
+                }}
+
                 <div class="chat-agents" role="group" aria-label={crate::t!("Agentes", "Agents")}>
                     {move || {
                         let spaces = crate::spaces::use_spaces();
@@ -730,7 +927,10 @@ pub fn ChatPanel() -> impl IntoView {
                                         .get()
                                         .and_then(|n| bots.get().iter().find(|b| b.name == n).map(|b| b.display_name.clone()))
                                         .unwrap_or_else(|| MessageRole::Bot.label().to_string());
-                                    msgs.iter().map(|msg| {
+                                    let loading = matches!(state.get(), ChatState::Loading);
+                                    let editando_agora = editando.get();
+                                    let total = msgs.len();
+                                    msgs.iter().enumerate().map(|(i, msg)| {
                                         let role_label = if msg.role == MessageRole::Bot {
                                             bot_display.clone()
                                         } else {
@@ -743,6 +943,34 @@ pub fn ChatPanel() -> impl IntoView {
                                         let is_system = msg.role == MessageRole::System;
                                         let css_role = if is_user { "user" } else if is_system { "system" } else { "agent" };
                                         let initials: String = role_label.chars().take(2).collect::<String>().to_uppercase();
+                                        let msg_user = msgs[..i].iter().rposition(|m| m.role == MessageRole::User);
+                                        let user_text = msg_user.map(|j| msgs[j].content.clone());
+                                        let hist_j = msg_user.map(|j| super::versoes::historico_ate(&msgs, j));
+                                        let hist_i = super::versoes::historico_ate(&msgs, i);
+                                        let manter_i = super::versoes::guardadas_antes(&msgs, i);
+                                        let em_edicao = editando_agora.as_ref().is_some_and(|(j, _)| *j == i);
+                                        let salvar = move || {
+                                            let Some((j, novo)) = editando.get_untracked() else { return };
+                                            if novo.trim().is_empty() || matches!(state.get_untracked(), ChatState::Loading) { return; }
+                                            geracao.update(|g| *g += 1);
+                                            let (manter, hist) = messages.with_untracked(|m| {
+                                                (super::versoes::guardadas_antes(m, j), super::versoes::historico_ate(m, j))
+                                            });
+                                            editando.set(None);
+                                            messages.update(|m| {
+                                                m.truncate(j);
+                                                m.push(ChatMessage {
+                                                    role: MessageRole::User,
+                                                    content: novo.clone(),
+                                                    timestamp_ms: now_ms(),
+                                                    model: None,
+                                                    raciocinio: None,
+                                                    versoes: Vec::new(),
+                                                    versao: 0,
+                                                });
+                                            });
+                                            responder(novo, Vec::new(), hist, Alvo::Nova, Some(manter), true);
+                                        };
                                         view! {
                                             <div class={format!("message {}", css_role)}>
                                                 {if !is_user && !is_system {
@@ -751,15 +979,74 @@ pub fn ChatPanel() -> impl IntoView {
                                                             <div class="message-avatar">{initials.clone()}</div>
                                                             <span>{role_label}</span>
                                                             {modelo.map(|m| view! { <span class="message-model">{m}</span> })}
+                                                            {super::versoes::rotulo_versao(msg).map(|rotulo| view! {
+                                                                <span class="versao-nav">
+                                                                    <button
+                                                                        class="btn btn-ghost btn-xs"
+                                                                        aria-label=crate::t!("Versão anterior", "Previous version")
+                                                                        on:click=move |_| messages.update(|m| if let Some(x) = m.get_mut(i) { super::versoes::trocar_versao(x, -1) })
+                                                                    >{"‹"}</button>
+                                                                    <span>{rotulo}</span>
+                                                                    <button
+                                                                        class="btn btn-ghost btn-xs"
+                                                                        aria-label=crate::t!("Próxima versão", "Next version")
+                                                                        on:click=move |_| messages.update(|m| if let Some(x) = m.get_mut(i) { super::versoes::trocar_versao(x, 1) })
+                                                                    >{"›"}</button>
+                                                                </span>
+                                                            })}
                                                         </div>
                                                         {pensado.map(|t| view! { <super::execucao_ao_vivo::RaciocinioDobrado texto=t /> })}
+                                                    }.into_any()
+                                                } else if is_user && !loading {
+                                                    view! {
+                                                        <div class="message-actions">
+                                                            <button
+                                                                class="btn btn-ghost btn-xs"
+                                                                on:click={
+                                                                    let texto = content.clone();
+                                                                    move |_| editando.set(Some((i, texto.clone())))
+                                                                }
+                                                            >{crate::t!("Editar", "Edit")}</button>
+                                                        </div>
                                                     }.into_any()
                                                 } else {
                                                     ().into_any()
                                                 }}
-                                                <div class="message-bubble">
-                                                    {content}
-                                                </div>
+                                                {if em_edicao {
+                                                    view! {
+                                                        <div class="message-edit">
+                                                            <textarea
+                                                                class="chat-textarea"
+                                                                prop:value={move || editando.get().map(|(_, t)| t).unwrap_or_default()}
+                                                                on:input=move |ev| {
+                                                                    let t = event_target_value(&ev);
+                                                                    editando.update(|e| if let Some((j, txt)) = e { if *j == i { *txt = t } });
+                                                                }
+                                                            />
+                                                            <button class="btn btn-primary btn-xs" on:click=move |_| salvar()>{crate::t!("Salvar e refazer", "Save and redo")}</button>
+                                                            <button class="btn btn-ghost btn-xs" on:click=move |_| editando.set(None)>{crate::t!("Cancelar", "Cancel")}</button>
+                                                        </div>
+                                                    }.into_any()
+                                                } else {
+                                                    view! { <div class="message-bubble">{content}</div> }.into_any()
+                                                }}
+                                                {if !is_user && !is_system && !loading && i + 1 == total {
+                                                    let refazer = (user_text, hist_j, hist_i, manter_i);
+                                                    view! {
+                                                        <div class="message-actions">
+                                                            <button
+                                                                class="btn btn-ghost btn-xs"
+                                                                on:click=move |_| {
+                                                                    if let (Some(texto), Some(hist), _, _) = &refazer {
+                                                                        responder(texto.clone(), Vec::new(), hist.clone(), Alvo::Versao(i), Some(manter_i), false);
+                                                                    }
+                                                                }
+                                                            >{crate::t!("Refazer", "Redo")}</button>
+                                                        </div>
+                                                    }.into_any()
+                                                } else {
+                                                    ().into_any()
+                                                }}
                                             </div>
                                         }
                                     }).collect_view().into_any()

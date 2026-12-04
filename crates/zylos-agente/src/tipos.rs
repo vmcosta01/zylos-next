@@ -358,11 +358,14 @@ pub struct EscolhaModelo {
     pub modelo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raciocinio: Option<zylos_pensar::raciocinio::NivelRaciocinio>,
+    /// Conversa temporária (F37.26): sem a memória do tenant e sem `memoria.*`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub temporaria: bool,
 }
 
 impl EscolhaModelo {
     pub fn vazia(&self) -> bool {
-        self.modelo.is_none() && self.raciocinio.is_none()
+        self.modelo.is_none() && self.raciocinio.is_none() && !self.temporaria
     }
 }
 
