@@ -367,3 +367,37 @@ fn critico_recusa_marcador_de_veredito() {
         "{d:?}"
     );
 }
+
+#[test]
+fn juiz_que_so_cai_com_o_candidato_num_caso_que_passava_e_regressao() {
+    let cs = vec![caso("a", false), caso("b", false), caso("c", false)];
+    let base = Placar {
+        passou: [
+            ("a".to_string(), true),
+            ("b".to_string(), false),
+            ("c".to_string(), false),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    // Com o candidato, "a" trava o juiz; "b" e "c" passam.
+    let novo = Placar {
+        passou: [("b".to_string(), true), ("c".to_string(), true)].into(),
+        indisponiveis: ["a".to_string()].into(),
+        ..Default::default()
+    };
+    let d = decidir(
+        &candidato("c1"),
+        &cs,
+        &base,
+        &novo,
+        "juiz",
+        3,
+        &BTreeSet::new(),
+        &Regras::default(),
+    );
+    assert!(
+        matches!(&d, Decisao::Recusado { motivo } if motivo.contains("regrediu 1")),
+        "{d:?}"
+    );
+}

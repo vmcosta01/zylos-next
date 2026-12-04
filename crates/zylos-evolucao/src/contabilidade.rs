@@ -7,11 +7,23 @@ use sha2::{Digest, Sha256};
 /// SHA-256 hex do JSON canônico dos casos ordenados por id.
 /// Números não são mascarados: mudar um número muda o hash.
 pub fn hash_casos(casos: &[CasoAval]) -> String {
-    let mut ordenados: Vec<&CasoAval> = casos.iter().collect();
-    ordenados.sort_by(|a, b| a.id.cmp(&b.id));
-    let bytes = serde_json::to_vec(&ordenados).unwrap_or_default();
+    // Cada caso vira JSON; ordena por (id, JSON) para não depender da ordem de entrada nem
+    // com ids repetidos. `CasoAval` só tem texto e booleanos: serializar não falha.
+    let mut partes: Vec<(String, Vec<u8>)> = casos
+        .iter()
+        .map(|c| {
+            (
+                c.id.clone(),
+                serde_json::to_vec(c).unwrap_or_else(|_| c.id.clone().into_bytes()),
+            )
+        })
+        .collect();
+    partes.sort();
     let mut h = Sha256::new();
-    h.update(&bytes);
+    for (_, bytes) in &partes {
+        h.update((bytes.len() as u64).to_le_bytes());
+        h.update(bytes);
+    }
     hex::encode(h.finalize())
 }
 
@@ -72,6 +84,7 @@ pub fn conferir(esperado: &EsperadoLaco, feito: &RelatorioLaco) -> Result<(), Ve
 }
 
 /// Registra o laço como incompleto na auditoria, sem mexer em `sem_ganho` nem `recusados`.
+/// Substitui [`Laco::registrar`] nessa rodada (não chame os dois: a rodada contaria duas vezes).
 pub fn registrar_incompleto(laco: &mut Laco, problemas: &[String]) {
     for p in problemas {
         laco.auditoria.push(format!("- incompleto: {}", p));

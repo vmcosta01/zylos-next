@@ -31,6 +31,9 @@ pub const AMBIENTE_PERMITIDO: &[&str] = &[
     "LANG",
     "LC_ALL",
     "TZ",
+    "COMSPEC",
+    "PATHEXT",
+    "SystemDrive",
 ];
 
 /// Recusa o texto se qualquer marcador aparecer (comparação sem caixa).

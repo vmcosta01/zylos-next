@@ -379,11 +379,19 @@ pub fn decidir(
             novo.prontos_sem_prova
         ));
     }
-    // 36.2: caso em que o juiz falhou (na base ou no novo) sai do denominador.
+    // 36.2: caso em que o juiz falhou sai do denominador. Exceção: se passava na base e o
+    // juiz só falha com o candidato, quem quebrou pode ter sido o candidato (travou o
+    // juiz): conta como regressão, não some.
+    let induzidos: BTreeSet<&String> = novo
+        .indisponiveis
+        .iter()
+        .filter(|id| base.passou.get(*id) == Some(&true))
+        .collect();
     let fora: BTreeSet<&String> = base
         .indisponiveis
         .iter()
         .chain(novo.indisponiveis.iter())
+        .filter(|id| !induzidos.contains(id))
         .collect();
     if !casos.is_empty() && fora.len() * 2 > casos.len() {
         return Decisao::Indecisivo {
@@ -404,7 +412,9 @@ pub fn decidir(
         .passou
         .iter()
         .filter(|(id, passou)| {
-            comuns.contains(id) && **passou && novo.passou.get(*id) != Some(&true)
+            **passou
+                && (induzidos.contains(id)
+                    || (comuns.contains(id) && novo.passou.get(*id) != Some(&true)))
         })
         .map(|(id, _)| id)
         .collect();

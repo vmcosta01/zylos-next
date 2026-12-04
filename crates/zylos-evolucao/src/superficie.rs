@@ -90,6 +90,12 @@ pub fn ler(texto: &str) -> Result<ManifestoSuperficie, String> {
         toml::from_str(texto).map_err(|e| format!("manifesto da superfície inválido: {e}"))?;
     let mut vistos = std::collections::BTreeSet::new();
     for c in &m.componentes {
+        if !caminho_seguro(&c.caminho) {
+            return Err(format!(
+                "manifesto da superfície inválido: caminho `{}` de `{}` sai da área permitida",
+                c.caminho, c.id
+            ));
+        }
         if !vistos.insert(c.id.clone()) {
             return Err(format!(
                 "manifesto da superfície inválido: id `{}` repetido",
@@ -100,13 +106,10 @@ pub fn ler(texto: &str) -> Result<ManifestoSuperficie, String> {
     Ok(m)
 }
 
-/// Caminho padrão do manifesto: `~/.zylos/evolucao/superficie.toml`.
-pub fn caminho_padrao() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
-    Path::new(&home)
-        .join(".zylos")
-        .join("evolucao")
-        .join("superficie.toml")
+/// Caminho padrão do manifesto: `<casa do zylos>/evolucao/superficie.toml`
+/// (`~/.zylos/evolucao/superficie.toml`).
+pub fn caminho_padrao(casa_zylos: &Path) -> PathBuf {
+    casa_zylos.join("evolucao").join("superficie.toml")
 }
 
 /// Carrega o manifesto do disco; arquivo ausente devolve o padrão.
@@ -139,42 +142,57 @@ pub fn componente_de(c: &Candidato) -> String {
 
 /// Verifica se o texto tem frontmatter YAML com todas as chaves obrigatórias.
 fn tem_frontmatter(texto: &str, chaves: &[String]) -> Result<(), String> {
-    for chave in chaves {
-        let falta = || format!("frontmatter sem `{chave}:`");
-        let linhas: Vec<&str> = texto.lines().collect();
-        // O texto deve abrir com `---\n`.
-        if !texto.starts_with("---\n") {
-            return Err(falta());
-        }
-        // Fechamento do bloco: `\n---`.
-        let fim = match texto.find("\n---") {
-            Some(i) => i + 1,
-            None => return Err(falta()),
-        };
-        // Linhas dentro do bloco (entre a primeira `---` e a de fechamento).
-        let mut fechou = false;
-        for linha in &linhas[1..] {
-            if *linha == "---" {
+    if chaves.is_empty() {
+        return Ok(());
+    }
+    // O bloco abre na primeira linha `---` e fecha na próxima linha exatamente `---`.
+    let mut linhas = texto.lines();
+    let aberto = linhas.next().map(|l| l.trim_end_matches('\r')) == Some("---");
+    let mut dentro: Vec<&str> = Vec::new();
+    let mut fechou = false;
+    if aberto {
+        for l in linhas {
+            if l.trim_end_matches('\r') == "---" {
                 fechou = true;
                 break;
             }
+            dentro.push(l);
         }
-        if !fechou {
-            return Err(falta());
-        }
-        // A chave precisa aparecer com valor não vazio dentro do bloco.
-        let dentro = &texto[4..texto.find("\n---").expect("checado acima")];
+    }
+    for chave in chaves {
         let prefixo = format!("{chave}:");
-        let ok = dentro.lines().any(|l| {
-            let l = l.trim_start();
-            l.starts_with(&prefixo) && !l[prefixo.len()..].trim().is_empty()
-        });
+        let ok = aberto
+            && fechou
+            && dentro.iter().any(|l| {
+                l.strip_prefix(&prefixo)
+                    .is_some_and(|resto| !resto.trim().is_empty())
+            });
         if !ok {
-            return Err(falta());
+            return Err(format!("frontmatter sem `{chave}:`"));
         }
-        let _ = fim; // uso apenas para clareza
     }
     Ok(())
+}
+
+/// O caminho declarado tem de ser relativo e sem `..` (nada fora da área do conhecimento).
+fn caminho_seguro(caminho: &str) -> bool {
+    !caminho.is_empty()
+        && !caminho.starts_with('/')
+        && !caminho.starts_with('\\')
+        && !caminho.contains(':')
+        && caminho
+            .split(['/', '\\'])
+            .all(|parte| !parte.is_empty() && parte != "..")
+}
+
+/// Módulo do candidato (entra no `<modulo>` do caminho): só `[A-Za-z0-9_.-]`, sem `..`.
+fn modulo_seguro(modulo: &str) -> bool {
+    !modulo.is_empty()
+        && modulo != "."
+        && !modulo.contains("..")
+        && modulo
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
 /// Valida um candidato contra a superfície declarada.
@@ -183,6 +201,9 @@ pub fn validar(m: &ManifestoSuperficie, c: &Candidato) -> Result<(), String> {
     let spec = m
         .spec_de(&id)
         .ok_or_else(|| format!("componente `{id}` não é editável"))?;
+    if spec.caminho.contains("<modulo>") && !modulo_seguro(&c.modulo) {
+        return Err(format!("módulo `{}` inválido para um caminho", c.modulo));
+    }
     if c.texto.chars().count() > spec.cap_chars {
         return Err(format!(
             "texto tem {} chars, acima do cap de {} do componente `{id}`",
@@ -266,5 +287,27 @@ caminho = "b.md"
 cap_chars = 10
 "#;
         assert!(ler(texto).is_err());
+    }
+}
+
+#[cfg(test)]
+mod testes_caminho {
+    use super::*;
+
+    #[test]
+    fn manifesto_com_caminho_fora_da_area_e_recusado() {
+        for ruim in [
+            "../segredos.toml",
+            "/etc/passwd",
+            "C:\\Windows\\x",
+            "a/../../b",
+        ] {
+            let toml = format!("[[componentes]]\nid = \"x\"\ncaminho = '{ruim}'\ncap_chars = 10\n");
+            assert!(ler(&toml).is_err(), "{ruim}");
+        }
+        assert!(ler(
+            "[[componentes]]\nid = \"x\"\ncaminho = \"skills/<modulo>/SKILL.md\"\ncap_chars = 10\n"
+        )
+        .is_ok());
     }
 }

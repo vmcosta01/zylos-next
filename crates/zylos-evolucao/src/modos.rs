@@ -84,15 +84,29 @@ pub async fn rodar(
     }
 }
 
-/// Cobra o gasto estimado do candidato sobre o placar corrente; erro ⇒ esgotado.
+/// Cobra o custo estimado de avaliar `c`: a proposta e um placar com o candidato, do
+/// tamanho do placar da base. Erro ⇒ esgotado. Devolve o valor cobrado.
 fn cobrar(
     orc: &mut OrcamentoLaco,
     c: &Candidato,
     base: &Placar,
     usd_por_milhao: f64,
-) -> Resultado<()> {
-    let tokens = c.tokens + base.tokens;
-    orc.gastar(custo_usd(tokens, usd_por_milhao))
+) -> Resultado<f64> {
+    let usd = custo_usd(c.tokens + base.tokens, usd_por_milhao);
+    orc.gastar(usd)?;
+    Ok(usd)
+}
+
+/// Cobra o placar da base, rodado uma vez por laço (ou uma vez por adoção no sequencial,
+/// em que o placar do aceito já é a base nova e não roda de novo).
+fn cobrar_base(orc: &mut OrcamentoLaco, base: &Placar, usd_por_milhao: f64) -> f64 {
+    let usd = custo_usd(base.tokens, usd_por_milhao);
+    // A base já rodou: o gasto existe mesmo se passar do sub-teto (os candidatos param).
+    if orc.gastar(usd).is_err() {
+        let resto = orc.restante_usd();
+        let _ = orc.gastar(resto);
+    }
+    usd
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -110,7 +124,7 @@ async fn rodar_paralelo(
     let mut res = ResultadoModo::default();
     let base = placar(av, casos, None, r).await;
     res.chamadas += 1;
-    res.gasto_usd += custo_usd(base.tokens, usd_por_milhao);
+    res.gasto_usd += cobrar_base(orc, &base, usd_por_milhao);
 
     // Filtra por orçamento antes de avaliar (mesma base para todos).
     let mut elegiveis: Vec<&Candidato> = Vec::new();
@@ -123,8 +137,8 @@ async fn rodar_paralelo(
         };
         esgotou = cobrado.is_err();
         match cobrado {
-            Ok(()) => {
-                res.gasto_usd += custo_usd(c.tokens, usd_por_milhao);
+            Ok(usd) => {
+                res.gasto_usd += usd;
                 elegiveis.push(c);
             }
             Err(_) => {
@@ -146,7 +160,7 @@ async fn rodar_paralelo(
     res.chamadas += elegiveis.len() as u64;
 
     // Decide cada um contra a base única; guarda o de maior ganho.
-    let mut recusados_cache: BTreeSet<String> = laco.recusados.clone();
+    let recusados_antes: BTreeSet<String> = laco.recusados.clone();
     let mut melhor: Option<(&Candidato, f64, Placar)> = None;
     for (c, novo) in elegiveis.into_iter().zip(placares) {
         let d = decidir(
@@ -156,12 +170,9 @@ async fn rodar_paralelo(
             &novo,
             av.nome(),
             suporte_do_alvo,
-            &recusados_cache,
+            &recusados_antes,
             r,
         );
-        if let Decisao::Aceito { .. } = d {
-            recusados_cache = laco.recusados.clone();
-        }
         laco.registrar(c, &d);
         res.decisoes.push((c.id.clone(), d.clone()));
         if let Decisao::Aceito { ganho } = d {
@@ -194,23 +205,18 @@ async fn rodar_sequencial(
     let mut res = ResultadoModo::default();
     let mut base = placar(av, casos, None, r).await;
     res.chamadas += 1;
-    res.gasto_usd += custo_usd(base.tokens, usd_por_milhao);
+    res.gasto_usd += cobrar_base(orc, &base, usd_por_milhao);
 
-    for c in candidatos {
-        if cobrar(orc, c, &base, usd_por_milhao).is_err() {
+    for (i, c) in candidatos.iter().enumerate() {
+        let cobrado = cobrar(orc, c, &base, usd_por_milhao);
+        if cobrado.is_err() {
             let d = Decisao::Recusado {
                 motivo: "laço esgotou sub-teto".to_string(),
             };
             laco.registrar(c, &d);
             res.decisoes.push((c.id.clone(), d));
             // Todos os seguintes também recusam pelo mesmo motivo.
-            for seguinte in candidatos.iter().skip(
-                candidatos
-                    .iter()
-                    .position(|x| x.id == c.id)
-                    .map(|i| i + 1)
-                    .unwrap_or(candidatos.len()),
-            ) {
+            for seguinte in candidatos.iter().skip(i + 1) {
                 laco.registrar(
                     seguinte,
                     &Decisao::Recusado {
@@ -226,7 +232,7 @@ async fn rodar_sequencial(
             }
             break;
         }
-        res.gasto_usd += custo_usd(c.tokens, usd_por_milhao);
+        res.gasto_usd += cobrado.unwrap_or(0.0);
 
         let novo = placar(av, casos, Some(c), r).await;
         res.chamadas += 1;
@@ -467,7 +473,7 @@ mod testes {
         let mut vazio = |_: &Candidato| {};
 
         let mut laco_p = Laco::default();
-        let mut orc_p = orcamento(120.0); // sub-teto pequeno
+        let mut orc_p = orcamento(150.0); // sub-teto pequeno
         let rp = rodar(
             ModoLaco::Paralelo,
             &sim,
@@ -483,7 +489,7 @@ mod testes {
         .await;
 
         let mut laco_s = Laco::default();
-        let mut orc_s = orcamento(120.0);
+        let mut orc_s = orcamento(150.0);
         let rs = rodar(
             ModoLaco::Sequencial,
             &sim,
@@ -515,7 +521,7 @@ mod testes {
         assert_eq!(rec_p, rec_s, "os dois modos batem no mesmo teto");
         assert_eq!(
             rec_p, 1,
-            "2 candidatos de US$ 50 cabem em US$ 120, o 3º não"
+            "base de US$ 40 e 2 candidatos de US$ 50 cabem em US$ 150, o 3º não"
         );
     }
 }

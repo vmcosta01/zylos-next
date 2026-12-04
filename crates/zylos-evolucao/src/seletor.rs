@@ -49,12 +49,15 @@ pub fn anonimizar(
     base_texto: Option<&str>,
     semente: &[u8; 32],
 ) -> Vec<(IdAnonimo, Candidato)> {
+    // A mesma edição proposta duas vezes é um candidato só (ids anônimos únicos).
+    let mut vistas = std::collections::BTreeSet::new();
     let mut pool: Vec<(IdAnonimo, Candidato)> = candidatos
         .iter()
         .filter(|c| match base_texto {
             Some(base) => c.texto.trim() != base.trim(),
             None => true,
         })
+        .filter(|c| vistas.insert(portao_chave(c)))
         .map(|c| {
             let hex_id = sha256_hex(&[semente.as_slice(), portao_chave(c).as_bytes()]);
             let id_anon = IdAnonimo(format!("c-{}", &hex_id[..12]));
@@ -134,15 +137,13 @@ pub async fn selecionar(
         }
         ModoSelecao::Cego => {
             let pool = anonimizar(candidatos, base_texto, semente);
-            // id anônimo -> candidato original; só é consultado depois de decidir.
-            let mapa: std::collections::BTreeMap<&str, &Candidato> =
-                candidatos.iter().map(|c| (c.id.as_str(), c)).collect();
-            let original_de = |copia: &Candidato| {
-                candidatos
-                    .iter()
-                    .find(|c| portao_chave(c) == portao_chave(copia))
-                    .or_else(|| mapa.get(copia.id.as_str()).copied())
-            };
+            // chave da edição -> primeiro original com ela; só consultado depois de decidir.
+            let mut mapa: std::collections::BTreeMap<String, &Candidato> =
+                std::collections::BTreeMap::new();
+            for c in candidatos {
+                mapa.entry(portao_chave(c)).or_insert(c);
+            }
+            let original_de = |copia: &Candidato| mapa.get(&portao_chave(copia)).copied();
             let mut melhor_anon: Option<(f64, IdAnonimo)> = None;
             let mut feitas: Vec<(IdAnonimo, Decisao)> = Vec::new();
             for (id_anon, copia) in &pool {

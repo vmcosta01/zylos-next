@@ -70,7 +70,8 @@ pub fn classificar(base: &Placar, novo: &Placar) -> (Contagem, Efeito) {
         }
     }
 
-    let veredito = if ev.atrapalhou > 0 {
+    // Sinal líquido: só é dano se quebrou pelo menos tanto quanto consertou.
+    let veredito = if ev.atrapalhou > 0 && ev.atrapalhou >= ev.ajudou {
         Efeito::Atrapalhou
     } else if ev.ajudou > 0 {
         Efeito::Ajudou
