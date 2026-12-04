@@ -151,11 +151,13 @@ fn eh_sintetico(s: &SimboloNodo) -> bool {
 pub fn linhas_do_diff(diff_unificado: &str) -> Vec<(String, Vec<usize>)> {
     let mut resultado: Vec<(String, Vec<usize>)> = Vec::new();
     let mut velho: Option<String> = None;
+    let mut apagado = false;
     for linha in diff_unificado.lines() {
         if let Some(resto) = linha.strip_prefix("--- ") {
             velho = Some(caminho_diff(resto));
         } else if let Some(resto) = linha.strip_prefix("+++ ") {
             let novo = caminho_diff(resto);
+            apagado = novo == "/dev/null";
             let escolhido = if novo != "/dev/null" {
                 Some(novo)
             } else {
@@ -166,8 +168,9 @@ pub fn linhas_do_diff(diff_unificado: &str) -> Vec<(String, Vec<usize>)> {
             }
         } else if let Some(resto) = linha.strip_prefix("@@") {
             if let (Some((antigas, novas)), Some(ultimo)) = (faixas(resto), resultado.last_mut()) {
-                ultimo.1.extend(novas);
-                ultimo.1.extend(antigas);
+                // O grafo é do código de agora: vale o lado novo (remoção pura `+c,0` vira a
+                // linha `c`). Arquivo apagado só tem o lado antigo.
+                ultimo.1.extend(if apagado { antigas } else { novas });
             }
         }
     }
@@ -322,8 +325,8 @@ mod testes {
         let r = linhas_do_diff(diff);
         assert_eq!(r.len(), 3);
         assert_eq!(r[0].0, "src/um.rs");
-        // lado novo: 10..11; lado antigo: 10..12
-        assert_eq!(r[0].1, vec![10, 11, 12]);
+        // Só o lado novo: 10..11.
+        assert_eq!(r[0].1, vec![10, 11]);
         assert_eq!(r[1].0, "src/velho.rs");
         assert_eq!(r[1].1, vec![1, 2, 3, 4]);
         assert_eq!(r[2].0, "src/dois.rs");

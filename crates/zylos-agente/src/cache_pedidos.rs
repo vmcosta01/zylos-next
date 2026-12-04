@@ -108,6 +108,7 @@ impl CachePedidos {
             "INSERT INTO cache_pedidos (chave, rotulo, resposta, criado_em, usos)
              VALUES (?1, ?2, ?3, ?4, 0)
              ON CONFLICT(chave) DO UPDATE SET resposta = excluded.resposta,
+                 rotulo = excluded.rotulo,
                  criado_em = excluded.criado_em",
             rusqlite::params![chave, rotulo, texto, agora],
         );

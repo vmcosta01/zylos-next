@@ -437,7 +437,8 @@ impl Contexto<'_> {
                                 continue;
                             };
                             if ch.kind() == "call_expression"
-                                && self.txt(func) == "Default::default"
+                                && self.txt(func).split_whitespace().collect::<String>()
+                                    == "Default::default"
                             {
                                 let alvo = func.child_by_field_name("name").unwrap_or(func);
                                 self.uso(

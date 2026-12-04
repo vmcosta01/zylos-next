@@ -40,6 +40,54 @@ const GENERICOS: [&str; 34] = [
     "read",
 ];
 
+/// Crates de fora mais usados: caminho começando por eles nunca liga ao repositório.
+const CRATES_DE_FORA: &[&str] = &[
+    "std",
+    "core",
+    "alloc",
+    "tokio",
+    "serde",
+    "serde_json",
+    "anyhow",
+    "thiserror",
+    "tracing",
+    "axum",
+    "chrono",
+    "futures",
+    "reqwest",
+    "rusqlite",
+    "uuid",
+    "regex",
+    "tempfile",
+    "leptos",
+    "tauri",
+    "hyper",
+    "tower",
+    "sha2",
+    "base64",
+    "hex",
+    "rand",
+    "url",
+    "clap",
+    "async_trait",
+    "wasm_bindgen",
+    "web_sys",
+    "js_sys",
+    "dashmap",
+    "parking_lot",
+    "once_cell",
+    "walkdir",
+    "tree_sitter",
+    "toml",
+    "serde_yaml",
+    "bytes",
+    "http",
+    "mime",
+    "wasmtime",
+    "ort",
+    "tokenizers",
+];
+
 /// Nomes de 1 letra também são genéricos.
 fn eh_generico(nome: &str) -> bool {
     nome.chars().count() == 1 || GENERICOS.contains(&nome)
@@ -292,9 +340,12 @@ fn passavel(uso: &UsoCru, tipo: TipoSimbolo) -> bool {
 /// Código de `tests/`, `examples/` e `benches/` vira um binário à parte: só quem está na mesma
 /// pasta enxerga o que ele define.
 fn visivel(de: &SimboloNodo, s: &SimboloNodo) -> bool {
-    let separado = ["/tests/", "/examples/", "/benches/"]
+    // Relativo à raiz do crate: `examples/src/lib.rs` é a biblioteca de um crate chamado
+    // `examples`, não um exemplo.
+    let resto = s.arquivo[crate_de(&s.arquivo).len()..].trim_start_matches('/');
+    let separado = ["tests/", "examples/", "benches/"]
         .iter()
-        .any(|p| s.arquivo.contains(p) || s.arquivo.starts_with(&p[1..]));
+        .any(|p| resto.starts_with(p));
     !separado || diretorio(&s.arquivo) == diretorio(&de.arquivo)
 }
 
@@ -414,7 +465,10 @@ pub(crate) fn resolver_com_traits(
                 candidatos
                     .iter()
                     .map(|s| crate_de(&s.arquivo))
-                    .find(|c| c.rsplit('/').next() == Some(pasta.as_str()))
+                    .find(|c| {
+                        let ultima = c.rsplit('/').next();
+                        ultima == Some(pasta.as_str()) || ultima == Some(primeiro)
+                    })
                     .map(str::to_string)
             };
             if let Some(alvo) = crate_alvo {
@@ -425,10 +479,23 @@ pub(crate) fn resolver_com_traits(
                     .collect();
                 return resolver_por_local(de, &do_crate);
             }
-            // `Utc::now()`, `Instant::now()`: o qualificador é um tipo ou módulo que nenhum
-            // candidato tem como dono, então a função é de fora (biblioteca).
+            // `Utc::now()`, `Instant::now()`, `std::fs::read`: tipo ou biblioteca conhecida
+            // que nenhum candidato tem como dono, então a função é de fora.
             if !uso.metodo {
-                return (Vec::new(), Confianca::Baixa);
+                let modulo_local = primeiro.starts_with(|c: char| c.is_ascii_lowercase())
+                    && !CRATES_DE_FORA.contains(&primeiro);
+                if !modulo_local {
+                    return (Vec::new(), Confianca::Baixa);
+                }
+                // `zylos_exemplos::f` cujo crate mora numa pasta de outro nome, ou módulo
+                // reexportado: pela regra 4, sem passar de média.
+                let (ids, conf) = resolver_por_local(de, &candidatos);
+                let conf = if conf == Confianca::Alta {
+                    Confianca::Media
+                } else {
+                    conf
+                };
+                return (ids, conf);
             }
         }
     }
@@ -871,7 +938,7 @@ mod testes {
             &origem,
             &uso("f", Some("m"), true, TipoAresta::Chama),
         );
-        assert!(ids.is_empty() || ids == vec![1]);
+        assert!(ids.is_empty(), "{ids:?}");
         assert!(ids2.is_empty());
     }
 

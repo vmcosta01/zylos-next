@@ -220,6 +220,8 @@ impl Default for OpcoesGrafo {
                 "vendor",
                 ".next",
                 ".zylos",
+                // Código antigo guardado só para consulta (convenção do zylos): duplicaria
+                // símbolos e criaria ligações falsas.
                 "arquivo",
             ]
             .iter()
@@ -402,7 +404,8 @@ impl GrafoCodigo {
             .map(|s| (s.arquivo.as_str(), s.nome.as_str()))
             .collect();
         let mut arestas: Vec<ArestaEvidencia> = Vec::new();
-        let mut vistas: HashSet<(usize, String, usize, TipoAresta)> = HashSet::new();
+        // Chave inclui os alvos: `Arc::new(Conta::new())` tem dois `new` na mesma linha.
+        let mut vistas: HashSet<(usize, String, usize, TipoAresta, Vec<usize>)> = HashSet::new();
         let mut linhas_cache: HashMap<usize, Vec<&str>> = HashMap::new();
         for (ia, uso) in &usos {
             let ids = por_arquivo.get(ia).map(Vec::as_slice).unwrap_or_default();
@@ -423,13 +426,16 @@ impl GrafoCodigo {
                 .get(uso.nome_alvo.as_str())
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            let (para, confianca) =
+            let (mut para, confianca) =
                 resolver::resolver_com_traits(candidatos, &simbolos[de], uso, &traits);
-            // Recursão direta do próprio símbolo não vira aresta.
-            if uso.tipo == TipoAresta::Chama && para == [de] {
-                continue;
+            // Recursão direta do próprio símbolo não vira aresta, nem entre vários candidatos.
+            if uso.tipo == TipoAresta::Chama && para.contains(&de) {
+                para.retain(|p| *p != de);
+                if para.is_empty() {
+                    continue;
+                }
             }
-            if !vistas.insert((de, uso.nome_alvo.clone(), uso.linha, uso.tipo)) {
+            if !vistas.insert((de, uso.nome_alvo.clone(), uso.linha, uso.tipo, para.clone())) {
                 continue;
             }
             arestas.push(ArestaEvidencia {
