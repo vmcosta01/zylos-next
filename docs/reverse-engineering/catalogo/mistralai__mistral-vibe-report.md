@@ -89,16 +89,16 @@ O plano já cobre os mecanismos de sessão/harness que a triagem alegava. O que 
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.83 | P1 | 4 d | Bugs de CLI deixam de voltar silenciosamente: qualquer falha reproduzida vira cenário de tela gravado | 10 cenários com goldens em `tests/zylos-tui/goldens/`, CI compara e falha com diff de SVG |
-| F39.84 | P1 | 2 d | Testes de interface deixam de ser instáveis: sincronização por ack, sem `sleep` | Zero sleeps em `tests/zylos-tui/`; 200 execuções seguidas do mesmo cenário sem flake |
-| F39.85 | P2 | 2 d | Dois PRs que mudam a mesma tela conflitam no git antes de chegar ao CI | `goldens.lock` gerado por script; PR que muda golden sem atualizar o lock falha no CI |
-| F39.86 | P2 | 3 d | O `zylos -p` (37.20) nasce com testes: stdout JSONL conferido antes e depois do fim do turno | Cenário headless com evento liberado por FIFO e stderr/código de saída exatos no aceite |
+| F39.80 | P1 | 4 d | Bugs de CLI deixam de voltar silenciosamente: qualquer falha reproduzida vira cenário de tela gravado | 10 cenários com goldens em `tests/zylos-tui/goldens/`, CI compara e falha com diff de SVG |
+| F39.81 | P1 | 2 d | Testes de interface deixam de ser instáveis: sincronização por ack, sem `sleep` | Zero sleeps em `tests/zylos-tui/`; 200 execuções seguidas do mesmo cenário sem flake |
+| F39.82 | P2 | 2 d | Dois PRs que mudam a mesma tela conflitam no git antes de chegar ao CI | `goldens.lock` gerado por script; PR que muda golden sem atualizar o lock falha no CI |
+| F39.83 | P2 | 3 d | O `zylos -p` (37.20) nasce com testes: stdout JSONL conferido antes e depois do fim do turno | Cenário headless com evento liberado por FIFO e stderr/código de saída exatos no aceite |
 
 ## Licença e riscos de reaproveitamento
 Licença Apache-2.0: uso direto permitido, inclusive com modificações fechadas, com retenção de aviso. A suíte E2E é Python com `pyte`, `rich` e `wcwidth`; para o zylos em Rust, será uma reimplementação das ideias (fences, normalização, lock), não cópia de código — risco baixo. A dependência `ziglang` no build manylinux é detalhe operacional, não aplicável ao zylos. Risco de triagem: os mecanismos de sessão Rust e ACP citados não estão no código mostrado; tratá-los como não verificados.
 
 ## Recomendação (uma linha)
-Reaproveitar as técnicas da suíte `client-e2e` — cercas, normalização dupla e lock de goldens — como novo bloco de testes determinísticos de interface no zylos (F39.83–F39.86), e retriar os arquivos do harness/app_server que a triagem citou mas o código fornecido não confirma.
+Reaproveitar as técnicas da suíte `client-e2e` — cercas, normalização dupla e lock de goldens — como novo bloco de testes determinísticos de interface no zylos (F39.80–F39.83), e retriar os arquivos do harness/app_server que a triagem citou mas o código fornecido não confirma.
 
 ## Conferência automática das âncoras
 

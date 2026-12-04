@@ -49,16 +49,16 @@ TokenPilot é uma suíte de proxies/adapters TypeScript que se interpõe entre h
 ## Itens propostos
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.18 | P1 | 4 d | Eviction de resultados antigos com critério semântico (lookahead), menos alucinação em sessões longas | Em 50 sessões sintéticas, eviction com estimador reduz tokens de entrada ≥20% sem perda em aval de tarefa; falha do estimador = bypass |
-| F39.19 | P1 | 3 d | O modelo recupera sozinho conteúdo arquivado por `data_key` + faixa, sem reinjetar tudo | Teste: fatia arquivada é recuperável via ferramenta com rastro do pedido; limite por turno respeitado |
-| F39.20 | P1 | 3 d | Cache de prompt sobrevive às edições de histórico: custo cai em sessões longas | Taxa de acerto de cache e break-even de reescrita medidos no rastro; editar histórico não derruba o acerto abaixo do baseline em benchmark próprio |
-| F39.21 | P2 | 2 d | Módulos de contexto degradam de forma independente; `/health` e `doutor` mostram qual caiu | Teste de caos: derrubar cada módulo e verificar bandeira + continuidade do turno |
+| F39.17 | P1 | 4 d | Eviction de resultados antigos com critério semântico (lookahead), menos alucinação em sessões longas | Em 50 sessões sintéticas, eviction com estimador reduz tokens de entrada ≥20% sem perda em aval de tarefa; falha do estimador = bypass |
+| F39.18 | P1 | 3 d | O modelo recupera sozinho conteúdo arquivado por `data_key` + faixa, sem reinjetar tudo | Teste: fatia arquivada é recuperável via ferramenta com rastro do pedido; limite por turno respeitado |
+| F39.19 | P1 | 3 d | Cache de prompt sobrevive às edições de histórico: custo cai em sessões longas | Taxa de acerto de cache e break-even de reescrita medidos no rastro; editar histórico não derruba o acerto abaixo do baseline em benchmark próprio |
+| F39.20 | P2 | 2 d | Módulos de contexto degradam de forma independente; `/health` e `doutor` mostram qual caiu | Teste de caos: derrubar cada módulo e verificar bandeira + continuidade do turno |
 
 ## Licença e riscos de reaproveitamento
 MIT — uso e adaptação livres. Riscos: código TypeScript acoplado aos protocolos dos hosts (Anthropic Messages, Codex Responses) e a pacotes internos (`@lightrsi/*`) que não estão todos na árvore mostrada; o valor está nos algoritmos (passes, sinais, disclosed-reads, estimador, break-even) e nos testes como especificação. Portar para Rust é reescrita, não transplante.
 
 ## Recomendação (uma linha)
-Incorporar as quatro ideias (estimador de eviction, recuperação por ferramenta, cache sob edição, degradação por módulo) como refinamento do 35.8/34.20/37.6/37.7 via F39.18–F39.21, e ignorar a camada de adapters por host, que o zylos já cobre de outra forma.
+Incorporar as quatro ideias (estimador de eviction, recuperação por ferramenta, cache sob edição, degradação por módulo) como refinamento do 35.8/34.20/37.6/37.7 via F39.17–F39.20, e ignorar a camada de adapters por host, que o zylos já cobre de outra forma.
 
 ---
 
@@ -72,10 +72,10 @@ Veredito da auditoria: APROVADO
 - O teste dedicado `tests/reduction-disclosed-reads.test.ts` existe nos dois adapters, confirmando o item 4.
 - `mode: "response_chain_rebase"`, `failureMode: "bypass"` e `cooldownMs` aparecem em `context-rebase-smoke.ts`; a reportagem marca corretamente que é evidência de smoke test, não runtime comprovado em produção.
 - A autocorreção sobre `htmlSlimming` é consistente: os passes visíveis são `analyzeToolPayloadTrim`/`analyzeExecOutputTruncation` via `@lightrsi/reduction`, e `payloadKindForText` classifica HTML-like como `"blob"`.
-- Verificação contra o plano: 35.8, 37.6, 37.7, 34.20, 17.8, 27.14, 18.8, 25.2, F18/F20 e 27.x existem no índice e as sobreposições declaradas ("o que já existe") estão corretas; F39.18–F39.21 não colidem com nada (F39 é a faixa indicada para itens novos).
-- Ressalva menor 1: a afirmação "medido contra o provedor real" vale para o smoke de provider; o smoke mock mede break-even contra upstream scriptado — o relatório separa os dois, mas o aceite do F39.20 deveria exigir evidência de provider real, não mock.
+- Verificação contra o plano: 35.8, 37.6, 37.7, 34.20, 17.8, 27.14, 18.8, 25.2, F18/F20 e 27.x existem no índice e as sobreposições declaradas ("o que já existe") estão corretas; F39.17–F39.20 não colidem com nada (F39 é a faixa indicada para itens novos).
+- Ressalva menor 1: a afirmação "medido contra o provedor real" vale para o smoke de provider; o smoke mock mede break-even contra upstream scriptado — o relatório separa os dois, mas o aceite do F39.19 deveria exigir evidência de provider real, não mock.
 - Ressalva menor 2: o repositório também tem um adapter `deepseek-harness` não mencionado; não invalida nada, mas o retrato "hosts (Claude Code, Codex)" está incompleto.
-- Ressalva menor 3: metas numéricas do aceite (ex.: ≥20% no F39.18) são propostas do autor, sem base no código — aceitável como proposta, não como fato observado.
+- Ressalva menor 3: metas numéricas do aceite (ex.: ≥20% no F39.17) são propostas do autor, sem base no código — aceitável como proposta, não como fato observado.
 - Licença MIT confirmada pelo arquivo LICENSE na árvore.
 
 ## Conferência automática das âncoras

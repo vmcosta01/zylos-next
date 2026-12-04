@@ -77,10 +77,10 @@ Detalhe menor que vale copiar de graça: a semântica de degradação por orçam
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.9 | P0 | 3 d | Falha de qualidade do noturno vira diagnóstico nomeado (custo, duplicação, sem progresso), não número solto | `cargo test -p zylos-avaliacao` com 5 casos semeados; portão do noturno falha com `FalhaGate` tipado quando um scorer passa do piso |
-| F39.10 | P1 | 3 d | PRs do próprio zylos revisados por autor e auditor independentes, com divergência registrada | PR de teste: auditor não enxerga o prompt do autor (teste hermético); merge bloqueado sem os dois vereditos; divergência aparece no livro de evidências |
-| F39.11 | P1 | 1 d | Revisão pulada por orçamento fica visível ao usuário, nunca silenciosa | Execução com teto baixo produz flag `revisao_pulada_orcamento` no livro de evidências e badge no rastro |
-| F39.12 | P2 | 2 d | Segredo que o agente escreve na memória/checkpoint sai mascarado do disco | Teste de propriedade (26.3): nenhum padrão de credencial sobrevive a escrita no store; `compare_and_set` ausente onde há hash de aprovação |
+| F39.8 | P0 | 3 d | Falha de qualidade do noturno vira diagnóstico nomeado (custo, duplicação, sem progresso), não número solto | `cargo test -p zylos-avaliacao` com 5 casos semeados; portão do noturno falha com `FalhaGate` tipado quando um scorer passa do piso |
+| F39.9 | P1 | 3 d | PRs do próprio zylos revisados por autor e auditor independentes, com divergência registrada | PR de teste: auditor não enxerga o prompt do autor (teste hermético); merge bloqueado sem os dois vereditos; divergência aparece no livro de evidências |
+| F39.10 | P1 | 1 d | Revisão pulada por orçamento fica visível ao usuário, nunca silenciosa | Execução com teto baixo produz flag `revisao_pulada_orcamento` no livro de evidências e badge no rastro |
+| F39.11 | P2 | 2 d | Segredo que o agente escreve na memória/checkpoint sai mascarado do disco | Teste de propriedade (26.3): nenhum padrão de credencial sobrevive a escrita no store; `compare_and_set` ausente onde há hash de aprovação |
 
 ## Licença e riscos de reaproveitamento
 MIT (`LICENSE` no raiz e em `packages/core/LICENSE`). Permite cópia de desenho e até de código com atribuição — mas o código é TypeScript, então o reaproveitamento real é de semântica e testes, não de fontes. Riscos: (1) os hashes/erros são detalhes finos; copiar "de cabeça" reintroduz os bugs que o `stableJson` evita (ciclo, `undefined`, chaves desordenadas) — traduzir o teste, não só a função; (2) o ACP tem pegadinhas documentadas apenas em comentário (usage cumulativo, system prompt no primeiro turno) — virar itens de teste do 27.28; (3) revisão com papéis separados multiplica tokens por PR — manter amostragem.
@@ -97,8 +97,8 @@ Veredito da auditoria: APROVADO COM RESSALVAS
 4. Ressalva 1: o relatório afirma que `TokenBudgetExceededError`/`CostBudgetExceededError` "nunca são lançados" — verdade pelo doc comment de `errors.ts`, mas é contrato por documentação, não garantia verificável no trecho exibido.
 5. Ressalva 2: itens 11–13 (benchmarks, workflows de release, bench com juiz) baseiam-se apenas na árvore de arquivos; o relatório reconhece isso, mas o texto das seções 12–13 descreve finalidades ("medem custo", "avaliação de qualidade de roteamento") que não se pode confirmar pelo código exibido.
 6. Contagem de "~45 docs por mecanismo" é aproximada; docs/*.md têm ~40 arquivos e nem todos são "por mecanismo" (há providers, glossário, branding) — leve exagero.
-7. Referências cruzadas ao plano do zylos (15.1–15.9, 14.3–14.10, 27.15–27.28, 34.18, 35.7/35.11, 37.1/37.10, 26.3, 32.9) todas existem no índice; os itens propostos F39.9–F39.12 não duplicam itens existentes (o portão tipado de scorers não tem equivalente no plano).
-8. Prioridades plausíveis: F39.9 P0 se apoia em 13.7/34.18 existentes; F39.11 P1/1 d é consistente com a extensão do 14.5 descrita. Sem prioridade inflada detectada.
+7. Referências cruzadas ao plano do zylos (15.1–15.9, 14.3–14.10, 27.15–27.28, 34.18, 35.7/35.11, 37.1/37.10, 26.3, 32.9) todas existem no índice; os itens propostos F39.8–F39.11 não duplicam itens existentes (o portão tipado de scorers não tem equivalente no plano).
+8. Prioridades plausíveis: F39.8 P0 se apoia em 13.7/34.18 existentes; F39.10 P1/1 d é consistente com a extensão do 14.5 descrita. Sem prioridade inflada detectada.
 9. Licença MIT confirmada (`LICENSE` raiz e `packages/core/LICENSE`); a ressalva de que o reaproveitamento é de semântica, não de código TS, é correta.
 
 ## Conferência automática das âncoras

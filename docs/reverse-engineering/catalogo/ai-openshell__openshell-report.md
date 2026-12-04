@@ -53,9 +53,9 @@ Nota de triagem: os módulos do subsistema Python (`bin/classifier.py`, `bin/evi
 ## Itens propostos
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.61 | P1 | 3 d | Recibos e respostas citam fatos por digest com fingerprint canônico, verificáveis de fora | Verificador independente (14.10) reconfirma o fingerprint de 100 recibos gravados |
-| F39.62 | P1 | 2 d | Recibo prova qual binário (caminho + SHA-256) executou cada ação no Linux | Recibo gerado por execução contém digest que bate com o hash do binário do sandbox; teste com binário trocado no meio falha |
-| F39.63 | P2 | 1 d | Login no desktop/CLI não pode ser sequestrado por outro processo local | Teste automatizado: callback sem o código de confirmação é recusado; com código, aceito |
+| F39.58 | P1 | 3 d | Recibos e respostas citam fatos por digest com fingerprint canônico, verificáveis de fora | Verificador independente (14.10) reconfirma o fingerprint de 100 recibos gravados |
+| F39.59 | P1 | 2 d | Recibo prova qual binário (caminho + SHA-256) executou cada ação no Linux | Recibo gerado por execução contém digest que bate com o hash do binário do sandbox; teste com binário trocado no meio falha |
+| F39.60 | P2 | 1 d | Login no desktop/CLI não pode ser sequestrado por outro processo local | Teste automatizado: callback sem o código de confirmação é recusado; com código, aceito |
 
 (A verificação de issuer OIDC e a cor por fluxo entram como passos nos itens existentes 28.5 e 37.20; sem item novo.)
 
@@ -63,7 +63,7 @@ Nota de triagem: os módulos do subsistema Python (`bin/classifier.py`, `bin/evi
 Apache-2.0 (cabeçalhos NVIDIA), uso e adaptação permitidos com atribuição no `NOTICE`. A parte Rust é reaproveitável de verdade — `ProcfsIdentityResolver` é Linux-only por desenho e o zylos precisa da variante Windows, que não existe no original. O subsistema Python transfere só desenho. Risco: os módulos Python citados pelo rascunho (`bin/checkpoint.py`, `bin/github.py` etc.) existem na árvore mas não foram entregues em texto; afirmações sobre eles foram mantidas com base no rascunho e devem ser refeitas se o original mudar.
 
 ## Recomendação (uma linha)
-Aproveite o lado Rust (identidade de processo por digest e callback de login com código de confirmação) diretamente, além do padrão de evidência canônica já apontado — F39.61, F39.62, F39.63.
+Aproveite o lado Rust (identidade de processo por digest e callback de login com código de confirmação) diretamente, além do padrão de evidência canônica já apontado — F39.58, F39.59, F39.60.
 
 ## Auditoria independente
 
@@ -72,8 +72,8 @@ Veredito da auditoria: APROVADO COM RESSALVAS
 - As âncoras nos arquivos entregues conferem: `CMDLINE_READ_LIMIT` 128 KiB, escopos `for_pid_namespace`/`for_process_tree`, erro Linux-only, `start_time_ms` com `sysconf(_SC_CLK_TCK)` e bug #6069 existem em `openshell-binary-identity/src/lib.rs` como descrito.
 - `generate_confirmation_code` (7 caracteres, sem 0/O/1/I, dois hashers), `bind_callback_listener` com wildcard nunca padrão, verificação de `issuer` em `discover` e precedência de cor por stream (`--color` → `NO_COLOR` → `FORCE_COLOR` → terminal) batem com `auth.rs`, `callback.rs`, `oidc_auth.rs` e `color.rs`.
 - `run.py` confirma as fases, orçamento em centavos, teto de 1–8 rodadas, diretório `0o700`, `MAX_INPUT_BYTES` 2 MiB, `evidence_index` sem `content` e expansão de 1–16 IDs.
-- Ressalva: as afirmações sobre `bin/classifier.py` (`CLASSIFIER_BOUNDARY`), `bin/policy.py`, `bin/evidence.py`, `bin/events.py` etc. não são verificáveis — os arquivos constam na árvore mas não foram entregues em texto; o relatório marca isso, mas as prioridades P1 de F39.61 dependem parcialmente de material não lido.
-- Nenhum dos itens propostos (F39.61–62) duplica o índice: 32.9/35.4, 14.4/14.5/14.10 e 28.1/27.16 são corretamente citados como cobertura parcial, e as lacunas apontadas (identidade de processo vivo, fingerprint canônico, código de confirmação) não têm item próprio no plano.
+- Ressalva: as afirmações sobre `bin/classifier.py` (`CLASSIFIER_BOUNDARY`), `bin/policy.py`, `bin/evidence.py`, `bin/events.py` etc. não são verificáveis — os arquivos constam na árvore mas não foram entregues em texto; o relatório marca isso, mas as prioridades P1 de F39.58 dependem parcialmente de material não lido.
+- Nenhum dos itens propostos (F39.58–62) duplica o índice: 32.9/35.4, 14.4/14.5/14.10 e 28.1/27.16 são corretamente citados como cobertura parcial, e as lacunas apontadas (identidade de processo vivo, fingerprint canônico, código de confirmação) não têm item próprio no plano.
 - Prioridades parecem proporcionais (P1 para recibos/identidade, P2 para login local); sem exagero detectado.
 - A meta-afirmação de que "o rascunho errou ao dizer que os crates Rust não aparecem" é não verificável contra o material fornecido.
 

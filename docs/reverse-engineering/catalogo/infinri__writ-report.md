@@ -98,10 +98,10 @@ O código confirmado mostra um canal de aprovação humana local maduro (WebAuth
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.51 | P1 | 5–7 d | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | E2E: aprovar e recusar pedido via cerimônia WebAuthn em `127.0.0.1`; sessão de leitura de 15 min não consegue mutar; recusas devolvem resposta genérica idêntica |
-| F39.52 | P1 | 3–4 d | Recibos, expirações e agenda sobrevivem a rollback de relógio: o sistema recusa/acknowledga em vez de confiar cegamente | Teste: persistir marca d'água, rebobinar `BOOTTIME` simulado, subida bloqueada sem ack; com ack explícito, sobe e registra no livro |
-| F39.53 | P2 | 2–3 d | Parar o gateway/daemon distingue parada limpa de interrupção e de prazo estourado; o supervisor reinicia só quando deve | Teste: SIGTERM → 503 nas rotas de trabalho, drenagem conclui → status 0; segundo sinal → status 4; prazo estourado → status 5 |
-| F39.54 | P2 | 1–2 d | Ferramentas de manutenção do zylos nunca apagam dados sem recusa prévia, snapshot exato e restauração garantida | Teste: comando destrutivo sem flag de confirmação recusa antes de efeitos; snapshot restaura o estado byte-equivalente em `finally` |
+| F39.48 | P1 | 5–7 d | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | E2E: aprovar e recusar pedido via cerimônia WebAuthn em `127.0.0.1`; sessão de leitura de 15 min não consegue mutar; recusas devolvem resposta genérica idêntica |
+| F39.49 | P1 | 3–4 d | Recibos, expirações e agenda sobrevivem a rollback de relógio: o sistema recusa/acknowledga em vez de confiar cegamente | Teste: persistir marca d'água, rebobinar `BOOTTIME` simulado, subida bloqueada sem ack; com ack explícito, sobe e registra no livro |
+| F39.50 | P2 | 2–3 d | Parar o gateway/daemon distingue parada limpa de interrupção e de prazo estourado; o supervisor reinicia só quando deve | Teste: SIGTERM → 503 nas rotas de trabalho, drenagem conclui → status 0; segundo sinal → status 4; prazo estourado → status 5 |
+| F39.51 | P2 | 1–2 d | Ferramentas de manutenção do zylos nunca apagam dados sem recusa prévia, snapshot exato e restauração garantida | Teste: comando destrutivo sem flag de confirmação recusa antes de efeitos; snapshot restaura o estado byte-equivalente em `finally` |
 
 ## Licença e riscos de reaproveitamento
 
@@ -111,7 +111,7 @@ O código confirmado mostra um canal de aprovação humana local maduro (WebAuth
 - A contenção do writ depende de launcher root e systemd socket unit (`launch.sock`) — no zylos, o daemon do F20 é o lugar natural, mas exige privilégio root para o launcher; avaliar degradação sem root antes de prometer no 17.11.
 
 ## Recomendação (uma linha)
-Aprove F39.51 e F39.52 primeiro (passkey local e clock antirrollback), com F39.53 como emenda pequena ao 18.7 e F39.54 como padrão de engenharia para as ferramentas de manutenção.
+Aprove F39.48 e F39.49 primeiro (passkey local e clock antirrollback), com F39.50 como emenda pequena ao 18.7 e F39.51 como padrão de engenharia para as ferramentas de manutenção.
 
 ---
 
@@ -126,7 +126,7 @@ Veredito da auditoria: APROVADO COM RESSALVAS
 3. Ressalva menor: item 5 diz "CSP sem script inline"; o código mostra apenas "strict Content-Security-Policy" — a cláusula "sem script inline" não está nos trechos exibidos.
 4. Sem duplicação indevida: o relatório identifica corretamente que 18.7, 32.4, 17.10–17.12, 18.6 e 35.4 já existem no índice e classifica os itens F39 como refinamento, não como novidade absoluta; a menção a "itens novos começam em F39" é consistente com o índice.
 5. Itens 18.7, 15.8, 15.6, 31.5, 32.15, 34.3, 37.13, 13.9/19.3 citados existem no índice do plano; a correção que retirou `resultado_desconhecido` e `CTRL_BREAK_EVENT` é honesta (símbolos de fato não aparecem no material).
-6. Prioridades plausíveis: F39.51 (passkey) preenche lacuna real da F15 (o requisito 15.8 existe, o canal não); F39.52 (antirrollback) não tem equivalente no plano — P1 justificado; F39.53/F39.54 como P2 é proporcional.
+6. Prioridades plausíveis: F39.48 (passkey) preenche lacuna real da F15 (o requisito 15.8 existe, o canal não); F39.49 (antirrollback) não tem equivalente no plano — P1 justificado; F39.50/F39.51 como P2 é proporcional.
 7. Nota: `THIRD-PARTY-NOTICES.md` e `LICENSE` existem na árvore, mas o texto MIT não foi exibido — a declaração de licença está não verificada, porém coerente com a estrutura do repositório.
 
 ## Conferência automática das âncoras

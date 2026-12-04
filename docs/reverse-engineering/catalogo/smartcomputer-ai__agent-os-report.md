@@ -53,7 +53,7 @@ Nada aqui exige mecânica nova de planejamento — mas um desenho concreto falta
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.33 | P1 | 3 d | Evidências e recibos passam a ser verificáveis por hash por qualquer binário, sem acesso ao banco; sustenta o `verificar` do 14.9 e o verificador do 14.10 | `crates/zylos-cas` com put/get por hash + teste de vetores travando o encoding canônico; `zylos-cli evidencias verificar` (do 14.9) reconstrói o hash de cada evidência gravada e falha se qualquer byte divergir |
+| F39.32 | P1 | 3 d | Evidências e recibos passam a ser verificáveis por hash por qualquer binário, sem acesso ao banco; sustenta o `verificar` do 14.9 e o verificador do 14.10 | `crates/zylos-cas` com put/get por hash + teste de vetores travando o encoding canônico; `zylos-cli evidencias verificar` (do 14.9) reconstrói o hash de cada evidência gravada e falha se qualquer byte divergir |
 
 Os outros dois itens do rascunho foram retirados: "bundles de perfil" está coberto pelo 14.2; "fixtures de eval com hash" está coberto pelo 34.2.
 
@@ -61,17 +61,17 @@ Os outros dois itens do rascunho foram retirados: "bundles de perfil" está cobe
 Apache-2.0, com `LICENSE-SPEC` separado para os arquivos de spec e `NOTICE` — permite cópia com atribuição. Riscos: o código é acoplado ao modelo AIR/WASM do agent-os; copiar crates inteiras (`aos-kernel`, `aos-effects`) arrasta um runtime de mundos que o zylos não usa. Copiar só o padrão de `aos-cbor` (quase dependência zero) é seguro e barato. O resto vale como desenho, não como código.
 
 ## Recomendação (uma linha)
-Adotar o padrão de CBOR canônico + SHA-256 como base do CAS do livro de evidências (F39.33) e copiar os desenhos de recibo tipado, perfil opt-in e eval com limiar — sem importar o runtime de mundos AIR.
+Adotar o padrão de CBOR canônico + SHA-256 como base do CAS do livro de evidências (F39.32) e copiar os desenhos de recibo tipado, perfil opt-in e eval com limiar — sem importar o runtime de mundos AIR.
 
 ## Auditoria independente
 
 Veredito da auditoria: APROVADO COM RESSALVAS
 - Âncoras checadas no código: `to_canonical_cbor`/`Hash` (aos-cbor), `SessionState`/opt-in (aos-agent/src/lib.rs), `min_pass_rate`/`CaseRunSummary`/`EvalModulePatch` (aos-agent-eval/src/main.rs), `export_bundle` com verificação de hash e `build_patch_document` com `pre_hash` (bundle.rs), `WorkspaceSync`/`load_required_secret_value_map`/`SecretBindingSync` (sync.rs), `Command`/TUI (aos-cli) — todas existem e sustentam as afirmações.
-- Os testes citados (`spec_test_vectors_match_hashes`, `hash_is_order_insensitive_for_maps`) existem de fato; porém note-se que a canonicalização usa `self_describe()` (tag CBOR 55799), que não é exatamente a forma determinística "pura" do RFC 8949 — a ressalva não invalida o mecanismo, mas o F39.33 deve travar o encoding exato (a própria recomendação já exige isso).
+- Os testes citados (`spec_test_vectors_match_hashes`, `hash_is_order_insensitive_for_maps`) existem de fato; porém note-se que a canonicalização usa `self_describe()` (tag CBOR 55799), que não é exatamente a forma determinística "pura" do RFC 8949 — a ressalva não invalida o mecanismo, mas o F39.32 deve travar o encoding exato (a própria recomendação já exige isso).
 - Afirmações sem base direta no código mostrado: os tipos `LlmGenerateReceipt`/`HostSessionOpenReceipt` e o conteúdo de `receipt.rs` são inferidos dos imports no eval e harness (plausíveis, mas `receipt.rs` não foi exibido); idem `tool_bundle_host_local` (citado só em doc comment de lib.rs).
 - Duplicações contra o índice do plano: corretamente detectadas e retiradas (bundles de perfil ≈ 14.2; fixtures de eval com hash ≈ 34.2). Nenhum item duplicado restante.
 - Verificação cruzada dos itens citados: 14.4, 14.9, 14.10, 22.6, 31.9, 32.9, 34.2, 34.4, 35.1, 35.4, 35.7, 37.4, 37.5 e 30.x existem no índice; F39 é a numeração correta para itens novos desta campanha.
-- F39.33 (CAS de evidências): valor real e não coberto explicitamente por 14.4/14.10 (que presumem integridade sem definir o store por hash); esforço de 3 d e prioridade P1 parecem proporcionais, sem exagero evidente.
+- F39.32 (CAS de evidências): valor real e não coberto explicitamente por 14.4/14.10 (que presumem integridade sem definir o store por hash); esforço de 3 d e prioridade P1 parecem proporcionais, sem exagero evidente.
 - Riscos de licença/reaproveitamento bem colocados (Apache-2.0, LICENSE-SPEC e NOTICE presentes na árvore; acoplamento ao runtime AIR/WASM é real).
 - Ressalva menor: o relatório afirma "quase dependência zero" para copiar o padrão de `aos-cbor` — `serde_cbor`, `sha2`, `hex` e `serde_json` (nos testes) são dependências reais, ainda que pequenas e auditáveis.
 

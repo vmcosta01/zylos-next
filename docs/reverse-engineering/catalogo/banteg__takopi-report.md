@@ -75,16 +75,16 @@ Módulo: `crates/zylos-empresa::projeto` (config). Validações do takopi a copi
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.40 | P0 | 2-3 d | Responder a uma execução antiga do Claude/Codex retoma a sessão certa do agente externo, sem comando novo | Teste de contrato por engine com fixtures gravadas: token extraído do texto e da mensagem respondida; linha de resume não vira prompt |
-| F39.41 | P1 | 1-2 d | Duas conversas não corrompem a mesma sessão externa; erro claro em vez de resultado misturado | Teste com duas tarefas concorrentes no mesmo token: uma espera; trava liberada ao concluir e sem vazamento de entrada |
-| F39.42 | P1 | 2 d | Comando de configuração mostra de onde veio cada valor (conversa, canal, projeto, global); mudança de default coletiva exige papel de admin | Teste E2E: override em 3 camadas, exibição rotula a origem, tentativa de não-admin falha com mensagem |
-| F39.43 | P2 | 1 d | Config de projeto/canal rejeita colisões na hora de salvar, com mensagem que diz o conflito | Testes: alias colidindo com comando, chat em dois projetos, chat igual ao do gateway; gravação atômica verificada por rename |
+| F39.37 | P0 | 2-3 d | Responder a uma execução antiga do Claude/Codex retoma a sessão certa do agente externo, sem comando novo | Teste de contrato por engine com fixtures gravadas: token extraído do texto e da mensagem respondida; linha de resume não vira prompt |
+| F39.38 | P1 | 1-2 d | Duas conversas não corrompem a mesma sessão externa; erro claro em vez de resultado misturado | Teste com duas tarefas concorrentes no mesmo token: uma espera; trava liberada ao concluir e sem vazamento de entrada |
+| F39.39 | P1 | 2 d | Comando de configuração mostra de onde veio cada valor (conversa, canal, projeto, global); mudança de default coletiva exige papel de admin | Teste E2E: override em 3 camadas, exibição rotula a origem, tentativa de não-admin falha com mensagem |
+| F39.40 | P2 | 1 d | Config de projeto/canal rejeita colisões na hora de salvar, com mensagem que diz o conflito | Testes: alias colidindo com comando, chat em dois projetos, chat igual ao do gateway; gravação atômica verificada por rename |
 
 ## Licença e riscos de reaproveitamento
 MIT — reaproveitamento livre, inclusive verbatim. Riscos: o código é Python/anyio, então a transferência é de *desenho*, não de código; os formatos de resume dos CLIs (Claude/Codex/OpenCode/Pi) não são oficiais e mudam — manter fixtures gravadas e versão do parser por engine; a camada Telegram do takopi acopla permissão ao modelo de membros do Telegram, que no zylos deve ser substituído pelo modelo de tenant/papel do F16.
 
 ## Recomendação (uma linha)
-Copiar o desenho do resume token + runner JSONL + trava de sessão como espinha dorsal dos itens 27.8-27.13, e a resolução hierárquica com origem visível como base da política por canal — quatro itens novos (F39.40-F39.43), sem duplicar o que o plano já cobre.
+Copiar o desenho do resume token + runner JSONL + trava de sessão como espinha dorsal dos itens 27.8-27.13, e a resolução hierárquica com origem visível como base da política por canal — quatro itens novos (F39.37-F39.40), sem duplicar o que o plano já cobre.
 
 ## Auditoria independente
 
@@ -94,8 +94,8 @@ Veredito da auditoria: APROVADO
 - `RunningTask`/`RunningTasks` (mapa `MessageRef`→tarefa, `resume_ready`/`cancel_requested`/`done`), `ProgressEdits.run` com `create_memory_object_stream(1)` e edição só quando `rendered != last_rendered`, e `_strip_resume_lines` com fallback `"continue"` — todos presentes em `runner_bridge.py`.
 - `_check_agent_permissions` (creator/administrator, privado liberado) e rótulos de origem (`directive`…`global_default`; `topic_override`/`chat_default`/`default`) conferem com `agent.py`.
 - Validações de projeto (alias vs engine/reservado, chat duplicado, chat igual ao do transporte) em `TakopiSettings.to_projects_config`; `write_config` com tmp+fsync+`os.replace`; `TAKOPI_PLUGIN_API_VERSION = 1` e `_discover_entrypoints` com reservados/duplicatas/allowlist — confirmados.
-- Referências ao plano conferem: 27.8-27.13, 27.14, 31.1/31.2/31.8, 32.8/32.9, 34.3, 35.4/35.8/35.10, 37.13/37.15/37.19 existem no índice; itens novos começam em F39, então F39.40-F39.43 não colidem nem duplicam itens listados.
-- Ressalva menor (não invalida): "sem estado no bot" para resume via resposta é plausível mas depende do transporte fornecer `reply_to_text`; e o relatório omite que `SessionLockMixin` é por instância de runner (chave por engine já isola), detalhe que o item F39.41 deve preservar.
+- Referências ao plano conferem: 27.8-27.13, 27.14, 31.1/31.2/31.8, 32.8/32.9, 34.3, 35.4/35.8/35.10, 37.13/37.15/37.19 existem no índice; itens novos começam em F39, então F39.37-F39.40 não colidem nem duplicam itens listados.
+- Ressalva menor (não invalida): "sem estado no bot" para resume via resposta é plausível mas depende do transporte fornecer `reply_to_text`; e o relatório omite que `SessionLockMixin` é por instância de runner (chave por engine já isola), detalhe que o item F39.38 deve preservar.
 
 ## Conferência automática das âncoras
 

@@ -53,9 +53,9 @@ O grafo de código determinístico **não** é item novo aqui: já é tema da ro
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.68 | P1 | 1 | Menos falha intermitente de build/instalação local do RAG ONNX | CI falha se o diretório de cache de binários do ONNX/fastembed estiver sem arquivos; teste com cache esqueleto semeado |
-| F39.69 | P2 | 2 | Binários do desktop/daemon não quebram em Linux antigo | CI rejeita binário ELF que importe glibc/libstdc++/libgcc acima do piso declarado em arquivo de piso por alvo |
-| F39.70 | P2 | 1 | Suítes verdes passam a significar que testes rodaram; smokes não sujam a máquina | Script falha se o log da suíte E2E tiver menos que o mínimo de casos nomeados; suíte local não deixa arquivos em temp nem toca caminhos fixos |
+| F39.65 | P1 | 1 | Menos falha intermitente de build/instalação local do RAG ONNX | CI falha se o diretório de cache de binários do ONNX/fastembed estiver sem arquivos; teste com cache esqueleto semeado |
+| F39.66 | P2 | 2 | Binários do desktop/daemon não quebram em Linux antigo | CI rejeita binário ELF que importe glibc/libstdc++/libgcc acima do piso declarado em arquivo de piso por alvo |
+| F39.67 | P2 | 1 | Suítes verdes passam a significar que testes rodaram; smokes não sujam a máquina | Script falha se o log da suíte E2E tiver menos que o mínimo de casos nomeados; suíte local não deixa arquivos em temp nem toca caminhos fixos |
 
 Nenhum outro item novo: o resto já está no plano (22.4, 22.1–22.8, 37.18, 13.5, 13.9, 26.2, 26.6, 35.11) ou é tema da rodada F38.
 

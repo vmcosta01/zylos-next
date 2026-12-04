@@ -54,16 +54,16 @@
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.13 | P1 | 2d | Mensagem do usuário nunca se perde: entra como lote no turno atual, pode ser cancelada antes de rodar | Teste: 3 steers em `UmPorVez` drenam em ordem; `remover_onde` cancela o do meio; ganchos 37.3 recebem o lote |
-| F39.14 | P1 | 3d | Modelo fraco para de quebrar: falha de stream classificada (rate limit, contexto, rede) e JSON parcial de tool call recuperado | Fixture SSE gravada por provedor; `overflow_de_contexto` muda o comportamento do loop; retry conforme classe |
-| F39.15 | P1 | 4d | Run pai não termina com subagente trabalhando; objetivo com orçamento para com steer de encerramento, compaction por threshold segura a continuação | E2E: pai com filho lento só assenta após quiescence; cruzamento de budget arma steer; threshold segura a mint |
-| F39.16 | P2 | 3d | Compatibilidade de modelo declarada por modelo (campo de max tokens, formato de thinking), sem cold start no primeiro uso | Tabela compilada + snapshot; teste de compat para 10 modelos; sem rede no primeiro prompt |
+| F39.12 | P1 | 2d | Mensagem do usuário nunca se perde: entra como lote no turno atual, pode ser cancelada antes de rodar | Teste: 3 steers em `UmPorVez` drenam em ordem; `remover_onde` cancela o do meio; ganchos 37.3 recebem o lote |
+| F39.13 | P1 | 3d | Modelo fraco para de quebrar: falha de stream classificada (rate limit, contexto, rede) e JSON parcial de tool call recuperado | Fixture SSE gravada por provedor; `overflow_de_contexto` muda o comportamento do loop; retry conforme classe |
+| F39.14 | P1 | 4d | Run pai não termina com subagente trabalhando; objetivo com orçamento para com steer de encerramento, compaction por threshold segura a continuação | E2E: pai com filho lento só assenta após quiescence; cruzamento de budget arma steer; threshold segura a mint |
+| F39.15 | P2 | 3d | Compatibilidade de modelo declarada por modelo (campo de max tokens, formato de thinking), sem cold start no primeiro uso | Tabela compilada + snapshot; teste de compat para 10 modelos; sem rede no primeiro prompt |
 
 ## Licença e riscos de reaproveitamento
 MIT — pode copiar com atribuição. É um port "fiel ao TS": muito código carrega convenções do produto original (nomes, mensagens, telemetria `pa_telemetry`, "Prime Inference"). Copiar módulos inteiros arrasta acoplamento a `pa-types` e a decisões do produto deles; melhor extrair padrões (fila, classificação de falha, lifecycle) do que assimilar crates. O catálogo de modelos embutido contém preços e nomes de terceiros — reescrever, não copiar.
 
 ## Recomendação (uma linha)
-Usar como referência de forma (não de código) para o F36 e os itens 37.3/37.6/37.7/37.8/37.13, com os quatro itens F39.13–F39.16 extraídos como padrões novos.
+Usar como referência de forma (não de código) para o F36 e os itens 37.3/37.6/37.7/37.8/37.13, com os quatro itens F39.12–F39.15 extraídos como padrões novos.
 
 ## Auditoria independente
 
@@ -71,7 +71,7 @@ Veredito da auditoria: APROVADO COM RESSALVAS
 
 - Todas as âncoras de arquivo conferem na árvore e no código: `agent.rs` (QueueMode/PendingMessageQueue/remove_where, hooks Option, ToolProgressCadence com 60s no doc), `abort.rs`, `stream_failure.rs`+`http_retry.rs`, `json_parse.rs`, `cache_pricing.rs`, `models_generated.rs` (RawCompat com `max_tokens_field`/`thinking_format`/`requires_reasoning_content_on_assistant_messages`), `oauth/{pkce,xai,github_copilot}.rs`, `print_rlm.rs` (`pending_receipts`/`activity`), `print_goal.rs` (`NaturalContinuation`/`HeldForRlmWork`), `update_flow/{intent,swap,daemon_restart,report}.rs`, fixture `prime_inference_glm53_flash.sse` e os E2E `acp_mode_e2e.rs`/`a2a_mode_e2e.rs` existem.
 - Afirmações verificáveis no código batem: `max_contexts.unwrap_or(64)`, token A2A removido do env antes do runtime, mint de token quando nada configurado, lifecycle `Resident`/`ClientOwned`, `WORKER_ROLE_ENV` com strip de env herdado.
-- Mapeamento contra o índice do zylos é consistente: 35.10, 37.3, 37.7, 37.8, 37.13, 27.26, 28.3/28.6, 35.8, 20.1/20.6, 34.13 e ACP/A2A 27.15–27.28 existem; F36 está no índice e F39.13–F39.16 respeitam a regra de numeração ("novos começam em F39"). Sem duplicação grave: o relatório marca explicitamente o que é parcial (fila tipada, quiescence, worker-por-sessão, cadeia sem cold start).
+- Mapeamento contra o índice do zylos é consistente: 35.10, 37.3, 37.7, 37.8, 37.13, 27.26, 28.3/28.6, 35.8, 20.1/20.6, 34.13 e ACP/A2A 27.15–27.28 existem; F36 está no índice e F39.12–F39.15 respeitam a regra de numeração ("novos começam em F39"). Sem duplicação grave: o relatório marca explicitamente o que é parcial (fila tipada, quiescence, worker-por-sessão, cadeia sem cold start).
 - Ressalva 1: as alegações do que "não está desenhado" no plano (ex.: modo de fila, quiescence) foram confrontadas apenas com os títulos/uma linha dos itens do índice, não com o texto integral — o veredito de lacuna pode mudar.
 - Ressalva 2: esforços (2d/3d/4d) e a nota de que "o modo OneAtATime é o padrão" são afirmados sem trecho que mostre o `#[default]` — o trecho exibido confirma o enum, mas o atributo default cai fora do corte; risco baixo, porém não verificado.
 - Prioridade P1 nos quatro itens é proporcional aos riscos descritos (perda de mensagem, falha de provedor, subagente travado) e não exagerada.

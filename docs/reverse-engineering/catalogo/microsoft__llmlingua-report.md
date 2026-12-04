@@ -50,10 +50,10 @@ Módulo proposto: `crates/zylos-rag/src/fidelidade.rs` (ou `crates/zylos-agente/
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.25 | P1 | 2 d | Compactação de contexto passa a reportar quanto conteúdo sobreviveu; menos resposta "perdeu pedaço" após `/compactar` | `crates/zylos-agente/src/compactacao/fidelidade.rs` com testes de propriedade; rastro da execução mostra `variation_rate`/`alignment_gap` de cada compactação |
-| F39.26 | P1 | 1 d | Se a compactação perder demais, o zylos volta ao conteúdo cheio sozinho (sem o usuário perceber perda) | Teste E2E: contexto com teto de `variation_rate` estourado preserva o texto integral; decisão registrada no rastro |
-| F39.27 | P2 | 2 d | Avaliação de RAG mede também perda de informação na ida, não só acerto da resposta | `evals/rag/` ganha colunas de fidelidade no relatório do noturno; baseline comparado antes/depois |
-| F39.28 | P2 | 3 d | Compressão agressiva opcional de contexto de RAG com modelo pequeno local (ONNX), para janelas longas | Benchmark em `docs/benchmarks/`: taxa de compressão ≥ 2x com queda de acerto ≤ 2 pontos nas 200 perguntas |
+| F39.24 | P1 | 2 d | Compactação de contexto passa a reportar quanto conteúdo sobreviveu; menos resposta "perdeu pedaço" após `/compactar` | `crates/zylos-agente/src/compactacao/fidelidade.rs` com testes de propriedade; rastro da execução mostra `variation_rate`/`alignment_gap` de cada compactação |
+| F39.25 | P1 | 1 d | Se a compactação perder demais, o zylos volta ao conteúdo cheio sozinho (sem o usuário perceber perda) | Teste E2E: contexto com teto de `variation_rate` estourado preserva o texto integral; decisão registrada no rastro |
+| F39.26 | P2 | 2 d | Avaliação de RAG mede também perda de informação na ida, não só acerto da resposta | `evals/rag/` ganha colunas de fidelidade no relatório do noturno; baseline comparado antes/depois |
+| F39.27 | P2 | 3 d | Compressão agressiva opcional de contexto de RAG com modelo pequeno local (ONNX), para janelas longas | Benchmark em `docs/benchmarks/`: taxa de compressão ≥ 2x com queda de acerto ≤ 2 pontos nas 200 perguntas |
 
 ## Licença e riscos de reaproveitamento
 - MIT (`LICENSE`, `setup.py`): uso, modificação e incorporação permitidos com aviso de copyright. Nada a copiar diretamente mesmo assim (Python/PyTorch vs. Rust); o que se reaproveita é o algoritmo e as métricas, que são ideias sem restrição.

@@ -58,10 +58,10 @@ Dependências: 1 e 2 são a base; 3 depende de 2; 4 depende de 2.
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.64 | P1 | 3 d | O agente lembra "por que" e "qual tipo" de cada memória: preferências e decisões voltam primeiro no contexto, descobertas não viram bugs repetidos | Classificador com ≥ 90% de acerto num conjunto de 100 frases de teste (pt-BR e en), incluindo os casos ambíguos problema→descoberta; memória gravada sempre carrega tipo e confiança |
-| F39.65 | P1 | 4 d | Perguntas "o que era verdade quando" têm resposta; fatos antigos saem do contexto sozinhos | Grafo de fatos em SQLite com consulta `as_of` testada, inserção idempotente (mesmo triplo ativo não duplica) e expiração por escopo arquivo+commit; teste de concorrência passa |
-| F39.66 | P2 | 5 d | O agente conhece a estrutura do código do projeto de memória (quem chama o quê, o que depende de quê) sem rodar LSP | Índice gera fatos `chama`/`depende_de`/`teste_de` ancorados em commit para um repositório de exemplo; consulta no grafo retorna vizinhança correta; fatos expiram quando o commit muda |
-| F39.67 | P2 | 2 d | Buscas de memória retornam o que importa, não só o mais parecido por cosseno | Busca do RAG expande a consulta com vizinhos do grafo (fanout limitado, allowlist de predicados); avaliação nas 200 perguntas do 22.6 sobe ou empata sem custo extra de tokens |
+| F39.61 | P1 | 3 d | O agente lembra "por que" e "qual tipo" de cada memória: preferências e decisões voltam primeiro no contexto, descobertas não viram bugs repetidos | Classificador com ≥ 90% de acerto num conjunto de 100 frases de teste (pt-BR e en), incluindo os casos ambíguos problema→descoberta; memória gravada sempre carrega tipo e confiança |
+| F39.62 | P1 | 4 d | Perguntas "o que era verdade quando" têm resposta; fatos antigos saem do contexto sozinhos | Grafo de fatos em SQLite com consulta `as_of` testada, inserção idempotente (mesmo triplo ativo não duplica) e expiração por escopo arquivo+commit; teste de concorrência passa |
+| F39.63 | P2 | 5 d | O agente conhece a estrutura do código do projeto de memória (quem chama o quê, o que depende de quê) sem rodar LSP | Índice gera fatos `chama`/`depende_de`/`teste_de` ancorados em commit para um repositório de exemplo; consulta no grafo retorna vizinhança correta; fatos expiram quando o commit muda |
+| F39.64 | P2 | 2 d | Buscas de memória retornam o que importa, não só o mais parecido por cosseno | Busca do RAG expande a consulta com vizinhos do grafo (fanout limitado, allowlist de predicados); avaliação nas 200 perguntas do 22.6 sobe ou empata sem custo extra de tokens |
 
 ## Licença e riscos de reaproveitamento
 - **Sem arquivo de licença** no repositório: não é possível copiar código; usar apenas como referência de desenho e reimplementar em Rust do zero. O classificador e o esquema do grafo são ideias simples, reimplementáveis sem risco.
@@ -69,7 +69,7 @@ Dependências: 1 e 2 são a base; 3 depende de 2; 4 depende de 2.
 - Riscos de reuso conceitual: marcadores de classificação em inglês (adaptar a pt-BR); resolução de chamadas via AST em Rust é mais difícil que em Go; o formato "caveman" do checkpoint é detalhe de prompt, não de código.
 
 ## Recomendação (uma linha)
-Aproveitar, sem copiar código (sem licença), os desenhos de taxonomia tipada de memória (F39.64) e grafo de fatos temporais com expiração (F39.65) — os dois mecanismos concretos e testados do memex que o plano do zylos ainda não cobre.
+Aproveitar, sem copiar código (sem licença), os desenhos de taxonomia tipada de memória (F39.61) e grafo de fatos temporais com expiração (F39.62) — os dois mecanismos concretos e testados do memex que o plano do zylos ainda não cobre.
 
 ## Auditoria independente
 
@@ -78,10 +78,10 @@ Veredito da auditoria: APROVADO COM RESSALVAS
 - Âncoras verificadas no código: todas as citações de arquivos/símbolos existem (server.go com as rotas listadas, classifier.go, kg.go, code_indexer.go, handlers.go ExpandSearch, enricher.go, mcp.go com 13 ferramentas = 6+5+1+1, hook.go, distill.go, qdrant.go).
 - Detalhes conferidos: 768 dims/cosine, fallback ListMemories, score 0.6/0.4 com boost +0.15, clamps depth 1–3 / fanout 1–50 / vizinhos 1–500, idempotência com IFNULL, expiração por escopo, timeout de 2 s no session-stop, dedupe de enriquecimento via sync.Map — tudo bate com o código.
 - Ressalva 1: item 2 diz "confiança ... com piso de 0.3" — no código, abaixo de 0.3 o Classify retorna tipo vazio (limiar de rejeição), não um piso aplicado ao valor retornado.
-- Ressalva 2: F39.64 promete "≥ 90% de acerto" para um classificador por regex; o próprio relatório admite que marcadores são frágeis — o aceite é ambicioso e sem baseline medido.
+- Ressalva 2: F39.61 promete "≥ 90% de acerto" para um classificador por regex; o próprio relatório admite que marcadores são frágeis — o aceite é ambicioso e sem baseline medido.
 - Ressalva 3: a tabela de testes citados (store_contract_test.go, kg_concurrency_test.go etc.) só confirma existência dos arquivos pela árvore, não o conteúdo; "cobertura ampla" é afirmação não verificável com o que foi mostrado.
-- Duplicação com o plano: bem controlada — 22.x, 34.20, 35.8, 32.6, 37.3, 37.18, 27.5, 37.6, 35.4/32.9 estão corretamente marcados como já cobertos; os itens F39.64–64 (taxonomia tipada, grafo temporal, fatos AST, busca expandida) não têm equivalente no índice.
-- Prioridade: P1 para F39.64/F39.65 é defensável (mecanismos ausentes e base para F39.66/64); dependências entre itens estão corretas (3 e 4 dependem de 2).
+- Duplicação com o plano: bem controlada — 22.x, 34.20, 35.8, 32.6, 37.3, 37.18, 27.5, 37.6, 35.4/32.9 estão corretamente marcados como já cobertos; os itens F39.61–64 (taxonomia tipada, grafo temporal, fatos AST, busca expandida) não têm equivalente no índice.
+- Prioridade: P1 para F39.61/F39.62 é defensável (mecanismos ausentes e base para F39.63/64); dependências entre itens estão corretas (3 e 4 dependem de 2).
 - Licença: confirmação coerente — sem arquivo de licença na árvore, e a recomendação de não copiar código é a correta.
 
 ## Conferência automática das âncoras

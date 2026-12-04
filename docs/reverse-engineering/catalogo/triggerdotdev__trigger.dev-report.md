@@ -46,14 +46,14 @@ O mecanismo sem casa no plano é a **fila de artefatos reprovados com motivo e a
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.97 | P2 | 3 d | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com motivo visível no cockpit | Publicar doc com link quebrado → item marcado "aguardando" com motivo; corrigido o link, o item é reintroduzido sem intervenção manual |
-| F39.98 | P2 | 2 d | Snapshot publicado é idempotente e assinado; republicar o mesmo conteúdo não cria versão nova | Rodar a publicação duas vezes sem mudança → a segunda reporta "nada a publicar" (hash da árvore igual) |
+| F39.104 | P2 | 3 d | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com motivo visível no cockpit | Publicar doc com link quebrado → item marcado "aguardando" com motivo; corrigido o link, o item é reintroduzido sem intervenção manual |
+| F39.105 | P2 | 2 d | Snapshot publicado é idempotente e assinado; republicar o mesmo conteúdo não cria versão nova | Rodar a publicação duas vezes sem mudança → a segunda reporta "nada a publicar" (hash da árvore igual) |
 
 ## Licença e riscos de reaproveitamento
 Apache-2.0: permissiva; exige preservar avisos e atribuição se algo for copiado literalmente. O risco real é o acoplamento: quase tudo é TypeScript amarrado a SaaS (Mintlify, Next.js, infra própria) — o valor é o desenho (portão de links, fila de waiting, estado em trailers, idempotência por árvore), não o código. Nada portável direto para Rust sem reescrita.
 
 ## Recomendação (uma linha)
-Adotar o pipeline de docs vivos como referência de desenho para o portão de publicação de artefatos do zylos (34.4/35.4 + F39.97/F39.98), sem copiar código.
+Adotar o pipeline de docs vivos como referência de desenho para o portão de publicação de artefatos do zylos (34.4/35.4 + F39.104/F39.105), sem copiar código.
 
 ## Auditoria independente
 
@@ -64,8 +64,8 @@ Veredito da auditoria: APROVADO COM RESSALVAS
 - Afirmações centrais conferem: portão de links via `LINK_CHECK_CMD` (mintlify broken-links) em worktree descartável; idempotência por comparação de árvore + release + waiting em `publish`; motivos `conflict: <arquivos>` e `broken-link` em `Docs-Waiting`; auto-reparo por poda no laço final com `changed`; validação de tag em `tag_problem`.
 - Ressalva 1: o relatório atribui ao `replay` a função de "segurar o commit e tentar os seguintes"; na verdade `replay` apenas reconstrói a árvore pulando os HELD — quem segura e reintroduz é `hold_until_links_pass`/`build`. Descrição imprecisa, mecanismo correto.
 - Ressalva 2: a poda do original não é limitada a "um item por rodada" — o laço `changed` pode soltar vários commits held numa mesma execução; o limite de um por rodada é proposta do relatório para o zylos, não comportamento observado. O texto mistura as duas coisas na seção "O que construir".
-- Ressalva 3: esforços (3 d / 2 d) e prioridades P2 de F39.97/F39.98 são estimativas não verificáveis pelo código; aceitáveis como julgamento, mas sem base externa.
-- Itens de plano citados (34.4, 35.4, 34.12, 37.19, 15.8, 15.5/15.6, 35.10, 14.5/14.6, 30.5, 34.8, 26.8, 34.2) todos existem no índice; F39.97/F39.98 respeitam a regra de numeração ("itens novos começam em F39") e não duplicam 34.4/35.4, pois cobrem a fila/reintrodução que o plano não define.
+- Ressalva 3: esforços (3 d / 2 d) e prioridades P2 de F39.104/F39.105 são estimativas não verificáveis pelo código; aceitáveis como julgamento, mas sem base externa.
+- Itens de plano citados (34.4, 35.4, 34.12, 37.19, 15.8, 15.5/15.6, 35.10, 14.5/14.6, 30.5, 34.8, 26.8, 34.2) todos existem no índice; F39.104/F39.105 respeitam a regra de numeração ("itens novos começam em F39") e não duplicam 34.4/35.4, pois cobrem a fila/reintrodução que o plano não define.
 - Remoções declaradas (slack, linear, python, getPage/PageFreshness, HMAC, HITL etc.) são coerentes com o código fornecido, que não as mostra.
 - Licença Apache-2.0 declarada coincide com a detectada; a leitura de acoplamento a SaaS é opinião, mas consistente com os arquivos.
 

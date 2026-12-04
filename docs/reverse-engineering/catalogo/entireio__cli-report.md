@@ -59,10 +59,10 @@ CLI madura em Go, licença MIT, que engloba agentes de código externos por hook
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.71 Parser de transcript por agente com fixtures reais (JSONL do Claude, Codex, Cursor), chunking e extrator de arquivos/tokens/subagentes | P1 | 5d | O zylos audita o que um agente externo fez (arquivos tocados, custo) sem depender só do agente contar | Para cada fixture em `crates/zylos-ferramentas/testdata/transcripts/`, o parser extrai o mesmo conjunto de arquivos e token count documentados; teste de propriedade: chunk+reassemble == original |
-| F39.72 Enum de estado de hook (Ausente/Atual/Vencido/DeOutroSO) + reparo só de hooks do próprio zylos no `zylos-cli doutor` | P1 | 2d | Usuário vê por que o hook do zylos não disparou (vencido? outro SO? ausente?) em vez de "erro genérico" | `zylos-cli doutor hooks` imprime o estado por agente; tentativa de mutar hook de terceiro falha no teste |
-| F39.73 Envelope de injeção de contexto por stdout no hospedeiro de agente externo por hooks (27.8–27.12) | P2 | 2d | Contexto do zylos (memória, política) entra no turno do agente externo sem protocolo binário | Teste de integração: hook responde `{"injetar_contexto":"..."}` e o parser extrai a string correta mesmo com linhas estranhas no stdout |
-| F39.74 Marca `ZYLOS_NINHADA=<pid>` em subagentes, com herança herdada ≠ aninhada e próprio PID ≠ ninhada | P2 | 1d | Escrita de subagente não é mais atribuída ao usuário no rastro/custo | Teste: processo marcado com PID de outro é tratado como aninhado; PID próprio e marker herdado não |
+| F39.68 Parser de transcript por agente com fixtures reais (JSONL do Claude, Codex, Cursor), chunking e extrator de arquivos/tokens/subagentes | P1 | 5d | O zylos audita o que um agente externo fez (arquivos tocados, custo) sem depender só do agente contar | Para cada fixture em `crates/zylos-ferramentas/testdata/transcripts/`, o parser extrai o mesmo conjunto de arquivos e token count documentados; teste de propriedade: chunk+reassemble == original |
+| F39.69 Enum de estado de hook (Ausente/Atual/Vencido/DeOutroSO) + reparo só de hooks do próprio zylos no `zylos-cli doutor` | P1 | 2d | Usuário vê por que o hook do zylos não disparou (vencido? outro SO? ausente?) em vez de "erro genérico" | `zylos-cli doutor hooks` imprime o estado por agente; tentativa de mutar hook de terceiro falha no teste |
+| F39.70 Envelope de injeção de contexto por stdout no hospedeiro de agente externo por hooks (27.8–27.12) | P2 | 2d | Contexto do zylos (memória, política) entra no turno do agente externo sem protocolo binário | Teste de integração: hook responde `{"injetar_contexto":"..."}` e o parser extrai a string correta mesmo com linhas estranhas no stdout |
+| F39.71 Marca `ZYLOS_NINHADA=<pid>` em subagentes, com herança herdada ≠ aninhada e próprio PID ≠ ninhada | P2 | 1d | Escrita de subagente não é mais atribuída ao usuário no rastro/custo | Teste: processo marcado com PID de outro é tratado como aninhado; PID próprio e marker herdado não |
 
 ## Licença e riscos de reaproveitamento
 
@@ -70,7 +70,7 @@ MIT — liberado para uso no zylos. Riscos: (a) formatos de transcript dos agent
 
 ## Recomendação (uma linha)
 
-Reaproveitar o desenho das interfaces pequenas por agente e o contrato de checkpoint tipado como referência para 27.8–27.12 e 37.5, e puxar como item novo o parsing de transcript por agente com fixtures reais (F39.71).
+Reaproveitar o desenho das interfaces pequenas por agente e o contrato de checkpoint tipado como referência para 27.8–27.12 e 37.5, e puxar como item novo o parsing de transcript por agente com fixtures reais (F39.68).
 
 ## Auditoria independente
 
@@ -80,8 +80,8 @@ Veredito da auditoria: APROVADO
 - Âncoras de plugin/script conferem: `parseInjectedContext` e `hookCmd` com `command -v entire` em `.opencode/plugin/entire.ts`; `ENTIRE_PI_NESTED`/`fireHook` em `.pi/extensions/entire/index.ts`; `git_supports_reftable` em `.cursor/install.sh`; ciclo hook→checkpoint em `.claude/skills/test-repo/test-harness.sh`.
 - Catálogo de agentes e sanitização conferem: 12 IDs canônicos em `knownAgents`; `externalAgentName` remove controles/Cf (incl. bidi/zero-width, mantendo ZWJ), 256 runes e rótulo de 24 — como o relatório afirma.
 - Referências ao plano do zylos conferem no índice: 27.8–27.28, 27.14, 27.26, 32.3, 32.13, 34.2, 34.11, 37.3, 37.5, 37.13, 37.17 existem; itens novos em F39 está de acordo com a nota do índice.
-- Nenhuma duplicação indevida: F39.72 estende 27.14 (o relatório reconhece que a taxonomia de hook não está lá) e F39.71 é distinto de 27.9–27.12 (delegar ≠ ler transcript).
-- Ressalva menor: prioridade P1 para F39.71 (5d) é defensável, mas o aceite depende de fixtures reais por versão de agente externo, cuja obtenção não é garantida pelo plano — risco já listado, mas o esforço pode subestimá-lo.
+- Nenhuma duplicação indevida: F39.69 estende 27.14 (o relatório reconhece que a taxonomia de hook não está lá) e F39.68 é distinto de 27.9–27.12 (delegar ≠ ler transcript).
+- Ressalva menor: prioridade P1 para F39.68 (5d) é defensável, mas o aceite depende de fixtures reais por versão de agente externo, cuja obtenção não é garantida pelo plano — risco já listado, mas o esforço pode subestimá-lo.
 
 ## Conferência automática das âncoras
 

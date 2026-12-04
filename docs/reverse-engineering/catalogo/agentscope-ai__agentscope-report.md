@@ -58,13 +58,13 @@ As demais pistas (reparo de JSON, fábricas de ID, execução dual sync/async) n
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.39 | P2 | 0,5 d | README e documentação nunca divergem: novidades publicadas em um só lugar aparecem em todos | Gerador reescreve o bloco entre marcadores de `docs/NOVIDADES.md` em `README.md`; marcador ausente ou fora de ordem falha o comando com código não zero e mensagem clara; passo no `ci.yml` |
+| F39.36 | P2 | 0,5 d | README e documentação nunca divergem: novidades publicadas em um só lugar aparecem em todos | Gerador reescreve o bloco entre marcadores de `docs/NOVIDADES.md` em `README.md`; marcador ausente ou fora de ordem falha o comando com código não zero e mensagem clara; passo no `ci.yml` |
 
 ## Licença e riscos de reaproveitamento
 Apache-2.0: permissiva, compatível com uso comercial; exige retenção de aviso se código for copiado. O zylos é Rust e o agentscope é Python, então não há cópia de código — só transposição de desenho, que não cria obrigação de atribuição por inclusão (mesmo assim, registrar a referência em docs/créditos). Risco principal desta campanha: quase todas as afirmações sobre mecanismos internos não puderam ser conferidas contra código — a árvore não mostra nenhum diretório `src/` — e decidir itens P0/P1 a partir delas seria prematureza.
 
 ## Recomendação (uma linha)
-Nada do agentscope justifica item novo além de uma automação barata de documentação (F39.39); reabrir a campanha com os arquivos de `src/agentscope/` em cheio antes de aceitar o reparo de JSON guiado por esquema.
+Nada do agentscope justifica item novo além de uma automação barata de documentação (F39.36); reabrir a campanha com os arquivos de `src/agentscope/` em cheio antes de aceitar o reparo de JSON guiado por esquema.
 
 ## Auditoria independente
 
@@ -76,7 +76,7 @@ Veredito da auditoria: APROVADO
 4. Frontend: `AskUserCard.tsx`, `ConfirmCard.tsx`, `SubagentHitlCard.tsx`, `useFileLeaveGuard.tsx`, `DiffPreview.tsx` e renderizadores por ferramenta, além da API cliente (mcp, knowledgeBase, schedule, credential, realtime, voiceProfile, workspace), todos presentes.
 5. Correção do M2 está correta: nenhum caminho `src/` existe na árvore; rebaixar a pista a "não verificado" é honesto.
 6. Citações ao plano conferidas: 13.6, 26.9, 37.2, 22.8, 30.3, 28.4, 15.8, 37.19, 37.13, 35.10, 37.12 e 23.x existem no índice; a releitura de 13.6/37.2 como "apenas itens do plano" bate com o texto do índice.
-7. F39.39 não duplica o plano: 13.6 e 26.9 cobrem README/CHANGELOG, mas nenhum item define gerador de blocos entre marcadores; P2/0,5 d é prioridade proporcional a um mecanismo de higiene.
+7. F39.36 não duplica o plano: 13.6 e 26.9 cobrem README/CHANGELOG, mas nenhum item define gerador de blocos entre marcadores; P2/0,5 d é prioridade proporcional a um mecanismo de higiene.
 8. Ressalva menor: a frase "workspace com gateway embutido" no veredito apoia-se só na árvore (`k8s-workspace.yml`, `api/workspace.ts`), sem leitura de código — o relatório poderia explicitar esse limite, mas não chega a afirmação falsa.
 9. Ressalva menor: a árvore também contém `issue-claim.yml`, não citado; nada muda no resultado.
 

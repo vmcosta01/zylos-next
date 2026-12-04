@@ -101,10 +101,10 @@ Repositório Rust sério e denso (protocolo tipado do app-server com catálogo d
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.79 | P1 | 3 d | Abas do cockpit deixam de ser casca: o que o servidor não tem nem aparece | Teste de paridade falha se rota existe sem flag; cockpit oculta 3 abas sem rota |
-| F39.80 | P1 | 4 d | Duplo clique/retry de rede nunca cria duas execuções ou dois turnos | Retry com mesma `operation_key` devolve o mesmo recurso; sem chave, 400 |
-| F39.81 | P1 | 3 d | Reconexão do cockpit/celular não perde evento de execução | Teste de queda no meio de turno reconecta por `Last-Event-ID` sem perda |
-| F39.82 | P2 | 2 d | Cliente CLI/retry seguro: erro de rede diz o comando seguro para reexecutar | Em 10 falhas de rede simuladas, 0 duplica e todas dizem o comando com a chave |
+| F39.76 | P1 | 3 d | Abas do cockpit deixam de ser casca: o que o servidor não tem nem aparece | Teste de paridade falha se rota existe sem flag; cockpit oculta 3 abas sem rota |
+| F39.77 | P1 | 4 d | Duplo clique/retry de rede nunca cria duas execuções ou dois turnos | Retry com mesma `operation_key` devolve o mesmo recurso; sem chave, 400 |
+| F39.78 | P1 | 3 d | Reconexão do cockpit/celular não perde evento de execução | Teste de queda no meio de turno reconecta por `Last-Event-ID` sem perda |
+| F39.79 | P2 | 2 d | Cliente CLI/retry seguro: erro de rede diz o comando seguro para reexecutar | Em 10 falhas de rede simuladas, 0 duplica e todas dizem o comando com a chave |
 
 ## Licença e riscos de reaproveitamento
 MIT — uso livre com atribuição; `crates/app-server-protocol` tem dupla Apache-2.0/MIT e NOTICE (deriva do upstream Codex, tag `rust-v0.166.0`), o que exige manter o aviso se trechos do protocolo forem copiados. Risco maior não é legal, é de acoplamento: o `RuntimeCapabilities` do codewhale está fundido ao modelo de dados deles (threads, fleets, worktrees); para o zylos vale o *padrão* (struct de flags com defaults, teste de paridade, codegen), não o tipo pronto. Os workflows JS são fixtures de demonstração, não biblioteca.

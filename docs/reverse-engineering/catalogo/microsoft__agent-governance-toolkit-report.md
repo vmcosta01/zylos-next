@@ -53,14 +53,14 @@ Sobra o que o plano não cobre: o detalhe de implementação da integridade do h
 ## Itens propostos
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.59 Cadeia de hash com âncora de gênese, seam na rotação e anexo fail-closed no livro de evidências | P1 | 2 d | O histórico de decisões não pode ser truncado ou remendado sem detecção, mesmo após rotação | Teste: apagar prefixo e re-ancorar falha; rotação além do teto mantém verificação válida; anexo sobre log corrompido nega a execução |
-| F39.60 Tokenizer de shell delimitado (substituições opacas, wrappers sudo/env/nice/timeout, detecção de `rm -rf`) como primitiva do 34.1 e do egress | P1 | 3 d | Comandos com `$()`, aspas e wrappers deixam de ser classificados por regex enganável | Testes de propriedade: nenhuma entrada com substituição é classificada como alvo seguro; casos do recursive-delete.mjs portados e passando |
+| F39.56 Cadeia de hash com âncora de gênese, seam na rotação e anexo fail-closed no livro de evidências | P1 | 2 d | O histórico de decisões não pode ser truncado ou remendado sem detecção, mesmo após rotação | Teste: apagar prefixo e re-ancorar falha; rotação além do teto mantém verificação válida; anexo sobre log corrompido nega a execução |
+| F39.57 Tokenizer de shell delimitado (substituições opacas, wrappers sudo/env/nice/timeout, detecção de `rm -rf`) como primitiva do 34.1 e do egress | P1 | 3 d | Comandos com `$()`, aspas e wrappers deixam de ser classificados por regex enganável | Testes de propriedade: nenhuma entrada com substituição é classificada como alvo seguro; casos do recursive-delete.mjs portados e passando |
 
 ## Licença e riscos de reaproveitamento
 MIT (raiz; cabeçalhos "Copyright (c) Microsoft Corporation, MIT License" nos arquivos lidos). Porta permitida com crédito; o `recursive-delete.mjs` ainda credita código de PRs terceiros sob MIT — manter a atribuição na porta. Riscos: o SDK `@microsoft/agent-governance-sdk` (motor de política real) não veio no código exibido — não afirmar o que `evaluateWithBackends` faz por dentro; o sanitizador de saída (`.github/actions/ai-agent-runner/lib/sanitize.mjs`) precisa ser reaberto antes de qualquer afirmação; o tokenizador é JS e a porta Rust exige recriar os casos de teste, não só o código.
 
 ## Recomendação (uma linha)
-Assumir F39.59 e F39.60 (P1, 5 dias somados) e reabrir o `sanitize.mjs` e o SDK de política numa próxima campanha antes de citar qualquer mecanismo além dos hooks, auditoria e instaladores aqui verificados.
+Assumir F39.56 e F39.57 (P1, 5 dias somados) e reabrir o `sanitize.mjs` e o SDK de política numa próxima campanha antes de citar qualquer mecanismo além dos hooks, auditoria e instaladores aqui verificados.
 
 ## Auditoria independente
 
@@ -71,7 +71,7 @@ Veredito da auditoria: APROVADO COM RESSALVAS
 4. Item 5 correto e verificado: ramo `review` vira `deny` no Codex e `ask` no Claude Code, exatamente como descrito.
 5. Item 8 correto: `loadAuditFile` re-ancora array legado ao gênese, com o comentário citado.
 6. Ressalva menor no item 12: o MCP não é "delimitação por linha nova" exclusiva — `drainBuffer` aceita também framing `Content-Length`; os limites de 8 KiB/5 MiB e `validateStatelessRequestMeta` conferem.
-7. Sem duplicação com o plano: F39.59 complementa 35.1/14.4 (que cobrem recibo por execução e livro, não a cadeia/seam) e F39.60 se posiciona como primitiva do 34.1 — enquadramento honesto.
+7. Sem duplicação com o plano: F39.56 complementa 35.1/14.4 (que cobrem recibo por execução e livro, não a cadeia/seam) e F39.57 se posiciona como primitiva do 34.1 — enquadramento honesto.
 8. O relatório é transparente ao retirar o sanitizador (`sanitize.mjs` sem corpo) e o SDK `evaluateWithBackends` (importado, corpo não exibido); as afirmações sobre o motor não extrapolam o código.
 9. Prioridade P1 para ambos os itens é razoável dado o risco apontado; esforço (2 d/3 d) plausível, com o risco correto de que a porta Rust exige recriar os testes.
 

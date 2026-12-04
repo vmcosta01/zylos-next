@@ -52,25 +52,25 @@ O que falta não é o portão em si — é o acabamento de operação que o mono
 ## Itens propostos
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.55 | P0 | 2 d | Portão de fim de turno nunca prende o agente: sem revisor, segue em ≤10 s; com pausa pedida, espera de verdade | Teste: hook de fim de turno sem daemon conectado retorna em <10 s e o turno continua; com pausa ativa, o hook só retorna após submissão |
-| F39.56 | P1 | 2 d | `zylos stop` e atualização do daemon nunca sinalizam PID de processo alheio | Teste: PID file apontando para processo de outro binário → comando recusa e mantém o arquivo; para PID zylos válido → sinaliza |
-| F39.57 | P1 | 2 d | Primeiro uso sem setup: cliente inicia o daemon sozinho e, se falhar, mostra o erro real do log de startup | Teste e2e: sem daemon, cliente conecta em <10 s; com daemon que falha ao abrir o banco, a mensagem do erro aparece na saída do cliente |
-| F39.58 | P2 | 1 d | Desinstalar o zylos de um agente externo não apaga config do usuário | Teste: skill/comando gerado com marcador é removido; arquivo do usuário no mesmo diretório permanece |
+| F39.52 | P0 | 2 d | Portão de fim de turno nunca prende o agente: sem revisor, segue em ≤10 s; com pausa pedida, espera de verdade | Teste: hook de fim de turno sem daemon conectado retorna em <10 s e o turno continua; com pausa ativa, o hook só retorna após submissão |
+| F39.53 | P1 | 2 d | `zylos stop` e atualização do daemon nunca sinalizam PID de processo alheio | Teste: PID file apontando para processo de outro binário → comando recusa e mantém o arquivo; para PID zylos válido → sinaliza |
+| F39.54 | P1 | 2 d | Primeiro uso sem setup: cliente inicia o daemon sozinho e, se falhar, mostra o erro real do log de startup | Teste e2e: sem daemon, cliente conecta em <10 s; com daemon que falha ao abrir o banco, a mensagem do erro aparece na saída do cliente |
+| F39.55 | P2 | 1 d | Desinstalar o zylos de um agente externo não apaga config do usuário | Teste: skill/comando gerado com marcador é removido; arquivo do usuário no mesmo diretório permanece |
 
 ## Licença e riscos de reaproveitamento
 MIT — reaproveitamento direto permitido. O código é Go, então o valor é de desenho, não de cópia. Riscos: os formatos de hook são específicos do Claude Code (`PermissionRequest`, `hookSpecificOutput`); portar para outros harnesses do zylos exige decoders próprios — o próprio monocle só decodifica claude hoje, com o `--agent` restrito a `claude`. O mecanismo de pausa indefinida depende de estado no motor (`hasUnreviewedActivity` + pausa); replicar sem o teto duplo cria o modo de falha que o monocle explicitamente corrigiu (comentário de `blockingHookMaxWait` cita o timeout histórico de 96 h).
 
 ## Recomendação (uma linha)
-Adotar o monocle como referência normativa do portão de revisão do F14/37.3: teto duplo de bloqueio, degradação silenciosa e parada por identidade de processo são os detalhes que faltam no plano e valem os itens F39.55–F39.58.
+Adotar o monocle como referência normativa do portão de revisão do F14/37.3: teto duplo de bloqueio, degradação silenciosa e parada por identidade de processo são os detalhes que faltam no plano e valem os itens F39.52–F39.55.
 
 ## Auditoria independente
 
 Veredito da auditoria: APROVADO COM RESSALVAS
 - Âncoras verificadas no código existem e correspondem: `blockingHookMaxWait` (10 s, comentário do "96h"), `emitClaudePermissionDecision`, segunda conexão para poll, `ResolveHookCommand`, `pidLooksLikeMonocle`, `capLogFile` (5 MiB), `hasUnreviewedActivity`, `resolveSocketFromRoots`, `ChannelsOnly` — todas confirmadas nos arquivos citados.
-- Itens do plano citados (37.3/37.4/37.8/37.12/37.19, F14 14.1/14.3/14.5, F15 15.3/15.4/15.8, 32.2/32.3, 27.1–27.14/27.19/27.27, 20.1–20.7, 18.7, 35.3/35.10) todos existem no índice; F39.55–F39.58 não duplicam nada e respeitam a regra "itens novos começam em F39".
+- Itens do plano citados (37.3/37.4/37.8/37.12/37.19, F14 14.1/14.3/14.5, F15 15.3/15.4/15.8, 32.2/32.3, 27.1–27.14/27.19/27.27, 20.1–20.7, 18.7, 35.3/35.10) todos existem no índice; F39.52–F39.55 não duplicam nada e respeitam a regra "itens novos começam em F39".
 - Ressalva 1: `OnStopHookCmd`/`MarkActivityHookCmd` aparecem apenas como declaração de struct no trecho exibido; a lógica de bloqueio condicional a mudanças de arquivo e o consumo por `handleAwaitReview` não são visíveis no código fornecido — afirmação plausível (o texto de ajuda confirma o condicional) mas não integralmente verificável.
 - Ressalva 2: `internal/adapters/autospawn.go` consta na árvore, porém seu conteúdo não foi exibido; os detalhes do mecanismo 7 dependem de arquivo não mostrado.
-- Ressalva 3: prioridade P0 do F39.55 é discutível — o risco de o portão prender o agente existe, mas o plano do zylos (37.3) é guarda de governança própria, não hook externo ao harness; P1 seria defensável.
+- Ressalva 3: prioridade P0 do F39.52 é discutível — o risco de o portão prender o agente existe, mas o plano do zylos (37.3) é guarda de governança própria, não hook externo ao harness; P1 seria defensável.
 - Ponto a favor do relatório: ele declara explicitamente a limitação do monocle ao agente "claude" (`enum:"claude"` no código confirma), em vez de generalizar.
 - Nenhuma âncora fabricada foi encontrada; a degradação silenciosa ("exit 0, stdout vazio") bate com `HooksCmd` e `hookDebug`.
 

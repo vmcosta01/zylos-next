@@ -54,10 +54,10 @@ Projeto Go maduro de gateway que troca backends de inferência sob demanda, e o 
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.29 | P1 | 2 d | Testes do gateway rodam sem GPU e são reproduzíveis em qualquer máquina | Suite do gateway passa com o simulador; tempos de prefill/decode no relatório batem com os configurados; saúde responde 503 durante o load simulado |
-| F39.30 | P1 | 3 d | Provedores locais com sleep/wake: modelo sai da VRAM ao encerrar e acorda ao voltar, sem matar o processo | Com vLLM-like simulado, o stop chama a API de sleep, espera a saúde voltar no load seguinte e o teste mostra a GPU liberada |
-| F39.31 | P2 | 1 d | `zylos doutor` mostra estado real do backend local (carregando/pronto/erro de load) sem matar loads lentos | Load simulado de 120 s não é reiniciado dentro do orçamento; estado aparece na rota de saúde |
-| F39.32 | P2 | 1 d | Nada criado pelo zylos é destruído por engano: marcador de propriedade com ID original | Teste tenta adotar/destruir entidade sem o marcador e falha; com marcador de outro tenant, também falha |
+| F39.28 | P1 | 2 d | Testes do gateway rodam sem GPU e são reproduzíveis em qualquer máquina | Suite do gateway passa com o simulador; tempos de prefill/decode no relatório batem com os configurados; saúde responde 503 durante o load simulado |
+| F39.29 | P1 | 3 d | Provedores locais com sleep/wake: modelo sai da VRAM ao encerrar e acorda ao voltar, sem matar o processo | Com vLLM-like simulado, o stop chama a API de sleep, espera a saúde voltar no load seguinte e o teste mostra a GPU liberada |
+| F39.30 | P2 | 1 d | `zylos doutor` mostra estado real do backend local (carregando/pronto/erro de load) sem matar loads lentos | Load simulado de 120 s não é reiniciado dentro do orçamento; estado aparece na rota de saúde |
+| F39.31 | P2 | 1 d | Nada criado pelo zylos é destruído por engano: marcador de propriedade com ID original | Teste tenta adotar/destruir entidade sem o marcador e falha; com marcador de outro tenant, também falha |
 
 ## Licença e riscos de reaproveitamento
 
@@ -65,7 +65,7 @@ MIT — reaproveitamento livre, inclusive em código fechado. Riscos: o código 
 
 ## Recomendação (uma linha)
 
-Implementar já o simulador (F39.29), o marcador de propriedade (F39.32) e o ciclo de vida com sleep/wake (F39.30–F39.31), e buscar o código de `internal/router/router.go` antes de prometer eviction por VRAM ao usuário.
+Implementar já o simulador (F39.28), o marcador de propriedade (F39.31) e o ciclo de vida com sleep/wake (F39.29–F39.30), e buscar o código de `internal/router/router.go` antes de prometer eviction por VRAM ao usuário.
 
 ## Auditoria independente
 
@@ -79,7 +79,7 @@ Veredito da auditoria: APROVADO
 - perftool (`run`, `printMetrics`, `-config` exclusivo) e docbot (`filterPrompt` com renumeração) — itens 14 e 16 corretos.
 - Changelog: contagem confere (v200–v278 = 79 arquivos) e o comentário do pacote realmente cita "v271" — a ressalva do item 15 é justa.
 - O relatório é honesto ao retirar eviction por VRAM e router (não constam no código mostrado) — não há afirmação sem base.
-- Referências ao plano (26.7, 34.2, 28.7, 14.3, 16.3, 35.6, 28.5, 28.6, 34.17b, 17.8) existem no índice; F39.29–33 não duplicam itens existentes, e F39.31 complementa o 17.8 sem sobrepor.
+- Referências ao plano (26.7, 34.2, 28.7, 14.3, 16.3, 35.6, 28.5, 28.6, 34.17b, 17.8) existem no índice; F39.28–33 não duplicam itens existentes, e F39.30 complementa o 17.8 sem sobrepor.
 
 ## Conferência automática das âncoras
 

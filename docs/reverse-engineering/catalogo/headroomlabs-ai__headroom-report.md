@@ -69,9 +69,9 @@ O que falta no plano é o mecanismo concreto de store de recuperação (os itens
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.22 | P0 | 5 d | Saídas grandes de ferramentas consomem poucos tokens sem perder informação; o agente recupera fatias sob demanda | Em 50 execuções com saídas > 10k tokens: ≥ 60% de redução no fio; `contexto.recuperar` devolve o trecho original byte a byte; entrada em uso contínuo sobrevive ao TTL ocioso dentro da vida máxima |
-| F39.23 | P1 | 2 d | Compressão não come erros reais nem perde a "agulha" em listas grandes | `evals/ccr/` com as 6 categorias adversariais no noturno: 100% dos erros reais preservados, agulha recuperável pelo store, resultado estruturado com severidade |
-| F39.24 | P2 | 1 d | Números de economia de tokens honestos (frio vs. morno) na documentação e nos benchmarks | 26.7 atualizado: todo relatório de economia mostra as duas figuras com a fração de turns mornos declarada |
+| F39.21 | P0 | 5 d | Saídas grandes de ferramentas consomem poucos tokens sem perder informação; o agente recupera fatias sob demanda | Em 50 execuções com saídas > 10k tokens: ≥ 60% de redução no fio; `contexto.recuperar` devolve o trecho original byte a byte; entrada em uso contínuo sobrevive ao TTL ocioso dentro da vida máxima |
+| F39.22 | P1 | 2 d | Compressão não come erros reais nem perde a "agulha" em listas grandes | `evals/ccr/` com as 6 categorias adversariais no noturno: 100% dos erros reais preservados, agulha recuperável pelo store, resultado estruturado com severidade |
+| F39.23 | P2 | 1 d | Números de economia de tokens honestos (frio vs. morno) na documentação e nos benchmarks | 26.7 atualizado: todo relatório de economia mostra as duas figuras com a fração de turns mornos declarada |
 
 (Paridade por fixtures já está no 34.4; cache de prompt já está no 37.7 — sem item novo para esses.)
 
@@ -79,7 +79,7 @@ O que falta no plano é o mecanismo concreto de store de recuperação (os itens
 Apache-2.0 com `LICENSE` e `NOTICE` na raiz (confirmados pela árvore) — compatível com o zylos; manter o aviso se portar código. Riscos: (1) o store guarda o conteúdo integral de saídas — precisa das travas de egress (14.3) e filtro por tenant (16.3); (2) marcadores no fio exigem instrução no prompt de sistema (30.6); (3) os crates `headroom-py`, `headroom-proxy`, `headroom-parity` e `headroom-simulators` não tiveram conteúdo exibido — qualquer citação a eles exige leitura prévia; (4) infraestrutura do repo (devcontainer, workflows de release, plugin marketplace) é específica do headroom e não vale portar.
 
 ## Recomendação (uma linha)
-Portar o contrato já provado em Rust de `crates/headroom-core/src/ccr` como `zylos-ccr` (F39.22), adotar a bateria adversarial como portão de aceite (F39.23) e corrigir as métricas de economia fria/morna (F39.24), mapeando a paridade por fixtures no 34.4 e o cache de prompt no 37.7 já existentes.
+Portar o contrato já provado em Rust de `crates/headroom-core/src/ccr` como `zylos-ccr` (F39.21), adotar a bateria adversarial como portão de aceite (F39.22) e corrigir as métricas de economia fria/morna (F39.23), mapeando a paridade por fixtures no 34.4 e o cache de prompt no 37.7 já existentes.
 
 ## Auditoria independente
 
@@ -88,8 +88,8 @@ Veredito da auditoria: APROVADO COM RESSALVAS
 - Fatos 8–16, 18 confirmados em `benchmarks/adversarial_ccr_tests.py` e `agent_cost_benchmark.py` (`WARM_CACHE_SHARE`, `_warm_savings`, `savings_from_compression_warm`); imports de `bench_latency.py` confirmam o fato 17.
 - Âncoras pela árvore (REALIGNMENT/, workflows, gitleaks, LICENSE/NOTICE, devcontainer memory-stack) conferem; o relatório marca corretamente como "não verificável" o que só aparece na árvore.
 - Ressalva 1: o fato 11 atribui a declaração das seis categorias à docstring de `AdversarialResult`; na verdade ela está na docstring do módulo do arquivo — âncora imprecisa, afirmação em si correta.
-- Ressalva 2: o aceite do F39.22 ("≥ 60% de redução em 50 execuções") não decorre de nenhum número do código; é meta nova, deve ser marcada como tal no plano.
-- Ressalva 3: prioridade P0 do F39.22 é exagerada para um mecanismo novo e sem dependência bloqueante; P1 seria defensável — não invalida o relatório.
+- Ressalva 2: o aceite do F39.21 ("≥ 60% de redução em 50 execuções") não decorre de nenhum número do código; é meta nova, deve ser marcada como tal no plano.
+- Ressalva 3: prioridade P0 do F39.21 é exagerada para um mecanismo novo e sem dependência bloqueante; P1 seria defensável — não invalida o relatório.
 - Não há duplicação com o plano: o relatório mapeia 34.4, 37.7, 26.7/30.10, 13.7, 34.21 corretamente no índice e não propõe itens para esses.
 - O relatório corrige honestamente o erro do rascunho ("nenhum arquivo de crates/ foi mostrado"), com evidência direta; os crates não exibidos ficam fora dos fatos, como deve ser.
 

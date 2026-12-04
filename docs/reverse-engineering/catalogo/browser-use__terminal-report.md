@@ -84,9 +84,9 @@ O proxy MITM de rede **não** vale como item: no repositório é costura; no zyl
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.91 Canonicalização de comando antes do classificador (refino do 34.1): resolver binário, normalizar argv, ordem fixa emenda→heurística→proibição; proibição com prefixo maior vence | P1 | 3 d | Comandos disfarçados (`./cargo`, caminho absoluto) deixam de escapar do portão de risco | 30 casos de bypass em `tests/` passando: mesma decisão canônica para variantes do mesmo comando; fuzz do normalizador sem pânico |
-| F39.92 Circuit breaker fail-closed nos verificadores (egress 14.3, revisor 32.2, juiz 32.3): 3 falhas seguidas → nega por 30 s → 1 prova; estado aberto vira evidência | P0 | 2 d | Nenhuma ação sensível é aprovada quando o verificador está doente; o usuário vê no livro que o portão fechou | Teste determinístico da máquina de estados (tempo injetado) + e2e: revisor forçado a falhar 3× → próxima ação negada e registrada |
-| F39.93 Placeholders rotulados e verificáveis (extensão do 13.5): constante nomeada por costura + teste que falha se placeholder chegar a caminho de produção | P2 | 1 d | Documentação "o que funciona" passa a ser conferida pelo CI, não por promessa | CI falha ao injetar placeholder em rota de produção; detector do 13.5 atualizado |
+| F39.88 Canonicalização de comando antes do classificador (refino do 34.1): resolver binário, normalizar argv, ordem fixa emenda→heurística→proibição; proibição com prefixo maior vence | P1 | 3 d | Comandos disfarçados (`./cargo`, caminho absoluto) deixam de escapar do portão de risco | 30 casos de bypass em `tests/` passando: mesma decisão canônica para variantes do mesmo comando; fuzz do normalizador sem pânico |
+| F39.89 Circuit breaker fail-closed nos verificadores (egress 14.3, revisor 32.2, juiz 32.3): 3 falhas seguidas → nega por 30 s → 1 prova; estado aberto vira evidência | P0 | 2 d | Nenhuma ação sensível é aprovada quando o verificador está doente; o usuário vê no livro que o portão fechou | Teste determinístico da máquina de estados (tempo injetado) + e2e: revisor forçado a falhar 3× → próxima ação negada e registrada |
+| F39.90 Placeholders rotulados e verificáveis (extensão do 13.5): constante nomeada por costura + teste que falha se placeholder chegar a caminho de produção | P2 | 1 d | Documentação "o que funciona" passa a ser conferida pelo CI, não por promessa | CI falha ao injetar placeholder em rota de produção; detector do 13.5 atualizado |
 
 (Rollback como evento no log não é item novo: já é coberto pelo 37.5 — a ideia fica como desenho de implementação citado naquele item.)
 
@@ -99,18 +99,18 @@ O proxy MITM de rede **não** vale como item: no repositório é costura; no zyl
 - Default de modelo embutido aponta para `"gpt-5.5"` (`BUNDLED_DEFAULT_MODEL` em `config_model.rs`) — irrelevante para o zylos, mas mostra que constantes de paridade não devem ser copiadas sem leitura.
 
 ## Recomendação (uma linha)
-Reaproveitar como referência de desenho (não de código inteiro) os itens F39.91 e F39.92, que fecham duas lacunas reais do plano — canonicalização antes do risco e fail-closed quando o verificador cai.
+Reaproveitar como referência de desenho (não de código inteiro) os itens F39.88 e F39.89, que fecham duas lacunas reais do plano — canonicalização antes do risco e fail-closed quando o verificador cai.
 
 ## Auditoria independente
 
 Veredito da auditoria: APROVADO COM RESSALVAS
 
 - Âncoras conferidas no código mostrado: `check_amended`/`Policy::amend` (amend.rs), `classify_parallelism`, `RecordedBuffer`, `CircuitBreaker::allows_call_at` (threshold 3, cooldown 30 s, tempo injetado), seam HONESTY do proxy (`SEAM_CA_PEM_PLACEHOLDER`, `allows_host`), `history_after_rollback`/`fork_history_from_events` (Summary tratado como All, viradas de turno), restart < 16 em `run_blocking`, `0o600`/10×5 ms/90 % em history.rs, `MultiAgentV2Options` (default 4), `BUNDLED_DEFAULT_MODEL = "gpt-5.5"` — todas existem e sustentam o relatório.
-- Achado: a semântica "proibição com prefixo igual/mais longo vence" e "emenda nunca sobre regra proibida" está só em comentário/paridade codex no código mostrado; não há teste exibido que a cubra — o aceite do F39.91 deveria incluir esse caso.
+- Achado: a semântica "proibição com prefixo igual/mais longo vence" e "emenda nunca sobre regra proibida" está só em comentário/paridade codex no código mostrado; não há teste exibido que a cubra — o aceite do F39.88 deveria incluir esse caso.
 - Achado: `host_matches_any` (allowlist.rs) e `rollback.rs`/`reviewer.rs` não têm corpo exibido; o relatório mesmo sinaliza isso, mas a afirmação "negação vence" também depende de corpo não mostrado.
 - Achado: itens de árvore sem corpo (hooks, skills, MCP, sandbox_backends, subagentes além das opções) são citados como presentes; o relatório já se autocorrige, mas a tabela F39 não depende deles — sem duplicação.
 - Duplicação com o plano: nenhum dos três itens propostos duplica fase; 34.1, 14.1/14.3/14.4, 32.2/32.3, 37.5, 15.5, 13.5, 26.2 existem no índice e os itens são posicionados como refinos — correto.
-- Prioridade: F39.92 como P0 é defensável (fail-closed de verificador), mas o plano não declara lacuna equivalente; marcar como "novo risco identificado" deixaria a justificativa mais honesta. F39.93 como P2 está bem calibrado.
+- Prioridade: F39.89 como P0 é defensável (fail-closed de verificador), mas o plano não declara lacuna equivalente; marcar como "novo risco identificado" deixaria a justificativa mais honesta. F39.90 como P2 está bem calibrado.
 - O aviso sobre andaime congelado na `lib.rs` está correto e o relatório o respeita; licença MIT compatível com reaproveitamento.
 
 ## Conferência automática das âncoras

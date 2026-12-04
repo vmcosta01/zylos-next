@@ -57,7 +57,7 @@ Módulo provável: `crates/zylos-memoria/src/perfil.rs` (ou dentro do que a F22 
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.17 | P1 | 3 d | O bot lembra fatos estáveis do usuário ("prefere Python", "fuso de Brasília") sem depender de o RAG achar a frase exata, e cada fato aponta para o turno que o gerou | Tabela `perfil_fato` com proveniência ao span (`origem_execucao`/`origem_passo` válidos via 14.5/14.6); curador do 32.6 aplica exatamente as 3 operações (adicionar/atualizar/descartar) em saída JSON verificada; teste com 20 conversas do eval do 22.6 mostrando ganho sobre RAG cru |
+| F39.16 | P1 | 3 d | O bot lembra fatos estáveis do usuário ("prefere Python", "fuso de Brasília") sem depender de o RAG achar a frase exata, e cada fato aponta para o turno que o gerou | Tabela `perfil_fato` com proveniência ao span (`origem_execucao`/`origem_passo` válidos via 14.5/14.6); curador do 32.6 aplica exatamente as 3 operações (adicionar/atualizar/descartar) em saída JSON verificada; teste com 20 conversas do eval do 22.6 mostrando ganho sobre RAG cru |
 
 Os demais candidatos já estão no plano: contrato de contexto com teto de tokens é o 35.8; baseline comparativo e eval é o 34.20/22.6; pipeline em segundo plano é o 32.6; formato de saída estrito é o 37.10.
 
@@ -66,7 +66,7 @@ Os demais candidatos já estão no plano: contrato de contexto com teto de token
 Apache-2.0: ideias, formatos de prompt e método de avaliação podem ser copiados com atribuição e aviso de mudanças; não copiar código Python/Go/TS literal (portar para Rust é trabalho, não cópia). Riscos: os prompts do benchmark assumem modelo forte e respostas curtas em inglês — traduzir/adaptar; o patch OpenAI deles é só síncrono (o assíncrono levanta `ValueError`) e o servidor depende de Postgres/Redis, enquanto o zylos deve ficar só com SQLite assíncrono; o MCP deles usa um `DEFAULT_USER_ID` fixo, o que não serve ao zylos multi-tenant (usar a identidade do 27.6).
 
 ## Recomendação (uma linha)
-Usar o memobase como referência de design (fato de perfil com proveniência + merge fechado em três ações + contexto com teto de tokens) apenas no item F39.17, sem portar o servidor.
+Usar o memobase como referência de design (fato de perfil com proveniência + merge fechado em três ações + contexto com teto de tokens) apenas no item F39.16, sem portar o servidor.
 
 ## Auditoria independente
 
@@ -77,7 +77,7 @@ Veredito da auditoria: APROVADO COM RESSALVAS
 - Ressalva 2: o relatório se contradiz levemente — o item 9 chama o `src/mcp` de "servidor MCP real com três ferramentas" (correto), enquanto "O que já existe no plano" o chama de "só um wrapper de cliente"; a segunda caracterização é injusta, embora a conclusão (nada a trazer, dado 27.5/37.16) se mantenha.
 - Ressalva 3: api.py não mostra explicitamente a classe `AuthMiddleware` (está em `api_layer/middleware.py`, não mostrado), mas o registro `app.add_middleware(api_layer.middleware.AuthMiddleware)` e o `BearerAuth` no OpenAPI confirmam a afirmação.
 - Nenhum item proposto duplica o plano: a seção "O que já existe" mapeia corretamente F22, 34.20, 32.6, 35.8, 22.5/22.6, 27.5/37.16, 35.6, 14.5/14.6 e 37.10, todos presentes no índice.
-- A prioridade P1 do F39.17 é proporcional: a lacuna alegada (formato do fato + merge fechado + proveniência ao span) não é cobrada explicitamente por 34.20 ou 32.6 no índice.
+- A prioridade P1 do F39.16 é proporcional: a lacuna alegada (formato do fato + merge fechado + proveniência ao span) não é cobrada explicitamente por 34.20 ou 32.6 no índice.
 - Esforço de 3 dias para esquema + prompt + eval parcial é plausível, porém o aceite exige ganho do perfil sobre RAG cru em 20 conversas do 22.6 — resultado não garantido dentro da estimativa.
 
 ## Conferência automática das âncoras

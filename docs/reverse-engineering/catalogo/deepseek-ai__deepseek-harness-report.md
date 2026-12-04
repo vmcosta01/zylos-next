@@ -70,9 +70,9 @@ Resta pouco além do plano; os desenhos verificáveis que faltam especificar:
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.44 | P1 | 2 d | Respostas longas não estouram a janela: o resultado gigante vira resumo/memória, a conversa segue sem travar | Política por ferramenta aplicada no gancho pós-ferramenta; teste: resultado de 1 MB acima do teto não entra integralmente na conversa |
-| F39.45 | P2 | 1 d | No Windows, o histórico sobrevive a queda abrupta do processo; o rastro não perde blocos inteiros | Teste de caos do 13.8 no Windows: `kill -9` no meio de append; ao reiniciar, JSONL válido até o último lote flushed |
-| F39.46 | P2 | 3 d | Sessões muito longas abrem rápido e sem estourar RAM; exportar/retomar funciona com histórico grande | Índice por offset no `chat.jsonl` do 31.1; teste: restaurar sessão de 500 MB consulta só os trechos pedidos; RSS abaixo do teto do 34.13 |
+| F39.41 | P1 | 2 d | Respostas longas não estouram a janela: o resultado gigante vira resumo/memória, a conversa segue sem travar | Política por ferramenta aplicada no gancho pós-ferramenta; teste: resultado de 1 MB acima do teto não entra integralmente na conversa |
+| F39.42 | P2 | 1 d | No Windows, o histórico sobrevive a queda abrupta do processo; o rastro não perde blocos inteiros | Teste de caos do 13.8 no Windows: `kill -9` no meio de append; ao reiniciar, JSONL válido até o último lote flushed |
+| F39.43 | P2 | 3 d | Sessões muito longas abrem rápido e sem estourar RAM; exportar/retomar funciona com histórico grande | Índice por offset no `chat.jsonl` do 31.1; teste: restaurar sessão de 500 MB consulta só os trechos pedidos; RSS abaixo do teto do 34.13 |
 
 *Os demais desenhos citados no rascunho original (mux de streams, snapshot de acesso, job por offset, credenciais sem eco de chave como integração nova) foram retirados porque não puderam ser confirmados no código mostrado ou já são refinamento de itens existentes (16.5, 37.14, 32.12).*
 
@@ -80,7 +80,7 @@ Resta pouco além do plano; os desenhos verificáveis que faltam especificar:
 MIT — permissiva, cópia e adaptação legais com atribuição. Riscos: todo o conteúdo verificável é TypeScript e prosa de especificação — nada portável a Rust direto; o valor real está nas notas arquivadas (`.agents/notes/archived/architecture/`), que valem como especificação lida, não como código; o rascunho original citava pacotes e símbolos não confirmáveis — cuidado com relatos de segunda mão sobre esse repositório.
 
 ## Recomendação (uma linha)
-Usar o repositório como biblioteca de especificações (retenção de resultado, JSONL durável no Windows, sessão JSONL comprimida com índice) nos itens F39.44–F39.46; nenhum código a portar e nenhuma âncora de pacote reutilizável sem verificação adicional.
+Usar o repositório como biblioteca de especificações (retenção de resultado, JSONL durável no Windows, sessão JSONL comprimida com índice) nos itens F39.41–F39.43; nenhum código a portar e nenhuma âncora de pacote reutilizável sem verificação adicional.
 
 ## Auditoria independente
 
@@ -90,7 +90,7 @@ Veredito da auditoria: APROVADO
 - As âncoras retiradas (AcpSession, TypertGatewayService, RemoteAccessService, JobController, DeepSeekAuth, DeepSeekAccount, packages/acp/...) de fato não aparecem na árvore exibida — a nota de revisão está correta e honesta.
 - A caracterização "nenhum código aparece" é coerente com a evidência: a árvore mostra só `.agents/notes/` (prosa de especificação), sem packages, crates ou fontes.
 - Não há duplicação do plano: os 8 "mecanismos" são corretamente classificados como refinamento de itens existentes (35.8, 20.4, 31.1, 37.21, 16.4, 28.3, 16.5), todos presentes no índice.
-- Os itens propostos F39.44–F39.46 usam o namespace F39 (itens novos), não colidem com itens do plano; aceites e esforços proporcionais a especificação (não implementação de código).
+- Os itens propostos F39.41–F39.43 usam o namespace F39 (itens novos), não colidem com itens do plano; aceites e esforços proporcionais a especificação (não implementação de código).
 - Ressalva menor: a afirmação "biblioteca madura" e a licença MIT não são verificáveis pelos arquivos exibidos (só a árvore foi mostrada, e ela está truncada em `2026-08-05-large-session-jsonl-restore-pipeline.md` sem a linha de fechamento), mas o relatório já limita explicitamente o alcance ao "código exibido".
 
 ## Conferência automática das âncoras

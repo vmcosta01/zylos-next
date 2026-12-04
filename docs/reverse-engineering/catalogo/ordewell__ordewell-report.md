@@ -56,17 +56,17 @@ Harness de agentes em TypeScript cujo código visível é, acima de tudo, um apa
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.87 | P1 | 3 d | Menos noites pagas perdidas: erro de orquestração é pego offline antes da rodada real | Ensaio com provedor falso cobre 5 cenários (falha, checkpoint, edição de plano, espera, bloqueio pousado) e falha se qualquer chave real estiver no ambiente; roda no CI sem rede |
-| F39.88 | P1 | 2 d | Subagentes e agentes de código com confinamento provado, não prometido | Bateria de probes (write, shell, canário absoluto/`../`/symlink, MCP, aninhado) imprime evidência e sai 0 só com tudo recusado no despacho; roda no noturno |
-| F39.89 | P2 | 2 d | Ganho do coordenador deixa de ser anedota: comparado contra agente único continuado | Em 10 tarefas, o resultado do 31.9 reporta os três braços (coordenador, sem, continuado) com mesmos tetos; tabela no relatório noturno |
-| F39.90 | P2 | 3 d | "O pouso ajudou?" vira curva: pontuação por pouso com verificação contra o final | Timeline de ≥6 pontos por run em ambiente limpo; último ponto difere do resultado final ⇒ marca `unverified` e exit não-zero |
+| F39.84 | P1 | 3 d | Menos noites pagas perdidas: erro de orquestração é pego offline antes da rodada real | Ensaio com provedor falso cobre 5 cenários (falha, checkpoint, edição de plano, espera, bloqueio pousado) e falha se qualquer chave real estiver no ambiente; roda no CI sem rede |
+| F39.85 | P1 | 2 d | Subagentes e agentes de código com confinamento provado, não prometido | Bateria de probes (write, shell, canário absoluto/`../`/symlink, MCP, aninhado) imprime evidência e sai 0 só com tudo recusado no despacho; roda no noturno |
+| F39.86 | P2 | 2 d | Ganho do coordenador deixa de ser anedota: comparado contra agente único continuado | Em 10 tarefas, o resultado do 31.9 reporta os três braços (coordenador, sem, continuado) com mesmos tetos; tabela no relatório noturno |
+| F39.87 | P2 | 3 d | "O pouso ajudou?" vira curva: pontuação por pouso com verificação contra o final | Timeline de ≥6 pontos por run em ambiente limpo; último ponto difere do resultado final ⇒ marca `unverified` e exit não-zero |
 
 ## Licença e riscos de reaproveitamento
 
 Apache-2.0 com `NOTICE`: reuso e adaptação liberados com atribuição. O código visível é JavaScript/TypeScript de benchmark — tradução de *método* para Rust, não de código. Riscos: os scripts de ensaio acoplados ao protocolo do ordewell (têm de ser reescritos contra o protocolo do zylos); o confinamento dos probes é lexical, mais fraco que o que o zylos já planeja com Landlock/Seatbelt/Job Object (17.10–17.12, 32.5) — o zylos não deve copiar a premissa, deve superá-la; e os pormenores do núcleo (worktree, interlock, classificação de comandos) não aparecem nos arquivos mostrados, então não foram confirmados aqui — os itens novos se apoiam só no que este relatório leu.
 
 ## Recomendação (uma linha)
-Tirar o método de avaliação (F39.87 e F39.88 primeiro): é o que o ordewell faz de mais raro e o que o plano do zylos tem de mais vago.
+Tirar o método de avaliação (F39.84 e F39.85 primeiro): é o que o ordewell faz de mais raro e o que o plano do zylos tem de mais vago.
 
 ## Conferência automática das âncoras
 
