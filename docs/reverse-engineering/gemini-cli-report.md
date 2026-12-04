@@ -1,7 +1,7 @@
 # Gemini CLI: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/google-gemini/gemini-cli` @ `e98c23e8a77afc4fea24b014a37a8d38d4483169` (commit de 2026-12-01 19:07:46 +0000).
-> Clone lido: `C:/Users/Paulo/espectro-repos/gemini-cli` (git `--depth 1`, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/gemini-cli` (git `--depth 1`, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/docs/comentário e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

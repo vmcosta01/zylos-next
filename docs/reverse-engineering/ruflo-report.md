@@ -89,7 +89,7 @@
 
 **Lente de repositório (REPO_ANALYSIS_PROTOCOL):**
 - **threat-db** (`~/.claude/threat-db.yaml`): nenhuma ocorrência de `ruvnet`, `ruflo`, `claude-flow`, `agentic-flow` ou `agentdb`.
-- **`oss-forensics.mjs`** sobre o clone: **exit 1, "NÃO CLONAR", score 2520, cobertura PARCIAL** (saída em `C:\Users\Paulo\AppData\Local\Temp\claude\47e879206b499f3c\56bef4a6-839e-4b4f-b263-f6670fb1e8f7\scratchpad\ruflo-forensics.txt`). Conferi os achados vermelhos um a um:
+- **`oss-forensics.mjs`** sobre o clone: **exit 1, "NÃO CLONAR", score 2520, cobertura PARCIAL** (saída salva numa pasta temporária local). Conferi os achados vermelhos um a um:
   - `[exec-remoto]` em `plugins/ruflo-agentdb/tests/register.test.ts`: o gatilho é uma string de teste de prompt-injection (linha 93) que contém um comando de download canalizado para shell. É uma fixture de teste, não uma chamada. Falso positivo.
   - `[colheita-credencial]` em `package.json`: o gatilho é a dependência opcional `@napi-rs/keyring`, usada para os tokens do próprio CLI (`keychain-adapter.ts`). Falso positivo quanto a credencial alheia.
   - `[colheita-credencial]` em `plugins/ruflo-console/hooks/activity-io.ts` e `views/federation.ts`: o grep manual por ssh, keychain, crypt, aws, credential e token no primeiro não achou nada. **[NÃO-VERIFICADO]**: a heurística não foi reproduzida e o arquivo não foi lido inteiro.

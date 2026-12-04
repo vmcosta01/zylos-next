@@ -13,7 +13,7 @@
 - **Rust:** rustc 1.99.0 (toolchain stable-x86_64-pc-windows-msvc)
 - **Cargo:** cargo 1.99.0
 - **Data/Hora:** 2026-11-02T00:00:00-03:00
-- **Diretório:** C:/Users/Paulo/zylos-next (workspace root)
+- **Diretório:** zylos-next (workspace root)
 
 ---
 

@@ -39,7 +39,7 @@ let conf = obs.promote_to_confirmed(Justificativa::CrossReference(vec![source_a,
 
 #### S3.2: Benchmark do Proof Engine
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo bench -p zylos-verification -- proof_engine_verify_1k_proofs
 ```
 **Critério Senior:** verify() <1ms, compose() <1ms, refute() <1ms. Se exceder, investigar alocações ou cloning desnecessário.
@@ -97,7 +97,7 @@ for case in false_positive_cases {
 
 #### P3.1: Rodar Suite Completa de Testes
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-verification --lib
 ```
 **Esperado:** Todos os testes passando. Verificar contagem contra Master Plan (Ground: 5+, Proof: 8+, Panel: 6+, Finding: 4+, ToT: 5+, Screenshot: 4+).
@@ -178,7 +178,7 @@ cargo flamegraph --bin zylos-verification-bench --output flame.svg
 
 #### J3.1: Compilar o Crate
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo build -p zylos-verification
 ```
 ✅ `Finished` → prossiga

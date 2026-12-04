@@ -595,7 +595,7 @@ mod tests {
         let (lembrar, buscar) = (fs[0].clone(), fs[1].clone());
         let a = ctx("ana");
         lembrar
-            .executar(json!({"texto": "O Paulo prefere relatórios em PDF"}), &a)
+            .executar(json!({"texto": "A Bia prefere relatórios em PDF"}), &a)
             .await
             .unwrap();
         lembrar
@@ -614,7 +614,7 @@ mod tests {
 
         // Sem acento e por prefixo.
         let s = buscar
-            .executar(json!({"consulta": "relatorio paulo"}), &a)
+            .executar(json!({"consulta": "relatorio bia"}), &a)
             .await
             .unwrap();
         assert!(texto(&s).contains("PDF"), "{}", texto(&s));
@@ -631,7 +631,7 @@ mod tests {
 
         // Outro bot não vê.
         let s = buscar
-            .executar(json!({"consulta": "paulo"}), &ctx("beto"))
+            .executar(json!({"consulta": "bia"}), &ctx("beto"))
             .await
             .unwrap();
         assert!(texto(&s).contains("Nada"));

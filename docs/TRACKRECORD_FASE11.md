@@ -92,7 +92,7 @@
 75|**Artefatos Criados/Modificados:**
 76|- ✅ `docs/BENCHMARK_RELEASE_PROFILES.md` — Dados reais do benchmark
 77|- ✅ `docs/DECISIONS_FASE11.md` ADR-011 — Status atualizado para ✅ Aceito
-78|- ✅ `C:\Users\Paulo\AppData\Local\trunkrs\trunk\cache\wasm-opt-version_131\bin\wasm-opt.exe` → wrapper C#
+78|- ✅ `C:\Users\<usuario>\AppData\Local\trunkrs\trunk\cache\wasm-opt-version_131\bin\wasm-opt.exe` → wrapper C#
 79|- ✅ `apps/zylos-cockpit/Trunk.toml` → `wasm_opt_args` documentado
 80|
 81|### 2026-11-12 — Fase 11.2: Testes E2E Reais (T11.2.1, T11.2.2, T11.2.4, T11.2.6)

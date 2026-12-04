@@ -136,8 +136,8 @@ test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 **Veredito Final:** ✅ **APPROVED** — Fases 0 e 1 conformes ao Manifesto Conceitos-Desenvolvimento-IA v3.0.
 
 ## Referências
-- [Master Plan v3.0](file:///C:/Users/Paulo/AppData/Local/hermes/cache/scratch/zylos-next-master-plan.md)
-- [Manifesto Conceitos-Desenvolvimento-IA](file:///C:/Users/Paulo/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md)
+- [Master Plan v3.0](file:///C:/Users/<usuario>/AppData/Local/hermes/cache/scratch/zylos-next-master-plan.md)
+- [Manifesto Conceitos-Desenvolvimento-IA](../CONCEITOS-DESENVOLVIMENTO-IA.md)
 - [HANDOFF_0.md](./HANDOFF_0.md) para contexto da Fase 0
 - [DECISIONS.md](./DECISIONS.md) para ADRs completos
 - [MEMORY.md](./MEMORY.md) para estado atual e lições aprendidas

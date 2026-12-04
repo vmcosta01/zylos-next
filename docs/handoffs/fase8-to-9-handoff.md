@@ -52,7 +52,7 @@ Fase 8 foi concluída com sucesso: 29/29 tasks implementadas, 463 novos testes p
 
 ## Decisions Made (Fase 8 → 9 Transition)
 
-1. **Design system baseado em 12 dashboards reais:** Análise profunda de código-fonte (não READMEs) de OpenBot, OpenDots, OpenMuse, Paperclip, Rerun, Ruflo, ECC, AnyModelBot, OpenDuet, OpenMausBot, agency-agents, awesome-grok-bot. Repositórios mantidos em `C:/Users/Paulo/dashboard-analysis/`.
+1. **Design system baseado em 12 dashboards reais:** Análise profunda de código-fonte (não READMEs) de OpenBot, OpenDots, OpenMuse, Paperclip, Rerun, Ruflo, ECC, AnyModelBot, OpenDuet, OpenMausBot, agency-agents, awesome-grok-bot. Repositórios mantidos em `C:/Users/<usuario>/dashboard-analysis/`.
 2. **Approval-first como princípio de design:** Toda ação externa exige confirmação humana. Padrão extraído de 5/12 dashboards analisados.
 3. **Inline approval cards (não modal):** Mantém contexto conversacional, reduz fricção. ADR-001 documentado.
 4. **Egress checker síncrono no frontend:** Defesa em profundidade, latência <5ms aceitável. ADR-002 documentado.
@@ -78,7 +78,7 @@ Fase 8 foi concluída com sucesso: 29/29 tasks implementadas, 463 novos testes p
 - **Cockpit:** Porta 8080 via trunk serve, WASM compila limpo
 - **Design tokens:** `apps/zylos-cockpit/design-tokens.css` (669 linhas)
 - **Design system doc:** `docs/DESIGN_SYSTEM.md` (286 linhas)
-- **Analysis report:** `C:/Users/Paulo/dashboard-analysis/ANALYSIS_REPORT.md`
+- **Analysis report:** `C:/Users/<usuario>/dashboard-analysis/ANALYSIS_REPORT.md`
 - **Implementation plan:** `docs/IMPLEMENTATION_PLAN_DETAILED.md` (~1900 linhas)
 - **Document compliance:** `docs/DOCUMENT_COMPLIANCE_FASE9.md` (47 artefatos mapeados)
 - **Decisions log:** `docs/DECISIONS_FASE9.md` (6 ADRs iniciais)
@@ -103,4 +103,4 @@ Fase 8 foi concluída com sucesso: 29/29 tasks implementadas, 463 novos testes p
 - [soar-approval-timeout.md](../soar/soar-approval-timeout.md) — SOAR workflow
 
 ### Referência Externa
-- 12 repositórios clonados em `C:/Users/Paulo/dashboard-analysis/`
+- 12 repositórios clonados em `C:/Users/<usuario>/dashboard-analysis/`

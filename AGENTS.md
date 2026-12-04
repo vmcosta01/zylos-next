@@ -239,7 +239,7 @@ cargo bench --workspace
 ```
 
 ## Referências
-- [Manifesto Conceitos-Desenvolvimento-IA](file:///C:/Users/Paulo/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md)
+- [Manifesto Conceitos-Desenvolvimento-IA](docs/CONCEITOS-DESENVOLVIMENTO-IA.md)
 - [PRD.md](./PRD.md)
 - [ARCHITECTURE.md](./ARCHITECTURE.md)
 - [SECURITY.md](./SECURITY.md)
