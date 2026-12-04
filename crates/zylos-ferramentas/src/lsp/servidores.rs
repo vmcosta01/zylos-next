@@ -89,7 +89,7 @@ fn desligado(valor: &str) -> bool {
     )
 }
 
-/// Escolhe o servidor para uma extensão, respeitando ZYLOS_LSP e ZYLOS_LSP_<LINGUAGEM>.
+/// Escolhe o servidor para uma extensão, respeitando `ZYLOS_LSP` e `ZYLOS_LSP_<LINGUAGEM>`.
 pub fn servidor_para_com(ext: &str, ambiente: &dyn Fn(&str) -> Option<String>) -> Option<Servidor> {
     if let Some(v) = ambiente("ZYLOS_LSP") {
         if desligado(&v) {
