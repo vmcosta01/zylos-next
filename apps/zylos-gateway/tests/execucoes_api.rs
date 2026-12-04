@@ -2645,3 +2645,18 @@ async fn delega_para_um_agente_declarado_em_arquivo() {
         .count();
     assert!(negadas >= 1, "{f}");
 }
+
+#[tokio::test]
+async fn revisao_vira_o_roteiro_com_verificacao() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/revisao alto corrigir src/lib.rs").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("revisor-codigo")
+            && tarefa.contains("verificador-achado")
+            && tarefa.contains("src/lib.rs")
+            && tarefa.contains("testes.rodar"),
+        "{tarefa}"
+    );
+}

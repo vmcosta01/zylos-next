@@ -40,6 +40,11 @@ pub const RESERVADOS: &[&str] = &[
     "context",
     "compactar",
     "compact",
+    "revisao",
+    "review",
+    "desfazer",
+    "rewind",
+    "undo",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

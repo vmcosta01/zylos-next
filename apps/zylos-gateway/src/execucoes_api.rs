@@ -2600,7 +2600,8 @@ async fn post_executar(
             )
         }
     };
-    let mut tarefa = pedido.tarefa;
+    // F37.17: `/revisao ...` vira o roteiro da revisão de código.
+    let mut tarefa = crate::revisao::expandir(pedido.tarefa);
     if !pedido.colecoes.is_empty() {
         match colecoes_citadas(&st, &quem.tenant, &pedido.colecoes) {
             Ok(c) => tarefa.push_str(&nota_colecoes(&c).unwrap_or_default()),

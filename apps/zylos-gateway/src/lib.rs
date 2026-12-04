@@ -67,6 +67,7 @@ pub mod rate_limit;
 pub mod reactions_api;
 pub mod relay_api;
 pub mod remote_input;
+pub mod revisao;
 pub mod saude;
 pub mod security_headers;
 pub mod segredos_operador;

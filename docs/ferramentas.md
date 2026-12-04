@@ -14,7 +14,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`computador`](#computador) | 6 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
-| [`github`](#github) | 1 |
+| [`github`](#github) | 2 |
 | [`grafico`](#grafico) | 1 |
 | [`humano`](#humano) | 1 |
 | [`interface`](#interface) | 1 |
@@ -88,6 +88,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `github.abrir_pr` | escrita externa, sai (egress) | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
+| `github.comentar_pr` | escrita externa, sai (egress) | `caminho`, `comentarios`, `corpo`*, `numero` | Publica uma revisão no pull request do ramo atual (ou no número dado): um resumo e, se quiser, comentários em linhas do diff. |
 
 ## grafico
 

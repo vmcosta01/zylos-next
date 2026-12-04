@@ -52,6 +52,14 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "/compactar [o que manter]",
         "compacta a execução em andamento agora",
     ),
+    (
+        "/desfazer",
+        "desfaz as mudanças de arquivo da última execução",
+    ),
+    (
+        "/revisao [baixo|medio|alto|maximo] [corrigir] [comentar] [alvo]",
+        "revisão de código; de alto para cima, cada achado é conferido por outro verificador",
+    ),
 ];
 
 /// Texto do `/ajuda`, com os comandos do usuário (nome e descrição) no fim.

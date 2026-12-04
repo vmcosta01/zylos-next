@@ -694,3 +694,24 @@ p1". Com `fundo: true` ele volta na hora.
 - **A pessoa vê**: `GET /api/v1/fundo` lista os processos do tenant e
   `POST /api/v1/fundo/:execucao/:id/parar` para um; no chat, cartões mostram o comando, a
   última linha e um botão Parar.
+
+## Revisão de código sob pedido (F37.17)
+
+`/revisao [baixo|medio|alto|maximo] [corrigir] [comentar] [alvo]` (ou `/review`) no chat, em
+`zylos -p "/revisao alto"` ou num canal. O gateway troca o comando pelo roteiro da revisão:
+
+| Nível | Revisores | Verificação |
+|---|---|---|
+| `baixo` | o próprio bot, até 5 achados de confiança alta | nenhuma |
+| `medio` (padrão) | 2 subagentes `revisor-codigo` (correção, segurança) | o bot confere lendo o código |
+| `alto` | 4 lentes (+ desempenho, testes) | cada achado vai a um `verificador-achado` que não o produziu |
+| `maximo` | 6 lentes (+ concorrência, compatibilidade) | dois verificadores por achado; só fica o que os dois confirmam |
+
+O relatório é uma tabela do mais grave ao menos grave, com arquivo:linha, defeito, cenário que
+falha e veredito (confirmado ou plausível). `corrigir` aplica a menor correção dos
+confirmados e roda os testes; `comentar` publica a revisão no PR do ramo com
+`github.comentar_pr` (resumo e um comentário por linha; pede aprovação e leva um rodapé que diz
+que é do zylos). Sem alvo, revisa as mudanças atuais do repositório.
+
+`revisor-codigo` e `verificador-achado` são papéis embutidos (só leitura; o verificador também
+roda testes). Um arquivo `agentes/revisor-codigo.md` do bot ou da casa os substitui.
