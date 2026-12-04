@@ -236,10 +236,23 @@ impl Contexto<'_> {
             if f.kind() != "identifier" {
                 continue;
             }
-            // Componente no `view!` do Leptos: `<Painel ... />`.
-            if i > 0 && self.txt(fichas[i - 1]) == "<" && self.txt(*f).starts_with(|c: char| c.is_ascii_uppercase()) {
-                self.uso(self.txt(*f), None, false, TipoAresta::Chama, *f);
-                continue;
+            // Componente no `view!` do Leptos: `<Painel ... />` ou `<a::b::Painel ... />`.
+            if self.txt(*f).starts_with(|c: char| c.is_ascii_uppercase()) {
+                let mut partes = Vec::new();
+                let mut j = i;
+                while j >= 2
+                    && self.txt(fichas[j - 1]) == "::"
+                    && self.txt(fichas[j - 2]).chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+                {
+                    partes.push(self.txt(fichas[j - 2]));
+                    j -= 2;
+                }
+                if j > 0 && self.txt(fichas[j - 1]) == "<" {
+                    partes.reverse();
+                    let qualificador = (!partes.is_empty()).then(|| partes.join("::"));
+                    self.uso(self.txt(*f), qualificador, false, TipoAresta::Chama, *f);
+                    continue;
+                }
             }
             let abre = fichas
                 .get(i + 1)
@@ -386,8 +399,28 @@ impl Contexto<'_> {
             }
             "struct_expression" => {
                 if let Some(t) = n.child_by_field_name("name") {
-                    if let Some(nome) = self.nome_tipo(t).filter(|x| x != "Self") {
+                    let nome = self.nome_tipo(t);
+                    if let Some(nome) = nome.clone().filter(|x| x != "Self") {
                         self.uso(nome, None, false, TipoAresta::UsaTipo, t);
+                    }
+                    // `Tipo { .., ..Default::default() }` chama o `default` de `Tipo`.
+                    let tipo = match nome.as_deref() {
+                        Some("Self") => dono.map(str::to_string),
+                        outro => outro.map(str::to_string),
+                    };
+                    if let (Some(tipo), Some(corpo)) = (tipo, n.child_by_field_name("body")) {
+                        let mut c = corpo.walk();
+                        for campo in corpo.named_children(&mut c) {
+                            if campo.kind() != "base_field_initializer" {
+                                continue;
+                            }
+                            let Some(ch) = campo.named_child(0) else { continue };
+                            let Some(func) = ch.child_by_field_name("function") else { continue };
+                            if ch.kind() == "call_expression" && self.txt(func) == "Default::default" {
+                                let alvo = func.child_by_field_name("name").unwrap_or(func);
+                                self.uso("default".to_string(), Some(tipo.clone()), false, TipoAresta::Chama, alvo);
+                            }
+                        }
                     }
                 }
             }

@@ -153,6 +153,15 @@ fn passavel(uso: &UsoCru, tipo: TipoSimbolo) -> bool {
     }
 }
 
+/// Código de `tests/`, `examples/` e `benches/` vira um binário à parte: só quem está na mesma
+/// pasta enxerga o que ele define.
+fn visivel(de: &SimboloNodo, s: &SimboloNodo) -> bool {
+    let separado = ["/tests/", "/examples/", "/benches/"]
+        .iter()
+        .any(|p| s.arquivo.contains(p) || s.arquivo.starts_with(&p[1..]));
+    !separado || diretorio(&s.arquivo) == diretorio(&de.arquivo)
+}
+
 /// Ordena e remove repetições de ids.
 fn ids_ordenados(ids: Vec<usize>) -> Vec<usize> {
     let mut v = ids;
@@ -162,15 +171,33 @@ fn ids_ordenados(ids: Vec<usize>) -> Vec<usize> {
 }
 
 /// Resolve um uso para os ids prováveis e a confiança da ligação.
+#[cfg(test)]
 pub(crate) fn resolver(
     simbolos: &[SimboloNodo],
     de: &SimboloNodo,
     uso: &UsoCru,
 ) -> (Vec<usize>, Confianca) {
+    resolver_com_traits(simbolos, de, uso, &std::collections::HashSet::new())
+}
+
+/// Como [`resolver`], sabendo quais nomes são traits (ou interfaces): uma chamada de método
+/// ambígua entre várias implementações liga à declaração do trait, como o rust-analyzer faz
+/// quando o receptor é `dyn Trait` ou genérico.
+pub(crate) fn resolver_com_traits(
+    simbolos: &[SimboloNodo],
+    de: &SimboloNodo,
+    uso: &UsoCru,
+    traits: &std::collections::HashSet<(&str, &str)>,
+) -> (Vec<usize>, Confianca) {
     // Candidatos pela regra 1.
     let candidatos: Vec<&SimboloNodo> = simbolos
         .iter()
-        .filter(|s| s.nome == uso.nome_alvo && !eh_modulo_sintetico(s) && passavel(uso, s.tipo))
+        .filter(|s| {
+            s.nome == uso.nome_alvo
+                && !eh_modulo_sintetico(s)
+                && passavel(uso, s.tipo)
+                && visivel(de, s)
+        })
         .collect();
 
     // Regra 5: nomes genéricos só pelas regras 2, 3 e mesmo dono no mesmo arquivo.
@@ -241,21 +268,31 @@ pub(crate) fn resolver(
                     Confianca::Baixa,
                 );
             }
-            // `Utc::now()`, `Instant::now()`: o qualificador é um tipo que nenhum candidato tem
-            // como dono, então a função é de fora (biblioteca), não a homônima do repositório.
-            if !uso.metodo && !matches!(seg, "crate" | "self" | "super") {
-                // `zylos_rag::f`: o qualificador é o nome de outro crate do repositório.
-                let pasta = seg.replace('_', "-");
+            // O caminho começa por `crate`, `self`, `super` ou pelo nome de um crate do
+            // repositório (`zylos_rag::f`): procura só dentro desse crate.
+            let primeiro = qual.split("::").next().unwrap_or("");
+            let crate_alvo = if matches!(primeiro, "crate" | "self" | "super") {
+                Some(crate_de(&de.arquivo).to_string())
+            } else {
+                let pasta = primeiro.replace('_', "-");
+                candidatos
+                    .iter()
+                    .map(|s| crate_de(&s.arquivo))
+                    .find(|c| c.rsplit('/').next() == Some(pasta.as_str()))
+                    .map(str::to_string)
+            };
+            if let Some(alvo) = crate_alvo {
                 let do_crate: Vec<&SimboloNodo> = candidatos
                     .iter()
                     .copied()
-                    .filter(|s| crate_de(&s.arquivo).rsplit('/').next() == Some(pasta.as_str()))
+                    .filter(|s| crate_de(&s.arquivo) == alvo)
                     .collect();
-                return match do_crate.len() {
-                    0 => (Vec::new(), Confianca::Baixa),
-                    1 => (vec![do_crate[0].id], Confianca::Alta),
-                    _ => (ids_ordenados(do_crate.iter().map(|s| s.id).take(8).collect()), Confianca::Baixa),
-                };
+                return resolver_por_local(de, &do_crate);
+            }
+            // `Utc::now()`, `Instant::now()`: o qualificador é um tipo ou módulo que nenhum
+            // candidato tem como dono, então a função é de fora (biblioteca).
+            if !uso.metodo {
+                return (Vec::new(), Confianca::Baixa);
             }
         }
     }
@@ -282,6 +319,21 @@ pub(crate) fn resolver(
         }
         // Sem dono igual: regra 4 com teto Media.
         let (ids, conf) = resolver_por_local(de, &candidatos);
+        // Continua ambíguo e um dos candidatos é a declaração no trait: liga só a ela.
+        if ids.len() > 1 {
+            let do_trait: Vec<&SimboloNodo> = candidatos
+                .iter()
+                .copied()
+                .filter(|s| {
+                    s.dono
+                        .as_deref()
+                        .is_some_and(|d| traits.contains(&(s.arquivo.as_str(), d)))
+                })
+                .collect();
+            if do_trait.len() == 1 {
+                return (vec![do_trait[0].id], Confianca::Media);
+            }
+        }
         let conf = if conf == Confianca::Alta {
             Confianca::Media
         } else {
@@ -365,6 +417,25 @@ mod testes {
 
     fn de(arquivo: &str, dono: Option<&str>) -> SimboloNodo {
         sim(0, "origem", TipoSimbolo::Funcao, arquivo, dono)
+    }
+
+    #[test]
+    fn metodo_ambiguo_liga_a_declaracao_do_trait() {
+        let simbolos = vec![
+            sim(0, "pensar", TipoSimbolo::Metodo, "a/cerebro.rs", Some("Cerebro")),
+            sim(1, "pensar", TipoSimbolo::Metodo, "b/openai.rs", Some("OpenAi")),
+            sim(2, "pensar", TipoSimbolo::Metodo, "c/local.rs", Some("Local")),
+        ];
+        let traits: std::collections::HashSet<(&str, &str)> =
+            [("a/cerebro.rs", "Cerebro")].into_iter().collect();
+        let (ids, conf) = resolver_com_traits(
+            &simbolos,
+            &de("d/agente.rs", None),
+            &uso("pensar", None, true, TipoAresta::Chama),
+            &traits,
+        );
+        assert_eq!(ids, vec![0]);
+        assert_eq!(conf, Confianca::Media);
     }
 
     #[test]

@@ -396,6 +396,11 @@ impl GrafoCodigo {
         for s in &simbolos {
             por_nome.entry(s.nome.as_str()).or_default().push(s.clone());
         }
+        let traits: HashSet<(&str, &str)> = simbolos
+            .iter()
+            .filter(|s| matches!(s.tipo, TipoSimbolo::Trait | TipoSimbolo::Interface))
+            .map(|s| (s.arquivo.as_str(), s.nome.as_str()))
+            .collect();
         let mut arestas: Vec<ArestaEvidencia> = Vec::new();
         let mut vistas: HashSet<(usize, String, usize, TipoAresta)> = HashSet::new();
         let mut linhas_cache: HashMap<usize, Vec<&str>> = HashMap::new();
@@ -418,7 +423,7 @@ impl GrafoCodigo {
                 .get(uso.nome_alvo.as_str())
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            let (para, confianca) = resolver::resolver(candidatos, &simbolos[de], uso);
+            let (para, confianca) = resolver::resolver_com_traits(candidatos, &simbolos[de], uso, &traits);
             // Recursão direta do próprio símbolo não vira aresta.
             if uso.tipo == TipoAresta::Chama && para == [de] {
                 continue;
