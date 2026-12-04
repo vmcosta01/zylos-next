@@ -378,6 +378,9 @@ pub struct Execucao {
     /// Quantas vezes o avaliador mandou continuar.
     #[serde(default)]
     pub voltas_condicao: u32,
+    /// Quando o modelo respondeu pela última vez (F37.6: compactação ociosa).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ultima_chamada_modelo: Option<DateTime<Utc>>,
 }
 
 /// O que a pessoa escolheu no chat: outro modelo (`"provedor/modelo"`) e o nível de

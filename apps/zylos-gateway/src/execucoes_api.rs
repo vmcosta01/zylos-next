@@ -61,6 +61,23 @@ pub(crate) struct Entrada {
 impl Entrada {
     /// Deixa uma orientação para o próximo passo (F32 32.11). `false` se a execução já
     /// terminou ou não tem agente (restaurada sem o bot).
+    /// Pede a compactação (F37.6, `/compactar`) antes do próximo passo. `false` como em
+    /// [`Entrada::orientar`].
+    pub(crate) fn compactar(&self, foco: Option<&str>) -> bool {
+        let rodando = self
+            .execucao
+            .lock()
+            .map(|e| !e.estado.terminou())
+            .unwrap_or(false);
+        match (&self.agente, rodando) {
+            (Some(a), true) => {
+                a.pedir_compactacao(&self.id, foco);
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn orientar(&self, texto: &str) -> bool {
         let rodando = self
             .execucao
@@ -920,6 +937,8 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/decidir", post(post_decidir))
         .route("/execucoes/:id/responder", post(post_responder))
         .route("/execucoes/:id/orientar", post(post_orientar))
+        .route("/execucoes/:id/contexto", get(get_contexto))
+        .route("/execucoes/:id/compactar", post(post_compactar))
         .route("/execucoes/:id/modo", post(post_modo))
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
         .with_state(st)
@@ -2544,6 +2563,68 @@ async fn post_orientar(
     };
     let quem_disse = format!("{}: {texto}", quem.dono);
     if entrada.orientar(&quem_disse) {
+        (StatusCode::ACCEPTED, Json(json!({"aceita": true}))).into_response()
+    } else {
+        problema_simples(
+            StatusCode::CONFLICT,
+            "execucao-terminada",
+            "A execução já terminou",
+            format!("a execução {id} não está rodando"),
+        )
+    }
+}
+
+/// `GET /execucoes/:id/contexto` (F37.6): quanto da janela cada parte ocupa.
+async fn get_contexto(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
+        return nao_encontrada(&id);
+    };
+    let Ok(e) = entrada.execucao.lock().map(|e| e.clone()) else {
+        return nao_encontrada(&id);
+    };
+    let r = match &entrada.agente {
+        Some(a) => a.relatorio_contexto(&e),
+        None => zylos_agente::contexto::relatorio(&e, &[]),
+    };
+    let texto = zylos_agente::contexto::em_texto(&r);
+    let mut v = serde_json::to_value(&r).unwrap_or_else(|_| json!({}));
+    v["texto"] = json!(texto);
+    Json(v).into_response()
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct PedidoCompactar {
+    #[serde(default)]
+    foco: Option<String>,
+}
+
+/// `POST /execucoes/:id/compactar {foco?}` (F37.6): compacta antes do próximo passo.
+async fn post_compactar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    corpo: Option<Json<PedidoCompactar>>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
+    let foco = corpo.and_then(|Json(p)| p.foco);
+    if foco.as_deref().is_some_and(|f| f.len() > LIMITE_PERGUNTA) {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "foco-invalido",
+            "Foco grande demais",
+            "o foco deve caber no limite de uma pergunta".into(),
+        );
+    }
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return nao_encontrada(&id);
+    };
+    if entrada.compactar(foco.as_deref()) {
         (StatusCode::ACCEPTED, Json(json!({"aceita": true}))).into_response()
     } else {
         problema_simples(

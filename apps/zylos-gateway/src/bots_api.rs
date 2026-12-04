@@ -244,6 +244,8 @@ pub fn create_bots_router_with_precos(
         .route("/modelos", get(crate::modelos_api::get_modelos_todos))
         // F37.3: ver e aprovar ganchos pelo cockpit (só dono/admin da instalação).
         .route("/ganchos", get(crate::ganchos_api::get_ganchos))
+        // F37.11: comandos com barra do usuário e do bot.
+        .route("/comandos", get(crate::comandos_api::get_comandos))
         .route("/ganchos/aprovar", post(crate::ganchos_api::post_aprovar))
         .route("/ganchos/remover", post(crate::ganchos_api::post_remover))
         .with_state(BotsState {

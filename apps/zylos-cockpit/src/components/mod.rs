@@ -30,6 +30,7 @@ pub mod spaces_rail;
 pub mod tokens_panel;
 pub use agents_panel::AgentsPanel;
 pub mod assimilador_panel;
+pub mod comandos_contexto;
 pub mod evolucao_panel;
 pub mod ganchos_painel;
 pub mod lazy_roster;

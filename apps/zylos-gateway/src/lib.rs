@@ -17,6 +17,7 @@ pub mod canais_api;
 pub mod channels_api;
 pub mod cockpit_servido;
 pub mod cofre_tenant;
+pub mod comandos_api;
 pub mod computer_view_api;
 pub mod config;
 pub mod coordenador;

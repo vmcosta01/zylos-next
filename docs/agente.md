@@ -403,6 +403,42 @@ como passo `verificacao` e o custo soma no gasto da execução. Acabou o limite:
 que não dá mais e o agente segue com o que tem. Alvo mal configurado é ignorado com um aviso no
 log.
 
+## `/contexto` e `/compactar` (F37.6)
+
+No chat, com o bot trabalhando, `/contexto` mostra quanto da memória de trabalho da execução
+cada parte ocupa (instruções, ferramentas, mensagens, resultados de ferramentas, raciocínio), o
+total contra o limite e o maior resultado. `/compactar` compacta antes do próximo passo, e
+`/compactar os números do teste` diz ao resumo o que manter. Pela API:
+`GET /api/v1/execucoes/:id/contexto` e `POST /api/v1/execucoes/:id/compactar {"foco": "..."}`
+(202; 409 se a execução já terminou).
+
+A compactação pedida desce à metade do que a execução ocupa (ou a 40% do limite, se for menos);
+fica no rastro como passo `compactacao` com `motivo: "pedido"` e o foco. Além da automática (80%
+do limite), há a **ociosa**: se o modelo não é chamado há 5 minutos (o cache de prompt já
+expirou, então compactar não perde nada) e a execução passa de 50% do limite, ela compacta para
+40% antes de seguir (`motivo: "ocioso"`). `ZYLOS_COMPACTAR_OCIOSO_MIN` muda os minutos; `0`
+desliga.
+
+## Comandos com barra (F37.11)
+
+`/ajuda` no chat lista os comandos. Além dos embutidos (`/modelo`, `/esforco`, `/modo`, `/plano`,
+`/objetivo`, `/contexto`, `/compactar`), cada arquivo `.md` em `<casa>/comandos/` (só para o dono
+da instalação) ou em `bots/<bot>/comandos/` vira um comando: `revisar.md` é `/revisar`. O texto
+do arquivo vira a tarefa, com `$ARGUMENTS` trocado pelo que vem depois do comando e `$1`..`$9`
+por palavra; sem nenhum deles, os argumentos vão no fim. O do bot vence quando o nome se repete.
+
+```markdown
+---
+descricao: Revisa um arquivo procurando bugs
+argumentos: <arquivo>
+---
+Leia $ARGUMENTS e liste os bugs reais, com a linha e a correção.
+```
+
+Nome: minúsculas, números, `-` e `_`, até 40 caracteres; nomes dos embutidos são ignorados;
+arquivos maiores que 16 KiB ou links simbólicos ficam de fora. Lista pela API:
+`GET /api/v1/comandos?bot=`.
+
 ## Execução durável
 
 O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.

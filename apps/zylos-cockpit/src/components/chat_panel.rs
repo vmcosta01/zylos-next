@@ -381,6 +381,20 @@ pub fn ChatPanel() -> impl IntoView {
     Effect::new(move |_| escolha.trocar_bot(selected_bot.get()));
     let escolha_modo = super::seletor_modo::EscolhaModo::nova();
     Effect::new(move |_| escolha_modo.trocar_bot(selected_bot.get()));
+    // F37.11: comandos com barra do usuário e do bot selecionado.
+    let comandos_usuario = RwSignal::new(Vec::<super::comandos_contexto::ComandoUsuario>::new());
+    Effect::new(move |_| {
+        let bot = selected_bot.get();
+        comandos_usuario.set(Vec::new());
+        if let Some(b) = bot {
+            spawn_local(async move {
+                let cs = super::comandos_contexto::carregar(&b).await;
+                if selected_bot.get_untracked().as_deref() == Some(b.as_str()) {
+                    comandos_usuario.set(cs);
+                }
+            });
+        }
+    });
     let spaces = crate::spaces::use_spaces();
     let active_space = move || {
         spaces
@@ -468,6 +482,46 @@ pub fn ChatPanel() -> impl IntoView {
             return;
         }
         let bot_name = bot.unwrap();
+        // `/contexto`, `/compactar` e `/ajuda` (F37.6, F37.11) não vão ao bot.
+        if let Some(c) = super::comandos_contexto::comando(&text) {
+            let sistema = move |conteudo: String| {
+                messages.update(|m| {
+                    m.push(ChatMessage {
+                        role: MessageRole::System,
+                        content: conteudo,
+                        timestamp_ms: now_ms(),
+                        model: None,
+                        raciocinio: None,
+                    })
+                })
+            };
+            messages.update(|m| {
+                m.push(ChatMessage {
+                    role: MessageRole::User,
+                    content: text.clone(),
+                    timestamp_ms: now_ms(),
+                    model: None,
+                    raciocinio: None,
+                })
+            });
+            input_text.set(String::new());
+            let id = live.get_untracked().map(|l| l.execucao_id.clone());
+            let do_usuario: Vec<(String, String)> = comandos_usuario
+                .get_untracked()
+                .into_iter()
+                .map(|c| (c.nome, c.descricao))
+                .collect();
+            spawn_local(async move {
+                use super::comandos_contexto as cc;
+                let resposta = match (c, id) {
+                    (cc::ComandoContexto::Ajuda, _) => cc::texto_ajuda(&do_usuario),
+                    (_, None) => cc::SEM_EXECUCAO.to_string(),
+                    (c, Some(id)) => cc::executar(c, &id).await,
+                };
+                sistema(resposta);
+            });
+            return;
+        }
         // `/modelo`, `/esforco` e `/modo` (sem tarefa) mexem nos seletores e não vão ao bot.
         let resposta_seletor = super::seletor_modelo::comando(&text)
             .map(|c| escolha.executar(c))
@@ -493,6 +547,10 @@ pub fn ChatPanel() -> impl IntoView {
             state.set(ChatState::Active);
             return;
         }
+        // F37.11: `/comando args` do usuário vira o texto do comando (a conversa mostra o que
+        // foi digitado; o bot recebe o texto expandido).
+        let tarefa = super::comandos_contexto::expandir(&text, &comandos_usuario.get_untracked())
+            .unwrap_or_else(|| text.clone());
         let lista_anexos = anexos.tirar();
         let fixa = escolha.agora();
         let modo_fixo = escolha_modo.agora();
@@ -533,7 +591,7 @@ pub fn ChatPanel() -> impl IntoView {
             persist(tid.as_deref(), "user", &text, save_warning).await;
             match start_run_com(
                 &bot_name,
-                &text,
+                &tarefa,
                 &lista_anexos,
                 Some(&fixa),
                 modo_fixo.as_deref(),

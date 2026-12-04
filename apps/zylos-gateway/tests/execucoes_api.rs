@@ -2493,3 +2493,56 @@ async fn raciocinio_vai_ao_provedor_e_volta_visivel() {
     assert!(r < m, "{t:?}");
     assert_eq!(evs[r].1["delta"], "esforço pedido: high");
 }
+
+#[tokio::test]
+async fn contexto_e_compactar_pela_api() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+
+    let (s, r) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/contexto"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert!(r["total"].as_u64().unwrap() > 0, "{r}");
+    assert!(r["ferramentas"]["itens"].as_u64().unwrap() >= 1, "{r}");
+    assert!(r["texto"].as_str().unwrap().contains("Contexto"), "{r}");
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/compactar"),
+        Some(json!({"foco": "o resultado da conta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true, "quem": "victor"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let v = esperar(&app, &id, |e| e == "concluida").await;
+    let pedido = v["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["tipo"] == "compactacao" && p["detalhe"]["motivo"] == "pedido");
+    assert!(pedido, "{v}");
+
+    // Terminada, não aceita mais.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/compactar"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+}

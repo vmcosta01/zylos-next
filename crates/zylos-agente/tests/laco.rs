@@ -2652,3 +2652,65 @@ async fn conselheiro_entra_depois_de_duas_falhas_seguidas() {
         Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains("use matematica.calcular"))
     )));
 }
+
+/// Execução já com `n` resultados grandes (8 000 caracteres = 2 000 tokens cada).
+fn com_resultados_grandes(n: usize, max_tokens: u32) -> Execucao {
+    let mut p = pedido("x");
+    p.limites.max_tokens_contexto = max_tokens;
+    let mut e = Execucao::nova(p);
+    for i in 0..n {
+        let id = format!("c{i}");
+        e.mensagens.push(Mensagem::Assistente {
+            partes: vec![],
+            chamadas: vec![ChamadaFerramenta {
+                id: id.clone(),
+                nome: "dados.ler".into(),
+                argumentos: json!({}),
+            }],
+        });
+        e.mensagens.push(Mensagem::ResultadoFerramenta {
+            id_chamada: id,
+            partes: vec![Parte::texto("b".repeat(8_000))],
+            erro: false,
+        });
+    }
+    e
+}
+
+fn compactacoes(e: &Execucao) -> Vec<Value> {
+    e.passos
+        .iter()
+        .filter(|p| p.tipo == TipoPasso::Compactacao)
+        .map(|p| p.detalhe.clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn compactar_pedido_aplica_antes_da_proxima_volta() {
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), Registro::com_embutidas());
+    let mut e = com_resultados_grandes(6, 100_000);
+    let antes = tokens_estimados(&e);
+    a.pedir_compactacao(&e.id, Some("os números"));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    let c = compactacoes(&e);
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!(c[0]["motivo"], "pedido");
+    assert_eq!(c[0]["foco"], "os números");
+    assert!(tokens_estimados(&e) < antes);
+}
+
+#[tokio::test]
+async fn compactacao_ociosa_so_depois_do_cache_expirar() {
+    // ~12 000 de 20 000 tokens: acima de 50%, abaixo dos 80% da automática.
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), Registro::com_embutidas());
+    let mut e = com_resultados_grandes(6, 20_000);
+    e.ultima_chamada_modelo = Some(chrono::Utc::now() - chrono::Duration::minutes(10));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert!(compactacoes(&e).iter().any(|c| c["motivo"] == "ocioso"));
+
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), Registro::com_embutidas());
+    let mut e = com_resultados_grandes(6, 20_000);
+    e.ultima_chamada_modelo = Some(chrono::Utc::now());
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert!(!compactacoes(&e).iter().any(|c| c["motivo"] == "ocioso"));
+}
