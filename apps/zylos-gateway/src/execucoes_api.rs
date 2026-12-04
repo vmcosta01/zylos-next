@@ -1200,15 +1200,31 @@ fn modelo_permitido(base: &zylos_pensar::BotPronto, alvo: &str) -> bool {
         .any(|x| x.trim() == alvo)
 }
 
+/// O que quem chama muda na execução além do bot (as conversas de projeto, F31).
+#[derive(Default)]
+pub(crate) struct Ajustes {
+    /// Ferramentas a mais (as `mobile.*` trocam as do bot; ver `montar`).
+    pub(crate) extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
+    /// Pasta de trabalho (a cópia git da conversa).
+    pub(crate) pasta: Option<std::path::PathBuf>,
+    /// Outro modelo do mesmo provedor.
+    pub(crate) modelo: Option<String>,
+}
+
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
 async fn montar(
     st: &ExecucoesState,
     tenant: &str,
     nome: &str,
     profundidade: u32,
-    extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
+    ajustes: Ajustes,
     escolha: &zylos_agente::EscolhaModelo,
 ) -> Result<Montado, Box<Response>> {
+    let Ajustes {
+        extras,
+        pasta,
+        modelo,
+    } = ajustes;
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
     let n = nome.to_string();
@@ -1280,17 +1296,29 @@ async fn montar(
     if let Some(n) = escolha.raciocinio {
         pronto.bot.agente.modelos.raciocinio = Some(n);
     }
+    // Modelo escolhido para esta conversa de projeto (mesmo provedor do bot), quando o
+    // chat não escolheu outro (F37.23).
+    if escolha.modelo.is_none() {
+        if let Some(m) = modelo.filter(|m| !m.trim().is_empty()) {
+            pronto.modelo = m.trim().to_string();
+        }
+    }
     let mut ferramentas = match st.ferramentas.read() {
         Ok(r) => {
             ferramentas_do_tenant(st, &r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas)
         }
         Err(_) => Registro::novo(),
     };
-    let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
-        None => None,
+    // A pasta dada por quem chama (a cópia git da conversa, que o próprio zylos criou) vale
+    // mais que a do bot.
+    // Essa cópia é descartável e só desta conversa, então escrever nela não pede aprovação.
+    let da_copia = pasta.is_some();
+    let pasta_fixa = match (pasta, &pronto.bot.agente.espaco.pasta) {
+        (Some(p), _) => Some(p),
+        (None, None) => None,
         // A pasta fixa é uma pasta desta máquina, a mesma para toda execução do bot: só o tenant
         // da instalação a usa (F16, auditoria; senão dois tenants dividiam os arquivos).
-        Some(_) if !crate::identidade::eh_tenant_da_instalacao(tenant) => {
+        (None, Some(_)) if !crate::identidade::eh_tenant_da_instalacao(tenant) => {
             return Err(Box::new(problema_simples(
                 StatusCode::FORBIDDEN,
                 "pasta-da-instalacao",
@@ -1299,7 +1327,7 @@ async fn montar(
                     .into(),
             )))
         }
-        Some(p) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
+        (None, Some(p)) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
             Ok(p) => Some(p),
             Err(m) => {
                 return Err(Box::new(problema_simples(
@@ -1311,7 +1339,7 @@ async fn montar(
             }
         },
     };
-    if pasta_fixa.is_some() {
+    if pasta_fixa.is_some() && !da_copia {
         let so_le = pronto.bot.agente.espaco.somente_leitura;
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
     }
@@ -1322,6 +1350,15 @@ async fn montar(
         .iter()
         .any(|f| f.perfil().nome.starts_with("projeto."));
     for f in extras {
+        // As mobile.* de quem chama trocam as do bot (o aparelho da conversa) e só valem se
+        // o bot já pode usar aquela ferramenta.
+        let nome = f.perfil().nome.clone();
+        if nome.starts_with("mobile.") {
+            if ferramentas.perfil(&nome).is_none() {
+                continue;
+            }
+            ferramentas = ferramentas.filtrar(|n| n != nome);
+        }
         if let Err(e) = ferramentas.registrar_arc(f) {
             tracing::warn!(erro = %e, "ferramenta extra não registrada");
         }
@@ -1792,6 +1829,26 @@ pub(crate) async fn iniciar_com(
     pedido: Inicio,
     extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
 ) -> Result<(String, Arc<Entrada>), Box<Response>> {
+    iniciar_ajustado(
+        st,
+        nome,
+        pedido,
+        Ajustes {
+            extras,
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+/// Como [`iniciar_com`], com os [`Ajustes`] de uma conversa de projeto (ferramentas, cópia
+/// git, modelo).
+pub(crate) async fn iniciar_ajustado(
+    st: &ExecucoesState,
+    nome: &str,
+    pedido: Inicio,
+    ajustes: Ajustes,
+) -> Result<(String, Arc<Entrada>), Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     if pedido.tarefa.trim().is_empty() {
         return Err(Box::new(crate::bots_api::problema(
@@ -1834,7 +1891,7 @@ pub(crate) async fn iniciar_com(
         &pedido.quem.tenant,
         nome,
         profundidade,
-        extras,
+        ajustes,
         &pedido.escolha,
     )
     .await?;
@@ -2019,21 +2076,27 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             continue;
         }
         let prof = profundidade(st, &e);
+        // Conversa de projeto: volta com as ferramentas de projeto, a cópia git e o vigia.
+        let religada = crate::coordenador::religar(st, &e);
+        let ajustes = religada.as_ref().map(|r| r.ajustes()).unwrap_or_default();
         match montar(
             st,
             &e.tenant.clone(),
             &e.bot.clone(),
             prof,
-            Vec::new(),
+            ajustes,
             &e.escolha.clone(),
         )
         .await
         {
             Ok(m) if interrompida => {
-                lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
+                let entrada = lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
                     e
                 });
+                if let Some(r) = religada {
+                    crate::coordenador::seguir(r, entrada);
+                }
             }
             Ok(m) => {
                 // Esperando aprovação ou resposta: fica parada até alguém decidir.
@@ -2053,7 +2116,10 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
                 if let Ok(mut v) = m.vaga.lock() {
                     *v = Some(entrada.clone());
                 }
-                st.guardar(entrada.id.clone(), entrada);
+                st.guardar(entrada.id.clone(), entrada.clone());
+                if let Some(r) = religada {
+                    crate::coordenador::seguir(r, entrada);
+                }
             }
             Err(_) => {
                 e.estado = EstadoExecucao::Falhou;
@@ -2092,51 +2158,72 @@ async fn post_bifurcar(
     if let Err(r) = alteravel(&st, &quem, &id) {
         return r;
     }
+    match bifurcar_com(
+        &st,
+        &quem,
+        &id,
+        p.passo,
+        p.mensagem,
+        Ajustes::default(),
+        None,
+    )
+    .await
+    {
+        Ok((novo, _, passos)) => (
+            StatusCode::ACCEPTED,
+            Json(json!({"execucao_id": novo, "origem": {"passo": passos}})),
+        )
+            .into_response(),
+        Err(r) => *r,
+    }
+}
+
+/// Cria uma execução nova a partir do passo `passo` da execução `id` e a põe para rodar.
+/// Devolve o id novo, a entrada e o número de passos herdados. `ajustes` e `novo_id`
+/// servem às conversas de projeto (ferramentas, cópia git, modelo e o id já registrado no
+/// projeto).
+pub(crate) async fn bifurcar_com(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    id: &str,
+    passo: u32,
+    mensagem: Option<String>,
+    ajustes: Ajustes,
+    novo_id: Option<String>,
+) -> Result<(String, Arc<Entrada>, u32), Box<Response>> {
     let Some(b) = st.banco.clone() else {
-        return problema_simples(
+        return Err(Box::new(problema_simples(
             StatusCode::CONFLICT,
             "sem-banco",
             "Bifurcar precisa do banco de execuções",
             "o gateway está sem banco de execuções".into(),
-        );
+        )));
     };
-    let i = id.clone();
-    let base = match tokio::task::spawn_blocking(move || b.checkpoint(&i, p.passo)).await {
+    let i = id.to_string();
+    let base = match tokio::task::spawn_blocking(move || b.checkpoint(&i, passo)).await {
         Ok(Ok(Some(e))) => e,
-        Ok(Ok(None)) => return nao_encontrada(&id),
+        Ok(Ok(None)) => return Err(Box::new(nao_encontrada(id))),
         _ => {
-            return problema_simples(
+            return Err(Box::new(problema_simples(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "erro-interno",
                 "Erro interno",
                 "não leu o checkpoint".into(),
-            )
+            )))
         }
     };
-    let prof = profundidade(&st, &base);
-    let m = match montar(
-        &st,
-        &base.tenant,
-        &base.bot,
-        prof,
-        Vec::new(),
-        &base.escolha,
-    )
-    .await
-    {
-        Ok(m) => m,
-        Err(r) => return *r,
-    };
+    let prof = profundidade(st, &base);
+    let m = montar(st, &base.tenant, &base.bot, prof, ajustes, &base.escolha).await?;
     let mut e = base;
     let passos = e.passos.len() as u32;
     // A cópia é de quem bifurcou.
     e.tenant = quem.tenant.clone();
     e.dono = quem.dono.clone();
     e.origem = Some(zylos_agente::Origem {
-        execucao_id: id,
+        execucao_id: id.to_string(),
         passo: passos,
     });
-    e.id = uuid::Uuid::new_v4().to_string();
+    e.id = novo_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     e.estado = EstadoExecucao::Pendente;
     e.motivo_fim = None;
     e.resposta = None;
@@ -2145,27 +2232,17 @@ async fn post_bifurcar(
     e.pendentes.clear();
     e.criada_em = chrono::Utc::now();
     e.atualizada_em = e.criada_em;
-    if let Some(msg) = p.mensagem.filter(|m| !m.trim().is_empty()) {
+    if let Some(msg) = mensagem.filter(|m| !m.trim().is_empty()) {
         e.mensagens
             .push(zylos_pensar::conversa::Mensagem::usuario(msg.clone()));
         e.tarefa = msg;
     }
     let novo = e.id.clone();
-    lancar(
-        &st,
-        m,
-        e,
-        Vec::new(),
-        |agente, mut e, cancelar| async move {
-            agente.recuperar(&mut e, cancelar).await;
-            e
-        },
-    );
-    (
-        StatusCode::ACCEPTED,
-        Json(json!({"execucao_id": novo, "origem": {"passo": passos}})),
-    )
-        .into_response()
+    let entrada = lancar(st, m, e, Vec::new(), |agente, mut e, cancelar| async move {
+        agente.recuperar(&mut e, cancelar).await;
+        e
+    });
+    Ok((novo, entrada, passos))
 }
 
 /// Confere que as coleções pedidas existem no índice de documentos do tenant; devolve

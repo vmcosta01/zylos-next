@@ -10,6 +10,10 @@
 //! - `GET /api/v1/projetos/:nome/cartoes?abertos=true`; `POST .../cartoes` (abre);
 //!   `POST .../cartoes/:id/escolher` `{opcao}`; `POST .../cartoes/:id/fechar` `{opcao?}`.
 //! - `POST /api/v1/projetos/:nome/conversas/:id/parar` `{lembrar_em?}` e `.../retomar`.
+//! - `POST /api/v1/projetos/:nome/conversas/:id/voltar` `{passo, mensagem?}`: a conversa
+//!   volta a um passo da execução dela (checkpoint) e continua dali.
+//! - `POST /api/v1/projetos/:nome/conversas/:id/ajustar` `{modelo?, esforco?}`: modelo e
+//!   esforço da próxima execução da conversa (texto vazio volta ao do bot).
 //! - `GET /api/v1/projetos/:nome/memoria`; `GET/PUT/DELETE .../memoria/:assunto`.
 //! - `POST /api/v1/projetos/:nome/presenca`: marca que a pessoa está olhando; se ela estava
 //!   fora, devolve o resumo dos avisos que esperaram.
@@ -59,6 +63,16 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/projetos/:nome/cartoes/:id/fechar", post(post_fechar))
         .route("/projetos/:nome/conversas/:id/parar", post(post_parar))
         .route("/projetos/:nome/conversas/:id/retomar", post(post_retomar))
+        .route(
+            "/projetos/:nome/conversas/:id/renomear",
+            post(post_renomear),
+        )
+        .route("/projetos/:nome/conversas/:id/voltar", post(post_voltar))
+        .route("/projetos/:nome/conversas/:id/ajustar", post(post_ajustar))
+        .route(
+            "/projetos/:nome/conversas/:id/concluir",
+            post(post_concluir),
+        )
         .route("/projetos/:nome/memoria", get(get_memoria))
         .route(
             "/projetos/:nome/memoria/:assunto",
@@ -129,6 +143,11 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
         "erro": t.erro,
         "custo_usd": t.custo_usd,
         "lembrar_em": t.lembrar_em,
+        "pr": t.pr,
+        "worktree": t.worktree.as_ref().map(|w| json!({"ramo": w.ramo, "pasta": w.pasta})),
+        "aparelho": t.aparelho,
+        "modelo": t.modelo,
+        "esforco": t.esforco,
         "atualizada_em": t.atualizada_em,
     })
 }
@@ -485,6 +504,7 @@ fn respondido(
         return;
     };
     coordenador::publicar(st, &quem.tenant, nome, "cartao", json!(c));
+    aplicar_proposta_de_memoria(st, quem, nome, c);
     let motivo = match c.opcao_em_vigor().and_then(|i| c.opcoes.get(i)) {
         Some(o) => format!(
             "{} escolheu \"{}\" no cartão #{} ({})",
@@ -510,6 +530,50 @@ fn respondido(
         tokio::spawn(async move {
             coordenador::escolha_para_a_conversa(&st, &quem, &nome, &c).await;
         });
+    }
+}
+
+/// O cartão era uma proposta do curador de memória (32.6): "Aplicar" grava o texto novo
+/// (guardando o anterior); qualquer resposta tira a proposta da fila.
+fn aplicar_proposta_de_memoria(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    c: &zylos_empresa::projeto::Cartao,
+) {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    let mut v = loja.propostas_memoria(nome);
+    let Some(i) = v.iter().position(|p| p.cartao == c.id) else {
+        return;
+    };
+    let proposta = v.remove(i);
+    let _ = loja.gravar_propostas_memoria(nome, &v);
+    if c.opcao_em_vigor() == Some(0) {
+        match loja.aplicar_memoria(nome, &proposta.assunto, &proposta.conteudo) {
+            Ok(()) => coordenador::publicar(
+                st,
+                &quem.tenant,
+                nome,
+                "memoria",
+                json!({"assunto": proposta.assunto}),
+            ),
+            Err(m) => {
+                tracing::warn!(erro = %m, "proposta de memória não aplicada");
+                // A proposta já saiu da fila com o cartão: a pessoa precisa ver que não entrou.
+                let _ = coordenador::postar(
+                    st,
+                    &quem.tenant,
+                    nome,
+                    Autor::Sistema,
+                    &format!(
+                        "A memória \"{}\" não foi gravada ({m}); peça ao coordenador para propor de novo.",
+                        proposta.assunto
+                    ),
+                    None,
+                    None,
+                );
+            }
+        }
     }
 }
 
@@ -638,6 +702,164 @@ async fn post_retomar(
         Ok(v) => ok(v),
         Err(e) => resposta_erro(e),
     }
+}
+
+#[derive(Deserialize)]
+struct Renomear {
+    titulo: String,
+}
+
+async fn post_renomear(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(r): Json<Renomear>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("renomear conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    if loja.quadro(&nome).tarefa(id).is_none() {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    }
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::renomear_conversa(&p, id, &r.titulo).await {
+        Ok(t) => ok(json!({"id": t.id, "titulo": t.titulo})),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "titulo-invalido", m)),
+    }
+}
+
+/// Troca o modelo ou o esforço da conversa (vale na próxima execução dela).
+async fn post_ajustar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(v): Json<Value>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("ajustar conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    if loja.quadro(&nome).tarefa(id).is_none() {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    }
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::ajustar_conversa(&p, id, coordenador::AjusteConversa::dos_argumentos(&v))
+        .await
+    {
+        Ok(t) => ok(json!({"id": t.id, "modelo": t.modelo, "esforco": t.esforco})),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "ajuste-invalido", m)),
+    }
+}
+
+#[derive(Deserialize)]
+struct Voltar {
+    passo: u32,
+    #[serde(default)]
+    mensagem: Option<String>,
+}
+
+/// Volta a conversa a um checkpoint (um passo da execução dela) e continua dali.
+async fn post_voltar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(v): Json<Voltar>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("voltar conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let Some(t) = loja.quadro(&nome).tarefa(id).cloned() else {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    };
+    if coordenador::rodando(&st, &t) {
+        return resposta_erro(erro(
+            StatusCode::CONFLICT,
+            "conversa-trabalhando",
+            format!("a conversa {id} ainda está trabalhando; pare antes"),
+        ));
+    }
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::voltar_conversa(&p, id, v.passo, v.mensagem).await {
+        Ok(t) => (
+            StatusCode::ACCEPTED,
+            Json(json!({"id": t.id, "execucao_id": t.execucao_id})),
+        )
+            .into_response(),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "nao-voltou", m)),
+    }
+}
+
+/// Resolve a conversa: o trabalho dela acabou (a pessoa aprovou o resultado).
+async fn post_concluir(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("concluir conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let v = {
+        let _g = st.empresas.trava.lock().await;
+        let mut q = loja.quadro(&nome);
+        let Some(t) = q.tarefa(id).cloned() else {
+            return resposta_erro(erro(
+                StatusCode::NOT_FOUND,
+                "conversa-inexistente",
+                format!("não há a conversa {id}"),
+            ));
+        };
+        if coordenador::rodando(&st, &t) {
+            return resposta_erro(erro(
+                StatusCode::CONFLICT,
+                "conversa-trabalhando",
+                format!("a conversa {id} ainda está trabalhando"),
+            ));
+        }
+        q.mudar(id, Situacao::Feita);
+        if let Some(x) = q.tarefa_mut(id) {
+            x.lembrar_em = None;
+        }
+        if let Err(m) = loja.gravar_quadro(&nome, &q) {
+            return resposta_erro(gravacao(m));
+        }
+        let abertos: Vec<u64> = loja
+            .cartoes(&nome)
+            .abertos(None)
+            .iter()
+            .filter_map(|c| c.tarefa)
+            .collect();
+        conversa_json(&st, &q.tarefa(id).cloned().unwrap_or(t), &abertos)
+    };
+    coordenador::limpar_copia(&st, &quem.tenant, &nome, id).await;
+    coordenador::publicar(&st, &quem.tenant, &nome, "conversa", v.clone());
+    ok(v)
 }
 
 async fn get_memoria(

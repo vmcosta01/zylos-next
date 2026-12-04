@@ -5,7 +5,8 @@
 //! - `zylos://execucao/<id>`: abre a execução;
 //! - `zylos://aprovacao/<id>`: abre o painel de aprovações;
 //! - `zylos://fluxo/<id>`: abre o fluxo;
-//! - `zylos://instalar-persona/<id>`: abre a tela de personas para a pessoa confirmar.
+//! - `zylos://instalar-persona/<id>`: abre a tela de personas para a pessoa confirmar;
+//! - `zylos://projeto/<nome>`: abre o projeto na aba Projetos (F31).
 //!
 //! O identificador só aceita letras, dígitos, `.`, `_` e `-` (até 128). Query, fragmento,
 //! usuário, porta e segmentos a mais fazem o link ser recusado: nenhum pedaço do link vira
@@ -25,6 +26,7 @@ pub enum Destino {
     Aprovacao(String),
     Fluxo(String),
     InstalarPersona(String),
+    Projeto(String),
 }
 
 impl Destino {
@@ -36,6 +38,7 @@ impl Destino {
             Destino::Aprovacao(i) => ("aprovacoes", i),
             Destino::Fluxo(i) => ("fluxo", i),
             Destino::InstalarPersona(i) => ("instalar-persona", i),
+            Destino::Projeto(n) => ("projeto", n),
         }
     }
 }
@@ -66,6 +69,7 @@ pub fn ler(link: &str) -> Option<Destino> {
         "aprovacao" => Destino::Aprovacao(id),
         "fluxo" => Destino::Fluxo(id),
         "instalar-persona" => Destino::InstalarPersona(id),
+        "projeto" => Destino::Projeto(id),
         _ => return None,
     })
 }
@@ -113,6 +117,11 @@ mod tests {
             ("aprovacoes", "x1")
         );
         assert_eq!(ler("zylos://fluxo/f_2"), Some(Destino::Fluxo("f_2".into())));
+        assert_eq!(
+            ler("zylos://projeto/site").unwrap().para_evento(),
+            ("projeto", "site")
+        );
+        assert!(ler("zylos://projeto/../x").is_none());
         assert!(ler("ZYLOS://chat/b").is_none());
         assert_eq!(ler("zylos://Chat/b"), Some(Destino::Chat("b".into())));
         assert_eq!(
