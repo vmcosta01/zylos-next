@@ -427,6 +427,7 @@ impl Ferramenta for EditarVarios {
         // Grava; se uma gravação falhar, desfaz as anteriores.
         let mut feitos: Vec<(&std::path::PathBuf, &Option<String>)> = Vec::new();
         for (p, (rel, original, novo)) in &arquivos {
+            crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, p);
             let r = p
                 .parent()
                 .map(std::fs::create_dir_all)

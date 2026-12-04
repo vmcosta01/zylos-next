@@ -439,6 +439,24 @@ Nome: minúsculas, números, `-` e `_`, até 40 caracteres; nomes dos embutidos 
 arquivos maiores que 16 KiB ou links simbólicos ficam de fora. Lista pela API:
 `GET /api/v1/comandos?bot=`.
 
+## Checkpoints e voltar atrás (F37.5)
+
+Antes de `arquivos.escrever`, `arquivos.editar` ou `arquivos.editar_varios` mudarem um arquivo,
+o gateway guarda como ele era em `<pasta de dados>/pontos/<execução>/` (até 2 MiB por arquivo e
+100 MiB por execução; `ZYLOS_PONTOS=desligado` desliga). Com a execução parada:
+
+- `GET /api/v1/execucoes/:id/pontos`: os arquivos mudados, em que passo, se foram criados e se
+  dá para voltar;
+- `POST /api/v1/execucoes/:id/voltar {"passo": N, "o_que": "codigo"}`: fica o que foi feito até
+  o passo `N` e o resto é desfeito (arquivo editado volta ao que era, arquivo criado é apagado).
+  `"o_que": "conversa"` cria uma execução nova a partir do passo (como `bifurcar`, aceita
+  `mensagem`); `"tudo"` faz os dois. Execução rodando dá 409.
+
+No chat, `/desfazer` volta os arquivos da última execução (passo 0). O que um comando de
+terminal (`codigo.executar`, shell) muda não entra nos checkpoints, como no Claude Code; um
+arquivo que virou link simbólico ou saiu da pasta de trabalho não é tocado e aparece em
+`nao_restauraveis`.
+
 ## Execução durável
 
 O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.

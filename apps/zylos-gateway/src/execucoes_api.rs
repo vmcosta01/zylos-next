@@ -938,6 +938,8 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/responder", post(post_responder))
         .route("/execucoes/:id/orientar", post(post_orientar))
         .route("/execucoes/:id/contexto", get(get_contexto))
+        .route("/execucoes/:id/pontos", get(get_pontos))
+        .route("/execucoes/:id/voltar", post(post_voltar))
         .route("/execucoes/:id/compactar", post(post_compactar))
         .route("/execucoes/:id/modo", post(post_modo))
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
@@ -2172,6 +2174,155 @@ struct PedidoBifurcar {
     /// Mensagem nova da pessoa a partir dali.
     #[serde(default)]
     mensagem: Option<String>,
+}
+
+/// Em que passo (número) cada momento caiu: o último passo que começou antes dele.
+fn passo_em(passos: &[zylos_agente::Passo], em: chrono::DateTime<chrono::Utc>) -> u32 {
+    passos
+        .iter()
+        .filter(|p| p.inicio <= em)
+        .map(|p| p.numero)
+        .max()
+        .unwrap_or(0)
+}
+
+/// `GET /execucoes/:id/pontos` (F37.5): os arquivos que a execução mudou, por passo.
+async fn get_pontos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
+        return nao_encontrada(&id);
+    };
+    let Ok(passos) = entrada.execucao.lock().map(|e| e.passos.clone()) else {
+        return nao_encontrada(&id);
+    };
+    let i = id.clone();
+    let es = tokio::task::spawn_blocking(move || zylos_ferramentas::pontos::entradas(&i))
+        .await
+        .unwrap_or_default();
+    let lista: Vec<Value> = es
+        .iter()
+        .map(|e| {
+            let rel = e
+                .caminho
+                .strip_prefix(&e.raiz)
+                .unwrap_or(&e.caminho)
+                .to_string_lossy()
+                .into_owned();
+            json!({
+                "passo": passo_em(&passos, e.em),
+                "caminho": rel,
+                "criado": !e.existia,
+                "restauravel": !e.existia || e.blob.is_some(),
+                "em": e.em,
+            })
+        })
+        .collect();
+    Json(json!({
+        "ligado": zylos_ferramentas::pontos::base().is_some(),
+        "pontos": lista,
+    }))
+    .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PedidoVoltar {
+    /// Fica o que foi feito até este passo; o resto é desfeito.
+    passo: u32,
+    /// `codigo` (padrão), `conversa` ou `tudo`.
+    #[serde(default)]
+    o_que: Option<String>,
+    /// Com `conversa`/`tudo`: mensagem nova da pessoa a partir dali.
+    #[serde(default)]
+    mensagem: Option<String>,
+}
+
+/// `POST /execucoes/:id/voltar` (F37.5): desfaz o código (arquivos mudados depois do passo),
+/// a conversa (nova execução a partir do passo, como `bifurcar`) ou os dois.
+async fn post_voltar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Json(p): Json<PedidoVoltar>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
+    let o_que = p.o_que.as_deref().unwrap_or("codigo");
+    if !matches!(o_que, "codigo" | "conversa" | "tudo") {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "o-que-invalido",
+            "O que voltar?",
+            "use codigo, conversa ou tudo".into(),
+        );
+    }
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return nao_encontrada(&id);
+    };
+    let Ok((estado, passos)) = entrada
+        .execucao
+        .lock()
+        .map(|e| (e.estado, e.passos.clone()))
+    else {
+        return nao_encontrada(&id);
+    };
+    if matches!(estado, EstadoExecucao::Rodando | EstadoExecucao::Pendente) {
+        return problema_simples(
+            StatusCode::CONFLICT,
+            "execucao-rodando",
+            "A execução está rodando",
+            "cancele ou espere ela parar antes de voltar atrás".into(),
+        );
+    }
+    let mut saida = json!({});
+    if o_que != "conversa" {
+        let desde = passos
+            .iter()
+            .filter(|x| x.numero > p.passo)
+            .map(|x| x.inicio)
+            .min();
+        let volta = match desde {
+            Some(d) => {
+                let i = id.clone();
+                tokio::task::spawn_blocking(move || zylos_ferramentas::pontos::voltar(&i, d))
+                    .await
+                    .unwrap_or_default()
+            }
+            None => Default::default(),
+        };
+        tracing::info!(execucao = %id, quem = %quem.dono, passo = p.passo,
+            restaurados = volta.restaurados.len(), apagados = volta.apagados.len(),
+            "voltou o código da execução");
+        saida["codigo"] = serde_json::to_value(&volta).unwrap_or_default();
+    }
+    if o_que != "codigo" {
+        let r = post_bifurcar(
+            State(st.clone()),
+            quem,
+            Path(id.clone()),
+            Json(PedidoBifurcar {
+                passo: p.passo,
+                mensagem: p.mensagem,
+            }),
+        )
+        .await;
+        let status = r.status();
+        let corpo = axum::body::to_bytes(r.into_body(), 64 * 1024)
+            .await
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .unwrap_or_default();
+        if !status.is_success() {
+            saida["conversa_erro"] = corpo;
+        } else {
+            saida["conversa"] = corpo;
+        }
+    }
+    Json(saida).into_response()
 }
 
 /// Cria uma execução nova a partir de um checkpoint de outra ("viagem no tempo").

@@ -2546,3 +2546,55 @@ async fn contexto_e_compactar_pela_api() {
     .await;
     assert_eq!(s, StatusCode::CONFLICT);
 }
+
+#[tokio::test]
+async fn voltar_o_codigo_de_uma_execucao() {
+    let d = tempfile::tempdir().unwrap();
+    zylos_ferramentas::pontos::configurar(Some(d.path().join("pontos")));
+    let raiz = d.path().join("projeto");
+    std::fs::create_dir_all(&raiz).unwrap();
+    let arquivo = raiz.join("a.txt");
+    std::fs::write(&arquivo, "antes").unwrap();
+
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    // Como se a ferramenta de arquivo tivesse escrito no último passo.
+    zylos_ferramentas::pontos::guardar_antes(&id, &raiz, &arquivo);
+    std::fs::write(&arquivo, "depois").unwrap();
+
+    let (s, p) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/pontos"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(p["pontos"][0]["caminho"], "a.txt", "{p}");
+    assert!(p["pontos"][0]["passo"].as_u64().unwrap() >= 1, "{p}");
+
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/voltar"),
+        Some(json!({"passo": 0})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(
+        r["codigo"]["restaurados"].as_array().unwrap().len(),
+        1,
+        "{r}"
+    );
+    assert_eq!(std::fs::read_to_string(&arquivo).unwrap(), "antes");
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/voltar"),
+        Some(json!({"passo": 0, "o_que": "tudo-mesmo"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

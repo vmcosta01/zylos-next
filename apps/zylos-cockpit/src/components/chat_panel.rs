@@ -381,6 +381,12 @@ pub fn ChatPanel() -> impl IntoView {
     Effect::new(move |_| escolha.trocar_bot(selected_bot.get()));
     let escolha_modo = super::seletor_modo::EscolhaModo::nova();
     Effect::new(move |_| escolha_modo.trocar_bot(selected_bot.get()));
+    // F37.5: a última execução deste chat, para o `/desfazer`.
+    let ultima_execucao = RwSignal::new(None::<String>);
+    Effect::new(move |_| {
+        selected_bot.track();
+        ultima_execucao.set(None);
+    });
     // F37.11: comandos com barra do usuário e do bot selecionado.
     let comandos_usuario = RwSignal::new(Vec::<super::comandos_contexto::ComandoUsuario>::new());
     Effect::new(move |_| {
@@ -505,7 +511,13 @@ pub fn ChatPanel() -> impl IntoView {
                 })
             });
             input_text.set(String::new());
-            let id = live.get_untracked().map(|l| l.execucao_id.clone());
+            let rodando = live.get_untracked().map(|l| l.execucao_id.clone());
+            let id = match c {
+                super::comandos_contexto::ComandoContexto::Desfazer => {
+                    rodando.or_else(|| ultima_execucao.get_untracked())
+                }
+                _ => rodando,
+            };
             let do_usuario: Vec<(String, String)> = comandos_usuario
                 .get_untracked()
                 .into_iter()
@@ -599,6 +611,7 @@ pub fn ChatPanel() -> impl IntoView {
             .await
             {
                 Ok(Some(run_id)) => {
+                    ultima_execucao.set(Some(run_id.clone()));
                     live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
                     let ainda = ainda_atual.clone();
                     let modelo_usado = fixa.nome.clone();

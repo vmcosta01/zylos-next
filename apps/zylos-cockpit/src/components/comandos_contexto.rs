@@ -10,6 +10,8 @@ pub enum ComandoContexto {
     /// Com o foco (o que o resumo deve manter), se houver.
     Compactar(Option<String>),
     Ajuda,
+    /// Desfaz as mudanças de arquivo da última execução deste chat (F37.5).
+    Desfazer,
 }
 
 /// Lê `/contexto`, `/compactar [foco]` e `/ajuda` no começo da mensagem.
@@ -23,6 +25,7 @@ pub fn comando(texto: &str) -> Option<ComandoContexto> {
             (!resto.is_empty()).then(|| resto.to_string()),
         )),
         "/ajuda" | "/help" | "/comandos" if resto.is_empty() => Some(ComandoContexto::Ajuda),
+        "/desfazer" | "/rewind" | "/undo" if resto.is_empty() => Some(ComandoContexto::Desfazer),
         _ => None,
     }
 }
@@ -68,7 +71,7 @@ pub fn texto_ajuda(do_usuario: &[(String, String)]) -> String {
 
 /// Sem execução em andamento.
 pub const SEM_EXECUCAO: &str =
-    "Não há execução em andamento neste chat. /contexto e /compactar valem enquanto o bot trabalha.";
+    "Não há execução neste chat. /contexto e /compactar valem enquanto o bot trabalha; /desfazer, para a última execução depois que ela parou.";
 
 async fn chamar(metodo: &str, id: &str, acao: &str, corpo: Option<Value>) -> Result<Value, String> {
     let url = crate::gateway_http::api_url(&format!(
@@ -114,9 +117,45 @@ pub async fn executar(c: ComandoContexto, id: &str) -> String {
                     None => "Compactação pedida. Entra antes do próximo passo.".to_string(),
                 })
         }
+        ComandoContexto::Desfazer => chamar(
+            "POST",
+            id,
+            "voltar",
+            Some(serde_json::json!({"passo": 0, "o_que": "codigo"})),
+        )
+        .await
+        .map(|v| texto_desfazer(&v["codigo"])),
         ComandoContexto::Ajuda => Ok(texto_ajuda(&[])),
     };
     r.unwrap_or_else(|e| format!("Não deu: {e}"))
+}
+
+/// Resumo do que `/desfazer` fez.
+pub fn texto_desfazer(v: &Value) -> String {
+    let n = |k: &str| v[k].as_array().map_or(0, Vec::len);
+    let (r, a, f) = (n("restaurados"), n("apagados"), n("nao_restauraveis"));
+    if r + a + f == 0 {
+        return "Nada a desfazer: a última execução não mudou arquivos pelas ferramentas do zylos."
+            .into();
+    }
+    let mut s =
+        format!("Desfeito: {r} arquivo(s) voltaram ao que eram e {a} criado(s) foram apagados.");
+    if f > 0 {
+        let lista: Vec<String> = v["nao_restauraveis"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|x| {
+                format!(
+                    "{} ({})",
+                    x[0].as_str().unwrap_or("?"),
+                    x[1].as_str().unwrap_or("?")
+                )
+            })
+            .collect();
+        s.push_str(&format!(" Não deu para voltar: {}.", lista.join("; ")));
+    }
+    s
 }
 
 /// Um comando do usuário ou do bot (F37.11), como o gateway lista.
@@ -197,6 +236,15 @@ mod tests {
             )))
         );
         assert_eq!(comando("/ajuda"), Some(ComandoContexto::Ajuda));
+        assert_eq!(comando("/desfazer"), Some(ComandoContexto::Desfazer));
+        let t = texto_desfazer(&serde_json::json!({
+            "restaurados": ["/p/a"], "apagados": [], "nao_restauraveis": [["/p/g", "grande"]]
+        }));
+        assert!(
+            t.contains("1 arquivo(s)") && t.contains("/p/g (grande)"),
+            "{t}"
+        );
+        assert!(texto_desfazer(&serde_json::json!({})).starts_with("Nada"));
         assert_eq!(comando("/modelo"), None);
         assert_eq!(comando("contexto"), None);
     }

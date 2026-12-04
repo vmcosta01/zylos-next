@@ -90,6 +90,10 @@ async fn main() -> anyhow::Result<()> {
 
     // F18.1/18.2: bancos na pasta de dados (`ZYLOS_DADOS`, senão ~/.zylos).
     let (swarm, api_handles) = zylos_gateway::dados::abrir_bancos().await?;
+    // F37.5: checkpoints dos arquivos que os bots mudam (`ZYLOS_PONTOS=desligado` desliga).
+    if std::env::var("ZYLOS_PONTOS").ok().as_deref() != Some("desligado") {
+        zylos_ferramentas::pontos::configurar(Some(zylos_gateway::dados::caminho("pontos")));
+    }
 
     // Readiness flag — set after all subsystems are up
     let ready = Arc::new(std::sync::atomic::AtomicBool::new(false));

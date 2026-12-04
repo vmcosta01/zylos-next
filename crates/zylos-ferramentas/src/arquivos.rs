@@ -326,6 +326,7 @@ impl Ferramenta for Escrever {
             return Err(ErroFerramenta::falhou("já existe uma pasta com esse nome"));
         }
         let existia = p.exists();
+        crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
         std::fs::write(&p, conteudo).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
         Ok(Saida::texto(format!(
@@ -384,6 +385,7 @@ impl Ferramenta for Editar {
         } else {
             texto.replacen(antigo, novo, 1)
         };
+        crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
         std::fs::write(&p, &resultado).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
         let trocas = if todas { n } else { 1 };
