@@ -1,0 +1,440 @@
+//! Mapa de ligações do código (F38, itens 38.5 e 38.6), sobre o `zylos-grafo-codigo`.
+//!
+//! - `codigo.ligacoes`: quem chama um símbolo e o que ele chama, com arquivo, linha, trecho e
+//!   confiança de cada ligação. Só responde com símbolos que existem no código lido.
+//! - `codigo.impacto`: raio de impacto de uma mudança. Parte de nomes de símbolos, de um diff
+//!   ou de uma ref git (`desde`), e lista quem é afetado, com a distância em chamadas.
+//!
+//! As duas montam o grafo na hora (cerca de 2 s num repositório de 700 arquivos) numa
+//! thread separada, e só leem: nada é escrito.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use zylos_grafo_codigo::{linhas_do_diff, ArestaEvidencia, GrafoCodigo, OpcoesGrafo, RaioImpacto};
+
+use crate::programador::{git, pasta_arg, rodar};
+use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+
+/// Ligações mostradas por lado (chamadores e chamados) em `codigo.ligacoes`.
+const MAX_POR_LADO: usize = 60;
+
+async fn montar(pasta: &Path) -> Result<GrafoCodigo, ErroFerramenta> {
+    let pasta = pasta.to_path_buf();
+    tokio::task::spawn_blocking(move || GrafoCodigo::construir(&pasta, &OpcoesGrafo::default()))
+        .await
+        .map_err(|e| ErroFerramenta::falhou(format!("montagem do grafo parou: {e}")))?
+        .map_err(|e| ErroFerramenta::falhou(format!("grafo: {e}")))
+}
+
+fn confianca(c: &impl serde::Serialize) -> String {
+    serde_json::to_value(c)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn linha_de_aresta(a: &ArestaEvidencia, alvo: &str) -> String {
+    format!(
+        "    {}:{}  {}  ({})  {}\n",
+        a.arquivo,
+        a.linha,
+        alvo,
+        confianca(&a.confianca),
+        a.trecho
+    )
+}
+
+fn aresta_json(a: &ArestaEvidencia, alvo: &str) -> Value {
+    json!({
+        "arquivo": a.arquivo,
+        "linha": a.linha,
+        "simbolo": alvo,
+        "confianca": a.confianca,
+        "trecho": a.trecho,
+    })
+}
+
+/// Nome de exibição: `Dono::nome` ou `nome`.
+fn exibir(g: &GrafoCodigo, id: usize) -> String {
+    let s = &g.simbolos[id];
+    match &s.dono {
+        Some(d) => format!("{d}::{}", s.nome),
+        None => s.nome.clone(),
+    }
+}
+
+pub struct Ligacoes {
+    perfil: Perfil,
+}
+
+impl Default for Ligacoes {
+    fn default() -> Self {
+        Ligacoes {
+            perfil: Perfil::novo(
+                "codigo.ligacoes",
+                "Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada \
+                 ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; \
+                 baixa é possível (nome repetido em vários lugares).",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "caminho": {"type": "string", "description": "Pasta. Padrão: raiz do espaço."},
+                        "simbolo": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "so_firmes": {"type": "boolean", "description": "Só ligações de confiança alta ou média. Padrão: false."}
+                    },
+                    "required": ["simbolo"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for Ligacoes {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let (_raiz, pasta) = pasta_arg(&a, ctx)?;
+        let nome = a
+            .get("simbolo")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| ErroFerramenta::ArgumentosInvalidos("falta 'simbolo'".into()))?
+            .to_string();
+        let so_firmes = a.get("so_firmes").and_then(Value::as_bool).unwrap_or(false);
+        let g = montar(&pasta).await?;
+        let achados: Vec<usize> = g.buscar(&nome).iter().map(|s| s.id).collect();
+        if achados.is_empty() {
+            return Ok(Saida::texto(format!(
+                "Nenhum símbolo chamado {nome:?} no código lido ({} arquivos).",
+                g.arquivos_lidos
+            ))
+            .com_dados(json!({"simbolos": []})));
+        }
+        let firme = |x: &&ArestaEvidencia| !so_firmes || confianca(&x.confianca) != "baixa";
+        let mut t = String::new();
+        let mut dados = Vec::new();
+        for id in achados.iter().take(10) {
+            let s = &g.simbolos[*id];
+            let chamadores: Vec<&ArestaEvidencia> =
+                g.chamadores(*id).into_iter().filter(firme).collect();
+            let chamados: Vec<&ArestaEvidencia> =
+                g.chamados(*id).into_iter().filter(firme).collect();
+            t.push_str(&format!(
+                "{} ({}:{}-{})\n  chamado por {}:\n",
+                exibir(&g, *id),
+                s.arquivo,
+                s.linha,
+                s.linha_fim,
+                chamadores.len()
+            ));
+            for x in chamadores.iter().take(MAX_POR_LADO) {
+                t.push_str(&linha_de_aresta(x, &exibir(&g, x.de)));
+            }
+            t.push_str(&format!("  chama {}:\n", chamados.len()));
+            for x in chamados.iter().take(MAX_POR_LADO) {
+                let alvo = x
+                    .para
+                    .iter()
+                    .map(|p| exibir(&g, *p))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                t.push_str(&linha_de_aresta(x, &alvo));
+            }
+            if chamadores.len() > MAX_POR_LADO || chamados.len() > MAX_POR_LADO {
+                t.push_str(&format!("  [mostrando até {MAX_POR_LADO} por lado]\n"));
+            }
+            dados.push(json!({
+                "simbolo": exibir(&g, *id),
+                "arquivo": s.arquivo,
+                "linha": s.linha,
+                "chamadores": chamadores.iter().take(MAX_POR_LADO).map(|x| aresta_json(x, &exibir(&g, x.de))).collect::<Vec<_>>(),
+                "chamados": chamados.iter().take(MAX_POR_LADO).map(|x| aresta_json(x, &x.para.iter().map(|p| exibir(&g, *p)).collect::<Vec<_>>().join(" | "))).collect::<Vec<_>>(),
+            }));
+        }
+        if achados.len() > 10 {
+            t.push_str(&format!(
+                "[{} símbolos com esse nome; use 'Dono::nome' para escolher]\n",
+                achados.len()
+            ));
+        }
+        Ok(Saida::texto(t.trim_end().to_string()).com_dados(json!({"simbolos": dados})))
+    }
+}
+
+/// Ref git aceita em `desde`: sem traço no início e só caracteres de ref.
+fn ref_valida(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 100
+        && !s.starts_with('-')
+        && s
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '~' | '^' | '-'))
+}
+
+fn texto_do_raio(r: &RaioImpacto) -> String {
+    let mut t = String::new();
+    if r.alvos.is_empty() {
+        return "Nenhum símbolo do código bate com a mudança pedida.".into();
+    }
+    t.push_str(&format!("Mudou: {}\n", r.alvos.join(", ")));
+    if r.sites.is_empty() {
+        t.push_str("Ninguém mais no código usa esses símbolos.\n");
+    }
+    let mut ultima = 0;
+    for s in &r.sites {
+        if s.distancia != ultima {
+            ultima = s.distancia;
+            t.push_str(&format!(
+                "{}:\n",
+                if ultima == 1 {
+                    "Chamadores diretos".to_string()
+                } else {
+                    format!("A {ultima} chamadas de distância")
+                }
+            ));
+        }
+        t.push_str(&format!(
+            "  {}:{}  {}  ({})  {}\n",
+            s.arquivo,
+            s.linha,
+            s.simbolo,
+            confianca(&s.confianca),
+            s.trecho
+        ));
+    }
+    t.push_str(&format!("Arquivos afetados: {}\n", r.arquivos.len()));
+    if r.truncado {
+        t.push_str("[lista cortada no limite; aumente 'limite' ou baixe 'profundidade']\n");
+    }
+    t.trim_end().to_string()
+}
+
+pub struct Impacto {
+    perfil: Perfil,
+}
+
+impl Default for Impacto {
+    fn default() -> Self {
+        Impacto {
+            perfil: Perfil::novo(
+                "codigo.impacto",
+                "Raio de impacto de uma mudança: quem chama o que mudou, direta ou \
+                 indiretamente, com arquivo e linha. Passe uma fonte: 'simbolos' (nomes), \
+                 'diff' (texto de git diff) ou 'desde' (ref git, ex.: HEAD~1).",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "caminho": {"type": "string", "description": "Pasta. Padrão: raiz do espaço."},
+                        "simbolos": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 50},
+                        "diff": {"type": "string", "maxLength": 200000},
+                        "desde": {"type": "string", "maxLength": 100},
+                        "profundidade": {"type": "integer", "minimum": 1, "maximum": 5},
+                        "limite": {"type": "integer", "minimum": 1, "maximum": 1000}
+                    },
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for Impacto {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let (raiz, pasta) = pasta_arg(&a, ctx)?;
+        let simbolos: Vec<String> = a
+            .get("simbolos")
+            .and_then(Value::as_array)
+            .map(|v| {
+                v.iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let diff = a
+            .get("diff")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty());
+        let desde = a
+            .get("desde")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let fontes = usize::from(!simbolos.is_empty())
+            + usize::from(diff.is_some())
+            + usize::from(desde.is_some());
+        if fontes != 1 {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "passe uma fonte só: 'simbolos', 'diff' ou 'desde'".into(),
+            ));
+        }
+        let profundidade = a
+            .get("profundidade")
+            .and_then(Value::as_u64)
+            .unwrap_or(3)
+            .clamp(1, 5) as usize;
+        let limite = a
+            .get("limite")
+            .and_then(Value::as_u64)
+            .unwrap_or(200)
+            .clamp(1, 1000) as usize;
+        let texto_diff = match (diff, desde) {
+            (Some(d), _) => Some(d.to_string()),
+            (None, Some(r)) => {
+                if !ref_valida(r) {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "{r:?} não é uma ref git"
+                    )));
+                }
+                Some(diff_desde(&pasta, &raiz, r, ctx).await?)
+            }
+            _ => None,
+        };
+        let g = montar(&pasta).await?;
+        let r = match &texto_diff {
+            Some(d) => g.raio_por_linhas(&linhas_do_diff(d), profundidade, limite),
+            None => g.raio_por_simbolos(&simbolos, profundidade, limite),
+        };
+        let dados = serde_json::to_value(&r).unwrap_or_else(|_| json!({}));
+        Ok(Saida::texto(texto_do_raio(&r)).com_dados(dados))
+    }
+}
+
+/// `git diff --relative -U0 <ref>`: caminhos relativos à pasta, como os do grafo.
+async fn diff_desde(
+    pasta: &PathBuf,
+    raiz: &Path,
+    r: &str,
+    ctx: &Contexto,
+) -> Result<String, ErroFerramenta> {
+    let saida = rodar(
+        git(pasta, raiz, &["diff", "--relative", "-U0", r, "--"]),
+        ctx,
+        Duration::from_secs(60),
+    )
+    .await?;
+    if saida.codigo != Some(0) {
+        return Err(ErroFerramenta::falhou(format!(
+            "git diff falhou: {}",
+            saida.erro.trim()
+        )));
+    }
+    Ok(saida.saida)
+}
+
+/// `codigo.ligacoes` e `codigo.impacto`.
+pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
+    vec![Arc::new(Ligacoes::default()), Arc::new(Impacto::default())]
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn ctx(d: &Path) -> Contexto {
+        Contexto {
+            id_execucao: "t".into(),
+            pasta_trabalho: Some(d.to_path_buf()),
+            ..Default::default()
+        }
+    }
+
+    fn repo() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("src")).unwrap();
+        std::fs::write(
+            d.path().join("src/lib.rs"),
+            "pub fn base() -> u32 {\n    1\n}\n\npub fn meio() -> u32 {\n    base() + 1\n}\n\npub fn topo() -> u32 {\n    meio() * 2\n}\n",
+        )
+        .unwrap();
+        d
+    }
+
+    #[tokio::test]
+    async fn ligacoes_mostra_chamadores_e_chamados() {
+        let d = repo();
+        let s = Ligacoes::default()
+            .executar(json!({"simbolo": "meio"}), &ctx(d.path()))
+            .await
+            .unwrap();
+        let dados = s.dados.unwrap();
+        let x = &dados["simbolos"][0];
+        assert_eq!(x["chamadores"][0]["simbolo"], "topo", "{dados}");
+        assert_eq!(x["chamados"][0]["simbolo"], "base", "{dados}");
+        assert_eq!(x["chamados"][0]["linha"], 6);
+    }
+
+    #[tokio::test]
+    async fn ligacoes_de_simbolo_que_nao_existe_nao_inventa() {
+        let d = repo();
+        let s = Ligacoes::default()
+            .executar(json!({"simbolo": "fantasma"}), &ctx(d.path()))
+            .await
+            .unwrap();
+        assert_eq!(s.dados.unwrap()["simbolos"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn impacto_por_simbolo_e_por_diff() {
+        let d = repo();
+        let s = Impacto::default()
+            .executar(json!({"simbolos": ["base"]}), &ctx(d.path()))
+            .await
+            .unwrap();
+        let dados = s.dados.unwrap();
+        let sites: Vec<(String, u64)> = dados["sites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| {
+                (
+                    x["simbolo"].as_str().unwrap().to_string(),
+                    x["distancia"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert!(sites.contains(&("meio".into(), 1)), "{dados}");
+        assert!(sites.contains(&("topo".into(), 2)), "{dados}");
+
+        let diff = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -2 +2 @@\n-    1\n+    2\n";
+        let s = Impacto::default()
+            .executar(json!({"diff": diff, "profundidade": 1}), &ctx(d.path()))
+            .await
+            .unwrap();
+        let dados = s.dados.unwrap();
+        assert_eq!(dados["alvos"][0], "base", "{dados}");
+        assert_eq!(dados["sites"].as_array().unwrap().len(), 1, "{dados}");
+    }
+
+    #[tokio::test]
+    async fn impacto_exige_uma_fonte_e_ref_segura() {
+        let d = repo();
+        let e = Impacto::default()
+            .executar(json!({}), &ctx(d.path()))
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)));
+        let e = Impacto::default()
+            .executar(json!({"desde": "--output=/tmp/x"}), &ctx(d.path()))
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)));
+    }
+}
