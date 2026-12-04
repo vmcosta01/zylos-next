@@ -214,14 +214,17 @@ pub fn caminhos_nos_argumentos(args: &Value) -> Vec<String> {
 
 /// `arquivo` relativo a `base`; absoluto fica como está.
 fn juntar(base: &str, arquivo: &str) -> String {
-    let absoluto = arquivo.starts_with('/')
-        || arquivo.starts_with('\\')
-        || arquivo.as_bytes().get(1) == Some(&b':');
+    let b = arquivo.as_bytes();
+    let unidade = b.len() >= 2
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && matches!(b.get(2), None | Some(b'/' | b'\\'));
+    let absoluto = arquivo.starts_with('/') || arquivo.starts_with('\\') || unidade;
     let base = base.trim_end_matches(['/', '\\']);
     if absoluto || base.is_empty() || base == "." {
         arquivo.to_string()
     } else {
-        format!("{base}/{}", arquivo.trim_start_matches("./"))
+        format!("{base}/{}", arquivo.strip_prefix("./").unwrap_or(arquivo))
     }
 }
 
@@ -961,6 +964,12 @@ mod testes {
         assert_eq!(
             caminhos_nos_argumentos(&json!({"caminho": "r/", "arquivos": ["/abs/c.rs"]})),
             ["/abs/c.rs", "r/"]
+        );
+        assert_eq!(
+            caminhos_nos_argumentos(
+                &json!({"caminho": "r", "arquivos": ["../x", "a:b.rs", "C:\\d.rs"]})
+            ),
+            ["r/../x", "r/a:b.rs", "C:\\d.rs", "r"]
         );
     }
 
