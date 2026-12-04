@@ -49,6 +49,7 @@ pub mod curador;
 mod erro;
 pub mod evolucao;
 pub mod isolamento;
+pub mod laco;
 pub mod memoria;
 pub mod modos;
 pub mod orcamento;

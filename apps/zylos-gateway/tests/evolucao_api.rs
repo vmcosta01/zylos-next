@@ -173,3 +173,40 @@ async fn resumo_do_dia_grava_o_arquivo_de_ontem() {
     // Não repete.
     assert!(evolucao_api::resumo_do_dia(&evo, hoje).await.is_none());
 }
+
+#[tokio::test]
+async fn lacos_pausados_listados_e_descartados() {
+    use zylos_evolucao::portao::Laco;
+    use zylos_evolucao::retomada::{salvar, Checkpoint};
+    let casa = tempfile::tempdir().unwrap();
+    let evo = Arc::new(EvolucaoGateway::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
+    let cp = Checkpoint {
+        id: "skill-relatorio".into(),
+        laco: Laco {
+            rodada: 4,
+            sem_ganho: 1,
+            recusados: ["x".to_string()].into(),
+            auditoria: vec![],
+        },
+        heldout_hash: "h".into(),
+        semente_hex: None,
+        placar_base: None,
+        atualizado: chrono::Utc::now(),
+    };
+    salvar(&evo.ev.pastas().lacos(), &cp).unwrap();
+    let a = app(Some(evo.clone()));
+    let (st, v) = pedir(&a, Method::GET, "/api/v1/evolucao/lacos", None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["lacos"][0]["id"], "skill-relatorio");
+    assert_eq!(v["lacos"][0]["rodada"], 4);
+    let (st, _) = pedir(
+        &a,
+        Method::POST,
+        "/api/v1/evolucao/lacos/skill-relatorio/descartar",
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, v) = pedir(&a, Method::GET, "/api/v1/evolucao/lacos", None).await;
+    assert_eq!(v["lacos"].as_array().unwrap().len(), 0);
+}

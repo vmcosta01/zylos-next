@@ -22,6 +22,9 @@
 //! - `POST /evolucao/propostas/:id/rejeitar` guarda como rejeitada
 //! - `POST /evolucao/desfazer`               `{"commit": "..."}` ou `{"desde": "RFC 3339"}`;
 //!   sem corpo, tudo que mudou sozinho hoje
+//! - `GET  /evolucao/lacos`                  laços de melhoria pausados (36.9): retomam
+//!   sozinhos na próxima volta, do ponto em que pararam
+//! - `POST /evolucao/lacos/:id/descartar`    apaga o checkpoint: o laço recomeça do zero
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -503,6 +506,46 @@ async fn desfazer(
     }
 }
 
+async fn lacos(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let pasta = evo.ev.pastas().lacos();
+    match tokio::task::spawn_blocking(move || zylos_evolucao::retomada::listar(&pasta)).await {
+        Ok(Ok(v)) => {
+            let lacos: Vec<_> = v
+                .iter()
+                .map(|cp| {
+                    json!({
+                        "id": cp.id,
+                        "rodada": cp.laco.rodada,
+                        "sem_ganho": cp.laco.sem_ganho,
+                        "recusados": cp.laco.recusados.len(),
+                        "atualizado": cp.atualizado,
+                    })
+                })
+                .collect();
+            Json(json!({"lacos": lacos})).into_response()
+        }
+        Ok(Err(e)) => erro(e),
+        Err(e) => erro(ErroEvolucao::Livro(e.to_string())),
+    }
+}
+
+async fn descartar_laco(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    Caminho(id): Caminho<String>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    match zylos_evolucao::retomada::encerrar(&evo.ev.pastas().lacos(), &id) {
+        Ok(()) => Json(json!({"descartado": id})).into_response(),
+        Err(e) => erro(e),
+    }
+}
+
 /// As rotas (estado próprio; vira `Router<()>` para o `.merge`).
 pub fn router(st: Estado) -> Router {
     Router::new()
@@ -512,6 +555,8 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/propostas/:id/aprovar", post(aprovar))
         .route("/evolucao/propostas/:id/rejeitar", post(rejeitar))
         .route("/evolucao/desfazer", post(desfazer))
+        .route("/evolucao/lacos", get(lacos))
+        .route("/evolucao/lacos/:id/descartar", post(descartar_laco))
         .with_state(st)
 }
 
