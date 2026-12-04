@@ -1,83 +1,97 @@
-> Rascunho: z-ai/glm-5.3. Revisão provisória: XiaomiMiMo/MiMo-V2.6-Pro. Revisão Opus e auditoria Fable: pendentes.
+> Rascunho: z-ai/glm-5.3 com revisão provisória MiMo-V2.6-Pro. Revisão: claude-opus-5-5. Auditoria: claude-fable-5.2.
 
 # temporalio/temporal — relatório espectro
 
 ## Veredito (uma frase)
-Motor distribuído de orquestração durável em Go, maduro, que ao zylos serve como fonte de padrões (guarda de revisão, tombstone em deleção, concessão de capacidade não reembolsável, reconstrução de estado a partir do log), não como código assimilável.
+Motor distribuído de orquestração durável em Go cujo núcleo novo (CHASM) mostrado no código é uma árvore de componentes tipada sobre estado persistido — fonte de padrões pequenos para o zylos (leitura offline de estado, dedup por request ID, transição especulativa não durável), não código assimilável.
 
 ## O que o repositório faz de verdade (lido no código)
 
-1. API de persistência modela execução como `WorkflowExecutionInfo` com namespace, task queue, três timeouts separados (execução/rodada/tarefa) e campos de workflow task (versão, tentativa, event ids) — `api/persistence/v1/executions.pb.go`, `WorkflowExecutionInfo`.
-2. `ShardInfo` tem `Owner`, `RangeId` e `StolenSinceRenew`: posse de shard com roubo/renovação explícita no modelo de dados — `api/persistence/v1/executions.pb.go`, `ShardInfo`.
-3. HistoryService expõe mais de 60 RPCs de ciclo de vida completo: iniciar, sinalizar, cancelar, terminar, resetar (`ResetWorkflowExecution`), atualizar opções em voo (`UpdateWorkflowExecutionOptions`), query, DLQ e replicação — `api/historyservice/v1/service_grpc.pb.go`, constantes `HistoryService_*_FullMethodName`.
-4. Updates de longa duração são RPCs de primeira classe: `UpdateWorkflowExecution` e `PollWorkflowExecutionUpdate` — mesmo arquivo.
-5. `GrantEagerDispatch` no MatchingService: despacho eger inline na resposta que o worker já está fazendo (activity tasks do `RespondWorkflowTaskCompleted` e o primeiro workflow task do `StartWorkflowExecution`), com débito dos rate limiters por fairness key; o comentário diz que a concessão é permissão, não reserva reembolsável — `api/matchingservice/v1/service_grpc.pb.go`, comentário de `GrantEagerDispatch`.
-6. Versionamento de workers com revisão: `WorkerDeploymentVersionData.RevisionNumber` (escritas com revisão menor são ignoradas contra escritas velhas) e `UpdateTime` para GC — `api/deployment/v1/message.pb.go`, `WorkerDeploymentVersionData`. Os campos de rampa (`RampPercentage`, `CurrentSinceTime`, `RampingSinceTime`) estão no tipo antigo `DeploymentVersionData`, marcado Deprecated — mesmo arquivo.
-7. Deleção com tombstone: `Deleted` é mantido com o número de revisão; versões velhas são GCadas por `update_time`; o comentário do próprio código admite que o mecanismo não é seguro contra reativação e aponta o `forget_version` síncrono — `api/deployment/v1/message.pb.go`, `WorkerDeploymentVersionData`.
-8. Existe um tipo `RoutingOptions` no pacote de requests/responses do HistoryService — `api/historyservice/v1/request_response.go-helpers.pb.go`, `RoutingOptions`. (O código mostrado não demonstra que ele é campo de `StartWorkflowExecutionRequest`; a ligação com o start não é verificável aqui.)
-9. Helpers de Marshal/Unmarshal/Size/Equal gerados por plugin próprio (`protoc-gen-go-helpers`) para todos os tipos de request/response — `api/historyservice/v1/request_response.go-helpers.pb.go` e `api/matchingservice/v1/request_response.go-helpers.pb.go`.
-10. Mocks gRPC completos gerados por mockgen a partir do código gerado — `api/historyservicemock/v1/service_grpc.pb.mock.go`, `MockHistoryServiceClient`.
-11. AdminService tem reconstrução de estado a partir do histórico (`RebuildMutableState`, documentado como experimental) e importação de execução (`ImportWorkflowExecution`, também experimental) — `api/adminservice/v1/service_grpc.pb.go`, `AdminService_RebuildMutableState_FullMethodName`.
-12. Detecção de go.mod novo em push, com tolerância a force push (comentário: não paginar RelEng por coisa inofensiva) e exclusão de fixtures de teste e vendor — `.github/scripts/notify-new-go-mod.sh`, fluxo principal.
-13. CI tem workflows dedicados por nome: `govulncheck.yml`, `flaky-tests-report.yml`, `optimize-test-sharding.yml`, `ci-success-report.yml` (conteúdo dos workflows não foi mostrado; o que se verifica é a existência e o propósito declarado no nome) — `.github/workflows/`.
-14. Preocupação de justiça embutida na API: a árvore contém os arquivos de enum `api/enums/v1/fairness_state.pb.go` e `api/enums/v1/flow_control.pb.go` (o conteúdo não foi mostrado; o que se verifica é a existência dos dois arquivos na árvore), e há RPCs `UpdateFairnessState` e `RecordWorkerHeartbeat` no MatchingService — `api/matchingservice/v1/service_grpc.pb.go`, constantes `MatchingService_UpdateFairnessState_FullMethodName` e `MatchingService_RecordWorkerHeartbeat_FullMethodName`.
+1. O pacote `chasm` define um motor de componentes: a interface `Engine` expõe `StartExecution`, `UpdateWithStartExecution`, `UpdateComponent`, `ReadComponent`, `PollComponent`, `DeleteExecution` e `NotifyExecution` — `chasm/engine.go`, `Engine`.
+2. Execuções têm políticas de reuso e conflito de identidade de negócio: `BusinessIDReusePolicy` (permitir duplicata, permitir só se falhou, rejeitar) e `BusinessIDConflictPolicy` (falhar, terminar a existente, usar a existente) — `chasm/engine.go`, `BusinessIDReusePolicy` e `BusinessIDConflictPolicy`.
+3. Referências a componentes carregam um nível de consistência explícito: `RefConsistencyLevel` é uma escada de três degraus (`ExecutionLastUpdate`, `ComponentCreation`, `CurrentRun`) que controla contra qual transição versionada a velhice do estado é checada; o degrau mais fraco larga o run ID e exige reidentificar por request ID — `chasm/engine.go`, `RefConsistencyLevel` e o comentário do tipo.
+4. Existe transição especulativa não durável: `WithSpeculative` aplica em memória e só persiste quando uma transição normal vier; o comentário lista exatamente o que a perde (evicção de cache, movimentação de shard, reinício) e nota que leitores podem ver estado que depois some — `chasm/engine.go`, `WithSpeculative` e o bloco de comentários.
+5. Dedup de requisições é cidadão de primeira classe: `WithRequestID` faz retry rejeitar com `ErrRequestIDAlreadyUsed` em update, e o resultado de `UpdateWithStartExecution` traz `Deduplicated` — `chasm/engine.go`, `WithRequestID` e `UpdateWithStartExecutionResult`; `chasm/errors.go`, `ErrRequestIDAlreadyUsed`; os IDs aceitos ficam em nó reservado próprio do root — `chasm/constants.go`, `requestIDsNodeName`.
+6. Deleção de execução é assíncrona por tarefa: `DeleteExecutionRequest` embute terminação e o comentário diz que a deleção real acontece via `DeleteExecutionTask` — `chasm/engine.go`, `DeleteExecutionRequest`.
+7. Deleção de execução é assíncrona por tarefa: `DeleteExecutionRequest` embute `TerminateComponentRequest` e o comentário diz que a deleção real acontece após criar o `DeleteExecutionTask` — `chasm/engine.go`, `DeleteExecutionRequest`. Tarefa que executa com sucesso mas cujo validador ainda a considera válida é erro terminal (`IsTerminalTaskError`), mandada para DLQ em vez de retentar em loop — `chasm/errors.go`, `TaskNotInvalidatedError`.
+8. Estado persistido pode ser reidratado offline, só leitura: `NewDetachedExecution` decodifica um registro `WorkflowMutableState` fora do serviço vivo; um backend de leitura entra em `panic` em qualquer método de escrita em vez de falhar quieto — `chasm/detached_tree.go`, `NewDetachedExecution` e `readOnlyNodeBackend.unsupported`.
+9. O registro sem nós CHASM é tratado como caso legítimo (`ErrNoChasmNodes`) e o arquétipo é lido direto dos nós persistidos, sem registro prévio — `chasm/detached_tree.go`, `ErrNoChasmNodes` e `ExecutionArchetypeID`.
+10. Componentes podem descrever o próprio estado como mensagem proto para leitores offline, com regras explícitas (só leitura, omitir tokens, tratar como API pública) — `chasm/describe.go`, `DescribableComponent`.
+11. Campos efêmeros nunca são persistidos nem replicados e não podem ter tarefas — `chasm/component_field_option.go`, `ComponentFieldEphemeral`.
+12. Ciclo de vida é um enum pequeno com estado `Paused` explícito, e acesso é por intenção (`OperationIntentProgress` rejeitado em execuções fechadas; `OperationIntentObserve` permitido) — `chasm/component.go`, `LifecycleState` e `OperationIntent`.
+13. Terminação forçada é parte do contrato de componente raiz, com casos declarados (estado grande demais, failover forçado de namespace) — `chasm/component.go`, `TerminableComponent.Terminate`.
+14. Contexto de execução expõe cabeçalho gRPC, links por request ID, metadados de usuário e contadores (`StateTransitionCount`, `ApproximateStateSize`, principal que iniciou/fechou) — `chasm/context.go`, `Context` e `ExecutionInfo`.
+15. A árvore contém os arquivos `.github/scripts/notify-new-go-mod.sh`, `.github/workflows/govulncheck.yml`, `.github/workflows/flaky-tests-report.yml` e os enums `api/enums/v1/fairness_state.pb.go` e `api/enums/v1/flow_control.pb.go` — o que se verifica é a existência na árvore; o conteúdo não foi mostrado.
+
+Nota de revisão: as afirmações do rascunho sobre símbolos específicos dos arquivos gerados de protobuf (`WorkflowExecutionInfo` com três timeouts, `ShardInfo.Owner/RangeId`, `GrantEagerDispatch`, `WorkerDeploymentVersionData.RevisionNumber`, `RebuildMutableState`, RPCs `UpdateFairnessState`/`RecordWorkerHeartbeat`) não puderam ser conferidas — o conteúdo desses arquivos não foi mostrado, só os nomes na árvore. Foram removidas da lista de fatos e das propostas; nenhum item depende delas.
 
 ## Mecanismos que valem para o zylos
 
-**1. Número de revisão contra escritas atrasadas (monotonic revision guard).**
-- Onde: `api/deployment/v1/message.pb.go`, `WorkerDeploymentVersionData.RevisionNumber` ("updates with lower revision number ... will be ignored to avoid stale writes").
-- Por quê: o zylos tem estado distribuído leve (daemon + gateway + réplicas, F26.5). Update de config/cota/skill propagado async pode chegar velho. O padrão "só aplico se revisão > atual" cabe em uma linha de SQL e evita um bug real.
+**1. Reidratação offline só leitura com pânico em escrita.**
+- O que é: carregar o estado persistido de uma execução fora do processo vivo, para descrever/depurar; qualquer tentativa de escrita nesse caminho entra em `panic` em vez de produzir resultado plausível errado.
+- Onde: `chasm/detached_tree.go`, `NewDetachedExecution` e `readOnlyNodeBackend.unsupported`; `chasm/describe.go`, `DescribableComponent`.
+- Por quê: o zylos já grava rastro e estado persistido; um leitor offline que descreve uma execução "estranha" sem abrir execução viva é diagnóstico direto (18.8, 34.2). A disciplina do pânico é a lição principal: o caminho de diagnóstico deve falhar alto, nunca parecer correto.
 
-**2. Deleção é tombstone com revisão, não apagar.**
-- Onde: mesmo arquivo, `WorkerDeploymentVersionData.Deleted` e comentário de GC.
-- Por quê: complemento direto do mecanismo 1 — deleção imediata pode ser sobrescrita por escrita velha que chega depois. Vale para skills/plugins no F27A/32.9. O comentário honesto sobre o limite do desenho ("não seguro contra reativação") é disciplina em si.
+**2. Dedup por request ID com rejeição explícita.**
+- O que é: o chamador fornece um ID; retry do mesmo update é rejeitado com erro tipado, e start-existing devolve a execução existente marcada `Deduplicated`.
+- Onde: `chasm/engine.go`, `WithRequestID` e `UpdateWithStartExecutionResult.Deduplicated`; `chasm/errors.go`, `ErrRequestIDAlreadyUsed`; `chasm/constants.go`, `requestIDsNodeName`.
+- Por quê: é a forma limpa de idempotência em estado interno, complementando as chaves de idempotência de ações externas já planejadas.
 
-**3. Concessão eger de capacidade (grant, não reserva).**
-- Onde: `api/matchingservice/v1/service_grpc.pb.go`, comentário de `GrantEagerDispatch`.
-- Por quê: o laço do agente (F14, F30 code mode) pode executar chamada filha inline na resposta do passo atual. O insight é debitável e não reembolsável: se o atalho não for usado, a capacidade volta pelo caminho normal. Simples e sem vazamento de cota.
+**3. Transição especulativa não durável, com contrato declarado.**
+- O que é: aplicar mudança só em memória, persistindo-a só quando uma transição durável vier; o comentário do código enumera cada forma de perda e seus efeitos.
+- Onde: `chasm/engine.go`, `WithSpeculative`; opção de componente que nunca persiste: `chasm/component_field_option.go`, `ComponentFieldEphemeral`.
+- Por quê: o zylos tem rascunhos de turno, pré-visualizações e estados de UI que hoje correm o risco de fingir durabilidade; nomear "isto não sobrevive a reinício" no tipo é um padrão barato e evita bugs de expectativa.
 
-**4. Reconstrução de estado a partir do log de eventos, como operação explícita.**
-- Onde: `api/adminservice/v1/service_grpc.pb.go`, `RebuildMutableState` e `ImportWorkflowExecution` (ambos marcados experimental).
-- Por quê: complemento diagnóstico do F34.2 (rastro vira teste) e do 18.8 (saúde detalhada): reconstituir o estado de uma execução "estranha" do rastro, sem tocar o banco.
-
-**5. CI separado por preocupação: vulnerabilidades e flaky acumulado.**
-- Onde: `.github/workflows/govulncheck.yml`, `.github/workflows/flaky-tests-report.yml`, `.github/scripts/notify-new-go-mod.sh` (notificação cirúrgica, com tolerância a force push).
-- Por quê: reforça o F13.9 com duas ideias: auditoria de vulnerabilidades num workflow próprio, e flaky acumulado por run em vez de ruído invisível.
+**4. Erro terminal para tarefa que não invalida.**
+- O que é: se uma tarefa rodou com sucesso mas o validador ainda diz que ela é válida, retentar dá loop — o código marca como terminal e manda para DLQ, com detalhes de localização.
+- Onde: `chasm/errors.go`, `TaskNotInvalidatedError` e `IsTerminalTaskError`.
+- Por quê: qualquer fila interna do zylos com validador pós-execução tem o mesmo risco de loop infinito.
 
 ## O que já existe no plano do zylos
 
-- **Posse de shard / lease**: 26.5 (lease de execução, réplicas em modo servidor) já cobre dono + roubo.
-- **Timeouts em três níveis**: durabilidade já em zylos-task-durability; 34.10 (fila dura, resiliência de turno) cobre o essencial.
-- **Reset/checkpoint**: 37.5 (checkpoints e voltar atrás) cobre; o rebuild-a-partir-do-log é refinamento diagnóstico do 34.2, não duplicado como rota de execução.
-- **Idempotência/recibos**: 32.4 (ações externas idempotentes) e 35.1 (recibos HMAC) já cobrem o mecanismo central; extração automática por anotação não é necessária porque o zylos define esquemas em Rust, com chave explícita.
-- **Versionamento de worker com rampa**: sem equivalente, mas o zylos não mantém frota de workers de longa vida; 20.6 (atualização coordenada) cobre o caso real. Não propor.
-- **Auditoria de dependências**: 13.9 + 35.11 (quarentena de 72 h) já cobrem e vão além do govulncheck; só a parte de flaky acumulado não tem dono.
-- **Rate limiting/fairness**: 16.7 (cotas por tenant) cobre por tenant; fairness intra-tenant por chave é parcial e não justifica item novo agora.
-- **Motor de workflow distribuído em si**: não deveria existir no plano — F21/F31/F37.15 cobrem orquestração na escala do zylos.
+- **Idempotência e dedup**: 32.4 (ações externas idempotentes, claim atômico) e 35.1 (recibos HMAC) cobrem o mecanismo central para efeitos externos; o padrão do Temporal complementa para estado interno, não duplica.
+- **Posse de shard / lease e réplicas**: 26.5 cobre lease de execução e modo servidor; o motor distribuído em si não deve ser assimilado (F21, F31, 37.15 cobrem orquestração na escala do zylos).
+- **Voltar atrás / estado no tempo**: 37.5 (checkpoints e voltar atrás) cobre o caso do usuário; transições versionadas do Temporal são o mesmo problema em outra escala.
+- **Falha vira teste**: 34.2 cobre rastro com falha virando teste hermético; o mecanismo 1 é o lado diagnóstico complementar.
+- **Saúde detalhada**: 18.8 cobre `/health` detalhado.
+- **Auditoria de dependências e CI**: 13.9 e 35.11 (quarentena de 72 h) cobrem e vão além do `govulncheck.yml`; o `flaky-tests-report.yml` existe na árvore mas seu conteúdo não foi mostrado — não há base para propor o acumulador de flaky a partir do código.
+- **Fila dura com resiliência de turno**: 34.10 cobre o essencial; DLQ interna do mecanismo 4 é refinamento, sem item próprio.
+- **Estado efêmero de sessão / hibernação**: 34.13 (hibernação de sessões ociosas) cobre a gestão; a marcação tipada de "não durável" do mecanismo 3 é complemento de segurança.
 
 ## O que construir no zylos (como e por quê)
 
-**a) Guarda de revisão monotônica com tombstone para estado propagado.** Módulo `crates/zylos-agente/src/revisao.rs` (ou dentro de `duravel.rs`): tabela `estado(nome, revisao, conteudo, deletado, atualizado_em)`; toda escrita async de config/cota/skill propagada entre processos usa `UPDATE ... WHERE revisao > ?`; deleção vira linha com `deletado=1` mantendo a revisão, com GC por tempo (padrão do `WorkerDeploymentVersionData`, incluindo a lição do `forget_version`: expor uma deleção síncrona separada). Inventariar hoje onde há escrita cega (cotas 16.7, políticas 32.8, skills 32.9); teste de corrida com escritas fora de ordem. Risco: baixo.
+**a) Leitor offline de execução persistida (diagnóstico, só leitura).** Módulo `crates/zylos-agente/src/leitor_offline.rs` (ou função em `duravel.rs`): dado o ID de uma execução, carrega o estado persistido + rastro e produz uma descrição estruturada (estado do turno, chamadas pendentes, última transição), sem abrir execução viva e sem mutar nada; qualquer operação de escrita nesse tipo é compilada para `unimplemented!()`/pânico, como no `readOnlyNodeBackend`. Passos: 1) definir a struct `DescricaoExecucao`; 2) rota `GET /execucoes/:id/descricao` no gateway; 3) teste: 10 fixtures de execução, descrição idêntica ao estado persistido; teste de que escrita pelo leitor falha em compile time/runtime. Risco: baixo; cuidado com segredos no estado (mascarar como o `DescribableComponent` manda omitir tokens).
 
-**b) Atalho eger de chamada com débito não reembolsável.** No caminho único de chamada (base do 30.3): chamada marcada `eager` executa inline na resposta do passo atual, debitando a cota na concessão. Flag no `Perfil` da ferramenta (14.2), débito no `rate_limit.rs`, caminho normal como fallback. Risco: dupla cobrança se o caminho normal também rodar — o teste de aceite é exatamente esse.
+**b) Marca de "não durável" nos estados voláteis do agente.** Tipo `NaoDuravel<T>` em `crates/zylos-agente/src/duravel.rs`: rascunhos de turno, pré-visualizações e estado de UI passam por esse wrapper; o método de persistência nele é proibido, e o doc-comment lista as formas de perda (reinício, queda do daemon), imitando o contrato de `WithSpeculative`. Passos: 1) criar o wrapper; 2) migrar os dois ou três estados voláteis que hoje confundem durabilidade; 3) teste de caos do 13.8 confirma que nada marcado sobrevive ao `kill -9`. Risco: baixo.
 
-**c) Workflow de CI para flaky acumulado.** O F13.9 já tem deny/quarentena; falta o acumulador de testes flaky por run (padrão de `flaky-tests-report.yml`). Esforço pequeno, 1 dia.
+**c) Dedup de updates internos por request ID.** Extensão de `duravel.rs`: updates repetidos contra a mesma execução com o mesmo `request_id` retornam `Deduplicated` em vez de reaplicar; IDs aceitos ficam numa tabela própria gravada junto com a transição (padrão do nó reservado). Complementa 32.4 (que cobre ações externas) sem duplicá-lo. Risco: baixo.
 
 ## Itens propostos
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.79 Guarda de revisão monotônica com tombstone em todo estado propagado async (cotas 16.7, políticas 32.8, skills 32.9), com deleção síncrona separada | P1 | 2 d | Config/cota/skill nunca "volta" para valor velho após edição; deleção não é ressuscitada por escrita velha | Teste de corrida: 3 escritas fora de ordem chegam; a mais velha é rejeitada; deleção + escrita velha não ressuscita a linha; GC remove o tombstone após o prazo |
-| F39.80 Atalho eager de chamada filha com débito não reembolsável da cota | P2 | 3 d | Chamadas simples dentro de code mode/execução rodam inline, sem round-trip, com cota contada uma única vez | Benchmark do 30.10 com atalho ligado: latência menor e custo total idêntico; caso de atalho não usado cobra 1× e não 2× |
-| F39.81 Acumulador de testes flaky no CI (artefato por run, histórico acumulado) | P1 | 1 d | Teste instável deixa de ser ruído invisível; aparece listado quando repete | Artefato de flaky lista o mesmo teste em 3 runs seguidos; sem interferir no resultado do run |
-| F39.82 Rota "reconstruir estado a partir do rastro" (diagnóstico, tipo `RebuildMutableState`) | P2 | 3 d | Execução "estranha" pode ser reconstituída do log de eventos para depurar sem tocar o banco | `POST /execucoes/:id/reconstruir` devolve estado recomputado idêntico ao persistido em 10 execuções de fixture |
+| F39.79 Leitor offline de execução persistida (diagnóstico só leitura, rota `GET /execucoes/:id/descricao`, escrita proibida por tipo) | P1 | 2 d | Execução "estranha" pode ser inspecionada sem abrir execução viva nem tocar o banco; diagnóstico falha alto em vez de mentir | Descrição de 10 fixtures de execução idêntica ao estado persistido; tentativa de mutar via leitor falha; segredos mascarados na saída |
+| F39.80 Tipo `NaoDuravel<T>` para estados voláteis, com contrato declarado de perda | P2 | 1 d | Pré-visualização e rascunho nunca "sobrevivem" por acidente a um reinício; comportamento documentado no tipo | Teste de caos 13.8: nada marcado `NaoDuravel` persiste após `kill -9`; compilar persistência pelo wrapper é erro |
+| F39.81 Dedup de updates internos por request ID com resposta `Deduplicated` | P1 | 2 d | Retry do mesmo update não aplica duas vezes nem dá erro confuso ao usuário | Dois updates com mesmo `request_id`: o segundo devolve `Deduplicated` sem efeito; IDs velhos são GCados após o prazo |
 
 ## Licença e riscos de reaproveitamento
-MIT — sem obstáculo legal. Mas quase tudo é Go gerado de protobuf (`DO NOT EDIT`), em escala de datacenter com múltiplos storages: assimilar código é inviável e indesejado. Os mecanismos propostos são padrões de 20–50 linhas em Rust, derivados dos contratos e comentários, não cópias.
+MIT — sem obstáculo legal. O código mostrado é Go idiomático de servidor em escala de datacenter (mocks gerados, reflexão sobre campos genéricos, persistência pluggable): assimilar é inviável e indesejado. Os padrões extraídos são contratos pequenos (leitor só leitura com pânico, wrapper não durável, dedup por request ID), reescrevíveis em Rust em poucas dezenas de linhas cada.
 
 ## Recomendação (uma linha)
-Não assimilar o motor; roubar quatro padrões pequenos — guarda de revisão com tombstone, débito eager, acumulador de flaky e reconstrução a partir do rastro — total de ~9 dias.
+Não assimilar o motor; roubar três contratos pequenos — leitor offline só leitura, marca de não durável e dedup por request ID — total de ~5 dias.
+
+## Auditoria independente
+
+Veredito da auditoria: APROVADO COM RESSALVAS
+
+- Todas as âncoras citadas existem e conferem contra o código: `chasm/engine.go` (Engine, BusinessIDReuse/ConflictPolicy, RefConsistencyLevel de 3 degraus, WithSpeculative, WithRequestID, `Deduplicated`, DeleteExecutionRequest), `chasm/errors.go` (ErrRequestIDAlreadyUsed, TaskNotInvalidatedError com IsTerminalTaskError), `chasm/constants.go` (requestIDsNodeName), `chasm/detached_tree.go` (NewDetachedExecution, readOnlyNodeBackend.unsupported, ErrNoChasmNodes, ExecutionArchetypeID), `chasm/describe.go`, `chasm/component_field_option.go`, `chasm/component.go` (Paused, OperationIntent, Terminate) — nenhuma âncora falsa.
+- Ressalva 1: os itens 6 e 7 do relatório são quase idênticos (mesma afirmação sobre deleção assíncrona em `chasm/engine.go`), duplicação interna que deve ser fundida em um item.
+- Ressalva 2: o relatório foi honesto ao marcar como não verificados os símbolos dos protobufs gerados (nota de revisão), e o item 15 só afirma existência na árvore — correto, os 5 arquivos estão na árvore mostrada; nada de conteúdo inventado.
+- Ressalva 3: prioridade de F39.81 (dedup interno, P1, 2 d) é discutível, pois 32.4 e 35.1 já cobrem idempotência; o relatório argumenta complementaridade (estado interno vs. efeito externo), aceitável, mas P2 seria mais defensável.
+- Checagem do índice do plano: 32.4, 35.1, 26.5, F21, F31, 37.15, 37.5, 34.2, 18.8, 13.9, 35.11, 34.10, 34.13 e 13.8 existem no índice; nenhum item proposto duplica entrada existente; F39.79–81 respeitam a regra de que itens novos começam em F39.
+- Sobre o `flaky-tests-report.yml`, o relatório corretamente se abstém de propor acumulador de flaky sem conteúdo mostrado — sem base fabricada.
+- Licença MIT compatível; escopo "contratos pequenos, não assimilar o motor" é proporcional ao que o código mostra.
 
 ## Conferência automática das âncoras
 
-17 caminhos citados; todos encontrados na árvore do repositório. 33 símbolos citados; todos achados nos arquivos lidos. Houve um passe de correção das âncoras.
+15 caminhos citados; todos encontrados na árvore do repositório. 51 símbolos citados; não achados nos arquivos lidos: `GrantEagerDispatch`, `WorkerDeploymentVersionData.RevisionNumber`, `RebuildMutableState`, `UpdateFairnessState`, `RecordWorkerHeartbeat`.
