@@ -419,6 +419,7 @@ impl Avaliadores for AvaliadoresAgente {
                 max_custo_usd: None,
             },
             skill: None,
+            worktree: None,
             // O verificador não cria outros subagentes.
             profundidade: subagentes::MAX_PROFUNDIDADE,
         };

@@ -804,3 +804,26 @@ execução herdam o que foi desligado.
 
 Ainda faltam no 37.22: resumo ao voltar, ditado por voz no chat, revisão de diff com
 comentário por linha e prévia do app com verificação automática no desktop.
+
+## Fluxos em leque e worktrees (F37.15)
+
+Um trabalho grande pode ser dividido entre subagentes de dentro de um programa (`programa.executar`), quando o bot delega:
+
+```javascript
+const partes = ["módulo A", "módulo B", "módulo C"];
+const r = await Promise.allSettled(partes.map(p => zylos.agente.delegar({tarefa: `Revise o ${p}`})));
+return r.map(x => x.status === "fulfilled" ? x.value : x.reason);
+```
+
+- No máximo 4 subagentes rodam ao mesmo tempo; os outros esperam a vez. Um programa abre até 50.
+- Cada filha recebe no máximo um quarto do orçamento que sobrava no pai quando o programa começou (menos o que as filhas anteriores já gastaram). O custo de cada uma entra no pai, num passo filho do programa, com o id da execução filha (`execucao_filha`).
+- Subagente que não conclui vira exceção no programa (use `Promise.allSettled` para não perder as outras).
+- Para repetir o fluxo, salve o programa com `programa.salvar` e rode de novo com `programa.executar {skill, entrada}`.
+
+Com `isolar: true`, o subagente trabalha numa worktree própria do repositório:
+
+- A pasta do pai precisa ser a raiz de um repositório git com ao menos um commit.
+- A worktree fica em `.zylos/worktrees/<nome>`, numa branch `zylos/<nome>`, e o caminho entra no `.git/info/exclude` (não aparece no `git status`). Os ganchos do repositório não rodam nesses comandos.
+- Ao fim do subagente, o que ele mudou vira um commit na branch, e o pai recebe o texto com a branch e o comando para juntar (`git merge zylos/<nome>`, depois `git worktree remove` e `git branch -d`). Se nada mudou, a worktree e a branch são apagadas.
+- O gateway só usa a worktree se ela estiver dentro das pastas liberadas do tenant (as de `ZYLOS_PASTAS_APROVADAS`, só para o tenant da instalação, ou o espaço de trabalho do tenant). Numa worktree dentro do espaço descartável, ganchos e instruções da pasta não são lidos.
+

@@ -37,6 +37,7 @@ pub mod revisor;
 pub mod sessao_longa;
 pub mod subagentes;
 pub mod tipos;
+pub mod worktree;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -294,6 +295,7 @@ impl Execucao {
             liberadas_revisor: Default::default(),
             origem: None,
             pai_id: None,
+            worktree: None,
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
             rejeicoes_objetivo: 0,
@@ -1081,6 +1083,7 @@ impl Agente {
             let ns = zylos_ferramentas::programa_api::namespaces(programa::perfis_do_programa(
                 &self.ferramentas,
                 None,
+                self.delega(),
             ));
             self.ferramentas
                 .registrar(zylos_ferramentas::programa::ProgramaExecutar::novo(
@@ -1573,13 +1576,6 @@ impl Agente {
         }
         self.continuar(e, &cancelar).await;
         Ok(())
-    }
-
-    /// Avisa os observadores com uma cópia (de dentro de chamadas em paralelo).
-    async fn avisar(&self, ev: &EventoAgente, e: &Execucao) {
-        for o in &self.observadores {
-            o.evento(ev, e).await;
-        }
     }
 
     async fn emitir(&self, ev: &EventoAgente, e: &mut Execucao) {
@@ -2383,12 +2379,13 @@ impl Agente {
                     None if c.nome == zylos_ferramentas::programa::PROGRAMA
                         && self.programas.is_some() =>
                     {
-                        self.rodar_programa(&c, foto_ref, ctx_ref).await
+                        self.rodar_programa(&c, foto_ref, orcamento_ref, ctx_ref)
+                            .await
                     }
                     None if c.nome == zylos_ferramentas::programa::PROGRAMA_API
                         && self.programas.is_some() =>
                     {
-                        programa::api(registro, foto_ref, &c.argumentos)
+                        programa::api(registro, foto_ref, &c.argumentos, self.delega())
                     }
                     None => {
                         // F35.6: memória de outro projeto ou canal não entra sem aprovação.
@@ -2697,6 +2694,7 @@ impl Agente {
         &self,
         c: &ChamadaFerramenta,
         e: &Execucao,
+        orcamento: &LimitesPedidos,
         ctx: &Contexto,
     ) -> Result<Saida, ErroFerramenta> {
         let Some(p) = self.programas.clone() else {
@@ -2719,6 +2717,11 @@ impl Agente {
             pai: c.id.clone(),
             seq: Default::default(),
             filhos: Default::default(),
+            // F37.15: o programa pode abrir subagentes em paralelo, se o bot delega.
+            delegacao: self
+                .delegacao(e)
+                .filter(|_| self.delega())
+                .map(|d| programa::DelegacaoPrograma::nova(d, e.clone(), orcamento.clone())),
         });
         let a = &c.argumentos;
         let (linguagem, codigo) = match a["skill"].as_str().filter(|s| !s.is_empty()) {
@@ -2796,9 +2799,22 @@ impl Agente {
                 }
                 detalhe["egress"] = serde_json::to_value(&f.decisao).unwrap_or(Value::Null);
             }
+            let delegou = f.chamada.nome == zylos_ferramentas::DELEGAR;
+            if let Some(id) = f.dados.as_ref().and_then(|d| d["execucao_id"].as_str()) {
+                detalhe["execucao_filha"] = json!(id);
+            }
             let j = e.novo_passo(TipoPasso::Ferramenta, detalhe);
-            // `modelo.perguntar` de dentro do programa: tokens e custo na conta da execução.
-            if let Some(d) = &f.dados {
+            // Subagente aberto pelo programa (F37.15): o custo dele entra no do pai.
+            if let Some(cf) = f
+                .dados
+                .as_ref()
+                .filter(|_| delegou)
+                .and_then(|d| d["custo_usd"].as_f64())
+            {
+                e.passos[j].custo_usd = Some(cf);
+                e.gasto.somar_custo(cf);
+            } else if let Some(d) = &f.dados {
+                // `modelo.perguntar` de dentro do programa: tokens e custo na conta da execução.
                 let (u, custo) = ajudantes::uso_de(d);
                 e.gasto.somar_uso(&u);
                 if let Some(cf) = custo {
@@ -2828,6 +2844,27 @@ impl Agente {
         }
     }
 
+    /// Se este agente pode abrir subagentes (tem delegador e não está no último nível).
+    fn delega(&self) -> bool {
+        self.delegador.is_some()
+            && self.profundidade < subagentes::MAX_PROFUNDIDADE
+            && self
+                .ferramentas
+                .perfil(zylos_ferramentas::DELEGAR)
+                .is_some()
+    }
+
+    /// O que `agente.delegar` precisa para rodar sem emprestar o agente (laço e programas).
+    fn delegacao(&self, pai: &Execucao) -> Option<subagentes::Delegacao> {
+        Some(subagentes::Delegacao {
+            delegador: self.delegador.clone()?,
+            profundidade: self.profundidade,
+            ganchos: self.ganchos.clone(),
+            observadores: self.observadores.clone(),
+            pasta: self.pasta_da(pai),
+        })
+    }
+
     async fn delegar(
         &self,
         c: &ChamadaFerramenta,
@@ -2835,98 +2872,21 @@ impl Agente {
         orcamento: &LimitesPedidos,
         ctx: &Contexto,
     ) -> Result<Saida, ErroFerramenta> {
-        let Some(d) = self.delegador.clone() else {
+        let Some(d) = self.delegacao(pai) else {
             return Err(ErroFerramenta::falhou(
                 "este agente não pode criar subagentes",
             ));
         };
-        if self.profundidade >= subagentes::MAX_PROFUNDIDADE {
-            return Err(ErroFerramenta::falhou(format!(
-                "subagentes só vão até {} níveis; faça esta parte você mesmo",
-                subagentes::MAX_PROFUNDIDADE
-            )));
-        }
-        self.ferramentas.validar(&c.nome, &c.argumentos)?;
-        if orcamento.max_custo_usd.is_some_and(|m| m <= 0.0) {
-            return Err(ErroFerramenta::falhou(
-                "não sobrou orçamento para um subagente",
-            ));
-        }
-        let perfil = c.argumentos["perfil"]
-            .as_str()
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .map(str::to_string);
-        let mut limites = orcamento.clone();
-        if let Some(n) = c.argumentos["max_passos"].as_u64() {
-            limites.max_passos = Some(limites.max_passos.map_or(n as u32, |m| m.min(n as u32)));
-        }
-        let pedido = subagentes::PedidoDelegacao {
-            pai_id: pai.id.clone(),
-            bot_pai: pai.bot.clone(),
-            perfil: perfil.clone(),
-            tarefa: c.argumentos["tarefa"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string(),
-            limites,
-            profundidade: self.profundidade + 1,
-            skill: c.argumentos["skill"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string),
-        };
-        let g = self.ganchos.clone();
-        let pasta = self.pasta_da(pai);
-        if let Some(g) = g
-            .as_ref()
-            .filter(|g| g.tem(zylos_ganchos::Evento::SubagenteInicio))
-        {
-            let entrada = zylos_ganchos::Entrada {
-                ferramenta: Some(c.nome.clone()),
-                argumentos: Some(c.argumentos.clone()),
-                ..self.entrada_gancho(pai, zylos_ganchos::Evento::SubagenteInicio)
-            };
-            if let Some(m) = g.disparar(&entrada, pasta.as_deref()).await.bloquear {
-                return Err(ErroFerramenta::falhou(ganchos::texto_bloqueio(&m)));
-            }
-        }
-        let id = d.iniciar(pedido).await.map_err(ErroFerramenta::falhou)?;
-        let nome = perfil.unwrap_or_else(|| pai.bot.clone());
-        self.avisar(
-            &EventoAgente::Delegou {
-                id_chamada: c.id.clone(),
-                execucao_id: id.clone(),
-                perfil: nome.clone(),
-            },
+        d.delegar(
+            &c.id,
+            &c.nome,
+            &c.argumentos,
             pai,
+            orcamento,
+            &self.ferramentas,
+            ctx.cancelar.clone(),
         )
-        .await;
-        let fim = d.esperar(&id, ctx.cancelar.clone()).await;
-        let (mut texto, falhou) = subagentes::resultado_para_o_pai(&nome, &fim);
-        if let Some(g) = g
-            .as_ref()
-            .filter(|g| g.tem(zylos_ganchos::Evento::SubagenteFim))
-        {
-            let entrada = zylos_ganchos::Entrada {
-                ferramenta: Some(c.nome.clone()),
-                resultado: Some(texto.chars().take(16_000).collect()),
-                erro: Some(falhou),
-                ..self.entrada_gancho(pai, zylos_ganchos::Evento::SubagenteFim)
-            };
-            for t in g.disparar(&entrada, pasta.as_deref()).await.contexto {
-                texto.push_str("\n\n");
-                texto.push_str(&t);
-            }
-        }
-        Ok(Saida::texto(texto).com_dados(json!({
-            "execucao_id": fim.execucao_id,
-            "estado": fim.estado,
-            "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
-            "segundos_parado": fim.segundos_parado,
-            "falhou": falhou,
-        })))
+        .await
     }
 
     /// Ao passar de 80% do contexto, troca os resultados de ferramenta mais antigos por um aviso.

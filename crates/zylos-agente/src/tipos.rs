@@ -355,6 +355,9 @@ pub struct Execucao {
     /// Execução que delegou esta (subagente).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pai_id: Option<String>,
+    /// Worktree própria do subagente (F37.15, `isolar`): a pasta onde ele trabalha.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<crate::worktree::Worktree>,
     /// O plano que o agente escreveu com `plano.escrever`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plano: Vec<ItemPlano>,

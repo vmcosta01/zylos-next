@@ -732,6 +732,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             fim: FimPedido {
                 papel,
                 negar,
+                worktree: p.worktree,
                 ..Default::default()
             },
         };
@@ -1212,6 +1213,8 @@ pub(crate) struct FimPedido {
     pub(crate) papel: Option<crate::agentes_arquivo::PerfilArquivo>,
     /// Regras de `aprovacao.negar` só desta execução (interruptores da conversa, F37.27).
     pub(crate) negar: Vec<String>,
+    /// Worktree própria do subagente (F37.15, `isolar`).
+    pub(crate) worktree: Option<zylos_agente::worktree::Worktree>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -1324,6 +1327,7 @@ fn modelo_permitido(base: &zylos_pensar::BotPronto, alvo: &str) -> bool {
 }
 
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
+#[allow(clippy::too_many_arguments)]
 async fn montar(
     st: &ExecucoesState,
     tenant: &str,
@@ -1331,6 +1335,7 @@ async fn montar(
     profundidade: u32,
     extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
     escolha: &zylos_agente::EscolhaModelo,
+    worktree: Option<&zylos_agente::worktree::Worktree>,
 ) -> Result<Montado, Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
@@ -1448,7 +1453,33 @@ async fn montar(
             }
         },
     };
-    if pasta_fixa.is_some() {
+    // F37.15: subagente com worktree própria trabalha nela. Ela foi criada pelo pai dentro da
+    // pasta dele; aqui só confere que continua dentro do que o tenant pode usar.
+    let (pasta_fixa, pasta_real) = match worktree {
+        None => (pasta_fixa.clone(), pasta_fixa.is_some()),
+        Some(w) => {
+            let espacos = st.espacos_do_tenant(tenant);
+            let mut raizes = vec![espacos.clone()];
+            if crate::identidade::eh_tenant_da_instalacao(tenant) {
+                raizes.extend(aprovadas_do_ambiente());
+            }
+            match pasta_aprovada(std::path::Path::new(&w.pasta), &raizes) {
+                Ok(p) => {
+                    let descartavel = espacos.canonicalize().is_ok_and(|e| p.starts_with(e));
+                    (Some(p), !descartavel)
+                }
+                Err(m) => {
+                    return Err(Box::new(problema_simples(
+                        StatusCode::FORBIDDEN,
+                        "worktree-fora",
+                        "Worktree fora das pastas liberadas",
+                        m,
+                    )))
+                }
+            }
+        }
+    };
+    if pasta_real {
         let so_le = pronto.bot.agente.espaco.somente_leitura;
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
     }
@@ -1510,7 +1541,8 @@ async fn montar(
     let avaliador_condicao: Arc<dyn zylos_agente::condicao::AvaliadorCondicao> = Arc::new(
         zylos_agente::condicao::AvaliadorModelo::novo(cerebro_ganchos.clone()),
     );
-    let pasta_projeto = pasta_fixa.clone();
+    // Ganchos e instruções da pasta só numa pasta real já liberada, não numa worktree descartável.
+    let pasta_projeto = pasta_fixa.clone().filter(|_| pasta_real);
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_coordenacao(st.coordenacao.clone())
         .com_governanca(Arc::new(governanca))
@@ -1535,7 +1567,7 @@ async fn montar(
         let casa = crate::identidade::eh_tenant_da_instalacao(tenant)
             .then(|| zylos_pensar::casa_zylos(&crate::bots_api::ambiente));
         agente = agente.com_instrucoes(zylos_agente::instrucoes::Origens {
-            raiz: pasta_fixa.clone(),
+            raiz: pasta_fixa.clone().filter(|_| pasta_real),
             casa,
         });
     }
@@ -2025,6 +2057,7 @@ pub(crate) async fn iniciar_com(
         profundidade,
         extras,
         &pedido.escolha,
+        pedido.fim.worktree.as_ref(),
     )
     .await?;
     let mut limites = Limites::default()
@@ -2107,6 +2140,7 @@ pub(crate) async fn iniciar_com(
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
+    execucao.worktree = pedido.fim.worktree.clone();
     execucao.escolha = escolha;
     // F37.27: grupos de ferramentas desligados nesta conversa (somem para o modelo).
     execucao
@@ -2285,6 +2319,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             prof,
             Vec::new(),
             &e.escolha.clone(),
+            e.worktree.clone().as_ref(),
         )
         .await
         {
@@ -2529,6 +2564,7 @@ async fn post_bifurcar(
         prof,
         Vec::new(),
         &base.escolha,
+        base.worktree.as_ref(),
     )
     .await
     {
@@ -2712,6 +2748,7 @@ async fn post_executar(
             objetivo: pedido.objetivo,
             papel: None,
             negar: interruptores.negar(),
+            worktree: None,
         },
     };
     match iniciar(&st, &nome, inicio).await {
