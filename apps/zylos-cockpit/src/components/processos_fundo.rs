@@ -108,7 +108,7 @@ pub fn ProcessosFundo() -> impl IntoView {
                     view! {
                         <section class="computer-mini" aria-label=crate::tf!("Processo {}", "Process {}", p.id)>
                             <header class="computer-mini-head">
-                                <i class=if p.rodando { "ph ph-spinner" } else { "ph ph-terminal" } aria-hidden="true"></i>
+                                <i class=if p.rodando { "ph ph-arrows-clockwise" } else { "ph ph-file-text" } aria-hidden="true"></i>
                                 <strong>{format!("{} · {}", p.id, p.comando)}</strong>
                                 <span class="computer-mini-state">{format!("{estado} · {} linhas", p.linhas)}</span>
                                 {p.rodando.then(|| view! {
@@ -119,7 +119,7 @@ pub fn ProcessosFundo() -> impl IntoView {
                                             recarregar();
                                         });
                                     }>
-                                        <i class="ph ph-stop" aria-hidden="true"></i>
+                                        <i class="ph ph-square" aria-hidden="true"></i>
                                         {crate::t!("Parar", "Stop")}
                                     </button>
                                 })}
