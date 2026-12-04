@@ -776,3 +776,18 @@ instalação, só dá para ligar num bot em que o operador pôs `rapido` em `[mo
 Custo: cada token custa mais, em geral o dobro ou mais. A resposta do `executar` traz `aviso`
 quando o modo vale de fato, o gasto conta `chamadas_rapidas` e o custo usa
 `multiplicador_rapido` da tabela de preços do operador (sem ele, 2x: melhor estimar alto).
+
+## Interruptores da conversa (F37.27)
+
+No chat, por conversa com cada bot (fica guardado no navegador):
+
+- `/web nao` desliga a busca na web (`web.*` e `navegador.*` somem para o modelo e são negadas);
+- `/conectores nao` desliga os conectores (`mcp.*`);
+- `/pesquisa sim` liga a pesquisa profunda: a tarefa ganha um roteiro (plano por subtemas,
+  várias buscas, fontes primárias, subagentes por subtema, relatório com citações numeradas e
+  lista de fontes). Precisa da web ligada.
+
+`/web`, `/pesquisa` ou `/conectores` sem nada mostram o estado; `padrao` volta ao do bot.
+Pela API: `"interruptores": {"web": false, "pesquisa_profunda": true, "conectores": false}`
+no `POST /api/v1/bots/:nome/executar` (ou no `forwardedProps` do AG-UI). Os subagentes da
+execução herdam o que foi desligado.

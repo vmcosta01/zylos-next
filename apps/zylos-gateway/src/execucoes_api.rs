@@ -710,11 +710,14 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                         papeis: vec![crate::identidade::Papel::Operador],
                     },
                     x.aprovacao.modo,
+                    // F37.27: o que a conversa desligou no pai vale para o filho.
+                    crate::interruptores::herdadas(&x.aprovacao.negar),
                 )
             })
         });
-        let modo = pai.as_ref().map(|(_, m)| *m);
-        let quem = pai.map(|(q, _)| q).unwrap_or_else(Identidade::local);
+        let modo = pai.as_ref().map(|(_, m, _)| *m);
+        let negar = pai.as_ref().map(|(_, _, n)| n.clone()).unwrap_or_default();
+        let quem = pai.map(|(q, _, _)| q).unwrap_or_else(Identidade::local);
         let inicio = Inicio {
             tarefa: p.tarefa,
             historico: Vec::new(),
@@ -728,6 +731,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             escolha: Default::default(),
             fim: FimPedido {
                 papel,
+                negar,
                 ..Default::default()
             },
         };
@@ -1036,6 +1040,9 @@ struct PedidoExecutar {
     /// Custa mais por token; vale só onde o provedor oferece.
     #[serde(default)]
     rapido: Option<bool>,
+    /// Interruptores da conversa (F37.27): `web`, `pesquisa_profunda`, `conectores`.
+    #[serde(default)]
+    interruptores: Option<crate::interruptores::Interruptores>,
     /// Esquema JSON da resposta final (F37.10): a resposta volta em `resposta_estruturada`.
     #[serde(default)]
     formato: Option<serde_json::Value>,
@@ -1200,6 +1207,8 @@ pub(crate) struct FimPedido {
     pub(crate) formato: Option<serde_json::Value>,
     pub(crate) objetivo: Option<String>,
     pub(crate) papel: Option<crate::agentes_arquivo::PerfilArquivo>,
+    /// Regras de `aprovacao.negar` só desta execução (interruptores da conversa, F37.27).
+    pub(crate) negar: Vec<String>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -2096,6 +2105,11 @@ pub(crate) async fn iniciar_com(
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
     execucao.escolha = escolha;
+    // F37.27: grupos de ferramentas desligados nesta conversa (somem para o modelo).
+    execucao
+        .aprovacao
+        .negar
+        .extend(pedido.fim.negar.iter().cloned());
     // F37.25: fica anotado se o modo rápido vale de fato (do chat ou do bot, e o provedor tem).
     let rapido_de_fato = m.pronto.bot.agente.modelos.rapido == Some(true)
         && zylos_pensar::conversa::aceita_rapido(&m.pronto.provedor.nome, &m.pronto.modelo);
@@ -2651,8 +2665,17 @@ async fn post_executar(
             )
         }
     };
+    let interruptores = pedido.interruptores.unwrap_or_default();
+    if let Err(motivo) = interruptores.conferir() {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "interruptores-invalidos",
+            "Interruptores inválidos",
+            motivo,
+        );
+    }
     // F37.17: `/revisao ...` vira o roteiro da revisão de código.
-    let mut tarefa = crate::revisao::expandir(pedido.tarefa);
+    let mut tarefa = interruptores.tarefa(crate::revisao::expandir(pedido.tarefa));
     if !pedido.colecoes.is_empty() {
         match colecoes_citadas(&st, &quem.tenant, &pedido.colecoes) {
             Ok(c) => tarefa.push_str(&nota_colecoes(&c).unwrap_or_default()),
@@ -2674,6 +2697,7 @@ async fn post_executar(
             formato: pedido.formato,
             objetivo: pedido.objetivo,
             papel: None,
+            negar: interruptores.negar(),
         },
     };
     match iniciar(&st, &nome, inicio).await {

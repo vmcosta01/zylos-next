@@ -50,6 +50,7 @@ pub mod hermes_security_api;
 pub mod hermes_skill_evolution_api;
 pub mod identidade;
 pub mod integrations_api;
+pub mod interruptores;
 pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;

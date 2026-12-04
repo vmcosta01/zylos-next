@@ -205,6 +205,19 @@ async fn rodar(
         Ok(x) => x,
         Err(motivo) => return invalido(motivo),
     };
+    // F37.27: interruptores da conversa.
+    let interruptores: crate::interruptores::Interruptores =
+        match e.forwarded_props.get("interruptores") {
+            None | Some(serde_json::Value::Null) => Default::default(),
+            Some(v) => match serde_json::from_value(v.clone()) {
+                Ok(i) => i,
+                Err(err) => return invalido(format!("forwardedProps.interruptores: {err}")),
+            },
+        };
+    if let Err(motivo) = interruptores.conferir() {
+        return invalido(motivo);
+    }
+    let tarefa = interruptores.tarefa(tarefa);
     let id = e.run_id.filter(|r| id_valido(r));
     let conversa_id = e.thread_id.filter(|t| id_valido(t));
     match iniciar(
@@ -221,7 +234,10 @@ async fn rodar(
             quem,
             modo: None,
             escolha,
-            fim: Default::default(),
+            fim: crate::execucoes_api::FimPedido {
+                negar: interruptores.negar(),
+                ..Default::default()
+            },
         },
     )
     .await

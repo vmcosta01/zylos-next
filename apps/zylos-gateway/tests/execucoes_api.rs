@@ -2660,3 +2660,47 @@ async fn revisao_vira_o_roteiro_com_verificacao() {
         "{tarefa}"
     );
 }
+
+/// F37.27: interruptores da conversa desligam grupos de ferramentas e ligam a pesquisa
+/// profunda; pesquisa sem web é recusada.
+#[tokio::test]
+async fn interruptores_da_conversa() {
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "oi", "interruptores": {"web": false, "conectores": false}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let negar = fim["aprovacao"]["negar"].to_string();
+    assert!(
+        negar.contains("web.*") && negar.contains("mcp.*"),
+        "{negar}"
+    );
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "pesquise", "interruptores": {"pesquisa_profunda": true}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    assert!(fim["tarefa"]
+        .as_str()
+        .unwrap()
+        .contains("Pesquisa profunda"));
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "x", "interruptores": {"pesquisa_profunda": true, "web": false}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
