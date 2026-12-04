@@ -136,11 +136,7 @@ pub(crate) fn resolver(
     // Candidatos pela regra 1.
     let candidatos: Vec<&SimboloNodo> = simbolos
         .iter()
-        .filter(|s| {
-            s.nome == uso.nome_alvo
-                && !eh_modulo_sintetico(s)
-                && passavel(uso, s.tipo)
-        })
+        .filter(|s| s.nome == uso.nome_alvo && !eh_modulo_sintetico(s) && passavel(uso, s.tipo))
         .collect();
 
     // Regra 5: nomes genéricos só pelas regras 2, 3 e mesmo dono no mesmo arquivo.
@@ -151,10 +147,9 @@ pub(crate) fn resolver(
         } else if let Some(qual) = uso.qualificador.as_deref() {
             let seg = ultimo_segmento(qual);
             restritos.extend(
-                candidatos
-                    .iter()
-                    .copied()
-                    .filter(|s| s.dono.as_deref() == Some(seg) || stem_do_arquivo(&s.arquivo) == seg),
+                candidatos.iter().copied().filter(|s| {
+                    s.dono.as_deref() == Some(seg) || stem_do_arquivo(&s.arquivo) == seg
+                }),
             );
         } else {
             restritos.extend(
@@ -168,15 +163,21 @@ pub(crate) fn resolver(
             return (vec![restritos[0].id], Confianca::Alta);
         }
         if restritos.len() > 1 {
-            return (ids_ordenados(restritos.iter().map(|s| s.id).collect()), Confianca::Baixa);
+            return (
+                ids_ordenados(restritos.iter().map(|s| s.id).collect()),
+                Confianca::Baixa,
+            );
         }
         return (Vec::new(), Confianca::Baixa);
     }
 
     // Regra 2: self/Self/this prefere o mesmo dono.
     if qualificador_self(&uso.qualificador) {
-        let mesmo_dono: Vec<&SimboloNodo> =
-            candidatos.iter().copied().filter(|s| s.dono == de.dono).collect();
+        let mesmo_dono: Vec<&SimboloNodo> = candidatos
+            .iter()
+            .copied()
+            .filter(|s| s.dono == de.dono)
+            .collect();
         if mesmo_dono.len() == 1 {
             return (vec![mesmo_dono[0].id], Confianca::Alta);
         }
@@ -211,8 +212,11 @@ pub(crate) fn resolver(
 
     // Regra 6: método sem qualificador self prefere o mesmo dono, com teto Media.
     if uso.metodo && !qualificador_self(&uso.qualificador) {
-        let mesmo_dono: Vec<&SimboloNodo> =
-            candidatos.iter().copied().filter(|s| s.dono == de.dono).collect();
+        let mesmo_dono: Vec<&SimboloNodo> = candidatos
+            .iter()
+            .copied()
+            .filter(|s| s.dono == de.dono)
+            .collect();
         if mesmo_dono.len() == 1 {
             return (vec![mesmo_dono[0].id], Confianca::Media);
         }
@@ -224,7 +228,11 @@ pub(crate) fn resolver(
         }
         // Sem dono igual: regra 4 com teto Media.
         let (ids, conf) = resolver_por_local(de, &candidatos);
-        let conf = if conf == Confianca::Alta { Confianca::Media } else { conf };
+        let conf = if conf == Confianca::Alta {
+            Confianca::Media
+        } else {
+            conf
+        };
         return (ids, conf);
     }
 
@@ -233,10 +241,7 @@ pub(crate) fn resolver(
 }
 
 /// Regra 4: mesmo arquivo -> Alta se único; único no repositório -> Media; senão até 8, Baixa.
-fn resolver_por_local(
-    de: &SimboloNodo,
-    candidatos: &[&SimboloNodo],
-) -> (Vec<usize>, Confianca) {
+fn resolver_por_local(de: &SimboloNodo, candidatos: &[&SimboloNodo]) -> (Vec<usize>, Confianca) {
     let mesmo_arquivo: Vec<&SimboloNodo> = candidatos
         .iter()
         .copied()
@@ -267,7 +272,13 @@ fn resolver_por_local(
 mod testes {
     use super::*;
 
-    fn sim(id: usize, nome: &str, tipo: TipoSimbolo, arquivo: &str, dono: Option<&str>) -> SimboloNodo {
+    fn sim(
+        id: usize,
+        nome: &str,
+        tipo: TipoSimbolo,
+        arquivo: &str,
+        dono: Option<&str>,
+    ) -> SimboloNodo {
         SimboloNodo {
             id,
             nome: nome.to_string(),
@@ -297,7 +308,11 @@ mod testes {
     fn unico_no_mesmo_arquivo_e_alta() {
         let simbolos = vec![sim(1, "aux", TipoSimbolo::Funcao, "src/a.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("aux", None, false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("aux", None, false, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
@@ -306,7 +321,11 @@ mod testes {
     fn unico_no_repositorio_e_media() {
         let simbolos = vec![sim(1, "aux", TipoSimbolo::Funcao, "src/b.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("aux", None, false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("aux", None, false, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Media);
     }
@@ -318,7 +337,11 @@ mod testes {
             simbolos.push(sim(i, "aux", TipoSimbolo::Funcao, "src/d.rs", None));
         }
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("aux", None, false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("aux", None, false, TipoAresta::Chama),
+        );
         assert_eq!(ids.len(), 8);
         assert_eq!(conf, Confianca::Baixa);
         // Sem repetição e ordenado.
@@ -336,7 +359,11 @@ mod testes {
         ];
         // Sem candidato no próprio arquivo: vários, Baixa, ids ordenados.
         let origem = de("src/c.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("aux", None, false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("aux", None, false, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1, 2]);
         assert_eq!(conf, Confianca::Baixa);
     }
@@ -348,16 +375,30 @@ mod testes {
             sim(2, "f", TipoSimbolo::Metodo, "src/b.rs", Some("Banco")),
         ];
         let origem = de("src/a.rs", Some("Conta"));
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("f", Some("self"), true, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("f", Some("self"), true, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
 
     #[test]
     fn qualificador_bate_com_dono() {
-        let simbolos = vec![sim(1, "novo", TipoSimbolo::Metodo, "src/x.rs", Some("Conta"))];
+        let simbolos = vec![sim(
+            1,
+            "novo",
+            TipoSimbolo::Metodo,
+            "src/x.rs",
+            Some("Conta"),
+        )];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("novo", Some("Conta"), false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("novo", Some("Conta"), false, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
@@ -366,7 +407,11 @@ mod testes {
     fn qualificador_bate_com_stem_do_arquivo() {
         let simbolos = vec![sim(1, "d", TipoSimbolo::Funcao, "src/m.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("d", Some("m"), false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("d", Some("m"), false, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
@@ -375,7 +420,11 @@ mod testes {
     fn qualificador_mod_rs_usa_o_diretorio() {
         let simbolos = vec![sim(1, "d", TipoSimbolo::Funcao, "src/m/mod.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("d", Some("m"), false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("d", Some("m"), false, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
@@ -384,40 +433,78 @@ mod testes {
     fn qualificador_com_multiplos_segmentos_usa_o_ultimo() {
         let simbolos = vec![sim(1, "d", TipoSimbolo::Funcao, "src/m.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("d", Some("crate::m"), false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("d", Some("crate::m"), false, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
 
     #[test]
     fn generico_so_com_dono_igual_no_mesmo_arquivo() {
-        let simbolos = vec![sim(1, "clone", TipoSimbolo::Metodo, "src/a.rs", Some("Conta"))];
+        let simbolos = vec![sim(
+            1,
+            "clone",
+            TipoSimbolo::Metodo,
+            "src/a.rs",
+            Some("Conta"),
+        )];
         // Sem dono em `de`: não resolve.
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("clone", None, true, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("clone", None, true, TipoAresta::Chama),
+        );
         assert!(ids.is_empty());
         assert_eq!(conf, Confianca::Baixa);
         // Com dono igual: resolve.
         let origem2 = de("src/a.rs", Some("Conta"));
-        let (ids2, conf2) = resolver(&simbolos, &origem2, &uso("clone", None, true, TipoAresta::Chama));
+        let (ids2, conf2) = resolver(
+            &simbolos,
+            &origem2,
+            &uso("clone", None, true, TipoAresta::Chama),
+        );
         assert_eq!(ids2, vec![1]);
         assert_eq!(conf2, Confianca::Alta);
     }
 
     #[test]
     fn generico_com_qualificador_self_e_alta() {
-        let simbolos = vec![sim(1, "map", TipoSimbolo::Metodo, "src/a.rs", Some("Conta"))];
+        let simbolos = vec![sim(
+            1,
+            "map",
+            TipoSimbolo::Metodo,
+            "src/a.rs",
+            Some("Conta"),
+        )];
         let origem = de("src/a.rs", Some("Conta"));
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("map", Some("self"), true, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("map", Some("self"), true, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
 
     #[test]
     fn generico_com_qualificador_bate_e_alta() {
-        let simbolos = vec![sim(1, "lock", TipoSimbolo::Metodo, "src/x.rs", Some("Cache"))];
+        let simbolos = vec![sim(
+            1,
+            "lock",
+            TipoSimbolo::Metodo,
+            "src/x.rs",
+            Some("Cache"),
+        )];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("lock", Some("Cache"), false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("lock", Some("Cache"), false, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
@@ -426,16 +513,30 @@ mod testes {
     fn nome_de_uma_letra_e_generico() {
         let simbolos = vec![sim(1, "d", TipoSimbolo::Funcao, "src/b.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("d", None, false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("d", None, false, TipoAresta::Chama),
+        );
         assert!(ids.is_empty());
         assert_eq!(conf, Confianca::Baixa);
     }
 
     #[test]
     fn metodo_sem_self_prefere_mesmo_dono_com_media() {
-        let simbolos = vec![sim(1, "calcular", TipoSimbolo::Metodo, "src/b.rs", Some("Conta"))];
+        let simbolos = vec![sim(
+            1,
+            "calcular",
+            TipoSimbolo::Metodo,
+            "src/b.rs",
+            Some("Conta"),
+        )];
         let origem = de("src/a.rs", Some("Conta"));
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("calcular", None, true, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("calcular", None, true, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Media);
     }
@@ -444,7 +545,11 @@ mod testes {
     fn metodo_unico_no_arquivo_sem_dono_igual_fica_media() {
         let simbolos = vec![sim(1, "calcular", TipoSimbolo::Metodo, "src/a.rs", None)];
         let origem = de("src/a.rs", Some("Conta"));
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("calcular", None, true, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("calcular", None, true, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Media);
     }
@@ -453,7 +558,11 @@ mod testes {
     fn metodo_unico_fora_do_arquivo_sem_dono_igual_fica_media() {
         let simbolos = vec![sim(1, "calcular", TipoSimbolo::Metodo, "src/b.rs", None)];
         let origem = de("src/a.rs", Some("Conta"));
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("calcular", None, true, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("calcular", None, true, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Media);
     }
@@ -462,10 +571,18 @@ mod testes {
     fn chamada_de_metodo_qualificado_so_aceita_metodo() {
         let simbolos = vec![sim(1, "f", TipoSimbolo::Funcao, "src/a.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, _) = resolver(&simbolos, &origem, &uso("f", Some("m"), false, TipoAresta::Chama));
+        let (ids, _) = resolver(
+            &simbolos,
+            &origem,
+            &uso("f", Some("m"), false, TipoAresta::Chama),
+        );
         // Função não bate porque `f` é chamada de método qualificado? Não: sem ponto,
         // Função também passa. Este teste usa metodo == true.
-        let (ids2, _) = resolver(&simbolos, &origem, &uso("f", Some("m"), true, TipoAresta::Chama));
+        let (ids2, _) = resolver(
+            &simbolos,
+            &origem,
+            &uso("f", Some("m"), true, TipoAresta::Chama),
+        );
         assert!(ids.is_empty() || ids == vec![1]);
         assert!(ids2.is_empty());
     }
@@ -486,7 +603,11 @@ mod testes {
             sim(2, "T", TipoSimbolo::Funcao, "src/a.rs", None),
         ];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("T", None, false, TipoAresta::UsaTipo));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("T", None, false, TipoAresta::UsaTipo),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
@@ -495,7 +616,11 @@ mod testes {
     fn implementa_so_aceita_tipos() {
         let simbolos = vec![sim(1, "Fmt", TipoSimbolo::Trait, "src/a.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("Fmt", None, false, TipoAresta::Implementa));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("Fmt", None, false, TipoAresta::Implementa),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
@@ -504,7 +629,11 @@ mod testes {
     fn modulo_sintetico_nunca_e_candidato() {
         let simbolos = vec![sim(1, "a", TipoSimbolo::Modulo, "src/a.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("a", None, false, TipoAresta::UsaTipo));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("a", None, false, TipoAresta::UsaTipo),
+        );
         assert!(ids.is_empty());
         assert_eq!(conf, Confianca::Baixa);
     }
@@ -513,7 +642,11 @@ mod testes {
     fn construtor_aceita_struct() {
         let simbolos = vec![sim(1, "Conta", TipoSimbolo::Struct, "src/a.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("Conta", None, false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("Conta", None, false, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1]);
         assert_eq!(conf, Confianca::Alta);
     }
@@ -522,7 +655,11 @@ mod testes {
     fn sem_candidatos_devolve_vazio_baixa() {
         let simbolos = vec![sim(1, "outro", TipoSimbolo::Funcao, "src/a.rs", None)];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("falta", None, false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("falta", None, false, TipoAresta::Chama),
+        );
         assert!(ids.is_empty());
         assert_eq!(conf, Confianca::Baixa);
     }
@@ -534,7 +671,11 @@ mod testes {
             sim(2, "aux", TipoSimbolo::Funcao, "src/a.rs", None),
         ];
         let origem = de("src/a.rs", None);
-        let (ids, conf) = resolver(&simbolos, &origem, &uso("aux", None, false, TipoAresta::Chama));
+        let (ids, conf) = resolver(
+            &simbolos,
+            &origem,
+            &uso("aux", None, false, TipoAresta::Chama),
+        );
         assert_eq!(ids, vec![1, 2]);
         assert_eq!(conf, Confianca::Baixa);
     }

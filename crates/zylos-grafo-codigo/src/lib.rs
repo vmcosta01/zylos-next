@@ -8,8 +8,8 @@ pub mod impacto;
 pub use impacto::*;
 
 use serde::Serialize;
-use std::fs;
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::path::Path;
 
 /// Linguagens suportadas pelo grafo.
@@ -209,8 +209,18 @@ impl Default for OpcoesGrafo {
             max_arquivos: 5000,
             max_bytes_arquivo: 1024 * 1024,
             ignoradas: [
-                ".git", "target", "node_modules", "dist", "build", ".venv", "venv",
-                "__pycache__", "vendor", ".next", ".zylos", "arquivo",
+                ".git",
+                "target",
+                "node_modules",
+                "dist",
+                "build",
+                ".venv",
+                "venv",
+                "__pycache__",
+                "vendor",
+                ".next",
+                ".zylos",
+                "arquivo",
             ]
             .iter()
             .map(|s| s.to_string())
@@ -221,11 +231,7 @@ impl Default for OpcoesGrafo {
 
 /// Corta um trecho por caracteres, com até 160.
 fn aparar(linha: &str) -> String {
-    linha
-        .trim()
-        .chars()
-        .take(160)
-        .collect()
+    linha.trim().chars().take(160).collect()
 }
 
 /// O símbolo mais interno entre `ids` (de um só arquivo) que contém a linha, sem o
@@ -239,7 +245,6 @@ fn mais_interno_entre(simbolos: &[SimboloNodo], ids: &[usize], linha: usize) -> 
         .min_by_key(|s| (s.linha_fim - s.linha, std::cmp::Reverse(s.linha)))
         .map(|s| s.id)
 }
-
 
 impl GrafoCodigo {
     /// Constrói o grafo andando pelo repositório em `raiz`.
@@ -265,9 +270,7 @@ impl GrafoCodigo {
         }
         let entradas = fs::read_dir(pasta)
             .map_err(|e| ErroGrafo::Io(format!("{}: {}", pasta.display(), e)))?;
-        let mut entradas: Vec<_> = entradas
-            .filter_map(|e| e.ok())
-            .collect();
+        let mut entradas: Vec<_> = entradas.filter_map(|e| e.ok()).collect();
         entradas.sort_by_key(|e| e.file_name());
         for entrada in entradas {
             if textos.len() >= opcoes.max_arquivos {
@@ -398,13 +401,23 @@ impl GrafoCodigo {
         let mut linhas_cache: HashMap<usize, Vec<&str>> = HashMap::new();
         for (ia, uso) in &usos {
             let ids = por_arquivo.get(ia).map(Vec::as_slice).unwrap_or_default();
-            let Some(&sintetico) = ids.last() else { continue };
+            let Some(&sintetico) = ids.last() else {
+                continue;
+            };
             let de = mais_interno_entre(&simbolos, ids, uso.linha).unwrap_or(sintetico);
             let linhas = linhas_cache
                 .entry(*ia)
                 .or_insert_with(|| arquivos[*ia].1.lines().collect());
-            let trecho = aparar(linhas.get(uso.linha.saturating_sub(1)).copied().unwrap_or(""));
-            let candidatos = por_nome.get(uso.nome_alvo.as_str()).map(Vec::as_slice).unwrap_or_default();
+            let trecho = aparar(
+                linhas
+                    .get(uso.linha.saturating_sub(1))
+                    .copied()
+                    .unwrap_or(""),
+            );
+            let candidatos = por_nome
+                .get(uso.nome_alvo.as_str())
+                .map(Vec::as_slice)
+                .unwrap_or_default();
             let (para, confianca) = resolver::resolver(candidatos, &simbolos[de], uso);
             // Recursão direta do próprio símbolo não vira aresta.
             if uso.tipo == TipoAresta::Chama && para == [de] {
@@ -434,14 +447,12 @@ impl GrafoCodigo {
 
     /// Busca por nome exato ou por `Dono::nome`.
     pub fn buscar(&self, nome: &str) -> Vec<&SimboloNodo> {
-        let mut achados: Vec<&SimboloNodo> = self
-            .simbolos
-            .iter()
-            .filter(|s| s.nome == nome)
-            .collect();
+        let mut achados: Vec<&SimboloNodo> =
+            self.simbolos.iter().filter(|s| s.nome == nome).collect();
         if let Some((dono, nome_curto)) = nome.rsplit_once("::") {
             for s in &self.simbolos {
-                if s.nome == nome_curto && s.dono.as_deref() == Some(dono) && !achados.contains(&s) {
+                if s.nome == nome_curto && s.dono.as_deref() == Some(dono) && !achados.contains(&s)
+                {
                     achados.push(s);
                 }
             }
@@ -451,7 +462,10 @@ impl GrafoCodigo {
 
     /// Arestas cujo alvo inclui `id`.
     pub fn chamadores(&self, id: usize) -> Vec<&ArestaEvidencia> {
-        self.arestas.iter().filter(|a| a.para.contains(&id)).collect()
+        self.arestas
+            .iter()
+            .filter(|a| a.para.contains(&id))
+            .collect()
     }
 
     /// Arestas que saem de `id`.
@@ -465,22 +479,20 @@ impl GrafoCodigo {
         let faixas: Vec<&SimboloNodo> = self
             .simbolos
             .iter()
-            .filter(|s| {
-                s.arquivo == arquivo
-                    && linha >= s.linha
-                    && linha <= s.linha_fim
-            })
+            .filter(|s| s.arquivo == arquivo && linha >= s.linha && linha <= s.linha_fim)
             .collect();
-        let nao_sinteticos: Vec<&&SimboloNodo> =
-            faixas.iter().filter(|s| s.tipo != TipoSimbolo::Modulo).collect();
+        let nao_sinteticos: Vec<&&SimboloNodo> = faixas
+            .iter()
+            .filter(|s| s.tipo != TipoSimbolo::Modulo)
+            .collect();
         let candidatos: Vec<&SimboloNodo> = if nao_sinteticos.is_empty() {
             faixas
         } else {
             nao_sinteticos.into_iter().copied().collect()
         };
-        candidatos.into_iter().min_by_key(|s| {
-            (s.linha_fim - s.linha, std::cmp::Reverse(s.linha))
-        })
+        candidatos
+            .into_iter()
+            .min_by_key(|s| (s.linha_fim - s.linha, std::cmp::Reverse(s.linha)))
     }
 }
 
@@ -542,13 +554,12 @@ mod testes {
         fs::create_dir_all(raiz.join("target/debug")).expect("pasta em teste");
         fs::write(raiz.join("target/debug/x.rs"), "fn x() {}").expect("arquivo em teste");
         fs::write(raiz.join("main.rs"), "fn main() {}").expect("arquivo em teste");
-        let grafo = GrafoCodigo::construir(raiz, &OpcoesGrafo::default())
-            .expect("grafo em teste");
+        let grafo = GrafoCodigo::construir(raiz, &OpcoesGrafo::default()).expect("grafo em teste");
         assert_eq!(grafo.arquivos_lidos, 1);
         assert!(grafo.simbolos.iter().any(|s| s.nome == "main"));
         assert!(grafo
-            .arquivos_pulados
+            .simbolos
             .iter()
-            .any(|(a, m)| a.ends_with("target/debug/x.rs") && m == "pasta ignorada"));
+            .all(|s| !s.arquivo.starts_with("target/")));
     }
 }

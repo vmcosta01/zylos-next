@@ -36,20 +36,36 @@ fn nome_exibicao(s: &SimboloNodo) -> String {
 impl GrafoCodigo {
     /// Busca em largura pelas arestas ao contrário, a partir dos símbolos
     /// de nome dado (`nome` ou `Dono::nome`). Distância 1 = chamador direto.
-    pub fn raio_por_simbolos(&self, nomes: &[String], profundidade: usize, limite: usize) -> RaioImpacto {
-        let ids: Vec<usize> = nomes.iter().flat_map(|n| self.buscar(n)).map(|s| s.id).collect();
+    pub fn raio_por_simbolos(
+        &self,
+        nomes: &[String],
+        profundidade: usize,
+        limite: usize,
+    ) -> RaioImpacto {
+        let ids: Vec<usize> = nomes
+            .iter()
+            .flat_map(|n| self.buscar(n))
+            .map(|s| s.id)
+            .collect();
         self.raio_por_ids(&ids, profundidade, limite)
     }
 
     /// Raio de impacto a partir de linhas mudadas: os símbolos que contêm cada
     /// linha viram alvos; linha fora de símbolo usa o sintético do arquivo.
-    pub fn raio_por_linhas(&self, mudancas: &[(String, Vec<usize>)], profundidade: usize, limite: usize) -> RaioImpacto {
+    pub fn raio_por_linhas(
+        &self,
+        mudancas: &[(String, Vec<usize>)],
+        profundidade: usize,
+        limite: usize,
+    ) -> RaioImpacto {
         let mut ids = Vec::new();
         for (arquivo, linhas) in mudancas {
             for &linha in linhas {
-                let s = self
-                    .simbolo_na_linha(arquivo, linha)
-                    .or_else(|| self.simbolos.iter().find(|s| eh_sintetico(s) && s.arquivo == *arquivo));
+                let s = self.simbolo_na_linha(arquivo, linha).or_else(|| {
+                    self.simbolos
+                        .iter()
+                        .find(|s| eh_sintetico(s) && s.arquivo == *arquivo)
+                });
                 if let Some(s) = s {
                     ids.push(s.id);
                 }
@@ -71,7 +87,9 @@ impl GrafoCodigo {
         let mut alvos = BTreeSet::new();
         let mut arquivos: BTreeSet<String> = BTreeSet::new();
         for &id in ids {
-            let Some(s) = self.simbolos.get(id) else { continue };
+            let Some(s) = self.simbolos.get(id) else {
+                continue;
+            };
             alvos.insert(nome_exibicao(s));
             arquivos.insert(s.arquivo.clone());
             if visitados.insert(id) {
@@ -85,7 +103,9 @@ impl GrafoCodigo {
                 continue;
             }
             for aresta in entrando.get(&id).map(Vec::as_slice).unwrap_or_default() {
-                let Some(origem) = self.simbolos.get(aresta.de) else { continue };
+                let Some(origem) = self.simbolos.get(aresta.de) else {
+                    continue;
+                };
                 if sites.len() >= limite {
                     truncado = true;
                     break 'largura;
@@ -108,7 +128,9 @@ impl GrafoCodigo {
                 }
             }
         }
-        sites.sort_by(|a, b| (a.distancia, &a.arquivo, a.linha).cmp(&(b.distancia, &b.arquivo, b.linha)));
+        sites.sort_by(|a, b| {
+            (a.distancia, &a.arquivo, a.linha).cmp(&(b.distancia, &b.arquivo, b.linha))
+        });
         arquivos.extend(sites.iter().map(|s| s.arquivo.clone()));
         RaioImpacto {
             alvos: alvos.into_iter().collect(),
@@ -134,7 +156,11 @@ pub fn linhas_do_diff(diff_unificado: &str) -> Vec<(String, Vec<usize>)> {
             velho = Some(caminho_diff(resto));
         } else if let Some(resto) = linha.strip_prefix("+++ ") {
             let novo = caminho_diff(resto);
-            let escolhido = if novo != "/dev/null" { Some(novo) } else { velho.clone() };
+            let escolhido = if novo != "/dev/null" {
+                Some(novo)
+            } else {
+                velho.clone()
+            };
             if let Some(c) = escolhido.filter(|c| c != "/dev/null" && !c.is_empty()) {
                 resultado.push((c, Vec::new()));
             }
@@ -175,10 +201,7 @@ fn linhas_da_faixa(faixa: &str) -> Vec<usize> {
     let corpo = &faixa[1..];
     let mut partes = corpo.splitn(2, ',');
     let inicio: usize = partes.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    let comprimento: usize = partes
-        .next()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(1);
+    let comprimento: usize = partes.next().and_then(|s| s.parse().ok()).unwrap_or(1);
     if comprimento == 0 {
         return vec![inicio.max(1)];
     }
@@ -223,10 +246,7 @@ mod testes {
                 simbolo(1, "b", "b.rs", 1),
                 simbolo(2, "c", "c.rs", 1),
             ],
-            arestas: vec![
-                aresta(0, vec![1], "a.rs", 3),
-                aresta(1, vec![2], "b.rs", 4),
-            ],
+            arestas: vec![aresta(0, vec![1], "a.rs", 3), aresta(1, vec![2], "b.rs", 4)],
             arquivos_lidos: 0,
             arquivos_pulados: vec![],
         }

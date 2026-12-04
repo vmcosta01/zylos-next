@@ -1,0 +1,37 @@
+//! Monta o grafo de uma pasta e mostra números e os chamadores de um símbolo.
+//! `cargo run --release -p zylos-grafo-codigo --example grafo_do_repo -- <pasta> [símbolo]`
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use zylos_grafo_codigo::{GrafoCodigo, OpcoesGrafo};
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let raiz = PathBuf::from(args.next().unwrap_or_else(|| ".".into()));
+    let simbolo = args.next();
+    let t = Instant::now();
+    let g = match GrafoCodigo::construir(&raiz, &OpcoesGrafo::default()) {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("erro: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!(
+        "{} arquivos, {} símbolos, {} ligações, {} pulados, {:?}",
+        g.arquivos_lidos,
+        g.simbolos.len(),
+        g.arestas.len(),
+        g.arquivos_pulados.len(),
+        t.elapsed()
+    );
+    if let Some(nome) = simbolo {
+        for s in g.buscar(&nome) {
+            println!("== {}:{} {:?} {:?}", s.arquivo, s.linha, s.tipo, s.dono);
+            for a in g.chamadores(s.id) {
+                println!("  {}:{} {:?}", a.arquivo, a.linha, a.confianca);
+            }
+        }
+    }
+}

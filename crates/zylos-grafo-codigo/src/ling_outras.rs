@@ -48,7 +48,11 @@ fn dono_python(node: Node, texto: &str) -> Option<String> {
     // function_definition está dentro de block, que está dentro de class_definition
     while let Some(atual) = pai.parent() {
         if pai.kind() == "class_definition" || atual.kind() == "class_definition" {
-            let classe = if pai.kind() == "class_definition" { pai } else { atual };
+            let classe = if pai.kind() == "class_definition" {
+                pai
+            } else {
+                atual
+            };
             if let Some(n) = classe.child_by_field_name("name") {
                 return Some(texto_no(n, texto));
             }
@@ -86,7 +90,11 @@ pub(crate) fn extrair_python(texto: &str) -> Result<(Vec<SimboloCru>, Vec<UsoCru
                 "function_definition" => {
                     let def = cap.node.parent().unwrap();
                     let dono = dono_python(cap.node, texto);
-                    let tipo = if dono.is_some() { TipoSimbolo::Metodo } else { TipoSimbolo::Funcao };
+                    let tipo = if dono.is_some() {
+                        TipoSimbolo::Metodo
+                    } else {
+                        TipoSimbolo::Funcao
+                    };
                     simbolos.push(SimboloCru {
                         nome,
                         tipo,
@@ -157,7 +165,10 @@ pub(crate) fn extrair_python(texto: &str) -> Result<(Vec<SimboloCru>, Vec<UsoCru
 // ---------- TypeScript / JavaScript ----------
 
 /// Extrai símbolos e usos de TS (tsx habilita LANGUAGE_TSX).
-pub(crate) fn extrair_typescript(texto: &str, tsx: bool) -> Result<(Vec<SimboloCru>, Vec<UsoCru>), ErroGrafo> {
+pub(crate) fn extrair_typescript(
+    texto: &str,
+    tsx: bool,
+) -> Result<(Vec<SimboloCru>, Vec<UsoCru>), ErroGrafo> {
     let lang: tree_sitter::Language = if tsx {
         tree_sitter_typescript::LANGUAGE_TSX.into()
     } else {
@@ -171,7 +182,10 @@ pub(crate) fn extrair_javascript(texto: &str) -> Result<(Vec<SimboloCru>, Vec<Us
 }
 
 /// TS e JS têm a mesma forma de árvore para o que interessa aqui: anda nela uma vez.
-fn extrair_ts_js(lang: tree_sitter::Language, texto: &str) -> Result<(Vec<SimboloCru>, Vec<UsoCru>), ErroGrafo> {
+fn extrair_ts_js(
+    lang: tree_sitter::Language,
+    texto: &str,
+) -> Result<(Vec<SimboloCru>, Vec<UsoCru>), ErroGrafo> {
     let arvore = parsear(lang, texto)?;
     let mut simbolos = Vec::new();
     let mut usos = Vec::new();
@@ -199,12 +213,24 @@ fn andar_ts_js(
     match n.kind() {
         "function_declaration" | "generator_function_declaration" => {
             if let Some(nome) = nome_de(n) {
-                simbolos.push(SimboloCru { nome, tipo: TipoSimbolo::Funcao, linha: linha_de(n), linha_fim: fim_de(n), dono: None });
+                simbolos.push(SimboloCru {
+                    nome,
+                    tipo: TipoSimbolo::Funcao,
+                    linha: linha_de(n),
+                    linha_fim: fim_de(n),
+                    dono: None,
+                });
             }
         }
         "class_declaration" | "abstract_class_declaration" | "class" => {
             if let Some(nome) = nome_de(n) {
-                simbolos.push(SimboloCru { nome: nome.clone(), tipo: TipoSimbolo::Classe, linha: linha_de(n), linha_fim: fim_de(n), dono: None });
+                simbolos.push(SimboloCru {
+                    nome: nome.clone(),
+                    tipo: TipoSimbolo::Classe,
+                    linha: linha_de(n),
+                    linha_fim: fim_de(n),
+                    dono: None,
+                });
                 nova_classe = Some(nome);
             }
         }
@@ -213,47 +239,102 @@ fn andar_ts_js(
             let mut c = n.walk();
             for f in n.named_children(&mut c) {
                 if matches!(f.kind(), "identifier" | "type_identifier") {
-                    usos.push(UsoCru { nome_alvo: texto_no(f, texto), qualificador: None, metodo: false, tipo: TipoAresta::Implementa, linha: linha_de(f) });
+                    usos.push(UsoCru {
+                        nome_alvo: texto_no(f, texto),
+                        qualificador: None,
+                        metodo: false,
+                        tipo: TipoAresta::Implementa,
+                        linha: linha_de(f),
+                    });
                 } else if f.kind() == "generic_type" {
                     if let Some(b) = f.child_by_field_name("name") {
-                        usos.push(UsoCru { nome_alvo: texto_no(b, texto), qualificador: None, metodo: false, tipo: TipoAresta::Implementa, linha: linha_de(b) });
+                        usos.push(UsoCru {
+                            nome_alvo: texto_no(b, texto),
+                            qualificador: None,
+                            metodo: false,
+                            tipo: TipoAresta::Implementa,
+                            linha: linha_de(b),
+                        });
                     }
                 }
             }
         }
         "method_definition" | "abstract_method_signature" => {
             if let Some(nome) = nome_de(n) {
-                simbolos.push(SimboloCru { nome, tipo: TipoSimbolo::Metodo, linha: linha_de(n), linha_fim: fim_de(n), dono: classe.map(str::to_string) });
+                simbolos.push(SimboloCru {
+                    nome,
+                    tipo: TipoSimbolo::Metodo,
+                    linha: linha_de(n),
+                    linha_fim: fim_de(n),
+                    dono: classe.map(str::to_string),
+                });
             }
         }
         "interface_declaration" => {
             if let Some(nome) = nome_de(n) {
-                simbolos.push(SimboloCru { nome, tipo: TipoSimbolo::Interface, linha: linha_de(n), linha_fim: fim_de(n), dono: None });
+                simbolos.push(SimboloCru {
+                    nome,
+                    tipo: TipoSimbolo::Interface,
+                    linha: linha_de(n),
+                    linha_fim: fim_de(n),
+                    dono: None,
+                });
             }
         }
         "type_alias_declaration" => {
             if let Some(nome) = nome_de(n) {
-                simbolos.push(SimboloCru { nome, tipo: TipoSimbolo::Tipo, linha: linha_de(n), linha_fim: fim_de(n), dono: None });
+                simbolos.push(SimboloCru {
+                    nome,
+                    tipo: TipoSimbolo::Tipo,
+                    linha: linha_de(n),
+                    linha_fim: fim_de(n),
+                    dono: None,
+                });
             }
         }
         "variable_declarator" => {
-            let e_funcao = n
-                .child_by_field_name("value")
-                .is_some_and(|v| matches!(v.kind(), "arrow_function" | "function_expression" | "function"));
+            let e_funcao = n.child_by_field_name("value").is_some_and(|v| {
+                matches!(
+                    v.kind(),
+                    "arrow_function" | "function_expression" | "function"
+                )
+            });
             if let (true, Some(nome)) = (e_funcao, nome_de(n)) {
-                simbolos.push(SimboloCru { nome, tipo: TipoSimbolo::Funcao, linha: linha_de(n), linha_fim: fim_de(n), dono: None });
+                simbolos.push(SimboloCru {
+                    nome,
+                    tipo: TipoSimbolo::Funcao,
+                    linha: linha_de(n),
+                    linha_fim: fim_de(n),
+                    dono: None,
+                });
             }
         }
         "call_expression" | "new_expression" => {
-            let campo = if n.kind() == "call_expression" { "function" } else { "constructor" };
-            let tipo = if n.kind() == "call_expression" { TipoAresta::Chama } else { TipoAresta::UsaTipo };
+            let campo = if n.kind() == "call_expression" {
+                "function"
+            } else {
+                "constructor"
+            };
+            let tipo = if n.kind() == "call_expression" {
+                TipoAresta::Chama
+            } else {
+                TipoAresta::UsaTipo
+            };
             if let Some(f) = n.child_by_field_name(campo) {
                 match f.kind() {
-                    "identifier" => usos.push(UsoCru { nome_alvo: texto_no(f, texto), qualificador: None, metodo: false, tipo, linha: linha_de(f) }),
+                    "identifier" => usos.push(UsoCru {
+                        nome_alvo: texto_no(f, texto),
+                        qualificador: None,
+                        metodo: false,
+                        tipo,
+                        linha: linha_de(f),
+                    }),
                     "member_expression" => {
                         if let Some(prop) = f.child_by_field_name("property") {
                             let obj = f.child_by_field_name("object");
-                            let qualificador = obj.filter(|o| o.kind() == "this").map(|_| "this".to_string());
+                            let qualificador = obj
+                                .filter(|o| o.kind() == "this")
+                                .map(|_| "this".to_string());
                             usos.push(UsoCru {
                                 nome_alvo: texto_no(prop, texto),
                                 qualificador,
@@ -290,7 +371,9 @@ pub(crate) fn extrair_go(texto: &str) -> Result<(Vec<SimboloCru>, Vec<UsoCru>), 
 fn receptor_go(metodo: Node, texto: &str) -> Option<String> {
     let lista = metodo.child_by_field_name("receiver")?;
     let mut c = lista.walk();
-    let param = lista.named_children(&mut c).find(|p| p.kind() == "parameter_declaration")?;
+    let param = lista
+        .named_children(&mut c)
+        .find(|p| p.kind() == "parameter_declaration")?;
     let tipo = param.child_by_field_name("type")?;
     let t = texto_no(tipo, texto);
     let t = t.trim_start_matches('*');
@@ -302,12 +385,24 @@ fn andar_go(n: Node, texto: &str, simbolos: &mut Vec<SimboloCru>, usos: &mut Vec
     match n.kind() {
         "function_declaration" => {
             if let Some(nome) = nome_de(n) {
-                simbolos.push(SimboloCru { nome, tipo: TipoSimbolo::Funcao, linha: linha_de(n), linha_fim: fim_de(n), dono: None });
+                simbolos.push(SimboloCru {
+                    nome,
+                    tipo: TipoSimbolo::Funcao,
+                    linha: linha_de(n),
+                    linha_fim: fim_de(n),
+                    dono: None,
+                });
             }
         }
         "method_declaration" => {
             if let Some(nome) = nome_de(n) {
-                simbolos.push(SimboloCru { nome, tipo: TipoSimbolo::Metodo, linha: linha_de(n), linha_fim: fim_de(n), dono: receptor_go(n, texto) });
+                simbolos.push(SimboloCru {
+                    nome,
+                    tipo: TipoSimbolo::Metodo,
+                    linha: linha_de(n),
+                    linha_fim: fim_de(n),
+                    dono: receptor_go(n, texto),
+                });
             }
         }
         "type_spec" | "type_alias" => {
@@ -317,18 +412,32 @@ fn andar_go(n: Node, texto: &str, simbolos: &mut Vec<SimboloCru>, usos: &mut Vec
                     Some("interface_type") => TipoSimbolo::Interface,
                     _ => TipoSimbolo::Tipo,
                 };
-                simbolos.push(SimboloCru { nome, tipo, linha: linha_de(n), linha_fim: fim_de(n), dono: None });
+                simbolos.push(SimboloCru {
+                    nome,
+                    tipo,
+                    linha: linha_de(n),
+                    linha_fim: fim_de(n),
+                    dono: None,
+                });
             }
         }
         "call_expression" => {
             if let Some(f) = n.child_by_field_name("function") {
                 match f.kind() {
-                    "identifier" => usos.push(UsoCru { nome_alvo: texto_no(f, texto), qualificador: None, metodo: false, tipo: TipoAresta::Chama, linha: linha_de(f) }),
+                    "identifier" => usos.push(UsoCru {
+                        nome_alvo: texto_no(f, texto),
+                        qualificador: None,
+                        metodo: false,
+                        tipo: TipoAresta::Chama,
+                        linha: linha_de(f),
+                    }),
                     "selector_expression" => {
                         if let Some(campo) = f.child_by_field_name("field") {
                             usos.push(UsoCru {
                                 nome_alvo: texto_no(campo, texto),
-                                qualificador: f.child_by_field_name("operand").map(|o| texto_no(o, texto)),
+                                qualificador: f
+                                    .child_by_field_name("operand")
+                                    .map(|o| texto_no(o, texto)),
                                 metodo: true,
                                 tipo: TipoAresta::Chama,
                                 linha: linha_de(campo),
@@ -340,8 +449,17 @@ fn andar_go(n: Node, texto: &str, simbolos: &mut Vec<SimboloCru>, usos: &mut Vec
             }
         }
         "composite_literal" => {
-            if let Some(t) = n.child_by_field_name("type").filter(|t| t.kind() == "type_identifier") {
-                usos.push(UsoCru { nome_alvo: texto_no(t, texto), qualificador: None, metodo: false, tipo: TipoAresta::UsaTipo, linha: linha_de(t) });
+            if let Some(t) = n
+                .child_by_field_name("type")
+                .filter(|t| t.kind() == "type_identifier")
+            {
+                usos.push(UsoCru {
+                    nome_alvo: texto_no(t, texto),
+                    qualificador: None,
+                    metodo: false,
+                    tipo: TipoAresta::UsaTipo,
+                    linha: linha_de(t),
+                });
             }
         }
         _ => {}
@@ -362,10 +480,18 @@ mod testes {
         let (s, u) = r.expect("extrai");
         let mut v: Vec<String> = s
             .iter()
-            .map(|x| format!("S {} {:?} {}-{} {:?}", x.nome, x.tipo, x.linha, x.linha_fim, x.dono))
+            .map(|x| {
+                format!(
+                    "S {} {:?} {}-{} {:?}",
+                    x.nome, x.tipo, x.linha, x.linha_fim, x.dono
+                )
+            })
             .collect();
         v.extend(u.iter().map(|x| {
-            format!("U {} {:?} m={} {:?} {}", x.nome_alvo, x.qualificador, x.metodo, x.tipo, x.linha)
+            format!(
+                "U {} {:?} m={} {:?} {}",
+                x.nome_alvo, x.qualificador, x.metodo, x.tipo, x.linha
+            )
         }));
         v
     }
@@ -376,13 +502,13 @@ mod testes {
         assert_eq!(
             resumo(extrair_python(codigo)),
             [
-            "S Conta Classe 1-4 None",
-            "S depositar Metodo 2-4 Some(\"Conta\")",
-            "S registrar Funcao 6-7 None",
-            "S Poupanca Classe 9-10 None",
-            "U Conta None m=false Implementa 9",
-            "U validar Some(\"self\") m=true Chama 3",
-            "U registrar None m=false Chama 4",
+                "S Conta Classe 1-4 None",
+                "S depositar Metodo 2-4 Some(\"Conta\")",
+                "S registrar Funcao 6-7 None",
+                "S Poupanca Classe 9-10 None",
+                "U Conta None m=false Implementa 9",
+                "U validar Some(\"self\") m=true Chama 3",
+                "U registrar None m=false Chama 4",
             ]
         );
     }
@@ -393,17 +519,17 @@ mod testes {
         assert_eq!(
             resumo(extrair_typescript(codigo, false)),
             [
-            "S Pagavel Interface 1-3 None",
-            "S Valor Tipo 5-5 None",
-            "S Conta Classe 7-14 None",
-            "S depositar Metodo 10-13 Some(\"Conta\")",
-            "S registrar Funcao 16-16 None",
-            "S criar Funcao 18-18 None",
-            "U Base None m=false Implementa 7",
-            "U Pagavel None m=false Implementa 7",
-            "U registrar Some(\"this\") m=true Chama 11",
-            "U registrar None m=false Chama 12",
-            "U Conta None m=false UsaTipo 20",
+                "S Pagavel Interface 1-3 None",
+                "S Valor Tipo 5-5 None",
+                "S Conta Classe 7-14 None",
+                "S depositar Metodo 10-13 Some(\"Conta\")",
+                "S registrar Funcao 16-16 None",
+                "S criar Funcao 18-18 None",
+                "U Base None m=false Implementa 7",
+                "U Pagavel None m=false Implementa 7",
+                "U registrar Some(\"this\") m=true Chama 11",
+                "U registrar None m=false Chama 12",
+                "U Conta None m=false UsaTipo 20",
             ]
         );
     }
@@ -414,13 +540,13 @@ mod testes {
         assert_eq!(
             resumo(extrair_javascript(codigo)),
             [
-            "S ola Funcao 1-3 None",
-            "S Animal Classe 5-9 None",
-            "S falar Metodo 6-8 Some(\"Animal\")",
-            "S mover Funcao 11-11 None",
-            "U mundo None m=false Chama 2",
-            "U Ser None m=false Implementa 5",
-            "U mover Some(\"this\") m=true Chama 7",
+                "S ola Funcao 1-3 None",
+                "S Animal Classe 5-9 None",
+                "S falar Metodo 6-8 Some(\"Animal\")",
+                "S mover Funcao 11-11 None",
+                "U mundo None m=false Chama 2",
+                "U Ser None m=false Implementa 5",
+                "U mover Some(\"this\") m=true Chama 7",
             ]
         );
     }
@@ -431,22 +557,28 @@ mod testes {
         assert_eq!(
             resumo(extrair_go(codigo)),
             [
-            "S Conta Struct 5-7 None",
-            "S Pagador Interface 9-11 None",
-            "S Alias Tipo 13-13 None",
-            "S Depositar Metodo 15-18 Some(\"Conta\")",
-            "S Abrir Funcao 20-22 None",
-            "U Println Some(\"fmt\") m=true Chama 16",
-            "U registrar Some(\"c\") m=true Chama 17",
-            "U Novo None m=false Chama 21",
+                "S Conta Struct 5-7 None",
+                "S Pagador Interface 9-11 None",
+                "S Alias Tipo 13-13 None",
+                "S Depositar Metodo 15-18 Some(\"Conta\")",
+                "S Abrir Funcao 20-22 None",
+                "U Println Some(\"fmt\") m=true Chama 16",
+                "U registrar Some(\"c\") m=true Chama 17",
+                "U Novo None m=false Chama 21",
             ]
         );
     }
 
     #[test]
     fn tsx_tambem_analisa() {
-        let r = resumo(extrair_typescript("function Botao() {\n  return <b onClick={() => ir()} />;\n}\n", true));
+        let r = resumo(extrair_typescript(
+            "function Botao() {\n  return <b onClick={() => ir()} />;\n}\n",
+            true,
+        ));
         assert!(r.contains(&"S Botao Funcao 1-3 None".to_string()), "{r:?}");
-        assert!(r.contains(&"U ir None m=false Chama 2".to_string()), "{r:?}");
+        assert!(
+            r.contains(&"U ir None m=false Chama 2".to_string()),
+            "{r:?}"
+        );
     }
 }
