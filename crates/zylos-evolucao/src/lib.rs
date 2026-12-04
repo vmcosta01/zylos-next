@@ -50,12 +50,16 @@ mod erro;
 pub mod evolucao;
 pub mod isolamento;
 pub mod memoria;
+pub mod modos;
 pub mod orcamento;
 pub mod pesquisador;
 pub mod portao;
+pub mod refletor;
 pub mod resumo;
+pub mod retomada;
 pub mod revisor;
 pub mod seletor;
+pub mod superficie;
 
 pub use autonomia::{Acao, Decisao, Exigencia, Nivel, Politica};
 pub use conhecimento::{Commit, Conhecimento, Conteudo, Escrita, MetaCommit, Mudanca, Origem};
@@ -64,6 +68,8 @@ pub use evolucao::{
     Desfecho, EstadoProposta, Evolucao, LivroEmMemoria, LivroEvolucao, Pastas, Proposta,
     RegistroEvolucao, TIPO_EVIDENCIA,
 };
-pub use orcamento::{custo_usd, OrcamentoDiario, OrcamentoLaco, Reserva, Situacao, TETO_PADRAO_USD};
+pub use orcamento::{
+    custo_usd, OrcamentoDiario, OrcamentoLaco, Reserva, Situacao, TETO_PADRAO_USD,
+};
 pub use resumo::ResumoDiario;
 pub use revisor::{Conversa, Fala, Revisor, Sinal, Tarifa};

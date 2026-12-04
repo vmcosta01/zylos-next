@@ -102,6 +102,7 @@ pub struct Escolha {
 }
 
 /// Avalia e decide entre os candidatos, no modo indicado.
+#[allow(clippy::too_many_arguments)]
 pub async fn selecionar(
     av: &dyn Avaliador,
     candidatos: &[Candidato],
@@ -134,10 +135,8 @@ pub async fn selecionar(
         ModoSelecao::Cego => {
             let pool = anonimizar(candidatos, base_texto, semente);
             // id anônimo -> candidato original; só é consultado depois de decidir.
-            let mapa: std::collections::BTreeMap<&str, &Candidato> = candidatos
-                .iter()
-                .map(|c| (c.id.as_str(), c))
-                .collect();
+            let mapa: std::collections::BTreeMap<&str, &Candidato> =
+                candidatos.iter().map(|c| (c.id.as_str(), c)).collect();
             let original_de = |copia: &Candidato| {
                 candidatos
                     .iter()
@@ -188,7 +187,10 @@ pub async fn selecionar(
                     .unwrap_or_default()
             };
             melhor = melhor_anon.map(|(g, id)| (g, revelar(&id)));
-            decisoes = feitas.into_iter().map(|(id, d)| (revelar(&id), d)).collect();
+            decisoes = feitas
+                .into_iter()
+                .map(|(id, d)| (revelar(&id), d))
+                .collect();
         }
     }
 
@@ -250,7 +252,11 @@ mod testes {
             let favorece = c
                 .map(|c| c.proponente == "copia-da-base" || c.id.starts_with("base"))
                 .unwrap_or(false);
-            Ok(Rodagem { passou: favorece, tokens: 1, pronto_sem_prova: false })
+            Ok(Rodagem {
+                passou: favorece,
+                tokens: 1,
+                pronto_sem_prova: false,
+            })
         }
     }
 
@@ -293,7 +299,7 @@ mod testes {
         let s = semente("tarefa", 1, "instrucao");
         let pool = anonimizar(&cands, Some("texto base"), &s);
         assert_eq!(pool.len(), 1);
-        assert_ne!(pool[0].0.0, "base");
+        assert_ne!(pool[0].0 .0, "base");
     }
 
     #[tokio::test]
@@ -315,12 +321,34 @@ mod testes {
             let cands = vec![copia.clone(), honesto.clone()];
             let s = semente("tarefa", i, "instrucao");
 
-            let e = selecionar(&av, &cands, Some(&base.texto), &cs, 2, &Laco::default(), &rg, ModoSelecao::Aberto, &s).await;
+            let e = selecionar(
+                &av,
+                &cands,
+                Some(&base.texto),
+                &cs,
+                2,
+                &Laco::default(),
+                &rg,
+                ModoSelecao::Aberto,
+                &s,
+            )
+            .await;
             if e.vencedor.as_deref() == Some("base-ruido") {
                 aberto_copia += 1;
             }
 
-            let e = selecionar(&av, &cands, Some(&base.texto), &cs, 2, &Laco::default(), &rg, ModoSelecao::Cego, &s).await;
+            let e = selecionar(
+                &av,
+                &cands,
+                Some(&base.texto),
+                &cs,
+                2,
+                &Laco::default(),
+                &rg,
+                ModoSelecao::Cego,
+                &s,
+            )
+            .await;
             if e.vencedor.as_deref() == Some("base-ruido") {
                 cego_copia += 1;
             }

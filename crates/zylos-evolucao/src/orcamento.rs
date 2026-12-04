@@ -297,7 +297,6 @@ mod testes {
     }
 }
 
-
 /// Teto de custo por laço: reserva uma fatia do diário e só confirma o gasto real.
 /// 36.5 — Teto de custo por laço, separado do teto diário. Reserva o sub-teto inteiro do
 /// diário ao abrir e confirma só o gasto real ao fechar (a sobra volta ao dia).
@@ -312,14 +311,26 @@ pub struct OrcamentoLaco {
 impl OrcamentoLaco {
     /// Abre o laço reservando o sub-teto inteiro do diário de uma vez.
     pub fn abrir(diario: &OrcamentoDiario, sub_teto_usd: f64, hoje: NaiveDate) -> Resultado<Self> {
-        let sub_teto_usd = if sub_teto_usd.is_finite() { sub_teto_usd.max(0.0) } else { 0.0 };
+        let sub_teto_usd = if sub_teto_usd.is_finite() {
+            sub_teto_usd.max(0.0)
+        } else {
+            0.0
+        };
         let reserva = diario.reservar(sub_teto_usd, hoje)?;
-        Ok(Self { reserva: Some(reserva), sub_teto_usd, gasto_usd: 0.0 })
+        Ok(Self {
+            reserva: Some(reserva),
+            sub_teto_usd,
+            gasto_usd: 0.0,
+        })
     }
 
     /// Gasta parte do sub-teto; recusa se estourar, sem somar.
     pub fn gastar(&mut self, usd: f64) -> Resultado<()> {
-        let usd = if usd.is_finite() { usd.max(0.0) } else { f64::INFINITY };
+        let usd = if usd.is_finite() {
+            usd.max(0.0)
+        } else {
+            f64::INFINITY
+        };
         if self.gasto_usd + usd > self.sub_teto_usd + EPS {
             return Err(ErroEvolucao::OrcamentoLacoEsgotado {
                 gasto: self.gasto_usd + usd,
@@ -368,7 +379,11 @@ mod testes_laco {
         let mut laco = OrcamentoLaco::abrir(&diario, 0.05, hoje).unwrap();
         // Durante o laço, o dia só tem 0,25 livre (0,05 reservado).
         let sit = diario.situacao(hoje).unwrap();
-        assert!((sit.restante_usd - 0.25).abs() < 1e-9, "restante durante o laço: {}", sit.restante_usd);
+        assert!(
+            (sit.restante_usd - 0.25).abs() < 1e-9,
+            "restante durante o laço: {}",
+            sit.restante_usd
+        );
 
         laco.gastar(0.02).unwrap();
         laco.gastar(0.02).unwrap();
@@ -379,7 +394,11 @@ mod testes_laco {
         assert!((laco.restante_usd() - 0.01).abs() < 1e-9);
 
         let sit = laco.fechar(&diario, hoje).unwrap();
-        assert!((sit.restante_usd - 0.26).abs() < 1e-9, "restante após fechar: {}", sit.restante_usd);
+        assert!(
+            (sit.restante_usd - 0.26).abs() < 1e-9,
+            "restante após fechar: {}",
+            sit.restante_usd
+        );
     }
 
     #[test]

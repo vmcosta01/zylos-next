@@ -318,10 +318,17 @@ pub async fn placar(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "veredito", rename_all = "snake_case")]
 pub enum Decisao {
-    Aceito { ganho: f64 },
-    Recusado { motivo: String },
+    Aceito {
+        ganho: f64,
+    },
+    Recusado {
+        motivo: String,
+    },
     /// O juiz falhou em mais da metade dos casos: nada se conclui (36.2).
-    Indecisivo { razao: String, casos_afetados: usize },
+    Indecisivo {
+        razao: String,
+        casos_afetados: usize,
+    },
 }
 
 /// Decide um candidato (função pura sobre os placares).
@@ -396,7 +403,9 @@ pub fn decidir(
     let regressoes: Vec<&String> = base
         .passou
         .iter()
-        .filter(|(id, passou)| comuns.contains(id) && **passou && novo.passou.get(*id) != Some(&true))
+        .filter(|(id, passou)| {
+            comuns.contains(id) && **passou && novo.passou.get(*id) != Some(&true)
+        })
         .map(|(id, _)| id)
         .collect();
     if !regressoes.is_empty() {

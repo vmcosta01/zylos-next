@@ -5,9 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
-use zylos_evolucao::portao::{AvaliadorIndisponivel, 
-    avaliar, decidir, Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras, Rodagem,
-    Superficie,
+use zylos_evolucao::portao::{
+    avaliar, decidir, Avaliador, AvaliadorIndisponivel, Candidato, CasoAval, Decisao, Laco, Placar,
+    Regras, Rodagem, Superficie,
 };
 
 /// Passa os casos de `base`; com candidato, troca pelo mapa do candidato.
@@ -21,7 +21,11 @@ impl Avaliador for Tabela {
     fn nome(&self) -> &str {
         "juiz"
     }
-    async fn rodar(&self, caso: &CasoAval, c: Option<&Candidato>) -> Result<Rodagem, AvaliadorIndisponivel> {
+    async fn rodar(
+        &self,
+        caso: &CasoAval,
+        c: Option<&Candidato>,
+    ) -> Result<Rodagem, AvaliadorIndisponivel> {
         let passa = match c {
             None => self.base.contains(caso.id.as_str()),
             Some(c) => self
@@ -248,7 +252,16 @@ async fn juiz_sempre_fora_da_indecisivo_e_nao_conta_para_paciencia() {
     let (d, base, _) = avaliar(&av, &c, &dez_casos(), 3, &laco, &Regras::default())
         .await
         .expect("avaliar");
-    assert!(matches!(d, Decisao::Indecisivo { casos_afetados: 10, .. }), "{d:?}");
+    assert!(
+        matches!(
+            d,
+            Decisao::Indecisivo {
+                casos_afetados: 10,
+                ..
+            }
+        ),
+        "{d:?}"
+    );
     assert_eq!(base.indisponiveis.len(), 10);
     laco.registrar(&c, &d);
     assert_eq!(laco.sem_ganho, 0);
@@ -266,9 +279,16 @@ async fn um_caso_com_juiz_fora_sai_do_denominador() {
         execucao: zylos_evolucao::portao::Execucao::SemCodigo,
     };
     let c = candidato("c1");
-    let (d, base, novo) = avaliar(&av, &c, &dez_casos(), 3, &Laco::default(), &Regras::default())
-        .await
-        .expect("avaliar");
+    let (d, base, novo) = avaliar(
+        &av,
+        &c,
+        &dez_casos(),
+        3,
+        &Laco::default(),
+        &Regras::default(),
+    )
+    .await
+    .expect("avaliar");
     assert!(base.indisponiveis.contains("e") && novo.indisponiveis.contains("e"));
     assert!(!novo.passou.contains_key("e"));
     match d {
@@ -286,10 +306,20 @@ async fn reprovacao_real_continua_contando() {
         execucao: zylos_evolucao::portao::Execucao::SemCodigo,
     };
     let c = candidato("c1");
-    let (d, _, _) = avaliar(&av, &c, &dez_casos(), 3, &Laco::default(), &Regras::default())
-        .await
-        .expect("avaliar");
-    assert!(matches!(&d, Decisao::Recusado { motivo } if motivo.contains("regrediu 2")), "{d:?}");
+    let (d, _, _) = avaliar(
+        &av,
+        &c,
+        &dez_casos(),
+        3,
+        &Laco::default(),
+        &Regras::default(),
+    )
+    .await
+    .expect("avaliar");
+    assert!(
+        matches!(&d, Decisao::Recusado { motivo } if motivo.contains("regrediu 2")),
+        "{d:?}"
+    );
 }
 
 #[tokio::test]
@@ -301,10 +331,20 @@ async fn avaliador_que_roda_codigo_fora_do_sandbox_e_recusado() {
         execucao: zylos_evolucao::portao::Execucao::Direto,
     };
     let c = candidato("c1");
-    let (d, base, _) = avaliar(&av, &c, &dez_casos(), 3, &Laco::default(), &Regras::default())
-        .await
-        .expect("avaliar");
-    assert!(matches!(&d, Decisao::Recusado { motivo } if motivo.contains("sandbox")), "{d:?}");
+    let (d, base, _) = avaliar(
+        &av,
+        &c,
+        &dez_casos(),
+        3,
+        &Laco::default(),
+        &Regras::default(),
+    )
+    .await
+    .expect("avaliar");
+    assert!(
+        matches!(&d, Decisao::Recusado { motivo } if motivo.contains("sandbox")),
+        "{d:?}"
+    );
     assert!(base.passou.is_empty(), "nenhum caso pode rodar");
 }
 
@@ -322,5 +362,8 @@ fn critico_recusa_marcador_de_veredito() {
         &BTreeSet::new(),
         &Regras::default(),
     );
-    assert!(matches!(&d, Decisao::Recusado { motivo } if motivo.contains("crítico")), "{d:?}");
+    assert!(
+        matches!(&d, Decisao::Recusado { motivo } if motivo.contains("crítico")),
+        "{d:?}"
+    );
 }

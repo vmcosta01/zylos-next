@@ -1,4 +1,3 @@
-
 //! 36.6 — Conferência contábil do laço: hashes de casos e verificação do relatório.
 
 use crate::portao::{CasoAval, Laco};
@@ -86,7 +85,12 @@ mod testes {
     use std::collections::BTreeSet;
 
     fn caso(id: &str, grupo: &str) -> CasoAval {
-        CasoAval { id: id.into(), grupo: grupo.into(), separado: false, marcas: vec![] }
+        CasoAval {
+            id: id.into(),
+            grupo: grupo.into(),
+            separado: false,
+            marcas: vec![],
+        }
     }
 
     fn laco_novo() -> Laco {
@@ -95,7 +99,11 @@ mod testes {
 
     #[test]
     fn dois_de_tres_candidatos_falha() {
-        let esperado = EsperadoLaco { candidatos: 3, composicoes: 1, heldout_hash: "abc".into() };
+        let esperado = EsperadoLaco {
+            candidatos: 3,
+            composicoes: 1,
+            heldout_hash: "abc".into(),
+        };
         let feito = RelatorioLaco {
             rotulos: vec!["c1".into(), "c2".into()],
             composicoes: 1,
@@ -108,7 +116,11 @@ mod testes {
 
     #[test]
     fn rotulo_duplicado_falha() {
-        let esperado = EsperadoLaco { candidatos: 2, composicoes: 1, heldout_hash: "abc".into() };
+        let esperado = EsperadoLaco {
+            candidatos: 2,
+            composicoes: 1,
+            heldout_hash: "abc".into(),
+        };
         let feito = RelatorioLaco {
             rotulos: vec!["c1".into(), "c1".into()],
             composicoes: 1,
@@ -128,7 +140,11 @@ mod testes {
         let hb = hash_casos(std::slice::from_ref(&b));
         assert_ne!(ha, hb);
 
-        let esperado = EsperadoLaco { candidatos: 1, composicoes: 1, heldout_hash: ha };
+        let esperado = EsperadoLaco {
+            candidatos: 1,
+            composicoes: 1,
+            heldout_hash: ha,
+        };
         let feito = RelatorioLaco {
             rotulos: vec!["c1".into()],
             composicoes: 1,
@@ -149,7 +165,11 @@ mod testes {
 
     #[test]
     fn tudo_certo_passa() {
-        let esperado = EsperadoLaco { candidatos: 2, composicoes: 3, heldout_hash: "abc".into() };
+        let esperado = EsperadoLaco {
+            candidatos: 2,
+            composicoes: 3,
+            heldout_hash: "abc".into(),
+        };
         let feito = RelatorioLaco {
             rotulos: vec!["c1".into(), "c2".into()],
             composicoes: 3,
@@ -166,6 +186,9 @@ mod testes {
         assert_eq!(laco.sem_ganho, 0);
         assert_eq!(laco.recusados, BTreeSet::new());
         assert_eq!(laco.rodada, antes_rodada + 1);
-        assert!(laco.auditoria.iter().any(|l| l.starts_with("- incompleto: hash do held-out")));
+        assert!(laco
+            .auditoria
+            .iter()
+            .any(|l| l.starts_with("- incompleto: hash do held-out")));
     }
 }
