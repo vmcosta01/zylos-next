@@ -55,10 +55,35 @@ fn formatar(rel: &str, d: &Diagnostico) -> String {
 }
 
 /// Caminho relativo ao espaço com `/`, ou marcado como fora do espaço.
+/// Caminho relativo ao espaço com `/`. O servidor pode devolver o caminho escrito de outro
+/// jeito (no Windows: nome curto 8.3, letra do disco minúscula), então tenta também com os
+/// dois caminhos resolvidos e, no Windows, sem diferença de maiúsculas.
+fn relativo(espaco: &Path, caminho: &Path) -> Option<String> {
+    let barra = |p: &Path| p.to_string_lossy().replace('\\', "/");
+    if let Ok(rel) = caminho.strip_prefix(espaco) {
+        return Some(barra(rel));
+    }
+    let (e, c) = (
+        std::fs::canonicalize(espaco).ok()?,
+        std::fs::canonicalize(caminho).ok()?,
+    );
+    if let Ok(rel) = c.strip_prefix(&e) {
+        return Some(barra(rel));
+    }
+    if cfg!(windows) {
+        let (e, c) = (barra(&e).to_lowercase(), barra(&c));
+        let base = format!("{}/", e.trim_end_matches('/'));
+        if c.to_lowercase().starts_with(&base) {
+            return Some(c[base.len()..].to_string());
+        }
+    }
+    None
+}
+
 fn local_rel(espaco: &Path, caminho: &Path) -> String {
-    match caminho.strip_prefix(espaco) {
-        Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
-        Err(_) => format!(
+    match relativo(espaco, caminho) {
+        Some(rel) => rel,
+        None => format!(
             "(fora do espaço) {}",
             caminho
                 .file_name()
