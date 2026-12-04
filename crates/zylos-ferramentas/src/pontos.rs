@@ -277,7 +277,7 @@ pub struct LinhaDiff {
     pub texto: String,
 }
 
-/// Diff por linhas (LCS), só com as mudanças e [`CONTEXTO`] linhas em volta. Entre trechos
+/// Diff por linhas (LCS), só com as mudanças e `CONTEXTO` linhas em volta. Entre trechos
 /// separados vem uma linha `tipo` '~' com o número de linhas iguais puladas no `texto`.
 /// `None` quando um dos lados passa de [`MAX_LINHAS_DIFF`].
 pub fn diff_linhas(antes: &str, depois: &str) -> Option<Vec<LinhaDiff>> {

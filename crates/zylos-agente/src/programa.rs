@@ -41,7 +41,7 @@ pub struct Filho {
 }
 
 /// O que o programa não pode chamar: o que o laço trata por dentro. `agente.delegar` é a
-/// exceção (F37.15): o programa abre subagentes em paralelo pela [`PonteAgente`].
+/// exceção (F37.15): o programa abre subagentes em paralelo pela `PonteAgente`.
 pub fn proibida_no_programa(nome: &str) -> bool {
     nome == PROGRAMA
         || nome == PROGRAMA_API
