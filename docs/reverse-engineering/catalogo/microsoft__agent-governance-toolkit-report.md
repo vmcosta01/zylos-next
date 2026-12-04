@@ -47,13 +47,13 @@ Só o que não está no índice: sanitizar a **saída** do agente voltada ao hum
 ## Itens propostos
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.58 Sanitizador de saída de agente (NFKC, controles bidi/zero-width, ANSI CSI/C1, OSC-8, comentários HTML, comandos de workflow, @-mentions, teto de bytes) aplicado a toda resposta exibida no cockpit e canais | P1 | 2 d | Nenhuma saída de modelo reordena texto renderizado, abre link fantasma ou injeta comando de terminal no cockpit/Telegram | Testes de propriedade: nenhum payload das classes documentadas sobrevive ao filtro; caso de teste por classe; snapshot de comentário legítimo com code fence não corrompido |
+| F39.59 Sanitizador de saída de agente (NFKC, controles bidi/zero-width, ANSI CSI/C1, OSC-8, comentários HTML, comandos de workflow, @-mentions, teto de bytes) aplicado a toda resposta exibida no cockpit e canais | P1 | 2 d | Nenhuma saída de modelo reordena texto renderizado, abre link fantasma ou injeta comando de terminal no cockpit/Telegram | Testes de propriedade: nenhum payload das classes documentadas sobrevive ao filtro; caso de teste por classe; snapshot de comentário legítimo com code fence não corrompido |
 
 ## Licença e riscos de reaproveitamento
 MIT (na raiz do repositório) e o sanitize.mjs tem cabeçalho de licença MIT da Microsoft. Porta do sanitizador permitida com crédito. Riscos: o restante do monorepo (SDK nativo, motor de política, hooks por CLI) não estava no código exibido — não citar símbolos nem desenhar mecanismos a partir dele sem reabrir os arquivos. O sanitizador é JS/Node; a porta para Rust precisa recriar os casos de teste, não só o código.
 
 ## Recomendação (uma linha)
-Assumir F39.58 (P1, 2 dias, risco baixo) e reabrir num próximo campanha os diretórios que não vieram na árvore (`policy-engine/`, `agent-governance-python/` com os targets de fuzz, e os hooks por CLI) antes de avaliar quaisquer mecanismos de governança além do sanitizador.
+Assumir F39.59 (P1, 2 dias, risco baixo) e reabrir num próximo campanha os diretórios que não vieram na árvore (`policy-engine/`, `agent-governance-python/` com os targets de fuzz, e os hooks por CLI) antes de avaliar quaisquer mecanismos de governança além do sanitizador.
 
 ---
 

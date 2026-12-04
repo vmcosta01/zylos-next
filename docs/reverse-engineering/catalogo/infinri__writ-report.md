@@ -91,10 +91,10 @@ Observação: os fatos citados na triagem sobre `containment/src/lib.rs` (cgroup
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.50 | P1 | 5–7 d | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | E2E: aprovar e recusar pedido via cerimônia WebAuthn em `127.0.0.1`; sessão de leitura de 15 min não consegue mutar; recusas devolvem resposta genérica idêntica |
-| F39.51 | P1 | 3–4 d | Recibos, expirações e agenda sobrevivem a rollback de relógio: o sistema recusa/acknowledga em vez de confiar cegamente | Teste: persistir marca d'água, rebobinar `BOOTTIME` simulado, subida bloqueada sem ack; com ack explícito, sobe e registra no livro |
-| F39.52 | P2 | 2–3 d | Parar o gateway/daemon distingue parada limpa de interrupção e de prazo estourado; o supervisor reinicia só quando deve | Teste: SIGTERM → 503 nas rotas de trabalho, drenagem conclui → status 0; segundo sinal → status 4; prazo estourado → status 5 |
-| F39.53 | P2 | 1–2 d | Ferramentas de manutenção do zylos nunca apagam dados sem recusa prévia, snapshot exato e restauração garantida | Teste: comando destrutivo sem flag de confirmação recusa antes de efeitos; snapshot restaura o estado byte-equivalente em `finally` |
+| F39.51 | P1 | 5–7 d | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | E2E: aprovar e recusar pedido via cerimônia WebAuthn em `127.0.0.1`; sessão de leitura de 15 min não consegue mutar; recusas devolvem resposta genérica idêntica |
+| F39.52 | P1 | 3–4 d | Recibos, expirações e agenda sobrevivem a rollback de relógio: o sistema recusa/acknowledga em vez de confiar cegamente | Teste: persistir marca d'água, rebobinar `BOOTTIME` simulado, subida bloqueada sem ack; com ack explícito, sobe e registra no livro |
+| F39.53 | P2 | 2–3 d | Parar o gateway/daemon distingue parada limpa de interrupção e de prazo estourado; o supervisor reinicia só quando deve | Teste: SIGTERM → 503 nas rotas de trabalho, drenagem conclui → status 0; segundo sinal → status 4; prazo estourado → status 5 |
+| F39.54 | P2 | 1–2 d | Ferramentas de manutenção do zylos nunca apagam dados sem recusa prévia, snapshot exato e restauração garantida | Teste: comando destrutivo sem flag de confirmação recusa antes de efeitos; snapshot restaura o estado byte-equivalente em `finally` |
 
 ## Licença e riscos de reaproveitamento
 
@@ -104,7 +104,7 @@ Observação: os fatos citados na triagem sobre `containment/src/lib.rs` (cgroup
 - Risco de triagem: os crates `containment` e o interior do `broker` citados não puderam ser verificados; não incorporar ao plano sem leitura direta.
 
 ## Recomendação (uma linha)
-Aprove F39.50 e F39.51 primeiro (passkey local e clock antirrollback), com F39.52 como emenda pequena ao 18.7 e F39.53 como padrão de engenharia para as ferramentas de manutenção.
+Aprove F39.51 e F39.52 primeiro (passkey local e clock antirrollback), com F39.53 como emenda pequena ao 18.7 e F39.54 como padrão de engenharia para as ferramentas de manutenção.
 
 ## Conferência automática das âncoras
 

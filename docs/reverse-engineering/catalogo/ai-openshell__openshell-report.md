@@ -44,7 +44,7 @@ Só os mecanismos 1 e 2 têm peça não desenhada: um módulo `crates/zylos-evid
 ## Itens propostos
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.59 | P1 | 3 d | Respostas e recibos citam fatos por digest verificável, não por texto solto | Verificador independente (14.10) reconfirma o fingerprint de 100 recibos gravados |
+| F39.60 | P1 | 3 d | Respostas e recibos citam fatos por digest verificável, não por texto solto | Verificador independente (14.10) reconfirma o fingerprint de 100 recibos gravados |
 
 (O mecanismo de escrita incerta e o boundary prompt não geram item: 32.4 e 32.1 já os cobrem.)
 
@@ -52,7 +52,7 @@ Só os mecanismos 1 e 2 têm peça não desenhada: um módulo `crates/zylos-evid
 Apache-2.0 (cabeçalhos NVIDIA no código); uso e adaptação permitidos com atribuição no `NOTICE`. Código é Python, não Rust — só o desenho se transfere, não o código. Risco: a parte citada na triagem (crates Rust, procfs) não pôde ser confirmada no código entregue; qualquer item baseado nela precisaria de nova leitura.
 
 ## Recomendação (uma linha)
-Não é domínio do zylos, mas copie o padrão de evidência com digest canônico para os recibos (F39.59) e deixe o resto de lado.
+Não é domínio do zylos, mas copie o padrão de evidência com digest canônico para os recibos (F39.60) e deixe o resto de lado.
 
 ## Conferência automática das âncoras
 

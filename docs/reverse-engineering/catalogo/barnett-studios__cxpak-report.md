@@ -73,16 +73,16 @@ Riscos: tree-sitter multiplica dependências (usar feature flags e a quarentena 
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.72 | P1 | 4 d | O bot cita o arquivo e a linha certa ao responder sobre código, porque o contexto vem do índice estrutural e não de grep | Build frio e rebuild por edição de `zylos-code-context` em repo de 1k arquivos com p99 publicado no CI; teste de invalidação de cache por hash do extrator |
-| F39.73 | P1 | 3 d | Respostas sobre código cabem no orçamento do turno: contexto empacotado com degradação e marcador de omissão resolvível | Em 30 tarefas com orçamento de 20k tokens, nenhum estouro e ≥90% dos marcadores de omissão resolvíveis pela ferramenta de leitura |
-| F39.74 | P2 | 2 d | Ranking de código prioriza o que é importante (grafo) e o que mudou (git), não o que é textualmente parecido | Corpus de 20 perguntas sobre o próprio zylos com recall@5 ≥ baseline textual, medido no noturno (13.7) |
-| F39.75 | P2 | 1 d | Ferramenta única `codigo.empacotar_contexto` no MCP/CLI em vez de várias chamadas que inflam o contexto | Registro de chamadas mostra ≤2 chamadas de contexto por turno na média do noturno |
+| F39.73 | P1 | 4 d | O bot cita o arquivo e a linha certa ao responder sobre código, porque o contexto vem do índice estrutural e não de grep | Build frio e rebuild por edição de `zylos-code-context` em repo de 1k arquivos com p99 publicado no CI; teste de invalidação de cache por hash do extrator |
+| F39.74 | P1 | 3 d | Respostas sobre código cabem no orçamento do turno: contexto empacotado com degradação e marcador de omissão resolvível | Em 30 tarefas com orçamento de 20k tokens, nenhum estouro e ≥90% dos marcadores de omissão resolvíveis pela ferramenta de leitura |
+| F39.75 | P2 | 2 d | Ranking de código prioriza o que é importante (grafo) e o que mudou (git), não o que é textualmente parecido | Corpus de 20 perguntas sobre o próprio zylos com recall@5 ≥ baseline textual, medido no noturno (13.7) |
+| F39.76 | P2 | 1 d | Ferramenta única `codigo.empacotar_contexto` no MCP/CLI em vez de várias chamadas que inflam o contexto | Registro de chamadas mostra ≤2 chamadas de contexto por turno na média do noturno |
 
 ## Licença e riscos de reaproveitamento
 Dual MIT + Apache-2.0 presente na árvore (`LICENSE-MIT`, `LICENSE-APACHE`) — uso e cópia de trechos permitidos mantendo os dois avisos; não há arquivo `LICENSE` único. Riscos: o repositório é sincrono por decisão (ADR-0009) e o zylos tem daemon com concorrência — adaptar o índice compartilhado (RWLock do ADR-0048) ao modelo do zylos; gramáticas tree-sitter são ~30 crates no `Cargo.lock`, o que pesa no `deny.toml` e na quarentena do 35.11; o desenho de degradação por referência exige que toda superfície do zylos saiba resolver o marcador de omissão, senão vira ruído.
 
 ## Recomendação (uma linha)
-Extrair o desenho (ADRs 0056/0073/0087/0089 e o bench por edição de `benches/indexing.rs`) como especificação do `zylos-code-context` e começar pelo F39.72; não copiar o código de uma vez.
+Extrair o desenho (ADRs 0056/0073/0087/0089 e o bench por edição de `benches/indexing.rs`) como especificação do `zylos-code-context` e começar pelo F39.73; não copiar o código de uma vez.
 
 ## Conferência automática das âncoras
 

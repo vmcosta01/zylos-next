@@ -52,16 +52,16 @@ O que falta não é o portão em si — é o acabamento de operação que o mono
 ## Itens propostos
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.54 | P0 | 2 d | Portão de fim de turno nunca prende o agente: sem revisor, segue em ≤10 s; com pausa pedida, espera de verdade | Teste: hook de fim de turno sem daemon conectado retorna em <10 s e o turno continua; com pausa ativa, o hook só retorna após submissão |
-| F39.55 | P1 | 2 d | `zylos stop` e atualização do daemon nunca sinalizam PID de processo alheio | Teste: PID file apontando para processo de outro binário → comando recusa e mantém o arquivo; para PID zylos válido → sinaliza |
-| F39.56 | P1 | 2 d | Primeiro uso sem setup: cliente inicia o daemon sozinho e, se falhar, mostra o erro real do log de startup | Teste e2e: sem daemon, cliente conecta em <10 s; com daemon que falha ao abrir o banco, a mensagem do erro aparece na saída do cliente |
-| F39.57 | P2 | 1 d | Desinstalar o zylos de um agente externo não apaga config do usuário | Teste: skill/comando gerado com marcador é removido; arquivo do usuário no mesmo diretório permanece |
+| F39.55 | P0 | 2 d | Portão de fim de turno nunca prende o agente: sem revisor, segue em ≤10 s; com pausa pedida, espera de verdade | Teste: hook de fim de turno sem daemon conectado retorna em <10 s e o turno continua; com pausa ativa, o hook só retorna após submissão |
+| F39.56 | P1 | 2 d | `zylos stop` e atualização do daemon nunca sinalizam PID de processo alheio | Teste: PID file apontando para processo de outro binário → comando recusa e mantém o arquivo; para PID zylos válido → sinaliza |
+| F39.57 | P1 | 2 d | Primeiro uso sem setup: cliente inicia o daemon sozinho e, se falhar, mostra o erro real do log de startup | Teste e2e: sem daemon, cliente conecta em <10 s; com daemon que falha ao abrir o banco, a mensagem do erro aparece na saída do cliente |
+| F39.58 | P2 | 1 d | Desinstalar o zylos de um agente externo não apaga config do usuário | Teste: skill/comando gerado com marcador é removido; arquivo do usuário no mesmo diretório permanece |
 
 ## Licença e riscos de reaproveitamento
 MIT — reaproveitamento direto permitido, inclusive com atribuição no NOTICE. O código é Go, então o valor é de desenho, não de cópia. Riscos: os formatos de hook são específicos do Claude Code (`PermissionRequest`, `hookSpecificOutput`); portar para outros harnesses do zylos exige decoders próprios (o próprio monocle só decodifica claude hoje, com o `--agent` restrito a `claude`). O mecanismo de pausa indefinida depende de estado no motor; replicar sem o teto duplo cria o modo de falha que o monocle explicitamente corrigiu.
 
 ## Recomendação (uma linha)
-Adotar o monocle como referência normativa do portão de revisão do F14/37.3: teto duplo de bloqueio, degradação silenciosa e parada por identidade de processo são os três detalhes que faltam no plano e valem os itens F39.54–F39.57.
+Adotar o monocle como referência normativa do portão de revisão do F14/37.3: teto duplo de bloqueio, degradação silenciosa e parada por identidade de processo são os três detalhes que faltam no plano e valem os itens F39.55–F39.58.
 
 ## Conferência automática das âncoras
 

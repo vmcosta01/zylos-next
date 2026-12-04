@@ -51,16 +51,16 @@
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.64 | P1 | 1 | Menos falha intermitente de build/instalação local do RAG ONNX | CI falha se o diretório de cache do ORT/fastembed estiver sem binários; teste com cache esqueleto semeado |
-| F39.65 | P1 | 4 | Code mode e coordenador enxergam mapa estrutural do repo sem custo de LLM | Ferramenta consulta nós/arestas do repo em <1 s em repo de 10 mil arquivos; reindexa só arquivos com hash alterado |
-| F39.66 | P2 | 2 | Binários do desktop/daemon não quebram em Linux antigo | CI rejeita binário ELF que importe glibc/libstdc++ acima do piso declarado |
-| F39.67 | P2 | 1 | Suítes verdes passam a significar que testes rodaram | Script falha se o log da suíte E2E tiver menos que o mínimo de casos nomeados |
+| F39.65 | P1 | 1 | Menos falha intermitente de build/instalação local do RAG ONNX | CI falha se o diretório de cache do ORT/fastembed estiver sem binários; teste com cache esqueleto semeado |
+| F39.66 | P1 | 4 | Code mode e coordenador enxergam mapa estrutural do repo sem custo de LLM | Ferramenta consulta nós/arestas do repo em <1 s em repo de 10 mil arquivos; reindexa só arquivos com hash alterado |
+| F39.67 | P2 | 2 | Binários do desktop/daemon não quebram em Linux antigo | CI rejeita binário ELF que importe glibc/libstdc++ acima do piso declarado |
+| F39.68 | P2 | 1 | Suítes verdes passam a significar que testes rodaram | Script falha se o log da suíte E2E tiver menos que o mínimo de casos nomeados |
 
 ## Licença e riscos de reaproveitamento
-Dupla licença MIT/Apache-2.0 confirmada na raiz e em `capi/` (`LICENSE-MIT`, `LICENSE-APACHE`) — compatível com o zylos. Riscos: (a) o dump é majoritariamente a camada FFI/bindings; partes citadas pela triagem (`code-graph`, `cognify`, `cli`) nem aparecem na árvore mostrada e não foram verificadas — qualquer mecanismo dessas crates precisa de confirmação no garimpo antes de virar item de plano; (b) o repo é um produto inteiro, não uma crate solta: copiar padrões e arquivos pequenos (guard de cache, scripts de verificação, padrão de hooks opcionais), nunca depender como dependência de upstream; (c) os scripts de CI são bash com dependências de binutils/Linux — portar para Windows exige abordagem distinta (item F39.66 já assume isso).
+Dupla licença MIT/Apache-2.0 confirmada na raiz e em `capi/` (`LICENSE-MIT`, `LICENSE-APACHE`) — compatível com o zylos. Riscos: (a) o dump é majoritariamente a camada FFI/bindings; partes citadas pela triagem (`code-graph`, `cognify`, `cli`) nem aparecem na árvore mostrada e não foram verificadas — qualquer mecanismo dessas crates precisa de confirmação no garimpo antes de virar item de plano; (b) o repo é um produto inteiro, não uma crate solta: copiar padrões e arquivos pequenos (guard de cache, scripts de verificação, padrão de hooks opcionais), nunca depender como dependência de upstream; (c) os scripts de CI são bash com dependências de binutils/Linux — portar para Windows exige abordagem distinta (item F39.67 já assume isso).
 
 ## Recomendação (uma linha)
-Absorver os padrões verificáveis (guard de cache do ORT, piso de glibc no artefato, testes que provam que rodaram, hooks opcionais) nos itens F39.64–F39.67 e garimpar `crates/chunking` e o grafo de código como referências; não integrar o cognee-rs como dependência.
+Absorver os padrões verificáveis (guard de cache do ORT, piso de glibc no artefato, testes que provam que rodaram, hooks opcionais) nos itens F39.65–F39.68 e garimpar `crates/chunking` e o grafo de código como referências; não integrar o cognee-rs como dependência.
 
 ## Conferência automática das âncoras
 
