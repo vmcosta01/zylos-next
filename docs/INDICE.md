@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-583 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+654 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 63 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 4, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 263 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 334 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -32,10 +32,10 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (40)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (40)
 - [Operação: SOAR](#operação-soar) (15)
-- [Guias por tema](#guias-por-tema) (17)
+- [Guias por tema](#guias-por-tema) (21)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (76)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (68)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (77)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (134)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (45)
 - [Outros documentos](#outros-documentos) (4)
@@ -416,14 +416,18 @@ Documentação de referência de cada área do produto.
 - [Canais: o bot responde fora do cockpit](canais.md) · `docs/canais.md`
 - [Inventário das abas do cockpit](cockpit-abas.md) · `docs/cockpit-abas.md`
 - [Code mode: o bot escreve um programa em vez de chamar ferramenta por ferramenta](codigo-modo.md) · `docs/codigo-modo.md`
+- [Coordenação de agentes e sessões longas (F34.3 e F34.19)](coordenacao-e-sessao-longa.md) · `docs/coordenacao-e-sessao-longa.md`
 - [Documentos e memória por significado (RAG)](documentos.md) · `docs/documentos.md`
 - [Empresa de agentes (F9)](empresa.md) · `docs/empresa.md`
 - [Execução de código (com e sem Docker)](execucao-codigo.md) · `docs/execucao-codigo.md`
 - [Referência das ferramentas](ferramentas.md) · `docs/ferramentas.md`
+- [Fila de PRs do zylos (37.1)](fila-de-prs.md) · `docs/fila-de-prs.md`
 - [Fluxos visuais (F8)](fluxos.md) · `docs/fluxos.md`
+- [Ganchos: regras que rodam sozinhas no laço do agente (F37.3)](ganchos.md) · `docs/ganchos.md`
 - [Painel de Integrações do Cockpit (T11.8.6)](integrations-cockpit-panel.md) · `docs/integrations-cockpit-panel.md`
 - [Testes de Integração Sandbox — Slack / Notion / Linear (T11.8.7)](integrations-sandbox-tests.md) · `docs/integrations-sandbox-tests.md`
 - [Testes de app móvel](mobile.md) · `docs/mobile.md`
+- [Modelo e raciocínio no chat (F37.23 e F37.24)](modelo-e-raciocinio.md) · `docs/modelo-e-raciocinio.md`
 - [Provedores locais e fichas prontas](provedores-locais.md) · `docs/provedores-locais.md`
 - [Rastreador de sites (F7)](rastreador.md) · `docs/rastreador.md`
 - [Sandbox nativo do sistema (F17.10 a 17.12, item 32.5 do F32)](sandbox-nativo.md) · `docs/sandbox-nativo.md`
@@ -477,6 +481,7 @@ README de cada pacote do workspace.
 - [zylos-adapters](../crates/zylos-adapters/README.md) · `crates/zylos-adapters/README.md`
 - [zylos-agent-shield](../crates/zylos-agent-shield/README.md) · `crates/zylos-agent-shield/README.md`
 - [zylos-approval](../crates/zylos-approval/README.md) · `crates/zylos-approval/README.md`
+- [Origem](../crates/zylos-assimilator/tests/fixtures/hermes_xlsx_to_csv/ORIGEM.md) · `crates/zylos-assimilator/tests/fixtures/hermes_xlsx_to_csv/ORIGEM.md`
 - [zylos-audit-log](../crates/zylos-audit-log/README.md) · `crates/zylos-audit-log/README.md`
 - [zylos-auth](../crates/zylos-auth/README.md) · `crates/zylos-auth/README.md`
 - [zylos-browser-takeover](../crates/zylos-browser-takeover/README.md) · `crates/zylos-browser-takeover/README.md`
@@ -554,6 +559,8 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de Gaps: Runbooks & Playbooks Zylos-Next vs. Melhores Práticas de Mercado](GAPS_ANALYSIS_RUNBOOKS_PLAYBOOKS.md) · `docs/GAPS_ANALYSIS_RUNBOOKS_PLAYBOOKS.md`
 - [Relatório de Engenharia Reversa: Morphic AI Search Engine](MORPHIC_REVERSE_ENGINEERING_REPORT.md) · `docs/MORPHIC_REVERSE_ENGINEERING_REPORT.md`
 - [Plano Suplementar de Correção de Gaps — Zylos-Next v6.0](SUPPLEMENTAL_GAP_CORRECTION_PLAN.md) · `docs/SUPPLEMENTAL_GAP_CORRECTION_PLAN.md`
+- [affectUI (site e repositório): leitura factual](reverse-engineering/affectui-web.md) · `docs/reverse-engineering/affectui-web.md`
+- [agency-agents — descrição factual (engenharia reversa por leitura de fonte)](reverse-engineering/agency-agents-report.md) · `docs/reverse-engineering/agency-agents-report.md`
 - [Relatório de engenharia reversa por leitura: vercel-labs/agent-browser](reverse-engineering/agent-browser-report.md) · `docs/reverse-engineering/agent-browser-report.md`
 - [Relatório de engenharia reversa por leitura: rinadelph/Agent-MCP](reverse-engineering/agent-mcp-report.md) · `docs/reverse-engineering/agent-mcp-report.md`
 - [Relatório de engenharia reversa por leitura: OrchestratorInc/agent-orchestrator](reverse-engineering/agent-orchestrator-report.md) · `docs/reverse-engineering/agent-orchestrator-report.md`
@@ -569,17 +576,40 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: tigerless-labs/autoharness](reverse-engineering/autoharness-report.md) · `docs/reverse-engineering/autoharness-report.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/AutoMemory](reverse-engineering/automemory-report.md) · `docs/reverse-engineering/automemory-report.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/AutoSwarm](reverse-engineering/autoswarm-report.md) · `docs/reverse-engineering/autoswarm-report.md`
+- [awesome-grok-bot: relatório factual](reverse-engineering/awesome-grok-bot-report.md) · `docs/reverse-engineering/awesome-grok-bot-report.md`
 - [Bots prontos dos concorrentes: catálogo para o zylos (2026-12-02)](reverse-engineering/bots-prontos-2026-12-02.md) · `docs/reverse-engineering/bots-prontos-2026-12-02.md`
 - [Relatório de engenharia reversa por leitura: boxlite-ai/boxlite](reverse-engineering/boxlite-report.md) · `docs/reverse-engineering/boxlite-report.md`
 - [Engenharia Reversa: browser-use](reverse-engineering/browser-use-report.md) · `docs/reverse-engineering/browser-use-report.md`
 - [Relatório de engenharia reversa por leitura: anthropics/claude-code-action](reverse-engineering/claude-code-action-report.md) · `docs/reverse-engineering/claude-code-action-report.md`
+- [O que o Claude Code faz e o zylos ainda não faz (2026-12-03)](reverse-engineering/claude-code-paridade-2026-12-03.md) · `docs/reverse-engineering/claude-code-paridade-2026-12-03.md`
 - [Relatório de engenharia reversa por leitura: nyldn/claude-octopus](reverse-engineering/claude-octopus-report.md) · `docs/reverse-engineering/claude-octopus-report.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/CLI-Anything](reverse-engineering/cli-anything-report.md) · `docs/reverse-engineering/cli-anything-report.md`
+- [codegraph: relatório factual de engenharia reversa](reverse-engineering/codegraph-report.md) · `docs/reverse-engineering/codegraph-report.md`
+- [CodeWiki: relatório factual de engenharia reversa](reverse-engineering/codewiki-report.md) · `docs/reverse-engineering/codewiki-report.md`
+- [Codex (openai/codex): relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/codex-report.md) · `docs/reverse-engineering/codex-report.md`
+- [Comparação do zylos com a nova leva de concorrentes (2026-12-01)](reverse-engineering/comparacao-zylos-2026-12-01.md) · `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`
+- [Comparação do zylos com a rodada de concorrentes de 2026-12-02](reverse-engineering/comparacao-zylos-2026-12-02.md) · `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`
+- [crewAI: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/crewai-report.md) · `docs/reverse-engineering/crewai-report.md`
 - [Relatório de engenharia reversa por leitura: joschonarth/crm-system](reverse-engineering/crm-system-report.md) · `docs/reverse-engineering/crm-system-report.md`
 - [Engenharia Reversa: langchain-ai/deepagents](reverse-engineering/deepagents-report.md) · `docs/reverse-engineering/deepagents-report.md`
 - [Relatório de engenharia reversa por leitura: melgarafael/DeskcommCRM](reverse-engineering/deskcommcrm-report.md) · `docs/reverse-engineering/deskcommcrm-report.md`
+- [dioxus: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/dioxus-report.md) · `docs/reverse-engineering/dioxus-report.md`
+- [Relatório factual — affaan-m/ecc](reverse-engineering/ecc-report.md) · `docs/reverse-engineering/ecc-report.md`
+- [elephant-goldfish-model (EGM): relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/elephant-goldfish-model-report.md) · `docs/reverse-engineering/elephant-goldfish-model-report.md`
+- [Produtos fechados: notas da pesquisa web (2026-12-01)](reverse-engineering/fechados-web-2026-12-01.md) · `docs/reverse-engineering/fechados-web-2026-12-01.md`
+- [Concorrentes fechados — notas da web (rodada de 2026-12-02)](reverse-engineering/fechados-web-2026-12-02.md) · `docs/reverse-engineering/fechados-web-2026-12-02.md`
+- [Fichas dos concorrentes — rodada do espectro de 2026-12-01](reverse-engineering/fichas-concorrentes-2026-12-01.md) · `docs/reverse-engineering/fichas-concorrentes-2026-12-01.md`
+- [Fichas dos concorrentes — rodada do espectro de 2026-12-02](reverse-engineering/fichas-concorrentes-2026-12-02.md) · `docs/reverse-engineering/fichas-concorrentes-2026-12-02.md`
 - [Relatório de engenharia reversa por leitura: firecrawl/firecrawl](reverse-engineering/firecrawl-report.md) · `docs/reverse-engineering/firecrawl-report.md`
+- [Gemini CLI: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/gemini-cli-report.md) · `docs/reverse-engineering/gemini-cli-report.md`
+- [goose / oi-kit: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/goose-report.md) · `docs/reverse-engineering/goose-report.md`
+- [graphify: relatório factual de engenharia reversa](reverse-engineering/graphify-report.md) · `docs/reverse-engineering/graphify-report.md`
+- [grok-build: descrição factual](reverse-engineering/grok-build-report.md) · `docs/reverse-engineering/grok-build-report.md`
 - [Engenharia Reversa: Hallmark v2.0.0](reverse-engineering/hallmark-report.md) · `docs/reverse-engineering/hallmark-report.md`
+- [harness2 — relatório de engenharia reversa](reverse-engineering/harness2-report.md) · `docs/reverse-engineering/harness2-report.md`
+- [herdr: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/herdr-report.md) · `docs/reverse-engineering/herdr-report.md`
+- [Hermes Agent: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/hermes-agent-report.md) · `docs/reverse-engineering/hermes-agent-report.md`
+- [hermes-mobile: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/hermes-mobile-report.md) · `docs/reverse-engineering/hermes-mobile-report.md`
 - [Relatório de engenharia reversa por leitura: 1jehuang/jcode](reverse-engineering/jcode-report.md) · `docs/reverse-engineering/jcode-report.md`
 - [Engenharia Reversa: LangChain Docs (langchain-ai/docs)](reverse-engineering/langchain-docs-report.md) · `docs/reverse-engineering/langchain-docs-report.md`
 - [Engenharia Reversa: LangChainJS](reverse-engineering/langchainjs-report.md) · `docs/reverse-engineering/langchainjs-report.md`
@@ -587,24 +617,61 @@ Engenharia reversa e comparação com os concorrentes.
 - [Lições Extraídas de Engenharia Reversa — Consolidação Completa (31 Relatórios)](reverse-engineering/licoes-consolidadas-31-relatorios.md) · `docs/reverse-engineering/licoes-consolidadas-31-relatorios.md`
 - [Engenharia Reversa: LangSmith Agent Lifecycle Workshop](reverse-engineering/lifecycle-workshop-report.md) · `docs/reverse-engineering/lifecycle-workshop-report.md`
 - [Relatório de engenharia reversa por leitura: Tencent/LoopForge](reverse-engineering/loopforge-report.md) · `docs/reverse-engineering/loopforge-report.md`
+- [Relatório de engenharia reversa por leitura: mobile-dev-inc/maestro](reverse-engineering/maestro-report.md) · `docs/reverse-engineering/maestro-report.md`
+- [mattpocock/skills: relatório factual de engenharia reversa](reverse-engineering/mattpocock-skills-report.md) · `docs/reverse-engineering/mattpocock-skills-report.md`
 - [Relatório de engenharia reversa por leitura: lastmile-ai/mcp-agent](reverse-engineering/mcp-agent-report.md) · `docs/reverse-engineering/mcp-agent-report.md`
 - [Relatório de engenharia reversa por leitura: activeing123/mcptoon](reverse-engineering/mcptoon-report.md) · `docs/reverse-engineering/mcptoon-report.md`
 - [Relatório de engenharia reversa por leitura: arunv3rma/MeMo](reverse-engineering/memo-arunv3rma-report.md) · `docs/reverse-engineering/memo-arunv3rma-report.md`
 - [Relatório de engenharia reversa por leitura: openverse-ai/MEMO](reverse-engineering/memo-openverse-report.md) · `docs/reverse-engineering/memo-openverse-report.md`
 - [Relatório de engenharia reversa por leitura: MemTensor/memos-api-mcp](reverse-engineering/memos-api-mcp-report.md) · `docs/reverse-engineering/memos-api-mcp-report.md`
 - [Relatório de engenharia reversa por leitura: SonicloudTech/mouse-mcp](reverse-engineering/mouse-mcp-report.md) · `docs/reverse-engineering/mouse-mcp-report.md`
+- [NanoClaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/nanoclaw-report.md) · `docs/reverse-engineering/nanoclaw-report.md`
 - [Relatório de engenharia reversa por leitura: h4ckf0r0day/obscura](reverse-engineering/obscura-report.md) · `docs/reverse-engineering/obscura-report.md`
 - [Relatório de engenharia reversa por leitura: TencentCloud/Octop](reverse-engineering/octop-report.md) · `docs/reverse-engineering/octop-report.md`
 - [Relatório de engenharia reversa por leitura: Osmantic/ODS](reverse-engineering/ods-report.md) · `docs/reverse-engineering/ods-report.md`
+- [OpenBot (CopilotKit): relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/openbot-report.md) · `docs/reverse-engineering/openbot-report.md`
+- [OpenClaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/openclaw-report.md) · `docs/reverse-engineering/openclaw-report.md`
+- [opencode: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/opencode-report.md) · `docs/reverse-engineering/opencode-report.md`
 - [Relatório de engenharia reversa por leitura: 0xranx/OpenContext](reverse-engineering/opencontext-report.md) · `docs/reverse-engineering/opencontext-report.md`
+- [OpenDots — descrição factual (engenharia reversa por leitura de código)](reverse-engineering/opendots-report.md) · `docs/reverse-engineering/opendots-report.md`
+- [OpenDuet: engenharia reversa factual](reverse-engineering/openduet-report.md) · `docs/reverse-engineering/openduet-report.md`
 - [Relatório de engenharia reversa por leitura: SeeRay11/OpenFlow](reverse-engineering/openflow-report.md) · `docs/reverse-engineering/openflow-report.md`
+- [OpenHuman: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/openhuman-report.md) · `docs/reverse-engineering/openhuman-report.md`
+- [OpenMausBot: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/openmausbot-report.md) · `docs/reverse-engineering/openmausbot-report.md`
+- [Relatório factual: CopilotKit/openmuse (produto "OpenFuse")](reverse-engineering/openmuse-report.md) · `docs/reverse-engineering/openmuse-report.md`
 - [Relatório de engenharia reversa por leitura: mvschwarz/openrig](reverse-engineering/openrig-report.md) · `docs/reverse-engineering/openrig-report.md`
 - [Relatório de engenharia reversa por leitura: tracer-cloud/opensre](reverse-engineering/opensre-report.md) · `docs/reverse-engineering/opensre-report.md`
+- [Orca: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/orca-report.md) · `docs/reverse-engineering/orca-report.md`
 - [Relatório de engenharia reversa por leitura: SoMarkAI/OXR](reverse-engineering/oxr-report.md) · `docs/reverse-engineering/oxr-report.md`
 - [Relatório de engenharia reversa por leitura: pacote de método (backnotprop/pstack, caldoai/skills, mattpocock/skills, DeadInternetStudios/100x-engineer-skill, shadcn/improve)](reverse-engineering/pacote-metodo-report.md) · `docs/reverse-engineering/pacote-metodo-report.md`
+- [Paperclip (paperclipai/paperclip): descrição factual](reverse-engineering/paperclip-report.md) · `docs/reverse-engineering/paperclip-report.md`
+- [picoclaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/picoclaw-report.md) · `docs/reverse-engineering/picoclaw-report.md`
+- [ponytail: relatório factual de engenharia reversa](reverse-engineering/ponytail-report.md) · `docs/reverse-engineering/ponytail-report.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/RAG-Anything](reverse-engineering/rag-anything-report.md) · `docs/reverse-engineering/rag-anything-report.md`
+- [codex.md](reverse-engineering/rascunhos-ghost/codex.md) · `docs/reverse-engineering/rascunhos-ghost/codex.md`
+- [Relatório de Engenharia Reversa: crewai](reverse-engineering/rascunhos-ghost/crewai.md) · `docs/reverse-engineering/rascunhos-ghost/crewai.md`
+- [dioxus.md](reverse-engineering/rascunhos-ghost/dioxus.md) · `docs/reverse-engineering/rascunhos-ghost/dioxus.md`
+- [Relatório de Engenharia Reversa: elephant-goldfish-model](reverse-engineering/rascunhos-ghost/elephant-goldfish-model.md) · `docs/reverse-engineering/rascunhos-ghost/elephant-goldfish-model.md`
+- [gemini-cli.md](reverse-engineering/rascunhos-ghost/gemini-cli.md) · `docs/reverse-engineering/rascunhos-ghost/gemini-cli.md`
+- [goose.md](reverse-engineering/rascunhos-ghost/goose.md) · `docs/reverse-engineering/rascunhos-ghost/goose.md`
+- [herdr.md](reverse-engineering/rascunhos-ghost/herdr.md) · `docs/reverse-engineering/rascunhos-ghost/herdr.md`
+- [hermes-agent.md](reverse-engineering/rascunhos-ghost/hermes-agent.md) · `docs/reverse-engineering/rascunhos-ghost/hermes-agent.md`
+- [hermes-mobile.md](reverse-engineering/rascunhos-ghost/hermes-mobile.md) · `docs/reverse-engineering/rascunhos-ghost/hermes-mobile.md`
+- [nanoclaw.md](reverse-engineering/rascunhos-ghost/nanoclaw.md) · `docs/reverse-engineering/rascunhos-ghost/nanoclaw.md`
+- [Relatório de Engenharia Reversa: OpenBot](reverse-engineering/rascunhos-ghost/openbot.md) · `docs/reverse-engineering/rascunhos-ghost/openbot.md`
+- [openclaw.md](reverse-engineering/rascunhos-ghost/openclaw.md) · `docs/reverse-engineering/rascunhos-ghost/openclaw.md`
+- [opencode.md](reverse-engineering/rascunhos-ghost/opencode.md) · `docs/reverse-engineering/rascunhos-ghost/opencode.md`
+- [Relatório de Engenharia Reversa — Repositório `openhuman`](reverse-engineering/rascunhos-ghost/openhuman.md) · `docs/reverse-engineering/rascunhos-ghost/openhuman.md`
+- [orca.md](reverse-engineering/rascunhos-ghost/orca.md) · `docs/reverse-engineering/rascunhos-ghost/orca.md`
+- [picoclaw.md](reverse-engineering/rascunhos-ghost/picoclaw.md) · `docs/reverse-engineering/rascunhos-ghost/picoclaw.md`
+- [trustclaw.md](reverse-engineering/rascunhos-ghost/trustclaw.md) · `docs/reverse-engineering/rascunhos-ghost/trustclaw.md`
+- [Relatório de Engenharia Reversa — ZeroClaw](reverse-engineering/rascunhos-ghost/zeroclaw.md) · `docs/reverse-engineering/rascunhos-ghost/zeroclaw.md`
+- [Raven: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/raven-report.md) · `docs/reverse-engineering/raven-report.md`
+- [Relatório por leitura: rerun-build/rerun (rodada de 2026-12-02)](reverse-engineering/rerun-build-report.md) · `docs/reverse-engineering/rerun-build-report.md`
+- [Rodada de análise de 2026-12-03: comparação com o zylos e proposta F38](reverse-engineering/rodada-2026-12-03.md) · `docs/reverse-engineering/rodada-2026-12-03.md`
 - [Rodada de repositórios urgentes e novos concorrentes (02/12/2026)](reverse-engineering/rodada-urgentes-2026-12-02.md) · `docs/reverse-engineering/rodada-urgentes-2026-12-02.md`
 - [Relatório de engenharia reversa por leitura: google-research/rrsi](reverse-engineering/rrsi-report.md) · `docs/reverse-engineering/rrsi-report.md`
+- [ruflo: relatório factual de engenharia reversa](reverse-engineering/ruflo-report.md) · `docs/reverse-engineering/ruflo-report.md`
 - [Relatório de engenharia reversa por leitura: RunMaestro/Maestro (AGPL-3.0: só ideias)](reverse-engineering/runmaestro-maestro-report.md) · `docs/reverse-engineering/runmaestro-maestro-report.md`
 - [Relatório de engenharia reversa por leitura: erkamyaman/rust-anything](reverse-engineering/rust-anything-report.md) · `docs/reverse-engineering/rust-anything-report.md`
 - [Relatório de engenharia reversa por leitura: zaakirio/rustyfile](reverse-engineering/rustyfile-report.md) · `docs/reverse-engineering/rustyfile-report.md`
@@ -616,8 +683,12 @@ Engenharia reversa e comparação com os concorrentes.
 - [Engenharia Reversa: langchain-ai/smithtune](reverse-engineering/smithtune-report.md) · `docs/reverse-engineering/smithtune-report.md`
 - [Relatório de engenharia reversa por leitura: strands-agents/harness-sdk](reverse-engineering/strands-harness-sdk-report.md) · `docs/reverse-engineering/strands-harness-sdk-report.md`
 - [Relatório de engenharia reversa por leitura: agent-substrate/substrate](reverse-engineering/substrate-report.md) · `docs/reverse-engineering/substrate-report.md`
+- [superpowers: relatório factual de engenharia reversa](reverse-engineering/superpowers-report.md) · `docs/reverse-engineering/superpowers-report.md`
 - [Relatório de engenharia reversa por leitura: jwuthri-cloud/Tracely-ai](reverse-engineering/tracely-ai-report.md) · `docs/reverse-engineering/tracely-ai-report.md`
+- [TrustClaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/trustclaw-report.md) · `docs/reverse-engineering/trustclaw-report.md`
+- [Relatório: vercel/sandbox (descrição factual)](reverse-engineering/vercel-sandbox-report.md) · `docs/reverse-engineering/vercel-sandbox-report.md`
 - [Relatório de engenharia reversa por leitura: Lemxy/WinRust](reverse-engineering/winrust-report.md) · `docs/reverse-engineering/winrust-report.md`
+- [zeroclaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/zeroclaw-report.md) · `docs/reverse-engineering/zeroclaw-report.md`
 
 ## Cockpit v2 (redesenho)
 
@@ -711,4 +782,4 @@ Arquivos que ainda não têm seção própria.
 - [O que o CÓRTEX tem que o zylos-next deveria ter](../analises/cortex-2026-12-01.md) · `analises/cortex-2026-12-01.md`
 - [Como o CÓRTEX auditava e orquestrava, e o que levar para o zylos](../analises/cortex-auditoria-orquestracao-2026-12-02.md) · `analises/cortex-auditoria-orquestracao-2026-12-02.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
-- [Registro do PR #108 — F33 trilha C (índice, deriva e correção pelos documentos)](trackrecord.d/108.md) · `docs/trackrecord.d/108.md`
+- [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`

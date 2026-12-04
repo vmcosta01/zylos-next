@@ -5,6 +5,7 @@ ARCHITECTURE.md|caminho|evals/audits/f16-audit.md
 PRD.md|caminho|evals/audits/f16-audit.md
 PROJECT_STRUCTURE.md|caminho|crates/zylos-soar
 SECURITY.md|caminho|evals/audits/f16-audit.md
+crates/zylos-assimilator/tests/fixtures/hermes_xlsx_to_csv/ORIGEM.md|caminho|skills/productivity/microsoft-office/scripts/xlsx_to_csv.py
 crates/zylos-empresa/bots-prontos/arquiteto-workflows/ALMA.md|caminho|docs/workflows/REGISTRY.md
 crates/zylos-live-comm/README.md|caminho|docs/COCKPIT.md
 crates/zylos-live-comm/README.md|caminho|docs/SECURITY.md
@@ -12,6 +13,7 @@ docs/CONTRIBUTING.md|caminho|docs/update-deployment-guide
 docs/CONTRIBUTING.md|caminho|tests/memory_integration.rs
 docs/DEPLOYMENT.md|caminho|apps/v1
 docs/ONBOARDING_OPERATORS.md|caminho|docs/DOC_VALIDATION_REPORT.md
+docs/agente.md|caminho|docs/estilo.md
 docs/playbooks/capacity-planning.md|caminho|docs/postmortems
 docs/playbooks/stakeholder-communication.md|caminho|docs/templates/comms
 docs/runbooks/monitoring-observability.md|caminho|docs/dashboards
