@@ -42,14 +42,14 @@ O mecanismo sem casa no plano é a **fila de artefatos reprovados com motivo e a
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.84 | P2 | 3 d | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com motivo visível no cockpit | Publicar doc com link quebrado → item marcado "aguardando" com motivo; corrigido o link, o item é reintroduzido sem intervenção manual |
-| F39.85 | P2 | 2 d | Snapshot publicado é idempotente e assinado; republicar o mesmo conteúdo não cria versão nova | Rodar a publicação duas vezes sem mudança → a segunda reporta "nada a publicar" (hash da árvore igual) |
+| F39.83 | P2 | 3 d | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com motivo visível no cockpit | Publicar doc com link quebrado → item marcado "aguardando" com motivo; corrigido o link, o item é reintroduzido sem intervenção manual |
+| F39.84 | P2 | 2 d | Snapshot publicado é idempotente e assinado; republicar o mesmo conteúdo não cria versão nova | Rodar a publicação duas vezes sem mudança → a segunda reporta "nada a publicar" (hash da árvore igual) |
 
 ## Licença e riscos de reaproveitamento
 Apache-2.0: permissiva; exige preservar avisos e atribuição se algo for copiado literalmente. O risco real é o acoplamento: quase tudo é TypeScript amarrado a SaaS (Mintlify, Next.js, infra própria) — o valor é o desenho (portão de links, fila de waiting, estado em trailers, idempotência por árvore), não o código. Nada portável direto para Rust sem reescrita.
 
 ## Recomendação (uma linha)
-Adotar o pipeline de docs vivos como referência de desenho para o portão de publicação de artefatos do zylos (34.4/35.4 + F39.84/F39.85), sem copiar código.
+Adotar o pipeline de docs vivos como referência de desenho para o portão de publicação de artefatos do zylos (34.4/35.4 + F39.83/F39.84), sem copiar código.
 
 ## Conferência automática das âncoras
 

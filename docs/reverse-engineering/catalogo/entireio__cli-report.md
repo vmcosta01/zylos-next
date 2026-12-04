@@ -59,10 +59,10 @@ CLI madura em Go, licença MIT, que engloba agentes de código externos por hook
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.72 Parser de transcript por agente com fixtures reais (JSONL do Claude, Codex, Cursor), chunking e extrator de arquivos/tokens/subagentes | P1 | 5d | O zylos audita o que um agente externo fez (arquivos tocados, custo) sem depender só do agente contar | Para cada fixture em `crates/zylos-ferramentas/testdata/transcripts/`, o parser extrai o mesmo conjunto de arquivos e token count documentados; teste de propriedade: chunk+reassemble == original |
-| F39.73 Enum de estado de hook (Ausente/Atual/Vencido/DeOutroSO) + reparo só de hooks do próprio zylos no `zylos-cli doutor` | P1 | 2d | Usuário vê por que o hook do zylos não disparou (vencido? outro SO? ausente?) em vez de "erro genérico" | `zylos-cli doutor hooks` imprime o estado por agente; tentativa de mutar hook de terceiro falha no teste |
-| F39.74 Envelope de injeção de contexto por stdout no hospedeiro de agente externo por hooks (27.8–27.12) | P2 | 2d | Contexto do zylos (memória, política) entra no turno do agente externo sem protocolo binário | Teste de integração: hook responde `{"injetar_contexto":"..."}` e o parser extrai a string correta mesmo com linhas estranhas no stdout |
-| F39.75 Marca `ZYLOS_NINHADA=<pid>` em subagentes, com herança herdada ≠ aninhada e próprio PID ≠ ninhada | P2 | 1d | Escrita de subagente não é mais atribuída ao usuário no rastro/custo | Teste: processo marcado com PID de outro é tratado como aninhado; PID próprio e marker herdado não |
+| F39.71 Parser de transcript por agente com fixtures reais (JSONL do Claude, Codex, Cursor), chunking e extrator de arquivos/tokens/subagentes | P1 | 5d | O zylos audita o que um agente externo fez (arquivos tocados, custo) sem depender só do agente contar | Para cada fixture em `crates/zylos-ferramentas/testdata/transcripts/`, o parser extrai o mesmo conjunto de arquivos e token count documentados; teste de propriedade: chunk+reassemble == original |
+| F39.72 Enum de estado de hook (Ausente/Atual/Vencido/DeOutroSO) + reparo só de hooks do próprio zylos no `zylos-cli doutor` | P1 | 2d | Usuário vê por que o hook do zylos não disparou (vencido? outro SO? ausente?) em vez de "erro genérico" | `zylos-cli doutor hooks` imprime o estado por agente; tentativa de mutar hook de terceiro falha no teste |
+| F39.73 Envelope de injeção de contexto por stdout no hospedeiro de agente externo por hooks (27.8–27.12) | P2 | 2d | Contexto do zylos (memória, política) entra no turno do agente externo sem protocolo binário | Teste de integração: hook responde `{"injetar_contexto":"..."}` e o parser extrai a string correta mesmo com linhas estranhas no stdout |
+| F39.74 Marca `ZYLOS_NINHADA=<pid>` em subagentes, com herança herdada ≠ aninhada e próprio PID ≠ ninhada | P2 | 1d | Escrita de subagente não é mais atribuída ao usuário no rastro/custo | Teste: processo marcado com PID de outro é tratado como aninhado; PID próprio e marker herdado não |
 
 ## Licença e riscos de reaproveitamento
 
@@ -70,7 +70,7 @@ MIT — liberado para uso no zylos. Riscos: (a) formatos de transcript dos agent
 
 ## Recomendação (uma linha)
 
-Reaproveitar o desenho das interfaces pequenas por agente e o contrato de checkpoint tipado como referência para 27.8–27.12 e 37.5, e puxar como item novo o parsing de transcript por agente com fixtures reais (F39.72).
+Reaproveitar o desenho das interfaces pequenas por agente e o contrato de checkpoint tipado como referência para 27.8–27.12 e 37.5, e puxar como item novo o parsing de transcript por agente com fixtures reais (F39.71).
 
 ## Conferência automática das âncoras
 
