@@ -1064,6 +1064,12 @@ pub fn ChatPanel() -> impl IntoView {
                                     ultima=ultima_execucao
                                     rodando=Signal::derive(move || live.with(|l| l.is_some()))
                                 />
+                                <super::revisao_diff::RevisaoDiff
+                                    execucao=Signal::derive(move || {
+                                        if live.with(|l| l.is_some()) { None } else { ultima_execucao.get() }
+                                    })
+                                    texto=input_text
+                                />
                                 <super::anexos::ListaAnexos estado=anexos />
                                 <div class="chat-input-wrapper">
                                     <textarea

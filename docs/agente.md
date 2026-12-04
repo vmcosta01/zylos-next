@@ -810,11 +810,11 @@ execução herdam o que foi desligado.
 Ainda faltam no 37.22: resumo ao voltar, ditado por voz no chat, revisão de diff com
 comentário por linha e prévia do app com verificação automática no desktop.
 
-
 ### Parte 2: resumo ao voltar e ditado
 
 - **Resumo ao voltar**: o chat anota no navegador quando cada conversa (Space e bot) foi vista. Ao abrir a conversa depois de 30 min ou mais, se o bot respondeu nesse tempo, aparece um quadro com o número de respostas novas, o começo da última e o botão "pedir resumo", que deixa na caixa uma pergunta lateral (`/lado Resuma...`) para a pessoa mandar.
 - **Ditado**: o botão de microfone ao lado de Enviar escreve na caixa o que a pessoa fala (reconhecimento de voz do navegador; português ou inglês conforme o idioma da tela). Clicar de novo para. Nada é enviado sozinho.
+- **Revisão das mudanças com comentário por linha**: depois de uma execução, "ver mudanças" abre o diff dos arquivos que ela mudou (`GET /api/v1/execucoes/:id/diff`, a partir dos checkpoints de arquivo do F37.5: o conteúdo de antes da primeira escrita contra o de agora). O botão "+" de cada linha abre um comentário; "levar para a mensagem" põe os comentários na caixa, com `arquivo:linha` e a linha citada, para a pessoa mandar ao bot. Só aparecem as mudanças feitas pelas ferramentas de arquivo (não as de comandos de terminal); arquivo binário, maior que 2 MiB, com mais de 3.000 linhas ou fora da pasta de trabalho aparece sem as linhas.
 ## Fluxos em leque e worktrees (F37.15)
 
 Um trabalho grande pode ser dividido entre subagentes de dentro de um programa (`programa.executar`), quando o bot delega:

@@ -2295,3 +2295,13 @@ body {
 .chat-ditado-btn { background: none; border: 1px solid var(--border, #ccc); border-radius: 50%; width: 2.25rem; height: 2.25rem; cursor: pointer; align-self: flex-end; }
 .chat-ditado-btn.ouvindo { background: var(--danger, #c0392b); color: #fff; border-color: transparent; }
 .chat-ao-voltar { border-left: 3px solid var(--accent, #3b82f6); }
+
+/* F37.22: revisão das mudanças com comentário por linha */
+.chat-diff { max-height: 50vh; overflow: auto; border: 1px solid var(--border, #ccc); border-radius: 6px; padding: .5rem; margin: .25rem 0; }
+.chat-diff-linhas { border-collapse: collapse; width: 100%; font-size: var(--text-sm, .85rem); }
+.chat-diff-linhas td.num { color: var(--text-secondary, #888); text-align: right; padding-right: .5rem; user-select: none; }
+.chat-diff-linhas td.texto code { white-space: pre-wrap; }
+.chat-diff-linhas tr.mais { background: rgba(46, 160, 67, .15); }
+.chat-diff-linhas tr.menos { background: rgba(248, 81, 73, .15); }
+.chat-diff-linhas tr.pulo { color: var(--text-secondary, #888); font-style: italic; }
+.chat-diff-comentar textarea { width: 100%; }

@@ -260,6 +260,129 @@ pub fn voltar_em(base: &Path, id: &str, desde: DateTime<Utc>) -> Volta {
     v
 }
 
+/// Mais linhas por lado que o diff compara (acima, o arquivo sai sem as linhas).
+pub const MAX_LINHAS_DIFF: usize = 3_000;
+/// Linhas de contexto em volta de cada mudança.
+const CONTEXTO: usize = 3;
+
+/// Uma linha do diff: `tipo` é ' ' (igual), '-' (saiu) ou '+' (entrou); os números contam
+/// de 1, no arquivo de antes e no de agora.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct LinhaDiff {
+    pub tipo: char,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub antes: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depois: Option<usize>,
+    pub texto: String,
+}
+
+/// Diff por linhas (LCS), só com as mudanças e [`CONTEXTO`] linhas em volta. Entre trechos
+/// separados vem uma linha `tipo` '~' com o número de linhas iguais puladas no `texto`.
+/// `None` quando um dos lados passa de [`MAX_LINHAS_DIFF`].
+pub fn diff_linhas(antes: &str, depois: &str) -> Option<Vec<LinhaDiff>> {
+    let a: Vec<&str> = antes.lines().collect();
+    let b: Vec<&str> = depois.lines().collect();
+    if a.len() > MAX_LINHAS_DIFF || b.len() > MAX_LINHAS_DIFF {
+        return None;
+    }
+    let (n, m) = (a.len(), b.len());
+    // lcs[i][j] = maior subsequência comum de a[i..] e b[j..].
+    let mut lcs = vec![0u16; (n + 1) * (m + 1)];
+    let at = |i: usize, j: usize| i * (m + 1) + j;
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            lcs[at(i, j)] = if a[i] == b[j] {
+                lcs[at(i + 1, j + 1)] + 1
+            } else {
+                lcs[at(i + 1, j)].max(lcs[at(i, j + 1)])
+            };
+        }
+    }
+    let mut todas = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < n || j < m {
+        if i < n && j < m && a[i] == b[j] {
+            todas.push(LinhaDiff {
+                tipo: ' ',
+                antes: Some(i + 1),
+                depois: Some(j + 1),
+                texto: a[i].to_string(),
+            });
+            i += 1;
+            j += 1;
+        } else if i < n && (j == m || lcs[at(i + 1, j)] >= lcs[at(i, j + 1)]) {
+            todas.push(LinhaDiff {
+                tipo: '-',
+                antes: Some(i + 1),
+                depois: None,
+                texto: a[i].to_string(),
+            });
+            i += 1;
+        } else {
+            todas.push(LinhaDiff {
+                tipo: '+',
+                antes: None,
+                depois: Some(j + 1),
+                texto: b[j].to_string(),
+            });
+            j += 1;
+        }
+    }
+    // Só as linhas perto de uma mudança.
+    let perto: Vec<bool> = (0..todas.len())
+        .map(|k| {
+            let ini = k.saturating_sub(CONTEXTO);
+            let fim = (k + CONTEXTO + 1).min(todas.len());
+            todas[ini..fim].iter().any(|l| l.tipo != ' ')
+        })
+        .collect();
+    let mut r = Vec::new();
+    let mut pulou = 0usize;
+    for (l, p) in todas.into_iter().zip(perto) {
+        if p {
+            if pulou > 0 && !r.is_empty() {
+                r.push(LinhaDiff {
+                    tipo: '~',
+                    antes: None,
+                    depois: None,
+                    texto: pulou.to_string(),
+                });
+            }
+            pulou = 0;
+            r.push(l);
+        } else {
+            pulou += 1;
+        }
+    }
+    Some(r)
+}
+
+/// Arquivos mudados pela execução: (entrada da primeira escrita, conteúdo de antes). O de
+/// antes é `None` quando o arquivo não existia ou a cópia não foi guardada (grande, sem
+/// espaço). Um arquivo por caminho, na ordem da primeira escrita.
+pub fn mudados(id: &str) -> Vec<(Entrada, Option<Vec<u8>>)> {
+    base().map(|b| mudados_em(&b, id)).unwrap_or_default()
+}
+
+pub fn mudados_em(base: &Path, id: &str) -> Vec<(Entrada, Option<Vec<u8>>)> {
+    let mut todas = entradas_em(base, id);
+    todas.sort_by_key(|e| e.seq);
+    let mut vistos = std::collections::BTreeSet::new();
+    todas
+        .into_iter()
+        .filter(|e| vistos.insert(e.caminho.clone()))
+        .map(|e| {
+            let antes = e
+                .blob
+                .as_ref()
+                .filter(|b| e.existia && blob_valido(b))
+                .and_then(|b| fs::read(blobs(base, id).join(b)).ok());
+            (e, antes)
+        })
+        .collect()
+}
+
 /// Apaga os checkpoints de uma execução.
 pub fn apagar(id: &str) {
     if let (Some(b), true) = (base(), id_execucao_valido(id)) {
@@ -374,5 +497,41 @@ mod tests {
         let v = voltar_em(&base, "e5", antes());
         assert_eq!(v.nao_restauraveis.len(), 1);
         assert_eq!(fs::read_to_string(&fora).unwrap(), "não mexa");
+    }
+
+    #[test]
+    fn diff_por_linhas_com_contexto_e_pulos() {
+        let antes: String = (1..=20).map(|i| format!("l{i}\n")).collect();
+        let depois = antes.replace("l2\n", "dois\n").replace("l18\n", "") + "fim\n";
+        let d = diff_linhas(&antes, &depois).unwrap();
+        let tipos: String = d.iter().map(|l| l.tipo).collect();
+        assert!(tipos.starts_with(" -+   "), "{tipos}");
+        assert!(tipos.contains('~'), "{tipos}");
+        let menos = d.iter().find(|l| l.tipo == '-').unwrap();
+        assert_eq!((menos.antes, menos.texto.as_str()), (Some(2), "l2"));
+        let mais = d.iter().rfind(|l| l.tipo == '+').unwrap();
+        assert_eq!((mais.depois, mais.texto.as_str()), (Some(20), "fim"));
+        assert!(diff_linhas("a\nb", "a\nb").unwrap().is_empty());
+        let grande = "x\n".repeat(MAX_LINHAS_DIFF + 1);
+        assert!(diff_linhas(&grande, "").is_none());
+    }
+
+    #[test]
+    fn mudados_um_por_caminho_com_o_conteudo_de_antes() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path().join("pontos");
+        let raiz = d.path().join("trab");
+        std::fs::create_dir_all(&raiz).unwrap();
+        let f = raiz.join("a.txt");
+        std::fs::write(&f, "velho").unwrap();
+        guardar_em(&base, "e1", &raiz, &f);
+        std::fs::write(&f, "meio").unwrap();
+        guardar_em(&base, "e1", &raiz, &f);
+        let novo = raiz.join("b.txt");
+        guardar_em(&base, "e1", &raiz, &novo);
+        let m = mudados_em(&base, "e1");
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].1.as_deref(), Some(&b"velho"[..]));
+        assert!(m[1].1.is_none() && !m[1].0.existia);
     }
 }

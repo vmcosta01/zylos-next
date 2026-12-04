@@ -1006,6 +1006,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/eventos/:token", post(crate::eventos_api::post_evento))
         .route("/execucoes/:id/contexto", get(get_contexto))
         .route("/execucoes/:id/pontos", get(get_pontos))
+        .route("/execucoes/:id/diff", get(get_diff))
         .route("/execucoes/:id/voltar", post(post_voltar))
         .route("/execucoes/:id/compactar", post(post_compactar))
         .route("/execucoes/:id/modo", post(post_modo))
@@ -2427,6 +2428,90 @@ async fn get_pontos(
     .into_response()
 }
 
+/// Mais arquivos no diff de uma execução.
+const MAX_ARQUIVOS_DIFF: usize = 50;
+
+/// O diff de um arquivo: o de antes (guardado) contra o de agora (no disco).
+fn diff_de_arquivo(e: &zylos_ferramentas::pontos::Entrada, antes: Option<Vec<u8>>) -> Value {
+    let rel = e
+        .caminho
+        .strip_prefix(&e.raiz)
+        .unwrap_or(&e.caminho)
+        .to_string_lossy()
+        .into_owned();
+    let mut v = json!({ "caminho": rel, "criado": !e.existia });
+    if e.existia && antes.is_none() {
+        v["sem_copia"] = json!(true);
+        return v;
+    }
+    // Só arquivo comum dentro da pasta de trabalho, até 2 MiB.
+    let meta = std::fs::symlink_metadata(&e.caminho).ok();
+    let dentro = match (e.raiz.canonicalize(), e.caminho.canonicalize()) {
+        (Ok(r), Ok(c)) => c.starts_with(r),
+        // Apagado depois: não há o que ler, só mostrar que saiu.
+        (Ok(_), Err(_)) => meta.is_none(),
+        _ => false,
+    };
+    if !dentro || meta.as_ref().is_some_and(|m| !m.is_file()) {
+        v["fora"] = json!(true);
+        return v;
+    }
+    let agora = match meta {
+        None => {
+            v["apagado"] = json!(true);
+            Vec::new()
+        }
+        Some(m) if m.len() > zylos_ferramentas::pontos::MAX_ARQUIVO => {
+            v["grande"] = json!(true);
+            return v;
+        }
+        Some(_) => std::fs::read(&e.caminho).unwrap_or_default(),
+    };
+    let (Ok(a), Ok(b)) = (
+        String::from_utf8(antes.unwrap_or_default()),
+        String::from_utf8(agora),
+    ) else {
+        v["binario"] = json!(true);
+        return v;
+    };
+    match zylos_ferramentas::pontos::diff_linhas(&a, &b) {
+        Some(l) => v["linhas"] = json!(l),
+        None => v["grande"] = json!(true),
+    }
+    v
+}
+
+/// `GET /api/v1/execucoes/:id/diff` (F37.22): o que a execução mudou nos arquivos, por
+/// linha, para a revisão com comentários no chat.
+async fn get_diff(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    if visivel(&st, &quem, &id).is_none() {
+        return nao_encontrada(&id);
+    }
+    let i = id.clone();
+    let (arquivos, total) = tokio::task::spawn_blocking(move || {
+        let m = zylos_ferramentas::pontos::mudados(&i);
+        let total = m.len();
+        let v: Vec<Value> = m
+            .into_iter()
+            .take(MAX_ARQUIVOS_DIFF)
+            .map(|(e, antes)| diff_de_arquivo(&e, antes))
+            .collect();
+        (v, total)
+    })
+    .await
+    .unwrap_or_default();
+    Json(json!({
+        "ligado": zylos_ferramentas::pontos::base().is_some(),
+        "arquivos": arquivos,
+        "total": total,
+    }))
+    .into_response()
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PedidoVoltar {
@@ -3467,5 +3552,39 @@ mod tests {
         let (s, v) = pedir(&app, "GET", "/execucoes", Value::Null).await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["execucoes"], json!([]));
+    }
+
+    #[test]
+    fn diff_de_arquivo_mostra_o_que_mudou_e_recusa_o_que_nao_le() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path().join("pontos");
+        let raiz = d.path().join("trab");
+        std::fs::create_dir_all(&raiz).unwrap();
+        let a = raiz.join("a.txt");
+        std::fs::write(&a, "um\ndois\n").unwrap();
+        zylos_ferramentas::pontos::guardar_em(&base, "e1", &raiz, &a);
+        std::fs::write(&a, "um\nDOIS\n").unwrap();
+        let b = raiz.join("b.bin");
+        zylos_ferramentas::pontos::guardar_em(&base, "e1", &raiz, &b);
+        std::fs::write(&b, [0xff, 0xfe, 0x00]).unwrap();
+        let c = raiz.join("c.txt");
+        std::fs::write(&c, "x").unwrap();
+        zylos_ferramentas::pontos::guardar_em(&base, "e1", &raiz, &c);
+        std::fs::remove_file(&c).unwrap();
+        let v: Vec<Value> = zylos_ferramentas::pontos::mudados_em(&base, "e1")
+            .into_iter()
+            .map(|(e, antes)| diff_de_arquivo(&e, antes))
+            .collect();
+        assert_eq!(v[0]["caminho"], "a.txt");
+        let tipos: String = v[0]["linhas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["tipo"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(tipos, " -+");
+        assert_eq!(v[1]["binario"], true);
+        assert_eq!(v[1]["criado"], true);
+        assert_eq!(v[2]["apagado"], true);
     }
 }
