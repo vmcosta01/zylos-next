@@ -1332,3 +1332,22 @@ Levantamento completo em `docs/reverse-engineering/claude-code-paridade-2026-12-
 | 37.27 | P2 | Interruptores no chat: busca na web, pesquisa profunda e conectores ligados ou desligados por conversa |
 
 **Ordem.** 37.1 primeiro; 37.2, 37.3 e 37.4 em paralelo; 37.18 logo depois; o resto junto das fases ligadas (37.5 e 37.14 com 32.10, 37.7 com F25, 37.9 com 34.22, 37.12 e 37.16 depois de 34.21); P2 por último.
+
+## F38. Lições da rodada de repositórios de 2026-12-03 (21 a 30 dias, em blocos independentes)
+
+**Objetivo.** Trazer para o zylos o que graphify, codegraph, CodeWiki, ponytail, superpowers, mattpocock/skills, affectUI e a atualização do ruflo fazem melhor (comparação em `docs/reverse-engineering/rodada-2026-12-03.md`). Aprovada pelo Victor em 2026-12-03, incluindo a dependência nova tree-sitter do 38.5. Cada item é um PR e, antes de implementar, reconfere no relatório de origem a linha citada.
+
+| # | Tarefa | Fase | Aceite |
+|---|---|---|---|
+| 38.1 | Doc interna que não mente: teste confere que todo tipo citado no `ARCHITECTURE.md` existe no código | F13 | Tipo inexistente citado deixa o teste vermelho; corrigida a doc, fica verde no CI |
+| 38.2 | Pareamento do celular: token conferido em toda rota do relay, validade do aparelho, teto de aparelhos e queda das conexões abertas ao revogar | F29/F16 | Sem token válido, toda rota responde 401; revogado é recusado na requisição seguinte e a conexão viva cai em até 10 s; teto cheio recusa o pareamento; nenhum token em claro no banco |
+| 38.3 | Celular só lê por padrão: papel por aparelho, padrão "Leitor" | F29 (reforça 32.12) | Aparelho recém-pareado chama 0 ferramentas de mutação; a lista anunciada muda com o papel |
+| 38.4 | O que sai para o celular é lista fechada de campos (`VisaoRemota`) | F29 (princípio do 35.7) | Campo sensível fictício acrescentado ao estado interno não aparece na resposta remota |
+| 38.5 | Mapa de código com ligações (quem chama quem, com arquivo e linha) por árvore sintática (tree-sitter) | F30/F37.18 | Em 30 símbolos sorteados do zylos, chamadores coincidem com o rust-analyzer em ≥ 90%, sem símbolo inexistente |
+| 38.6 | Raio de impacto antes de editar, sobre o 38.5 | F30 (reforça 32.3) | Em 10 commits históricos, o raio aponta ≥ 90% dos arquivos afetados, cada um com arquivo e linha válidos |
+| 38.7 | Ideia vetada não volta: consultar `EstadoProposta::Rejeitada` e recusas da conversa antes de propor, com deduplicação por semelhança | F33 (reforça 36.4) | Em 20 cenários (10 com paráfrase), 0 repropostas |
+| 38.8 | Cache de respostas em pedidos determinísticos repetidos (`CachePedidos`) | F14/F28 | 50 pedidos com 30% de repetição: os repetidos não chamam o modelo; mudar a entrada invalida 100% das respostas guardadas |
+| 38.9 | Regra no 37.8: entrega declarada no início; a tarefa só termina quando ela existe | 37.8 | Em 20 tarefas com entrega ausente, 100% terminam como não concluídas, citando o que faltou |
+| 38.10 | Regra no 37.4: acima de um tamanho, resumo simples aprovado pelo Victor antes de qualquer código | 37.4 | Tarefa grande sem resumo aprovado não gera edição; "teste rápido" passa com registro |
+
+**Ordem.** 38.1 → 38.2 (começa confirmando se `RelayStore::authenticate` está ligado às rotas) → 38.3 → 38.4 → 38.5 → 38.6 → 38.7 → 38.8. As regras 38.9 e 38.10 entram quando o 37.8 e o 37.4 forem feitos.
