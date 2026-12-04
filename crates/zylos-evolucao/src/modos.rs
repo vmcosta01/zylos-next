@@ -10,6 +10,9 @@ use crate::portao::{
     decidir, placar, Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras,
 };
 
+/// Motivo da recusa quando o sub-teto do laço (36.5) acabou; compare por igualdade.
+pub const MOTIVO_SUB_TETO: &str = "laço esgotou sub-teto";
+
 /// Modo de execução do laço: candidatos competem juntos ou um por vez.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -190,7 +193,7 @@ async fn rodar_paralelo(
             }
             Err(_) => {
                 let d = Decisao::Recusado {
-                    motivo: "laço esgotou sub-teto".to_string(),
+                    motivo: MOTIVO_SUB_TETO.to_string(),
                 };
                 laco.registrar(c, &d);
                 res.decisoes.push((c.id.clone(), d));
@@ -271,7 +274,7 @@ async fn rodar_sequencial(
         let cobrado = cobrar(orc, c, &base, usd_por_milhao);
         if cobrado.is_err() {
             let d = Decisao::Recusado {
-                motivo: "laço esgotou sub-teto".to_string(),
+                motivo: MOTIVO_SUB_TETO.to_string(),
             };
             laco.registrar(c, &d);
             res.decisoes.push((c.id.clone(), d));
@@ -280,13 +283,13 @@ async fn rodar_sequencial(
                 laco.registrar(
                     seguinte,
                     &Decisao::Recusado {
-                        motivo: "laço esgotou sub-teto".to_string(),
+                        motivo: MOTIVO_SUB_TETO.to_string(),
                     },
                 );
                 res.decisoes.push((
                     seguinte.id.clone(),
                     Decisao::Recusado {
-                        motivo: "laço esgotou sub-teto".to_string(),
+                        motivo: MOTIVO_SUB_TETO.to_string(),
                     },
                 ));
             }

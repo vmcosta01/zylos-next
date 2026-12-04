@@ -540,9 +540,15 @@ async fn descartar_laco(
     let Some(evo) = st else {
         return desligada();
     };
-    match zylos_evolucao::retomada::encerrar(&evo.ev.pastas().lacos(), &id) {
-        Ok(()) => Json(json!({"descartado": id})).into_response(),
-        Err(e) => erro(e),
+    // O id é saneado em `retomada` (só [A-Za-z0-9_-]): nada sai de `estado/laco/`.
+    let pasta = evo.ev.pastas().lacos();
+    let alvo = id.clone();
+    match tokio::task::spawn_blocking(move || zylos_evolucao::retomada::encerrar(&pasta, &alvo))
+        .await
+    {
+        Ok(Ok(())) => Json(json!({"descartado": id})).into_response(),
+        Ok(Err(e)) => erro(e),
+        Err(e) => erro(ErroEvolucao::Livro(e.to_string())),
     }
 }
 

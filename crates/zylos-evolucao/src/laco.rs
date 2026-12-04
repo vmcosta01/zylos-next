@@ -243,10 +243,9 @@ async fn rodadas(
         }
 
         e.aceitos.extend(res.aceitos.iter().cloned());
-        let esgotou = res
-            .decisoes
-            .iter()
-            .any(|(_, d)| matches!(d, Decisao::Recusado { motivo } if motivo.contains("sub-teto")));
+        let esgotou = res.decisoes.iter().any(
+            |(_, d)| matches!(d, Decisao::Recusado { motivo } if motivo == modos::MOTIVO_SUB_TETO),
+        );
         if esgotou {
             retomada::encerrar(pasta, &cfg.id)?;
             return Ok(FimLaco::OrcamentoEsgotado);
