@@ -74,6 +74,8 @@ pub fn nome_valido(n: &str) -> bool {
         && n.chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
         && !RESERVADOS.contains(&n)
+        // `mcp__...` é dos prompts dos servidores MCP (F37.16).
+        && !n.starts_with("mcp__")
 }
 
 /// Separa o cabeçalho `---` (se houver) do corpo e lê `descricao` e `argumentos`.
@@ -225,6 +227,7 @@ mod tests {
         assert!(!nome_valido("Revisar"));
         assert!(!nome_valido("../x"));
         assert!(!nome_valido("modelo"));
+        assert!(!nome_valido("mcp__git__resumo"));
         assert!(!nome_valido(""));
     }
 

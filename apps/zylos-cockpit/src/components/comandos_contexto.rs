@@ -203,7 +203,12 @@ pub async fn carregar(bot: &str) -> Vec<ComandoUsuario> {
         crate::auth::url_encode(bot)
     ))
     .await;
-    v.extend(ler_lista("/api/v1/mcp/prompts").await);
+    // Um comando do usuário com o mesmo nome fica na frente.
+    for c in ler_lista("/api/v1/mcp/prompts").await {
+        if !v.iter().any(|x| x.nome == c.nome) {
+            v.push(c);
+        }
+    }
     v
 }
 

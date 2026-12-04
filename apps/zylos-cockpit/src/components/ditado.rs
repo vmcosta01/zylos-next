@@ -10,6 +10,18 @@ use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 
 use super::voice_panel::{get_prop, recognition_ctor, transcript_of};
 
+/// O texto da caixa com o falado novo no lugar do anterior (`antes`, o último trecho que o
+/// ditado escreveu). Se a pessoa mexeu na caixa e o trecho não está mais no fim, o falado
+/// entra no fim, sem apagar o que ela escreveu.
+pub fn trocar_falado(atual: &str, antes: &str, falado: &str) -> String {
+    let base = if !antes.is_empty() && atual.trim_end().ends_with(antes) {
+        &atual.trim_end()[..atual.trim_end().len() - antes.len()]
+    } else {
+        atual
+    };
+    juntar(base, falado)
+}
+
 /// O texto da caixa durante o ditado: o que já estava, mais o que foi falado.
 pub fn juntar(base: &str, falado: &str) -> String {
     match (base.trim_end(), falado.trim()) {
@@ -26,12 +38,38 @@ struct Escuta {
 }
 
 impl Escuta {
+    /// Para e solta os avisos da escuta: um `onend` atrasado de uma escuta velha não mexe na
+    /// nova.
     fn parar(&mut self) {
         if let Some(r) = self.reconhecimento.take() {
-            if let Ok(f) = get_prop(&r, "stop").dyn_into::<js_sys::Function>() {
+            for k in ["onresult", "onerror", "onend"] {
+                let _ = js_sys::Reflect::set(&r, &JsValue::from_str(k), &JsValue::UNDEFINED);
+            }
+            if let Ok(f) = get_prop(&r, "abort").dyn_into::<js_sys::Function>() {
                 let _ = f.call0(&r);
             }
         }
+        self.callbacks.clear();
+    }
+}
+
+/// O erro do navegador em palavras.
+fn erro_em_palavras(codigo: &str) -> String {
+    match codigo {
+        "not-allowed" | "service-not-allowed" => crate::t!(
+            "o navegador não deu acesso ao microfone",
+            "the browser denied microphone access"
+        )
+        .to_string(),
+        "audio-capture" => {
+            crate::t!("nenhum microfone encontrado", "no microphone found").to_string()
+        }
+        "network" => crate::t!(
+            "o ditado precisa de internet neste navegador",
+            "dictation needs internet in this browser"
+        )
+        .to_string(),
+        _ => crate::tf!("o ditado parou ({codigo})", "dictation stopped ({codigo})"),
     }
 }
 
@@ -43,9 +81,19 @@ pub fn Ditado(texto: RwSignal<String>, #[prop(into)] desligado: Signal<bool>) ->
     on_cleanup(move || {
         let _ = escuta.try_with_value(|e| e.borrow_mut().parar());
     });
+    let parar = move || {
+        escuta.with_value(|e| e.borrow_mut().parar());
+        ouvindo.set(false);
+    };
+    // A caixa desligou (enviando, trocou de bot): o microfone para junto.
+    Effect::new(move |_| {
+        if desligado.get() && ouvindo.get_untracked() {
+            parar();
+        }
+    });
     let alternar = move |_| {
         if ouvindo.get_untracked() {
-            escuta.with_value(|e| e.borrow_mut().parar());
+            parar();
             return;
         }
         let Some(ctor) = recognition_ctor() else {
@@ -72,14 +120,18 @@ pub fn Ditado(texto: RwSignal<String>, #[prop(into)] desligado: Signal<bool>) ->
         set("lang", JsValue::from_str(lingua));
         set("interimResults", JsValue::TRUE);
         set("continuous", JsValue::TRUE);
-        let base = texto.get_untracked();
+        // O último trecho que o ditado escreveu: o novo resultado troca só ele.
+        let escrito = Rc::new(RefCell::new(String::new()));
         let ao_resultado = Closure::<dyn FnMut(JsValue)>::new(move |ev: JsValue| {
-            let _ = texto.try_set(juntar(&base, &transcript_of(&ev)));
+            let falado = transcript_of(&ev);
+            let antes = escrito.borrow().clone();
+            let _ = texto.try_update(|t| *t = trocar_falado(t, &antes, &falado));
+            *escrito.borrow_mut() = falado.trim().to_string();
         });
         let ao_erro = Closure::<dyn FnMut(JsValue)>::new(move |ev: JsValue| {
             let codigo = get_prop(&ev, "error").as_string().unwrap_or_default();
             if codigo != "aborted" && codigo != "no-speech" {
-                let _ = erro.try_set(Some(crate::tf!("ditado: {codigo}", "dictation: {codigo}")));
+                let _ = erro.try_set(Some(erro_em_palavras(&codigo)));
             }
         });
         let ao_fim = Closure::<dyn FnMut(JsValue)>::new(move |_| {
@@ -116,12 +168,15 @@ pub fn Ditado(texto: RwSignal<String>, #[prop(into)] desligado: Signal<bool>) ->
             } else {
                 crate::t!("Ditar a mensagem", "Dictate the message")
             }
-            title=move || erro.get().unwrap_or_default()
+            type="button"
             on:click=alternar
             disabled=move || desligado.get()
         >
             <i class="ph ph-microphone" aria-hidden="true"></i>
         </button>
+        <span class="chat-ditado-erro" role="status" aria-live="polite">
+            {move || erro.get().unwrap_or_default()}
+        </span>
     }
 }
 
@@ -134,5 +189,13 @@ mod tests {
         assert_eq!(juntar("Revise o", "arquivo novo"), "Revise o arquivo novo");
         assert_eq!(juntar("", " oi "), "oi");
         assert_eq!(juntar("já escrito  ", ""), "já escrito");
+        // O resultado novo troca o trecho anterior do ditado.
+        assert_eq!(trocar_falado("Oi bom", "bom", "bom dia"), "Oi bom dia");
+        // A pessoa editou no meio: o falado vai para o fim sem apagar nada.
+        assert_eq!(
+            trocar_falado("Oi, editei", "bom", "bom dia"),
+            "Oi, editei bom dia"
+        );
+        assert_eq!(trocar_falado("", "", "olá"), "olá");
     }
 }

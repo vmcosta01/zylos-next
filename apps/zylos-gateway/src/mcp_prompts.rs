@@ -61,17 +61,19 @@ pub fn argumentos(texto: &str, nomes: &[String]) -> Map<String, Value> {
     m
 }
 
-/// Próxima palavra, respeitando `"..."` depois de `=`.
+/// Próxima palavra. Aspas só contam logo depois de `nome=` (`tom="bem curto"`): aspas soltas
+/// ou sem fechar não engolem o resto do texto.
 fn proxima(s: &str) -> (String, &str) {
-    let mut dentro = false;
-    for (i, c) in s.char_indices() {
-        match c {
-            '"' => dentro = !dentro,
-            c if c.is_whitespace() && !dentro => return (s[..i].to_string(), &s[i..]),
-            _ => {}
+    let fim_simples = s.find(char::is_whitespace).unwrap_or(s.len());
+    if let Some(eq) = s[..fim_simples].find('=') {
+        if s[eq + 1..].starts_with('"') {
+            if let Some(f) = s[eq + 2..].find('"') {
+                let fim = eq + 2 + f + 1;
+                return (s[..fim].to_string(), &s[fim..]);
+            }
         }
     }
-    (s.to_string(), "")
+    (s[..fim_simples].to_string(), &s[fim_simples..])
 }
 
 fn clientes(st: &ExecucoesState) -> Vec<Arc<ClienteMcp>> {
@@ -151,9 +153,12 @@ pub async fn get_prompts(State(st): State<ExecucoesState>, quem: Identidade) -> 
     if !crate::identidade::eh_tenant_da_instalacao(&quem.tenant) {
         return Json(json!({ "comandos": [] })).into_response();
     }
+    let cs = clientes(&st);
+    // Os servidores são consultados juntos: um lento não soma o tempo dos outros.
+    let listas = futures_util::future::join_all(cs.iter().map(|c| prompts_de(c))).await;
     let mut v = Vec::new();
-    for c in clientes(&st) {
-        for p in prompts_de(&c).await {
+    for (c, lista) in cs.iter().zip(listas) {
+        for p in lista {
             let Some(nome) = p["name"].as_str() else {
                 continue;
             };
@@ -202,5 +207,12 @@ mod tests {
         let a = argumentos("outro=1", &nomes);
         assert_eq!(a["tema"], "outro=1");
         assert!(argumentos("", &nomes).is_empty());
+        // Aspas soltas ou sem fechar não engolem o resto.
+        let a = argumentos(r#"tom="sem fim tema"#, &nomes);
+        assert_eq!(a["tom"], "sem");
+        assert_eq!(a["tema"], "fim tema");
+        let a = argumentos(r#"diga "oi" tom=seco"#, &nomes);
+        assert_eq!(a["tom"], "seco");
+        assert_eq!(a["tema"], "diga \"oi\"");
     }
 }

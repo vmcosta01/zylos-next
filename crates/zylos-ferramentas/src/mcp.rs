@@ -245,25 +245,59 @@ fn anotar_notificacao(
     }
 }
 
-/// Junta os pedaços de um fluxo SSE e devolve os `data:` de cada evento completo.
+/// Junta os pedaços de um fluxo SSE e devolve os `data:` de cada evento completo. Guarda
+/// bytes (um caractere UTF-8 ou um `\r\n` partido entre pedaços não se perde) e aceita os
+/// três fins de linha do SSE (`\r\n`, `\n`, `\r`).
 #[derive(Default)]
 struct LeitorSse {
-    resto: String,
+    resto: Vec<u8>,
 }
 
 impl LeitorSse {
-    fn empurrar(&mut self, pedaco: &str) -> Vec<String> {
-        self.resto.push_str(&pedaco.replace("\r\n", "\n"));
+    /// Onde termina o primeiro evento (posição e tamanho da linha em branco), se já chegou.
+    fn fim_de_evento(b: &[u8]) -> Option<(usize, usize)> {
+        let mut i = 0;
+        while i < b.len() {
+            let fim_linha = match b[i] {
+                b'\n' => 1,
+                b'\r' if b.get(i + 1) == Some(&b'\n') => 2,
+                // `\r` no fim do que chegou pode ser metade de um `\r\n`: espera mais.
+                b'\r' if i + 1 == b.len() => return None,
+                b'\r' => 1,
+                _ => {
+                    i += 1;
+                    continue;
+                }
+            };
+            let j = i + fim_linha;
+            match b.get(j) {
+                Some(b'\n') => return Some((i, fim_linha + 1)),
+                Some(b'\r') if b.get(j + 1) == Some(&b'\n') => return Some((i, fim_linha + 2)),
+                Some(b'\r') if j + 1 == b.len() => return None,
+                Some(b'\r') => return Some((i, fim_linha + 1)),
+                _ => i = j,
+            }
+        }
+        None
+    }
+
+    fn dados(bloco: &[u8]) -> Option<String> {
+        let t = String::from_utf8_lossy(bloco);
+        let dados: Vec<&str> = t
+            .split(['\n', '\r'])
+            .filter_map(|l| l.strip_prefix("data:"))
+            .map(|d| d.strip_prefix(' ').unwrap_or(d))
+            .collect();
+        (!dados.is_empty()).then(|| dados.join("\n"))
+    }
+
+    fn empurrar(&mut self, pedaco: &[u8]) -> Vec<String> {
+        self.resto.extend_from_slice(pedaco);
         let mut eventos = Vec::new();
-        while let Some(i) = self.resto.find("\n\n") {
-            let bloco: String = self.resto.drain(..i + 2).collect();
-            let dados: Vec<&str> = bloco
-                .lines()
-                .filter_map(|l| l.strip_prefix("data:"))
-                .map(|d| d.strip_prefix(' ').unwrap_or(d))
-                .collect();
-            if !dados.is_empty() {
-                eventos.push(dados.join("\n"));
+        while let Some((i, n)) = Self::fim_de_evento(&self.resto) {
+            let bloco: Vec<u8> = self.resto.drain(..i + n).collect();
+            if let Some(d) = Self::dados(&bloco[..i]) {
+                eventos.push(d);
             }
         }
         eventos
@@ -271,10 +305,20 @@ impl LeitorSse {
 
     /// O que sobrou sem a linha em branco final (fim do corpo).
     fn fim(&mut self) -> Vec<String> {
-        let mut r = self.empurrar("\n\n");
-        self.resto.clear();
-        r.retain(|d| !d.is_empty());
-        r
+        let resto = std::mem::take(&mut self.resto);
+        Self::dados(&resto)
+            .filter(|d| !d.is_empty())
+            .into_iter()
+            .collect()
+    }
+}
+
+/// O `id` da mensagem é o do pedido? Aceita número ou texto com o número.
+fn mesmo_id(v: &Value, id: u64) -> bool {
+    match v.get("id") {
+        Some(Value::Number(n)) => n.as_u64() == Some(id),
+        Some(Value::String(s)) => s.parse::<u64>().ok() == Some(id),
+        _ => false,
     }
 }
 
@@ -462,7 +506,7 @@ impl ClienteMcp {
                 .map_err(|_| erro(format!("MCP {} parou de responder", self.nome)))?
                 .map_err(|e| erro(format!("MCP {}: {e}", self.nome)))?;
             let eventos = match &pedaco {
-                Some(b) => leitor.empurrar(&String::from_utf8_lossy(b)),
+                Some(b) => leitor.empurrar(b),
                 None => leitor.fim(),
             };
             for d in eventos {
@@ -476,7 +520,7 @@ impl ClienteMcp {
                     }
                     continue;
                 }
-                if v.get("id").and_then(Value::as_u64) == Some(id) {
+                if mesmo_id(&v, id) {
                     return Ok(v);
                 }
             }
@@ -508,8 +552,14 @@ impl ClienteMcp {
         if let Some(s) = sessao.lock().await.clone() {
             req = req.header("Mcp-Session-Id", s);
         }
-        if let Err(e) = req.send().await {
-            tracing::debug!(erro = %e, servidor = %self.nome, "resposta ao pedido do servidor MCP falhou");
+        match req.send().await {
+            Ok(r) if !r.status().is_success() => {
+                tracing::warn!(status = %r.status(), servidor = %self.nome, "o servidor MCP recusou a resposta ao pedido dele");
+            }
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!(erro = %e, servidor = %self.nome, "resposta ao pedido do servidor MCP falhou");
+            }
         }
     }
 
@@ -1383,14 +1433,19 @@ for linha in sys.stdin:
     #[test]
     fn leitor_sse_junta_pedacos_e_varias_linhas() {
         let mut l = LeitorSse::default();
-        assert!(l.empurrar("event: message\r\ndata: {\"a\":").is_empty());
-        assert_eq!(
-            l.empurrar("1}\r\n\r\ndata: x\n"),
-            vec!["{\"a\":1}".to_string()]
-        );
-        assert_eq!(l.empurrar("data: y\n\n"), vec!["x\ny".to_string()]);
-        assert_eq!(l.empurrar("data: z"), Vec::<String>::new());
+        assert!(l.empurrar(b"event: message\r\ndata: {\"a\":").is_empty());
+        // `\r\n` partido entre dois pedaços.
+        assert!(l.empurrar(b"1}\r\n\r").is_empty());
+        assert_eq!(l.empurrar(b"\ndata: x\n"), vec!["{\"a\":1}".to_string()]);
+        assert_eq!(l.empurrar(b"data: y\n\n"), vec!["x\ny".to_string()]);
+        // Caractere de dois bytes partido entre pedaços.
+        let e = "data: é\n\n".as_bytes();
+        assert!(l.empurrar(&e[..7]).is_empty());
+        assert_eq!(l.empurrar(&e[7..]), vec!["é".to_string()]);
+        assert_eq!(l.empurrar(b"data: a\r\rdata: z"), vec!["a".to_string()]);
         assert_eq!(l.fim(), vec!["z".to_string()]);
+        assert!(mesmo_id(&json!({"id": "13"}), 13) && mesmo_id(&json!({"id": 13}), 13));
+        assert!(!mesmo_id(&json!({"id": "x"}), 13));
     }
 
     /// No meio da resposta SSE o servidor manda progresso e um `ping`; só termina depois que

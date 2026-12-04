@@ -34,6 +34,8 @@ pub struct ArquivoDiff {
     pub sem_copia: bool,
     #[serde(default)]
     pub fora: bool,
+    #[serde(default)]
+    pub erro_leitura: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -42,6 +44,8 @@ struct RespostaDiff {
     ligado: bool,
     #[serde(default)]
     arquivos: Vec<ArquivoDiff>,
+    #[serde(default)]
+    total: usize,
 }
 
 /// Um comentário numa linha.
@@ -108,16 +112,21 @@ pub fn RevisaoDiff(
 ) -> impl IntoView {
     let aberto = RwSignal::new(false);
     let arquivos = RwSignal::new(None::<Result<Vec<ArquivoDiff>, String>>);
+    // Arquivos que o gateway não mandou (passou do limite).
+    let faltam = RwSignal::new(0usize);
     let comentarios = RwSignal::new(Vec::<Comentario>::new());
     let comentando = RwSignal::new(None::<(String, LinhaDiff)>);
     let rascunho = RwSignal::new(String::new());
-    // Execução nova = revisão nova.
-    Effect::new(move |_| {
-        let _ = execucao.get();
-        aberto.set(false);
-        arquivos.set(None);
-        comentarios.set(Vec::new());
-        comentando.set(None);
+    // Execução nova = revisão nova (só quando o id muda de fato).
+    Effect::new(move |antes: Option<Option<String>>| {
+        let agora = execucao.get();
+        if antes.as_ref() != Some(&agora) {
+            aberto.set(false);
+            arquivos.set(None);
+            comentarios.set(Vec::new());
+            comentando.set(None);
+        }
+        agora
     });
     let abrir = move |_| {
         if aberto.get_untracked() {
@@ -135,6 +144,7 @@ pub fn RevisaoDiff(
                 .await
                 .and_then(|r| {
                     if r.ligado {
+                        faltam.set(r.total.saturating_sub(r.arquivos.len()));
                         Ok(r.arquivos)
                     } else {
                         Err(crate::t!(
@@ -171,7 +181,13 @@ pub fn RevisaoDiff(
         if cs.is_empty() {
             return;
         }
-        texto.set(texto_dos_comentarios(&cs));
+        // Junta ao que já estava na caixa, sem apagar.
+        texto.update(|t| {
+            if !t.trim().is_empty() {
+                t.push_str("\n\n");
+            }
+            t.push_str(&texto_dos_comentarios(&cs));
+        });
         comentarios.set(Vec::new());
         aberto.set(false);
     };
@@ -241,6 +257,12 @@ pub fn RevisaoDiff(
                             </details>
                         }
                     }).collect_view().into_any(),
+                }}
+                {move || {
+                    let n = faltam.get();
+                    (n > 0).then(|| view! {
+                        <p class="chat-diff-aviso">{crate::tf!("… e mais {n} arquivo(s) que não cabem aqui", "… and {n} more file(s) not shown")}</p>
+                    })
                 }}
                 {move || comentando.get().map(|(caminho, linha)| {
                     let onde = local(&Comentario { caminho, linha, texto: String::new() });

@@ -2446,26 +2446,30 @@ fn diff_de_arquivo(e: &zylos_ferramentas::pontos::Entrada, antes: Option<Vec<u8>
     }
     // Só arquivo comum dentro da pasta de trabalho, até 2 MiB.
     let meta = std::fs::symlink_metadata(&e.caminho).ok();
-    let dentro = match (e.raiz.canonicalize(), e.caminho.canonicalize()) {
-        (Ok(r), Ok(c)) => c.starts_with(r),
-        // Apagado depois: não há o que ler, só mostrar que saiu.
-        (Ok(_), Err(_)) => meta.is_none(),
-        _ => false,
-    };
-    if !dentro || meta.as_ref().is_some_and(|m| !m.is_file()) {
-        v["fora"] = json!(true);
-        return v;
-    }
-    let agora = match meta {
-        None => {
-            v["apagado"] = json!(true);
-            Vec::new()
-        }
-        Some(m) if m.len() > zylos_ferramentas::pontos::MAX_ARQUIVO => {
-            v["grande"] = json!(true);
+    if meta.is_none() {
+        v["apagado"] = json!(true);
+        if !e.existia {
+            // Criado e apagado na mesma execução: não há o que revisar.
             return v;
         }
-        Some(_) => std::fs::read(&e.caminho).unwrap_or_default(),
+    }
+    let agora = match meta {
+        None => Vec::new(),
+        Some(m) if !m.is_file() => {
+            v["fora"] = json!(true);
+            return v;
+        }
+        Some(_) => match ler_dentro(&e.raiz, &e.caminho) {
+            Ok(Some(b)) => b,
+            Ok(None) => {
+                v["grande"] = json!(true);
+                return v;
+            }
+            Err(fora) => {
+                v[if fora { "fora" } else { "erro_leitura" }] = json!(true);
+                return v;
+            }
+        },
     };
     let (Ok(a), Ok(b)) = (
         String::from_utf8(antes.unwrap_or_default()),
@@ -2481,6 +2485,35 @@ fn diff_de_arquivo(e: &zylos_ferramentas::pontos::Entrada, antes: Option<Vec<u8>
     v
 }
 
+/// Lê o arquivo por um handle só: abre, confere no handle que é arquivo comum e cabe no
+/// limite, e confere que o caminho aberto continua dentro da raiz (um link trocado entre a
+/// conferência e a leitura não leva para fora). `Ok(None)` = grande demais; `Err(true)` =
+/// fora da pasta; `Err(false)` = não leu.
+fn ler_dentro(raiz: &std::path::Path, caminho: &std::path::Path) -> Result<Option<Vec<u8>>, bool> {
+    use std::io::Read;
+    let raiz = raiz.canonicalize().map_err(|_| true)?;
+    let mut f = std::fs::File::open(caminho).map_err(|_| false)?;
+    let m = f.metadata().map_err(|_| false)?;
+    if !m.is_file() {
+        return Err(true);
+    }
+    if !caminho.canonicalize().is_ok_and(|c| c.starts_with(&raiz)) {
+        return Err(true);
+    }
+    if m.len() > zylos_ferramentas::pontos::MAX_ARQUIVO {
+        return Ok(None);
+    }
+    let mut b = Vec::with_capacity(m.len() as usize);
+    f.by_ref()
+        .take(zylos_ferramentas::pontos::MAX_ARQUIVO + 1)
+        .read_to_end(&mut b)
+        .map_err(|_| false)?;
+    if b.len() as u64 > zylos_ferramentas::pontos::MAX_ARQUIVO {
+        return Ok(None);
+    }
+    Ok(Some(b))
+}
+
 /// `GET /api/v1/execucoes/:id/diff` (F37.22): o que a execução mudou nos arquivos, por
 /// linha, para a revisão com comentários no chat.
 async fn get_diff(
@@ -2492,7 +2525,7 @@ async fn get_diff(
         return nao_encontrada(&id);
     }
     let i = id.clone();
-    let (arquivos, total) = tokio::task::spawn_blocking(move || {
+    let Ok((arquivos, total)) = tokio::task::spawn_blocking(move || {
         let m = zylos_ferramentas::pontos::mudados(&i);
         let total = m.len();
         let v: Vec<Value> = m
@@ -2503,7 +2536,14 @@ async fn get_diff(
         (v, total)
     })
     .await
-    .unwrap_or_default();
+    else {
+        return problema_simples(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "diff-falhou",
+            "O diff não foi gerado",
+            "falhou ao comparar os arquivos".into(),
+        );
+    };
     Json(json!({
         "ligado": zylos_ferramentas::pontos::base().is_some(),
         "arquivos": arquivos,
@@ -3586,5 +3626,27 @@ mod tests {
         assert_eq!(v[1]["binario"], true);
         assert_eq!(v[1]["criado"], true);
         assert_eq!(v[2]["apagado"], true);
+        assert_eq!(v[2]["linhas"][0]["tipo"], "-");
+        // Criado e apagado na mesma execução: sem linhas.
+        let d2 = raiz.join("d.txt");
+        zylos_ferramentas::pontos::guardar_em(&base, "e2", &raiz, &d2);
+        let v = zylos_ferramentas::pontos::mudados_em(&base, "e2");
+        let x = diff_de_arquivo(&v[0].0, v[0].1.clone());
+        assert_eq!(x["apagado"], true);
+        assert!(x.get("linhas").is_none());
+        #[cfg(unix)]
+        {
+            let fora = tempfile::tempdir().unwrap();
+            std::fs::write(fora.path().join("segredo"), "nao").unwrap();
+            let l = raiz.join("link.txt");
+            std::fs::write(&l, "a").unwrap();
+            zylos_ferramentas::pontos::guardar_em(&base, "e3", &raiz, &l);
+            std::fs::remove_file(&l).unwrap();
+            std::os::unix::fs::symlink(fora.path().join("segredo"), &l).unwrap();
+            let v = zylos_ferramentas::pontos::mudados_em(&base, "e3");
+            let x = diff_de_arquivo(&v[0].0, v[0].1.clone());
+            assert_eq!(x["fora"], true, "{x}");
+            assert!(ler_dentro(&raiz, &l).is_err());
+        }
     }
 }

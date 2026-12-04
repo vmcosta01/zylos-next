@@ -328,6 +328,22 @@ pub fn resumo_ao_voltar(
     Some((novas.len(), comeco))
 }
 
+/// "14:05" no idioma da tela.
+fn hora_curta(ms: u64) -> String {
+    let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms as f64));
+    let opcoes = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&opcoes, &"hour".into(), &"2-digit".into());
+    let _ = js_sys::Reflect::set(&opcoes, &"minute".into(), &"2-digit".into());
+    let lingua = if crate::i18n::ingles() {
+        "en-US"
+    } else {
+        "pt-BR"
+    };
+    d.to_locale_time_string_with_options(lingua, &opcoes)
+        .as_string()
+        .unwrap_or_default()
+}
+
 fn chave_visto(space: &str, bot: &str) -> String {
     format!("zylos.chat.visto.{space}.{bot}")
 }
@@ -444,6 +460,8 @@ pub fn ChatPanel() -> impl IntoView {
     let lateral = RwSignal::new(None::<(String, Option<String>)>);
     // F37.22: resumo ao voltar (respostas novas, começo da última, desde quando).
     let ao_voltar = RwSignal::new(None::<(usize, String, u64)>);
+    // A conversa (Space, bot) que está carregada em tela: só ela é marcada como vista.
+    let carregada = RwSignal::new(None::<(String, String)>);
     let lateral_vivo = RwSignal::new(None::<super::execucao_ao_vivo::AoVivo>);
     let lateral_rodada = RwSignal::new(0u64);
     Effect::new(move |_| {
@@ -498,6 +516,7 @@ pub fn ChatPanel() -> impl IntoView {
         thread_id.set(None);
         save_warning.set(false);
         ao_voltar.set(None);
+        carregada.set(None);
         let Some(bot) = bot else { return };
         spawn_local(async move {
             let loaded = load_conversation(&space, &bot).await;
@@ -514,8 +533,9 @@ pub fn ChatPanel() -> impl IntoView {
                         .set(resumo_ao_voltar(&msgs, visto, now_ms()).map(|(n, t)| (n, t, visto)));
                     thread_id.set(Some(id));
                     messages.set(msgs);
+                    carregada.set(Some((space.clone(), bot.clone())));
                 }
-                Ok(None) => {}
+                Ok(None) => carregada.set(Some((space.clone(), bot.clone()))),
                 Err(e) => {
                     let _ = crate::ui_error::report("conversa", &e);
                 }
@@ -528,11 +548,13 @@ pub fn ChatPanel() -> impl IntoView {
     // "desde quando" antes do resumo ao voltar).
     Effect::new(move |_| {
         let _ = messages.with(Vec::len);
-        if thread_id.get().is_none() {
+        let Some((space, bot)) = carregada.get() else {
             return;
-        }
-        if let Some(bot) = selected_bot.get_untracked() {
-            marcar_visto(&active_space(), &bot);
+        };
+        // Só a que está em tela: na troca, a nova ainda não terminou de carregar.
+        if selected_bot.get_untracked().as_deref() == Some(bot.as_str()) && active_space() == space
+        {
+            marcar_visto(&space, &bot);
         }
     });
 
@@ -1022,10 +1044,7 @@ pub fn ChatPanel() -> impl IntoView {
                                 <super::seletor_modelo::SeletorModelo escolha=escolha />
                                 <super::seletor_modo::SeletorModo escolha=escolha_modo />
                                 {move || ao_voltar.get().map(|(n, comeco, desde)| {
-                                    let hora = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(desde as f64))
-                                        .to_locale_time_string("default")
-                                        .as_string()
-                                        .unwrap_or_default();
+                                    let hora = hora_curta(desde);
                                     let pedido = crate::tf!(
                                         "/lado Resuma em poucas linhas o que aconteceu nesta conversa desde {hora}.",
                                         "/btw Summarize in a few lines what happened in this conversation since {hora}."
@@ -1037,7 +1056,10 @@ pub fn ChatPanel() -> impl IntoView {
                                                     "Enquanto você esteve fora: {n} resposta(s) nova(s) desde {hora}.",
                                                     "While you were away: {n} new answer(s) since {hora}."
                                                 )}</span>
-                                                <button class="btn-link" on:click=move |_| input_text.set(pedido.clone())>
+                                                <button class="btn-link" type="button" on:click=move |_| {
+                                                    input_text.set(pedido.clone());
+                                                    ao_voltar.set(None);
+                                                }>
                                                     {crate::t!("pedir resumo", "ask for a summary")}
                                                 </button>
                                                 <button class="btn-link" on:click=move |_| ao_voltar.set(None)>
@@ -1136,6 +1158,9 @@ mod testes_bots {
         assert!(resumo_ao_voltar(&msgs, visto, visto + 60_000).is_none());
         assert!(resumo_ao_voltar(&msgs, 0, agora).is_none());
         assert!(resumo_ao_voltar(&msgs[..2], visto, agora).is_none());
+        // Mensagem no exato instante visto não é nova.
+        let igual = vec![m(MessageRole::Bot, visto, "vista")];
+        assert!(resumo_ao_voltar(&igual, visto, agora).is_none());
     }
 
     #[test]
