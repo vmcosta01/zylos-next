@@ -1,70 +1,86 @@
-> Rascunho: z-ai/glm-5.3. Revisão provisória: XiaomiMiMo/MiMo-V2.6-Pro. Revisão Opus e auditoria Fable: pendentes.
+> Rascunho: z-ai/glm-5.3 com revisão provisória MiMo-V2.6-Pro. Revisão: claude-opus-5-5. Auditoria: claude-fable-5.2.
 
 # mostlygeek/llama-swap — relatório espectro
 
 ## Veredito (uma frase)
 
-Projeto Go maduro de gateway que troca backends de inferência sob demanda, e o trecho mostrado comprova com qualidade real os subprojetos `kubeswap` (backend Kubernetes), `fake-model` (simulador determinístico) e `changelog`, mas os fatos da triagem sobre `internal/router`, `internal/server` e `vllm-wrapper` NÃO puderam ser verificados, porque esses arquivos não vieram no código exibido.
+Projeto Go maduro de gateway que troca backends de inferência sob demanda, e o trecho mostrado comprova com qualidade real `kubeswap`, `fake-model`, `vllm-wrapper`, `perftool`, `docbot` e `changelog`, mas os fatos sobre `internal/router`, `internal/server` e evictions por VRAM NÃO puderam ser verificados, porque esses arquivos não vieram no código exibido.
 
 ## O que o repositório faz de verdade (lido no código)
 
-1. **kubeswap é um wrapper de ciclo de vida para Kubernetes**: o `cmd` de um modelo lança `kubeswap serve`, que cria ou adota um Deployment + Service, e o `cmdStop` roda `kubeswap delete` para derrubar — âncora `cmd/kubeswap/main.go`, `main`.
-2. **Subcomandos completos**: `serve`, `start` (pré-aquecer), `delete`, `gc`, `status`, `logs`, `version` — âncora `cmd/kubeswap/main.go`, `main`.
-3. **Adoção com verificação de propriedade**: todo objeto criado carrega a anotação `llama-swap.io/model-id` com o ID original; `verifyOwnership` impede que dois modelos colidam ao adotar ou destruir backend alheio — âncora `cmd/kubeswap/serve.go`, `verifyOwnership`.
-4. **Substituição estrita sob drift**: com `--strict`, deployment cuja spec divergiu é deletado e o código espera o objeto sumir de verdade antes de recriar (`waitForDeploymentGone`), evitando perder o nome — âncora `cmd/kubeswap/serve.go`, `waitForDeploymentGone`.
-5. **GC de órfãos**: `gcCollect` lista deployments gerenciados e deleta os cujo modelo não está no config; objetos sem anotação são pulados com log alto em vez de adivinhados — âncora `cmd/kubeswap/manage.go`, `gcCollect`.
-6. **Nomes de objeto à prova de colisão**: ID sanitizado a DNS-1123 + hash SHA-256 de 4 bytes do ID original, porque IDs distintos podem sanitizar iguais (`Model_A` vs `model-a`) — âncora `cmd/kubeswap/naming.go`, `deploymentName`.
-7. **Probes que respeitam o carregamento de modelo**: startup probe com limiar derivado de `--startup-timeout` (padrão 600 s) evita que o liveness mate o pod durante o load — âncora `cmd/kubeswap/objects.go`, `startupFailureThreshold`.
-8. **Validação no parse, não no render**: env vars, labels, annotations, GPUs e resource claims são validados com as regras do próprio API server na hora do flag — âncora `cmd/kubeswap/main.go`, `parseGPUs`.
-9. **Espera de pods sumirem antes de liberar a GPU**: `waitForPodsGone` espera os objetos de pod desaparecerem, não só o timestamp de deleção — âncora `cmd/kubeswap/manage.go`, `waitForPodsGone`.
-10. **Render determinístico e independente**: cópias de mapas em vez de referências, para que mutar o config depois não reescreva objetos já renderizados — âncora `cmd/kubeswap/objects.go`, `renderDeployment`.
-11. **Proxy de resposta cuidadoso**: `statusRecorder` marca se a resposta já começou, para não escrever segunda linha de status, e repassa `Flush` para streaming — âncora `cmd/kubeswap/proxyrec.go`, `statusRecorder`.
-12. **Timeouts everywhere**: `apiCallTimeout` (30 s), `ensureTimeout` (10 min), budget do delete (2 min + wait); o comentário explica que `rest.Config` não tem timeout padrão — âncora `cmd/kubeswap/serve.go`, `apiCallTimeout`.
-13. **fake-model é um backend simulado determinístico**: flags controlam tokens, TPS, tokens em cache, TPS de prefill, decoding especulativo e tempo de carga; o bloco `timings` estilo llama-server é a fonte autoritativa de métricas — âncora `cmd/fake-model/main.go`, `timingsBlock`.
-14. **Consistência interna das métricas simuladas**: tempo total observado = prefill + decode calculados (`resolve`), então duração e rates batem como num backend real; enquanto carrega, o endpoint de saúde responde 503 — âncoras `cmd/fake-model/main.go`, `resolve` e `healthHandler`.
-15. **Changelog embutido e consultável por API**: `go:embed v*.md` com `Get`/`Versions`/`Latest`; no código mostrado há 79 versões (v200 a v278) — âncora `changelog/changelog.go`, `Get`.
+1. **kubeswap é um wrapper de ciclo de vida para Kubernetes**: o `cmd` de um modelo lança `kubeswap serve`, que cria ou adota um Deployment + Service; o `cmdStop` roda `kubeswap delete`, e um `serve` em execução observa a deleção e sai sozinho — âncora `cmd/kubeswap/main.go`, `main` (comentário do pacote) e `usage`.
+2. **Subcomandos completos**: `serve`, `start` (pré-aquecer sem proxy), `delete`, `gc`, `status`, `logs`, `version` — âncora `cmd/kubeswap/main.go`, `main`.
+3. **Adoção com verificação de propriedade**: todo objeto criado carrega a anotação `llama-swap.io/model-id` com o ID ORIGINAL do modelo; `verifyOwnership` impede que dois modelos colidam ao adotar ou destruir backend alheio, com fallback para o label sanitizado em objetos antigos — âncora `cmd/kubeswap/serve.go`, `verifyOwnership`.
+4. **Substituição estrita sob drift**: com `--strict`, deployment cuja spec divergiu é deletado e o código espera o objeto sumir de verdade antes de recriar (`waitForDeploymentGone`), porque um Create imediato pode falhar com AlreadyExists e o nome se perder — âncora `cmd/kubeswap/serve.go`, `waitForDeploymentGone` e `ensureResources`.
+5. **Adoção de Service com update no lugar**: se o Service driftou (seletor/portas), o código faz Update em vez de replace, preservando ClusterIP, UID e anotações para consumidores que fixam o endereço — âncora `cmd/kubeswap/serve.go`, `ensureResources`.
+6. **PVC adotado é validado antes de subir**: PVC read-only montado read-write falha no `ensure` com mensagem clara, não no pod preso em ContainerCreating; host path solta WARNING explícito — âncora `cmd/kubeswap/serve.go`, `createMissing` e `pvcAllowsReadWrite`.
+7. **Timeouts everywhere**: `apiCallTimeout` (30 s, variável para testes), `strictReplaceTimeout` (5 min), `ensureTimeout` (10 min), `createRetryInterval` com `maxCreateAttempts = 20`; o comentário explica que `rest.Config` não tem timeout padrão — âncora `cmd/kubeswap/serve.go`, `apiCallTimeout`.
+8. **Validação no parse, não no render**: env vars, labels, annotations, GPUs e resource claims são validados com as regras do próprio API server (`IsEnvVarName`, `IsLabelKey`, DNS-1123) na hora do flag — âncora `cmd/kubeswap/main.go`, `parseGPUs` (também `parseEnvVars`, `parseKeyValues`, `parseAnnotations`).
+9. **fake-model é um backend simulado determinístico**: flags controlam tokens, TPS, tokens em cache, TPS de prefill, decoding especulativo e tempo de carga; o bloco `timings` estilo llama-server é a fonte autoritativa de métricas — âncora `cmd/fake-model/main.go`, `timingsBlock`.
+10. **Consistência interna das métricas simuladas**: `resolve` calcula prefill/decode derivados, e o tempo total observado = prefill + decode, então duração e rates batem como num backend real; enquanto carrega, o endpoint de saúde responde 503 — âncoras `cmd/fake-model/main.go`, `resolve` e `healthHandler`.
+11. **Streaming com SSE correto e sensível a desconexão**: `sleepFor` interrompe os estágios simulados quando o cliente desconecta; o streaming manda delta de role, espera o prefill (time-to-first-token) e usa flusher — âncora `cmd/fake-model/main.go`, `sleepFor` e `chatHandler`.
+12. **vllm-wrapper gerencia sleep/wake do vLLM**: `serve` garante o daemon acordado e saudável (wake idempotente + `waitForHealthyWithPath` com timeout), depois faz reverse proxy; ao receber SIGTERM, manda POST `/sleep` (nível 1) e só então encerra — âncora `cmd/vllm-wrapper/main.go`, `serveCmd` e `sleepVLLM`.
+13. **Proxy do wrapper desliga buffering de SSE**: `ModifyResponse` seta `X-Accel-Buffering: no` para `text/event-stream` e deixa os headers CORS do upstream intactos (o llama-swap tira na frente; issue #85) — âncora `cmd/vllm-wrapper/main.go`, `serveCmd`.
+14. **perftool roda os monitores de desempenho fora do gateway**: auto-detecção com poda de monitores desnecessários, snapshot agrupado por dispositivo (sistema/CPU/rede/GPU) em ordem estável, e `-config` exclusivo com as outras flags — âncora `cmd/perftool/main.go`, `run` e `printMetrics`.
+15. **Changelog embutido e consultável por API**: `go:embed v*.md` com `Get`/`Versions`/`Latest`; a árvore mostra 79 arquivos (v200 a v278) — âncora `changelog/changelog.go`, `Get`. (Nota: o comentário do pacote cita "v271" e está defasado em relação aos arquivos.)
+16. **docbot serve a documentação como MCP sobre HTTP**: ferramentas `docs__*` e `code__*` (com arquivo de código gerado no build); `filterPrompt` remove do prompt do agente toda regra que cita ferramenta não servida e renumera a lista — âncora `docbot/docbot.go`, `filterPrompt`.
 
 ## Mecanismos que valem para o zylos
 
-- **Backend de modelo como objeto de ciclo de vida em outro sistema (Kubernetes)** — âncora `cmd/kubeswap/main.go`, `main`. O que é: o "backend" de um modelo vira Deployment + Service criados, adotados, com probe, GC e proxy. Por quê importa: o plano do zylos trata provedores locais como processos locais; a ideia de "backend gerenciado com adoção e GC de órfãos" generaliza para qualquer executor remoto.
-- **Verificação de propriedade antes de tocar objetos** — âncora `cmd/kubeswap/serve.go`, `verifyOwnership`. O que é: só destrói ou adota o que carrega a anotação do modelo correto, com hash do ID original. Por quê importa: evita que dois modelos (ou dois tenants, no zylos) derrubem backend alheio por colisão de nome sanitizado — padrão direto para o F16.
-- **Startup probe com orçamento de carregamento** — âncora `cmd/kubeswap/objects.go`, `startupFailureThreshold`. O que é: separa "carregando modelo" (600 s tolerados) de "morto". Por quê importa: o zylos vai carregar/descarregar modelos locais (F28A) e precisa não matar um load lento por erro de saúde.
-- **Espera até o recurso estar realmente livre** — âncora `cmd/kubeswap/manage.go`, `waitForPodsGone`. O que é: o stop só retorna quando os pods sumiram, não quando o delete foi aceito. Por quê importa: para troca sob demanda com eviction, saber quando o recurso foi liberado é essencial.
-- **Simulador determinístico de backend para benchmark** — âncora `cmd/fake-model/main.go`, `timingsBlock`. O que é: chat completions falso com prefill/decode/cache/decoding especulativo/tempo de carga configuráveis e saúde coerente com o estado de load. Por quê importa: permite testar o gateway do zylos (métricas, timeouts, troca) sem GPU e de forma reproduzível.
-- **Timeouts explícitos em toda chamada externa** — âncora `cmd/kubeswap/serve.go`, `apiCallTimeout`. O que é: nenhuma chamada a API externa sem budget, porque a biblioteca cliente não traz timeout. Por quê importa: lição direta para os clientes HTTP do zylos.
+- **Verificação de propriedade antes de tocar objetos** — âncora `cmd/kubeswap/serve.go`, `verifyOwnership`. O que é: só destrói ou adota o que carrega a anotação do modelo correto (ID original, não nome sanitizado), com fallback documentado. Por quê importa: evita que dois modelos (ou dois tenants, no zylos) derrubem backend alheio por colisão de nome sanitizado — padrão direto para o F16.
+- **Espera até o recurso estar realmente gone antes de recriar** — âncora `cmd/kubeswap/serve.go`, `waitForDeploymentGone`. O que é: o replace só acontece depois que o objeto antigo desaparece de verdade, não quando o Delete foi aceito. Por quê importa: para troca de modelos locais por VRAM, saber quando o recurso foi liberado evita falha de "AlreadyExists" e nomes perdidos.
+- **Timeouts explícitos em toda chamada externa** — âncora `cmd/kubeswap/serve.go`, `apiCallTimeout`. O que é: nenhuma chamada a API externa sem budget, porque a biblioteca cliente não traz timeout; budgets de nível de operação (`ensureTimeout`) além do por-chamada. Por quê importa: lição direta para os clientes HTTP do zylos.
+- **Wrapper sleep/wake em volta de um daemon local** — âncora `cmd/vllm-wrapper/main.go`, `serveCmd`. O que é: um proxy que garante o daemon vivo e saudável (wake idempotente, espera de saúde com timeout) e o adormece no encerramento, liberando GPU sem matar o processo. Por quê importa: é exatamente a forma que um executor do F28A precisa para Ollama/vLLM/llama.cpp com unload por API, quando existir.
+- **Simulador determinístico de backend para benchmark** — âncora `cmd/fake-model/main.go`, `timingsBlock`. O que é: chat completions falso com prefill/decode/cache/decoding especulativo/tempo de carga configuráveis, saúde coerente com o estado de load e SSE que respeita desconexão. Por quê importa: permite testar o gateway do zylos (métricas, timeouts, troca) sem GPU e de forma reproduzível.
+- **Validação no parse, não no render** — âncora `cmd/kubeswap/main.go`, `parseGPUs`. O que é: regras do sistema alvo aplicadas na entrada, com erro claro, em vez de falhar tarde. Por quê importa: o zylos tem muitos arquivos de configuração (bot, política, gatilhos) que hoje falham tarde.
 
 ## O que já existe no plano do zylos
 
-- Simulador/backend falso para teste determinístico: tangencia `26.7` (refazer benchmarks) e `34.2` (testes de regressão herméticos com fixtures), mas nenhum item cobre um backend OpenAI falso com timings configuráveis.
-- Timeout em chamadas externas: parcialmente em `28.7` (ferramenta HTTP do gateway) e `14.3` (egress), para o caso de ferramentas; não para clientes de infraestrutura.
+- Simulador/backend falso para teste determinístico: tangencia `26.7` (refazer benchmarks) e `34.2` (testes de regressão herméticos com fixtures), mas nenhum item cobre um backend OpenAI falso com timings configuráveis e tempo de carga.
+- Timeout em chamadas externas: parcialmente em `28.7` (ferramenta HTTP do gateway) e `14.3` (egress), para o caso de ferramentas; não para clientes de infraestrutura interna.
 - Isolamento e propriedade por tenant: `16.3` e `35.6` cobrem filtros de dados; o padrão de "anotação de propriedade antes de destruir objeto" é complemento, não duplicata.
-- Descoberta e provedores locais: `28.5`, `28.6`, `34.17b`. **Nenhum item cobre troca sob demanda com eviction de backends locais por VRAM.**
+- Provedores locais: `28.5` (descoberta), `28.6` (línguas compatíveis: vLLM, llama.cpp), `34.17b` (sugerir modelo que cabe no hardware, F28A). **Nenhum item cobre ciclo de vida carregando/pronto/adormecido nem troca sob demanda; a eviction por VRAM prometida na triagem não está comprovada no código mostrado.**
 - Benchmarks documentados: `26.7`.
 
 ## O que construir no zylos (como e por quê)
 
-- **Módulo de ciclo de vida de backends locais** (`crates/zylos-provedores/ciclo.rs`): trait de start/stop/status por provedor local, com estado de "carregando" distinto de "pronto" (startup budget) e confirmação de recurso liberado antes de responder ao stop. Passos: definir a trait, implementar para Ollama/llama.cpp/vLLM, testar com simulador. Risco: cada runtime expõe stop de forma diferente; alguns não têm API de unload.
-- **Política de eviction por VRAM** (mesmo módulo, `eviction.rs`): quando um novo modelo não cabe, escolher vítima por custo (VRAM ocupada, última utilização) e permitir "dry run" que só relata quem seria despejado (como o `--dry-run` do `gc`). Risco: VRAM real é difícil de medir por processo no Windows; começar com estimativa declarada por modelo.
-- **Backend simulado** (`crates/zylos-teste/modelo_falso.rs`): pequeno servidor OpenAI fake com SSE, timings configuráveis e tempo de carga; usar nos testes do gateway e no benchmark do 26.7. Risco: baixo; é a peça mais barata e mais reutilizável.
-- **Registro de propriedade antes de destruir** (nos executores do F17 e no provedor local): toda entidade criada pelo zylos carrega marcador com ID original + hash; nunca tocar objeto sem marcador reconhecido.
+- **Backend simulado** (`crates/zylos-teste/modelo_falso.rs`): pequeno servidor OpenAI fake com SSE, timings configuráveis (prefill/decode/cache/draft), tempo de carga e saúde 503 durante o load; usar nos testes do gateway e no benchmark do 26.7. Risco: baixo; é a peça mais barata e mais reutilizável.
+- **Trait de ciclo de vida de backends locais** (`crates/zylos-provedores/ciclo.rs`): start/stop/status por provedor, com estado "carregando" distinto de "pronto" (orçamento de startup, como o `waitTimeout` do wrapper) e confirmação de recurso liberado antes de responder ao stop (padrão `waitForDeploymentGone`). Implementar primeiro para runtimes com API de sleep/wake (vLLM-style). Risco: Ollama e llama.cpp não expõem unload uniforme; começar só com o que tem API.
+- **Registro de propriedade antes de destruir** (nos executores do F17 e no provedor local): toda entidade criada pelo zylos (processo, container, arquivo de trabalho) carrega marcador com ID original + quem criou; nunca tocar objeto sem marcador reconhecido. Risco: baixo; é disciplina, não tecnologia.
+
+(A eviction por VRAM e o `--dry-run` do rascunho foram retirados: o código mostrado não contém router nem lógica de eviction — só a descrição do projeto sugere que ela existe.)
 
 ## Itens propostos
 
 | Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
 |---|---|---|---|---|
-| F39.29 | P1 | 4 d | Modelos locais carregam e descarregam sob demanda; um modelo grande entra sem o usuário fechar outro à mão | Com dois modelos cuja soma excede a VRAM, a troca despeja o menos usado e o teste E2E mostra unload antes do load |
-| F39.30 | P1 | 2 d | Testes do gateway rodam sem GPU e são reproduzíveis em qualquer máquina | Suite do gateway passa com o simulador; tempos de prefill/decode no relatório batem com os configurados |
-| F39.31 | P2 | 2 d | `zylos doutor` mostra estado real do backend local (carregando/pronto/erro de load) sem matar loads lentos | Load simulado de 120 s não é reiniciado; estado aparece na rota de saúde |
-| F39.32 | P2 | 1 d | `--dry-run` de eviction: o usuário vê qual modelo seria despejado antes de permitir | Comando relata a vítima e não descarrega nada |
+| F39.29 | P1 | 2 d | Testes do gateway rodam sem GPU e são reproduzíveis em qualquer máquina | Suite do gateway passa com o simulador; tempos de prefill/decode no relatório batem com os configurados; saúde responde 503 durante o load simulado |
+| F39.30 | P1 | 3 d | Provedores locais com sleep/wake: modelo sai da VRAM ao encerrar e acorda ao voltar, sem matar o processo | Com vLLM-like simulado, o stop chama a API de sleep, espera a saúde voltar no load seguinte e o teste mostra a GPU liberada |
+| F39.31 | P2 | 1 d | `zylos doutor` mostra estado real do backend local (carregando/pronto/erro de load) sem matar loads lentos | Load simulado de 120 s não é reiniciado dentro do orçamento; estado aparece na rota de saúde |
+| F39.32 | P2 | 1 d | Nada criado pelo zylos é destruído por engano: marcador de propriedade com ID original | Teste tenta adotar/destruir entidade sem o marcador e falha; com marcador de outro tenant, também falha |
 
 ## Licença e riscos de reaproveitamento
 
-MIT — reaproveitamento livre, inclusive em código fechado. Riscos: o código é Go e as partes mais valiosas (router, evictions, roteadores, métricas de hardware) **não vieram no trecho mostrado**; só kubeswap, fake-model e changelog são verificáveis. A troca por VRAM terá que ser desenhada do zero em Rust, usando apenas as ideias. `kubeswap` só vale se o zylos um dia suportar Kubernetes como executor.
+MIT — reaproveitamento livre, inclusive em código fechado. Riscos: o código é Go e as partes mais valiosas segundo a triagem (router, evictions, roteamento por VRAM) **não vieram no trecho mostrado**; o que é verificável são kubeswap, fake-model, vllm-wrapper, perftool, docbot e changelog. A troca por VRAM terá que ser desenhada do zero em Rust, usando apenas as ideias. `kubeswap` só vale se o zylos um dia suportar Kubernetes como executor.
 
 ## Recomendação (uma linha)
 
-Buscar o código de `internal/router/router.go` e `internal/server/server.go` antes de decidir F39.29 — a triagem promete evictions e roteadores que este trecho não comprova, mas o fake-model e o padrão de ciclo de vida com propriedade verificada já justificam F39.30 a F39.32 agora.
+Implementar já o simulador (F39.29), o marcador de propriedade (F39.32) e o ciclo de vida com sleep/wake (F39.30–F39.31), e buscar o código de `internal/router/router.go` antes de prometer eviction por VRAM ao usuário.
+
+## Auditoria independente
+
+Veredito da auditoria: APROVADO
+
+- Âncoras verificadas uma a uma: `verifyOwnership`, `waitForDeploymentGone`, `apiCallTimeout`/`ensureTimeout`/`strictReplaceTimeout` (5 min) e `maxCreateAttempts = 20` existem em `cmd/kubeswap/serve.go` conforme citado.
+- `pvcAllowsReadWrite`/`createMissing` validam PVC read-only e WARNING de host path — bate com o item 6.
+- `parseGPUs`, `parseEnvVars`, `parseKeyValues`, `parseAnnotations` em `cmd/kubeswap/main.go` confirmam o item 8 (validação no parse).
+- fake-model: `timingsBlock`, `resolve`, `healthHandler` (503 antes do ready) e `sleepFor` sensível a desconexão — itens 9–11 corretos.
+- vllm-wrapper: wake idempotente, `waitForHealthyWithPath` com `waitTimeout` (120 s), POST `/sleep` no SIGTERM, `X-Accel-Buffering: no` — itens 12–13 corretos.
+- perftool (`run`, `printMetrics`, `-config` exclusivo) e docbot (`filterPrompt` com renumeração) — itens 14 e 16 corretos.
+- Changelog: contagem confere (v200–v278 = 79 arquivos) e o comentário do pacote realmente cita "v271" — a ressalva do item 15 é justa.
+- O relatório é honesto ao retirar eviction por VRAM e router (não constam no código mostrado) — não há afirmação sem base.
+- Referências ao plano (26.7, 34.2, 28.7, 14.3, 16.3, 35.6, 28.5, 28.6, 34.17b, 17.8) existem no índice; F39.29–33 não duplicam itens existentes, e F39.31 complementa o 17.8 sem sobrepor.
 
 ## Conferência automática das âncoras
 
-8 caminhos citados; todos encontrados na árvore do repositório. 32 símbolos citados; todos achados nos arquivos lidos. Houve um passe de correção das âncoras.
+7 caminhos citados; todos encontrados na árvore do repositório. 47 símbolos citados; todos achados nos arquivos lidos.
