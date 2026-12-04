@@ -1,12 +1,12 @@
 # Itens F39 — lista consolidada
 
-> Escrito por gpt-6-astra; revisado por claude-opus-5-5 (via GhostCLI). 108 itens no registro; todos com linha na tabela. Cada item tem relatório completo em docs/reverse-engineering/catalogo/ (ou docs/reverse-engineering/ para os pedidos diretos).
+> Escrito por gpt-6-astra; revisado por claude-opus-5-5 (via GhostCLI). 109 itens no registro; todos com linha na tabela. Cada item tem relatório completo em docs/reverse-engineering/catalogo/ (ou docs/reverse-engineering/ para os pedidos diretos).
 
 ## Como ler (3 linhas)
 Cada item F39 é uma melhoria que veio de olhar outros projetos; o número (F39.XX) é só o nome da melhoria. "P0" é urgente, "P1" é importante, "P2" pode esperar. Os dias são o tamanho do trabalho estimado para cada item.
 
 ## Resumo
-- **Prioridades:** 7 itens P0, 59 itens P1, **42 itens P2** (os 5 que vieram como "média"/"baixa" foram convertidos para P1/P2 conforme o relatório de origem).
+- **Prioridades:** 7 itens P0, 60 itens P1, **42 itens P2** (os 5 que vieram como "média"/"baixa" foram convertidos para P1/P2 conforme o relatório de origem).
 - **Esforço total:** cerca de **265 dias de trabalho** somando tudo (varia ±5 dias por causa dos itens com faixa de estimativa).
 - **Temas que agrupam os itens:**
   1. **Segurança e portões de aprovação** — F39.1, F39.2, F39.7, F39.11, F39.33, F39.48, F39.57, F39.88, F39.89, F39.94, F39.97
@@ -174,3 +174,4 @@ O que o plano já cobre (parcialmente ou por inteiro):
 | F39.106 | Repositório temporalio/temporal (P1, 2 dias) | Tentar de novo o mesmo update não aplica duas vezes nem dá erro confuso; o segundo pedido com o mesmo ID devolve resposta de duplicado | P1 | 2 dias | Fazer | Outro F39: o 77 (retry de rede não cria duas execuções) |
 | F39.107 | Repositório triggerdotdev/trigger.dev (P2, 3 dias) | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com o motivo visível; corrigido o problema, volta sem intervenção manual | P2 | 3 dias | Fazer | Plano: item 13.6; outro F39: o 90 (docs conferidas pelo CI, não por promessa) |
 | F39.108 | Repositório triggerdotdev/trigger.dev (P2, 2 dias) | Publicar duas vezes o mesmo conteúdo não cria versão nova (a segunda reporta "nada a publicar"); cada publicação é assinada | P2 | 2 dias | Juntar com F39.107 (publicação de docs no mesmo fluxo) | Plano: item 35.4 (assinatura Ed25519 já cobre a parte de assinar) |
+| F39.109 | QwenLM/Qwen-MM-Plugins | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçamento de imagem, fps dinâmico, validações — sem depender de Python, com equivalência garantida pelo portão | P1 | 12 dias (1ª rodada; ~111 dias no total, na ordem do adendo) | Fazer | 34.4 (assimilador), F33 trilha B; amplia F39.91 a F39.97 |
