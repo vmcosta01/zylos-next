@@ -3,7 +3,7 @@
 [![Crates.io](https://img.shields.io/crates/v/zylos-vault.svg)](https://crates.io/crates/zylos-vault)
 [![Documentation](https://docs.rs/zylos-vault/badge.svg)](https://docs.rs/zylos-vault)
 [![License](https://img.shields.io/crates/l/zylos-vault.svg)](#license)
-[![CI](https://github.com/vmcosta01/zylos-next/actions/workflows/ci.yml/badge.svg)](../../actions)
+[![CI](https://github.com/vmcosta01/zylos-next/actions/workflows/ci.yml/badge.svg)](https://github.com/vmcosta01/zylos-next/actions)
 
 Armazenamento seguro de credenciais com criptografia AES-256-GCM e derivação de chave via Argon2id. A chave mestra nunca é persistida em disco — ela é derivada a cada desbloqueio a partir de uma passphrase do usuário combinada com um salt armazenado no vault. Todos os segredos são zeroizados da memória após o uso, e toda operação possui trilha de auditoria completa.
 
