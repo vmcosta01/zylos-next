@@ -951,25 +951,29 @@ mod testes {
             ["d"]
         );
         assert!(caminhos_nos_argumentos(&json!({"texto": "e"})).is_empty());
-        // git.*: `arquivos` relativo ao repositório em `caminho`
-        // (as chaves saem em ordem alfabética).
+        // git.*: `arquivos` relativo ao repositório em `caminho`. A ordem das
+        // chaves depende do recurso `preserve_order` do serde_json no
+        // workspace, então compara ordenado.
+        let ordenado = |v: Value| {
+            let mut c = caminhos_nos_argumentos(&v);
+            c.sort();
+            c
+        };
         assert_eq!(
-            caminhos_nos_argumentos(&json!({"caminho": "sub/repo", "arquivos": ["src/a.rs"]})),
-            ["sub/repo/src/a.rs", "sub/repo"]
+            ordenado(json!({"caminho": "sub/repo", "arquivos": ["src/a.rs"]})),
+            ["sub/repo", "sub/repo/src/a.rs"]
         );
         assert_eq!(
-            caminhos_nos_argumentos(&json!({"caminho": ".", "arquivos": ["./b.rs"]})),
-            ["./b.rs", "."]
+            ordenado(json!({"caminho": ".", "arquivos": ["./b.rs"]})),
+            [".", "./b.rs"]
         );
         assert_eq!(
-            caminhos_nos_argumentos(&json!({"caminho": "r/", "arquivos": ["/abs/c.rs"]})),
+            ordenado(json!({"caminho": "r/", "arquivos": ["/abs/c.rs"]})),
             ["/abs/c.rs", "r/"]
         );
         assert_eq!(
-            caminhos_nos_argumentos(
-                &json!({"caminho": "r", "arquivos": ["../x", "a:b.rs", "C:\\d.rs"]})
-            ),
-            ["r/../x", "r/a:b.rs", "C:\\d.rs", "r"]
+            ordenado(json!({"caminho": "r", "arquivos": ["../x", "a:b.rs", "C:\\d.rs"]})),
+            ["C:\\d.rs", "r", "r/../x", "r/a:b.rs"]
         );
     }
 
