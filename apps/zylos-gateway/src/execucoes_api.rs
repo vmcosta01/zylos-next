@@ -910,6 +910,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::empresas_api::rotas())
         .merge(crate::projetos_api::rotas())
         .merge(crate::documentos_api::rotas())
+        .merge(crate::manifesto_api::rotas())
         .merge(crate::canais_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))

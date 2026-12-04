@@ -89,7 +89,7 @@ Fase 8 foi concluída com sucesso: 29/29 tasks implementadas, 463 novos testes p
 ### Planejamentos
 - [IMPLEMENTATION_PLAN_DETAILED.md](../IMPLEMENTATION_PLAN_DETAILED.md) — Plano completo com 4 fases, 29 tasks, specs técnicas
 - [DOCUMENT_COMPLIANCE_FASE9.md](../DOCUMENT_COMPLIANCE_FASE9.md) — 47 artefatos obrigatórios mapeados
-- [ANALYSIS_REPORT.md](../../dashboard-analysis/ANALYSIS_REPORT.md) — Análise de 12 dashboards, 32 gaps identificados
+- `ANALYSIS_REPORT.md` (fora do repositório, na pasta `dashboard-analysis` citada acima) — Análise de 12 dashboards, 32 gaps identificados
 
 ### Decisões e Track Record
 - [DECISIONS_FASE9.md](../DECISIONS_FASE9.md) — 6 ADRs iniciais

@@ -48,6 +48,7 @@ pub mod integrations_api;
 pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
+pub mod manifesto_api;
 pub mod mcp_servidor_api;
 pub mod memory_api;
 pub mod modelos_api;

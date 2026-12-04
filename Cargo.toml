@@ -26,6 +26,7 @@ members = [
     "crates/zylos-egress",
     "crates/zylos-empresa",
     "crates/zylos-evidence-ledger",
+    "crates/zylos-documentos",
     "crates/zylos-evolucao",
     "crates/zylos-ferramentas",
     "crates/zylos-fluxos",
@@ -126,6 +127,7 @@ zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
+zylos-documentos = { path = "crates/zylos-documentos" }
 
 zylos-goals = { path = "crates/zylos-goals" }
 zylos-migracoes = { path = "crates/zylos-migracoes" }

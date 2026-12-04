@@ -33,7 +33,7 @@ Security Orchestration, Automation and Response (SOAR) engine com two-stage mess
 
 ## Runbook
 
-[`fase7c-external-patterns.md`](../../runbooks/fase7c-external-patterns.md)
+[`fase7c-external-patterns.md`](../../../runbooks/fase7c-external-patterns.md)
 
 ## Fonte
 

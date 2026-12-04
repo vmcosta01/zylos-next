@@ -25,7 +25,7 @@ O plano mestre detalhado com todas as fases, tasks, critérios de aceite e estim
 
 ## Conceitos do Manifesto Aplicados
 
-Este plano segue obrigatoriamente o [Manifesto Conceitos-Desenvolvimento-IA v3.1](./docs/CONCEITOS-DESENVOLVIMENTO-IA.md) com suas 10 camadas obrigatórias (22 conceitos canônicos + 7 princípios anti-slop + loop profissional + penalidade + arquivos obrigatórios + templates de revisão + matriz de rastreabilidade + integração com harness + 28 skills Hermes + protocolo de evolução).
+Este plano segue obrigatoriamente o [Manifesto Conceitos-Desenvolvimento-IA v3.1](../CONCEITOS-DESENVOLVIMENTO-IA.md) com suas 10 camadas obrigatórias (22 conceitos canônicos + 7 princípios anti-slop + loop profissional + penalidade + arquivos obrigatórios + templates de revisão + matriz de rastreabilidade + integração com harness + 28 skills Hermes + protocolo de evolução).
 
 ## Skills Hermes de Auto-Invocação
 

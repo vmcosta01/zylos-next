@@ -16025,6 +16025,7 @@ dependencies = [
  "wit-component",
  "woff2-patched",
  "zylos-browser",
+ "zylos-documentos",
  "zylos-skills",
 ]
 
@@ -16913,6 +16914,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-documentos"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "hex",
+ "jsonschema",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "toml 0.8.23",
+ "tracing",
+ "zylos-evidence-ledger",
+]
+
+[[package]]
 name = "zylos-e2e"
 version = "0.1.0"
 dependencies = [
@@ -17131,6 +17151,7 @@ dependencies = [
  "zylos-channels",
  "zylos-cli-skill-gen",
  "zylos-computer-view",
+ "zylos-documentos",
  "zylos-egress",
  "zylos-empresa",
  "zylos-evidence-ledger",

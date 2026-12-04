@@ -63,7 +63,7 @@ Violação de qualquer parte do manifesto = trabalho inválido, independente de 
 ### Regras Enforceáveis de Auto-Invocação
 
 1. **Detecção proativa:** O agente DEVE detectar o gatilho ANTES de iniciar o trabalho correspondente. Não esperar o usuário pedir.
-2. **Carregamento imediato:** Ao detectar gatilho, executar `skill_view(name)` IMEDIATAMENTE, antes de produzir qualquer output relacionado.
+2. **Carregamento imediato:** Ao detectar gatilho, executar `skills.ler <nome>` (a skill fica em `skills/<nome>/SKILL.md`) IMEDIATAMENTE, antes de produzir qualquer output relacionado.
 3. **Estrutura obrigatória:** Seguir EXATAMENTE a estrutura definida na skill (seções, ordem, conteúdo mínimo).
 4. **Verificação pós-criação:** Executar o checklist de verificação da skill ANTES de entregar o artefato.
 5. **Cross-linking:** Garantir que todos os links cruzados definidos na skill estejam funcionais.

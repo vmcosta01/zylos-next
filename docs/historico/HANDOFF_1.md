@@ -139,5 +139,5 @@ test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 - [Master Plan v3.0](file:///C:/Users/<usuario>/AppData/Local/hermes/cache/scratch/zylos-next-master-plan.md)
 - [Manifesto Conceitos-Desenvolvimento-IA](../CONCEITOS-DESENVOLVIMENTO-IA.md)
 - [HANDOFF_0.md](./HANDOFF_0.md) para contexto da Fase 0
-- [DECISIONS.md](./DECISIONS.md) para ADRs completos
-- [MEMORY.md](./MEMORY.md) para estado atual e lições aprendidas
+- [DECISIONS.md](../../DECISIONS.md) para ADRs completos
+- [MEMORY.md](../../MEMORY.md) para estado atual e lições aprendidas
