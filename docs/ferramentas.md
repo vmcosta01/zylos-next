@@ -10,11 +10,11 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- |
 | [`agente`](#agente) | 1 |
 | [`arquivos`](#arquivos) | 6 |
-| [`codigo`](#codigo) | 7 |
+| [`codigo`](#codigo) | 9 |
 | [`computador`](#computador) | 6 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
-| [`github`](#github) | 1 |
+| [`github`](#github) | 2 |
 | [`grafico`](#grafico) | 1 |
 | [`humano`](#humano) | 1 |
 | [`interface`](#interface) | 1 |
@@ -23,6 +23,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`mobile`](#mobile) | 9 |
 | [`navegador`](#navegador) | 7 |
 | [`plano`](#plano) | 3 |
+| [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
 | [`skills`](#skills) | 3 |
 | [`testes`](#testes) | 1 |
@@ -32,7 +33,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `agente.delegar` | leitura | `max_passos`, `perfil`, `tarefa`* | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. |
+| `agente.delegar` | leitura | `isolar`, `max_passos`, `perfil`, `skill`, `tarefa`* | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge. |
 
 ## arquivos
 
@@ -54,6 +55,8 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `codigo.executar` | escrita local | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. |
 | `codigo.executar_wasm` | escrita local | `argumentos`, `argv`, `funcao`, `modulo`*, `tempo_limite_s` | Roda um módulo WebAssembly (.wasm) do espaço de trabalho, isolado e sem rede. Sem `funcao`, roda como programa WASI (argv opcional; o espaço é /work). Com `funcao`, chama a função exportada com argumentos numéricos e devolve o retorno. |
 | `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
+| `codigo.impacto` | leitura | `caminho`, `desde`, `diff`, `limite`, `profundidade`, `simbolos` | Raio de impacto de uma mudança: quem chama o que mudou, direta ou indiretamente, com arquivo e linha. Passe uma fonte: 'simbolos' (nomes), 'diff' (texto de git diff) ou 'desde' (ref git, ex.: HEAD~1). |
+| `codigo.ligacoes` | leitura | `caminho`, `simbolo`*, `so_firmes` | Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; baixa é possível (nome repetido em vários lugares). |
 | `codigo.mapa` | leitura | `caminho`, `consulta`, `max` | Mapa do código: funções, tipos e classes de cada arquivo, com a linha. Use antes de ler arquivos para achar onde mexer. 'consulta' filtra pelo nome do símbolo. |
 | `codigo.referencias` | leitura | `caminho`*, `coluna`*, `incluir_declaracao`, `linha`* | Encontra referências ao símbolo em uma posição do arquivo. |
 
@@ -90,6 +93,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `github.abrir_pr` | escrita externa, sai (egress) | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
+| `github.comentar_pr` | escrita externa, sai (egress) | `caminho`, `comentarios`, `corpo`*, `numero` | Publica uma revisão no pull request do ramo atual (ou no número dado): um resumo e, se quiser, comentários em linhas do diff. |
 
 ## grafico
 
@@ -158,6 +162,14 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `plano.atualizar` | leitura | `descricao`, `estado`*, `id`* | Muda o estado de um item do plano (pendente, fazendo, feito, cancelado) e, se quiser, a descrição. |
 | `plano.escrever` | leitura | `itens`* | Escreve (ou reescreve) o plano da tarefa: uma lista curta de passos. Use no começo de tarefas com várias etapas e mantenha atualizado com plano.atualizar. |
 
+## processo
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `processo.ler` | leitura | `esperar_s`, `id`*, `ultimas` | Lê a saída de um processo em segundo plano desta execução (as linhas novas, ou as últimas). Com esperar_s, espera o processo terminar por até esse tempo. |
+| `processo.listar` | leitura | — | Lista os processos em segundo plano desta execução, com estado e últimas linhas. |
+| `processo.parar` | leitura | `id`* | Para um processo em segundo plano desta execução. |
+
 ## relogio
 
 | Ferramenta | Efeito | Argumentos | O que faz |
@@ -176,7 +188,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `testes.rodar` | escrita externa, sai (egress) | `caminho`, `corredor`, `filtro`, `tempo_limite_s` | Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, descoberto pelos arquivos). Devolve se passaram e o fim da saída. |
+| `testes.rodar` | escrita externa, sai (egress) | `caminho`, `corredor`, `esperar_s`, `filtro`, `fundo`, `tempo_limite_s` | Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, descoberto pelos arquivos). Devolve se passaram e o fim da saída. Se passar de esperar_s (padrão 120 s), continua em segundo plano: as linhas novas e o fim chegam sozinhos, e processo.ler / processo.parar acompanham. fundo=true volta na hora. |
 
 ## web
 
