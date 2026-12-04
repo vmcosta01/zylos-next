@@ -21,7 +21,9 @@ mod doutor;
 mod evidencias;
 mod evolucao;
 mod executar;
+mod ganchos;
 mod http;
+mod instrucoes;
 mod login;
 mod mobile;
 mod portao;
@@ -94,6 +96,11 @@ enum Commands {
         #[command(subcommand)]
         action: SoarAction,
     },
+    /// Instruções de projeto (ZYLOS.md, AGENTS.md, CLAUDE.md e .zylos/regras)
+    Instrucoes {
+        #[command(subcommand)]
+        action: instrucoes::InstrucoesAcao,
+    },
     /// Perguntar a um bot (o zylos pensa sozinho)
     Bot {
         #[command(subcommand)]
@@ -151,6 +158,8 @@ enum Commands {
     Doutor,
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
+    /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
+    Ganchos(ganchos::ArgsGanchos),
     /// Prepara executores de código (runtimes WASM, distro WSL)
     Sandbox {
         #[command(subcommand)]
@@ -211,7 +220,13 @@ enum BotAction {
         /// Só inicia e imprime o id, sem acompanhar
         #[arg(long)]
         sem_esperar: bool,
+        /// Modo de permissão: manual, aceitar_edicoes, plano, automatico ou sem_perguntar
+        /// (para testes automáticos). Sem ele, vale o do bot.toml.
+        #[arg(long)]
+        modo: Option<String>,
     },
+    /// Troca o modo de permissão de uma execução parada esperando aprovação ou resposta
+    Modo { execucao: String, modo: String },
     /// Aprova ou recusa o que uma execução está esperando
     Decidir {
         execucao: String,
@@ -273,6 +288,7 @@ async fn main() -> Result<()> {
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Login => login::login(&gateway_url).await?,
+        Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Agent { action } => match action {
@@ -296,6 +312,9 @@ async fn main() -> Result<()> {
                 cmd_soar_submit_event(&client, &gateway_url, &event_path).await?
             }
         },
+        Commands::Instrucoes { action } => {
+            instrucoes::rodar(&gateway_url, action, cli.format == "json").await?
+        }
         Commands::Bot { action } => match action {
             BotAction::Perguntar { nome, pergunta } => {
                 cmd_bot_perguntar(&gateway_url, &nome, &pergunta).await?
@@ -304,6 +323,7 @@ async fn main() -> Result<()> {
                 nome,
                 tarefa,
                 sem_esperar,
+                modo,
             } => {
                 executar::executar(
                     &gateway_url,
@@ -311,8 +331,12 @@ async fn main() -> Result<()> {
                     &tarefa,
                     sem_esperar,
                     cli.format == "json",
+                    modo.as_deref(),
                 )
                 .await?
+            }
+            BotAction::Modo { execucao, modo } => {
+                executar::trocar_modo(&gateway_url, &execucao, &modo).await?
             }
             BotAction::Decidir {
                 execucao,

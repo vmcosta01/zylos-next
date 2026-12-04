@@ -139,6 +139,11 @@ pub enum TipoPasso {
     Coordenacao,
     /// O juiz de objetivo conferiu a resposta final contra as evidências (F32.3).
     Verificacao,
+    /// Ganchos do dono rodaram fora de uma ferramenta (F37.3): fim de turno, compactação,
+    /// início e fim, pedido de aprovação.
+    Gancho,
+    /// O modo de permissão mudou (37.4): `{de, para, quem}`.
+    Modo,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -298,6 +303,19 @@ pub struct Execucao {
     /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
     #[serde(default)]
     pub rejeicoes_objetivo: u32,
+    /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
+    /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instrucoes_carregadas: Vec<String>,
+    /// F37.2: as instruções do começo (usuário e raiz) já foram para a mensagem de sistema.
+    /// Uma bifurcação herda isto e não as põe de novo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub instrucoes_iniciais: bool,
+    /// F37.2: as que entraram junto de um resultado de ferramenta (subpasta, regra por
+    /// caminho). Somem daqui quando a compactação apaga esses resultados, e voltam no próximo
+    /// toque.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instrucoes_tocadas: Vec<String>,
     /// Assinaturas de chamadas já aprovadas nesta execução (ver `Perfil::assinatura`).
     #[serde(default)]
     pub aprovadas: Vec<String>,
@@ -319,6 +337,33 @@ pub struct Execucao {
     /// achou um CPF). Chave: `id` da chamada. O cartão de aprovação mostra isto.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub motivos_aprovacao: std::collections::BTreeMap<String, Vec<String>>,
+    /// Quantas vezes seguidas um gancho de `fim_turno` mandou continuar (F37.3).
+    #[serde(default)]
+    pub continuacoes_gancho: u32,
+    /// Chamadas que um gancho de `pedido_aprovacao` negou sem perguntar (id → motivo). Não
+    /// rodam nem com aprovação; ficam no checkpoint.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub negadas_gancho: std::collections::BTreeMap<String, String>,
+    /// Modelo e raciocínio escolhidos no chat para esta execução (F37.23 e F37.24), em vez dos
+    /// do bot. Fica guardado para a execução voltar igual depois de reiniciar o gateway.
+    #[serde(default, skip_serializing_if = "EscolhaModelo::vazia")]
+    pub escolha: EscolhaModelo,
+}
+
+/// O que a pessoa escolheu no chat: outro modelo (`"provedor/modelo"`) e o nível de
+/// raciocínio. Vazio = o do bot.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EscolhaModelo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modelo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raciocinio: Option<zylos_pensar::raciocinio::NivelRaciocinio>,
+}
+
+impl EscolhaModelo {
+    pub fn vazia(&self) -> bool {
+        self.modelo.is_none() && self.raciocinio.is_none()
+    }
 }
 
 /// Um passo do plano da execução.
@@ -339,6 +384,10 @@ pub enum EventoAgente {
         numero: u32,
     },
     Texto {
+        texto: String,
+    },
+    /// O raciocínio que o modelo mostrou antes da resposta (F37.24).
+    Raciocinio {
         texto: String,
     },
     ChamadaFerramenta {

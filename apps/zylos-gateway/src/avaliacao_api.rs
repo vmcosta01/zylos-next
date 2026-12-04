@@ -492,6 +492,8 @@ async fn rodar_um(
         pai: None,
         anexos: Vec::new(),
         quem: quem.clone(),
+        modo: None,
+        escolha: Default::default(),
     };
     let mut r = Rodada {
         caso_id: caso.id.clone(),

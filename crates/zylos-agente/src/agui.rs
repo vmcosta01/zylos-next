@@ -26,6 +26,7 @@ use crate::{EstadoExecucao, EventoAgente, Execucao, MotivoFim};
 #[derive(Debug, Clone, Default)]
 pub struct Tradutor {
     textos: u32,
+    raciocinios: u32,
     passo: Option<u32>,
 }
 
@@ -63,6 +64,7 @@ impl Tradutor {
         for ev in eventos {
             match ev["type"].as_str() {
                 Some("TEXT_MESSAGE_START") => t.textos += 1,
+                Some("REASONING_START") => t.raciocinios += 1,
                 Some("STEP_STARTED") => {
                     t.passo = ev["stepName"]
                         .as_str()
@@ -98,6 +100,17 @@ impl Tradutor {
                     json!({"type": "TEXT_MESSAGE_START", "messageId": id, "role": "assistant"}),
                     json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": id, "delta": texto}),
                     json!({"type": "TEXT_MESSAGE_END", "messageId": id}),
+                ]
+            }
+            EventoAgente::Raciocinio { texto } => {
+                self.raciocinios += 1;
+                let id = format!("{run}-r{}", self.raciocinios);
+                vec![
+                    json!({"type": "REASONING_START", "messageId": id}),
+                    json!({"type": "REASONING_MESSAGE_START", "messageId": id, "role": "assistant"}),
+                    json!({"type": "REASONING_MESSAGE_CONTENT", "messageId": id, "delta": texto}),
+                    json!({"type": "REASONING_MESSAGE_END", "messageId": id}),
+                    json!({"type": "REASONING_END", "messageId": id}),
                 ]
             }
             EventoAgente::ChamadaFerramenta { chamada } => {
@@ -364,6 +377,39 @@ mod tests {
         assert_eq!(todos[7]["delta"], r#"{"expressao":"1+1"}"#);
         assert!(todos.iter().all(|v| v["timestamp"].is_i64()));
         assert!(e_fim(todos.last().unwrap()));
+    }
+
+    /// F37.24: o raciocínio vira os eventos REASONING_* do AG-UI, numerados à parte.
+    #[test]
+    fn raciocinio_vira_eventos_reasoning() {
+        let e = execucao();
+        let mut t = Tradutor::default();
+        let v = t.traduzir(
+            &EventoAgente::Raciocinio {
+                texto: "penso".into(),
+            },
+            &e,
+        );
+        assert_eq!(
+            tipos(&v),
+            [
+                "REASONING_START",
+                "REASONING_MESSAGE_START",
+                "REASONING_MESSAGE_CONTENT",
+                "REASONING_MESSAGE_END",
+                "REASONING_END"
+            ]
+        );
+        assert_eq!(v[2]["delta"], "penso");
+        assert!(v[0]["messageId"].as_str().unwrap().ends_with("-r1"));
+        let retomado = Tradutor::retomado(&v);
+        let v2 = retomado.clone().traduzir(
+            &EventoAgente::Raciocinio {
+                texto: "de novo".into(),
+            },
+            &e,
+        );
+        assert!(v2[0]["messageId"].as_str().unwrap().ends_with("-r2"));
     }
 
     #[test]

@@ -282,10 +282,9 @@ async fn primeira_vez(
     exigir_aprovacao(&pastas.bots.join(pastas.bot()?).join("bot.toml"))?;
     perguntar(c, "Agora quanto é 2 + 3?").await?;
     esperar(c, ".approval-card", Duration::from_secs(60)).await?;
-    esperar(c, ".approval-card .btn-primary", Duration::from_secs(5))
-        .await?
-        .click()
-        .await?;
+    // Pela página: a barra fixa do chat (com o seletor de modelo do F37.23) pode ficar por
+    // cima do cartão, e aí o clique do WebDriver é recusado.
+    clicar(c, ".approval-card .btn-primary", Duration::from_secs(5)).await?;
     esperar_texto(c, ".chat-messages", "Dá 5.", Duration::from_secs(60)).await?;
 
     // O X esconde na bandeja e o gateway continua.

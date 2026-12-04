@@ -629,19 +629,22 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         p: zylos_agente::subagentes::PedidoDelegacao,
     ) -> Result<String, String> {
         let bot = p.perfil.clone().unwrap_or_else(|| p.bot_pai.clone());
-        // O subagente pertence a quem é dono da execução pai.
-        let quem = self
-            .0
-            .execucoes
-            .get(&p.pai_id)
-            .and_then(|e| {
-                e.value().execucao.lock().ok().map(|x| Identidade {
-                    tenant: x.tenant.clone(),
-                    dono: x.dono.clone(),
-                    papeis: vec![crate::identidade::Papel::Operador],
-                })
+        // O subagente pertence a quem é dono da execução pai e fica com o mais restrito entre
+        // o modo dele e o do bot filho (37.4): um pai no modo plano não ganha um filho que escreve.
+        let pai = self.0.execucoes.get(&p.pai_id).and_then(|e| {
+            e.value().execucao.lock().ok().map(|x| {
+                (
+                    Identidade {
+                        tenant: x.tenant.clone(),
+                        dono: x.dono.clone(),
+                        papeis: vec![crate::identidade::Papel::Operador],
+                    },
+                    x.aprovacao.modo,
+                )
             })
-            .unwrap_or_else(Identidade::local);
+        });
+        let modo = pai.as_ref().map(|(_, m)| *m);
+        let quem = pai.map(|(q, _)| q).unwrap_or_else(Identidade::local);
         let inicio = Inicio {
             tarefa: p.tarefa,
             historico: Vec::new(),
@@ -651,6 +654,8 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             pai: Some((p.pai_id, p.profundidade)),
             anexos: Vec::new(),
             quem,
+            modo,
+            escolha: Default::default(),
         };
         match iniciar(&self.0, &bot, inicio).await {
             Ok((id, _)) => Ok(id),
@@ -914,6 +919,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/decidir", post(post_decidir))
         .route("/execucoes/:id/responder", post(post_responder))
         .route("/execucoes/:id/orientar", post(post_orientar))
+        .route("/execucoes/:id/modo", post(post_modo))
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
         .with_state(st)
 }
@@ -932,6 +938,55 @@ struct PedidoExecutar {
     /// Coleções de documentos já indexadas (o cockpit indexa a pasta solta no chat).
     #[serde(default)]
     colecoes: Vec<String>,
+    /// Modo de permissão desta execução (37.4); sem ele, vale o do `bot.toml`.
+    #[serde(default)]
+    modo: Option<zylos_agente::ModoPermissao>,
+    /// Outro modelo só para esta mensagem (F37.23): `"provedor/modelo"` ou `"provedor"`.
+    /// Vazio = o do bot.
+    #[serde(default)]
+    modelo: Option<String>,
+    /// Nível de raciocínio (F37.24): `baixo`, `medio`, `alto`, `muito_alto` ou `maximo`.
+    #[serde(default)]
+    raciocinio: Option<String>,
+}
+
+/// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
+pub(crate) fn escolha_do_pedido(
+    modelo: Option<&str>,
+    raciocinio: Option<&str>,
+) -> Result<zylos_agente::EscolhaModelo, String> {
+    let modelo = modelo.map(str::trim).filter(|m| !m.is_empty());
+    if let Some(m) = modelo {
+        if !alvo_de_modelo_valido(m) {
+            return Err(format!(
+                "\"{}\" não é um nome de modelo",
+                m.chars().take(60).collect::<String>()
+            ));
+        }
+    }
+    let raciocinio = match raciocinio.map(str::trim).filter(|r| !r.is_empty()) {
+        None => None,
+        Some(r) => Some(
+            zylos_pensar::raciocinio::NivelRaciocinio::de_texto(r).ok_or_else(|| {
+                "raciocínio: use baixo, medio, alto, muito_alto ou maximo".to_string()
+            })?,
+        ),
+    };
+    Ok(zylos_agente::EscolhaModelo {
+        modelo: modelo.map(str::to_string),
+        raciocinio,
+    })
+}
+
+/// `"provedor/modelo"` aceitável (`anthropic/claude-opus-5-5`, `ollama/qwen3:8b`,
+/// `openrouter/meta-llama/llama-3`): sem espaço, sem `..`, até 150 caracteres.
+pub(crate) fn alvo_de_modelo_valido(m: &str) -> bool {
+    !m.is_empty()
+        && m.len() <= 150
+        && !m.starts_with(['-', '/'])
+        && !m.contains("..")
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_' | '/' | '@'))
 }
 
 /// Mais anexos aceitos numa execução.
@@ -1029,6 +1084,10 @@ pub(crate) struct Inicio {
     pub(crate) anexos: Vec<crate::files_api::Guardado>,
     /// Quem pediu (F16): a execução fica no tenant e no dono dele.
     pub(crate) quem: Identidade,
+    /// Modo de permissão pedido (37.4); `None` = o do `bot.toml`.
+    pub(crate) modo: Option<zylos_agente::ModoPermissao>,
+    /// Modelo e raciocínio escolhidos no chat (F37.23, F37.24); vazio = os do bot.
+    pub(crate) escolha: zylos_agente::EscolhaModelo,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -1108,6 +1167,38 @@ pub fn ajustar_para_pasta_real(
     ferramentas
 }
 
+/// Os ganchos aprovados que valem para o bot: `<dados>/ganchos.toml`,
+/// `<bots>/<bot>/ganchos.toml` e, com pasta fixa, `<pasta>/.zylos/ganchos.toml` (F37.3).
+/// Aprovações ilegíveis ou uma regra aprovada que não se lê: `Err` (a execução não sai sem
+/// as regras do dono).
+fn ganchos_do_bot(
+    pasta_bots: &std::path::Path,
+    bot: &str,
+    projeto: Option<&std::path::Path>,
+) -> Result<(zylos_ganchos::Ganchos, Vec<String>), String> {
+    let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let fontes = zylos_ganchos::fontes_padrao(&casa, pasta_bots, Some(bot), projeto);
+    let ap = zylos_ganchos::Aprovacoes::abrir(&zylos_ganchos::arquivo_aprovacoes(&casa))?;
+    zylos_ganchos::Ganchos::carregar_estrito(&fontes, &ap)
+}
+
+/// Para quem não é o tenant da instalação: o modelo escolhido no chat tem de ser um dos que
+/// o bot já usa ou deixa usar (o principal, as reservas, os ajudantes, `[modelos] permitidos`).
+/// Assim um tenant não gasta a chave da instalação num modelo caro que ninguém liberou.
+fn modelo_permitido(base: &zylos_pensar::BotPronto, alvo: &str) -> bool {
+    let alvo = alvo.trim();
+    let principal = format!("{}/{}", base.provedor.nome, base.modelo);
+    if alvo == principal || alvo == base.provedor.nome {
+        return true;
+    }
+    let m = &base.bot.agente.modelos;
+    m.reserva
+        .iter()
+        .chain(&m.ajudantes)
+        .chain(&m.permitidos)
+        .any(|x| x.trim() == alvo)
+}
+
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
 async fn montar(
     st: &ExecucoesState,
@@ -1115,28 +1206,56 @@ async fn montar(
     nome: &str,
     profundidade: u32,
     extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
+    escolha: &zylos_agente::EscolhaModelo,
 ) -> Result<Montado, Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
     let n = nome.to_string();
     let cofres = st.cofres.clone();
     let t = tenant.to_string();
+    let alvo = escolha.modelo.clone();
+    let qualquer_modelo = crate::identidade::eh_tenant_da_instalacao(tenant);
     let pronto = match tokio::task::spawn_blocking(move || {
         let cofre = cofres.valores(&t).map_err(ErroMontar::Cofre)?;
-        zylos_pensar::preparar_com_cofre(
-            &cfg,
-            &crate::bots_api::ambiente,
-            &|k| cofre.get(k).cloned(),
-            &n,
-        )
-        .map(|p| (p, cofre))
-        .map_err(ErroMontar::Bot)
+        let do_cofre = |k: &str| cofre.get(k).cloned();
+        let base =
+            zylos_pensar::preparar_com_cofre(&cfg, &crate::bots_api::ambiente, &do_cofre, &n)
+                .map_err(ErroMontar::Bot)?;
+        // F37.23: outro modelo escolhido no chat (de qualquer provedor configurado).
+        if let Some(a) = alvo.as_deref() {
+            if !qualquer_modelo && !modelo_permitido(&base, a) {
+                return Err(ErroMontar::Modelo(format!(
+                    "{a} não está entre os modelos que este bot deixa escolher \
+                     (o principal, as reservas, os ajudantes e [modelos] permitidos)"
+                )));
+            }
+        }
+        let pronto = match alvo.as_deref() {
+            None => base,
+            Some(a) => zylos_pensar::preparar_alvo_com_cofre(
+                &cfg,
+                &crate::bots_api::ambiente,
+                &do_cofre,
+                &base,
+                a,
+            )
+            .map_err(|e| ErroMontar::Modelo(e.to_string()))?,
+        };
+        Ok((pronto, cofre))
     })
     .await
     {
         Ok(Ok(p)) => p,
         Ok(Err(ErroMontar::Bot(e))) => {
             return Err(Box::new(crate::bots_api::problema(&e, instancia)))
+        }
+        Ok(Err(ErroMontar::Modelo(e))) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "modelo-indisponivel",
+                "Modelo indisponível",
+                format!("o modelo escolhido não pode ser usado: {e}"),
+            )))
         }
         Ok(Err(ErroMontar::Cofre(e))) => {
             return Err(Box::new(problema_simples(
@@ -1156,6 +1275,10 @@ async fn montar(
         }
     };
     let (mut pronto, cofre) = pronto;
+    // F37.24: o nível de raciocínio escolhido no chat vence o do bot.
+    if let Some(n) = escolha.raciocinio {
+        pronto.bot.agente.modelos.raciocinio = Some(n);
+    }
     let mut ferramentas = match st.ferramentas.read() {
         Ok(r) => {
             ferramentas_do_tenant(st, &r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas)
@@ -1235,6 +1358,9 @@ async fn montar(
     if let Some(l) = &st.livro {
         governanca = governanca.com_livro(l.clone());
     }
+    // F37.3: o tipo `modelo` dos ganchos usa o modelo barato (resumo) quando houver.
+    let cerebro_ganchos = resumidor.clone().unwrap_or_else(|| cerebro.clone());
+    let pasta_projeto = pasta_fixa.clone();
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_coordenacao(st.coordenacao.clone())
         .com_governanca(Arc::new(governanca))
@@ -1251,6 +1377,16 @@ async fn montar(
     agente = agente.com_observador(Arc::new(Espelho(vaga.clone())));
     if st.caixa.is_some() {
         agente = agente.com_observador(Arc::new(ParaCaixa(st.clone())));
+    }
+    // F37.2: instruções de projeto. As da pasta só com pasta fixa (já aprovada); a do usuário
+    // (`<casa>/ZYLOS.md`) só para o tenant da instalação, que é o dono desta máquina.
+    if !pronto.bot.agente.espaco.ignorar_instrucoes && instrucoes_ligadas() {
+        let casa = crate::identidade::eh_tenant_da_instalacao(tenant)
+            .then(|| zylos_pensar::casa_zylos(&crate::bots_api::ambiente));
+        agente = agente.com_instrucoes(zylos_agente::instrucoes::Origens {
+            raiz: pasta_fixa.clone(),
+            casa,
+        });
     }
     if let Some(p) = pasta_fixa {
         agente = agente.com_pasta_fixa(p);
@@ -1275,7 +1411,34 @@ async fn montar(
     if let Some(r) = revisor {
         agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
     }
-    agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
+    let delegador: Arc<dyn zylos_agente::subagentes::Delegador> =
+        Arc::new(DelegadorGateway(st.clone()));
+    agente = agente.com_delegador(delegador.clone(), profundidade);
+    // F37.3: ganchos do dono (geral, do bot e do projeto), só os aprovados na instalação.
+    let (ganchos, avisos) = match ganchos_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref())
+    {
+        Ok(g) => g,
+        Err(m) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::CONFLICT,
+                "ganchos-ilegiveis",
+                "Regras (ganchos) ilegíveis",
+                format!(
+                "as regras aprovadas não puderam ser lidas: {m}; confira com `zylos-cli ganchos`"
+            ),
+            )))
+        }
+    };
+    for a in avisos {
+        tracing::warn!(bot = %nome, "{a}");
+    }
+    agente = agente.com_ganchos(Arc::new(ganchos.com_avaliadores(Arc::new(
+        zylos_agente::ganchos::AvaliadoresAgente {
+            cerebro: cerebro_ganchos,
+            delegador: Some(delegador),
+            profundidade,
+        },
+    ))));
     agente = agente.com_observador(Arc::new(crate::coordenador::ParaProjeto(st.clone())));
     // Code mode (F30): o bot pode escrever um programa que chama as ferramentas.
     let cm = &pronto.bot.agente.codigo_modo;
@@ -1312,6 +1475,12 @@ async fn montar(
         vaga,
         pronto,
     })
+}
+
+/// `ZYLOS_INSTRUCOES=desligado` desliga a leitura de `ZYLOS.md`/`AGENTS.md`/`CLAUDE.md` (F37.2).
+fn instrucoes_ligadas() -> bool {
+    !crate::bots_api::ambiente("ZYLOS_INSTRUCOES")
+        .is_some_and(|v| matches!(v.trim(), "desligado" | "0" | "nao" | "não" | "false"))
 }
 
 /// Põe a execução no mapa com o agente e roda `tarefa` em segundo plano.
@@ -1427,6 +1596,7 @@ pub(crate) async fn cerebro_do_bot(
 enum ErroMontar {
     Bot(zylos_pensar::ErroPensar),
     Cofre(String),
+    Modelo(String),
 }
 
 /// Prefixos de ferramentas presas à máquina da instalação: o navegador com o perfil (e os
@@ -1536,8 +1706,20 @@ pub(crate) fn cerebros_do_bot(
         }
     };
     let modelos = &pronto.bot.agente.modelos;
-    let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto).em_arc()];
-    todos.extend(modelos.reserva.iter().filter_map(|a| um(a)));
+    // F37.24: o raciocínio vale para o principal e as reservas (resumo, juiz e revisor
+    // seguem no padrão do provedor: são chamadas pequenas e baratas).
+    let n = modelos.raciocinio;
+    let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto)
+        .com_raciocinio(n)
+        .em_arc()];
+    todos.extend(modelos.reserva.iter().filter_map(|a| {
+        zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, a)
+            .map_err(|e| {
+                tracing::warn!(bot = %pronto.bot.nome, alvo = a, erro = %e, "reserva de [modelos] ignorada");
+            })
+            .ok()
+            .map(|p| CerebroProvedor::novo(st.cliente.clone(), &p).com_raciocinio(n).em_arc())
+    }));
     let resumidor = modelos.resumo.as_deref().and_then(um);
     // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e
     // diferente do principal); sem nenhum dos dois, só o heurístico.
@@ -1646,7 +1828,15 @@ pub(crate) async fn iniciar_com(
         }
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
-    let m = montar(st, &pedido.quem.tenant, nome, profundidade, extras).await?;
+    let m = montar(
+        st,
+        &pedido.quem.tenant,
+        nome,
+        profundidade,
+        extras,
+        &pedido.escolha,
+    )
+    .await?;
     let mut limites = Limites::default()
         .com_bot(&m.pronto.bot.agente.limites)
         .apertar(&pedido.limites);
@@ -1671,7 +1861,22 @@ pub(crate) async fn iniciar_com(
         tarefa,
         historico: pedido.historico,
         limites,
-        aprovacao: m.pronto.bot.agente.aprovacao.clone(),
+        aprovacao: {
+            let mut a = m.pronto.bot.agente.aprovacao.clone();
+            if let Some(modo) = pedido.modo {
+                if pedido.pai.is_some() {
+                    // Subagente: fica com o mais restrito entre o modo do pai e o do bot.
+                    a.modo = a.modo.mais_restrito(modo);
+                } else if modo.afrouxa(a.modo) && !pedido.quem.papel_amplo() {
+                    return Err(Box::new(sem_permissao(
+                        "afrouxar o modo de permissão do bot",
+                    )));
+                } else {
+                    a.modo = modo;
+                }
+            }
+            a
+        },
         conversa_id: pedido.conversa_id,
     });
     if let Some(id) = pedido.id {
@@ -1680,6 +1885,7 @@ pub(crate) async fn iniciar_com(
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
+    execucao.escolha = pedido.escolha;
     let id = execucao.id.clone();
     if !pedido.anexos.is_empty() {
         let pasta = m.agente.pasta_da(&execucao);
@@ -1723,6 +1929,26 @@ pub(crate) async fn iniciar_com(
             execucao.limites.max_custo_usd = Some(teto);
         }
         Ok(None) => {}
+    }
+    // F37.23: com teto de gasto, o modelo escolhido no chat precisa ter preço; sem preço o
+    // zylos não saberia quando parar.
+    if execucao.escolha.modelo.is_some()
+        && execucao.limites.max_custo_usd.is_some()
+        && st
+            .precos
+            .preco(&m.pronto.provedor.nome, &m.pronto.modelo)
+            .is_none()
+    {
+        return Err(Box::new(problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "modelo-sem-preco",
+            "Modelo sem preço",
+            format!(
+                "esta execução tem teto de gasto e o zylos não sabe o preço de {}/{}; \
+                 escolha outro modelo ou ponha o preço na tabela do operador",
+                m.pronto.provedor.nome, m.pronto.modelo
+            ),
+        )));
     }
     let entrada = lancar(
         st,
@@ -1792,7 +2018,16 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             continue;
         }
         let prof = profundidade(st, &e);
-        match montar(st, &e.tenant.clone(), &e.bot.clone(), prof, Vec::new()).await {
+        match montar(
+            st,
+            &e.tenant.clone(),
+            &e.bot.clone(),
+            prof,
+            Vec::new(),
+            &e.escolha.clone(),
+        )
+        .await
+        {
             Ok(m) if interrompida => {
                 lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
@@ -1878,7 +2113,16 @@ async fn post_bifurcar(
         }
     };
     let prof = profundidade(&st, &base);
-    let m = match montar(&st, &base.tenant, &base.bot, prof, Vec::new()).await {
+    let m = match montar(
+        &st,
+        &base.tenant,
+        &base.bot,
+        prof,
+        Vec::new(),
+        &base.escolha,
+    )
+    .await
+    {
         Ok(m) => m,
         Err(r) => return *r,
     };
@@ -2000,6 +2244,17 @@ async fn post_executar(
             }
         }
     }
+    let escolha = match escolha_do_pedido(pedido.modelo.as_deref(), pedido.raciocinio.as_deref()) {
+        Ok(e) => e,
+        Err(motivo) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "escolha-invalida",
+                "Modelo ou raciocínio inválido",
+                motivo,
+            )
+        }
+    };
     let mut tarefa = pedido.tarefa;
     if !pedido.colecoes.is_empty() {
         match colecoes_citadas(&st, &quem.tenant, &pedido.colecoes) {
@@ -2016,6 +2271,8 @@ async fn post_executar(
         pai: None,
         anexos,
         quem,
+        modo: pedido.modo,
+        escolha,
     };
     match iniciar(&st, &nome, inicio).await {
         Ok((id, _)) => (
@@ -2038,6 +2295,19 @@ fn publica(e: &Execucao) -> Value {
     if let Some(o) = v.as_object_mut() {
         o.remove("sistema");
         o.remove("ultima_assinatura");
+        // A assinatura e o bloco cifrado do raciocínio só servem para devolver ao provedor.
+        if let Some(Value::Array(msgs)) = o.get_mut("mensagens") {
+            for m in msgs {
+                if let Some(Value::Array(partes)) = m.get_mut("partes") {
+                    for p in partes {
+                        if let Some(po) = p.as_object_mut() {
+                            po.remove("assinatura");
+                            po.remove("cifrado");
+                        }
+                    }
+                }
+            }
+        }
     }
     v
 }
@@ -2325,6 +2595,66 @@ async fn post_decidir(
         axum::http::HeaderValue::from_static("</api/v1/aprovacoes>; rel=\"successor-version\""),
     );
     resp
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PedidoModo {
+    modo: String,
+}
+
+/// Troca o modo de permissão (37.4) de uma execução parada esperando alguém (aprovação ou
+/// resposta). Rodando, a troca espera a próxima parada: o laço trabalha numa cópia e a
+/// gravaria por cima.
+async fn post_modo(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Json(p): Json<PedidoModo>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
+    let modo = match p.modo.parse::<zylos_agente::ModoPermissao>() {
+        Ok(m) => m,
+        Err(m) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "modo-invalido",
+                "Modo de permissão desconhecido",
+                m,
+            )
+        }
+    };
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return nao_encontrada(&id);
+    };
+    let copia = match entrada.execucao.lock() {
+        Ok(mut e) if e.estado.aguardando() => {
+            if modo.afrouxa(e.aprovacao.modo) && !quem.papel_amplo() {
+                return sem_permissao("afrouxar o modo de permissão");
+            }
+            e.trocar_modo(modo, Some(&quem.dono));
+            e.clone()
+        }
+        Ok(e) => {
+            return problema_simples(
+                StatusCode::CONFLICT,
+                "execucao-nao-parada",
+                "Só dá para trocar o modo com a execução parada",
+                format!(
+                    "a execução está em {:?}; troque quando ela parar para aprovação ou resposta",
+                    e.estado
+                ),
+            )
+        }
+        Err(_) => return nao_encontrada(&id),
+    };
+    if let Some(b) = st.banco.clone() {
+        let c = copia.clone();
+        tokio::task::spawn_blocking(move || b.salvar(&c));
+    }
+    Json(json!({"modo": modo, "descricao": modo.descricao()})).into_response()
 }
 
 /// Aplica a decisão humana e retoma a execução em segundo plano.

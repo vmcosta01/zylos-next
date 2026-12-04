@@ -241,6 +241,7 @@ pub fn create_bots_router_with_precos(
         .route("/provedores/descobrir", get(get_descobrir))
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
         .route("/provedores/:nome/modelos", get(get_modelos))
+        .route("/modelos", get(crate::modelos_api::get_modelos_todos))
         .with_state(BotsState {
             cfg: Arc::new(cfg),
             cliente: reqwest::Client::builder()

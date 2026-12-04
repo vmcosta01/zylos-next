@@ -115,11 +115,16 @@ pub async fn executar(
     tarefa: &str,
     sem_esperar: bool,
     json_saida: bool,
+    modo: Option<&str>,
 ) -> Result<()> {
     let c = cliente()?;
+    let mut corpo = json!({ "tarefa": tarefa });
+    if let Some(m) = modo {
+        corpo["modo"] = json!(m);
+    }
     let r = c
         .post(url(base, &format!("bots/{bot}/executar")))
-        .json(&json!({ "tarefa": tarefa }))
+        .json(&corpo)
         .send()
         .await
         .context("não deu para falar com o gateway")?;
@@ -218,6 +223,23 @@ async fn esperar_pessoa(base: &str, id: &str, e: &Value, aprovacao: bool) -> Res
         let r = ler_linha("> ")?;
         responder(base, id, &r).await
     }
+}
+
+/// `bot modo`: troca o modo de permissão (37.4) de uma execução parada.
+pub async fn trocar_modo(base: &str, id: &str, modo: &str) -> Result<()> {
+    let r = cliente()?
+        .post(url(base, &format!("execucoes/{id}/modo")))
+        .json(&json!({ "modo": modo }))
+        .send()
+        .await
+        .context("não deu para falar com o gateway")?;
+    let v = ler(r).await?;
+    eprintln!(
+        "modo agora: {} ({})",
+        v["modo"].as_str().unwrap_or(modo),
+        v["descricao"].as_str().unwrap_or_default()
+    );
+    Ok(())
 }
 
 pub async fn decidir(base: &str, id: &str, aprovar: bool, motivo: Option<String>) -> Result<()> {

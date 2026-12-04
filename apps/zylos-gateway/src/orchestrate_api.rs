@@ -578,6 +578,8 @@ pub(crate) async fn rodar_agente(
         pai: None,
         anexos: Vec::new(),
         quem: quem.clone(),
+        modo: None,
+        escolha: Default::default(),
     };
     let (id, entrada) = match iniciar(motor, bot, inicio).await {
         Ok(x) => x,

@@ -22,7 +22,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`memoria`](#memoria) | 4 |
 | [`mobile`](#mobile) | 9 |
 | [`navegador`](#navegador) | 7 |
-| [`plano`](#plano) | 2 |
+| [`plano`](#plano) | 3 |
 | [`relogio`](#relogio) | 1 |
 | [`skills`](#skills) | 3 |
 | [`testes`](#testes) | 1 |
@@ -151,6 +151,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `plano.apresentar` | leitura | `resumo`* | Só no modo plano: mostra o plano à pessoa e espera ela aprovar. Escreva antes os passos com plano.escrever; aqui vai um resumo curto, em português simples, do que vai mudar e por quê. Aprovado, você sai do modo plano e pode executar; recusado, você recebe o motivo e ajusta o plano. |
 | `plano.atualizar` | leitura | `descricao`, `estado`*, `id`* | Muda o estado de um item do plano (pendente, fazendo, feito, cancelado) e, se quiser, a descrição. |
 | `plano.escrever` | leitura | `itens`* | Escreve (ou reescreve) o plano da tarefa: uma lista curta de passos. Use no começo de tarefas com várias etapas e mantenha atualizado com plano.atualizar. |
 

@@ -65,7 +65,31 @@ impl Anexo {
 
 /// Corpo do `executar`: os arquivos em `anexos` e as coleções em `colecoes` (só quando há,
 /// para um gateway sem coleções continuar aceitando o pedido).
+/// Modo de permissão no começo da mensagem (37.4): `/plano faça X` ou `/modo manual faça X`.
+/// Devolve o modo (em minúsculas, `-` vira `_`) e o resto da mensagem; sem comando, `None`
+/// e a mensagem inteira. Quem confere se o modo existe é o gateway.
+pub fn separar_modo(texto: &str) -> (Option<String>, &str) {
+    let t = texto.trim_start();
+    let (cmd, resto) = t.split_once(char::is_whitespace).unwrap_or((t, ""));
+    match cmd {
+        "/plano" => (Some("plano".into()), resto.trim_start()),
+        "/modo" => {
+            let resto = resto.trim_start();
+            let (m, depois) = resto.split_once(char::is_whitespace).unwrap_or((resto, ""));
+            if m.is_empty() {
+                return (None, texto);
+            }
+            (
+                Some(m.to_lowercase().replace('-', "_")),
+                depois.trim_start(),
+            )
+        }
+        _ => (None, texto),
+    }
+}
+
 pub fn corpo_executar(tarefa: &str, lista: &[Anexo]) -> serde_json::Value {
+    let (modo, tarefa) = separar_modo(tarefa);
     let arquivos: Vec<&Anexo> = lista.iter().filter(|a| a.colecao.is_none()).collect();
     let colecoes: Vec<&str> = lista
         .iter()
@@ -75,6 +99,9 @@ pub fn corpo_executar(tarefa: &str, lista: &[Anexo]) -> serde_json::Value {
     let mut corpo = serde_json::json!({ "tarefa": tarefa, "anexos": arquivos });
     if !colecoes.is_empty() {
         corpo["colecoes"] = serde_json::json!(colecoes);
+    }
+    if let Some(m) = modo {
+        corpo["modo"] = serde_json::json!(m);
     }
     corpo
 }
@@ -745,6 +772,25 @@ pub fn SoltarAqui(estado: Anexos) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modo_no_comeco_da_mensagem_vai_para_o_corpo() {
+        assert_eq!(
+            separar_modo("/plano arrume o README"),
+            (Some("plano".into()), "arrume o README")
+        );
+        assert_eq!(
+            separar_modo("  /modo Sem-Perguntar rode os testes"),
+            (Some("sem_perguntar".into()), "rode os testes")
+        );
+        assert_eq!(separar_modo("/modo"), (None, "/modo"));
+        assert_eq!(separar_modo("o /plano no meio"), (None, "o /plano no meio"));
+        assert_eq!(separar_modo("/planos"), (None, "/planos"));
+        let c = corpo_executar("/plano faça X", &[]);
+        assert_eq!(c["modo"], "plano");
+        assert_eq!(c["tarefa"], "faça X");
+        assert!(corpo_executar("faça X", &[]).get("modo").is_none());
+    }
 
     #[test]
     fn nome_seguro_tira_acento_e_caractere_ruim_e_mantem_extensao() {

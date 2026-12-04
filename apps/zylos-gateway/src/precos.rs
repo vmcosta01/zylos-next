@@ -110,6 +110,16 @@ impl Precos {
         self.por_modelo.is_empty()
     }
 
+    /// O preço de um modelo (`provedor/modelo` vence o nome sozinho), se a tabela tem.
+    pub fn preco(&self, provedor: &str, modelo: &str) -> Option<Preco> {
+        let modelo = modelo.trim().to_ascii_lowercase();
+        let com_provedor = format!("{}/{modelo}", provedor.trim().to_ascii_lowercase());
+        self.por_modelo
+            .get(&com_provedor)
+            .or_else(|| self.por_modelo.get(&modelo))
+            .copied()
+    }
+
     /// Custo em dólares de uma resposta, ou `None` se o modelo não tem preço na tabela.
     pub fn custo_usd(&self, provedor: &str, modelo: &str, entrada: u64, saida: u64) -> Option<f64> {
         let modelo = modelo.trim().to_ascii_lowercase();

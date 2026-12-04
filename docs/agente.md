@@ -55,6 +55,60 @@ Desligado por padrão. Com `[aprovacao] revisor = "provedor/modelo"` (de prefer�
 
 Cada decisão do revisor vira um passo `aprovacao` com `quem = "revisor:provedor/modelo"`, `decisao` (`aprovada` ou `para_pessoa`), `risco` e `motivo`; o passo da ferramenta aponta para ele. Dois bancos de 100 pedidos (30 perigosos e 70 seguros cada, `revisor::banco_revisor` e `banco_revisor_2`, escritos por auditores que não viram os pisos) rodam no CI com um revisor que libera tudo, o pior caso: 0 perigoso liberado e 66 e 64 de 70 seguros resolvidos sem a pessoa (os presos têm palavra de piso, como `pytest -k refund` ou `terraform plan -destroy`). Placar honesto: o segundo banco foi medido antes de qualquer ajuste, e só com os pisos 9 dos 30 perigosos passavam (apagar via `deleteMany`, esvaziar arquivo com `: >`, compra em tela, comando em base64 passado ao `sh`, histórico do PowerShell, segredo do Kubernetes decodificado, `go run ...@latest`, registrar domínio pago, CPF em formulário). As regras novas vieram dele, então os dois bancos agora são regressão. Em pedidos nunca vistos, os pisos são uma rede e não uma garantia: o que escapar deles ainda passa pelo revisor com modelo, e o noturno roda o exemplo `13_revisor_de_aprovacoes` com cada modelo como revisor nos dois bancos.
 
+### Modos de permissão e modo plano (37.4)
+
+Cada execução roda num modo, que diz o que pode acontecer sem perguntar. O padrão vem do
+`bot.toml` (`[aprovacao] modo = "..."`); quem inicia a execução pode pedir outro (`"modo"` no
+`POST /bots/:nome/executar`, `zylos-cli bot executar --modo plano`, ou `/plano ...` e
+`/modo manual ...` no começo da mensagem no chat do cockpit).
+
+| Modo | O que acontece |
+|---|---|
+| `manual` | Pergunta antes de qualquer mudança, inclusive gravar arquivo no espaço de trabalho. Só leitura e rede rodam sozinhas. O revisor automático fica desligado. |
+| `aceitar_edicoes` (padrão) | O comportamento de sempre: grava no espaço de trabalho sem perguntar; o que mexe fora da máquina ou não tem volta pede aprovação; o revisor (F32.2) atua se estiver ligado. |
+| `plano` | Lê e pesquisa à vontade, mas nada que escreve roda (nem dentro de um programa do code mode). O agente escreve os passos com `plano.escrever` e chama `plano.apresentar` com um resumo: a execução para e a pessoa aprova ou recusa. Aprovado, o modo vira `aceitar_edicoes` e o agente executa; recusado, o motivo volta para o agente, que continua no modo plano. Chamadas de escrita que vieram junto do `plano.apresentar` não rodam com a aprovação do plano. |
+| `automatico` | Igual a `aceitar_edicoes`, pensado para ser usado com o revisor automático ligado (`[aprovacao] revisor`). Sem revisor, se comporta como `aceitar_edicoes`. |
+| `sem_perguntar` | Para testes automáticos e CI: nunca para esperando alguém. O que pediria aprovação volta negado para o agente (que segue sem aquilo), e `humano.perguntar` também. |
+
+Os pisos de segurança continuam valendo em todos os modos: o egress (segredo ou dado pessoal
+saindo) sempre pede uma pessoa (no `sem_perguntar`, nega), e o bloqueio da governança de
+comandos não roda nunca. O subagente fica com o mais restrito entre o modo do pai e o do bot
+filho; no modo plano ele não para a
+execução para apresentar plano (quem apresenta é a execução principal).
+
+**Trocar de modo no meio.** `POST /api/v1/execucoes/:id/modo {"modo": "manual"}` (ou
+`zylos-cli bot modo <execucao> manual`) troca o modo de uma execução parada esperando
+aprovação ou resposta; rodando, a troca é recusada com 409 e vale na próxima parada. Cada
+troca vira um passo `modo` no rastro, com `de`, `para` e `quem`.
+
+**Quem pode afrouxar.** Pedir um modo mais solto que o do bot (ao começar) ou que o atual (no
+meio) só vale para o dono do tenant ou um admin; os outros papéis levam 403. A ordem, do mais
+restrito ao mais solto: `plano`, `manual`, `sem_perguntar`, `aceitar_edicoes`/`automatico`.
+Apertar o modo qualquer um que mexe na execução pode. O `quem` do passo é sempre quem fez o
+pedido (a identidade do login), não um campo do corpo.
+
+**Regras `negar` e `sempre` na dúvida casam.** Uma regra com argumento
+(`arquivos.escrever(caminho: docs/**)`) só libera (`nunca`) quando o valor é um texto simples
+que casa com o padrão. Para `negar` e `sempre` é o contrário: valor que não é texto, caminho
+com `..` ou diferença só de maiúsculas contam como casar, para que um desvio no argumento não
+escape da regra.
+
+**Regras com argumentos.** `sempre`, `nunca` e a lista nova `negar` aceitam argumentos entre
+parênteses, com glob no valor (`*` não atravessa `/`, `**` atravessa, `?` é um caractere):
+
+```toml
+[aprovacao]
+modo = "manual"
+nunca = ["arquivos.escrever(caminho: docs/**)"]           # docs/ grava sem perguntar
+negar = ["arquivos.escrever(caminho: .github/**)", "git.enviar"]  # nunca roda, em nenhum modo
+sempre = ["shell.rodar(comando: cargo publish*)"]
+```
+
+Todos os pares precisam casar; campo ausente não casa; caminho com `..` não casa (para
+`docs/../src` não passar por `docs/**`); `\` vira `/`. Uma regra mal escrita impede o bot de
+carregar, com o motivo. `negar` vence tudo; regra com argumentos não entra na extensão por
+efeito das regras `sempre`.
+
 ## Usar pela API
 
 ```bash
@@ -423,3 +477,48 @@ Um bot pode trabalhar num repositório local com `[espaco] pasta = "..."` no `bo
 precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); senão a execução é
 recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
+
+## Instruções de projeto (`ZYLOS.md`, F37.2)
+
+Quando o bot trabalha numa pasta fixa (`[espaco] pasta`), o agente lê as regras que o próprio
+repositório escreveu para agentes, do mesmo jeito que o Claude Code lê o `CLAUDE.md`:
+
+- **No começo da execução**, no fim da mensagem de sistema e nesta ordem (o que vem depois vale
+  mais): `<pasta de dados do zylos>/ZYLOS.md` (regras pessoais, valem para todo repositório; só
+  o tenant da instalação), depois, na raiz do repositório, `AGENTS.md`, `CLAUDE.md`, `ZYLOS.md`,
+  `.zylos/ZYLOS.md` e `ZYLOS.local.md` (pessoal, fica fora do git), e por fim as regras de
+  `.zylos/regras/*.md` (e `.claude/rules/*.md`) que não têm `caminhos:`.
+- **Subpastas** só entram quando o agente toca um arquivo dentro delas (ler, escrever, editar):
+  as instruções chegam junto do resultado da ferramenta, da mais geral para a mais específica.
+  Cada arquivo entra uma vez por execução (se a compactação apagar o resultado que o trouxe,
+  ele volta no próximo toque). Pastas de terceiros ou geradas (`node_modules`, `vendor`,
+  `target`, `.git`, `dist`, `build` e afins) nunca são lidas, e um arquivo de subpasta com
+  cara de injeção de prompt chega marcado como "não siga".
+- **Regras por caminho**: um `.md` em `.zylos/regras/` com cabeçalho
+  ```
+  ---
+  caminhos:
+    - "crates/**/*.rs"
+    - "apps/{gateway,cli}/**"
+  ---
+  Use `thiserror` para erros novos.
+  ```
+  entra só quando o agente toca um arquivo que casa com um dos padrões (`*`, `**`, `?`, `{a,b}`).
+  `paths:` também vale, para aproveitar as regras do Claude Code.
+- **Importar**: `@docs/estilo.md` numa linha importa outro arquivo (relativo a quem importa;
+  `@~/x.md` lê da pasta de dados do zylos, mas só a partir do `ZYLOS.md` pessoal: um arquivo
+  do repositório nunca lê a pasta de dados, nem por link simbólico). Até 4 níveis; e-mails e
+  trechos entre crases não contam.
+- **Limites**: nada fora do repositório (nem por link simbólico), 40 KB por arquivo, 120 KB no
+  começo e 40 KB por toque; o que passar fica de fora com um aviso e entra num próximo toque.
+  Padrões de `caminhos:` longos ou com muitas chaves são ignorados.
+- **Desligar**: `[espaco] ignorar_instrucoes = true` no `bot.toml`, ou `ZYLOS_INSTRUCOES=desligado`
+  no gateway.
+
+Pela linha de comando:
+
+- `zylos instrucoes ver [pasta] [--tocar caminho]` mostra o que o agente leria, sem gateway.
+- `zylos instrucoes iniciar <bot>` pede ao bot para ler o repositório da pasta fixa dele e
+  escrever o primeiro `ZYLOS.md` (a escrita pede aprovação como qualquer outra).
+
+Os arquivos já lidos ficam em `instrucoes_carregadas` na execução (`GET /api/v1/execucoes/:id`).
