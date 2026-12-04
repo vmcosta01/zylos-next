@@ -17226,6 +17226,7 @@ name = "zylos-grafo-codigo"
 version = "1.0.0"
 dependencies = [
  "serde",
+ "serde_json",
  "streaming-iterator",
  "tempfile",
  "thiserror 2.0.21",

@@ -20,6 +20,7 @@ pub(crate) fn extrair_rust(texto: &str) -> Result<(Vec<SimboloCru>, Vec<UsoCru>)
         simbolos: Vec::new(),
         usos: Vec::new(),
         tipos_vistos: HashSet::new(),
+        locais: Vec::new(),
     };
     cx.andar(arvore.root_node(), None);
     Ok((cx.simbolos, cx.usos))
@@ -31,6 +32,9 @@ struct Contexto<'a> {
     usos: Vec<UsoCru>,
     /// (linha, nome) de tipos já registrados como uso, para não repetir.
     tipos_vistos: HashSet<(usize, String)>,
+    /// Nomes ligados localmente na função atual (parâmetros, `let`, parâmetros de closure):
+    /// argumento com um desses nomes é variável, não função passada como valor.
+    locais: Vec<HashSet<String>>,
 }
 
 fn linha_de(n: Node) -> usize {
@@ -143,6 +147,139 @@ impl Contexto<'_> {
         }
     }
 
+    /// Nomes ligados dentro de `n`: padrões de parâmetro, `let`, closure, `for`, `match`, `if let`.
+    fn ligacoes_em(&self, n: Node, saida: &mut HashSet<String>) {
+        if let Some(padrao) = n.child_by_field_name("pattern") {
+            self.identificadores(padrao, saida);
+        }
+        if n.kind() == "closure_parameters" {
+            self.identificadores(n, saida);
+        }
+        let mut c = n.walk();
+        for f in n.named_children(&mut c) {
+            // Função aninhada tem as próprias ligações.
+            if f.kind() != "function_item" {
+                self.ligacoes_em(f, saida);
+            }
+        }
+    }
+
+    fn identificadores(&self, n: Node, saida: &mut HashSet<String>) {
+        if n.kind() == "identifier" {
+            saida.insert(self.txt(n));
+            return;
+        }
+        let mut c = n.walk();
+        for f in n.named_children(&mut c) {
+            self.identificadores(f, saida);
+        }
+    }
+
+    /// `use a::b::{C, d as e}`: cada nome importado vira uso, com o caminho como qualificador.
+    fn usos_do_use(&mut self, n: Node, prefixo: Option<String>) {
+        let junta = |p: &Option<String>, s: String| match p {
+            Some(p) if !p.is_empty() => format!("{p}::{s}"),
+            _ => s,
+        };
+        match n.kind() {
+            "use_declaration" => {
+                if let Some(arg) = n.child_by_field_name("argument") {
+                    self.usos_do_use(arg, prefixo);
+                }
+            }
+            "identifier" | "type_identifier" => {
+                let nome = self.txt(n);
+                self.uso(nome, prefixo.filter(|p| !p.is_empty()), false, TipoAresta::Chama, n);
+            }
+            "scoped_identifier" => {
+                if let Some(nome) = n.child_by_field_name("name") {
+                    let caminho = n.child_by_field_name("path").map(|p| self.txt(p));
+                    let q = caminho.map(|c| junta(&prefixo, c)).or(prefixo);
+                    let nome_txt = self.txt(nome);
+                    if nome_txt != "self" {
+                        self.uso(nome_txt, q, false, TipoAresta::Chama, nome);
+                    }
+                }
+            }
+            "use_as_clause" => {
+                if let Some(p) = n.child_by_field_name("path") {
+                    self.usos_do_use(p, prefixo);
+                }
+            }
+            "scoped_use_list" => {
+                let caminho = n.child_by_field_name("path").map(|p| self.txt(p));
+                let novo = caminho.map(|c| junta(&prefixo, c)).or(prefixo);
+                if let Some(lista) = n.child_by_field_name("list") {
+                    self.usos_do_use(lista, novo);
+                }
+            }
+            "use_list" => {
+                let mut c = n.walk();
+                for f in n.named_children(&mut c) {
+                    self.usos_do_use(f, prefixo.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Chamadas numa sequência de fichas de macro: `nome (`, `a::b::nome (` e `x.nome (`.
+    /// Ficha `token_tree` aninhada é lida de novo (macro dentro de macro, parênteses).
+    fn chamadas_em_fichas(&mut self, arvore: Node) {
+        let mut c = arvore.walk();
+        let fichas: Vec<Node> = arvore.children(&mut c).collect();
+        for (i, f) in fichas.iter().enumerate() {
+            if f.kind() == "token_tree" {
+                self.chamadas_em_fichas(*f);
+                continue;
+            }
+            if f.kind() != "identifier" {
+                continue;
+            }
+            // Componente no `view!` do Leptos: `<Painel ... />`.
+            if i > 0 && self.txt(fichas[i - 1]) == "<" && self.txt(*f).starts_with(|c: char| c.is_ascii_uppercase()) {
+                self.uso(self.txt(*f), None, false, TipoAresta::Chama, *f);
+                continue;
+            }
+            let abre = fichas
+                .get(i + 1)
+                .is_some_and(|p| p.kind() == "token_tree" && self.txt(*p).starts_with('('));
+            if !abre {
+                continue;
+            }
+            let nome = self.txt(*f);
+            let anterior = |k: usize| i.checked_sub(k).and_then(|j| fichas.get(j)).map(|x| self.txt(*x));
+            match anterior(1).as_deref() {
+                Some(".") => {
+                    let qualificador = (anterior(2).as_deref() == Some("self")).then(|| "self".to_string());
+                    self.uso(nome, qualificador, true, TipoAresta::Chama, *f);
+                }
+                Some("::") => {
+                    // Junta `a::b::` para trás.
+                    let mut partes = Vec::new();
+                    let mut k = 2;
+                    while let Some(p) = anterior(k) {
+                        if p == "::" {
+                            k += 1;
+                            continue;
+                        }
+                        if p.chars().all(|ch| ch.is_alphanumeric() || ch == '_') && anterior(k - 1).as_deref() == Some("::") {
+                            partes.push(p);
+                            k += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    partes.reverse();
+                    let qualificador = (!partes.is_empty()).then(|| partes.join("::"));
+                    self.uso(nome, qualificador, false, TipoAresta::Chama, *f);
+                }
+                Some("fn") | Some("!") => {}
+                _ => self.uso(nome, None, false, TipoAresta::Chama, *f),
+            }
+        }
+    }
+
     fn andar(&mut self, n: Node, dono: Option<&str>) {
         match n.kind() {
             "impl_item" => {
@@ -180,8 +317,15 @@ impl Contexto<'_> {
                     }
                 }
                 // Dentro do corpo, função aninhada não herda o dono.
+                let mut locais = HashSet::new();
+                if let Some(p) = n.child_by_field_name("parameters") {
+                    self.ligacoes_em(p, &mut locais);
+                }
                 if let Some(corpo) = n.child_by_field_name("body") {
+                    self.ligacoes_em(corpo, &mut locais);
+                    self.locais.push(locais);
                     self.andar(corpo, None);
+                    self.locais.pop();
                 }
                 return;
             }
@@ -199,6 +343,26 @@ impl Contexto<'_> {
                 if let Some(f) = n.child_by_field_name("function") {
                     self.chamada(f);
                 }
+                // Função passada como valor (`get(listar)`, `map(tratar)`): também é uso dela.
+                if let Some(args) = n.child_by_field_name("arguments") {
+                    let mut c = args.walk();
+                    for a in args.named_children(&mut c) {
+                        match a.kind() {
+                            "identifier" => {
+                                let nome = self.txt(a);
+                                if !self.locais.iter().any(|l| l.contains(&nome)) {
+                                    self.uso(nome, None, false, TipoAresta::Chama, a);
+                                }
+                            }
+                            "scoped_identifier" => self.chamada(a),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            "use_declaration" => {
+                self.usos_do_use(n, None);
+                return;
             }
             "macro_invocation" => {
                 if let Some(m) = n.child_by_field_name("macro") {
@@ -210,6 +374,15 @@ impl Contexto<'_> {
                         self.uso(nome, None, false, TipoAresta::Chama, m);
                     }
                 }
+                // O que está dentro do macro (`vec![a(1)]`, `assert_eq!(x.f(), 2)`) não vira
+                // árvore de expressão: as chamadas saem da sequência de fichas.
+                let mut c = n.walk();
+                for f in n.named_children(&mut c) {
+                    if f.kind() == "token_tree" {
+                        self.chamadas_em_fichas(f);
+                    }
+                }
+                return;
             }
             "struct_expression" => {
                 if let Some(t) = n.child_by_field_name("name") {
@@ -261,7 +434,7 @@ impl Conta {
     fn depositar(&mut self, v: Valor) {
         self.validar();
         outra::ajuda();
-        println!(\"x\");
+        println!(\"{}\", formata(Conta::novo()));
     }
 }
 
@@ -297,6 +470,8 @@ mod interno { const LIMITE: u32 = 3; }
             "U validar Some(\"self\") m=true Chama 6",
             "U ajuda Some(\"outra\") m=false Chama 7",
             "U println None m=false Chama 8",
+            "U formata None m=false Chama 8",
+            "U novo Some(\"Conta\") m=false Chama 8",
             "U Display None m=false Implementa 14",
             "U Exibir None m=false Implementa 16",
             "U novo Some(\"Conta\") m=false Chama 21",

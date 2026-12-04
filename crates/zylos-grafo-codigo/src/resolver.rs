@@ -45,6 +45,40 @@ fn eh_generico(nome: &str) -> bool {
     nome.chars().count() == 1 || GENERICOS.contains(&nome)
 }
 
+/// Métodos das bibliotecas padrão (iteradores, coleções, Option/Result, texto, atômicos,
+/// futuros). Chamados com ponto num objeto qualquer (`x.all(..)`) são quase sempre deles, não
+/// do método homônimo do repositório; só ligam se o dono bater (regras 2 e 6).
+const METODOS_DA_BIBLIOTECA: &[&str] = &[
+    "all", "any", "filter", "find", "fold", "position", "count", "sum", "max", "min", "take",
+    "skip", "zip", "rev", "chain", "flat_map", "filter_map", "enumerate", "peekable", "last",
+    "first", "contains", "starts_with", "ends_with", "split", "trim", "join", "replace",
+    "to_owned", "to_lowercase", "to_uppercase", "parse", "as_bytes", "chars", "lines", "bytes",
+    "extend", "retain", "drain", "clear", "remove", "pop", "sort", "sort_by", "sort_by_key",
+    "dedup", "is_empty", "keys", "values", "entry", "or_insert", "or_default", "unwrap_or_else",
+    "unwrap_or_default", "map_err", "ok_or", "ok_or_else", "as_deref", "as_mut", "store",
+    "load", "swap", "fetch_add", "fetch_sub", "spawn", "poll", "call", "build", "finish", "start",
+    "stop", "wait", "apply", "set", "reset", "flush", "truncate", "append", "get_mut",
+    "iter_mut", "into_iter", "copied", "cloned", "by_ref", "then", "min_by_key", "max_by_key",
+    "sort_unstable", "windows", "chunks", "send", "recv", "try_send", "try_recv", "subscribe",
+    "status", "json", "text", "body", "header", "query", "execute", "prepare", "query_row",
+    "query_map", "transaction", "commit", "rollback", "write_all", "read_to_string", "path",
+    "display", "exists", "is_dir", "is_file", "file_name", "extension", "parent", "to_str",
+    "to_vec", "as_slice", "as_ref", "borrow_mut", "take_while", "skip_while", "step_by",
+    "partition", "for_each", "inspect", "flatten", "unzip", "product", "nth", "split_once",
+    "strip_prefix", "strip_suffix", "trim_start", "trim_end", "matches", "push_str", "format",
+    "elapsed", "duration_since", "merge", "update", "delete", "get_or_insert_with", "timestamp", "abs", "pow", "sqrt", "round", "floor", "ceil",
+];
+
+/// A pasta do crate (até antes de `src/`, `tests/`, `examples/` ou `benches/`).
+fn crate_de(arquivo: &str) -> &str {
+    for marca in ["/src/", "/tests/", "/examples/", "/benches/"] {
+        if let Some(i) = arquivo.find(marca) {
+            return &arquivo[..i];
+        }
+    }
+    ""
+}
+
 /// O símbolo é um sintético de módulo (nome igual ao arquivo sem caminho nem extensão).
 fn eh_modulo_sintetico(s: &SimboloNodo) -> bool {
     s.tipo == TipoSimbolo::Modulo
@@ -207,6 +241,22 @@ pub(crate) fn resolver(
                     Confianca::Baixa,
                 );
             }
+            // `Utc::now()`, `Instant::now()`: o qualificador é um tipo que nenhum candidato tem
+            // como dono, então a função é de fora (biblioteca), não a homônima do repositório.
+            if !uso.metodo && !matches!(seg, "crate" | "self" | "super") {
+                // `zylos_rag::f`: o qualificador é o nome de outro crate do repositório.
+                let pasta = seg.replace('_', "-");
+                let do_crate: Vec<&SimboloNodo> = candidatos
+                    .iter()
+                    .copied()
+                    .filter(|s| crate_de(&s.arquivo).rsplit('/').next() == Some(pasta.as_str()))
+                    .collect();
+                return match do_crate.len() {
+                    0 => (Vec::new(), Confianca::Baixa),
+                    1 => (vec![do_crate[0].id], Confianca::Alta),
+                    _ => (ids_ordenados(do_crate.iter().map(|s| s.id).take(8).collect()), Confianca::Baixa),
+                };
+            }
         }
     }
 
@@ -225,6 +275,10 @@ pub(crate) fn resolver(
                 ids_ordenados(mesmo_dono.iter().map(|s| s.id).collect()),
                 Confianca::Baixa,
             );
+        }
+        // Sem dono igual e nome de método da biblioteca: é dela.
+        if METODOS_DA_BIBLIOTECA.contains(&uso.nome_alvo.as_str()) {
+            return (Vec::new(), Confianca::Baixa);
         }
         // Sem dono igual: regra 4 com teto Media.
         let (ids, conf) = resolver_por_local(de, &candidatos);
@@ -252,6 +306,15 @@ fn resolver_por_local(de: &SimboloNodo, candidatos: &[&SimboloNodo]) -> (Vec<usi
     }
     if candidatos.len() == 1 {
         return (vec![candidatos[0].id], Confianca::Media);
+    }
+    // Vários no repositório, um só no mesmo crate: é ele.
+    let mesmo_crate: Vec<&SimboloNodo> = candidatos
+        .iter()
+        .copied()
+        .filter(|s| crate_de(&s.arquivo) == crate_de(&de.arquivo))
+        .collect();
+    if mesmo_crate.len() == 1 {
+        return (vec![mesmo_crate[0].id], Confianca::Media);
     }
     // Nada a devolver.
     if candidatos.is_empty() {

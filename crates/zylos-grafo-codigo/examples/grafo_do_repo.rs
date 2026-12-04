@@ -1,5 +1,5 @@
 //! Monta o grafo de uma pasta e mostra números e os chamadores de um símbolo.
-//! `cargo run --release -p zylos-grafo-codigo --example grafo_do_repo -- <pasta> [símbolo]`
+//! `cargo run --release -p zylos-grafo-codigo --example grafo_do_repo -- <pasta> [símbolo | --json saida.json]`
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -26,6 +26,18 @@ fn main() {
         g.arquivos_pulados.len(),
         t.elapsed()
     );
+    if simbolo.as_deref() == Some("--json") {
+        let saida = args.next().unwrap_or_else(|| "grafo.json".into());
+        match serde_json::to_vec(&g) {
+            Ok(b) => {
+                if let Err(e) = std::fs::write(&saida, b) {
+                    eprintln!("erro ao gravar {saida}: {e}");
+                }
+            }
+            Err(e) => eprintln!("erro ao serializar: {e}"),
+        }
+        return;
+    }
     if let Some(nome) = simbolo {
         for s in g.buscar(&nome) {
             println!("== {}:{} {:?} {:?}", s.arquivo, s.linha, s.tipo, s.dono);
