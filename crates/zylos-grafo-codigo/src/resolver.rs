@@ -367,7 +367,7 @@ pub(crate) fn resolver(
     resolver_com_traits(simbolos, de, uso, &std::collections::HashSet::new())
 }
 
-/// Como [`resolver`], sabendo quais nomes são traits (ou interfaces): uma chamada de método
+/// Resolve como a regra comum, sabendo quais nomes são traits (ou interfaces): uma chamada de método
 /// ambígua entre várias implementações liga à declaração do trait, como o rust-analyzer faz
 /// quando o receptor é `dyn Trait` ou genérico.
 pub(crate) fn resolver_com_traits(
