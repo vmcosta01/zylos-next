@@ -31,13 +31,23 @@ const PRECO_MAXIMO: f64 = 100_000.0;
 pub struct Preco {
     pub entrada_por_milhao_usd: f64,
     pub saida_por_milhao_usd: f64,
+    /// Quanto o modo rápido/prioridade multiplica o preço (F37.25). Sem ele, vale
+    /// [`MULTIPLICADOR_RAPIDO_PADRAO`]: melhor estimar alto do que mostrar barato.
+    #[serde(default)]
+    pub multiplicador_rapido: Option<f64>,
 }
+
+/// Multiplicador do modo rápido quando a tabela não diz o do modelo.
+pub const MULTIPLICADOR_RAPIDO_PADRAO: f64 = 2.0;
 
 impl Preco {
     fn valido(&self) -> bool {
         [self.entrada_por_milhao_usd, self.saida_por_milhao_usd]
             .iter()
             .all(|p| p.is_finite() && (0.0..=PRECO_MAXIMO).contains(p))
+            && self
+                .multiplicador_rapido
+                .is_none_or(|m| m.is_finite() && (1.0..=20.0).contains(&m))
     }
 }
 
@@ -135,6 +145,28 @@ impl Precos {
     }
 }
 
+impl Precos {
+    /// Como [`Precos::custo_usd`], com o modo rápido (F37.25) multiplicando o preço.
+    pub fn custo_usd_modo(
+        &self,
+        provedor: &str,
+        modelo: &str,
+        entrada: u64,
+        saida: u64,
+        rapido: bool,
+    ) -> Option<f64> {
+        let base = self.custo_usd(provedor, modelo, entrada, saida)?;
+        if !rapido {
+            return Some(base);
+        }
+        let m = self
+            .preco(provedor, modelo)
+            .and_then(|p| p.multiplicador_rapido)
+            .unwrap_or(MULTIPLICADOR_RAPIDO_PADRAO);
+        Some(base * m)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,5 +251,20 @@ mod tests {
         std::fs::write(&grande, vec![b' '; (MAX_BYTES + 1) as usize]).unwrap();
         assert!(Precos::de_arquivo(&grande).is_err());
         assert!(Precos::de_arquivo(&d.path().join("nao-existe.json")).is_err());
+    }
+
+    #[test]
+    fn modo_rapido_multiplica_o_preco() {
+        let t = Precos::de_json(
+            r#"{"modelos":{
+                "a":{"entrada_por_milhao_usd":1.0,"saida_por_milhao_usd":1.0},
+                "b":{"entrada_por_milhao_usd":1.0,"saida_por_milhao_usd":1.0,"multiplicador_rapido":6.0}
+            }}"#,
+        )
+        .unwrap();
+        assert_eq!(t.custo_usd_modo("p", "a", 1_000_000, 0, false), Some(1.0));
+        assert_eq!(t.custo_usd_modo("p", "a", 1_000_000, 0, true), Some(2.0));
+        assert_eq!(t.custo_usd_modo("p", "b", 1_000_000, 0, true), Some(6.0));
+        assert_eq!(t.custo_usd_modo("p", "c", 1, 1, true), None);
     }
 }

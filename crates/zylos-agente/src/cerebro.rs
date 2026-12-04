@@ -68,6 +68,8 @@ pub struct CerebroProvedor {
     suporte: SuporteFerramentas,
     /// Nível de raciocínio (F37.24); `None` = padrão do provedor.
     raciocinio: Option<NivelRaciocinio>,
+    /// Modo rápido/prioridade (F37.25).
+    rapido: bool,
 }
 
 /// Pares (endereço, modelo) que recusaram o nível de raciocínio com 400: dali em diante o
@@ -84,6 +86,26 @@ fn recusa_por_raciocinio(e: &ErroProvedor) -> bool {
         ErroProvedor::Recusou { status, trecho } if *status == 400 || *status == 422 => {
             let t = trecho.to_lowercase();
             ["reasoning", "thinking", "effort", "output_config", "budget"]
+                .iter()
+                .any(|k| t.contains(k))
+        }
+        _ => false,
+    }
+}
+
+/// Pares (endereço, modelo) que recusaram o modo rápido: dali em diante sai sem ele.
+fn sem_rapido() -> &'static std::sync::Mutex<std::collections::HashSet<(String, String)>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<(String, String)>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// 400 que fala do campo do modo rápido (`speed`, `service_tier`).
+fn recusa_por_rapido(e: &ErroProvedor) -> bool {
+    match e {
+        ErroProvedor::Recusou { status, trecho } if *status == 400 || *status == 422 => {
+            let t = trecho.to_lowercase();
+            ["speed", "service_tier", "fast mode", "priority"]
                 .iter()
                 .any(|k| t.contains(k))
         }
@@ -189,6 +211,7 @@ fn somar_uso(
             saida: a.saida + b.saida,
             cache_lido: a.cache_lido + b.cache_lido,
             cache_escrito: a.cache_escrito + b.cache_escrito,
+            rapido: a.rapido || b.rapido,
         }),
     }
 }
@@ -210,7 +233,14 @@ impl CerebroProvedor {
                 .suporta_ferramentas
                 .unwrap_or(bot.provedor.suporta_ferramentas),
             raciocinio: None,
+            rapido: false,
         }
+    }
+
+    /// Pede o modo rápido/prioridade (F37.25), onde o provedor oferece.
+    pub fn com_rapido(mut self, r: bool) -> Self {
+        self.rapido = r;
+        self
     }
 
     /// Pede ao modelo este nível de raciocínio (F37.24).
@@ -256,6 +286,7 @@ impl CerebroProvedor {
         let mut raciocinio = self
             .raciocinio
             .filter(|_| !sem_raciocinio().lock().unwrap().contains(&chave_sem));
+        let mut rapido = self.rapido && !sem_rapido().lock().unwrap().contains(&chave_sem);
         loop {
             let pedido = PedidoConversa {
                 provedor: &self.provedor,
@@ -269,9 +300,16 @@ impl CerebroProvedor {
                 temperatura: self.temperatura,
                 tempo_limite: self.tempo_limite,
                 raciocinio,
+                rapido,
             };
             match conversar(&self.cliente, pedido).await {
                 Ok(r) => return Ok(r),
+                // Modelo ou conta sem modo rápido: lembra e segue no normal.
+                Err(e) if rapido && recusa_por_rapido(&e) => {
+                    tracing::warn!(modelo = %self.modelo, "o provedor recusou o modo rápido; seguindo sem ele");
+                    sem_rapido().lock().unwrap().insert(chave_sem.clone());
+                    rapido = false;
+                }
                 // Modelo que não aceita nível de raciocínio: lembra e tenta de novo sem ele.
                 Err(e) if raciocinio.is_some() && recusa_por_raciocinio(&e) => {
                     tracing::warn!(

@@ -6,6 +6,7 @@
 //! Provedor local (Ollama, LM Studio...) pode vir sem chave.
 
 pub mod bots;
+pub mod cache;
 pub mod chaves;
 pub mod conversa;
 pub mod descoberta;

@@ -12,6 +12,7 @@ pub mod arquivos;
 pub mod codigo;
 pub mod computador;
 pub mod embutidas;
+pub mod fundo;
 pub mod grafo;
 pub mod idempotencia;
 pub use embutidas::{
@@ -29,6 +30,7 @@ pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
+pub mod pontos;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;

@@ -163,6 +163,29 @@ pub fn App() -> impl IntoView {
                 set_active_tab.set(Tab::Chat);
                 pedido.set(None);
             }
+            // F37.21: a sessão vai para o topo e o chat abre no bot dela.
+            "sessao" => {
+                pedido.set(None);
+                set_active_tab.set(Tab::Chat);
+                let chat = crate::components::chat_panel::use_chat();
+                spawn_local(async move {
+                    match crate::chat_store::abrir_sessao(&id).await {
+                        Ok(Some(t)) if !t.bot_id.is_empty() => {
+                            if let Some(c) = chat {
+                                // Recarrega mesmo se o bot já estava escolhido.
+                                c.selected_bot.set(None);
+                                c.selected_bot.set(Some(t.bot_id));
+                            }
+                        }
+                        Ok(_) => {
+                            let _ = crate::ui_error::report("sessão", "sessão não encontrada");
+                        }
+                        Err(e) => {
+                            let _ = crate::ui_error::report("sessão", &e);
+                        }
+                    }
+                });
+            }
             "instalar-persona" => {
                 set_active_tab.set(Tab::Personalities);
                 pedido.set(None);

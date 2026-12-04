@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Subcommand};
-use zylos_ganchos::{Aprovacoes, EstadoFonte, Gancho, Situacao};
+use zylos_ganchos::{Aprovacoes, EstadoFonte, Situacao};
 
 #[derive(Args)]
 pub struct ArgsGanchos {
@@ -124,40 +124,8 @@ fn confirmar(pergunta: &str) -> Result<bool> {
     ))
 }
 
-/// Uma regra em português simples.
-pub fn explicar(g: &Gancho) -> String {
-    let quando = g.evento.descricao();
-    let onde = if g.ferramentas.is_empty() {
-        String::new()
-    } else {
-        format!(" ({})", g.ferramentas.join(", "))
-    };
-    let faz = match g.tipo {
-        zylos_ganchos::Tipo::Comando => {
-            format!(
-                "roda o comando `{}`",
-                g.comando.as_deref().unwrap_or_default()
-            )
-        }
-        zylos_ganchos::Tipo::Http => {
-            format!("chama {}", g.url.as_deref().unwrap_or_default())
-        }
-        zylos_ganchos::Tipo::Modelo => format!(
-            "pergunta a um modelo: \"{}\"",
-            g.instrucao.as_deref().unwrap_or_default()
-        ),
-        zylos_ganchos::Tipo::Verificador => format!(
-            "um subagente verifica: \"{}\"",
-            g.instrucao.as_deref().unwrap_or_default()
-        ),
-    };
-    let falha = if g.bloqueia_se_falhar() {
-        "se a regra falhar, a ação é barrada"
-    } else {
-        "se a regra falhar, segue com aviso"
-    };
-    format!("- {}: {quando}{onde}, {faz}; {falha}.", g.nome)
-}
+/// Uma regra em português simples (a mesma frase do cockpit).
+pub use zylos_ganchos::explicar;
 
 fn listar(estados: &[EstadoFonte]) -> String {
     if estados.is_empty() {
