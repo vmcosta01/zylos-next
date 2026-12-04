@@ -1422,6 +1422,10 @@ async fn montar(
     if !ajudantes.is_empty() {
         agente = agente.com_ajudantes(ajudantes);
     }
+    // F37.9: `[modelos] conselheiro`, um modelo mais forte consultado quando o agente trava.
+    if let Some(c) = conselheiro_do_bot(st, &pronto, &cofre) {
+        agente = agente.com_conselheiro(Arc::new(c));
+    }
     // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
     // modelo (de preferência outro, não o que agiu) confere depois do heurístico.
     if !coordenador {
@@ -1796,6 +1800,34 @@ fn ajudantes_do_bot(
             }
         })
         .collect()
+}
+
+/// O modelo de `[modelos] conselheiro`. Alvo mal configurado fica de fora com um aviso.
+fn conselheiro_do_bot(
+    st: &ExecucoesState,
+    pronto: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
+) -> Option<zylos_agente::conselheiro::Conselheiro> {
+    let modelos = &pronto.bot.agente.modelos;
+    let alvo = modelos.conselheiro.as_deref()?.trim();
+    if alvo.is_empty() {
+        return None;
+    }
+    let amb = &crate::bots_api::ambiente;
+    let do_cofre = |k: &str| cofre.get(k).cloned();
+    match zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, alvo) {
+        Ok(p) => Some(zylos_agente::conselheiro::Conselheiro::novo(
+            alvo,
+            CerebroProvedor::novo(st.cliente.clone(), &p).em_arc(),
+            modelos
+                .conselheiro_max
+                .unwrap_or(zylos_agente::conselheiro::MAX_CONSULTAS_PADRAO),
+        )),
+        Err(e) => {
+            tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "conselheiro de [modelos] ignorado");
+            None
+        }
+    }
 }
 
 pub(crate) async fn iniciar(
@@ -2341,6 +2373,10 @@ fn publica(e: &Execucao) -> Value {
     if let Some(o) = v.as_object_mut() {
         o.remove("sistema");
         o.remove("ultima_assinatura");
+        // F37.7: quanto da entrada veio do cache de prompt.
+        if let (Some(t), Some(g)) = (e.gasto.taxa_cache(), o.get_mut("gasto")) {
+            g["taxa_cache"] = json!(t);
+        }
         // A assinatura e o bloco cifrado do raciocínio só servem para devolver ao provedor.
         if let Some(Value::Array(msgs)) = o.get_mut("mensagens") {
             for m in msgs {

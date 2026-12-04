@@ -353,8 +353,9 @@ resposta e as chamadas de ferramenta do turno e responde `cumprida`, `falta` ou 
 - `impossivel`: termina `falhou` com `motivo_fim = objetivo_impossivel` e o motivo em `erro`.
 
 O avaliador é o modelo barato do bot (`[modelos] resumo`), ou o principal quando não há. Se ele
-cair, a execução não fica presa: conclui como antes e o passo `verificacao` guarda o aviso. Os
-limites de passos, tempo e gasto continuam valendo.
+cair ou responder algo ilegível, conta como `falta` (o zylos não declara cumprido sem conferir) e
+o passo `verificacao` guarda o aviso; as 12 voltas e os limites de passos, tempo e gasto
+continuam valendo, então a execução nunca fica presa.
 
 ## Resposta em formato garantido (F37.10)
 
@@ -371,6 +372,36 @@ execução e no fim do AG-UI). Esquema maior que 64 KiB, que não é objeto, que
  "formato": {"type": "object", "required": ["versao"],
              "properties": {"versao": {"type": "string"}}}}
 ```
+
+## Cache de prompt (F37.7)
+
+O começo de cada pedido ao modelo (instruções de sistema, lista de ferramentas e o histórico já
+mandado) se repete a cada volta. Nos provedores que cobram menos pelo que já viram, o zylos marca
+esse começo para ser reaproveitado:
+
+- Anthropic: marcas `cache_control` no sistema, nas ferramentas e na última mensagem (no máximo 4).
+- OpenAI: uma chave `prompt_cache_key` estável por modelo e instruções.
+
+`ZYLOS_CACHE=desligado` desliga; `ZYLOS_CACHE_TTL=1h` pede a validade longa da Anthropic (padrão
+5 minutos). O quanto foi aproveitado aparece em `gasto.taxa_cache` no `GET` da execução (de 0 a 1:
+a parte da entrada que veio do cache).
+
+## Conselheiro (F37.9)
+
+Um modelo mais forte que o agente consulta quando trava. Configure no bot:
+
+```toml
+[modelos]
+conselheiro = "anthropic/claude-opus"   # qualquer alvo de provedor do zylos
+conselheiro_max = 3                     # consultas por execução (padrão 3)
+```
+
+O agente ganha a ferramenta `conselheiro.perguntar` para pedir uma segunda opinião quando quiser,
+e o zylos consulta sozinho depois de 2 chamadas de ferramenta seguidas com erro, mandando a tarefa
+e o contexto recente. A resposta entra na conversa como "[conselho do zylos] ...", fica no rastro
+como passo `verificacao` e o custo soma no gasto da execução. Acabou o limite: a ferramenta diz
+que não dá mais e o agente segue com o que tem. Alvo mal configurado é ignorado com um aviso no
+log.
 
 ## Execução durável
 

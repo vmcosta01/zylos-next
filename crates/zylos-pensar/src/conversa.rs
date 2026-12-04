@@ -344,7 +344,27 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
             }
         }
     }
+    // F37.7: só a OpenAI aceita `prompt_cache_key` (compatíveis podem recusar campo novo).
+    if p.provedor.nome == "openai" {
+        let chave = format!(
+            "zylos-{:016x}",
+            fnv1a(&format!("{}\n{}", p.modelo, p.sistema))
+        );
+        crate::cache::ajustar_openai(&mut corpo, &chave, config_cache());
+    }
     corpo
+}
+
+/// A config do cache de prompt (F37.7), lida do ambiente.
+fn config_cache() -> crate::cache::ConfigCache {
+    crate::cache::ConfigCache::do_ambiente(&|k| std::env::var(k).ok())
+}
+
+/// Hash curto e estável (FNV-1a de 64 bits) para a chave de cache da OpenAI.
+fn fnv1a(t: &str) -> u64 {
+    t.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn corpo_anthropic(p: &PedidoConversa<'_>) -> Value {
@@ -473,6 +493,8 @@ fn corpo_anthropic(p: &PedidoConversa<'_>) -> Value {
             }
         },
     }
+    // F37.7: marca também o fim da conversa e aplica o tempo de vida do cache.
+    crate::cache::ajustar_anthropic(&mut corpo, config_cache());
     corpo
 }
 
@@ -496,6 +518,14 @@ pub fn montar_conversa(p: &PedidoConversa<'_>) -> Result<(String, HeaderMap, Val
                 "anthropic-version",
                 HeaderValue::from_static(VERSAO_ANTHROPIC),
             );
+            // F37.7: a validade de 1h do cache pede o cabeçalho beta (sem ele, a API recusa).
+            let c = config_cache();
+            if c.ligado && c.ttl == crate::cache::Ttl::UmaHora {
+                cab.insert(
+                    "anthropic-beta",
+                    HeaderValue::from_static(crate::cache::BETA_TTL_LONGO),
+                );
+            }
             Ok((
                 format!("{}/messages", p.provedor.endereco),
                 cab,

@@ -32,14 +32,10 @@ impl Formato {
         if !esquema.is_object() {
             return Err("o esquema precisa ser um objeto JSON".to_string());
         }
-        if let Some(obj) = esquema.as_object() {
-            if let Some(Value::String(referencia)) = obj.get("$ref") {
-                if !referencia.starts_with('#') {
-                    return Err(format!(
-                        "o esquema não pode ter `$ref` para fora: {referencia}"
-                    ));
-                }
-            }
+        if let Some(referencia) = ref_para_fora(&esquema) {
+            return Err(format!(
+                "o esquema não pode ter `$ref` para fora: {referencia}"
+            ));
         }
         let validador = jsonschema::JSONSchema::options()
             .with_draft(jsonschema::Draft::Draft7)
@@ -119,7 +115,12 @@ pub fn extrair_json(texto: &str) -> Option<&str> {
     let texto = tirar_cerca(texto);
     // Um trecho entre chaves que não é JSON ("{inicio}") não conta: procura o próximo.
     let mut desde = 0;
+    let mut tentativas = 0;
     while let Some(rel) = texto[desde..].find(['{', '[']) {
+        tentativas += 1;
+        if tentativas > 200 {
+            break;
+        }
         let ini = desde + rel;
         if let Some(c) = primeiro_bloco(&texto[ini..]) {
             if serde_json::from_str::<serde_json::Value>(c).is_ok() {
@@ -173,6 +174,22 @@ fn primeiro_bloco(texto: &str) -> Option<&str> {
         i += 1;
     }
     None
+}
+
+/// O primeiro `$ref` (em qualquer nível) que não aponta para dentro do próprio esquema.
+fn ref_para_fora(v: &Value) -> Option<String> {
+    match v {
+        Value::Object(m) => {
+            if let Some(Value::String(r)) = m.get("$ref") {
+                if !r.starts_with('#') {
+                    return Some(r.clone());
+                }
+            }
+            m.values().find_map(ref_para_fora)
+        }
+        Value::Array(a) => a.iter().find_map(ref_para_fora),
+        _ => None,
+    }
 }
 
 /// Remove cerca de código Markdown (` ```json `, ` ``` `) se houver.
@@ -355,6 +372,8 @@ mod tests {
     #[test]
     fn novo_aceita_ref_interna() {
         assert!(Formato::novo(json!({"$ref": "#/definitions/x"})).is_ok());
+        let aninhado = json!({"type": "object", "properties": {"a": {"$ref": "outro.json"}}});
+        assert!(Formato::novo(aninhado).unwrap_err().contains("outro.json"));
     }
 
     #[test]

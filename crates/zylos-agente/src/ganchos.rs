@@ -211,7 +211,7 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     // As rotas que aprovam e removem ganchos pelo cockpit (F37.3): nenhuma ferramenta que faz
     // algo (HTTP, navegador, comando, código, MCP...) pode citá-las.
     let texto = c.argumentos.to_string().to_lowercase();
-    if texto.contains("/api/v1/ganchos") || texto.contains("api%2fv1%2fganchos") {
+    if cita_rota_de_ganchos(&texto) {
         return true;
     }
     // Quem roda código ou comando: qualquer menção ao arquivo nos argumentos barra.
@@ -229,6 +229,57 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     }
     protegido(&texto)
         || (texto.contains("ganchos") && (texto.contains(".zylos") || texto.contains("aprovad")))
+}
+
+/// O texto cita as rotas de ganchos do gateway, mesmo com `%xx` (até duas camadas), barras
+/// repetidas ou `\/` do JSON?
+fn cita_rota_de_ganchos(texto: &str) -> bool {
+    fn decodificar(t: &str) -> String {
+        let b = t.as_bytes();
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'%' && i + 2 < b.len() {
+                let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok();
+                if let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(b[i]);
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).to_lowercase()
+    }
+    let mut t = texto.replace("\\/", "/");
+    for _ in 0..3 {
+        let limpo: String = {
+            let mut s = String::with_capacity(t.len());
+            let mut barra = false;
+            for ch in t.chars() {
+                if ch == '/' {
+                    if !barra {
+                        s.push(ch);
+                    }
+                    barra = true;
+                } else {
+                    barra = false;
+                    s.push(ch);
+                }
+            }
+            s
+        };
+        if limpo.contains("api/v1/ganchos") || limpo.contains("api/v1/./ganchos") {
+            return true;
+        }
+        let d = decodificar(&limpo);
+        if d == t {
+            break;
+        }
+        t = d;
+    }
+    false
 }
 
 /// A governança de sempre, mais os ganchos de `antes_ferramenta`. É a que o code mode recebe,

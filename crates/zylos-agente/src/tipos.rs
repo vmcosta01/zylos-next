@@ -197,6 +197,15 @@ impl Gasto {
         self.tokens_cache_escrito += u.cache_escrito;
     }
 
+    /// Fração da entrada que veio do cache de prompt (F37.7); `None` sem entrada.
+    pub fn taxa_cache(&self) -> Option<f64> {
+        zylos_pensar::cache::taxa_acerto(
+            self.tokens_entrada,
+            self.tokens_cache_lido,
+            self.tokens_cache_escrito,
+        )
+    }
+
     pub fn somar_custo(&mut self, c: f64) {
         self.custo_usd = Some(self.custo_usd.unwrap_or(0.0) + c);
     }

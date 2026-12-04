@@ -16,6 +16,7 @@ pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cerebro;
 pub mod condicao;
+pub mod conselheiro;
 pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
@@ -405,6 +406,8 @@ pub struct Agente {
     ganchos: Option<Arc<ganchos::GanchosAgente>>,
     /// Quem confere a condição de término do `/objetivo` (F37.8). Sem ele, o próprio cérebro.
     avaliador_condicao: Option<Arc<dyn condicao::AvaliadorCondicao>>,
+    /// Conselheiro (F37.9): modelo forte para os momentos difíceis.
+    conselheiro: Option<Arc<conselheiro::Conselheiro>>,
 }
 
 enum Fim {
@@ -438,6 +441,7 @@ impl Agente {
             programas: None,
             juiz: None,
             avaliador_condicao: None,
+            conselheiro: None,
             revisor: None,
             ganchos: None,
         }
@@ -914,6 +918,64 @@ impl Agente {
             }
         }
         self
+    }
+
+    /// Liga o conselheiro (F37.9): registra `conselheiro.perguntar` e consulta sozinho depois de
+    /// [`conselheiro::FALHAS_PARA_CONSULTAR`] falhas de ferramenta seguidas.
+    pub fn com_conselheiro(mut self, c: Arc<conselheiro::Conselheiro>) -> Self {
+        if self.ferramentas.perfil(conselheiro::PERGUNTAR).is_none() {
+            self.ferramentas
+                .registrar(conselheiro::ConselheiroPerguntar::nova(
+                    c.clone(),
+                    self.precificador.clone(),
+                ))
+                .expect("conselheiro.perguntar é válida");
+        }
+        self.conselheiro = Some(c);
+        self
+    }
+
+    /// F37.9: depois de falhas seguidas, pergunta ao conselheiro e põe a resposta para o modelo.
+    async fn aconselhar_se_travado(&self, e: &mut Execucao) {
+        let Some(c) = &self.conselheiro else {
+            return;
+        };
+        let falhas = conselheiro::falhas_seguidas(&e.mensagens);
+        if falhas != conselheiro::FALHAS_PARA_CONSULTAR || !c.reservar(&e.id) {
+            return;
+        }
+        let contexto = conselheiro::contexto_de(&e.mensagens);
+        let r = c
+            .aconselhar(
+                &e.tarefa,
+                &contexto,
+                &conselheiro::pergunta_por_falhas(falhas),
+            )
+            .await;
+        let i = e.novo_passo(
+            TipoPasso::Verificacao,
+            json!({"conselheiro": c.alvo, "falhas": falhas, "ok": r.is_ok()}),
+        );
+        e.fechar_passo(i);
+        match r {
+            Ok((texto, uso)) => {
+                e.gasto.somar_uso(&uso);
+                let cerebro = c.cerebro();
+                if let Some(custo) = self
+                    .precificador
+                    .as_ref()
+                    .and_then(|p| p.custo_usd(cerebro.provedor(), cerebro.modelo(), &uso))
+                {
+                    e.gasto.somar_custo(custo);
+                }
+                e.mensagens
+                    .push(Mensagem::usuario(conselheiro::nota(&texto)));
+            }
+            Err(m) => {
+                c.devolver(&e.id);
+                tracing::warn!(erro = %m, "conselheiro indisponível");
+            }
+        }
     }
 
     pub fn com_programas(mut self, p: Arc<dyn zylos_ferramentas::programa::Programas>) -> Self {
@@ -1535,6 +1597,7 @@ impl Agente {
                     .await;
             }
             self.aplicar_orientacoes(e);
+            self.aconselhar_se_travado(e).await;
             self.compactar_se_preciso(e).await;
             self.entregar_avisos(e);
 
@@ -1738,8 +1801,15 @@ impl Agente {
                                 )));
                                 continue;
                             }
-                            // O esquema já foi aceito no começo; se não compila mais, segue sem.
-                            Err(m) => tracing::warn!(erro = %m, "esquema de formato inválido"),
+                            // Aceito no começo e recusado agora (versão nova, execução retomada):
+                            // não entrega sem o formato prometido.
+                            Err(m) => {
+                                e.resposta = Some(texto);
+                                e.erro = Some(format!("o esquema da resposta não vale mais: {m}"));
+                                return self
+                                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::FormatoInvalido)
+                                    .await;
+                            }
                         }
                     }
                 }
@@ -2836,10 +2906,15 @@ impl Agente {
             json!({"condicao": cond, "avaliador": avaliador.nome(), "resultado": a, "volta": e.voltas_condicao}),
         );
         e.fechar_passo(i);
-        let Some(a) = a else {
-            // Avaliador fora do ar: não prende a execução; fica o aviso no passo.
-            return None;
-        };
+        // Avaliador fora do ar ou resposta ilegível: conta como "falta" (a condição não foi
+        // conferida); o limite de voltas impede o laço sem fim.
+        let a = a.unwrap_or_else(|| condicao::Avaliacao {
+            estado: condicao::EstadoCondicao::Falta,
+            motivo: "o avaliador não conseguiu conferir a condição agora".into(),
+            proximo_passo: Some(
+                "confira a condição você mesmo com as ferramentas e mostre a evidência".into(),
+            ),
+        });
         match a.estado {
             condicao::EstadoCondicao::Cumprida => None,
             condicao::EstadoCondicao::Impossivel => {

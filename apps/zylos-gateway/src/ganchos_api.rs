@@ -113,7 +113,7 @@ pub async fn get_ganchos(
         Ok(zylos_ganchos::estado(&fontes, &ap))
     })
     .await
-    .expect("a tarefa de listar ganchos não pode panicar");
+    .unwrap_or_else(|e| Err(format!("a leitura dos ganchos falhou: {e}")));
 
     let estados = match resultado {
         Ok(e) => e,
@@ -138,8 +138,15 @@ pub async fn get_ganchos(
             })
             .collect::<Vec<_>>()
     })
-    .await
-    .unwrap_or_default();
+    .await;
+    let Ok(estados) = estados else {
+        return erro(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "leitura-falhou",
+            "não consegui ler os arquivos de ganchos",
+            "tente de novo; se continuar, confira com `zylos-cli ganchos`".into(),
+        );
+    };
     let mut fontes = Vec::new();
     for (e, atual) in estados {
         let mut item = json!({
@@ -208,6 +215,8 @@ pub async fn post_aprovar(
     }
 
     let hash_pedido = pedido.hash.clone();
+    // Aprovar e remover não correm juntos: abrir, mudar e gravar é uma coisa só.
+    let _vez = trava_aprovacoes().lock().await;
     let resultado = tokio::task::spawn_blocking(move || -> Result<(String, usize), (axum::http::StatusCode, &'static str, &'static str, String)> {
         let fonte = fonte_norm.display().to_string();
         let conteudo = std::fs::read_to_string(&fonte_norm).map_err(|e| {
@@ -218,6 +227,15 @@ pub async fn post_aprovar(
             };
             (st, "nao-foi-possivel-ler", "não consegui ler o arquivo", format!("{fonte}: {e}"))
         })?;
+        if conteudo.len() > MAX_CONTEUDO {
+            // A tela mostra só os primeiros 64 KiB: não se aprova o que não foi visto.
+            return Err((
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                "arquivo-grande-demais",
+                "arquivo grande demais para aprovar pela tela",
+                format!("o arquivo passa de {} KiB; confira e aprove com `zylos-cli ganchos aprovar`", MAX_CONTEUDO / 1024),
+            ));
+        }
         let hash_atual = zylos_ganchos::hash(&conteudo);
         if hash_atual != hash_pedido {
             return Err((
@@ -241,7 +259,14 @@ pub async fn post_aprovar(
         Ok((fonte, n))
     })
     .await
-    .expect("a tarefa de aprovar não pode panicar");
+    .unwrap_or_else(|e| {
+        Err((
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "aprovar-falhou",
+            "a aprovação falhou",
+            e.to_string(),
+        ))
+    });
 
     match resultado {
         Ok((fonte, n)) => {
@@ -277,25 +302,33 @@ pub async fn post_remover(
 
     let casa = zylos_pensar::casa_zylos(&ambiente);
     let fonte = pedido.fonte.clone();
-    let resultado = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+    let _vez = trava_aprovacoes().lock().await;
+    let resultado = tokio::task::spawn_blocking(move || -> Result<(String, bool), String> {
         let fonte = zylos_ganchos::normalizar(Path::new(&fonte))
             .display()
             .to_string();
         let arquivo_ap = zylos_ganchos::arquivo_aprovacoes(&casa);
         let mut ap = Aprovacoes::abrir(&arquivo_ap)?;
         let removido = ap.remover(&fonte);
-        ap.salvar()?;
-        Ok(removido)
+        if removido {
+            ap.salvar()?;
+        }
+        Ok((fonte, removido))
     })
     .await
-    .expect("a tarefa de remover não pode panicar");
+    .unwrap_or_else(|e| Err(format!("a remoção falhou: {e}")));
 
     match resultado {
-        Ok(removido) => (
-            axum::http::StatusCode::OK,
-            Json(json!({"removido": removido})),
-        )
-            .into_response(),
+        Ok((fonte, removido)) => {
+            if removido {
+                tracing::info!("ganchos: aprovação removida de {fonte} por {}", quem.dono);
+            }
+            (
+                axum::http::StatusCode::OK,
+                Json(json!({"removido": removido})),
+            )
+                .into_response()
+        }
         Err(m) => erro(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             "falha-ao-remover",
@@ -306,6 +339,13 @@ pub async fn post_remover(
 }
 
 /// Nome de bot aceito: letras, números, `-` e `_`, de 1 a 64.
+/// Uma vez por vez no `ganchos-aprovados.json` dentro do gateway (a CLI é outro processo;
+/// o arquivo é gravado inteiro de uma vez, então o pior caso é perder a mudança mais antiga).
+fn trava_aprovacoes() -> &'static tokio::sync::Mutex<()> {
+    static T: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    T.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 fn bot_valido(b: &str) -> bool {
     !b.is_empty()
         && b.len() <= 64

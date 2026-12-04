@@ -126,6 +126,13 @@ pub fn ConfigGanchos() -> impl IntoView {
                     };
                     view! { <p class="error-banner">{texto}</p> }.into_any()
                 }
+                Some(Ok(r)) if r.aprovacoes_ilegiveis.is_some() => view! {
+                    <p class="error-banner" data-teste="ganchos-ilegiveis">
+                        {crate::t!("O arquivo de aprovações dos ganchos está ilegível: nenhuma regra está valendo e as execuções não começam. Confira com `zylos-cli ganchos` e aprove de novo. Detalhe: ",
+                                   "The hooks approvals file is unreadable: no rule is in effect and runs will not start. Check with `zylos-cli ganchos` and approve again. Detail: ")}
+                        {r.aprovacoes_ilegiveis.clone().unwrap_or_default()}
+                    </p>
+                }.into_any(),
                 Some(Ok(r)) => {
                     if r.fontes.is_empty() {
                         view! {

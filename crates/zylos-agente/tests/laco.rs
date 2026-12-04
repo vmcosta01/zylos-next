@@ -2616,12 +2616,39 @@ async fn objetivo_impossivel_termina_com_falha() {
 }
 
 #[tokio::test]
-async fn avaliador_fora_do_ar_nao_prende_a_execucao() {
-    let c = Roteiro::com(vec![texto("Pronto.")]);
-    let a = Agente::novo(c, Registro::com_embutidas())
-        .com_avaliador_condicao(Arc::new(condicao::AvaliadorFixo::novo("fixo", vec![None])));
+async fn avaliador_fora_do_ar_conta_como_falta() {
+    let c = Roteiro::com(vec![texto("Pronto."), texto("Pronto, conferido.")]);
+    let a = Agente::novo(c, Registro::com_embutidas()).com_avaliador_condicao(Arc::new(
+        condicao::AvaliadorFixo::novo(
+            "fixo",
+            vec![None, aval(condicao::EstadoCondicao::Cumprida, "ok")],
+        ),
+    ));
     let mut e = Execucao::nova(pedido("x"));
     e.pedir_condicao("y").unwrap();
     a.executar_existente(&mut e, CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.voltas_condicao, 1);
+}
+
+#[tokio::test]
+async fn conselheiro_entra_depois_de_duas_falhas_seguidas() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("1", "web.buscar", json!({"q": "x"}))]),
+        chamadas(&[("2", "web.buscar", json!({"q": "y"}))]),
+        texto("feito"),
+    ]);
+    let forte = Roteiro::com(vec![texto("use matematica.calcular")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas()).com_conselheiro(Arc::new(
+        conselheiro::Conselheiro::novo("forte/um", forte.clone(), 3),
+    ));
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    // O conselheiro foi chamado uma vez e a nota chegou ao modelo na volta seguinte.
+    assert_eq!(forte.vistos.lock().unwrap().len(), 1);
+    let ultima = c.vistos.lock().unwrap().last().unwrap().clone();
+    assert!(ultima.iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains("use matematica.calcular"))
+    )));
 }

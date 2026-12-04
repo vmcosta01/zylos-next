@@ -131,6 +131,13 @@ pub struct SecaoModelos {
     /// qualquer modelo configurado.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permitidos: Vec<String>,
+    /// Conselheiro (F37.9): modelo forte consultado só nos momentos difíceis, pela ferramenta
+    /// `conselheiro.perguntar` e sozinho depois de 2 falhas de ferramenta seguidas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro: Option<String>,
+    /// Quantas consultas ao conselheiro por execução (padrão 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro_max: Option<u32>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
