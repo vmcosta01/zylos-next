@@ -185,8 +185,19 @@ pub fn caminhos_nos_argumentos(args: &Value) -> Vec<String> {
         }
         match v {
             Value::Object(m) => {
+                // Nas ferramentas `git.*`, `arquivos` é relativo à pasta do
+                // repositório em `caminho`, não à raiz do espaço.
+                let base = m
+                    .get("caminho")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|b| !b.is_empty());
                 for (k, x) in m {
-                    if CHAVES.contains(&k.as_str()) {
+                    if let (Some(b), "arquivos") = (base, k.as_str()) {
+                        let mut rel = Vec::new();
+                        textos(x, &mut rel);
+                        out.extend(rel.into_iter().map(|r| juntar(b, &r)));
+                    } else if CHAVES.contains(&k.as_str()) {
                         textos(x, out);
                     }
                     andar(x, out, prof + 1);
@@ -199,6 +210,19 @@ pub fn caminhos_nos_argumentos(args: &Value) -> Vec<String> {
     andar(args, &mut out, 0);
     out.dedup();
     out
+}
+
+/// `arquivo` relativo a `base`; absoluto fica como está.
+fn juntar(base: &str, arquivo: &str) -> String {
+    let absoluto = arquivo.starts_with('/')
+        || arquivo.starts_with('\\')
+        || arquivo.as_bytes().get(1) == Some(&b':');
+    let base = base.trim_end_matches(['/', '\\']);
+    if absoluto || base.is_empty() || base == "." {
+        arquivo.to_string()
+    } else {
+        format!("{base}/{}", arquivo.trim_start_matches("./"))
+    }
 }
 
 /// O texto para o modelo. Vazio sem fontes.
@@ -924,6 +948,20 @@ mod testes {
             ["d"]
         );
         assert!(caminhos_nos_argumentos(&json!({"texto": "e"})).is_empty());
+        // git.*: `arquivos` relativo ao repositório em `caminho`
+        // (as chaves saem em ordem alfabética).
+        assert_eq!(
+            caminhos_nos_argumentos(&json!({"caminho": "sub/repo", "arquivos": ["src/a.rs"]})),
+            ["sub/repo/src/a.rs", "sub/repo"]
+        );
+        assert_eq!(
+            caminhos_nos_argumentos(&json!({"caminho": ".", "arquivos": ["./b.rs"]})),
+            ["./b.rs", "."]
+        );
+        assert_eq!(
+            caminhos_nos_argumentos(&json!({"caminho": "r/", "arquivos": ["/abs/c.rs"]})),
+            ["/abs/c.rs", "r/"]
+        );
     }
 
     #[test]
