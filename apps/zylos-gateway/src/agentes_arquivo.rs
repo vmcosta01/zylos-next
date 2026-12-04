@@ -1,0 +1,210 @@
+//! Subagentes declarados em arquivo (F37.13) e skills que rodam isoladas (F37.12).
+//!
+//! Um arquivo `.md` em `<casa>/agentes/` (só para o tenant da instalação) ou em
+//! `<pasta_bots>/<bot>/agentes/` declara um papel fixo e reaproveitável: o nome do arquivo é o
+//! `perfil` de `agente.delegar`, o texto vira as instruções do subagente e o cabeçalho (`---`)
+//! aceita `description`, `tools`/`ferramentas` (o resto é negado), `model`/`modelo` e
+//! `effort`/`esforco`. O subagente roda como o bot do pai, com esse papel por cima.
+//!
+//! Uma skill com `context: fork` (ou `subagente: sim`) vira o mesmo tipo de papel quando o
+//! agente chama `agente.delegar` com `skill`.
+
+use std::path::{Path, PathBuf};
+
+/// Maior arquivo de agente aceito.
+pub const MAX_BYTES: u64 = 32 * 1024;
+/// Mais agentes por pasta.
+pub const MAX_AGENTES: usize = 50;
+
+/// Um papel para o subagente.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PerfilArquivo {
+    pub nome: String,
+    pub descricao: String,
+    pub instrucoes: String,
+    /// Ferramentas permitidas (padrões como `web.*`); vazio = as do bot.
+    pub ferramentas: Vec<String>,
+    pub modelo: Option<String>,
+    pub esforco: Option<String>,
+    /// `agente` (arquivo) ou `skill`.
+    pub origem: &'static str,
+}
+
+fn nome_valido(n: &str) -> bool {
+    !n.is_empty()
+        && n.len() <= 64
+        && n.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn link(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// Lê um arquivo de agente.
+pub fn ler_arquivo(p: &Path) -> Option<PerfilArquivo> {
+    let meta = std::fs::symlink_metadata(p).ok()?;
+    if !meta.is_file() || meta.len() > MAX_BYTES {
+        return None;
+    }
+    let nome = p.file_stem()?.to_str()?.to_string();
+    if !nome_valido(&nome) {
+        return None;
+    }
+    let texto = std::fs::read_to_string(p).ok()?;
+    let (_, descricao, x) = zylos_ferramentas::skills::cabecalho_completo(&texto);
+    let instrucoes = zylos_ferramentas::skills::corpo_de(&texto);
+    if instrucoes.is_empty() {
+        return None;
+    }
+    Some(PerfilArquivo {
+        nome,
+        descricao: descricao.unwrap_or_default(),
+        instrucoes,
+        ferramentas: x.ferramentas,
+        modelo: x.modelo,
+        esforco: x.esforco,
+        origem: "agente",
+    })
+}
+
+/// Os agentes de uma pasta (não recursivo), por nome. Pasta que é link simbólico é ignorada.
+pub fn ler_pasta(pasta: &Path) -> Vec<PerfilArquivo> {
+    if link(pasta) {
+        return Vec::new();
+    }
+    let Ok(it) = std::fs::read_dir(pasta) else {
+        return Vec::new();
+    };
+    let mut v: Vec<PerfilArquivo> = it
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("md"))
+        .filter_map(|p| ler_arquivo(&p))
+        .collect();
+    v.sort_by(|a, b| a.nome.cmp(&b.nome));
+    v.truncate(MAX_AGENTES);
+    v
+}
+
+/// Onde procurar os agentes de um bot: a do bot primeiro (vence), depois a da casa.
+pub fn pastas(pasta_bots: &Path, bot: &str, casa: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if nome_valido(bot) {
+        v.push(pasta_bots.join(bot).join("agentes"));
+    }
+    if let Some(c) = casa {
+        v.push(c.join("agentes"));
+    }
+    v
+}
+
+/// Todos os agentes das pastas, sem repetir nome (a primeira pasta vence).
+pub fn todos(pastas: &[PathBuf]) -> Vec<PerfilArquivo> {
+    let mut v: Vec<PerfilArquivo> = Vec::new();
+    for p in pastas {
+        for a in ler_pasta(p) {
+            if !v.iter().any(|o| o.nome == a.nome) {
+                v.push(a);
+            }
+        }
+    }
+    v
+}
+
+/// O papel de uma skill (qualquer skill serve; as com `context: fork` são as pensadas para isso).
+pub fn de_skill(s: &zylos_ferramentas::skills::Skill) -> Option<PerfilArquivo> {
+    let texto = std::fs::read_to_string(&s.arquivo).ok()?;
+    let corpo = zylos_ferramentas::skills::corpo_de(&texto);
+    let mut instrucoes: String = corpo.chars().take(60_000).collect();
+    if instrucoes.len() < corpo.len() {
+        instrucoes.push_str("\n\n[instruções cortadas no limite de tamanho]");
+    }
+    (!instrucoes.is_empty()).then(|| PerfilArquivo {
+        nome: s.nome.clone(),
+        descricao: s.descricao.clone(),
+        instrucoes,
+        ferramentas: s.extra.ferramentas.clone(),
+        modelo: s.extra.modelo.clone(),
+        esforco: s.extra.esforco.clone(),
+        origem: "skill",
+    })
+}
+
+/// O trecho que vai no fim da mensagem de sistema do subagente.
+pub fn trecho_sistema(p: &PerfilArquivo) -> String {
+    let tipo = if p.origem == "skill" {
+        "skill"
+    } else {
+        "papel"
+    };
+    format!(
+        "\n\n## Seu {tipo} nesta tarefa: {}\n{}\n\nSiga estas instruções; a tarefa vem na mensagem da pessoa.",
+        p.nome, p.instrucoes
+    )
+}
+
+/// Ferramentas do registro que o papel não permite (viram regras `negar`). As internas de
+/// conversa com a pessoa ficam sempre.
+pub fn negadas<'a>(p: &PerfilArquivo, nomes: impl Iterator<Item = &'a str>) -> Vec<String> {
+    if p.ferramentas.is_empty() {
+        return Vec::new();
+    }
+    nomes
+        .filter(|n| {
+            *n != zylos_ferramentas::PLANO_APRESENTAR
+                && *n != zylos_ferramentas::PERGUNTA
+                && !p
+                    .ferramentas
+                    .iter()
+                    .any(|pad| zylos_pensar::bots::casa_padrao(pad, n))
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_agentes_e_nega_o_resto() {
+        let d = tempfile::tempdir().unwrap();
+        let bot = d.path().join("bots/dev/agentes");
+        std::fs::create_dir_all(&bot).unwrap();
+        std::fs::write(
+            bot.join("revisor.md"),
+            "---\ndescription: revisa segurança\ntools: arquivos.ler, web.*\nmodel: anthropic/claude-opus\n---\nProcure falhas de segurança.",
+        )
+        .unwrap();
+        std::fs::write(bot.join("vazio.md"), "---\ndescription: x\n---\n").unwrap();
+        let casa = d.path().join("casa");
+        std::fs::create_dir_all(casa.join("agentes")).unwrap();
+        std::fs::write(casa.join("agentes/revisor.md"), "da casa").unwrap();
+        std::fs::write(casa.join("agentes/tradutor.md"), "Traduza.").unwrap();
+
+        let ps = pastas(&d.path().join("bots"), "dev", Some(casa));
+        let t = todos(&ps);
+        assert_eq!(t.len(), 2, "{t:?}");
+        let r = &t[0];
+        assert_eq!(r.nome, "revisor");
+        assert_eq!(r.descricao, "revisa segurança");
+        assert_eq!(r.instrucoes, "Procure falhas de segurança.");
+        assert_eq!(r.modelo.as_deref(), Some("anthropic/claude-opus"));
+        assert!(trecho_sistema(r).contains("Procure falhas"));
+
+        let n = negadas(
+            r,
+            [
+                "arquivos.ler",
+                "arquivos.escrever",
+                "web.ler",
+                "humano.perguntar",
+            ]
+            .into_iter(),
+        );
+        assert_eq!(n, vec!["arquivos.escrever"]);
+        assert!(negadas(&t[1], ["arquivos.escrever"].into_iter()).is_empty());
+        assert!(pastas(d.path(), "../x", None).is_empty());
+    }
+}

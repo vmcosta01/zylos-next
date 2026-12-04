@@ -306,6 +306,37 @@ em SVG, sem biblioteca externa. Qualquer cliente AG-UI pode usar o mesmo `vega_l
 
 Uma skill é uma pasta com `SKILL.md` (cabeçalho com `name:` e `description:`) ou com `skill.json`. O bot vê o catálogo com `skills.listar`, lê as instruções com `skills.ler` e, quando a skill tem código, copia a pasta para o espaço de trabalho com `skills.copiar` e roda com `codigo.executar`. As pastas procuradas são `ZYLOS_SKILLS_DIR` (várias, separadas como no PATH) ou `~/.zylos/skills` e `./skills`. Skill nova aparece sem reiniciar.
 
+**Skills completas (F37.12).** Só o nome e a descrição de cada skill (até 30, 4 KB) entram na
+mensagem de sistema; o corpo só carrega com `skills.ler`. O cabeçalho aceita, além de `name` e
+`description`:
+
+```markdown
+---
+name: revisar-seguranca
+description: Procura falhas de segurança num diff
+allowed-tools: arquivos.ler, web.*
+model: anthropic/claude-opus
+effort: alto
+context: fork
+---
+```
+
+Com `context: fork` (ou `subagente: sim`) a skill roda isolada: o agente chama
+`agente.delegar` com `skill`, e o subagente segue o texto da skill, só com as ferramentas de
+`allowed-tools` (as outras ficam negadas e nem aparecem para o modelo), no modelo e no esforço
+pedidos. Ainda não entra: a saída de comandos dentro do texto da skill (`!comando`).
+
+## Subagentes declarados em arquivo (F37.13)
+
+Um papel fixo e reaproveitável, como um revisor de segurança: um arquivo `.md` em
+`bots/<bot>/agentes/` ou em `<casa>/agentes/` (só para o dono da instalação). O nome do arquivo
+é o `perfil` de `agente.delegar` (a lista de perfis mostra bots e agentes); o texto vira as
+instruções; o cabeçalho aceita `description`, `tools` (o resto é negado), `model` e `effort`.
+O subagente roda como o bot do pai, com o papel por cima, e herda o modo de permissão mais
+restrito. Um bot com o mesmo nome vence o arquivo. Os limites de profundidade e de gasto dos
+subagentes continuam valendo. Ainda não entram: memória própria do papel, isolamento em
+worktree e retomar um subagente que já terminou.
+
 ## Navegador
 
 Quando `web.ler` não basta (página que depende de JavaScript, login, formulário), o bot usa um navegador de verdade: `navegador.abrir {url}`, `navegador.ler`, `navegador.clicar {seletor | texto_visivel}`, `navegador.digitar {seletor | texto_visivel, texto, enter?}`, `navegador.tecla`, `navegador.captura` e `navegador.fechar`. O zylos usa o Chrome, o Edge ou o Chromium já instalados, sem janela; cada execução tem a sua aba (até 4 abertas ao mesmo tempo).

@@ -25,6 +25,9 @@ pub struct PedidoDelegacao {
     pub limites: LimitesPedidos,
     /// 1 para filha, 2 para neta.
     pub profundidade: u32,
+    /// Skill que a filha segue (F37.12, `context: fork`): o papel vem dela, não de um bot.
+    #[serde(default)]
+    pub skill: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -636,6 +636,51 @@ fn profundidade(st: &ExecucoesState, e: &Execucao) -> u32 {
     n
 }
 
+/// As pastas de agentes declarados do bot (a da casa só para o tenant da instalação).
+fn pastas_de_agentes(st: &ExecucoesState, bot: &str, tenant: &str) -> Vec<std::path::PathBuf> {
+    let casa = crate::identidade::eh_tenant_da_instalacao(tenant)
+        .then(|| zylos_pensar::casa_zylos(&crate::bots_api::ambiente));
+    crate::agentes_arquivo::pastas(&st.cfg.pasta_bots, bot, casa)
+}
+
+/// O papel pedido na delegação: a skill (`skill`) ou o agente declarado com o nome do
+/// `perfil`, quando não há bot com esse nome. `Ok(None)` = delegação para um bot.
+async fn papel_do_pedido(
+    st: &ExecucoesState,
+    p: &zylos_agente::subagentes::PedidoDelegacao,
+) -> Result<Option<crate::agentes_arquivo::PerfilArquivo>, String> {
+    let tenant = st
+        .execucoes
+        .get(&p.pai_id)
+        .and_then(|e| e.value().execucao.lock().ok().map(|x| x.tenant.clone()))
+        .unwrap_or_default();
+    let skill = p.skill.clone();
+    let perfil = p.perfil.clone();
+    let pastas = pastas_de_agentes(st, &p.bot_pai, &tenant);
+    let pasta_bots = st.cfg.pasta_bots.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Some(nome) = skill {
+            let raizes = zylos_ferramentas::skills::raizes_do_ambiente(&crate::bots_api::ambiente);
+            return zylos_ferramentas::skills::achar(&raizes, &nome)
+                .and_then(|s| crate::agentes_arquivo::de_skill(&s))
+                .map(Some)
+                .ok_or_else(|| format!("não há skill {nome}; veja skills.listar"));
+        }
+        let Some(nome) = perfil else {
+            return Ok(None);
+        };
+        // Bot com esse nome vence o arquivo.
+        if pasta_bots.join(&nome).join("bot.toml").is_file() {
+            return Ok(None);
+        }
+        Ok(crate::agentes_arquivo::todos(&pastas)
+            .into_iter()
+            .find(|a| a.nome == nome))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Cria subagentes como execuções normais do gateway (com rastro, caixa e cockpit).
 struct DelegadorGateway(ExecucoesState);
 
@@ -645,7 +690,13 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         &self,
         p: zylos_agente::subagentes::PedidoDelegacao,
     ) -> Result<String, String> {
-        let bot = p.perfil.clone().unwrap_or_else(|| p.bot_pai.clone());
+        // F37.12/F37.13: skill isolada ou agente declarado em arquivo rodam como o bot do pai,
+        // com o papel por cima.
+        let papel = papel_do_pedido(&self.0, &p).await?;
+        let bot = match &papel {
+            Some(_) => p.bot_pai.clone(),
+            None => p.perfil.clone().unwrap_or_else(|| p.bot_pai.clone()),
+        };
         // O subagente pertence a quem é dono da execução pai e fica com o mais restrito entre
         // o modo dele e o do bot filho (37.4): um pai no modo plano não ganha um filho que escreve.
         let pai = self.0.execucoes.get(&p.pai_id).and_then(|e| {
@@ -673,7 +724,10 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             quem,
             modo,
             escolha: Default::default(),
-            fim: Default::default(),
+            fim: FimPedido {
+                papel,
+                ..Default::default()
+            },
         };
         match iniciar(&self.0, &bot, inicio).await {
             Ok((id, _)) => Ok(id),
@@ -1121,11 +1175,13 @@ pub(crate) struct Inicio {
 }
 
 /// O que a execução precisa entregar no fim: formato garantido (F37.10) e condição de
-/// término do `/objetivo` (F37.8).
+/// término do `/objetivo` (F37.8). Leva também o papel de um subagente declarado em arquivo
+/// ou de uma skill isolada (F37.12, F37.13).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FimPedido {
     pub(crate) formato: Option<serde_json::Value>,
     pub(crate) objetivo: Option<String>,
+    pub(crate) papel: Option<crate::agentes_arquivo::PerfilArquivo>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -1366,12 +1422,20 @@ async fn montar(
     // `agente.delegar` com os bots que existem: o modelo não inventa nome (B14).
     if ferramentas.perfil(zylos_ferramentas::DELEGAR).is_some() {
         let pasta = st.cfg.pasta_bots.clone();
+        // F37.13: os agentes declarados em arquivo também são perfis.
+        let pastas_agentes = pastas_de_agentes(st, nome, tenant);
         let bots: Vec<String> = tokio::task::spawn_blocking(move || {
-            zylos_pensar::bots::listar(&pasta)
+            let mut v: Vec<String> = zylos_pensar::bots::listar(&pasta)
                 .into_iter()
                 .filter(|b| b.problema.is_none())
                 .map(|b| b.nome)
-                .collect()
+                .collect();
+            for a in crate::agentes_arquivo::todos(&pastas_agentes) {
+                if !v.contains(&a.nome) {
+                    v.push(a.nome);
+                }
+            }
+            v
         })
         .await
         .unwrap_or_default();
@@ -1930,6 +1994,38 @@ pub(crate) async fn iniciar_com(
             sistema.push_str(&t);
         }
     }
+    // F37.12: só nome e descrição das skills ficam no contexto; o corpo vem com skills.ler.
+    // Um papel que não permite as skills não recebe o índice (não pode usá-las).
+    let papel_nega_skills = pedido.fim.papel.as_ref().is_some_and(|p| {
+        !crate::agentes_arquivo::negadas(p, std::iter::once("skills.ler")).is_empty()
+    });
+    if !papel_nega_skills && m.agente.ferramentas().perfil("skills.listar").is_some() {
+        let indice = tokio::task::spawn_blocking(|| {
+            let raizes = zylos_ferramentas::skills::raizes_do_ambiente(&crate::bots_api::ambiente);
+            zylos_ferramentas::skills::indice(&raizes, 30, 4_000)
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(t) = indice {
+            sistema.push_str(&t);
+        }
+    }
+    // F37.13: o papel do subagente (agente declarado ou skill isolada).
+    let papel = pedido.fim.papel.clone();
+    let mut escolha = pedido.escolha.clone();
+    if let Some(p) = &papel {
+        sistema.push_str(&crate::agentes_arquivo::trecho_sistema(p));
+        if escolha.modelo.is_none() {
+            escolha.modelo = p.modelo.clone().filter(|m| alvo_de_modelo_valido(m));
+        }
+        if escolha.raciocinio.is_none() {
+            escolha.raciocinio = p
+                .esforco
+                .as_deref()
+                .and_then(zylos_pensar::raciocinio::NivelRaciocinio::de_texto);
+        }
+    }
     let mut execucao = Execucao::nova(PedidoExecucao {
         bot: nome.to_string(),
         sistema,
@@ -1960,7 +2056,12 @@ pub(crate) async fn iniciar_com(
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
-    execucao.escolha = pedido.escolha;
+    execucao.escolha = escolha;
+    if let Some(p) = &papel {
+        // Ferramentas fora da lista do papel ficam negadas (e escondidas do modelo).
+        let negar = crate::agentes_arquivo::negadas(p, m.agente.ferramentas().nomes());
+        execucao.aprovacao.negar.extend(negar);
+    }
     if let Some(f) = pedido.fim.formato {
         if let Err(m) = execucao.pedir_formato(f) {
             return Err(Box::new(problema_simples(
@@ -2520,6 +2621,7 @@ async fn post_executar(
         fim: FimPedido {
             formato: pedido.formato,
             objetivo: pedido.objetivo,
+            papel: None,
         },
     };
     match iniciar(&st, &nome, inicio).await {

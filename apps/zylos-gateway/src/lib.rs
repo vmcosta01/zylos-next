@@ -1,5 +1,6 @@
 //! zylos-gateway library — exposes AppState and build_router for integration tests.
 
+pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
 pub mod analytics_api;

@@ -29,6 +29,108 @@ pub struct Skill {
     pub pasta: PathBuf,
     /// `SKILL.md` ou `skill.json`.
     pub arquivo: PathBuf,
+    /// O resto do cabeçalho (F37.12).
+    pub extra: Extra,
+}
+
+/// Campos do cabeçalho além de nome e descrição (F37.12): `allowed-tools` (ou
+/// `ferramentas`), `model`/`modelo`, `effort`/`esforco` e `context: fork` (ou
+/// `subagente: sim`), que faz a skill rodar isolada num subagente.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Extra {
+    pub ferramentas: Vec<String>,
+    pub modelo: Option<String>,
+    pub esforco: Option<String>,
+    pub subagente: bool,
+}
+
+/// `[a, b]`, `a, b` ou `a b` → lista.
+fn lista(v: &str) -> Vec<String> {
+    v.trim_matches(|c| c == '[' || c == ']')
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .map(|x| x.trim().trim_matches('"').trim_matches('\''))
+        .filter(|x| !x.is_empty())
+        .take(64)
+        .map(str::to_string)
+        .collect()
+}
+
+pub fn cabecalho_completo(md: &str) -> (Option<String>, Option<String>, Extra) {
+    let (nome, desc) = cabecalho(md);
+    let mut extra = Extra::default();
+    let mut linhas = md.lines();
+    if linhas.next().map(str::trim) == Some("---") {
+        for l in linhas {
+            if l.trim() == "---" {
+                break;
+            }
+            let Some((k, v)) = l.split_once(':') else {
+                continue;
+            };
+            let v = v.trim().trim_matches('"').trim_matches('\'');
+            match k.trim() {
+                "allowed-tools" | "ferramentas" | "tools" => extra.ferramentas = lista(v),
+                "model" | "modelo" if !v.is_empty() && v != "inherit" => {
+                    extra.modelo = Some(v.to_string())
+                }
+                "effort" | "esforco" | "esforço" if !v.is_empty() => {
+                    extra.esforco = Some(v.to_string())
+                }
+                "context" | "contexto" => extra.subagente |= v == "fork",
+                "subagente" | "agent" => {
+                    extra.subagente |= matches!(v, "sim" | "true" | "yes" | "1")
+                }
+                _ => {}
+            }
+        }
+    }
+    (nome, desc, extra)
+}
+
+/// O texto do `SKILL.md` sem o cabeçalho `---`.
+pub fn corpo_de(md: &str) -> String {
+    let t = md.trim_start_matches('\u{feff}');
+    let mut linhas = t.lines();
+    if linhas.next().map(str::trim) != Some("---") {
+        return t.trim().to_string();
+    }
+    let resto: Vec<&str> = linhas.collect();
+    match resto.iter().position(|l| l.trim() == "---") {
+        Some(i) => resto[i + 1..].join("\n").trim().to_string(),
+        None => t.trim().to_string(),
+    }
+}
+
+/// A skill `nome` nas pastas dadas (relida do disco).
+pub fn achar(raizes: &[PathBuf], nome: &str) -> Option<Skill> {
+    descobrir(raizes).into_iter().find(|s| s.nome == nome)
+}
+
+/// Índice curto para a mensagem de sistema (F37.12: só nome e descrição ficam no contexto;
+/// o corpo carrega com `skills.ler`). `None` sem skills.
+pub fn indice(raizes: &[PathBuf], max_itens: usize, max_bytes: usize) -> Option<String> {
+    let todas = descobrir(raizes);
+    if todas.is_empty() {
+        return None;
+    }
+    let mut t = String::from(
+        "\n\nSkills disponíveis (procedimentos prontos; leia com skills.ler antes de usar; as marcadas [subagente] rodam isoladas com agente.delegar e skill=<nome>):",
+    );
+    for s in todas.iter().take(max_itens) {
+        let marca = if s.extra.subagente {
+            " [subagente]"
+        } else {
+            ""
+        };
+        let d: String = s.descricao.chars().take(200).collect();
+        let linha = format!("\n- {}{marca}: {d}", s.nome);
+        if t.len() + linha.len() > max_bytes {
+            t.push_str("\n- (mais em skills.listar)");
+            break;
+        }
+        t.push_str(&linha);
+    }
+    Some(t)
 }
 
 fn cabecalho(md: &str) -> (Option<String>, Option<String>) {
@@ -66,16 +168,17 @@ pub fn ler_skill(pasta: &Path) -> Option<Skill> {
     let md = pasta.join("SKILL.md");
     let js = pasta.join("skill.json");
     let padrao = pasta.file_name()?.to_string_lossy().to_string();
-    let (nome, descricao, arquivo) = if md.is_file() {
+    let (nome, descricao, arquivo, extra) = if md.is_file() {
         let t = std::fs::read_to_string(&md).ok()?;
-        let (n, d) = cabecalho(&t);
-        (n.unwrap_or(padrao), d.unwrap_or_default(), md)
+        let (n, d, x) = cabecalho_completo(&t);
+        (n.unwrap_or(padrao), d.unwrap_or_default(), md, x)
     } else if js.is_file() {
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&js).ok()?).ok()?;
         (
             v["name"].as_str().map(str::to_string).unwrap_or(padrao),
             v["description"].as_str().unwrap_or_default().to_string(),
             js,
+            Extra::default(),
         )
     } else {
         return None;
@@ -88,6 +191,7 @@ pub fn ler_skill(pasta: &Path) -> Option<Skill> {
         descricao,
         pasta: pasta.to_path_buf(),
         arquivo,
+        extra,
     })
 }
 
@@ -302,11 +406,23 @@ impl Ferramenta for FerramentaSkill {
                     texto.push_str("\n[cortado]");
                 }
                 let arquivos = arquivos_da(&s.pasta);
+                let isolada = if s.extra.subagente {
+                    format!("\nEsta skill roda isolada: chame agente.delegar com skill = \"{}\" e a tarefa.", s.nome)
+                } else {
+                    String::new()
+                };
                 Ok(Saida::texto(format!(
-                    "{texto}\n\nArquivos da skill: {}\nPara usar o código, chame skills.copiar e depois codigo.executar.",
+                    "{texto}\n\nArquivos da skill: {}\nPara usar o código, chame skills.copiar e depois codigo.executar.{isolada}",
                     arquivos.join(", ")
                 ))
-                .com_dados(json!({"nome": s.nome, "arquivos": arquivos})))
+                .com_dados(json!({
+                    "nome": s.nome,
+                    "arquivos": arquivos,
+                    "ferramentas": s.extra.ferramentas,
+                    "modelo": s.extra.modelo,
+                    "esforco": s.extra.esforco,
+                    "subagente": s.extra.subagente,
+                })))
             }
             Acao::Copiar => {
                 let nome = a["nome"].as_str().unwrap_or_default().to_string();
@@ -471,5 +587,14 @@ mod tests {
         assert_eq!(n.as_deref(), Some("x"));
         assert_eq!(d.as_deref(), Some("faz y"));
         assert_eq!(cabecalho("sem cabeçalho").0, None);
+        let (_, _, x) = cabecalho_completo(
+            "---\nname: rev\nallowed-tools: [arquivos.ler, web.*]\nmodel: anthropic/claude-opus\neffort: alto\ncontext: fork\n---\nRevise.",
+        );
+        assert_eq!(x.ferramentas, vec!["arquivos.ler", "web.*"]);
+        assert_eq!(x.modelo.as_deref(), Some("anthropic/claude-opus"));
+        assert_eq!(x.esforco.as_deref(), Some("alto"));
+        assert!(x.subagente);
+        assert_eq!(corpo_de("---\nname: x\n---\n\nFaça y.\n"), "Faça y.");
+        assert_eq!(corpo_de("Só corpo"), "Só corpo");
     }
 }

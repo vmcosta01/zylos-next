@@ -1637,7 +1637,19 @@ impl Agente {
         e.estado = EstadoExecucao::Rodando;
         let inicio = Instant::now();
         let base = e.gasto.base_relogio();
-        let definicoes = self.ferramentas.definicoes();
+        // Ferramenta negada inteira (regra sem argumentos, como as do papel de um subagente
+        // declarado, F37.13) nem aparece para o modelo; a regra continua valendo na chamada.
+        let definicoes: Vec<_> = self
+            .ferramentas
+            .definicoes()
+            .into_iter()
+            .filter(|d| {
+                !e.aprovacao
+                    .negar
+                    .iter()
+                    .any(|r| !r.contains('(') && casa_padrao(r, &d.nome))
+            })
+            .collect();
         let mut vazias = 0u32;
         loop {
             e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
@@ -2820,6 +2832,11 @@ impl Agente {
                 .to_string(),
             limites,
             profundidade: self.profundidade + 1,
+            skill: c.argumentos["skill"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
         };
         let g = self.ganchos.clone();
         let pasta = self.pasta_da(pai);

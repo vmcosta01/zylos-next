@@ -71,7 +71,7 @@ async fn subir_falso() -> String {
                     })
                 };
                 // "fantasma" não existe (B14: o modelo inventa um bot).
-                let perfil = ["cuidadoso", "fantasma"]
+                let perfil = ["cuidadoso", "fantasma", "revisor"]
                     .into_iter()
                     .find(|p| pede(p))
                     .unwrap_or("calc");
@@ -2597,4 +2597,51 @@ async fn voltar_o_codigo_de_uma_execucao() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn delega_para_um_agente_declarado_em_arquivo() {
+    let d = pasta().await;
+    // F37.13: papel fixo do bot chefe, só com a calculadora.
+    let agentes = d.path().join("bots/chefe/agentes");
+    std::fs::create_dir_all(&agentes).unwrap();
+    std::fs::write(
+        agentes.join("revisor.md"),
+        "---\ndescription: confere contas\ntools: matematica.*\n---\nConfira a conta com a calculadora.",
+    )
+    .unwrap();
+    let app = Router::new().nest("/api/v1", create_execucoes_router(estado(d.path())));
+    let id = executar(&app, "chefe", "peça ao revisor").await;
+    let v = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    assert_eq!(v["estado"], "concluida", "{v}");
+    let r = v["resposta"].as_str().unwrap();
+    assert!(r.contains("Subagente revisor"), "{r}");
+
+    // A filha roda como o bot do pai, com o papel por cima: as ferramentas fora da lista
+    // (plano e delegar) foram negadas.
+    let (_, l) = pedir(&app, Method::GET, "/api/v1/execucoes?bot=chefe", None).await;
+    let filha = l["execucoes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] != id.as_str())
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, f) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{filha}"),
+        None,
+    )
+    .await;
+    assert_eq!(f["pai_id"], id.as_str(), "{f}");
+    let negadas = f["mensagens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["papel"] == "resultado_ferramenta" && m["erro"] == true)
+        .count();
+    assert!(negadas >= 1, "{f}");
 }

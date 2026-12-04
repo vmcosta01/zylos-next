@@ -106,11 +106,11 @@ impl Interna {
     /// nomes em `perfil` e a descrição os lista, para o modelo não inventar um (B14). Lista
     /// vazia = qualquer nome (o registro de referência e quem não sabe os bots).
     pub fn delegar_para(bots: &[String]) -> Self {
-        let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo.".to_string();
+        let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]).".to_string();
         let mut perfil = json!({"type": "string", "maxLength": 64});
         if !bots.is_empty() {
             descricao.push_str(&format!(
-                " Bots que existem (use um destes nomes, exato): {}.",
+                " Perfis que existem (use um destes nomes, exato): {}.",
                 bots.join(", ")
             ));
             perfil = json!({"type": "string", "enum": bots});
@@ -124,6 +124,7 @@ impl Interna {
                     "properties": {
                         "tarefa": {"type": "string", "minLength": 1, "maxLength": 20000},
                         "perfil": perfil,
+                        "skill": {"type": "string", "maxLength": 64},
                         "max_passos": {"type": "integer", "minimum": 1, "maximum": 100}
                     },
                     "required": ["tarefa"],

@@ -418,6 +418,7 @@ impl Avaliadores for AvaliadoresAgente {
                 max_segundos: Some(g.tempo_limite_s.unwrap_or(60)),
                 max_custo_usd: None,
             },
+            skill: None,
             // O verificador não cria outros subagentes.
             profundidade: subagentes::MAX_PROFUNDIDADE,
         };
