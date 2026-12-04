@@ -1,0 +1,10 @@
+Este plugin é um porte para Rust de partes do QwenLM/Qwen-MM-Plugins
+(https://github.com/QwenLM/Qwen-MM-Plugins, commit eea016154bf6e85a9a2d45331e7ae4e786a412c1),
+Copyright Alibaba Cloud / Qwen team, licença Apache-2.0 (texto em LICENSE).
+
+Arquivos de origem: src/capabilities/core/qwen_mm_plugins_core/readers/media_info.py, renderers/subtitle.py e
+renderers/__init__.py (parse_pages).
+
+Modificações: reescrito em Rust para o zylos (F39.109); a equivalência com o original é
+conferida pelo portão do zylos-assimilator contra a gravação em
+crates/zylos-assimilator/tests/fixtures/qwen_mm_core/.
