@@ -4,6 +4,7 @@
 //! - `codigo.mapa`: mapa de símbolos (funções, tipos, classes) com arquivo e linha, para o
 //!   agente achar onde mexer sem ler tudo. Reconhece Rust, Python, JavaScript/TypeScript,
 //!   Go, Java/Kotlin/C# e Ruby por padrões de linha.
+//! - `codigo.ligacoes` e `codigo.impacto` (em `grafo.rs`): quem chama quem e raio de impacto.
 //! - `arquivos.editar_varios`: várias trocas em vários arquivos, tudo ou nada.
 //! - `git.ramo`: cria ou troca de ramo.
 //! - `git.enviar`: `git push` do ramo atual (nunca força). Com `ZYLOS_GITHUB_TOKEN`, autentica
@@ -810,11 +811,13 @@ impl Ferramenta for AbrirPr {
 
 /// As ferramentas locais do agente de código (sem rede).
 pub fn locais() -> Vec<Arc<dyn Ferramenta>> {
-    vec![
+    let mut v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(Mapa::default()),
         Arc::new(EditarVarios::default()),
         Arc::new(Ramo::default()),
-    ]
+    ];
+    v.extend(crate::grafo::ferramentas());
+    v
 }
 
 /// `git.enviar` e `github.abrir_pr`.
