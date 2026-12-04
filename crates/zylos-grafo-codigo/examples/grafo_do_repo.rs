@@ -1,5 +1,6 @@
 //! Monta o grafo de uma pasta e mostra números e os chamadores de um símbolo.
-//! `cargo run --release -p zylos-grafo-codigo --example grafo_do_repo -- <pasta> [símbolo | --json saida.json]`
+//! `cargo run --release -p zylos-grafo-codigo --example grafo_do_repo -- <pasta> [símbolo | --json saida.json | --raio diff.txt]`
+//! `--raio` lê um `git diff -U0` e imprime os arquivos afetados (profundidade 3).
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -35,6 +36,16 @@ fn main() {
                 }
             }
             Err(e) => eprintln!("erro ao serializar: {e}"),
+        }
+        return;
+    }
+    if simbolo.as_deref() == Some("--raio") {
+        let caminho = args.next().unwrap_or_else(|| "diff.txt".into());
+        let diff = std::fs::read_to_string(&caminho).unwrap_or_default();
+        let r = g.raio_por_linhas(&zylos_grafo_codigo::linhas_do_diff(&diff), 3, 5000);
+        println!("alvos: {}", r.alvos.join(", "));
+        for a in &r.arquivos {
+            println!("arquivo: {a}");
         }
         return;
     }
