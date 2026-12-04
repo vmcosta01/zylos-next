@@ -15,10 +15,12 @@ pub mod ajudantes;
 pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cerebro;
+pub mod condicao;
 pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
 pub mod ferramentas_texto;
+pub mod formato;
 pub mod ganchos;
 pub mod governanca;
 pub mod instrucoes;
@@ -251,6 +253,14 @@ fn sistema_do_modo(e: &Execucao) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// O que fazer quando a condição do `/objetivo` não está cumprida (F37.8).
+enum FimCondicao {
+    /// Manda o modelo continuar com esta nota.
+    Continuar(String),
+    /// Termina como falha com este motivo.
+    Parar(MotivoFim),
+}
+
 impl Execucao {
     pub fn nova(p: PedidoExecucao) -> Self {
         let agora = Utc::now();
@@ -291,7 +301,32 @@ impl Execucao {
             continuacoes_gancho: 0,
             negadas_gancho: Default::default(),
             escolha: Default::default(),
+            formato: None,
+            resposta_estruturada: None,
+            tentativas_formato: 0,
+            condicao_termino: None,
+            voltas_condicao: 0,
         }
+    }
+
+    /// Pede a resposta final num formato (F37.10): o esquema fica na execução e a instrução
+    /// vai para a mensagem de sistema. Erro = esquema recusado (mensagem para a pessoa).
+    pub fn pedir_formato(&mut self, esquema: Value) -> Result<(), String> {
+        let f = formato::Formato::novo(esquema)?;
+        self.sistema.push_str("\n\n");
+        self.sistema.push_str(&f.instrucao());
+        self.formato = Some(f.esquema().clone());
+        Ok(())
+    }
+
+    /// Dá uma condição de término (F37.8, `/objetivo`): a execução só conclui quando o
+    /// avaliador diz que ela foi cumprida (ou falha quando ele diz que é impossível).
+    pub fn pedir_condicao(&mut self, condicao: &str) -> Result<(), String> {
+        let c = condicao::condicao_valida(condicao)?;
+        self.sistema.push_str("\n\n");
+        self.sistema.push_str(&condicao::instrucao(&c));
+        self.condicao_termino = Some(c);
+        Ok(())
     }
 
     /// Troca o modo de permissão (37.4) e deixa um passo `modo` no rastro. Devolve `false`
@@ -368,6 +403,8 @@ pub struct Agente {
     instrucoes: Option<instrucoes::Origens>,
     /// Ganchos do dono (F37.3): regras antes e depois das ações.
     ganchos: Option<Arc<ganchos::GanchosAgente>>,
+    /// Quem confere a condição de término do `/objetivo` (F37.8). Sem ele, o próprio cérebro.
+    avaliador_condicao: Option<Arc<dyn condicao::AvaliadorCondicao>>,
 }
 
 enum Fim {
@@ -400,6 +437,7 @@ impl Agente {
             efeitos: None,
             programas: None,
             juiz: None,
+            avaliador_condicao: None,
             revisor: None,
             ganchos: None,
         }
@@ -846,6 +884,13 @@ impl Agente {
 
     pub fn com_juiz_objetivo(mut self, j: Arc<dyn objetivo::JuizObjetivo>) -> Self {
         self.juiz = Some(j);
+        self
+    }
+
+    /// Quem confere a condição de término do `/objetivo` (F37.8); o gateway passa o modelo
+    /// barato. Sem ele, a execução com condição usa o próprio cérebro do bot.
+    pub fn com_avaliador_condicao(mut self, a: Arc<dyn condicao::AvaliadorCondicao>) -> Self {
+        self.avaliador_condicao = Some(a);
         self
     }
 
@@ -1641,6 +1686,61 @@ impl Agente {
                             v.motivo()
                         )));
                         continue;
+                    }
+                }
+                // F37.8: com `/objetivo`, a condição de término tem de estar cumprida.
+                if !recusa {
+                    if let Some(fim) = self.conferir_condicao(e, &texto).await {
+                        match fim {
+                            FimCondicao::Continuar(nota) => {
+                                e.mensagens.push(Mensagem::usuario(nota));
+                                continue;
+                            }
+                            FimCondicao::Parar(motivo_fim) => {
+                                e.resposta = Some(texto);
+                                return self.terminar(e, EstadoExecucao::Falhou, motivo_fim).await;
+                            }
+                        }
+                    }
+                }
+                // F37.10: resposta em formato garantido.
+                if !recusa {
+                    if let Some(esquema) = e.formato.clone() {
+                        match formato::Formato::novo(esquema).map(|f| f.conferir(&texto)) {
+                            Ok(Ok(v)) => {
+                                e.resposta_estruturada = Some(v);
+                                e.tentativas_formato = 0;
+                            }
+                            Ok(Err(erros)) => {
+                                e.tentativas_formato += 1;
+                                let i = e.novo_passo(
+                                    TipoPasso::Verificacao,
+                                    json!({"formato": "fora", "erros": erros, "tentativa": e.tentativas_formato}),
+                                );
+                                e.fechar_passo(i);
+                                if e.tentativas_formato > formato::MAX_TENTATIVAS {
+                                    e.resposta = Some(texto);
+                                    e.erro = Some(format!(
+                                        "a resposta não saiu no formato pedido: {}",
+                                        erros.join("; ")
+                                    ));
+                                    return self
+                                        .terminar(
+                                            e,
+                                            EstadoExecucao::Falhou,
+                                            MotivoFim::FormatoInvalido,
+                                        )
+                                        .await;
+                                }
+                                e.mensagens.push(Mensagem::usuario(formato::nota_de_erro(
+                                    &erros,
+                                    e.tentativas_formato,
+                                )));
+                                continue;
+                            }
+                            // O esquema já foi aceito no começo; se não compila mais, segue sem.
+                            Err(m) => tracing::warn!(erro = %m, "esquema de formato inválido"),
+                        }
                     }
                 }
                 e.resposta = Some(texto);
@@ -2719,6 +2819,50 @@ impl Agente {
             }
         }
         tudo
+    }
+
+    /// F37.8: confere a condição de término quando o modelo quer parar. `None` = sem
+    /// condição ou cumprida (pode concluir).
+    async fn conferir_condicao(&self, e: &mut Execucao, texto: &str) -> Option<FimCondicao> {
+        let cond = e.condicao_termino.clone()?;
+        let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
+        let avaliador: Arc<dyn condicao::AvaliadorCondicao> = match &self.avaliador_condicao {
+            Some(a) => a.clone(),
+            None => Arc::new(condicao::AvaliadorModelo::novo(self.cerebro.clone())),
+        };
+        let a = avaliador.avaliar(&cond, &e.tarefa, texto, &ev).await;
+        let i = e.novo_passo(
+            TipoPasso::Verificacao,
+            json!({"condicao": cond, "avaliador": avaliador.nome(), "resultado": a, "volta": e.voltas_condicao}),
+        );
+        e.fechar_passo(i);
+        let Some(a) = a else {
+            // Avaliador fora do ar: não prende a execução; fica o aviso no passo.
+            return None;
+        };
+        match a.estado {
+            condicao::EstadoCondicao::Cumprida => None,
+            condicao::EstadoCondicao::Impossivel => {
+                e.erro = Some(format!("o objetivo não pode ser cumprido: {}", a.motivo));
+                Some(FimCondicao::Parar(MotivoFim::ObjetivoImpossivel))
+            }
+            condicao::EstadoCondicao::Falta => {
+                e.voltas_condicao += 1;
+                if e.voltas_condicao > condicao::MAX_VOLTAS {
+                    e.erro = Some(format!(
+                        "a condição do objetivo não foi cumprida depois de {} voltas: {}",
+                        condicao::MAX_VOLTAS,
+                        a.motivo
+                    ));
+                    return Some(FimCondicao::Parar(MotivoFim::ObjetivoNaoCumprido));
+                }
+                Some(FimCondicao::Continuar(condicao::nota_falta(
+                    &cond,
+                    &a,
+                    e.voltas_condicao,
+                )))
+            }
+        }
     }
 
     /// Contexto em 3 camadas (F35.8):

@@ -39,6 +39,18 @@ tentar escrever num `ganchos.toml` ou no `ganchos-aprovados.json` (vale mesmo se
 ligado). Se o `ganchos-aprovados.json` estiver ilegível ou tiver sido mexido à mão, a execução
 não começa: confira com `zylos-cli ganchos` e aprove de novo.
 
+### Pelo cockpit
+
+Em **Preferências → Regras automáticas (ganchos)** aparece cada arquivo, a situação dele e o que
+cada regra faz em português. Num arquivo novo ou que mudou, a tela mostra o que vai valer e o
+texto do arquivo; o botão **Aprovar esta versão** pede um segundo clique para confirmar. A
+aprovação fica presa ao conteúdo que você viu: se o arquivo mudar depois que a tela abriu, o
+zylos recusa e pede para recarregar. **Tirar a aprovação** faz o mesmo que o `remover`.
+
+Só o dono ou um admin da instalação vê e aprova (rotas `GET /api/v1/ganchos`,
+`POST /api/v1/ganchos/aprovar` e `POST /api/v1/ganchos/remover`). O agente é barrado se tentar
+chamar essas rotas por qualquer ferramenta que faz algo (HTTP, comando, código, MCP).
+
 ## Os momentos (eventos)
 
 | Evento | Quando | Pode |
@@ -125,5 +137,5 @@ se_falhar = "seguir"
 - A proteção dos arquivos de regras é uma camada a mais, não uma muralha: um agente com
   terminal roda como o seu usuário e, em tese, acha outro caminho. O que segura de verdade é o
   filtro de comandos e as aprovações.
-- O cockpit mostra o que os ganchos fizeram na linha do tempo da execução; a tela para editar e
-  aprovar ganchos pelo cockpit fica para depois (hoje é pela CLI).
+- O cockpit mostra o que os ganchos fizeram na linha do tempo da execução. Editar o arquivo
+  continua sendo no seu editor; ver e aprovar dá pela CLI ou pelo cockpit (abaixo).

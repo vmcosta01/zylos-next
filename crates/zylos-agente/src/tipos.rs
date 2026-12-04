@@ -126,6 +126,12 @@ pub enum MotivoFim {
     /// O juiz de objetivo (F32.3) não achou evidência para a conclusão, depois de devolver a
     /// resposta ao modelo.
     SemEvidencia,
+    /// A resposta final não saiu no formato pedido (F37.10), mesmo depois de devolvida.
+    FormatoInvalido,
+    /// O avaliador do `/objetivo` (F37.8) concluiu que a condição não pode ser cumprida.
+    ObjetivoImpossivel,
+    /// A condição do `/objetivo` (F37.8) não foi cumprida no número máximo de voltas.
+    ObjetivoNaoCumprido,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -348,6 +354,21 @@ pub struct Execucao {
     /// do bot. Fica guardado para a execução voltar igual depois de reiniciar o gateway.
     #[serde(default, skip_serializing_if = "EscolhaModelo::vazia")]
     pub escolha: EscolhaModelo,
+    /// Esquema JSON pedido para a resposta final (F37.10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formato: Option<serde_json::Value>,
+    /// A resposta final já conferida contra o `formato` (F37.10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resposta_estruturada: Option<serde_json::Value>,
+    /// Quantas vezes a resposta voltou por estar fora do formato.
+    #[serde(default)]
+    pub tentativas_formato: u32,
+    /// Condição de término do `/objetivo` (F37.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condicao_termino: Option<String>,
+    /// Quantas vezes o avaliador mandou continuar.
+    #[serde(default)]
+    pub voltas_condicao: u32,
 }
 
 /// O que a pessoa escolheu no chat: outro modelo (`"provedor/modelo"`) e o nível de

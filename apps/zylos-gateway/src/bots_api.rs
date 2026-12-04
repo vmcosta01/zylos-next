@@ -242,6 +242,10 @@ pub fn create_bots_router_with_precos(
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
         .route("/provedores/:nome/modelos", get(get_modelos))
         .route("/modelos", get(crate::modelos_api::get_modelos_todos))
+        // F37.3: ver e aprovar ganchos pelo cockpit (só dono/admin da instalação).
+        .route("/ganchos", get(crate::ganchos_api::get_ganchos))
+        .route("/ganchos/aprovar", post(crate::ganchos_api::post_aprovar))
+        .route("/ganchos/remover", post(crate::ganchos_api::post_remover))
         .with_state(BotsState {
             cfg: Arc::new(cfg),
             cliente: reqwest::Client::builder()

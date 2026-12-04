@@ -269,6 +269,7 @@ pub async fn receber(
                 quem: eu.clone(),
                 modo: None,
                 escolha: Default::default(),
+                fim: Default::default(),
             };
             match iniciar(st, bot, inicio).await {
                 Ok((_, e)) => {

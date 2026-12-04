@@ -220,6 +220,7 @@ async fn rodar(
             quem,
             modo: None,
             escolha,
+            fim: Default::default(),
         },
     )
     .await

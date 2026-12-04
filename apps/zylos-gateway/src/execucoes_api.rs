@@ -656,6 +656,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             quem,
             modo,
             escolha: Default::default(),
+            fim: Default::default(),
         };
         match iniciar(&self.0, &bot, inicio).await {
             Ok((id, _)) => Ok(id),
@@ -948,6 +949,12 @@ struct PedidoExecutar {
     /// Nível de raciocínio (F37.24): `baixo`, `medio`, `alto`, `muito_alto` ou `maximo`.
     #[serde(default)]
     raciocinio: Option<String>,
+    /// Esquema JSON da resposta final (F37.10): a resposta volta em `resposta_estruturada`.
+    #[serde(default)]
+    formato: Option<serde_json::Value>,
+    /// Condição de término (F37.8, `/objetivo`): a execução só conclui com ela cumprida.
+    #[serde(default)]
+    objetivo: Option<String>,
 }
 
 /// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
@@ -1088,6 +1095,16 @@ pub(crate) struct Inicio {
     pub(crate) modo: Option<zylos_agente::ModoPermissao>,
     /// Modelo e raciocínio escolhidos no chat (F37.23, F37.24); vazio = os do bot.
     pub(crate) escolha: zylos_agente::EscolhaModelo,
+    /// Formato da resposta (F37.10) e condição de término (F37.8).
+    pub(crate) fim: FimPedido,
+}
+
+/// O que a execução precisa entregar no fim: formato garantido (F37.10) e condição de
+/// término do `/objetivo` (F37.8).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FimPedido {
+    pub(crate) formato: Option<serde_json::Value>,
+    pub(crate) objetivo: Option<String>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -1360,12 +1377,17 @@ async fn montar(
     }
     // F37.3: o tipo `modelo` dos ganchos usa o modelo barato (resumo) quando houver.
     let cerebro_ganchos = resumidor.clone().unwrap_or_else(|| cerebro.clone());
+    // F37.8: a condição do `/objetivo` é conferida pelo modelo barato quando houver.
+    let avaliador_condicao: Arc<dyn zylos_agente::condicao::AvaliadorCondicao> = Arc::new(
+        zylos_agente::condicao::AvaliadorModelo::novo(cerebro_ganchos.clone()),
+    );
     let pasta_projeto = pasta_fixa.clone();
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_coordenacao(st.coordenacao.clone())
         .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
-        .com_espacos(st.espacos_do_tenant(tenant));
+        .com_espacos(st.espacos_do_tenant(tenant))
+        .com_avaliador_condicao(avaliador_condicao);
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
     // exemplo "aguardando aprovação" com o motivo do egress) sabe que ele já está no banco e
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).
@@ -1886,6 +1908,26 @@ pub(crate) async fn iniciar_com(
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
     execucao.escolha = pedido.escolha;
+    if let Some(f) = pedido.fim.formato {
+        if let Err(m) = execucao.pedir_formato(f) {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "formato-invalido",
+                "Esquema da resposta recusado",
+                m,
+            )));
+        }
+    }
+    if let Some(c) = pedido.fim.objetivo.as_deref() {
+        if let Err(m) = execucao.pedir_condicao(c) {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "objetivo-invalido",
+                "Condição do objetivo recusada",
+                m,
+            )));
+        }
+    }
     let id = execucao.id.clone();
     if !pedido.anexos.is_empty() {
         let pasta = m.agente.pasta_da(&execucao);
@@ -2273,6 +2315,10 @@ async fn post_executar(
         quem,
         modo: pedido.modo,
         escolha,
+        fim: FimPedido {
+            formato: pedido.formato,
+            objetivo: pedido.objetivo,
+        },
     };
     match iniciar(&st, &nome, inicio).await {
         Ok((id, _)) => (

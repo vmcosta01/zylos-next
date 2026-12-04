@@ -23,7 +23,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use aprovacoes::{estado, normalizar, Aprovacoes, EstadoFonte, Situacao};
+pub use aprovacoes::{estado, hash, normalizar, Aprovacoes, EstadoFonte, Situacao};
 pub use config::{casa_padrao, ler_toml, Evento, Gancho, SeFalhar, Tipo};
 pub use rodar::Saida;
 
@@ -412,6 +412,41 @@ impl Ganchos {
             }
         }
     }
+}
+
+/// Uma regra em português simples, para a CLI e para a tela de ganchos do cockpit.
+pub fn explicar(g: &Gancho) -> String {
+    let quando = g.evento.descricao();
+    let onde = if g.ferramentas.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", g.ferramentas.join(", "))
+    };
+    let faz = match g.tipo {
+        Tipo::Comando => {
+            format!(
+                "roda o comando `{}`",
+                g.comando.as_deref().unwrap_or_default()
+            )
+        }
+        Tipo::Http => {
+            format!("chama {}", g.url.as_deref().unwrap_or_default())
+        }
+        Tipo::Modelo => format!(
+            "pergunta a um modelo: \"{}\"",
+            g.instrucao.as_deref().unwrap_or_default()
+        ),
+        Tipo::Verificador => format!(
+            "um subagente verifica: \"{}\"",
+            g.instrucao.as_deref().unwrap_or_default()
+        ),
+    };
+    let falha = if g.bloqueia_se_falhar() {
+        "se a regra falhar, a ação é barrada"
+    } else {
+        "se a regra falhar, segue com aviso"
+    };
+    format!("- {}: {quando}{onde}, {faz}; {falha}.", g.nome)
 }
 
 #[cfg(test)]

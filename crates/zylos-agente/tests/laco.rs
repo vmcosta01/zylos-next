@@ -2500,3 +2500,128 @@ fn regra_sempre_cobre_as_irmas_de_verdade() {
         }
     }
 }
+
+// ---- F37.10: resposta em formato garantido ----
+
+fn com_formato(texto_tarefa: &str, esquema: serde_json::Value) -> Execucao {
+    let mut e = Execucao::nova(pedido(texto_tarefa));
+    e.pedir_formato(esquema).unwrap();
+    e
+}
+
+#[tokio::test]
+async fn formato_errado_volta_e_o_certo_fica_estruturado() {
+    let c = Roteiro::com(vec![
+        texto("A versão é 1.2"),
+        texto("```json\n{\"versao\": \"1.2\"}\n```"),
+    ]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let mut e = com_formato(
+        "diga a versão",
+        serde_json::json!({"type": "object", "required": ["versao"], "properties": {"versao": {"type": "string"}}}),
+    );
+    assert!(e.sistema.contains("JSON"));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(
+        e.resposta_estruturada,
+        Some(serde_json::json!({"versao": "1.2"}))
+    );
+    assert_eq!(e.tentativas_formato, 0);
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains(formato::NOTA_FORMATO))
+    )));
+}
+
+#[tokio::test]
+async fn formato_errado_insistente_falha() {
+    let c = Roteiro::com(vec![
+        texto("não sei"),
+        texto("ainda não"),
+        texto("{\"x\": 1}"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut e = com_formato(
+        "diga a versão",
+        serde_json::json!({"type": "object", "required": ["versao"]}),
+    );
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::FormatoInvalido));
+    assert!(e.resposta_estruturada.is_none());
+}
+
+#[test]
+fn esquema_ruim_e_recusado_na_hora() {
+    let mut e = Execucao::nova(pedido("x"));
+    assert!(e.pedir_formato(serde_json::json!("texto")).is_err());
+    assert!(e.formato.is_none());
+}
+
+// ---- F37.8: objetivo com condição de término ----
+
+fn aval(estado: condicao::EstadoCondicao, motivo: &str) -> Option<condicao::Avaliacao> {
+    Some(condicao::Avaliacao {
+        estado,
+        motivo: motivo.into(),
+        proximo_passo: None,
+    })
+}
+
+#[tokio::test]
+async fn objetivo_manda_continuar_ate_cumprir() {
+    use condicao::EstadoCondicao::*;
+    let c = Roteiro::com(vec![texto("Acho que acabei."), texto("Agora sim, pronto.")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas()).com_avaliador_condicao(Arc::new(
+        condicao::AvaliadorFixo::novo(
+            "fixo",
+            vec![
+                aval(Falta, "o README não tem a seção"),
+                aval(Cumprida, "ok"),
+            ],
+        ),
+    ));
+    let mut e = Execucao::nova(pedido("arrume o README"));
+    e.pedir_condicao("README com a seção Instalação").unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.voltas_condicao, 1);
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains(condicao::NOTA_CONDICAO))
+    )));
+}
+
+#[tokio::test]
+async fn objetivo_impossivel_termina_com_falha() {
+    let c = Roteiro::com(vec![texto("Não dá: o serviço não existe.")]);
+    let a = Agente::novo(c, Registro::com_embutidas()).com_avaliador_condicao(Arc::new(
+        condicao::AvaliadorFixo::novo(
+            "fixo",
+            vec![aval(
+                condicao::EstadoCondicao::Impossivel,
+                "o serviço não existe",
+            )],
+        ),
+    ));
+    let mut e = Execucao::nova(pedido("suba o serviço"));
+    e.pedir_condicao("o serviço responde 200").unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::ObjetivoImpossivel));
+    assert!(e.erro.unwrap().contains("o serviço não existe"));
+}
+
+#[tokio::test]
+async fn avaliador_fora_do_ar_nao_prende_a_execucao() {
+    let c = Roteiro::com(vec![texto("Pronto.")]);
+    let a = Agente::novo(c, Registro::com_embutidas())
+        .com_avaliador_condicao(Arc::new(condicao::AvaliadorFixo::novo("fixo", vec![None])));
+    let mut e = Execucao::nova(pedido("x"));
+    e.pedir_condicao("y").unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+}

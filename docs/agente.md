@@ -336,6 +336,42 @@ O modelo dizer "terminei" não basta. Antes de uma execução virar `concluida`,
 
 Sem evidência, o modelo recebe "[verificação do zylos] Sua resposta não foi aceita como conclusão: motivo..." e segue; na 2ª recusa a execução termina `falhou` com `motivo_fim = sem_evidencia`. Cada julgamento vira um passo `verificacao` com o juiz e o veredito. Quatro bancos de 20 conclusões falsas e 20 verdadeiras rodam no CI com o heurístico (`tests/juiz_objetivo.rs`) e no noturno com cada modelo como juiz (exemplo `12_juiz_de_objetivo`): `banco_de_casos` (do autor), `banco_cego` e `banco_terceiro` (de auditores que não viram a heurística, mas que já serviram para ajustá-la, então valem como regressão) e `banco_quarto`, fora da amostra: nenhuma regra veio dele. Placar honesto do heurístico fora da amostra: barra 9 de 20 falsas e aceita 20 de 20 verdadeiras. Ele pega bem resposta sem chamada, ação afirmada quando só houve leitura, tudo que deu erro sem a resposta admitir, rascunho tomado por envio e destino (e-mail, `#canal`) que não está nos argumentos; deixa passar número, valor, horário ou ambiente trocados e resultado que contradiz a resposta ("status=failed", "dry run"). O aceite de 18 em 20 fora da amostra é do juiz com modelo, que o noturno exige no quarto banco. A contagem de recusas recomeça quando o modelo volta a usar ferramentas, e a nota do juiz não abre turno novo: só contam as evidências desde a última fala da pessoa.
 
+## Objetivo com condição de término (`/objetivo`, F37.8)
+
+Para deixar o agente trabalhando até terminar de verdade, dê uma condição: no chat,
+`/objetivo todos os testes de zylos-agente passam` (a tarefa vira "trabalhe até cumprir") ou
+`/objetivo README com a seção Instalação :: arrume o README` (condição antes do `::`, tarefa
+depois). Pela API, o campo `objetivo` no `POST /api/v1/bots/:nome/executar`.
+
+Cada vez que o modelo quer parar (depois do juiz de evidência), um avaliador lê a condição, a
+resposta e as chamadas de ferramenta do turno e responde `cumprida`, `falta` ou `impossivel`:
+
+- `cumprida`: a execução conclui;
+- `falta`: o modelo recebe "[objetivo do zylos] ... ainda falta: motivo, próximo passo" e
+  continua; depois de 12 voltas sem cumprir, termina `falhou` com
+  `motivo_fim = objetivo_nao_cumprido`;
+- `impossivel`: termina `falhou` com `motivo_fim = objetivo_impossivel` e o motivo em `erro`.
+
+O avaliador é o modelo barato do bot (`[modelos] resumo`), ou o principal quando não há. Se ele
+cair, a execução não fica presa: conclui como antes e o passo `verificacao` guarda o aviso. Os
+limites de passos, tempo e gasto continuam valendo.
+
+## Resposta em formato garantido (F37.10)
+
+Mande um JSON Schema em `formato` no `executar` e a resposta final tem de ser um JSON que segue
+esse esquema. O zylos põe a instrução na mensagem de sistema, tira a cerca de código e o texto
+em volta, valida e, se vier fora do formato, devolve os erros ao modelo ("[formato do zylos]
+... tentativa 1 de 2"). Na 3ª resposta errada a execução termina `falhou` com
+`motivo_fim = formato_invalido`. Deu certo: o valor fica em `resposta_estruturada` (no `GET` da
+execução e no fim do AG-UI). Esquema maior que 64 KiB, que não é objeto, que não compila ou com
+`$ref` para fora é recusado na hora (HTTP 422 `formato-invalido`).
+
+```json
+{"tarefa": "leia o CHANGELOG e diga a última versão",
+ "formato": {"type": "object", "required": ["versao"],
+             "properties": {"versao": {"type": "string"}}}}
+```
+
 ## Execução durável
 
 O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.

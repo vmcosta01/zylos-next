@@ -208,6 +208,12 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
         // Ferramenta de arquivo: só os caminhos contam (o conteúdo pode citar o nome à vontade).
         return caminhos_mudados(&c.argumentos).iter().any(|p| protegido(p));
     }
+    // As rotas que aprovam e removem ganchos pelo cockpit (F37.3): nenhuma ferramenta que faz
+    // algo (HTTP, navegador, comando, código, MCP...) pode citá-las.
+    let texto = c.argumentos.to_string().to_lowercase();
+    if texto.contains("/api/v1/ganchos") || texto.contains("api%2fv1%2fganchos") {
+        return true;
+    }
     // Quem roda código ou comando: qualquer menção ao arquivo nos argumentos barra.
     const RODAM: &[&str] = &[
         "codigo.",
@@ -221,7 +227,6 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     if !RODAM.iter().any(|p| c.nome.starts_with(p)) {
         return false;
     }
-    let texto = c.argumentos.to_string().to_lowercase();
     protegido(&texto)
         || (texto.contains("ganchos") && (texto.contains(".zylos") || texto.contains("aprovad")))
 }
@@ -440,6 +445,33 @@ mod tests {
         };
         let d = combinar(b, &Resultado::default());
         assert!(matches!(d.veredito, Veredito::Bloquear { ref motivo } if motivo == "egress"));
+    }
+
+    #[test]
+    fn agente_nao_chama_as_rotas_de_aprovar_ganchos() {
+        let p = Perfil::novo("http.post", "", json!({}), Efeito::EscritaExterna);
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "http.post",
+                json!({"url": "http://127.0.0.1:8080/api/v1/ganchos/aprovar", "corpo": {}})
+            ),
+            &p
+        ));
+        let t = Perfil::novo("terminal.rodar", "", json!({}), Efeito::EscritaLocal);
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "terminal.rodar",
+                json!({"comando": "curl -X POST localhost:8080/API/V1/GANCHOS/remover"})
+            ),
+            &t
+        ));
+        assert!(!mexe_nos_ganchos(
+            &ch(
+                "http.post",
+                json!({"url": "http://127.0.0.1:8080/api/v1/execucoes"})
+            ),
+            &p
+        ));
     }
 
     #[test]

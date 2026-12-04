@@ -225,15 +225,17 @@ pub(crate) async fn start_run(
     task: &str,
     anexos: &[super::anexos::Anexo],
 ) -> Result<Option<String>, String> {
-    start_run_com(bot_name, task, anexos, None).await
+    start_run_com(bot_name, task, anexos, None, None).await
 }
 
-/// Como [`start_run`], com o modelo e o raciocínio escolhidos no seletor (F37.23, F37.24).
+/// Como [`start_run`], com o modelo e o raciocínio escolhidos no seletor (F37.23, F37.24) e
+/// o modo de permissão do seletor de modo (F37.4).
 pub(crate) async fn start_run_com(
     bot_name: &str,
     task: &str,
     anexos: &[super::anexos::Anexo],
     escolha: Option<&super::seletor_modelo::EscolhaFixa>,
+    modo: Option<&str>,
 ) -> Result<Option<String>, String> {
     let url = crate::gateway_http::api_url(&format!(
         "/api/v1/bots/{}/executar",
@@ -243,6 +245,7 @@ pub(crate) async fn start_run_com(
     if let Some(e) = escolha {
         e.aplicar(&mut body);
     }
+    super::seletor_modo::aplicar(modo, &mut body);
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
         .header("Content-Type", "application/json")
         .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
@@ -376,6 +379,8 @@ pub fn ChatPanel() -> impl IntoView {
     // Modelo e raciocínio escolhidos no chat (F37.23, F37.24), por bot.
     let escolha = super::seletor_modelo::Escolha::nova();
     Effect::new(move |_| escolha.trocar_bot(selected_bot.get()));
+    let escolha_modo = super::seletor_modo::EscolhaModo::nova();
+    Effect::new(move |_| escolha_modo.trocar_bot(selected_bot.get()));
     let spaces = crate::spaces::use_spaces();
     let active_space = move || {
         spaces
@@ -463,9 +468,11 @@ pub fn ChatPanel() -> impl IntoView {
             return;
         }
         let bot_name = bot.unwrap();
-        // `/modelo` e `/esforco` mexem no seletor e não vão ao bot.
-        if let Some(c) = super::seletor_modelo::comando(&text) {
-            let resposta = escolha.executar(c);
+        // `/modelo`, `/esforco` e `/modo` (sem tarefa) mexem nos seletores e não vão ao bot.
+        let resposta_seletor = super::seletor_modelo::comando(&text)
+            .map(|c| escolha.executar(c))
+            .or_else(|| super::seletor_modo::comando(&text).map(|c| escolha_modo.executar(c)));
+        if let Some(resposta) = resposta_seletor {
             messages.update(|m| {
                 m.push(ChatMessage {
                     role: MessageRole::User,
@@ -488,6 +495,7 @@ pub fn ChatPanel() -> impl IntoView {
         }
         let lista_anexos = anexos.tirar();
         let fixa = escolha.agora();
+        let modo_fixo = escolha_modo.agora();
         let conteudo = match super::anexos::linha_na_conversa(&lista_anexos) {
             Some(l) => format!("{text}\n\n{l}"),
             None => text.clone(),
@@ -523,7 +531,15 @@ pub fn ChatPanel() -> impl IntoView {
             };
             let tid = ensure_thread(thread_id, &space, &bot_name, &display).await;
             persist(tid.as_deref(), "user", &text, save_warning).await;
-            match start_run_com(&bot_name, &text, &lista_anexos, Some(&fixa)).await {
+            match start_run_com(
+                &bot_name,
+                &text,
+                &lista_anexos,
+                Some(&fixa),
+                modo_fixo.as_deref(),
+            )
+            .await
+            {
                 Ok(Some(run_id)) => {
                     live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
                     let ainda = ainda_atual.clone();
@@ -808,6 +824,7 @@ pub fn ChatPanel() -> impl IntoView {
                             let disabled = matches!(state.get(), ChatState::Loading);
                             view! {
                                 <super::seletor_modelo::SeletorModelo escolha=escolha />
+                                <super::seletor_modo::SeletorModo escolha=escolha_modo />
                                 <super::anexos::ListaAnexos estado=anexos />
                                 <div class="chat-input-wrapper">
                                     <textarea
