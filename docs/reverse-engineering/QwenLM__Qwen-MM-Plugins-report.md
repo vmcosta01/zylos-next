@@ -76,6 +76,60 @@ Licença Apache-2.0 (pyproject.toml:11) — compatível com reaproveitamento; c�
 ## Recomendação (uma linha)
 Portar só os padrões — legenda para modelo cego, orçamento de imagem, validador de skill e verificador de MCP — começando pela legenda, que hoje é a perda mais concreta para o usuário.
 
+
+## Adendo: portar com o assimilador
+
+O caminho não é "copiar ideias", e sim portar código de verdade com prova: para cada pedaço determinístico do Qwen-MM-Plugins (Apache-2.0), o assimilador do zylos (item 34.4, F33 trilha B) inspeciona o original, fixa o SHA-256, roda o Python com entradas dadas e de fuzz e grava tudo que ele devolve e causa; quem escreve o porte Rust nunca vê os casos de fuzz (`heldout`); o portão diferencial só aprova quando 100% dos casos gravados e de fuzz batem, o porte não chama processo nem lê a gravação, e o porte vira plugin `wasm32-wasip2` no `zylos-sandbox`, chamando rede/modelo/ffmpeg pela mesma API via `Ambiente`. Só lógica pura é portável: chamadas a modelo, rede real, GPU, `bpy`/FreeCAD, ffmpeg e bibliotecas nativas ficam de fora das gravações. A prova já foi feita com `smart_resize` (shared/image.py) e o portão recusou corretamente um porte imperfeito — ou seja, o mecanismo funciona.
+
+| Plugin | O que é portável (lógica pura) | O que fica de fora (modelo, API, ffmpeg, libs nativas) | Esforço em dias | Ordem |
+|---|---|---|---|---|
+| shared | Orçamento de tokens visuais (grade de 32 px, presets 256/1024/2048), `smart_resize`, `norm_to_pixel` do grounding, montagem de partes e mensagens de texto, retry/throttle (decisões), caminhos e cache | Chamadas reais a DashScope/OpenAI/omni, `syscmd`, upload OSS, subprocessos, codificação de imagem real em data URL (`jpeg_data_url` usa PIL) | 6 | 1 |
+| core | `compute_dynamic_fps` e plano de quadros (teto, mínimo 2, pré-limite por bytes), formatação de duração/bitrate/tamanho, parsers de leitura, `_hex_to_rgb`, renderizadores CSV/drawio/geo/subtitle (lógica de texto) | XLSX via LibreOffice/office real, ffmpeg, pdflatex, Chromium, renderização em processo isolado (`isolated_worker`), PIL pesado, partes de `core` que importam `bpy`/`mathutils` (save_view) | 8 | 2 |
+| nifti | Toda a lógica, incluindo a leitura do arquivo .nii: parse de header e voxels é Python puro (sem nibabel), mais metadados, resolução de fatias, dedup de índices, estatísticas de volume, formatação de números, renderização de texto | Nada estrutural; só as saídas de imagem pesadas, se envolverem PIL/numpy de renderização | 4 | 3 |
+| omni-video2note | Seleção de quadros (`frame_selection`, `quick_selection`), qualidade de imagem (entropia, Laplaciano, dhash, hamming, histograma), `resolve_quality_profile`, schemas e artefatos | `probe_video`/ffmpeg, extração real de quadros, chamadas ao omni via `model_gateway`/`omni_client`, renderização final | 7 | 4 |
+| mhs | Protocolo MHS (descoberta, checagem de escrita existe→direção→limites→confirmação), normalização de dispositivos/limites/capacidades, `verify` só-leitura, erros | HTTP real ao adaptador, socket, msgpack de rede (via Ambiente/HTTP do WIT) | 5 | 5 |
+| search | Resolução de backend/chave, retries, normalização de resultados, formatação | `_post_json`/`_get_json` reais (vira chamada HTTP via Ambiente), `_crop_bbox` com PIL, download/upload | 3 | 6 |
+| api | Parsers e schemas: `_caption_schema`, hints de idioma, `_coerce_time`, `language_hint`, montagem de SRT/transcrição, `_fit_frames`/`_fit_audio` (plano) | Chamadas ao modelo omni, ffmpeg (áudio/vídeo), upload OSS, torch/numpy de mídia | 8 | 7 |
+| omni-skill-creator | Validação de skill, dedup de quadros (fingerprints), MFCC (`_hz_to_mel`, `_mel_filterbank`, `_dct_matrix`, cosseno, dado o PCM), algoritmos de máscara/flood/contorno, `_format_hms` | Extração real de áudio/vídeo (`_extract_pcm` via ffmpeg), desenho com PIL, chamadas a modelo, httpx | 9 | 8 |
+| video-memory | `time_system` (segundos↔tempo), schema do grafo, validação de índice de recuperação, busca por tempo/texto sobre estruturas | Embeddings (openai/dashscope), índice zvec/numpy, rede | 7 | 9 |
+| omni-chatcut | Contratos, `validate_plan`, `shard_plan`, `validate_delivery`, slicing do plano de estrutura | soundfile/numpy de áudio, geração de imagens (providers qwen-image/seedream), ffmpeg, omni_call | 9 | 10 |
+| edu-agent | Todos os `check_*` das skills: legendas (overflow, posição, safe zone, tamanho), circuito (fechamento, inventário, segmentos de fio), fontes, composição — é lógica de validação sobre JSON dos projetos | `render_check` e leitura de projetos renderizados quando depender de ferramenta nativa | 8 | 11 |
+| omnidr | Auditoria, cobertura, erros de entrega, política (`is_provider_policy_error`, `error_metadata`), parsing de XML/HTML, plano de fontes | Download de vídeo/navegador, screenshots, chamadas omni, rede real | 6 | 12 |
+| video-spatio | `geometry`, `scene_types`, seleção de keyframes por regra, verificação de grounding, partes aritméticas de `camera_poses` (`_yaw_deg_to_*`, `_pose_from_motion`) | Reconstrução com numpy pesado, chamadas a experts com modelo, PIL | 10 | 13 |
+| video-edit | Grade de batidas (`beat_grid`), `auto_grade` (regras), `timeline_view`, `scan` de assets, formatação de resultados | TTS/wan/qwen-image via DashScope, ffmpeg, `probe_duration` real | 5 | 14 |
+| omni-memory | `text_match` (difflib), normalização de eventos acústicos, configs de retry/backoff, formatação de timeline | Embeddings, cliente openai/LLM, storage real, chamadas ao omni | 6 | 15 |
+| blender | Parsers de resultado do Blender (`get_object_info`, `_process_bbox`, `_valid_url`), formatação de cena, categorias Polyhaven (dados gravados) | `bpy`, socket TCP com `exec` no Blender, download de assets, screenshots | 5 | 16 |
+| freecad | Parsers e validações de ferramentas (partes, objetos, documentos), regras de FEM sobre resultados | FreeCAD/FreeCADGui, XML-RPC com `exec`, PySide, execução real de código | 5 | 17 |
+
+**Ordem sugerida**
+
+1. Portar `shared`: `smart_resize` (orçamento de tokens visuais) — já provado; fechar a primeira rodada que o portão recusou.
+2. Portar `shared/image.py` restante: `norm_to_pixel` e presets de tokens.
+3. Portar `core/readers/video.py`: `compute_dynamic_fps`, teto de quadros e mínimo de 2 quadros (seleção de quadros).
+4. Portar `core/renderers/data.py` + `subtitle.py`: validação de esquema e renderização de CSV/legenda em texto.
+5. Portar `nifti` inteiro (menor e quase todo puro, inclusive o parse do .nii) para provar um plugin completo de ponta a ponta como `wasm32-wasip2`.
+6. Portar `mhs/protocol.py` + `verify.py` (regras de segurança de escrita) — alto valor, lógica pura.
+7. Portar os `check_*` do `edu-agent` (validação de skill/circuito/legenda) em lote.
+8. Só então os plugins grandes com partes mistas (omni-video2note, omni-skill-creator), um módulo puro por vez.
+
+**O que precisa vir junto**
+
+- **Licença**: manter `LICENSE` e `NOTICE` do original (Apache-2.0), cabeçalho de atribuição em cada arquivo Rust portado ("portado de QwenLM/Qwen-MM-Plugins, Apache-2.0") e marcar alterações ("Este arquivo foi modificado..."); o código de terceiros já marcado no NOTICE do original (ex.: parte MIT do Blender) mantém a atribuição.
+- **Gravação e fuzz versionados**: casos gravados e `heldout` commitados junto com o SHA-256 do original; original mudou = drift = nova gravação.
+- **RULES.md**: regras persistentes por plugin e diferenças aceitas com motivo em `known-diffs.jsonl`.
+
+**Prova feita**
+
+Em worktree descartável, a função pura `smart_resize` (shared/image.py) foi gravada com 7 entradas visíveis (incluindo o erro "factor must be positive") e 16 casos de fuzz que quem porta não vê; a GhostCLI escreveu o porte Rust sem ver os casos escondidos; o portão confirmou gravação íntegra, sem processo e sem efeitos, todos os visíveis bateram, mas 15/16 dos fuzz — e RECUSOU o porte por 1 caso, como esperado (falta uma rodada de correção). Um segundo porte com arredondamento comum em vez do bancário do Python também foi recusado nos fuzz. Lição de ambiente: no Windows, o `python3` da Microsoft Store trava e um shim reescreve a saída; a gravação passou a preferir um interpretador real (`python`).
+
+## Item proposto
+
+| Item | Prio | Esforço | O que muda para o usuário | Aceite verificável |
+|---|---|---|---|---|
+| F39.109 | P1 | 12 d (1ª rodada; ~111 d no total, em rodadas futuras) | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçamento de imagem, fps dinâmico, validações — sem depender de Python, com equivalência garantida pelo portão | Cada porte aprovado com 100% dos casos gravados e de fuzz batendo, selftest do portão recusando os 5 portes errados plantados, gravação+fuzz+RULES.md commitados com o SHA-256 do original e cabeçalho Apache-2.0 em todos os arquivos portados |
+
+_Adendo escrito por z-ai/glm-5.3 e revisado por XiaomiMiMo/MiMo-V2.6-Pro (via GhostCLI)._
+
 ## Auditoria independente
 
 Auditor: claude-fable-5.2 (40 arquivos, 123.441 bytes de código lidos). Cada achado abaixo foi tratado: corrigido no texto quando procedente, mantido com justificativa quando não.
@@ -84,7 +138,7 @@ Auditor: claude-fable-5.2 (40 arquivos, 123.441 bytes de código lidos). Cada ac
 - **Âncora `video.py:37-43` citava o modelo Pydantic `ReadVideoArgs`, não a lógica de fps automático** — procedente. Corrigido: o fps automático agora aponta para video.py:110-117 (ramo `compute_dynamic_fps`) e sua implementação em shared/video.py:188-197; a âncora 37-43 ficou só na menção aos argumentos.
 - **Âncoras `asr.py:174-177` e `perceive_media.py:70-73` apontavam só para docstrings** — procedente. Corrigido: transcrição agora aponta para o corpo do `handle` (asr.py:191-245, extração de áudio em :61-74) e a conversa omni para a montagem de partes e chamada (perceive_media.py:127-152).
 - **"Validador de skill" duplicaria o escopo do 37.12** — parcialmente procedente. O 37.12 cobre carregar o cabeçalho completo, não decidir quais chaves são aceitas; o item foi mantido, mas reescrito como explicitamente complementar ao 37.12, e continua P2 porque o risco só se ativa quando aquele item existir.
-- **Citação de "F39.102 e F39.103", inexistentes no índice do plano** — procedente. A frase foi removida; a relação com tratamento de saída grande não é mais afirmada via itens que não existem.
+- **Citação de "F39.101 e F39.102", inexistentes no índice do plano** — procedente. A frase foi removida; a relação com tratamento de saída grande não é mais afirmada via itens que não existem.
 - **Contagem de plugins inconsistente ("15 capacidades + 1 example" vs. 16 no plugin-versions.json)** — procedente. Corrigido: o marketplace e o plugin-versions.json listam 16 plugins (incluindo o edu-agent, só skill); o `example` tem comando de console mas não está no marketplace; total de 17 projetos no repositório. Veredito e seção "Pontos de extensão" ajustados.
 - **A lacuna do "modelo sem visão" ignoraria o crate `zylos-vlm-ocr`** — parcialmente procedente. O texto já dizia que o OCR existe mas só é usado na ferramenta computador; agora afirma explicitamente que a infraestrutura de chamada a VLM pode ser reaproveitada, reduzindo o esforço (item F39.91 menciona isso), mantendo a urgência porque o fluxo do cérebro ainda descarta a imagem.
 - **Crate novo `midia.rs` (P1) duplicaria os executores/sandbox do F17** — procedente. O item 3 foi reescrito: módulo dentro de `zylos-ferramentas` rodando ffmpeg/ffprobe pelos executores do F17, sem crate dedicado nem wrappers próprios.
