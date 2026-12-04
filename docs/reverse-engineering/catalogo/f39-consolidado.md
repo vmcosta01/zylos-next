@@ -6,7 +6,7 @@
 Cada item F39 é uma melhoria que veio de olhar outros projetos; o número (F39.XX) é só o nome da melhoria. "P0" é urgente, "P1" é importante, "P2" pode esperar. Os dias são o tamanho do trabalho estimado para cada item.
 
 ## Resumo
-- **Prioridades:** 7 itens P0, 56 itens P1, **39 itens P2** (e 5 itens antigos sem letra de prioridade, só "média" ou "baixa").
+- **Prioridades:** 7 itens P0, 59 itens P1, **42 itens P2** (os 5 que vieram como "média"/"baixa" foram convertidos para P1/P2 conforme o relatório de origem).
 - **Esforço total:** cerca de **265 dias de trabalho** somando tudo (varia ±5 dias por causa dos itens com faixa de estimativa).
 - **Temas que agrupam os itens:**
   1. **Segurança e portões de aprovação** — F39.1, F39.2, F39.7, F39.11, F39.33, F39.48, F39.57, F39.88, F39.89, F39.94, F39.97
@@ -66,11 +66,11 @@ O que o plano já cobre (parcialmente ou por inteiro):
 
 | Item | De onde veio | O que muda para o usuário | Prioridade | Esforço | Recomendação (fazer / fazer depois / juntar com X / não fazer) | Sobreposição (plano ou outro F39) |
 |---|---|---|---|---|---|---|
-| F39.5 | Repositório intelligencedev/manifold | Sessões longas gastam menos tokens por um jeito simples e previsível, sem alterar nada do histórico guardado | Média | Médio (3 dias) | Fazer | Itens 25.2 e 37.6 do plano |
-| F39.7 | Repositório intelligencedev/manifold | O portão do item 34.18 aprova sozinho sugestões repetidas e confiáveis; as parecidas ou duvidosas vão para fila de revisão em vez de mudar coisas | Baixa | Pequeno (2 dias) | Fazer depois | Item 34.18 do plano |
-| F39.11 | Repositório open-multi-agent/open-multi-agent | Se o agente escrever uma senha ou chave na memória, ela sai mascarada (escondida) no que fica salvo | Baixa | Pequeno (2 dias) | Fazer | Itens 26.3 do plano |
-| F39.15 | Repositório primeintellect-ai/prime-agent | Cada modelo já nasce com sua ficha de limites (tamanho máximo, formato de raciocínio), então o primeiro uso é imediato, sem demora | Baixa | Médio (3 dias) | Fazer depois | Item 28.3 do plano |
-| F39.17 | Repositório zjunlp/lightrsi | Em conversas longas, conteúdo velho sai do contexto de forma mais inteligente, gastando menos sem piorar as respostas | Média | Médio (4 dias) | Fazer depois (pode ir junto com F39.18) | Item 35.8 do plano |
+| F39.5 | Repositório intelligencedev/manifold | Sessões longas gastam menos tokens por um jeito simples e previsível, sem alterar nada do histórico guardado | P1 | Médio (3 dias) | Fazer | Itens 25.2 e 37.6 do plano |
+| F39.7 | Repositório intelligencedev/manifold | O portão do item 34.18 aprova sozinho sugestões repetidas e confiáveis; as parecidas ou duvidosas vão para fila de revisão em vez de mudar coisas | P2 | Pequeno (2 dias) | Fazer depois | Item 34.18 do plano |
+| F39.11 | Repositório open-multi-agent/open-multi-agent | Se o agente escrever uma senha ou chave na memória, ela sai mascarada (escondida) no que fica salvo | P2 | Pequeno (2 dias) | Fazer | Itens 26.3 do plano |
+| F39.15 | Repositório primeintellect-ai/prime-agent | Cada modelo já nasce com sua ficha de limites (tamanho máximo, formato de raciocínio), então o primeiro uso é imediato, sem demora | P2 | Médio (3 dias) | Fazer depois | Item 28.3 do plano |
+| F39.17 | Repositório zjunlp/lightrsi | Em conversas longas, conteúdo velho sai do contexto de forma mais inteligente, gastando menos sem piorar as respostas | P1 | Médio (4 dias) | Fazer depois (pode ir junto com F39.18) | Item 35.8 do plano |
 | F39.1 | Repositório andrewyng/openworker | Nenhum modo, nem o que ignora permissões, pode gravar em pastas do sistema, em tarefas agendadas ("executar depois"), em hooks de git, em workflows de CI ou nos programas essenciais; evita que um comando errado estrague a máquina | P0 | 2 dias | Fazer | 17.11 e 17.12 (sandboxes do sistema) e 37.4 (modos de permissão) |
 | F39.2 | Repositório andrewyng/openworker | Comandos só de leitura (como ver o estado do git e procurar texto) rodam sem pedir aprovação, mas apagar arquivos ou baixar coisa da internet nunca passa como leitura; cada leitura lista o que foi aberto | P1 | 4 dias | Fazer | 34.1 (classificador de risco de comando) |
 | F39.3 | Repositório andrewyng/openworker | Quando a resposta é cortada, o bot avisa em vez de fingir que terminou; evita resposta "pela metade" que parece completa | P1 | 1 dia | Fazer | 37.6 (controle de contexto e compactação) |
