@@ -78,6 +78,7 @@ async fn main() {
                 CancellationToken::new(),
             )
             .await;
+        zylos_exemplos::gravar_para_portao(&e);
         let usou = e.passos.iter().any(|p| {
             p.tipo == TipoPasso::Ferramenta
                 && p.detalhe["nome"]

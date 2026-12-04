@@ -135,6 +135,10 @@ pub struct Gancho {
     pub tempo_limite_s: Option<u64>,
     #[serde(default)]
     pub se_falhar: Option<SeFalhar>,
+    /// Só em `fim_turno`: o gancho espera uma pessoa revisar; o turno espera até
+    /// `tempo_limite_s` (F39.52). Sem isto, o fim do turno espera no máximo 10 s.
+    #[serde(default)]
+    pub pausa: bool,
     /// De que arquivo veio (preenchido ao carregar).
     #[serde(skip)]
     pub fonte: String,
@@ -142,6 +146,8 @@ pub struct Gancho {
 
 pub const TEMPO_PADRAO_S: u64 = 60;
 pub const TEMPO_MAX_S: u64 = 1800;
+/// Quanto um gancho de `fim_turno` sem pausa pode segurar o turno (F39.52).
+pub const TETO_FIM_TURNO: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl Gancho {
     pub fn tempo_limite(&self) -> std::time::Duration {
@@ -150,6 +156,15 @@ impl Gancho {
                 .unwrap_or(TEMPO_PADRAO_S)
                 .clamp(1, TEMPO_MAX_S),
         )
+    }
+
+    /// O tempo que o gancho roda de fato: em `fim_turno` sem pausa, no máximo `teto`.
+    pub fn tempo_efetivo(&self, teto_fim_turno: std::time::Duration) -> std::time::Duration {
+        if self.evento == Evento::FimTurno && !self.pausa {
+            self.tempo_limite().min(teto_fim_turno)
+        } else {
+            self.tempo_limite()
+        }
     }
 
     /// Falha do gancho (erro, tempo esgotado, resposta ilegível) barra a ação? Padrão: sim nos
@@ -187,6 +202,11 @@ impl Gancho {
                 ))
             }
             _ => {}
+        }
+        if self.pausa && self.evento != Evento::FimTurno {
+            return Err(format!(
+                "gancho '{n}': `pausa = true` só vale no evento fim_turno"
+            ));
         }
         if let Some(t) = self.tempo_limite_s {
             if !(1..=TEMPO_MAX_S).contains(&t) {

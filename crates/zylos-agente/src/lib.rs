@@ -14,7 +14,9 @@ pub mod agui;
 pub mod ajudantes;
 pub mod avaliacao;
 pub mod barreira_memoria;
+pub mod ccr;
 pub mod cerebro;
+pub mod circuito;
 pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
@@ -25,6 +27,7 @@ pub mod instrucoes;
 pub mod mascara_provedor;
 pub mod modos;
 pub mod objetivo;
+pub mod piso_caminhos;
 mod plano;
 pub mod programa;
 pub mod rastro;
@@ -364,6 +367,13 @@ pub struct Agente {
     /// Juiz de objetivo por evidência (F32.3): confere o "terminei" antes de concluir.
     juiz: Option<Arc<dyn objetivo::JuizObjetivo>>,
     revisor: Option<Arc<dyn revisor::RevisorAprovacao>>,
+    /// Disjuntores do revisor e do juiz (F39.89): 3 falhas seguidas fecham o portão por 30 s.
+    /// Ficam no agente, não na execução: valem entre execuções do mesmo agente.
+    circuito_revisor: Arc<circuito::CircuitoCompartilhado>,
+    circuito_juiz: Arc<circuito::CircuitoCompartilhado>,
+    /// F39.21: saídas grandes guardadas sem perda; o modelo pede trechos com
+    /// `contexto.recuperar`.
+    deposito_ccr: Arc<dyn ccr::Deposito>,
     /// F37.2: de onde vêm as instruções de projeto (`ZYLOS.md` e companhia).
     instrucoes: Option<instrucoes::Origens>,
     /// Ganchos do dono (F37.3): regras antes e depois das ações.
@@ -401,8 +411,28 @@ impl Agente {
             programas: None,
             juiz: None,
             revisor: None,
+            circuito_revisor: Arc::new(circuito::CircuitoCompartilhado::novo("revisor")),
+            circuito_juiz: Arc::new(circuito::CircuitoCompartilhado::novo("juiz")),
+            deposito_ccr: Arc::new(ccr::DepositoMemoria::novo()),
             ganchos: None,
         }
+    }
+
+    /// Troca o depósito das saídas grandes (F39.21), por exemplo para dividir entre agentes.
+    pub fn com_deposito_ccr(mut self, d: Arc<dyn ccr::Deposito>) -> Self {
+        self.deposito_ccr = d;
+        self
+    }
+
+    /// Troca os disjuntores do revisor e do juiz (F39.89), para testes com limites curtos.
+    pub fn com_circuitos(
+        mut self,
+        revisor: Arc<circuito::CircuitoCompartilhado>,
+        juiz: Arc<circuito::CircuitoCompartilhado>,
+    ) -> Self {
+        self.circuito_revisor = revisor;
+        self.circuito_juiz = juiz;
+        self
     }
 
     /// Liga a coordenação com os outros agentes da mesma pasta (F34.3): avisa quando outro
@@ -1614,11 +1644,34 @@ impl Agente {
                 if let (false, Some(j)) = (recusa, &self.juiz) {
                     // F32.3: o "terminei" só vale com evidência de ferramenta.
                     let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
-                    let v = j.julgar(&e.tarefa, &texto, &ev).await;
+                    // F39.89: juiz doente não é chamado; vale só o piso heurístico, e o
+                    // rastro mostra que o portão estava fechado.
+                    let (v, quem, circ) = match self.circuito_juiz.permite() {
+                        circuito::Permissao::Negar { resta } => (
+                            objetivo::JuizHeuristico::avaliar(&e.tarefa, &texto, &ev),
+                            "heuristico (circuito:juiz aberto)".to_string(),
+                            Some(json!({
+                                "estado": "aberto",
+                                "motivo": circuito::motivo_negado("juiz", resta),
+                            })),
+                        ),
+                        _ => {
+                            let (v, falhou) = j.julgar_com_falha(&e.tarefa, &texto, &ev).await;
+                            let m = if falhou {
+                                self.circuito_juiz.falha(v.motivo())
+                            } else {
+                                self.circuito_juiz.sucesso()
+                            };
+                            (v, j.nome(), m.map(|m| json!(m)))
+                        }
+                    };
                     let i = e.novo_passo(
                         TipoPasso::Verificacao,
-                        json!({"juiz": j.nome(), "resultado": v, "evidencias": ev.len()}),
+                        json!({"juiz": quem, "resultado": v, "evidencias": ev.len()}),
                     );
+                    if let Some(c) = circ {
+                        e.passos[i].detalhe["circuito"] = c;
+                    }
                     e.fechar_passo(i);
                     if !v.comprovado() {
                         e.rejeicoes_objetivo += 1;
@@ -1828,17 +1881,47 @@ impl Agente {
                 efeito: p.efeito,
                 argumentos: c.argumentos.clone(),
             };
-            let para_pessoa = |motivo: &str| revisor::Revisao {
+            let para_pessoa = |motivo: &str, falhou: bool| revisor::Revisao {
                 liberar: false,
+                falhou,
                 risco: "desconhecido".into(),
                 motivo: motivo.into(),
             };
+            // F39.89: com o portão fechado (revisor doente), nem chama: vai para a pessoa.
+            if let circuito::Permissao::Negar { resta } = self.circuito_revisor.permite() {
+                let i = e.novo_passo(
+                    TipoPasso::Aprovacao,
+                    json!({
+                        "decisao": "para_pessoa",
+                        "motivo": circuito::motivo_negado("revisor", resta),
+                        "risco": "desconhecido",
+                        "quem": "circuito:revisor",
+                        "circuito": "aberto",
+                        "chamadas": [c.nome],
+                        "id_chamada": c.id,
+                    }),
+                );
+                e.fechar_passo(i);
+                ficam.push(c);
+                continue;
+            }
             // Revisor travado não segura a execução nem ignora o cancelamento.
+            let cancelada = std::cell::Cell::new(false);
             let r = tokio::select! {
-                _ = cancelar.cancelled() => para_pessoa("execução cancelada durante a revisão"),
-                r = tokio::time::timeout(revisor::TEMPO_REVISAO, rev.revisar(&pedido)) => {
-                    r.unwrap_or_else(|_| para_pessoa("revisor não respondeu a tempo"))
+                _ = cancelar.cancelled() => {
+                    cancelada.set(true);
+                    para_pessoa("execução cancelada durante a revisão", false)
                 }
+                r = tokio::time::timeout(revisor::TEMPO_REVISAO, rev.revisar(&pedido)) => {
+                    r.unwrap_or_else(|_| para_pessoa("revisor não respondeu a tempo", true))
+                }
+            };
+            let mudanca = if cancelada.get() {
+                None
+            } else if r.falhou {
+                self.circuito_revisor.falha(&r.motivo)
+            } else {
+                self.circuito_revisor.sucesso()
             };
             let i = e.novo_passo(
                 TipoPasso::Aprovacao,
@@ -1851,6 +1934,9 @@ impl Agente {
                     "id_chamada": c.id,
                 }),
             );
+            if let Some(m) = &mudanca {
+                e.passos[i].detalhe["circuito"] = json!(m);
+            }
             e.fechar_passo(i);
             if r.liberar {
                 let numero = e.passos[i].numero;
@@ -2038,6 +2124,24 @@ impl Agente {
                 };
                 plano_mudou |= r.is_ok();
                 prontos.insert(c.id.clone(), r);
+            } else if c.nome == zylos_ferramentas::CONTEXTO_RECUPERAR
+                && !prontos.contains_key(&c.id)
+            {
+                // F39.21: trecho exato de uma saída grande guardada nesta sessão.
+                let r = self
+                    .ferramentas
+                    .validar(&c.nome, &c.argumentos)
+                    .and_then(|()| {
+                        ccr::recuperar_limitado(
+                            &c.argumentos,
+                            &*self.deposito_ccr,
+                            std::time::Instant::now(),
+                            e.limites.max_caracteres_resultado,
+                        )
+                        .map(Saida::texto)
+                        .map_err(ErroFerramenta::falhou)
+                    });
+                prontos.insert(c.id.clone(), r);
             } else if c.nome == zylos_ferramentas::PLANO_APRESENTAR && !prontos.contains_key(&c.id)
             {
                 let r = self.ferramentas.validar(&c.nome, &c.argumentos).map(|()| {
@@ -2220,6 +2324,22 @@ impl Agente {
             } else {
                 (Vec::new(), Vec::new())
             };
+            // F39.21: saída grande vai para o depósito e o modelo recebe uma visão compacta
+            // com o marcador; o corte antigo só sobra para quando não dá para compactar.
+            let compactou = if self
+                .ferramentas
+                .perfil(zylos_ferramentas::CONTEXTO_RECUPERAR)
+                .is_some()
+                && c.nome != zylos_ferramentas::CONTEXTO_RECUPERAR
+            {
+                compactar_partes(
+                    &mut partes,
+                    limite_ccr(&c.nome, e.limites.max_caracteres_resultado),
+                    &*self.deposito_ccr,
+                )
+            } else {
+                Vec::new()
+            };
             cortar_partes(&mut partes, e.limites.max_caracteres_resultado);
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
@@ -2267,6 +2387,9 @@ impl Agente {
             });
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
+            }
+            if !compactou.is_empty() {
+                detalhe["ccr"] = json!(compactou);
             }
             if !rastro_ganchos.is_empty() {
                 detalhe["ganchos"] = json!(rastro_ganchos);
@@ -2909,6 +3032,37 @@ pub fn tokens_estimados(e: &Execucao) -> usize {
         };
     }
     c / 4
+}
+
+/// A partir de quantos caracteres a saída de uma ferramenta vai para o depósito (F39.21).
+/// Leitura de arquivo só passa a compactar no limite antigo (editar pede o texto exato).
+fn limite_ccr(ferramenta: &str, max: usize) -> usize {
+    if ferramenta.starts_with("arquivos.ler") {
+        max
+    } else {
+        max.min(LIMITE_CCR)
+    }
+}
+
+/// Saídas acima disto (em caracteres, ~3 mil tokens) viram visão compacta + marcador.
+const LIMITE_CCR: usize = 12_000;
+
+/// Troca cada texto grande pela visão compacta; devolve as chaves guardadas.
+fn compactar_partes(
+    partes: &mut [Parte],
+    limite: usize,
+    deposito: &dyn ccr::Deposito,
+) -> Vec<String> {
+    let mut chaves = Vec::new();
+    for p in partes.iter_mut() {
+        if let Parte::Texto { texto } = p {
+            if let Some(c) = ccr::compactar(texto, limite, deposito, std::time::Instant::now()) {
+                chaves.push(c.chave);
+                *texto = c.texto;
+            }
+        }
+    }
+    chaves
 }
 
 fn cortar_partes(partes: &mut [Parte], max: usize) {
