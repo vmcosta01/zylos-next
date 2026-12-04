@@ -6,6 +6,7 @@
 //! mensagem respondida. A linha de retomada nunca vira parte do pedido.
 
 use regex::Regex;
+use std::sync::OnceLock;
 
 /// Um token de retomada achado num texto: qual motor e qual sessão.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -32,51 +33,55 @@ pub trait FormatoRetomada: Send + Sync {
     fn extrair_linha(&self, linha: &str) -> Option<String>;
 }
 
-/// Ids aceitos: UUID ou sequência de [A-Za-z0-9_-] com 6 a 128 caracteres.
-/// Qualquer caractere fora disso (ex.: `;`, `$`, espaço, aspas) é recusado,
-/// porque o token vira argumento de programa e não pode carregar injeção.
+/// Ids aceitos: 6 a 128 caracteres, só `[A-Za-z0-9_-]`, com pelo menos UM
+/// caractere alfanumérico (`------` é recusado). UUIDs caem nessa regra
+/// naturalmente (36 caracteres, hífens e hex). Qualquer caractere fora disso
+/// (ex.: `;`, `$`, espaço, aspas) é recusado, porque o token vira argumento
+/// de programa e não pode carregar injeção.
 fn sessao_valida(id: &str) -> bool {
-    if id.len() > 128 {
+    if !(6..=128).contains(&id.len()) {
         return false;
     }
-    // UUID: 8-4-4-4-12 hex.
-    let uuid = Regex::new(
-        r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
-    )
-    .expect("regex fixa");
-    if uuid.is_match(id) {
-        return true;
-    }
-    if id.len() < 6 {
-        return false;
-    }
-    id.chars()
+    if !id
+        .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return false;
+    }
+    // Precisa de pelo menos um caractere alfanumérico.
+    id.chars().any(|c| c.is_ascii_alphanumeric())
 }
 
-/// Tira espaços das pontas, o prefixo opcional "↩ " e crases em volta do comando.
+/// Tira espaços das pontas e o prefixo opcional "↩ ". Crase só é tirada
+/// quando aparece em PAR (início E fim); crase de um lado só fica, e a linha
+/// não é reconhecida como retomada (o regex exige o par de qualquer forma,
+/// porque o id é seguido de `$`).
 fn normalizar(linha: &str) -> &str {
     let l = linha.trim();
     let l = l.strip_prefix('↩').unwrap_or(l).trim();
-    let l = l.strip_prefix('`').unwrap_or(l);
-    let l = l.strip_suffix('`').unwrap_or(l);
-    l.trim()
+    if let Some(corpo) = l.strip_prefix('`') {
+        if let Some(corpo) = corpo.strip_suffix('`') {
+            return corpo.trim();
+        }
+    }
+    l
 }
 
-// Regex de cada motor. Os ids usam [A-Za-z0-9_-]{6,128} ou UUID; a validação
-// extra com sessao_valida cobre os dois casos num só lugar.
-// Um "id" no regex pode ser UUID (aceita a mesma forma) ou forma curta.
-const RE_TOKEN: &str = "(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[A-Za-z0-9_-]{6,128})";
-
-/// Regex compilado uma vez por chamada é caro; usamos padrões simples que o
-/// resolvedor monta com `Regex::new` e cacheia em `OnceLock` por formato.
-fn regex_de(padrao: &str) -> Regex {
-    Regex::new(padrao).expect("regex fixa")
-}
+// Regex de cada motor. Os ids usam [A-Za-z0-9_-]{6,128}; a validação extra
+// com sessao_valida cobre os casos (ex.: só hífens) num só lugar.
+const RE_TOKEN: &str = "[A-Za-z0-9_-]{6,128}";
 
 macro_rules! motor_simples {
     ($nome:ident, $motor:literal, $formato:expr, $regex:expr) => {
         pub struct $nome;
+
+        impl $nome {
+            /// Regex do formato, compilado uma única vez.
+            fn re() -> &'static Regex {
+                static RE: OnceLock<Regex> = OnceLock::new();
+                RE.get_or_init(|| Regex::new($regex).expect("regex fixa"))
+            }
+        }
 
         impl FormatoRetomada for $nome {
             fn motor(&self) -> &'static str {
@@ -87,11 +92,12 @@ macro_rules! motor_simples {
             }
             fn extrair_linha(&self, linha: &str) -> Option<String> {
                 let l = normalizar(linha);
+                // Atalho: descarta linhas que nem começam com o prefixo do
+                // motor, sem rodar o regex (que de qualquer forma é ancorado).
                 if !l.starts_with($motor) {
                     return None;
                 }
-                let re = regex_de($regex);
-                let m = re.captures(l)?;
+                let m = Self::re().captures(l)?;
                 let id = m.get(1)?.as_str().to_string();
                 if sessao_valida(&id) {
                     Some(id)
@@ -304,7 +310,7 @@ mod tests {
         }
     }
 
-    /// A linha aceita espaços nas pontas, crases e o prefixo "↩ ".
+    /// A linha aceita espaços nas pontas, crases em par e o prefixo "↩ ".
     #[test]
     fn normalizacao_da_linha() {
         let r = resolvedor();
@@ -446,6 +452,84 @@ mod tests {
         };
         let s = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::from_str::<TokenRetomada>(&s).unwrap(), t);
+    }
+
+    /// Achado 1: o regex de cada motor é compilado uma vez (mesma instância
+    /// em chamadas repetidas).
+    #[test]
+    fn regex_compilado_uma_vez() {
+        let p1 = Claude::re() as *const Regex;
+        let p2 = Claude::re() as *const Regex;
+        assert!(p1 == p2, "regex do Claude deveria ser cacheado");
+        let c1 = Codex::re() as *const Regex;
+        let c2 = Codex::re() as *const Regex;
+        assert!(c1 == c2, "regex do Codex deveria ser cacheado");
+    }
+
+    /// Achado 2: `sessao_valida` — só [A-Za-z0-9_-], 6..=128, e pelo menos um
+    /// alfanumérico (`------` é recusado); UUID segue valendo.
+    #[test]
+    fn sessao_valida_regras() {
+        assert!(sessao_valida("abc123"));
+        assert!(sessao_valida("a-b_c9"));
+        assert!(sessao_valida(SESSAO_CLAUDE)); // UUID de 36 caracteres
+        assert!(sessao_valida(&"a".repeat(128)));
+        // Recusas.
+        assert!(!sessao_valida("------"), "só hífens é recusado");
+        assert!(!sessao_valida("____"));
+        assert!(!sessao_valida("abcde")); // 5 caracteres
+        assert!(!sessao_valida(&"a".repeat(129))); // 129 caracteres
+        assert!(!sessao_valida("abc;de"));
+        assert!(!sessao_valida("a b cd"));
+        assert!(!sessao_valida("áéíóú"));
+        // E o resolvedor recusa a linha com id só de hífens.
+        let r = resolvedor();
+        assert!(r.extrair("claude --resume ------").is_none());
+    }
+
+    /// Achado 3: crase só vale em par; crase de um lado só não é retomada.
+    #[test]
+    fn crase_so_em_par() {
+        let r = resolvedor();
+        // Crase só no início: recusado.
+        assert!(r
+            .extrair(&format!("`claude --resume {SESSAO_CLAUDE}"))
+            .is_none());
+        // Crase só no fim: recusado.
+        assert!(r
+            .extrair(&format!("claude --resume {SESSAO_CLAUDE}`"))
+            .is_none());
+        // Crase em par: aceito.
+        let t = r
+            .extrair(&format!("`claude --resume {SESSAO_CLAUDE}`"))
+            .expect("par de crases deveria aceitar");
+        assert_eq!(t.sessao, SESSAO_CLAUDE);
+        // Sem crase nenhuma: segue aceito.
+        let t = r
+            .extrair(&format!("claude --resume {SESSAO_CLAUDE}"))
+            .expect("sem crases deveria aceitar");
+        assert_eq!(t.sessao, SESSAO_CLAUDE);
+    }
+
+    /// Achado 4: o atalho do prefixo do motor não muda o resultado — o regex
+    /// é ancorado, então texto com o prefixo no meio da frase continua
+    /// ignorado.
+    #[test]
+    fn atalho_prefixo_nao_muda_resultado() {
+        let r = resolvedor();
+        // Prefixo do motor no meio de texto comum: recusado.
+        assert!(r
+            .extrair(&format!("rode claude --resume {SESSAO_CLAUDE} agora"))
+            .is_none());
+        // Linha com outro motor não vira token de um terceiro.
+        assert!(r
+            .extrair(&format!("codex resume {SESSAO_CODEX} extra"))
+            .is_none());
+        // E a linha correta (que passa pelo atalho) continua reconhecida.
+        let t = r
+            .extrair(&format!("gemini --resume {SESSAO_GEMINI}"))
+            .expect("linha válida");
+        assert_eq!(t.motor, "gemini");
     }
 }
 

@@ -15,7 +15,7 @@ pub struct Pergunta {
 }
 
 /// Limiares gravados no conjunto: `evals/rag/limiares.json`, ex.
-/// {"hash-512": {"acerto_5": 0.53, "mrr_10": 0.37, "mrr_doc": 0.0}, "linha_de_base_palavras": {"mrr_doc": 0.0}, "tolerancia": 0.01}
+/// {"hash-512": {"acerto_5": 0.535, "mrr_10": 0.382, "mrr_doc": 0.57}, "linha_de_base_palavras": {"mrr_doc": 0.57}, "tolerancia": 0.01}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Limiares {
     /// Chave: nome do modelo (ex.: "hash-512"). Valor: métrica -> limiar.
@@ -70,19 +70,22 @@ fn palavras_pergunta(p: &Pergunta) -> Vec<String> {
         .collect()
 }
 
-/// Quantas vezes `palavra` aparece como palavra inteira no texto.
-fn contar_palavra_inteira(texto: &str, palavra: &str) -> usize {
+/// Quebra um texto em palavras minúsculas, sem acento (uma vez por documento).
+fn tokenizar(texto: &str) -> Vec<String> {
     texto
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| {
-            let w = w
-                .chars()
-                .map(sem_acento)
-                .map(|c| c.to_ascii_lowercase())
-                .collect::<String>();
-            w == palavra
+        .chars()
+        .map(|c| {
+            let c = sem_acento(c).to_ascii_lowercase();
+            if c.is_alphanumeric() {
+                c
+            } else {
+                ' '
+            }
         })
-        .count()
+        .collect::<String>()
+        .split_whitespace()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 /// Confere as fixtures: id repetido, documento que não existe no corpus,
@@ -125,44 +128,52 @@ pub fn validar_fixtures(perguntas: &[Pergunta], corpus: &[(String, String)]) -> 
 /// Linha de base lexical (como `rg -nw`): pontua cada documento pela soma das
 /// ocorrências de palavras inteiras (4+ letras, minúsculas, sem acento) da
 /// pergunta; ordena por pontuação (empate: nome) e devolve a posição do
-/// documento esperado (0 = primeiro).
+/// documento esperado (0 = primeiro). Sem palavras úteis: `usize::MAX`.
 pub fn posicao_linha_de_base(p: &Pergunta, corpus: &[(String, String)]) -> usize {
     let palavras = palavras_pergunta(p);
-    let mut pontuados: Vec<(f64, &String)> = corpus
+    if palavras.is_empty() {
+        return usize::MAX;
+    }
+    // Pré-tokeniza cada documento uma vez por chamada (não por palavra).
+    let pontuados: Vec<(f64, &String)> = corpus
         .iter()
         .map(|(nome, texto)| {
+            let tokens = tokenizar(texto);
             let pontos: usize = palavras
                 .iter()
-                .map(|w| contar_palavra_inteira(texto, w))
+                .map(|w| tokens.iter().filter(|t| *t == w).count())
                 .sum();
             (pontos as f64, nome)
         })
         .collect();
     // Maior pontuação primeiro; empate: nome do arquivo em ordem crescente.
-    pontuados.sort_by(|a, b| {
+    let mut ordenados = pontuados;
+    ordenados.sort_by(|a, b| {
         b.0.partial_cmp(&a.0)
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.1.cmp(b.1))
     });
-    pontuados
+    ordenados
         .iter()
         .position(|(_, nome)| *nome == &p.documento)
-        .unwrap_or(pontuados.len())
+        .unwrap_or(ordenados.len())
 }
 
 /// Tira repetidos de uma lista de documentos mantendo a ordem da primeira aparição.
+/// Clona cada documento no máximo uma vez (só quando entra na saída).
 pub fn documentos_distintos(docs: &[String]) -> Vec<String> {
     let mut vistos = std::collections::HashSet::new();
     let mut fora = Vec::new();
     for d in docs {
-        if vistos.insert(d.clone()) {
+        if vistos.insert(d.as_str()) {
             fora.push(d.clone());
         }
     }
     fora
 }
 
-/// MRR por documento: média de 1/(posição+1); posição ausente (None) não pontua.
+/// MRR por documento: média de 1/(posição+1); posição ausente (None ou
+/// `usize::MAX`) não pontua.
 pub fn mrr_documento(posicoes: &[Option<usize>]) -> f64 {
     if posicoes.is_empty() {
         return 0.0;
@@ -170,15 +181,16 @@ pub fn mrr_documento(posicoes: &[Option<usize>]) -> f64 {
     let soma: f64 = posicoes
         .iter()
         .map(|p| match p {
+            Some(usize::MAX) | None => 0.0,
             Some(i) => 1.0 / (*i as f64 + 1.0),
-            None => 0.0,
         })
         .sum();
     soma / posicoes.len() as f64
 }
 
 /// O portão: para cada métrica gravada do modelo, medido < limiar - tolerancia
-/// é falha. Modelo sem limiar gravado também é falha.
+/// é falha. Modelo sem limiar gravado também é falha. Medida sem limiar gravado
+/// gera um aviso no stderr (não é falha). Medida NaN ou infinita é falha.
 pub fn conferir(modelo: &str, medidas: &BTreeMap<String, f64>, l: &Limiares) -> Vec<String> {
     let Some(limiares_do_modelo) = l.por_modelo.get(modelo) else {
         return vec![format!(
@@ -190,13 +202,26 @@ pub fn conferir(modelo: &str, medidas: &BTreeMap<String, f64>, l: &Limiares) -> 
         match medidas.get(metrica) {
             None => falhas.push(format!("{modelo}: falta a medida {metrica}")),
             Some(&medido) => {
-                if medido < limiar - l.tolerancia {
+                if !medido.is_finite() {
+                    falhas.push(format!(
+                        "{modelo}: {metrica} não é um número finito ({medido}); limiar gravado {:.3}",
+                        limiar
+                    ));
+                } else if medido < limiar - l.tolerancia {
                     falhas.push(format!(
                         "{modelo}: {metrica} caiu para {:.3} (limiar gravado {:.3})",
                         medido, limiar
                     ));
                 }
             }
+        }
+    }
+    // Aviso (não falha): medida que não tem limiar gravado.
+    for metrica in medidas.keys() {
+        if !limiares_do_modelo.contains_key(metrica) {
+            eprintln!(
+                "aviso: sem limiar gravado para {modelo}/{metrica}; rode com ZYLOS_GRAVAR_LIMIARES=1"
+            );
         }
     }
     falhas
@@ -352,5 +377,111 @@ mod tests {
             documentos_distintos(&docs),
             vec!["a.md".to_string(), "b.md".to_string()]
         );
+    }
+
+    // Testes novos, um por achado corrigido.
+
+    #[test]
+    fn achado_1_pergunta_sem_palavras_uteis_nao_encontra_e_mrr_zera() {
+        let corpus = vec![
+            ("a.md".to_string(), "texto de exemplo aqui".to_string()),
+            ("b.md".to_string(), "outro texto de exemplo".to_string()),
+        ];
+        let p = pergunta(1, "o que?", "b.md", "x");
+        assert_eq!(posicao_linha_de_base(&p, &corpus), usize::MAX);
+        // `usize::MAX` não pontua no MRR por documento.
+        let mrr = mrr_documento(&[Some(usize::MAX), Some(0)]);
+        assert!((mrr - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn achado_2_corpus_pre_tokenizado_uma_vez_por_chamada() {
+        // Resultado idêntico ao comportamento antigo: contagem de palavras
+        // inteiras por documento, com pontuação e acento tratados igual.
+        let corpus = vec![
+            (
+                "a.md".to_string(),
+                "tomate, tomate e TOMATES; regue o tomate!".to_string(),
+            ),
+            ("b.md".to_string(), "batata frita".to_string()),
+        ];
+        let p = pergunta(1, "como plantar tomate?", "a.md", "x");
+        assert_eq!(posicao_linha_de_base(&p, &corpus), 0);
+        let p_errada = pergunta(2, "como plantar tomate?", "b.md", "x");
+        assert_eq!(posicao_linha_de_base(&p_errada, &corpus), 1);
+    }
+
+    #[test]
+    fn achado_3_medida_nao_finita_falha() {
+        let mut por_modelo = BTreeMap::new();
+        por_modelo.insert("mrr_10".to_string(), 0.370);
+        let l = Limiares {
+            por_modelo: {
+                let mut m = BTreeMap::new();
+                m.insert("hash-512".to_string(), por_modelo);
+                m
+            },
+            tolerancia: 0.01,
+        };
+        let mut nan = BTreeMap::new();
+        nan.insert("mrr_10".to_string(), f64::NAN);
+        let falhas = conferir("hash-512", &nan, &l);
+        assert_eq!(falhas.len(), 1);
+        assert!(falhas[0].contains("não é um número finito"));
+
+        let mut inf = BTreeMap::new();
+        inf.insert("mrr_10".to_string(), f64::INFINITY);
+        let falhas = conferir("hash-512", &inf, &l);
+        assert_eq!(falhas.len(), 1);
+        assert!(falhas[0].contains("não é um número finito"));
+    }
+
+    #[test]
+    fn achado_4_medida_sem_limiar_gravado_so_avisa_nao_falha() {
+        let mut por_modelo = BTreeMap::new();
+        por_modelo.insert("mrr_10".to_string(), 0.370);
+        let l = Limiares {
+            por_modelo: {
+                let mut m = BTreeMap::new();
+                m.insert("hash-512".to_string(), por_modelo);
+                m
+            },
+            tolerancia: 0.01,
+        };
+        let mut medidas = BTreeMap::new();
+        medidas.insert("mrr_10".to_string(), 0.400); // ok
+        medidas.insert("acerto_5".to_string(), 0.100); // sem limiar gravado: só aviso
+        let falhas = conferir("hash-512", &medidas, &l);
+        assert!(falhas.is_empty(), "falhas: {falhas:?}");
+    }
+
+    #[test]
+    fn achado_5_documentos_distintos_nao_clona_repetidos() {
+        // Igual comportamento, mas cada documento é clonado só quando entra na saída.
+        let docs = vec![
+            "x.md".to_string(),
+            "y.md".to_string(),
+            "x.md".to_string(),
+            "x.md".to_string(),
+            "z.md".to_string(),
+        ];
+        let fora = documentos_distintos(&docs);
+        assert_eq!(
+            fora,
+            vec!["x.md".to_string(), "y.md".to_string(), "z.md".to_string()]
+        );
+        assert_eq!(fora.len(), 3);
+    }
+
+    #[test]
+    fn achado_6_exemplo_do_comentario_e_coerente_com_gravar() {
+        // O exemplo do doc de `Limiares` tem de ser um JSON válido e os valores
+        // citados (0.535 / 0.382 / 0.57) batem ao gravar e reler.
+        let json = r#"{"hash-512": {"acerto_5": 0.535, "mrr_10": 0.382, "mrr_doc": 0.57}, "linha_de_base_palavras": {"mrr_doc": 0.57}, "tolerancia": 0.01}"#;
+        let l = ler_limiares(json).unwrap();
+        assert_eq!(l.por_modelo["hash-512"]["acerto_5"], 0.535);
+        assert_eq!(l.por_modelo["hash-512"]["mrr_10"], 0.382);
+        assert_eq!(l.por_modelo["hash-512"]["mrr_doc"], 0.57);
+        assert_eq!(l.por_modelo[LINHA_DE_BASE]["mrr_doc"], 0.57);
     }
 }
