@@ -206,6 +206,7 @@ impl ExecucoesState {
         for f in zylos_agente::coordenacao::ferramentas(coordenacao.clone())
             .into_iter()
             .chain(zylos_agente::sessao_longa::ferramentas())
+            .chain(crate::eventos_api::ferramentas())
         {
             if ferramentas.perfil(&f.perfil().nome).is_none() {
                 if let Err(e) = ferramentas.registrar_arc(f) {
@@ -991,6 +992,12 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/decidir", post(post_decidir))
         .route("/execucoes/:id/responder", post(post_responder))
         .route("/execucoes/:id/orientar", post(post_orientar))
+        // F37.19: eventos de fora (CI, webhook) entram na execução por um link assinado.
+        .route(
+            "/execucoes/:id/eventos/link",
+            post(crate::eventos_api::post_link),
+        )
+        .route("/eventos/:token", post(crate::eventos_api::post_evento))
         .route("/execucoes/:id/contexto", get(get_contexto))
         .route("/execucoes/:id/pontos", get(get_pontos))
         .route("/execucoes/:id/voltar", post(post_voltar))

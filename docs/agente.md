@@ -715,3 +715,26 @@ que é do zylos). Sem alvo, revisa as mudanças atuais do repositório.
 
 `revisor-codigo` e `verificador-achado` são papéis embutidos (só leitura; o verificador também
 roda testes). Um arquivo `agentes/revisor-codigo.md` do bot ou da casa os substitui.
+
+## Eventos de fora na execução (F37.19)
+
+Uma execução em andamento pode receber notícias de fora sem parar:
+
+- **Pelo chat** (Telegram e os outros canais): `/orientar texto` manda uma orientação para a
+  execução em curso da conversa. Ela chega ao bot antes do próximo passo, como a orientação do
+  cockpit. Só vale para quem está ligado a uma pessoa que pode executar bots no mesmo tenant.
+  Pedidos de aprovação continuam sendo respondidos com "sim" ou "não" na conversa.
+- **Por link** (CI, webhook, monitor): `POST /api/v1/execucoes/:id/eventos/link` (corpo opcional
+  `{"fonte": "CI", "validade_min": 120}`) ou a ferramenta `eventos.link` devolvem uma URL
+  assinada `…/api/v1/eventos/<token>`. Cada `POST` nela (até 16 KiB, JSON ou texto) chega ao
+  bot como evento, cercado como conteúdo externo: é dado, não instrução da pessoa. O link vale
+  de 5 min a 24 h, aceita até 200 eventos por execução, só serve à execução e ao tenant em que
+  foi criado e usa uma chave derivada, diferente da dos links de aprovação. Quando a execução
+  termina, o link responde 410.
+
+Exemplo num passo de CI:
+
+```sh
+curl -s -X POST "$ZYLOS_EVENTOS" -H 'content-type: application/json' \
+  -d '{"job":"testes","resultado":"falhou","url":"…"}'
+```

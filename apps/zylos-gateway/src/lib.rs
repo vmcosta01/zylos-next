@@ -29,6 +29,7 @@ pub mod dados;
 pub mod documentos_api;
 pub mod empresas_api;
 pub mod encerramento;
+pub mod eventos_api;
 pub mod eventos_painel;
 pub mod evidence_api;
 pub mod evolucao_api;
