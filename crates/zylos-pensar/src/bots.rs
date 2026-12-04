@@ -41,6 +41,38 @@ struct BotToml {
     egress: SecaoEgress,
     #[serde(default)]
     codigo_modo: SecaoCodigoModo,
+    #[serde(default)]
+    encerrar: SecaoEncerrar,
+}
+
+/// `[encerrar]` do `bot.toml` (F40.3): o que o agente precisa ter feito antes de dar a
+/// execução por concluída. A regra roda no laço, em código.
+///
+/// ```toml
+/// [encerrar]
+/// testar = true            # padrão: depois de mudar arquivos, só encerra com testes.rodar verde
+/// exigir_mudanca = false   # recusa "terminei" quando nenhum arquivo mudou
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoEncerrar {
+    #[serde(default = "verdadeiro")]
+    pub testar: bool,
+    #[serde(default)]
+    pub exigir_mudanca: bool,
+}
+
+fn verdadeiro() -> bool {
+    true
+}
+
+impl Default for SecaoEncerrar {
+    fn default() -> Self {
+        SecaoEncerrar {
+            testar: true,
+            exigir_mudanca: false,
+        }
+    }
 }
 
 /// `[codigo_modo]` do `bot.toml` (F30): o bot pode escrever um programa que chama as
@@ -318,6 +350,7 @@ pub struct ConfigAgente {
     pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     pub egress: SecaoEgress,
     pub codigo_modo: SecaoCodigoModo,
+    pub encerrar: SecaoEncerrar,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -445,6 +478,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             suporta_ferramentas: cfg.suporta_ferramentas,
             egress: cfg.egress,
             codigo_modo: cfg.codigo_modo,
+            encerrar: cfg.encerrar,
         },
     })
 }
@@ -799,5 +833,31 @@ mod testes_agente {
         )
         .unwrap();
         assert!(carregar(d.path(), "cm").is_err());
+    }
+
+    #[test]
+    fn secao_encerrar() {
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("en");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(b.join("bot.toml"), "provedor = \"x\"\n").unwrap();
+        let bot = carregar(d.path(), "en").unwrap();
+        assert!(bot.agente.encerrar.testar);
+        assert!(!bot.agente.encerrar.exigir_mudanca);
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[encerrar]\ntestar = false\nexigir_mudanca = true\n",
+        )
+        .unwrap();
+        let bot = carregar(d.path(), "en").unwrap();
+        assert!(!bot.agente.encerrar.testar);
+        assert!(bot.agente.encerrar.exigir_mudanca);
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[encerrar]\ncompilar = true\n",
+        )
+        .unwrap();
+        assert!(carregar(d.path(), "en").is_err());
     }
 }

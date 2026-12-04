@@ -337,6 +337,18 @@ O modelo dizer "terminei" não basta. Antes de uma execução virar `concluida`,
 
 Sem evidência, o modelo recebe "[verificação do zylos] Sua resposta não foi aceita como conclusão: motivo..." e segue; na 2ª recusa a execução termina `falhou` com `motivo_fim = sem_evidencia`. Cada julgamento vira um passo `verificacao` com o juiz e o veredito. Quatro bancos de 20 conclusões falsas e 20 verdadeiras rodam no CI com o heurístico (`tests/juiz_objetivo.rs`) e no noturno com cada modelo como juiz (exemplo `12_juiz_de_objetivo`): `banco_de_casos` (do autor), `banco_cego` e `banco_terceiro` (de auditores que não viram a heurística, mas que já serviram para ajustá-la, então valem como regressão) e `banco_quarto`, fora da amostra: nenhuma regra veio dele. Placar honesto do heurístico fora da amostra: barra 9 de 20 falsas e aceita 20 de 20 verdadeiras. Ele pega bem resposta sem chamada, ação afirmada quando só houve leitura, tudo que deu erro sem a resposta admitir, rascunho tomado por envio e destino (e-mail, `#canal`) que não está nos argumentos; deixa passar número, valor, horário ou ambiente trocados e resultado que contradiz a resposta ("status=failed", "dry run"). O aceite de 18 em 20 fora da amostra é do juiz com modelo, que o noturno exige no quarto banco. A contagem de recusas recomeça quando o modelo volta a usar ferramentas, e a nota do juiz não abre turno novo: só contam as evidências desde a última fala da pessoa.
 
+## Verificação antes de encerrar (F40.3)
+
+Quando o agente muda arquivos (`arquivos.escrever`, `arquivos.editar`, `arquivos.editar_varios`, `codigo.executar*` ou `programa.executar`) e o bot tem `testes.rodar`, ele só pode dar a execução por concluída depois de um `testes.rodar` que passou **depois** da última mudança. É regra no código do laço, não no prompt: se o modelo responde "pronto" antes disso, o laço devolve uma nota dizendo o que falta (mudou e não testou, ou os testes falharam) e ele continua. Depois de 3 avisos sem cumprir, a execução termina como falha com o motivo `sem_verificacao`. A regra roda depois dos ganchos de `fim_turno` (F37.3) e antes do juiz de objetivo (F32.3); cada aviso fica no rastro como passo `verificacao` com `antes_de_encerrar`.
+
+Quem roda os testes é o próprio modelo, pela ferramenta de sempre: `testes.rodar` roda fora da sandbox e continua pedindo aprovação. Se a pessoa nega (ou uma regra barra) `testes.rodar`, a regra respeita e deixa encerrar.
+
+```toml
+[encerrar]
+testar = true            # padrão
+exigir_mudanca = false   # true: recusa "terminei" quando nenhum arquivo mudou
+```
+
 ## Execução durável
 
 O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.

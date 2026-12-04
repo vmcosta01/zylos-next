@@ -1446,6 +1446,12 @@ async fn montar(
             None => Arc::new(zylos_agente::objetivo::JuizHeuristico),
         });
     }
+    // F40.3: depois de mudar arquivos, só encerra com `testes.rodar` verde (`[encerrar]`).
+    let enc = pronto.bot.agente.encerrar;
+    agente = agente.com_pre_parada(zylos_agente::pre_parada::Config {
+        testar: enc.testar,
+        exigir_mudanca: enc.exigir_mudanca,
+    });
     if let Some(r) = revisor {
         agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
     }

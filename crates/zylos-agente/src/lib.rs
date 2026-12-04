@@ -27,6 +27,7 @@ pub mod mascara_provedor;
 pub mod modos;
 pub mod objetivo;
 mod plano;
+pub mod pre_parada;
 pub mod programa;
 pub mod rastro;
 mod resumo;
@@ -293,6 +294,7 @@ impl Execucao {
             continuacoes_gancho: 0,
             negadas_gancho: Default::default(),
             escolha: Default::default(),
+            pre_parada: Default::default(),
         }
     }
 
@@ -370,6 +372,8 @@ pub struct Agente {
     instrucoes: Option<instrucoes::Origens>,
     /// Ganchos do dono (F37.3): regras antes e depois das ações.
     ganchos: Option<Arc<ganchos::GanchosAgente>>,
+    /// F40.3: verificação antes de encerrar.
+    pre_parada: pre_parada::Config,
 }
 
 enum Fim {
@@ -404,6 +408,7 @@ impl Agente {
             juiz: None,
             revisor: None,
             ganchos: None,
+            pre_parada: pre_parada::Config::default(),
         }
     }
 
@@ -610,6 +615,13 @@ impl Agente {
     }
 
     /// Liga os ganchos do dono (F37.3). Só entram os aprovados na instalação.
+    /// Liga a verificação antes de encerrar (F40.3) com a seção `[encerrar]` do bot. Sem
+    /// esta chamada vale o padrão: exige `testes.rodar` verde depois de mudar arquivos.
+    pub fn com_pre_parada(mut self, cfg: pre_parada::Config) -> Self {
+        self.pre_parada = cfg;
+        self
+    }
+
     pub fn com_ganchos(mut self, g: Arc<zylos_ganchos::Ganchos>) -> Self {
         self.ganchos = (!g.esta_vazio()).then(|| Arc::new(ganchos::GanchosAgente::novo(g)));
         self
@@ -1283,6 +1295,10 @@ impl Agente {
                 .motivo
                 .unwrap_or_else(|| "sem motivo informado".to_string());
             for c in pendentes {
+                // F40.3: a pessoa negou rodar os testes; a verificação antes de encerrar respeita.
+                if c.nome == pre_parada::TESTES {
+                    e.pre_parada.negado = true;
+                }
                 e.mensagens.push(Mensagem::ResultadoFerramenta {
                     id_chamada: c.id.clone(),
                     partes: vec![Parte::texto(format!(
@@ -1611,6 +1627,30 @@ impl Agente {
                     if let Some(nota) = self.ganchos_fim_turno(e, &texto).await {
                         e.mensagens.push(Mensagem::usuario(nota));
                         continue;
+                    }
+                    // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
+                    let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
+                    let d = pre_parada::decidir(&self.pre_parada, &mut e.pre_parada, tem_testes);
+                    if d != pre_parada::Decisao::Encerrar {
+                        let i = e.novo_passo(
+                            TipoPasso::Verificacao,
+                            json!({"antes_de_encerrar": e.pre_parada.detalhe()}),
+                        );
+                        e.fechar_passo(i);
+                    }
+                    match d {
+                        pre_parada::Decisao::Encerrar => {}
+                        pre_parada::Decisao::Continuar(nota) => {
+                            e.mensagens.push(Mensagem::usuario(nota));
+                            continue;
+                        }
+                        pre_parada::Decisao::Falhar(m) => {
+                            e.resposta = Some(texto);
+                            e.erro = Some(m);
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemVerificacao)
+                                .await;
+                        }
                     }
                 }
                 if let (false, Some(j)) = (recusa, &self.juiz) {
@@ -2146,6 +2186,7 @@ impl Agente {
             let mut custo_filho = None;
             let mut parado_filho = 0.0;
             let mut uso_ajudante = None;
+            let mut passou_teste = None;
             let mut interface = None;
             let mut fontes = Vec::new();
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
@@ -2207,6 +2248,9 @@ impl Agente {
                         .as_ref()
                         .and_then(|d| d["falhou"].as_bool())
                         .unwrap_or(false);
+                    if c.nome == pre_parada::TESTES {
+                        passou_teste = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
+                    }
                     (s.partes, erro)
                 }
                 Err(ErroFerramenta::Cancelada) => {
@@ -2235,6 +2279,17 @@ impl Agente {
             // F37.3: ganchos depois da ferramenta (não para a que nem rodou: barrada ou
             // cancelada). A reescrita passa pelo corte e pelo detector de injeção abaixo.
             let rodou = !cancelada && !nao_rodam.contains(&c.id);
+            // F40.3: o que mudou e o que foi testado, para a verificação antes de encerrar.
+            // Cancelada não é negada: a execução para de qualquer jeito.
+            if !cancelada {
+                e.pre_parada.registrar(
+                    &c.nome,
+                    pre_parada::escreve(&c.nome),
+                    rodou,
+                    erro,
+                    passou_teste,
+                );
+            }
             let (contexto_ganchos, rastro_ganchos) = if rodou {
                 self.ganchos_depois(e, &c, &mut partes, &mut erro).await
             } else {
