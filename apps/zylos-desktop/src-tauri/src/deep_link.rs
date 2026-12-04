@@ -5,6 +5,7 @@
 //! - `zylos://execucao/<id>`: abre a execução;
 //! - `zylos://aprovacao/<id>`: abre o painel de aprovações;
 //! - `zylos://fluxo/<id>`: abre o fluxo;
+//! - `zylos://sessao/<id>`: abre a sessão (conversa guardada) no chat (F37.21);
 //! - `zylos://instalar-persona/<id>`: abre a tela de personas para a pessoa confirmar.
 //!
 //! O identificador só aceita letras, dígitos, `.`, `_` e `-` (até 128). Query, fragmento,
@@ -24,6 +25,7 @@ pub enum Destino {
     Execucao(String),
     Aprovacao(String),
     Fluxo(String),
+    Sessao(String),
     InstalarPersona(String),
 }
 
@@ -35,6 +37,7 @@ impl Destino {
             Destino::Execucao(i) => ("execucao", i),
             Destino::Aprovacao(i) => ("aprovacoes", i),
             Destino::Fluxo(i) => ("fluxo", i),
+            Destino::Sessao(i) => ("sessao", i),
             Destino::InstalarPersona(i) => ("instalar-persona", i),
         }
     }
@@ -65,6 +68,7 @@ pub fn ler(link: &str) -> Option<Destino> {
         "execucao" => Destino::Execucao(id),
         "aprovacao" => Destino::Aprovacao(id),
         "fluxo" => Destino::Fluxo(id),
+        "sessao" | "sessão" => Destino::Sessao(id),
         "instalar-persona" => Destino::InstalarPersona(id),
         _ => return None,
     })
@@ -113,6 +117,10 @@ mod tests {
             ("aprovacoes", "x1")
         );
         assert_eq!(ler("zylos://fluxo/f_2"), Some(Destino::Fluxo("f_2".into())));
+        assert_eq!(
+            ler("zylos://sessao/s-1").unwrap().para_evento(),
+            ("sessao", "s-1")
+        );
         assert!(ler("ZYLOS://chat/b").is_none());
         assert_eq!(ler("zylos://Chat/b"), Some(Destino::Chat("b".into())));
         assert_eq!(

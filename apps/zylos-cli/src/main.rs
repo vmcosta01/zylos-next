@@ -31,6 +31,7 @@ mod rastrear;
 mod rotina;
 mod sem_tela;
 mod servico;
+mod sessao;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -100,6 +101,11 @@ enum Commands {
     Login,
     /// Apaga o token guardado pelo login
     Logout,
+    /// Sessões portáteis: listar, renomear, exportar, importar e link zylos://
+    Sessao {
+        #[command(subcommand)]
+        action: sessao::SessaoAcao,
+    },
     /// Telegram e links de aprovação: vincular a conta do canal a você
     Canais {
         #[command(subcommand)]
@@ -344,6 +350,7 @@ async fn main() -> Result<()> {
         Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
+        Commands::Sessao { action } => sessao::rodar(&client, &gateway_url, action).await?,
         Commands::Agent { action } => match action {
             AgentAction::List => cmd_agent_list(&client, &gateway_url).await?,
             AgentAction::Inspect { id } => cmd_agent_inspect(&client, &gateway_url, &id).await?,

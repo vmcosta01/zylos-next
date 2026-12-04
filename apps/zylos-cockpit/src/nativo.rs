@@ -178,7 +178,7 @@ pub fn ler_pedido(v: &serde_json::Value) -> PedidoAbrir {
     let p = v.get("payload").unwrap_or(v);
     let destino = p["destino"].as_str()?;
     let id = p["execucao_id"].as_str().unwrap_or("");
-    let precisa_id = matches!(destino, "chat" | "fluxo" | "instalar-persona");
+    let precisa_id = matches!(destino, "chat" | "fluxo" | "sessao" | "instalar-persona");
     // Os do menu da aplicação do macOS (19.B11) não levam id.
     let conhecido = precisa_id
         || matches!(

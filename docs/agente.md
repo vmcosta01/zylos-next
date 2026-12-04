@@ -738,3 +738,22 @@ Exemplo num passo de CI:
 curl -s -X POST "$ZYLOS_EVENTOS" -H 'content-type: application/json' \
   -d '{"job":"testes","resultado":"falhou","url":"…"}'
 ```
+
+## Sessões portáteis (F37.21)
+
+Cada conversa do chat fica guardada no gateway como uma sessão (uma thread). Para levar uma
+sessão a outra máquina ou guardar uma cópia:
+
+```sh
+zylos sessao listar                        # id, nome, bot e quantas mensagens
+zylos sessao renomear <id> "Plano do site"
+zylos sessao exportar <id> -s plano.json   # chaves de API e senhas saem trocadas
+zylos sessao importar plano.json           # na outra máquina: vira uma sessão nova
+zylos sessao link <id>                     # zylos://sessao/<id>
+```
+
+Pela API: `GET /api/v1/threads/:id/exportar` devolve o arquivo (`formato: zylos-sessao-v1`) e
+`POST /api/v1/threads/importar` o abre. A sessão importada fica no topo da lista, então é ela
+que o chat mostra para aquele bot; mensagens `system` do arquivo não entram, até 5000
+mensagens, e a primeira mensagem avisa que o histórico veio de fora (o arquivo pode ser de
+outra pessoa). O link `zylos://sessao/<id>` abre o app do zylos com a sessão no chat.
