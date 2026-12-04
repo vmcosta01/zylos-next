@@ -59,7 +59,9 @@ pub fn codigo_saida(e: &Value) -> Option<i32> {
             Some("limite_passos" | "limite_tempo" | "orcamento") => LIMITE,
             _ => FALHOU,
         },
-        _ => return None,
+        "pendente" | "rodando" => return None,
+        // Estado que esta versão não conhece: não fica esperando para sempre.
+        _ => FALHOU,
     })
 }
 
@@ -170,7 +172,21 @@ async fn rodar_ou_erro(base: &str, mut o: Opcoes, saida: Saida) -> Result<i32> {
         println!("{}", json!({"tipo": "inicio", "id": id, "bot": bot}));
     }
     let mut vistas = 0usize;
+    // Teto no cliente também: se o gateway não parar no tempo pedido, a CLI não fica presa.
+    let prazo = o
+        .max_segundos
+        .map(|s| tokio::time::Instant::now() + Duration::from_secs(s.saturating_add(60)));
     loop {
+        if prazo.is_some_and(|p| tokio::time::Instant::now() >= p) {
+            let e = json!({"tipo": "fim", "id": id, "estado": "rodando", "erro": "passou do --max-segundos sem o gateway encerrar", "codigo_saida": LIMITE});
+            match saida {
+                Saida::Texto => {
+                    eprintln!("execução {id}: passou do --max-segundos sem o gateway encerrar")
+                }
+                _ => println!("{e}"),
+            }
+            return Ok(LIMITE);
+        }
         let r = c
             .get(url(&format!("execucoes/{id}")))
             .send()
@@ -196,6 +212,8 @@ async fn rodar_ou_erro(base: &str, mut o: Opcoes, saida: Saida) -> Result<i32> {
                 Saida::Texto => {
                     if let Some(r) = e["resposta"].as_str() {
                         println!("{r}");
+                    } else if !e["resposta_estruturada"].is_null() {
+                        println!("{}", e["resposta_estruturada"]);
                     }
                     if codigo == PRECISA_PESSOA {
                         eprintln!(
@@ -247,6 +265,11 @@ mod tests {
             Some(CANCELADA)
         );
         assert_eq!(codigo_saida(&json!({"estado": "rodando"})), None);
+        assert_eq!(codigo_saida(&json!({"estado": "pendente"})), None);
+        assert_eq!(
+            codigo_saida(&json!({"estado": "novo_estado"})),
+            Some(FALHOU)
+        );
     }
 
     #[test]
