@@ -1351,3 +1351,21 @@ Levantamento completo em `docs/reverse-engineering/claude-code-paridade-2026-12-
 | 38.10 | Regra no 37.4: acima de um tamanho, resumo simples aprovado pelo Victor antes de qualquer código | 37.4 | Tarefa grande sem resumo aprovado não gera edição; "teste rápido" passa com registro |
 
 **Ordem.** 38.1 → 38.2 (começa confirmando se `RelayStore::authenticate` está ligado às rotas) → 38.3 → 38.4 → 38.5 → 38.6 → 38.7 → 38.8. As regras 38.9 e 38.10 entram quando o 37.8 e o 37.4 forem feitos.
+
+## F36. Lições do harness2 (Google Research): laço de melhoria mais honesto (8 a 12 dias, depois do PR #105)
+
+**Objetivo.** Trazer para o laço de melhoria do zylos (crate `zylos-evolucao`, F33 e 34.18) o que o Harness² faz melhor: escolher a melhor ideia sem viés, não punir uma ideia quando o juiz quebra, isolar o gabarito, aprender com cada adoção e contabilizar cada rodada. Análise pelo código em `docs/reverse-engineering/harness2-report.md` (seção 7 com o como e o porquê de cada item). Aprovada pelo Victor em 2026-12-03. Todos os itens dependem do PR #105 (`zylos-evolucao`) estar no master.
+
+| # | Tarefa | Fase | Aceite |
+|---|---|---|---|
+| 36.1 | Seletor cego de candidatos (IDs anônimos e ordem embaralhada com semente; a base nunca entra no pool) | F33/34.18 | Avaliador simulado com viés pela base aceita a cópia com ruído em ≥ 80% no modo aberto e ≤ 20% no cego; mesma semente dá a mesma ordem |
+| 36.2 | Falha do juiz não conta como falha do candidato (caso fica fora do denominador; muitas falhas = laço indeciso) | 34.18/32.3 | Juiz sempre indisponível dá `Indecisivo`, não `Recusado`; 1 falha em 10 sai do denominador; reprovação real continua contando |
+| 36.3 | Travas contra vazar o gabarito e avaliador só pelo sandbox (limpeza de ambiente reusa o `zylos-sandbox`) | F33/F17 | Candidato com marcador de veredito é recusado antes do placar; chaves de provedor ausentes no ambiente do avaliador, `PATH`/`HOME` mantidos |
+| 36.4 | Refletor de adoção com lição estruturada (ajudou, atrapalhou, inconclusivo) consultada antes de propor | F33 | Em 5 laços seguidos, 0 reincidências de edição marcada como prejudicial; lição com confiança < 0,3 é descartada |
+| 36.5 | Teto de custo por laço, separado do teto diário | 33.8 | Sub-teto US$ 0,05 com candidatos de US$ 0,02: o 3º é recusado e o diário segue disponível |
+| 36.6 | Conferência contábil de cada laço (todos os candidatos rodaram, sem rótulo repetido, conjunto de teste inalterado) | 34.18 | Laço com 2 de 3 candidatos, rótulo duplicado ou caso de teste alterado falha a conferência |
+| 36.7 | Superfície editável declarada em arquivo, com limite de tamanho e formato por componente | 34.18 | Candidato acima do limite ou skill sem `name:` é recusado antes do avaliador; componente novo no TOML vira editável sem recompilar |
+| 36.8 | Modos paralelo e sequencial do portão, escolhidos por domínio, com o mesmo orçamento | 34.18 | Em 20 skills, o sequencial resolve ≥ 5 que o paralelo recusa; o paralelo é ≥ 40% mais rápido nos que ambos resolvem |
+| 36.9 | Retomada do laço depois de queda, sem gastar de novo | 34.18 | Laço interrompido na rodada 4 retoma na 4 com o mesmo placar; conjunto de teste alterado invalida o checkpoint |
+
+**Ordem.** Depois do PR #105: 36.2 e 36.3 primeiro (sem eles um laço pode adotar mudança pelo motivo errado), depois 36.1; em seguida 36.6, 36.5 e 36.4; por último os P2 (36.7 a 36.9), que entram no aceite da 34.18.
