@@ -2273,3 +2273,7 @@ body {
 /* A caixa de mensagem fica presa embaixo (sticky) e, com o seletor de modelo (F37.23), ficou
    mais alta: o que rola para a vista (botão de aprovar, por exemplo) para acima dela. */
 .cockpit-layout .chat-messages * { scroll-margin-bottom: 260px; }
+
+/* F37.14: processos em segundo plano no chat */
+.chat-processos-fundo { display: flex; flex-direction: column; gap: 6px; }
+.processo-ultima { margin: 4px 0 0; padding: 4px 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all; opacity: .8; max-height: 3.6em; overflow: hidden; }

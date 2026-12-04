@@ -882,6 +882,9 @@ pub fn ChatPanel() -> impl IntoView {
                 // Computador do agente inline (ADR-003)
                 <super::inline_computer::InlineComputers />
 
+                // Processos que os bots deixaram rodando (F37.14)
+                <super::processos_fundo::ProcessosFundo />
+
                 {move || save_warning.get().then(|| view! {
                     <div class="error-banner" role="status">
                         <p>{crate::t!("Não foi possível guardar esta conversa no gateway. Ela some ao recarregar.", "Could not save this conversation on the gateway. It disappears on reload.")}</p>

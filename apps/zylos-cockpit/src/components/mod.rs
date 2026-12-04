@@ -24,6 +24,7 @@ pub mod linha_do_tempo;
 pub mod logs_do_app;
 pub mod pergunta_rapida;
 pub mod preferencias;
+pub mod processos_fundo;
 pub mod rastreios_panel;
 pub mod rastro_visual;
 pub mod spaces_rail;

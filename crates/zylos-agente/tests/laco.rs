@@ -2714,3 +2714,68 @@ async fn compactacao_ociosa_so_depois_do_cache_expirar() {
     a.executar_existente(&mut e, CancellationToken::new()).await;
     assert!(!compactacoes(&e).iter().any(|c| c["motivo"] == "ocioso"));
 }
+
+/// Abre um processo em segundo plano (F37.14).
+struct AbrirFundo {
+    perfil: Perfil,
+}
+
+#[async_trait]
+impl Ferramenta for AbrirFundo {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let mut c = tokio::process::Command::new("sh");
+        c.args(["-c", a["sh"].as_str().unwrap_or("true")]);
+        let p = zylos_ferramentas::fundo::iniciar(c, "sh", ctx, Duration::from_secs(60))?;
+        // Espera a primeira linha sair, para o teste não depender de corrida.
+        p.esperar(Duration::from_millis(300)).await;
+        Ok(Saida::texto(format!("aberto {}", p.id)))
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn processo_em_segundo_plano_chega_ao_modelo_e_para_no_fim() {
+    let mut r = Registro::com_embutidas();
+    for f in zylos_ferramentas::fundo::todas() {
+        r.registrar_arc(f).unwrap();
+    }
+    r.registrar(AbrirFundo {
+        perfil: Perfil::novo(
+            "teste.abrir",
+            "abre",
+            json!({"type":"object","properties":{"sh":{"type":"string"}},"required":["sh"]}),
+            Efeito::Leitura,
+        ),
+    })
+    .unwrap();
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "c1",
+            "teste.abrir",
+            json!({"sh": "echo linha-do-fundo; sleep 30"}),
+        )]),
+        texto("pronto"),
+        texto("pronto mesmo"),
+    ]);
+    let a = Agente::novo(c.clone(), r);
+    let e = a.executar(pedido("rode"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.resposta.as_deref(), Some("pronto mesmo"));
+    {
+        let vistos = c.vistos.lock().unwrap();
+        let tudo = format!("{:?}", vistos[1]);
+        assert!(tudo.contains("linha-do-fundo"), "{tudo}");
+        let lembrete = format!("{:?}", vistos[2]);
+        assert!(
+            lembrete.contains("Ainda rodam em segundo plano"),
+            "{lembrete}"
+        );
+    }
+    // Terminou a execução: o processo foi parado.
+    let p = &zylos_ferramentas::fundo::da_execucao(&e.id)[0];
+    assert!(p.esperar(Duration::from_secs(5)).await);
+    assert_eq!(p.fim().unwrap().como, "parado");
+}

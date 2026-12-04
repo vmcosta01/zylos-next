@@ -674,3 +674,23 @@ Pela linha de comando:
   escrever o primeiro `ZYLOS.md` (a escrita pede aprovação como qualquer outra).
 
 Os arquivos já lidos ficam em `instrucoes_carregadas` na execução (`GET /api/v1/execucoes/:id`).
+
+## Processos em segundo plano (F37.14)
+
+Um `testes.rodar` que passa de `esperar_s` (padrão 120 s) não prende o agente: o processo
+continua em segundo plano, ligado à execução, e a ferramenta devolve "continua como processo
+p1". Com `fundo: true` ele volta na hora.
+
+- **Monitor**: antes de cada volta, o laço entrega ao modelo as linhas novas de cada processo
+  (até 40 por volta; as puladas são contadas) e o fim (código, tempo-limite ou parado),
+  marcadas como saída de programa, não instrução.
+- **Ferramentas**: `processo.ler` (linhas novas ou as últimas N; `esperar_s` espera o fim),
+  `processo.parar` e `processo.listar`. Cada execução só vê os seus.
+- **Antes de concluir**: se ainda há processo rodando, o laço lembra o modelo uma vez para
+  esperar ou parar. Quando a execução termina (ou é cancelada), tudo o que ela abriu é parado.
+- **Limites**: 4 processos rodando por execução, 5 000 linhas guardadas por processo (2 000
+  caracteres por linha), o tempo-limite de cada processo continua valendo, e os que
+  terminaram somem da lista depois de uma hora.
+- **A pessoa vê**: `GET /api/v1/fundo` lista os processos do tenant e
+  `POST /api/v1/fundo/:execucao/:id/parar` para um; no chat, cartões mostram o comando, a
+  última linha e um botão Parar.

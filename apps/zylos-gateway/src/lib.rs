@@ -39,6 +39,7 @@ pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
 pub mod fluxos_api;
+pub mod fundo_api;
 pub mod ganchos_api;
 pub mod goals_api;
 pub mod hermes_api;
