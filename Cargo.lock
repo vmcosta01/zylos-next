@@ -17114,6 +17114,7 @@ dependencies = [
  "zylos-assinatura",
  "zylos-browser",
  "zylos-egress",
+ "zylos-grafo-codigo",
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-rag",

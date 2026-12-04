@@ -8,7 +8,7 @@
 //! As duas montam o grafo na hora (cerca de 2 s num repositório de 700 arquivos) numa
 //! thread separada, e só leem: nada é escrito.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -176,8 +176,7 @@ fn ref_valida(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 100
         && !s.starts_with('-')
-        && s
-            .chars()
+        && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '~' | '^' | '-'))
 }
 
@@ -319,7 +318,7 @@ impl Ferramenta for Impacto {
 
 /// `git diff --relative -U0 <ref>`: caminhos relativos à pasta, como os do grafo.
 async fn diff_desde(
-    pasta: &PathBuf,
+    pasta: &Path,
     raiz: &Path,
     r: &str,
     ctx: &Contexto,

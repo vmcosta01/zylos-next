@@ -189,7 +189,13 @@ impl Contexto<'_> {
             }
             "identifier" | "type_identifier" => {
                 let nome = self.txt(n);
-                self.uso(nome, prefixo.filter(|p| !p.is_empty()), false, TipoAresta::Chama, n);
+                self.uso(
+                    nome,
+                    prefixo.filter(|p| !p.is_empty()),
+                    false,
+                    TipoAresta::Chama,
+                    n,
+                );
             }
             "scoped_identifier" => {
                 if let Some(nome) = n.child_by_field_name("name") {
@@ -242,7 +248,10 @@ impl Contexto<'_> {
                 let mut j = i;
                 while j >= 2
                     && self.txt(fichas[j - 1]) == "::"
-                    && self.txt(fichas[j - 2]).chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+                    && self
+                        .txt(fichas[j - 2])
+                        .chars()
+                        .all(|ch| ch.is_alphanumeric() || ch == '_')
                 {
                     partes.push(self.txt(fichas[j - 2]));
                     j -= 2;
@@ -261,10 +270,15 @@ impl Contexto<'_> {
                 continue;
             }
             let nome = self.txt(*f);
-            let anterior = |k: usize| i.checked_sub(k).and_then(|j| fichas.get(j)).map(|x| self.txt(*x));
+            let anterior = |k: usize| {
+                i.checked_sub(k)
+                    .and_then(|j| fichas.get(j))
+                    .map(|x| self.txt(*x))
+            };
             match anterior(1).as_deref() {
                 Some(".") => {
-                    let qualificador = (anterior(2).as_deref() == Some("self")).then(|| "self".to_string());
+                    let qualificador =
+                        (anterior(2).as_deref() == Some("self")).then(|| "self".to_string());
                     self.uso(nome, qualificador, true, TipoAresta::Chama, *f);
                 }
                 Some("::") => {
@@ -276,7 +290,9 @@ impl Contexto<'_> {
                             k += 1;
                             continue;
                         }
-                        if p.chars().all(|ch| ch.is_alphanumeric() || ch == '_') && anterior(k - 1).as_deref() == Some("::") {
+                        if p.chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+                            && anterior(k - 1).as_deref() == Some("::")
+                        {
                             partes.push(p);
                             k += 1;
                         } else {
@@ -414,11 +430,23 @@ impl Contexto<'_> {
                             if campo.kind() != "base_field_initializer" {
                                 continue;
                             }
-                            let Some(ch) = campo.named_child(0) else { continue };
-                            let Some(func) = ch.child_by_field_name("function") else { continue };
-                            if ch.kind() == "call_expression" && self.txt(func) == "Default::default" {
+                            let Some(ch) = campo.named_child(0) else {
+                                continue;
+                            };
+                            let Some(func) = ch.child_by_field_name("function") else {
+                                continue;
+                            };
+                            if ch.kind() == "call_expression"
+                                && self.txt(func) == "Default::default"
+                            {
                                 let alvo = func.child_by_field_name("name").unwrap_or(func);
-                                self.uso("default".to_string(), Some(tipo.clone()), false, TipoAresta::Chama, alvo);
+                                self.uso(
+                                    "default".to_string(),
+                                    Some(tipo.clone()),
+                                    false,
+                                    TipoAresta::Chama,
+                                    alvo,
+                                );
                             }
                         }
                     }

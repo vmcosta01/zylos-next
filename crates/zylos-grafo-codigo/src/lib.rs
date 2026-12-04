@@ -423,7 +423,8 @@ impl GrafoCodigo {
                 .get(uso.nome_alvo.as_str())
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            let (para, confianca) = resolver::resolver_com_traits(candidatos, &simbolos[de], uso, &traits);
+            let (para, confianca) =
+                resolver::resolver_com_traits(candidatos, &simbolos[de], uso, &traits);
             // Recursão direta do próprio símbolo não vira aresta.
             if uso.tipo == TipoAresta::Chama && para == [de] {
                 continue;
