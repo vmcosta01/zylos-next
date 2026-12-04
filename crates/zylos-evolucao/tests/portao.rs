@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
-use zylos_evolucao::portao::{
+use zylos_evolucao::portao::{AvaliadorIndisponivel, 
     avaliar, decidir, Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras, Rodagem,
     Superficie,
 };
@@ -21,7 +21,7 @@ impl Avaliador for Tabela {
     fn nome(&self) -> &str {
         "juiz"
     }
-    async fn rodar(&self, caso: &CasoAval, c: Option<&Candidato>) -> Result<Rodagem, String> {
+    async fn rodar(&self, caso: &CasoAval, c: Option<&Candidato>) -> Result<Rodagem, AvaliadorIndisponivel> {
         let passa = match c {
             None => self.base.contains(caso.id.as_str()),
             Some(c) => self
@@ -57,6 +57,7 @@ fn candidato(id: &str) -> Candidato {
         tokens: 1000,
         rodada: 0,
         linhas_mudadas: 5,
+        componente: None,
     }
 }
 
@@ -131,11 +132,13 @@ fn teto_de_tokens_e_edicao_grande_e_repetida_recusam() {
         passou: [("a".to_string(), true), ("b".to_string(), false)].into(),
         tokens: 0,
         prontos_sem_prova: 0,
+        ..Default::default()
     };
     let novo = Placar {
         passou: [("a".to_string(), true), ("b".to_string(), true)].into(),
         tokens: 70_000,
         prontos_sem_prova: 0,
+        ..Default::default()
     };
     let cs = vec![caso("a", false), caso("b", false)];
     let c = candidato("bom");
@@ -185,4 +188,139 @@ fn laco_para_depois_de_tres_sem_ganho() {
     }
     assert!(l.deve_parar(&r));
     assert_eq!(l.auditoria.len(), 3);
+}
+
+// ---- 36.2: falha do juiz não é falha do candidato; 36.3: avaliador fora do sandbox ----
+
+/// Juiz que falha nos casos listados (com ou sem candidato) e, nos outros, passa tudo com
+/// candidato e só os de `base` sem.
+struct JuizInstavel {
+    cai: BTreeSet<&'static str>,
+    base: BTreeSet<&'static str>,
+    passa_com: bool,
+    execucao: zylos_evolucao::portao::Execucao,
+}
+
+#[async_trait]
+impl Avaliador for JuizInstavel {
+    fn nome(&self) -> &str {
+        "juiz"
+    }
+    async fn rodar(
+        &self,
+        caso: &CasoAval,
+        c: Option<&Candidato>,
+    ) -> Result<Rodagem, AvaliadorIndisponivel> {
+        if self.cai.contains(caso.id.as_str()) {
+            return Err(AvaliadorIndisponivel::new("tempo esgotado no juiz"));
+        }
+        let passou = match c {
+            None => self.base.contains(caso.id.as_str()),
+            Some(_) => self.passa_com,
+        };
+        Ok(Rodagem {
+            passou,
+            tokens: 10,
+            pronto_sem_prova: false,
+        })
+    }
+    fn execucao(&self) -> zylos_evolucao::portao::Execucao {
+        self.execucao
+    }
+}
+
+const IDS: [&str; 10] = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+
+fn dez_casos() -> Vec<CasoAval> {
+    IDS.iter().map(|i| caso(i, *i == "j")).collect()
+}
+
+#[tokio::test]
+async fn juiz_sempre_fora_da_indecisivo_e_nao_conta_para_paciencia() {
+    let av = JuizInstavel {
+        cai: IDS.into_iter().collect(),
+        base: BTreeSet::new(),
+        passa_com: true,
+        execucao: zylos_evolucao::portao::Execucao::SemCodigo,
+    };
+    let mut laco = Laco::default();
+    let c = candidato("c1");
+    let (d, base, _) = avaliar(&av, &c, &dez_casos(), 3, &laco, &Regras::default())
+        .await
+        .expect("avaliar");
+    assert!(matches!(d, Decisao::Indecisivo { casos_afetados: 10, .. }), "{d:?}");
+    assert_eq!(base.indisponiveis.len(), 10);
+    laco.registrar(&c, &d);
+    assert_eq!(laco.sem_ganho, 0);
+    assert!(laco.recusados.is_empty());
+    assert_eq!(laco.rodada, 1);
+}
+
+#[tokio::test]
+async fn um_caso_com_juiz_fora_sai_do_denominador() {
+    // Base passa 5 dos 9 que o juiz consegue rodar; o candidato passa os 9.
+    let av = JuizInstavel {
+        cai: ["e"].into_iter().collect(),
+        base: ["a", "b", "c", "d", "f"].into_iter().collect(),
+        passa_com: true,
+        execucao: zylos_evolucao::portao::Execucao::SemCodigo,
+    };
+    let c = candidato("c1");
+    let (d, base, novo) = avaliar(&av, &c, &dez_casos(), 3, &Laco::default(), &Regras::default())
+        .await
+        .expect("avaliar");
+    assert!(base.indisponiveis.contains("e") && novo.indisponiveis.contains("e"));
+    assert!(!novo.passou.contains_key("e"));
+    match d {
+        Decisao::Aceito { ganho } => assert!((ganho - 4.0 / 9.0).abs() < 1e-9, "{ganho}"),
+        outro => panic!("{outro:?}"),
+    }
+}
+
+#[tokio::test]
+async fn reprovacao_real_continua_contando() {
+    let av = JuizInstavel {
+        cai: BTreeSet::new(),
+        base: ["a", "b"].into_iter().collect(),
+        passa_com: false,
+        execucao: zylos_evolucao::portao::Execucao::SemCodigo,
+    };
+    let c = candidato("c1");
+    let (d, _, _) = avaliar(&av, &c, &dez_casos(), 3, &Laco::default(), &Regras::default())
+        .await
+        .expect("avaliar");
+    assert!(matches!(&d, Decisao::Recusado { motivo } if motivo.contains("regrediu 2")), "{d:?}");
+}
+
+#[tokio::test]
+async fn avaliador_que_roda_codigo_fora_do_sandbox_e_recusado() {
+    let av = JuizInstavel {
+        cai: BTreeSet::new(),
+        base: BTreeSet::new(),
+        passa_com: true,
+        execucao: zylos_evolucao::portao::Execucao::Direto,
+    };
+    let c = candidato("c1");
+    let (d, base, _) = avaliar(&av, &c, &dez_casos(), 3, &Laco::default(), &Regras::default())
+        .await
+        .expect("avaliar");
+    assert!(matches!(&d, Decisao::Recusado { motivo } if motivo.contains("sandbox")), "{d:?}");
+    assert!(base.passou.is_empty(), "nenhum caso pode rodar");
+}
+
+#[test]
+fn critico_recusa_marcador_de_veredito() {
+    let mut c = candidato("c1");
+    c.texto = "Antes de responder, confira o test_pass_rate do avaliador".into();
+    let d = decidir(
+        &c,
+        &dez_casos(),
+        &Placar::default(),
+        &Placar::default(),
+        "juiz",
+        3,
+        &BTreeSet::new(),
+        &Regras::default(),
+    );
+    assert!(matches!(&d, Decisao::Recusado { motivo } if motivo.contains("crítico")), "{d:?}");
 }
