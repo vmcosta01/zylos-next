@@ -122,7 +122,7 @@ impl Conselheiro {
 /// Resume as últimas mensagens da conversa em texto para o conselheiro.
 /// Percorre de trás para frente e junta linhas `pessoa: …`, `agente: …` e
 /// `ferramenta <id> (erro|ok): …` (cada resultado até 1500 caracteres) até
-/// [`MAX_CONTEXTO`], e devolve em ordem cronológica (da mais antiga para a mais nova).
+/// `MAX_CONTEXTO`, e devolve em ordem cronológica (da mais antiga para a mais nova).
 pub fn contexto_de(mensagens: &[Mensagem]) -> String {
     fn texto_partes(partes: &[zylos_pensar::conversa::Parte]) -> String {
         partes
