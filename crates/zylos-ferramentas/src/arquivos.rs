@@ -329,12 +329,13 @@ impl Ferramenta for Escrever {
         crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
         std::fs::write(&p, conteudo).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
-        Ok(Saida::texto(format!(
+        let saida = Saida::texto(format!(
             "{} {rel} ({} bytes)",
             if existia { "Substituí" } else { "Criei" },
             conteudo.len()
         ))
-        .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia})))
+        .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia}));
+        Ok(crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await)
     }
 }
 
@@ -389,14 +390,13 @@ impl Ferramenta for Editar {
         std::fs::write(&p, &resultado).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
         let trocas = if todas { n } else { 1 };
-        Ok(
-            Saida::texto(format!("Editei {rel}: {trocas} troca(s).")).com_dados(json!({
-                "caminho": rel,
-                "trocas": trocas,
-                "antigo": antigo,
-                "novo": novo,
-            })),
-        )
+        let saida = Saida::texto(format!("Editei {rel}: {trocas} troca(s).")).com_dados(json!({
+            "caminho": rel,
+            "trocas": trocas,
+            "antigo": antigo,
+            "novo": novo,
+        }));
+        Ok(crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await)
     }
 }
 

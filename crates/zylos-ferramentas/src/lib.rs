@@ -15,6 +15,7 @@ pub mod embutidas;
 pub mod fundo;
 pub mod grafo;
 pub mod idempotencia;
+pub mod lsp;
 pub use embutidas::{
     interna, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
 };
