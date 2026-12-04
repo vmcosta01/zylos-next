@@ -275,7 +275,7 @@ impl ClienteLsp {
                 .versoes
                 .lock()
                 .map_err(|_| "mutex travado".to_string())?;
-            let v = versoes.entry(uri.clone()).or_insert(0);
+            let v = versoes.entry(chave_uri(&uri)).or_insert(0);
             *v += 1;
             (*v == 1, *v)
         };
@@ -519,6 +519,14 @@ impl ClienteLsp {
         // O servidor pode escrever a mesma uri de outro jeito (no Windows, `c%3A` e letra
         // minúscula): a chave dos mapas é o caminho normalizado.
         let uri = chave_uri(&uri);
+        // Publicação atrasada de uma versão anterior do texto (comum no Windows, onde o
+        // servidor demora mais): ignorar, senão a resposta mostra erros já corrigidos.
+        if let Some(publicada) = v.pointer("/params/version").and_then(|x| x.as_i64()) {
+            let atual = self.versoes.lock().ok().and_then(|m| m.get(&uri).copied());
+            if atual.is_some_and(|a| publicada < a) {
+                return;
+            }
+        }
         let textos = self.textos.lock().ok();
         let texto = textos.as_ref().and_then(|t| t.get(&uri)).cloned();
         let mut lista = Vec::new();
