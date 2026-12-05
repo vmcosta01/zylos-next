@@ -16,6 +16,7 @@ pub mod arquivo_contexto;
 pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cache_pedidos;
+pub mod cache_prefixo;
 pub mod cerebro;
 pub mod condicao;
 pub mod conselheiro;
@@ -1728,6 +1729,7 @@ impl Agente {
             let sistema = sistema_do_modo(e);
             let minificado = (nivel_min != minificar::Nivel::Desligado)
                 .then(|| minificar::minificar_mensagens(&sistema, &e.mensagens, nivel_min));
+            let relatorio_min = minificado.as_ref().map(|(_, _, r)| *r);
             let (sis_uso, msgs_uso): (&str, &[Mensagem]) = match &minificado {
                 Some((s, m, _)) => (s, m),
                 None => (&sistema, &e.mensagens),
@@ -1740,7 +1742,6 @@ impl Agente {
                     self.cerebro.pensar(sis_uso, msgs_uso, &definicoes),
                 ) => Some(r),
             };
-            let relatorio_min = minificado.map(|(_, _, r)| r);
             drop(sistema);
             e.fechar_passo(i);
             e.ultima_chamada_modelo = Some(chrono::Utc::now());

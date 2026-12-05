@@ -251,6 +251,7 @@ pub fn ordem_de_remocao(mensagens: &[Mensagem], preservar_ultimas: usize) -> Vec
 #[cfg(test)]
 mod testes {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn ordem_sai_permutacao_e_poupa_o_citado() {
@@ -289,7 +290,6 @@ mod testes {
             "o citado pela pessoa sai por último: {ordem:?}"
         );
     }
-    use serde_json::json;
 
     #[test]
     fn citado_sai_depois_de_nao_citado_mesma_idade() {
