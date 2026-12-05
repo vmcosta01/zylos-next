@@ -16,6 +16,7 @@ pub mod fundo;
 pub mod grafo;
 pub mod idempotencia;
 pub mod lsp;
+pub mod orcamento_imagem;
 pub use embutidas::{
     interna, CONTEXTO_RECUPERAR_FAIXA, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR,
     PLANO_ESCREVER,

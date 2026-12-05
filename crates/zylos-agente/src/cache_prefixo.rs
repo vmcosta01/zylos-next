@@ -48,7 +48,7 @@ pub struct Comparacao {
 impl EstadoCache {
     /// Nada registrado ainda (para não gravar o campo vazio na execução).
     pub fn vazio(&self) -> bool {
-        self.chamadas == 0 && self.impressoes.is_empty() && self.sistema.is_empty()
+        self.chamadas == 0
     }
 
     pub fn comparar(&self, sistema: &str, mensagens: &[Mensagem]) -> Comparacao {

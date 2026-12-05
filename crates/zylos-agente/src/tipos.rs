@@ -417,7 +417,7 @@ pub struct Execucao {
         skip_serializing_if = "crate::arquivo_contexto::ArquivoContexto::vazio"
     )]
     pub arquivo_contexto: crate::arquivo_contexto::ArquivoContexto,
-    /// F39.19: impressões do prefixo enviado na última chamada e totais do cache de prompt.
+    /// F39.19: prefixo do cache de prompt da última chamada e taxa de acerto.
     #[serde(
         default,
         skip_serializing_if = "crate::cache_prefixo::EstadoCache::vazio"

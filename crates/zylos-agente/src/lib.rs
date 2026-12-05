@@ -1808,7 +1808,6 @@ impl Agente {
                         "prefixo_estavel": comparacao.prefixo_estavel,
                         "primeira_edicao": comparacao.primeira_edicao,
                         "sistema_mudou": comparacao.sistema_mudou,
-                        "mensagens": comparacao.mensagens,
                         "taxa_acerto": taxa,
                     }),
                 });
