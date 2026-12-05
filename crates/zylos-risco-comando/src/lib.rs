@@ -214,6 +214,8 @@ const WRAPPER_COMMANDS: &[&str] = &[
     "eval",
     "wsl",
     "start-process",
+    "busybox",
+    "toybox",
 ];
 
 /// Shell grammar words that may prefix the actual command in a segment.
@@ -440,6 +442,17 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
         return;
     };
     let program_name = nome_programa(program);
+
+    // Se depois da limpeza o nome contém caracteres de expansão ou substituição,
+    // o programa real só é conhecido na hora de rodar. Exige confirmação sempre.
+    if program_name.contains(['$', '`', '*', '?', '[']) {
+        achados.push(Achado {
+            nivel: RaioDeExplosao::Confirmar,
+            motivo: "o nome do programa só é conhecido na hora de rodar".into(),
+            alvo: Some(program.text.clone()),
+        });
+        return;
+    }
 
     // Programa calculado na hora atrás de `sudo`/`eval`/`xargs` (`eval "$CMD"`): não dá para
     // saber o que roda. Sozinho (`$EDITOR x`) é comum demais para parar.
@@ -721,13 +734,38 @@ const WINDOWS_DESTRUCTIVE: &[&str] = &[
     "cipher",
 ];
 
-/// Nome do programa para comparar: sem pasta, minúsculo e sem `.exe`.
-fn nome_programa(t: &Token) -> String {
-    let n = t.basename().to_ascii_lowercase();
-    if n.starts_with("mkfs.") {
+/// Normaliza o nome do programa para comparação segura.
+/// Tira aspas residuais, barras invertidas de escape, pega o último componente
+/// do caminho, passa para minúsculas e remove extensões comuns do Windows.
+pub(crate) fn programa_limpo(t: &Token) -> String {
+    let mut s = String::with_capacity(t.text.len());
+    for c in t.text.chars() {
+        match c {
+            '"' | '\'' | '\\' => {} // descarta aspas e escapes
+            _ => s.push(c),
+        }
+    }
+    let base = s
+        .rsplit(|c| c == '/' || c == '\\')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let base = base
+        .strip_suffix(".exe")
+        .or_else(|| base.strip_suffix(".com"))
+        .or_else(|| base.strip_suffix(".bat"))
+        .or_else(|| base.strip_suffix(".cmd"))
+        .or_else(|| base.strip_suffix(".ps1"))
+        .unwrap_or(&base);
+    if base.starts_with("mkfs.") {
         return "mkfs".into();
     }
-    n.strip_suffix(".exe").map(str::to_string).unwrap_or(n)
+    base.to_string()
+}
+
+/// Nome do programa para comparar: usa a limpeza completa.
+fn nome_programa(t: &Token) -> String {
+    programa_limpo(t)
 }
 
 /// `/s`, `/q`, `/f:x`: opção de comando do `cmd`, não caminho.
@@ -802,3 +840,6 @@ fn script_do_windows(
 #[cfg(test)]
 #[path = "assess_tests.rs"]
 mod assess_tests;
+
+#[cfg(test)]
+mod disfarces_tests;
