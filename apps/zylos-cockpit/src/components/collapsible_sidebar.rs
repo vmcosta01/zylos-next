@@ -1,16 +1,17 @@
 //! CollapsibleSidebar — Sidebar agrupada e colapsável (DESIGN_SYSTEM.md §10.4).
 //!
 //! As 7 áreas do F23.3 ([`Area`]): Conversar, Agentes, Trabalho, Conhecimento, Qualidade,
-//! Governança e Sistema. As abas experimentais só aparecem com o "Modo avançado".
+//! Governança e Sistema.
 //! Persistência: localStorage `zylos-sidebar-collapsed` (sidebar inteira),
-//! `zylos-sidebar-area-<area>` (cada área) e [`CHAVE_MODO_AVANCADO`].
+//! `zylos-sidebar-area-<area>` (cada área aberta à mão). Todas as telas aparecem, inclusive
+//! as experimentais (com a marca "beta"); o "Modo avançado" só vale para a paleta.
 //! Animação: Spring physics-based via `crate::spring` (ADR-007, Fase 3).
 
 use leptos::prelude::*;
 
 use crate::i18n::use_i18n;
 use crate::spring::{create_spring, SpringConfig};
-use crate::tabs::{Area, Tab, CHAVE_MODO_AVANCADO};
+use crate::tabs::{Area, Tab};
 
 /// Lê um valor booleano do localStorage. Retorna `default` se ausente ou erro.
 fn ls_get_bool(key: &str, default: bool) -> bool {
@@ -22,6 +23,11 @@ fn ls_get_bool(key: &str, default: bool) -> bool {
 }
 
 /// Escreve um valor booleano no localStorage.
+/// Chave do localStorage que guarda se a área foi aberta à mão (`"true"`/`"false"`).
+pub fn chave_area_aberta(area: Area) -> String {
+    format!("zylos-sidebar-area-{}", area.chave())
+}
+
 fn ls_set_bool(key: &str, value: bool) {
     if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
         let _ = storage.set_item(key, if value { "true" } else { "false" });
@@ -40,7 +46,7 @@ pub fn CollapsibleSidebar(
     let collapsed = RwSignal::new(ls_get_bool("zylos-sidebar-collapsed", false));
 
     // Spring para animar width da sidebar (ADR-007, DESIGN_SYSTEM.md §8).
-    let initial_width = if collapsed.get() { 64.0 } else { 248.0 };
+    let initial_width = if collapsed.get() { 60.0 } else { 264.0 };
     let (sidebar_width, width_spring) = create_spring(initial_width, SpringConfig::UI);
 
     // Estado por grupo: true = expandido, false = colapsado.
@@ -48,8 +54,8 @@ pub fn CollapsibleSidebar(
     let group_states = RwSignal::new({
         let mut map = std::collections::HashMap::new();
         for g in Area::ALL {
-            let key = format!("zylos-sidebar-area-{}", g.chave());
-            map.insert(g, ls_get_bool(&key, true));
+            let key = chave_area_aberta(g);
+            map.insert(g, ls_get_bool(&key, false));
         }
         map
     });
@@ -61,11 +67,9 @@ pub fn CollapsibleSidebar(
             collapsed.set(new_val);
             ls_set_bool("zylos-sidebar-collapsed", new_val);
             // Anima width via spring (interruptível, velocity handoff).
-            width_spring.set_target(if new_val { 64.0 } else { 248.0 });
+            width_spring.set_target(if new_val { 60.0 } else { 264.0 });
         }
     };
-
-    let avancado = RwSignal::new(ls_get_bool(CHAVE_MODO_AVANCADO, false));
 
     let toggle_group = move |g: Area| {
         let current = group_states.with_untracked(|m| m.get(&g).copied().unwrap_or(true));
@@ -73,98 +77,192 @@ pub fn CollapsibleSidebar(
         group_states.update(|m| {
             m.insert(g, new_val);
         });
-        let key = format!("zylos-sidebar-area-{}", g.chave());
+        let key = chave_area_aberta(g);
         ls_set_bool(&key, new_val);
     };
 
+    // As telas do dia a dia ficam à vista; as outras ~40 moram em "Todas as ferramentas".
+    let principais: [(Tab, &'static str, &'static str); 5] = [
+        (Tab::Chat, "chats-circle", crate::t!("Chat", "Chat")),
+        (Tab::Inbox, "tray", crate::t!("Caixa de entrada", "Inbox")),
+        (Tab::Empresas, "folder", crate::t!("Projetos", "Projects")),
+        (Tab::Agents, "robot", crate::t!("Agentes", "Agents")),
+        (
+            Tab::SkillEvolution,
+            "sparkle",
+            crate::t!("Evolução", "Evolution"),
+        ),
+    ];
+    let theme = super::theme_toggle::use_theme();
+
+    // Aprovações pendentes no Space ativo: o número aparece na "Caixa de entrada" e em
+    // "Aprovações HITL" (era o selo da aba Inbox do cabeçalho antigo).
+    let (pendentes, set_pendentes) = signal(0usize);
+    let tick = crate::approvals_sync::use_approvals_tick();
+    Effect::new(move |_| {
+        if let Some(t) = tick {
+            let _ = t.get();
+        }
+        let space = crate::spaces::use_spaces().and_then(|s| s.active());
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(n) = crate::components::pending_approvals_count_where(|bot| {
+                crate::spaces::space_allows(space.as_ref(), bot)
+            })
+            .await
+            {
+                set_pendentes.set(n);
+            }
+        });
+    });
+    let selo = move |tab: Tab| {
+        move || {
+            let n = pendentes.get();
+            (n > 0 && matches!(tab, Tab::Inbox | Tab::HitlApproval)).then(|| {
+                view! { <span class="lat-selo" aria-label=crate::tf!("{} pendentes", "{} pending", n)>{n.to_string()}</span> }
+            })
+        }
+    };
+    let tema_atual = theme.theme();
+
     view! {
         <nav
-            class="collapsible-sidebar material-translucent"
+            class="lat collapsible-sidebar"
+            class:lat-recolhida=move || collapsed.get()
             style=move || format!("width: {:.1}px; min-width: {:.1}px;", sidebar_width.get(), sidebar_width.get())
             role="navigation"
             aria-label={crate::t!("Navegação principal", "Main navigation")}
         >
-            <div class="sidebar-toggle">
+            <div class="lat-topo">
+                <span class="lat-marca">"Zylos"</span>
                 <button
-                    class="sidebar-toggle-btn"
+                    class="lat-icone sidebar-toggle-btn"
                     on:click=toggle_sidebar
-                    aria-label=move || if collapsed.get() { {crate::t!("Expandir sidebar", "Expand sidebar")} } else { {crate::t!("Recolher sidebar", "Collapse sidebar")} }
-                    title=move || if collapsed.get() { {crate::t!("Expandir", "Expand")} } else { {crate::t!("Recolher", "Collapse")} }
-                >
-                    {move || if collapsed.get() { view! { <i class="ph ph-list" aria-hidden="true"></i> } } else { view! { <i class="ph ph-caret-left" aria-hidden="true"></i> } }}
-                </button>
+                    aria-label=move || if collapsed.get() { crate::t!("Abrir a barra lateral", "Open sidebar") } else { crate::t!("Fechar a barra lateral", "Close sidebar") }
+                    title=move || if collapsed.get() { crate::t!("Abrir a barra lateral", "Open sidebar") } else { crate::t!("Fechar a barra lateral", "Close sidebar") }
+                ><i class="ph ph-sidebar-simple" aria-hidden="true"></i></button>
             </div>
 
-            <Show when=move || !collapsed.get()>
-                <super::spaces_rail::SpacesRail />
-                <AgentsRail set_active_tab=set_active_tab />
-            </Show>
+            <button class="lat-nova" title={crate::t!("Nova conversa (Ctrl+N)", "New chat (Ctrl+N)")}
+                on:click=move |_| crate::nativo::pedido_abrir().set(Some(("nova-conversa".to_string(), String::new())))>
+                <i class="ph ph-plus" aria-hidden="true"></i>
+                <span class="item-label">{crate::t!("Nova conversa", "New chat")}</span>
+            </button>
 
-            <Show when=move || !collapsed.get()>
-                <h2 class="rail-title rail-title-all">{crate::t!("Todas as áreas", "All areas")}</h2>
-                <label class="modo-avancado">
-                    <input type="checkbox" prop:checked=move || avancado.get()
-                        on:change=move |ev| {
-                            let v = event_target_checked(&ev);
-                            avancado.set(v);
-                            ls_set_bool(CHAVE_MODO_AVANCADO, v);
-                        } />
-                    " " {move || i18n.t("nav.modo_avancado")}
-                </label>
-            </Show>
-            <div class="sidebar-groups">
-                {Area::ALL.iter().map(|&group| {
-                    let is_expanded = Signal::derive(move || {
-                        group_states.with(|m| m.get(&group).copied().unwrap_or(true))
-                    });
+            <button class="lat-item lat-busca" title={crate::t!("Buscar telas e ações (Ctrl+K)", "Search screens and actions (Ctrl+K)")}
+                on:click=move |_| crate::nativo::pedido_abrir().set(Some(("paleta".to_string(), String::new())))>
+                <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+                <span class="item-label">{crate::t!("Buscar", "Search")}</span>
+                <span class="item-label lat-atalho">{format!("{} K", super::painel_atalhos::modificador())}</span>
+            </button>
 
+            <ul class="lat-lista" role="list">
+                {principais.into_iter().map(|(tab, icone, rotulo)| {
+                    let ativo = Signal::derive(move || active_tab.get() == tab);
                     view! {
-                        <div class="sidebar-group">
+                        <li>
                             <button
-                                class="sidebar-group-header"
-                                on:click=move |_| toggle_group(group)
-                                aria-expanded=move || is_expanded.get().to_string()
+                                class=move || format!("lat-item {}{}", tab.css_class(), if ativo.get() { " ativo" } else { "" })
+                                aria-current=move || ativo.get().then_some("page")
+                                title=move || if collapsed.get() { rotulo.to_string() } else { String::new() }
+                                on:click=move |_| set_active_tab.set(tab)
                             >
-                                <span class="group-label">{move || i18n.t(group.i18n_key())}</span>
-                                <span class=move || {
-                                    if is_expanded.get() { "group-chevron expanded" } else { "group-chevron" }
-                                }><i class="ph ph-caret-down" aria-hidden="true"></i></span>
+                                <i class=format!("ph ph-{icone}") aria-hidden="true"></i>
+                                <span class="item-label">{rotulo}</span>
+                                {selo(tab)}
                             </button>
-                            <Show when=move || is_expanded.get() || collapsed.get()>
-                                <ul class="sidebar-items" role="list">
-                                    {move || Tab::visiveis(group, avancado.get()).into_iter().map(|tab| {
-                                        let is_active = Signal::derive(move || active_tab.get() == tab);
-                                        view! {
-                                            <li>
-                                                <button
-                                                    class=move || {
-                                                        if is_active.get() {
-                                                            format!("sidebar-item active {}", tab.css_class())
-                                                        } else {
-                                                            format!("sidebar-item {}", tab.css_class())
-                                                        }
-                                                    }
-                                                    on:click=move |_| set_active_tab.set(tab)
-                                                    aria-current=move || is_active.get().then_some("page")
-                                                    title=move || {
-                                                        if collapsed.get() {
-                                                            i18n.t(tab.i18n_key())
-                                                        } else {
-                                                            String::new()
-                                                        }
-                                                    }
-                                                >
-                                                    <span class="item-icon"><i class=format!("ph ph-{}", tab_icon(tab)) aria-hidden="true"></i></span>
-                                                    <span class="item-label">{move || i18n.t(tab.i18n_key())}</span>
-                                                </button>
-                                            </li>
-                                        }
-                                    }).collect_view()}
-                                </ul>
-                            </Show>
-                        </div>
+                        </li>
                     }
                 }).collect_view()}
+            </ul>
+
+            <div class="lat-rolagem">
+                <Show when=move || !collapsed.get()>
+                    <AgentsRail set_active_tab=set_active_tab />
+                </Show>
+
+                // Todas as telas, por área. Cada área abre as subtelas ali mesmo; a área da tela
+                // aberta fica aberta. Nada some: as experimentais aparecem com a marca "beta".
+                <section class="lat-secao lat-areas sidebar-groups" aria-label={crate::t!("Todas as áreas", "All areas")}>
+                    <Show when=move || !collapsed.get()>
+                        <h2 class="lat-secao-titulo">{crate::t!("Todas as áreas", "All areas")}</h2>
+                    </Show>
+                    {Area::ALL.iter().map(|&group| {
+                        let aberta = Signal::derive(move || {
+                            group_states.with(|m| m.get(&group).copied().unwrap_or(false))
+                                || active_tab.get().area() == group
+                        });
+                        let tem_ativa = Signal::derive(move || active_tab.get().area() == group);
+                        let ws = width_spring.clone();
+                        view! {
+                            <div class="lat-area" class:lat-area-aberta=move || aberta.get() && !collapsed.get()>
+                                <button
+                                    class="lat-item lat-area-cabeca sidebar-group-header"
+                                    class:lat-area-ativa=move || tem_ativa.get()
+                                    aria-expanded=move || aberta.get().to_string()
+                                    title=move || if collapsed.get() { i18n.t(group.i18n_key()) } else { Default::default() }
+                                    on:click=move |_| {
+                                        if collapsed.get_untracked() {
+                                            collapsed.set(false);
+                                            ls_set_bool("zylos-sidebar-collapsed", false);
+                                            ws.set_target(264.0);
+                                            if !group_states.with_untracked(|m| m.get(&group).copied().unwrap_or(false)) {
+                                                toggle_group(group);
+                                            }
+                                        } else {
+                                            toggle_group(group);
+                                        }
+                                    }
+                                >
+                                    <i class=format!("ph ph-{}", area_icone(group)) aria-hidden="true"></i>
+                                    <span class="item-label group-label">{move || i18n.t(group.i18n_key())}</span>
+                                    <span class="item-label lat-contagem">{group.tabs().len()}</span>
+                                    <i class=move || if aberta.get() { "ph ph-caret-down lat-seta" } else { "ph ph-caret-right lat-seta" } aria-hidden="true"></i>
+                                </button>
+                                // Fica no DOM mesmo fechada (só escondida): a busca do navegador e
+                                // os testes acham qualquer tela sem abrir a área antes.
+                                <ul class="sidebar-items lat-subtelas" role="list"
+                                    hidden=move || !(aberta.get() && !collapsed.get())>
+                                        {group.tabs().iter().copied().map(|tab| {
+                                            let is_active = Signal::derive(move || active_tab.get() == tab);
+                                            view! {
+                                                <li>
+                                                    <button
+                                                        class=move || format!("sidebar-item {}{}", tab.css_class(), if is_active.get() { " active" } else { "" })
+                                                        on:click=move |_| set_active_tab.set(tab)
+                                                        aria-current=move || is_active.get().then_some("page")
+                                                    >
+                                                        <span class="item-icon"><i class=format!("ph ph-{}", tab_icon(tab)) aria-hidden="true"></i></span>
+                                                        <span class="item-label">{move || i18n.t(tab.i18n_key())}</span>
+                                                        {tab.experimental().then(|| view! { <span class="lat-beta">"beta"</span> })}
+                                                        {selo(tab)}
+                                                    </button>
+                                                </li>
+                                            }
+                                        }).collect_view()}
+                                </ul>
+                            </div>
+                        }
+                    }).collect_view()}
+                </section>
+
+                <Show when=move || !collapsed.get()>
+                    <super::spaces_rail::SpacesRail />
+                </Show>
+            </div>
+
+            <div class="lat-rodape">
+                <button
+                    class=move || format!("lat-item tab-preferencias{}", if active_tab.get() == Tab::Preferencias { " ativo" } else { "" })
+                    title=move || if collapsed.get() { crate::t!("Preferências", "Settings").to_string() } else { String::new() }
+                    on:click=move |_| set_active_tab.set(Tab::Preferencias)
+                >
+                    <i class="ph ph-gear-six" aria-hidden="true"></i>
+                    <span class="item-label">{crate::t!("Preferências", "Settings")}</span>
+                </button>
+                <button class="lat-icone" on:click=move |_| theme.toggle()
+                    aria-label={crate::t!("Trocar tema", "Toggle theme")} title={crate::t!("Trocar tema", "Toggle theme")}>
+                    <i class=move || format!("ph ph-{}", tema_atual.get().icon()) aria-hidden="true"></i>
+                </button>
             </div>
         </nav>
     }
@@ -180,8 +278,8 @@ fn AgentsRail(set_active_tab: WriteSignal<Tab>) -> impl IntoView {
     // Estado ao vivo (SSE); sem ele (testes/preview) vale o da última leitura da lista.
     let live = crate::agent_state::use_agent_states();
     view! {
-        <section class="rail-section" aria-label={crate::t!("Agentes", "Agents")}>
-            <h2 class="rail-title">{crate::t!("Agentes", "Agents")}</h2>
+        <section class="rail-section lat-secao" aria-label={crate::t!("Conversas", "Chats")}>
+            <h2 class="rail-title lat-secao-titulo">{crate::t!("Conversas", "Chats")}</h2>
             <ul class="rail-list" role="list">
                 {move || chat.bots.get().into_iter()
                     .filter(|b| spaces.map(|s| s.allows(&b.name)).unwrap_or(true))
@@ -221,6 +319,19 @@ fn AgentsRail(set_active_tab: WriteSignal<Tab>) -> impl IntoView {
         </section>
     }
     .into_any()
+}
+
+/// Ícone de cada área na barra lateral.
+fn area_icone(area: Area) -> &'static str {
+    match area {
+        Area::Conversar => "chats-circle",
+        Area::Agentes => "robot",
+        Area::Trabalho => "lightning",
+        Area::Conhecimento => "books",
+        Area::Qualidade => "chart-line-up",
+        Area::Governanca => "scales",
+        Area::Sistema => "gear",
+    }
 }
 
 /// Ícone Phosphor por aba (nome sem o prefixo `ph-`). Novos nomes entram em

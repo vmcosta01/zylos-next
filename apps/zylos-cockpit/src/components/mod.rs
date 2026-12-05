@@ -91,11 +91,13 @@ pub use auth_login::AuthHeaderButton;
 pub mod collab_panel;
 pub mod collapsible_sidebar;
 pub mod command_palette;
+pub mod painel_atalhos;
 pub mod theme_toggle;
 pub mod translucent_header;
 pub use collab_panel::CollabPanel;
 pub use collapsible_sidebar::CollapsibleSidebar;
 pub use command_palette::CommandPalette;
+pub use painel_atalhos::PainelAtalhos;
 pub use translucent_header::{GatewayStatus, TranslucentHeader};
 
 pub use agent_awareness_panel::AgentAwarenessPanel;

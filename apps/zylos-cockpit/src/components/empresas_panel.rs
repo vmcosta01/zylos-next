@@ -180,10 +180,13 @@ pub fn PainelEmpresas() -> impl IntoView {
     view! {
         <div class="runs-panel">
             <div class="runs-list">
-                <div class="runs-head">
-                    <h2>{crate::t!("Empresas", "Companies")}</h2>
+                <header class="pagina-cabeca">
+                    <div>
+                        <h1>{crate::t!("Projetos", "Projects")}</h1>
+                        <p>{crate::t!("Cada projeto tem um coordenador, cargos, orçamento e um quadro de tarefas.", "Each project has a coordinator, roles, a budget and a task board.")}</p>
+                    </div>
                     <button class="btn btn-sm" on:click=move |_| atualizar()>{crate::t!("Atualizar", "Refresh")}</button>
-                </div>
+                </header>
                 {move || lista.get().into_iter().map(|e| {
                     let nome = txt(&e["nome"]);
                     let (_, uso) = uso_orcamento(e["gasto_no_mes"].as_f64().unwrap_or(0.0), e["orcamento_mensal_usd"].as_f64());
@@ -195,12 +198,12 @@ pub fn PainelEmpresas() -> impl IntoView {
                     }
                 }).collect_view()}
                 <details>
-                    <summary>{crate::t!("Nova empresa (TOML)", "New company (TOML)")}</summary>
+                    <summary>{crate::t!("Novo projeto (TOML)", "New project (TOML)")}</summary>
                     <textarea class="input mono" rows="12" aria-label="empresa.toml"
                         prop:value=move || nova_toml.get() on:input=move |ev| nova_toml.set(event_target_value(&ev)) />
                     <button class="btn btn-sm btn-primary" on:click=criar>{crate::t!("Criar", "Create")}</button>
                 </details>
-                <h3>{crate::t!("Personas", "Personas")}</h3>
+                <h2 class="secao-titulo">{crate::t!("Personas prontas", "Ready-made personas")}</h2>
                 <div class="timeline-row">
                     <input class="input input-sm" aria-label={crate::t!("Provedor", "Provider")} title={crate::t!("Provedor dos bots instalados", "Provider of the installed bots")}
                         prop:value=move || provedor.get() on:input=move |ev| provedor.set(event_target_value(&ev)) />

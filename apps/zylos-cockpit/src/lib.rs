@@ -58,6 +58,9 @@ pub mod i18n;
 /// Abas do cockpit (enum, ordem, chaves i18n, atalhos).
 pub mod tabs;
 
+/// Comandos com barra do chat (`/projetos`, `/aprovacoes`, …).
+pub mod comandos;
+
 /// Spring animation system — physics-based interruptible animations (ADR-007).
 pub mod spring;
 

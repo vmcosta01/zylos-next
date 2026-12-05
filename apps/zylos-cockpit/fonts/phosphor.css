@@ -93,3 +93,8 @@
 .ph-download-simple::before { content: "\e20c"; }
 .ph-trash::before { content: "\e4a6"; }
 .ph-paperclip::before { content: "\e39a"; }
+.ph-sidebar-simple::before { content: "\ec24"; }
+.ph-sparkle::before { content: "\e6a2"; }
+.ph-gear-six::before { content: "\e272"; }
+.ph-users::before { content: "\e4d6"; }
+.ph-arrow-up::before { content: "\e08e"; }

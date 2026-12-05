@@ -1,0 +1,299 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Chat (estilo app de conversa): coluna de leitura centralizada, respostas do agente
+   sem balão e em markdown, caixa de mensagem grande embaixo. Sem conversa, a saudação e
+   a caixa ficam no meio da tela. Só tokens de design-tokens.css.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.chat2 {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--paper);
+}
+
+.chat2-coluna {
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 0 var(--space-6);
+  box-sizing: border-box;
+}
+
+.chat2-topo {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-6) var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.chat2-space { font-weight: 600; color: var(--ink); }
+.chat2-sub::before { content: "·"; margin-right: var(--space-2); color: var(--ink-3); }
+
+.chat2-rolagem {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-6) 0 var(--space-4);
+  scrollbar-gutter: stable both-edges;
+}
+
+.chat2-msg { margin: 0 0 var(--space-8); }
+
+.chat2-usuario { display: flex; justify-content: flex-end; }
+.chat2-balao {
+  max-width: 85%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-xl);
+  background: var(--sunken);
+  color: var(--ink);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat2-sistema {
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.chat2-autor {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.chat2-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--radius-full);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* Markdown da resposta */
+.chat2-md {
+  font-size: var(--text-base);
+  line-height: 1.7;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.chat2-md > :first-child { margin-top: 0; }
+.chat2-md > :last-child { margin-bottom: 0; }
+.chat2-md p, .chat2-md ul, .chat2-md ol, .chat2-md pre, .chat2-md table, .chat2-md blockquote { margin: 0 0 var(--space-4); }
+.chat2-md ul, .chat2-md ol { padding-left: var(--space-6); }
+.chat2-md li { margin: var(--space-1) 0; }
+.chat2-md li::marker { color: var(--ink-3); }
+.chat2-md h1, .chat2-md h2, .chat2-md h3 { margin: var(--space-6) 0 var(--space-3); line-height: 1.3; }
+.chat2-md h1 { font-size: var(--text-xl); }
+.chat2-md h2 { font-size: var(--text-lg); }
+.chat2-md h3 { font-size: var(--text-base); }
+.chat2-md strong { font-weight: 650; }
+.chat2-md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--border-strong); }
+.chat2-md code {
+  font-family: var(--font-family-mono);
+  font-size: 0.875em;
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+}
+.chat2-md pre {
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+}
+.chat2-md pre code { padding: 0; background: none; font-size: var(--text-sm); }
+.chat2-md blockquote { padding-left: var(--space-4); border-left: 3px solid var(--border); color: var(--ink-2); }
+.chat2-md table { border-collapse: collapse; font-size: var(--text-sm); }
+.chat2-md th, .chat2-md td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); text-align: left; }
+
+.chat2-pensando { margin-bottom: var(--space-6); }
+
+.chat2-aviso {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--signal-bg);
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+.chat2-link {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Caixa de mensagem */
+.chat2-base { padding: 0 0 var(--space-4); background: linear-gradient(transparent, var(--paper) 30%); }
+.chat2-saudacao { display: none; }
+
+.chat2-caixa {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  background: var(--surface);
+  box-shadow: var(--caixa-sombra);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.chat2-caixa:focus-within { border-color: var(--border-strong); }
+
+.chat2 .chat2-texto {
+  width: 100%;
+  height: auto;
+  box-shadow: none;
+  border-radius: 0;
+  min-height: 1.75rem;
+  max-height: 40vh;
+  padding: var(--space-1) 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+.chat2-texto::placeholder { color: var(--ink-3); }
+
+.chat2-acoes { display: flex; align-items: center; gap: var(--space-2); }
+
+.chat2-agente-escolha {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.chat2-agente-escolha:hover { background: var(--sunken); }
+.chat2-agente-escolha select {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: var(--space-1) var(--space-1);
+  cursor: pointer;
+}
+
+.chat2 .chat2-enviar {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-left: auto;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 1.05rem;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.chat2 .chat2-enviar:disabled { opacity: 0.25; cursor: default; }
+
+.chat2-rodape {
+  margin: var(--space-2) 0 0;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+/* Sem conversa: saudação grande e caixa no meio da tela */
+.chat2-vazio .chat2-rolagem { flex: 0 0 auto; padding: 0; }
+.chat2-vazio .chat2-base {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-bottom: 12vh;
+  background: none;
+}
+.chat2-vazio .chat2-saudacao {
+  display: block;
+  margin: 0 0 var(--space-8);
+  text-align: center;
+  font-size: 2.25rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.chat2-vazio .chat2-caixa { padding-top: var(--space-4); }
+.chat2-vazio .chat2 .chat2-texto, .chat2.chat2-vazio .chat2-texto { min-height: 3.5rem; }
+
+@media (max-width: 640px) {
+  .chat2-coluna { padding: 0 var(--space-4); }
+  .chat2-vazio .chat2-saudacao { font-size: 1.75rem; }
+}
+
+/* Texto que chega ao vivo (execucao_ao_vivo) com a mesma cara da resposta final */
+.chat2 .message.agent .message-bubble { padding: 0; background: none; border: 0; box-shadow: none; font-size: var(--text-base); line-height: 1.7; color: var(--ink); white-space: pre-wrap; }
+
+/* Comandos com barra: lista acima do texto */
+.chat2-caixa { position: relative; }
+.chat2-comandos {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  z-index: 10;
+  max-height: 18rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--caixa-sombra);
+}
+.chat2-comandos li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+.chat2-comandos li.ativo { background: var(--sunken); }
+.chat2-comando-nome { font-family: var(--font-family-mono); color: var(--ink); min-width: 8rem; }
+.chat2-comando-desc { color: var(--ink-2); }
+.chat2-vazio .chat2-comandos { bottom: auto; top: calc(100% + var(--space-2)); }
+
+@media (max-width: 767px) {
+  .chat2-base { padding-bottom: calc(56px + var(--space-3)); }
+}
+@media (max-width: 768px) {
+  /* O status e o login ficam no canto: o título encosta à esquerda e o resto some */
+  .chat2-topo { justify-content: flex-start; padding-right: 8rem; }
+  .chat2-sub { display: none; }
+}

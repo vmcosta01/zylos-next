@@ -58,9 +58,13 @@ pub fn PainelPreferencias() -> impl IntoView {
     // O contexto é lido aqui: dentro do clique não há dono reativo para achá-lo.
     let assistente = super::assistente_inicial::use_assistente();
     view! {
-        <div class="preferencias" data-teste="preferencias"
-            style="max-width:880px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:16px">
-            <h1 style="margin:0;font-size:22px">{crate::t!("Preferências", "Preferences")}</h1>
+        <div class="preferencias pagina" data-teste="preferencias">
+            <header class="pagina-cabeca">
+                <div>
+                    <h1>{crate::t!("Preferências", "Preferences")}</h1>
+                    <p>{crate::t!("Provedores, modelo padrão, busca, execução de código e aparência.", "Providers, default model, search, code execution and appearance.")}</p>
+                </div>
+            </header>
             <Secao titulo="Assistente inicial">
                 <p>{crate::t!("Passa de novo por provedor, modelo, busca e primeiro bot.", "Goes through provider, model, search and first bot again.")}</p>
                 <button class="btn btn-sm" data-teste="abrir-assistente" style="align-self:flex-start"
@@ -78,6 +82,41 @@ pub fn PainelPreferencias() -> impl IntoView {
             <Secao titulo="Privacidade">
                 <p>{crate::t!("O Zylos não envia telemetria. Os dados ficam neste computador (ou no seu gateway).", "Zylos sends no telemetry. The data stays on this computer (or on your gateway).")}</p>
             </Secao>
+            <Secao titulo="Sobre"><Sobre /></Secao>
+        </div>
+    }
+}
+
+/// Versão do Zylos (a do gateway, que é a que importa) e o atalho do painel de atalhos.
+/// Antes ficava no cabeçalho; no layout novo o cabeçalho só tem o status e o login.
+#[component]
+fn Sobre() -> impl IntoView {
+    // None = ainda lendo; Some(None) = o gateway não respondeu.
+    let versao = RwSignal::new(None::<Option<String>>);
+    leptos::task::spawn_local(async move {
+        let v = crate::gateway_http::get_json::<Value>("/api/v1/health")
+            .await
+            .ok()
+            .and_then(|v| v["version"].as_str().map(str::to_string));
+        versao.set(Some(v));
+    });
+    view! {
+        <div class="lista-ajustes" data-teste="sobre">
+            <div class="ajuste">
+                <span>{crate::t!("Versão", "Version")}</span>
+                <span data-teste="versao">{move || match versao.get() {
+                    Some(Some(v)) => format!("v{v}"),
+                    Some(None) => crate::t!("desconhecida", "unknown").to_string(),
+                    None => "…".to_string(),
+                }}</span>
+            </div>
+            <div class="ajuste">
+                <span>{crate::t!("Atalhos e comandos", "Shortcuts and commands")}</span>
+                <button class="btn btn-sm" type="button"
+                    on:click=|_| crate::nativo::pedir_abertura("atalhos", "")>
+                    {crate::t!("Ver atalhos", "See shortcuts")}
+                </button>
+            </div>
         </div>
     }
 }
@@ -85,9 +124,9 @@ pub fn PainelPreferencias() -> impl IntoView {
 #[component]
 fn Secao(titulo: &'static str, children: Children) -> impl IntoView {
     view! {
-        <section class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:8px">
-            <h2 style="margin:0;font-size:16px">{titulo}</h2>
-            {children()}
+        <section class="pref-secao">
+            <h2>{titulo}</h2>
+            <div class="pref-corpo">{children()}</div>
         </section>
     }
 }
