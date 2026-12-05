@@ -53,6 +53,21 @@ impl ChaveLocal {
     /// No Unix, o arquivo recebe permissão 0600 (somente leitura/escrita para o dono).
     pub fn abrir_ou_criar(caminho: &Path) -> Result<Self, String> {
         if caminho.exists() {
+            // Chave que outros usuários da máquina leem não prova nada (revisão Opus).
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let modo = std::fs::metadata(caminho)
+                    .map_err(|e| format!("Falha ao ler metadados: {}", e))?
+                    .permissions()
+                    .mode()
+                    & 0o777;
+                if modo & 0o077 != 0 {
+                    return Err(format!(
+                        "Permissão insegura no arquivo de chave ({modo:o}); use chmod 600"
+                    ));
+                }
+            }
             let hex_content = std::fs::read_to_string(caminho)
                 .map_err(|e| format!("Falha ao ler arquivo de chave: {}", e))?;
             
@@ -137,7 +152,11 @@ pub enum Recusa {
     NonceRepetido,
 }
 
-/// Valida uma decisão assinada no servidor
+/// Decisões que podem ser assinadas (as de `ApprovalDecision::as_str`).
+pub const DECISOES: &[&str] = &["allow_once", "allow_session", "allow_always", "refuse"];
+
+/// Valida uma decisão assinada no servidor. O chamador grava o nonce em `vistos` na mesma
+/// transação em que aplica a decisão, para duas chegadas simultâneas não passarem.
 ///
 /// # Parâmetros
 /// - `d`: Decisão assinada a ser validada
@@ -160,8 +179,18 @@ pub fn conferir(
     validade_s: i64,
     vistos: &HashSet<String>,
 ) -> Result<(), Recusa> {
-    // Verifica se a chave está cadastrada
-    if !cadastradas.contains(&d.chave_publica) {
+    // Campos com quebra de linha deixariam a mensagem ambígua; decisão só as conhecidas.
+    let campos = [&d.aprovacao_id, &d.decisao, &d.hash_argumentos, &d.nonce];
+    if campos.iter().any(|c| c.contains('\n') || c.contains('\r'))
+        || !DECISOES.contains(&d.decisao.as_str())
+    {
+        return Err(Recusa::AssinaturaInvalida);
+    }
+    // Verifica se a chave está cadastrada (hex sem diferenciar maiúsculas)
+    if !cadastradas
+        .iter()
+        .any(|c| c.eq_ignore_ascii_case(&d.chave_publica))
+    {
         return Err(Recusa::ChaveNaoCadastrada);
     }
     
@@ -242,10 +271,11 @@ pub fn conferir(
 /// - delete_resource (exclusão de recursos)
 /// - send_message (envio para externos)
 /// - sign_document (assinatura de documentos legais)
+/// - deploy (mudança de infraestrutura)
 pub fn exige_assinatura(categoria: &str) -> bool {
     matches!(
         categoria,
-        "payment" | "delete_resource" | "send_message" | "sign_document"
+        "payment" | "delete_resource" | "send_message" | "sign_document" | "deploy"
     )
 }
 
@@ -264,7 +294,7 @@ mod tests {
         
         let decisao = chave.assinar(
             "aprov-123",
-            "permitir",
+            "allow_once",
             "hash-abc123",
             agora,
         );
@@ -296,7 +326,7 @@ mod tests {
         
         let decisao = chave.assinar(
             "aprov-123",
-            "permitir",
+            "allow_once",
             "hash-abc123",
             agora,
         );
@@ -328,7 +358,7 @@ mod tests {
         
         let mut decisao = chave.assinar(
             "aprov-123",
-            "permitir",
+            "allow_once",
             "hash-abc123",
             agora,
         );
@@ -363,7 +393,7 @@ mod tests {
         
         let decisao = chave.assinar(
             "aprov-123",
-            "permitir",
+            "allow_once",
             "hash-abc123",
             agora,
         );
@@ -395,7 +425,7 @@ mod tests {
         
         let decisao = chave.assinar(
             "aprov-123",
-            "permitir",
+            "allow_once",
             "hash-abc123",
             agora,
         );
@@ -427,7 +457,7 @@ mod tests {
         
         let decisao = chave.assinar(
             "aprov-123",
-            "permitir",
+            "allow_once",
             "hash-abc123",
             antiga,
         );
@@ -460,7 +490,7 @@ mod tests {
         
         let decisao = chave.assinar(
             "aprov-123",
-            "permitir",
+            "allow_once",
             "hash-abc123",
             agora,
         );
@@ -524,8 +554,39 @@ mod tests {
         assert!(exige_assinatura("send_message"));
         assert!(exige_assinatura("sign_document"));
         
-        assert!(!exige_assinatura("deploy"));
+        assert!(exige_assinatura("deploy"));
         assert!(!exige_assinatura("read_sensitive"));
         assert!(!exige_assinatura("low_risk"));
+    }
+
+    #[test]
+    fn decisao_desconhecida_ou_com_quebra_de_linha_e_recusada() {
+        let temp = tempfile::tempdir().unwrap();
+        let chave = ChaveLocal::abrir_ou_criar(&temp.path().join("k")).unwrap();
+        let agora = Utc::now();
+        let cad = vec![chave.publica_hex().to_ascii_uppercase()];
+        let vistos = HashSet::new();
+        let ok = chave.assinar("a1", "allow_once", "h", agora);
+        // Chave cadastrada em maiúsculas também vale.
+        assert_eq!(conferir(&ok, "a1", "h", &cad, agora, 60, &vistos), Ok(()));
+        for decisao in ["aprovar", "allow_once\nrefuse"] {
+            let d = chave.assinar("a1", decisao, "h", agora);
+            assert_eq!(
+                conferir(&d, "a1", "h", &cad, agora, 60, &vistos),
+                Err(Recusa::AssinaturaInvalida),
+                "{decisao:?}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn chave_com_permissao_aberta_e_recusada() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let caminho = temp.path().join("k");
+        ChaveLocal::abrir_ou_criar(&caminho).unwrap();
+        std::fs::set_permissions(&caminho, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(ChaveLocal::abrir_ou_criar(&caminho).is_err());
     }
 }

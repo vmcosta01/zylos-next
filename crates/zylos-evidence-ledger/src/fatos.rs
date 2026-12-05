@@ -86,65 +86,22 @@ pub struct Binario {
 /// Unix e ';' no Windows; use std::env::split_paths) o primeiro arquivo que existe. Segue
 /// links simbólicos (std::fs::canonicalize) e calcula o sha256 lendo em blocos de 64 KiB.
 pub fn identificar(programa: &str, path: &OsStr, pasta: &Path) -> std::io::Result<Binario> {
+    let nao_achou = || std::io::Error::new(std::io::ErrorKind::NotFound, "programa nao encontrado");
     let caminho_resolvido = if programa.contains('/') || programa.contains('\\') {
-        let p = pasta.join(programa);
-        if p.exists() {
-            p
-        } else {
-            #[cfg(windows)]
-            {
-                let com_exe = p.with_extension("exe");
-                if com_exe.exists() {
-                    com_exe
-                } else {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::NotFound,
-                        "programa nao encontrado",
-                    ));
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    "programa nao encontrado",
-                ));
-            }
-        }
+        executavel(&pasta.join(programa)).ok_or_else(nao_achou)?
     } else {
-        let dirs = std::env::split_paths(path);
-        let mut achado = None;
-        for dir in dirs {
-            let candidato = dir.join(programa);
-            if candidato.exists() {
-                achado = Some(candidato);
-                break;
-            }
-            #[cfg(windows)]
-            {
-                let com_exe = candidato.with_extension("exe");
-                if com_exe.exists() {
-                    achado = Some(com_exe);
-                    break;
-                }
-            }
-        }
-        match achado {
-            Some(p) => p,
-            None => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    "programa nao encontrado",
-                ));
-            }
-        }
+        std::env::split_paths(path)
+            // PATH vazio ou com entrada vazia não quer dizer "pasta atual" aqui.
+            .filter(|d| !d.as_os_str().is_empty())
+            .find_map(|d| executavel(&d.join(programa)))
+            .ok_or_else(nao_achou)?
     };
 
+    // Abre uma vez e tira tamanho e conteúdo do mesmo descritor (revisão Opus: sem trocar o
+    // arquivo entre o metadata e a leitura).
     let canonico = std::fs::canonicalize(&caminho_resolvido)?;
-    let metadata = std::fs::metadata(&canonico)?;
-    let bytes = metadata.len();
-
     let mut arquivo = File::open(&canonico)?;
+    let bytes = arquivo.metadata()?.len();
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 65536];
     loop {
@@ -162,6 +119,41 @@ pub fn identificar(programa: &str, path: &OsStr, pasta: &Path) -> std::io::Resul
         sha256: hash_hex,
         bytes,
     })
+}
+
+/// O candidato, se for arquivo executável (como o shell exige). No Windows tenta também as
+/// extensões de programa quando o nome não tem nenhuma.
+fn executavel(p: &Path) -> Option<std::path::PathBuf> {
+    fn e_programa(p: &Path) -> bool {
+        let Ok(m) = std::fs::metadata(p) else {
+            return false;
+        };
+        if !m.is_file() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            m.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    }
+    if e_programa(p) {
+        return Some(p.to_path_buf());
+    }
+    #[cfg(windows)]
+    if p.extension().is_none() {
+        for ext in ["exe", "com", "cmd", "bat"] {
+            let c = p.with_extension(ext);
+            if e_programa(&c) {
+                return Some(c);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -226,6 +218,14 @@ mod tests {
             let mut f = File::create(&arquivo_tmp).unwrap();
             f.write_all(b"conteudo de teste").unwrap();
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // Sem o bit de execução o shell não roda; o identificar também recusa.
+            let p = std::env::join_paths(vec![&tmp]).unwrap();
+            assert!(identificar(&nome_unico, &p, &tmp).is_err());
+            std::fs::set_permissions(&arquivo_tmp, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
 
         let path_env = std::env::join_paths(vec![&tmp]).unwrap();
         let bin = identificar(&nome_unico, &path_env, &tmp).unwrap();
@@ -238,6 +238,15 @@ mod tests {
         assert_eq!(bin.bytes, 17);
 
         std::fs::remove_file(&arquivo_tmp).unwrap();
+    }
+
+    #[test]
+    fn diretorio_com_o_nome_nao_conta() {
+        let tmp = std::env::temp_dir().join(format!("zylos_dir_{}", std::process::id()));
+        std::fs::create_dir_all(tmp.join("prog")).unwrap();
+        let p = std::env::join_paths(vec![&tmp]).unwrap();
+        assert!(identificar("prog", &p, &tmp).is_err());
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]

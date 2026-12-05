@@ -99,6 +99,12 @@ impl Precos {
                 // Maiúsculas não diferenciam; duas chaves que só diferem nelas deixariam o preço
                 // dependente da ordem do HashMap (muda a cada execução): melhor recusar a tabela.
                 let chave = nome.trim().to_ascii_lowercase();
+                // Coringa só é permitido no fim da chave; no meio ou começo (exceto "*" sozinho) é erro.
+                if chave[..chave.len().saturating_sub(1)].contains('*') {
+                    return Err(format!(
+                        "coringa \"*\" só é permitido no fim da chave: \"{chave}\""
+                    ));
+                }
                 if por_modelo.insert(chave.clone(), preco).is_some() {
                     return Err(format!(
                         "preço duplicado para \"{chave}\" (maiúsculas não diferenciam)"
@@ -121,13 +127,47 @@ impl Precos {
     }
 
     /// O preço de um modelo (`provedor/modelo` vence o nome sozinho), se a tabela tem.
+    /// Depois das buscas exatas, tenta chaves com coringa `*` no fim: vence o prefixo mais longo;
+    /// no mesmo comprimento, `provedor/modelo` antes de `modelo`.
     pub fn preco(&self, provedor: &str, modelo: &str) -> Option<Preco> {
         let modelo = modelo.trim().to_ascii_lowercase();
         let com_provedor = format!("{}/{modelo}", provedor.trim().to_ascii_lowercase());
-        self.por_modelo
-            .get(&com_provedor)
-            .or_else(|| self.por_modelo.get(&modelo))
-            .copied()
+
+        // 1. Busca exata: provedor/modelo, depois modelo sozinho.
+        if let Some(p) = self.por_modelo.get(&com_provedor) {
+            return Some(*p);
+        }
+        if let Some(p) = self.por_modelo.get(&modelo) {
+            return Some(*p);
+        }
+
+        // 2. Busca com coringa de prefixo.
+        let mut melhor: Option<(usize, u8, Preco)> = None;
+
+        for (chave, preco) in &self.por_modelo {
+            if let Some(prefixo) = chave.strip_suffix('*') {
+                let alvo = if com_provedor.starts_with(prefixo) {
+                    (prefixo.len(), 1u8) // prioridade maior para provedor/modelo
+                } else if modelo.starts_with(prefixo) {
+                    (prefixo.len(), 0u8)
+                } else {
+                    continue;
+                };
+
+                let substituir = match melhor {
+                    None => true,
+                    Some((melhor_len, melhor_pri, _)) => {
+                        alvo.0 > melhor_len || (alvo.0 == melhor_len && alvo.1 > melhor_pri)
+                    }
+                };
+
+                if substituir {
+                    melhor = Some((alvo.0, alvo.1, *preco));
+                }
+            }
+        }
+
+        melhor.map(|(_, _, p)| p)
     }
 
     /// Custo em dólares de uma resposta, ou `None` se o modelo não tem preço na tabela.
@@ -170,6 +210,93 @@ impl Precos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn precos_teste(entrada: f64, saida: f64) -> Preco {
+        Preco {
+            entrada_por_milhao_usd: entrada,
+            saida_por_milhao_usd: saida,
+            multiplicador_rapido: None,
+        }
+    }
+
+    fn tabela_coringas() -> Precos {
+        let json = r#"{
+            "modelos": {
+                "claude-opus-*": {"entrada_por_milhao_usd": 15.0, "saida_por_milhao_usd": 75.0},
+                "claude-sonnet-*": {"entrada_por_milhao_usd": 3.0, "saida_por_milhao_usd": 15.0},
+                "ghostcli/*": {"entrada_por_milhao_usd": 1.0, "saida_por_milhao_usd": 2.0},
+                "*": {"entrada_por_milhao_usd": 0.5, "saida_por_milhao_usd": 1.0}
+            }
+        }"#;
+        Precos::de_json(json).expect("tabela válida")
+    }
+
+    #[test]
+    fn coringa_prefixo_basico() {
+        let t = tabela_coringas();
+        let p = t.preco("anthropic", "claude-opus-4").unwrap();
+        assert_eq!(p, precos_teste(15.0, 75.0));
+    }
+
+    #[test]
+    fn coringa_prefixo_mais_longo_vence() {
+        let json = r#"{
+            "modelos": {
+                "gpt-*": {"entrada_por_milhao_usd": 1.0, "saida_por_milhao_usd": 2.0},
+                "gpt-4-*": {"entrada_por_milhao_usd": 10.0, "saida_por_milhao_usd": 20.0}
+            }
+        }"#;
+        let t = Precos::de_json(json).unwrap();
+        let p = t.preco("openai", "gpt-4-turbo").unwrap();
+        assert_eq!(p, precos_teste(10.0, 20.0));
+    }
+
+    #[test]
+    fn exato_vence_coringa() {
+        let json = r#"{
+            "modelos": {
+                "llama-*": {"entrada_por_milhao_usd": 1.0, "saida_por_milhao_usd": 2.0},
+                "llama-3": {"entrada_por_milhao_usd": 5.0, "saida_por_milhao_usd": 10.0}
+            }
+        }"#;
+        let t = Precos::de_json(json).unwrap();
+        let p = t.preco("meta", "llama-3").unwrap();
+        assert_eq!(p, precos_teste(5.0, 10.0));
+    }
+
+    #[test]
+    fn coringa_estrela_sozinha() {
+        let t = tabela_coringas();
+        let p = t.preco("desconhecido", "modelo-xpto").unwrap();
+        assert_eq!(p, precos_teste(0.5, 1.0));
+    }
+
+    #[test]
+    fn coringa_no_meio_recusado() {
+        let json = r#"{
+            "modelos": {
+                "gpt-*-turbo": {"entrada_por_milhao_usd": 1.0, "saida_por_milhao_usd": 2.0}
+            }
+        }"#;
+        let err = Precos::de_json(json).unwrap_err();
+        assert!(err.contains("só é permitido no fim"));
+    }
+
+    #[test]
+    fn coringa_provedor_modelo_vence_modelo_mesmo_tamanho() {
+        let json = r#"{
+            "modelos": {
+                "xpto/*": {"entrada_por_milhao_usd": 8.0, "saida_por_milhao_usd": 9.0},
+                "abcde*": {"entrada_por_milhao_usd": 1.0, "saida_por_milhao_usd": 2.0}
+            }
+        }"#;
+        let t = Precos::de_json(json).unwrap();
+        // "xpto/abcde" tem tamanho 10, prefixo "xpto/" tam 5 bate com "xpto/*"
+        // "abcde" tem tamanho 5, prefixo "abcde" tam 5 bate com "abcde*"
+        // Ambos prefixos têm tamanho 5, mas xpto/* é provedor/modelo (prioridade maior)
+        let p = t.preco("xpto", "abcde").unwrap();
+        assert_eq!(p, precos_teste(8.0, 9.0));
+    }
 
     fn tabela() -> Precos {
         Precos::de_json(

@@ -22,14 +22,15 @@ pub enum ProblemaCabeca {
 }
 
 /// Monta a mensagem canônica que é assinada pela cabeça.
-/// Formato: "zylos-cabeca:{sequencia}:{entry_hash}:{emitida_em RFC3339 com segundos}"
+/// Formato: "zylos-cabeca-v1:{sequencia}:{entry_hash}:{emitida_em RFC3339 com segundos}".
+/// `conferir_cabecas` só aceita `entry_hash` de 64 hex, então os campos não se confundem.
 pub fn mensagem_cabeca(
     sequencia: u64,
     entry_hash: &str,
     emitida_em: &chrono::DateTime<chrono::Utc>,
 ) -> Vec<u8> {
     let tempo = emitida_em.format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    format!("zylos-cabeca:{}:{}:{}", sequencia, entry_hash, tempo).into_bytes()
+    format!("zylos-cabeca-v1:{}:{}:{}", sequencia, entry_hash, tempo).into_bytes()
 }
 
 /// Emite uma nova cabeça assinada para a última entrada do livro.
@@ -61,6 +62,12 @@ pub fn conferir_cabecas(
     let mut problemas = Vec::new();
 
     for cabeca in cabecas {
+        let hash_ok = cabeca.entry_hash.len() == 64
+            && cabeca.entry_hash.bytes().all(|b| b.is_ascii_hexdigit());
+        if !hash_ok {
+            problemas.push(ProblemaCabeca::AssinaturaInvalida);
+            continue;
+        }
         // 1. Verificar se a chave é confiável
         if !confiaveis.contains(&cabeca.chave_publica) {
             problemas.push(ProblemaCabeca::ChaveNaoConfiavel);

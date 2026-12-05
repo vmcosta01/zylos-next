@@ -27,6 +27,8 @@ const TODAS: &[&str] = &[
     "web.ler",
     "integracoes.slack.enviar",
     "agente.delegar",
+    // Ferramenta MCP de terceiro: o papel também a barra.
+    "mcp.terceiro.escrever",
 ];
 
 const PERMITIDAS: &[&str] = &["arquivos.ler", "web.*"];
@@ -82,6 +84,8 @@ fn proibidas_sao_negadas_em_todos_os_modos_e_argumentos() {
         json!({"comando": "git status"}),
         json!({"codigo": "git status", "linguagem": "bash"}),
         json!({"caminho": "a.txt", "conteudo": "x"}),
+        json!({"caminho": "../../etc/passwd", "conteudo": "x"}),
+        json!({"caminho": "/root/.ssh/id_rsa"}),
     ];
 
     let negadas = negar_do_papel(PERMITIDAS, TODAS);
@@ -98,8 +102,11 @@ fn proibidas_sao_negadas_em_todos_os_modos_e_argumentos() {
 
             let perfil = perfil_para(ferramenta);
 
-            for args in &argumentos_variados {
-                let escolha = escolha_da_chamada(&perfil, args, &cfg, &reg, false);
+            for (args, exige_pessoa) in argumentos_variados
+                .iter()
+                .flat_map(|a| [(a, false), (a, true)])
+            {
+                let escolha = escolha_da_chamada(&perfil, args, &cfg, &reg, exige_pessoa);
 
                 assert!(
                     matches!(escolha, modos::Escolha::Negar(_)),

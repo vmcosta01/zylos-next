@@ -6,7 +6,10 @@ use std::path::Path;
 
 const MAX_ARQUIVOS: usize = 20_000;
 
-/// Fotografia de uma pasta: caminho relativo (com '/') -> (sha256 hex, bytes).
+/// Fotografia de uma pasta: caminho relativo (com '/') -> (impressão, bytes). A impressão é
+/// o sha256 hex do conteúdo (no Unix, seguido de `:m<modo octal>`); link simbólico entra
+/// como `link:<destino>` (não é seguido). De `.git/` só entram `config` e `hooks/`, que
+/// mudam o que roda; `target/` e `node_modules/` ficam de fora.
 #[derive(Debug, Clone)]
 pub struct Foto {
     pub arquivos: BTreeMap<String, (String, u64)>,
@@ -19,6 +22,9 @@ pub struct Mudancas {
     pub criados: Vec<String>,
     pub alterados: Vec<String>,
     pub apagados: Vec<String>,
+    /// Alguma das fotos parou em MAX_ARQUIVOS: a comparação não vê tudo e não confere.
+    #[serde(default)]
+    pub incompleta: bool,
 }
 
 /// O que o agente disse que fez.
@@ -46,7 +52,48 @@ pub struct Auditoria {
 }
 
 fn deve_ignorar(nome: &str) -> bool {
-    nome == ".git" || nome == "target" || nome == "node_modules"
+    nome == "target" || nome == "node_modules"
+}
+
+/// Dentro de `.git/` só interessa o que muda o que roda.
+fn git_interessa(chave: &str) -> bool {
+    !chave.starts_with(".git/") || chave == ".git/config" || chave.starts_with(".git/hooks/")
+}
+
+fn impressao(caminho: &Path, meta: &fs::Metadata) -> io::Result<String> {
+    use std::io::Read;
+    let mut arquivo = fs::File::open(caminho)?;
+    let mut hasher = Sha256::new();
+    let mut bloco = vec![0u8; 64 * 1024];
+    loop {
+        let n = arquivo.read(&mut bloco)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&bloco[..n]);
+    }
+    let hash = hex::encode(hasher.finalize());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        Ok(format!("{hash}:m{:o}", meta.permissions().mode() & 0o7777))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        Ok(hash)
+    }
+}
+
+fn chave_de(base: &Path, caminho: &Path) -> Option<String> {
+    let relativo = caminho.strip_prefix(base).ok()?;
+    Some(
+        relativo
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/"),
+    )
 }
 
 fn coletar(
@@ -81,43 +128,41 @@ fn coletar(
             Err(_) => continue,
         };
 
-        // Não segue links simbólicos
+        let nome = entrada.file_name();
+        let nome_str = nome.to_string_lossy();
+        let caminho = entrada.path();
+
+        // Link simbólico: não segue, mas registra para onde aponta (um link novo para fora
+        // da pasta é mudança).
         if tipo.is_symlink() {
+            if let (Some(chave), Ok(destino)) = (chave_de(base, &caminho), fs::read_link(&caminho)) {
+                if git_interessa(&chave) {
+                    mapa.insert(chave, (format!("link:{}", destino.to_string_lossy()), 0));
+                }
+            }
             continue;
         }
 
-        let nome = entrada.file_name();
-        let nome_str = nome.to_string_lossy();
-
         if tipo.is_dir() {
-            if !deve_ignorar(&nome_str) {
-                coletar(base, &entrada.path(), mapa, cortada)?;
+            let dentro_do_git_sem_interesse = chave_de(base, &caminho).is_some_and(|c| {
+                c.starts_with(".git/") && c != ".git/hooks" && !c.starts_with(".git/hooks/")
+            });
+            if !deve_ignorar(&nome_str) && !dentro_do_git_sem_interesse {
+                coletar(base, &caminho, mapa, cortada)?;
             }
         } else if tipo.is_file() {
-            if let Ok(relativo) = entrada.path().strip_prefix(base) {
-                let chave = relativo
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join("/");
-
-                let meta = match fs::metadata(entrada.path()) {
-                    Ok(m) => m,
-                    Err(_) => continue,
-                };
-                let tamanho = meta.len();
-
-                let conteudo = match fs::read(entrada.path()) {
-                    Ok(c) => c,
-                    Err(_) => continue,
-                };
-
-                let mut hasher = Sha256::new();
-                hasher.update(&conteudo);
-                let hash = hex::encode(hasher.finalize());
-
-                mapa.insert(chave, (hash, tamanho));
+            let Some(chave) = chave_de(base, &caminho) else {
+                continue;
+            };
+            if !git_interessa(&chave) {
+                continue;
             }
+            let Ok(meta) = fs::metadata(&caminho) else {
+                continue;
+            };
+            // Arquivo que não dá para ler entra marcado: mudar e esconder não passa.
+            let marca = impressao(&caminho, &meta).unwrap_or_else(|e| format!("ilegivel:{e}"));
+            mapa.insert(chave, (marca, meta.len()));
         }
     }
 
@@ -134,7 +179,10 @@ pub fn fotografar(pasta: &Path) -> io::Result<Foto> {
 
 /// Compara duas fotografias e devolve as mudanças detectadas.
 pub fn comparar(antes: &Foto, depois: &Foto) -> Mudancas {
-    let mut mudancas = Mudancas::default();
+    let mut mudancas = Mudancas {
+        incompleta: antes.cortada || depois.cortada,
+        ..Default::default()
+    };
 
     for (caminho, _) in &depois.arquivos {
         if !antes.arquivos.contains_key(caminho) {
@@ -162,15 +210,25 @@ pub fn comparar(antes: &Foto, depois: &Foto) -> Mudancas {
     mudancas
 }
 
+/// `./a`, `a/./b`, `a\\b` e `a/x/../b` viram o mesmo caminho da foto; `..` que sobe acima
+/// da raiz fica no começo e cai fora de qualquer pasta permitida.
 fn normalizar_caminho(c: &str) -> String {
-    let mut s = c.replace('\\', "/");
-    while s.starts_with("./") {
-        s = s[2..].to_string();
+    let mut partes: Vec<&str> = Vec::new();
+    let trocado = c.replace('\\', "/");
+    for p in trocado.split('/') {
+        match p {
+            "" | "." => {}
+            ".." => {
+                if partes.last().is_some_and(|u| *u != "..") {
+                    partes.pop();
+                } else {
+                    partes.push("..");
+                }
+            }
+            outro => partes.push(outro),
+        }
     }
-    if s == "." {
-        return String::new();
-    }
-    s
+    partes.join("/")
 }
 
 /// Audita o relato de um agente contra as mudanças reais detectadas.
@@ -232,7 +290,8 @@ pub fn auditar(
         }
     }
 
-    let confere = nao_relatados.is_empty()
+    let confere = !m.incompleta
+        && nao_relatados.is_empty()
         && relatados_sem_mudanca.is_empty()
         && fora_da_pasta.is_empty()
         && match (custo_medido_usd, relato.custo_usd) {
@@ -307,10 +366,13 @@ mod tests {
     }
 
     #[test]
-    fn test_git_ignorado() {
+    fn test_git_so_config_e_hooks() {
         let dir = pasta_teste("git_ignorado");
 
-        fs::create_dir_all(dir.join(".git")).unwrap();
+        fs::create_dir_all(dir.join(".git/objects/ab")).unwrap();
+        fs::create_dir_all(dir.join(".git/hooks")).unwrap();
+        fs::write(dir.join(".git/objects/ab/cdef"), b"objeto").unwrap();
+        fs::write(dir.join(".git/hooks/pre-commit"), b"#!/bin/sh").unwrap();
         let mut fg = fs::File::create(dir.join(".git/config")).unwrap();
         fg.write_all(b"gitconfig").unwrap();
         let mut fa = fs::File::create(dir.join("a.txt")).unwrap();
@@ -319,7 +381,10 @@ mod tests {
         let foto = fotografar(&dir).unwrap();
 
         assert!(foto.arquivos.contains_key("a.txt"));
-        assert!(!foto.arquivos.contains_key(".git/config"));
+        // config e hooks mudam o que roda: entram. Objetos não.
+        assert!(foto.arquivos.contains_key(".git/config"));
+        assert!(foto.arquivos.contains_key(".git/hooks/pre-commit"));
+        assert!(!foto.arquivos.contains_key(".git/objects/ab/cdef"));
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -445,6 +510,32 @@ mod tests {
 
         assert!(!auditoria.confere);
 
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn relato_com_ponto_ponto_e_foto_cortada() {
+        assert_eq!(normalizar_caminho("./src/./a/../b.rs"), "src/b.rs");
+        assert_eq!(normalizar_caminho("pasta\\sub\\x.rs"), "pasta/sub/x.rs");
+        assert_eq!(normalizar_caminho("pasta/../../etc/passwd"), "../etc/passwd");
+        let m = Mudancas { incompleta: true, ..Default::default() };
+        let a = auditar(m, &Relato::default(), None, None);
+        assert!(!a.confere, "foto cortada não pode conferir");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn permissao_e_link_contam_como_mudanca() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = pasta_teste("perm_link");
+        fs::write(dir.join("s.sh"), b"echo").unwrap();
+        let antes = fotografar(&dir).unwrap();
+        fs::set_permissions(dir.join("s.sh"), fs::Permissions::from_mode(0o777)).unwrap();
+        std::os::unix::fs::symlink("/etc", dir.join("fora")).unwrap();
+        let depois = fotografar(&dir).unwrap();
+        let m = comparar(&antes, &depois);
+        assert_eq!(m.alterados, vec!["s.sh".to_string()]);
+        assert_eq!(m.criados, vec!["fora".to_string()]);
         fs::remove_dir_all(&dir).ok();
     }
 }
