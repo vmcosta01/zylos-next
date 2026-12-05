@@ -462,6 +462,8 @@ pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Resul
     if let Err(e) = st.soar.gravar(tenant, &inc) {
         tracing::warn!(erro = %e, "SOAR: incidente não gravado");
     }
+    // F33 (33.15): com `ZYLOS_CORRECAO=auto`, o ciclo de correção pelos documentos.
+    crate::correcao_api::em_segundo_plano(st, tenant, &inc);
     // O fim de cada execução vai para o incidente e para o livro.
     for (fid, eid, fim) in fins {
         let st = st.clone();

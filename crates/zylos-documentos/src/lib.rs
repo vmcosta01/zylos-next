@@ -16,6 +16,7 @@ pub mod deriva;
 pub mod familia;
 pub mod indice;
 pub mod metodo;
+pub mod pecas;
 pub mod portao;
 pub mod runbook;
 

@@ -132,3 +132,37 @@ async fn indice_deriva_e_documento_do_incidente() {
     .await;
     assert_eq!(g["documentos"], v["documentos"], "{g}");
 }
+
+#[tokio::test]
+async fn corrigir_pede_incidente_e_teto_da_evolucao() {
+    let d = tempfile::tempdir().unwrap();
+    let app = app(d.path());
+    // Sem incidente: 400.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/manifesto/corrigir",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    // Incidente que não existe neste tenant: 404.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/manifesto/corrigir",
+        Some(json!({"incidente_id": "nao-existe"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    // Sem a evolução ligada o ciclo não chama modelo: 409, e nada roda.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/manifesto/corrigir",
+        Some(json!({"incidente": {"id": "i1", "titulo": "Backup falhou"}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert!(v["erro"].as_str().unwrap().contains("teto diário"), "{v}");
+}

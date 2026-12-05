@@ -17018,6 +17018,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing",
  "zylos-evidence-ledger",
+ "zylos-risco-comando",
 ]
 
 [[package]]
