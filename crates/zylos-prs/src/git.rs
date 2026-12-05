@@ -41,6 +41,66 @@ pub const AMBIENTE_PADRAO: &[&str] = &[
     "LC_ALL",
 ];
 
+/// Variáveis que apontam para a pasta pessoal real: nunca passam como estão para o teste.
+const PASTA_PESSOAL: &[&str] = &["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"];
+
+/// Monta o ambiente do teste do lote com uma pasta pessoal isolada.
+///
+/// Copia as variáveis de `permitidas` que existirem em `ler`, menos as da pasta pessoal
+/// (`HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`). `CARGO_HOME` e `RUSTUP_HOME` são
+/// resolvidos antes da troca: valor existente, senão `<home real>/.cargo` e `.rustup` (home
+/// real = `HOME`, senão `USERPROFILE`); sem home real, ficam de fora. Por fim `HOME` e
+/// `USERPROFILE` passam a ser `casa_fila`, e `APPDATA`/`LOCALAPPDATA`, se existiam, vão para
+/// dentro dela. O código dos PRs não enxerga a pasta pessoal de verdade.
+///
+/// # Examples
+///
+/// ```
+/// use std::path::Path;
+/// use zylos_prs::git::ambiente_do_teste;
+/// let ler = |k: &str| (k == "HOME").then(|| "/casa-real".to_string());
+/// let env = ambiente_do_teste(&ler, Path::new("/fila"), &["HOME".to_string()]);
+/// assert!(env.contains(&("HOME".to_string(), "/fila".to_string())));
+/// ```
+pub fn ambiente_do_teste(
+    ler: &dyn Fn(&str) -> Option<String>,
+    casa_fila: &Path,
+    permitidas: &[String],
+) -> Vec<(String, String)> {
+    let texto = |p: &Path| p.to_string_lossy().into_owned();
+    let mut env: Vec<(String, String)> = permitidas
+        .iter()
+        .filter(|k| !PASTA_PESSOAL.contains(&k.as_str()))
+        .filter(|k| k.as_str() != "CARGO_HOME" && k.as_str() != "RUSTUP_HOME")
+        .filter_map(|k| ler(k).map(|v| (k.clone(), v)))
+        .collect();
+    let home_real = ler("HOME").or_else(|| ler("USERPROFILE"));
+    for (var, sub) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+        let valor = ler(var).or_else(|| home_real.as_ref().map(|h| texto(&Path::new(h).join(sub))));
+        if let Some(v) = valor {
+            env.push((var.into(), v));
+        }
+    }
+    let casa = texto(casa_fila);
+    env.push(("HOME".into(), casa.clone()));
+    env.push(("USERPROFILE".into(), casa));
+    if ler("APPDATA").is_some() {
+        env.push(("APPDATA".into(), texto(&casa_fila.join("AppData").join("Roaming"))));
+    }
+    if ler("LOCALAPPDATA").is_some() {
+        env.push(("LOCALAPPDATA".into(), texto(&casa_fila.join("AppData").join("Local"))));
+    }
+    env
+}
+
+/// Apaga a pasta pessoal da fila (se existir) e a recria vazia. Só mexe nessa pasta.
+fn preparar_casa(casa: &Path) -> std::io::Result<()> {
+    if casa.exists() {
+        std::fs::remove_dir_all(casa)?;
+    }
+    std::fs::create_dir_all(casa)
+}
+
 /// Configuração do clone da fila.
 #[derive(Debug, Clone)]
 pub struct GitLocal {
@@ -249,10 +309,14 @@ impl GitLocal {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        for k in &self.ambiente {
-            if let Ok(v) = std::env::var(k) {
-                c.env(k, v);
-            }
+        let casa = self.repo.join(".zylos-fila-casa");
+        if let Err(e) = preparar_casa(&casa) {
+            return ResultadoTeste::Vermelho {
+                motivo: format!("não consegui preparar a pasta pessoal da fila: {e}"),
+            };
+        }
+        for (k, v) in ambiente_do_teste(&|k| std::env::var(k).ok(), &casa, &self.ambiente) {
+            c.env(k, v);
         }
         let mut filho = match c.spawn() {
             Ok(f) => f,
@@ -447,5 +511,94 @@ impl Bancada for GitLocal {
             }
         }
         self.rodar_teste()
+    }
+}
+
+#[cfg(test)]
+mod testes_ambiente {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn rodar(vars: &[(&str, &str)], casa: &Path) -> HashMap<String, String> {
+        let mapa: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let ler = move |k: &str| mapa.get(k).cloned();
+        let permitidas: Vec<String> = AMBIENTE_PADRAO.iter().map(|s| s.to_string()).collect();
+        ambiente_do_teste(&ler, casa, &permitidas).into_iter().collect()
+    }
+
+    fn texto(p: PathBuf) -> String {
+        p.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn unix_troca_home_e_resolve_cargo_home_antes() {
+        let casa = Path::new("/fila/casa");
+        let env = rodar(&[("HOME", "/casa-real"), ("PATH", "/usr/bin")], casa);
+        assert_eq!(env["HOME"], texto(casa.to_path_buf()));
+        assert_eq!(env["USERPROFILE"], texto(casa.to_path_buf()));
+        assert_eq!(env["CARGO_HOME"], texto(Path::new("/casa-real").join(".cargo")));
+        assert_eq!(env["RUSTUP_HOME"], texto(Path::new("/casa-real").join(".rustup")));
+        assert_eq!(env["PATH"], "/usr/bin");
+        assert!(!env.contains_key("APPDATA"));
+        assert!(!env.contains_key("LOCALAPPDATA"));
+    }
+
+    #[test]
+    fn windows_troca_userprofile_e_appdata_e_preserva_cargo_home() {
+        let casa = Path::new("fila-casa");
+        let env = rodar(
+            &[
+                ("USERPROFILE", "real-perfil"),
+                ("APPDATA", "real-perfil/AppData/Roaming"),
+                ("LOCALAPPDATA", "real-perfil/AppData/Local"),
+                ("CARGO_HOME", "cargo-proprio"),
+            ],
+            casa,
+        );
+        assert_eq!(env["HOME"], "fila-casa");
+        assert_eq!(env["USERPROFILE"], "fila-casa");
+        assert_eq!(env["APPDATA"], texto(casa.join("AppData").join("Roaming")));
+        assert_eq!(env["LOCALAPPDATA"], texto(casa.join("AppData").join("Local")));
+        assert_eq!(env["CARGO_HOME"], "cargo-proprio");
+        assert_eq!(env["RUSTUP_HOME"], texto(Path::new("real-perfil").join(".rustup")));
+        assert!(env.values().all(|v| !v.starts_with("real-perfil/AppData")));
+    }
+
+    #[test]
+    fn sem_home_real_nao_define_cargo_home() {
+        let env = rodar(&[("PATH", "/usr/bin")], Path::new("/fila"));
+        assert!(!env.contains_key("CARGO_HOME"));
+        assert!(!env.contains_key("RUSTUP_HOME"));
+        assert_eq!(env["HOME"], texto(PathBuf::from("/fila")));
+    }
+
+    #[test]
+    fn variavel_fora_das_permitidas_nao_passa() {
+        let env = rodar(&[("HOME", "/h"), ("OUTRA_VAR", "x")], Path::new("/fila"));
+        assert!(!env.contains_key("OUTRA_VAR"));
+    }
+
+    #[test]
+    fn github_token_nunca_passa() {
+        // A trava é a lista: token nenhum entra em AMBIENTE_PADRAO.
+        assert!(!AMBIENTE_PADRAO.iter().any(|k| k.contains("TOKEN")));
+        let env = rodar(&[("HOME", "/h"), ("GITHUB_TOKEN", "segredo")], Path::new("/fila"));
+        assert!(!env.contains_key("GITHUB_TOKEN"));
+        assert!(env.values().all(|v| v != "segredo"));
+    }
+
+    #[test]
+    fn preparar_casa_limpa_so_a_pasta() {
+        let raiz = tempfile::tempdir().expect("tempdir");
+        let casa = raiz.path().join(".zylos-fila-casa");
+        std::fs::create_dir_all(casa.join("velho")).expect("mkdir");
+        std::fs::write(raiz.path().join("vizinho.txt"), "fica").expect("write");
+        preparar_casa(&casa).expect("preparar");
+        assert!(casa.is_dir());
+        assert_eq!(std::fs::read_dir(&casa).expect("ler").count(), 0);
+        assert!(raiz.path().join("vizinho.txt").exists());
     }
 }
