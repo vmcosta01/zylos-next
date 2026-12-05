@@ -25,6 +25,8 @@ pub use embutidas::{
 pub mod documentos;
 pub mod interface;
 pub mod mcp;
+pub mod mcp_oauth;
+pub mod mcp_projeto;
 #[cfg(feature = "memoria")]
 pub mod memoria;
 
@@ -34,6 +36,7 @@ pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod pontos;
+pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
@@ -381,6 +384,9 @@ impl Registro {
         }
         for f in programador::todas() {
             r.registrar_arc(f).expect("programador é válida");
+        }
+        for f in previa::todas() {
+            r.registrar_arc(f).expect("previa é válida");
         }
         for f in mobile::ferramentas(mobile::Dispositivo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("mobile é válida");

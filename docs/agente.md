@@ -243,6 +243,12 @@ Prompts como comandos com barra (F37.16): no chat ou na API, `/mcp__<servidor>__
 
 No transporte HTTP, a resposta SSE é lida evento a evento: o progresso renova a espera, e pedidos do servidor no meio da resposta (`ping`, `roots/list`, `elicitation`, que ainda é recusada) são respondidos num POST à parte.
 
+### Login OAuth, perguntas do servidor e servidores do repositório (F37.16)
+
+- **Login.** Servidor HTTP que responde 401 pede login: `zylos-cli mcp login <servidor>` descobre o servidor de autorização (metadados do recurso protegido e do servidor de autorização), registra o zylos sozinho quando o servidor aceita (senão use `oauth_client_id` no `[[servidor]]`), abre o navegador e recebe a volta em `127.0.0.1`. Os tokens ficam em `~/.zylos/mcp-oauth/<servidor>.json` (ou `ZYLOS_MCP_OAUTH_DIR`), só para o usuário. O cliente põe o token e renova sozinho quando vence; `zylos-cli mcp logout <servidor>` esquece o login. Um `Authorization` fixo nos `cabecalhos` tem prioridade.
+- **Perguntas do servidor à pessoa.** Quando o gateway está ligado, o zylos anuncia `elicitation` e a pergunta do servidor (`elicitation/create`) aparece num cartão no chat, com o formulário dos campos pedidos. A pessoa responde, recusa ou deixa para depois; sem resposta em 10 min, a pergunta é cancelada. A resposta é conferida contra o esquema do servidor. Se duas execuções de tenants diferentes usam o mesmo servidor ao mesmo tempo e não dá para saber quem perguntou, a pergunta é recusada. API: `GET /api/v1/mcp/perguntas` e `POST /api/v1/mcp/perguntas/:id` (`{acao: aceitar|recusar|cancelar, conteudo}`).
+- **Servidores do repositório.** Um repositório pode trazer `.zylos/mcp.toml` (mesmo formato). Ligar roda comandos no computador, então só vale depois que um admin aprova aquele conteúdo para aquele repositório: na primeira execução numa pasta real com o arquivo, o chat mostra o que cada servidor vai rodar, com Aprovar e Recusar. A decisão vale para a impressão SHA-256 do arquivo: se ele mudar, pede de novo, e a recusa é lembrada. As decisões ficam em `~/.zylos/mcp-projetos.json` (ou `ZYLOS_MCP_PROJETOS_FILE`). Como os servidores MCP valem para o gateway inteiro, só o tenant local (o dono do computador) lê esse arquivo; os outros tenants não. Nome repetido com o `mcp.toml` global não entra (vale o global). API: `GET /api/v1/mcp/projetos` e `POST /api/v1/mcp/projetos/decidir` (`{pasta, hash, aprovar}`).
+
 ## O zylos como servidor MCP
 
 `POST /api/v1/mcp` fala MCP (HTTP "streamable", respostas JSON). Claude Code, Cursor e outros clientes usam as ferramentas do zylos por ali:
@@ -844,14 +850,34 @@ execução herdam o que foi desligado.
 - **Pergunta lateral**: `/lado pergunta` (ou `/btw`) responde num quadro ao lado, sem entrar na
   conversa nem ser guardada.
 
-Ainda faltam no 37.22: resumo ao voltar, ditado por voz no chat, revisão de diff com
-comentário por linha e prévia do app com verificação automática no desktop.
+As partes 2 e 3 abaixo completam o 37.22.
 
 ### Parte 2: resumo ao voltar e ditado
 
 - **Resumo ao voltar**: o chat anota no navegador quando cada conversa (Space e bot) foi vista. Ao abrir a conversa depois de 30 min ou mais, se o bot respondeu nesse tempo, aparece um quadro com o número de respostas novas, o começo da última e o botão "pedir resumo", que deixa na caixa uma pergunta lateral (`/lado Resuma...`) para a pessoa mandar.
 - **Ditado**: o botão de microfone ao lado de Enviar escreve na caixa o que a pessoa fala (reconhecimento de voz do navegador; português ou inglês conforme o idioma da tela). Clicar de novo para. Nada é enviado sozinho.
 - **Revisão das mudanças com comentário por linha**: depois de uma execução, "ver mudanças" abre o diff dos arquivos que ela mudou (`GET /api/v1/execucoes/:id/diff`, a partir dos checkpoints de arquivo do F37.5: o conteúdo de antes da primeira escrita contra o de agora). O botão "+" de cada linha abre um comentário; "levar para a mensagem" põe os comentários na caixa, com `arquivo:linha` e a linha citada, para a pessoa mandar ao bot. Só aparecem as mudanças feitas pelas ferramentas de arquivo (não as de comandos de terminal); arquivo binário, maior que 2 MiB, com mais de 3.000 linhas ou fora da pasta de trabalho aparece sem as linhas.
+### Parte 3: prévia do app com conferência automática
+
+- `previa.abrir` sobe o servidor de desenvolvimento do app (`npm run dev`/`start` ou outro
+  script do `package.json`; `trunk serve` em projeto Rust com `Trunk.toml`/`index.html`) em
+  segundo plano, acha o endereço local na saída (ou usa `url`) e espera a página responder.
+- A partir daí, **cada edição de arquivo** (`arquivos.escrever`, `arquivos.editar`,
+  `repositorio.editar_varios`) espera 1,5 s, confere a página e, se ela quebrou (HTTP ruim,
+  tela de erro do vite/next/webpack, sem resposta), junta o motivo à resposta da edição para o
+  agente corrigir na hora. `ZYLOS_PREVIA_APOS_EDITAR=desligado` tira essa conferência.
+- `previa.conferir {rota?}` confere sob pedido; `previa.fechar` para o servidor.
+- A prévia fica ligada à pasta de trabalho: a mensagem seguinte do chat continua com ela, e o
+  servidor não para quando a execução acaba (só com `previa.fechar`, o botão do cockpit ou o
+  limite de 4 h).
+- No chat (navegador e desktop) aparece o cartão "Prévia do app" com o endereço, o resultado
+  da última conferência, "Mostrar página" (a página embutida), "Conferir agora" e "Fechar
+  prévia". API: `GET /api/v1/previas`, `POST /api/v1/previas {chave, acao: conferir|fechar}`
+  (papel de operador; só prévias do próprio tenant).
+- Só endereços locais (`localhost`, `127.0.0.1`, `[::1]`): a conferência nunca busca fora e
+  não segue redirecionamento para fora. A moldura da página só aceita `localhost` e
+  `127.0.0.1`, e só faz sentido quando o gateway roda no mesmo computador da tela.
+
 ## Fluxos em leque e worktrees (F37.15)
 
 Um trabalho grande pode ser dividido entre subagentes de dentro de um programa (`programa.executar`), quando o bot delega:

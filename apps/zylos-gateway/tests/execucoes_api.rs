@@ -2743,3 +2743,19 @@ async fn mesma_chave_de_operacao_nao_cria_duas_execucoes() {
     let (_, _, v3) = pedir_com_chave("clique-2").await;
     assert_ne!(v3["execucao_id"], v1["execucao_id"]);
 }
+
+#[tokio::test]
+async fn previas_do_app_listam_e_recusam_chave_alheia() {
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/previas", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v["previas"].is_array(), "{v}");
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/previas",
+        Some(json!({"chave": "nao-existe", "acao": "conferir"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

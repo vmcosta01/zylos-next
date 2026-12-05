@@ -25,6 +25,7 @@ mod ganchos;
 mod http;
 mod instrucoes;
 mod login;
+mod mcp_login;
 mod mobile;
 mod portao;
 mod prs;
@@ -188,6 +189,11 @@ enum Commands {
     Evolucao {
         #[command(subcommand)]
         action: evolucao::EvolucaoAcao,
+    },
+    /// Servidores MCP: login OAuth e logout (37.16)
+    Mcp {
+        #[command(subcommand)]
+        action: mcp_login::McpAcao,
     },
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
@@ -507,6 +513,7 @@ async fn main() -> Result<()> {
             evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
+        Commands::Mcp { action } => mcp_login::rodar(action).await?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }

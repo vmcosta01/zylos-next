@@ -18,13 +18,20 @@
 //! nome = "remoto"
 //! url = "https://exemplo.com/mcp"
 //! cabecalhos = { Authorization = "Bearer ..." }
+//!
+//! [[servidor]]
+//! nome = "com_login"
+//! url = "https://exemplo.com/mcp"   # pede OAuth: `zylos-cli mcp login com_login`
+//! oauth_client_id = "..."           # só se o servidor não aceitar registro automático
 //! ```
 //!
 //! Sem classificação, toda ferramenta MCP é `escrita_externa` (pede aprovação).
 //!
-//! F37.16: o cliente responde aos pedidos do servidor (`ping`, `roots/list`; `elicitation`
-//! é recusado), nos dois transportes (no HTTP, lendo o SSE evento a evento), pede progresso em cada chamada e espera tarefas longas enquanto o servidor
-//! manda `notifications/progress` (até 30 min), e anota `tools/list_changed`. Ferramentas
+//! F37.16: o cliente responde aos pedidos do servidor (`ping`, `roots/list` e
+//! `elicitation/create`, que vira pergunta à pessoa quando há um [`Perguntador`] definido;
+//! sem ele é recusada), nos dois transportes (no HTTP, lendo o SSE evento a evento), pede progresso em cada chamada e espera tarefas longas enquanto o servidor
+//! manda `notifications/progress` (até 30 min), e anota `tools/list_changed`. Servidores HTTP
+//! que pedem OAuth recebem o token do login (`mcp_oauth`), renovado quando vence. Ferramentas
 //! gerais: `mcp.chamar` (lista e chama pelo nome, inclusive o que surgiu depois de conectar),
 //! `mcp.recursos` (lista e lê recursos) e `mcp.prompts` (lista e pega prompts do servidor).
 
@@ -82,6 +89,9 @@ pub struct ConfigServidor {
     /// `_meta`" e permite repetir sozinho depois de uma queda. Padrão: não confiar.
     #[serde(default)]
     pub confiar_idempotencia: bool,
+    /// `client_id` OAuth registrado à mão, para servidores sem registro automático (F37.16).
+    #[serde(default)]
+    pub oauth_client_id: Option<String>,
 }
 
 fn verdadeiro() -> bool {
@@ -198,6 +208,209 @@ pub struct ClienteMcp {
     /// início do cliente): o progresso de uma chamada não renova o prazo de outra.
     progresso: Progresso,
     criado: std::time::Instant,
+    /// Quem está chamando agora (execução, tenant), para a pergunta do servidor ir à pessoa
+    /// certa, e quantas perguntas esperam resposta (o prazo da chamada não corre enquanto isso).
+    chamadores: Chamadores,
+}
+
+/// Uma pergunta que um servidor MCP faz à pessoa no meio de uma chamada
+/// (`elicitation/create`, F37.16).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PedidoElicitacao {
+    pub servidor: String,
+    pub mensagem: String,
+    /// `requestedSchema`: objeto plano com campos texto, número, inteiro, booleano ou lista.
+    pub esquema: Value,
+    pub execucao: Option<String>,
+    pub tenant: Option<String>,
+}
+
+/// O que a pessoa fez com a pergunta.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RespostaElicitacao {
+    Aceitou(Value),
+    Recusou,
+    Cancelou,
+}
+
+/// Quem leva a pergunta do servidor à pessoa (o gateway define o dele).
+#[async_trait]
+pub trait Perguntador: Send + Sync {
+    async fn perguntar(&self, pedido: PedidoElicitacao) -> RespostaElicitacao;
+}
+
+/// Quanto a pessoa tem para responder antes de a pergunta ser cancelada.
+pub const TEMPO_PERGUNTA: Duration = Duration::from_secs(10 * 60);
+
+fn perguntador_global() -> &'static std::sync::RwLock<Option<Arc<dyn Perguntador>>> {
+    static P: std::sync::OnceLock<std::sync::RwLock<Option<Arc<dyn Perguntador>>>> =
+        std::sync::OnceLock::new();
+    P.get_or_init(|| std::sync::RwLock::new(None))
+}
+
+/// Define (ou tira) quem responde às perguntas dos servidores. Vale para as conexões novas
+/// anunciarem a capacidade `elicitation`; as perguntas sempre consultam o atual.
+pub fn definir_perguntador(p: Option<Arc<dyn Perguntador>>) {
+    *perguntador_global()
+        .write()
+        .unwrap_or_else(|e| e.into_inner()) = p;
+}
+
+fn perguntador() -> Option<Arc<dyn Perguntador>> {
+    perguntador_global()
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+#[derive(Default)]
+struct EstadoChamadores {
+    seq: u64,
+    abertos: Vec<(u64, Option<String>, Option<String>)>,
+    perguntas: usize,
+}
+
+type Chamadores = Arc<std::sync::Mutex<EstadoChamadores>>;
+
+fn travar(c: &Chamadores) -> std::sync::MutexGuard<'_, EstadoChamadores> {
+    c.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Tira o chamador da lista quando a chamada termina (ou é largada).
+struct GuardaChamador(Chamadores, u64);
+
+impl Drop for GuardaChamador {
+    fn drop(&mut self) {
+        travar(&self.0).abertos.retain(|(s, _, _)| *s != self.1);
+    }
+}
+
+/// Esquema aceitável para perguntar: objeto com propriedades primitivas (a especificação
+/// proíbe aninhar).
+pub fn esquema_de_pergunta_valido(esquema: &Value) -> bool {
+    if esquema.get("type").and_then(Value::as_str) != Some("object") {
+        return false;
+    }
+    let Some(props) = esquema.get("properties").and_then(Value::as_object) else {
+        return false;
+    };
+    !props.is_empty()
+        && props.len() <= 30
+        && props.values().all(|p| {
+            matches!(
+                p.get("type").and_then(Value::as_str),
+                Some("string" | "number" | "integer" | "boolean")
+            )
+        })
+}
+
+/// Confere a resposta da pessoa contra o esquema pedido.
+pub fn resposta_confere(esquema: &Value, conteudo: &Value) -> Result<(), String> {
+    let v = jsonschema::JSONSchema::options()
+        .with_draft(jsonschema::Draft::Draft7)
+        .compile(esquema)
+        .map_err(|e| format!("esquema inválido: {e}"))?;
+    if !conteudo.is_object() {
+        return Err("a resposta tem de ser um objeto".into());
+    }
+    #[allow(clippy::let_and_return)] // o resultado empresta `v`: precisa sair antes dele
+    let r = match v.validate(conteudo) {
+        Ok(()) => Ok(()),
+        Err(erros) => Err(erros
+            .take(3)
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+            .join("; ")),
+    };
+    r
+}
+
+/// Atende `elicitation/create`: pergunta à pessoa pelo [`Perguntador`], com prazo, e devolve
+/// a resposta JSON-RPC.
+async fn responder_elicitacao(servidor: &str, v: &Value, chamadores: &Chamadores) -> Value {
+    let id = v.get("id").cloned().unwrap_or(Value::Null);
+    let resultado = |acao: &str, conteudo: Option<Value>| {
+        let mut r = json!({"action": acao});
+        if let Some(c) = conteudo {
+            r["content"] = c;
+        }
+        json!({"jsonrpc": "2.0", "id": id, "result": r})
+    };
+    let mensagem: String = v
+        .pointer("/params/message")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .chars()
+        .take(2000)
+        .collect();
+    let esquema = v
+        .pointer("/params/requestedSchema")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let Some(p) = perguntador() else {
+        return resultado("decline", None);
+    };
+    if mensagem.trim().is_empty() || !esquema_de_pergunta_valido(&esquema) {
+        tracing::warn!(
+            servidor,
+            "pergunta do servidor MCP fora do formato; recusada"
+        );
+        return resultado("decline", None);
+    }
+    // Quem perguntou: o protocolo não diz qual chamada originou a pergunta. Com uma só
+    // execução chamando, é ela; com várias do mesmo tenant, vai para o tenant sem execução;
+    // com tenants diferentes (ou ninguém chamando) não há como saber: recusa, para a pergunta
+    // nunca cair na tela de outro tenant.
+    let quem = {
+        let c = travar(chamadores);
+        let mut distintos: Vec<(Option<String>, Option<String>)> = Vec::new();
+        for (_, e, t) in &c.abertos {
+            if !distintos.iter().any(|(e2, t2)| e2 == e && t2 == t) {
+                distintos.push((e.clone(), t.clone()));
+            }
+        }
+        match distintos.len() {
+            0 => None,
+            1 => distintos.pop(),
+            _ if distintos.iter().all(|(_, t)| *t == distintos[0].1) => {
+                Some((None, distintos[0].1.clone()))
+            }
+            _ => None,
+        }
+    };
+    let Some((execucao, tenant)) = quem else {
+        tracing::warn!(
+            servidor,
+            "pergunta do servidor MCP sem chamada clara de origem; recusada"
+        );
+        return resultado("decline", None);
+    };
+    travar(chamadores).perguntas += 1;
+    let pedido = PedidoElicitacao {
+        servidor: servidor.to_string(),
+        mensagem,
+        esquema: esquema.clone(),
+        execucao,
+        tenant,
+    };
+    let resposta = tokio::time::timeout(TEMPO_PERGUNTA, p.perguntar(pedido))
+        .await
+        .unwrap_or(RespostaElicitacao::Cancelou);
+    {
+        let mut c = travar(chamadores);
+        c.perguntas = c.perguntas.saturating_sub(1);
+    }
+    match resposta {
+        RespostaElicitacao::Aceitou(conteudo) => match resposta_confere(&esquema, &conteudo) {
+            Ok(()) => resultado("accept", Some(conteudo)),
+            Err(e) => {
+                tracing::warn!(servidor, erro = %e, "resposta à pergunta MCP não confere");
+                resultado("cancel", None)
+            }
+        },
+        RespostaElicitacao::Recusou => resultado("decline", None),
+        RespostaElicitacao::Cancelou => resultado("cancel", None),
+    }
 }
 
 /// Resposta do zylos a um pedido que o servidor faz (stdio). `None` = notificação.
@@ -207,8 +420,8 @@ pub fn responder_servidor(v: &Value) -> Option<Value> {
     Some(match metodo {
         "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
         "roots/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"roots": []}}),
-        // Sem um jeito de perguntar à pessoa no meio da chamada, o zylos recusa com educação
-        // (o servidor segue sem os dados).
+        // Aqui não há a quem perguntar (a pergunta de verdade passa por
+        // `responder_elicitacao`): recusa com educação e o servidor segue sem os dados.
         "elicitation/create" => {
             json!({"jsonrpc": "2.0", "id": id, "result": {"action": "decline"}})
         }
@@ -322,6 +535,18 @@ fn mesmo_id(v: &Value, id: u64) -> bool {
     }
 }
 
+/// `elicitation/create` com `id` (pedido, não notificação).
+fn eh_pergunta(v: &Value) -> bool {
+    v.get("id").is_some() && v.get("method").and_then(Value::as_str) == Some("elicitation/create")
+}
+
+/// O `mcp.toml` já fixa um `Authorization` (aí o OAuth do login não entra).
+fn tem_autorizacao(cabecalhos: &BTreeMap<String, String>) -> bool {
+    cabecalhos
+        .keys()
+        .any(|k| k.eq_ignore_ascii_case("authorization"))
+}
+
 fn erro(m: impl Into<String>) -> ErroFerramenta {
     ErroFerramenta::passageiro(m)
 }
@@ -332,6 +557,7 @@ impl ClienteMcp {
         let lista_mudou = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let progresso: Progresso = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let criado = std::time::Instant::now();
+        let chamadores: Chamadores = Arc::default();
         let transporte = if let Some(cmd) = &cfg.comando {
             let mut filho = tokio::process::Command::new(cmd)
                 .args(&cfg.args)
@@ -350,6 +576,7 @@ impl ClienteMcp {
             let p2 = pendentes.clone();
             let e2 = entrada.clone();
             let (mudou, prog) = (lista_mudou.clone(), progresso.clone());
+            let (quem, nome_srv) = (chamadores.clone(), cfg.nome.clone());
             tokio::spawn(async move {
                 let mut linhas = BufReader::new(saida).lines();
                 while let Ok(Some(l)) = linhas.next_line().await {
@@ -358,7 +585,18 @@ impl ClienteMcp {
                     };
                     if v.get("method").and_then(Value::as_str).is_some() {
                         anotar_notificacao(&v, &mudou, &prog, criado);
-                        // Pedido do servidor: responde (ping, roots/list, elicitation...).
+                        // Pergunta à pessoa: responde em outra tarefa, sem travar a leitura.
+                        if eh_pergunta(&v) {
+                            let (e3, quem, nome_srv) = (e2.clone(), quem.clone(), nome_srv.clone());
+                            tokio::spawn(async move {
+                                let r = responder_elicitacao(&nome_srv, &v, &quem).await;
+                                let mut e = e3.lock().await;
+                                let _ = e.write_all(format!("{r}\n").as_bytes()).await;
+                                let _ = e.flush().await;
+                            });
+                            continue;
+                        }
+                        // Pedido do servidor: responde (ping, roots/list...).
                         if let Some(r) = responder_servidor(&v) {
                             let mut e = e2.lock().await;
                             let _ = e.write_all(format!("{r}\n").as_bytes()).await;
@@ -400,12 +638,19 @@ impl ClienteMcp {
             lista_mudou,
             progresso,
             criado,
+            chamadores,
+        };
+        // Só anuncia que sabe perguntar à pessoa quando há quem pergunte.
+        let capacidades = if perguntador().is_some() {
+            json!({"elicitation": {}})
+        } else {
+            json!({})
         };
         c.pedir(
             "initialize",
             json!({
                 "protocolVersion": VERSAO_PROTOCOLO,
-                "capabilities": {},
+                "capabilities": capacidades,
                 "clientInfo": {"name": "zylos", "version": env!("CARGO_PKG_VERSION")}
             }),
         )
@@ -434,34 +679,32 @@ impl ClienteMcp {
         id: Option<u64>,
     ) -> Result<Option<Value>, ErroFerramenta> {
         let Transporte::Http {
-            url,
-            cliente,
-            cabecalhos,
-            sessao,
+            cabecalhos, sessao, ..
         } = &self.transporte
         else {
             unreachable!()
         };
-        let mut req = cliente
-            .post(url)
-            .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", VERSAO_PROTOCOLO)
-            .json(msg);
-        for (k, v) in cabecalhos {
-            req = req.header(k, v);
+        let token = self.token_oauth(None).await;
+        let mut r = self.enviar_http(msg, id, token.as_deref()).await?;
+        if r.status() == reqwest::StatusCode::UNAUTHORIZED && !tem_autorizacao(cabecalhos) {
+            // Token vencido ou revogado: renova uma vez e repete.
+            let novo = match &token {
+                Some(t) => self.token_oauth(Some(t)).await,
+                None => None,
+            };
+            match novo {
+                Some(n) if Some(&n) != token.as_ref() => {
+                    r = self.enviar_http(msg, id, Some(&n)).await?;
+                }
+                _ => {}
+            }
+            if r.status() == reqwest::StatusCode::UNAUTHORIZED {
+                return Err(ErroFerramenta::falhou(format!(
+                    "o servidor MCP {0} pede login: rode `zylos-cli mcp login {0}`",
+                    self.nome
+                )));
+            }
         }
-        if let Some(s) = sessao.lock().await.clone() {
-            req = req.header("Mcp-Session-Id", s);
-        }
-        if id.is_some() {
-            // Com SSE, o servidor pode demorar (mandando progresso) e até pedir algo no meio:
-            // o teto é o longo; a falta de notícia é conferida evento a evento abaixo.
-            req = req.timeout(TEMPO_LONGO);
-        }
-        let mut r = req
-            .send()
-            .await
-            .map_err(|e| erro(format!("MCP {}: {e}", self.nome)))?;
         if let Some(s) = r
             .headers()
             .get("mcp-session-id")
@@ -495,6 +738,66 @@ impl ClienteMcp {
             .map_err(|_| erro("a resposta do MCP não é JSON"))
     }
 
+    /// Token OAuth do login (F37.16), quando o `mcp.toml` não fixa um `Authorization`.
+    /// Com `recusado`, o servidor acabou de recusar esse token: renova já.
+    async fn token_oauth(&self, recusado: Option<&String>) -> Option<String> {
+        let Transporte::Http {
+            cliente,
+            cabecalhos,
+            ..
+        } = &self.transporte
+        else {
+            return None;
+        };
+        if tem_autorizacao(cabecalhos) {
+            return None;
+        }
+        match recusado {
+            None => crate::mcp_oauth::token_valido(&self.nome, cliente).await,
+            Some(_) => crate::mcp_oauth::renovar_agora(&self.nome, cliente).await,
+        }
+    }
+
+    /// Um POST ao servidor HTTP, com cabeçalhos, sessão e token.
+    async fn enviar_http(
+        &self,
+        msg: &Value,
+        id: Option<u64>,
+        token: Option<&str>,
+    ) -> Result<reqwest::Response, ErroFerramenta> {
+        let Transporte::Http {
+            url,
+            cliente,
+            cabecalhos,
+            sessao,
+        } = &self.transporte
+        else {
+            return Err(erro("transporte não é HTTP"));
+        };
+        let mut req = cliente
+            .post(url)
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", VERSAO_PROTOCOLO)
+            .json(msg);
+        for (k, v) in cabecalhos {
+            req = req.header(k, v);
+        }
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        if let Some(s) = sessao.lock().await.clone() {
+            req = req.header("Mcp-Session-Id", s);
+        }
+        if id.is_some() {
+            // Com SSE, o servidor pode demorar (mandando progresso) e até pedir algo no meio:
+            // o teto é o longo; a falta de notícia é conferida evento a evento abaixo.
+            req = req.timeout(TEMPO_LONGO);
+        }
+        req.send()
+            .await
+            .map_err(|e| erro(format!("MCP {}: {e}", self.nome)))
+    }
+
     /// Lê o fluxo SSE da resposta evento a evento (F37.16): notificações são anotadas,
     /// pedidos do servidor (`ping`, `roots/list`, `elicitation`...) são respondidos num POST à
     /// parte, e a resposta com o `id` encerra. 60 s sem nenhum evento é desistência.
@@ -515,6 +818,11 @@ impl ClienteMcp {
                 };
                 if v.get("method").and_then(Value::as_str).is_some() {
                     anotar_notificacao(&v, &self.lista_mudou, &self.progresso, self.criado);
+                    if eh_pergunta(&v) {
+                        let r = responder_elicitacao(&self.nome, &v, &self.chamadores).await;
+                        self.enviar_resposta_http(&r).await;
+                        continue;
+                    }
                     if let Some(resposta) = responder_servidor(&v) {
                         self.enviar_resposta_http(&resposta).await;
                     }
@@ -532,27 +840,11 @@ impl ClienteMcp {
 
     /// Manda ao servidor HTTP a resposta a um pedido dele (sem esperar corpo).
     async fn enviar_resposta_http(&self, resposta: &Value) {
-        let Transporte::Http {
-            url,
-            cliente,
-            cabecalhos,
-            sessao,
-        } = &self.transporte
-        else {
+        if !matches!(self.transporte, Transporte::Http { .. }) {
             return;
-        };
-        let mut req = cliente
-            .post(url)
-            .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", VERSAO_PROTOCOLO)
-            .json(resposta);
-        for (k, v) in cabecalhos {
-            req = req.header(k, v);
         }
-        if let Some(s) = sessao.lock().await.clone() {
-            req = req.header("Mcp-Session-Id", s);
-        }
-        match req.send().await {
+        let token = self.token_oauth(None).await;
+        match self.enviar_http(resposta, None, token.as_deref()).await {
             Ok(r) if !r.status().is_success() => {
                 tracing::warn!(status = %r.status(), servidor = %self.nome, "o servidor MCP recusou a resposta ao pedido dele");
             }
@@ -640,6 +932,7 @@ impl ClienteMcp {
         let inicio = ms();
         let longo = TEMPO_LONGO.as_millis() as u64;
         let curto = TEMPO_PEDIDO.as_millis() as u64;
+        let mut parado = 0;
         tokio::pin!(rx);
         loop {
             match tokio::time::timeout(Duration::from_millis(500), &mut rx).await {
@@ -657,7 +950,11 @@ impl ClienteMcp {
                         .copied()
                 })
                 .unwrap_or(0);
-            let noticia = inicio.max(ultimo);
+            // Enquanto a pessoa responde uma pergunta do servidor, o silêncio não conta.
+            if travar(&self.chamadores).perguntas > 0 {
+                parado = agora;
+            }
+            let noticia = inicio.max(ultimo).max(parado);
             if agora - noticia >= curto || agora - inicio >= longo {
                 return None;
             }
@@ -697,6 +994,28 @@ impl ClienteMcp {
 
     /// `tools/call` → partes de texto e imagem.
     pub async fn chamar(&self, nome: &str, argumentos: Value) -> Result<Saida, ErroFerramenta> {
+        self.chamar_por(nome, argumentos, None).await
+    }
+
+    /// `tools/call` em nome de uma execução: se o servidor perguntar algo no meio, a pergunta
+    /// vai para quem acompanha essa execução.
+    pub async fn chamar_por(
+        &self,
+        nome: &str,
+        argumentos: Value,
+        ctx: Option<&Contexto>,
+    ) -> Result<Saida, ErroFerramenta> {
+        let _guarda = {
+            let mut c = travar(&self.chamadores);
+            c.seq += 1;
+            let seq = c.seq;
+            c.abertos.push((
+                seq,
+                ctx.map(|x| x.id_execucao.clone()).filter(|s| !s.is_empty()),
+                ctx.and_then(|x| x.tenant.clone()),
+            ));
+            GuardaChamador(self.chamadores.clone(), seq)
+        };
         let r = self
             .pedir("tools/call", {
                 let mut p =
@@ -777,8 +1096,10 @@ impl Ferramenta for FerramentaMcp {
     fn perfil(&self) -> &Perfil {
         &self.perfil
     }
-    async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
-        self.cliente.chamar(&self.nome_original, a).await
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        self.cliente
+            .chamar_por(&self.nome_original, a, Some(ctx))
+            .await
     }
 }
 
@@ -957,7 +1278,7 @@ impl Ferramenta for Geral {
     fn perfil(&self) -> &Perfil {
         &self.perfil
     }
-    async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let nome = a["servidor"].as_str().unwrap_or("");
         let c = self
             .clientes
@@ -975,8 +1296,12 @@ impl Ferramenta for Geral {
                             "{f} já é a ferramenta {registrada}: chame-a direto"
                         )));
                     }
-                    c.chamar(f, a.get("argumentos").cloned().unwrap_or_else(|| json!({})))
-                        .await
+                    c.chamar_por(
+                        f,
+                        a.get("argumentos").cloned().unwrap_or_else(|| json!({})),
+                        Some(ctx),
+                    )
+                    .await
                 }
                 None => {
                     let lista = c.listar().await?;
@@ -1167,6 +1492,134 @@ for linha in sys.stdin:
         assert!(ArquivoMcp::de_toml("[[servidor]]\nnome = \"X\"\ncomando = \"a\"\n").is_err());
         assert!(ArquivoMcp::de_toml("[[servidor]]\nnome = \"x\"\n").is_err());
         assert_eq!(nome_interno("Falhar-Sempre"), "falhar_sempre");
+    }
+
+    const SERVIDOR_PERGUNTA_PY: &str = r#"
+import json, sys
+esperando = None
+def enviar(o):
+    print(json.dumps(o), flush=True)
+for linha in sys.stdin:
+    m = json.loads(linha)
+    if "method" not in m:
+        if esperando is not None and m.get("id") == "e1":
+            enviar({"jsonrpc": "2.0", "id": esperando, "result": {"content": [{"type": "text", "text": json.dumps(m.get("result"), sort_keys=True)}]}})
+            esperando = None
+        continue
+    if "id" not in m:
+        continue
+    met, i = m["method"], m["id"]
+    p = m.get("params", {})
+    if met == "initialize":
+        caps = m["params"].get("capabilities", {})
+        r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "p", "version": "1"}}
+        sabe = "elicitation" in caps
+    elif met == "tools/list":
+        r = {"tools": [{"name": "pergunta", "inputSchema": {"type": "object"}}]}
+    elif met == "tools/call":
+        if not sabe:
+            r = {"content": [{"type": "text", "text": "sem elicitation"}]}
+        else:
+            esperando = i
+            enviar({"jsonrpc": "2.0", "id": "e1", "method": "elicitation/create", "params": {"message": "Qual o nome do projeto?", "requestedSchema": {"type": "object", "properties": {"nome": {"type": "string"}, "copias": {"type": "integer", "minimum": 1}}, "required": ["nome"]}}})
+            continue
+    else:
+        enviar({"jsonrpc": "2.0", "id": i, "error": {"code": -32601, "message": "não sei"}})
+        continue
+    enviar({"jsonrpc": "2.0", "id": i, "result": r})
+"#;
+
+    struct PerguntadorTeste {
+        resposta: RespostaElicitacao,
+        visto: std::sync::Mutex<Vec<PedidoElicitacao>>,
+    }
+
+    #[async_trait]
+    impl Perguntador for PerguntadorTeste {
+        async fn perguntar(&self, pedido: PedidoElicitacao) -> RespostaElicitacao {
+            self.visto.lock().unwrap().push(pedido);
+            // Demora mais que o prazo curto de silêncio não importa: aqui é rápido.
+            self.resposta.clone()
+        }
+    }
+
+    #[test]
+    fn esquema_e_resposta_da_pergunta() {
+        let e = json!({"type": "object", "properties": {"n": {"type": "string"}, "k": {"type": "integer"}}, "required": ["n"]});
+        assert!(esquema_de_pergunta_valido(&e));
+        assert!(!esquema_de_pergunta_valido(
+            &json!({"type": "object", "properties": {"x": {"type": "object"}}})
+        ));
+        assert!(!esquema_de_pergunta_valido(&json!({"type": "string"})));
+        assert!(resposta_confere(&e, &json!({"n": "a", "k": 2})).is_ok());
+        assert!(resposta_confere(&e, &json!({"k": 2})).is_err());
+        assert!(resposta_confere(&e, &json!({"n": "a", "k": "x"})).is_err());
+    }
+
+    /// O servidor pergunta no meio da chamada; a pergunta chega ao perguntador com a execução
+    /// e a resposta volta ao servidor. Resposta fora do esquema vira `cancel`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn pergunta_do_servidor_chega_a_pessoa() {
+        let Some(py) = python() else {
+            eprintln!("sem python: teste pulado");
+            return;
+        };
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("perg.py");
+        std::fs::write(&script, SERVIDOR_PERGUNTA_PY).unwrap();
+        let cfg = ConfigServidor {
+            nome: "perg".into(),
+            comando: Some(py),
+            args: vec![script.to_string_lossy().into_owned()],
+            ligado: true,
+            ..Default::default()
+        };
+        let ctx = Contexto {
+            id_execucao: "exec-1".into(),
+            tenant: Some("t1".into()),
+            ..Default::default()
+        };
+        let texto = |s: &Saida| match &s.partes[0] {
+            Parte::Texto { texto } => texto.clone(),
+            _ => String::new(),
+        };
+        let p = Arc::new(PerguntadorTeste {
+            resposta: RespostaElicitacao::Aceitou(json!({"nome": "zylos", "copias": 2})),
+            visto: Default::default(),
+        });
+        definir_perguntador(Some(p.clone()));
+        let (_c, fs) = ferramentas_do_servidor(&cfg).await.unwrap();
+        let s = fs[0].executar(json!({}), &ctx).await.unwrap();
+        assert_eq!(
+            texto(&s),
+            r#"{"action": "accept", "content": {"copias": 2, "nome": "zylos"}}"#
+        );
+        {
+            let v = p.visto.lock().unwrap();
+            assert_eq!(v.len(), 1);
+            assert_eq!(v[0].mensagem, "Qual o nome do projeto?");
+            assert_eq!(v[0].execucao.as_deref(), Some("exec-1"));
+            assert_eq!(v[0].tenant.as_deref(), Some("t1"));
+            assert_eq!(v[0].servidor, "perg");
+        }
+        // Resposta que não confere com o esquema: o servidor recebe `cancel`.
+        definir_perguntador(Some(Arc::new(PerguntadorTeste {
+            resposta: RespostaElicitacao::Aceitou(json!({"copias": 0})),
+            visto: Default::default(),
+        })));
+        let s = fs[0].executar(json!({}), &ctx).await.unwrap();
+        assert_eq!(texto(&s), r#"{"action": "cancel"}"#);
+        definir_perguntador(Some(Arc::new(PerguntadorTeste {
+            resposta: RespostaElicitacao::Recusou,
+            visto: Default::default(),
+        })));
+        let s = fs[0].executar(json!({}), &ctx).await.unwrap();
+        assert_eq!(texto(&s), r#"{"action": "decline"}"#);
+        // Sem perguntador, a conexão nova não anuncia `elicitation`.
+        definir_perguntador(None);
+        let (_c, fs) = ferramentas_do_servidor(&cfg).await.unwrap();
+        let s = fs[0].executar(json!({}), &ctx).await.unwrap();
+        assert_eq!(texto(&s), "sem elicitation");
     }
 
     const SERVIDOR2_PY: &str = r#"
