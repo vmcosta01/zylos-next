@@ -185,8 +185,19 @@ pub fn caminhos_nos_argumentos(args: &Value) -> Vec<String> {
         }
         match v {
             Value::Object(m) => {
+                // Nas ferramentas `git.*`, `arquivos` é relativo à pasta do
+                // repositório em `caminho`, não à raiz do espaço.
+                let base = m
+                    .get("caminho")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|b| !b.is_empty());
                 for (k, x) in m {
-                    if CHAVES.contains(&k.as_str()) {
+                    if let (Some(b), "arquivos") = (base, k.as_str()) {
+                        let mut rel = Vec::new();
+                        textos(x, &mut rel);
+                        out.extend(rel.into_iter().map(|r| juntar(b, &r)));
+                    } else if CHAVES.contains(&k.as_str()) {
                         textos(x, out);
                     }
                     andar(x, out, prof + 1);
@@ -199,6 +210,22 @@ pub fn caminhos_nos_argumentos(args: &Value) -> Vec<String> {
     andar(args, &mut out, 0);
     out.dedup();
     out
+}
+
+/// `arquivo` relativo a `base`; absoluto fica como está.
+fn juntar(base: &str, arquivo: &str) -> String {
+    let b = arquivo.as_bytes();
+    let unidade = b.len() >= 2
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && matches!(b.get(2), None | Some(b'/' | b'\\'));
+    let absoluto = arquivo.starts_with('/') || arquivo.starts_with('\\') || unidade;
+    let base = base.trim_end_matches(['/', '\\']);
+    if absoluto || base.is_empty() || base == "." {
+        arquivo.to_string()
+    } else {
+        format!("{base}/{}", arquivo.strip_prefix("./").unwrap_or(arquivo))
+    }
 }
 
 /// O texto para o modelo. Vazio sem fontes.
@@ -924,6 +951,30 @@ mod testes {
             ["d"]
         );
         assert!(caminhos_nos_argumentos(&json!({"texto": "e"})).is_empty());
+        // git.*: `arquivos` relativo ao repositório em `caminho`. A ordem das
+        // chaves depende do recurso `preserve_order` do serde_json no
+        // workspace, então compara ordenado.
+        let ordenado = |v: Value| {
+            let mut c = caminhos_nos_argumentos(&v);
+            c.sort();
+            c
+        };
+        assert_eq!(
+            ordenado(json!({"caminho": "sub/repo", "arquivos": ["src/a.rs"]})),
+            ["sub/repo", "sub/repo/src/a.rs"]
+        );
+        assert_eq!(
+            ordenado(json!({"caminho": ".", "arquivos": ["./b.rs"]})),
+            [".", "./b.rs"]
+        );
+        assert_eq!(
+            ordenado(json!({"caminho": "r/", "arquivos": ["/abs/c.rs"]})),
+            ["/abs/c.rs", "r/"]
+        );
+        assert_eq!(
+            ordenado(json!({"caminho": "r", "arquivos": ["../x", "a:b.rs", "C:\\d.rs"]})),
+            ["C:\\d.rs", "r", "r/../x", "r/a:b.rs"]
+        );
     }
 
     #[test]
