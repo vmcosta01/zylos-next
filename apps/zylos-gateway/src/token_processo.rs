@@ -73,7 +73,14 @@ pub async fn exigir_token_processo(
     let Some(esperado) = st.0.as_deref() else {
         return next.run(req).await;
     };
-    if req.method() == Method::OPTIONS || livre(req.uri().path()) {
+    // A porta do celular tem a própria camada (`so_celular`, token do aparelho).
+    if req.method() == Method::OPTIONS
+        || livre(req.uri().path())
+        || req
+            .extensions()
+            .get::<crate::celular::acesso::PelaPortaDoCelular>()
+            .is_some()
+    {
         return next.run(req).await;
     }
     match crate::api_auth::token_do_pedido(&req) {
