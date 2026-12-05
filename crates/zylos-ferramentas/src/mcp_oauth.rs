@@ -868,6 +868,8 @@ mod tests {
     /// Servidor MCP com OAuth de mentira, de ponta a ponta: 401, descoberta, registro,
     /// autorização com PKCE, troca, renovação e o cliente MCP usando o token.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    // A trava da variável de ambiente fica de propósito durante todo o teste.
+    #[allow(clippy::await_holding_lock)]
     async fn login_de_ponta_a_ponta_e_renovacao() {
         use axum::extract::{Form, Query, State};
         use axum::http::{HeaderMap, StatusCode};

@@ -16,6 +16,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::Digest;
 use tokio::process::Command;
 
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Parte, Perfil, Saida};
@@ -38,9 +39,20 @@ pub struct Conferencia {
     pub ok: bool,
 }
 
-/// A prévia aberta numa execução.
+/// Uma prévia aberta. Fica ligada à pasta de trabalho (e ao tenant), não só à execução que
+/// a abriu: a próxima mensagem do chat, que é outra execução na mesma pasta, continua vendo
+/// a mesma prévia, e o servidor de dev não para quando a execução acaba (só com
+/// `previa.fechar`, o botão do cockpit ou o limite de 4 h).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Previa {
+    /// Identifica a prévia nas rotas do gateway.
+    pub chave: String,
+    #[serde(skip)]
+    pub tenant: Option<String>,
+    /// A execução que abriu (o processo de fundo é dela).
+    pub execucao: String,
+    /// Só o nome da pasta, para mostrar.
+    pub pasta: Option<String>,
     pub url: String,
     pub processo: Option<String>,
     pub ultima: Option<Conferencia>,
@@ -52,19 +64,90 @@ fn registro() -> std::sync::MutexGuard<'static, HashMap<String, Previa>> {
     REGISTRO.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A prévia da execução, se houver.
-pub fn da_execucao(id: &str) -> Option<Previa> {
-    registro().get(id).cloned()
+/// A chave da prévia de quem chama: tenant + pasta de trabalho (ou a execução, sem pasta).
+pub fn chave(ctx: &Contexto) -> String {
+    let lugar = match &ctx.pasta_trabalho {
+        Some(p) => std::fs::canonicalize(p)
+            .unwrap_or_else(|_| p.clone())
+            .to_string_lossy()
+            .into_owned(),
+        None => format!("execucao:{}", ctx.id_execucao),
+    };
+    let base = format!("{}\u{1f}{lugar}", ctx.tenant.as_deref().unwrap_or(""));
+    // A chave sai nas rotas: um resumo, para não mostrar o caminho.
+    let h = sha2::Sha256::digest(base.as_bytes());
+    h.iter().take(12).map(|b| format!("{b:02x}")).collect()
 }
 
-/// Esquece a prévia (sem parar o processo; quem fecha de verdade é `previa.fechar`, ou o fim
-/// da execução, que para os processos dela).
-pub fn fechar(id: &str) {
-    registro().remove(id);
+/// O processo da prévia ainda roda?
+fn viva(p: &Previa) -> bool {
+    match p.processo.as_deref() {
+        Some(id) => crate::fundo::achar(&p.execucao, id).is_some_and(|x| x.rodando()),
+        None => true,
+    }
 }
 
-fn guardar_conferencia(id: &str, c: &Conferencia) {
-    if let Some(p) = registro().get_mut(id) {
+/// A prévia de quem chama, se houver e estiver viva (morta, é esquecida).
+pub fn de(ctx: &Contexto) -> Option<Previa> {
+    pela_chave(&chave(ctx))
+}
+
+/// A prévia pela chave, se viva.
+pub fn pela_chave(k: &str) -> Option<Previa> {
+    let p = registro().get(k).cloned()?;
+    if viva(&p) {
+        Some(p)
+    } else {
+        registro().remove(k);
+        None
+    }
+}
+
+/// As prévias vivas de um tenant (`None` = local), para o cockpit.
+pub fn do_tenant(tenant: Option<&str>) -> Vec<Previa> {
+    let todas: Vec<Previa> = registro()
+        .values()
+        .filter(|p| p.tenant.as_deref() == tenant)
+        .cloned()
+        .collect();
+    todas
+        .into_iter()
+        .filter(|p| pela_chave(&p.chave).is_some())
+        .collect()
+}
+
+/// O processo `id` da execução é o servidor de uma prévia? (O fim da execução não o para.)
+pub fn eh_processo_de_previa(execucao: &str, id: &str) -> bool {
+    registro()
+        .values()
+        .any(|p| p.execucao == execucao && p.processo.as_deref() == Some(id))
+}
+
+/// Para o servidor da prévia e a esquece. `false` se não havia.
+pub fn fechar(k: &str) -> bool {
+    let Some(p) = registro().remove(k) else {
+        return false;
+    };
+    if let Some(proc) = p
+        .processo
+        .as_deref()
+        .and_then(|id| crate::fundo::achar(&p.execucao, id))
+    {
+        proc.parar();
+    }
+    true
+}
+
+/// Confere a prévia agora (para o cockpit) e guarda o resultado.
+pub async fn conferir_agora(k: &str) -> Option<Conferencia> {
+    let p = pela_chave(k)?;
+    let c = conferir_http(&p.url).await;
+    guardar_conferencia(k, &c);
+    Some(c)
+}
+
+fn guardar_conferencia(k: &str, c: &Conferencia) {
+    if let Some(p) = registro().get_mut(k) {
         p.ultima = Some(c.clone());
     }
 }
@@ -141,7 +224,10 @@ fn trecho(corpo: &str, pos: usize, len: usize) -> String {
     let fim = (fim_desejado..=corpo.len())
         .find(|i| corpo.is_char_boundary(*i))
         .unwrap_or(corpo.len());
-    corpo[ini..fim].split_whitespace().collect::<Vec<_>>().join(" ")
+    corpo[ini..fim]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Quanto do corpo da página ler para procurar a tela de erro.
@@ -259,10 +345,14 @@ impl Ferramenta for Abrir {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let exec = ctx.id_execucao.clone();
-        if da_execucao(&exec).is_some() {
-            return Err(ErroFerramenta::falhou(
-                "já há uma prévia aberta nesta execução; use previa.fechar antes",
-            ));
+        let k = chave(ctx);
+        if let Some(p) = pela_chave(&k) {
+            return Ok(Saida::texto(format!(
+                "A prévia desta pasta já está aberta em {} (use previa.conferir, ou \
+                 previa.fechar para subir de novo).",
+                p.url
+            ))
+            .com_dados(json!({"url": p.url, "processo": p.processo, "conferencia": p.ultima})));
         }
         let url_dada = match a.get("url").and_then(Value::as_str) {
             Some(u) => Some(url_local(u).map(|_| u.to_string()).ok_or_else(|| {
@@ -342,7 +432,7 @@ impl Ferramenta for Abrir {
         };
         {
             let mut reg = registro();
-            if reg.contains_key(&exec) {
+            if reg.contains_key(&k) {
                 // Outra chamada abriu uma prévia enquanto esta esperava: fica a primeira.
                 drop(reg);
                 p.parar();
@@ -351,8 +441,12 @@ impl Ferramenta for Abrir {
                 ));
             }
             reg.insert(
-                exec,
+                k.clone(),
                 Previa {
+                    chave: k.clone(),
+                    tenant: ctx.tenant.clone(),
+                    execucao: exec,
+                    pasta: pasta.file_name().map(|n| n.to_string_lossy().into_owned()),
                     url: url.clone(),
                     processo: Some(p.id.clone()),
                     ultima: Some(conf.clone()),
@@ -389,9 +483,10 @@ impl Ferramenta for Conferir {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let Some(p) = da_execucao(&ctx.id_execucao) else {
+        let k = chave(ctx);
+        let Some(p) = pela_chave(&k) else {
             return Err(ErroFerramenta::falhou(
-                "não há prévia aberta nesta execução; use previa.abrir",
+                "não há prévia aberta nesta pasta; use previa.abrir",
             ));
         };
         let url = match a.get("rota").and_then(Value::as_str) {
@@ -406,7 +501,7 @@ impl Ferramenta for Conferir {
             }
         };
         let c = conferir_http(&url).await;
-        guardar_conferencia(&ctx.id_execucao, &c);
+        guardar_conferencia(&k, &c);
         Ok(Saida::texto(format!("{url}: {}", resumo(&c))).com_dados(json!({"conferencia": c})))
     }
 }
@@ -425,35 +520,23 @@ impl Ferramenta for Fechar {
         &self.perfil
     }
     async fn executar(&self, _: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let Some(p) = da_execucao(&ctx.id_execucao) else {
+        let k = chave(ctx);
+        let Some(p) = pela_chave(&k) else {
             return Ok(Saida::texto("Não havia prévia aberta."));
         };
-        if let Some(proc) = p
-            .processo
-            .as_deref()
-            .and_then(|id| crate::fundo::achar(&ctx.id_execucao, id))
-        {
-            proc.parar();
-        }
-        fechar(&ctx.id_execucao);
+        fechar(&k);
         Ok(Saida::texto(format!("Prévia de {} fechada.", p.url)))
     }
 }
 
-/// Depois de uma edição: se a execução tem prévia, confere a página e, se quebrou, junta o
+/// Depois de uma edição: se a pasta tem prévia, confere a página e, se quebrou, junta o
 /// motivo à resposta da edição. `ZYLOS_PREVIA_APOS_EDITAR=desligado` desliga.
 pub async fn anexar_nota(mut saida: Saida, ctx: &Contexto) -> Saida {
-    let Some(p) = da_execucao(&ctx.id_execucao) else {
+    let k = chave(ctx);
+    // Sem prévia, ou o servidor de dev parou (fundo.parar, limite de tempo, caiu): nada.
+    let Some(p) = pela_chave(&k) else {
         return saida;
     };
-    // O servidor de dev parou (fechado por fundo.parar, fim da execução ou caiu): esquece.
-    if let Some(id) = p.processo.as_deref() {
-        let vivo = crate::fundo::achar(&ctx.id_execucao, id).is_some_and(|x| x.rodando());
-        if !vivo {
-            fechar(&ctx.id_execucao);
-            return saida;
-        }
-    }
     let desligado = std::env::var("ZYLOS_PREVIA_APOS_EDITAR").is_ok_and(|v| {
         matches!(
             v.to_ascii_lowercase().as_str(),
@@ -466,7 +549,7 @@ pub async fn anexar_nota(mut saida: Saida, ctx: &Contexto) -> Saida {
     // O servidor de dev recarrega depois de ver o arquivo mudar.
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let c = conferir_http(&p.url).await;
-    guardar_conferencia(&ctx.id_execucao, &c);
+    guardar_conferencia(&k, &c);
     if !c.ok {
         let erros: Vec<String> = c.erros.iter().take(5).map(|e| format!("- {e}")).collect();
         saida.partes.push(Parte::texto(format!(
@@ -500,7 +583,10 @@ mod tests {
 
     #[test]
     fn comando_do_servidor_de_dev() {
-        let d = pasta(&[("package.json", r#"{"scripts": {"dev": "vite", "start": "x"}}"#)]);
+        let d = pasta(&[(
+            "package.json",
+            r#"{"scripts": {"dev": "vite", "start": "x"}}"#,
+        )]);
         assert_eq!(
             comando_dev(d.path(), None),
             Some(("npm".into(), vec!["run".into(), "dev".into()]))
@@ -557,7 +643,10 @@ mod tests {
         let boa = conferir_http(&servidor("<div id=app></div>", 200).await).await;
         assert!(boa.ok, "{boa:?}");
         assert_eq!(boa.status, Some(200));
-        let vite = conferir_http(&servidor("<x>[plugin:vite:react] Unexpected token (3:4)</x>", 200).await).await;
+        let vite = conferir_http(
+            &servidor("<x>[plugin:vite:react] Unexpected token (3:4)</x>", 200).await,
+        )
+        .await;
         assert!(!vite.ok);
         assert!(vite.erros[0].contains("Unexpected token"), "{vite:?}");
         let quinhentos = conferir_http(&servidor("falhou", 500).await).await;
@@ -571,24 +660,57 @@ mod tests {
 
     #[tokio::test]
     async fn nota_so_com_previa_e_so_se_quebrou() {
+        let pasta = tempfile::tempdir().unwrap();
         let ctx = Contexto {
             id_execucao: "previa-teste-nota".into(),
+            pasta_trabalho: Some(pasta.path().to_path_buf()),
             ..Default::default()
         };
         let s = anexar_nota(Saida::texto("ok"), &ctx).await;
         assert_eq!(s.partes.len(), 1);
+        let k = chave(&ctx);
         let url = servidor("[plugin:vite] erro", 200).await;
         registro().insert(
-            ctx.id_execucao.clone(),
+            k.clone(),
             Previa {
+                chave: k.clone(),
+                tenant: None,
+                execucao: ctx.id_execucao.clone(),
+                pasta: None,
                 url,
                 processo: None,
                 ultima: None,
             },
         );
-        let s = anexar_nota(Saida::texto("ok"), &ctx).await;
+        // A próxima mensagem do chat é outra execução na mesma pasta: vê a mesma prévia.
+        let outra = Contexto {
+            id_execucao: "previa-teste-nota-2".into(),
+            pasta_trabalho: Some(pasta.path().to_path_buf()),
+            ..Default::default()
+        };
+        let s = anexar_nota(Saida::texto("ok"), &outra).await;
         assert_eq!(s.partes.len(), 2);
-        assert!(da_execucao(&ctx.id_execucao).unwrap().ultima.is_some());
-        fechar(&ctx.id_execucao);
+        assert!(pela_chave(&k).unwrap().ultima.is_some());
+        // Outro tenant na mesma pasta não vê.
+        let alheio = Contexto {
+            tenant: Some("outro".into()),
+            ..outra.clone()
+        };
+        assert!(de(&alheio).is_none());
+        assert!(do_tenant(Some("outro")).is_empty());
+        assert!(do_tenant(None).iter().any(|p| p.chave == k));
+        assert!(fechar(&k));
+        assert!(de(&ctx).is_none());
+    }
+
+    #[test]
+    fn chave_nao_mostra_o_caminho() {
+        let ctx = Contexto {
+            pasta_trabalho: Some("/home/alguem/projeto".into()),
+            ..Default::default()
+        };
+        let k = chave(&ctx);
+        assert_eq!(k.len(), 24);
+        assert!(!k.contains("alguem"));
     }
 }

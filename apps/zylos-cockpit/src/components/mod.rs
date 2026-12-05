@@ -26,6 +26,7 @@ pub mod logs_do_app;
 pub mod pergunta_rapida;
 pub mod perguntas_mcp;
 pub mod preferencias;
+pub mod previa_app;
 pub mod processos_fundo;
 pub mod projetos_panel;
 pub mod rastreios_panel;

@@ -1028,6 +1028,7 @@ pub fn ChatPanel() -> impl IntoView {
 
                 // Processos que os bots deixaram rodando (F37.14)
                 <super::processos_fundo::ProcessosFundo />
+                <super::previa_app::PreviaApp />
 
                 // Perguntas dos servidores MCP à pessoa (F37.16)
                 <super::perguntas_mcp::PerguntasMcp />

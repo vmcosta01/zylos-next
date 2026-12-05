@@ -90,6 +90,7 @@ fn csp_para(index: &str) -> String {
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' {scripts}; \
          style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
          connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; \
+         frame-src http://localhost:* http://127.0.0.1:*; \
          frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     )
 }

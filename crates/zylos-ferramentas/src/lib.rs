@@ -34,9 +34,9 @@ pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod pontos;
+pub mod previa;
 pub mod programa;
 pub mod programa_api;
-pub mod previa;
 pub mod programador;
 pub mod repositorio;
 pub mod skills;

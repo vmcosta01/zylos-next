@@ -840,14 +840,34 @@ execução herdam o que foi desligado.
 - **Pergunta lateral**: `/lado pergunta` (ou `/btw`) responde num quadro ao lado, sem entrar na
   conversa nem ser guardada.
 
-Ainda faltam no 37.22: resumo ao voltar, ditado por voz no chat, revisão de diff com
-comentário por linha e prévia do app com verificação automática no desktop.
+As partes 2 e 3 abaixo completam o 37.22.
 
 ### Parte 2: resumo ao voltar e ditado
 
 - **Resumo ao voltar**: o chat anota no navegador quando cada conversa (Space e bot) foi vista. Ao abrir a conversa depois de 30 min ou mais, se o bot respondeu nesse tempo, aparece um quadro com o número de respostas novas, o começo da última e o botão "pedir resumo", que deixa na caixa uma pergunta lateral (`/lado Resuma...`) para a pessoa mandar.
 - **Ditado**: o botão de microfone ao lado de Enviar escreve na caixa o que a pessoa fala (reconhecimento de voz do navegador; português ou inglês conforme o idioma da tela). Clicar de novo para. Nada é enviado sozinho.
 - **Revisão das mudanças com comentário por linha**: depois de uma execução, "ver mudanças" abre o diff dos arquivos que ela mudou (`GET /api/v1/execucoes/:id/diff`, a partir dos checkpoints de arquivo do F37.5: o conteúdo de antes da primeira escrita contra o de agora). O botão "+" de cada linha abre um comentário; "levar para a mensagem" põe os comentários na caixa, com `arquivo:linha` e a linha citada, para a pessoa mandar ao bot. Só aparecem as mudanças feitas pelas ferramentas de arquivo (não as de comandos de terminal); arquivo binário, maior que 2 MiB, com mais de 3.000 linhas ou fora da pasta de trabalho aparece sem as linhas.
+### Parte 3: prévia do app com conferência automática
+
+- `previa.abrir` sobe o servidor de desenvolvimento do app (`npm run dev`/`start` ou outro
+  script do `package.json`; `trunk serve` em projeto Rust com `Trunk.toml`/`index.html`) em
+  segundo plano, acha o endereço local na saída (ou usa `url`) e espera a página responder.
+- A partir daí, **cada edição de arquivo** (`arquivos.escrever`, `arquivos.editar`,
+  `repositorio.editar_varios`) espera 1,5 s, confere a página e, se ela quebrou (HTTP ruim,
+  tela de erro do vite/next/webpack, sem resposta), junta o motivo à resposta da edição para o
+  agente corrigir na hora. `ZYLOS_PREVIA_APOS_EDITAR=desligado` tira essa conferência.
+- `previa.conferir {rota?}` confere sob pedido; `previa.fechar` para o servidor.
+- A prévia fica ligada à pasta de trabalho: a mensagem seguinte do chat continua com ela, e o
+  servidor não para quando a execução acaba (só com `previa.fechar`, o botão do cockpit ou o
+  limite de 4 h).
+- No chat (navegador e desktop) aparece o cartão "Prévia do app" com o endereço, o resultado
+  da última conferência, "Mostrar página" (a página embutida), "Conferir agora" e "Fechar
+  prévia". API: `GET /api/v1/previas`, `POST /api/v1/previas {chave, acao: conferir|fechar}`
+  (papel de operador; só prévias do próprio tenant).
+- Só endereços locais (`localhost`, `127.0.0.1`, `[::1]`): a conferência nunca busca fora e
+  não segue redirecionamento para fora. A moldura da página só aceita `localhost` e
+  `127.0.0.1`, e só faz sentido quando o gateway roda no mesmo computador da tela.
+
 ## Fluxos em leque e worktrees (F37.15)
 
 Um trabalho grande pode ser dividido entre subagentes de dentro de um programa (`programa.executar`), quando o bot delega:
