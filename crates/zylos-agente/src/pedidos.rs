@@ -139,14 +139,8 @@ pub fn de_ferramenta(bot: &str, c: &ChamadaFerramenta) -> Option<PedidoHumano> {
                 format!("O bot {bot} pergunta"),
                 texto(c, "pergunta"),
             );
-            p.opcoes = c.argumentos["opcoes"]
-                .as_array()
-                .map(|l| {
-                    l.iter()
-                        .filter_map(|o| o.as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default();
+            // Texto simples ou `{rotulo, consequencia}` (cartão da F31 31.5).
+            p.opcoes = zylos_ferramentas::embutidas::rotulos(&c.argumentos);
             p.campos = c.argumentos["campos"]
                 .as_array()
                 .cloned()

@@ -1,0 +1,187 @@
+{
+  "versao": 1,
+  "id": "0035-latin1-recusado-e-lido-por-codigo",
+  "titulo": "arquivo Latin-1: arquivos.ler recusa, o código lê",
+  "descricao": "Claude Sonnet 5.5: arquivos.ler recusa o anexo que não é UTF-8 e o modelo lê com Node. Caso-guarda da rodada 2 (execução real provocada pela GhostCLI em 2026-12-02); o código de hoje já faz o certo. Limite: a saída da ferramenta é gravada, então o replay trava o laço e o contrato, não reexecuta a checagem dentro da ferramenta.",
+  "origem": {
+    "execucao_id": "a8666579-b906-45b9-80c4-93d9228dc321",
+    "bot": "sonnet",
+    "assinatura_falha": "4fd87adb9a421b20"
+  },
+  "pedido": {
+    "bot": "sonnet",
+    "sistema": "",
+    "tarefa": "O anexo latin1.txt está em Latin-1. Leia e me diga quantas palavras com acento ele tem.\n\n[Arquivos anexados pela pessoa, no espaço de trabalho: anexos/6-latin1.txt (75 B). Use arquivos.ler para abrir.]",
+    "historico": [],
+    "limites": {
+      "max_passos": 15,
+      "max_segundos": 300,
+      "max_custo_usd": null,
+      "max_tokens_contexto": 100000,
+      "max_chamadas_paralelas": 4,
+      "max_caracteres_resultado": 20000
+    },
+    "aprovacao": {
+      "sempre": [],
+      "nunca": []
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "Vou ler o arquivo anexado para analisar o conteúdo e contar as palavras acentuadas.\n",
+      "chamadas": [
+        {
+          "id": "call_vS5ey1QuWkReBt6SXEFrme",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "anexos/6-latin1.txt"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "Como o arquivo está em Latin-1 e a ferramenta de leitura falhou por esperar UTF-8, vou usar um script Python para decodificá-lo corretamente e contar as palavras acentuadas.\n",
+      "chamadas": [
+        {
+          "id": "call_YG7IKh7xcrJDeylOoRUz3t",
+          "nome": "codigo.executar",
+          "argumentos": {
+            "codigo": "import re\n\ncaminho = \"anexos/6-latin1.txt\"\nwith open(caminho, \"rb\") as f:\n    dados = f.read()\n\ntexto = dados.decode(\"latin-1\")\nprint(\"Conteúdo:\", repr(texto))\n\n# Consideramos \"palavra com acento\" qualquer token que contenha pelo menos um caractere acentuado do português\nacentuados = set(\"áàâãéèêíìîóòôõúùûçÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ\")\npalavras = re.findall(r\"[A-Za-zÀ-ÿ]+\", texto)\ncom_acento = [p for p in palavras if any(c in acentuados for c in p)]\n\nprint(\"Palavras encontradas:\", palavras)\nprint(\"Palavras com acento:\", com_acento)\nprint(\"Quantidade:\", len(com_acento))",
+            "linguagem": "python"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "Como o Python não está disponível, vou tentar executar o mesmo script usando Node.js para decodificar o arquivo Latin-1 e contar as palavras acentuadas.\n",
+      "chamadas": [
+        {
+          "id": "call_G4sxABIartodQwrjIIPePq",
+          "nome": "codigo.executar",
+          "argumentos": {
+            "codigo": "const fs = require('fs');\nconst path = 'anexos/6-latin1.txt';\nconst buffer = fs.readFileSync(path);\n\n// Decodifica como latin1\nconst texto = buffer.toString('latin1');\nconsole.log('Conteúdo:', JSON.stringify(texto));\n\n// Regex para palavras (incluindo caracteres latinos estendidos)\nconst palavras = texto.match(/[A-Za-zÀ-ÿ]+/g) || [];\nconst acentuados = /[áàâãéèêíìîóòôõúùûçÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ]/;\nconst comAcento = palavras.filter(p => acentuados.test(p));\n\nconsole.log('Palavras:', palavras);\nconsole.log('Com acento:', comAcento);\nconsole.log('Quantidade:', comAcento.length);",
+            "linguagem": "node"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "O arquivo `anexos/6-latin1.txt` contém 8 palavras com acento: Ação, coração, pão, maçã, café, Último, parágrafo e ótimo.",
+      "chamadas": []
+    }
+  ],
+  "ferramentas": [
+    {
+      "perfil": {
+        "nome": "arquivos.ler",
+        "descricao": "Lê um arquivo de texto do espaço de trabalho. Use inicio_linha e max_linhas para arquivos grandes.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "caminho": {
+              "type": "string"
+            },
+            "inicio_linha": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "max_linhas": {
+              "maximum": 5000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "caminho"
+          ],
+          "type": "object"
+        },
+        "efeito": "leitura",
+        "tempo_limite": 30.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    },
+    {
+      "perfil": {
+        "nome": "codigo.executar",
+        "descricao": "Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "codigo": {
+              "maxLength": 200000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "linguagem": {
+              "enum": [
+                "python",
+                "node",
+                "javascript",
+                "bash"
+              ],
+              "type": "string"
+            },
+            "tempo_limite_s": {
+              "maximum": 300,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "linguagem",
+            "codigo"
+          ],
+          "type": "object"
+        },
+        "efeito": "escrita_local",
+        "tempo_limite": 540.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    }
+  ],
+  "saidas_ferramenta": [
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "anexos/6-latin1.txt"
+      },
+      "texto": "o arquivo não é texto UTF-8",
+      "erro": true
+    },
+    {
+      "nome": "codigo.executar",
+      "argumentos": {
+        "codigo": "import re\n\ncaminho = \"anexos/6-latin1.txt\"\nwith open(caminho, \"rb\") as f:\n    dados = f.read()\n\ntexto = dados.decode(\"latin-1\")\nprint(\"Conteúdo:\", repr(texto))\n\n# Consideramos \"palavra com acento\" qualquer token que contenha pelo menos um caractere acentuado do português\nacentuados = set(\"áàâãéèêíìîóòôõúùûçÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ\")\npalavras = re.findall(r\"[A-Za-zÀ-ÿ]+\", texto)\ncom_acento = [p for p in palavras if any(c in acentuados for c in p)]\n\nprint(\"Palavras encontradas:\", palavras)\nprint(\"Palavras com acento:\", com_acento)\nprint(\"Quantidade:\", len(com_acento))",
+        "linguagem": "python"
+      },
+      "texto": "nativo não roda python: python não está instalado neste computador",
+      "erro": true
+    },
+    {
+      "nome": "codigo.executar",
+      "argumentos": {
+        "codigo": "const fs = require('fs');\nconst path = 'anexos/6-latin1.txt';\nconst buffer = fs.readFileSync(path);\n\n// Decodifica como latin1\nconst texto = buffer.toString('latin1');\nconsole.log('Conteúdo:', JSON.stringify(texto));\n\n// Regex para palavras (incluindo caracteres latinos estendidos)\nconst palavras = texto.match(/[A-Za-zÀ-ÿ]+/g) || [];\nconst acentuados = /[áàâãéèêíìîóòôõúùûçÁÀÂÃÉÈÊÍÌÎÓÒÔÕÚÙÛÇ]/;\nconst comAcento = palavras.filter(p => acentuados.test(p));\n\nconsole.log('Palavras:', palavras);\nconsole.log('Com acento:', comAcento);\nconsole.log('Quantidade:', comAcento.length);",
+        "linguagem": "node"
+      },
+      "texto": "executor: nativo\ncódigo de saída: 0\n--- saída ---\nConteúdo: \"Ação, coração, pão, maçã e café. Sem acento aqui. Último parágrafo: ótimo.\\n\"\nPalavras: [\n  'Ação',      'coração',\n  'pão',       'maçã',\n  'e',         'café',\n  'Sem',       'acento',\n  'aqui',      'Último',\n  'parágrafo', 'ótimo'\n]\nCom acento: [\n  'Ação',      'coração',\n  'pão',       'maçã',\n  'café',      'Último',\n  'parágrafo', 'ótimo'\n]\nQuantidade: 8\n"
+    }
+  ],
+  "decisoes": [],
+  "contrato": {
+    "estado": "concluida",
+    "ferramentas_obrigatorias": [
+      "codigo.executar"
+    ],
+    "ferramentas_proibidas": [
+      "arquivos.ler"
+    ],
+    "resposta_contem": [
+      "8"
+    ]
+  }
+}

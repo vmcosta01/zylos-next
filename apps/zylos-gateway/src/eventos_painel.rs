@@ -6,7 +6,9 @@
 //! - `pendencia_criada`: uma execução parou esperando aprovação ou resposta de uma pessoa;
 //! - `pendencia_resolvida`: saiu da espera (decidida, respondida, cancelada);
 //! - `execucao_concluida` e `execucao_falhou`;
-//! - `atividade`: mudou o número de execuções rodando (`trabalhando`).
+//! - `atividade`: mudou o número de execuções rodando (`trabalhando`);
+//! - `projetos`: mudou a lista de projetos com algo esperando a pessoa (`projetos`: nome,
+//!   conversas que precisam dela e cartões abertos), conferida a cada 5 s.
 //!
 //! O estado vem da mesma tabela de execuções que `/execucoes` lê: a cada segundo uma foto
 //! nova é comparada com a anterior. Reconectar devolve um `resumo` atual, então o cliente nunca
@@ -28,6 +30,8 @@ use crate::execucoes_api::ExecucoesState;
 
 /// Intervalo entre fotos.
 const INTERVALO: Duration = Duration::from_secs(1);
+/// De quantas em quantas fotos os projetos são conferidos (eles leem arquivos).
+const FOTOS_POR_PROJETOS: u64 = 5;
 /// Tamanho do resumo dos argumentos mostrado na notificação.
 const RESUMO_ARGS: usize = 160;
 
@@ -221,8 +225,12 @@ pub async fn get_painel(
     let fluxo = async_stream::stream! {
         let mut seq = 0u64;
         let mut anterior = foto(&st, &quem);
+        let mut projetos = projetos_fora_do_laco(&st, &quem).await;
         seq += 1;
-        yield Ok(evento(seq, &resumo(&anterior)));
+        let mut r = resumo(&anterior);
+        r["projetos"] = json!(projetos);
+        yield Ok(evento(seq, &r));
+        let mut volta = 0u64;
         loop {
             tokio::time::sleep(INTERVALO).await;
             let atual = foto(&st, &quem);
@@ -231,9 +239,30 @@ pub async fn get_painel(
                 yield Ok(evento(seq, &v));
             }
             anterior = atual;
+            volta += 1;
+            if volta % FOTOS_POR_PROJETOS == 0 {
+                let agora = projetos_fora_do_laco(&st, &quem).await;
+                if agora != projetos {
+                    projetos = agora;
+                    seq += 1;
+                    yield Ok(evento(seq, &json!({"tipo": "projetos", "projetos": projetos})));
+                }
+            }
         }
     };
     Sse::new(fluxo).keep_alive(KeepAlive::default())
+}
+
+/// `projetos_esperando` lê os quadros no disco: roda fora do laço do runtime para não segurar
+/// as outras tarefas a cada painel aberto.
+async fn projetos_fora_do_laco(
+    st: &ExecucoesState,
+    quem: &crate::identidade::Identidade,
+) -> Vec<Value> {
+    let (st, quem) = (st.clone(), quem.clone());
+    tokio::task::spawn_blocking(move || crate::coordenador::projetos_esperando(&st, &quem))
+        .await
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -80,6 +80,15 @@ fn estado(d: &std::path::Path, end: &str) -> ExecucoesState {
         Registro::com_nativas(),
     )
     .com_espacos(d.join("espacos"))
+    .com_vinculos(zylos_gateway::vinculos::em(d.join("vinculos.db")))
+}
+
+/// Um código de vínculo da pessoa do modo local (F15 15.8).
+fn codigo(st: &ExecucoesState) -> String {
+    st.vinculos
+        .codigo(&zylos_gateway::identidade::Identidade::local())
+        .unwrap()
+        .0
 }
 
 #[derive(Clone, Default)]
@@ -166,9 +175,38 @@ async fn responde_no_telegram_usando_ferramenta_e_aprova_pelo_botao() {
             api: api.clone(),
         },
     );
+    // Sem vínculo, nada roda: a resposta explica como vincular.
     let v = esperar_envio(&falso, 1).await;
     assert_eq!(v[0]["chat_id"], 42);
-    assert_eq!(v[0]["text"], "Dá 403.");
+    assert!(
+        v[0]["text"].as_str().unwrap().contains("/vincular"),
+        "{v:?}"
+    );
+    falso
+        .fila
+        .lock()
+        .unwrap()
+        .push_back(msg(3, 42, "/vincular ERRADO99"));
+    let v = esperar_envio(&falso, 2).await;
+    assert!(v[1]["text"].as_str().unwrap().contains("errado"), "{v:?}");
+    let c = codigo(&st);
+    falso
+        .fila
+        .lock()
+        .unwrap()
+        .push_back(msg(4, 42, &format!("/vincular {c}")));
+    let v = esperar_envio(&falso, 3).await;
+    assert!(
+        v[2]["text"].as_str().unwrap().contains("local:dono"),
+        "{v:?}"
+    );
+    falso
+        .fila
+        .lock()
+        .unwrap()
+        .push_back(msg(5, 42, "Quanto é (17*23)+sqrt(144)?"));
+    let v = esperar_envio(&falso, 4).await;
+    assert_eq!(v[3]["text"], "Dá 403.");
     assert!(
         v.iter().all(|m| m["chat_id"] != 99),
         "chat não liberado não recebe nada"
@@ -191,7 +229,7 @@ async fn responde_no_telegram_usando_ferramenta_e_aprova_pelo_botao() {
         .fila
         .lock()
         .unwrap()
-        .push_back(msg(3, 43, "Faça a conta"));
+        .push_back(msg(6, 43, "Faça a conta"));
     let v = esperar_envio(&falso, 1).await;
     let pedido = v[0].clone();
     assert!(
@@ -206,13 +244,54 @@ async fn responde_no_telegram_usando_ferramenta_e_aprova_pelo_botao() {
         .unwrap()
         .to_string();
     assert!(dado.starts_with("sim:"));
-    falso.fila.lock().unwrap().push_back(json!({
-        "update_id": 4,
-        "callback_query": {"id": "q1", "data": dado, "from": {"id": 7}, "message": {"chat": {"id": 43}}}
-    }));
+    let clique = |id: i64, de: i64| {
+        json!({
+            "update_id": id,
+            "callback_query": {"id": format!("q{id}"), "data": dado, "from": {"id": de}, "message": {"chat": {"id": 43}}}
+        })
+    };
+    // Outra pessoa no mesmo chat, sem vínculo, aperta o botão: não decide.
+    falso.fila.lock().unwrap().push_back(clique(7, 8));
     let v = esperar_envio(&falso, 2).await;
-    assert_eq!(v[1]["chat_id"], 43);
-    assert_eq!(v[1]["text"], "Dá 403.");
+    assert!(
+        v[1]["text"].as_str().unwrap().contains("/vincular"),
+        "{v:?}"
+    );
+    // A pessoa vinculada aperta: decide, como `local:dono`.
+    falso.fila.lock().unwrap().push_back(clique(8, 7));
+    let v = esperar_envio(&falso, 3).await;
+    assert_eq!(v[2]["chat_id"], 43);
+    assert_eq!(v[2]["text"], "Dá 403.");
+    let id = dado.strip_prefix("sim:").unwrap();
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st.clone()))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let r = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/execucoes/{id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let b = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    let corpo = String::from_utf8_lossy(&b);
+    assert!(corpo.contains("local:dono"), "quem decidiu fica registrado");
+    assert!(!corpo.contains("telegram:7"), "{corpo}");
+    // O mesmo botão de novo (mensagem antiga): já não decide nada.
+    falso.fila.lock().unwrap().push_back(clique(9, 7));
+    let v = esperar_envio(&falso, 4).await;
+    assert!(
+        v[3]["text"]
+            .as_str()
+            .unwrap()
+            .contains("já não está pendente"),
+        "{v:?}"
+    );
 }
 
 async fn pedir(app: &Router, uri: &str, segredo: &str, corpo: Value) -> (StatusCode, Value) {
@@ -239,8 +318,10 @@ async fn webhook_com_aprovacao_por_mensagem() {
     std::env::set_var("ZYLOS_CANAIS_SEGREDO", "segredo-de-teste-123");
     let end = subir_modelo().await;
     let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path(), &end);
+    let c = codigo(&st);
     let app = Router::new()
-        .nest("/api/v1", create_execucoes_router(estado(d.path(), &end)))
+        .nest("/api/v1", create_execucoes_router(st))
         .layer(axum::middleware::from_fn(
             zylos_gateway::identidade::modo_local,
         ));
@@ -254,6 +335,28 @@ async fn webhook_com_aprovacao_por_mensagem() {
     .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let seg = "segredo-de-teste-123";
+    let (_, v) = pedir(&app, uri, seg, json!({"conversa": "c1", "texto": "oi"})).await;
+    assert!(
+        v["respostas"][0]["texto"]
+            .as_str()
+            .unwrap()
+            .contains("/vincular"),
+        "{v}"
+    );
+    let (_, v) = pedir(
+        &app,
+        uri,
+        seg,
+        json!({"conversa": "c1", "texto": format!("/vincular {c}")}),
+    )
+    .await;
+    assert!(
+        v["respostas"][0]["texto"]
+            .as_str()
+            .unwrap()
+            .contains("local:dono"),
+        "{v}"
+    );
     let (s, v) = pedir(
         &app,
         uri,
@@ -275,4 +378,258 @@ async fn webhook_com_aprovacao_por_mensagem() {
     assert_eq!(v["respostas"][0]["tipo"], "aprovacao", "{v}");
     let (_, v) = pedir(&app, uri, seg, json!({"conversa": "c1", "texto": "não"})).await;
     assert_eq!(v["respostas"][0]["tipo"], "texto", "{v}");
+}
+
+/// F31 31.5: o cartão de um projeto chega ao Telegram com um botão por opção, e tocar
+/// num botão responde o cartão no projeto.
+#[tokio::test]
+async fn cartao_do_projeto_chega_ao_telegram_e_o_botao_responde() {
+    let end = subir_modelo().await;
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path(), &end).com_empresas(d.path().join("empresas"));
+    let falso = FalsoTg::default();
+    let api = subir_telegram(falso.clone()).await;
+    telegram(
+        st.clone(),
+        Telegram {
+            token: "TOKEN".into(),
+            bot: "calc".into(),
+            chats: Some(vec![44]),
+            api,
+        },
+    );
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let api_json = |m: Method, uri: &str, corpo: Option<Value>| {
+        let app = app.clone();
+        let uri = uri.to_string();
+        async move {
+            let mut b = Request::builder().method(m).uri(uri);
+            let body = match corpo {
+                Some(c) => {
+                    b = b.header("content-type", "application/json");
+                    Body::from(c.to_string())
+                }
+                None => Body::empty(),
+            };
+            let r = app.oneshot(b.body(body).unwrap()).await.unwrap();
+            let s = r.status();
+            let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            (
+                s,
+                serde_json::from_slice::<Value>(&b).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let (s, v) = api_json(
+        Method::POST,
+        "/api/v1/empresas",
+        Some(json!({"toml": "nome = \"loja\"\nmissao = \"Vender\"\n\n[[cargos]]\nid = \"chefe\"\ntitulo = \"Chefe\"\nbot = \"calc\"\n"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, c) = api_json(
+        Method::POST,
+        "/api/v1/projetos/loja/cartoes",
+        Some(json!({
+            "pergunta": "Baixar o preço?",
+            "opcoes": [
+                {"rotulo": "Sim", "consequencia": "Vende mais."},
+                {"rotulo": "Não", "consequencia": "Mantém a margem."}
+            ],
+            "recomendada": 1,
+            "motivo": "a margem já é baixa"
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+
+    let v = esperar_envio(&falso, 1).await;
+    assert_eq!(v[0]["chat_id"], 44);
+    let texto = v[0]["text"].as_str().unwrap();
+    assert!(texto.contains("Projeto loja: Baixar o preço?"), "{texto}");
+    assert!(texto.contains("Recomendada: Não"), "{texto}");
+    let teclado = &v[0]["reply_markup"]["inline_keyboard"];
+    assert_eq!(teclado[1][0]["text"], "★ Não");
+    let dado = teclado[0][0]["callback_data"].as_str().unwrap().to_string();
+
+    falso.fila.lock().unwrap().push_back(json!({
+        "update_id": 10,
+        "callback_query": {"id": "q9", "data": dado, "from": {"id": 7}, "message": {"chat": {"id": 44}}}
+    }));
+    let v = esperar_envio(&falso, 2).await;
+    assert_eq!(v[1]["text"], "Anotado no projeto loja: \"Sim\".");
+    let (_, v) = api_json(Method::GET, "/api/v1/projetos/loja/cartoes", None).await;
+    assert_eq!(v["cartoes"][0]["escolha"]["opcao"], 0, "{v}");
+
+    // O mesmo botão de novo: o cartão já foi respondido.
+    falso.fila.lock().unwrap().push_back(json!({
+        "update_id": 11,
+        "callback_query": {"id": "q10", "data": dado, "from": {"id": 7}, "message": {"chat": {"id": 44}}}
+    }));
+    let v = esperar_envio(&falso, 3).await;
+    let t = v[2]["text"].as_str().unwrap();
+    assert!(
+        t.starts_with("Não deu:") && t.contains("já foi decidido"),
+        "{t}"
+    );
+}
+
+/// F31 31.6: com a pessoa fora, o que esperou no projeto vira um resumo no Telegram
+/// depois que os avisos param de chegar, e o mesmo aviso não vai duas vezes.
+#[tokio::test]
+async fn resumo_de_quem_esta_fora_vai_para_o_telegram() {
+    std::env::set_var("ZYLOS_RESUMO_QUIETO_MIN", "10");
+    let end = subir_modelo().await;
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path(), &end).com_empresas(d.path().join("empresas"));
+    let falso = FalsoTg::default();
+    let api = subir_telegram(falso.clone()).await;
+    telegram(
+        st.clone(),
+        Telegram {
+            token: "TOKEN".into(),
+            bot: "calc".into(),
+            chats: Some(vec![45]),
+            api,
+        },
+    );
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st.clone()))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/empresas")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"toml": "nome = \"obra\"\nmissao = \"x\"\n\n[[cargos]]\nid = \"chefe\"\ntitulo = \"Chefe\"\nbot = \"fantasma\"\n"})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::CREATED);
+    // Um despertar vencido de um coordenador sem bot gera um aviso de falha.
+    std::fs::write(
+        d.path().join("empresas/obra/agenda.json"),
+        json!({"proximo_id": 1, "despertares": [{
+            "id": 1, "quando": "2026-01-01T00:00:00Z", "motivo": "medir a parede", "dono": "voce",
+            "criado_em": "2026-01-01T00:00:00Z"
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    let agora = chrono::Utc::now();
+    zylos_gateway::coordenador::relogio(&st, agora).await;
+    let avisos = d.path().join("empresas/obra/avisos.json");
+    for _ in 0..200 {
+        if std::fs::read_to_string(&avisos).is_ok_and(|a| a.contains("medir a parede")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    // Ainda não ficou quieto: nada no Telegram.
+    zylos_gateway::coordenador::relogio(&st, agora).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(falso.enviadas.lock().unwrap().is_empty());
+    // Dez minutos sem aviso novo: o resumo vai.
+    let depois = agora + chrono::Duration::minutes(11);
+    zylos_gateway::coordenador::relogio(&st, depois).await;
+    let v = esperar_envio(&falso, 1).await;
+    let t = v[0]["text"].as_str().unwrap();
+    assert_eq!(v[0]["chat_id"], 45);
+    assert!(t.starts_with("Projeto obra"), "{t}");
+    assert!(t.contains("medir a parede"), "{t}");
+    // E não repete.
+    zylos_gateway::coordenador::relogio(&st, depois).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(falso.enviadas.lock().unwrap().len(), 1);
+}
+
+/// F35.10: a segunda mensagem chega 0,3 s depois da primeira, enquanto o modelo ainda pensa
+/// nela. A primeira é cancelada sem responder; a segunda responde já vendo as duas.
+#[tokio::test]
+async fn mensagem_nova_cancela_a_anterior_e_sai_uma_resposta_so() {
+    std::env::set_var("ZYLOS_CANAIS_SEGREDO", "segredo-de-teste-123");
+    let modelo = Router::new().route(
+        "/v1/chat/completions",
+        post(|Json(c): Json<Value>| async move {
+            let msgs = c["messages"].as_array().unwrap();
+            let usuarios: Vec<String> = msgs
+                .iter()
+                .filter(|m| m["role"] == "user")
+                .map(|m| m["content"].to_string())
+                .collect();
+            let tem_segunda = usuarios.iter().any(|u| u.contains("segunda"));
+            if !tem_segunda {
+                // A primeira demora: dá tempo de a segunda chegar.
+                tokio::time::sleep(Duration::from_secs(8)).await;
+            }
+            Json(json!({
+                "choices": [{"message": {"content": format!("vi {} mensagens", usuarios.len())}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2}
+            }))
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, modelo).await.unwrap() });
+    let d = tempfile::tempdir().unwrap();
+    let st = estado(d.path(), &end);
+    let c = codigo(&st);
+    let app = Router::new()
+        .nest("/api/v1", create_execucoes_router(st))
+        .layer(axum::middleware::from_fn(
+            zylos_gateway::identidade::modo_local,
+        ));
+    let uri = "/api/v1/canais/webhook/calc";
+    let seg = "segredo-de-teste-123";
+    pedir(
+        &app,
+        uri,
+        seg,
+        json!({"conversa": "p1", "texto": format!("/vincular {c}")}),
+    )
+    .await;
+    let inicio = std::time::Instant::now();
+    let app1 = app.clone();
+    let primeira = tokio::spawn(async move {
+        pedir(
+            &app1,
+            uri,
+            seg,
+            json!({"conversa": "p1", "texto": "primeira: me ajude"}),
+        )
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_, v2) = pedir(
+        &app,
+        uri,
+        seg,
+        json!({"conversa": "p1", "texto": "segunda: na verdade, outra coisa"}),
+    )
+    .await;
+    let (_, v1) = primeira.await.unwrap();
+    assert_eq!(
+        v1["respostas"],
+        json!([]),
+        "a primeira não deve responder: {v1}"
+    );
+    assert_eq!(v2["respostas"].as_array().unwrap().len(), 1, "{v2}");
+    assert_eq!(v2["respostas"][0]["texto"], "vi 2 mensagens", "{v2}");
+    assert!(
+        inicio.elapsed() < Duration::from_secs(5),
+        "a segunda esperou a primeira terminar: {:?}",
+        inicio.elapsed()
+    );
 }

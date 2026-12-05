@@ -251,6 +251,7 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::Skills => "toolbox",
         Tab::SkillEditor => "pencil-simple",
         Tab::SkillEvolution => "git-branch",
+        Tab::Evolucao => "brain",
         Tab::Files => "folder-simple",
         Tab::Analytics => "chart-line-up",
         Tab::Collab => "users-three",

@@ -41,7 +41,12 @@ pub struct ApiAuth {
     aprovacao_local: bool,
     /// Tokens pessoais (`zyl_pat_...`, F16 16.6), aceitos quando há login.
     tokens: Option<std::sync::Arc<crate::tokens_pessoais::TokensPessoais>>,
+    /// De quanto em quanto tempo um stream SSE aberto confere se o token ainda vale.
+    revalidar: std::time::Duration,
 }
+
+/// Padrão de [`ApiAuth::com_revalidacao`]: 30 s.
+const REVALIDAR: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl ApiAuth {
     pub fn new(svc: Option<TokenService>) -> Self {
@@ -55,6 +60,7 @@ impl ApiAuth {
             svc,
             aprovacao_local,
             tokens: None,
+            revalidar: REVALIDAR,
         }
     }
 
@@ -64,6 +70,12 @@ impl ApiAuth {
         tokens: std::sync::Arc<crate::tokens_pessoais::TokensPessoais>,
     ) -> Self {
         self.tokens = Some(tokens);
+        self
+    }
+
+    /// Muda o intervalo em que streams SSE abertos conferem o token (testes usam pouco).
+    pub fn com_revalidacao(mut self, d: std::time::Duration) -> Self {
+        self.revalidar = d;
         self
     }
 
@@ -85,10 +97,26 @@ fn negar(status: StatusCode, msg: &str) -> Response {
 
 /// Rotas sem token (caminho completo).
 pub fn rota_publica(path: &str) -> bool {
+    // O link assinado de aprovação (F15 15.8) traz a própria autorização no caminho.
+    if let Some(t) = path.strip_prefix("/api/v1/aprovacoes/link/") {
+        return !t.is_empty() && !t.contains('/');
+    }
+    // O link de eventos (F37.19) também: quem posta é o CI ou um webhook. O token é sempre
+    // `corpo.assinatura`; sem o ponto é outra rota (`/eventos/painel` pede login).
+    if let Some(t) = path.strip_prefix("/api/v1/eventos/") {
+        return t.contains('.') && !t.contains('/');
+    }
     matches!(
         path,
         "/api/v1/health" | "/api/v1/cockpit/health" | "/api/v1/auth/login" | "/api/v1/auth/refresh"
-    )
+    ) || webhook_do_soar(path)
+}
+
+/// `POST /api/v1/soar/webhook/:origem` (F21): quem chama é o GitHub, um monitor, um SIEM,
+/// sem token; a autenticação é a assinatura HMAC da origem, conferida no handler.
+fn webhook_do_soar(path: &str) -> bool {
+    path.strip_prefix("/api/v1/soar/webhook/")
+        .is_some_and(|o| !o.is_empty() && !o.contains('/'))
 }
 
 /// Rotas que aceitam `?access_token=` (navegador não envia cabeçalho).
@@ -133,6 +161,14 @@ pub fn rota_admin(method: &Method, path: &str) -> Option<&'static str> {
     if path
         .strip_prefix("/api/v1/aprovacoes/")
         .and_then(|r| r.strip_suffix("/decidir"))
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    {
+        return Some("decidido_por");
+    }
+    // Criar o link assinado de uma aprovação (F15 15.8) é dar o poder de decidir.
+    if path
+        .strip_prefix("/api/v1/aprovacoes/")
+        .and_then(|r| r.strip_suffix("/link"))
         .is_some_and(|id| !id.is_empty() && !id.contains('/'))
     {
         return Some("decidido_por");
@@ -207,6 +243,20 @@ pub(crate) fn eh_admin(c: &Claims) -> bool {
     c.roles.iter().any(|r| r.eq_ignore_ascii_case("admin"))
 }
 
+/// O socket do pedido é de outro computador. Sem `ConnectInfo` é `false` (não há o que saber).
+fn veio_de_fora(req: &Request) -> bool {
+    req.extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|ConnectInfo(a)| !a.ip().is_loopback())
+}
+
+/// `ZYLOS_SEM_LOGIN_NA_REDE=1`: quem sabe o que faz (rede isolada, proxy com a própria
+/// autenticação na frente) deixa o modo local atender outros endereços. Perigoso: quem alcança a
+/// porta vira dono da instalação.
+fn sem_login_na_rede() -> bool {
+    std::env::var("ZYLOS_SEM_LOGIN_NA_REDE").is_ok_and(|v| v == "1")
+}
+
 /// O socket do pedido vem do loopback. Sem `ConnectInfo` (servidor montado sem ele) é `false`.
 fn veio_do_loopback(req: &Request) -> bool {
     req.extensions()
@@ -226,7 +276,13 @@ async fn com_autoria(
     let bytes = axum::body::to_bytes(corpo, MAX_DECISION_BODY)
         .await
         .map_err(|_| negar(StatusCode::PAYLOAD_TOO_LARGE, "corpo grande demais"))?;
-    let novo = match serde_json::from_slice::<serde_json::Value>(&bytes) {
+    // Corpo vazio (ex.: `POST /aprovacoes/:id/link`) vale como `{}`.
+    let lido = if bytes.iter().all(u8::is_ascii_whitespace) {
+        Ok(serde_json::Value::Object(Default::default()))
+    } else {
+        serde_json::from_slice::<serde_json::Value>(&bytes)
+    };
+    let novo = match lido {
         Ok(serde_json::Value::Object(mut m)) => {
             let autor = autor.unwrap_or_else(|| {
                 let dado = m
@@ -258,6 +314,17 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     let campo_autoria = rota_admin(req.method(), &path);
 
     let Some(svc) = st.svc.as_ref() else {
+        // F16 (auditoria): sem segredo, quem chega vira o dono da instalação. Isso só vale para
+        // quem está nesta máquina: pedido que chega de outro endereço (gateway em 0.0.0.0, porta
+        // de container publicada) é recusado, porque o `Host: localhost` qualquer um forja.
+        // Sem `ConnectInfo` (roteador montado sem socket, como nos testes) não há o que conferir.
+        if veio_de_fora(&req) && !sem_login_na_rede() {
+            return negar(
+                StatusCode::UNAUTHORIZED,
+                "sem ZYLOS_AUTH_SECRET o gateway só atende esta máquina (127.0.0.1); \
+                 para acessar de outro lugar configure ZYLOS_AUTH_SECRET e faça login",
+            );
+        }
         // F16 16.2: sem segredo, quem chega é o dono do modo local.
         req.extensions_mut()
             .insert(crate::identidade::Identidade::local());
@@ -296,7 +363,24 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
             tracing::warn!(path = %path, "token pessoal recusado");
             return negar(StatusCode::UNAUTHORIZED, "token inválido");
         };
-        let so_le = matches!(*req.method(), Method::GET | Method::HEAD);
+        // Um token criado no modo local (sem login) não vale depois que o login é ligado: o
+        // "dono da máquina" de antes não vira dono de um tenant só por ter guardado o token.
+        if ficha.criado_sem_login {
+            tracing::warn!(path = %path, token = %ficha.id, "token pessoal do modo local recusado com login ligado");
+            return negar(
+                StatusCode::UNAUTHORIZED,
+                "este token foi criado sem login (modo local) e não vale com login; entre e crie outro",
+            );
+        }
+        // O upgrade de WebSocket é um GET, mas nos sockets que escrevem (entrada remota na tela,
+        // edição de documento CRDT) ele não é leitura (F16, auditoria).
+        let socket_que_escreve = req
+            .headers()
+            .get(axum::http::header::UPGRADE)
+            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"websocket"))
+            && (path.starts_with("/api/v1/ws/computer-view/")
+                || path.starts_with("/api/v1/crdt/sync/"));
+        let so_le = matches!(*req.method(), Method::GET | Method::HEAD) && !socket_que_escreve;
         if !so_le && !ficha.pode_escrever() {
             return negar(
                 StatusCode::FORBIDDEN,
@@ -341,7 +425,61 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
         req.extensions_mut().insert(v);
     }
     req.extensions_mut().insert(AuthContext { claims });
-    next.run(req).await
+    let resp = next.run(req).await;
+    vigiar_stream(resp, st, token)
+}
+
+/// Um stream SSE aberto (eventos, painel, execução) segue até o cliente fechar. Sem isto, o
+/// logout ou o vencimento do token não o derrubavam (F16, auditoria): a cada intervalo o token é
+/// conferido de novo e, se não vale mais, o stream acaba.
+fn vigiar_stream(resp: Response, st: ApiAuth, token: String) -> Response {
+    let sse = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"text/event-stream"));
+    if !sse {
+        return resp;
+    }
+    let (parts, body) = resp.into_parts();
+    let vigiado = async_stream::stream! {
+        use futures_util::StreamExt;
+        let mut dados = body.into_data_stream();
+        let mut relogio = tokio::time::interval(st.revalidar);
+        relogio.tick().await;
+        loop {
+            tokio::select! {
+                d = dados.next() => match d {
+                    Some(d) => yield d,
+                    None => break,
+                },
+                _ = relogio.tick() => {
+                    if !ainda_vale(&st, &token).await {
+                        tracing::info!("stream encerrado: o token não vale mais");
+                        break;
+                    }
+                }
+            }
+        }
+    };
+    Response::from_parts(parts, Body::from_stream(vigiado))
+}
+
+/// O token (JWT ou pessoal) ainda vale: não venceu, não foi revogado nem saiu do banco.
+async fn ainda_vale(st: &ApiAuth, token: &str) -> bool {
+    if token.starts_with(crate::tokens_pessoais::PREFIXO) {
+        let Some(t) = st.tokens.clone() else {
+            return false;
+        };
+        let tk = token.to_string();
+        return tokio::task::spawn_blocking(move || t.validar(&tk))
+            .await
+            .ok()
+            .flatten()
+            .is_some();
+    }
+    st.svc
+        .as_ref()
+        .is_some_and(|s| s.validate_token(token).is_ok())
 }
 
 #[cfg(test)]
@@ -384,6 +522,48 @@ mod tests {
             .route("/api/v1/approval/resolve", post(eco))
             .route("/api/v1/sentinel/remediations/:id/approve", post(eco))
             .layer(axum::middleware::from_fn_with_state(st, exigir_auth))
+    }
+
+    #[tokio::test]
+    async fn stream_sse_acaba_quando_o_token_e_revogado() {
+        use axum::response::sse::{Event, Sse};
+        use futures_util::StreamExt;
+        let s = svc();
+        let auth =
+            ApiAuth::new(Some(s.clone())).com_revalidacao(std::time::Duration::from_millis(50));
+        let app = Router::new()
+            .route(
+                "/api/v1/events",
+                axum::routing::get(|| async {
+                    let sem_fim = futures_util::stream::repeat_with(|| {
+                        Ok::<_, std::convert::Infallible>(Event::default().data("x"))
+                    })
+                    .then(|e| async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                        e
+                    });
+                    Sse::new(sem_fim)
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(auth, exigir_auth));
+        let tok = token(&s, &["admin"]);
+        let r = app
+            .oneshot(get("/api/v1/events", Some(&tok)))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let mut corpo = r.into_body().into_data_stream();
+        // Chegam eventos enquanto o token vale.
+        assert!(corpo.next().await.is_some());
+        // Logout: o stream acaba sozinho logo depois.
+        s.revoke_token(&tok).unwrap();
+        let fim = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while let Some(d) = corpo.next().await {
+                d.unwrap();
+            }
+        })
+        .await;
+        assert!(fim.is_ok(), "o stream seguiu aberto depois do logout");
     }
 
     async fn call(app: Router, req: Request<Body>) -> (StatusCode, String) {
@@ -516,12 +696,17 @@ mod tests {
                 .0,
             StatusCode::SERVICE_UNAVAILABLE
         );
-        // De fora (gateway exposto sem segredo): fechado.
+        // De fora (gateway exposto sem segredo): fechado, inclusive as rotas comuns (F16,
+        // auditoria: o `Host: localhost` qualquer um forja; o socket, não).
         let r = de(
             post_json("/api/v1/approval/resolve", None, "{}"),
             "192.168.0.7",
         );
-        assert_eq!(call(a.clone(), r).await.0, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(call(a.clone(), r).await.0, StatusCode::UNAUTHORIZED);
+        let r = de(get("/api/v1/agents", None), "203.0.113.5");
+        assert_eq!(call(a.clone(), r).await.0, StatusCode::UNAUTHORIZED);
+        let r = de(get("/api/v1/agents", None), "127.0.0.1");
+        assert_eq!(call(a.clone(), r).await.0, StatusCode::OK);
         // Desta máquina: passa, e a autoria fica marcada como local.
         let r = de(
             post_json(
@@ -578,6 +763,23 @@ mod tests {
             None
         );
         assert_eq!(rota_admin(&Method::GET, "/api/v1/aprovacoes/a1"), None);
+        assert_eq!(
+            rota_admin(&Method::POST, "/api/v1/aprovacoes/a1/link"),
+            Some("decidido_por")
+        );
+        // O link em si é público: a assinatura é a autorização.
+        assert_eq!(
+            rota_admin(&Method::POST, "/api/v1/aprovacoes/link/tk"),
+            None
+        );
+        assert!(rota_publica("/api/v1/aprovacoes/link/abc.def"));
+        assert!(!rota_publica("/api/v1/aprovacoes/link/"));
+        assert!(!rota_publica("/api/v1/aprovacoes/link/a/b"));
+        assert!(!rota_publica("/api/v1/aprovacoes/a1/link"));
+        assert!(rota_publica("/api/v1/eventos/abc.def"));
+        assert!(!rota_publica("/api/v1/eventos/a/b"));
+        assert!(!rota_publica("/api/v1/eventos/"));
+        assert!(!rota_publica("/api/v1/eventos/painel"));
         assert_eq!(
             rota_admin(&Method::POST, "/api/v1/aprovacoes/regras/r1/revogar"),
             Some("revogada_por")

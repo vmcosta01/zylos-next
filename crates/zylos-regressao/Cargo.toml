@@ -1,0 +1,25 @@
+[package]
+name = "zylos-regressao"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Falha real vira teste de regressão hermético (34.2): replay com respostas gravadas do modelo e das ferramentas, contrato fail-to-pass, sem chave e sem gasto."
+
+[dependencies]
+zylos-agente = { workspace = true }
+zylos-ferramentas = { workspace = true, features = ["codigo"] }
+zylos-pensar = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+regex = "1"
+async-trait = "0.1"
+tokio = { workspace = true }
+tokio-util = "0.7"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

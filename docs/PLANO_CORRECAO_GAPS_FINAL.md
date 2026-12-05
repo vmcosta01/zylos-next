@@ -701,7 +701,7 @@ O plano é considerado completo quando:
 
 ### 9.4 Referências Cruzadas
 
-Todos os 31 relatórios completos estão indexados em [`REVERSE_ENGINEERING_INDEX.md`](../REVERSE_ENGINEERING_INDEX.md). Para detalhes de implementação de cada padrão, consultar o relatório correspondente:
+Todos os 31 relatórios completos estão indexados em [`REVERSE_ENGINEERING_INDEX.md`](historico/REVERSE_ENGINEERING_INDEX.md). Para detalhes de implementação de cada padrão, consultar o relatório correspondente:
 
 - **Arquitetura/Orquestração:** langgraph, langflow, lifecycle-workshop, deepagents
 - **Memória/Estado:** morphic, hallmark, smithtune, browser-use

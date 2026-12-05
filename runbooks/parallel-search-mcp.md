@@ -23,7 +23,7 @@ O crate `zylos-search-mcp` implementa um servidor MCP de busca paralela federada
 ## 2. Pré-requisitos
 
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo build -p zylos-search-mcp
 ```
 

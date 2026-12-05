@@ -243,4 +243,19 @@ mod tests {
             serde_json::from_str(r#"{"porta": 3001, "host": "evil.example"}"#).unwrap();
         assert_eq!(fora.url(), None);
     }
+
+    #[test]
+    fn le_o_gateway_json_que_o_servico_escreve() {
+        // Formato exato do zylos-daemon (F20.1): campos a mais são ignorados.
+        let dir = tempfile::tempdir().unwrap();
+        let arq = dir.path().join("gateway.json");
+        std::fs::write(
+            &arq,
+            r#"{"porta":3917,"pid":4242,"host":"127.0.0.1","versao":"1.0.0","iniciado_em":"2026-12-02T18:00:00Z","dono":"zylos-daemon"}"#,
+        )
+        .unwrap();
+        let g = GatewayAnunciado::ler(&arq).unwrap();
+        assert_eq!(g.pid, Some(4242));
+        assert_eq!(g.url().as_deref(), Some("http://127.0.0.1:3917"));
+    }
 }

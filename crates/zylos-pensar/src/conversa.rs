@@ -20,13 +20,29 @@ use crate::linguas::{
     MAX_TOKENS_ANTHROPIC, VERSAO_ANTHROPIC,
 };
 use crate::provedores::{Lingua, Provedor};
+use crate::raciocinio::{jeito_anthropic, separar_think, JeitoAnthropic};
 
 /// Um pedaço de conteúdo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum Parte {
-    Texto { texto: String },
-    Imagem { mime: String, base64: String },
+    Texto {
+        texto: String,
+    },
+    Imagem {
+        mime: String,
+        base64: String,
+    },
+    /// O raciocínio do modelo antes da resposta (F37.24). Não é texto da resposta: o chat
+    /// mostra dobrado. `assinatura` (Anthropic) e `cifrado` (`redacted_thinking`) voltam ao
+    /// provedor como vieram, que exige isso no meio de um uso de ferramenta.
+    Raciocinio {
+        texto: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        assinatura: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cifrado: Option<String>,
+    },
 }
 
 impl Parte {
@@ -112,6 +128,9 @@ pub struct UsoConversa {
     pub cache_lido: u64,
     /// Escritos no cache de prompt.
     pub cache_escrito: u64,
+    /// A resposta saiu no modo rápido ou de prioridade (F37.25), que custa mais.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rapido: bool,
 }
 
 /// A resposta de uma volta da conversa.
@@ -130,10 +149,22 @@ impl RespostaConversa {
             .iter()
             .filter_map(|p| match p {
                 Parte::Texto { texto } => Some(texto.as_str()),
-                Parte::Imagem { .. } => None,
+                Parte::Imagem { .. } | Parte::Raciocinio { .. } => None,
             })
             .collect::<Vec<_>>()
             .join("")
+    }
+
+    /// O raciocínio visível da resposta (vazio quando o provedor não mostra).
+    pub fn raciocinio(&self) -> String {
+        self.partes
+            .iter()
+            .filter_map(|p| match p {
+                Parte::Raciocinio { texto, .. } if !texto.trim().is_empty() => Some(texto.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
     }
 }
 
@@ -151,6 +182,31 @@ pub struct PedidoConversa<'a> {
     pub max_tokens: Option<u32>,
     pub temperatura: Option<f32>,
     pub tempo_limite: Duration,
+    /// Quanto o modelo pensa (F37.24). `None` = padrão do provedor.
+    pub raciocinio: Option<crate::raciocinio::NivelRaciocinio>,
+    /// Modo rápido ou de prioridade (F37.25), quando o provedor oferece ([`aceita_rapido`]).
+    /// Custa mais por token.
+    pub rapido: bool,
+}
+
+/// O provedor e o modelo têm modo rápido/prioridade que o zylos sabe pedir (F37.25):
+/// a Anthropic (`speed: "fast"`, nos Claude que oferecem) e a OpenAI
+/// (`service_tier: "priority"`). Compatíveis ficam de fora: campo novo pode ser recusado.
+pub fn aceita_rapido(provedor: &str, modelo: &str) -> bool {
+    let m = modelo.to_ascii_lowercase();
+    match provedor {
+        "anthropic" => ["claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-2"]
+            .iter()
+            .any(|p| m.starts_with(p)),
+        "openai" => {
+            m.starts_with("gpt-")
+                || ["o1", "o3", "o4"].iter().any(|p| {
+                    m.strip_prefix(p)
+                        .is_some_and(|r| r.is_empty() || r.starts_with('-'))
+                })
+        }
+        _ => false,
+    }
 }
 
 /// Nome de ferramenta como vai ao provedor: `web.ler` → `web__ler`.
@@ -179,27 +235,30 @@ pub fn nome_ferramenta_valido(nome: &str) -> bool {
 fn texto_das_partes(partes: &[Parte]) -> String {
     partes
         .iter()
-        .map(|p| match p {
-            Parte::Texto { texto } => texto.as_str(),
-            Parte::Imagem { .. } => "[imagem]",
+        .filter_map(|p| match p {
+            Parte::Texto { texto } => Some(texto.as_str()),
+            Parte::Imagem { .. } => Some("[imagem]"),
+            Parte::Raciocinio { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 fn partes_openai(partes: &[Parte]) -> Value {
-    if partes.iter().all(|p| matches!(p, Parte::Texto { .. })) {
+    if !partes.iter().any(|p| matches!(p, Parte::Imagem { .. })) {
         return json!(texto_das_partes(partes));
     }
     Value::Array(
         partes
             .iter()
-            .map(|p| match p {
-                Parte::Texto { texto } => json!({"type": "text", "text": texto}),
-                Parte::Imagem { mime, base64 } => json!({
+            .filter_map(|p| match p {
+                Parte::Texto { texto } => Some(json!({"type": "text", "text": texto})),
+                Parte::Imagem { mime, base64 } => Some(json!({
                     "type": "image_url",
                     "image_url": {"url": format!("data:{mime};base64,{base64}")}
-                }),
+                })),
+                // O raciocínio não volta aos provedores OpenAI (alguns recusam o campo).
+                Parte::Raciocinio { .. } => None,
             })
             .collect(),
     )
@@ -208,12 +267,24 @@ fn partes_openai(partes: &[Parte]) -> Value {
 fn partes_anthropic(partes: &[Parte]) -> Vec<Value> {
     partes
         .iter()
-        .map(|p| match p {
-            Parte::Texto { texto } => json!({"type": "text", "text": texto}),
-            Parte::Imagem { mime, base64 } => json!({
+        .filter_map(|p| match p {
+            Parte::Texto { texto } => Some(json!({"type": "text", "text": texto})),
+            Parte::Imagem { mime, base64 } => Some(json!({
                 "type": "image",
                 "source": {"type": "base64", "media_type": mime, "data": base64}
-            }),
+            })),
+            // Volta como veio: a API confere a assinatura e descarta, sem cobrar, o bloco que
+            // o modelo atual não lê (outro modelo). Sem assinatura (veio de um provedor
+            // OpenAI) não há o que devolver.
+            Parte::Raciocinio {
+                cifrado: Some(c), ..
+            } => Some(json!({"type": "redacted_thinking", "data": c})),
+            Parte::Raciocinio {
+                texto,
+                assinatura: Some(a),
+                ..
+            } => Some(json!({"type": "thinking", "thinking": texto, "signature": a})),
+            Parte::Raciocinio { .. } => None,
         })
         .collect()
 }
@@ -290,10 +361,39 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
     if let Some(m) = p.max_tokens {
         corpo["max_tokens"] = json!(m);
     }
-    if let Some(t) = p.temperatura {
-        corpo["temperature"] = json!(t);
+    match p.raciocinio {
+        // Os modelos de raciocínio da OpenAI recusam temperatura: com nível, ela sai.
+        Some(n) => corpo["reasoning_effort"] = json!(n.esforco_openai()),
+        None => {
+            if let Some(t) = p.temperatura {
+                corpo["temperature"] = json!(t);
+            }
+        }
+    }
+    if p.rapido && aceita_rapido(&p.provedor.nome, p.modelo) {
+        corpo["service_tier"] = json!("priority");
+    }
+    // F37.7: só a OpenAI aceita `prompt_cache_key` (compatíveis podem recusar campo novo).
+    if p.provedor.nome == "openai" {
+        let chave = format!(
+            "zylos-{:016x}",
+            fnv1a(&format!("{}\n{}", p.modelo, p.sistema))
+        );
+        crate::cache::ajustar_openai(&mut corpo, &chave, config_cache());
     }
     corpo
+}
+
+/// A config do cache de prompt (F37.7), lida do ambiente.
+fn config_cache() -> crate::cache::ConfigCache {
+    crate::cache::ConfigCache::do_ambiente(&|k| std::env::var(k).ok())
+}
+
+/// Hash curto e estável (FNV-1a de 64 bits) para a chave de cache da OpenAI.
+fn fnv1a(t: &str) -> u64 {
+    t.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn corpo_anthropic(p: &PedidoConversa<'_>) -> Value {
@@ -329,7 +429,11 @@ fn corpo_anthropic(p: &PedidoConversa<'_>) -> Value {
                         "type": "tool_use", "id": c.id, "name": nome_no_fio(&c.nome), "input": input
                     }));
                 }
-                empurrar("assistant", blocos);
+                // Só raciocínio sem assinatura (veio de um provedor OpenAI) não deixa nada:
+                // mensagem vazia a Anthropic recusa.
+                if !blocos.is_empty() {
+                    empurrar("assistant", blocos);
+                }
             }
             Mensagem::ResultadoFerramenta {
                 id_chamada,
@@ -384,11 +488,51 @@ fn corpo_anthropic(p: &PedidoConversa<'_>) -> Value {
             EscolhaFerramenta::Especifica(n) => json!({"type": "tool", "name": nome_no_fio(n)}),
         };
     }
-    if let Some(t) = p.temperatura {
-        corpo["temperature"] = json!(t);
+    // A Anthropic recusa raciocínio com ferramenta obrigatória (sondagem, saída estruturada):
+    // nessas chamadas o nível fica de fora.
+    let forcada = matches!(
+        p.escolha,
+        EscolhaFerramenta::Obrigatoria | EscolhaFerramenta::Especifica(_)
+    ) && !p.ferramentas.is_empty();
+    // Modelo que não é Claude no protocolo da Anthropic: não se sabe se pensa, sai sem nível.
+    let pedido_raciocinio = p
+        .raciocinio
+        .filter(|_| !forcada)
+        .and_then(|n| jeito_anthropic(p.modelo).map(|j| (n, j)));
+    match pedido_raciocinio {
+        None => {
+            if let Some(t) = p.temperatura {
+                corpo["temperature"] = json!(t);
+            }
+        }
+        // Com raciocínio, a temperatura sai (os modelos novos recusam; os antigos exigem 1).
+        Some((n, jeito)) => match jeito {
+            JeitoAnthropic::Adaptativo => {
+                corpo["thinking"] = json!({"type": "adaptive", "display": "summarized"});
+                corpo["output_config"] = json!({"effort": n.esforco_anthropic(p.modelo)});
+                if p.max_tokens.is_none() {
+                    corpo["max_tokens"] = json!(MAX_TOKENS_COM_RACIOCINIO);
+                }
+            }
+            JeitoAnthropic::Orcamento => {
+                let orcamento = n.orcamento_anthropic();
+                corpo["thinking"] = json!({"type": "enabled", "budget_tokens": orcamento});
+                let pedido = p.max_tokens.unwrap_or(MAX_TOKENS_ANTHROPIC);
+                corpo["max_tokens"] = json!(pedido.max(orcamento + MAX_TOKENS_ANTHROPIC));
+            }
+        },
     }
+    if p.rapido && aceita_rapido(&p.provedor.nome, p.modelo) {
+        corpo["speed"] = json!("fast");
+    }
+    // F37.7: marca também o fim da conversa e aplica o tempo de vida do cache.
+    crate::cache::ajustar_anthropic(&mut corpo, config_cache());
     corpo
 }
+
+/// `max_tokens` padrão quando há raciocínio nos modelos novos: o pensamento conta dentro
+/// dele, e 4096 cortaria a resposta no meio.
+pub const MAX_TOKENS_COM_RACIOCINIO: u32 = 16_000;
 
 /// Monta caminho, cabeçalhos e corpo (separado para os testes).
 pub fn montar_conversa(p: &PedidoConversa<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor> {
@@ -406,6 +550,14 @@ pub fn montar_conversa(p: &PedidoConversa<'_>) -> Result<(String, HeaderMap, Val
                 "anthropic-version",
                 HeaderValue::from_static(VERSAO_ANTHROPIC),
             );
+            // F37.7: a validade de 1h do cache pede o cabeçalho beta (sem ele, a API recusa).
+            let c = config_cache();
+            if c.ligado && c.ttl == crate::cache::Ttl::UmaHora {
+                cab.insert(
+                    "anthropic-beta",
+                    HeaderValue::from_static(crate::cache::BETA_TTL_LONGO),
+                );
+            }
             Ok((
                 format!("{}/messages", p.provedor.endereco),
                 cab,
@@ -435,10 +587,22 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 return Err(estranha("a resposta não tem choices[0].message"));
             }
             let mut partes = Vec::new();
-            if let Some(t) = msg["content"].as_str() {
-                if !t.is_empty() {
-                    partes.push(Parte::texto(t));
-                }
+            // Raciocínio em campo próprio (DeepSeek e vLLM: `reasoning_content`; OpenRouter
+            // e Ollama: `reasoning`) ou entre <think> no começo do texto.
+            let campo = msg["reasoning_content"]
+                .as_str()
+                .or_else(|| msg["reasoning"].as_str())
+                .filter(|r| !r.trim().is_empty());
+            let (think, texto) = separar_think(msg["content"].as_str().unwrap_or(""));
+            if let Some(r) = campo.map(str::to_string).or(think) {
+                partes.push(Parte::Raciocinio {
+                    texto: r,
+                    assinatura: None,
+                    cifrado: None,
+                });
+            }
+            if !texto.is_empty() {
+                partes.push(Parte::texto(texto));
             }
             let mut chamadas = Vec::new();
             if let Some(arr) = msg["tool_calls"].as_array() {
@@ -479,6 +643,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["completion_tokens"]),
                 cache_lido: numero(&u["prompt_tokens_details"]["cached_tokens"]),
                 cache_escrito: 0,
+                rapido: matches!(v["service_tier"].as_str(), Some("priority" | "fast")),
             });
             Ok(RespostaConversa {
                 partes,
@@ -515,7 +680,17 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                             argumentos: b["input"].clone(),
                         });
                     }
-                    _ => {} // thinking, etc.: não entram na conversa
+                    Some("thinking") => partes.push(Parte::Raciocinio {
+                        texto: b["thinking"].as_str().unwrap_or("").to_string(),
+                        assinatura: b["signature"].as_str().map(str::to_string),
+                        cifrado: None,
+                    }),
+                    Some("redacted_thinking") => partes.push(Parte::Raciocinio {
+                        texto: String::new(),
+                        assinatura: None,
+                        cifrado: b["data"].as_str().map(str::to_string),
+                    }),
+                    _ => {}
                 }
             }
             let motivo_parada = match v["stop_reason"].as_str() {
@@ -533,6 +708,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["output_tokens"]),
                 cache_lido: numero(&u["cache_read_input_tokens"]),
                 cache_escrito: numero(&u["cache_creation_input_tokens"]),
+                rapido: u["speed"].as_str() == Some("fast"),
             });
             Ok(RespostaConversa {
                 partes,
@@ -630,6 +806,8 @@ mod tests {
             max_tokens: None,
             temperatura: None,
             tempo_limite: Duration::from_secs(5),
+            raciocinio: None,
+            rapido: false,
         }
     }
 
@@ -788,6 +966,66 @@ mod tests {
         assert_eq!((u.cache_lido, u.cache_escrito), (100, 50));
     }
 
+    /// F37.25: o modo rápido só sai para a Anthropic e a OpenAI, nos modelos que o têm, e a
+    /// resposta diz se ele foi usado.
+    #[test]
+    fn modo_rapido_so_onde_o_provedor_oferece() {
+        assert!(aceita_rapido("anthropic", "claude-opus-5-5"));
+        assert!(!aceita_rapido("anthropic", "claude-haiku-5-5"));
+        assert!(aceita_rapido("openai", "gpt-5.6"));
+        assert!(!aceita_rapido("openrouter", "gpt-5.6"));
+        assert!(aceita_rapido("openai", "o3-mini"));
+        assert!(!aceita_rapido("openai", "omni-moderation-latest"));
+        let c = tests_segredo("k");
+        let m = conversa();
+        let f = ferramentas();
+        let pa = Provedor::novo(
+            "anthropic",
+            Lingua::AnthropicMessages,
+            "https://exemplo.invalid/v1",
+            Some("K"),
+        );
+        let mut ped = pedido(&pa, &c, &m, &f);
+        ped.modelo = "claude-opus-5-5";
+        ped.rapido = true;
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert_eq!(corpo["speed"], "fast");
+        ped.modelo = "claude-haiku-5-5";
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert!(corpo.get("speed").is_none());
+        let po = Provedor::novo(
+            "openai",
+            Lingua::OpenaiChat,
+            "https://exemplo.invalid/v1",
+            Some("K"),
+        );
+        let mut ped = pedido(&po, &c, &m, &f);
+        ped.modelo = "gpt-5.6";
+        ped.rapido = true;
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert_eq!(corpo["service_tier"], "priority");
+        let px = prov(Lingua::OpenaiChat);
+        let mut ped = pedido(&px, &c, &m, &f);
+        ped.rapido = true;
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert!(corpo.get("service_tier").is_none());
+
+        let r = extrair_conversa(
+            Lingua::AnthropicMessages,
+            &json!({"content": [{"type": "text", "text": "oi"}], "stop_reason": "end_turn",
+                   "usage": {"input_tokens": 1, "output_tokens": 2, "speed": "fast"}}),
+        )
+        .unwrap();
+        assert!(r.uso.unwrap().rapido);
+        let r = extrair_conversa(
+            Lingua::OpenaiChat,
+            &json!({"choices": [{"message": {"content": "oi"}, "finish_reason": "stop"}],
+                   "service_tier": "default", "usage": {"prompt_tokens": 1, "completion_tokens": 1}}),
+        )
+        .unwrap();
+        assert!(!r.uso.unwrap().rapido);
+    }
+
     #[test]
     fn motivos_de_parada() {
         let fim = extrair_conversa(
@@ -812,5 +1050,167 @@ mod tests {
         let s = serde_json::to_string(&m).unwrap();
         let de: Vec<Mensagem> = serde_json::from_str(&s).unwrap();
         assert_eq!(de, m);
+    }
+
+    /// F37.24: o nível vira `thinking` + `effort` nos modelos novos e orçamento nos antigos;
+    /// a temperatura sai; na OpenAI vira `reasoning_effort`.
+    #[test]
+    fn raciocinio_traduzido_por_provedor_e_modelo() {
+        use crate::raciocinio::NivelRaciocinio as N;
+        let c = tests_segredo("k");
+        let m = conversa();
+        let f = ferramentas();
+        let pa = prov(Lingua::AnthropicMessages);
+        let mut ped = pedido(&pa, &c, &m, &f);
+        ped.modelo = "claude-opus-5-5";
+        ped.temperatura = Some(0.2);
+        ped.raciocinio = Some(N::MuitoAlto);
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert_eq!(corpo["thinking"]["type"], "adaptive");
+        assert_eq!(corpo["thinking"]["display"], "summarized");
+        assert_eq!(corpo["output_config"]["effort"], "xhigh");
+        assert_eq!(corpo["max_tokens"], MAX_TOKENS_COM_RACIOCINIO);
+        assert!(corpo.get("temperature").is_none());
+
+        ped.modelo = "claude-haiku-4-5";
+        ped.raciocinio = Some(N::Baixo);
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert_eq!(corpo["thinking"]["type"], "enabled");
+        assert_eq!(corpo["thinking"]["budget_tokens"], 2048);
+        assert!(corpo["max_tokens"].as_u64().unwrap() > 2048);
+        assert!(corpo.get("output_config").is_none());
+
+        // Sem nível: o pedido de sempre (temperatura volta, sem thinking).
+        ped.raciocinio = None;
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert!(corpo.get("thinking").is_none());
+        assert_eq!(corpo["max_tokens"], MAX_TOKENS_ANTHROPIC);
+        assert!(corpo.get("temperature").is_some());
+
+        let po = prov(Lingua::OpenaiChat);
+        let mut ped = pedido(&po, &c, &m, &f);
+        ped.raciocinio = Some(N::Maximo);
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert_eq!(corpo["reasoning_effort"], "high");
+        ped.raciocinio = None;
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert!(corpo.get("reasoning_effort").is_none());
+    }
+
+    /// O raciocínio da Anthropic volta com a assinatura (exigido no meio do uso de
+    /// ferramenta); o dos provedores OpenAI nunca volta.
+    #[test]
+    fn raciocinio_volta_assinado_so_para_a_anthropic() {
+        let c = tests_segredo("k");
+        let m = vec![
+            Mensagem::usuario("oi"),
+            Mensagem::Assistente {
+                partes: vec![
+                    Parte::Raciocinio {
+                        texto: "penso".into(),
+                        assinatura: Some("sig".into()),
+                        cifrado: None,
+                    },
+                    Parte::Raciocinio {
+                        texto: String::new(),
+                        assinatura: None,
+                        cifrado: Some("dado".into()),
+                    },
+                    Parte::Raciocinio {
+                        texto: "sem assinatura".into(),
+                        assinatura: None,
+                        cifrado: None,
+                    },
+                    Parte::texto("olá"),
+                ],
+                chamadas: vec![],
+            },
+            Mensagem::usuario("e aí?"),
+        ];
+        let pa = prov(Lingua::AnthropicMessages);
+        let (_, _, corpo) = montar_conversa(&pedido(&pa, &c, &m, &[])).unwrap();
+        let blocos = corpo["messages"][1]["content"].as_array().unwrap();
+        assert_eq!(blocos.len(), 3);
+        assert_eq!(
+            blocos[0],
+            json!({"type": "thinking", "thinking": "penso", "signature": "sig"})
+        );
+        assert_eq!(
+            blocos[1],
+            json!({"type": "redacted_thinking", "data": "dado"})
+        );
+        assert_eq!(blocos[2]["type"], "text");
+        let po = prov(Lingua::OpenaiChat);
+        let (_, _, corpo) = montar_conversa(&pedido(&po, &c, &m, &[])).unwrap();
+        let s = corpo["messages"].to_string();
+        assert!(!s.contains("penso") && !s.contains("sem assinatura"), "{s}");
+        assert_eq!(corpo["messages"][2]["content"], "olá");
+    }
+
+    #[test]
+    fn extrai_raciocinio_das_duas_linguas() {
+        let a = json!({
+            "content": [
+                {"type": "thinking", "thinking": "vou somar", "signature": "s1"},
+                {"type": "redacted_thinking", "data": "xyz"},
+                {"type": "text", "text": "4"}
+            ],
+            "stop_reason": "end_turn"
+        });
+        let r = extrair_conversa(Lingua::AnthropicMessages, &a).unwrap();
+        assert_eq!(r.texto(), "4");
+        assert_eq!(r.raciocinio(), "vou somar");
+        assert!(matches!(&r.partes[0], Parte::Raciocinio { assinatura: Some(s), .. } if s == "s1"));
+        assert!(matches!(&r.partes[1], Parte::Raciocinio { cifrado: Some(d), .. } if d == "xyz"));
+
+        let o = json!({"choices": [{"message": {"content": "4", "reasoning_content": "2+2"}, "finish_reason": "stop"}]});
+        let r = extrair_conversa(Lingua::OpenaiChat, &o).unwrap();
+        assert_eq!((r.texto().as_str(), r.raciocinio().as_str()), ("4", "2+2"));
+        let o = json!({"choices": [{"message": {"content": "4", "reasoning": "conta"}, "finish_reason": "stop"}]});
+        assert_eq!(
+            extrair_conversa(Lingua::OpenaiChat, &o)
+                .unwrap()
+                .raciocinio(),
+            "conta"
+        );
+        let o = json!({"choices": [{"message": {"content": "<think>hmm</think>\n4"}, "finish_reason": "stop"}]});
+        let r = extrair_conversa(Lingua::OpenaiChat, &o).unwrap();
+        assert_eq!((r.texto().as_str(), r.raciocinio().as_str()), ("4", "hmm"));
+        // Partes com raciocínio serializam e voltam iguais (a execução é guardada em disco).
+        let s = serde_json::to_string(&r.partes).unwrap();
+        let de: Vec<Parte> = serde_json::from_str(&s).unwrap();
+        assert_eq!(de, r.partes);
+    }
+
+    #[test]
+    fn raciocinio_sai_com_ferramenta_obrigatoria() {
+        use crate::raciocinio::NivelRaciocinio as N;
+        let c = tests_segredo("k");
+        let m = conversa();
+        let f = ferramentas();
+        let pa = prov(Lingua::AnthropicMessages);
+        let mut ped = pedido(&pa, &c, &m, &f);
+        ped.modelo = "claude-opus-5-5";
+        ped.raciocinio = Some(N::Alto);
+        ped.escolha = EscolhaFerramenta::Obrigatoria;
+        let (_, _, corpo) = montar_conversa(&ped).unwrap();
+        assert!(corpo.get("thinking").is_none(), "{corpo}");
+        // Assistente só com raciocínio sem assinatura some do pedido (não fica vazio).
+        let m = vec![
+            Mensagem::usuario("a"),
+            Mensagem::Assistente {
+                partes: vec![Parte::Raciocinio {
+                    texto: "x".into(),
+                    assinatura: None,
+                    cifrado: None,
+                }],
+                chamadas: vec![],
+            },
+            Mensagem::usuario("b"),
+        ];
+        let (_, _, corpo) = montar_conversa(&pedido(&pa, &c, &m, &[])).unwrap();
+        let msgs = corpo["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), 1, "{corpo}");
+        assert_eq!(msgs[0]["content"].as_array().unwrap().len(), 2);
     }
 }

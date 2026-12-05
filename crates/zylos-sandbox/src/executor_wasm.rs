@@ -7,7 +7,10 @@
 //!
 //! Os runtimes são baixados na primeira vez para `~/.zylos/runtimes/` e conferidos pelo
 //! SHA-256 fixado aqui; hash diferente é recusado. A compilação nativa do módulo fica em
-//! cache no disco (`runtimes/cache/`) para a segunda execução começar rápido.
+//! cache no disco (`runtimes/cache/`) para a segunda execução começar rápido. Baixar e
+//! compilar contam no tempo limite da execução: se não couberem, o preparo continua em
+//! segundo plano e a resposta avisa (N1). `zylos-cli sandbox baixar-runtimes` e a subida
+//! do gateway preparam antes.
 //!
 //! Isolamento: WASI preview1 sem sockets; só o espaço de trabalho é visível, como `/work`;
 //! memória limitada pelo `StoreLimits`; tempo cortado por interrupção de época (epoch).
@@ -15,13 +18,18 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use wasmtime::{Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap, Val};
+use wasmtime::{
+    Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline,
+    Val,
+};
+use wasmtime_wasi::cli::{AsyncStdinStream, AsyncStdoutStream};
 use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 use wasmtime_wasi::preview1::WasiP1Ctx;
 use wasmtime_wasi::{DirPerms, FilePerms, I32Exit, WasiCtxBuilder};
@@ -122,7 +130,11 @@ fn sha256_hex(b: &[u8]) -> String {
 /// Compila (ou lê do cache em memória/disco) um módulo já conferido.
 // O único `unsafe` é ler o cache que este mesmo motor gravou (ver o SAFETY abaixo).
 #[allow(unsafe_code)]
-fn modulo(bytes: &[u8], sha: &str, cache_disco: Option<&Path>) -> Result<Module, ErroExecucao> {
+pub(crate) fn modulo(
+    bytes: &[u8],
+    sha: &str,
+    cache_disco: Option<&Path>,
+) -> Result<Module, ErroExecucao> {
     let m = motor();
     if let Some(md) = m.modulos.lock().ok().and_then(|g| g.get(sha).cloned()) {
         return Ok(md);
@@ -278,6 +290,77 @@ pub async fn baixar_conferindo(url: &str, sha: &str, destino: &Path) -> Result<(
     Ok(())
 }
 
+// ------------------------------------------------------------ preparo (baixar e compilar)
+
+/// Estado do preparo de um runtime neste processo.
+#[derive(Debug, Clone)]
+enum Preparo {
+    Andando,
+    Pronto(PathBuf),
+    Falhou(String),
+}
+
+/// Baixa (se faltar), confere e compila um runtime, deixando o módulo nos caches.
+async fn preparar_runtime(op: &OpcoesWasm, rt: &'static Runtime) -> Result<PathBuf, ErroExecucao> {
+    let caminho = garantir_runtime(op, rt).await?;
+    let cache = op.pasta_runtimes.join("cache");
+    let c = caminho.clone();
+    tokio::task::spawn_blocking(move || {
+        let b = std::fs::read(&c).map_err(|e| ErroExecucao::Runtime(e.to_string()))?;
+        modulo(&b, rt.sha256, Some(&cache)).map(|_| ())
+    })
+    .await
+    .map_err(|e| ErroExecucao::Falha(e.to_string()))??;
+    Ok(caminho)
+}
+
+/// Começa (ou reaproveita) o preparo do runtime em segundo plano. Um só preparo por
+/// arquivo no processo; um que falhou é tentado de novo no próximo pedido.
+fn iniciar_preparo(op: &OpcoesWasm, rt: &'static Runtime) -> tokio::sync::watch::Receiver<Preparo> {
+    static PREPAROS: OnceLock<Mutex<HashMap<PathBuf, tokio::sync::watch::Receiver<Preparo>>>> =
+        OnceLock::new();
+    let chave = op.pasta_runtimes.join(rt.arquivo);
+    let mut g = PREPAROS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(rx) = g.get(&chave) {
+        if !matches!(*rx.borrow(), Preparo::Falhou(_)) {
+            return rx.clone();
+        }
+    }
+    let (tx, rx) = tokio::sync::watch::channel(Preparo::Andando);
+    g.insert(chave, rx.clone());
+    let op = op.clone();
+    tokio::spawn(async move {
+        let inicio = Instant::now();
+        let fim = match preparar_runtime(&op, rt).await {
+            Ok(c) => {
+                tracing::info!(
+                    runtime = rt.nome,
+                    s = inicio.elapsed().as_secs(),
+                    "runtime wasm pronto"
+                );
+                Preparo::Pronto(c)
+            }
+            Err(e) => {
+                tracing::warn!(runtime = rt.nome, erro = %e, "preparo do runtime wasm falhou");
+                Preparo::Falhou(e.to_string())
+            }
+        };
+        let _ = tx.send(fim);
+    });
+    rx
+}
+
+/// Nome do runtime para quem lê a mensagem.
+fn nome_bonito(rt: &Runtime) -> &'static str {
+    match rt.nome {
+        "python" => "Python",
+        _ => "JavaScript",
+    }
+}
+
 // ------------------------------------------------------------ execução WASI
 
 struct Estado {
@@ -319,11 +402,43 @@ pub fn rodar_modulo(
     tempo: Duration,
     memoria_bytes: u64,
 ) -> Result<SaidaWasm, ErroExecucao> {
+    rodar_modulo_com(md, entrada, pasta_trabalho, env, tempo, memoria_bytes, None)
+}
+
+/// Entrada e saída padrão ligadas ao host (code mode, F30). A saída padrão do WASM vai para
+/// `saida` e a entrada padrão lê de `entrada`; `tempo_host` acumula o tempo que o host gastou
+/// atendendo o programa, que não conta no tempo-limite do WASM. `prazo_total` corta tudo.
+pub(crate) struct StdioHost {
+    pub entrada: AsyncStdinStream,
+    pub saida: AsyncStdoutStream,
+    pub tempo_host: Arc<AtomicU64>,
+    pub prazo_total: Duration,
+}
+
+pub(crate) fn rodar_modulo_com(
+    md: &Module,
+    entrada: &Entrada,
+    pasta_trabalho: Option<&Path>,
+    env: &[(&str, &str)],
+    tempo: Duration,
+    memoria_bytes: u64,
+    host: Option<StdioHost>,
+) -> Result<SaidaWasm, ErroExecucao> {
     let m = motor();
     let out = MemoryOutputPipe::new(CAPACIDADE_PIPE);
     let err = MemoryOutputPipe::new(CAPACIDADE_PIPE);
     let mut b = WasiCtxBuilder::new();
-    b.stdout(out.clone()).stderr(err.clone());
+    b.stderr(err.clone());
+    let mut relogio_host = None;
+    match host {
+        Some(h) => {
+            b.stdin(h.entrada).stdout(h.saida);
+            relogio_host = Some((h.tempo_host, h.prazo_total));
+        }
+        None => {
+            b.stdout(out.clone());
+        }
+    }
     if let Entrada::Programa { argv } = entrada {
         b.args(argv);
     }
@@ -348,6 +463,23 @@ pub fn rodar_modulo(
     store.limiter(|s| &mut s.limites);
     let tiques = (tempo.as_millis() / TIQUE.as_millis()).max(1) as u64 + 1;
     store.set_epoch_deadline(tiques);
+    if let Some((tempo_host, prazo_total)) = relogio_host {
+        // O relógio do programa para enquanto o host executa as ferramentas: no fim de cada
+        // prazo, desconta o tempo do host e dá mais tiques se ainda sobrar.
+        let comeco = Instant::now();
+        store.epoch_deadline_callback(move |_| {
+            let total = comeco.elapsed();
+            let no_host = Duration::from_nanos(tempo_host.load(Ordering::Relaxed));
+            let dentro = total.saturating_sub(no_host);
+            if dentro >= tempo || total >= prazo_total {
+                return Err(Trap::Interrupt.into());
+            }
+            let resta = (tempo - dentro).min(prazo_total - total);
+            Ok(UpdateDeadline::Continue(
+                (resta.as_millis() / TIQUE.as_millis()).max(1) as u64,
+            ))
+        });
+    }
 
     let mut linker: Linker<Estado> = Linker::new(&m.engine);
     wasmtime_wasi::preview1::add_to_linker_sync(&mut linker, |s: &mut Estado| &mut s.wasi)
@@ -505,13 +637,24 @@ impl ExecutorWasm {
         }
     }
 
-    /// Baixa os dois runtimes agora (`zylos-cli sandbox baixar-runtimes`).
+    /// Baixa e compila os dois runtimes agora (`zylos-cli sandbox baixar-runtimes`), para a
+    /// primeira execução não esperar.
     pub async fn preparar(&self) -> Result<Vec<PathBuf>, ErroExecucao> {
         let mut v = Vec::new();
         for rt in [&PYTHON, &QUICKJS] {
-            v.push(garantir_runtime(&self.op, rt).await?);
+            v.push(preparar_runtime(&self.op, rt).await?);
         }
         Ok(v)
+    }
+
+    /// Começa a baixar e compilar os runtimes em segundo plano (subida do gateway).
+    /// Sem download permitido, só compila os que já estão no disco.
+    pub fn preparar_em_segundo_plano(&self) {
+        for rt in [&PYTHON, &QUICKJS] {
+            if self.op.permitir_download || self.op.pasta_runtimes.join(rt.arquivo).is_file() {
+                let _ = iniciar_preparo(&self.op, rt);
+            }
+        }
     }
 }
 
@@ -620,7 +763,50 @@ impl Executor for ExecutorWasm {
                 });
             }
         }
-        let caminho = garantir_runtime(&self.op, rt).await?;
+        // N1: baixar (26 MB) e compilar o Python leva minutos na primeira vez. Isso conta
+        // no tempo limite: se não terminar dentro dele, o preparo segue em segundo plano e
+        // a resposta diz o que está acontecendo, em vez de travar a execução.
+        let inicio = Instant::now();
+        let mut rx = iniciar_preparo(&self.op, rt);
+        let pronto = matches!(*rx.borrow(), Preparo::Pronto(_));
+        let estado = match tokio::time::timeout(
+            p.tempo_limite,
+            rx.wait_for(|e| !matches!(e, Preparo::Andando)),
+        )
+        .await
+        {
+            Ok(Ok(e)) => e.clone(),
+            Ok(Err(_)) => Preparo::Falhou("o preparo do runtime parou sem resposta".into()),
+            Err(_) => Preparo::Andando,
+        };
+        let caminho = match estado {
+            Preparo::Pronto(c) => c,
+            Preparo::Falhou(m) => return Err(ErroExecucao::Runtime(m)),
+            Preparo::Andando => {
+                return Err(ErroExecucao::Runtime(format!(
+                    "preparando o {} pela primeira vez (baixa o runtime de {} MB e compila; \
+                     leva alguns minutos e continua em segundo plano). O código não rodou; \
+                     tente de novo daqui a pouco, ou rode `zylos-cli sandbox baixar-runtimes` \
+                     antes",
+                    nome_bonito(rt),
+                    rt.bytes / 1_000_000
+                )))
+            }
+        };
+        // O tempo gasto preparando sai do tempo do código.
+        let gasto = if pronto {
+            Duration::ZERO
+        } else {
+            inicio.elapsed()
+        };
+        let tempo_codigo = p.tempo_limite.saturating_sub(gasto);
+        if tempo_codigo.is_zero() {
+            return Err(ErroExecucao::Runtime(format!(
+                "o {} ficou pronto agora, mas o preparo usou todo o tempo limite; o código não \
+                 rodou, tente de novo",
+                nome_bonito(rt)
+            )));
+        }
         let id = id_curto();
         let arquivo = gravar_codigo(p, &id)?;
         let script = format!("/work/{arquivo}");
@@ -631,7 +817,7 @@ impl Executor for ExecutorWasm {
         let pasta = p.pasta_trabalho.clone();
         let cache = self.op.pasta_runtimes.join("cache");
         let sha = rt.sha256;
-        let (tempo, memoria) = (p.tempo_limite, p.memoria_bytes);
+        let (tempo, memoria) = (tempo_codigo, p.memoria_bytes);
         let linguagem = p.linguagem;
         let r = tokio::task::spawn_blocking(move || {
             let bytes =
@@ -733,6 +919,39 @@ mod tests {
             pedidos.load(std::sync::atomic::Ordering::SeqCst),
             TENTATIVAS_DOWNLOAD
         );
+    }
+
+    /// N1: com o download lento, a execução volta dentro do tempo limite dizendo que o
+    /// runtime está sendo preparado, em vez de esperar o download inteiro.
+    #[tokio::test]
+    async fn preparo_lento_respeita_o_tempo_limite() {
+        let d = tempfile::tempdir().unwrap();
+        // Servidor que aceita e não responde (download "eterno").
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let porta = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut abertas = Vec::new();
+            while let Ok((s, _)) = l.accept().await {
+                abertas.push(s);
+            }
+        });
+        let mut op = OpcoesWasm::em(d.path());
+        op.url_python = Some(format!("http://127.0.0.1:{porta}/python.wasm"));
+        let ex = ExecutorWasm::novo(op);
+        let pedido = PedidoExecucao {
+            linguagem: Linguagem::Python,
+            codigo: "print(1)".into(),
+            pasta_trabalho: d.path().to_path_buf(),
+            tempo_limite: Duration::from_secs(1),
+            memoria_bytes: 64 * 1024 * 1024,
+        };
+        let t = Instant::now();
+        let e = ex.executar(&pedido).await.unwrap_err().to_string();
+        assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+        assert!(e.contains("preparando o Python pela primeira vez"), "{e}");
+        // O segundo pedido reaproveita o mesmo preparo (não abre outro download).
+        let e = ex.executar(&pedido).await.unwrap_err().to_string();
+        assert!(e.contains("preparando o Python"), "{e}");
     }
 
     #[tokio::test]

@@ -35,7 +35,8 @@ workspace dependia deles.
 | `zylos-spaces` | Páginas markdown hierárquicas (aba Docs) | O cockpit não tem aba Docs; `spaces_api.rs` do gateway é outro conceito (grupo de conversas e agentes). Documentos indexados: `documentos_api.rs` |
 | `zylos-task-durability` | Lease SQL com heartbeat, circuit breaker | Execução durável: `zylos-agente::duravel`. O lease para várias réplicas é a 26.5: trazer daqui quando ela começar |
 | `zylos-templates` | Modelos de bot compartilháveis | Personas: `zylos-personalities` (F9); assistente inicial do desktop (F19.C1) |
-| `zylos-triage` | Triagem em dois estágios (regras e modelo) | Triagem de mensagens do SOAR: `zylos-soar::triage_message`. Aba Triagem do cockpit lê APIs reais |
+| `zylos-triage` | Triagem em dois estágios (regras e modelo) | Triagem de mensagens do SOAR: `zylos-soar::triage_message` (também arquivado). Aba Triagem do cockpit lê APIs reais |
+| `zylos-soar` | Motor de playbooks SOAR próprio e `webhook.rs` (sem autenticação, nunca montado). Arquivado no F20 (20.5, 2026-12-02) | O SOAR real são fluxos com gatilho de incidente (F21, ADR-063, `zylos-gateway::soar_api` + `zylos-fluxos`) |
 
 ## Módulos (`arquivo/modulos/`)
 

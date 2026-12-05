@@ -22,8 +22,12 @@ fn pasta_runtimes() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("zylos-runtimes"))
 }
 
-fn wasm() -> Arc<dyn Executor> {
-    Arc::new(ExecutorWasm::novo(OpcoesWasm::em(pasta_runtimes())))
+/// O WASM com os runtimes já baixados e compilados: o preparo conta no tempo limite (N1) e
+/// leva minutos na primeira vez.
+async fn wasm() -> Arc<dyn Executor> {
+    let e = ExecutorWasm::novo(OpcoesWasm::em(pasta_runtimes()));
+    e.preparar().await.expect("runtimes wasm");
+    Arc::new(e)
 }
 
 /// `ZYLOS_TESTE_EXECUTORES=nativo,wasm` limita os executores testados (o job do sandbox
@@ -37,7 +41,7 @@ fn pedido(nome: &str) -> bool {
 async fn disponiveis() -> Vec<Arc<dyn Executor>> {
     let mut v: Vec<Arc<dyn Executor>> = Vec::new();
     if pedido("wasm") {
-        v.push(wasm());
+        v.push(wasm().await);
     }
     for e in [
         Arc::new(ExecutorDocker::default()) as Arc<dyn Executor>,
@@ -213,7 +217,7 @@ async fn casos_comuns_em_todos_os_executores() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn wasm_explica_o_que_nao_roda() {
-    let e = wasm();
+    let e = wasm().await;
     let d = tempfile::tempdir().unwrap();
     let p = |l, c: &str| PedidoExecucao {
         linguagem: l,

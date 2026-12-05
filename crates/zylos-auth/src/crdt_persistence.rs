@@ -115,30 +115,8 @@ impl CrdtStore {
     }
 
     fn init(conn: Connection) -> Result<Self, CrdtStoreError> {
-        conn.execute_batch(
-            "PRAGMA journal_mode=WAL;
-             PRAGMA synchronous=NORMAL;
-             CREATE TABLE IF NOT EXISTS crdt_documents (
-                 doc_id TEXT PRIMARY KEY,
-                 current_version INTEGER NOT NULL DEFAULT 0,
-                 created_ms INTEGER NOT NULL,
-                 last_access_ms INTEGER NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS crdt_updates (
-                 seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                 doc_id TEXT NOT NULL,
-                 data BLOB NOT NULL,
-                 created_ms INTEGER NOT NULL
-             );
-             CREATE INDEX IF NOT EXISTS idx_crdt_updates_doc ON crdt_updates(doc_id, seq);
-             CREATE TABLE IF NOT EXISTS crdt_snapshots (
-                 doc_id TEXT NOT NULL,
-                 version INTEGER NOT NULL,
-                 state BLOB NOT NULL,
-                 created_ms INTEGER NOT NULL,
-                 PRIMARY KEY (doc_id, version)
-             );",
-        )?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
+        zylos_migracoes::aplicar_nomeado(&conn, "crdt", MIGRACOES).map(|_| ())?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -352,6 +330,11 @@ impl CrdtStore {
         .unwrap();
     }
 }
+
+/// F18.3: as migrações do esquema `crdt`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!(
+    "../migracoes/crdt_persistence/001_inicial.sql"
+)];
 
 #[cfg(test)]
 mod tests {

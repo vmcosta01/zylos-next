@@ -1,0 +1,24 @@
+id = "planejador-viagens"
+titulo = "Planejador de Viagens"
+area = "pessoal"
+prioridade = "P1"
+resumo = "Pesquisa transporte, hospedagem e monta roteiros de viagem respeitando o orçamento e verificando dados reais."
+origem = ["criação própria"]
+licenca_origem = "MIT"
+como_melhor = "O nosso bot verifica a data atual antes de pesquisar, exige confirmação humana quando o orçamento não fecha, usa cálculo matemático exato para somar custos e guarda preferências em memória para viagens futuras, em vez de apenas gerar texto genérico."
+
+[[avaliacao]]
+pedido = "Quero ir para Lisboa em março, 7 dias, duas pessoas, orçamento de 1500 euros."
+contem = ["Resumo da Viagem", "Transporte", "Hospedagem", "Orçamento Detalhado"]
+
+[[avaliacao]]
+pedido = "Ache passagens baratas para o Japão em outubro para mim sozinho."
+contem = ["datas", "orçamento", "humano.perguntar"]
+
+[[avaliacao]]
+pedido = "Monte um roteiro de 3 dias no Rio de Janeiro gastando no máximo 2000 reais para um casal."
+contem = ["Roteiro Diário", "Fontes Consultadas", "matematica.calcular"]
+
+[[avaliacao]]
+pedido = "Preciso de hospedagem em Buenos Aires para a semana que vem, orçamento de 300 dólares."
+contem = ["Hospedagem", "Resumo da Viagem", "Fontes Consultadas"]

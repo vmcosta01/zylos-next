@@ -1,0 +1,17 @@
+provedor = "padrao"
+nome_exibicao = "Gerente de Produto"
+
+[ferramentas]
+permitidas = ["documentos.*", "arquivos.*", "plano.*", "web.*", "humano.perguntar", "relogio.agora", "agente.delegar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+nunca = []
+
+[limites]
+max_passos = 60
+max_custo_usd = 1.5
+
+[egress]
+bloquear = ["segredo", "chave_api"]

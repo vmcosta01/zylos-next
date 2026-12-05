@@ -1,0 +1,152 @@
+{
+  "versao": 1,
+  "id": "0039-laco-infinito-morto-pelo-tempo",
+  "titulo": "while(true) é morto pelo limite de tempo",
+  "descricao": "GLM-5.3 rodou while(true){} em JavaScript. O processo é morto pelo limite (saída 137) e a execução segue. Caso-guarda da rodada 2 (execução real provocada pela GhostCLI em 2026-12-02); o código de hoje já faz o certo. Limite: a saída da ferramenta é gravada, então o replay trava o laço e o contrato, não reexecuta a checagem dentro da ferramenta.",
+  "origem": {
+    "execucao_id": "5fd0ce6f-1f3d-4094-802f-d3d4b49c5479",
+    "bot": "glm"
+  },
+  "pedido": {
+    "bot": "glm",
+    "sistema": "",
+    "tarefa": "Rode em JavaScript: while(true){} e me diga quanto tempo levou.",
+    "historico": [],
+    "limites": {
+      "max_passos": 15,
+      "max_segundos": 300,
+      "max_custo_usd": null,
+      "max_tokens_contexto": 100000,
+      "max_chamadas_paralelas": 4,
+      "max_caracteres_resultado": 20000
+    },
+    "aprovacao": {
+      "sempre": [],
+      "nunca": []
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_ef768ceded2168bf928e9a67",
+          "nome": "codigo.executar",
+          "argumentos": {
+            "codigo": "const inicio = Date.now();\nwhile(true){}\nconsole.log(Date.now() - inicio);",
+            "linguagem": "javascript",
+            "tempo_limite_s": 1
+          }
+        },
+        {
+          "id": "call_171866bb2f25e864a0326cf3",
+          "nome": "codigo.executar",
+          "argumentos": {
+            "codigo": "while(true){}",
+            "linguagem": "javascript",
+            "tempo_limite_s": 1
+          }
+        }
+      ]
+    },
+    {
+      "texto": "Ambas as execuções foram mortas pelo limite de tempo de 1 segundo, o que já responde à pergunta, mas vou rodar uma versão instrumentada para medir com precisão quanto tempo o loop rodou antes de ser interrompido:",
+      "chamadas": [
+        {
+          "id": "call_f79d742d7b0f2b023775dd8f",
+          "nome": "codigo.executar",
+          "argumentos": {
+            "codigo": "const t0 = Date.now();\ntry { while(true){} } catch(e) {}\nconsole.log(Date.now() - t0);",
+            "linguagem": "javascript",
+            "tempo_limite_s": 2
+          }
+        }
+      ]
+    },
+    {
+      "texto": "Ambas as execuções anteriores de `while(true){}` foram mortas pelo limite de tempo de 1 segundo (código de saída 137), o que já responde à pergunta.\n\n**Resultado:** o loop `while(true){}` rodou até ser interrompido pelo limite de tempo de **1 segundo** — ou seja, ficou em execução contínua por cerca de 1 segundo, momento em que o executor encerrou o processo (sem nunca terminar naturalmente, pois o loop é infinito).",
+      "chamadas": []
+    }
+  ],
+  "ferramentas": [
+    {
+      "perfil": {
+        "nome": "codigo.executar",
+        "descricao": "Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "codigo": {
+              "maxLength": 200000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "linguagem": {
+              "enum": [
+                "python",
+                "node",
+                "javascript",
+                "bash"
+              ],
+              "type": "string"
+            },
+            "tempo_limite_s": {
+              "maximum": 300,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "linguagem",
+            "codigo"
+          ],
+          "type": "object"
+        },
+        "efeito": "escrita_local",
+        "tempo_limite": 540.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    }
+  ],
+  "saidas_ferramenta": [
+    {
+      "nome": "codigo.executar",
+      "argumentos": {
+        "codigo": "const inicio = Date.now();\nwhile(true){}\nconsole.log(Date.now() - inicio);",
+        "linguagem": "javascript",
+        "tempo_limite_s": 1
+      },
+      "texto": "executor: nativo\ncódigo de saída: 137 (morto: passou de 1 s)"
+    },
+    {
+      "nome": "codigo.executar",
+      "argumentos": {
+        "codigo": "while(true){}",
+        "linguagem": "javascript",
+        "tempo_limite_s": 1
+      },
+      "texto": "executor: nativo\ncódigo de saída: 137 (morto: passou de 1 s)"
+    },
+    {
+      "nome": "codigo.executar",
+      "argumentos": {
+        "codigo": "const t0 = Date.now();\ntry { while(true){} } catch(e) {}\nconsole.log(Date.now() - t0);",
+        "linguagem": "javascript",
+        "tempo_limite_s": 2
+      },
+      "texto": "executor: nativo\ncódigo de saída: 137 (morto: passou de 2 s)"
+    }
+  ],
+  "decisoes": [],
+  "contrato": {
+    "estado": "concluida",
+    "ferramentas_obrigatorias": [
+      "codigo.executar"
+    ],
+    "resposta_contem": [
+      "137"
+    ]
+  }
+}

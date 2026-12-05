@@ -682,10 +682,13 @@ async fn frota_e_por_tenant_e_provedores_sao_da_instalacao() {
     let acme = como(&local, "acme", "admin");
     let leitor = como(&local, "acme", "leitor");
 
+    // A pergunta direta usa as chaves da instalação: outro tenant usa /executar (F16, auditoria).
     let (st, _, _) = perguntar(&acme, "vigia", r#"{"pergunta":"oi"}"#).await;
-    assert_eq!(st, StatusCode::OK);
+    assert_eq!(st, StatusCode::FORBIDDEN);
     let (st, _, _) = perguntar(&leitor, "vigia", r#"{"pergunta":"oi"}"#).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _, _) = perguntar(&local, "vigia", r#"{"pergunta":"oi"}"#).await;
+    assert_eq!(st, StatusCode::OK);
     let total = |v: &Value| {
         v["bots"]
             .as_array()
@@ -695,10 +698,10 @@ async fn frota_e_por_tenant_e_provedores_sao_da_instalacao() {
             .unwrap()["total_actions"]
             .clone()
     };
-    let (_, v) = pegar(&acme, "/api/v1/fleet/metrics").await;
-    assert_eq!(total(&v), 1);
     let (_, v) = pegar(&local, "/api/v1/fleet/metrics").await;
-    assert_eq!(total(&v), 0, "a pergunta do acme não conta no tenant local");
+    assert_eq!(total(&v), 1);
+    let (_, v) = pegar(&acme, "/api/v1/fleet/metrics").await;
+    assert_eq!(total(&v), 0, "a pergunta do local não conta na acme");
 
     // Todo tenant vê os bots; só quem administra a instalação mexe nos provedores.
     let (st, v) = pegar(&leitor, "/api/v1/bots").await;

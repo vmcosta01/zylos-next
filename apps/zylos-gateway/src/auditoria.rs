@@ -128,6 +128,8 @@ pub fn acao(metodo: &Method, caminho: &str) -> Option<&'static str> {
         ("PUT", ["cofre", _]) => "cofre.guardar",
         ("DELETE", ["cofre", _]) => "cofre.apagar",
         ("PUT", ["cotas", _]) => "cota.definir",
+        ("POST", ["aprovacoes", _, "link"]) => "aprovacao.criar_link",
+        ("POST", ["aprovacoes", "link", _]) => "aprovacao.decidir_link",
         _ => return None,
     })
 }
@@ -138,8 +140,15 @@ pub async fn auditar(State(a): State<Arc<Auditoria>>, req: Request, next: Next) 
         return next.run(req).await;
     };
     let caminho = req.uri().path().to_string();
+    // O link assinado não registra o token (ele é a autorização).
+    let caminho = match caminho.strip_prefix("/api/v1/aprovacoes/link/") {
+        Some(_) => "/api/v1/aprovacoes/link/…".to_string(),
+        None => caminho,
+    };
     let quem = req.extensions().get::<Identidade>().cloned();
     let resp = next.run(req).await;
+    // Rota pública (o link assinado): quem decidiu vem na resposta.
+    let quem = quem.or_else(|| resp.extensions().get::<Identidade>().cloned());
     let (tenant, ator) = quem
         .map(|q| (q.tenant, q.dono))
         .unwrap_or_else(|| ("?".into(), "?".into()));

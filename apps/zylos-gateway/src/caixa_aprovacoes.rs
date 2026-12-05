@@ -44,6 +44,36 @@ pub struct Ponte {
     rx: Mutex<Option<mpsc::UnboundedReceiver<DecisaoDaCaixa>>>,
     /// pedido → o que fazer quando o prazo vencer (F15.6)
     ao_expirar: DashMap<String, zylos_pensar::bots::AoExpirar>,
+    cartoes_tx: mpsc::UnboundedSender<CartaoDaCaixa>,
+    cartoes_rx: Mutex<Option<mpsc::UnboundedReceiver<CartaoDaCaixa>>>,
+}
+
+/// O nome de ferramenta dos pedidos que são cartões de projeto (F31 31.5).
+pub const FERRAMENTA_CARTAO: &str = "projeto.cartao";
+
+/// Um cartão de projeto respondido na caixa, que precisa chegar ao projeto.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CartaoDaCaixa {
+    pub tenant: String,
+    pub dono: String,
+    pub projeto: String,
+    pub cartao: u64,
+    /// `Some(i)`: a opção escolhida; `None`: o cartão foi retirado (negado na caixa).
+    pub opcao: Option<usize>,
+    pub por: Option<String>,
+}
+
+/// De que cartão é este pedido (os argumentos que [`Ponte::abrir_cartao`] grava).
+pub fn cartao_do_pedido(p: &zylos_approval::ApprovalRequest) -> Option<(String, String, u64)> {
+    if p.tool_name != FERRAMENTA_CARTAO {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(&p.arguments_json).ok()?;
+    Some((
+        v["projeto"].as_str()?.to_string(),
+        v["dono"].as_str().unwrap_or_default().to_string(),
+        v["cartao"].as_u64()?,
+    ))
 }
 
 /// Categoria do `zylos-approval` para um efeito de ferramenta.
@@ -77,6 +107,7 @@ fn resumo_args(c: &ChamadaFerramenta) -> String {
 impl Ponte {
     pub fn nova(store: Arc<ApprovalStore>) -> Arc<Ponte> {
         let (tx, rx) = mpsc::unbounded_channel();
+        let (cartoes_tx, cartoes_rx) = mpsc::unbounded_channel();
         Arc::new(Ponte {
             store,
             pedidos: DashMap::new(),
@@ -84,7 +115,118 @@ impl Ponte {
             tx,
             rx: Mutex::new(Some(rx)),
             ao_expirar: DashMap::new(),
+            cartoes_tx,
+            cartoes_rx: Mutex::new(Some(cartoes_rx)),
         })
+    }
+
+    /// Entrega (uma vez) o canal dos cartões de projeto respondidos na caixa.
+    pub fn receber_cartoes(&self) -> Option<mpsc::UnboundedReceiver<CartaoDaCaixa>> {
+        self.cartoes_rx.lock().ok().and_then(|mut r| r.take())
+    }
+
+    /// Põe um cartão de projeto na caixa única (31.5): aprovar escolhe a opção (a
+    /// recomendada, se não vier outra) e negar retira o cartão. Os dados do cartão ficam
+    /// nos argumentos do pedido, então a ligação sobrevive a reiniciar o gateway.
+    pub async fn abrir_cartao(
+        &self,
+        tenant: &str,
+        dono: &str,
+        projeto: &str,
+        bot: &str,
+        c: &zylos_empresa::projeto::Cartao,
+    ) -> Result<String, String> {
+        let opcoes: Vec<String> = c.opcoes.iter().map(|o| o.rotulo.clone()).collect();
+        let recomendada = opcoes.get(c.recomendada).cloned().unwrap_or_default();
+        let mut resumo = format!("Projeto {projeto}: {}", c.pergunta);
+        if !opcoes.is_empty() {
+            resumo.push_str(&format!(
+                " (opções: {}; recomendada: {recomendada})",
+                opcoes.join(", ")
+            ));
+        }
+        let args = json!({
+            "projeto": projeto,
+            "dono": dono,
+            "cartao": c.id,
+            "tarefa": c.tarefa,
+            "pergunta": c.pergunta,
+            "opcoes": c.opcoes,
+            "recomendada": c.recomendada,
+            "motivo": c.motivo,
+            "sem_volta": c.sem_volta,
+        });
+        self.store
+            .do_tenant(tenant)
+            .create(CreateApprovalRequest {
+                bot_id: bot.to_string(),
+                tool_name: FERRAMENTA_CARTAO.into(),
+                action_category: if c.sem_volta {
+                    "delete_resource"
+                } else {
+                    "low_risk"
+                }
+                .into(),
+                summary: resumo,
+                arguments_json: args.to_string(),
+                tenant: Some(tenant.to_string()),
+                dono: Some(dono.to_string()),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// A caixa decidiu `p`. Se ele é um cartão de projeto, avisa o projeto e devolve `true`.
+    pub fn cartao_decidido_na_caixa(
+        &self,
+        p: &zylos_approval::ApprovalRequest,
+        decisao: ApprovalDecision,
+        opcao: Option<usize>,
+        por: Option<&str>,
+    ) -> bool {
+        let Some((projeto, dono, cartao)) = cartao_do_pedido(p) else {
+            return false;
+        };
+        let recomendada = serde_json::from_str::<serde_json::Value>(&p.arguments_json)
+            .ok()
+            .and_then(|v| v["recomendada"].as_u64())
+            .unwrap_or(0) as usize;
+        let _ = self.cartoes_tx.send(CartaoDaCaixa {
+            tenant: p.tenant.clone().unwrap_or_default(),
+            dono,
+            projeto,
+            cartao,
+            opcao: (decisao != ApprovalDecision::Refuse).then(|| opcao.unwrap_or(recomendada)),
+            por: por.map(str::to_string),
+        });
+        true
+    }
+
+    /// O cartão foi respondido no projeto (ou no Telegram): fecha o pedido dele na caixa.
+    pub async fn cartao_respondido(
+        &self,
+        tenant: &str,
+        projeto: &str,
+        cartao: u64,
+        escolhido: bool,
+    ) {
+        let store = self.store.do_tenant(tenant);
+        let Ok(lista) = store.list_pending().await else {
+            return;
+        };
+        for r in lista {
+            if cartao_do_pedido(&r).is_some_and(|(p, _, c)| p == projeto && c == cartao) {
+                let d = if escolhido {
+                    ApprovalDecision::AllowOnce
+                } else {
+                    ApprovalDecision::Refuse
+                };
+                let _ = store
+                    .decide(&r.id, d, Some("respondido no projeto".into()))
+                    .await;
+            }
+        }
     }
 
     /// Entrega (uma vez) o canal das decisões tomadas na caixa.

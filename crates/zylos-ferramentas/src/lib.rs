@@ -12,9 +12,13 @@ pub mod arquivos;
 pub mod codigo;
 pub mod computador;
 pub mod embutidas;
+pub mod fundo;
+pub mod grafo;
+pub mod idempotencia;
+pub mod lsp;
 pub use embutidas::{
-    interna, pedido_humano, CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_ATUALIZAR,
-    PLANO_ESCREVER, SEGREDO,
+    interna, pedido_humano, CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR,
+    PLANO_ATUALIZAR, PLANO_ESCREVER, SEGREDO,
 };
 #[cfg(feature = "memoria")]
 pub mod documentos;
@@ -22,9 +26,15 @@ pub mod interface;
 pub mod mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;
+
+/// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.
+pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
+pub mod pontos;
+pub mod programa;
+pub mod programa_api;
 pub mod programador;
 pub mod repositorio;
 pub mod skills;
@@ -107,6 +117,12 @@ pub struct Perfil {
     /// A ferramenta pode informar o custo real em `dados.custo_usd` do resultado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custo_por_chamada_usd: Option<f64>,
+    /// Repetir a chamada com a mesma chave de idempotência não repete o efeito (F32.4): a
+    /// ferramenta passa a chave de [`idempotencia::chave_atual`] para o destino, que deduplica
+    /// (ex.: MCP com `idempotentHint`). Depois de uma queda no meio da chamada, o laço repete
+    /// sozinho as que declaram isto; as outras param para uma pessoa confirmar.
+    #[serde(default)]
+    pub idempotente: bool,
 }
 
 fn verdadeiro() -> bool {
@@ -131,6 +147,7 @@ impl Perfil {
             campos_sensiveis: Vec::new(),
             aprovacao_por_padrao: None,
             custo_por_chamada_usd: None,
+            idempotente: false,
         }
     }
 
@@ -144,6 +161,12 @@ impl Perfil {
     pub fn custo(&self) -> Option<f64> {
         self.custo_por_chamada_usd
             .filter(|c| c.is_finite() && *c > 0.0)
+    }
+
+    /// Declara que repetir com a mesma chave de idempotência não repete o efeito (F32.4).
+    pub fn com_idempotencia(mut self, idempotente: bool) -> Self {
+        self.idempotente = idempotente;
+        self
     }
 
     /// Força pedir (ou não) aprovação por padrão, independentemente do efeito.
@@ -228,6 +251,8 @@ pub struct Contexto {
     pub pasta_trabalho: Option<PathBuf>,
     /// Nome do bot que chama (a memória é por bot).
     pub bot: Option<String>,
+    /// Tenant da execução (F16): a memória é por tenant e bot. `None` = tenant local.
+    pub tenant: Option<String>,
 }
 
 /// O que a ferramenta devolve ao modelo.

@@ -23,13 +23,6 @@ use zylos_live_comm::{skills_api::SkillsApiState, EventBus};
 use zylos_memory_sync::MemoryStore;
 use zylos_personalities::PersonalityRegistry;
 use zylos_skills::{EvalFlywheel, SkillRegistry, SkillValidator};
-use zylos_soar::{
-    audit::AuditTrail,
-    executor::ExecutorConfig,
-    orchestrator::{OrchestratorState, SoarOrchestrator},
-    registry::RunbookRegistry,
-    router::EventRouter,
-};
 use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 const FORA: &str = "https://site-malicioso.example";
@@ -37,13 +30,6 @@ const TELA: &str = "http://localhost:3001";
 
 async fn app() -> axum::Router {
     let event_bus = EventBus::new(64, None);
-    let soar_state = OrchestratorState::new(
-        EventRouter::new(),
-        RunbookRegistry::new(),
-        AuditTrail::new(b"teste-trava-local"),
-        ExecutorConfig::default(),
-    )
-    .with_event_bus(event_bus.clone());
     let state = AppState {
         event_bus,
         skills_state: SkillsApiState {
@@ -51,7 +37,6 @@ async fn app() -> axum::Router {
             validator: Arc::new(SkillValidator::default_schema().unwrap()),
             eval_flywheel: Arc::new(RwLock::new(EvalFlywheel::empty())),
         },
-        soar_orchestrator: Arc::new(SoarOrchestrator::new(Arc::new(RwLock::new(soar_state)))),
         swarm: Arc::new(
             SwarmOrchestrator::open(":memory:")
                 .await
