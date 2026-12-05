@@ -14,6 +14,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use axum::{
     extract::{Request, State},
@@ -23,12 +24,18 @@ use axum::{
     Json,
 };
 
-use crate::relay_api::{Autenticacao, RelayState};
+use futures_util::StreamExt;
+
+use crate::relay_api::{Autenticacao, RelayState, RelayStore};
 
 /// Única rota da porta do celular que não pede token (o código é o segredo).
 pub const ROTA_PAREAR: &str = "/api/v1/celular/parear";
 /// Rota que o aparelho usa para saber o próprio estado (e, com `DELETE`, desparear).
 pub const ROTA_EU: &str = "/api/v1/celular/eu";
+
+/// De quanto em quanto tempo um stream aberto pela porta do celular confere de novo o token
+/// (38.2): aparelho revogado ou vencido perde a conexão viva em até este intervalo.
+pub const RECONFERIR_A_CADA: Duration = Duration::from_secs(5);
 
 /// Marca posta por [`so_celular`] em todo pedido que passou por ela. Só a porta do celular
 /// a põe; as camadas de dentro (`exigir_auth`, token de processo) confiam nela.
@@ -145,18 +152,14 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
             "token do aparelho ausente",
         );
     };
-    let (store, agora) = (st.store.clone(), crate::relay_api::agora());
-    let aut = tokio::task::spawn_blocking(move || store.authenticate(&token, agora))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or(Autenticacao::Invalido);
+    let aut = conferir(st.store.clone(), token.clone()).await;
     match aut {
         Autenticacao::Ativo(a) => {
             // O token do aparelho não segue adiante: as camadas de dentro usam a extensão.
             req.headers_mut().remove(header::AUTHORIZATION);
             req.extensions_mut().insert(a);
-            next.run(req).await
+            let resp = next.run(req).await;
+            cortar_stream_ao_revogar(resp, st.store.clone(), token)
         }
         Autenticacao::Pendente { id, conferencia }
             if caminho == ROTA_EU && req.method() == Method::GET =>
@@ -176,6 +179,59 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
             "token do aparelho inválido, revogado ou vencido",
         ),
     }
+}
+
+/// Confere o token no banco fora do executor (o SQLite bloqueia).
+async fn conferir(store: std::sync::Arc<RelayStore>, token: String) -> Autenticacao {
+    let agora = crate::relay_api::agora();
+    tokio::task::spawn_blocking(move || store.authenticate(&token, agora))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(Autenticacao::Invalido)
+}
+
+/// Resposta de stream (`text/event-stream`) passa a reconferir o token a cada
+/// [`RECONFERIR_A_CADA`]; se o aparelho não estiver mais ativo, o stream termina. O resto
+/// volta como veio.
+fn cortar_stream_ao_revogar(
+    resp: Response,
+    store: std::sync::Arc<RelayStore>,
+    token: String,
+) -> Response {
+    let stream = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.starts_with("text/event-stream"));
+    if !stream {
+        return resp;
+    }
+    let (partes, corpo) = resp.into_parts();
+    let mut dados = corpo.into_data_stream();
+    let vigiado = async_stream::stream! {
+        let mut relogio = tokio::time::interval(RECONFERIR_A_CADA);
+        // O primeiro tique é imediato: o token acabou de ser conferido.
+        relogio.tick().await;
+        loop {
+            tokio::select! {
+                _ = relogio.tick() => {
+                    if !matches!(
+                        conferir(store.clone(), token.clone()).await,
+                        Autenticacao::Ativo(_)
+                    ) {
+                        tracing::info!(target: "auditoria", "celular: stream encerrado, aparelho não está mais ativo");
+                        break;
+                    }
+                }
+                pedaco = dados.next() => match pedaco {
+                    Some(p) => yield p,
+                    None => break,
+                },
+            }
+        }
+    };
+    Response::from_parts(partes, axum::body::Body::from_stream(vigiado))
 }
 
 /// Pedidos de pareamento aceitos por endereço de origem numa janela de 60 s (acerto ou erro).
@@ -347,5 +403,78 @@ mod tests {
         );
         assert!(l.permitir(a, 160), "o primeiro pedido saiu da janela");
         assert!(!l.permitir(a, 160));
+    }
+
+    /// Roteador mínimo com um SSE sem fim (um evento por segundo) atrás de [`so_celular`],
+    /// e um aparelho ativo.
+    fn app_com_sse() -> (axum::Router, RelayState, String, String) {
+        use crate::identidade::Identidade;
+        let st = RelayState::in_memory();
+        let agora = crate::relay_api::agora();
+        let (codigo, _) = st.store.issue_code(agora, &Identidade::local()).unwrap();
+        let par = st.store.pair(&codigo, "cel", "android", agora).unwrap();
+        st.store
+            .confirmar(zylos_agente::TENANT_LOCAL, &par.device.id, agora)
+            .unwrap();
+        let app = axum::Router::new()
+            .route(
+                "/api/v1/events",
+                axum::routing::get(|| async {
+                    let eventos = async_stream::stream! {
+                        let mut i = tokio::time::interval(Duration::from_secs(1));
+                        loop {
+                            i.tick().await;
+                            yield Ok::<_, std::convert::Infallible>(
+                                axum::body::Bytes::from_static(b"data: ping\n\n"),
+                            );
+                        }
+                    };
+                    Response::builder()
+                        .header(header::CONTENT_TYPE, "text/event-stream")
+                        .body(axum::body::Body::from_stream(eventos))
+                        .unwrap()
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(st.clone(), so_celular));
+        (app, st, par.token, par.device.id)
+    }
+
+    async fn abrir_sse(app: axum::Router, token: &str) -> axum::body::BodyDataStream {
+        use tower::ServiceExt;
+        let req = axum::http::Request::builder()
+            .uri("/api/v1/events")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        resp.into_body().into_data_stream()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stream_cai_em_ate_10s_depois_de_revogar() {
+        let (app, st, token, id) = app_com_sse();
+        let mut dados = abrir_sse(app, &token).await;
+        assert!(dados.next().await.is_some());
+        st.store.revoke(zylos_agente::TENANT_LOCAL, &id).unwrap();
+        let inicio = tokio::time::Instant::now();
+        // O relógio pausado anda sozinho quando tudo espera: lê até o fim.
+        while dados.next().await.is_some() {
+            assert!(
+                inicio.elapsed() <= Duration::from_secs(10),
+                "stream ainda vivo"
+            );
+        }
+        assert!(inicio.elapsed() <= Duration::from_secs(10));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stream_segue_sem_revogar() {
+        let (app, _st, token, _id) = app_com_sse();
+        let mut dados = abrir_sse(app, &token).await;
+        let inicio = tokio::time::Instant::now();
+        while inicio.elapsed() < Duration::from_secs(12) {
+            assert!(dados.next().await.is_some(), "stream caiu sem revogar");
+        }
     }
 }
