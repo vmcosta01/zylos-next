@@ -1,0 +1,326 @@
+[
+ {
+  "funcao": "check_asset_mirror",
+  "arquivos": {
+   "compositions/gsap/gsap.min.js": "// gsap stub",
+   "compositions/katex/katex.min.js": "// katex stub",
+   "compositions/assets/fonts/NotoSansSC-Bold.woff2": "WOFF2"
+  }
+ },
+ {
+  "funcao": "check_asset_mirror",
+  "arquivos": {
+   "index.html": "<html></html>"
+  }
+ },
+ {
+  "funcao": "check_asset_mirror",
+  "arquivos": {
+   "compositions/gsap/gsap.min.js": "// gsap",
+   "compositions/katex/katex.min.js": "// katex"
+  }
+ },
+ {
+  "funcao": "check_asset_mirror",
+  "arquivos": {
+   "compositions/katex/katex.min.js": "// k",
+   "compositions/assets/fonts/NotoSansSC-Bold.woff2": "f"
+  }
+ },
+ {
+  "funcao": "check_asset_mirror",
+  "arquivos": {
+   "compositions/gsap/gsap.min.js": "g",
+   "compositions/assets/fonts/NotoSansSC-Bold.woff2": "w"
+  }
+ },
+ {
+  "funcao": "check_no_glass",
+  "arquivos": {
+   "index.html": "<style>.ok{background:#fff;}</style>",
+   "compositions/cena1.html": "<div style=\"background:rgba(255,255,255,0.95)\">Opaque</div>"
+  }
+ },
+ {
+  "funcao": "check_no_glass",
+  "arquivos": {
+   "compositions/cena1.html": "<style>.glass{backdrop-filter:blur(8px);}</style><div class=\"glass\">Fail</div>"
+  }
+ },
+ {
+  "funcao": "check_no_glass",
+  "arquivos": {
+   "index.html": "<style>p{-webkit-backdrop-filter:blur(4px);}</style>"
+  }
+ },
+ {
+  "funcao": "check_no_glass",
+  "arquivos": {
+   "compositions/cena1.html": "<div style=\"background:rgba(240,240,240,0.5)\">SeeThroughWhite</div>"
+  }
+ },
+ {
+  "funcao": "check_no_glass",
+  "arquivos": {
+   "index.html": "<style>.tint{background:rgba(99,102,241,0.5);}</style><div class=\"tint\">ColorOK</div>"
+  }
+ },
+ {
+  "funcao": "check_no_glass",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_no_glass",
+  "arquivos": {
+   "compositions/cena1.html": "<style>.edge{background:rgba(235,235,235,0.919);}</style>"
+  }
+ },
+ {
+  "funcao": "check_animation_on_timeline",
+  "arquivos": {
+   "index.html": "<script>const tl=gsap.timeline({paused:true});tl.to('.x',{x:100});window.__timelines['main']=tl;</script>"
+  }
+ },
+ {
+  "funcao": "check_animation_on_timeline",
+  "arquivos": {
+   "compositions/cena1.html": "<script>gsap.to('.spark',{opacity:0,duration:1});</script>"
+  }
+ },
+ {
+  "funcao": "check_animation_on_timeline",
+  "arquivos": {
+   "index.html": "<script>gsap.from('.title',{y:-20});gsap.fromTo('.box',{scale:0},{scale:1});</script>"
+  }
+ },
+ {
+  "funcao": "check_animation_on_timeline",
+  "arquivos": {
+   "compositions/cena1.html": "<style>@keyframes spin{to{transform:rotate(360deg);}}</style><div class=\"spin\"></div>"
+  }
+ },
+ {
+  "funcao": "check_animation_on_timeline",
+  "arquivos": {
+   "index.html": "<!-- gsap.to('.old',{x:10}); --><script>gsap.set('.init',{opacity:1});</script>"
+  }
+ },
+ {
+  "funcao": "check_animation_on_timeline",
+  "arquivos": {
+   "compositions/cena1.html": "<script>gsap.registerPlugin(ScrollTrigger);const tl=gsap.timeline();tl.fromTo('.a',{x:0},{x:10});</script>"
+  }
+ },
+ {
+  "funcao": "check_animation_on_timeline",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_chromosome_example",
+  "arquivos": {
+   "index.html": "<p>Genética básica</p><span>Mendel</span>"
+  }
+ },
+ {
+  "funcao": "check_chromosome_example",
+  "arquivos": {
+   "compositions/mitose.html": "Mitosis Chromosomes x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\" tl.to('#spindle',{attr:{x2:50},duration:2});</script>"
+  }
+ },
+ {
+  "funcao": "check_chromosome_example",
+  "arquivos": {
+   "compositions/meiose.html": "<p>Chromosome Behavior During Meiosis</p><div class=\"chromosome\"></div><script>tl.to('.chr',{x:100});</script>"
+  }
+ },
+ {
+  "funcao": "check_chromosome_example",
+  "arquivos": {
+   "compositions/cena1.html": "<p>Mitosis chromosome animation</p><script>tl.to('.chr',{rotation:360,repeat:-1,duration:4});</script>"
+  }
+ },
+ {
+  "funcao": "check_chromosome_example",
+  "arquivos": {
+   "compositions/ok.html": "<p>Spindle fibers pull sister chromatids toward the two poles</p><script>tl.to('#fiber',{attr:{y2:20},ease:'power2.in'});</script>"
+  }
+ },
+ {
+  "funcao": "check_chromosome_example",
+  "arquivos": {
+   "index.html": "<p>Metaphase plate and centromere</p><p>Chromosome alignment</p><script>tl.to('.x',{scale:1.2,repeat:2});</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_cjk",
+  "arquivos": {
+   "index.html": "<span data-tex=\"E=mc^2\"></span><span data-tex='v=\\frac{d}{t}'></span>"
+  }
+ },
+ {
+  "funcao": "check_katex_cjk",
+  "arquivos": {
+   "compositions/fisica.html": "<span data-tex=\"50\\,\\text{}\"></span>"
+  }
+ },
+ {
+  "funcao": "check_katex_cjk",
+  "arquivos": {
+   "index.html": "<script>katex.render(\"10\\,\\text{/}\", el);</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_cjk",
+  "arquivos": {
+   "compositions/math.html": "<span data-tex=\"\\Delta t = ３０　ｓ\"></span>"
+  }
+ },
+ {
+  "funcao": "check_katex_cjk",
+  "arquivos": {
+   "index.html": "<span data-tex=\"\\alpha + \\beta\"></span>",
+   "compositions/cena1.html": "<script>katex.render(`F=ma`, node);</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_cjk",
+  "arquivos": {
+   "compositions/bio.html": "<span data-tex=\"H_2O\"></span> água <span data-tex=\"CO_2\"></span>"
+  }
+ },
+ {
+  "funcao": "check_scene_coverage",
+  "arquivos": {
+   "index.html": "<div data-composition-src=\"compositions/s1.html\"></div>",
+   "compositions/s1.html": "<div>no timeline here</div>",
+   "../STORYBOARD.md": "### Scene 1: A\n### Scene 2: B"
+  }
+ },
+ {
+  "funcao": "check_scene_coverage",
+  "arquivos": {
+   "index.html": "<div data-composition-src='compositions/missing.html'></div><div data-composition-src=\"compositions/ok.html\"></div>",
+   "compositions/ok.html": "<script>window.__timelines={}</script>",
+   "../STORYBOARD.md": "## Overview\n### Scene: Start"
+  }
+ },
+ {
+  "funcao": "check_scene_coverage",
+  "arquivos": {
+   "index.html": "<div DATA-COMPOSITION-SRC = \"compositions/a.html\" ></div><div data-composition-src=\"compositions/b.html\"></div><div data-composition-src=\"compositions/a.html\"></div>",
+   "compositions/a.html": "<script>window.__timelines.a=1</script>",
+   "compositions/b.html": "<script>window.__timelines.b=1</script>",
+   "../STORYBOARD.md": "### Scene 1\n### Scene 2\n### Scene 3\n### Scene 4"
+  }
+ },
+ {
+  "funcao": "check_scene_coverage",
+  "arquivos": {
+   "index.html": "<!-- no scenes -->",
+   "compositions/orphan.html": "<script>window.__timelines={}</script>"
+  }
+ },
+ {
+  "funcao": "check_caption_overflow",
+  "arquivos": {
+   "index.html": "<style>.caption { position:absolute; white-space:nowrap; z-index:500; }</style><div class=\"caption\">Texto curto</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_overflow",
+  "arquivos": {
+   "index.html": "<style>.caption-bar { position: absolute; left:50%; transform:translateX(-50%); max-width:1800px; z-index:2000; }</style><div class=\"caption-bar\">Linha muito longa que excede o limite de caracteres permitidos para uma legenda segura e legível em vídeo educacional sem quebras</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_overflow",
+  "arquivos": {
+   "index.html": "<style>.caption { position:absolute; max-width:1600px; z-index:9999; white-space:normal; width:max-content; }</style><div class=\"caption\">OK <span class=\"cm\">E=mc^2</span> texto</div>",
+   "compositions/cena1.html": "<div class=\"caption\" style=\"white-space:nowrap\">Inline nowrap fail</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_overflow",
+  "arquivos": {
+   "compositions/s1.html": "<style>.caption{position:absolute;left:50%;transform:translateX(-50%);max-width:1600px;z-index:2147483647;width:max-content;white-space:normal}</style><div class=\"caption\">Legenda curta OK</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_overflow",
+  "arquivos": {
+   "index.html": "<style>.caption-helper{font-size:12px}</style><div class=\"caption\">Sem regra CSS principal de caption com position absolute neste arquivo, mas texto longo demais para testar fallback de contagem de caracteres sem estilo correspondente</div>"
+  }
+ },
+ {
+  "funcao": "check_composition_format",
+  "arquivos": {
+   "compositions/bad.html": "<!doctype html><html><head></head><body><div data-composition-id=\"x\"></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_composition_format",
+  "arquivos": {
+   "compositions/noid.html": "<div class=\"scene\"><p>Conteúdo sem data-composition-id</p></div>"
+  }
+ },
+ {
+  "funcao": "check_composition_format",
+  "arquivos": {
+   "compositions/ok.html": "<div data-composition-id='mt-scene' data-width=\"1920\" data-height=\"1080\"><style>.a{color:red}</style><script>//gsap</script></div>"
+  }
+ },
+ {
+  "funcao": "check_composition_format",
+  "arquivos": {
+   "compositions/multi_err.html": "<HTML lang=\"zh\"><Head><meta charset=\"utf-8\"></Head><Body><div>sem id</div></Body></HTML>"
+  }
+ },
+ {
+  "funcao": "check_composition_format",
+  "arquivos": {
+   "index.html": "<!DOCTYPE html><html><body>Root OK</body></html>"
+  }
+ },
+ {
+  "funcao": "check_svg_filter_bbox",
+  "arquivos": {
+   "index.html": "<svg><defs><filter id=\"glow\"><feGaussianBlur stdDeviation=\"2\"/></filter></defs><line x1=\"100\" y1=\"50\" x2=\"300\" y2=\"50\" filter=\"url(#glow)\" stroke=\"red\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_filter_bbox",
+  "arquivos": {
+   "compositions/vert.html": "<svg><defs><filter id=\"blur\"><feGaussianBlur/></filter></defs><line x1=\"200\" y1=\"0\" x2=\"200\" y2=\"400\" filter=\"url(#blur)\"/><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"100\" filter=\"url(#blur)\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_filter_bbox",
+  "arquivos": {
+   "index.html": "<svg><defs><filter id=\"safe\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"1920\" height=\"1080\"><feGaussianBlur/></filter></defs><line x1=\"500\" y1=\"100\" x2=\"500\" y2=\"900\" filter=\"url(#safe)\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_filter_bbox",
+  "arquivos": {
+   "compositions/zero.html": "<svg><defs><filter id=\"f1\"><feDropShadow/></filter></defs><line x1=\"400\" y1=\"300\" x2=\"400\" y2=\"300\" filter=\"url(#f1)\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_filter_bbox",
+  "arquivos": {
+   "index.html": "<svg><line x1=\"10\" y1=\"10\" x2=\"200\" y2=\"300\" stroke=\"blue\"/><text x=\"10\" y=\"10\">Sem filtro</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_circuit_inventory",
+  "arquivos": {
+   "compositions/not_circuit.html": "<div><p>Esta cena é sobre óptica, não tem elementos de circuito suficientes para ativar a verificação.</p></div>"
+  }
+ },
+ {
+  "funcao": "check_circuit_inventory",
+  "arquivos": {
+   "compositions/dup_switch.html": "Power supply, key, switch, light bulb"
+  }
+ }
+]

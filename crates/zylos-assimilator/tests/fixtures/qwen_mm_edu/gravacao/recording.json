@@ -1,0 +1,1012 @@
+{
+  "versao": 1,
+  "skill": "qwen_mm_edu",
+  "original": "processo: python3 adaptador.py",
+  "origem_sha256": null,
+  "regras_http": [],
+  "cases": [
+    {
+      "id": "c001",
+      "entrada": {
+        "arquivos": {
+          "compositions/assets/fonts/NotoSansSC-Bold.woff2": "WOFF2",
+          "compositions/gsap/gsap.min.js": "// gsap stub",
+          "compositions/katex/katex.min.js": "// katex stub"
+        },
+        "funcao": "check_asset_mirror"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "Asset mirror OK — GSAP, KaTeX, and fonts available in compositions/\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c002",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<html></html>"
+        },
+        "funcao": "check_asset_mirror"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: asset mirror missing in compositions/ — GSAP/KaTeX/fonts will not load in sub-compositions.\n  Fix: copy assets into compositions/ directory:\n    cp -r dist/gsap dist/compositions/gsap\n    cp -r dist/katex dist/compositions/katex\n    cp -r dist/assets dist/compositions/assets\n  Missing files:\n    dist/compositions/gsap/gsap.min.js\n    dist/compositions/katex/katex.min.js\n    dist/compositions/assets/fonts/NotoSansSC-Bold.woff2\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c003",
+      "entrada": {
+        "arquivos": {
+          "compositions/gsap/gsap.min.js": "// gsap",
+          "compositions/katex/katex.min.js": "// katex"
+        },
+        "funcao": "check_asset_mirror"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: asset mirror missing in compositions/ — GSAP/KaTeX/fonts will not load in sub-compositions.\n  Fix: copy assets into compositions/ directory:\n    cp -r dist/gsap dist/compositions/gsap\n    cp -r dist/katex dist/compositions/katex\n    cp -r dist/assets dist/compositions/assets\n  Missing files:\n    dist/compositions/assets/fonts/NotoSansSC-Bold.woff2\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c004",
+      "entrada": {
+        "arquivos": {
+          "compositions/assets/fonts/NotoSansSC-Bold.woff2": "f",
+          "compositions/katex/katex.min.js": "// k"
+        },
+        "funcao": "check_asset_mirror"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: asset mirror missing in compositions/ — GSAP/KaTeX/fonts will not load in sub-compositions.\n  Fix: copy assets into compositions/ directory:\n    cp -r dist/gsap dist/compositions/gsap\n    cp -r dist/katex dist/compositions/katex\n    cp -r dist/assets dist/compositions/assets\n  Missing files:\n    dist/compositions/gsap/gsap.min.js\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c005",
+      "entrada": {
+        "arquivos": {
+          "compositions/assets/fonts/NotoSansSC-Bold.woff2": "w",
+          "compositions/gsap/gsap.min.js": "g"
+        },
+        "funcao": "check_asset_mirror"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: asset mirror missing in compositions/ — GSAP/KaTeX/fonts will not load in sub-compositions.\n  Fix: copy assets into compositions/ directory:\n    cp -r dist/gsap dist/compositions/gsap\n    cp -r dist/katex dist/compositions/katex\n    cp -r dist/assets dist/compositions/assets\n  Missing files:\n    dist/compositions/katex/katex.min.js\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c006",
+      "entrada": {
+        "arquivos": {
+          "compositions/cena1.html": "<div style=\"background:rgba(255,255,255,0.95)\">Opaque</div>",
+          "index.html": "<style>.ok{background:#fff;}</style>"
+        },
+        "funcao": "check_no_glass"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no frosted glass / see-through panels across 2 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c007",
+      "entrada": {
+        "arquivos": {
+          "compositions/cena1.html": "<style>.glass{backdrop-filter:blur(8px);}</style><div class=\"glass\">Fail</div>"
+        },
+        "funcao": "check_no_glass"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/cena1.html:1: backdrop-filter (frosted glass — blurs/occludes content behind the panel)  ->  backdrop-filter:blur(8px)\n\nFAIL: 1 frosted-glass / see-through-panel use(s) → a blurred/washed-out block occludes the content. Content panels MUST be OPAQUE.\nFIX: remove every `backdrop-filter`; set panel `background:#ffffff` (or white alpha >= 0.92). Get the premium look from border + layered box-shadow, never blur/transparency.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c008",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>p{-webkit-backdrop-filter:blur(4px);}</style>"
+        },
+        "funcao": "check_no_glass"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: backdrop-filter (frosted glass — blurs/occludes content behind the panel)  ->  -webkit-backdrop-filter:blur(4px)\n\nFAIL: 1 frosted-glass / see-through-panel use(s) → a blurred/washed-out block occludes the content. Content panels MUST be OPAQUE.\nFIX: remove every `backdrop-filter`; set panel `background:#ffffff` (or white alpha >= 0.92). Get the premium look from border + layered box-shadow, never blur/transparency.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c009",
+      "entrada": {
+        "arquivos": {
+          "compositions/cena1.html": "<div style=\"background:rgba(240,240,240,0.5)\">SeeThroughWhite</div>"
+        },
+        "funcao": "check_no_glass"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/cena1.html:1: see-through white panel background (alpha 0.5 < 0.92)  ->  rgba(240,240,240,0.5)\n\nFAIL: 1 frosted-glass / see-through-panel use(s) → a blurred/washed-out block occludes the content. Content panels MUST be OPAQUE.\nFIX: remove every `backdrop-filter`; set panel `background:#ffffff` (or white alpha >= 0.92). Get the premium look from border + layered box-shadow, never blur/transparency.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c010",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.tint{background:rgba(99,102,241,0.5);}</style><div class=\"tint\">ColorOK</div>"
+        },
+        "funcao": "check_no_glass"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no frosted glass / see-through panels across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c011",
+      "entrada": {
+        "arquivos": {},
+        "funcao": "check_no_glass"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": ""
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c012",
+      "entrada": {
+        "arquivos": {
+          "compositions/cena1.html": "<style>.edge{background:rgba(235,235,235,0.919);}</style>"
+        },
+        "funcao": "check_no_glass"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/cena1.html:1: see-through white panel background (alpha 0.919 < 0.92)  ->  rgba(235,235,235,0.919)\n\nFAIL: 1 frosted-glass / see-through-panel use(s) → a blurred/washed-out block occludes the content. Content panels MUST be OPAQUE.\nFIX: remove every `backdrop-filter`; set panel `background:#ffffff` (or white alpha >= 0.92). Get the premium look from border + layered box-shadow, never blur/transparency.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c013",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<script>const tl=gsap.timeline({paused:true});tl.to('.x',{x:100});window.__timelines['main']=tl;</script>"
+        },
+        "funcao": "check_animation_on_timeline"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 1 个文件的动画均挂在可 seek 的时间轴上(无裸 gsap.to / 无 @keyframes)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c014",
+      "entrada": {
+        "arquivos": {
+          "compositions/cena1.html": "<script>gsap.to('.spark',{opacity:0,duration:1});</script>"
+        },
+        "funcao": "check_animation_on_timeline"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "cena1.html:1: bare `gsap.to(` — 该动画没挂到可 seek 的时间轴(tl)，渲染时只 seek `window.__timelines[id]`，此 tween 不会被驱动 → 动效在 MP4 里不播/乱播(渲不出来)。\n\nFAIL: 1 处动画不在可 seek 的时间轴上(渲染时不会播)。\nFIX: 把每一个补间都挂到该场景【暂停且已注册】的时间轴上——`tl.to(...)` / `tl.fromTo(...)`；环境循环动效(orb 漂移、辉光脉动、火星四射)也要用 `tl.to(el,{…,repeat:R(dur),yoyo:true}, at)` 挂在 tl 上，不要用裸 `gsap.to()`。确保 `tl = gsap.timeline({paused:true})` 且 `window.__timelines[\"<id>\"]=tl`。CSS `@keyframes`/`animation:` 也要改成 tl 上的 GSAP 补间。渲染后抽帧确认动效真的在动(见 step-6 视觉自查闭环)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c015",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<script>gsap.from('.title',{y:-20});gsap.fromTo('.box',{scale:0},{scale:1});</script>"
+        },
+        "funcao": "check_animation_on_timeline"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "index.html:1: bare `gsap.from(` — 该动画没挂到可 seek 的时间轴(tl)，渲染时只 seek `window.__timelines[id]`，此 tween 不会被驱动 → 动效在 MP4 里不播/乱播(渲不出来)。\nindex.html:1: bare `gsap.fromTo(` — 该动画没挂到可 seek 的时间轴(tl)，渲染时只 seek `window.__timelines[id]`，此 tween 不会被驱动 → 动效在 MP4 里不播/乱播(渲不出来)。\n\nFAIL: 2 处动画不在可 seek 的时间轴上(渲染时不会播)。\nFIX: 把每一个补间都挂到该场景【暂停且已注册】的时间轴上——`tl.to(...)` / `tl.fromTo(...)`；环境循环动效(orb 漂移、辉光脉动、火星四射)也要用 `tl.to(el,{…,repeat:R(dur),yoyo:true}, at)` 挂在 tl 上，不要用裸 `gsap.to()`。确保 `tl = gsap.timeline({paused:true})` 且 `window.__timelines[\"<id>\"]=tl`。CSS `@keyframes`/`animation:` 也要改成 tl 上的 GSAP 补间。渲染后抽帧确认动效真的在动(见 step-6 视觉自查闭环)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c016",
+      "entrada": {
+        "arquivos": {
+          "compositions/cena1.html": "<style>@keyframes spin{to{transform:rotate(360deg);}}</style><div class=\"spin\"></div>"
+        },
+        "funcao": "check_animation_on_timeline"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "cena1.html:1: CSS `@keyframes` — CSS 关键帧动画不随 seek 渲染 → 动效渲不出来。改用挂在 tl 上的 GSAP 补间。\n\nFAIL: 1 处动画不在可 seek 的时间轴上(渲染时不会播)。\nFIX: 把每一个补间都挂到该场景【暂停且已注册】的时间轴上——`tl.to(...)` / `tl.fromTo(...)`；环境循环动效(orb 漂移、辉光脉动、火星四射)也要用 `tl.to(el,{…,repeat:R(dur),yoyo:true}, at)` 挂在 tl 上，不要用裸 `gsap.to()`。确保 `tl = gsap.timeline({paused:true})` 且 `window.__timelines[\"<id>\"]=tl`。CSS `@keyframes`/`animation:` 也要改成 tl 上的 GSAP 补间。渲染后抽帧确认动效真的在动(见 step-6 视觉自查闭环)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c017",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- gsap.to('.old',{x:10}); --><script>gsap.set('.init',{opacity:1});</script>"
+        },
+        "funcao": "check_animation_on_timeline"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 1 个文件的动画均挂在可 seek 的时间轴上(无裸 gsap.to / 无 @keyframes)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c018",
+      "entrada": {
+        "arquivos": {
+          "compositions/cena1.html": "<script>gsap.registerPlugin(ScrollTrigger);const tl=gsap.timeline();tl.fromTo('.a',{x:0},{x:10});</script>"
+        },
+        "funcao": "check_animation_on_timeline"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 1 个文件的动画均挂在可 seek 的时间轴上(无裸 gsap.to / 无 @keyframes)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c019",
+      "entrada": {
+        "arquivos": {},
+        "funcao": "check_animation_on_timeline"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no compositions under dist.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c020",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>Genética básica</p><span>Mendel</span>"
+        },
+        "funcao": "check_chromosome_example"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: not a chromosome cell-division scene — check not applicable.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c021",
+      "entrada": {
+        "arquivos": {
+          "compositions/mitose.html": "Mitosis Chromosomes x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\" tl.to('#spindle',{attr:{x2:50},duration:2});</script>"
+        },
+        "funcao": "check_chromosome_example"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 染色体分裂场景已包含纺锤丝牵引缩短动画，且无360°转圈 — 符合 mitosis 范例。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c022",
+      "entrada": {
+        "arquivos": {
+          "compositions/meiose.html": "<p>Chromosome Behavior During Meiosis</p><div class=\"chromosome\"></div><script>tl.to('.chr',{x:100});</script>"
+        },
+        "funcao": "check_chromosome_example"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 染色体/细胞分裂类场景未遵循 mitosis 范例:\n  - 染色体细胞分裂动画缺少「纺锤丝牵引且缩短」的写法：全项目找不到任何 `<line>` 的 x2/y2 动画补间(GSAP `attr:{x2:…}` / `attr:{y2:…}`)。纺锤丝必须是带 id 的 <line>，其染色单体端随染色单体移动而缩短牵引(与移动同起止/同缓动)。\n\nFIX: 必读并套用范例 references/examples/mitosis-anaphase.scene.html (讲解见 references/example-process-animation.md 的 T2 一分为二并移动 / T3 连接线跟随并缩短牵引 / T4 数目实时计数 / T6 禁止360°转圈)。纺锤丝=动画<line>，x2/y2 随染色单体移向两极而缩短。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c023",
+      "entrada": {
+        "arquivos": {
+          "compositions/cena1.html": "<p>Mitosis chromosome animation</p><script>tl.to('.chr',{rotation:360,repeat:-1,duration:4});</script>"
+        },
+        "funcao": "check_chromosome_example"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 染色体/细胞分裂类场景未遵循 mitosis 范例:\n  - 染色体细胞分裂动画缺少「纺锤丝牵引且缩短」的写法：全项目找不到任何 `<line>` 的 x2/y2 动画补间(GSAP `attr:{x2:…}` / `attr:{y2:…}`)。纺锤丝必须是带 id 的 <line>，其染色单体端随染色单体移动而缩短牵引(与移动同起止/同缓动)。\n  - cena1.html:1: 出现持续 360° 转圈动效(rotation:360 + repeat) → 染色体/内容物体禁止转圈(显廉价)。改用绘制/位移/脉冲/缓慢漂浮。\n\nFIX: 必读并套用范例 references/examples/mitosis-anaphase.scene.html (讲解见 references/example-process-animation.md 的 T2 一分为二并移动 / T3 连接线跟随并缩短牵引 / T4 数目实时计数 / T6 禁止360°转圈)。纺锤丝=动画<line>，x2/y2 随染色单体移向两极而缩短。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c024",
+      "entrada": {
+        "arquivos": {
+          "compositions/ok.html": "<p>Spindle fibers pull sister chromatids toward the two poles</p><script>tl.to('#fiber',{attr:{y2:20},ease:'power2.in'});</script>"
+        },
+        "funcao": "check_chromosome_example"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 染色体分裂场景已包含纺锤丝牵引缩短动画，且无360°转圈 — 符合 mitosis 范例。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c025",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>Metaphase plate and centromere</p><p>Chromosome alignment</p><script>tl.to('.x',{scale:1.2,repeat:2});</script>"
+        },
+        "funcao": "check_chromosome_example"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 染色体/细胞分裂类场景未遵循 mitosis 范例:\n  - 染色体细胞分裂动画缺少「纺锤丝牵引且缩短」的写法：全项目找不到任何 `<line>` 的 x2/y2 动画补间(GSAP `attr:{x2:…}` / `attr:{y2:…}`)。纺锤丝必须是带 id 的 <line>，其染色单体端随染色单体移动而缩短牵引(与移动同起止/同缓动)。\n\nFIX: 必读并套用范例 references/examples/mitosis-anaphase.scene.html (讲解见 references/example-process-animation.md 的 T2 一分为二并移动 / T3 连接线跟随并缩短牵引 / T4 数目实时计数 / T6 禁止360°转圈)。纺锤丝=动画<line>，x2/y2 随染色单体移向两极而缩短。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c026",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<span data-tex=\"E=mc^2\"></span><span data-tex='v=\\frac{d}{t}'></span>"
+        },
+        "funcao": "check_katex_cjk"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no CJK inside KaTeX across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c027",
+      "entrada": {
+        "arquivos": {
+          "compositions/fisica.html": "<span data-tex=\"50\\,\\text{}\"></span>"
+        },
+        "funcao": "check_katex_cjk"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no CJK inside KaTeX across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c028",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<script>katex.render(\"10\\,\\text{/}\", el);</script>"
+        },
+        "funcao": "check_katex_cjk"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no CJK inside KaTeX across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c029",
+      "entrada": {
+        "arquivos": {
+          "compositions/math.html": "<span data-tex=\"\\Delta t = ３０　ｓ\"></span>"
+        },
+        "funcao": "check_katex_cjk"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/math.html:1: CJK '\\u3000０３ｓ' inside KaTeX (data-tex): '\\\\Delta t = ３０\\u3000ｓ'\n\nFAIL: 1 KaTeX input(s) contain CJK characters → they render as □ tofu boxes.\nFIX: move the Chinese unit/text OUT of KaTeX into plain HTML.\n  bad : <span data-tex=\"50\\\\,\\\\text{秒}\"></span>\n  good: 需要 <span data-tex=\"50\"></span> 秒\n  (or keep a Latin unit inside KaTeX: data-tex=\"50\\\\,\\\\text{s}\")\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c030",
+      "entrada": {
+        "arquivos": {
+          "compositions/cena1.html": "<script>katex.render(`F=ma`, node);</script>",
+          "index.html": "<span data-tex=\"\\alpha + \\beta\"></span>"
+        },
+        "funcao": "check_katex_cjk"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no CJK inside KaTeX across 2 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c031",
+      "entrada": {
+        "arquivos": {
+          "compositions/bio.html": "<span data-tex=\"H_2O\"></span> água <span data-tex=\"CO_2\"></span>"
+        },
+        "funcao": "check_katex_cjk"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no CJK inside KaTeX across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c032",
+      "entrada": {
+        "arquivos": {
+          "../STORYBOARD.md": "### Scene 1: A\n### Scene 2: B",
+          "compositions/s1.html": "<div>no timeline here</div>",
+          "index.html": "<div data-composition-src=\"compositions/s1.html\"></div>"
+        },
+        "funcao": "check_scene_coverage"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "compositions/s1.html: does not register a timeline on `window.__timelines` (scene will not animate).\nSTORYBOARD.md plans 2 scenes but index.html only wires 1 composition(s) — do NOT cram multiple planned scenes into one file. Build one composition per planned scene (one special ray / one solution step per scene).\n\nFAIL: scene coverage problem(s): 2. (built=1, planned=2)\nFIX: one composition per storyboard scene; every scene wired in index.html via data-composition-src; every composition registers window.__timelines[...].\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c033",
+      "entrada": {
+        "arquivos": {
+          "../STORYBOARD.md": "## Overview\n### Scene: Start",
+          "compositions/ok.html": "<script>window.__timelines={}</script>",
+          "index.html": "<div data-composition-src='compositions/missing.html'></div><div data-composition-src=\"compositions/ok.html\"></div>"
+        },
+        "funcao": "check_scene_coverage"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: scene coverage — built 1 composition(s), planned 1, all exist and register timelines.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c034",
+      "entrada": {
+        "arquivos": {
+          "../STORYBOARD.md": "### Scene 1\n### Scene 2\n### Scene 3\n### Scene 4",
+          "compositions/a.html": "<script>window.__timelines.a=1</script>",
+          "compositions/b.html": "<script>window.__timelines.b=1</script>",
+          "index.html": "<div DATA-COMPOSITION-SRC = \"compositions/a.html\" ></div><div data-composition-src=\"compositions/b.html\"></div><div data-composition-src=\"compositions/a.html\"></div>"
+        },
+        "funcao": "check_scene_coverage"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: scene coverage — built 2 composition(s), planned n/a, all exist and register timelines.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c035",
+      "entrada": {
+        "arquivos": {
+          "compositions/orphan.html": "<script>window.__timelines={}</script>",
+          "index.html": "<!-- no scenes -->"
+        },
+        "funcao": "check_scene_coverage"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "index.html wires NO scene compositions (no data-composition-src found) — build one composition per storyboard scene and reference each in index.html.\n\nFAIL: scene coverage problem(s): 1. (built=0, planned=n/a)\nFIX: one composition per storyboard scene; every scene wired in index.html via data-composition-src; every composition registers window.__timelines[...].\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c036",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.caption { position:absolute; white-space:nowrap; z-index:500; }</style><div class=\"caption\">Texto curto</div>"
+        },
+        "funcao": "check_caption_overflow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: caption CSS uses `white-space:nowrap` → long lines run off-frame; use `white-space:normal` + `max-width` (wrap as safety net)\ndist/index.html:1: caption bar CSS has no `max-width` → nothing bounds its width; add `max-width:1600px` so it never bleeds past the frame edge\ndist/index.html:1: caption bar has z-index:500 → a scene panel can paint OVER it (字幕被遮挡). Set a very high z-index (e.g. `z-index:2147483647`) so the caption is ALWAYS on top of every scene layer.\n\nFAIL: 3 caption overflow risk(s) → the subtitle can run off the frame edge.\nFIX: caption bar = `max-width:1600px; white-space:normal; text-wrap:balance;` (never nowrap), and split long sentences into short sequential one-line cues (see step-6).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c037",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.caption-bar { position: absolute; left:50%; transform:translateX(-50%); max-width:1800px; z-index:2000; }</style><div class=\"caption-bar\">Linha muito longa que excede o limite de caracteres permitidos para uma legenda segura e legível em vídeo educacional sem quebras</div>"
+        },
+        "funcao": "check_caption_overflow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: caption `max-width:1800px` is wider than the safe area (<= 1728px on a 1920 frame)\ndist/index.html:1: caption centered with `left:50%`+`translateX(-50%)` but no `width:max-content` → it shrink-to-fits to the ~960px half-frame and wraps even short captions; add `width:max-content` (keeps it one line up to max-width)\ndist/index.html:1: caption cue is 109 chars (> 60) → split it into shorter sequential one-line cues (recommend <= 22 chars/cue). Text: Linhamuitolongaqueexcedeolimit…\n\nFAIL: 3 caption overflow risk(s) → the subtitle can run off the frame edge.\nFIX: caption bar = `max-width:1600px; white-space:normal; text-wrap:balance;` (never nowrap), and split long sentences into short sequential one-line cues (see step-6).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c038",
+      "entrada": {
+        "arquivos": {
+          "compositions/cena1.html": "<div class=\"caption\" style=\"white-space:nowrap\">Inline nowrap fail</div>",
+          "index.html": "<style>.caption { position:absolute; max-width:1600px; z-index:9999; white-space:normal; width:max-content; }</style><div class=\"caption\">OK <span class=\"cm\">E=mc^2</span> texto</div>"
+        },
+        "funcao": "check_caption_overflow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/cena1.html:1: inline `white-space:nowrap` on a caption element → remove it\n\nFAIL: 1 caption overflow risk(s) → the subtitle can run off the frame edge.\nFIX: caption bar = `max-width:1600px; white-space:normal; text-wrap:balance;` (never nowrap), and split long sentences into short sequential one-line cues (see step-6).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c039",
+      "entrada": {
+        "arquivos": {
+          "compositions/s1.html": "<style>.caption{position:absolute;left:50%;transform:translateX(-50%);max-width:1600px;z-index:2147483647;width:max-content;white-space:normal}</style><div class=\"caption\">Legenda curta OK</div>"
+        },
+        "funcao": "check_caption_overflow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: captions are width-bounded and short enough across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c040",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.caption-helper{font-size:12px}</style><div class=\"caption\">Sem regra CSS principal de caption com position absolute neste arquivo, mas texto longo demais para testar fallback de contagem de caracteres sem estilo correspondente</div>"
+        },
+        "funcao": "check_caption_overflow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: caption cue is 143 chars (> 60) → split it into shorter sequential one-line cues (recommend <= 22 chars/cue). Text: SemregraCSSprincipaldecaptionc…\n\nFAIL: 1 caption overflow risk(s) → the subtitle can run off the frame edge.\nFIX: caption bar = `max-width:1600px; white-space:normal; text-wrap:balance;` (never nowrap), and split long sentences into short sequential one-line cues (see step-6).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c041",
+      "entrada": {
+        "arquivos": {
+          "compositions/bad.html": "<!doctype html><html><head></head><body><div data-composition-id=\"x\"></div></body></html>"
+        },
+        "funcao": "check_composition_format"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/bad.html:1: 子合成文件包含 `<!DOCTYPE>` — 这是完整HTML文档格式,会导致GSAP脚本无法执行,场景内容全部空白。 Sub-composition contains `<!DOCTYPE>` — full HTML document format breaks GSAP execution → blank panels.\ndist/compositions/bad.html:1: 子合成文件包含 `<html>` — 这是完整HTML文档格式,会导致GSAP脚本无法执行,场景内容全部空白。 Sub-composition contains `<html>` — full HTML document format breaks GSAP execution → blank panels.\ndist/compositions/bad.html:1: 子合成文件包含 `<head>` — 这是完整HTML文档格式,会导致GSAP脚本无法执行,场景内容全部空白。 Sub-composition contains `<head>` — full HTML document format breaks GSAP execution → blank panels.\ndist/compositions/bad.html:1: 子合成文件包含 `<body>` — 这是完整HTML文档格式,会导致GSAP脚本无法执行,场景内容全部空白。 Sub-composition contains `<body>` — full HTML document format breaks GSAP execution → blank panels.\n\nFAIL: 4 format violation(s) in sub-composition files → GSAP脚本无法正确执行 → 场景面板全部空白(blank panels).\nFIX: 子合成文件必须是HTML片段,不能是完整HTML文档。\n     删除 <!DOCTYPE>, <html>, <head>, <body> 等标签,保留以 <div data-composition-id=\"...\"> 为根的片段即可。\n     只有根 index.html 才是完整HTML文档。\n\n     CORRECT format:\n       <div data-composition-id=\"mt-scene\" data-width=\"1920\" data-height=\"1080\">\n         ... <style> ... <script> ...\n       </div>\n\n     WRONG format (causes blank panels):\n       <!doctype html>\n       <html><head>...</head><body>\n         <div data-composition-id=\"mt-scene\" ...>...</div>\n       </body></html>\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c042",
+      "entrada": {
+        "arquivos": {
+          "compositions/noid.html": "<div class=\"scene\"><p>Conteúdo sem data-composition-id</p></div>"
+        },
+        "funcao": "check_composition_format"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/noid.html:1: 子合成文件缺少 `data-composition-id` 属性 — 根元素必须是 `<div data-composition-id=\"...\">`. Missing `data-composition-id` — root element must be `<div data-composition-id=\"...\">`\n\nFAIL: 1 format violation(s) in sub-composition files → GSAP脚本无法正确执行 → 场景面板全部空白(blank panels).\nFIX: 子合成文件必须是HTML片段,不能是完整HTML文档。\n     删除 <!DOCTYPE>, <html>, <head>, <body> 等标签,保留以 <div data-composition-id=\"...\"> 为根的片段即可。\n     只有根 index.html 才是完整HTML文档。\n\n     CORRECT format:\n       <div data-composition-id=\"mt-scene\" data-width=\"1920\" data-height=\"1080\">\n         ... <style> ... <script> ...\n       </div>\n\n     WRONG format (causes blank panels):\n       <!doctype html>\n       <html><head>...</head><body>\n         <div data-composition-id=\"mt-scene\" ...>...</div>\n       </body></html>\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c043",
+      "entrada": {
+        "arquivos": {
+          "compositions/ok.html": "<div data-composition-id='mt-scene' data-width=\"1920\" data-height=\"1080\"><style>.a{color:red}</style><script>//gsap</script></div>"
+        },
+        "funcao": "check_composition_format"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 1 sub-composition(s) are HTML fragments (correct format).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c044",
+      "entrada": {
+        "arquivos": {
+          "compositions/multi_err.html": "<HTML lang=\"zh\"><Head><meta charset=\"utf-8\"></Head><Body><div>sem id</div></Body></HTML>"
+        },
+        "funcao": "check_composition_format"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/multi_err.html:1: 子合成文件包含 `<html>` — 这是完整HTML文档格式,会导致GSAP脚本无法执行,场景内容全部空白。 Sub-composition contains `<html>` — full HTML document format breaks GSAP execution → blank panels.\ndist/compositions/multi_err.html:1: 子合成文件包含 `<head>` — 这是完整HTML文档格式,会导致GSAP脚本无法执行,场景内容全部空白。 Sub-composition contains `<head>` — full HTML document format breaks GSAP execution → blank panels.\ndist/compositions/multi_err.html:1: 子合成文件包含 `<body>` — 这是完整HTML文档格式,会导致GSAP脚本无法执行,场景内容全部空白。 Sub-composition contains `<body>` — full HTML document format breaks GSAP execution → blank panels.\ndist/compositions/multi_err.html:1: 子合成文件缺少 `data-composition-id` 属性 — 根元素必须是 `<div data-composition-id=\"...\">`. Missing `data-composition-id` — root element must be `<div data-composition-id=\"...\">`\n\nFAIL: 4 format violation(s) in sub-composition files → GSAP脚本无法正确执行 → 场景面板全部空白(blank panels).\nFIX: 子合成文件必须是HTML片段,不能是完整HTML文档。\n     删除 <!DOCTYPE>, <html>, <head>, <body> 等标签,保留以 <div data-composition-id=\"...\"> 为根的片段即可。\n     只有根 index.html 才是完整HTML文档。\n\n     CORRECT format:\n       <div data-composition-id=\"mt-scene\" data-width=\"1920\" data-height=\"1080\">\n         ... <style> ... <script> ...\n       </div>\n\n     WRONG format (causes blank panels):\n       <!doctype html>\n       <html><head>...</head><body>\n         <div data-composition-id=\"mt-scene\" ...>...</div>\n       </body></html>\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c045",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!DOCTYPE html><html><body>Root OK</body></html>"
+        },
+        "funcao": "check_composition_format"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no compositions/ directory under dist — nothing to check.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c046",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><defs><filter id=\"glow\"><feGaussianBlur stdDeviation=\"2\"/></filter></defs><line x1=\"100\" y1=\"50\" x2=\"300\" y2=\"50\" filter=\"url(#glow)\" stroke=\"red\"/></svg>"
+        },
+        "funcao": "check_svg_filter_bbox"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: <line> is horizontal (bbox height = 0) but has filter=\"url(#glow)\" → zero-area filter region makes the line + arrowhead INVISIBLE.\n\nFAIL: 1 axis-aligned <line>(s) carry a bbox-relative glow/blur filter. They render NOTHING in the video (only their <text> labels show).\nFIX (pick one):\n  1. BEST — remove filter=\"url(#…)\" from the arrow/line; use a thicker stroke.\n  2. Make the filter absolute so it ignores the degenerate bbox:\n       <filter id=\"fGlow\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"<viewBoxW>\" height=\"<viewBoxH>\">…</filter>\n  3. Apply the glow to a wrapping <g> with a non-degenerate child.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c047",
+      "entrada": {
+        "arquivos": {
+          "compositions/vert.html": "<svg><defs><filter id=\"blur\"><feGaussianBlur/></filter></defs><line x1=\"200\" y1=\"0\" x2=\"200\" y2=\"400\" filter=\"url(#blur)\"/><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"100\" filter=\"url(#blur)\"/></svg>"
+        },
+        "funcao": "check_svg_filter_bbox"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/vert.html:1: <line> is vertical (bbox width = 0) but has filter=\"url(#blur)\" → zero-area filter region makes the line + arrowhead INVISIBLE.\n\nFAIL: 1 axis-aligned <line>(s) carry a bbox-relative glow/blur filter. They render NOTHING in the video (only their <text> labels show).\nFIX (pick one):\n  1. BEST — remove filter=\"url(#…)\" from the arrow/line; use a thicker stroke.\n  2. Make the filter absolute so it ignores the degenerate bbox:\n       <filter id=\"fGlow\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"<viewBoxW>\" height=\"<viewBoxH>\">…</filter>\n  3. Apply the glow to a wrapping <g> with a non-degenerate child.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c048",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><defs><filter id=\"safe\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"1920\" height=\"1080\"><feGaussianBlur/></filter></defs><line x1=\"500\" y1=\"100\" x2=\"500\" y2=\"900\" filter=\"url(#safe)\"/></svg>"
+        },
+        "funcao": "check_svg_filter_bbox"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no axis-aligned filtered <line>s across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c049",
+      "entrada": {
+        "arquivos": {
+          "compositions/zero.html": "<svg><defs><filter id=\"f1\"><feDropShadow/></filter></defs><line x1=\"400\" y1=\"300\" x2=\"400\" y2=\"300\" filter=\"url(#f1)\"/></svg>"
+        },
+        "funcao": "check_svg_filter_bbox"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/zero.html:1: <line> is zero-length (draw-on start) → axis-aligned but has filter=\"url(#f1)\" → zero-area filter region makes the line + arrowhead INVISIBLE.\n\nFAIL: 1 axis-aligned <line>(s) carry a bbox-relative glow/blur filter. They render NOTHING in the video (only their <text> labels show).\nFIX (pick one):\n  1. BEST — remove filter=\"url(#…)\" from the arrow/line; use a thicker stroke.\n  2. Make the filter absolute so it ignores the degenerate bbox:\n       <filter id=\"fGlow\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"<viewBoxW>\" height=\"<viewBoxH>\">…</filter>\n  3. Apply the glow to a wrapping <g> with a non-degenerate child.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c050",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><line x1=\"10\" y1=\"10\" x2=\"200\" y2=\"300\" stroke=\"blue\"/><text x=\"10\" y=\"10\">Sem filtro</text></svg>"
+        },
+        "funcao": "check_svg_filter_bbox"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no axis-aligned filtered <line>s across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c051",
+      "entrada": {
+        "arquivos": {
+          "compositions/not_circuit.html": "<div><p>Esta cena é sobre óptica, não tem elementos de circuito suficientes para ativar a verificação.</p></div>"
+        },
+        "funcao": "check_circuit_inventory"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no duplicated single-instance instruments across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c052",
+      "entrada": {
+        "arquivos": {
+          "compositions/dup_switch.html": "Power supply, key, switch, light bulb"
+        },
+        "funcao": "check_circuit_inventory"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no duplicated single-instance instruments across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    }
+  ],
+  "instaveis": [],
+  "fingerprint": "e8ab4c25504c787f",
+  "gravado_em": "2026-12-05T18:58:04.902208992+00:00"
+}
