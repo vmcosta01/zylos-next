@@ -30,6 +30,7 @@
 pub mod error;
 pub mod politica;
 pub mod regras;
+pub mod relogio;
 pub mod schema;
 pub mod store;
 

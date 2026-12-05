@@ -7,6 +7,9 @@
 //! - Chain linking via previous-entry hash for sequential integrity
 //! - SQLite WAL-backed persistence with export/import capability
 
+pub mod canonico;
+pub use canonico::{hash_jcs, jcs};
+
 use chrono::{DateTime, Utc};
 use ed25519_dalek::{Signer, SigningKey, Verifier, VerifyingKey};
 use rand::rngs::OsRng;

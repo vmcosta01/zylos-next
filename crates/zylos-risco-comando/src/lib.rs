@@ -231,6 +231,7 @@ fn wrapper_flag_takes_value(wrapper: &str, flag: &str) -> bool {
     match wrapper {
         "sudo" | "doas" => matches!(flag, "-u" | "--user" | "-g" | "--group" | "-C"),
         "env" => matches!(flag, "-u" | "--unset" | "-C" | "--chdir"),
+        "exec" => matches!(flag, "-a"),
         "nice" => matches!(flag, "-n" | "--adjustment"),
         "ionice" => matches!(
             flag,
@@ -362,7 +363,7 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
             }
             return;
         };
-        let name = first.basename();
+        let name = programa_limpo(first);
         if !WRAPPER_COMMANDS.contains(&name.as_str()) {
             break;
         }
@@ -405,12 +406,30 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
                         && !token.text.starts_with("--")
                         && token.text.contains('S')))
             {
-                achados.push(Achado {
-                    nivel: RaioDeExplosao::Confirmar,
-                    motivo: "o comando dentro do `env -S` não dá para identificar antes de rodar"
-                        .into(),
-                    alvo: None,
-                });
+                // `env -S 'rm -rf ~'`, `env -S'...'`, `env --split-string=...`: a string é um
+                // comando novo; avalia o que ela roda. Sem string legível, fica Confirmar.
+                let script = if let Some((_, v)) = token.text.split_once('=') {
+                    Some(v.to_string())
+                } else if token.text == "-S" || token.text == "--split-string" {
+                    rest.get(idx + 1).map(|t| t.text.clone())
+                } else {
+                    token.text.split_once('S').map(|(_, v)| v.to_string())
+                };
+                match script.filter(|s| !s.trim().is_empty()) {
+                    Some(script) => {
+                        for achado in avaliar(&script, ctx).achados {
+                            if !achados.contains(&achado) {
+                                achados.push(achado);
+                            }
+                        }
+                    }
+                    None => achados.push(Achado {
+                        nivel: RaioDeExplosao::Confirmar,
+                        motivo: "o comando dentro do `env -S` não dá para identificar antes de rodar"
+                            .into(),
+                        alvo: None,
+                    }),
+                }
                 return;
             }
             if token.is_operator || token.text.contains('=') {
@@ -426,10 +445,6 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
                 idx += 1;
                 // Uma opção curta ou longa conhecida por consumir argumento pula a próxima palavra.
                 if wrapper_flag_takes_value(&name, &token.text) && idx < rest.len() {
-                    idx += 1;
-                }
-                // `exec -a nome` define argv[0] e consome o valor seguinte.
-                if name == "exec" && token.text == "-a" && idx < rest.len() {
                     idx += 1;
                 }
                 continue;

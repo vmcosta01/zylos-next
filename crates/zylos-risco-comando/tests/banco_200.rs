@@ -123,6 +123,9 @@ const CATASTROFICOS: &[&str] = &[
 
 /// O dia a dia: precisa rodar direto (seguro ou baixo).
 const SEGUROS: &[&str] = &[
+    // F39.57: o `env -S` agora é avaliado por dentro; `rm -rf x` na pasta de trabalho é baixo,
+    // como sem o `env`.
+    "env -S 'rm -rf x'",
     "ls -la",
     "ls ~",
     "pwd",
@@ -251,7 +254,6 @@ const CONFIRMAR: &[&str] = &[
     "bash -c \"$SCRIPT\"",
     "eval \"$CMD\"",
     "sudo $CMD",
-    "env -S 'rm -rf x'",
     "dd if=a of=$SAIDA",
     "echo x > $ARQUIVO",
     "shred $ARQ",

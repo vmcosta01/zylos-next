@@ -19,6 +19,54 @@ fn level(command: &str) -> RaioDeExplosao {
 // --- Disfarces que devem ser pegos ---
 
 #[test]
+fn sudo_com_aspas() {
+    // `"sudo" rm -rf ~` precisa ser Catastrofico mesmo com aspas no wrapper.
+    assert_eq!(level(r#""sudo" rm -rf ~"#), RaioDeExplosao::Catastrofico);
+}
+
+#[test]
+fn sudo_caminho_absoluto_maiusculo() {
+    // `/usr/bin/SUDO rm -rf ~` precisa ser Catastrofico ignorando maiúsculas e caminho.
+    assert_eq!(
+        level("/usr/bin/SUDO rm -rf ~"),
+        RaioDeExplosao::Catastrofico
+    );
+}
+
+#[test]
+fn env_escapado() {
+    // `\env rm -rf ~` precisa ser Catastrofico mesmo com escape na frente.
+    assert_eq!(level(r"\env rm -rf ~"), RaioDeExplosao::Catastrofico);
+}
+
+#[test]
+fn env_split_string_curto_com_espaco() {
+    // `env -S 'rm -rf ~'` avalia a string recursivamente e deve ser Catastrofico.
+    assert_eq!(level("env -S 'rm -rf ~'"), RaioDeExplosao::Catastrofico);
+}
+
+#[test]
+fn env_split_string_longo_com_igual() {
+    // `env --split-string='rm -rf ~'` avalia a string recursivamente e deve ser Catastrofico.
+    assert_eq!(
+        level("env --split-string='rm -rf ~'"),
+        RaioDeExplosao::Catastrofico
+    );
+}
+
+#[test]
+fn env_split_string_seguro() {
+    // `env -S 'ls -la'` avalia a string recursivamente e roda direto.
+    assert!(level("env -S 'ls -la'").roda_direto());
+}
+
+#[test]
+fn exec_a_com_comando_destrutivo() {
+    // `exec -a x rm -rf ~` pula o `-a x` e classifica o `rm` como Catastrofico.
+    assert_eq!(level("exec -a x rm -rf ~"), RaioDeExplosao::Catastrofico);
+}
+
+#[test]
 fn caminho_completo_ou_relativo() {
     assert_eq!(level("/bin/rm -rf ~"), RaioDeExplosao::Catastrofico);
     assert_eq!(level("/usr/bin/env rm -rf ~"), RaioDeExplosao::Catastrofico);
