@@ -1739,6 +1739,10 @@ impl Agente {
         // Texto das respostas cortadas, para a resposta final não perder o começo (F39.3).
         let mut cortado = String::new();
         let mut lembrou_fundo = false;
+        // F39.14: perto do fim de custo, passos ou tempo, o modelo é avisado uma vez para fechar.
+        let mut avisou_fechamento = false;
+        // F39.13: "contexto cheio" do provedor ganha uma compactação forte antes de falhar.
+        let mut compactou_por_falha = false;
         loop {
             e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
             if cancelar.is_cancelled() {
@@ -1761,6 +1765,14 @@ impl Agente {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
                     .await;
+            }
+            if !avisou_fechamento {
+                if let Some(nota) = aviso_de_fechamento(e) {
+                    avisou_fechamento = true;
+                    e.mensagens.push(Mensagem::usuario(nota));
+                    let i = e.novo_passo(TipoPasso::Coordenacao, json!({"aviso": "fechamento"}));
+                    e.fechar_passo(i);
+                }
             }
             self.aplicar_orientacoes(e).await;
             self.aconselhar_se_travado(e).await;
@@ -1801,7 +1813,25 @@ impl Agente {
                         .await
                 }
                 Some(Ok(Err(erro))) => {
-                    e.erro = Some(zylos_pensar::erro_do_provedor(erro).to_string());
+                    let classe = zylos_pensar::falhas::classificar(&erro);
+                    if classe == zylos_pensar::falhas::ClasseFalha::ContextoCheio
+                        && !compactou_por_falha
+                    {
+                        compactou_por_falha = true;
+                        let alvo = tokens_estimados(e) / 2;
+                        if self.compactar_ate(e, alvo, None, "contexto_cheio").await > 0 {
+                            continue;
+                        }
+                    }
+                    // O passo de pensamento que falhou guarda a classe da falha.
+                    if let Some(p) = e.passos.get_mut(i) {
+                        p.detalhe = json!({"falha": classe, "explicacao": classe.em_texto()});
+                    }
+                    e.erro = Some(format!(
+                        "{}: {}",
+                        classe.em_texto(),
+                        zylos_pensar::erro_do_provedor(erro)
+                    ));
                     return self
                         .terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
                         .await;
@@ -3358,6 +3388,41 @@ fn rel_de(raiz: &std::path::Path, abs: &std::path::Path) -> String {
         .unwrap_or(abs)
         .to_string_lossy()
         .replace('\\', "/")
+}
+
+/// F39.14: aviso para fechar o trabalho quando custo (80%), passos (faltam 2) ou tempo (85%)
+/// estão perto do limite. `None` enquanto há folga.
+pub fn aviso_de_fechamento(e: &Execucao) -> Option<String> {
+    let mut partes: Vec<String> = Vec::new();
+    if let (Some(gasto), Some(max)) = (e.gasto.custo_usd, e.limites.max_custo_usd) {
+        if max > 0.0 && gasto >= 0.8 * max {
+            partes.push(format!(
+                "o orçamento está quase no fim (US$ {gasto:.4} de US$ {max:.4})"
+            ));
+        }
+    }
+    let max_passos = e.limites.max_passos;
+    if max_passos >= 5 && e.gasto.chamadas_modelo + 2 >= max_passos {
+        let restam = max_passos.saturating_sub(e.gasto.chamadas_modelo);
+        partes.push(format!("restam {restam} passos"));
+    }
+    if e.limites.max_segundos > 0 {
+        let max = e.limites.max_segundos as f64;
+        if e.gasto.segundos_ativos >= 0.85 * max {
+            let restam = (max - e.gasto.segundos_ativos).max(0.0).ceil() as u64;
+            partes.push(format!("restam {restam} segundos"));
+        }
+    }
+    let ultima = partes.pop()?;
+    let razao = if partes.is_empty() {
+        ultima
+    } else {
+        format!("{} e {ultima}", partes.join(", "))
+    };
+    Some(format!(
+        "Atenção: {razao}. Termine agora: entregue o que já tem pronto, sem começar trabalho \
+         novo, e diga em uma linha o que ficou faltando."
+    ))
 }
 
 pub fn tokens_estimados(e: &Execucao) -> usize {

@@ -10,6 +10,7 @@ pub mod cache;
 pub mod chaves;
 pub mod conversa;
 pub mod descoberta;
+pub mod falhas;
 pub mod linguas;
 pub mod permissoes;
 pub mod provedores;

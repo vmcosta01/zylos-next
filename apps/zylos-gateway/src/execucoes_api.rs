@@ -796,6 +796,14 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             },
         }
     }
+
+    fn cancelar(&self, id: &str) {
+        let r = cancelar(&self.0, id);
+        // 409: a filha terminou nesse meio tempo, nada a fazer.
+        if !r.status().is_success() && r.status() != StatusCode::CONFLICT {
+            tracing::warn!(execucao = %id, status = %r.status(), "não deu para cancelar o subagente largado");
+        }
+    }
 }
 
 /// Uma execução da árvore de um pai parada esperando uma pessoa.

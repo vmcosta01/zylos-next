@@ -3027,3 +3027,144 @@ async fn orientacao_que_chega_no_fim_nao_se_perde() {
     assert_eq!(vistos.len(), 2);
     assert_eq!(orientacoes_vistas(&vistos[1]), ["responda em português"]);
 }
+
+/// F39.13: ferramenta que devolve muito texto, para encher o contexto.
+fn registro_enorme() -> Registro {
+    struct Enorme(Perfil);
+    #[async_trait]
+    impl Ferramenta for Enorme {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto(format!("{}{}", a["i"], "b".repeat(8_000))))
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Enorme(Perfil::novo(
+        "dados.ler",
+        "",
+        json!({"type":"object"}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    r
+}
+
+fn contexto_cheio() -> Result<RespostaConversa, ErroProvedor> {
+    Err(ErroProvedor::Recusou {
+        status: 400,
+        trecho: "context_length_exceeded: too many tokens".into(),
+    })
+}
+
+#[tokio::test]
+async fn contexto_cheio_compacta_uma_vez_e_continua() {
+    let mut rs: VecDeque<_> = (0..6)
+        .map(|i| Ok(chamadas(&[("d", "dados.ler", json!({"i": i}))])))
+        .collect();
+    rs.push_back(contexto_cheio());
+    rs.push_back(Ok(texto("fim")));
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(rs),
+        ..Default::default()
+    });
+    let a = Agente::novo(c.clone(), registro_enorme());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("fim"));
+    assert!(e
+        .passos
+        .iter()
+        .any(|p| p.tipo == TipoPasso::Compactacao && p.detalhe["motivo"] == "contexto_cheio"));
+    assert!(resultados(&e)[0].1.contains("removido"));
+}
+
+#[tokio::test]
+async fn contexto_cheio_duas_vezes_falha_explicando() {
+    let mut rs: VecDeque<_> = (0..6)
+        .map(|i| Ok(chamadas(&[("d", "dados.ler", json!({"i": i}))])))
+        .collect();
+    rs.push_back(contexto_cheio());
+    rs.push_back(contexto_cheio());
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(rs),
+        ..Default::default()
+    });
+    let a = Agente::novo(c, registro_enorme());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::ErroProvedor));
+    let erro = e.erro.unwrap();
+    assert!(erro.contains("limite de contexto"), "{erro}");
+    assert!(erro.contains("400"), "{erro}");
+    let ultimo = e
+        .passos
+        .iter()
+        .rev()
+        .find(|p| p.tipo == TipoPasso::Pensamento)
+        .expect("nenhum passo de pensamento");
+    assert_eq!(ultimo.detalhe["falha"], "contexto_cheio");
+}
+
+#[tokio::test]
+async fn limite_de_uso_falha_com_classe_na_mensagem() {
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(VecDeque::from([Err(ErroProvedor::Recusou {
+            status: 429,
+            trecho: "rate limit".into(),
+        })])),
+        ..Default::default()
+    });
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::ErroProvedor));
+    let erro = e.erro.unwrap();
+    assert!(
+        erro.contains("limite de uso") && erro.contains("429"),
+        "{erro}"
+    );
+}
+
+/// F39.14: perto do limite de passos o modelo é avisado uma vez para fechar.
+#[tokio::test]
+async fn perto_do_limite_de_passos_avisa_uma_vez_para_fechar() {
+    let rs = (0..4)
+        .map(|_| chamadas(&[("c", "matematica.calcular", json!({"expressao": "1+1"}))]))
+        .chain([texto("parcial: 2")])
+        .collect();
+    let c = Roteiro::com(rs);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let mut p = pedido("x");
+    p.limites.max_passos = 5;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let vistos = c.vistos.lock().unwrap();
+    let avisos = |m: &[Mensagem]| m.iter().filter(|x| tem_texto(x, "Termine agora")).count();
+    assert_eq!(avisos(&vistos[2]), 0);
+    assert_eq!(avisos(&vistos[3]), 1, "{:?}", vistos[3].last());
+    assert_eq!(avisos(&vistos[4]), 1, "aviso não se repete");
+    assert!(tem_texto(vistos[3].last().unwrap(), "restam 2 passos"));
+    assert_eq!(
+        e.passos
+            .iter()
+            .filter(|p| p.detalhe["aviso"] == "fechamento")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn aviso_de_fechamento_junta_custo_e_tempo() {
+    let mut e = zylos_agente::Execucao::nova(pedido("x"));
+    e.limites.max_custo_usd = Some(0.10);
+    e.gasto.custo_usd = Some(0.05);
+    assert!(zylos_agente::aviso_de_fechamento(&e).is_none());
+    e.gasto.custo_usd = Some(0.09);
+    e.limites.max_segundos = 100;
+    e.gasto.segundos_ativos = 90.0;
+    let t = zylos_agente::aviso_de_fechamento(&e).unwrap();
+    assert!(
+        t.contains("US$ 0.0900 de US$ 0.1000") && t.contains("restam 10 segundos"),
+        "{t}"
+    );
+}
