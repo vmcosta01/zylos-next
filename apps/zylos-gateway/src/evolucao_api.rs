@@ -683,7 +683,14 @@ async fn descartar_laco(
     let Some(evo) = st else {
         return desligada();
     };
-    // O id é saneado em `retomada` (só [A-Za-z0-9_-]): nada sai de `estado/laco/`.
+    // Recusa já na borda; `retomada` também saneia (só [A-Za-z0-9_-]).
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return (StatusCode::BAD_REQUEST, "id de laço inválido").into_response();
+    }
     let pasta = evo.ev.pastas().lacos();
     let alvo = id.clone();
     match tokio::task::spawn_blocking(move || zylos_evolucao::retomada::encerrar(&pasta, &alvo))
