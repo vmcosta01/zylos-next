@@ -55,6 +55,10 @@ pub const FECHADO_POR_SECS: u64 = 300;
 /// Prefixo dos tokens de aparelho.
 pub const PREFIXO_TOKEN: &str = "zyl_cel_";
 
+/// Teto padrão de aparelhos (ativos ou pendentes) por tenant (38.2). Muda com
+/// `ZYLOS_CELULAR_MAX_APARELHOS` (1 a 50).
+pub const MAX_APARELHOS: usize = 5;
+
 /// Alfabeto do código (sem 0/O/1/I para leitura fácil).
 const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -151,6 +155,10 @@ pub enum RelayError {
     Fechado {
         ate: u64,
     },
+    /// O tenant já tem o máximo de aparelhos ativos e pendentes (38.2).
+    TetoAparelhos {
+        max: usize,
+    },
     Db(String),
 }
 
@@ -244,6 +252,8 @@ pub fn qr_svg(data: &str) -> Result<String, String> {
 /// Store SQLite de aparelhos e códigos de pareamento.
 pub struct RelayStore {
     conn: Mutex<Connection>,
+    /// Teto de aparelhos ativos e pendentes por tenant.
+    max_aparelhos: usize,
 }
 
 impl RelayStore {
@@ -263,7 +273,14 @@ impl RelayStore {
         zylos_migracoes::aplicar_nomeado(&conn, "relay", MIGRACOES).map(|_| ())?;
         Ok(Self {
             conn: Mutex::new(conn),
+            max_aparelhos: MAX_APARELHOS,
         })
+    }
+
+    /// Troca o teto de aparelhos por tenant (padrão [`MAX_APARELHOS`]).
+    pub fn com_max_aparelhos(mut self, n: usize) -> Self {
+        self.max_aparelhos = n;
+        self
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -331,13 +348,18 @@ impl RelayStore {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        tx.execute(
-            "DELETE FROM relay_pair_codes WHERE code_hash = ?1",
-            params![hash],
-        )?;
         let (tenant, dono, papeis) = match codigo {
             Some((exp, t, d, p)) if (exp as u64) > now => (t, d, p),
-            _ => {
+            // Código que existiu e venceu: não é tentativa de adivinhar, não conta erro.
+            Some(_) => {
+                tx.execute(
+                    "DELETE FROM relay_pair_codes WHERE code_hash = ?1",
+                    params![hash],
+                )?;
+                tx.commit()?;
+                return Err(RelayError::InvalidCode);
+            }
+            None => {
                 let erros: i64 = tx.query_row(
                     "UPDATE relay_tentativas SET erros = erros + 1 WHERE chave = 1
                      RETURNING erros",
@@ -362,6 +384,24 @@ impl RelayStore {
                 return Err(RelayError::InvalidCode);
             }
         };
+        // Teto antes de gastar o código: com o teto cheio, o mesmo código vale depois de
+        // revogar um aparelho.
+        let ocupados: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM relay_devices
+             WHERE tenant = ?1 AND estado IN ('ativo', 'pendente')",
+            params![tenant],
+            |r| r.get(0),
+        )?;
+        if ocupados as usize >= self.max_aparelhos {
+            tx.commit()?;
+            return Err(RelayError::TetoAparelhos {
+                max: self.max_aparelhos,
+            });
+        }
+        tx.execute(
+            "DELETE FROM relay_pair_codes WHERE code_hash = ?1",
+            params![hash],
+        )?;
         tx.execute("UPDATE relay_tentativas SET erros = 0 WHERE chave = 1", [])?;
         let id = format!("dev-{}", random_hex(8));
         let token = format!("{PREFIXO_TOKEN}{id}_{}", random_hex(32));
@@ -594,10 +634,17 @@ impl RelayState {
     /// Abre `ZYLOS_RELAY_DB` (padrão `<pasta de dados>/relay.db`); se falhar, cai para memória.
     pub fn from_env() -> Self {
         let path = crate::dados::caminho_ou("ZYLOS_RELAY_DB", "relay.db");
-        let store = RelayStore::open(&path).unwrap_or_else(|e| {
+        let mut store = RelayStore::open(&path).unwrap_or_else(|e| {
             tracing::warn!(error = ?e, path = %path, "relay: falha ao abrir store, usando memória");
             RelayStore::open(":memory:").expect("sqlite em memória")
         });
+        if let Some(n) = std::env::var("ZYLOS_CELULAR_MAX_APARELHOS")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|n| (1..=50).contains(n))
+        {
+            store = store.com_max_aparelhos(n);
+        }
         Self {
             store: Arc::new(store),
             limite: Arc::default(),
@@ -626,6 +673,10 @@ fn db_err(e: RelayError) -> Response {
         RelayError::InvalidCode => err(StatusCode::BAD_REQUEST, "invalid_or_expired_code"),
         RelayError::NotFound => err(StatusCode::NOT_FOUND, "device_not_found"),
         RelayError::NaoPendente => err(StatusCode::CONFLICT, "nao_pendente_ou_vencido"),
+        RelayError::TetoAparelhos { max } => err(
+            StatusCode::CONFLICT,
+            &format!("limite de {max} aparelhos atingido; revogue um no PC"),
+        ),
         RelayError::Fechado { ate } => {
             let espera = ate.saturating_sub(now_secs()).max(1);
             (
@@ -1396,5 +1447,73 @@ mod tests {
         let mai = format!("zyl_cel_dev-abc_{}", "A".repeat(64));
         assert_eq!(id_do_token(&mai), None);
         assert_eq!(id_do_token("zyl_cel_dev-abc_curto"), None);
+    }
+
+    #[test]
+    fn teto_de_aparelhos_recusa_e_nao_gasta_o_codigo() {
+        let s = RelayStore::open(":memory:").unwrap().com_max_aparelhos(2);
+        let (primeiro, _) = ativo(&s, 100);
+        // O segundo fica pendente: pendente também ocupa vaga.
+        let (c2, _) = s.issue_code(100, &eu()).unwrap();
+        s.pair(&c2, "Cel2", "android", 100).unwrap();
+        let (c3, _) = s.issue_code(100, &eu()).unwrap();
+        assert!(matches!(
+            s.pair(&c3, "Cel3", "android", 100),
+            Err(RelayError::TetoAparelhos { max: 2 })
+        ));
+        // Teto cheio não é código errado.
+        let erros: i64 = s
+            .conn()
+            .query_row("SELECT erros FROM relay_tentativas", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(erros, 0);
+        s.revoke(TENANT_LOCAL, &primeiro).unwrap();
+        // O mesmo código vale depois de abrir vaga.
+        assert_eq!(
+            s.pair(&c3, "Cel3", "android", 100).unwrap().device.name,
+            "Cel3"
+        );
+    }
+
+    #[test]
+    fn outro_tenant_nao_conta_para_o_teto() {
+        let s = RelayStore::open(":memory:").unwrap().com_max_aparelhos(1);
+        let outro = Identidade {
+            tenant: "outro".into(),
+            dono: "outro:ana".into(),
+            papeis: vec![Papel::Admin],
+        };
+        let (c1, _) = s.issue_code(200, &outro).unwrap();
+        s.pair(&c1, "DelaCel", "ios", 200).unwrap();
+        let (c2, _) = s.issue_code(200, &eu()).unwrap();
+        assert!(s.pair(&c2, "MeuCel", "android", 200).is_ok());
+        let (c3, _) = s.issue_code(200, &eu()).unwrap();
+        assert!(matches!(
+            s.pair(&c3, "Outro", "android", 200),
+            Err(RelayError::TetoAparelhos { max: 1 })
+        ));
+    }
+
+    #[test]
+    fn codigo_vencido_nao_conta_como_erro() {
+        let s = RelayStore::open(":memory:").unwrap();
+        let (c, _) = s.issue_code(100, &eu()).unwrap();
+        let depois = 100 + PAIR_CODE_TTL_SECS + 1;
+        assert!(matches!(
+            s.pair(&c, "Pixel", "android", depois),
+            Err(RelayError::InvalidCode)
+        ));
+        let erros: i64 = s
+            .conn()
+            .query_row("SELECT erros FROM relay_tentativas", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(erros, 0);
+        // Usado de novo, já não existe: aí sim conta.
+        assert!(s.pair(&c, "Pixel", "android", depois).is_err());
+        let erros: i64 = s
+            .conn()
+            .query_row("SELECT erros FROM relay_tentativas", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(erros, 1);
     }
 }
