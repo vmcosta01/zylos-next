@@ -329,6 +329,9 @@ pub struct Execucao {
     /// F40.5: quantas vezes o verificador separado reprovou a conclusão (não zera).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub reprovacoes_verificador: u32,
+    /// F40.1: chamadas de ferramenta seguidas que deram erro (zera no primeiro acerto).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub erros_seguidos: u32,
     /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
     /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

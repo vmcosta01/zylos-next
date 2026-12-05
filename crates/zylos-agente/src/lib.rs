@@ -12,6 +12,7 @@
 
 pub mod agui;
 pub mod ajudantes;
+pub mod assinaturas;
 pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cache_pedidos;
@@ -298,6 +299,7 @@ impl Execucao {
             escolha: Default::default(),
             pre_parada: Default::default(),
             reprovacoes_verificador: 0,
+            erros_seguidos: 0,
         }
     }
 
@@ -2365,6 +2367,19 @@ impl Agente {
             } else {
                 None
             };
+            // F40.1: o começo do erro (antes dos avisos), para agrupar assinaturas de falha.
+            let erro_texto = erro.then(|| assinaturas::texto_erro_do_passo(&resumo(&partes)));
+            // F40.1: erros de ferramenta seguidos são assinatura de falha; avisa a cada 3.
+            if rodou {
+                e.erros_seguidos = if erro { e.erros_seguidos + 1 } else { 0 };
+                if erro && e.erros_seguidos % assinaturas::AVISO_ERROS_SEGUIDOS == 0 {
+                    partes.push(Parte::texto(format!(
+                        "Aviso: {} chamadas de ferramenta seguidas deram erro. Pare e mude de \
+                         abordagem: releia o erro, confira a premissa ou use outra ferramenta.",
+                        e.erros_seguidos
+                    )));
+                }
+            }
             if vezes >= AVISO_REPETICAO {
                 partes.push(Parte::texto(format!(
                     "Aviso: você fez esta mesma chamada {vezes} vezes seguidas. Mude de abordagem; \
@@ -2389,6 +2404,9 @@ impl Agente {
                 "erro": erro,
                 "duracao_s": duracao,
             });
+            if let Some(t) = erro_texto {
+                detalhe["erro_texto"] = t;
+            }
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
             }

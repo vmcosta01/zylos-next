@@ -358,6 +358,12 @@ O coordenador de projeto (F31) não passa pelo juiz de evidência, porque só re
 
 Cada vez que uma dessas duas regras (o juiz de objetivo ou a verificação antes de encerrar) pega o agente dizendo que terminou sem ter verificado, conta uma "falsa conclusão". `GET /api/v1/execucoes` traz `falsas_conclusoes` em cada item; `GET /api/v1/custos` traz o placar (`conclusoes`: terminadas, com falsa conclusão, total, terminadas por insistir e taxa) e o mesmo por bot (`conclusoes_por_bot`). No cockpit, o painel de execuções mostra a taxa dos últimos 7 dias e um ⚠ com o número em cada execução, e a linha do tempo mostra cada recusa. É um piso: o que nenhuma regra pegou não conta.
 
+### Assinaturas de falha e trajetória crua (F40.1, F40.2)
+
+Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Com isso, `zylos_agente::assinaturas::detectar` acha as assinaturas de falha de uma execução sem chamar modelo: a mesma chamada repetida em seguida, erros seguidos, o mesmo erro várias vezes (números e caminhos viram `#`), os mesmos argumentos repetidos fora de sequência e oscilação entre duas chamadas. `GET /api/v1/custos` traz as 10 assinaturas mais frequentes (`assinaturas`, com exemplos de execuções), para o laço de evolução escolher o que corrigir pelo que mais se repete. No laço, a cada 3 erros de ferramenta seguidos o modelo recebe um aviso para mudar de abordagem.
+
+`GET /api/v1/execucoes/:id/eventos?desde=&ate=&tipo=&ferramenta=&so_erros=&limite=` devolve a trajetória crua por fatia: passos com o detalhe inteiro e o texto do resultado de cada ferramenta (até 4.000 caracteres), `proximo` para a fatia seguinte e as assinaturas da execução. É o acesso do otimizador ao que aconteceu, não só à pontuação.
+
 ## Execução durável
 
 O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.

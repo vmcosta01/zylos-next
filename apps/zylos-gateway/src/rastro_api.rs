@@ -23,6 +23,7 @@ pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .route("/execucoes/:id/rastro", get(get_rastro))
         .route("/execucoes/:id/rastro/otlp", get(get_rastro_otlp))
+        .route("/execucoes/:id/eventos", get(get_eventos))
         .route("/custos", get(get_custos))
 }
 
@@ -57,6 +58,20 @@ async fn get_rastro(
         "spans": spans,
     }))
     .into_response()
+}
+
+/// `GET /execucoes/:id/eventos?desde=&ate=&tipo=&ferramenta=&so_erros=&limite=` (F40.2): a
+/// trajetória crua por fatia, para o otimizador do harness ler o que aconteceu.
+async fn get_eventos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Query(f): Query<rastro::Fatia>,
+) -> Response {
+    let Some(e) = copia(&st, &quem, &id) else {
+        return nao_achou(&id);
+    };
+    Json(rastro::eventos(&e, &f)).into_response()
 }
 
 async fn get_rastro_otlp(
@@ -172,6 +187,13 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         "por_modelo": tabela(por_modelo, "modelo", true),
         "por_ferramenta": tabela(por_ferramenta, "ferramenta", false),
         "conclusoes": conclusoes.json(),
+        // F40.1: assinaturas de falha mais frequentes (diagnóstico para o laço de evolução).
+        "assinaturas": zylos_agente::assinaturas::agrupar(
+            execucoes.iter().filter(|e| e.criada_em >= desde)
+        )
+        .into_iter()
+        .take(10)
+        .collect::<Vec<_>>(),
         "conclusoes_por_bot": conclusoes_bot
             .into_iter()
             .filter(|(_, p)| p.terminadas > 0)

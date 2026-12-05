@@ -2809,3 +2809,55 @@ async fn sem_mudanca_ou_sem_veredito_o_verificador_nao_segura() {
     assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
     assert_eq!(*v.chamadas.lock().unwrap(), 1);
 }
+
+// ---------------------------------------------------------------- F40.1: assinaturas de falha
+
+struct SempreFalha(Perfil);
+
+#[async_trait]
+impl Ferramenta for SempreFalha {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Err(ErroFerramenta::falhou("arquivo 42 não encontrado"))
+    }
+}
+
+#[tokio::test]
+async fn erros_seguidos_avisam_e_viram_assinatura() {
+    let mut r = Registro::novo();
+    r.registrar(SempreFalha(Perfil::novo(
+        "x.ler",
+        "lê",
+        json!({"type":"object","properties":{"n":{"type":"integer"}}}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    let c = Roteiro::com(vec![
+        chamadas(&[("1", "x.ler", json!({"n": 1}))]),
+        chamadas(&[("2", "x.ler", json!({"n": 2}))]),
+        chamadas(&[("3", "x.ler", json!({"n": 3}))]),
+        texto("Não consegui ler: o arquivo não existe."),
+    ]);
+    let a = Agente::novo(c, r);
+    let e = a.executar(pedido("leia"), CancellationToken::new()).await;
+    assert_eq!(e.erros_seguidos, 3);
+    let res = resultados(&e);
+    assert!(
+        res[2]
+            .1
+            .contains("3 chamadas de ferramenta seguidas deram erro"),
+        "{:?}",
+        res[2]
+    );
+    assert!(!res[1].1.contains("seguidas deram erro"));
+    let v = assinaturas::detectar(&e);
+    assert!(v.contains(&assinaturas::Assinatura::ErrosSeguidos {
+        ferramenta: "x.ler".into(),
+        vezes: 3
+    }));
+    assert!(v
+        .iter()
+        .any(|s| s.chave() == "mesmo_erro:x.ler:arquivo # não encontrado"));
+}
