@@ -1,10 +1,10 @@
 # Benchmark das 4 opções de otimização do build release (ADR-011)
-# Executar em PowerShell: cd C:\Users\Paulo\zylos-next && .\scripts\benchmark-release-profiles.ps1
+# Executar em PowerShell: cd <pasta-do-repositorio>; .\scripts\benchmark-release-profiles.ps1
 # NOTA: Profiles DEVEM estar no workspace root Cargo.toml, não no crate Cargo.toml
 
 $ErrorActionPreference = "Continue"
 
-$ROOT_DIR = "C:\Users\Paulo\zylos-next"
+$ROOT_DIR = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $COCKPIT_DIR = "$ROOT_DIR\apps\zylos-cockpit"
 $RESULTS_FILE = "$ROOT_DIR\docs\BENCHMARK_RELEASE_PROFILES.md"
 $WORKSPACE_TOML = "$ROOT_DIR\Cargo.toml"

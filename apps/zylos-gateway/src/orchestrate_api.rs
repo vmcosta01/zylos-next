@@ -168,34 +168,51 @@ async fn dispatch_verification(
             let mut panel = AdversarialPanel::new(config);
             panel.begin();
 
-            // Extract verdicts from payload or use defaults
-            if let Some(verdicts) = payload.get("verdicts").and_then(|v| v.as_array()) {
-                for v in verdicts {
-                    let judge_id = v
-                        .get("judge_id")
-                        .and_then(|j| j.as_str())
-                        .unwrap_or("judge-0");
-                    let ground_str = v
-                        .get("ground")
-                        .and_then(|g| g.as_str())
-                        .unwrap_or("confirmed");
-                    let ground = match ground_str {
-                        "observed" => Ground::Observado,
-                        "refuted" => Ground::Crido,
-                        _ => Ground::Confirmado,
+            // Cada veredito precisa dizer o que o juiz achou. `ground` ausente ou
+            // desconhecido é erro (antes virava "confirmed"), "refuted" conta
+            // como voto inválido, para o veto do painel disparar, e um juiz só
+            // vota uma vez.
+            let verdicts = payload
+                .get("verdicts")
+                .and_then(|v| v.as_array())
+                .filter(|v| !v.is_empty())
+                .ok_or("panel_deliberate precisa de \"verdicts\": uma lista não vazia")?;
+            let mut juizes = std::collections::HashSet::new();
+            for (i, v) in verdicts.iter().enumerate() {
+                let (valid, ground) = match v.get("ground").and_then(|g| g.as_str()) {
+                        Some("observed") => (true, Ground::Observado),
+                        Some("confirmed") => (true, Ground::Confirmado),
+                        Some("refuted") => (false, Ground::Crido),
+                        Some(outro) => {
+                            return Err(format!(
+                                "veredito {i}: ground \"{outro}\" desconhecido (use observed, confirmed ou refuted)"
+                            ))
+                        }
+                        None => {
+                            return Err(format!(
+                                "veredito {i}: falta o campo ground (observed, confirmed ou refuted)"
+                            ))
+                        }
                     };
-                    let rationale = v
-                        .get("rationale")
-                        .and_then(|r| r.as_str())
-                        .unwrap_or("auto");
-                    panel.add_verdict(Verdict {
-                        judge_id: judge_id.to_string(),
-                        valid: true,
-                        ground,
-                        rationale: rationale.to_string(),
-                        duration_us: 100,
-                    });
+                let judge_id = v
+                    .get("judge_id")
+                    .and_then(|j| j.as_str())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("judge-{i}"));
+                if !juizes.insert(judge_id.clone()) {
+                    return Err(format!("veredito {i}: juiz \"{judge_id}\" já votou"));
                 }
+                let rationale = v
+                    .get("rationale")
+                    .and_then(|r| r.as_str())
+                    .unwrap_or("auto");
+                panel.add_verdict(Verdict {
+                    judge_id,
+                    valid,
+                    ground,
+                    rationale: rationale.to_string(),
+                    duration_us: 100,
+                });
             }
 
             let result = panel.deliberate();
@@ -209,39 +226,32 @@ async fn dispatch_verification(
     }
 }
 
+/// Subsistema `soar` do `/orchestrate`: manda um incidente para o SOAR (F21) no tenant local.
 async fn dispatch_soar(
     action: &str,
     payload: &serde_json::Value,
-    state: &AppState,
+    motor: &ExecucoesState,
 ) -> Result<serde_json::Value, String> {
     match action {
-        "playbook_dispatch" => {
-            use zylos_soar::ZylosSecurityEvent;
-            let source = payload
+        "playbook_dispatch" | "incidente" => {
+            let mut corpo = payload.clone();
+            if corpo.get("titulo").is_none() && corpo.get("title").is_none() {
+                corpo["titulo"] = serde_json::json!("incidente do orquestrador");
+            }
+            let origem = payload
                 .get("source")
+                .or_else(|| payload.get("origem"))
                 .and_then(|s| s.as_str())
-                .unwrap_or("orchestrator");
-            let title = payload
-                .get("title")
-                .and_then(|t| t.as_str())
-                .unwrap_or("orchestrated-event");
-            let event = ZylosSecurityEvent::new(
-                source,
-                zylos_soar::Severity::Medium,
-                zylos_soar::EventCategory::Anomaly,
-                title,
-                "DAG-dispatched SOAR event",
-                vec![],
-                serde_json::json!({}),
-            );
-            let result = state
-                .soar_orchestrator
-                .process_event(event)
-                .await
-                .map_err(|e| e.to_string())?;
+                .unwrap_or("orquestrador");
+            if crate::soar_api::origem_reservada(origem) {
+                return Err(format!("a origem {origem} é do gateway; use outra"));
+            }
+            let inc = crate::soar_api::normalizar(origem, None, &corpo)?;
+            let inc = crate::soar_api::receber(motor, zylos_agente::TENANT_LOCAL, inc).await?;
             Ok(serde_json::json!({
-                "event_id": result.event_id.to_string(),
-                "playbooks_dispatched": result.dispatched_playbooks.len(),
+                "incidente_id": inc["id"],
+                "execucoes": inc["execucoes"],
+                "playbooks_dispatched": inc["execucoes"].as_array().map_or(0, |a| a.len()),
             }))
         }
         _ => Err(format!("unknown soar action: {}", action)),
@@ -485,6 +495,18 @@ fn verdadeiro(v: &Value) -> bool {
     }
 }
 
+/// Nó `condicao` com `expressao` (F21.1): lê as saídas dos blocos anteriores, a `entrada` e,
+/// num playbook, o `incidente` (atalho de `entrada.incidente`).
+pub fn avaliar_expressao(texto: &str, saidas: &HashMap<String, Value>) -> Result<Value, String> {
+    let mut ctx: serde_json::Map<String, Value> =
+        saidas.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    if let Some(i) = saidas.get("entrada").and_then(|e| e.get("incidente")) {
+        ctx.entry("incidente").or_insert_with(|| i.clone());
+    }
+    let resultado = zylos_fluxos::expressao::avaliar(texto, &Value::Object(ctx))?;
+    Ok(json!({ "resultado": resultado, "expressao": texto }))
+}
+
 /// Nó `condicao`, com o payload já preenchido.
 pub fn avaliar_condicao(p: &Value) -> Result<Value, String> {
     let valor = p.get("valor").cloned().unwrap_or(Value::Null);
@@ -556,6 +578,9 @@ pub(crate) async fn rodar_agente(
         pai: None,
         anexos: Vec::new(),
         quem: quem.clone(),
+        modo: None,
+        escolha: Default::default(),
+        fim: Default::default(),
     };
     let (id, entrada) = match iniciar(motor, bot, inicio).await {
         Ok(x) => x,
@@ -611,11 +636,20 @@ async fn rodar_ferramenta(
     if zylos_ferramentas::interna(nome) {
         return Err(format!("{nome} só existe dentro de um nó agente"));
     }
-    let registro = motor
-        .ferramentas
-        .read()
-        .map_err(|_| "registro de ferramentas indisponível".to_string())?
-        .clone();
+    // F16 (auditoria): o mesmo registro que um agente do tenant teria (integrações do cofre
+    // dele, documentos dele, sem as ferramentas da máquina fora do tenant da instalação).
+    let cofres = motor.cofres.clone();
+    let t = tenant.to_string();
+    let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t))
+        .await
+        .map_err(|e| e.to_string())??;
+    let registro = {
+        let base = motor
+            .ferramentas
+            .read()
+            .map_err(|_| "registro de ferramentas indisponível".to_string())?;
+        crate::execucoes_api::ferramentas_do_tenant(motor, &base, tenant, &cofre)
+    };
     let perfil = registro
         .perfil(nome)
         .ok_or_else(|| format!("ferramenta desconhecida: {nome}"))?;
@@ -638,6 +672,7 @@ async fn rodar_ferramenta(
     let ctx = zylos_ferramentas::Contexto {
         id_execucao: format!("fluxo-{pasta}"),
         pasta_trabalho: Some(motor.espacos_do_tenant(tenant).join("fluxos").join(pasta)),
+        tenant: Some(tenant.to_string()),
         ..Default::default()
     };
     let s = registro
@@ -690,8 +725,48 @@ impl Contexto {
 /// Máximo de itens num nó `laco`.
 pub const MAX_ITENS_LACO: usize = 200;
 
+/// Marca no pedido de um bloco `humano` que só dono ou admin do tenant decide (ele guarda
+/// uma ação que mexe no cofre).
+pub const EXIGE_PAPEL_AMPLO: &str = "exige_papel_amplo";
+
+/// O bloco `humano` `id` é ancestral de alguma `soar.revogar_segredo`?
+fn guarda_revogacao(nodes: &[DagNode], id: &str) -> bool {
+    nodes
+        .iter()
+        .filter(|n| n.subsystem == "ferramenta" && n.action == "soar.revogar_segredo")
+        .any(|n| humanos_ancestrais(nodes, &n.id).iter().any(|h| h == id))
+}
+
+/// Ids dos blocos `humano` dos quais `id` depende, direta ou indiretamente.
+fn humanos_ancestrais(nodes: &[DagNode], id: &str) -> Vec<String> {
+    let por_id: HashMap<&str, &DagNode> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let mut vistos = std::collections::HashSet::new();
+    let mut fila: Vec<&str> = por_id
+        .get(id)
+        .map(|n| n.depends_on.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    let mut humanos = Vec::new();
+    while let Some(a) = fila.pop() {
+        if !vistos.insert(a) {
+            continue;
+        }
+        if let Some(n) = por_id.get(a) {
+            if n.subsystem == "humano" {
+                humanos.push(a.to_string());
+            }
+            fila.extend(n.depends_on.iter().map(String::as_str));
+        }
+    }
+    humanos
+}
+
 /// Nó `humano`: abre um pedido na caixa de aprovações e espera alguém decidir.
-async fn rodar_humano(motor: &ExecucoesState, rotulo: &str, p: &Value) -> Result<Value, String> {
+async fn rodar_humano(
+    motor: &ExecucoesState,
+    rotulo: &str,
+    p: &Value,
+    quem: Option<&crate::identidade::Identidade>,
+) -> Result<Value, String> {
     let ponte = motor
         .caixa
         .as_ref()
@@ -705,23 +780,32 @@ async fn rodar_humano(motor: &ExecucoesState, rotulo: &str, p: &Value) -> Result
         .get("espera_segundos")
         .and_then(Value::as_u64)
         .unwrap_or(24 * 3600);
-    let id = ponte
-        .store
+    // F21: o pedido nasce no tenant de quem roda o fluxo (outro tenant não vê nem decide),
+    // e o motor marca se ele guarda uma revogação no cofre (só dono ou admin decide).
+    let tenant = quem.map_or(zylos_agente::TENANT_LOCAL, |q| q.tenant.as_str());
+    let store = ponte.store.do_tenant(tenant);
+    let exige = p.get(EXIGE_PAPEL_AMPLO) == Some(&Value::Bool(true));
+    let id = store
         .create(zylos_approval::CreateApprovalRequest {
             bot_id: format!("fluxo:{rotulo}"),
             tool_name: "fluxo.humano".into(),
             action_category: "send_message".into(),
             summary: mensagem.clone(),
-            arguments_json: json!({"fluxo": rotulo, "mensagem": mensagem, "dados": p.get("dados")})
-                .to_string(),
+            arguments_json: json!({
+                "fluxo": rotulo, "mensagem": mensagem, "dados": p.get("dados"),
+                EXIGE_PAPEL_AMPLO: exige,
+            })
+            .to_string(),
             expires_in_seconds: Some(espera),
+            tenant: Some(tenant.to_string()),
+            dono: quem.map(|q| q.dono.clone()),
             ..Default::default()
         })
         .await
         .map_err(|e| e.to_string())?;
     let ate = std::time::Instant::now() + Duration::from_secs(espera);
     loop {
-        let r = ponte.store.get(&id).await.map_err(|e| e.to_string())?;
+        let r = store.get(&id).await.map_err(|e| e.to_string())?;
         if r.status != "pending" {
             let aprovado = r.decision.as_deref().is_some_and(|d| d != "refuse");
             if !aprovado {
@@ -808,7 +892,17 @@ async fn rodar_laco(
             };
             async move {
                 let p = interno.payload.clone();
-                let r = Box::pin(rodar_no(state, motor, &interno, p, Value::Null, &s, ctx)).await;
+                let r = Box::pin(rodar_no(
+                    state,
+                    motor,
+                    &interno,
+                    p,
+                    Value::Null,
+                    &s,
+                    &[],
+                    ctx,
+                ))
+                .await;
                 match r {
                     Ok(v) => json!({"item": item, "ok": true, "saida": v}),
                     Err((e, v)) => json!({"item": item, "ok": false, "erro": e, "saida": v}),
@@ -834,6 +928,7 @@ async fn rodar_no(
     payload: Value,
     deps: Value,
     saidas: &HashMap<String, Value>,
+    humanos: &[Value],
     ctx: &Contexto,
 ) -> Result<Value, (String, Value)> {
     let rotulo = ctx.rotulo.as_deref().unwrap_or("dag");
@@ -866,6 +961,21 @@ async fn rodar_no(
             )
             .await
         }
+        // F21: ações do SOAR (`soar.avisar`, `soar.revogar_segredo`, `soar.abrir_issue`).
+        "ferramenta" if crate::soar_api::e_acao(&node.action) => {
+            let local = crate::identidade::Identidade::local();
+            simples(
+                crate::soar_api::rodar_acao(
+                    motor.ok_or_else(sem_motor)?,
+                    ctx.quem.as_ref().unwrap_or(&local),
+                    &node.action,
+                    &payload,
+                    saidas,
+                    humanos,
+                )
+                .await,
+            )
+        }
         "ferramenta" => simples(
             rodar_ferramenta(
                 motor.ok_or_else(sem_motor)?,
@@ -878,7 +988,10 @@ async fn rodar_no(
             )
             .await,
         ),
-        "condicao" => simples(avaliar_condicao(&payload)),
+        "condicao" => simples(match payload.get("expressao").and_then(Value::as_str) {
+            Some(e) => avaliar_expressao(e, saidas),
+            None => avaliar_condicao(&payload),
+        }),
         "entrada" => Ok(ctx
             .entradas
             .get(&node.id)
@@ -891,13 +1004,23 @@ async fn rodar_no(
             _ => deps,
         }),
         "laco" => rodar_laco(state, motor, node, &payload, saidas, ctx).await,
-        "humano" => simples(rodar_humano(motor.ok_or_else(sem_motor)?, rotulo, &payload).await),
+        "humano" => simples(
+            rodar_humano(
+                motor.ok_or_else(sem_motor)?,
+                rotulo,
+                &payload,
+                ctx.quem.as_ref(),
+            )
+            .await,
+        ),
         "memory" => simples(dispatch_memory(&node.action, &payload).await),
         "skills" => {
             simples(dispatch_skills(&node.action, &payload, state.ok_or_else(legado)?).await)
         }
         "verification" => simples(dispatch_verification(&node.action, &payload).await),
-        "soar" => simples(dispatch_soar(&node.action, &payload, state.ok_or_else(legado)?).await),
+        "soar" => {
+            simples(dispatch_soar(&node.action, &payload, motor.ok_or_else(sem_motor)?).await)
+        }
         "live-comm" => simples(dispatch_live_comm(&node.action, state.ok_or_else(legado)?).await),
         other => simples(Err(format!("unknown subsystem: {other}"))),
     }
@@ -1061,16 +1184,38 @@ async fn executar(
             } else {
                 preencher(&n.payload, saidas_agora)
             };
+            // F21: quem escreve o fluxo não escolhe isto; o motor marca o `humano` que
+            // guarda uma revogação no cofre.
+            let payload = if n.subsystem == "humano" {
+                let mut p = payload;
+                if !p.is_object() {
+                    p = json!({});
+                }
+                p[EXIGE_PAPEL_AMPLO] = json!(guarda_revogacao(nodes, &n.id));
+                p
+            } else {
+                payload
+            };
             let deps: serde_json::Map<String, Value> = n
                 .depends_on
                 .iter()
                 .filter_map(|d| saidas_agora.get(d).map(|v| (d.clone(), v.clone())))
                 .collect();
+            // F21: saídas dos blocos `humano` que são ancestrais deste (só elas valem como
+            // aprovação para as ações do SOAR; entradas e outros blocos não contam).
+            let humanos = if n.subsystem == "ferramenta" && crate::soar_api::e_acao(&n.action) {
+                humanos_ancestrais(nodes, &n.id)
+                    .into_iter()
+                    .filter_map(|id| saidas_agora.get(&id).cloned())
+                    .collect()
+            } else {
+                Vec::new()
+            };
             ctx.avisar(json!({"no": n.id, "estado": "rodando"}));
             async move {
                 let t = std::time::Instant::now();
                 let r = tokio::select! {
-                    r = rodar_no(state, motor, n, payload, Value::Object(deps), saidas_agora, ctx) => r,
+                    r = rodar_no(state, motor, n, payload, Value::Object(deps), saidas_agora, &humanos, ctx) => r,
                     _ = async {
                         match &ctx.cancelar {
                             Some(c) => c.cancelled().await,
@@ -1341,5 +1486,67 @@ mod tests {
         assert_eq!(r(json!({"valor": null, "existe": true})), false);
         assert_eq!(r(json!({"valor": ""})), false);
         assert!(avaliar_condicao(&json!({"valor": "abc", "maior": 1})).is_err());
+    }
+
+    async fn deliberar(verdicts: Value) -> Result<Value, String> {
+        dispatch_verification("panel_deliberate", &json!({ "verdicts": verdicts })).await
+    }
+
+    /// Veredito sem `ground` não pode virar "confirmed" por omissão.
+    #[tokio::test]
+    async fn painel_recusa_veredito_sem_ground() {
+        assert!(deliberar(json!([{}])).await.is_err());
+        assert!(deliberar(json!([{}, {}])).await.is_err());
+        let erro = deliberar(json!([{"ground": "talvez"}, {"ground": "confirmed"}]))
+            .await
+            .unwrap_err();
+        assert!(erro.contains("talvez"), "{erro}");
+        assert!(deliberar(json!([{"ground": 123}, {"ground": "confirmed"}]))
+            .await
+            .is_err());
+    }
+
+    /// Sem vereditos não há deliberação, e o mesmo juiz não vota duas vezes.
+    #[tokio::test]
+    async fn painel_recusa_lista_vazia_e_juiz_repetido() {
+        assert!(deliberar(json!([])).await.is_err());
+        assert!(dispatch_verification("panel_deliberate", &json!({}))
+            .await
+            .is_err());
+        let erro = deliberar(json!([
+            {"judge_id": "j1", "ground": "confirmed"},
+            {"judge_id": "j1", "ground": "confirmed"}
+        ]))
+        .await
+        .unwrap_err();
+        assert!(erro.contains("já votou"), "{erro}");
+    }
+
+    /// Refutação conta como voto inválido: duas refutações não aprovam, e uma
+    /// refutação entre três juízes veta (antes `valid: true` era fixo).
+    #[tokio::test]
+    async fn painel_refutacao_veta() {
+        let r = deliberar(json!([{"ground": "refuted"}, {"ground": "refuted"}]))
+            .await
+            .unwrap();
+        assert_eq!(r["agreed"], false, "{r}");
+        assert_eq!(r["valid_count"], 0, "{r}");
+
+        let r = deliberar(json!([
+            {"ground": "confirmed"}, {"ground": "confirmed"}, {"ground": "refuted"}
+        ]))
+        .await
+        .unwrap();
+        assert_eq!(r["agreed"], false, "{r}");
+        assert_eq!(r["consensus_ground"], "Crido", "{r}");
+    }
+
+    #[tokio::test]
+    async fn painel_dois_validos_aprovam() {
+        let r = deliberar(json!([{"ground": "confirmed"}, {"ground": "observed"}]))
+            .await
+            .unwrap();
+        assert_eq!(r["agreed"], true, "{r}");
+        assert_eq!(r["valid_count"], 2, "{r}");
     }
 }

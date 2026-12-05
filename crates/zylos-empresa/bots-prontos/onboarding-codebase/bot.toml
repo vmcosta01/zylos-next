@@ -1,0 +1,13 @@
+provedor = "padrao"
+nome_exibicao = "Onboarding de Codebase"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.listar", "arquivos.procurar", "arquivos.escrever", "git.status", "documentos.importar", "memoria.lembrar", "plano.escrever", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 40
+max_custo_usd = 2.0

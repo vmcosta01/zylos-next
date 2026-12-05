@@ -58,7 +58,7 @@ O master plan assume que as fases 1-6 constroem crates do zero. Na realidade:
 
 ### Task S0.1: Atualizar MODULE_DOCUMENTATION_STATUS.md com dados reais
 
-**Arquivo alvo:** `C:/Users/Paulo/zylos-next/docs/MODULE_DOCUMENTATION_STATUS.md`
+**Arquivo alvo:** `docs/MODULE_DOCUMENTATION_STATUS.md`
 
 **Ações exatas:**
 1. Reclassificar zylos-proof, zylos-cerebelo, zylos-learn, zylos-panel, zylos-resolver, zylos-router de 🔴 para 🟢 Completo (têm código real, pub items e testes)
@@ -73,13 +73,13 @@ O master plan assume que as fases 1-6 constroem crates do zero. Na realidade:
 ### Task S0.2: Criar READMEs para os 7 crates implementados
 
 **Arquivos a criar:**
-- `C:/Users/Paulo/zylos-next/crates/zylos-proof/README.md`
-- `C:/Users/Paulo/zylos-next/crates/zylos-cerebelo/README.md`
-- `C:/Users/Paulo/zylos-next/crates/zylos-learn/README.md`
-- `C:/Users/Paulo/zylos-next/crates/zylos-panel/README.md`
-- `C:/Users/Paulo/zylos-next/crates/zylos-resolver/README.md`
-- `C:/Users/Paulo/zylos-next/crates/zylos-router/README.md`
-- `C:/Users/Paulo/zylos-next/crates/zylos-vlm-ocr/README.md`
+- `crates/zylos-proof/README.md`
+- `crates/zylos-cerebelo/README.md`
+- `crates/zylos-learn/README.md`
+- `crates/zylos-panel/README.md`
+- `crates/zylos-resolver/README.md`
+- `crates/zylos-router/README.md`
+- `crates/zylos-vlm-ocr/README.md`
 
 **Template obrigatório por README:**
 ```markdown
@@ -128,10 +128,10 @@ O master plan assume que as fases 1-6 constroem crates do zero. Na realidade:
 ### Task S0.4: Criar READMEs para as 4 apps
 
 **Arquivos a criar:**
-- `C:/Users/Paulo/zylos-next/apps/zylos-gateway/README.md`
-- `C:/Users/Paulo/zylos-next/apps/zylos-cockpit/README.md`
-- `C:/Users/Paulo/zylos-next/apps/zylos-daemon/README.md`
-- `C:/Users/Paulo/zylos-next/apps/zylos-cli/README.md`
+- `apps/zylos-gateway/README.md`
+- `apps/zylos-cockpit/README.md`
+- `apps/zylos-daemon/README.md`
+- `apps/zylos-cli/README.md`
 
 **Conteúdo obrigatório:** Propósito da app, como buildar (`cargo build -p zylos-{app}`), como rodar, variáveis de ambiente, endpoints/comandos disponíveis, relação com crates.
 
@@ -151,7 +151,7 @@ O master plan assume que as fases 1-6 constroem crates do zero. Na realidade:
 
 ### Task S1.1: Definir tipos fundamentais em zylos-core
 
-**Arquivo alvo:** `C:/Users/Paulo/zylos-next/crates/zylos-core/src/lib.rs`
+**Arquivo alvo:** `crates/zylos-core/src/lib.rs`
 
 **Tipos a implementar (extraídos das dependências observadas nos outros crates):**
 
@@ -402,7 +402,7 @@ pub type ZylosResult<T> = Result<T, ZylosError>;
 
 ### Task S4.1: Playbook de Disaster Recovery standalone
 
-**Arquivo a criar:** `C:/Users/Paulo/zylos-next/docs/playbooks/disaster-recovery.md`
+**Arquivo a criar:** `docs/playbooks/disaster-recovery.md`
 
 **Conteúdo obrigatório:**
 - Declaração formal de desastre (quem autoriza, critérios)
@@ -416,7 +416,7 @@ pub type ZylosResult<T> = Result<T, ZylosError>;
 
 ### Task S4.2: Runbook de Canary Deployment para zylos-daemon
 
-**Arquivo a criar:** `C:/Users/Paulo/zylos-next/docs/runbooks/canary-deployment.md`
+**Arquivo a criar:** `docs/runbooks/canary-deployment.md`
 
 **Conteúdo obrigatório:**
 - Estratégia de canary (5% → 25% → 50% → 100%)
@@ -429,7 +429,7 @@ pub type ZylosResult<T> = Result<T, ZylosError>;
 
 ### Task S4.3: Playbook de Incident Response SOAR
 
-**Arquivo a criar:** `C:/Users/Paulo/zylos-next/docs/playbooks/incident-response-soar.md`
+**Arquivo a criar:** `docs/playbooks/incident-response-soar.md`
 
 **Conteúdo obrigatório:**
 - Classificação de severidade (P1-P4) com SLAs de resposta
@@ -443,7 +443,7 @@ pub type ZylosResult<T> = Result<T, ZylosError>;
 
 ### Task S4.4: Runbook de Backup e Restore de Dados
 
-**Arquivo a criar:** `C:/Users/Paulo/zylos-next/docs/runbooks/backup-restore.md`
+**Arquivo a criar:** `docs/runbooks/backup-restore.md`
 
 **Conteúdo obrigatório:**
 - Schedule de backups (incremental diário, full semanal)
@@ -458,8 +458,8 @@ pub type ZylosResult<T> = Result<T, ZylosError>;
 ### Task S4.5: Documentação de API REST do Gateway e Cockpit
 
 **Arquivos a criar:**
-- `C:/Users/Paulo/zylos-next/docs/api/gateway-openapi.yaml` — OpenAPI 3.0 spec
-- `C:/Users/Paulo/zylos-next/docs/api/cockpit-api.md` — Endpoints internos cockpit
+- `docs/api/gateway-openapi.yaml` — OpenAPI 3.0 spec
+- `docs/api/cockpit-api.md` — Endpoints internos cockpit
 
 **Conteúdo obrigatório:**
 - Todos os endpoints com request/response schemas
@@ -657,8 +657,8 @@ S0.1 ──→ S0.2 ──→ S0.3 ──→ S0.4
 ### Task S5.7: Dupla Auditoria da Fase 7C
 
 **Arquivos a criar:**
-- `C:/Users/Paulo/zylos-next/evals/audits/fase7c-audit-adversarial.md`
-- `C:/Users/Paulo/zylos-next/evals/audits/fase7c-audit-isolated.md`
+- `evals/audits/fase7c-audit-adversarial.md`
+- `evals/audits/fase7c-audit-isolated.md`
 
 **Conteúdo obrigatório:**
 - Verificação independente de cada task S5.1-S5.6 contra critérios de aceite

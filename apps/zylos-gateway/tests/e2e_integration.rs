@@ -31,13 +31,6 @@ use zylos_live_comm::{skills_api::SkillsApiState, EventBus};
 use zylos_memory_sync::MemoryStore;
 use zylos_personalities::PersonalityRegistry;
 use zylos_skills::{EvalFlywheel, SkillRegistry, SkillValidator};
-use zylos_soar::{
-    audit::AuditTrail,
-    executor::ExecutorConfig,
-    orchestrator::{OrchestratorState, SoarOrchestrator},
-    registry::RunbookRegistry,
-    router::EventRouter,
-};
 use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 /// Build in-memory ApiHandles for e2e tests.
@@ -78,15 +71,6 @@ async fn e2e_state() -> AppState {
     let validator = SkillValidator::default_schema().unwrap();
     let eval_flywheel = EvalFlywheel::empty();
 
-    let soar_router = EventRouter::new();
-    let soar_registry = RunbookRegistry::new();
-    let soar_audit = AuditTrail::new(b"e2e-test-key");
-    let soar_executor_config = ExecutorConfig::default();
-    let soar_state =
-        OrchestratorState::new(soar_router, soar_registry, soar_audit, soar_executor_config)
-            .with_event_bus(event_bus.clone());
-    let soar_orchestrator = Arc::new(SoarOrchestrator::new(Arc::new(RwLock::new(soar_state))));
-
     let swarm = SwarmOrchestrator::open(":memory:")
         .await
         .expect("swarm in-memory deve abrir");
@@ -98,7 +82,6 @@ async fn e2e_state() -> AppState {
             validator: Arc::new(validator),
             eval_flywheel: Arc::new(RwLock::new(eval_flywheel)),
         },
-        soar_orchestrator,
         swarm: Arc::new(swarm),
         ready: Arc::new(AtomicBool::new(true)),
     }
@@ -288,12 +271,13 @@ async fn e2e_09_soar_event_submission_accepted() {
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();
-    // SOAR processes the event; may return OK or ISE depending on playbook availability
-    assert!(
-        resp.status() == StatusCode::OK || resp.status() == StatusCode::INTERNAL_SERVER_ERROR,
-        "Expected 200 or 500, got {}",
-        resp.status()
-    );
+    // F21: o incidente é aceito (202) e volta com o id; os playbooks rodam em segundo plano.
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    let body = axum::body::to_bytes(resp.into_body(), 65536).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(json["incidente_id"]
+        .as_str()
+        .is_some_and(|i| i.starts_with("inc-")));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -463,10 +447,9 @@ async fn e2e_16_multiple_subsystems_share_event_bus() {
 async fn e2e_17_soar_orchestrator_accessible_via_state() {
     let state = e2e_state().await;
 
-    // Verify SOAR orchestrator is accessible and functional via Arc<RwLock<OrchestratorState>>
-    // SoarOrchestrator wraps Arc<RwLock<OrchestratorState>> internally; we verify Clone + Send
-    let _orchestrator_clone = state.soar_orchestrator.clone();
-    // If we got here without panic, the orchestrator is properly shared
+    // F21: o SOAR saiu do AppState (é o caminho de incidentes do gateway, `soar_api`);
+    // o estado continua montando sem ele.
+    let _ = state.event_bus.clone();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1034,7 +1017,10 @@ async fn e2e_33_orchestrate_soar_playbook_dispatch_via_dag() {
     let body = axum::body::to_bytes(resp.into_body(), 8192).await.unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["results"][0]["success"], true);
-    assert!(json["results"][0]["output"]["event_id"].as_str().is_some());
+    // F21: o incidente entra no SOAR e volta com o id (sem playbook instalado, nenhuma execução).
+    assert!(json["results"][0]["output"]["incidente_id"]
+        .as_str()
+        .is_some_and(|i| i.starts_with("inc-")));
 }
 
 /// Manda um DAG ao /orchestrate e devolve (corpo, ids dos results na ordem).

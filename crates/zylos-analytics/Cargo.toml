@@ -7,6 +7,7 @@ license.workspace = true
 description = "Analytics de uso (agentes/skills): armazenamento SQLite, agregações temporais, filtros, export CSV/PDF, feedback loop de auto-melhoria, retenção e relatórios preset (Fase 11.10)"
 
 [dependencies]
+zylos-migracoes = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

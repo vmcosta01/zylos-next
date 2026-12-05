@@ -1,8 +1,10 @@
 # Execução de código (com e sem Docker)
 
 O agente executa código com `codigo.executar`. Desde a F17 ele não depende mais do Docker:
-o zylos escolhe o primeiro **executor** disponível numa escada configurável. Num Windows sem
-Docker, Python e JavaScript rodam em WebAssembly sem instalar nada.
+o zylos escolhe o primeiro **executor** disponível numa escada configurável. Sem Docker, o
+executor `nativo` (F17.10 a 17.12) roda o Python e o Node já instalados dentro das travas do
+próprio sistema (AppContainer no Windows, Landlock + seccomp no Linux, Seatbelt no macOS);
+sem nada disso, Python e JavaScript rodam em WebAssembly sem instalar nada.
 
 ## A escada
 
@@ -10,10 +12,11 @@ Docker, Python e JavaScript rodam em WebAssembly sem instalar nada.
 |---|---|---|---|
 | `docker` | o daemon responde e está no modo de contêineres **Linux** | forte: contêiner sem rede, sistema de arquivos só leitura, `/tmp` em memória, sem capacidades, `no-new-privileges`, memória, CPU e processos limitados | Python, Node, Bash, pacotes nativos |
 | `podman` | `podman` no PATH e `podman info` responde (no Windows/macOS, `podman machine start`) | igual ao Docker, rootless quando possível | igual |
+| `nativo` | Python/Node instalados e o teste de fumaça passa (a sandbox não alcança `127.0.0.1` nem lê um arquivo de prova fora da pasta) | forte: Windows com AppContainer sem capacidades de rede + Job Object; Linux com Landlock + seccomp + rlimits; macOS com Seatbelt; só a pasta de trabalho gravável; tempo, memória e processos cortados; ambiente montado do zero. Detalhes e riscos em [sandbox-nativo.md](sandbox-nativo.md) | Python e Node do computador, com os pacotes instalados neles (numpy, pandas...); sem Bash |
 | `wsl` | Windows com a distro `zylos-sandbox` (veja abaixo) | **fraco**: VM do WSL compartilhada; sem rede (namespace próprio), sem discos do Windows, usuário sem privilégio | Python, Node, Bash, pacotes instalados na distro |
 | `wasm` | sempre | forte: WebAssembly/WASI sem sockets; só `/work` visível; memória e tempo cortados | Python 3.12 (só biblioteca padrão), JavaScript (QuickJS, sem módulos do Node) |
 
-Ordem padrão: `ZYLOS_CODIGO_EXECUTORES=docker,podman,wasm`. O resultado de cada chamada diz
+Ordem padrão: `ZYLOS_CODIGO_EXECUTORES=docker,podman,nativo,wasm`. O resultado de cada chamada diz
 qual executor rodou (`executor: wasm`).
 
 O `wsl` **não** entra na escada padrão porque o isolamento é mais fraco. No Windows ele vira
@@ -39,7 +42,8 @@ mesmo diagnóstico.
 
 ## Runtimes WebAssembly
 
-Baixados na primeira execução para `~/.zylos/runtimes/` (ou `ZYLOS_RUNTIMES_DIR`), com
+Baixados e compilados em segundo plano quando o gateway sobe (se o WASM está na escada) ou,
+se ainda faltarem, na primeira execução, para `~/.zylos/runtimes/` (ou `ZYLOS_RUNTIMES_DIR`), com
 **SHA-256 fixado no código**; arquivo com hash diferente é recusado e apagado.
 
 | Runtime | Origem | Tamanho | Licença | SHA-256 |
@@ -47,7 +51,10 @@ Baixados na primeira execução para `~/.zylos/runtimes/` (ou `ZYLOS_RUNTIMES_DI
 | `python-3.12.0.wasm` | [VMware Wasm Labs, webassembly-language-runtimes](https://github.com/vmware-labs/webassembly-language-runtimes/releases/tag/python%2F3.12.0%2B20231211-040d5a6) | 26 MB | PSF-2.0 (CPython), Apache-2.0 (build) | `e5dc5a39…f7a763` |
 | `qjs-wasi-0.10.1.wasm` | [QuickJS-ng v0.10.1](https://github.com/quickjs-ng/quickjs/releases/tag/v0.10.1) | 1,4 MB | MIT | `7612b78d…6a7c` |
 
-- `zylos-cli sandbox baixar-runtimes` baixa os dois agora.
+- `zylos-cli sandbox baixar-runtimes` baixa e compila os dois agora.
+- Baixar e compilar contam no tempo limite da execução (N1): se não couberem, o preparo segue
+  em segundo plano e a execução responde "preparando o Python pela primeira vez…", sem rodar
+  o código. Num PC comum, o download leva minutos e a compilação, outros minutos.
 - `ZYLOS_RUNTIMES_DOWNLOAD=0` proíbe o download (copie os arquivos para a pasta à mão).
 - `ZYLOS_RUNTIME_PYTHON_URL` e `ZYLOS_RUNTIME_JS_URL` apontam para um espelho interno; o hash
   continua o mesmo.
@@ -86,12 +93,16 @@ memória com `prlimit` (fora do Node) e o tempo com `timeout -s KILL`.
 
 | Variável | Padrão | Para quê |
 |---|---|---|
-| `ZYLOS_CODIGO_EXECUTORES` | `docker,podman,wasm` | ordem da escada (`docker`, `podman`, `wsl`, `wasm`) |
+| `ZYLOS_CODIGO_EXECUTORES` | `docker,podman,nativo,wasm` | ordem da escada (`docker`, `podman`, `nativo`, `wsl`, `wasm`) |
+| `ZYLOS_NATIVO_PYTHON` / `ZYLOS_NATIVO_NODE` | procurados no PATH | caminho do interpretador que o `nativo` usa |
+| `ZYLOS_EXIGIR_NATIVO` | desligado | só nos testes: `1` faz falhar em vez de pular quando o `nativo` não está disponível |
+| `ZYLOS_TESTE_EXECUTORES` | todos os disponíveis | só nos testes: lista de executores que `tests/executores.rs` exercita |
 | `ZYLOS_CODIGO_IMAGEM_PYTHON` / `_NODE` / `_BASH` | `python:3.12-slim`, `node:22-slim` | imagens do Docker/Podman |
 | `ZYLOS_CODIGO_MEMORIA_MB` | `512` | memória por execução |
 | `ZYLOS_CODIGO_MAX_ARTEFATO_MB` | `50` | arquivos maiores aparecem marcados na lista de artefatos |
 | `ZYLOS_RUNTIMES_DIR` | `~/.zylos/runtimes` | onde ficam os runtimes WASM |
 | `ZYLOS_RUNTIMES_DOWNLOAD` | ligado | `0` proíbe o download |
+| `ZYLOS_RUNTIMES_ATRASO_S` | `60` | segundos que o gateway espera, depois de subir, para baixar e compilar os runtimes (não disputa o processador com a abertura da tela); `0` prepara na hora |
 
 ## Testes
 

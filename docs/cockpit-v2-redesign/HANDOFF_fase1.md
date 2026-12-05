@@ -42,7 +42,7 @@ O planejamento completo do Cockpit v2.0 foi produzido seguindo todas as 10 camad
 | HANDOFF_fase1.md | `docs/cockpit-v2-redesign/HANDOFF_fase1.md` | Este arquivo | ✅ Completo |
 | README.md | `docs/cockpit-v2-redesign/README.md` | ~3KB | ✅ Índice |
 
-**Todos os artefatos estão em:** `C:/Users/Paulo/zylos-next/docs/cockpit-v2-redesign/`
+**Todos os artefatos estão em:** `docs/cockpit-v2-redesign/`
 
 ---
 

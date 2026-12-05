@@ -143,6 +143,14 @@ pub async fn put_json<B: Serialize, T: DeserializeOwned>(
     send_json(Request::put(&api_url(path)?), body).await
 }
 
+/// `PATCH path` com corpo JSON → JSON.
+pub async fn patch_json<B: Serialize, T: DeserializeOwned>(
+    path: &str,
+    body: &B,
+) -> Result<T, String> {
+    send_json(Request::patch(&api_url(path)?), body).await
+}
+
 /// `GET path` → texto (ex.: o TOML de um fluxo exportado).
 pub async fn get_text(path: &str) -> Result<String, String> {
     let resp = crate::auth::authed(Request::get(&api_url(path)?))

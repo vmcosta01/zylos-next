@@ -1,0 +1,63 @@
+name: MCP da GhostCLI
+
+# Testes do servidor MCP que expõe a GhostCLI ao Claude Code (scripts/ghostcli-mcp/).
+# - "Sem chave": Linux e Windows do GitHub, a cada PR e push que toque o MCP. Uma GhostCLI falsa
+#   reproduz 10 falhas reais (scripts/ghostcli-mcp/testes/falhas-reais.json) e o caminho feliz.
+# - "Ao vivo": a GhostCLI de verdade, no runner do PC do Victor (rótulo `zylos-noturno`), porque a
+#   chave só aceita o IP dele. Também confere que as falhas gravadas não mudaram de formato.
+#   Nunca roda em pull_request (repositório público com runner próprio): só push no master,
+#   agenda diária ou à mão. Segredo: ZYLOS_TESTE_GHOSTCLI_KEY (o mesmo do noturno.yml).
+
+on:
+  pull_request:
+    paths: [ "scripts/ghostcli-mcp/**", ".github/workflows/ghostcli-mcp.yml" ]
+  push:
+    branches: [ "master" ]
+    paths: [ "scripts/ghostcli-mcp/**", ".github/workflows/ghostcli-mcp.yml" ]
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sem-chave:
+    name: Sem chave (${{ matrix.os }})
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 10 falhas reais, caminho feliz e protocolo
+        run: node --test scripts/ghostcli-mcp/testes/mcp.test.mjs
+
+  ao-vivo:
+    name: Ao vivo (PC do Victor)
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    runs-on: [ self-hosted, Windows, zylos-noturno ]
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    env:
+      GHOSTCLI_API_KEY: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
+        # caminho do .gitconfig do usuário do PC.
+        env:
+          HOME: ${{ runner.temp }}
+      - name: Segredo presente?
+        run: |
+          if (-not $env:GHOSTCLI_API_KEY) { Write-Output "::warning::sem ZYLOS_TESTE_GHOSTCLI_KEY: os testes ao vivo vão pular" }
+          node --version
+      - name: GhostCLI de verdade (modelos, perguntar e falhas gravadas)
+        run: node --test scripts/ghostcli-mcp/testes/ao-vivo.test.mjs

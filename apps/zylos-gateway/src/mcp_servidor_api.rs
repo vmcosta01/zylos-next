@@ -433,6 +433,7 @@ impl Zylos {
             cancelar: ctx.cancelar.clone(),
             pasta_trabalho: Some(pasta),
             bot: Some(self.dono_da_memoria()),
+            tenant: Some(self.quem.tenant.clone()),
         };
         let (partes, erro) = match registro.chamar(nome, args, &contexto).await {
             Ok(s) => (s.partes, false),
@@ -455,9 +456,11 @@ impl Zylos {
         Ok(Resultado {
             conteudo: partes
                 .into_iter()
-                .map(|p| match p {
-                    Parte::Texto { texto } => Conteudo::Texto(texto),
-                    Parte::Imagem { mime, base64 } => Conteudo::Imagem { mime, base64 },
+                .filter_map(|p| match p {
+                    Parte::Texto { texto } => Some(Conteudo::Texto(texto)),
+                    Parte::Imagem { mime, base64 } => Some(Conteudo::Imagem { mime, base64 }),
+                    // Raciocínio do modelo não sai pelo MCP.
+                    Parte::Raciocinio { .. } => None,
                 })
                 .collect(),
             estruturado: None,
@@ -658,6 +661,9 @@ impl Zylos {
             pai: None,
             anexos,
             quem: self.quem.clone(),
+            modo: None,
+            escolha: Default::default(),
+            fim: Default::default(),
         };
         let (id, entrada) = match crate::execucoes_api::iniciar(&self.st, nome, inicio).await {
             Ok(x) => x,
@@ -1003,6 +1009,7 @@ impl Zylos {
             cancelar: ctx.cancelar.clone(),
             pasta_trabalho: None,
             bot,
+            tenant: Some(self.quem.tenant.clone()),
         };
         let (partes, erro) = match registro.chamar(nome, args, &contexto).await {
             Ok(s) => (s.partes, false),
@@ -1024,9 +1031,11 @@ impl Zylos {
         Ok(Resultado {
             conteudo: partes
                 .into_iter()
-                .map(|p| match p {
-                    Parte::Texto { texto } => Conteudo::Texto(texto),
-                    Parte::Imagem { mime, base64 } => Conteudo::Imagem { mime, base64 },
+                .filter_map(|p| match p {
+                    Parte::Texto { texto } => Some(Conteudo::Texto(texto)),
+                    Parte::Imagem { mime, base64 } => Some(Conteudo::Imagem { mime, base64 }),
+                    // Raciocínio do modelo não sai pelo MCP.
+                    Parte::Raciocinio { .. } => None,
                 })
                 .collect(),
             estruturado: None,

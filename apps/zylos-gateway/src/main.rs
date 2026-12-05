@@ -6,36 +6,26 @@
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::RwLock;
-use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 
-use zylos_agent_shield::{AgentShield, ShieldConfig};
-use zylos_browser_takeover::TakeoverStore;
 use zylos_gateway::config::GatewayConfig;
-use zylos_gateway::{build_router, ApiHandles, AppState};
-use zylos_goals::GoalStore;
+use zylos_gateway::{build_router, AppState};
 use zylos_live_comm::skills_api::SkillsApiState;
 use zylos_live_comm::EventBus;
-use zylos_memory_sync::MemoryStore;
-use zylos_personalities::PersonalityRegistry;
 use zylos_skills::{EvalFlywheel, SkillRegistry, SkillValidator};
-use zylos_soar::{
-    audit::AuditTrail,
-    executor::ExecutorConfig,
-    loader::{load_all_playbooks, load_all_runbook_specs},
-    orchestrator::{OrchestratorState, SoarOrchestrator},
-    registry::RunbookRegistry,
-    router::EventRouter,
-    yaml_runbook::YamlRunbook,
-};
-use zylos_swarm_orchestrator::SwarmOrchestrator;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // F18.4: `zylos-gateway dados backup|restaurar` roda e sai, sem subir o servidor.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(codigo) = zylos_gateway::backup::linha_de_comando(&args) {
+        std::process::exit(codigo);
+    }
+
     // `--mcp-stdio` (F27.2): servidor MCP por stdin/stdout, sem porta. A saída padrão é só
     // do protocolo, então o log vai para o stderr.
-    let mcp_stdio = mcp_stdio_dos_args(std::env::args().skip(1).collect());
+    let mcp_stdio = mcp_stdio_dos_args(args.clone());
     let camada = tracing_subscriber::fmt::layer().json();
     let camada = if mcp_stdio.is_some() {
         camada.with_writer(std::io::stderr).boxed()
@@ -54,6 +44,9 @@ async fn main() -> anyhow::Result<()> {
         )
         .with(camada)
         .init();
+
+    // F18.1: bancos de versões antigas (`./data/<nome antigo>`) vêm para a pasta de dados.
+    zylos_gateway::dados::migrar_legado_do_ambiente();
 
     // === Fase 11.4 T11.4.4: Sentry error tracking ===
     let _sentry_guard = std::env::var("SENTRY_DSN")
@@ -88,7 +81,7 @@ async fn main() -> anyhow::Result<()> {
         "Gateway configuration loaded"
     );
 
-    // --- Startup order: EventBus → Skills → SOAR → Router ---
+    // --- Startup order: EventBus → Skills → Router ---
     let event_bus = EventBus::new(cfg.soar.event_bus_capacity, None);
     info!(
         "EventBus initialized (capacity={})",
@@ -106,107 +99,15 @@ async fn main() -> anyhow::Result<()> {
     };
     info!("Skills registry initialized");
 
-    let mut soar_router = EventRouter::new();
-    let mut soar_registry = RunbookRegistry::new();
+    // F21: o SOAR é o caminho de incidentes do gateway (`soar_api`): playbook = fluxo com
+    // gatilho de incidente, evidência no livro (chave no cofre). Não há motor separado.
 
-    // --- Auto-load runbooks and playbooks from filesystem ---
-    let runbook_specs = load_all_runbook_specs();
-    info!("Discovered {} runbook specs on disk", runbook_specs.len());
-
-    for spec in runbook_specs {
-        let name = spec.metadata.name.clone();
-        let yaml_runbook = Box::new(YamlRunbook::new(spec));
-        soar_registry.register(yaml_runbook);
-        info!("Registered YAML runbook: {}", name);
+    // F18.1/18.2: bancos na pasta de dados (`ZYLOS_DADOS`, senão ~/.zylos).
+    let (swarm, api_handles) = zylos_gateway::dados::abrir_bancos().await?;
+    // F37.5: checkpoints dos arquivos que os bots mudam (`ZYLOS_PONTOS=desligado` desliga).
+    if std::env::var("ZYLOS_PONTOS").ok().as_deref() != Some("desligado") {
+        zylos_ferramentas::pontos::configurar(Some(zylos_gateway::dados::caminho("pontos")));
     }
-
-    let playbooks = load_all_playbooks();
-    info!("Discovered {} playbooks on disk", playbooks.len());
-
-    for playbook in playbooks {
-        let name = playbook.name.clone();
-        soar_router.register_playbook(playbook);
-        info!("Registered playbook: {}", name);
-    }
-
-    let soar_audit = AuditTrail::new(cfg.soar.audit_key.as_bytes());
-    let soar_executor_config = ExecutorConfig::default();
-    let soar_state =
-        OrchestratorState::new(soar_router, soar_registry, soar_audit, soar_executor_config)
-            .with_event_bus(event_bus.clone());
-    let soar_orchestrator = Arc::new(SoarOrchestrator::new(Arc::new(RwLock::new(soar_state))));
-    info!("SOAR orchestrator initialized with EventBus and auto-loaded runbooks/playbooks");
-
-    // Swarm Orchestrator — task/crew scheduling (Phase 2, in-memory)
-    let swarm = SwarmOrchestrator::open(":memory:")
-        .await
-        .map_err(|e| anyhow::anyhow!("swarm init: {}", e))?;
-    info!("Swarm orchestrator initialized (in-memory)");
-
-    // --- Initialize dedicated API stores (async, Send+Sync wrappers) ---
-    // Metas em disco (F23.5): as criadas no cockpit sobrevivem ao reinício.
-    let goals_db = std::env::var("ZYLOS_GOALS_DB").unwrap_or_else(|_| "data/goals.db".to_string());
-    if let Some(pasta) = std::path::Path::new(&goals_db).parent() {
-        let _ = std::fs::create_dir_all(pasta);
-    }
-    let goals_store = GoalStore::open(std::path::Path::new(&goals_db))
-        .map_err(|e| anyhow::anyhow!("goals init: {}", e))?;
-    info!(db = %goals_db, "Goals store initialized");
-
-    // Notas por Space precisam sobreviver a reinício: arquivo próprio (`ZYLOS_MEMORY_DB`).
-    let memory_path =
-        std::env::var("ZYLOS_MEMORY_DB").unwrap_or_else(|_| "sqlite:data/memory.db".to_string());
-    if let Some(dir) = std::path::Path::new(memory_path.trim_start_matches("sqlite:")).parent() {
-        if !dir.as_os_str().is_empty() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-    }
-    let memory_store = MemoryStore::open(&memory_path)
-        .await
-        .map_err(|e| anyhow::anyhow!("memory init: {}", e))?;
-    info!("Memory store initialized ({})", memory_path);
-
-    // Personalidades em disco (F23.2): as criadas no cockpit sobrevivem ao reinício; na
-    // primeira vez o registro recebe as personalidades padrão.
-    let personalities_db = std::env::var("ZYLOS_PERSONALITIES_DB")
-        .unwrap_or_else(|_| "sqlite:data/personalities.db".to_string());
-    let personalities_registry = PersonalityRegistry::open(&personalities_db)
-        .await
-        .map_err(|e| anyhow::anyhow!("personalities init: {}", e))?;
-    match personalities_registry.seed_defaults().await {
-        Ok(n) if n > 0 => info!(semeadas = n, "Personalidades padrão gravadas"),
-        Ok(_) => {}
-        Err(e) => tracing::warn!(erro = %e, "não deu para gravar as personalidades padrão"),
-    }
-    info!(db = %personalities_db, "Personalities registry initialized");
-
-    let shield = AgentShield::new(ShieldConfig::default(), Some(":memory:"))
-        .await
-        .map_err(|e| anyhow::anyhow!("shield init: {}", e))?;
-    let takeover_store =
-        TakeoverStore::in_memory().map_err(|e| anyhow::anyhow!("takeover store init: {}", e))?;
-    info!("Sentinel subsystems initialized (in-memory)");
-
-    // F14.4: livro de evidências persistente, com a chave de assinatura no cofre.
-    let livro = zylos_gateway::livro::LivroGateway::do_ambiente(&zylos_gateway::bots_api::ambiente)
-        .await
-        .map_err(|e| anyhow::anyhow!("livro de evidências: {}", e))?;
-    info!(chave = %livro.chave_publica(), "livro de evidências aberto");
-
-    let api_handles = ApiHandles {
-        goals: Arc::new(zylos_gateway::goals_api::GoalsHandleInner { store: goals_store }),
-        memory: Arc::new(zylos_gateway::memory_api::MemoryHandleInner {
-            store: memory_store,
-        }),
-        personalities: Arc::new(zylos_gateway::personalities_api::PersonalitiesHandleInner {
-            registry: personalities_registry,
-        }),
-        sentinel: Arc::new(zylos_gateway::sentinel_api::SentinelHandleInner {
-            shield,
-            takeover: takeover_store,
-        }),
-        evidence: Arc::new(livro),
-    };
 
     // Readiness flag — set after all subsystems are up
     let ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -214,7 +115,6 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         event_bus,
         skills_state,
-        soar_orchestrator,
         swarm: Arc::new(swarm),
         ready: ready.clone(),
     };
@@ -232,20 +132,60 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    // --- Graceful shutdown via CancellationToken ---
-    let shutdown_token = CancellationToken::new();
-    let shutdown_clone = shutdown_token.clone();
+    // --- F18.7: encerramento limpo ---
+    // Ctrl+C, SIGTERM ou POST /api/v1/sistema/encerrar disparam o mesmo sinal. O axum para de
+    // aceitar conexões e espera as abertas; conexões SSE (cockpit, desktop) nunca terminam
+    // sozinhas, então depois do prazo o processo sai mesmo assim, sempre com o checkpoint
+    // dos bancos feito.
+    let shutdown_token = zylos_gateway::encerramento::sinal();
     let prazo_encerrar = cfg.server.shutdown_timeout_secs;
+    {
+        let t = shutdown_token.clone();
+        tokio::spawn(async move {
+            #[cfg(unix)]
+            let termo = async {
+                match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                    Ok(mut s) => {
+                        s.recv().await;
+                    }
+                    Err(_) => std::future::pending::<()>().await,
+                }
+            };
+            #[cfg(not(unix))]
+            let termo = std::future::pending::<()>();
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => info!("Ctrl+C recebido"),
+                _ = termo => info!("SIGTERM recebido"),
+                _ = t.cancelled() => {}
+            }
+            t.cancel();
+        });
+    }
+    {
+        let t = shutdown_token.clone();
+        tokio::spawn(async move {
+            t.cancelled().await;
+            tokio::time::sleep(std::time::Duration::from_secs(prazo_encerrar)).await;
+            warn!("conexões abertas depois do prazo de encerramento; saindo mesmo assim");
+            tokio::task::spawn_blocking(zylos_gateway::encerramento::checkpoint_da_pasta_de_dados)
+                .await
+                .ok();
+            std::process::exit(0);
+        });
+    }
+
+    // N1: runtimes WASM (Python 26 MB, JavaScript) baixados e compilados agora, em segundo
+    // plano, em vez de na primeira execução. `ZYLOS_RUNTIMES_DOWNLOAD=0` só compila o que já
+    // está no disco.
+    zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|n| std::env::var(n).ok())
+        .preparar_runtimes_em_segundo_plano();
 
     // Gateway embutido do `zylos-cli mcp` (F27.2): sai quando a entrada padrão fecha, ou seja,
     // quando a CLI que o subiu morre por qualquer motivo (o sistema fecha o cano). Sem isso,
     // cada cliente MCP que matasse a CLI deixava um gateway órfão para trás.
-    let sair_com_entrada = std::env::var("ZYLOS_SAIR_COM_ENTRADA").as_deref() == Ok("1");
-    tokio::spawn(async move {
-        let entrada_fechou = async {
-            if !sair_com_entrada {
-                return std::future::pending::<()>().await;
-            }
+    if std::env::var("ZYLOS_SAIR_COM_ENTRADA").as_deref() == Ok("1") {
+        let t = shutdown_token.clone();
+        tokio::spawn(async move {
             let mut e = tokio::io::stdin();
             let mut buf = [0u8; 256];
             loop {
@@ -254,19 +194,10 @@ async fn main() -> anyhow::Result<()> {
                     Ok(_) => {}
                 }
             }
-        };
-        tokio::select! {
-            r = tokio::signal::ctrl_c() => r.expect("Failed to install Ctrl+C handler"),
-            _ = entrada_fechou => info!("a entrada padrão fechou (quem subiu o gateway saiu)"),
-        }
-        info!("Shutdown signal received, initiating graceful shutdown");
-        shutdown_clone.cancel();
-        // Conexões SSE (cockpit, desktop) nunca terminam sozinhas e o axum espera todas antes
-        // de sair: sem este teto o gateway ficava preso no Ctrl+C até ser morto.
-        tokio::time::sleep(std::time::Duration::from_secs(prazo_encerrar + 2)).await;
-        warn!("conexões abertas depois do prazo de encerramento; saindo mesmo assim");
-        std::process::exit(0);
-    });
+            info!("a entrada padrão fechou (quem subiu o gateway saiu)");
+            t.cancel();
+        });
+    }
 
     // F22: sem modelo de embeddings local, baixa em segundo plano (hash fixo) para a
     // próxima subida usar busca por significado de verdade. `ZYLOS_MODELOS_BAIXAR=0` desliga.
@@ -309,15 +240,13 @@ async fn main() -> anyhow::Result<()> {
     .tcp_nodelay(true)
     .with_graceful_shutdown(async move {
         shutdown_token.cancelled().await;
-        info!("Graceful shutdown initiated, draining requests...");
-        tokio::time::sleep(std::time::Duration::from_secs(
-            cfg.server.shutdown_timeout_secs,
-        ))
-        .await;
-        info!("Shutdown timeout reached, forcing stop");
+        info!("encerrando: sem conexões novas, esperando as abertas");
     })
     .await?;
 
+    tokio::task::spawn_blocking(zylos_gateway::encerramento::checkpoint_da_pasta_de_dados)
+        .await
+        .ok();
     info!("zylos-gateway stopped cleanly");
     Ok(())
 }

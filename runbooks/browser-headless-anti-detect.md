@@ -23,7 +23,7 @@ O módulo `headless` implementa um browser headless anti-detect com fingerprint 
 ## 2. Pré-requisitos
 
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo build -p zylos-browser
 ```
 

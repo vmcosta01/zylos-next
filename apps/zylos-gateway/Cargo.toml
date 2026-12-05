@@ -18,27 +18,35 @@ path = "src/main.rs"
 input-injection = ["dep:enigo"]
 
 [dependencies]
+zylos-migracoes = { workspace = true, features = ["sqlx"] }
 enigo = { version = "0.3", optional = true }
 zylos-memory-system = { workspace = true }
 zylos-live-comm = { workspace = true }
 zylos-verification = { workspace = true }
 zylos-skills = { workspace = true }
-zylos-soar = { path = "../../crates/zylos-soar" }
+# F33 trilha B: assimilador (34.4, 33.10) e skills a partir do --help (34.8).
+zylos-assimilator = { path = "../../crates/zylos-assimilator", features = ["wasm"] }
+zylos-cli-skill-gen = { path = "../../crates/zylos-cli-skill-gen" }
 zylos-adapters = { workspace = true }
 zylos-memory-sync = { workspace = true }
 zylos-agent-shield = { workspace = true }
 zylos-personalities = { workspace = true }
 zylos-swarm-orchestrator = { workspace = true }
 zylos-evidence-ledger = { workspace = true }
+# F33 trilha C: índice do manifesto, deriva e documento certo para o incidente.
+zylos-documentos = { workspace = true }
 zylos-browser-takeover = { workspace = true }
 zylos-goals = { workspace = true }
 zylos-pensar = { workspace = true }
+zylos-prs = { workspace = true }
 zylos-rastreador = { workspace = true }
 zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-empresa = { workspace = true }
 zylos-mcp-servidor = { workspace = true }
 zylos-agente = { workspace = true }
+zylos-ganchos = { workspace = true }
+zylos-evolucao = { workspace = true }
 zylos-vault = { workspace = true }
 zylos-audit-log = { path = "../../crates/zylos-audit-log" }
 zylos-egress = { workspace = true }
@@ -72,10 +80,13 @@ zylos-sentinel = { path = "../../crates/zylos-sentinel" }
 zylos-integrations = { path = "../../crates/zylos-integrations" }
 serde_yaml = "0.9.34"
 rusqlite = { workspace = true }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tempfile = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 sha2 = { workspace = true }
+hmac = "0.12"
 hex = { workspace = true }
 rand = { workspace = true }
 base64 = "0.22"

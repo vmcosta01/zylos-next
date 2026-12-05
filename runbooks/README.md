@@ -51,11 +51,12 @@
 | **F15** Aprovação única | [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md) | `zylos-approval`, `/aprovacoes`, regras, prazo, lote, Sentinela | [`pop-approval-decide.md`](../playbooks/pop-approval-decide.md) (atualizado) | 🔵 (15.8 ⬜) |
 | **F17** Código sem Docker | [`rb-zylos-executores-codigo.md`](./rb-zylos-executores-codigo.md) | `zylos-sandbox` (WASM/Podman/WSL), `zylos-cli doutor` | [`pop-executor-wsl-preparar.md`](../playbooks/pop-executor-wsl-preparar.md) | ✅ (aceite no desktop pendente) |
 | **F19** App desktop | [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md) | `apps/zylos-desktop` (Tauri v2), atualizador, logs, diagnóstico, cofre, `computador.*` | [`pop-desktop-atualizacao.md`](../playbooks/pop-desktop-atualizacao.md), [`pop-desktop-controle-computador-emergencia.md`](../playbooks/pop-desktop-controle-computador-emergencia.md) | 🔵 36/42 |
+| **F21** SOAR real | [`rb-zylos-soar.md`](./rb-zylos-soar.md) | `soar_api.rs` (incidentes, webhook HMAC, ações `soar.*`), `zylos-fluxos::expressao`, gatilho `incidente`, painel SOAR | [`pop-soar-ligar-origem.md`](../playbooks/pop-soar-ligar-origem.md) | 🔵 auditoria pendente |
 | **F22** Memória semântica | [`rb-zylos-memoria-semantica.md`](./rb-zylos-memoria-semantica.md) | `zylos-rag` (e5 + reordenador, sqlite-vec, busca híbrida) | [`pop-memoria-trocar-modelo-reindexar.md`](../playbooks/pop-memoria-trocar-modelo-reindexar.md) | ✅ 88% top-5 |
 | **F27A** Servidor MCP | [`rb-zylos-servidor-mcp.md`](./rb-zylos-servidor-mcp.md) | `zylos-mcp-servidor`, `/api/v1/mcp` (`mcp_servidor_api.rs`, `oauth_mcp.rs`), `zylos-cli mcp`, `zylos-gateway --mcp-stdio` | [`pop-mcp-conectar-cliente.md`](../playbooks/pop-mcp-conectar-cliente.md) | 🟡 27.1–27.7 entregues |
 
 Status de cada tarefa: [`docs/TRACKRECORD.md`](../docs/TRACKRECORD.md). Desenho: [`docs/PLANO-100.md`](../docs/PLANO-100.md).
-Marcados como desatualizados por estas fases (nota no topo): `zylos-desktop.md`, `zylos-desktop-fase8.md`, `desktop-installer-build.md` (F19.A1), `fase7b-task-durability.md`, `fase7c-external-patterns.md` (F15), `rb-zylos-approval.md` (aponta para o F15).
+Marcados como desatualizados por estas fases (nota no topo): `zylos-desktop.md`, `zylos-desktop-fase8.md`, `desktop-installer-build.md` (F19.A1), `fase7b-task-durability.md`, `fase7c-external-patterns.md` (F15), `rb-zylos-approval.md` (aponta para o F15), `soar-incident-response.md` e `fase6-soar-orchestration.md` (F21).
 
 ### Runbooks Específicos de Task
 

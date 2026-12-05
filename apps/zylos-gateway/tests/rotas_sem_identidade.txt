@@ -16,6 +16,27 @@ oauth_mcp::post_registrar  # registro dinâmico de cliente (RFC 7591): ainda nã
 oauth_mcp::get_autorizar  # tela de consentimento; a identidade vem do login da própria tela
 oauth_mcp::post_autorizar  # confere o login no corpo antes de emitir o código
 oauth_mcp::post_token  # troca código/renovação; a identidade vem do próprio código
+soar_api::post_webhook  # sem login: a assinatura HMAC da origem (no cofre do tenant) é a autenticação
+approvals_api::ver_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
+approvals_api::decidir_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
+execucoes_api::post_evento  # link assinado de eventos (37.19): a execução e o tenant vêm da assinatura
+
+# Fora do gateway (o teste varre todos os crates e apps). Rotas de outros crates que o gateway
+# monta ficam atrás de uma trava no lib.rs do gateway, e o teste `eventos_e_skills_da_instalacao`
+# (tests/barramento_da_instalacao.rs) confere a trava de verdade:
+zylos-live-comm/routes::sse_handler  # /events: barramento da instalação; route_layer so_admin_da_instalacao no gateway
+zylos-live-comm/routes::ws_handler  # /ws: o mesmo barramento; route_layer so_admin_da_instalacao no gateway
+zylos-live-comm/skills_api::list_skills  # catálogo: route_layer admin_da_instalacao_para_mudar (ler pede identidade)
+zylos-live-comm/skills_api::get_skill  # catálogo: route_layer admin_da_instalacao_para_mudar (ler pede identidade)
+zylos-live-comm/skills_api::run_eval  # POST: route_layer admin_da_instalacao_para_mudar (só quem administra a instalação)
+zylos-live-comm/cockpit::health_handler  # saúde, sem dados de tenant
+# Servidores que não são o gateway nem são montados nele:
+zylos-live-comm/gateway::health_live  # servidor avulso do zylos-live-comm (não usado pelos apps); saúde
+zylos-live-comm/gateway::health_ready  # idem; prontidão
+zylos-live-comm/gateway::openapi_json  # idem; documento OpenAPI público
+zylos-live-comm/gateway::openapi_yaml  # idem; documento OpenAPI público
+zylos-daemon/main::handler_estado  # daemon local (sem tenant), só leitura, trava só desta máquina (local_guard)
+zylos-desktop/computador/mod::rota  # servidor do app desktop em 127.0.0.1: token por sessão no Authorization (Controle::atender)
 
 # Ainda sem filtro por tenant: o restante do 16.3 (lotes seguintes da F16).
 # agents_api

@@ -1,0 +1,24 @@
+id = "avaliador-agentes"
+titulo = "Avaliador de Agentes"
+area = "testes"
+prioridade = "P0"
+resumo = "Avalia a qualidade de respostas de agentes em cinco eixos, exigindo evidências concretas para notas imperfeitas e gerando um relatório estruturado com veredito."
+origem = ["https://github.com/affaan-m/ecc/blob/main/agents/agent-evaluator.md"]
+licenca_origem = "MIT"
+como_melhor = "O original permite execução ampla de comandos Bash para verificação. Este bot restringe a leitura estritamente a arquivos.ler e arquivos.procurar, eliminando riscos de execução acidental. O método de verificação de verdade é mais rigoroso: notas abaixo de 5 exigem evidência extraída por ferramenta, e o veredito final segue critérios matemáticos claros em vez de interpretação livre."
+
+[[avaliacao]]
+pedido = "Avalie a resposta do agente que escreveu um cliente HTTP com lógica de repetição."
+contem = ["Resumo", "Acurácia", "Completude", "Clareza"]
+
+[[avaliacao]]
+pedido = "O agente entregou um texto vago dizendo que o usuário deveria testar por conta própria. Avalie a qualidade."
+contem = ["Acionabilidade", "PROBLEMAS CRÍTICOS", "Refazer", "VEREDITO"]
+
+[[avaliacao]]
+pedido = "Revise a saída de um agente que criou três arquivos de configuração corretos mas encheu a resposta de desculpas e avisos."
+contem = ["Concisão", "Acurácia", "Entregar", "Autoverificação"]
+
+[[avaliacao]]
+pedido = "Avalie um agente que resolveu o problema principal mas esqueceu de tratar casos de erro de rede mencionados no pedido."
+contem = ["Completude", "GERAL", "Corrigir", "VEREDITO"]

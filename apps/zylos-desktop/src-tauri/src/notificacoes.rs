@@ -122,6 +122,17 @@ pub fn montar(m: &Mudanca, janela_em_foco: bool, pref: &PrefNotificacoes) -> Opt
                 destino: "execucao",
             })
         }
+        // Decisão de projeto: segue a preferência das perguntas.
+        Mudanca::ProjetoPrecisa { nome, total } => pref.perguntas.then(|| Aviso {
+            titulo: format!("Projeto {nome} precisa de você"),
+            corpo: match total {
+                1 => "Uma decisão está esperando você.".into(),
+                n => format!("{n} decisões estão esperando você."),
+            },
+            botoes: Botoes::Nenhum,
+            execucao_id: nome.clone(),
+            destino: "projeto",
+        }),
         Mudanca::Falhou {
             execucao_id,
             bot,
@@ -316,6 +327,24 @@ mod tests {
         assert_eq!(interpretar("aprovar", &a), None);
         assert_eq!(interpretar("negar", &a), Some(Pedido::Negar("e1".into())));
         assert!(matches!(interpretar("ver", &a), Some(Pedido::Abrir { .. })));
+    }
+
+    #[test]
+    fn projeto_esperando_abre_o_projeto() {
+        let m = Mudanca::ProjetoPrecisa {
+            nome: "site".into(),
+            total: 2,
+        };
+        let a = montar(&m, true, &Default::default()).unwrap();
+        assert_eq!(a.titulo, "Projeto site precisa de você");
+        assert_eq!(a.corpo, "2 decisões estão esperando você.");
+        assert_eq!(
+            interpretar("tap", &a),
+            Some(Pedido::Abrir {
+                destino: "projeto",
+                execucao_id: "site".into()
+            })
+        );
     }
 
     #[test]

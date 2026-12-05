@@ -226,26 +226,7 @@ impl MemoryStore {
     }
 
     async fn run_migrations(&self) -> Result<(), MemorySyncError> {
-        sqlx::query("CREATE TABLE IF NOT EXISTS memory_entries (id TEXT PRIMARY KEY, namespace TEXT NOT NULL, key TEXT NOT NULL, content TEXT NOT NULL, content_type TEXT NOT NULL DEFAULT 'text/plain', version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL, source_harness TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', ttl_seconds INTEGER, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')))")
-            .execute(&self.pool).await?;
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_memory_ns_key ON memory_entries(namespace, key)",
-        )
-        .execute(&self.pool)
-        .await?;
-        sqlx::query("CREATE INDEX IF NOT EXISTS idx_memory_tags ON memory_entries(tags)")
-            .execute(&self.pool)
-            .await?;
-        sqlx::query("CREATE INDEX IF NOT EXISTS idx_memory_updated ON memory_entries(updated_at)")
-            .execute(&self.pool)
-            .await?;
-        sqlx::query("CREATE TABLE IF NOT EXISTS sync_ops (op_id TEXT PRIMARY KEY, entry_id TEXT NOT NULL, op_type TEXT NOT NULL, timestamp TEXT NOT NULL, source_harness TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0)")
-            .execute(&self.pool).await?;
-        sqlx::query("CREATE INDEX IF NOT EXISTS idx_sync_applied ON sync_ops(applied, timestamp)")
-            .execute(&self.pool)
-            .await?;
-        sqlx::query("CREATE TABLE IF NOT EXISTS sync_cursors (harness_id TEXT PRIMARY KEY, last_synced_op TEXT, last_synced_at TEXT NOT NULL)")
-            .execute(&self.pool).await?;
+        zylos_migracoes::aplicar_sqlx(&self.pool, MIGRACOES).await?;
         Ok(())
     }
 
@@ -613,6 +594,9 @@ fn row_to_entry(row: &SqliteRow) -> MemoryEntry {
 // Tests
 // ---------------------------------------------------------------------------
 
+/// F18.3: as migrações do banco, em ordem (a versão é a `PRAGMA user_version`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/001_inicial.sql")];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -720,5 +704,37 @@ mod memory_pool_regression {
                 .unwrap()
                 .expect("tabela deve existir em todas as consultas");
         }
+    }
+
+    /// F18.3: um banco criado antes do padrão de migrações (versão 0, com dados) abre na nova
+    /// versão sem perder nada e fica na última versão.
+    #[tokio::test]
+    async fn banco_da_versao_anterior_abre_na_nova() {
+        let d = tempfile::tempdir().unwrap();
+        let url = format!("sqlite:{}", d.path().join("antigo.db").display());
+        {
+            let op = <sqlx::sqlite::SqliteConnectOptions as std::str::FromStr>::from_str(&url)
+                .unwrap()
+                .create_if_missing(true);
+            let p = sqlx::SqlitePool::connect_with(op).await.unwrap();
+            sqlx::raw_sql(super::MIGRACOES[0])
+                .execute(&p)
+                .await
+                .unwrap();
+            sqlx::raw_sql("INSERT INTO memory_entries (id, namespace, key, content, updated_at, source_harness) VALUES ('m1', 'ns', 'k', 'antiga', '2026-01-01T00:00:00Z', 'h')").execute(&p).await.unwrap();
+            p.close().await;
+        }
+        let r = super::MemoryStore::open(&url).await.unwrap();
+        let p = &r.pool;
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_entries")
+            .fetch_one(p)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+        let v: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(p)
+            .await
+            .unwrap();
+        assert_eq!(v, super::MIGRACOES.len() as i64);
     }
 }

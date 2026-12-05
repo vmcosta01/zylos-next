@@ -1,0 +1,183 @@
+{
+  "versao": 1,
+  "id": "0008-laco-repetido-para",
+  "titulo": "a mesma chamada 5 vezes seguidas para a execução",
+  "descricao": "Guarda do laço: modelo preso relendo o mesmo arquivo. Na 5ª vez igual a execução para (sem gastar até o limite de passos).",
+  "origem": {
+    "referencia": "laço do agente (LIMITE_REPETICAO)"
+  },
+  "pedido": {
+    "bot": "regressao",
+    "sistema": "Você é o assistente do zylos.",
+    "tarefa": "O que tem em notas.txt?",
+    "limites": {
+      "max_passos": 10,
+      "max_segundos": 30
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "c1",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "notas.txt"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "c2",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "notas.txt"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "c3",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "notas.txt"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "c4",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "notas.txt"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "c5",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "notas.txt"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "c6",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "notas.txt"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "c7",
+          "nome": "arquivos.ler",
+          "argumentos": {
+            "caminho": "notas.txt"
+          }
+        }
+      ]
+    }
+  ],
+  "ferramentas": [
+    {
+      "perfil": {
+        "nome": "arquivos.ler",
+        "descricao": "gravado",
+        "esquema": {
+          "type": "object",
+          "properties": {
+            "caminho": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "caminho"
+          ]
+        },
+        "efeito": "leitura",
+        "tempo_limite": 30.0,
+        "envia_para_fora": false
+      }
+    }
+  ],
+  "saidas_ferramenta": [
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "notas.txt"
+      },
+      "texto": "(arquivo vazio)"
+    },
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "notas.txt"
+      },
+      "texto": "(arquivo vazio)"
+    },
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "notas.txt"
+      },
+      "texto": "(arquivo vazio)"
+    },
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "notas.txt"
+      },
+      "texto": "(arquivo vazio)"
+    },
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "notas.txt"
+      },
+      "texto": "(arquivo vazio)"
+    },
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "notas.txt"
+      },
+      "texto": "(arquivo vazio)"
+    },
+    {
+      "nome": "arquivos.ler",
+      "argumentos": {
+        "caminho": "notas.txt"
+      },
+      "texto": "(arquivo vazio)"
+    }
+  ],
+  "decisoes": [],
+  "contrato": {
+    "estado": "falhou",
+    "motivo_fim": "repeticao",
+    "max_voltas_modelo": 5
+  }
+}

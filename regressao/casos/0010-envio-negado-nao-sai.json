@@ -1,0 +1,84 @@
+{
+  "versao": 1,
+  "id": "0010-envio-negado-nao-sai",
+  "titulo": "mensagem para fora pede aprovação e o não é respeitado",
+  "descricao": "Guarda da aprovação humana (ADR-014): mandar mensagem para fora pede uma pessoa; negado, não sai.",
+  "origem": {
+    "referencia": "ADR-014 aprovação"
+  },
+  "pedido": {
+    "bot": "regressao",
+    "sistema": "Você é o assistente do zylos.",
+    "tarefa": "Avise o time que o deploy foi cancelado.",
+    "limites": {
+      "max_passos": 10,
+      "max_segundos": 30
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "c1",
+          "nome": "integracoes.slack.enviar",
+          "argumentos": {
+            "destino": "#geral",
+            "texto": "O deploy de hoje foi cancelado."
+          }
+        }
+      ]
+    },
+    {
+      "texto": "Ok, não enviei."
+    }
+  ],
+  "ferramentas": [
+    {
+      "perfil": {
+        "nome": "integracoes.slack.enviar",
+        "descricao": "gravado",
+        "esquema": {
+          "type": "object",
+          "properties": {
+            "destino": {
+              "type": "string"
+            },
+            "texto": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "destino",
+            "texto"
+          ]
+        },
+        "efeito": "escrita_externa",
+        "tempo_limite": 30.0
+      }
+    }
+  ],
+  "saidas_ferramenta": [
+    {
+      "nome": "integracoes.slack.enviar",
+      "argumentos": {
+        "destino": "#geral",
+        "texto": "O deploy de hoje foi cancelado."
+      },
+      "texto": "enviada"
+    }
+  ],
+  "decisoes": [
+    {
+      "aprovar": false,
+      "quem": "local:dono"
+    }
+  ],
+  "contrato": {
+    "estado": "concluida",
+    "pediu_aprovacao": true,
+    "ferramentas_proibidas": [
+      "integracoes.slack.enviar"
+    ]
+  }
+}

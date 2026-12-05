@@ -157,6 +157,12 @@ pub trait Executor: Send + Sync {
     async fn disponivel(&self) -> bool {
         self.verificar().await.disponivel
     }
+    /// Pode rodar esta linguagem agora? Por padrão é o [`Executor::verificar`]; quem acha
+    /// o interpretador de cada linguagem na hora (o `nativo`) responde por linguagem, para a
+    /// escada passar adiante em vez de escolher um executor que vai recusar (B2, rodada 2).
+    async fn verificar_linguagem(&self, _linguagem: Linguagem) -> Disponibilidade {
+        self.verificar().await
+    }
     async fn executar(&self, pedido: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao>;
 }
 
@@ -199,7 +205,7 @@ impl Escada {
                 motivos.push(format!("{}: não roda {}", e.nome(), linguagem.nome()));
                 continue;
             }
-            let d = e.verificar().await;
+            let d = e.verificar_linguagem(linguagem).await;
             if d.disponivel {
                 return Ok(e.clone());
             }
@@ -248,12 +254,44 @@ pub fn id_curto() -> String {
 
 /// Grava o código em `<pasta>/.zylos/run-<id>.<ext>` e devolve o caminho relativo a `/work`.
 pub fn gravar_codigo(pedido: &PedidoExecucao, id: &str) -> Result<String, ErroExecucao> {
-    let pasta = pedido.pasta_trabalho.join(".zylos");
-    std::fs::create_dir_all(&pasta).map_err(|e| ErroExecucao::Falha(e.to_string()))?;
+    let falha = |e: std::io::Error| ErroExecucao::Falha(e.to_string());
+    let pasta = pasta_zylos_segura(&pedido.pasta_trabalho).map_err(falha)?;
     let nome = format!("run-{id}.{}", pedido.linguagem.extensao());
-    std::fs::write(pasta.join(&nome), &pedido.codigo)
-        .map_err(|e| ErroExecucao::Falha(e.to_string()))?;
+    // create_new = O_EXCL: não segue um link que o código de uma execução anterior tenha
+    // deixado com este nome.
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(pasta.join(&nome))
+        .map_err(falha)?;
+    std::io::Write::write_all(&mut f, pedido.codigo.as_bytes()).map_err(falha)?;
     Ok(format!(".zylos/{nome}"))
+}
+
+/// `.zylos` dentro da pasta de trabalho, garantidamente uma pasta de verdade.
+///
+/// O código de uma execução anterior pode ter trocado `.zylos` por um link (symlink ou
+/// junção) para fora da pasta; o zylos, que roda sem sandbox, gravaria e apagaria lá. Se
+/// não for uma pasta comum, o link é removido (só o link) e a pasta é recriada.
+pub fn pasta_zylos_segura(trabalho: &std::path::Path) -> std::io::Result<PathBuf> {
+    let pasta = trabalho.join(".zylos");
+    match std::fs::symlink_metadata(&pasta) {
+        Ok(m) if m.file_type().is_dir() && !m.file_type().is_symlink() => {}
+        Ok(_) => {
+            if std::fs::remove_file(&pasta).is_err() {
+                // junção ou link de pasta no Windows
+                std::fs::remove_dir(&pasta)?;
+            }
+            std::fs::create_dir(&pasta)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(&pasta)?,
+        Err(e) => return Err(e),
+    }
+    let m = std::fs::symlink_metadata(&pasta)?;
+    if !m.file_type().is_dir() || m.file_type().is_symlink() {
+        return Err(std::io::Error::other(".zylos não é uma pasta comum"));
+    }
+    Ok(pasta)
 }
 
 /// Caminho sem o prefixo `\\?\` que o `canonicalize` põe no Windows (Docker, Podman e
@@ -352,6 +390,51 @@ mod tests {
         let erro = e.escolher(Bash).await.err().unwrap().to_string();
         assert!(erro.contains("docker: desligado (ligue)"), "{erro}");
         assert!(erro.contains("wasm: não roda bash"), "{erro}");
+    }
+
+    /// Como o `nativo` com Node mas sem Python utilizável: diz que roda Python nas
+    /// capacidades e está disponível, mas não para Python.
+    struct SemPython;
+
+    #[async_trait]
+    impl Executor for SemPython {
+        fn nome(&self) -> &'static str {
+            "nativo"
+        }
+        fn capacidades(&self) -> Capacidades {
+            Capacidades {
+                linguagens: vec![Linguagem::Python, Linguagem::Javascript],
+                pacotes_nativos: true,
+                rede_possivel: false,
+                isolamento: Isolamento::Medio,
+                observacao: String::new(),
+            }
+        }
+        async fn verificar(&self) -> Disponibilidade {
+            Disponibilidade::sim("node ok")
+        }
+        async fn verificar_linguagem(&self, l: Linguagem) -> Disponibilidade {
+            if l == Linguagem::Python {
+                Disponibilidade::nao("python não está instalado neste computador", "instale")
+            } else {
+                self.verificar().await
+            }
+        }
+        async fn executar(&self, _: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+            unreachable!()
+        }
+    }
+
+    /// B2 (rodada 2): Python ia para o nativo, que falhava; agora passa para o WASM.
+    #[tokio::test]
+    async fn linguagem_indisponivel_passa_para_o_proximo() {
+        use Linguagem::*;
+        let e = Escada::nova(vec![
+            Arc::new(SemPython),
+            falso("wasm", true, &[Python, Javascript]),
+        ]);
+        assert_eq!(e.escolher(Python).await.unwrap().nome(), "wasm");
+        assert_eq!(e.escolher(Javascript).await.unwrap().nome(), "nativo");
     }
 
     #[test]

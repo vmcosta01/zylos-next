@@ -27,14 +27,14 @@ You are implementing the complete redesign of the Zylos Cockpit v2.0. The planni
 ## Implementation Rules
 
 ### Environment
-- **Repo:** `C:/Users/Paulo/zylos-next`
+- **Repo:** `zylos-next`
 - **Cockpit app:** `apps/zylos-cockpit/`
 - **Gateway:** `apps/zylos-gateway/`
 - **Shell:** bash (git-bash/MSYS) on Windows — use POSIX syntax
 - **CARGO_TARGET_DIR:** `E:/zylos-target/cockpit-v2` (always set this)
 - **Foreground timeout:** ~420s — for long builds (trunk, cargo test), use background with log file + polling:
   ```bash
-  cd C:/Users/Paulo/zylos-next/apps/zylos-cockpit && CARGO_TARGET_DIR=E:/zylos-target/cockpit-v2 trunk build --dist E:/zylos-target/dist-v2 > E:/zylos-target/trunk-v2.log 2>&1; echo exit=$? >> E:/zylos-target/trunk-v2.log
+  cd apps/zylos-cockpit && CARGO_TARGET_DIR=E:/zylos-target/cockpit-v2 trunk build --dist E:/zylos-target/dist-v2 > E:/zylos-target/trunk-v2.log 2>&1; echo exit=$? >> E:/zylos-target/trunk-v2.log
   ```
   Then poll: `for i in $(seq 1 20); do grep -q '^exit=' E:/zylos-target/trunk-v2.log && break; sleep 20; done; tail -3 E:/zylos-target/trunk-v2.log`
 
@@ -117,7 +117,7 @@ Before committing each phase, verify:
 
 ## Deliverables
 After completing all 8 phases:
-1. Write `C:/Users/Paulo/zylos-next/docs/cockpit-v2-redesign/IMPLEMENTATION_REPORT.md` with:
+1. Write `docs/cockpit-v2-redesign/IMPLEMENTATION_REPORT.md` with:
    - List of all commits with hashes
    - Verification results per phase (test output, clippy, bundle size)
    - Screenshots of key screens (Agentes, Phone Relay, Command Palette)

@@ -1,5 +1,5 @@
 //! Arquivos do cockpit: guarda e lista arquivos numa pasta do gateway (`ZYLOS_FILES_DIR`, padrão
-//! `data/files`). Pastas são as subpastas diretas; arquivos soltos ficam na pasta `root`.
+//! `<pasta de dados>/arquivos`). Pastas são as subpastas diretas; arquivos soltos ficam na pasta `root`.
 //!
 //! ## Endpoints (sob `/api/v1`)
 //! - `GET    /files`                      lista (até 1000), mais recentes primeiro
@@ -62,9 +62,9 @@ impl FilesState {
         }
     }
 
-    /// Pasta de `ZYLOS_FILES_DIR` (padrão `data/files`).
+    /// Pasta de `ZYLOS_FILES_DIR` (padrão `<pasta de dados>/arquivos`).
     pub fn do_ambiente() -> Self {
-        Self::new(std::env::var("ZYLOS_FILES_DIR").unwrap_or_else(|_| "data/files".to_string()))
+        Self::new(crate::dados::caminho_ou("ZYLOS_FILES_DIR", "arquivos"))
     }
 }
 
@@ -250,6 +250,33 @@ fn listar(dir: &Path) -> Vec<FileInfo> {
     todos.into_iter().map(|(_, f)| f).collect()
 }
 
+const COTA: &str = "cota-de-espaco";
+
+/// Teto de bytes por tenant (`ZYLOS_ARQUIVOS_MAX_MB_POR_TENANT`, padrão 1024 MB).
+fn teto_do_tenant() -> u64 {
+    std::env::var("ZYLOS_ARQUIVOS_MAX_MB_POR_TENANT")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(1024)
+        .saturating_mul(1024 * 1024)
+}
+
+/// Bytes guardados na pasta do tenant (sem a `.tenants/` dos outros, que fica dentro da do local).
+fn bytes_na_pasta(dir: &Path) -> u64 {
+    let Ok(ler) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    ler.flatten()
+        .filter(|e| e.file_name() != ".tenants")
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => bytes_na_pasta(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
+}
+
 async fn get_files(State(st): State<FilesState>, quem: Identidade) -> Response {
     let dir = st.do_tenant(&quem.tenant).dir;
     match tokio::task::spawn_blocking(move || listar(&dir)).await {
@@ -277,8 +304,14 @@ async fn post_file(
             "nome de pasta ou arquivo inválido",
         );
     };
+    let raiz = st.dir.clone();
+    let teto = teto_do_tenant();
     let r = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
         use std::io::Write;
+        // Cota de espaço por tenant (F16, auditoria): sem ela um tenant enche o disco de todos.
+        if bytes_na_pasta(&raiz) + body.len() as u64 > teto {
+            return Err(std::io::Error::other(COTA));
+        }
         if let Some(pai) = destino.parent() {
             std::fs::create_dir_all(pai)?;
         }
@@ -299,6 +332,10 @@ async fn post_file(
         Ok(Err(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             problema(StatusCode::CONFLICT, "já existe um arquivo com esse nome")
         }
+        Ok(Err(e)) if e.to_string() == COTA => problema(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "o tenant chegou à cota de espaço dos arquivos (ZYLOS_ARQUIVOS_MAX_MB_POR_TENANT)",
+        ),
         _ => problema(
             StatusCode::INTERNAL_SERVER_ERROR,
             "falha ao guardar o arquivo",

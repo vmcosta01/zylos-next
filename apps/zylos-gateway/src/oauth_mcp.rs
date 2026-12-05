@@ -182,6 +182,8 @@ impl OAuth {
             &quem.papeis,
             &escopos,
             DIAS_ACESSO,
+            // Sem login ligado, o token vale só enquanto o login continuar desligado.
+            self.svc.is_none(),
         )?;
         let renovar = aleatorio();
         let agora = chrono::Utc::now().timestamp();

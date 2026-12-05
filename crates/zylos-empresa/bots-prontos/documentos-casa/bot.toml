@@ -1,0 +1,13 @@
+provedor = "padrao"
+nome_exibicao = "Gestor de Documentos da Casa"
+
+[ferramentas]
+permitidas = ["documentos.*", "memoria.*", "arquivos.*", "relogio.agora", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 40
+max_custo_usd = 2.0

@@ -1,0 +1,13 @@
+provedor = "padrao"
+nome_exibicao = "Criador de Equipes"
+
+[ferramentas]
+permitidas = ["skills.listar", "skills.ler", "arquivos.escrever", "arquivos.ler", "agente.delegar", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 30
+max_custo_usd = 0.5
