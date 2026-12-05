@@ -184,12 +184,15 @@ pub fn ChaveDoCelular() -> impl IntoView {
     };
     view! {
         <label style="display:flex;gap:8px;align-items:center;min-height:44px">
-            <input type="checkbox" data-teste="chave-celular" aria-label="Permitir acesso do celular"
+            <input type="checkbox" data-teste="chave-celular" aria-label=crate::t!("Permitir acesso do celular", "Allow phone access")
                 prop:checked=move || ligada.get() disabled=move || ocupado.get() on:change=mudar />
-            "Permitir acesso do celular"
+            {crate::t!("Permitir acesso do celular", "Allow phone access")}
         </label>
         <p style="color:var(--ink-2);margin:0">
-            "Abre a porta 3918 com conexão cifrada só para celulares pareados. Fora de casa, use o Tailscale."
+            {crate::t!(
+                "Abre a porta 3918 com conexão cifrada só para celulares pareados. Fora de casa, use o Tailscale.",
+                "Opens port 3918 with an encrypted connection for paired phones only. Away from home, use Tailscale."
+            )}
         </p>
         {move || msg.get().map(|m| view! { <p role="status" style="margin:0">{m}</p> })}
     }
