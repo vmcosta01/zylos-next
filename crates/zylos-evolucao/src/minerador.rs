@@ -163,6 +163,8 @@ pub async fn minerar(
             continue;
         }
         let Some(e) = g.exemplos.first().and_then(|id| por_id.get(id.as_str())) else {
+            rel.ignorados
+                .push(ignorar("o exemplo do grupo não está nas execuções lidas".into()));
             continue;
         };
         if classificar_falha(&texto_da_falha(e)) == TipoFalha::Modelo {
@@ -188,7 +190,20 @@ pub async fn minerar(
         std::fs::create_dir_all(pasta).map_err(|e| format!("{}: {e}", pasta.display()))?;
         let caminho = arquivo(pasta, &g.assinatura);
         let json = serde_json::to_string_pretty(&caso).map_err(|e| e.to_string())?;
-        std::fs::write(&caminho, json).map_err(|e| format!("{}: {e}", caminho.display()))?;
+        // `create_new`: duas minerações ao mesmo tempo não gravam o mesmo caso duas vezes.
+        let gravado = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&caminho)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, json.as_bytes()));
+        match gravado {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                rel.ignorados.push(ignorar("já virou caso".into()));
+                continue;
+            }
+            Err(e) => return Err(format!("{}: {e}", caminho.display())),
+        }
         rel.novos.push(Minerado {
             assinatura: g.assinatura,
             caso: id,
