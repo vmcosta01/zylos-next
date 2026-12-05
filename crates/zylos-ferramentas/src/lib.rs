@@ -381,6 +381,10 @@ impl Registro {
         for f in programador::todas() {
             r.registrar_arc(f).expect("programador é válida");
         }
+        // F39.93: video.info / video.quadros (precisam de ffprobe/ffmpeg; sem eles, erro claro).
+        for f in video::todas() {
+            r.registrar_arc(f).expect("video é válida");
+        }
         for f in mobile::ferramentas(mobile::Dispositivo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("mobile é válida");
         }
