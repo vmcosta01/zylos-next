@@ -1,1 +1,0 @@
-Falhou: Some("o provedor não respondeu em 120 s")

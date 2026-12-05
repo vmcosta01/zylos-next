@@ -1,6 +1,0 @@
-VEREDITO: reprovado
-
-1. `tipo_memoria.rs`, bloco `CASOS` (linhas ~175-260): o array possui 89 elementos, não 100. O teste `contagem_por_tipo` falha imediatamente no `assert_eq!(CASOS.len(), 100)`. Adicione 11 casos faltantes.
-2. `tipo_memoria.rs`, bloco `CASOS`: a contagem por tipo está errada. Preferência tem 17, Decisão 14, Correção 15, Descoberta 17, Problema 11 e Fato 13. Como Problema só tem 11, o teste `problema < 12` falha. Ajuste as quantidades para que todos tenham exatamente ou mais de 12, totalizando 100.
-3. `tipo_memoria.rs`, seção de comentários do array: os comentários indicam "en preference (8)", mas só há 5 frases listadas; "en decision (8)" lista 6; "en discovery (7)" lista 4; "en correction (8)" lista 7; "en ambiguous problem->discovery (5)" lista 7 itens que na verdade são classificados como Problema/Fato. Os rótulos estão desalinhados com o conteúdo real, dificultando a validação da regra dos 12.
-4. `tipo_memoria.rs`, função `negacao_e_afirmacao`: o padrão `["isn't", _]` e `["not", _]` aceitam qualquer palavra após "isn't" ou "not" sem exigir que haja uma afirmação posterior na frase. Exemplo: `"it isn't working"` retornará `true` mesmo sem ter `"e"`, `"but"`, etc., gerando falso positivo de Correção. Restrinja para exigir que o conectivo de afirmação apareça depois.
