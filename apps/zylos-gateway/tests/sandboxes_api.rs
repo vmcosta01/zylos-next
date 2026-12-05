@@ -105,6 +105,13 @@ async fn criar_instalar_servir_e_abrir_a_url_em_menos_de_5_s() {
     let _ = std::process::Command::new("docker")
         .args(["pull", "-q", IMAGEM])
         .status();
+    // Com o armazenamento de imagens do containerd (padrão no Docker novo do runner), o pull
+    // não desempacota as camadas: o primeiro contêiner da imagem paga isso (no CI, 4,6 s só
+    // para criar). Um contêiner descartável antes da medida deixa a imagem pronta, como na
+    // máquina de quem usa.
+    let _ = std::process::Command::new("docker")
+        .args(["run", "--rm", IMAGEM, "true"])
+        .status();
 
     let ini = Instant::now();
     let (s, sbx) = pedir(
