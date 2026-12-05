@@ -1452,6 +1452,9 @@ async fn montar(
         testar: enc.testar,
         exigir_mudanca: enc.exigir_mudanca,
     });
+    // F40.4: observações antigas em começo+fim (`[contexto]`).
+    agente =
+        agente.com_observacoes_antigas(pronto.bot.agente.contexto.observacoes_apos_turnos as usize);
     if let Some(r) = revisor {
         agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
     }

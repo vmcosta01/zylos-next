@@ -28,6 +28,7 @@ pub mod instrucoes;
 pub mod mascara_provedor;
 pub mod modos;
 pub mod objetivo;
+pub mod observacoes;
 mod plano;
 pub mod pre_parada;
 pub mod programa;
@@ -379,6 +380,8 @@ pub struct Agente {
     ganchos: Option<Arc<ganchos::GanchosAgente>>,
     /// F40.3: verificação antes de encerrar.
     pre_parada: pre_parada::Config,
+    /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
+    observacoes_turnos: usize,
     /// F40.5: verificador separado antes de encerrar (o gateway liga no coordenador).
     verificador: Option<Arc<dyn verificador::VerificadorFinal>>,
 }
@@ -416,6 +419,7 @@ impl Agente {
             revisor: None,
             ganchos: None,
             pre_parada: pre_parada::Config::default(),
+            observacoes_turnos: 0,
             verificador: None,
         }
     }
@@ -627,6 +631,14 @@ impl Agente {
     /// esta chamada vale o padrão: exige `testes.rodar` verde depois de mudar arquivos.
     pub fn com_pre_parada(mut self, cfg: pre_parada::Config) -> Self {
         self.pre_parada = cfg;
+        self
+    }
+
+    /// Liga a compactação das observações antigas (F40.4, `[contexto]
+    /// observacoes_apos_turnos`): resultado de ferramenta com `turnos` ou mais respostas do
+    /// modelo depois dele fica só com o começo e o fim. `0` desliga.
+    pub fn com_observacoes_antigas(mut self, turnos: usize) -> Self {
+        self.observacoes_turnos = turnos;
         self
     }
 
@@ -1523,6 +1535,7 @@ impl Agente {
             }
             self.aplicar_orientacoes(e);
             self.compactar_se_preciso(e).await;
+            self.compactar_observacoes(e);
             self.entregar_avisos(e);
 
             let numero = e.gasto.chamadas_modelo + 1;
@@ -2830,6 +2843,23 @@ impl Agente {
             json!({ "camada": "poda", "podados": podar.len(), "na_memoria": guardou }),
         );
         e.fechar_passo(i);
+    }
+
+    /// F40.4: observações antigas em começo+fim, pela idade e não pelo tamanho do contexto.
+    fn compactar_observacoes(&self, e: &mut Execucao) {
+        let n = observacoes::compactar_antigas(
+            &mut e.mensagens,
+            self.observacoes_turnos,
+            &[COMPACTADO, RESUMIDO, zylos_ferramentas::MEMORIA_LIBERADA],
+        );
+        if n > 0 {
+            tirar_raciocinio(e);
+            let i = e.novo_passo(
+                TipoPasso::Compactacao,
+                json!({ "camada": "cabeca_cauda", "compactados": n }),
+            );
+            e.fechar_passo(i);
+        }
     }
 
     /// Camada 2 do F35.8: grava os textos com `memoria.lembrar`, se o bot tem a ferramenta.

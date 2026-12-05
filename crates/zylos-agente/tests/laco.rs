@@ -2862,3 +2862,61 @@ async fn erros_seguidos_avisam_e_viram_assinatura() {
         .iter()
         .any(|s| s.chave() == "mesmo_erro:x.ler:arquivo # não encontrado"));
 }
+
+/// F40.4: com `[contexto] observacoes_apos_turnos = 2`, os resultados antigos ficam com o
+/// começo e o fim (o erro do fim continua visível) e a conversa encolhe mais da metade; os
+/// dois últimos ficam inteiros. Sem a opção nada muda (medição antes/depois).
+#[tokio::test]
+async fn observacoes_antigas_viram_cabeca_e_cauda() {
+    struct Saida8k(Perfil);
+    #[async_trait]
+    impl Ferramenta for Saida8k {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto(format!(
+                "inicio {}{}FIM {}",
+                a["i"],
+                "b".repeat(8_000),
+                a["i"]
+            )))
+        }
+    }
+    async fn rodar(turnos: usize) -> (Execucao, usize) {
+        let mut r = Registro::novo();
+        r.registrar(Saida8k(Perfil::novo(
+            "dados.ler",
+            "",
+            json!({"type":"object"}),
+            Efeito::Leitura,
+        )))
+        .unwrap();
+        let rs = (0..6)
+            .map(|i| chamadas(&[("d", "dados.ler", json!({"i": i}))]))
+            .chain([texto("fim")])
+            .collect();
+        let a = Agente::novo(Roteiro::com(rs), r).com_observacoes_antigas(turnos);
+        let e = a.executar(pedido("x"), CancellationToken::new()).await;
+        let total = resultados(&e).iter().map(|r| r.1.chars().count()).sum();
+        (e, total)
+    }
+    let (antes, total_antes) = rodar(0).await;
+    assert!(!antes
+        .passos
+        .iter()
+        .any(|p| p.tipo == TipoPasso::Compactacao));
+    let (e, total) = rodar(2).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(total * 2 < total_antes, "{total} vs {total_antes}");
+    let res = resultados(&e);
+    assert!(res[0].1.starts_with("inicio 0"), "{}", res[0].1);
+    assert!(res[0].1.ends_with("FIM 0"), "{}", res[0].1);
+    assert!(res[0].1.contains(observacoes::MARCA));
+    assert!(!res[5].1.contains(observacoes::MARCA));
+    assert!(!res[4].1.contains(observacoes::MARCA));
+    assert!(e
+        .passos
+        .iter()
+        .any(|p| p.tipo == TipoPasso::Compactacao && p.detalhe["camada"] == "cabeca_cauda"));
+}

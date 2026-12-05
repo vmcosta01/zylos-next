@@ -43,6 +43,8 @@ struct BotToml {
     codigo_modo: SecaoCodigoModo,
     #[serde(default)]
     encerrar: SecaoEncerrar,
+    #[serde(default)]
+    contexto: SecaoContexto,
 }
 
 /// `[encerrar]` do `bot.toml` (F40.3): o que o agente precisa ter feito antes de dar a
@@ -77,6 +79,22 @@ impl Default for SecaoEncerrar {
             verificar_coordenador: true,
         }
     }
+}
+
+/// `[contexto]` do `bot.toml` (F40.4): memória de trabalho e memória experiencial.
+///
+/// ```toml
+/// [contexto]
+/// observacoes_apos_turnos = 2  # resultado de ferramenta com 2+ respostas depois vira começo+fim (0 = desligado)
+/// experiencia = true           # guarda uma nota de experiência ao fim e lembra as parecidas no início
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoContexto {
+    #[serde(default)]
+    pub observacoes_apos_turnos: u32,
+    #[serde(default)]
+    pub experiencia: bool,
 }
 
 /// `[codigo_modo]` do `bot.toml` (F30): o bot pode escrever um programa que chama as
@@ -355,6 +373,7 @@ pub struct ConfigAgente {
     pub egress: SecaoEgress,
     pub codigo_modo: SecaoCodigoModo,
     pub encerrar: SecaoEncerrar,
+    pub contexto: SecaoContexto,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -483,6 +502,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             egress: cfg.egress,
             codigo_modo: cfg.codigo_modo,
             encerrar: cfg.encerrar,
+            contexto: cfg.contexto,
         },
     })
 }
@@ -864,5 +884,30 @@ mod testes_agente {
         )
         .unwrap();
         assert!(carregar(d.path(), "en").is_err());
+    }
+
+    #[test]
+    fn secao_contexto() {
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("cx");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(b.join("bot.toml"), "provedor = \"x\"\n").unwrap();
+        let bot = carregar(d.path(), "cx").unwrap();
+        assert_eq!(bot.agente.contexto, SecaoContexto::default());
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nexperiencia = true\n",
+        )
+        .unwrap();
+        let bot = carregar(d.path(), "cx").unwrap();
+        assert_eq!(bot.agente.contexto.observacoes_apos_turnos, 2);
+        assert!(bot.agente.contexto.experiencia);
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[contexto]\nturnos = 1\n",
+        )
+        .unwrap();
+        assert!(carregar(d.path(), "cx").is_err());
     }
 }
