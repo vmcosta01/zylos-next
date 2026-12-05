@@ -84,14 +84,37 @@ pub fn rotation(stream: &Value) -> Result<Option<i128>, PyErr> {
         match sdl {
             Value::Array(arr) => {
                 for sd in arr {
-                    if !matches!(sd, Value::Object(_)) {
-                        return Err(err(
-                            "TypeError",
-                            format!(
-                                "argument of type '{}' is not iterable",
-                                nome_tipo(sd)
-                            ),
-                        ));
+                    // `"rotation" in sd` do Python: em str é busca de substring e em list é
+                    // busca de item; só depois o `sd["rotation"]` falha para esses tipos.
+                    match sd {
+                        Value::Object(_) => {}
+                        Value::String(t) => {
+                            if t.contains("rotation") {
+                                return Err(err(
+                                    "TypeError",
+                                    "string indices must be integers, not 'str'",
+                                ));
+                            }
+                            continue;
+                        }
+                        Value::Array(itens) => {
+                            if itens.iter().any(|i| i.as_str() == Some("rotation")) {
+                                return Err(err(
+                                    "TypeError",
+                                    "list indices must be integers or slices, not str",
+                                ));
+                            }
+                            continue;
+                        }
+                        _ => {
+                            return Err(err(
+                                "TypeError",
+                                format!(
+                                    "argument of type '{}' is not iterable",
+                                    nome_tipo(sd)
+                                ),
+                            ));
+                        }
                     }
                     if sd.get("rotation").is_some() {
                         let val = num(Some(&sd["rotation"]));

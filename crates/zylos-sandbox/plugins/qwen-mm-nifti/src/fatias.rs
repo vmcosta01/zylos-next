@@ -190,7 +190,7 @@ pub fn parse_volumes(d: &Map<String, Value>) -> Result<Value, PyErr> {
             return Err(err("ValueError", format!("Invalid NIfTI volumes range: {}", repr_str(&volumes_str))));
         }
 
-        let parsed_range: Result<Vec<i128>, ()> = (|| {
+        let parsed_range: Result<(i128, i128), ()> = (|| {
             if part.contains('-') {
                 if part.matches('-').count() != 1 {
                     return Err(());
@@ -206,10 +206,10 @@ pub fn parse_volumes(d: &Map<String, Value>) -> Result<Value, PyErr> {
                 if start > end {
                     return Err(());
                 }
-                Ok((start..=end).collect())
+                Ok((start, end))
             } else {
                 let num = int_de_str(part).map_err(|_| ())?;
-                Ok(vec![num])
+                Ok((num, num))
             }
         })();
 
@@ -226,7 +226,10 @@ pub fn parse_volumes(d: &Map<String, Value>) -> Result<Value, PyErr> {
             }
         };
 
-        for number in requested {
+        // Como o range() do Python, percorre sem montar a lista: para no primeiro fora da faixa.
+        let (inicio, fim) = requested;
+        let mut number = inicio;
+        while number <= fim {
             if number < 1 || number > total {
                 return Err(err(
                     "ValueError",
@@ -234,6 +237,7 @@ pub fn parse_volumes(d: &Map<String, Value>) -> Result<Value, PyErr> {
                 ));
             }
             result.push(number - 1);
+            number += 1;
         }
     }
 

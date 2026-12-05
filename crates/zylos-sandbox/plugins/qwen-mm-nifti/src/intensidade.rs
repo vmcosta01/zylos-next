@@ -104,7 +104,7 @@ pub fn resolve_intensity(d: &Map<String, Value>) -> Result<Value, PyErr> {
             .collect();
 
         let (low, high) = if !finite_vals.is_empty() {
-            finite_vals.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            finite_vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             let l = np_percentile_linear(&finite_vals, percentile_low);
             let h = np_percentile_linear(&finite_vals, percentile_high);
             (l, h)
