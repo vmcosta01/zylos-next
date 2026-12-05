@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -88,6 +89,16 @@ fn pasta_exec(raiz: &Path, execucao: &str) -> io::Result<PathBuf> {
 
 fn blob(raiz: &Path, sha: &str) -> PathBuf {
     raiz.join("blobs").join(&sha[..2.min(sha.len())]).join(sha)
+}
+
+/// Contador para nomes temporários únicos.
+static CONTADOR_TMP: AtomicU64 = AtomicU64::new(0);
+
+/// Caminho temporário único (pid + contador) ao lado do blob: gravações paralelas do mesmo
+/// conteúdo não escrevem no mesmo `.tmp`.
+fn tmp_blob(destino: &Path) -> PathBuf {
+    let seq = CONTADOR_TMP.fetch_add(1, Ordering::Relaxed);
+    destino.with_file_name(format!(".{}.{seq}.tmp", std::process::id()))
 }
 
 fn mtime_ns(m: &std::fs::Metadata) -> u64 {
@@ -236,9 +247,15 @@ pub fn tirar(raiz: &Path, execucao: &str, passo: u32, pasta: &Path) -> io::Resul
         let b = blob(raiz, &sha);
         if !b.exists() {
             std::fs::create_dir_all(b.parent().expect("blob tem pasta"))?;
-            let tmp = b.with_extension("tmp");
+            let tmp = tmp_blob(&b);
             std::fs::write(&tmp, &conteudo)?;
-            std::fs::rename(&tmp, &b)?;
+            if let Err(e) = std::fs::rename(&tmp, &b) {
+                let _ = std::fs::remove_file(&tmp);
+                // Outro gravador chegou antes com o mesmo conteúdo: tudo certo.
+                if !b.exists() {
+                    return Err(e);
+                }
+            }
         }
         m.arquivos.insert(
             rel,
@@ -459,6 +476,36 @@ mod tests {
         let blobs = walk_count(&raiz.join("blobs"));
         assert_eq!(blobs, 3, "a.py v1, a.py v2 e notas.md");
         assert!(pasta_exec(&raiz, "../fora").is_err());
+    }
+
+    #[test]
+    fn gravacao_paralela_do_mesmo_blob_nao_falha() {
+        let d = tempfile::tempdir().unwrap();
+        let raiz = d.path().join("inst");
+        let conteudo = "conteudo identico para teste paralelo\n";
+        let sha = format!("{:x}", Sha256::digest(conteudo.as_bytes()));
+        let b = blob(&raiz, &sha);
+        let fios: Vec<_> = (0..4)
+            .map(|i| {
+                let raiz = raiz.clone();
+                let esp = d.path().join(format!("esp_{i}"));
+                std::thread::spawn(move || {
+                    std::fs::create_dir_all(&esp).unwrap();
+                    std::fs::write(esp.join("arquivo.txt"), conteudo).unwrap();
+                    tirar(&raiz, &format!("ex_{i}"), 0, &esp).unwrap();
+                })
+            })
+            .collect();
+        for f in fios {
+            f.join().unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), conteudo);
+        let sobras = std::fs::read_dir(b.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(sobras, 0);
     }
 
     fn walk_count(p: &Path) -> usize {

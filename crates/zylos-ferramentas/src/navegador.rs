@@ -25,7 +25,7 @@ use url::Url;
 use zylos_browser::cdp::{Aba, ErroCdp, Navegador, OpcoesNavegador};
 use zylos_pensar::conversa::Parte;
 
-use crate::roteiro::{AcaoPagina, CookieSimples, Roteiro};
+use crate::roteiro::{validar_acoes, AcaoPagina, CookieSimples, Roteiro};
 use crate::web::{html_para_markdown, resolver_seguro, OpcoesWeb};
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
@@ -356,6 +356,7 @@ async fn esperar_seletor(aba: &Aba, sel: &str, limite: Duration) -> Result<bool,
 
 /// Faz as ações na ordem. Erro numa ação obrigatória para tudo.
 async fn fazer_acoes(aba: &Aba, acoes: &[AcaoPagina]) -> Result<(), ErroFerramenta> {
+    validar_acoes(acoes).map_err(ErroFerramenta::falhou)?;
     for (i, a) in acoes.iter().enumerate() {
         let n = i + 1;
         match a {

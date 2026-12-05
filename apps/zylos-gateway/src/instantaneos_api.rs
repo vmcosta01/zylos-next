@@ -147,6 +147,17 @@ async fn diff(
     Path(id): Path<String>,
     Query(q): Query<Entre>,
 ) -> Response {
+    if q.de > q.ate {
+        return problema_simples(
+            StatusCode::BAD_REQUEST,
+            "intervalo-invalido",
+            "Intervalo inválido",
+            format!(
+                "o passo inicial ({}) não pode ser maior que o final ({})",
+                q.de, q.ate
+            ),
+        );
+    }
     let r = match raiz(&st, &quem, &id) {
         Ok(r) => r,
         Err(r) => return r,

@@ -97,6 +97,10 @@ pub fn guardar(raiz: &Path, execucao: &str, passo: u32, partes: &[Parte]) -> Vec
         if ja + nomes.len() >= MAX_QUADROS {
             break;
         }
+        // Grande demais já em base64: nem decodifica.
+        if b64.len() > MAX_IMAGEM / 3 * 4 + 8 {
+            continue;
+        }
         let Some(ext) = extensao(mime) else { continue };
         let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64) else {
             continue;
@@ -120,7 +124,15 @@ pub fn ler(raiz: &Path, execucao: &str, arquivo: &str) -> io::Result<Vec<u8>> {
             "nome de quadro inválido",
         ));
     }
-    std::fs::read(pasta(raiz, execucao)?.join(arquivo))
+    let caminho = pasta(raiz, execucao)?.join(arquivo);
+    // Confere o tamanho no disco antes de ler, para não carregar um arquivo enorme.
+    if std::fs::metadata(&caminho)?.len() > MAX_IMAGEM as u64 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "quadro maior que o limite permitido",
+        ));
+    }
+    std::fs::read(caminho)
 }
 
 /// Apaga os quadros de uma execução (quando ela é apagada).
@@ -182,5 +194,20 @@ mod tests {
         apagar(d.path(), "exec-1").unwrap();
         assert!(ler(d.path(), "exec-1", "00007-1.png").is_err());
         apagar(d.path(), "exec-1").unwrap();
+    }
+
+    #[test]
+    fn recusa_base64_grande_e_arquivo_acima_do_limite() {
+        let d = tempfile::tempdir().unwrap();
+        let partes = vec![Parte::Imagem {
+            mime: "image/png".into(),
+            base64: "A".repeat(MAX_IMAGEM / 3 * 4 + 9),
+        }];
+        assert!(guardar(d.path(), "exec-2", 1, &partes).is_empty());
+        let dir = d.path().join("exec-3");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("00001-1.png"), vec![0u8; MAX_IMAGEM + 1]).unwrap();
+        let err = ler(d.path(), "exec-3", "00001-1.png").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 }

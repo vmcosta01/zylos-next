@@ -248,6 +248,20 @@ pub fn com_cofre(
     Ok(saida)
 }
 
+/// Troca cada valor do cofre (com pelo menos 4 caracteres) por `"***"` no texto. Os mais
+/// longos vão primeiro, para um valor curto não deixar pedaço de um longo à mostra.
+pub fn sem_segredos(texto: &str, valores: &[&str]) -> String {
+    let mut filtrados: Vec<&str> = valores.iter().copied().filter(|v| v.len() >= 4).collect();
+    filtrados.sort_unstable();
+    filtrados.dedup();
+    filtrados.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    let mut saida = texto.to_string();
+    for v in filtrados {
+        saida = saida.replace(v, "***");
+    }
+    saida
+}
+
 pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .route("/crawl/perfis", get(get_perfis).post(post_perfil))
@@ -374,13 +388,16 @@ async fn post_perfil(
                         .into_response()
                 }
                 Err(e) => {
+                    // O erro pode citar o que foi digitado: os valores do cofre saem mascarados.
+                    let segredos: Vec<&str> = cofre.values().map(String::as_str).collect();
+                    let segura = sem_segredos(&e.to_string(), &segredos);
                     // Login que não confirmou não deixa perfil pela metade.
                     let _ = perfis.apagar(&quem.tenant, &p.nome).await;
                     erro(
                         StatusCode::UNPROCESSABLE_ENTITY,
                         "login-falhou",
                         "O login não deu certo",
-                        e.to_string(),
+                        segura,
                     )
                 }
             }
@@ -441,5 +458,25 @@ mod tests {
         assert!(com_cofre("{{cofre:OUTRA}}", &c)
             .unwrap_err()
             .contains("OUTRA"));
+    }
+
+    #[test]
+    fn mascara_segredos() {
+        assert_eq!(
+            sem_segredos("senha abc e xy", &["abc", "xy"]),
+            "senha abc e xy"
+        );
+        assert_eq!(sem_segredos("borda abcd ok", &["abcd"]), "borda *** ok");
+        assert_eq!(
+            sem_segredos(
+                "erro ao usar s3nha com token_longo_123",
+                &["s3nha", "token_longo_123"]
+            ),
+            "erro ao usar *** com ***"
+        );
+        assert_eq!(
+            sem_segredos("texto abcdef fim", &["abcd", "abcdef"]),
+            "texto *** fim"
+        );
     }
 }

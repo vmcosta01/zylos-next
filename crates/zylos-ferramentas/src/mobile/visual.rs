@@ -19,6 +19,11 @@ pub const TOPO_IGNORADO: f64 = 0.04;
 /// Fração dos pixels que pode mudar sem o passo falhar.
 pub const TOLERANCIA_PADRAO: f64 = 0.02;
 
+/// Tamanho máximo do PNG, em bytes, antes de decodificar.
+pub const LIMITE_BYTES: usize = 20 * 1024 * 1024;
+/// Largura ou altura máxima declarada no cabeçalho do PNG.
+pub const LIMITE_DIMENSAO: u32 = 8192;
+
 /// Resultado da comparação.
 #[derive(Debug, Clone)]
 pub struct Comparacao {
@@ -38,7 +43,26 @@ pub fn caminho_seguro(c: &str) -> bool {
         && p.components().all(|x| matches!(x, Component::Normal(_)))
 }
 
+fn conferir_tamanho(n_bytes: usize, qual: &str) -> Result<(), String> {
+    if n_bytes > LIMITE_BYTES {
+        return Err(format!(
+            "a imagem {qual} tem {n_bytes} bytes, acima do limite de {LIMITE_BYTES}"
+        ));
+    }
+    Ok(())
+}
+
 fn ler(png: &[u8], qual: &str) -> Result<RgbaImage, String> {
+    conferir_tamanho(png.len(), qual)?;
+    // Lê só o cabeçalho: uma imagem enorme é recusada antes de alocar os pixels.
+    let (w, h) = image::ImageReader::with_format(Cursor::new(png), ImageFormat::Png)
+        .into_dimensions()
+        .map_err(|e| format!("a imagem {qual} não é um PNG válido: {e}"))?;
+    if w > LIMITE_DIMENSAO || h > LIMITE_DIMENSAO {
+        return Err(format!(
+            "a imagem {qual} tem {w}x{h} pixels, acima do limite de {LIMITE_DIMENSAO} por lado"
+        ));
+    }
     image::load_from_memory_with_format(png, ImageFormat::Png)
         .map(|i| i.to_rgba8())
         .map_err(|e| format!("a imagem {qual} não é um PNG válido: {e}"))
@@ -192,5 +216,16 @@ mod tests {
         assert!(texto_contem("Olá,\n  BEM-VINDO   ana", "bem-vindo ana"));
         assert!(!texto_contem("Entrar", "Sair"));
         assert!(!texto_contem("x", "  "));
+    }
+
+    #[test]
+    fn recusa_bytes_grandes_e_dimensoes_grandes() {
+        assert!(conferir_tamanho(LIMITE_BYTES + 1, "t")
+            .unwrap_err()
+            .contains("acima do limite"));
+        assert!(conferir_tamanho(LIMITE_BYTES, "t").is_ok());
+        let larga = png(LIMITE_DIMENSAO + 1, 1, |_, _| [0, 0, 0, 255]);
+        let e = comparar(&larga, &larga, None).unwrap_err();
+        assert!(e.contains("acima do limite") && e.contains("8193x1"), "{e}");
     }
 }

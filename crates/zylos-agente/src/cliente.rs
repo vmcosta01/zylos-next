@@ -17,6 +17,12 @@ use crate::Execucao;
 /// A ferramenta com que o modelo muda o estado compartilhado.
 pub const ESTADO_ATUALIZAR: &str = "estado.atualizar";
 
+/// Máximo de chaves numa atualização do estado compartilhado.
+const MAX_CHAVES: usize = 50;
+
+/// Tamanho máximo, em bytes, das mudanças serializadas.
+const MAX_BYTES: usize = 64 * 1024;
+
 /// Chaves do estado que são do zylos (o `STATE_SNAPSHOT` as preenche): o cliente não as
 /// escreve e o modelo também não.
 pub const CHAVES_DO_ZYLOS: &[&str] = &[
@@ -66,6 +72,30 @@ pub fn atualizar(e: &mut Execucao, args: &Value) -> Result<Map<String, Value>, S
     let Some(m) = args["mudancas"].as_object() else {
         return Err("mudancas precisa ser um objeto".into());
     };
+    if m.len() > MAX_CHAVES {
+        return Err(format!(
+            "a atualização tem {} chaves; o limite é {MAX_CHAVES}",
+            m.len()
+        ));
+    }
+    let tamanho = serde_json::to_vec(m).map(|v| v.len()).unwrap_or(usize::MAX);
+    if tamanho > MAX_BYTES {
+        return Err(format!(
+            "as mudanças têm {tamanho} bytes; o limite é {MAX_BYTES}"
+        ));
+    }
+    for k in m.keys() {
+        if k.is_empty()
+            || k.starts_with("__")
+            || !k
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err(format!(
+                "chave inválida: {k:?} (use só letras, números, _ e -, sem começar por __)"
+            ));
+        }
+    }
     if let Some(k) = m.keys().find(|k| CHAVES_DO_ZYLOS.contains(&k.as_str())) {
         return Err(format!("a chave {k} é do zylos e não pode ser mudada"));
     }
@@ -156,5 +186,31 @@ mod tests {
         let s = limpar(json!({"tema": 1, "gasto": {}, "plano": []})).unwrap();
         assert_eq!(s, json!({"tema": 1}));
         assert!(limpar(json!(3)).is_none());
+    }
+
+    #[test]
+    fn atualizar_valida_limites_e_nao_aplica_quando_recusa() {
+        let mut e = execucao();
+        let original = Some(json!({"original": true}));
+        let cheio = |n: usize| {
+            let mut m = Map::new();
+            for i in 0..n {
+                m.insert(format!("k{i}"), json!(i));
+            }
+            json!({"mudancas": m})
+        };
+        e.estado_cliente = original.clone();
+        assert!(atualizar(&mut e, &cheio(50)).is_ok());
+        e.estado_cliente = original.clone();
+        for ruim in [
+            cheio(51),
+            json!({"mudancas": {"a.b": 1}}),
+            json!({"mudancas": {"__proto__": 1}}),
+            json!({"mudancas": {"": 1}}),
+            json!({"mudancas": {"grande": "x".repeat(70_000)}}),
+        ] {
+            assert!(atualizar(&mut e, &ruim).is_err(), "{ruim}");
+            assert_eq!(e.estado_cliente, original);
+        }
     }
 }
