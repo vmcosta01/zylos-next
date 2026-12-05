@@ -1,6 +1,7 @@
 //! Perguntas que os servidores MCP fazem à pessoa no meio de uma chamada (F37.16), em
 //! cartões no chat: a mensagem do servidor, o formulário dos campos pedidos e os botões
-//! Recusar e Agora não. Sem perguntas, não mostra nada.
+//! Recusar e Agora não. Também os pedidos de aprovação dos `.zylos/mcp.toml` de
+//! repositório. Sem nada pendente, não mostra nada.
 
 use leptos::prelude::*;
 use serde::Deserialize;
@@ -150,6 +151,115 @@ pub fn PerguntasMcp() -> impl IntoView {
                                 </button>
                             </div>
                             {move || erros.with(|m| m.get(&id4).cloned()).map(|e| view! {
+                                <p class="error-banner" role="alert">{e}</p>
+                            })}
+                        </div>
+                    }
+                }
+            />
+        </div>
+    }
+}
+
+/// Pedido de aprovação de um `.zylos/mcp.toml` de repositório.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ProjetoMcp {
+    pub pasta: String,
+    pub hash: String,
+    #[serde(default)]
+    pub mudou: bool,
+    #[serde(default)]
+    pub servidores: Vec<String>,
+}
+
+async fn carregar_projetos() -> Option<Vec<ProjetoMcp>> {
+    let url = crate::gateway_http::api_url("/api/v1/mcp/projetos").ok()?;
+    let resp = crate::auth::authed(gloo_net::http::Request::get(&url))
+        .send()
+        .await
+        .ok()?;
+    if !resp.ok() {
+        return None;
+    }
+    let v: Value = resp.json().await.ok()?;
+    serde_json::from_value(v["projetos"].clone()).ok()
+}
+
+/// Cartões dos repositórios que querem ligar servidores MCP: mostra cada comando e pede
+/// a aprovação (só admin consegue aprovar; o gateway confere).
+#[component]
+pub fn ProjetosMcp() -> impl IntoView {
+    let projetos = RwSignal::new(Vec::<ProjetoMcp>::new());
+    let erros = RwSignal::new(std::collections::BTreeMap::<String, String>::new());
+    let enviando = RwSignal::new(std::collections::BTreeSet::<String>::new());
+    let recarregar = move || {
+        spawn_local(async move {
+            if let Some(v) = carregar_projetos().await {
+                projetos.set(v);
+            }
+        });
+    };
+    recarregar();
+    super::vivo::repetir(std::time::Duration::from_secs(5), move || async move {
+        recarregar()
+    });
+    let decidir = move |p: ProjetoMcp, aprovar: bool| {
+        if enviando.with_untracked(|e| e.contains(&p.pasta)) {
+            return;
+        }
+        enviando.update(|e| {
+            e.insert(p.pasta.clone());
+        });
+        spawn_local(async move {
+            let corpo = json!({"pasta": p.pasta, "hash": p.hash, "aprovar": aprovar});
+            let r: Result<Value, String> =
+                crate::gateway_http::post_json_detalhado("/api/v1/mcp/projetos/decidir", &corpo)
+                    .await;
+            enviando.update(|e| {
+                e.remove(&p.pasta);
+            });
+            match r {
+                Ok(_) => projetos.update(|v| v.retain(|x| x.pasta != p.pasta)),
+                Err(e) => erros.update(|m| {
+                    m.insert(p.pasta.clone(), e);
+                }),
+            }
+        });
+    };
+    view! {
+        <div class="chat-projetos-mcp" aria-live="polite">
+            <For
+                each=move || projetos.get()
+                key=|p| format!("{}/{}", p.pasta, p.hash)
+                children=move |p| {
+                    let (p1, p2) = (p.clone(), p.clone());
+                    let pasta = p.pasta.clone();
+                    let pasta2 = p.pasta.clone();
+                    let ocupado = Signal::derive(move || enviando.with(|e| e.contains(&pasta2)));
+                    view! {
+                        <div class="card pergunta-mcp" role="region" aria-label=crate::t!("Servidores MCP do repositório", "Repository MCP servers")>
+                            <header class="computer-mini-head">
+                                <i class="ph ph-shield-warning" aria-hidden="true"></i>
+                                <strong>{if p.mudou {
+                                    crate::t!("O .zylos/mcp.toml deste repositório mudou", "This repository's .zylos/mcp.toml changed")
+                                } else {
+                                    crate::t!("Este repositório quer ligar servidores MCP", "This repository wants to start MCP servers")
+                                }}</strong>
+                            </header>
+                            <p class="muted">{p.pasta.clone()}</p>
+                            <p>{crate::t!("Aprovar roda estes comandos no seu computador:", "Approving runs these commands on your computer:")}</p>
+                            <ul>
+                                {p.servidores.iter().map(|l| view! { <li><code>{l.clone()}</code></li> }).collect_view()}
+                            </ul>
+                            <div class="pergunta-mcp-acoes">
+                                <button class="btn btn-primary" disabled=ocupado on:click=move |_| decidir(p1.clone(), true)>
+                                    {crate::t!("Aprovar", "Approve")}
+                                </button>
+                                <button class="cta-secondary" disabled=ocupado on:click=move |_| decidir(p2.clone(), false)>
+                                    {crate::t!("Recusar", "Refuse")}
+                                </button>
+                            </div>
+                            {move || erros.with(|m| m.get(&pasta).cloned()).map(|e| view! {
                                 <p class="error-banner" role="alert">{e}</p>
                             })}
                         </div>

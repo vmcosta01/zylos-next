@@ -56,6 +56,7 @@ pub mod livro;
 pub mod local_guard;
 pub mod manifesto_api;
 pub mod mcp_perguntas;
+pub mod mcp_projetos;
 pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;

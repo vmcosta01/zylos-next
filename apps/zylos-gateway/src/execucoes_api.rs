@@ -975,6 +975,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
     Router::new()
         .merge(crate::ferramentas_api::rotas())
         .merge(crate::mcp_perguntas::rotas())
+        .merge(crate::mcp_projetos::rotas())
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::tokens_pessoais::rotas())
@@ -1524,6 +1525,12 @@ async fn montar(
             }
         }
     };
+    // F37.16: `.zylos/mcp.toml` do repositório pede aprovação (ou liga o já aprovado).
+    if pasta_real {
+        if let Some(p) = &pasta_fixa {
+            crate::mcp_projetos::ao_iniciar(st, p, tenant).await;
+        }
+    }
     if pasta_real {
         let so_le = pronto.bot.agente.espaco.somente_leitura;
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);

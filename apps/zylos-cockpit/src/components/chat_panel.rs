@@ -1031,6 +1031,7 @@ pub fn ChatPanel() -> impl IntoView {
 
                 // Perguntas dos servidores MCP à pessoa (F37.16)
                 <super::perguntas_mcp::PerguntasMcp />
+                <super::perguntas_mcp::ProjetosMcp />
 
                 {move || save_warning.get().then(|| view! {
                     <div class="error-banner" role="status">

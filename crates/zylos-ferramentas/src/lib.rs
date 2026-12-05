@@ -24,6 +24,7 @@ pub mod documentos;
 pub mod interface;
 pub mod mcp;
 pub mod mcp_oauth;
+pub mod mcp_projeto;
 #[cfg(feature = "memoria")]
 pub mod memoria;
 
