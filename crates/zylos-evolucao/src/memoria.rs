@@ -303,10 +303,12 @@ mod testes {
 
     #[test]
     fn escolher_prioriza_preferencia_antiga_sobre_fatos_novos() {
-        let linhas = ["- [fato 1.00] fato novo 1 (2026-12-05)",
+        let linhas = [
+            "- [fato 1.00] fato novo 1 (2026-12-05)",
             "- [fato 1.00] fato novo 2 (2026-12-05)",
             "- [fato 1.00] fato novo 3 (2026-12-05)",
-            "- [preferencia 1.00] pref antiga (2026-11-01)"];
+            "- [preferencia 1.00] pref antiga (2026-11-01)",
+        ];
         let refs: Vec<&str> = linhas.to_vec();
         // orçamento cabe só uma linha longa: preferencia precisa entrar antes dos fatos.
         let esc = escolher(&refs, 60);

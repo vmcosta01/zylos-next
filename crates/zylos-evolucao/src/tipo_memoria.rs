@@ -155,10 +155,9 @@ pub fn classificar(texto: &str) -> Classificacao {
             "the cause was",
         ],
     );
-    if prob > 0
-        && (n.contains("porque") || n.contains("because") || n.contains("caused by")) {
-            desc += 1;
-        }
+    if prob > 0 && (n.contains("porque") || n.contains("because") || n.contains("caused by")) {
+        desc += 1;
+    }
 
     let mut contagens = [
         (TipoMemoria::Preferencia, pref),
