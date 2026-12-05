@@ -55,13 +55,27 @@ pub const MAX_PASSOS: usize = 40;
 
 /// O `.runbook.yaml` de um documento: ele mesmo ou o par.
 pub fn yaml_do_documento(doc: &Documento) -> Option<String> {
-    if doc.tipo == Tipo::RunbookYaml {
-        return Some(doc.caminho.clone());
-    }
-    doc.pares
-        .iter()
-        .find(|p| p.ends_with(".runbook.yaml"))
-        .cloned()
+    let y = if doc.tipo == Tipo::RunbookYaml {
+        doc.caminho.clone()
+    } else {
+        doc.pares
+            .iter()
+            .find(|p| p.ends_with(".runbook.yaml"))
+            .cloned()?
+    };
+    caminho_dentro(&y).then_some(y)
+}
+
+/// Caminho relativo que não sai da raiz (`Path::join` com absoluto descartaria a raiz).
+pub fn caminho_dentro(rel: &str) -> bool {
+    let p = Path::new(rel);
+    !p.is_absolute()
+        && p.components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
 }
 
 /// O que um passo espera: `exit_code:N` (o padrão é 0).
@@ -367,7 +381,21 @@ pub struct JuizModelo<'a, M> {
 
 impl<M: Modelo> Juiz for JuizModelo<'_, M> {
     async fn julgar(&self, doc: &Documento, inc: &Incidente, exec: &Execucao) -> Veredito {
-        let conteudo = std::fs::read_to_string(self.raiz.join(&doc.caminho)).unwrap_or_default();
+        let lido = if caminho_dentro(&doc.caminho) {
+            std::fs::read_to_string(self.raiz.join(&doc.caminho)).map_err(|e| e.to_string())
+        } else {
+            Err("caminho fora da raiz".to_string())
+        };
+        let conteudo = match lido {
+            Ok(t) => t,
+            Err(e) => {
+                return Veredito {
+                    resolvido: false,
+                    motivo: format!("o documento {} não abriu: {e}", doc.caminho),
+                    achados: Vec::new(),
+                }
+            }
+        };
         let texto = format!(
             "Incidente: {}\n{}\n\nDocumento {}:\n{}\n\nExecução: {}\n{}",
             inc.titulo,
@@ -400,11 +428,14 @@ impl<M: Modelo> Juiz for JuizModelo<'_, M> {
             .achados
             .into_iter()
             .map(|a| {
-                match exec
-                    .passos
-                    .iter()
-                    .find(|p| p.comando.trim() == a.comando.trim())
-                {
+                // O mesmo comando pode estar numa pré-condição que passou e num passo que
+                // falhou: a prova é o passo que falhou, quando houver.
+                let mesmos = || {
+                    exec.passos
+                        .iter()
+                        .filter(|p| p.comando.trim() == a.comando.trim())
+                };
+                match mesmos().find(|p| !p.ok).or_else(|| mesmos().next()) {
                     Some(p) => Achado {
                         titulo: a.titulo,
                         comando: p.comando.clone(),

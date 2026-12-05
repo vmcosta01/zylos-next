@@ -343,3 +343,51 @@ fn json_dentro_de_texto() {
     assert_eq!(x.a, 3);
     assert!(json_da_resposta::<X>("sem json").is_none());
 }
+
+#[tokio::test]
+async fn juiz_prova_com_o_passo_que_falhou_quando_o_comando_se_repete() {
+    use zylos_documentos::correcao::Execucao;
+    let d = repo(YAML);
+    let ind = Indice::montar(d.path());
+    let doc = ind
+        .documento("docs/soar/runbooks/zylos-backup.runbook.yaml")
+        .expect("doc")
+        .clone();
+    let cmd = "cargo run -p zylos-cli --bin backup-velho";
+    let exec = Execucao {
+        ok: false,
+        resumo: "x".into(),
+        passos: vec![
+            PassoExecutado {
+                id: "pre1".into(),
+                comando: cmd.into(),
+                saida: "ok".into(),
+                codigo: Some(0),
+                ok: true,
+            },
+            PassoExecutado {
+                id: "copiar".into(),
+                comando: cmd.into(),
+                saida: "no bin target".into(),
+                codigo: Some(101),
+                ok: false,
+            },
+        ],
+    };
+    let v = JuizModelo {
+        modelo: &ModeloFalso,
+        raiz: d.path(),
+    }
+    .julgar(&doc, &inc(), &exec)
+    .await;
+    assert_eq!(v.achados[0].codigo, Some(101));
+}
+
+#[test]
+fn caminho_fora_da_raiz_e_recusado() {
+    use zylos_documentos::pecas::caminho_dentro;
+    assert!(caminho_dentro("docs/soar/runbooks/a.runbook.yaml"));
+    assert!(!caminho_dentro("/etc/a.runbook.yaml"));
+    assert!(!caminho_dentro("../segredo.runbook.yaml"));
+    assert!(!caminho_dentro("docs/../../x.runbook.yaml"));
+}

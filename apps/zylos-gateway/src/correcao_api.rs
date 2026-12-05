@@ -407,9 +407,14 @@ pub async fn aprovado_na_caixa(pedido: &zylos_approval::ApprovalRequest, quem: O
         return;
     };
     let args = pedido.arguments_json.clone();
-    let r = tokio::task::spawn_blocking(move || aplicar_aprovada(&raiz, &args))
-        .await
-        .unwrap_or_else(|e| Err(e.to_string()));
+    // Uma correção aprovada por vez: conferir hashes, portão e gravar sem outra no meio.
+    static UMA_POR_VEZ: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let r = tokio::task::spawn_blocking(move || {
+        let _g = UMA_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        aplicar_aprovada(&raiz, &args)
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
     let ciclo = serde_json::from_str::<Value>(&pedido.arguments_json)
         .ok()
         .and_then(|a| a["incidente"].as_str().map(str::to_string))
@@ -432,11 +437,17 @@ pub async fn aprovado_na_caixa(pedido: &zylos_approval::ApprovalRequest, quem: O
         .resultado("recusado"),
     };
     if let Err(e) = &r {
-        tracing::warn!(erro = %e, pedido = %pedido.id, "correção aprovada não aplicada");
+        tracing::error!(erro = %e, pedido = %pedido.id, "correção aprovada não aplicada: rode o ciclo de novo");
     }
-    let _ = RegistroGateway(LIVRO.get().cloned(), RegistroEmMemoria::default())
+    if LIVRO.get().is_none() {
+        tracing::warn!(pedido = %pedido.id, "correção aprovada: livro desligado, a decisão não fica registrada");
+    }
+    if let Err(e) = RegistroGateway(LIVRO.get().cloned(), RegistroEmMemoria::default())
         .registrar(&d)
-        .await;
+        .await
+    {
+        tracing::warn!(erro = %e, pedido = %pedido.id, "correção aprovada: decisão não foi para o livro");
+    }
 }
 
 /// `ZYLOS_CORRECAO=auto`: roda o ciclo em segundo plano para um incidente novo.
