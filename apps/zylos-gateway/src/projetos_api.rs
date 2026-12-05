@@ -295,6 +295,9 @@ async fn post_chat(
     if !quem.pode_executar() {
         return sem_permissao("escrever no chat dos projetos");
     }
+    // O número da mensagem sai da última linha do chat: sem a trava, duas mensagens ao mesmo
+    // tempo (ou uma mensagem e um cartão) ganhavam o mesmo número.
+    let _g = st.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
         if let Some(t) = p.conversa {
             if loja.quadro(&nome).tarefa(t).is_none() {

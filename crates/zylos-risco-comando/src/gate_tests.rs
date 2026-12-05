@@ -10,6 +10,7 @@ use std::path::PathBuf;
 fn ctx() -> ContextoRisco {
     ContextoRisco {
         rascunho: None,
+        pasta_atual: None,
         pasta_trabalho: Some(PathBuf::from("/home/u/proj")),
         casa: Some(PathBuf::from("/home/u")),
         pastas_extras: Vec::new(),
