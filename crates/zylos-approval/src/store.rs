@@ -30,6 +30,23 @@ impl ApprovalStore {
         Self { pool, tenant: None }
     }
 
+    /// Instante confiável para validades e expirações (F39.49): o relógio do sistema, mas
+    /// nunca antes da maior marca já gravada no banco. Voltar o relógio não ressuscita
+    /// aprovação vencida nem estica regra com prazo.
+    pub async fn agora(&self) -> Result<chrono::DateTime<chrono::Utc>, ApprovalError> {
+        let (agora, retrocesso) =
+            crate::relogio::agora_confiavel(&self.pool, chrono::Utc::now()).await?;
+        if let Some(r) = retrocesso {
+            tracing::warn!(
+                segundos = r.segundos(),
+                relogio = %r.relogio,
+                maior_visto = %r.maior_visto,
+                "o relógio do sistema voltou no tempo; aprovações usam a maior marca já vista"
+            );
+        }
+        Ok(agora)
+    }
+
     /// O store preso a um tenant.
     pub fn do_tenant(&self, tenant: &str) -> Self {
         Self {
@@ -72,7 +89,8 @@ impl ApprovalStore {
     /// Cria nova requisição de aprovação pendente
     pub async fn create(&self, req: CreateApprovalRequest) -> Result<String, ApprovalError> {
         let id = Uuid::new_v4().to_string();
-        let now = chrono::Utc::now().to_rfc3339();
+        let instante = self.agora().await?;
+        let now = instante.to_rfc3339();
 
         // Validar action_category
         if ActionCategory::parse(&req.action_category).is_none() {
@@ -80,7 +98,7 @@ impl ApprovalStore {
         }
 
         let expires_at = req.expires_in_seconds.map(|secs| {
-            let expiry = chrono::Utc::now() + chrono::Duration::seconds(secs as i64);
+            let expiry = instante + chrono::Duration::seconds(secs as i64);
             expiry.to_rfc3339()
         });
 
@@ -156,7 +174,7 @@ impl ApprovalStore {
             return Err(ApprovalError::AlreadyDecided(id.to_string()));
         }
 
-        if req.is_expired() {
+        if req.is_expired_em(self.agora().await?) {
             // Atualizar status para expired
             sqlx::query("UPDATE approval_requests SET status = 'expired' WHERE id = ?")
                 .bind(id)
@@ -170,7 +188,7 @@ impl ApprovalStore {
 
     /// Lista todas as requisições pendentes (não expiradas)
     pub async fn list_pending(&self) -> Result<Vec<ApprovalRequest>, ApprovalError> {
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = self.agora().await?.to_rfc3339();
         let rows = sqlx::query_as::<_, ApprovalRequest>(
             &format!("SELECT * FROM approval_requests WHERE status = 'pending' AND (expires_at IS NULL OR expires_at > ?) AND {DO_TENANT} ORDER BY created_at ASC")
         )
@@ -193,7 +211,7 @@ impl ApprovalStore {
              AND (expires_at IS NULL OR expires_at > ?) AND {DO_TENANT} ORDER BY created_at ASC"
         ))
         .bind(hash)
-        .bind(chrono::Utc::now().to_rfc3339())
+        .bind(self.agora().await?.to_rfc3339())
         .bind(&self.tenant)
         .bind(&self.tenant)
         .fetch_all(&self.pool)
@@ -288,7 +306,7 @@ impl ApprovalStore {
         // Verificar se existe e está pendente
         let req = self.get_pending(id).await?;
 
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = self.agora().await?.to_rfc3339();
         let status = match decision {
             ApprovalDecision::Refuse => "refused",
             _ => "approved",
@@ -348,7 +366,7 @@ impl ApprovalStore {
     /// Marca como expirados os pedidos pendentes cujo prazo venceu e os devolve
     /// (F15.6). Cada pedido sai daqui uma vez só: quem chama avisa a execução e o cockpit.
     pub async fn expirar_vencidos(&self) -> Result<Vec<ApprovalRequest>, ApprovalError> {
-        let agora = chrono::Utc::now().to_rfc3339();
+        let agora = self.agora().await?.to_rfc3339();
         Ok(sqlx::query_as::<_, ApprovalRequest>(
             "UPDATE approval_requests SET status = 'expired', decided_at = ?1, refuse_reason = 'negado por tempo' \
              WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?1 RETURNING *",
@@ -361,7 +379,7 @@ impl ApprovalStore {
     /// Pedidos pendentes que já passaram da metade do prazo e ainda não tiveram
     /// lembrete. Marca o lembrete, então cada pedido sai daqui uma vez só (F15.6).
     pub async fn lembretes_devidos(&self) -> Result<Vec<ApprovalRequest>, ApprovalError> {
-        let agora = chrono::Utc::now().to_rfc3339();
+        let agora = self.agora().await?.to_rfc3339();
         Ok(sqlx::query_as::<_, ApprovalRequest>(
             "UPDATE approval_requests SET lembrete_em = ?1 \
              WHERE status = 'pending' AND lembrete_em IS NULL AND expires_at IS NOT NULL \
@@ -379,7 +397,7 @@ impl ApprovalStore {
         )
         .bind(bot_id)
         .bind(self.tenant_regras())
-        .bind(chrono::Utc::now().to_rfc3339())
+        .bind(self.agora().await?.to_rfc3339())
         .fetch_all(&self.pool)
         .await?;
 
@@ -405,7 +423,7 @@ impl ApprovalStore {
             "SELECT * FROM approval_rules WHERE tenant = ? AND revogada_em IS NULL AND (expira_em IS NULL OR expira_em > ?) ORDER BY created_at DESC",
         )
         .bind(self.tenant_regras())
-        .bind(chrono::Utc::now().to_rfc3339())
+        .bind(self.agora().await?.to_rfc3339())
         .fetch_all(&self.pool)
         .await?;
         Ok(rows)
@@ -432,7 +450,7 @@ impl ApprovalStore {
         action_category: &str,
         argumentos_json: &str,
     ) -> Result<Option<ApprovalRule>, ApprovalError> {
-        let agora = chrono::Utc::now().to_rfc3339();
+        let agora = self.agora().await?.to_rfc3339();
         let candidatas = sqlx::query_as::<_, ApprovalRule>(
             "SELECT * FROM approval_rules WHERE (bot_id = ? OR bot_id = ?) AND tool_name = ? AND action_category = ? \
              AND decision = 'allow_always' AND revogada_em IS NULL AND (expira_em IS NULL OR expira_em > ?) \
@@ -464,7 +482,7 @@ impl ApprovalStore {
         &self,
         nova: &crate::regras::NovaRegra,
     ) -> Result<String, ApprovalError> {
-        let agora = chrono::Utc::now();
+        let agora = self.agora().await?;
         let expira = nova
             .validade_dias
             .map(|d| (agora + chrono::Duration::days(i64::from(d))).to_rfc3339());
@@ -529,7 +547,7 @@ impl ApprovalStore {
         let r = sqlx::query(
             "UPDATE approval_rules SET revogada_em = ?, revogada_por = ? WHERE id = ? AND revogada_em IS NULL AND tenant = ?",
         )
-        .bind(chrono::Utc::now().to_rfc3339())
+        .bind(self.agora().await?.to_rfc3339())
         .bind(revogada_por)
         .bind(rule_id)
         .bind(self.tenant_regras())
@@ -555,7 +573,7 @@ impl ApprovalStore {
     /// O recibo guarda `{"auto":true,"rule_id":...}` para a aba Activity listar e permitir revogar.
     pub async fn auto_resolve(&self, id: &str, rule_id: &str) -> Result<String, ApprovalError> {
         self.get_pending(id).await?;
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = self.agora().await?.to_rfc3339();
         let receipt = serde_json::json!({ "auto": true, "rule_id": rule_id }).to_string();
         sqlx::query(
             "UPDATE approval_requests SET status = 'approved', decision = 'allow_always', decided_at = ?, receipt_json = ? WHERE id = ?",
@@ -810,6 +828,26 @@ mod tests {
         let store = ApprovalStore::new(pool);
         store.run_migrations().await.unwrap();
         store
+    }
+
+    /// F39.49: com a marca no futuro (relógio voltado), aprovação vencida segue vencida.
+    #[tokio::test]
+    async fn relogio_voltado_nao_ressuscita_aprovacao_vencida() {
+        let store = setup_test_store().await;
+        let id = store
+            .create(CreateApprovalRequest {
+                expires_in_seconds: Some(3600),
+                ..sample_request()
+            })
+            .await
+            .unwrap();
+        // O relógio já esteve 2 h à frente; agora "voltou" para o horário real.
+        crate::relogio::gravar_marca(&store.pool, chrono::Utc::now() + chrono::Duration::hours(2))
+            .await
+            .unwrap();
+        let err = store.get_pending(&id).await.unwrap_err();
+        assert!(err.is_expired(), "devia estar vencida: {err:?}");
+        assert!(store.agora().await.unwrap() > chrono::Utc::now() + chrono::Duration::minutes(119));
     }
 
     fn sample_request() -> CreateApprovalRequest {

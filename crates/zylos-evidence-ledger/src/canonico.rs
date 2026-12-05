@@ -225,4 +225,14 @@ mod tests {
         // "jcs1:" tem 5 caracteres + 64 do hex SHA-256 = 69
         assert_eq!(hash.len(), 69, "hash deve ter exatamente 69 caracteres");
     }
+
+    /// O exemplo em Python de docs/formatos/evidencias-verificacao.md dá este mesmo hash.
+    #[test]
+    fn bate_com_o_exemplo_em_python_da_documentacao() {
+        let p = json!({"b": 1, "a": [true, null, "x"], "\u{e7}": "\u{e3}"});
+        assert_eq!(
+            hash_jcs(&p),
+            "jcs1:2cc3a9df3d1f7ccda8e363f940704784cf573da858f02d76bb6a242dfcf5576c"
+        );
+    }
 }
