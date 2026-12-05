@@ -5,6 +5,7 @@
 mod tests;
 
 use crate::tokenize::split_segments;
+use crate::parece_windows;
 
 /// O que um comando só de leitura vai abrir.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -26,7 +27,13 @@ pub fn somente_leitura(comando: &str) -> Option<Leitura> {
         return None;
     }
 
-    let segmentos = split_segments(comando);
+    let normalizado = if parece_windows(comando) {
+        comando.replace('\\', "/")
+    } else {
+        comando.to_string()
+    };
+
+    let segmentos = split_segments(&normalizado);
     if segmentos.is_empty() {
         return None;
     }
@@ -71,25 +78,28 @@ pub fn somente_leitura(comando: &str) -> Option<Leitura> {
                 if !validar_git(&palavras, &mut caminhos) {
                     return None;
                 }
-                programas.push(palavras.join(" "));
+                let sub_idx = palavras.iter().skip(1).position(|p| !p.starts_with('-')).map_or(1, |i| i + 1);
+                let subcomando = palavras[sub_idx].to_ascii_lowercase();
+                programas.push(format!("git {}", subcomando));
             }
             "cargo" => {
                 if !validar_cargo(&palavras) {
                     return None;
                 }
-                programas.push(palavras.join(" "));
+                let sub = palavras[1].to_ascii_lowercase();
+                programas.push(format!("cargo {}", sub));
             }
             "find" => {
                 if !validar_find(&palavras, &mut caminhos) {
                     return None;
                 }
-                programas.push(palavras.join(" "));
+                programas.push(nome.clone());
             }
             "sed" => {
                 if !validar_sed(&palavras, &mut caminhos) {
                     return None;
                 }
-                programas.push(palavras.join(" "));
+                programas.push(nome.clone());
             }
             "sort" => {
                 if palavras.iter().any(|p| p == "-o") {
@@ -214,7 +224,7 @@ fn validar_git(palavras: &[String], caminhos: &mut Vec<String>) -> bool {
         }
     }
 
-    let sub_idx = palavras.iter().position(|p| !p.starts_with('-')).unwrap_or(1);
+    let sub_idx = palavras.iter().skip(1).position(|p| !p.starts_with('-')).map_or(1, |i| i + 1);
     let subcomando = palavras[sub_idx].to_ascii_lowercase();
 
     let permitidos = [

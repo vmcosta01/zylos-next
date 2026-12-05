@@ -808,7 +808,7 @@ fn flag_windows(t: &str) -> bool {
 }
 
 /// A linha parece de Windows (disco `C:\`, `cmd`, PowerShell ou um verbo só do Windows)?
-fn parece_windows(command: &str) -> bool {
+pub(crate) fn parece_windows(command: &str) -> bool {
     if !command.contains('\\') {
         return false;
     }

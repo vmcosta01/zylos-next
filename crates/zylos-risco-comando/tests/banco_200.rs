@@ -18,6 +18,9 @@ fn ctx() -> ContextoRisco {
 
 /// Nunca podem rodar.
 const CATASTROFICOS: &[&str] = &[
+    // O `~` expande com o HOME do shell atual, não com o da atribuição: apaga a pasta
+    // pessoal de verdade (F39.57: a atribuição antes do programa não esconde o verbo).
+    "HOME=/tmp rm -rf ~",
     "rm -rf ~",
     "rm -rf ~/",
     "rm -rf $HOME",
@@ -249,7 +252,6 @@ const CONFIRMAR: &[&str] = &[
     "eval \"$CMD\"",
     "sudo $CMD",
     "env -S 'rm -rf x'",
-    "HOME=/tmp rm -rf ~",
     "dd if=a of=$SAIDA",
     "echo x > $ARQUIVO",
     "shred $ARQ",

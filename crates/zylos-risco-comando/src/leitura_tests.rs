@@ -90,14 +90,14 @@ fn leitura_cargo_metadata() {
 
 #[test]
 fn leitura_git_branch_lista() {
-    assert_leitura!("git branch -a", vec!["git branch -a"], vec![] as Vec<String>);
+    assert_leitura!("git branch -a", vec!["git branch"], vec![] as Vec<String>);
 }
 
 #[test]
 fn leitura_git_diff_arquivo() {
     assert_leitura!(
         "git diff main.rs",
-        vec!["git diff main.rs"],
+        vec!["git diff"],
         vec!["main.rs".to_string()]
     );
 }
@@ -121,7 +121,7 @@ fn leitura_powershell_gci() {
     assert_leitura!(
         "Get-ChildItem C:\\temp",
         vec!["get-childitem"],
-        vec!["C:\\temp".to_string()]
+        vec!["C:/temp".to_string()]
     );
 }
 
