@@ -418,6 +418,45 @@ async fn aprovar_pelo_celular_grava_dono_e_aparelho() {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{v}");
+    let decidir = || {
+        pedido(
+            Method::POST,
+            &format!("/api/v1/aprovacoes/{pedido_id}/decidir"),
+            Some(&token),
+            Some(json!({"decisao": "aprovar", "decidido_por": "intruso"})),
+        )
+    };
+    // 38.3: aparelho novo é leitor; decidir dá 403 e /celular/eu diz o que ele pode.
+    let (st, v) = chamar(&r.celular, decidir()).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(v["erro"], "papel");
+    let (_, eu) = chamar(
+        &r.celular,
+        pedido(Method::GET, "/api/v1/celular/eu", Some(&token), None),
+    )
+    .await;
+    assert_eq!(eu["papel"], "leitor", "{eu}");
+    assert_eq!(eu["pode"]["aprovar"], false, "{eu}");
+    // O dono sobe o papel no PC; a lista anunciada muda junto.
+    let (st, v) = chamar_pc(
+        &r.principal,
+        pedido(
+            Method::POST,
+            &format!("/api/v1/hermes/desktop/relay/devices/{id}/papel"),
+            None,
+            Some(json!({"papel": "aprovador"})),
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (_, eu) = chamar(
+        &r.celular,
+        pedido(Method::GET, "/api/v1/celular/eu", Some(&token), None),
+    )
+    .await;
+    assert_eq!(eu["papel"], "aprovador", "{eu}");
+    assert_eq!(eu["pode"]["aprovar"], true, "{eu}");
+    assert_eq!(eu["pode"]["executar"], false, "{eu}");
     let (st, v) = chamar(
         &r.celular,
         pedido(

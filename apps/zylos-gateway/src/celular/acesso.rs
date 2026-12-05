@@ -26,6 +26,7 @@ use axum::{
 
 use futures_util::StreamExt;
 
+use crate::identidade::Identidade;
 use crate::relay_api::{Autenticacao, RelayState, RelayStore};
 
 /// Única rota da porta do celular que não pede token (o código é o segredo).
@@ -47,6 +48,25 @@ pub struct PelaPortaDoCelular;
 pub struct AparelhoPendente {
     pub id: String,
     pub conferencia: String,
+}
+
+/// O que o papel do aparelho deixa fazer pela porta do celular (38.3). Ler é sempre
+/// permitido; mudar algo pede o papel certo, mesmo onde a rota só confere o dono.
+pub fn papel_permite(metodo: &Method, caminho: &str, quem: &Identidade) -> bool {
+    if metodo == Method::GET {
+        return true;
+    }
+    let partes: Vec<&str> = caminho
+        .strip_prefix("/api/v1/")
+        .unwrap_or_default()
+        .split('/')
+        .collect();
+    match partes.as_slice() {
+        // Desparear a si mesmo e parear valem para qualquer papel.
+        ["celular", "eu"] | ["celular", "parear"] => true,
+        ["execucoes", _, "decidir"] | ["aprovacoes", _, "decidir"] => quem.pode_aprovar(),
+        _ => quem.pode_executar(),
+    }
 }
 
 /// Um trecho de caminho que é um id (não vazio, sem `/`).
@@ -157,6 +177,14 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
         Autenticacao::Ativo(a) => {
             // O token do aparelho não segue adiante: as camadas de dentro usam a extensão.
             req.headers_mut().remove(header::AUTHORIZATION);
+            if !papel_permite(req.method(), &caminho, &a.identidade) {
+                tracing::info!(target: "auditoria", aparelho = %a.id, %caminho, "celular: papel do aparelho não permite");
+                return recusar(
+                    StatusCode::FORBIDDEN,
+                    "papel",
+                    "o papel deste aparelho não permite; mude no PC",
+                );
+            }
             req.extensions_mut().insert(a);
             let resp = next.run(req).await;
             cortar_stream_ao_revogar(resp, st.store.clone(), token)
@@ -286,6 +314,52 @@ impl LimitePorOrigem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn papel_leitor_so_le_e_aprovador_so_decide() {
+        let com = |p: crate::identidade::Papel| Identidade {
+            tenant: "t".into(),
+            dono: "t:a".into(),
+            papeis: vec![p],
+        };
+        use crate::identidade::Papel::*;
+        let mutacoes = [
+            (Method::POST, "/api/v1/bots/b/perguntar"),
+            (Method::POST, "/api/v1/bots/b/executar"),
+            (Method::POST, "/api/v1/threads"),
+            (Method::POST, "/api/v1/threads/t1"),
+            (Method::POST, "/api/v1/threads/t1/messages"),
+            (Method::POST, "/api/v1/execucoes/e1/cancelar"),
+            (Method::POST, "/api/v1/execucoes/e1/responder"),
+            (Method::POST, "/api/v1/execucoes/e1/decidir"),
+            (Method::POST, "/api/v1/aprovacoes/a1/decidir"),
+        ];
+        // Leitor (o padrão de um aparelho novo): nenhuma mutação passa.
+        for (m, c) in &mutacoes {
+            assert!(!papel_permite(m, c, &com(Leitor)), "{m} {c}");
+            assert!(papel_permite(m, c, &com(Operador)), "{m} {c}");
+        }
+        assert!(papel_permite(
+            &Method::GET,
+            "/api/v1/execucoes",
+            &com(Leitor)
+        ));
+        assert!(papel_permite(
+            &Method::DELETE,
+            "/api/v1/celular/eu",
+            &com(Leitor)
+        ));
+        assert!(papel_permite(
+            &Method::POST,
+            "/api/v1/aprovacoes/a1/decidir",
+            &com(Aprovador)
+        ));
+        assert!(!papel_permite(
+            &Method::POST,
+            "/api/v1/bots/b/executar",
+            &com(Aprovador)
+        ));
+    }
 
     #[test]
     fn lista_de_rotas_do_celular() {

@@ -97,9 +97,29 @@ pub struct RelayDevice {
     /// Unix seconds.
     pub last_seen: u64,
     pub estado: EstadoAparelho,
+    /// Papel do aparelho (38.3): `leitor` por padrão; o dono sobe no PC.
+    #[serde(default = "papel_leitor")]
+    pub papel: String,
     /// Número de conferência; só aparece enquanto pendente.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conferencia: Option<String>,
+}
+
+fn papel_leitor() -> String {
+    Papel::Leitor.texto().to_string()
+}
+
+/// Papéis que um aparelho pode ter (38.3). Admin e dono ficam no PC.
+pub const PAPEIS_DO_APARELHO: [Papel; 3] = [Papel::Leitor, Papel::Aprovador, Papel::Operador];
+
+/// O que o aparelho vale de verdade: o papel dele, nunca acima do que tinha quem gerou o
+/// código (em `Papel`, menor é mais forte).
+pub fn papeis_efetivos(do_aparelho: &str, do_emissor: &[Papel]) -> Vec<Papel> {
+    let aparelho = Papel::do_texto(do_aparelho)
+        .filter(|p| PAPEIS_DO_APARELHO.contains(p))
+        .unwrap_or(Papel::Leitor);
+    let teto = do_emissor.iter().min().copied().unwrap_or(Papel::Leitor);
+    vec![aparelho.max(teto)]
 }
 
 /// Código emitido para o QR.
@@ -159,6 +179,8 @@ pub enum RelayError {
     TetoAparelhos {
         max: usize,
     },
+    /// Papel que um aparelho não pode ter (38.3).
+    PapelInvalido,
     Db(String),
 }
 
@@ -432,6 +454,7 @@ impl RelayStore {
                 paired_at: now,
                 last_seen: now,
                 estado: EstadoAparelho::Pendente,
+                papel: papel_leitor(),
                 conferencia: Some(conferencia.clone()),
             },
             token,
@@ -468,6 +491,23 @@ impl RelayStore {
         }
     }
 
+    /// Muda o papel de um aparelho do tenant (38.3). Só `leitor`, `aprovador` ou `operador`;
+    /// o que ele vale continua limitado pelo papel de quem gerou o código.
+    pub fn definir_papel(&self, tenant: &str, id: &str, papel: Papel) -> Result<(), RelayError> {
+        if !PAPEIS_DO_APARELHO.contains(&papel) {
+            return Err(RelayError::PapelInvalido);
+        }
+        let n = self.conn().execute(
+            "UPDATE relay_devices SET papel = ?1 WHERE id = ?2 AND tenant = ?3",
+            params![papel.texto(), id, tenant],
+        )?;
+        if n == 0 {
+            Err(RelayError::NotFound)
+        } else {
+            Ok(())
+        }
+    }
+
     /// Recusa (apaga) um aparelho pendente do tenant.
     pub fn recusar(&self, tenant: &str, id: &str) -> Result<(), RelayError> {
         let n = self.conn().execute(
@@ -489,7 +529,7 @@ impl RelayStore {
             params![now as i64],
         )?;
         let mut st = c.prepare(
-            "SELECT id, name, platform, paired_at, last_seen, estado, conferencia
+            "SELECT id, name, platform, paired_at, last_seen, estado, conferencia, papel
              FROM relay_devices WHERE tenant = ?1
              ORDER BY paired_at DESC, id",
         )?;
@@ -506,6 +546,7 @@ impl RelayStore {
                 paired_at: r.get::<_, i64>(3)? as u64,
                 last_seen,
                 estado,
+                papel: r.get(7)?,
                 conferencia: r.get(6)?,
             })
         })?;
@@ -528,10 +569,12 @@ impl RelayStore {
             String,
             Option<String>,
             i64,
+            String,
         );
         let linha: Option<Linha> = c
             .query_row(
-                "SELECT name, estado, last_seen, tenant, dono, papeis, conferencia, pendente_ate
+                "SELECT name, estado, last_seen, tenant, dono, papeis, conferencia, pendente_ate,
+                        papel
                  FROM relay_devices WHERE id = ?1 AND token_hash = ?2",
                 params![id, sha256_hex(token)],
                 |r| {
@@ -544,11 +587,13 @@ impl RelayStore {
                         r.get(5)?,
                         r.get(6)?,
                         r.get(7)?,
+                        r.get(8)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((nome, estado, last_seen, tenant, dono, papeis, conferencia, ate)) = linha else {
+        let Some((nome, estado, last_seen, tenant, dono, papeis, conferencia, ate, papel)) = linha
+        else {
             return Ok(Autenticacao::Invalido);
         };
         match EstadoAparelho::do_banco(&estado) {
@@ -567,7 +612,7 @@ impl RelayStore {
                     identidade: Identidade {
                         tenant,
                         dono,
-                        papeis: papeis_do_texto(&papeis),
+                        papeis: papeis_efetivos(&papel, &papeis_do_texto(&papeis)),
                     },
                 }))
             }
@@ -676,6 +721,10 @@ fn db_err(e: RelayError) -> Response {
         RelayError::TetoAparelhos { max } => err(
             StatusCode::CONFLICT,
             &format!("limite de {max} aparelhos atingido; revogue um no PC"),
+        ),
+        RelayError::PapelInvalido => err(
+            StatusCode::BAD_REQUEST,
+            "papel do aparelho deve ser leitor, aprovador ou operador",
         ),
         RelayError::Fechado { ate } => {
             let espera = ate.saturating_sub(now_secs()).max(1);
@@ -820,6 +869,31 @@ async fn post_confirmar(
     }
 }
 
+#[derive(Deserialize)]
+struct PapelRequest {
+    papel: String,
+}
+
+/// `POST /hermes/desktop/relay/devices/:id/papel` `{papel}` — o dono muda o papel do
+/// aparelho no PC (38.3). Vale no próximo pedido do celular.
+async fn post_papel(
+    State(st): State<RelayState>,
+    IdentidadeAdmin(quem): IdentidadeAdmin,
+    Path(id): Path<String>,
+    Json(req): Json<PapelRequest>,
+) -> Response {
+    let Some(papel) = Papel::do_texto(&req.papel) else {
+        return db_err(RelayError::PapelInvalido);
+    };
+    match st.store.definir_papel(&quem.tenant, &id, papel) {
+        Ok(()) => {
+            tracing::info!(target: "auditoria", aparelho = %id, papel = papel.texto(), por = %quem.dono, "celular: papel do aparelho mudou");
+            Json(json!({ "device_id": id, "papel": papel })).into_response()
+        }
+        Err(e) => db_err(e),
+    }
+}
+
 async fn post_recusar(
     State(st): State<RelayState>,
     IdentidadeAdmin(quem): IdentidadeAdmin,
@@ -872,6 +946,13 @@ async fn get_celular_eu(
             "id": a.id,
             "nome": a.nome,
             "estado": EstadoAparelho::Ativo,
+            // 38.3: o app mostra só os botões que o papel deixa usar.
+            "papel": a.identidade.papeis.iter().min().copied().unwrap_or(Papel::Leitor),
+            "pode": {
+                "ler": true,
+                "aprovar": a.identidade.pode_aprovar(),
+                "executar": a.identidade.pode_executar(),
+            },
         }))
         .into_response(),
         (None, Some(Extension(p))) => Json(json!({
@@ -962,6 +1043,7 @@ pub fn create_relay_router(state: RelayState) -> Router {
             "/hermes/desktop/relay/devices/:id/recusar",
             post(post_recusar),
         )
+        .route("/hermes/desktop/relay/devices/:id/papel", post(post_papel))
         .route("/hermes/desktop/relay/tokens/revoke", delete(delete_revoke))
         .route("/hermes/desktop/relay/celular", get(get_estado_celular))
         .route(
@@ -977,6 +1059,7 @@ pub fn create_relay_router(state: RelayState) -> Router {
 const MIGRACOES: &[&str] = &[
     include_str!("../migracoes/relay_api/001_inicial.sql"),
     include_str!("../migracoes/relay_api/002_celular.sql"),
+    include_str!("../migracoes/relay_api/003_papel.sql"),
 ];
 
 #[cfg(test)]
@@ -1024,6 +1107,49 @@ mod tests {
         let p = s.pair(&code, "Pixel", "android", now).unwrap();
         s.confirmar(TENANT_LOCAL, &p.device.id, now).unwrap();
         (p.device.id, p.token)
+    }
+
+    #[test]
+    fn papel_do_aparelho_nunca_passa_de_quem_gerou_o_codigo() {
+        assert_eq!(
+            papeis_efetivos("leitor", &[Papel::DonoTenant]),
+            vec![Papel::Leitor]
+        );
+        assert_eq!(
+            papeis_efetivos("operador", &[Papel::Aprovador]),
+            vec![Papel::Aprovador]
+        );
+        assert_eq!(
+            papeis_efetivos("operador", &[Papel::Admin]),
+            vec![Papel::Operador]
+        );
+        assert_eq!(
+            papeis_efetivos("admin", &[Papel::DonoTenant]),
+            vec![Papel::Leitor]
+        );
+        assert_eq!(
+            papeis_efetivos("lixo", &[Papel::DonoTenant]),
+            vec![Papel::Leitor]
+        );
+        assert_eq!(papeis_efetivos("operador", &[]), vec![Papel::Leitor]);
+    }
+
+    #[test]
+    fn definir_papel_recusa_admin_e_outro_tenant() {
+        let s = RelayStore::open(":memory:").unwrap();
+        let (id, _) = ativo(&s, 10);
+        assert_eq!(s.list(TENANT_LOCAL, 10).unwrap()[0].papel, "leitor");
+        assert!(matches!(
+            s.definir_papel(TENANT_LOCAL, &id, Papel::Admin),
+            Err(RelayError::PapelInvalido)
+        ));
+        assert!(matches!(
+            s.definir_papel("outro", &id, Papel::Operador),
+            Err(RelayError::NotFound)
+        ));
+        s.definir_papel(TENANT_LOCAL, &id, Papel::Aprovador)
+            .unwrap();
+        assert_eq!(s.list(TENANT_LOCAL, 10).unwrap()[0].papel, "aprovador");
     }
 
     #[test]
@@ -1092,14 +1218,22 @@ mod tests {
         let Autenticacao::Ativo(a) = s.authenticate(&p.token, 13).unwrap() else {
             panic!("devia estar ativo")
         };
+        // 38.3: herda tenant e dono, mas entra só como leitor.
         assert_eq!(
             a.identidade,
             Identidade {
-                papeis: vec![Papel::Operador, Papel::Aprovador],
-                ..quem
+                papeis: vec![Papel::Leitor],
+                ..quem.clone()
             }
         );
         assert_eq!(a.id, p.device.id);
+        // O dono sobe para operador; vale no próximo pedido.
+        s.definir_papel("acme", &p.device.id, Papel::Operador)
+            .unwrap();
+        let Autenticacao::Ativo(a) = s.authenticate(&p.token, 13).unwrap() else {
+            panic!("devia estar ativo")
+        };
+        assert_eq!(a.identidade.papeis, vec![Papel::Operador]);
         let lista = s.list("acme", 13).unwrap();
         assert_eq!(lista[0].estado, EstadoAparelho::Ativo);
         assert!(lista[0].conferencia.is_none());
