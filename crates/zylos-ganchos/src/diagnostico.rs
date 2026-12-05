@@ -136,8 +136,11 @@ pub fn de_outro_sistema(comando: &str, windows: bool) -> Option<String> {
                     token_limpo
                 ));
             }
-            if token_limpo.ends_with(".exe") && !token_limpo.contains('/') && !token_limpo.contains('\\') {
-                // .exe sem caminho pode ser cross-platform, mas com letra de drive abaixo já pegamos
+            if token_limpo.ends_with(".exe") {
+                return Some(format!(
+                    "o programa `{}` é um executável do Windows (.exe), incompatível com Unix",
+                    token_limpo
+                ));
             }
         }
         if cmd.starts_with("cmd ") || cmd.starts_with("cmd.exe") {
@@ -543,6 +546,7 @@ mod tests {
     #[test]
     fn de_outro_sistema_windows_no_unix() {
         assert!(de_outro_sistema("C:\\tools\\x.exe", false).is_some());
+        assert!(de_outro_sistema("fmt.exe --check", false).is_some());
         assert!(de_outro_sistema("echo %USERPROFILE%", false).is_some());
         assert!(de_outro_sistema("cmd /C dir", false).is_some());
     }

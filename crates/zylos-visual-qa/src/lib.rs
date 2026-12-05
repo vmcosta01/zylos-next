@@ -223,11 +223,16 @@ fn normalizar_css(valor: &str) -> String {
     let resultado = s.trim().to_string();
 
     // "0px", "0em", "0rem", etc. → "0"
-    if resultado.ends_with("px") || resultado.ends_with("em") || resultado.ends_with("rem") || resultado.ends_with("pt") {
-        let num_part = &resultado[..resultado.len() - 2];
-        if num_part == "0" || num_part == "0.0" || num_part == ".0" {
-            return "0".to_string();
-        }
+    let fim_numero = resultado
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(resultado.len());
+    let (num_part, unidade) = resultado.split_at(fim_numero);
+    if matches!(unidade, "px" | "em" | "rem" | "pt" | "%")
+        && !num_part.is_empty()
+        && num_part.chars().all(|c| c == '0' || c == '.')
+        && num_part.contains('0')
+    {
+        return "0".to_string();
     }
 
     resultado
@@ -355,7 +360,7 @@ pub fn diferencas_de_estilo(
     diffs.sort_by(|a, b| {
         a.impacto
             .cmp(&b.impacto)
-            .then(a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal))
+            .then(a.y.total_cmp(&b.y))
             .then(a.caminho.cmp(&b.caminho))
             .then(a.propriedade.cmp(&b.propriedade))
     });
@@ -486,17 +491,10 @@ pub fn comparar(
     const LIMIAR: f64 = 0.01;
 
     let faixas = faixas_diferentes(original_png, clone_png, ALTURA_FAIXA, TOLERANCIA, LIMIAR)?;
-    let (mut diferencas, so_no_original, so_no_clone) =
+    let (diferencas, so_no_original, so_no_clone) =
         diferencas_de_estilo(original, clone, Some(&faixas));
 
-    // Ordena por (impacto, y, caminho, propriedade)
-    diferencas.sort_by(|a, b| {
-        a.impacto
-            .cmp(&b.impacto)
-            .then(a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal))
-            .then(a.caminho.cmp(&b.caminho))
-            .then(a.propriedade.cmp(&b.propriedade))
-    });
+    // `diferencas_de_estilo` já devolve ordenado por (impacto, y, caminho, propriedade).
 
     let nota = nota_de_faixas(original_png, clone_png, ALTURA_FAIXA, TOLERANCIA)?;
 
@@ -678,3 +676,17 @@ pub const SCRIPT_CAPTURA: &str = r#"(function() {
 
   return JSON.stringify(nos);
 })()"#;
+
+#[cfg(test)]
+mod testes {
+    use super::normalizar_css;
+
+    #[test]
+    fn zero_com_qualquer_unidade_vira_zero() {
+        for v in ["0px", "0em", "0rem", "0.0rem", "0pt", "0%"] {
+            assert_eq!(normalizar_css(v), "0", "{v}");
+        }
+        assert_eq!(normalizar_css("10rem"), "10rem");
+        assert_eq!(normalizar_css("0.5em"), "0.5em");
+    }
+}

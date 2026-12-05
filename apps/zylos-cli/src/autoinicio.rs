@@ -19,6 +19,8 @@ pub struct Opcoes {
     pub daemon: PathBuf,
     /// Tempo máximo de espera para o gateway subir.
     pub prazo: Duration,
+    /// Verdadeiro se `ZYLOS_SEM_AUTOINICIO` estiver definida (lido uma vez em `do_ambiente`).
+    pub sem_autoinicio: bool,
 }
 
 /// Resultado da tentativa de garantir um gateway ativo.
@@ -48,6 +50,9 @@ impl Opcoes {
             dados,
             daemon,
             prazo: Duration::from_secs(prazo_segundos),
+            sem_autoinicio: std::env::var("ZYLOS_SEM_AUTOINICIO")
+                .map(|v| !v.is_empty())
+                .unwrap_or(false),
         }
     }
 }
@@ -91,11 +96,7 @@ pub async fn garantir_gateway(o: &Opcoes) -> anyhow::Result<Desfecho> {
     }
 
     // 2. Verifica se o autoinício está desabilitado
-    let sem_autoinicio = std::env::var("ZYLOS_SEM_AUTOINICIO")
-        .map(|v| !v.is_empty())
-        .unwrap_or(false);
-
-    if o.url_explicita || sem_autoinicio {
+    if o.url_explicita || o.sem_autoinicio {
         return Ok(Desfecho::Desligado(o.url.clone()));
     }
 
@@ -112,6 +113,8 @@ pub async fn garantir_gateway(o: &Opcoes) -> anyhow::Result<Desfecho> {
         ));
     }
 
+    eprintln!("Nenhum gateway respondeu; iniciando o serviço do zylos (zylos-daemon)...");
+
     let logs_dir = o.dados.join("logs");
     std::fs::create_dir_all(&logs_dir)
         .with_context(|| format!("não consegui criar pasta de logs {}", logs_dir.display()))?;
@@ -120,7 +123,6 @@ pub async fn garantir_gateway(o: &Opcoes) -> anyhow::Result<Desfecho> {
     let arquivo_log = std::fs::File::create(&log_partida)
         .with_context(|| format!("não consegui criar log de partida {}", log_partida.display()))?;
 
-    eprintln!("Nenhum gateway respondeu; iniciando o serviço do zylos (zylos-daemon)...");
 
     let mut cmd = Command::new(&o.daemon);
     cmd.arg("rodar")
@@ -295,6 +297,7 @@ mod testes {
             dados: tmp.path().to_path_buf(),
             daemon: PathBuf::from("/caminho/inexistente/zylos-daemon"),
             prazo: Duration::from_secs(1),
+            sem_autoinicio: false,
         };
 
         let resultado = garantir_gateway(&opts).await.unwrap();
@@ -326,6 +329,7 @@ mod testes {
             dados: tmp.path().to_path_buf(),
             daemon: script,
             prazo: Duration::from_secs(5),
+            sem_autoinicio: false,
         };
 
         let err = garantir_gateway(&opts).await.unwrap_err();
@@ -380,6 +384,7 @@ mod testes {
             dados: tmp.path().to_path_buf(),
             daemon: script,
             prazo: Duration::from_secs(5),
+            sem_autoinicio: false,
         };
 
         let resultado = garantir_gateway(&opts).await.unwrap();

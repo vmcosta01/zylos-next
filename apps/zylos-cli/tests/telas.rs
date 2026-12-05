@@ -119,6 +119,11 @@ fn normalizar(texto: &str, tmp: &Path) -> String {
                 s = s.replace(v.as_str(), "<TMP>");
             }
         }
+        // Caminhos dentro do tempdir com barra invertida (Windows) viram barra normal.
+        let re_tmp = Regex::new(r#"<TMP>[^\s`'"]*"#).unwrap();
+        s = re_tmp
+            .replace_all(&s, |c: &regex::Captures| c[0].replace('\\', "/"))
+            .to_string();
     }
 
     // 3. Portas localhost (antes das versões, senão "127.0.0" vira versão)
@@ -302,65 +307,7 @@ fn diff_linhas(esperado: &str, obtido: &str) -> String {
 // Execução do Binário
 // ============================================================================
 
-#[allow(dead_code)]
-fn rodar_binario(args: &[&str], tmp: &Path) -> (String, i32) {
-    let bin = env!("CARGO_BIN_EXE_zylos-cli");
-
-    let mut cmd = Command::new(bin);
-    cmd.args(args);
-    cmd.env_clear();
-
-    // Preserva PATH para o binário encontrar dependências de sistema
-    if let Ok(path) = env::var("PATH") {
-        cmd.env("PATH", path);
-    }
-
-    // Windows precisa de SYSTEMROOT
-    #[cfg(windows)]
-    if let Ok(sr) = env::var("SYSTEMROOT") {
-        cmd.env("SYSTEMROOT", sr);
-    }
-
-    // Variáveis de isolamento do zylos
-    cmd.env("HOME", tmp);
-    #[cfg(windows)]
-    cmd.env("USERPROFILE", tmp);
-    cmd.env("ZYLOS_DADOS", tmp.join("dados"));
-    cmd.env("ZYLOS_BOTS_DIR", tmp.join("bots"));
-    cmd.env("ZYLOS_SEM_AUTOINICIO", "1");
-    // NÃO define NO_COLOR — queremos ver as cores
-    // Remove RUST_LOG para não poluir stderr
-    cmd.env_remove("RUST_LOG");
-
-    cmd.stdout(Stdio::piped());
-    cmd.stderr(Stdio::piped());
-
-    let mut child = cmd.spawn().expect("falha ao iniciar zylos-cli");
-
-    // Timeout com thread + canal (sem sleep fixo)
-    let (tx, rx) = mpsc::channel();
-    let _pid = child.id();
-    thread::spawn(move || {
-        let status = child.wait();
-        let _ = tx.send(status);
-    });
-
-    match rx.recv_timeout(Duration::from_secs(TIMEOUT_SECS)) {
-        Ok(Ok(_status)) => {
-            // Lê stdout e stderr após o processo terminar
-            // Precisamos de nova abordagem: spawn já consumiu o child.
-            // Na verdade, wait() consome o Child, mas os pipes ainda podem ser lidos
-            // se capturarmos antes. Vamos reestruturar.
-            // Nota: child.wait() move o child, então não podemos ler depois.
-            // Correção: ler ANTES de esperar ou usar output().
-            // Como precisamos de timeout manual, vamos ler em threads separadas.
-            unreachable!("lógica corrigida abaixo")
-        }
-        _ => unreachable!(),
-    }
-}
-
-/// Versão corrigida que lê stdout/stderr concorrentemente com timeout.
+/// Roda o zylos-cli isolado no tempdir, lendo stdout/stderr em paralelo, com prazo.
 fn executar_com_timeout(args: &[&str], tmp: &Path) -> (String, i32) {
     let bin = env!("CARGO_BIN_EXE_zylos-cli");
 
@@ -378,7 +325,11 @@ fn executar_com_timeout(args: &[&str], tmp: &Path) -> (String, i32) {
 
     cmd.env("HOME", tmp);
     #[cfg(windows)]
-    cmd.env("USERPROFILE", tmp);
+    {
+        cmd.env("USERPROFILE", tmp);
+        cmd.env("TEMP", tmp);
+        cmd.env("TMP", tmp);
+    }
     cmd.env("ZYLOS_DADOS", tmp.join("dados"));
     cmd.env("ZYLOS_BOTS_DIR", tmp.join("bots"));
     cmd.env("ZYLOS_SEM_AUTOINICIO", "1");
@@ -388,6 +339,7 @@ fn executar_com_timeout(args: &[&str], tmp: &Path) -> (String, i32) {
     cmd.stderr(Stdio::piped());
 
     let mut child = cmd.spawn().expect("falha ao iniciar zylos-cli");
+    let pid = child.id();
 
     let stdout_pipe = child.stdout.take().expect("sem stdout");
     let stderr_pipe = child.stderr.take().expect("sem stderr");
@@ -419,9 +371,11 @@ fn executar_com_timeout(args: &[&str], tmp: &Path) -> (String, i32) {
         Ok(Ok(status)) => status.code().unwrap_or(-1),
         Ok(Err(e)) => panic!("erro ao esperar processo: {}", e),
         Err(_) => {
-            // Timeout: mata o processo
-            // Em cenário real usaríamos kill, mas aqui o drop do Child já ajuda.
-            // Forçamos kill via PID seria ideal, mas simplificamos:
+            // Prazo estourado: mata o processo antes de reprovar, para não deixar órfão.
+            #[cfg(unix)]
+            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+            #[cfg(windows)]
+            let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).status();
             panic!("TIMEOUT: zylos-cli demorou mais de {}s", TIMEOUT_SECS);
         }
     };

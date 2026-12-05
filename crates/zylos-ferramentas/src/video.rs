@@ -224,7 +224,7 @@ pub fn escala(largura: u32, altura: u32, lado_max: u32) -> (u32, u32) {
     }
     if largura <= lado_max && altura <= lado_max {
         // Não aumenta, mas garante paridade
-        return (largura - largura % 2, altura - altura % 2);
+        return ((largura - largura % 2).max(2), (altura - altura % 2).max(2));
     }
     let ratio_w = lado_max as f64 / largura as f64;
     let ratio_h = lado_max as f64 / altura as f64;
@@ -278,8 +278,8 @@ impl Ferramenta for VideoInfo {
             .ok_or_else(|| ErroFerramenta::ArgumentosInvalidos("campo 'caminho' deve ser string".into()))?;
 
         let raiz = arquivos::raiz(ctx)?;
-        let caminho_abs = arquivos::resolver(&raiz, caminho_rel).map_err(|_| {
-            ErroFerramenta::ArgumentosInvalidos(format!("arquivo não encontrado: {caminho_rel}"))
+        let caminho_abs = arquivos::resolver(&raiz, caminho_rel).map_err(|e| {
+            ErroFerramenta::ArgumentosInvalidos(format!("caminho inválido `{caminho_rel}`: {e}"))
         })?;
 
         if !caminho_abs.exists() {
@@ -351,8 +351,8 @@ impl Ferramenta for VideoQuadros {
             .ok_or_else(|| ErroFerramenta::ArgumentosInvalidos("campo 'caminho' deve ser string".into()))?;
 
         let raiz = arquivos::raiz(ctx)?;
-        let caminho_abs = arquivos::resolver(&raiz, caminho_rel).map_err(|_| {
-            ErroFerramenta::ArgumentosInvalidos(format!("arquivo não encontrado: {caminho_rel}"))
+        let caminho_abs = arquivos::resolver(&raiz, caminho_rel).map_err(|e| {
+            ErroFerramenta::ArgumentosInvalidos(format!("caminho inválido `{caminho_rel}`: {e}"))
         })?;
 
         if !caminho_abs.exists() {
@@ -547,7 +547,11 @@ fn truncar(s: &str, max: usize) -> String {
     if s.len() <= max {
         s.to_string()
     } else {
-        format!("{}…", &s[..max])
+        let mut corte = max;
+        while !s.is_char_boundary(corte) {
+            corte -= 1;
+        }
+        format!("{}…", &s[..corte])
     }
 }
 

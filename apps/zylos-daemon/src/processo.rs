@@ -132,6 +132,7 @@ fn identificar_linux(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 }
 
 #[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 fn identificar_macos(pid: u32, nomes_esperados: &[&str]) -> Identidade {
     // SAFETY: proc_pidpath é uma chamada POSIX segura do libSystem do macOS.
     // O buffer tem tamanho fixo PROC_PIDPATHINFO_MAXSIZE (4096) conforme documentação da Apple.
@@ -172,6 +173,7 @@ fn identificar_macos(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 }
 
 #[cfg(all(unix, not(target_os = "linux"), not(target_os = "macos")))]
+#[allow(unsafe_code)]
 fn identificar_unix_generico(pid: u32, nomes_esperados: &[&str]) -> Identidade {
     // SAFETY: kill com sinal 0 apenas verifica existência/permissões sem enviar sinal real.
     // É a forma POSIX padrão de checar se um PID existe quando não há /proc nem proc_pidpath.

@@ -804,7 +804,11 @@ mod tests {
     fn leitor_funciona_com_outra_conexao_wal_aberta() {
         let tmp = criar_banco_teste();
         // Mantém uma conexão de escrita aberta durante a leitura.
-        let _escritor = Connection::open(tmp.path()).unwrap();
+        let escritor = Connection::open(tmp.path()).unwrap();
+        let modo: String = escritor
+            .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(modo.to_lowercase(), "wal");
         {
             let conn = Connection::open(tmp.path()).unwrap();
             conn.execute(

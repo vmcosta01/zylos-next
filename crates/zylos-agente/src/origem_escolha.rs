@@ -120,7 +120,7 @@ impl OrigemEscolha {
             match escolhido {
                 Some(e) => {
                     let mut linha = format!(
-                        "{}: {} — {} ({})",
+                        "{}: {} — {} (por {})",
                         nome, e.valor, e.camada.rotulo(), e.fonte
                     );
                     if let Some(primeiro_perdedor) = e.sobrepos.first() {
