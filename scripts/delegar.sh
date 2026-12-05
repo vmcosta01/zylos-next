@@ -31,7 +31,9 @@ disparar() {
   local modelo="${3:-claude-sonnet-5-5}" paralelo="${4:-4}"
   [ -f "$dir/publica.b64" ] || erro "rode antes: $0 chave $dir"
   ls "$pasta"/*.md >/dev/null 2>&1 || erro "nenhum .md em $pasta"
-  local pedidos desde
+  local pedidos desde rotulo
+  rotulo="$(openssl rand -hex 8)"
+  [[ "$rotulo" =~ ^[0-9a-f]{16}$ ]] || erro "não consegui gerar o rótulo do disparo"
   pedidos="$(cd "$pasta" && find . -maxdepth 1 -type f -name '*.md' -print0 | tar --null -czf - -T - | base64 -w0)"
   desde="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   gh api -X POST "repos/$REPO/actions/workflows/delegar.yml/dispatches" \
@@ -39,12 +41,14 @@ disparar() {
     -f "inputs[pedidos]=$pedidos" \
     -f "inputs[chave_publica]=$(cat "$dir/publica.b64")" \
     -f "inputs[modelo]=$modelo" \
-    -f "inputs[paralelo]=$paralelo" >/dev/null
-  # O dispatch não devolve o id: pega a execução mais nova criada depois do disparo.
+    -f "inputs[paralelo]=$paralelo" \
+    -f "inputs[rotulo]=$rotulo" >/dev/null
+  # O dispatch não devolve o id. Cada disparo leva um rótulo aleatório que vira o nome da
+  # execução (run-name); com várias frentes disparando juntas, "a mais nova" seria a de outra.
   local id="" i
   for i in $(seq 1 20); do
-    id="$(gh api "repos/$REPO/actions/workflows/delegar.yml/runs?event=workflow_dispatch&per_page=5&created=>=$desde" \
-      --jq '.workflow_runs | sort_by(.created_at) | last | .id // empty')"
+    id="$(gh api "repos/$REPO/actions/workflows/delegar.yml/runs?event=workflow_dispatch&per_page=50&created=>=$desde" \
+      --jq "[.workflow_runs[] | select(.display_title == \"Delegar (GhostCLI) $rotulo\")] | first | .id // empty")"
     [ -n "$id" ] && break
     sleep 3
   done
