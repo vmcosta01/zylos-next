@@ -22,6 +22,7 @@ mod local_guard;
 mod servico;
 #[cfg(windows)]
 mod servico_windows;
+mod processo;
 mod supervisor;
 
 use anyhow::{Context, Result};

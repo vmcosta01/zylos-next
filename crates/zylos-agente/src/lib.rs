@@ -38,6 +38,8 @@ mod resumo;
 pub mod revisor;
 pub mod sessao_longa;
 pub mod subagentes;
+pub mod leitor_offline;
+pub mod origem_escolha;
 pub mod tipos;
 pub mod worktree;
 

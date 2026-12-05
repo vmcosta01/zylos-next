@@ -1,0 +1,17 @@
+[package]
+name = "zylos-visual-qa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Comparação visual e de estilos entre site original e clone para o zylos-next"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { workspace = true }
+
+[dev-dependencies]
+
+[lints]
+workspace = true

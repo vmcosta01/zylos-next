@@ -34,5 +34,7 @@ zylos-pensar = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
+regex = "1"
+sha2 = { workspace = true }
 axum = { workspace = true }
 tempfile = { workspace = true }

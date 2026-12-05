@@ -1,0 +1,52 @@
+Zylos-Next CLI
+
+Usage: zylos-cli [OPTIONS] [COMMAND]
+
+Commands:
+  status      Check gateway and subsystem health
+  login       Guarda um token pessoal (lido da entrada padrão) em ~/.zylos/cli.toml
+  logout      Apaga o token guardado pelo login
+  sessao      Sessões portáteis: listar, renomear, exportar, importar e link zylos://
+  canais      Telegram e links de aprovação: vincular a conta do canal a você
+  agent       Manage agents
+  task        Manage tasks
+  config      Show or validate configuration
+  servico     O zylos como serviço do sistema: instalar, remover, iniciar, parar, estado
+  soar        Manage SOAR playbooks and events
+  instrucoes  Instruções de projeto (ZYLOS.md, AGENTS.md, CLAUDE.md e .zylos/regras)
+  bot         Perguntar a um bot (o zylos pensa sozinho)
+  provedores  Provedores de IA: quais existem, se a chave está pronta, quais modelos oferecem
+  eval        Datasets e experimentos A/B de bots
+  crawl       Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
+  mobile      Roda fluxos de teste YAML num Android pelo adb (sem modelo)
+  rotina      Rotina por demonstração: grave um fluxo no navegador e repita sem ninguém
+  custo       Quanto as execuções do agente gastaram
+  evidencias  Livro de evidências: listar, verificar a cadeia nesta máquina, exportar
+  evolucao    O que o zylos aprendeu sozinho: resumo, histórico, propostas, desfazer
+  prs         Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
+  rastros     Rastros das execuções do agente
+  modelos     Modelos locais (embeddings e reordenador da busca por significado)
+  doutor      Diagnóstico desta máquina: quais executores de código existem e o que falta
+  portao      Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
+  ganchos     Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
+  sandbox     Prepara executores de código (runtimes WASM, distro WSL)
+  logs        Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
+  help        Print this message or the help of the given subcommand(s)
+
+Options:
+      --gateway-url <GATEWAY_URL>    Gateway URL (overrides ZYLOS_GATEWAY_URL) Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão http://localhost:3000 [env: ZYLOS_GATEWAY_URL=]
+      --format <FORMAT>              Output format: json or table [default: table]
+      --token <TOKEN>                Token do gateway (o access_token de /api/v1/auth/login), quando ele tem ZYLOS_AUTH_SECRET [env: ZYLOS_TOKEN]
+  -p, --pedido <PEDIDO>              Modo sem tela (F37.20): dá este pedido ao bot e imprime o resultado, sem perguntar nada. `-` lê o pedido da entrada padrão. Códigos de saída: 0 concluiu, 1 falhou, 2 espera uma pessoa, 3 bateu num limite, 4 cancelada, 5 erro de uso ou de conexão
+      --bot <BOT>                    Bot do modo sem tela (ou ZYLOS_BOT)
+      --saida <SAIDA>                Saída do modo sem tela: texto (só a resposta), json ou fluxo (uma linha JSON por evento) [default: texto] [possible values: texto, json, fluxo]
+      --esquema <ESQUEMA>            Arquivo com o esquema JSON da resposta final (vem em `resposta_estruturada`)
+      --max-usd <MAX_USD>            Teto de gasto em dólares
+      --max-passos <MAX_PASSOS>      Teto de passos (chamadas ao modelo)
+      --max-segundos <MAX_SEGUNDOS>  Teto de tempo, em segundos
+      --modo <MODO>                  Modo de permissão (manual, aceitar_edicoes, plano, automatico, sem_perguntar)
+      --modelo <MODELO>              Modelo só para este pedido (`provedor/modelo`)
+      --objetivo <OBJETIVO>          Condição de término (como `/objetivo`)
+      --rapido [<RAPIDO>]            Modo rápido/prioridade do provedor (Anthropic e OpenAI): custa mais por token. `--rapido false` desliga o padrão do bot [possible values: true, false]
+  -h, --help                         Print help
+  -V, --version                      Print version

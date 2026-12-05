@@ -16825,10 +16825,12 @@ dependencies = [
  "axum 0.7.9",
  "chrono",
  "clap",
+ "regex",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "serde_yaml",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -17755,6 +17757,14 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-vlm-ocr",
+]
+
+[[package]]
+name = "zylos-visual-qa"
+version = "1.0.0"
+dependencies = [
+ "image",
+ "serde",
 ]
 
 [[package]]

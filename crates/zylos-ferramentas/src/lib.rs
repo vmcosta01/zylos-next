@@ -13,6 +13,7 @@ pub mod codigo;
 pub mod computador;
 pub mod embutidas;
 pub mod fundo;
+pub mod video;
 pub mod grafo;
 pub mod idempotencia;
 pub mod lsp;

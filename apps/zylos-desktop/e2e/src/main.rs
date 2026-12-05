@@ -295,10 +295,13 @@ async fn primeira_vez(
     }
     let bandeja = if janela::SUPORTADO {
         janela::fechar(app_pid)?;
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        if janela::visivel(app_pid) != Some(false) {
-            bail!("a janela continuou na tela depois do X");
-        }
+        esperar_ate(
+            "a janela continuou na tela depois do X",
+            Duration::from_secs(10),
+            Duration::from_millis(100),
+            || janela::visivel(app_pid) == Some(false),
+        )
+        .await?;
         if !processos::vivo(app_pid) || !gateways.iter().all(|p| processos::vivo(*p)) {
             bail!("fechar a janela derrubou o app ou o gateway");
         }
@@ -337,7 +340,19 @@ fn exigir_aprovacao(arquivo: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn queda(c: &Client, medidas: &mut Medidas, t0: Instant) -> Result<String> {
+/// Espera `cond()` virar verdade (consulta a cada `passo`); `Err` com `o_que` depois do prazo.
+async fn esperar_ate(o_que: &str, prazo: Duration, passo: Duration, mut cond: impl FnMut() -> bool) -> Result<()> {
+    let inicio = Instant::now();
+    while !cond() {
+        if inicio.elapsed() >= prazo {
+            bail!("{o_que}");
+        }
+        tokio::time::sleep(passo).await;
+    }
+    Ok(())
+}
+
+async fn queda(c: &Client, medidas: &mut Medidas, modelo: &modelo::Contagem, t0: Instant) -> Result<String> {
     esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
     medidas.partida_ate_chat = Some(t0.elapsed());
     if existe(c, "[data-teste=assistente]").await {
@@ -345,7 +360,8 @@ async fn queda(c: &Client, medidas: &mut Medidas, t0: Instant) -> Result<String>
     }
     let antes = processos::esperar_novo(processos::GATEWAY, &[], Duration::from_secs(30)).await?;
     perguntar(c, "Por favor demore 12 e responda").await?;
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    // Só derruba o gateway quando o pedido lento já chegou ao provedor (antes: espera fixa de 4 s).
+    modelo.esperar_resposta_lenta(Duration::from_secs(30)).await?;
     if !processos::matar(antes) {
         bail!("não deu para matar o gateway {antes}");
     }
@@ -1430,7 +1446,7 @@ async fn main() -> Result<()> {
         ok
     };
 
-    let _modelo = modelo::subir(modelo::PORTA).await?;
+    let modelo_falso = modelo::subir(modelo::PORTA).await?;
 
     let app = match (&o.instalador, &o.app) {
         (Some(i), _) => {
@@ -1464,13 +1480,14 @@ async fn main() -> Result<()> {
 
         if seguir {
             let m = &mut medidas;
+            let mf = modelo_falso.clone();
             let r = com_sessao(
                 &ev,
                 nativo.as_deref(),
                 &amb,
                 &app,
                 move |c, t0| async move {
-                    let r = queda(&c, m, t0).await;
+                    let r = queda(&c, m, &mf, t0).await;
                     (c, r)
                 },
             )

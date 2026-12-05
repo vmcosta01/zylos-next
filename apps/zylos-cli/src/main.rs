@@ -32,6 +32,7 @@ mod rastrear;
 mod rotina;
 mod sem_tela;
 mod servico;
+mod autoinicio;
 mod sessao;
 
 use anyhow::{Context, Result};

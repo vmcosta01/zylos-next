@@ -1,0 +1,3 @@
+
+── stderr ──
+Error: File is not valid TOML, JSON, or YAML configuration

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+#[cfg(test)]
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 

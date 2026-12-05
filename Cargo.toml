@@ -41,6 +41,7 @@ members = [
     "crates/zylos-migracoes",
     "crates/zylos-mobile",
     "crates/zylos-modelo-falso",
+    "crates/zylos-visual-qa",
     "crates/zylos-panel",
     "crates/zylos-pensar",
     "crates/zylos-prs",
