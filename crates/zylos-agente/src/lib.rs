@@ -16,6 +16,7 @@ pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cache_pedidos;
 pub mod cerebro;
+pub mod cerebro_agente;
 pub mod condicao;
 pub mod conselheiro;
 pub mod contexto;
@@ -59,6 +60,7 @@ use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, U
 
 pub use cache_pedidos::{CachePedidos, CerebroComCache};
 pub use cerebro::{Cerebro, CerebroComReserva, CerebroProvedor, Repeticao};
+pub use cerebro_agente::CerebroAgente;
 pub use tipos::*;
 
 /// Calcula o custo de uma volta do modelo.
@@ -1580,6 +1582,13 @@ impl Agente {
         Ok(())
     }
 
+    /// Avisa os observadores sem mexer na execução (ex.: progresso de uma ferramenta).
+    async fn avisar(&self, ev: &EventoAgente, e: &Execucao) {
+        for o in &self.observadores {
+            o.evento(ev, e).await;
+        }
+    }
+
     async fn emitir(&self, ev: &EventoAgente, e: &mut Execucao) {
         e.atualizada_em = Utc::now();
         for o in &self.observadores {
@@ -1749,6 +1758,13 @@ impl Agente {
                 Some(Ok(Ok(r))) => r,
             };
             let mut resposta = resposta;
+            if self.ferramentas.perfil(subagentes::DELEGAR_ACP).is_some() {
+                for c in resposta.chamadas.iter_mut() {
+                    if let Some(n) = subagentes::destino_acp(c) {
+                        *c = n;
+                    }
+                }
+            }
 
             e.gasto.chamadas_modelo += 1;
             let custo = resposta.uso.as_ref().and_then(|u| {
@@ -2246,6 +2262,7 @@ impl Agente {
             cancelar: cancelar.clone(),
             pasta_trabalho: self.pasta_da(e),
             bot: Some(e.bot.clone()),
+            progresso: None,
             tenant: Some(e.tenant.clone()),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
@@ -2414,9 +2431,33 @@ impl Agente {
                             argumentos: barreira_memoria::antes(&c.nome, &c.argumentos, escopo),
                             ..c.clone()
                         };
-                        let r = self
-                            .chamar_com_livro(&copia, registro, ctx_ref, reaproveitadas_ref)
-                            .await;
+                        // Progresso ao vivo: cada aviso da ferramenta vira evento enquanto
+                        // ela roda; o canal fecha quando o contexto da chamada some.
+                        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                        let ctx_c = Contexto {
+                            progresso: Some(zylos_ferramentas::Progresso(tx)),
+                            ..ctx_ref.clone()
+                        };
+                        let chamar =
+                            self.chamar_com_livro(&copia, registro, &ctx_c, reaproveitadas_ref);
+                        let mut chamar = std::pin::pin!(chamar);
+                        let progresso = |texto| EventoAgente::Progresso {
+                            id_chamada: c.id.clone(),
+                            texto,
+                        };
+                        // A chamada manda no fim: uma ferramenta que guarde o canal depois de
+                        // responder não prende o laço.
+                        let r = loop {
+                            tokio::select! {
+                                r = &mut chamar => break r,
+                                Some(texto) = rx.recv() => {
+                                    self.avisar(&progresso(texto), foto_ref).await;
+                                }
+                            }
+                        };
+                        while let Ok(texto) = rx.try_recv() {
+                            self.avisar(&progresso(texto), foto_ref).await;
+                        }
                         barreira_memoria::depois(&c.nome, r, escopo)
                     }
                 };
@@ -2892,6 +2933,15 @@ impl Agente {
         orcamento: &LimitesPedidos,
         ctx: &Contexto,
     ) -> Result<Saida, ErroFerramenta> {
+        if let Some(d) = c.argumentos["destino"]
+            .as_str()
+            .filter(|d| d.starts_with("acp:"))
+        {
+            return Err(ErroFerramenta::falhou(format!(
+                "destino {d}: este bot não tem {} nas ferramentas permitidas",
+                subagentes::DELEGAR_ACP
+            )));
+        }
         let Some(d) = self.delegacao(pai) else {
             return Err(ErroFerramenta::falhou(
                 "este agente não pode criar subagentes",

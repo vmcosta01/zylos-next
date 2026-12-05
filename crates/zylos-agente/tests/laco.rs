@@ -1561,6 +1561,115 @@ async fn pagina_comum_segue_com_o_aviso_de_externo() {
     assert!(e.passos.iter().all(|p| p.detalhe.get("injecao").is_none()));
 }
 
+#[tokio::test]
+async fn delegar_com_destino_acp_vai_para_o_agente_acp() {
+    struct AcpFalso(Perfil, Mutex<Vec<Value>>);
+    #[async_trait]
+    impl Ferramenta for AcpFalso {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            self.1.lock().unwrap().push(a);
+            Ok(Saida::texto("o gemini respondeu"))
+        }
+    }
+    let roteiro = || {
+        Roteiro::com(vec![
+            chamadas(&[(
+                "d1",
+                "agente.delegar",
+                json!({"tarefa": "revise o README", "destino": "acp:gemini"}),
+            )]),
+            texto("ok"),
+        ])
+    };
+    // Sem codigo.delegar_acp: erro claro, nenhuma filha criada.
+    let e = Agente::novo(roteiro(), Registro::com_embutidas())
+        .executar(pedido("t"), CancellationToken::new())
+        .await;
+    let r = resultados(&e);
+    assert!(r[0].2 && r[0].1.contains("codigo.delegar_acp"), "{r:?}");
+
+    let acp = Arc::new(AcpFalso(
+        Perfil::novo(
+            "codigo.delegar_acp",
+            "",
+            json!({"type": "object"}),
+            Efeito::Leitura,
+        ),
+        Mutex::new(vec![]),
+    ));
+    let mut reg = Registro::com_embutidas();
+    reg.registrar_arc(acp.clone()).unwrap();
+    let e = Agente::novo(roteiro(), reg)
+        .executar(pedido("t"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(
+        resultados(&e)[0],
+        ("d1".into(), "o gemini respondeu".into(), false)
+    );
+    assert_eq!(
+        acp.1.lock().unwrap().as_slice(),
+        &[json!({"agente": "gemini", "tarefa": "revise o README", "permissoes": "so_leitura"})]
+    );
+}
+
+#[tokio::test]
+async fn progresso_da_ferramenta_vira_evento_ao_vivo() {
+    struct Longa(Perfil);
+    #[async_trait]
+    impl Ferramenta for Longa {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, _: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+            ctx.avisar("passo 1");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            ctx.avisar("passo 2");
+            Ok(Saida::texto("pronto"))
+        }
+    }
+    struct Vistos(Mutex<Vec<(String, String)>>);
+    #[async_trait]
+    impl Observador for Vistos {
+        async fn evento(&self, ev: &EventoAgente, _: &Execucao) {
+            if let EventoAgente::Progresso { id_chamada, texto } = ev {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((id_chamada.clone(), texto.clone()));
+            }
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Longa(Perfil::novo(
+        "remoto.trabalhar",
+        "",
+        json!({"type": "object"}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    let o = Arc::new(Vistos(Mutex::new(vec![])));
+    let c = Roteiro::com(vec![
+        chamadas(&[("l1", "remoto.trabalhar", json!({}))]),
+        texto("ok"),
+    ]);
+    let e = Agente::novo(c, r)
+        .com_observador(o.clone())
+        .executar(pedido("x"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(
+        o.0.lock().unwrap().as_slice(),
+        &[
+            ("l1".into(), "passo 1".into()),
+            ("l1".into(), "passo 2".into())
+        ]
+    );
+}
+
 /// F32 32.11: orientação que chega com a execução rodando entra no próximo passo, sem parar.
 #[tokio::test]
 async fn orientacao_entra_no_proximo_passo_sem_parar() {

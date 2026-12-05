@@ -31,6 +31,9 @@ zylos-agente = { workspace = true }
 zylos-ganchos = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-pensar = { workspace = true }
+zylos-acp = { workspace = true }
+async-trait = "0.1"
+tracing = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]

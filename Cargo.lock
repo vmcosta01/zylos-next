@@ -209,6 +209,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent-client-protocol-schema"
+version = "1.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "650e76dae0c8d3e772acb35184e6dd4defa0e15e130c96bf4c4586597f1f2d91"
+dependencies = [
+ "anyhow",
+ "derive_more",
+ "indexmap 2.14.2",
+ "serde",
+ "serde_json",
+ "serde_with",
+ "strum",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16607,6 +16622,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-a2a"
+version = "1.0.0"
+dependencies = [
+ "axum 0.7.9",
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "zylos-acp"
+version = "1.0.0"
+dependencies = [
+ "agent-client-protocol-schema",
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "toml 0.8.23",
+ "tracing",
+]
+
+[[package]]
 name = "zylos-adapters"
 version = "0.1.0"
 dependencies = [
@@ -16822,6 +16867,7 @@ name = "zylos-cli"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "axum 0.7.9",
  "chrono",
  "clap",
@@ -16833,7 +16879,9 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml 0.8.23",
+ "tracing",
  "tracing-subscriber",
+ "zylos-acp",
  "zylos-agente",
  "zylos-browser",
  "zylos-evidence-ledger",
@@ -17141,7 +17189,10 @@ dependencies = [
  "toml 0.8.23",
  "tracing",
  "url",
+ "uuid",
  "walkdir",
+ "zylos-a2a",
+ "zylos-acp",
  "zylos-assinatura",
  "zylos-browser",
  "zylos-egress",
@@ -17218,6 +17269,7 @@ dependencies = [
  "uuid",
  "yrs",
  "zip",
+ "zylos-a2a",
  "zylos-adapters",
  "zylos-agent-shield",
  "zylos-agente",
