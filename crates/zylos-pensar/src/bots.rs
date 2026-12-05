@@ -5,6 +5,9 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+pub use crate::permissoes::{
+    casa_regra, casa_regra_restritiva, regra_cita, validar_regra, ModoPermissao,
+};
 use crate::texto::{self, ErroTexto};
 
 /// Tamanho máximo do `ALMA.md` (vai inteiro em cada pergunta e custa tokens).
@@ -42,6 +45,59 @@ struct BotToml {
     pesquisa: SecaoPesquisa,
     #[serde(default)]
     ganchos: Vec<Gancho>,
+    #[serde(default)]
+    codigo_modo: SecaoCodigoModo,
+}
+
+/// `[codigo_modo]` do `bot.toml` (F30): o bot pode escrever um programa que chama as
+/// ferramentas (`programa.executar`) em vez de chamar uma por uma.
+///
+/// ```toml
+/// [codigo_modo]
+/// modo = "auto"        # "auto" (padrão), "sempre" ou "nunca"
+/// tempo_s = 30         # tempo do programa, sem contar as ferramentas
+/// max_chamadas = 50    # chamadas de ferramenta por programa
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoCodigoModo {
+    #[serde(default)]
+    pub modo: ModoCodigo,
+    #[serde(default)]
+    pub tempo_s: Option<u64>,
+    #[serde(default)]
+    pub max_chamadas: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModoCodigo {
+    /// Liga quando o modelo chama ferramentas de forma nativa e não é um provedor local
+    /// (modelos pequenos escrevem programas ruins; o benchmark da F30 ajusta esta regra).
+    #[default]
+    Auto,
+    Sempre,
+    Nunca,
+}
+
+/// Provedores que costumam servir modelos pequenos na máquina do usuário.
+pub const PROVEDORES_LOCAIS: [&str; 7] = [
+    "ollama", "llamacpp", "lmstudio", "jan", "localai", "vllm", "gpt4all",
+];
+
+impl SecaoCodigoModo {
+    /// O code mode fica ligado para este bot? `suporte` é o `suporta_ferramentas` que vale
+    /// (bot ou ficha do provedor).
+    pub fn ligado(&self, provedor: &str, suporte: crate::provedores::SuporteFerramentas) -> bool {
+        match self.modo {
+            ModoCodigo::Sempre => true,
+            ModoCodigo::Nunca => false,
+            ModoCodigo::Auto => {
+                suporte != crate::provedores::SuporteFerramentas::Nao
+                    && !PROVEDORES_LOCAIS.contains(&provedor.trim().to_ascii_lowercase().as_str())
+            }
+        }
+    }
 }
 
 /// Quando um gancho roda (F25.1h).
@@ -219,6 +275,8 @@ impl SecaoProgramador {
 /// [modelos]
 /// reserva = ["openrouter/anthropic/claude-sonnet", "ollama/llama3.1"]
 /// resumo = "openai/gpt-4o-mini"
+/// ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash"]
+/// juiz = "ghostcli/claude-sonnet-5-5"
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -233,6 +291,34 @@ pub struct SecaoModelos {
     /// `latencia` ou `tarefa` (ver `zylos_agente::roteador`).
     #[serde(default)]
     pub rotear: Option<String>,
+    /// Modelos que o bot pode consultar com `modelo.perguntar` (direto ou de dentro de um
+    /// programa do code mode). O primeiro é o padrão.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ajudantes: Vec<String>,
+    /// Juiz de objetivo (F32.3): confere se a resposta final tem evidência de ferramenta.
+    /// Use um modelo diferente do principal. Sem ele, vale só o juiz heurístico.
+    #[serde(default)]
+    pub juiz: Option<String>,
+    /// Nível de raciocínio padrão do bot (F37.24): `baixo`, `medio`, `alto`, `muito_alto` ou
+    /// `maximo`. Sem ele, o padrão do provedor. O chat pode trocar por conversa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raciocinio: Option<crate::raciocinio::NivelRaciocinio>,
+    /// Modo rápido ou de prioridade por padrão (F37.25), onde o provedor oferece. Custa mais
+    /// por token; o chat pode ligar ou desligar por mensagem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rapido: Option<bool>,
+    /// Modelos (`provedor/modelo`) que outros tenants podem escolher no chat além do
+    /// principal, das reservas e dos ajudantes (F37.23). O tenant da instalação escolhe
+    /// qualquer modelo configurado.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permitidos: Vec<String>,
+    /// Conselheiro (F37.9): modelo forte consultado só nos momentos difíceis, pela ferramenta
+    /// `conselheiro.perguntar` e sozinho depois de 2 falhas de ferramenta seguidas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro: Option<String>,
+    /// Quantas consultas ao conselheiro por execução (padrão 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro_max: Option<u32>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
@@ -257,6 +343,10 @@ pub struct SecaoEspaco {
     /// na pasta real pede aprovação.
     #[serde(default)]
     pub somente_leitura: bool,
+    /// F37.2: não ler `ZYLOS.md`, `AGENTS.md`, `CLAUDE.md` nem as regras da pasta (nem o
+    /// `ZYLOS.md` da pasta de dados do zylos).
+    #[serde(default)]
+    pub ignorar_instrucoes: bool,
 }
 
 /// `[ferramentas]` do `bot.toml`: quais o bot pode usar. Aceita curinga no fim (`arquivos.*`).
@@ -278,6 +368,9 @@ pub struct SecaoLimites {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// Quantos subagentes (`agente.delegar`) uma execução do bot pode criar ao todo
+    /// (padrão 10; 0 desliga a delegação).
+    pub max_subagentes: Option<u32>,
 }
 
 /// `[aprovacao]` do `bot.toml`: ferramentas que sempre ou nunca pedem aprovação humana.
@@ -296,6 +389,19 @@ pub struct SecaoAprovacao {
     /// segue) ou `parar` (a execução é cancelada).
     #[serde(default, skip_serializing_if = "AoExpirar::e_padrao")]
     pub ao_expirar: AoExpirar,
+    /// Revisor automático (F32.2, modo "inteligente"): `"provedor/modelo"` que resolve sozinho
+    /// os pedidos de risco baixo e médio. Desligado por padrão. Pisos fixos (apagar, pagar,
+    /// enviar para fora, segredos, irreversível, regra `sempre`) vão sempre para a pessoa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisor: Option<String>,
+    /// Modo de permissão (37.4): `manual`, `aceitar_edicoes` (padrão, o comportamento de
+    /// sempre), `plano`, `automatico` ou `sem_perguntar`. A execução pode trocar de modo.
+    #[serde(default, skip_serializing_if = "ModoPermissao::e_padrao")]
+    pub modo: ModoPermissao,
+    /// Regras que negam a chamada em qualquer modo, sem perguntar (37.4). Aceitam argumentos:
+    /// `arquivos.escrever(caminho: src/**)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub negar: Vec<String>,
 }
 
 /// `[aprovacao] ao_expirar`.
@@ -342,7 +448,7 @@ pub struct SecaoEgress {
 }
 
 /// Os tipos que o `[egress]` aceita (os mesmos de `zylos_egress::varredura::Tipo`).
-pub const TIPOS_EGRESS: [&str; 8] = [
+pub const TIPOS_EGRESS: [&str; 9] = [
     "segredo",
     "chave_api",
     "cpf",
@@ -351,6 +457,7 @@ pub const TIPOS_EGRESS: [&str; 8] = [
     "email",
     "telefone",
     "iban",
+    "senha",
 ];
 
 impl SecaoEgress {
@@ -372,7 +479,9 @@ fn egress_bloquear() -> Vec<String> {
 }
 
 fn egress_aprovar() -> Vec<String> {
-    ["cpf", "cnpj", "cartao", "iban"].map(String::from).to_vec()
+    ["cpf", "cnpj", "cartao", "iban", "senha"]
+        .map(String::from)
+        .to_vec()
 }
 
 impl Default for SecaoEgress {
@@ -400,6 +509,7 @@ pub struct ConfigAgente {
     pub pesquisa: SecaoPesquisa,
     /// `[[ganchos]]` do ciclo de vida (F25.1h).
     pub ganchos: Vec<Gancho>,
+    pub codigo_modo: SecaoCodigoModo,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -499,6 +609,15 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
         .map_err(|e| ErroBot::MalFeito(format!("bot.toml inválido: {}", e.message())))?;
     cfg.egress.validar().map_err(ErroBot::MalFeito)?;
     validar_ganchos(&cfg.ganchos).map_err(ErroBot::MalFeito)?;
+    for r in cfg
+        .aprovacao
+        .sempre
+        .iter()
+        .chain(&cfg.aprovacao.nunca)
+        .chain(&cfg.aprovacao.negar)
+    {
+        validar_regra(r).map_err(|m| ErroBot::MalFeito(format!("[aprovacao] regra {r:?}: {m}")))?;
+    }
     let alma = ler_arquivo(&pasta.join("ALMA.md"), LIMITE_ALMA, "ALMA.md")?;
     let modelo = cfg
         .modelo
@@ -521,6 +640,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             programador: cfg.programador,
             pesquisa: cfg.pesquisa,
             ganchos: cfg.ganchos,
+            codigo_modo: cfg.codigo_modo,
         },
     })
 }
@@ -827,13 +947,14 @@ mod testes_agente {
         std::fs::create_dir(&p).unwrap();
         std::fs::write(
             p.join("bot.toml"),
-            "provedor = \"anthropic\"\n[ferramentas]\npermitidas = [\"web.*\"]\n[limites]\nmax_passos = 7\nmax_custo_usd = 0.5\n[aprovacao]\nsempre = [\"codigo.executar\"]\n",
+            "provedor = \"anthropic\"\n[ferramentas]\npermitidas = [\"web.*\"]\n[limites]\nmax_passos = 7\nmax_custo_usd = 0.5\nmax_subagentes = 3\n[aprovacao]\nsempre = [\"codigo.executar\"]\n",
         )
         .unwrap();
         std::fs::write(p.join("ALMA.md"), "oi").unwrap();
         let b = carregar(d.path(), "ag").unwrap();
         assert!(b.agente.ferramentas.permite("web.ler"));
         assert_eq!(b.agente.limites.max_passos, Some(7));
+        assert_eq!(b.agente.limites.max_subagentes, Some(3));
         assert_eq!(b.agente.limites.max_custo_usd, Some(0.5));
         assert_eq!(
             b.agente.aprovacao.sempre,
@@ -850,11 +971,11 @@ mod testes_agente {
         assert!(b.agente.egress.aprovar.is_empty());
         std::fs::write(
             p.join("bot.toml"),
-            "provedor = \"x\"\n[egress]\nbloquear = [\"senha\"]\n",
+            "provedor = \"x\"\n[egress]\nbloquear = [\"placa_de_carro\"]\n",
         )
         .unwrap();
         assert!(
-            matches!(carregar(d.path(), "ag"), Err(ErroBot::MalFeito(m)) if m.contains("senha"))
+            matches!(carregar(d.path(), "ag"), Err(ErroBot::MalFeito(m)) if m.contains("placa_de_carro"))
         );
         std::fs::write(
             p.join("bot.toml"),
@@ -865,5 +986,55 @@ mod testes_agente {
             carregar(d.path(), "ag"),
             Err(ErroBot::MalFeito(_))
         ));
+    }
+
+    #[test]
+    fn ghostcli_liga_o_code_mode_e_serve_de_ajudante() {
+        let cat = crate::provedores::Catalogo::carregar(None).unwrap();
+        let g = cat.achar("ghostcli").unwrap();
+        assert!(SecaoCodigoModo::default().ligado("ghostcli", g.suporta_ferramentas));
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("g");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"ghostcli\"\n[modelos]\najudantes = [\"ghostcli/zai-org/GLM-5.3-Flash\"]\n",
+        )
+        .unwrap();
+        let bot = carregar(d.path(), "g").unwrap();
+        assert_eq!(
+            bot.agente.modelos.ajudantes,
+            vec!["ghostcli/zai-org/GLM-5.3-Flash".to_string()]
+        );
+    }
+
+    #[test]
+    fn codigo_modo() {
+        use crate::provedores::SuporteFerramentas as S;
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("cm");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(b.join("bot.toml"), "provedor = \"x\"\n").unwrap();
+        let bot = carregar(d.path(), "cm").unwrap();
+        assert_eq!(bot.agente.codigo_modo.modo, ModoCodigo::Auto);
+        assert!(bot.agente.codigo_modo.ligado("anthropic", S::Auto));
+        assert!(!bot.agente.codigo_modo.ligado("ollama", S::Sim));
+        assert!(!bot.agente.codigo_modo.ligado("openai", S::Nao));
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[codigo_modo]\nmodo = \"sempre\"\nmax_chamadas = 9\n",
+        )
+        .unwrap();
+        let bot = carregar(d.path(), "cm").unwrap();
+        assert!(bot.agente.codigo_modo.ligado("ollama", S::Nao));
+        assert_eq!(bot.agente.codigo_modo.max_chamadas, Some(9));
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[codigo_modo]\nmodo = \"talvez\"\n",
+        )
+        .unwrap();
+        assert!(carregar(d.path(), "cm").is_err());
     }
 }

@@ -534,6 +534,7 @@ pub fn importar_completo(v: &Value, id: &str) -> Result<Importacao, String> {
             agenda: None,
             entradas_agenda: None,
             webhook: false,
+            incidente: None,
         },
         avisos,
         bots,

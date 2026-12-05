@@ -1,0 +1,13 @@
+provedor = "padrao"
+nome_exibicao = "Automatizador Desktop"
+
+[ferramentas]
+permitidas = ["computador.*", "arquivos.ler", "humano.perguntar", "relogio.agora"]
+negadas = []
+
+[aprovacao]
+sempre = ["computador.clicar", "computador.digitar", "computador.focar_janela", "computador.tecla"]
+
+[limites]
+max_passos = 40
+max_custo_usd = 0.5

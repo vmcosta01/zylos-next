@@ -6,7 +6,7 @@
 //!   estado antes da primeira escrita).
 //! - `GET  /execucoes/:id/instantaneos/:passo`: os arquivos como estavam no passo.
 //! - `GET  /execucoes/:id/instantaneos/:passo/arquivo?caminho=`: o conteúdo de um arquivo.
-//! - `GET  /execucoes/:id/diff?de=&ate=`: diff unificado entre dois passos.
+//! - `GET  /execucoes/:id/instantaneos/diff?de=&ate=`: diff unificado entre dois passos.
 //! - `POST /execucoes/:id/instantaneos/:passo/restaurar`: volta o espaço (execução parada).
 
 use axum::extract::{Path, Query, State};
@@ -30,7 +30,7 @@ pub fn rotas() -> Router<ExecucoesState> {
             "/execucoes/:id/instantaneos/:passo/restaurar",
             post(restaurar),
         )
-        .route("/execucoes/:id/diff", get(diff))
+        .route("/execucoes/:id/instantaneos/diff", get(diff))
 }
 
 /// A pasta dos instantâneos do tenant da execução (a mesma que o agente usa).

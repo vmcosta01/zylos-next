@@ -69,6 +69,19 @@ pub enum RelayClientMsg {
 /// Limite padrão de sessões WS relay simultâneas (F15).
 const DEFAULT_MAX_RELAY_SESSIONS: usize = 64;
 
+/// Tenant de cada sessão de visão do computador (id → tenant), dividido entre a API de sessões
+/// (que grava na criação) e o WebSocket de quem assiste (que confere).
+pub type TenantDasSessoes = Arc<DashMap<String, String>>;
+
+/// A sessão é do tenant de quem pede? Sessão sem tenant gravado (não criada pela API de sessões)
+/// só vale para o modo local.
+pub fn sessao_do_tenant(mapa: &TenantDasSessoes, id: &str, quem: &Identidade) -> bool {
+    match mapa.get(id) {
+        Some(t) => quem.pode_ver(t.value()),
+        None => quem.tenant == zylos_agente::TENANT_LOCAL,
+    }
+}
+
 /// Estado compartilhado do relay: broadcast channels por sessão.
 #[derive(Clone)]
 pub struct WebRtcRelayState {
@@ -81,7 +94,16 @@ pub struct WebRtcRelayState {
     /// Serviço de tokens do gateway, para conferir de novo (a cada evento de entrada) se o login da
     /// conexão ainda vale. `None` = gateway sem login (a entrada já recusa quem não tem usuário).
     pub verificador: Option<zylos_auth::TokenService>,
+    /// Tenant de cada sessão (o mesmo mapa da API de sessões).
+    pub tenant_das_sessoes: TenantDasSessoes,
+    /// A sessão existe (e não terminou) no gerenciador de sessões? Ligado por
+    /// `ComputerViewHandle::with_relay`; sem ele (relay avulso) toda sessão vale. Impede que um
+    /// WebSocket para um id inventado crie canal e esgote o teto de sessões do relay.
+    pub sessao_existe: Arc<std::sync::OnceLock<ExisteSessao>>,
 }
+
+/// Consulta se uma sessão existe e segue viva.
+pub type ExisteSessao = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 impl WebRtcRelayState {
     pub fn new() -> Self {
@@ -95,7 +117,14 @@ impl WebRtcRelayState {
             max_sessions,
             entrada: None,
             verificador: None,
+            tenant_das_sessoes: Default::default(),
+            sessao_existe: Default::default(),
         }
+    }
+
+    /// A sessão existe para o relay? Sem consulta ligada, toda sessão vale.
+    pub fn sessao_existe(&self, id: &str) -> bool {
+        self.sessao_existe.get().is_none_or(|f| f(id))
     }
 
     /// Liga a conferência de login a cada evento de entrada (logout e expiração derrubam a conexão).
@@ -244,9 +273,15 @@ async fn ws_computer_view(
     ws: WebSocketUpgrade,
     Path(session_id): Path<String>,
     State(state): State<WebRtcRelayState>,
-    _quem: Identidade,
+    quem: Identidade,
     auth: Option<axum::Extension<zylos_auth::middleware::AuthContext>>,
 ) -> impl IntoResponse {
+    // Só assiste quem é do tenant da sessão.
+    if !state.sessao_existe(&session_id)
+        || !sessao_do_tenant(&state.tenant_das_sessoes, &session_id, &quem)
+    {
+        return (axum::http::StatusCode::NOT_FOUND, "session not found").into_response();
+    }
     // Quem é, segundo o JWT que o gateway JÁ verificou (nunca um campo mandado pelo cliente).
     // Sem login (gateway sem segredo, ou sem token) não há usuário: a entrada fica recusada.
     let claims = auth.map(|a| a.0.claims.clone());

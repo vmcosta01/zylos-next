@@ -22,12 +22,13 @@ const MAX_SAIDA: usize = 20_000;
 
 /// As ferramentas do modo programador.
 pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
-    vec![
+    let v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(Status::default()),
         Arc::new(Diff::default()),
         Arc::new(Commit::default()),
         Arc::new(Testes::default()),
-    ]
+    ];
+    v.into_iter().chain(crate::fundo::todas()).collect()
 }
 
 /// Saída de um comando.
@@ -477,14 +478,18 @@ ferramenta!(
     Testes,
     "testes.rodar",
     "Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, \
-     descoberto pelos arquivos). Devolve se passaram e o fim da saída.",
+     descoberto pelos arquivos). Devolve se passaram e o fim da saída. Se passar de esperar_s \
+     (padrão 120 s), continua em segundo plano: as linhas novas e o fim chegam sozinhos, e \
+     processo.ler / processo.parar acompanham. fundo=true volta na hora.",
     json!({
         "type": "object",
         "properties": {
             "caminho": {"type": "string", "description": "Pasta do projeto. Padrão: raiz."},
             "corredor": {"type": "string", "enum": ["auto", "cargo", "npm", "pytest", "go", "make"]},
             "filtro": {"type": "string", "description": "Nome (ou parte) dos testes a rodar."},
-            "tempo_limite_s": {"type": "integer", "minimum": 10, "maximum": 1800}
+            "tempo_limite_s": {"type": "integer", "minimum": 10, "maximum": 1800},
+            "esperar_s": {"type": "integer", "minimum": 0, "maximum": 1800, "description": "Quanto esperar antes de deixar em segundo plano. Padrão 120."},
+            "fundo": {"type": "boolean", "description": "Roda em segundo plano e volta na hora."}
         },
         "additionalProperties": false
     }),
@@ -536,25 +541,59 @@ impl Ferramenta for Testes {
             .and_then(Value::as_u64)
             .unwrap_or(600)
             .clamp(10, 1800);
+        let esperar = if a.get("fundo").and_then(Value::as_bool) == Some(true) {
+            0
+        } else {
+            a.get("esperar_s")
+                .and_then(Value::as_u64)
+                .unwrap_or(120)
+                .min(limite)
+        };
         let inicio = std::time::Instant::now();
-        let r = rodar(c, ctx, Duration::from_secs(limite)).await?;
-        let passou = r.codigo == Some(0);
-        let tudo = format!("{}{}", r.saida, r.erro);
+        let comando = format!("{} {}", cr.programa, cr.args.join(" "));
+        let p = crate::fundo::iniciar(c, comando.clone(), ctx, Duration::from_secs(limite))?;
+        let terminou = tokio::select! {
+            t = p.esperar(Duration::from_secs(esperar)) => t,
+            _ = ctx.cancelar.cancelled() => {
+                p.parar();
+                return Err(ErroFerramenta::falhou("execução cancelada"));
+            }
+        };
+        if !terminou {
+            return Ok(Saida::texto(format!(
+                "Os testes ({comando}) continuam em segundo plano como processo {id}. As linhas \
+                 novas e o resultado chegam nas próximas voltas; para esperar, use processo.ler \
+                 com id {id} e esperar_s; para parar, processo.parar.",
+                id = p.id
+            ))
+            .com_dados(json!({
+                "fundo": true,
+                "processo": p.id,
+                "corredor": cr.nome,
+            })));
+        }
+        p.marcar_visto();
+        let fim = p.fim();
+        let codigo = fim.as_ref().and_then(|f| f.codigo);
+        if fim.as_ref().is_some_and(|f| f.como == "tempo") {
+            return Err(ErroFerramenta::falhou(format!(
+                "passou do tempo-limite de {limite} s"
+            )));
+        }
+        let passou = codigo == Some(0);
+        let tudo = p.saida();
         let texto = format!(
-            "{} ({} {}): {} em {:.1} s, código {}.\n{}",
+            "{} ({}): {} em {:.1} s, código {}.\n{}",
             if passou { "Passou" } else { "Falhou" },
-            cr.programa,
-            cr.args.join(" "),
+            comando,
             if passou { "ok" } else { "com falhas" },
             inicio.elapsed().as_secs_f64(),
-            r.codigo
-                .map(|c| c.to_string())
-                .unwrap_or_else(|| "?".into()),
+            codigo.map(|c| c.to_string()).unwrap_or_else(|| "?".into()),
             cortar_fim(tudo.trim())
         );
         Ok(Saida::texto(texto).com_dados(json!({
             "passou": passou,
-            "codigo": r.codigo,
+            "codigo": codigo,
             "corredor": cr.nome,
             "segundos": inicio.elapsed().as_secs_f64(),
         })))

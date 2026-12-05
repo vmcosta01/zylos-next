@@ -33,8 +33,9 @@ pub const ABRIR: &str = "ferramentas.abrir";
 /// Acima deste número de ferramentas, liga o carregamento preguiçoso.
 pub const LIMITE_PREGUICOSO: usize = 16;
 
-/// Categorias sempre abertas (são o esqueleto do agente).
-const SEMPRE: &[&str] = &["plano", "agente", "humano", "matematica"];
+/// Categorias sempre abertas (são o esqueleto do agente). `projeto` são as ferramentas que o
+/// coordenador e as conversas de um projeto recebem por execução (F31): é o trabalho delas.
+const SEMPRE: &[&str] = &["plano", "agente", "humano", "matematica", "projeto"];
 
 /// Tamanho máximo da descrição curta.
 const MAX_DESCRICAO: usize = 160;

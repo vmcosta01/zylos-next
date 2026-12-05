@@ -376,23 +376,7 @@ impl PersonalityRegistry {
     }
 
     async fn run_migrations(&self) -> Result<(), PersonalityError> {
-        sqlx::query("CREATE TABLE IF NOT EXISTS personality_profiles (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, division TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', system_prompt_fragment TEXT NOT NULL DEFAULT '', communication_style TEXT NOT NULL DEFAULT '{}', behavioral_traits TEXT NOT NULL DEFAULT '[]', expertise_domains TEXT NOT NULL DEFAULT '[]', collaboration TEXT NOT NULL DEFAULT '{}', tags TEXT NOT NULL DEFAULT '[]', active INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
-            .execute(&self.pool).await?;
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_personality_division ON personality_profiles(division)",
-        )
-        .execute(&self.pool)
-        .await?;
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_personality_slug ON personality_profiles(slug)",
-        )
-        .execute(&self.pool)
-        .await?;
-        sqlx::query(
-            "CREATE INDEX IF NOT EXISTS idx_personality_active ON personality_profiles(active)",
-        )
-        .execute(&self.pool)
-        .await?;
+        zylos_migracoes::aplicar_sqlx(&self.pool, MIGRACOES).await?;
         Ok(())
     }
 
@@ -925,6 +909,9 @@ fn default_personalities() -> Vec<PersonalityProfile> {
 // Tests
 // ---------------------------------------------------------------------------
 
+/// F18.3: as migrações do banco, em ordem (a versão é a `PRAGMA user_version`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/001_inicial.sql")];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1252,5 +1239,37 @@ mod memory_pool_regression {
                 .unwrap()
                 .expect("tabela deve existir em todas as consultas");
         }
+    }
+
+    /// F18.3: um banco criado antes do padrão de migrações (versão 0, com dados) abre na nova
+    /// versão sem perder nada e fica na última versão.
+    #[tokio::test]
+    async fn banco_da_versao_anterior_abre_na_nova() {
+        let d = tempfile::tempdir().unwrap();
+        let url = format!("sqlite:{}", d.path().join("antigo.db").display());
+        {
+            let op = <sqlx::sqlite::SqliteConnectOptions as std::str::FromStr>::from_str(&url)
+                .unwrap()
+                .create_if_missing(true);
+            let p = sqlx::SqlitePool::connect_with(op).await.unwrap();
+            sqlx::raw_sql(super::MIGRACOES[0])
+                .execute(&p)
+                .await
+                .unwrap();
+            sqlx::raw_sql("INSERT INTO personality_profiles (id, slug, display_name, division, created_at, updated_at) VALUES ('p1', 'antiga', 'Antiga', 'engenharia', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").execute(&p).await.unwrap();
+            p.close().await;
+        }
+        let r = super::PersonalityRegistry::open(&url).await.unwrap();
+        let p = &r.pool;
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM personality_profiles")
+            .fetch_one(p)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+        let v: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(p)
+            .await
+            .unwrap();
+        assert_eq!(v, super::MIGRACOES.len() as i64);
     }
 }

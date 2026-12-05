@@ -126,6 +126,7 @@ pub fn volta_leve(mensagens: &[Mensagem]) -> bool {
                 .map(|p| match p {
                     Parte::Texto { texto } => texto.len(),
                     Parte::Imagem { .. } => 1_000,
+                    Parte::Raciocinio { texto, .. } => texto.len(),
                 })
                 .sum(),
             Mensagem::ResultadoFerramenta { .. } => usize::MAX / 4,

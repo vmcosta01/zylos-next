@@ -420,7 +420,7 @@ async fn instantaneos_por_passo_e_restaurar() {
     let (_, df) = pedir(
         &app,
         Method::GET,
-        &format!("/api/v1/execucoes/{id}/diff?de={p1}&ate={p2}"),
+        &format!("/api/v1/execucoes/{id}/instantaneos/diff?de={p1}&ate={p2}"),
         None,
     )
     .await;

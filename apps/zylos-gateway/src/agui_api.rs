@@ -280,7 +280,12 @@ async fn rodar(
     let Some(ultima) = e.messages.iter().rposition(|m| m["role"] == "user") else {
         return invalido("messages precisa ter ao menos uma mensagem com role user");
     };
-    let tarefa = conteudo(&e.messages[ultima]);
+    // F37.16: prompt MCP como comando com barra.
+    let tarefa = match crate::mcp_prompts::expandir(&st, &quem, conteudo(&e.messages[ultima])).await
+    {
+        Ok(t) => t,
+        Err(motivo) => return invalido(motivo),
+    };
     let historico = so_pares(e.messages[..ultima].iter().filter_map(mensagem).collect());
     // Depois da última fala do usuário: a chamada a uma ferramenta do cliente e o resultado
     // que ele mandou (F25.1j). A execução continua dali.
@@ -324,6 +329,34 @@ async fn rodar(
         },
         None => LimitesPedidos::default(),
     };
+    // F37.23 e F37.24: modelo e raciocínio escolhidos no cliente.
+    let escolha = match crate::execucoes_api::escolha_do_pedido(
+        e.forwarded_props.get("modelo").and_then(|v| v.as_str()),
+        e.forwarded_props.get("raciocinio").and_then(|v| v.as_str()),
+        e.forwarded_props.get("rapido").and_then(|v| v.as_bool()),
+    ) {
+        Ok(x) => x,
+        Err(motivo) => return invalido(motivo),
+    };
+    // F37.27: interruptores da conversa.
+    let interruptores: crate::interruptores::Interruptores =
+        match e.forwarded_props.get("interruptores") {
+            None | Some(serde_json::Value::Null) => Default::default(),
+            Some(v) => match serde_json::from_value(v.clone()) {
+                Ok(i) => i,
+                Err(err) => return invalido(format!("forwardedProps.interruptores: {err}")),
+            },
+        };
+    if let Err(motivo) = interruptores.conferir() {
+        return invalido(motivo);
+    }
+    let tarefa = match crate::interruptores::com_estilo(
+        interruptores.tarefa(tarefa),
+        e.forwarded_props.get("estilo").and_then(|v| v.as_str()),
+    ) {
+        Ok(t) => t,
+        Err(motivo) => return invalido(motivo),
+    };
     let id = e.run_id.filter(|r| id_valido(r));
     let conversa_id = e.thread_id.filter(|t| id_valido(t));
     match iniciar(
@@ -344,6 +377,12 @@ async fn rodar(
                 ferramentas: ferramentas_cliente,
                 estado: estado_cliente,
                 nota_sistema,
+            },
+            modo: None,
+            escolha,
+            fim: crate::execucoes_api::FimPedido {
+                negar: interruptores.negar(),
+                ..Default::default()
             },
         },
     )

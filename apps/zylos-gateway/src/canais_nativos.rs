@@ -342,6 +342,8 @@ fn mensagem_discord(r: &Resposta) -> Vec<Value> {
     let botao = |rotulo: &str, id: String, estilo: u8| json!({"type": 2, "style": estilo, "label": curto(rotulo, 80), "custom_id": curto(&id, 100)});
     let (t, botoes): (&str, Vec<Value>) = match r {
         Resposta::Texto { texto } => (texto, vec![]),
+        // O sim do PR (F37.1) só tem botões no Telegram; aqui vai o texto.
+        Resposta::PedidoPr { texto, .. } => (texto, vec![]),
         Resposta::Aprovacao { texto, .. } => (
             texto,
             vec![
@@ -520,6 +522,7 @@ fn mensagem_whatsapp(para: &str, r: &Resposta) -> Vec<Value> {
     };
     match r {
         Resposta::Texto { texto: t } => texto(t),
+        Resposta::PedidoPr { texto: t, .. } => texto(t),
         Resposta::Aprovacao { texto: t, .. } => vec![botoes(
             t,
             vec![

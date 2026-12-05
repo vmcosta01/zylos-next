@@ -116,13 +116,23 @@ fn estado(d: &std::path::Path, provedores: &[(&str, &str)], nativos: Nativos) ->
         provedores_extra: Some(d.join("provedores.toml")),
         tempo_limite: Duration::from_secs(30),
     };
-    ExecucoesState::novo(
+    let st = ExecucoesState::novo(
         cfg,
         Precos::de_json("{\"modelos\":{}}").unwrap(),
         Registro::com_nativas(),
     )
     .com_espacos(d.join("espacos"))
     .com_canais_nativos(nativos)
+    .com_vinculos(zylos_gateway::vinculos::em(d.join("vinculos.db")));
+    // F15 15.8: as contas dos testes já estão vinculadas à pessoa do modo local.
+    for (canal, usuario) in [("discord", "u7"), ("whatsapp", "5511999")] {
+        let (c, _) = st
+            .vinculos
+            .codigo(&zylos_gateway::identidade::Identidade::local())
+            .unwrap();
+        st.vinculos.vincular(&c, canal, usuario).unwrap().unwrap();
+    }
+    st
 }
 
 fn app(st: ExecucoesState) -> Router {

@@ -2,7 +2,7 @@
 
 **Data:** 2026-11-11
 **Auditor:** Hermes Agent (Subagent)
-**Arquivo Auditado:** `C:/Users/Paulo/zylos-next/IMPLEMENTATION_PLAN_FASE8.md` (1005 linhas)
+**Arquivo Auditado:** `IMPLEMENTATION_PLAN_FASE8.md` (1005 linhas)
 **Referência:** Manifesto v3.1 (10 Camadas Obrigatórias)
 
 ---

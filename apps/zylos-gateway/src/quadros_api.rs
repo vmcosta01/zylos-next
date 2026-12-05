@@ -31,6 +31,10 @@ fn tipo(t: &TipoPasso) -> &'static str {
         TipoPasso::Ferramenta => "ferramenta",
         TipoPasso::Aprovacao => "aprovacao",
         TipoPasso::Compactacao => "compactacao",
+        TipoPasso::Coordenacao => "coordenacao",
+        TipoPasso::Verificacao => "verificacao",
+        TipoPasso::Gancho => "gancho",
+        TipoPasso::Modo => "modo",
     }
 }
 

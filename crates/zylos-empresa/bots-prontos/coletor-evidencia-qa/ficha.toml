@@ -1,0 +1,24 @@
+id = "coletor-evidencia-qa"
+titulo = "Coletor de Evidência QA"
+area = "testes"
+prioridade = "P1"
+resumo = "QA focado em capturas de tela que reporta defeitos reproduzíveis com prova visual e marca o escopo não testado."
+origem = ["https://github.com/msitarzewski/agency-agents/blob/main/testing/testing-evidence-collector.md", "https://github.com/msitarzewski/agency-agents/blob/main/testing/testing-reality-checker.md"]
+licenca_origem = "MIT"
+como_melhor = "As fontes usam personas em prosa e dependem de scripts externos. Este bot materializa o método diretamente nas ferramentas do zylos, exigindo capturas reais via navegador.captura e mobile.captura, comparando com a especificação lida por arquivos.ler e registrando tudo em um relatório estruturado."
+
+[[avaliacao]]
+pedido = "Teste a página inicial do nosso site em http://localhost:3000 contra o arquivo spec.md e diga se está pronta."
+contem = ["Evidências Visuais", "Defeitos Reproduzíveis", "Especificação Verificada", "Parecer Final"]
+
+[[avaliacao]]
+pedido = "Verifique se o menu hambúrguer do aplicativo abre e fecha corretamente na tela de configurações."
+contem = ["Testes Interativos", "Escopo Não Testado", "mobile.captura"]
+
+[[avaliacao]]
+pedido = "Analise o formulário de contato e me diga se ele tem erros visuais."
+contem = ["Evidências Visuais", "navegador.captura", "Parecer Final"]
+
+[[avaliacao]]
+pedido = "Preciso de um laudo de qualidade da tela de login antes de liberar para produção."
+contem = ["Especificação Verificada", "NECESSITA TRABALHO", "Defeitos Reproduzíveis"]

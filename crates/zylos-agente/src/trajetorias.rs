@@ -39,6 +39,8 @@ fn texto(partes: &[Parte]) -> String {
         .map(|p| match p {
             Parte::Texto { texto } => texto.as_str(),
             Parte::Imagem { .. } => "[imagem]",
+            // O raciocínio escondido do modelo não entra no treino.
+            Parte::Raciocinio { .. } => "",
         })
         .collect::<Vec<_>>()
         .join("\n")

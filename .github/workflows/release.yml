@@ -170,12 +170,16 @@ jobs:
         run: |
           versao="${TAG#v}"
           assinar=false; [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && assinar=true
-          cargo tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"createUpdaterArtifacts\":${assinar},\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":${{ matrix.alvos }}}}"
+          # O MSI (WiX) só aceita pré-lançamento numérico (1.1.0-2); numa tag beta sai só o NSIS,
+          # que é o que o atualizador usa.
+          alvos=$(printf '%s' '${{ matrix.alvos }}' | tr -d '\\')
+          case "$versao" in *-*) alvos='["nsis"]';; esac
+          cargo tauri build --config "{\"version\":\"${versao}\",\"bundle\":{\"createUpdaterArtifacts\":${assinar},\"externalBin\":[\"binaries/zylos-gateway\"],\"targets\":${alvos}}}"
       - name: O instalador leva o gateway e o cockpit
         shell: bash
         run: |
           ls target/release/bundle/nsis/*_${{ matrix.arq }}-setup.exe
-          if [ "${{ matrix.arq }}" = x64 ]; then
+          if [ "${{ matrix.arq }}" = x64 ] && ls target/release/bundle/msi/*.msi >/dev/null 2>&1; then
             7z l target/release/bundle/msi/*.msi | grep -i "zylos-gateway" || { echo "o MSI não tem o zylos-gateway"; exit 1; }
           fi
       - uses: actions/upload-artifact@v4
@@ -189,8 +193,9 @@ jobs:
 
   pacotes-linux:
     name: Pacotes Linux (AppImage e .deb, gateway embutido)
-    # 22.04: o AppImage leva a glibc mais velha que funciona nas distros de hoje.
-    runs-on: ubuntu-22.04
+    # 24.04: a captura de tela (xcap → pipewire/libspa) precisa da libspa 0.3.65+, que o 22.04
+    # não tem. O AppImage passa a pedir glibc 2.39 (Ubuntu 24.04, Fedora 40, Debian 13 ou mais novos).
+    runs-on: ubuntu-24.04
     needs: [binarios]
     steps:
       - uses: actions/checkout@v4

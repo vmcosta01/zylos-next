@@ -323,6 +323,15 @@ fn nao_achou(id: &str) -> Response {
     )
 }
 
+/// Teto de rastreamentos rodando por tenant (`ZYLOS_RASTREIOS_POR_TENANT`, padrão 4).
+fn rastreios_por_tenant() -> usize {
+    std::env::var("ZYLOS_RASTREIOS_POR_TENANT")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(4)
+}
+
 async fn post_crawl(
     State(st): State<ExecucoesState>,
     quem: Identidade,
@@ -342,6 +351,24 @@ async fn post_crawl(
             )
         }
     };
+    // Teto de rastreamentos rodando ao mesmo tempo por tenant (F16, auditoria).
+    let teto = rastreios_por_tenant();
+    let rodando = st
+        .rastreios
+        .ativos
+        .iter()
+        .filter(|a| dono_de(&st, a.key()).0 == quem.tenant)
+        .count();
+    if rodando >= teto {
+        return problema_simples(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rastreamentos-do-tenant",
+            "Rastreamentos demais",
+            format!(
+                "o tenant já tem {rodando} rastreamentos rodando (ZYLOS_RASTREIOS_POR_TENANT = {teto})"
+            ),
+        );
+    }
     match st.rastreios.rastreador.criar(pedido) {
         Ok(e) => {
             let dono = json!([quem.tenant, quem.dono]).to_string();

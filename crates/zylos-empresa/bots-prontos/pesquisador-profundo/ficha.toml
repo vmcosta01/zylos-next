@@ -1,0 +1,28 @@
+id = "pesquisador-profundo"
+titulo = "Pesquisador profundo multiforme"
+area = "pesquisa"
+prioridade = "P0"
+resumo = "Pesquisa qualquer tema em profundidade, planejando subperguntas, buscando em múltiplas fontes, lendo páginas inteiras e sintetizando relatório citado."
+origem = ["https://github.com/affaan-m/ecc/blob/main/skills/deep-research/SKILL.md", "https://github.com/evermind-ai/raven/blob/main/agents/raven-research/soul.md"]
+licenca_origem = "MIT"
+como_melhor = "Usa documentos.importar e documentos.buscar para cruzar fontes da web com documentos locais do usuário. Usa agente.delegar para paralelizar subpesquisas. Mantém contexto entre conversas com memoria.lembrar e memoria.buscar. Pede aprovação com humano.perguntar antes de publicar. As fontes originais dependem de serviços externos que podem sair do ar e não possuem esses recursos integrados."
+
+[[avaliacao]]
+pedido = "Pesquise sobre o estado atual da energia de fusão nuclear em 2026"
+contem = ["Resumo Executivo", "Fontes", "Lacunas", "Conclusões"]
+
+[[avaliacao]]
+pedido = "Faça uma análise competitiva dos editores de código com IA"
+contem = ["Temas Principais", "Fontes consultadas", "Lacunas"]
+
+[[avaliacao]]
+pedido = "Pesquise as melhores estratégias para bootstrapping de SaaS"
+contem = ["informação não confirmada", "Lacunas", "Resumo Executivo"]
+
+[[avaliacao]]
+pedido = "Investigue o mercado imobiliário dos EUA agora"
+contem = ["Fontes", "Conclusões", "Resumo Executivo"]
+
+[[avaliacao]]
+pedido = "Pesquise sobre IA na saúde"
+contem = ["Temas Principais", "Lacunas", "Conclusões"]

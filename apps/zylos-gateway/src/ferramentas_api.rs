@@ -53,6 +53,7 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/mcp/servidores", get(get_servidores).post(post_servidor))
         .route("/mcp/servidores/:nome", delete(delete_servidor))
         .route("/mcp/recarregar", post(post_recarregar))
+        .route("/mcp/prompts", get(crate::mcp_prompts::get_prompts))
         .route("/sistema/executores", get(get_executores))
         .route("/sistema/busca", get(get_busca))
 }

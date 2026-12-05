@@ -17,7 +17,7 @@ use zylos_gateway::precos::Precos;
 use zylos_pensar::Config;
 
 /// Sistema "Você é o crítico": aprova o rascunho que fala de "2"; o redator numera os
-/// rascunhos; o bot inteiro (sem sistema próprio) devolve "feito: <pedido>".
+/// rascunhos; o bot inteiro (sem sistema próprio) devolve "eco: <pedido>" (sem dizer que fez: o juiz de objetivo do F32.3 recusaria).
 async fn subir_falso() -> String {
     let n = Arc::new(AtomicUsize::new(0));
     let app = Router::new().route(
@@ -38,7 +38,9 @@ async fn subir_falso() -> String {
                 } else if sistema.starts_with("Você é o redator") {
                     format!("rascunho {} sobre {}", n.fetch_add(1, Ordering::SeqCst) + 1, ultima)
                 } else {
-                    format!("feito: {ultima}")
+                    // O pedido (a primeira fala): a nota do juiz de objetivo (F32.3) pode vir depois.
+                    let pedido = msgs.iter().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
+                    format!("eco: {pedido}")
                 };
                 Json(json!({
                     "choices": [{"message": {"role": "assistant", "content": texto}, "finish_reason": "stop"}],
@@ -198,7 +200,7 @@ async fn grafo_em_json_com_humano_memoria_e_time_travel() {
     assert_eq!(s, StatusCode::ACCEPTED);
     let v = esperar(&app, &g, "t1").await;
     assert_eq!(
-        v["estado"]["publicado"], "feito: publique rascunho 2 sobre grafos",
+        v["estado"]["publicado"], "eco: publique rascunho 2 sobre grafos",
         "{v}"
     );
     assert_eq!(v["resumo"]["proximos"], json!([]));

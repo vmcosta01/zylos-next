@@ -50,8 +50,9 @@ cargo run --bin zylos-gateway
 | POST | `/api/v1/approval/resolve` | Antiga (manda `Deprecation`): use `/api/v1/aprovacoes/:id/decidir` |
 | GET | `/api/v1/skills` | List registered skills |
 | POST | `/api/v1/eval/run` | Run skill evaluation |
-| POST | `/api/v1/soar/events` | Submit SOAR event |
-| GET | `/api/v1/soar/playbooks` | List SOAR playbooks |
+| POST | `/api/v1/soar/events` | Abre incidente (com login) |
+| POST | `/api/v1/soar/webhook/:origem` | Incidente assinado por HMAC (sem login) |
+| GET | `/api/v1/soar/playbooks` | Fluxos com gatilho de incidente |
 | POST | `/api/v1/orchestrate` | Dispatch DAG orchestration |
 | GET | `/api/v1/phase2/status` | Phase 2 subsystems status |
 | GET | `/api/v1/phase2/shield/stats` | AgentShield stats |
@@ -69,7 +70,6 @@ ready_enabled = true
 live_enabled = true
 
 [soar]
-audit_key = "zylos-gateway-soar-key"
 event_bus_capacity = 256
 
 [skills]
@@ -77,14 +77,14 @@ index_path = "."
 ```
 
 
-## SOAR Auto-Loading
+## SOAR (F21)
 
-On startup, the gateway automatically discovers and loads SOAR runbooks and playbooks from the filesystem:
-
-- **Runbooks:** Loaded from `docs/soar/runbooks/*.yaml` and registered into the `RunbookRegistry`.
-- **Playbooks:** Loaded from `playbooks/*.yaml` and registered into the `EventRouter`.
-
-This allows CLI and Cockpit clients to trigger complex automation workflows via `/api/v1/soar/events` and `/api/v1/soar/playbooks` without manual registration.
+Um playbook SOAR é um fluxo com gatilho `incidente` (ADR-063). Incidentes chegam por
+`POST /api/v1/soar/webhook/:origem` (HMAC por origem, segredo no cofre do tenant), `POST /api/v1/soar/events`,
+pelo egress (segredo barrado) e pelo Sentinela, e lançam os fluxos cujo filtro casa. A trilha é o livro de
+evidências. Operação: [`runbooks/rb-zylos-soar.md`](../../runbooks/rb-zylos-soar.md); modelos em
+[`playbooks/soar/`](../../playbooks/soar/README.md). O gateway não carrega mais `docs/soar/runbooks/*.yaml` nem
+`playbooks/*.yaml`.
 
 ## Graceful Shutdown
 
@@ -97,7 +97,6 @@ Recebe SIGINT/SIGTERM e drena requests ativas por `shutdown_timeout_secs` antes 
 - `tokio` 1.40 (async runtime)
 - `zylos-live-comm` (EventBus, SSE, cockpit routes)
 - `zylos-skills` (SkillRegistry, validator)
-- `zylos-soar` (orchestrator, runbook registry)
 
 ## Hermes Bridge — Integração com Hermes Agent (Fase 8)
 

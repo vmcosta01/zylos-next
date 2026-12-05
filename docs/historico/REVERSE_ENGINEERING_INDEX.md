@@ -6,39 +6,41 @@
 
 ## Relatórios entregues
 
+Caminhos relativos à raiz do repositório. Os que começam com `C:/Users/<usuario>/` eram arquivos locais e não estão no repositório.
+
 | # | Repositório | Caminho | Tamanho |
 |---|-------------|---------|---------|
-| 1 | AnyModelBot | `C:/Users/Paulo/AppData/Local/hermes/cache/scratch/anymodelbot-reverse-engineering.md` | 16.956 B |
-| 2 | QwenPaw | `C:/Users/Paulo/qwenpaw-reverse-engineering-report.md` | 16.692 B |
-| 3 | agent-desktop | `C:/Users/Paulo/AppData/Local/hermes/cache/scratch/agent-desktop-reverse-engineering.md` | 6.472 B |
-| 4 | anydoc | `C:/Users/Paulo/anydoc-reverse-engineering-report.md` | 18.388 B |
-| 5 | assistant-ui | `C:/Users/Paulo/assistant-ui-analysis/RELATORIO-ENGENHARIA-REVERSA.md` | 15.657 B |
-| 6 | browser-use | `C:/Users/Paulo/zylos-next/docs/reverse-engineering/browser-use-report.md` | 19.990 B |
-| 7 | crawl4ai | `C:/Users/Paulo/crawl4ai_analise_engenharia_reversa.md` | 19.557 B |
-| 8 | deepagents | `C:/Users/Paulo/zylos-next/docs/reverse-engineering/deepagents-report.md` | 12.760 B |
-| 9 | docs (langchain-ai) | `C:/Users/Paulo/zylos-next/docs/reverse-engineering/langchain-docs-report.md` | 7.419 B |
-| 10 | dsh-our-free-model | `C:/Users/Paulo/dsh-our-free-model-reverse-engineering.md` | 21.364 B |
-| 11 | hallmark | `C:/Users/Paulo/zylos-next/docs/reverse-engineering/hallmark-report.md` | 16.766 B |
-| 12 | helm | `C:/Users/Paulo/zylos-next-helm-analysis.md` | 12.319 B |
-| 13 | jcode | `C:/Users/Paulo/jcode-analysis/RELATORIO_JCODE_ZYLOS.md` | 20.224 B |
-| 14 | langchain | `C:/Users/Paulo/langchain-reverse-engineering-report.md` | 19.257 B |
-| 15 | langchain-nvidia | `C:/Users/Paulo/langchain-nvidia-reverse-engineering.md` | 11.773 B |
-| 16 | langchainjs | `C:/Users/Paulo/zylos-next/docs/reverse-engineering/langchainjs-report.md` | 14.300 B |
-| 17 | langflow | `C:/Users/Paulo/zylos-next/langflow-reverse-engineering-report.md` | 15.382 B |
-| 18 | langgraph | `C:/Users/Paulo/zylos-next/docs/reverse-engineering/langgraph-report.md` | 13.245 B |
-| 19 | langsmith-cli | `C:/Users/Paulo/AppData/Local/hermes/cache/scratch/langsmith-cli-reverse-engineering-report.md` | 15.027 B |
-| 20 | lifecycle-workshop | `C:/Users/Paulo/zylos-next/docs/reverse-engineering/lifecycle-workshop-report.md` | 12.756 B |
-| 21 | macro | `C:/Users/Paulo/zylos-next/macro-reverse-engineering-report.md` | 15.639 B |
-| 22 | morphic | `C:/Users/Paulo/zylos-next/docs/MORPHIC_REVERSE_ENGINEERING_REPORT.md` | 17.440 B |
-| 23 | native | `C:/Users/Paulo/zylos-native-analysis/RELATORIO_ENGENHARIA_REVERSA.md` | 11.586 B |
-| 24 | open-swe | `C:/Users/Paulo/open-swe-reverse-engineering-report.md` | 20.017 B |
-| 25 | open_deep_research | `C:/Users/Paulo/open_deep_research_analysis.md` | 15.107 B |
-| 26 | openwiki | `C:/Users/Paulo/openwiki-analysis-report.md` | 12.587 B |
-| 27 | quickjs-rs | `C:/Users/Paulo/quickjs-rs-vs-wasmtime-report.md` | 12.958 B |
-| 28 | rerun | `C:/Users/Paulo/AppData/Local/hermes/cache/scratch/rerun-reverse-engineering-report.md` | 19.021 B |
-| 29 | smithtune | `C:/Users/Paulo/zylos-next/docs/reverse-engineering/smithtune-report.md` | 13.542 B |
-| 30 | superpowers | `C:/Users/Paulo/superpowers-analysis/RELATORIO-ENGENHARIA-REVERSA.md` | 14.767 B |
-| 31 | terraform-provider-langsmith | `C:/Users/Paulo/terraform-provider-langsmith-analysis.md` | 11.377 B |
+| 1 | AnyModelBot | `C:/Users/<usuario>/AppData/Local/hermes/cache/scratch/anymodelbot-reverse-engineering.md` | 16.956 B |
+| 2 | QwenPaw | `C:/Users/<usuario>/qwenpaw-reverse-engineering-report.md` | 16.692 B |
+| 3 | agent-desktop | `C:/Users/<usuario>/AppData/Local/hermes/cache/scratch/agent-desktop-reverse-engineering.md` | 6.472 B |
+| 4 | anydoc | `C:/Users/<usuario>/anydoc-reverse-engineering-report.md` | 18.388 B |
+| 5 | assistant-ui | `C:/Users/<usuario>/assistant-ui-analysis/RELATORIO-ENGENHARIA-REVERSA.md` | 15.657 B |
+| 6 | browser-use | `docs/reverse-engineering/browser-use-report.md` | 19.990 B |
+| 7 | crawl4ai | `C:/Users/<usuario>/crawl4ai_analise_engenharia_reversa.md` | 19.557 B |
+| 8 | deepagents | `docs/reverse-engineering/deepagents-report.md` | 12.760 B |
+| 9 | docs (langchain-ai) | `docs/reverse-engineering/langchain-docs-report.md` | 7.419 B |
+| 10 | dsh-our-free-model | `C:/Users/<usuario>/dsh-our-free-model-reverse-engineering.md` | 21.364 B |
+| 11 | hallmark | `docs/reverse-engineering/hallmark-report.md` | 16.766 B |
+| 12 | helm | `C:/Users/<usuario>/zylos-next-helm-analysis.md` | 12.319 B |
+| 13 | jcode | `C:/Users/<usuario>/jcode-analysis/RELATORIO_JCODE_ZYLOS.md` | 20.224 B |
+| 14 | langchain | `C:/Users/<usuario>/langchain-reverse-engineering-report.md` | 19.257 B |
+| 15 | langchain-nvidia | `C:/Users/<usuario>/langchain-nvidia-reverse-engineering.md` | 11.773 B |
+| 16 | langchainjs | `docs/reverse-engineering/langchainjs-report.md` | 14.300 B |
+| 17 | langflow | `langflow-reverse-engineering-report.md` | 15.382 B |
+| 18 | langgraph | `docs/reverse-engineering/langgraph-report.md` | 13.245 B |
+| 19 | langsmith-cli | `C:/Users/<usuario>/AppData/Local/hermes/cache/scratch/langsmith-cli-reverse-engineering-report.md` | 15.027 B |
+| 20 | lifecycle-workshop | `docs/reverse-engineering/lifecycle-workshop-report.md` | 12.756 B |
+| 21 | macro | `macro-reverse-engineering-report.md` | 15.639 B |
+| 22 | morphic | `docs/MORPHIC_REVERSE_ENGINEERING_REPORT.md` | 17.440 B |
+| 23 | native | `C:/Users/<usuario>/zylos-native-analysis/RELATORIO_ENGENHARIA_REVERSA.md` | 11.586 B |
+| 24 | open-swe | `C:/Users/<usuario>/open-swe-reverse-engineering-report.md` | 20.017 B |
+| 25 | open_deep_research | `C:/Users/<usuario>/open_deep_research_analysis.md` | 15.107 B |
+| 26 | openwiki | `C:/Users/<usuario>/openwiki-analysis-report.md` | 12.587 B |
+| 27 | quickjs-rs | `C:/Users/<usuario>/quickjs-rs-vs-wasmtime-report.md` | 12.958 B |
+| 28 | rerun | `C:/Users/<usuario>/AppData/Local/hermes/cache/scratch/rerun-reverse-engineering-report.md` | 19.021 B |
+| 29 | smithtune | `docs/reverse-engineering/smithtune-report.md` | 13.542 B |
+| 30 | superpowers | `C:/Users/<usuario>/superpowers-analysis/RELATORIO-ENGENHARIA-REVERSA.md` | 14.767 B |
+| 31 | terraform-provider-langsmith | `C:/Users/<usuario>/terraform-provider-langsmith-analysis.md` | 11.377 B |
 
 ## Estrutura padrão de cada relatório
 
@@ -92,6 +94,6 @@ Each REA report informed specific operational artifacts. This mapping ensures tr
 ## Como usar este índice
 
 - Cada caminho é absoluto e pode ser aberto diretamente no editor ou via `read_file`.
-- Os relatórios estão distribuídos em 4 locais: `zylos-next/docs/reverse-engineering/`, raiz do home (`C:/Users/Paulo/`), `AppData/Local/hermes/cache/scratch/`, e diretórios de análise dedicados (`assistant-ui-analysis/`, `jcode-analysis/`, etc.).
+- Os relatórios estão distribuídos em 4 locais: `zylos-next/docs/reverse-engineering/`, raiz do home (`C:/Users/<usuario>/`), `AppData/Local/hermes/cache/scratch/`, e diretórios de análise dedicados (`assistant-ui-analysis/`, `jcode-analysis/`, etc.).
 - Para buscar lições transversais, use `search_files` com padrão `"lições aplicáveis"` dentro de qualquer um dos diretórios acima.
 - **Cross-references:** A tabela acima mapeia cada relatório REA para os runbooks e playbooks que foram informados por ele. Use para rastreabilidade e para entender a origem de decisões operacionais.

@@ -4,7 +4,7 @@ Plataforma de agentes em Rust: gateway HTTP (Axum), cockpit web (Leptos), daemon
 
 [![CI](https://github.com/vmcosta01/zylos-next/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/vmcosta01/zylos-next/actions/workflows/ci.yml)
 
-> **Versão 1.0 (29/11/2026).** O agente funciona de ponta a ponta: pensa, usa ferramentas de verdade, para para pedir aprovação, sobrevive a uma queda, deixa rastro com custo e pode ser avaliado. Nem tudo está pronto: a tabela abaixo diz o que é estável, o que é beta e o que ainda é experimental. O que mudou está no [CHANGELOG.md](CHANGELOG.md); o plano em curso (2.0), em [docs/PLANO-100.md](docs/PLANO-100.md), com o andamento em [docs/TRACKRECORD.md](docs/TRACKRECORD.md).
+> **Versão 1.0 (29/11/2026).** O agente funciona de ponta a ponta: pensa, usa ferramentas de verdade, para para pedir aprovação, sobrevive a uma queda, deixa rastro com custo e pode ser avaliado. Nem tudo está pronto: a tabela abaixo diz o que é estável, o que é beta e o que ainda é experimental. O que mudou está no [CHANGELOG.md](CHANGELOG.md); o plano em curso (2.0), em [docs/PLANO-100.md](docs/PLANO-100.md), com o andamento em [docs/TRACKRECORD.md](docs/TRACKRECORD.md). Toda a documentação, por seção, está em [docs/INDICE.md](docs/INDICE.md).
 
 ## O que funciona e o que é experimental
 
@@ -24,7 +24,7 @@ Plataforma de agentes em Rust: gateway HTTP (Axum), cockpit web (Leptos), daemon
 | Rastreador de sites | 🟡 beta | BFS/DFS, robots, sitemap, cache; sem login, sem XPath; benchmark em corpus sintético | F25 do [plano](docs/PLANO-100.md) |
 | Documentos (RAG) | 🟡 beta | Busca híbrida; embeddings locais são por trigramas, não semânticos | F22 do [plano](docs/PLANO-100.md) |
 | Fluxos visuais | 🟢 estável | Editor, versões, webhook, agenda, importação do langflow | — |
-| Empresa de bots | 🟡 beta | Organograma, metas, orçamento, 50 personas | F25 do [plano](docs/PLANO-100.md) |
+| Empresa de bots | 🟡 beta | Organograma, metas, orçamento, 31 personas | F25 do [plano](docs/PLANO-100.md) |
 | Canais | 🟡 beta | Telegram nativo; os demais só por webhook genérico | F25 do [plano](docs/PLANO-100.md) |
 | SOAR | 🟠 experimental | Condições não avaliadas, webhook descartado, painel com dados inventados | F21 do [plano](docs/PLANO-100.md) |
 | Cockpit web | 🟡 beta | 41 abas; algumas são casca (Skills, Personalidades, SOAR) | F23 do [plano](docs/PLANO-100.md) |

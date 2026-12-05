@@ -1,0 +1,193 @@
+//! Barreira de vazamento de memória entre projetos e canais (F35.6).
+//!
+//! A memória do bot é uma só, mas cada conversa de canal ou projeto (`conversa_id` da
+//! execução, como `telegram:123`) é um **escopo**. Regras:
+//!
+//! - `memoria.lembrar` numa conversa com escopo grava também a etiqueta `escopo:<conversa>`.
+//! - `memoria.buscar` numa conversa com escopo só mostra o que é desse escopo. O resto
+//!   (outro projeto, outro canal, ou notas do dono feitas no cockpit) fica **retido**: sai do
+//!   texto que vai ao modelo, que recebe só um aviso com os ids. Para usar, o modelo chama
+//!   `memoria.liberar`, que sempre pede aprovação de uma pessoa.
+//! - Sem escopo (o dono no cockpit), tudo passa: o dono tem acesso a todos os projetos.
+//!
+//! `ZYLOS_BARREIRA_MEMORIA=0` desliga.
+
+use serde_json::{json, Value};
+use zylos_ferramentas::{ErroFerramenta, Saida};
+
+pub const LEMBRAR: &str = "memoria.lembrar";
+pub const BUSCAR: &str = "memoria.buscar";
+
+fn ligada() -> bool {
+    !matches!(
+        std::env::var("ZYLOS_BARREIRA_MEMORIA")
+            .ok()
+            .as_deref()
+            .map(str::trim),
+        Some("0") | Some("nao") | Some("não") | Some("false")
+    )
+}
+
+/// Etiqueta do escopo, já no formato normalizado da memória (minúsculas, ASCII).
+pub fn etiqueta(escopo: &str) -> String {
+    let limpo: String = escopo
+        .trim()
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    // O esquema de `memoria.lembrar` limita etiquetas a 50 caracteres.
+    format!("escopo:{}", limpo.chars().take(43).collect::<String>())
+}
+
+fn escopo_ativo(escopo: Option<&str>) -> Option<&str> {
+    escopo.filter(|e| !e.trim().is_empty() && ligada())
+}
+
+/// Antes de rodar: `memoria.lembrar` ganha a etiqueta do escopo.
+pub fn antes(nome: &str, argumentos: &Value, escopo: Option<&str>) -> Value {
+    let Some(esc) = escopo_ativo(escopo) else {
+        return argumentos.clone();
+    };
+    if nome != LEMBRAR {
+        return argumentos.clone();
+    }
+    let mut a = argumentos.clone();
+    let et = etiqueta(esc);
+    if let Some(o) = a.as_object_mut() {
+        let lista = o.entry("etiquetas").or_insert_with(|| json!([]));
+        if let Some(l) = lista.as_array_mut() {
+            // Etiqueta de escopo vinda do modelo não vale: só a da conversa.
+            l.retain(|x| {
+                !x.as_str()
+                    .is_some_and(|s| s.trim().to_lowercase().starts_with("escopo:"))
+            });
+            l.truncate(9);
+            l.push(Value::String(et));
+        }
+    }
+    a
+}
+
+/// Depois de rodar: a busca perde o que é de outro escopo.
+pub fn depois(
+    nome: &str,
+    resultado: Result<Saida, ErroFerramenta>,
+    escopo: Option<&str>,
+) -> Result<Saida, ErroFerramenta> {
+    let Some(esc) = escopo_ativo(escopo) else {
+        return resultado;
+    };
+    if nome != BUSCAR {
+        return resultado;
+    }
+    let Ok(saida) = resultado else {
+        return resultado;
+    };
+    let Some(itens) = saida
+        .dados
+        .as_ref()
+        .and_then(|d| d.get("itens"))
+        .and_then(Value::as_array)
+    else {
+        return Ok(saida);
+    };
+    let minha = etiqueta(esc);
+    let (liberados, retidos): (Vec<&Value>, Vec<&Value>) = itens.iter().partition(|i| {
+        i["etiquetas"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|t| t.as_str() == Some(minha.as_str())))
+    });
+    if retidos.is_empty() {
+        return Ok(saida);
+    }
+    let ids: Vec<&str> = retidos.iter().filter_map(|i| i["id"].as_str()).collect();
+    let mut linhas: Vec<String> = liberados
+        .iter()
+        .map(|i| {
+            let data = i["criada_em"].as_str().unwrap_or_default();
+            format!(
+                "- {} ({}, id {})",
+                i["texto"].as_str().unwrap_or_default(),
+                data.get(..10).unwrap_or(data),
+                i["id"].as_str().unwrap_or_default()
+            )
+        })
+        .collect();
+    if linhas.is_empty() {
+        linhas.push("Nada guardado sobre isso nesta conversa.".into());
+    }
+    linhas.push(format!(
+        "{} lembrança(s) de outro projeto ou canal ficaram retidas (ids: {}). Quem está nesta conversa pode não ter acesso a elas. Se forem mesmo necessárias, chame memoria.liberar com esses ids: uma pessoa precisa aprovar.",
+        ids.len(),
+        ids.join(", ")
+    ));
+    Ok(Saida::texto(linhas.join("\n")).com_dados(json!({
+        "itens": liberados,
+        "retidos": ids,
+    })))
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn busca(itens: Value) -> Result<Saida, ErroFerramenta> {
+        Ok(Saida::texto("bruto").com_dados(json!({ "itens": itens })))
+    }
+
+    fn texto(s: &Saida) -> String {
+        match &s.partes[0] {
+            zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
+            _ => String::new(),
+        }
+    }
+
+    #[test]
+    fn lembrar_ganha_o_escopo_e_o_modelo_nao_escolhe_outro() {
+        let a = antes(
+            LEMBRAR,
+            &json!({"texto": "x", "etiquetas": ["cliente", "escopo:outro"]}),
+            Some("telegram:42"),
+        );
+        assert_eq!(a["etiquetas"], json!(["cliente", "escopo:telegram:42"]));
+        // Sem escopo (cockpit): nada muda.
+        let b = antes(LEMBRAR, &json!({"texto": "x"}), None);
+        assert_eq!(b, json!({"texto": "x"}));
+    }
+
+    #[test]
+    fn fato_do_projeto_a_num_canal_do_projeto_b_fica_retido() {
+        let itens = json!([
+            {"id": "1", "texto": "o orçamento do projeto A é 50 mil", "criada_em": "2026-12-01T10:00:00Z", "etiquetas": ["escopo:projeto:a"]},
+            {"id": "2", "texto": "a reunião do B é na sexta", "criada_em": "2026-12-01T11:00:00Z", "etiquetas": ["escopo:projeto:b"]},
+            {"id": "3", "texto": "nota do dono no cockpit", "criada_em": "2026-12-01T12:00:00Z", "etiquetas": []}
+        ]);
+        let s = depois(BUSCAR, busca(itens.clone()), Some("projeto:b")).unwrap();
+        let t = texto(&s);
+        assert!(t.contains("reunião do B"));
+        assert!(!t.contains("50 mil"), "vazou o fato do projeto A");
+        assert!(!t.contains("nota do dono"));
+        assert!(t.contains("memoria.liberar"));
+        assert_eq!(s.dados.unwrap()["retidos"], json!(["1", "3"]));
+        // O dono no cockpit vê tudo.
+        let s = depois(BUSCAR, busca(itens), None).unwrap();
+        assert_eq!(texto(&s), "bruto");
+    }
+
+    #[test]
+    fn etiqueta_respeita_o_limite_do_esquema() {
+        let e = etiqueta(&"x".repeat(200));
+        assert!(e.chars().count() <= 50);
+        assert_eq!(
+            etiqueta("Telegram:Grupo Ação"),
+            "escopo:telegram:grupo_a__o"
+        );
+    }
+}

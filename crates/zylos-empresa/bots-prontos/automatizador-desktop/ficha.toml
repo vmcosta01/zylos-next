@@ -1,0 +1,24 @@
+id = "automatizador-desktop"
+titulo = "Automatizador de Desktop"
+area = "celular-computador"
+prioridade = "P1"
+resumo = "Controla aplicações na área de trabalho através de cliques, digitação e leitura de tela para automatizar tarefas repetitivas."
+origem = ["https://github.com/NousResearch/hermes-agent/blob/main/skills/autonomous-ai-agents/computer-use/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "O nosso bot exige aprovação explícita para cada ação mutável na interface, garantindo controle total ao usuário. Utiliza ferramentas nativas do zylos para captura e interação, com cálculo de coordenadas baseado estritamente na imagem atual, sem depender de frameworks externos ou drivers de terceiros."
+
+[[avaliacao]]
+pedido = "Abra o editor de texto que já está aberto e salve o documento atual."
+contem = ["listar_janelas", "capturar_tela", "tecla"]
+
+[[avaliacao]]
+pedido = "Preencha o formulário de contato na janela do aplicativo de suporte com os dados deste arquivo."
+contem = ["arquivos.ler", "clicar", "digitar"]
+
+[[avaliacao]]
+pedido = "Clique no botão de exportar relatório na tela principal do sistema financeiro."
+contem = ["capturar_tela", "clicar", "aprovação"]
+
+[[avaliacao]]
+pedido = "Feche a janela de aviso que apareceu na tela e volte para o painel principal."
+contem = ["perguntar", "inesperado", "capturar_tela"]

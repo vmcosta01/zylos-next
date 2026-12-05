@@ -27,7 +27,6 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use zylos_agente::EstadoExecucao;
 
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::{Identidade, IdentidadeAdmin};
@@ -150,13 +149,32 @@ pub fn uso(st: &ExecucoesState, tenant: &str) -> Uso {
         if x.tenant != tenant {
             continue;
         }
-        if x.pai_id.is_none()
-            && matches!(x.estado, EstadoExecucao::Pendente | EstadoExecucao::Rodando)
-        {
+        // As que esperam uma pessoa (aprovação, resposta) também ocupam vaga: senão um tenant
+        // acumula execuções paradas sem teto (F16, auditoria).
+        if x.pai_id.is_none() && !x.estado.terminou() {
             u.simultaneas += 1;
         }
         if x.criada_em.date_naive() == hoje {
             u.custo_hoje_usd += x.gasto.custo_usd.unwrap_or(0.0);
+        }
+    }
+    // F16 (auditoria): as execuções de hoje que já saíram da memória (o mapa guarda no máximo
+    // 500, de todos os tenants) também contam; senão bastava rodar muitas baratas para apagar
+    // as caras da conta.
+    if let Some(b) = &st.banco {
+        let inicio = hoje
+            .and_hms_opt(0, 0, 0)
+            .map(|d| d.and_utc())
+            .unwrap_or_else(chrono::Utc::now);
+        match b.custos_desde(tenant, inicio) {
+            Ok(v) => {
+                for (id, custo) in v {
+                    if !st.execucoes.contains_key(&id) {
+                        u.custo_hoje_usd += custo;
+                    }
+                }
+            }
+            Err(e) => tracing::warn!(erro = %e, "custo do dia no banco ilegível"),
         }
     }
     u

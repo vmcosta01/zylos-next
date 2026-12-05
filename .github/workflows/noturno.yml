@@ -17,6 +17,12 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      alvo:
+        description: "O que rodar (tudo = modelos reais; sandbox-nativo = só as fugas do F17.10 no PC)"
+        type: choice
+        default: tudo
+        options: [tudo, sandbox-nativo]
 
 permissions:
   contents: read
@@ -29,9 +35,81 @@ env:
   ZYLOS_TETO_CUSTO_USD: "0.30"
 
 jobs:
+  deriva:
+    # F33 (33.16): auditor noturno de deriva entre documento e código. Não usa chave nem o PC:
+    # roda num runner do GitHub, grava o relatório no resumo do job e como artefato. A catraca
+    # (erro novo falha) já roda no CI em `cargo test -p xtask`; aqui é o retrato completo.
+    name: Deriva entre documento e código
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bibliotecas do sistema
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev protobuf-compiler libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Auditor de deriva
+        run: |
+          cargo run -q -p xtask -- deriva --relatorio deriva.md --json deriva.json || echo "::warning::deriva nova (a catraca do CI também pega)"
+          cat deriva.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deriva-${{ github.run_id }}
+          path: |
+            deriva.md
+            deriva.json
+
+  sandbox-nativo:
+    # F17.10: o executor nativo (AppContainer + Job Object) no Windows de verdade do Victor,
+    # com o Python e o Node que ele usa. Roda toda noite junto e à mão com alvo=sandbox-nativo.
+    # Sem segredos: nenhuma chave entra neste job.
+    name: Sandbox nativo (PC do Victor)
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    runs-on: [self-hosted, Windows, zylos-noturno]
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    env:
+      ZYLOS_EXIGIR_NATIVO: "1"
+      ZYLOS_TESTE_EXECUTORES: "nativo,wasm"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+    steps:
+      - uses: actions/checkout@v4
+        # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
+        # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
+        env:
+          HOME: ${{ runner.temp }}
+      - name: Target fora do checkout (o checkout apaga a pasta a cada job)
+        run: Add-Content -Path $env:GITHUB_ENV -Value "CARGO_TARGET_DIR=$env:RUNNER_WORKSPACE\target-noturno"
+      - name: Python, Node e Windows do PC
+        run: |
+          python -c "import sys; print(sys.version, sys.executable)"
+          node --version
+          cargo --version
+          [System.Environment]::OSVersion.VersionString
+      # Primeiro os de unidade: não dependem do Python e mostram o AppContainer sozinho.
+      - name: Testes de unidade do nativo
+        run: cargo test -j 1 -p zylos-sandbox --lib nativo -- --nocapture
+      - name: 12 casos do F17 (nativo e WASM)
+        if: ${{ !cancelled() }}
+        run: cargo test -j 1 -p zylos-sandbox --test executores -- --nocapture
+      - name: Fugas do sandbox nativo
+        if: ${{ !cancelled() }}
+        run: cargo test -j 1 -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
+      - name: codigo.executar pelo nativo
+        run: cargo test -j 1 -p zylos-ferramentas --features codigo --lib "codigo::" -- --nocapture
+
   ao-vivo:
     name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
-    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo'
     runs-on: [self-hosted, Windows, zylos-noturno]
     defaults:
       run:
@@ -41,7 +119,7 @@ jobs:
         # (PROGRA~1 = Program Files): o runner corta o comando no primeiro
         # espaço e não entende caminho entre aspas.
         shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
-    timeout-minutes: 75
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -94,6 +172,10 @@ jobs:
             echo "rodar=sim" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@v4
+        # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
+        # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
+        env:
+          HOME: ${{ runner.temp }}
         if: steps.pronto.outputs.rodar == 'sim'
       # O Rust já está instalado no PC. A action dtolnay/rust-toolchain roda com
       # `shell: bash`, que cai no WSL ali, então o passo só confere a versão.
@@ -111,6 +193,8 @@ jobs:
           HERMES_HOME="$base/zylos-noturno/hermes"
           echo "ZYLOS_BOTS_DIR=$ZYLOS_BOTS_DIR" >> "$GITHUB_ENV"
           echo "HERMES_HOME=$HERMES_HOME" >> "$GITHUB_ENV"
+          # F18.1: bancos do gateway na pasta do teste, nunca no ~/.zylos de verdade do PC.
+          echo "ZYLOS_DADOS=$base/zylos-noturno/dados" >> "$GITHUB_ENV"
           # O checkout limpa a pasta do repositório (git clean -ffdx) a cada job,
           # o que apagava o target e fazia cada modelo recompilar tudo (~29 min).
           # O target fica ao lado do checkout e é dividido pelos jobs (que rodam
@@ -134,6 +218,7 @@ jobs:
         if: steps.pronto.outputs.rodar == 'sim'
         env:
           ZYLOS_BOT: noturno
+          ZYLOS_BENCH_TAREFAS: "6"
         run: |
           set -o pipefail
           rm -f noturno.log resumo.txt
@@ -145,8 +230,12 @@ jobs:
           falhas=0
           for e in $(sed -n 's/^name = "\([0-9][0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
             echo "## $e" | tee -a noturno.log
-            # O 09 faz 10 execuções seguidas (até 240 s cada); os outros, uma.
+            # O 09 faz 10 execuções seguidas (até 240 s cada); o 11 roda 6 tarefas nos
+            # dois modos (direto e programa); os outros, uma.
             limite=180; [ "$e" = 09_matematica_dez_vezes ] && limite=2400
+            [ "$e" = 11_codigo_modo ] && limite=1500
+            # O 14 espera o coordenador e uma conversa inteira (até 120 + 120 + 300 s).
+            [ "$e" = 14_coordenador_de_projeto ] && limite=600
             # Roda o binário já compilado: `cargo run` podia recompilar em paralelo e
             # cair de novo no erro das rlib (aconteceu no run 46554690461).
             if timeout "$limite" "$CARGO_TARGET_DIR/debug/examples/$e" 2>&1 | tee -a noturno.log; then

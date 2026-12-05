@@ -17,7 +17,7 @@ Gerado de [`estado.toml`](estado.toml) por `cargo test -p zylos-exemplos --test 
 | Rastreador de sites | 🟡 beta | BFS/DFS, robots, sitemap, cache; sem login, sem XPath; benchmark em corpus sintético | F25 do [plano](PLANO-100.md) |
 | Documentos (RAG) | 🟡 beta | Busca híbrida; embeddings locais são por trigramas, não semânticos | F22 do [plano](PLANO-100.md) |
 | Fluxos visuais | 🟢 estável | Editor, versões, webhook, agenda, importação do langflow | — |
-| Empresa de bots | 🟡 beta | Organograma, metas, orçamento, 50 personas | F25 do [plano](PLANO-100.md) |
+| Empresa de bots | 🟡 beta | Organograma, metas, orçamento, 31 personas | F25 do [plano](PLANO-100.md) |
 | Canais | 🟡 beta | Telegram nativo; os demais só por webhook genérico | F25 do [plano](PLANO-100.md) |
 | SOAR | 🟠 experimental | Condições não avaliadas, webhook descartado, painel com dados inventados | F21 do [plano](PLANO-100.md) |
 | Cockpit web | 🟡 beta | 41 abas; algumas são casca (Skills, Personalidades, SOAR) | F23 do [plano](PLANO-100.md) |

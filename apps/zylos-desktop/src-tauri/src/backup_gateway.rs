@@ -1,8 +1,10 @@
 //! Atualização segura do gateway embutido (19.E2).
 //!
 //! O gateway vem dentro do app, então a versão dele muda quando o app é atualizado. Antes da
-//! primeira partida de uma versão nova, os bancos (`<dados>/data`) são copiados para
-//! `<dados>/backups/antes-de-<versão>-<unix>/`. Quando o gateway novo fica pronto, a versão é
+//! primeira partida de uma versão nova, os bancos são copiados para
+//! `<dados>/backups/antes-de-<versão>-<unix>/`. Desde o F18 eles ficam na raiz da pasta de dados
+//! (`*.db` com `-wal`/`-shm`, mais `arquivos/` e `contratos-skills/`); versões antigas guardavam
+//! tudo em `<dados>/data`, que entra na cópia quando existe. Quando o gateway novo fica pronto, a versão é
 //! anotada em `<dados>/versao-do-gateway` e só as 3 cópias mais novas ficam. Se ele não sobe
 //! de jeito nenhum, a cópia volta para o lugar (as migrações da versão nova podem ter mexido
 //! nos bancos) e a mensagem de erro diz qual versão rodava antes.
@@ -24,8 +26,26 @@ pub struct Copia {
     pub versao_anterior: String,
 }
 
-fn pasta_bancos(dados: &Path) -> PathBuf {
-    dados.join("data")
+/// Pasta das versões antigas (antes do F18).
+const PASTA_ANTIGA: &str = "data";
+/// Pastas que o gateway guarda ao lado dos bancos.
+const PASTAS_DO_GATEWAY: &[&str] = &[PASTA_ANTIGA, "arquivos", "contratos-skills"];
+
+fn e_banco(nome: &str) -> bool {
+    nome.ends_with(".db") || nome.ends_with(".db-wal") || nome.ends_with(".db-shm")
+}
+
+/// Arquivos de banco na raiz de `pasta`.
+fn bancos_na_raiz(pasta: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(pasta)
+        .map(|it| {
+            it.filter_map(Result::ok)
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter(|e| e_banco(&e.file_name().to_string_lossy()))
+                .map(|e| e.path())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn pasta_copias(dados: &Path) -> PathBuf {
@@ -41,9 +61,8 @@ pub fn versao_anotada(dados: &Path) -> Option<String> {
 }
 
 fn tem_bancos(dados: &Path) -> bool {
-    std::fs::read_dir(pasta_bancos(dados))
-        .map(|mut it| it.next().is_some())
-        .unwrap_or(false)
+    !bancos_na_raiz(dados).is_empty()
+        || std::fs::read_dir(dados.join(PASTA_ANTIGA)).is_ok_and(|mut it| it.next().is_some())
 }
 
 fn copiar_pasta(de: &Path, para: &Path) -> std::io::Result<()> {
@@ -68,7 +87,18 @@ pub fn preparar(dados: &Path, atual: &str, agora_unix: u64) -> std::io::Result<O
         return Ok(None);
     }
     let pasta = pasta_copias(dados).join(format!("antes-de-{atual}-{agora_unix}"));
-    copiar_pasta(&pasta_bancos(dados), &pasta.join("data"))?;
+    let destino = pasta.join("bancos");
+    std::fs::create_dir_all(&destino)?;
+    for b in bancos_na_raiz(dados) {
+        if let Some(nome) = b.file_name() {
+            std::fs::copy(&b, destino.join(nome))?;
+        }
+    }
+    for p in PASTAS_DO_GATEWAY {
+        if dados.join(p).is_dir() {
+            copiar_pasta(&dados.join(p), &destino.join(p))?;
+        }
+    }
     let versao_anterior = anterior.unwrap_or_else(|| "desconhecida".into());
     std::fs::write(pasta.join(ARQUIVO_VERSAO), &versao_anterior)?;
     Ok(Some(Copia {
@@ -106,16 +136,29 @@ pub fn confirmar(dados: &Path, atual: &str) -> std::io::Result<()> {
 }
 
 /// O gateway novo não subiu: os bancos voltam a ser os da cópia. O que a versão nova criou
-/// e não existia antes sai junto (a pasta inteira é trocada).
+/// e não existia antes sai junto (bancos da raiz e pastas do gateway são trocados inteiros).
 pub fn restaurar(dados: &Path, copia: &Copia) -> std::io::Result<()> {
-    let bancos = pasta_bancos(dados);
-    let falhou = dados.join("data.falhou");
-    let _ = std::fs::remove_dir_all(&falhou);
-    if bancos.exists() {
-        std::fs::rename(&bancos, &falhou)?;
+    let origem = copia.pasta.join("bancos");
+    for b in bancos_na_raiz(dados) {
+        std::fs::remove_file(b)?;
     }
-    copiar_pasta(&copia.pasta.join("data"), &bancos)?;
-    let _ = std::fs::remove_dir_all(&falhou);
+    for b in bancos_na_raiz(&origem) {
+        if let Some(nome) = b.file_name() {
+            std::fs::copy(&b, dados.join(nome))?;
+        }
+    }
+    for p in PASTAS_DO_GATEWAY {
+        let atual = dados.join(p);
+        let falhou = dados.join(format!("{p}.falhou"));
+        let _ = std::fs::remove_dir_all(&falhou);
+        if atual.exists() {
+            std::fs::rename(&atual, &falhou)?;
+        }
+        if origem.join(p).is_dir() {
+            copiar_pasta(&origem.join(p), &atual)?;
+        }
+        let _ = std::fs::remove_dir_all(&falhou);
+    }
     Ok(())
 }
 
@@ -124,12 +167,13 @@ mod tests {
     use super::*;
 
     fn banco(dados: &Path, nome: &str, conteudo: &str) {
-        std::fs::create_dir_all(dados.join("data")).unwrap();
-        std::fs::write(dados.join("data").join(nome), conteudo).unwrap();
+        let p = dados.join(nome);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, conteudo).unwrap();
     }
 
     fn ler(dados: &Path, nome: &str) -> Option<String> {
-        std::fs::read_to_string(dados.join("data").join(nome)).ok()
+        std::fs::read_to_string(dados.join(nome)).ok()
     }
 
     #[test]
@@ -156,9 +200,11 @@ mod tests {
         // A versão nova migrou um banco e criou outro, e depois não subiu.
         banco(d.path(), "memory.db", "migrado-e-quebrado");
         banco(d.path(), "novo.db", "x");
+        banco(d.path(), "arquivos/a.bin", "novo");
         restaurar(d.path(), &c).unwrap();
         assert_eq!(ler(d.path(), "memory.db").as_deref(), Some("antes"));
         assert_eq!(ler(d.path(), "novo.db"), None);
+        assert!(!d.path().join("arquivos").exists());
         // A anotação continua na versão que funcionava.
         assert_eq!(versao_anotada(d.path()).as_deref(), Some("1.0.0"));
     }
@@ -189,5 +235,26 @@ mod tests {
                 "antes-de-1.4.0-23"
             ]
         );
+    }
+
+    #[test]
+    fn instalacao_de_antes_do_f18_copia_a_pasta_data_e_restaura() {
+        let d = tempfile::tempdir().unwrap();
+        banco(d.path(), "data/memory.db", "antigo");
+        confirmar(d.path(), "1.0.0").unwrap();
+        let c = preparar(d.path(), "1.1.0", 7).unwrap().expect("copia");
+        assert!(c.pasta.join("bancos/data/memory.db").is_file());
+        // A versão nova trouxe o banco para a raiz com outro nome e não subiu.
+        std::fs::rename(d.path().join("data/memory.db"), d.path().join("memoria.db")).unwrap();
+        restaurar(d.path(), &c).unwrap();
+        assert_eq!(ler(d.path(), "data/memory.db").as_deref(), Some("antigo"));
+        assert_eq!(ler(d.path(), "memoria.db"), None);
+    }
+
+    #[test]
+    fn so_arquivos_que_nao_sao_banco_nao_contam() {
+        let d = tempfile::tempdir().unwrap();
+        banco(d.path(), "config.toml", "x");
+        assert_eq!(preparar(d.path(), "1.0.0", 1).unwrap(), None);
     }
 }

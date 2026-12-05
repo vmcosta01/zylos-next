@@ -26,7 +26,7 @@ A Fase 1 implementa o sistema de orquestração de bots do Zylos-Next: gerenciam
 
 #### S1.1: Benchmark de Concorrência de Agentes
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo bench -p zylos-bot-system -- lifecycle_spawn_100_agents
 ```
 **Critério Senior:** Spawn de 100 agentes <500ms total. Shutdown graceful <2s. Se exceder, investigar contention no `LifecycleManager`.
@@ -73,7 +73,7 @@ assert!(dag.validate().is_err()); // deve rejeitar
 
 #### P1.1: Rodar Suite Completa de Testes
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-bot-system --lib
 ```
 **Esperado:** 21 testes passando em <2s.
@@ -132,7 +132,7 @@ assert_eq!(messenger.dlq_len(), 0); // limpo automaticamente
 
 #### J1.1: Compilar o Crate
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo build -p zylos-bot-system
 ```
 ✅ `Finished` → prossiga

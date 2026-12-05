@@ -2,52 +2,69 @@
 resolver = "2"
 members = [
     "examples",
-    "crates/zylos-adapters",
-    "crates/zylos-memory-sync",
-    "crates/zylos-agent-shield",
-    "crates/zylos-personalities",
-    "crates/zylos-swarm-orchestrator",
-    "crates/zylos-core",
-    "crates/zylos-bot-system",
-    "crates/zylos-memory-system",
-    "crates/zylos-live-comm",
-    "crates/zylos-verification",
-    "crates/zylos-sandbox",
-    "crates/zylos-skills",
-    "crates/zylos-mobile",
-    "apps/zylos-gateway",
     "apps/zylos-cli",
-    "apps/zylos-daemon", "crates/zylos-docker", "crates/zylos-browser", "crates/zylos-search-mcp",
-    "crates/zylos-vlm-ocr",
-    "crates/zylos-soar",
-    "apps/zylos-cockpit", "crates/zylos-proof", "crates/zylos-resolver", "crates/zylos-panel", "crates/zylos-router", "crates/zylos-cerebelo", "crates/zylos-learn",
-    "crates/zylos-task-durability", "crates/zylos-triage", "crates/zylos-sentinel",
-    "crates/zylos-hermes-adapter",
-    "crates/zylos-integrations",
-    "crates/zylos-browser-persistent",
-    "crates/zylos-ag-ui",
-    "crates/zylos-goals",
-    "crates/zylos-vault",
-    "crates/zylos-templates",
-    "apps/zylos-desktop/src-tauri",
-    "apps/zylos-desktop/e2e",
+    "apps/zylos-cockpit",
     "apps/zylos-cockpit/navegador",
-    "crates/zylos-a2m",
-    "crates/zylos-browser-takeover",
-    "crates/zylos-evidence-ledger",
-    "crates/zylos-pensar",
-    "crates/zylos-ferramentas",
-    "crates/zylos-rastreador",
-    "crates/zylos-fluxos",
-    "crates/zylos-grafo",
-    "crates/zylos-empresa",
-    "crates/zylos-rag",
+    "apps/zylos-daemon",
+    "apps/zylos-desktop/e2e",
+    "apps/zylos-desktop/src-tauri",
+    "apps/zylos-gateway",
+    "crates/zylos-adapters",
+    "crates/zylos-agent-shield",
     "crates/zylos-agente",
-    "tests/zylos-e2e", "xtask", "crates/zylos-independent-verifier", "crates/zylos-approval", "crates/zylos-egress", "crates/zylos-audit-log", "crates/zylos-brief", "crates/zylos-model-config", "crates/zylos-computer-view", "crates/zylos-spaces",
-    "crates/zylos-channels",
-    "crates/zylos-auth",
+    "crates/zylos-assinatura",
     "crates/zylos-analytics",
+    "crates/zylos-approval",
+    "crates/zylos-assimilator",
+    "crates/zylos-audit-log",
+    "crates/zylos-auth",
+    "crates/zylos-browser",
+    "crates/zylos-browser-takeover",
+    "crates/zylos-channels",
+    "crates/zylos-cli-skill-gen",
+    "crates/zylos-computer-view",
+    "crates/zylos-egress",
+    "crates/zylos-empresa",
+    "crates/zylos-evidence-ledger",
+    "crates/zylos-documentos",
+    "crates/zylos-evolucao",
+    "crates/zylos-ferramentas",
+    "crates/zylos-grafo-codigo",
+    "crates/zylos-grafo",
+    "crates/zylos-browser-persistent",
+    "crates/zylos-fluxos",
+    "crates/zylos-goals",
+    "crates/zylos-hermes-adapter",
+    "crates/zylos-independent-verifier",
+    "crates/zylos-integrations",
+    "crates/zylos-live-comm",
+    "crates/zylos-memory-sync",
+    "crates/zylos-memory-system",
+    "crates/zylos-migracoes",
+    "crates/zylos-mobile",
+    "crates/zylos-panel",
+    "crates/zylos-pensar",
+    "crates/zylos-prs",
+    "crates/zylos-personalities",
+    "crates/zylos-rag",
+    "crates/zylos-rastreador",
+    "crates/zylos-regressao",
+    "crates/zylos-risco-comando",
+    "crates/zylos-ganchos",
+    "crates/zylos-router",
+    "crates/zylos-sandbox",
+    "crates/zylos-search-mcp",
+    "crates/zylos-sentinel",
+    "crates/zylos-skills",
+    "crates/zylos-swarm-orchestrator",
+    "crates/zylos-vault",
+    "crates/zylos-verification",
+    "crates/zylos-vlm-ocr",
+    "tests/zylos-e2e",
+    "xtask",
 ]
+# F24: crates sem dono foram movidos para arquivo/crates/ (fora da compilação; ver arquivo/README.md).
+exclude = ["arquivo"]
 
 [workspace.package]
 version = "1.0.0"
@@ -58,6 +75,7 @@ repository = "https://github.com/vmcosta/zylos-next"
 
 [workspace.dependencies]
 zylos-adapters = { path = "crates/zylos-adapters" }
+zylos-grafo-codigo = { path = "crates/zylos-grafo-codigo" }
 zylos-memory-sync = { path = "crates/zylos-memory-sync" }
 zylos-agent-shield = { path = "crates/zylos-agent-shield" }
 zylos-personalities = { path = "crates/zylos-personalities" }
@@ -80,7 +98,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # Web framework (para apps)
 axum = { version = "0.7", features = ["ws", "json"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 
 # Database
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -109,25 +127,28 @@ proptest = "1.5"
 tempfile = "3.12"
 
 # Internal crates
-zylos-core = { path = "crates/zylos-core" }
-zylos-bot-system = { path = "crates/zylos-bot-system" }
 zylos-memory-system = { path = "crates/zylos-memory-system" }
 zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
-zylos-soar = { path = "crates/zylos-soar" }
-zylos-task-durability = { path = "crates/zylos-task-durability" }
+zylos-documentos = { path = "crates/zylos-documentos" }
 
 zylos-goals = { path = "crates/zylos-goals" }
+zylos-migracoes = { path = "crates/zylos-migracoes" }
 
 zylos-browser-takeover = { path = "crates/zylos-browser-takeover" }
 zylos-browser = { path = "crates/zylos-browser" }
 zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
+zylos-evolucao = { path = "crates/zylos-evolucao" }
 zylos-pensar = { path = "crates/zylos-pensar" }
+zylos-prs = { path = "crates/zylos-prs" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-browser-persistent = { path = "crates/zylos-browser-persistent" }
+zylos-regressao = { path = "crates/zylos-regressao" }
+zylos-risco-comando = { path = "crates/zylos-risco-comando" }
+zylos-ganchos = { path = "crates/zylos-ganchos" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-grafo = { path = "crates/zylos-grafo" }
 zylos-empresa = { path = "crates/zylos-empresa" }
@@ -135,6 +156,7 @@ zylos-rag = { path = "crates/zylos-rag" }
 zylos-agente = { path = "crates/zylos-agente" }
 zylos-vault = { path = "crates/zylos-vault" }
 zylos-egress = { path = "crates/zylos-egress" }
+zylos-assinatura = { path = "crates/zylos-assinatura" }
 zylos-search-mcp = { path = "crates/zylos-search-mcp" }
 async-stream = "0.3"
 serde_urlencoded = "0.7"
