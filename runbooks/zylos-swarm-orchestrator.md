@@ -79,7 +79,7 @@ Transições válidas são enforceadas em `update_task_state()`. Transições in
 
 ### 3.1 Build e testes
 ```bash
-cd /c/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-swarm-orchestrator
 # 10 testes: lifecycle, state transitions, DAG, scheduling, capability matching, retry
 ```
@@ -149,7 +149,7 @@ orch.fail_task(&task.id, "Timeout exceeded".into()).await?;
 
 ### 4.1 Verificar se compila
 ```bash
-cd /c/Users/Paulo/zylos-next
+cd zylos-next
 cargo check -p zylos-swarm-orchestrator
 ```
 **Esperado:** `Finished` sem erros.

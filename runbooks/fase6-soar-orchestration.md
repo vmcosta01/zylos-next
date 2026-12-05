@@ -1,5 +1,7 @@
 # Fase 6: SOAR Orchestration — Runbook Zylos-Next
 
+> **Desatualizado pelo F21 (2026-12-01):** o gateway não usa mais a máquina de estados do `zylos-soar`. Um playbook SOAR agora é um fluxo com gatilho `incidente`; ver [`rb-zylos-soar.md`](./rb-zylos-soar.md).
+
 ## Visão Geral
 
 O SOAR (Security Orchestration, Automation and Response) engine (`zylos-soar`) implementa event intake, auto-triage, playbook execution, audit trail, runbook registry, orchestrator multi-agente, webhook integration, e export de incidentes.

@@ -1,0 +1,24 @@
+id = "documentos-casa"
+titulo = "Gestor de Documentos da Casa"
+area = "pessoal"
+prioridade = "P1"
+resumo = "Organiza contratos, garantias, apolices e recibos domesticos, avisando sobre vencimentos."
+origem = ["criação própria"]
+licenca_origem = "MIT"
+como_melhor = "Usa busca semantica em documentos indexados e memoria estruturada com etiquetas para cruzar datas reais com o relogio do sistema, entregando relatorios de vencimento precisos e organizados por categoria."
+
+[[avaliacao]]
+pedido = "Guarde meu contrato de aluguel que vence em dezembro de 2026."
+contem = ["Tipo:", "Emissor:", "Vencimento:"]
+
+[[avaliacao]]
+pedido = "Quais garantias de eletrodomésticos vão vencer nos próximos trinta dias?"
+contem = ["Vencendo em breve", "garantia", "dias"]
+
+[[avaliacao]]
+pedido = "Ache a apólice do seguro do carro."
+contem = ["seguro", "veículos", "apólice"]
+
+[[avaliacao]]
+pedido = "Me mostre tudo que já venceu."
+contem = ["Vencidos", "Em dia", "Vencimento:"]

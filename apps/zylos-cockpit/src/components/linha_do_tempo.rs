@@ -120,10 +120,32 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                     } else {
                         ""
                     };
-                    (
-                        crate::tf!("Ferramenta {}{erro}", "Tool {}{erro}", txt(&d["nome"])),
-                        Some(d["argumentos"].to_string()),
-                    )
+                    if d["nome"] == "programa.executar" {
+                        // Code mode (F30): mostra o programa, não o JSON dos argumentos.
+                        let linguagem = d["argumentos"]["linguagem"].as_str().unwrap_or("?");
+                        let n = d["chamadas_programa"].as_u64().unwrap_or(0);
+                        (
+                            crate::tf!(
+                                "Programa em {linguagem} com {n} chamada(s){erro}",
+                                "Program in {linguagem} with {n} call(s){erro}"
+                            ),
+                            d["argumentos"]["codigo"].as_str().map(str::to_string),
+                        )
+                    } else if let Some(pai) = d["pai"].as_u64() {
+                        (
+                            crate::tf!(
+                                "↳ Ferramenta {}{erro} (no programa do passo {pai})",
+                                "↳ Tool {}{erro} (in the program of step {pai})",
+                                txt(&d["nome"])
+                            ),
+                            Some(d["argumentos"].to_string()),
+                        )
+                    } else {
+                        (
+                            crate::tf!("Ferramenta {}{erro}", "Tool {}{erro}", txt(&d["nome"])),
+                            Some(d["argumentos"].to_string()),
+                        )
+                    }
                 }
                 "aprovacao" => {
                     let quem = d["quem"]
@@ -137,6 +159,50 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                             quem.unwrap_or_default()
                         ),
                         d["motivo"].as_str().map(str::to_string),
+                    )
+                }
+                "coordenacao" => {
+                    let avisos = d["avisos"].as_array().cloned().unwrap_or_default();
+                    let detalhe = avisos
+                        .iter()
+                        .map(|a| match a["tipo"].as_str() {
+                            Some("arquivo_mudou") => crate::tf!(
+                                "{} mudou {}",
+                                "{} changed {}",
+                                txt(&a["autor"]),
+                                txt(&a["caminho"])
+                            ),
+                            _ => crate::tf!("{}: {}", "{}: {}", txt(&a["de"]), txt(&a["texto"])),
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    (
+                        crate::tf!(
+                            "Aviso de outros agentes ({})",
+                            "Notice from other agents ({})",
+                            avisos.len()
+                        ),
+                        Some(detalhe).filter(|s| !s.is_empty()),
+                    )
+                }
+                "gancho" => {
+                    let g = &d["ganchos"];
+                    let barrou = g["bloquear"].as_str().or(g["continuar"].as_str());
+                    (
+                        crate::tf!(
+                            "Regra (gancho) {}: {}",
+                            "Rule (hook) {}: {}",
+                            txt(&g["evento"]),
+                            g["rodados"]
+                                .as_array()
+                                .map(|l| l
+                                    .iter()
+                                    .filter_map(|x| x.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(", "))
+                                .unwrap_or_default()
+                        ),
+                        barrou.map(str::to_string),
                     )
                 }
                 "compactacao" => (
@@ -470,6 +536,21 @@ mod tests {
             selos(&json!({"evidencia": {"erro": "x"}})),
             vec!["sem evidência (erro no livro)"]
         );
+    }
+
+    #[test]
+    fn programa_e_chamadas_filhas() {
+        let e = json!({
+            "passos": [
+                {"tipo": "ferramenta", "detalhe": {"nome": "programa.executar", "chamadas_programa": 2,
+                    "argumentos": {"linguagem": "python", "codigo": "x = zylos.web.ler(url=u)"}}},
+                {"tipo": "ferramenta", "detalhe": {"nome": "web.ler", "pai": 1, "argumentos": {"url": "u"}}},
+            ]
+        });
+        let l = linhas(&e);
+        assert_eq!(l[0].titulo, "Programa em python com 2 chamada(s)");
+        assert_eq!(l[0].detalhe.as_deref(), Some("x = zylos.web.ler(url=u)"));
+        assert_eq!(l[1].titulo, "↳ Ferramenta web.ler (no programa do passo 1)");
     }
 
     #[test]

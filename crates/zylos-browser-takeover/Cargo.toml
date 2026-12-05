@@ -6,6 +6,7 @@ edition = "2021"
 description = "Browser takeover console for zylos-gateway — live CDP proxy, session handoff, and audit recording"
 
 [dependencies]
+zylos-migracoes = { workspace = true }
 tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
 serde = { version = "1", features = ["derive"] }
@@ -18,3 +19,6 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -46,16 +46,7 @@ impl FailuresStore {
     pub async fn connect(path: &str) -> Result<Self, sqlx::Error> {
         let opts = SqliteConnectOptions::from_str(path)?.create_if_missing(true);
         let pool = SqlitePool::connect_with(opts).await?;
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS failures (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                agent_id TEXT NOT NULL,
-                title TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )",
-        )
-        .execute(&pool)
-        .await?;
+        zylos_migracoes::aplicar_sqlx_nomeado(&pool, "falhas", MIGRACOES).await?;
         Ok(Self { pool })
     }
 
@@ -162,6 +153,9 @@ pub fn create_failures_router(store: FailuresStore) -> Router {
         .route("/failures", get(list_failures))
         .with_state(store)
 }
+
+/// F18.3: as migrações do esquema `falhas`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/falhas/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,7 @@
 # Zylos-Next
 
+> Este texto é a apresentação antiga (anterior à 1.0) e pode estar desatualizado. O retrato atual está no [README da raiz](../README.md) e a lista de todos os documentos, por seção, em [INDICE.md](INDICE.md).
+
 Plataforma de orquestração multi-agente nativa em Rust para o ecossistema Hermes. Substitui a camada de orquestração TypeScript do Hermes v1 com segurança de memória, verificação em 5 níveis, aprovação HITL com hash de equivalência, triagem em dois estágios, monitoramento AIOps via Sentinel e isolamento por sandbox WASM/Docker — tudo com ~30MB de RAM por agente em idle.
 
 ## Quick Start (< 5 minutos)

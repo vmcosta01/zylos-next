@@ -27,6 +27,12 @@ pub struct PedidoDelegacao {
     pub limites: LimitesPedidos,
     /// 1 para filha, 2 para neta.
     pub profundidade: u32,
+    /// Skill que a filha segue (F37.12, `context: fork`): o papel vem dela, não de um bot.
+    #[serde(default)]
+    pub skill: Option<String>,
+    /// Worktree própria (F37.15, `isolar`): a filha trabalha nela, não na pasta do pai.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<crate::worktree::Worktree>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,6 +42,10 @@ pub struct Delegado {
     pub resposta: Option<String>,
     pub erro: Option<String>,
     pub gasto: Gasto,
+    /// Quanto a filha (ou uma neta) ficou parada esperando uma pessoa: o pai desconta isso
+    /// do próprio limite de tempo.
+    #[serde(default)]
+    pub segundos_parado: f64,
 }
 
 #[async_trait]
@@ -88,6 +98,196 @@ pub fn resultado_para_o_pai(perfil: &str, d: &Delegado) -> (String, bool) {
         _ => {
             let motivo = d.erro.clone().unwrap_or_else(|| "sem resposta".into());
             (format!("{cab} Não concluiu: {motivo}"), true)
+        }
+    }
+}
+
+/// O caminho de uma delegação, usado pelo laço (`agente.delegar` direto) e pelos programas
+/// (F37.15: `zylos.agente.delegar` de dentro de `programa.executar`, várias em paralelo).
+/// Tem tudo o que precisa sem emprestar o agente, para rodar dentro do sandbox.
+pub(crate) struct Delegacao {
+    pub delegador: std::sync::Arc<dyn Delegador>,
+    /// Profundidade de quem delega (0 no agente principal).
+    pub profundidade: u32,
+    pub ganchos: Option<std::sync::Arc<crate::ganchos::GanchosAgente>>,
+    pub observadores: Vec<std::sync::Arc<dyn crate::Observador>>,
+    pub pasta: Option<std::path::PathBuf>,
+}
+
+impl Delegacao {
+    fn entrada(&self, pai: &crate::Execucao, ev: zylos_ganchos::Evento) -> zylos_ganchos::Entrada {
+        zylos_ganchos::Entrada {
+            evento: ev,
+            execucao_id: pai.id.clone(),
+            bot: pai.bot.clone(),
+            pasta: self.pasta.as_ref().map(|p| p.display().to_string()),
+            tarefa: Some(pai.tarefa.clone()),
+            ..Default::default()
+        }
+    }
+
+    /// Cria a filha, avisa (para o cockpit desenhar a árvore), espera e devolve o resultado
+    /// com `dados` {execucao_id, estado, custo_usd, segundos_parado, falhou}.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn delegar(
+        &self,
+        id_chamada: &str,
+        nome: &str,
+        argumentos: &serde_json::Value,
+        pai: &crate::Execucao,
+        orcamento: &LimitesPedidos,
+        registro: &zylos_ferramentas::Registro,
+        cancelar: CancellationToken,
+    ) -> Result<zylos_ferramentas::Saida, zylos_ferramentas::ErroFerramenta> {
+        use zylos_ferramentas::ErroFerramenta;
+        if self.profundidade >= MAX_PROFUNDIDADE {
+            return Err(ErroFerramenta::falhou(format!(
+                "subagentes só vão até {MAX_PROFUNDIDADE} níveis; faça esta parte você mesmo"
+            )));
+        }
+        registro.validar(nome, argumentos)?;
+        if orcamento.max_custo_usd.is_some_and(|m| m <= 0.0) {
+            return Err(ErroFerramenta::falhou(
+                "não sobrou orçamento para um subagente",
+            ));
+        }
+        let texto_de = |k: &str| {
+            argumentos[k]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        let perfil = texto_de("perfil");
+        let mut limites = orcamento.clone();
+        if let Some(n) = argumentos["max_passos"].as_u64() {
+            limites.max_passos = Some(limites.max_passos.map_or(n as u32, |m| m.min(n as u32)));
+        }
+        let pedido = PedidoDelegacao {
+            pai_id: pai.id.clone(),
+            bot_pai: pai.bot.clone(),
+            perfil: perfil.clone(),
+            tarefa: argumentos["tarefa"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            limites,
+            profundidade: self.profundidade + 1,
+            skill: texto_de("skill"),
+            worktree: None,
+        };
+        let g = self.ganchos.as_ref();
+        if let Some(g) = g.filter(|g| g.tem(zylos_ganchos::Evento::SubagenteInicio)) {
+            let entrada = zylos_ganchos::Entrada {
+                ferramenta: Some(nome.to_string()),
+                argumentos: Some(argumentos.clone()),
+                ..self.entrada(pai, zylos_ganchos::Evento::SubagenteInicio)
+            };
+            if let Some(m) = g.disparar(&entrada, self.pasta.as_deref()).await.bloquear {
+                return Err(ErroFerramenta::falhou(crate::ganchos::texto_bloqueio(&m)));
+            }
+        }
+        // F37.15: `isolar` dá à filha uma worktree própria do repositório do pai.
+        let mut pedido = pedido;
+        let raiz = self.pasta.clone();
+        if argumentos["isolar"].as_bool() == Some(true) {
+            let Some(raiz) = raiz.clone() else {
+                return Err(ErroFerramenta::falhou(
+                    "isolar precisa de uma pasta de trabalho (um repositório git)",
+                ));
+            };
+            let nome = crate::worktree::nome_seguro(&format!(
+                "{}-{}",
+                pai.id,
+                &uuid::Uuid::new_v4().simple().to_string()[..8]
+            ));
+            let w = tokio::task::spawn_blocking(move || crate::worktree::criar(&raiz, &nome))
+                .await
+                .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
+                .map_err(ErroFerramenta::falhou)?;
+            pedido.worktree = Some(w);
+        }
+        let worktree = pedido.worktree.clone();
+        // Se esta chamada for abandonada no meio (cancelada de fora), a worktree ainda fecha.
+        let mut guarda = GuardaWorktree(raiz.clone().zip(worktree.clone()));
+        let tarefa_curta: String = pedido.tarefa.chars().take(60).collect();
+        let fechar = |id: String| {
+            let (raiz, w) = (raiz.clone(), worktree.clone());
+            let msg = format!("subagente {id}: {tarefa_curta}");
+            async move {
+                let (Some(raiz), Some(w)) = (raiz, w) else {
+                    return None;
+                };
+                let w2 = w.clone();
+                let f =
+                    tokio::task::spawn_blocking(move || crate::worktree::fechar(&raiz, &w2, &msg))
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()));
+                Some((crate::worktree::texto_para_o_pai(&w, &f), w, f.is_ok()))
+            }
+        };
+        let id = match self.delegador.iniciar(pedido).await {
+            Ok(id) => id,
+            Err(m) => {
+                guarda.0 = None;
+                fechar("que não começou".into()).await;
+                return Err(ErroFerramenta::falhou(m));
+            }
+        };
+        let quem = perfil.unwrap_or_else(|| pai.bot.clone());
+        let ev = crate::EventoAgente::Delegou {
+            id_chamada: id_chamada.to_string(),
+            execucao_id: id.clone(),
+            perfil: quem.clone(),
+        };
+        for o in &self.observadores {
+            o.evento(&ev, pai).await;
+        }
+        let fim = self.delegador.esperar(&id, cancelar).await;
+        let (mut texto, falhou) = resultado_para_o_pai(&quem, &fim);
+        guarda.0 = None;
+        let isolada = fechar(fim.execucao_id.clone()).await;
+        if let Some((t, _, _)) = &isolada {
+            texto.push_str("\n\n");
+            texto.push_str(t);
+        }
+        if let Some(g) = g.filter(|g| g.tem(zylos_ganchos::Evento::SubagenteFim)) {
+            let entrada = zylos_ganchos::Entrada {
+                ferramenta: Some(nome.to_string()),
+                resultado: Some(texto.chars().take(16_000).collect()),
+                erro: Some(falhou),
+                ..self.entrada(pai, zylos_ganchos::Evento::SubagenteFim)
+            };
+            for t in g.disparar(&entrada, self.pasta.as_deref()).await.contexto {
+                texto.push_str("\n\n");
+                texto.push_str(&t);
+            }
+        }
+        Ok(
+            zylos_ferramentas::Saida::texto(texto).com_dados(serde_json::json!({
+                "execucao_id": fim.execucao_id,
+                "estado": fim.estado,
+                "custo_usd": fim.gasto.custo_usd.unwrap_or(0.0),
+                "segundos_parado": fim.segundos_parado,
+                "falhou": falhou,
+                "worktree": isolada.map(|(_, w, ok)| serde_json::json!({
+                    "pasta": w.pasta, "branch": w.branch, "base": w.base, "fechou": ok,
+                })),
+            })),
+        )
+    }
+}
+
+/// Fecha a worktree quando a chamada de `delegar` é largada antes do fim (o futuro foi
+/// cancelado de fora): sem isso, a worktree e a branch ficariam para trás.
+struct GuardaWorktree(Option<(std::path::PathBuf, crate::worktree::Worktree)>);
+
+impl Drop for GuardaWorktree {
+    fn drop(&mut self) {
+        if let Some((raiz, w)) = self.0.take() {
+            std::thread::spawn(move || {
+                let _ = crate::worktree::fechar(&raiz, &w, "subagente interrompido");
+            });
         }
     }
 }

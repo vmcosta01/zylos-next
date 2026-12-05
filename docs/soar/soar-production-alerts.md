@@ -2,9 +2,9 @@
 
 **Versão:** 1.0.0
 **Data:** 2026-11-12
-**Plano Relacionado:** [IMPLEMENTATION_PLAN_FASE11_MEGA.md](../docs/IMPLEMENTATION_PLAN_FASE11_MEGA.md) §11.4 T11.4.7
-**Runbooks Relacionados:** [`rb-production-incident-response.md`](../runbooks/rb-production-incident-response.md)
-**Playbooks Relacionados:** [`pb-sentry-integration.md`](../playbooks/pb-sentry-integration.md), [`pb-axiom-logging-setup.md`](../playbooks/pb-axiom-logging-setup.md)
+**Plano Relacionado:** [IMPLEMENTATION_PLAN_FASE11_MEGA.md](../IMPLEMENTATION_PLAN_FASE11_MEGA.md) §11.4 T11.4.7
+**Runbooks Relacionados:** [`rb-production-incident-response.md`](../../runbooks/rb-production-incident-response.md)
+**Playbooks Relacionados:** [`pb-sentry-integration.md`](../../playbooks/pb-sentry-integration.md), [`pb-axiom-logging-setup.md`](../../playbooks/pb-axiom-logging-setup.md)
 **Público:** SRE, Tech Lead, On-call Engineer
 **Trigger:** Métricas do sentinel ou health check failures
 
@@ -185,11 +185,11 @@ kubectl rollout restart deployment/zylos-gateway
 
 ## 7. Referências
 
-- [`apps/zylos-gateway/src/sentinel_api.rs`](../apps/zylos-gateway/src/sentinel_api.rs) — API de métricas do sentinel
-- [`playbooks/pb-sentry-integration.md`](../playbooks/pb-sentry-integration.md) — Error tracking
-- [`playbooks/pb-axiom-logging-setup.md`](../playbooks/pb-axiom-logging-setup.md) — Logs estruturados
-- [`runbooks/pop-health-check-validation.md`](../runbooks/pop-health-check-validation.md) — Validação de health checks
-- [`runbooks/rb-production-incident-response.md`](../runbooks/rb-production-incident-response.md) — Resposta a incidentes
+- [`apps/zylos-gateway/src/sentinel_api.rs`](../../apps/zylos-gateway/src/sentinel_api.rs) — API de métricas do sentinel
+- [`playbooks/pb-sentry-integration.md`](../../playbooks/pb-sentry-integration.md) — Error tracking
+- [`playbooks/pb-axiom-logging-setup.md`](../../playbooks/pb-axiom-logging-setup.md) — Logs estruturados
+- [`runbooks/pop-health-check-validation.md`](../../runbooks/pop-health-check-validation.md) — Validação de health checks
+- [`runbooks/rb-production-incident-response.md`](../../runbooks/rb-production-incident-response.md) — Resposta a incidentes
 
 ---
 

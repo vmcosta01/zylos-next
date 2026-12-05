@@ -62,7 +62,7 @@ Modo é selecionado via env `ZYLOS_MOBILE_TRANSPORT` (default: `stdio`).
 
 ### 3.1 Build e testes
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-mobile
 # 5 testes: mcp_tools_list, mcp_tools_call_valid, mcp_tools_call_invalid, error_serialization, ping_pong
 ```
@@ -113,7 +113,7 @@ ZYLOS_MOBILE_TRANSPORT=http ZYLOS_LISTEN=0.0.0.0:3001 cargo run -p zylos-mobile
 
 ### 4.1 Verificar se compila
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo check -p zylos-mobile
 ```
 **Esperado:** `Finished` sem erros.

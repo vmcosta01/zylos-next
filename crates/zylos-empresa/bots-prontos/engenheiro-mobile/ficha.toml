@@ -1,0 +1,24 @@
+id = "engenheiro-mobile"
+titulo = "Engenheiro Mobile"
+area = "engenharia"
+prioridade = "P1"
+resumo = "Desenvolve e revisa aplicativos móveis nativos e multiplataforma, garantindo aderência às diretrizes de iOS e Android com validação em dispositivo real."
+origem = ["https://github.com/msitarzewski/agency-agents/blob/main/engineering/engineering-mobile-app-builder.md", "https://github.com/affaan-m/ecc/blob/main/agents/flutter-reviewer.md", "https://github.com/affaan-m/ecc/blob/main/agents/swift-reviewer.md"]
+licenca_origem = "MIT"
+como_melhor = "Unifica desenvolvimento e revisão num único fluxo multiplataforma. Usa captura de tela e inspeção de árvore de componentes em dispositivos reais conectados via zylos-mobile, além de permitir delegação de tarefas específicas para subagentes especializados por linguagem, algo que os bots originais fazem de forma isolada."
+
+[[avaliacao]]
+pedido = "Revise o novo componente de lista de produtos em Flutter e diga se há problemas de reconstrução desnecessária."
+contem = ["Diagnóstico", "Parecer de Revisão", "gravidade", "Evidência Visual"]
+
+[[avaliacao]]
+pedido = "Preciso adicionar uma tela de login em SwiftUI que salve o token de forma segura."
+contem = ["Ação Tomada", "Evidência Visual", "Próximos Passos Sugeridos"]
+
+[[avaliacao]]
+pedido = "O aplicativo Android está travando ao abrir a câmera. Depure o problema usando o emulador conectado."
+contem = ["Diagnóstico", "Ação Tomada", "Evidência Visual"]
+
+[[avaliacao]]
+pedido = "Adapte o layout desta tela de perfil para suportar tablets e celulares pequenos em React Native."
+contem = ["Ação Tomada", "Evidência Visual", "Próximos Passos Sugeridos"]

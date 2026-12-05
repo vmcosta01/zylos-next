@@ -12,10 +12,15 @@ use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 pub const PLANO_ESCREVER: &str = "plano.escrever";
 pub const PLANO_ATUALIZAR: &str = "plano.atualizar";
 pub const DELEGAR: &str = "agente.delegar";
+/// Modo plano (37.4): o agente mostra o plano e espera a pessoa aprovar antes de mexer.
+pub const PLANO_APRESENTAR: &str = "plano.apresentar";
 
 /// O laço do agente trata esta ferramenta por dentro?
 pub fn interna(nome: &str) -> bool {
-    matches!(nome, PLANO_ESCREVER | PLANO_ATUALIZAR | DELEGAR)
+    matches!(
+        nome,
+        PLANO_ESCREVER | PLANO_ATUALIZAR | PLANO_APRESENTAR | DELEGAR
+    )
 }
 
 pub struct Interna {
@@ -75,18 +80,55 @@ impl Interna {
         }
     }
 
+    pub fn plano_apresentar() -> Self {
+        Interna {
+            perfil: Perfil::novo(
+                PLANO_APRESENTAR,
+                "Só no modo plano: mostra o plano à pessoa e espera ela aprovar. Escreva antes os passos com plano.escrever; aqui vai um resumo curto, em português simples, do que vai mudar e por quê. Aprovado, você sai do modo plano e pode executar; recusado, você recebe o motivo e ajusta o plano.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "resumo": {"type": "string", "minLength": 1, "maxLength": 8000}
+                    },
+                    "required": ["resumo"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
+    }
+
     pub fn delegar() -> Self {
+        Self::delegar_para(&[])
+    }
+
+    /// `agente.delegar` com os bots que existem nesta instalação: o esquema só aceita esses
+    /// nomes em `perfil` e a descrição os lista, para o modelo não inventar um (B14). Lista
+    /// vazia = qualquer nome (o registro de referência e quem não sabe os bots).
+    pub fn delegar_para(bots: &[String]) -> Self {
+        let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge.".to_string();
+        let mut perfil = json!({"type": "string", "maxLength": 64});
+        descricao.push_str(" `destino = \"acp:<agente>\"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina.");
+        if !bots.is_empty() {
+            descricao.push_str(&format!(
+                " Perfis que existem (use um destes nomes, exato): {}.",
+                bots.join(", ")
+            ));
+            perfil = json!({"type": "string", "enum": bots});
+        }
         Interna {
             perfil: Perfil::novo(
                 DELEGAR,
-                "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `destino = \"acp:<agente>\"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina.",
+                descricao,
                 json!({
                     "type": "object",
                     "properties": {
                         "tarefa": {"type": "string", "minLength": 1, "maxLength": 20000},
-                        "perfil": {"type": "string", "maxLength": 64},
-                        "destino": {"type": "string", "maxLength": 64, "pattern": "^acp:[A-Za-z0-9_.-]+$"},
-                        "max_passos": {"type": "integer", "minimum": 1, "maximum": 100}
+                        "perfil": perfil,
+                        "skill": {"type": "string", "maxLength": 64},
+                        "max_passos": {"type": "integer", "minimum": 1, "maximum": 100},
+                        "isolar": {"type": "boolean"},
+                        "destino": {"type": "string", "maxLength": 64, "pattern": "^acp:[A-Za-z0-9_.-]+$"}
                     },
                     "required": ["tarefa"],
                     "additionalProperties": false
@@ -110,5 +152,34 @@ impl Ferramenta for Interna {
             "{} só funciona dentro de uma execução do agente",
             self.perfil.nome
         )))
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::Registro;
+
+    #[test]
+    fn delegar_so_aceita_os_bots_que_existem() {
+        let bots = ["calc".to_string(), "revisor".to_string()];
+        let mut r = Registro::novo();
+        r.registrar(Interna::delegar_para(&bots)).unwrap();
+        let p = r.perfil(DELEGAR).unwrap();
+        assert!(p.descricao.contains("calc, revisor"), "{}", p.descricao);
+        assert!(r
+            .validar(DELEGAR, &json!({"tarefa": "x", "perfil": "revisor"}))
+            .is_ok());
+        let erro = r
+            .validar(DELEGAR, &json!({"tarefa": "x", "perfil": "inventado"}))
+            .unwrap_err()
+            .to_string();
+        assert!(erro.contains("calc") && erro.contains("revisor"), "{erro}");
+        // Sem lista, qualquer nome passa (a referência das ferramentas).
+        let mut r = Registro::novo();
+        r.registrar(Interna::delegar()).unwrap();
+        assert!(r
+            .validar(DELEGAR, &json!({"tarefa": "x", "perfil": "inventado"}))
+            .is_ok());
     }
 }

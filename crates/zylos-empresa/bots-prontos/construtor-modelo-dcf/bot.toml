@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Construtor DCF"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.escrever", "web.buscar", "web.ler", "codigo.executar", "relogio.agora", "humano.perguntar", "matematica.calcular"]
+negadas = []
+
+[aprovacao]
+sempre = ["web.buscar", "web.ler"]
+
+[limites]
+max_passos = 60
+max_custo_usd = 4.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

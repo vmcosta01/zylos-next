@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Automatizador de Navegador"
+
+[ferramentas]
+permitidas = ["navegador.abrir", "navegador.ler", "navegador.clicar", "navegador.digitar", "navegador.tecla", "navegador.captura", "navegador.fechar", "web.buscar", "web.ler", "humano.perguntar", "plano.escrever", "plano.atualizar"]
+negadas = []
+
+[aprovacao]
+sempre = ["navegador.clicar", "navegador.digitar", "navegador.tecla"]
+
+[limites]
+max_passos = 60
+max_custo_usd = 1.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

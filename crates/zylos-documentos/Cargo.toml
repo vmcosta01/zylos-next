@@ -1,0 +1,28 @@
+[package]
+name = "zylos-documentos"
+description = "F33 trilha C: índice dos documentos do manifesto em 5 famílias, auditor de deriva e ciclo de correção pelos documentos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+toml = "0.8"
+regex = "1"
+chrono = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+jsonschema = { workspace = true }
+tracing = { workspace = true }
+zylos-evidence-ledger = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

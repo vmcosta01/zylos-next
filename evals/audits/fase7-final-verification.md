@@ -50,7 +50,7 @@
 
 ## Artifacts Index
 
-All Phase 7 documents are located under `C:\Users\Paulo\zylos-next\`:
+All Phase 7 documents are located under `zylos-next\`:
 
 ```
 docs/

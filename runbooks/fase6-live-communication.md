@@ -33,7 +33,7 @@ A Fase 6 implementa a camada de comunicação em tempo real do Zylos-Next:
 
 ```bash
 # 1. Compilação cross-crate
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo check --workspace 2>&1 | tail -20
 
 # 2. Testes zylos-live-comm (Sprint 6.1 + 6.3)

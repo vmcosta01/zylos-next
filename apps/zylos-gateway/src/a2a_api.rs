@@ -325,6 +325,9 @@ async fn enviar(
         pai: None,
         anexos: Vec::new(),
         quem: quem.clone(),
+        modo: None,
+        escolha: Default::default(),
+        fim: Default::default(),
     };
     execucoes_api::iniciar(st, bot, inicio)
         .await

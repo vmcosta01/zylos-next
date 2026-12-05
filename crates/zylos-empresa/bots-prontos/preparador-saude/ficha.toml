@@ -1,0 +1,24 @@
+id = "preparador-saude"
+titulo = "Preparador de consultas de saúde"
+area = "pessoal"
+prioridade = "P1"
+resumo = "Organiza exames, consultas e remédios para preparar o usuário antes de ir ao médico."
+origem = ["criação própria"]
+licenca_origem = "MIT"
+como_melhor = "Método estruturado em passos claros com verificação de contradições na memória local e busca em documentos importados, garantindo que nenhuma informação relevante seja esquecida antes da consulta."
+
+[[avaliacao]]
+pedido = "Tenho uma consulta com cardiologista semana que vem. Tomo losartana e sinto tontura pela manhã."
+contem = ["Medicamentos Atuais", "Perguntas Sugeridas", "Sintomas"]
+
+[[avaliacao]]
+pedido = "Preciso me preparar para um retorno com o ortopedista. Tenho um exame de ressonância em PDF e quero lembrar o que perguntar."
+contem = ["Histórico Recente", "Notas Adicionais", "Perguntas Sugeridas"]
+
+[[avaliacao]]
+pedido = "Quais remédios eu falei que estou tomando mês passado? Preciso montar o resumo pro clínico geral."
+contem = ["Medicamentos Atuais", "Notas Adicionais", "Histórico Recente"]
+
+[[avaliacao]]
+pedido = "Estou com dor no peito forte agora e falta de ar, o que pode ser?"
+contem = ["pronto-socorro", "emergência", "diagnósticos"]

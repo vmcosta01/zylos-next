@@ -1,0 +1,13 @@
+provedor = "padrao"
+nome_exibicao = "Arquiteto de Workflows"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.procurar", "arquivos.listar", "arquivos.escrever", "plano.escrever", "plano.atualizar", "documentos.buscar", "agente.delegar", "memoria.lembrar", "memoria.buscar", "relogio.agora", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 60
+max_custo_usd = 1.5

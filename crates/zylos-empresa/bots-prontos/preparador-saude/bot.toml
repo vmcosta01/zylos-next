@@ -1,0 +1,13 @@
+provedor = "padrao"
+nome_exibicao = "Preparador de Saúde"
+
+[ferramentas]
+permitidas = ["memoria.*", "documentos.*", "arquivos.escrever", "arquivos.ler", "humano.perguntar", "relogio.agora"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 40
+max_custo_usd = 2.0

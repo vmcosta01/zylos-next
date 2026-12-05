@@ -66,9 +66,11 @@ impl CerebroAgente {
 fn texto_de(partes: &[Parte]) -> String {
     partes
         .iter()
-        .map(|p| match p {
-            Parte::Texto { texto } => texto.as_str(),
-            Parte::Imagem { .. } => "[imagem]",
+        .filter_map(|p| match p {
+            Parte::Texto { texto } => Some(texto.as_str()),
+            Parte::Imagem { .. } => Some("[imagem]"),
+            // O raciocínio de outro modelo não vai para o agente externo.
+            Parte::Raciocinio { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")

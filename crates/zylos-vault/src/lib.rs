@@ -350,26 +350,7 @@ impl Vault {
     }
 
     fn create_tables_and_salt(db: &Connection) -> Result<[u8; 16]> {
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value BLOB NOT NULL);
-             CREATE TABLE IF NOT EXISTS secrets (
-                 key TEXT PRIMARY KEY,
-                 ciphertext BLOB NOT NULL,
-                 nonce BLOB NOT NULL,
-                 tags TEXT NOT NULL DEFAULT '[]',
-                 created_at INTEGER NOT NULL,
-                 updated_at INTEGER NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS audit_log (
-                 id TEXT PRIMARY KEY,
-                 timestamp INTEGER NOT NULL,
-                 action TEXT NOT NULL,
-                 target_key TEXT NOT NULL,
-                 caller TEXT NOT NULL,
-                 success INTEGER NOT NULL
-             );
-             CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_log(timestamp);",
-        )?;
+        zylos_migracoes::aplicar_nomeado(db, "cofre", MIGRACOES).map(|_| ())?;
 
         let mut salt = [0u8; 16];
         rand::thread_rng().fill_bytes(&mut salt);
@@ -443,6 +424,9 @@ impl Vault {
 }
 
 // ─── Tests ─────────────────────────────────────────────────────────
+
+/// F18.3: as migrações do esquema `cofre`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/cofre/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

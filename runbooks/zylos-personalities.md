@@ -88,7 +88,7 @@ Seed é idempotente: roda apenas se tabela estiver vazia. Personalidades seed po
 
 ### 3.1 Build e testes
 ```bash
-cd /c/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-personalities
 # 20 testes: CRUD, divisions, search, fingerprint, serialization, defaults
 ```
@@ -174,7 +174,7 @@ let divisions = registry.list_divisions().await?;
 
 ### 4.1 Verificar se compila
 ```bash
-cd /c/Users/Paulo/zylos-next
+cd zylos-next
 cargo check -p zylos-personalities
 ```
 **Esperado:** `Finished` sem erros.
