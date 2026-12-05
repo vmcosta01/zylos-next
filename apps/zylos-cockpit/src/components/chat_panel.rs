@@ -1029,6 +1029,9 @@ pub fn ChatPanel() -> impl IntoView {
                 // Processos que os bots deixaram rodando (F37.14)
                 <super::processos_fundo::ProcessosFundo />
 
+                // Perguntas dos servidores MCP à pessoa (F37.16)
+                <super::perguntas_mcp::PerguntasMcp />
+
                 {move || save_warning.get().then(|| view! {
                     <div class="error-banner" role="status">
                         <p>{crate::t!("Não foi possível guardar esta conversa no gateway. Ela some ao recarregar.", "Could not save this conversation on the gateway. It disappears on reload.")}</p>
