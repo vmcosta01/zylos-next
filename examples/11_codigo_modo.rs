@@ -298,6 +298,7 @@ async fn rodar(a: &Agente, tarefa: &str) -> (Execucao, f64) {
             CancellationToken::new(),
         )
         .await;
+    zylos_exemplos::gravar_para_portao(&e);
     (e, t.elapsed().as_secs_f64())
 }
 

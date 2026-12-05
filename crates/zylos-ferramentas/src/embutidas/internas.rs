@@ -14,12 +14,14 @@ pub const PLANO_ATUALIZAR: &str = "plano.atualizar";
 pub const DELEGAR: &str = "agente.delegar";
 /// Modo plano (37.4): o agente mostra o plano e espera a pessoa aprovar antes de mexer.
 pub const PLANO_APRESENTAR: &str = "plano.apresentar";
+/// F39.21: trechos exatos de uma saída grande que o laço guardou sem perda (`<<ccr:...>>`).
+pub const CONTEXTO_RECUPERAR: &str = "contexto.recuperar";
 
 /// O laço do agente trata esta ferramenta por dentro?
 pub fn interna(nome: &str) -> bool {
     matches!(
         nome,
-        PLANO_ESCREVER | PLANO_ATUALIZAR | PLANO_APRESENTAR | DELEGAR
+        PLANO_ESCREVER | PLANO_ATUALIZAR | PLANO_APRESENTAR | DELEGAR | CONTEXTO_RECUPERAR
     )
 }
 
@@ -91,6 +93,28 @@ impl Interna {
                         "resumo": {"type": "string", "minLength": 1, "maxLength": 8000}
                     },
                     "required": ["resumo"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
+    }
+
+    pub fn contexto_recuperar() -> Self {
+        Interna {
+            perfil: Perfil::novo(
+                CONTEXTO_RECUPERAR,
+                "Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate) ou uma busca por texto. Use quando o resumo não bastar.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "chave": {"type": "string", "pattern": "^[0-9a-f]{24}$"},
+                        "de": {"type": "integer", "minimum": 1},
+                        "ate": {"type": "integer", "minimum": 1},
+                        "busca": {"type": "string", "minLength": 1, "maxLength": 500},
+                        "max_linhas": {"type": "integer", "minimum": 1, "maximum": 2000}
+                    },
+                    "required": ["chave"],
                     "additionalProperties": false
                 }),
                 Efeito::Leitura,
