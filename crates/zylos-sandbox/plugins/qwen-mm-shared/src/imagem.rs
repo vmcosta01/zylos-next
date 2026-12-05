@@ -92,9 +92,9 @@ pub fn smart_resize(d: &Map<String, Value>) -> Result<Value, PyErr> {
         w_bar = std::cmp::max(factor, wb * factor);
         if h_bar.checked_mul(w_bar).unwrap_or(i128::MAX) > max_pixels {
             if height <= width {
-                w_bar = (max_pixels / (h_bar * factor)) * factor;
+                w_bar = div_piso(max_pixels, h_bar * factor) * factor;
             } else {
-                h_bar = (max_pixels / (w_bar * factor)) * factor;
+                h_bar = div_piso(max_pixels, w_bar * factor) * factor;
             }
         }
     }
@@ -174,4 +174,14 @@ pub fn budget_to_pixels(d: &Map<String, Value>) -> Result<Value, PyErr> {
                 .unwrap()
         });
     Ok(json!(tokens * TOKEN_SIZE * TOKEN_SIZE))
+}
+
+/// Divisão inteira com piso, como o `//` do Python (Rust trunca em direção a zero).
+fn div_piso(a: i128, b: i128) -> i128 {
+    let q = a / b;
+    if (a % b != 0) && ((a < 0) != (b < 0)) {
+        q - 1
+    } else {
+        q
+    }
 }

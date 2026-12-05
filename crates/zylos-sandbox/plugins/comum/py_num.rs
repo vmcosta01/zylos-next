@@ -311,6 +311,14 @@ pub fn round_casas(x: f64, n: i32) -> f64 {
     if x.is_nan() || x.is_infinite() {
         return x;
     }
+    if n > 400 {
+        // mais casas que a precisão de f64: o CPython devolve x
+        return x;
+    }
+    if n < -400 {
+        // 10^-n estoura f64: o CPython devolve zero com o sinal de x
+        return 0.0f64.copysign(x);
+    }
     if n >= 0 {
         let s = format!("{:.*}", n as usize, x);
         s.parse::<f64>().unwrap_or(x)
@@ -471,7 +479,7 @@ pub fn fmt_g(x: f64, prec: usize) -> String {
 }
 
 pub fn fmt_d_zeros(n: i128, largura: usize) -> String {
-    let s = n.abs().to_string();
+    let s = n.unsigned_abs().to_string();
     if s.len() >= largura {
         return if n < 0 { format!("-{}", s) } else { s };
     }
