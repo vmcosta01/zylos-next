@@ -362,7 +362,7 @@ Cada vez que uma dessas duas regras (o juiz de objetivo ou a verificação antes
 
 Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Com isso, `zylos_agente::assinaturas::detectar` acha as assinaturas de falha de uma execução sem chamar modelo: a mesma chamada repetida em seguida, erros seguidos, o mesmo erro várias vezes (números e caminhos viram `#`), os mesmos argumentos repetidos fora de sequência e oscilação entre duas chamadas. `GET /api/v1/custos` traz as 10 assinaturas mais frequentes (`assinaturas`, com exemplos de execuções), para o laço de evolução escolher o que corrigir pelo que mais se repete. No laço, a cada 3 erros de ferramenta seguidos o modelo recebe um aviso para mudar de abordagem.
 
-`GET /api/v1/execucoes/:id/eventos?desde=&ate=&tipo=&ferramenta=&so_erros=&limite=` devolve a trajetória crua por fatia: passos com o detalhe inteiro e o texto do resultado de cada ferramenta (até 4.000 caracteres), `proximo` para a fatia seguinte e as assinaturas da execução. É o acesso do otimizador ao que aconteceu, não só à pontuação.
+`GET /api/v1/execucoes/:id/trajetoria?desde=&ate=&tipo=&ferramenta=&so_erros=&limite=` devolve a trajetória crua por fatia: passos com o detalhe inteiro e o texto do resultado de cada ferramenta (até 4.000 caracteres), `proximo` para a fatia seguinte e as assinaturas da execução. É o acesso do otimizador ao que aconteceu, não só à pontuação.
 
 ## Execução durável
 

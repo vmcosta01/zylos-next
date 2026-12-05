@@ -23,7 +23,7 @@ pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .route("/execucoes/:id/rastro", get(get_rastro))
         .route("/execucoes/:id/rastro/otlp", get(get_rastro_otlp))
-        .route("/execucoes/:id/eventos", get(get_eventos))
+        .route("/execucoes/:id/trajetoria", get(get_trajetoria))
         .route("/custos", get(get_custos))
 }
 
@@ -60,9 +60,9 @@ async fn get_rastro(
     .into_response()
 }
 
-/// `GET /execucoes/:id/eventos?desde=&ate=&tipo=&ferramenta=&so_erros=&limite=` (F40.2): a
+/// `GET /execucoes/:id/trajetoria?desde=&ate=&tipo=&ferramenta=&so_erros=&limite=` (F40.2): a
 /// trajetória crua por fatia, para o otimizador do harness ler o que aconteceu.
-async fn get_eventos(
+async fn get_trajetoria(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     Path(id): Path<String>,
