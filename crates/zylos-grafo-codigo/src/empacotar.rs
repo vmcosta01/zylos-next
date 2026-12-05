@@ -254,8 +254,11 @@ pub fn empacotar(cands: &[Candidato], fonte: &dyn Fonte, orcamento_tokens: usize
         ));
     }
     if omitidos > 0 {
-        let rodape = format!("[+{} símbolos omitidos por orçamento]", omitidos);
-        texto_final.push_str(&rodape);
+        let rodape = format!("[+{omitidos} símbolos omitidos por orçamento]");
+        // A reserva cobre o rodapé; a conferência garante o teto mesmo assim.
+        if tokens(&texto_final) + tokens(&rodape) <= orcamento_tokens {
+            texto_final.push_str(&rodape);
+        }
     }
 
     let total_tokens = tokens(&texto_final);

@@ -173,8 +173,8 @@ fn codificar_jpeg(img: &DynamicImage, qualidade: u8) -> Result<Vec<u8>, String> 
 }
 
 fn b64_len(bytes: &[u8]) -> usize {
-    let engine = base64::engine::general_purpose::STANDARD;
-    engine.encode(bytes).len()
+    // Base64 padrão (com padding): 4 caracteres para cada 3 bytes.
+    bytes.len().div_ceil(3) * 4
 }
 
 pub fn reduzir_imagem(img: &ImagemB64, o: &Orcamento) -> Result<ImagemB64, String> {
@@ -215,12 +215,10 @@ pub fn reduzir_imagem(img: &ImagemB64, o: &Orcamento) -> Result<ImagemB64, Strin
             });
         }
     }
-    for tentativa in 0..6 {
-        let novo_l = (cur_l / 2).max(o.grade);
-        let novo_a = (cur_a / 2).max(o.grade);
-        let novo_l = (novo_l / o.grade).max(1) * o.grade;
-        let novo_a = (novo_a / o.grade).max(1) * o.grade;
-        if novo_l == cur_l && novo_a == cur_a && tentativa > 0 {
+    for _ in 0..6 {
+        let novo_l = ((cur_l / 2) / o.grade).max(1) * o.grade;
+        let novo_a = ((cur_a / 2) / o.grade).max(1) * o.grade;
+        if novo_l == cur_l && novo_a == cur_a {
             break;
         }
         atual = atual.resize_exact(novo_l, novo_a, image::imageops::FilterType::Triangle);
@@ -284,20 +282,16 @@ pub fn aplicar(imagens: Vec<ImagemB64>, o: &Orcamento) -> (Vec<ImagemB64>, Relat
     descartadas.extend(&descartadas_reducao);
     descartadas.sort_unstable();
     descartadas.dedup();
+    // Corta do meio até caber, mantendo a primeira e a última enquanto der.
     let mut total_bytes: usize = resultado.iter().map(|(_, i)| i.base64.len()).sum();
-    while total_bytes > o.bytes_max_total && resultado.len() > 2 {
-        let meio = resultado.len() / 2;
-        let removido = resultado.remove(meio);
+    while total_bytes > o.bytes_max_total && !resultado.is_empty() {
+        let idx = match resultado.len() {
+            1 => 0,
+            2 => 1,
+            n => n / 2,
+        };
+        let removido = resultado.remove(idx);
         total_bytes -= removido.1.base64.len();
-        descartadas.push(removido.0);
-    }
-    if total_bytes > o.bytes_max_total && resultado.len() == 2 {
-        let removido = resultado.remove(1);
-        total_bytes -= removido.1.base64.len();
-        descartadas.push(removido.0);
-    }
-    if total_bytes > o.bytes_max_total && resultado.len() == 1 {
-        let removido = resultado.remove(0);
         descartadas.push(removido.0);
     }
     descartadas.sort_unstable();

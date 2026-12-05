@@ -549,10 +549,71 @@ impl Registro {
             biased;
             _ = ctx.cancelar.cancelled() => Err(ErroFerramenta::Cancelada),
             r = tokio::time::timeout(limite, e.ferramenta.executar(argumentos, ctx)) => match r {
-                Ok(r) => r,
+                Ok(Ok(saida)) => Ok(orcar_imagens(saida).await),
+                Ok(Err(e)) => Err(e),
                 Err(_) => Err(ErroFerramenta::TempoEsgotado(limite.as_secs_f64())),
             },
         }
+    }
+}
+
+/// F39.92: aplica o orçamento de imagem (`orcamento_imagem`) à saída de uma ferramenta. Sem
+/// imagem, devolve igual. Os textos ficam onde estavam, cada imagem mantida volta à posição de
+/// origem e, se algo foi cortado ou reduzido, um texto com o resumo vai no fim.
+pub async fn orcar_imagens(saida: Saida) -> Saida {
+    use orcamento_imagem::{ImagemB64, Orcamento};
+    if !saida
+        .partes
+        .iter()
+        .any(|p| matches!(p, Parte::Imagem { .. }))
+    {
+        return saida;
+    }
+    let orcamento = Orcamento::do_ambiente(&|n| std::env::var(n).ok());
+    let imagens: Vec<ImagemB64> = saida
+        .partes
+        .iter()
+        .filter_map(|p| match p {
+            Parte::Imagem { mime, base64 } => Some(ImagemB64 {
+                mime: mime.clone(),
+                base64: base64.clone(),
+            }),
+            _ => None,
+        })
+        .collect();
+    let Ok((mantidas, relatorio)) =
+        tokio::task::spawn_blocking(move || orcamento_imagem::aplicar(imagens, &orcamento)).await
+    else {
+        return saida;
+    };
+    let descartadas: std::collections::HashSet<usize> =
+        relatorio.descartadas.iter().copied().collect();
+    let mut mantidas = mantidas.into_iter();
+    let mut partes = Vec::with_capacity(saida.partes.len() + 1);
+    let mut n_imagem = 0;
+    for parte in saida.partes {
+        if matches!(parte, Parte::Imagem { .. }) {
+            let i = n_imagem;
+            n_imagem += 1;
+            if descartadas.contains(&i) {
+                continue;
+            }
+            if let Some(m) = mantidas.next() {
+                partes.push(Parte::Imagem {
+                    mime: m.mime,
+                    base64: m.base64,
+                });
+            }
+        } else {
+            partes.push(parte);
+        }
+    }
+    if let Some(r) = relatorio.resumo() {
+        partes.push(Parte::texto(r));
+    }
+    Saida {
+        partes,
+        dados: saida.dados,
     }
 }
 
@@ -672,6 +733,57 @@ pub fn referencia_markdown(reg: &Registro) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn png_56() -> String {
+        use base64::Engine;
+        let mut buf = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::new(56, 56))
+            .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+            .unwrap();
+        base64::engine::general_purpose::STANDARD.encode(&buf)
+    }
+
+    #[tokio::test]
+    async fn orcar_imagens_corta_imagens_demais() {
+        let b64 = png_56();
+        let mut partes = vec![Parte::texto("texto inicial")];
+        partes.extend((0..30).map(|_| Parte::Imagem {
+            mime: "image/png".into(),
+            base64: b64.clone(),
+        }));
+        let r = orcar_imagens(Saida {
+            partes,
+            dados: None,
+        })
+        .await;
+        assert!(matches!(&r.partes[0], Parte::Texto { texto } if texto == "texto inicial"));
+        let n = r
+            .partes
+            .iter()
+            .filter(|p| matches!(p, Parte::Imagem { .. }))
+            .count();
+        assert_eq!(n, 20);
+        match r.partes.last() {
+            Some(Parte::Texto { texto }) => assert!(texto.contains("descartadas"), "{texto}"),
+            outra => panic!("esperava o resumo no fim: {outra:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn orcar_imagens_sem_corte_nao_muda() {
+        let s = Saida {
+            partes: vec![
+                Parte::Imagem {
+                    mime: "image/png".into(),
+                    base64: png_56(),
+                },
+                Parte::texto("depois"),
+            ],
+            dados: None,
+        };
+        let r = orcar_imagens(s.clone()).await;
+        assert_eq!(r.partes, s.partes);
+    }
     use serde_json::json;
 
     struct Lenta;
