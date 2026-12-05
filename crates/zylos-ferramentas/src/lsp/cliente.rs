@@ -331,7 +331,17 @@ impl ClienteLsp {
         self.sincronizar(caminho, texto, id_linguagem).await?;
         let inicio = std::time::Instant::now();
         // Espera: chegou publicação nova para este arquivo, o servidor não tem trabalho em
-        // andamento e passou `quieto` sem nenhum evento. Nunca passa de `espera`.
+        // andamento e passou um período de silêncio. Nunca passa de `espera`.
+        //
+        // O rust-analyzer pode publicar logo depois da mudança uma lista ainda calculada sobre
+        // o texto anterior (já com a versão nova) e só depois a lista certa. Por isso:
+        // - se o servidor foi visto trabalhando depois da mudança e voltou a ficar quieto,
+        //   basta o silêncio normal (`quieto`);
+        // - se não, o silêncio exigido cresce com a demora do servidor: o dobro do tempo
+        //   até a primeira publicação nova, nunca menos que `quieto`. Em máquina lenta
+        //   (runner do Windows) isso dá tempo ao recálculo.
+        let mut viu_trabalho = false;
+        let mut primeira_publicacao: Option<Duration> = None;
         while self.vivo() && inicio.elapsed() < espera {
             // Registra a espera antes de olhar o estado, para não perder um aviso no meio.
             let fut = self.notificador.notified();
@@ -342,13 +352,22 @@ impl ClienteLsp {
                     .lock()
                     .map(|p| !p.is_empty())
                     .unwrap_or(false);
+            viu_trabalho |= ocupado;
             let silencio = self
                 .ultimo_evento
                 .lock()
                 .map(|t| t.elapsed())
                 .unwrap_or_default();
-            if geracao != geracao_inicial && !ocupado && silencio >= quieto {
-                break;
+            if geracao != geracao_inicial {
+                let atraso = *primeira_publicacao.get_or_insert_with(|| inicio.elapsed());
+                let exigido = if viu_trabalho {
+                    quieto
+                } else {
+                    quieto.max(atraso.saturating_mul(2))
+                };
+                if !ocupado && silencio >= exigido {
+                    break;
+                }
             }
             let _ = tokio::time::timeout(Duration::from_millis(100), fut).await;
         }
