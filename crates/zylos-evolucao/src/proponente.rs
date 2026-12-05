@@ -381,8 +381,7 @@ mod testes {
                 uso: Some(UsoConversa {
                     entrada: 100,
                     saida: 40,
-                    cache_lido: 0,
-                    cache_escrito: 0,
+                    ..Default::default()
                 }),
             })
         }
