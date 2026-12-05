@@ -104,21 +104,33 @@ impl Default for DepositoMemoria {
 }
 
 impl Deposito for DepositoMemoria {
-    /// Guardar é idempotente: mesma chave sobrescreve com o mesmo texto e
-    /// reinicia a janela ociosa (é o mesmo texto, então não há perda).
+    /// Guardar é idempotente: mesma chave reinicia a janela ociosa, mas mantém a hora
+    /// da primeira inserção (a vida máxima de 8 × TTL não se estende regravando).
     fn guardar_em(&self, chave: &str, texto: &str, agora: Instant) {
         let mut mapa = match self.mapa.lock() {
             Ok(m) => m,
             Err(e) => e.into_inner(),
         };
-        mapa.insert(
-            chave.to_string(),
-            Entrada {
-                texto: texto.to_string(),
-                inserido: agora,
-                ultimo_uso: agora,
-            },
-        );
+        let vida_max = self.ttl * MULTIPLICADOR_VIDA_MAX;
+        match mapa.get_mut(chave) {
+            Some(e)
+                if agora.duration_since(e.inserido) <= vida_max
+                    && agora.duration_since(e.ultimo_uso) <= self.ttl =>
+            {
+                e.texto = texto.to_string();
+                e.ultimo_uso = agora;
+            }
+            _ => {
+                mapa.insert(
+                    chave.to_string(),
+                    Entrada {
+                        texto: texto.to_string(),
+                        inserido: agora,
+                        ultimo_uso: agora,
+                    },
+                );
+            }
+        }
         drop(mapa);
         let mut n = match self.insercoes.lock() {
             Ok(m) => m,
@@ -163,6 +175,10 @@ impl Deposito for DepositoMemoria {
         };
         mapa.len()
     }
+
+    fn ttl(&self) -> Duration {
+        self.ttl
+    }
 }
 
 /// Depósito: guardar é idempotente; TTL é janela OCIOSA; vida máxima 8 × TTL.
@@ -170,6 +186,10 @@ pub trait Deposito: Send + Sync {
     fn guardar_em(&self, chave: &str, texto: &str, agora: Instant);
     fn ler_em(&self, chave: &str, agora: Instant) -> Option<String>;
     fn tamanho(&self) -> usize;
+    /// Janela ociosa deste depósito (para as mensagens de expiração).
+    fn ttl(&self) -> Duration {
+        TTL_PADRAO
+    }
 }
 
 // ---------- compactação ----------
@@ -292,45 +312,20 @@ pub fn compactar(
 /// Separa em linhas preservando o '\r' no fim de cada pedaço (CRLF intacto).
 /// A última linha sem '\n' conta como linha.
 fn separar_linhas(texto: &str) -> Vec<&str> {
-    let mut linhas: Vec<&str> = Vec::new();
-    let mut inicio = 0;
-    let bytes = texto.as_bytes();
-    for i in 0..bytes.len() {
-        if bytes[i] == b'\n' {
-            // inclui o '\n' e um possível '\r' anterior? Não: o '\n' fica no fim
-            // do pedaço anterior é o que permite recompor byte a byte com '\n'.
-            linhas.push(&texto[inicio..=i]);
-            inicio = i + 1;
-        }
-    }
-    if inicio < texto.len() {
-        linhas.push(&texto[inicio..]);
-    }
-    if linhas.is_empty() && !texto.is_empty() {
-        linhas.push(texto);
-    }
-    linhas
+    texto.split_inclusive('\n').collect()
 }
 
-/// Junta as linhas pedidas exatamente como estavam no original (sem '\r' do
-/// separador duplicado: o '\n' já vem dentro do pedaço quando havia quebra).
-fn juntar_linhas(linhas: &[&str], com_numeros: bool) -> String {
+/// Junta as linhas pedidas exatamente como estavam no original; com números, a
+/// primeira recebe o número `de_linha + 1` (posição real no texto).
+fn juntar_linhas(linhas: &[&str], de_linha: usize, com_numeros: bool) -> String {
     let mut saida = String::new();
     for (idx, l) in linhas.iter().enumerate() {
         if com_numeros {
-            // número da linha real dentro do texto: quem chama passa o deslocamento
-            saida.push_str(&format!(
-                "linha {}: ",
-                DESLOCAMENTO.with(|d| d.get()) + idx + 1
-            ));
+            saida.push_str(&format!("linha {}: ", de_linha + idx + 1));
         }
         saida.push_str(l);
     }
     saida
-}
-
-thread_local! {
-    static DESLOCAMENTO: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 // ---------- recuperação ----------
@@ -360,8 +355,9 @@ pub fn recuperar_limitado(
         .ler_em(chave_pedida, agora)
         .ok_or_else(|| {
             format!(
-                "a saída <<ccr:{}>> não está mais guardada (expirou depois de 30 min sem uso); rode a ferramenta de novo",
-                chave_pedida
+                "a saída <<ccr:{}>> não está mais guardada (expirou depois de {} min sem uso); rode a ferramenta de novo",
+                chave_pedida,
+                deposito.ttl().as_secs().div_ceil(60)
             )
         })?;
 
@@ -383,11 +379,12 @@ pub fn recuperar_limitado(
 
     if let Some(termo) = busca {
         com_numeros = true;
-        static RE: OnceLock<Regex> = OnceLock::new();
-        let esc = regex::escape(&termo.to_lowercase());
-        let re = RE.get_or_init(|| Regex::new(&esc).expect("regex de busca"));
+        if de.is_some() || ate.is_some() {
+            return Err("\"busca\" não combina com \"de\"/\"ate\"".to_string());
+        }
+        let termo = termo.to_lowercase();
         for (i, l) in linhas.iter().enumerate() {
-            if re.is_match(&l.to_lowercase()) {
+            if l.to_lowercase().contains(&termo) {
                 selecionadas.push(i);
             }
         }
@@ -422,41 +419,56 @@ pub fn recuperar_limitado(
         return Err("nenhuma linha achada".to_string());
     }
 
-    DESLOCAMENTO.with(|d| d.set(selecionadas[0]));
-
     let pedacos: Vec<&str> = selecionadas.iter().map(|&i| linhas[i]).collect();
-    let saida = juntar_linhas(&pedacos, com_numeros);
+    let saida = if com_numeros {
+        // Na busca as linhas não são contíguas: numera cada uma pela posição real.
+        pedacos
+            .iter()
+            .zip(&selecionadas)
+            .map(|(l, &i)| juntar_linhas(&[l], i, true))
+            .collect::<String>()
+    } else {
+        juntar_linhas(&pedacos, selecionadas[0], false)
+    };
 
     if saida.chars().count() <= max_chars {
         return Ok(saida);
     }
 
     // Corta por linhas até caber em max_chars, com nota de continuação.
+    let mut parcial = String::new();
     let mut acumulado = 0usize;
     let mut ate_linha = 0usize;
     for (k, l) in pedacos.iter().enumerate() {
-        let custo = l.chars().count()
-            + if com_numeros {
-                format!("linha {}: ", selecionadas[k] + 1).chars().count()
-            } else {
-                0
-            };
-        if acumulado + custo > max_chars && k > 0 {
+        let pedaco = juntar_linhas(&[l], selecionadas[k], com_numeros);
+        let custo = pedaco.chars().count();
+        if acumulado + custo > max_chars {
+            if k == 0 {
+                // Uma linha só já passa do limite: corta a própria linha (por caractere).
+                parcial = pedaco.chars().take(max_chars).collect();
+                let linha = selecionadas[0] + 1;
+                return Ok(format!(
+                    "{parcial}\n[a linha {linha} foi cortada em {max_chars} caracteres; o resto não cabe numa resposta]"
+                ));
+            }
             break;
         }
+        parcial.push_str(&pedaco);
         acumulado += custo;
         ate_linha = k + 1;
     }
     let mostradas_de = selecionadas[0] + 1;
     let mostradas_ate = selecionadas[ate_linha - 1] + 1;
-    let proxima = selecionadas.get(ate_linha).map(|&i| i + 1).unwrap_or(total) + 1;
-
-    let pedacos_cortados: Vec<&str> = pedacos[..ate_linha].to_vec();
-    let parcial = juntar_linhas(&pedacos_cortados, com_numeros);
-    Ok(format!(
-        "{}\n[mostrando as linhas {}–{}; peça de={} para continuar]",
-        parcial, mostradas_de, mostradas_ate, proxima
-    ))
+    match selecionadas.get(ate_linha) {
+        Some(&prox) => Ok(format!(
+            "{}\n[mostrando as linhas {}–{}; peça de={} para continuar]",
+            parcial,
+            mostradas_de,
+            mostradas_ate,
+            prox + 1
+        )),
+        None => Ok(parcial),
+    }
 }
 
 // ---------- esquema da ferramenta ----------
@@ -659,5 +671,91 @@ mod tests {
         deposito.guardar_em("ch", "mesmo texto", t);
         assert_eq!(deposito.tamanho(), 1);
         assert_eq!(deposito.ler_em("ch", t).as_deref(), Some("mesmo texto"));
+    }
+
+    #[test]
+    fn regravar_nao_estende_a_vida_maxima() {
+        let deposito = DepositoMemoria::com_ttl(Duration::from_secs(60));
+        let t0 = agora();
+        deposito.guardar_em("k", "mesmo", t0);
+        for s in (50..=450).step_by(50) {
+            deposito.guardar_em("k", "mesmo", t0 + Duration::from_secs(s));
+        }
+        // 8 × 60 s desde a primeira inserção: em 481 s já morreu, mesmo regravando.
+        assert!(deposito
+            .ler_em("k", t0 + Duration::from_secs(481))
+            .is_none());
+    }
+
+    #[test]
+    fn busca_nao_combina_com_intervalo() {
+        let deposito = DepositoMemoria::novo();
+        deposito.guardar_em("0123456789abcdef01234567", "a\nb\n", agora());
+        let pedido =
+            serde_json::json!({"chave": "0123456789abcdef01234567", "busca": "a", "de": 1});
+        let erro = recuperar(&pedido, &deposito, agora()).unwrap_err();
+        assert!(erro.contains("não combina"));
+    }
+
+    #[test]
+    fn buscas_diferentes_acham_coisas_diferentes() {
+        let deposito = DepositoMemoria::novo();
+        let c = "0123456789abcdef01234567";
+        deposito.guardar_em(c, "alfa\nbeta\ngama\n", agora());
+        let a = recuperar(
+            &serde_json::json!({"chave": c, "busca": "alfa"}),
+            &deposito,
+            agora(),
+        )
+        .unwrap();
+        let g = recuperar(
+            &serde_json::json!({"chave": c, "busca": "GAMA"}),
+            &deposito,
+            agora(),
+        )
+        .unwrap();
+        assert_eq!(a, "linha 1: alfa\n");
+        assert_eq!(g, "linha 3: gama\n");
+    }
+
+    #[test]
+    fn linha_sozinha_maior_que_o_limite_e_cortada() {
+        let deposito = DepositoMemoria::novo();
+        let c = "0123456789abcdef01234567";
+        let enorme = "é".repeat(5000);
+        deposito.guardar_em(c, &enorme, agora());
+        let saida =
+            recuperar_limitado(&serde_json::json!({"chave": c}), &deposito, agora(), 100).unwrap();
+        let (corpo, nota) = saida.split_once("\n[").unwrap();
+        assert_eq!(corpo.chars().count(), 100);
+        assert!(nota.contains("cortada"));
+    }
+
+    #[test]
+    fn sem_linha_seguinte_nao_pede_continuacao() {
+        let deposito = DepositoMemoria::novo();
+        let c = "0123456789abcdef01234567";
+        deposito.guardar_em(c, "um\ndois\n", agora());
+        let saida = recuperar_limitado(
+            &serde_json::json!({"chave": c, "de": 2}),
+            &deposito,
+            agora(),
+            1000,
+        )
+        .unwrap();
+        assert_eq!(saida, "dois\n");
+        assert!(!saida.contains("peça de="));
+    }
+
+    #[test]
+    fn mensagem_de_expiracao_usa_o_ttl_do_deposito() {
+        let deposito = DepositoMemoria::com_ttl(Duration::from_secs(5 * 60));
+        let erro = recuperar(
+            &serde_json::json!({"chave": "0123456789abcdef01234567"}),
+            &deposito,
+            agora(),
+        )
+        .unwrap_err();
+        assert!(erro.contains("5 min"), "{erro}");
     }
 }
