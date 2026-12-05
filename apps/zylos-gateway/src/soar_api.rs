@@ -423,6 +423,12 @@ pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Resul
         }),
     )
     .await;
+    // F33 (33.15): o documento operacional certo para o incidente, antes do playbook rodar.
+    let para_busca = inc.clone();
+    inc["documentos"] =
+        tokio::task::spawn_blocking(move || crate::manifesto_api::sugestoes_para(&para_busca, 3))
+            .await
+            .unwrap_or_else(|_| json!([]));
     let fl = st.fluxos.do_tenant(tenant);
     let todos = fl.listar();
     // Um filtro inválido (arquivo mexido à mão: a API valida ao salvar) nunca dispara;
@@ -978,6 +984,8 @@ fn resposta(inc: &Value) -> Value {
         "repetido": inc["repetido"] == true,
         "execucoes": inc["execucoes"],
         "evidencia": inc["evidencia"],
+        // F33 (33.15): os documentos operacionais que combinam com o incidente.
+        "documentos": inc.get("documentos").cloned().unwrap_or_else(|| json!([])),
     })
 }
 

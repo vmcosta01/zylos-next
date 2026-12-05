@@ -176,4 +176,4 @@ All errors follow RFC 9457 Problem Details format:
 - [DESIGN.md](./DESIGN.md) — Typed data schemas
 - [GOAL-CONTRACT.md](./GOAL-CONTRACT.md) — Verification contracts
 - [ARCHITECTURE.md](../ARCHITECTURE.md) — System topology and data flow
-- [Master Plan §1.6](../IMPLEMENTATION_PLAN.md) — Tech stack decisions
+- [Master Plan §1.6](../docs/IMPLEMENTATION_PLAN.md) — Tech stack decisions

@@ -18,7 +18,7 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
 /// Requisição para investigar jobs vermelhos.
 #[derive(Deserialize)]
 struct PedirInvestigacao {
-    jobs: Vec<zylos_soar::ci_repair::JobVermelho>,
+    jobs: Vec<crate::ci_repair::JobVermelho>,
     #[serde(default)]
     link: Option<String>,
 }
@@ -26,7 +26,7 @@ struct PedirInvestigacao {
 /// Requisição para calcular métricas de execuções.
 #[derive(Deserialize)]
 struct PedirMetricas {
-    runs: Vec<zylos_soar::ci_repair::RunCi>,
+    runs: Vec<crate::ci_repair::RunCi>,
 }
 
 /// Requisição para detectar menção ao agente.
@@ -91,17 +91,17 @@ async fn post_investigar(quem: Identidade, Json(pedido): Json<PedirInvestigacao>
         .iter()
         .map(|job| {
             let log_cortado = cauda(&job.log, 200_000);
-            let job_ajustado = zylos_soar::ci_repair::JobVermelho {
+            let job_ajustado = crate::ci_repair::JobVermelho {
                 log: log_cortado.to_string(),
                 ..job.clone()
             };
-            zylos_soar::ci_repair::classificar(&job_ajustado)
+            crate::ci_repair::classificar(&job_ajustado)
         })
         .collect();
 
-    let saida = zylos_soar::ci_repair::saida_json(&diagnosticos);
-    let comentario = zylos_soar::ci_repair::comentario_progresso(
-        zylos_soar::ci_repair::Etapa::Pronto,
+    let saida = crate::ci_repair::saida_json(&diagnosticos);
+    let comentario = crate::ci_repair::comentario_progresso(
+        crate::ci_repair::Etapa::Pronto,
         &diagnosticos,
         pedido.link.as_deref(),
     );
@@ -126,7 +126,7 @@ async fn post_metricas(quem: Identidade, Json(pedido): Json<PedirMetricas>) -> R
             "no máximo 10.000 execuções por pedido",
         );
     }
-    let metricas = zylos_soar::ci_repair::metricas(&pedido.runs);
+    let metricas = crate::ci_repair::metricas(&pedido.runs);
     (StatusCode::OK, Json(metricas)).into_response()
 }
 
@@ -138,7 +138,7 @@ async fn post_mencao(quem: Identidade, Json(pedido): Json<PedirMencao>) -> Respo
 
     // Comentário do GitHub tem no máximo 65.536 caracteres; o resto não é lido.
     let corpo: String = pedido.corpo.chars().take(65_536).collect();
-    let mencao = zylos_soar::ci_repair::mencao(&corpo, "@zylos");
+    let mencao = crate::ci_repair::mencao(&corpo, "@zylos");
     let resposta = RespostaMencao {
         acionado: mencao.is_some(),
         pedido: mencao.map(|m| m.pedido),

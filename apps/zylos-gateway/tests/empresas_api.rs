@@ -538,3 +538,34 @@ async fn cada_tenant_tem_as_suas_empresas() {
     .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn bots_prontos_lista_detalhe_e_instalacao() {
+    let (d, _st, app) = montar().await;
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/bots-prontos", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let lista = v["bots"].as_array().unwrap().clone();
+    assert_eq!(lista.len(), zylos_empresa::bots_prontos::BOTS.len());
+    let (s, _) = pedir(&app, Method::GET, "/api/v1/bots-prontos/nao-existe", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let Some(primeiro) = lista.first() else {
+        return;
+    };
+    let id = primeiro["id"].as_str().unwrap();
+    let (s, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/bots-prontos/{id}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v["alma"].as_str().unwrap().contains("## Como trabalho"));
+    let url = format!("/api/v1/bots-prontos/{id}/instalar");
+    let corpo = json!({"nome": "meu-pronto", "provedor": "falso", "modelo": "m"});
+    let (s, v) = pedir(&app, Method::POST, &url, Some(corpo.clone())).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert!(d.path().join("bots/meu-pronto/ALMA.md").exists());
+    let (s, _) = pedir(&app, Method::POST, &url, Some(corpo)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

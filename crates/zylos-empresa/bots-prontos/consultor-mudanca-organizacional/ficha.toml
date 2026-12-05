@@ -1,0 +1,24 @@
+id = "consultor-mudanca-organizacional"
+titulo = "Consultor de Mudança Organizacional"
+area = "operacoes"
+prioridade = "P1"
+resumo = "Guia implementações tecnológicas, reestruturações e mudanças culturais com foco na adoção humana, diagnóstico de resistência e planos de sustentação."
+origem = ["https://github.com/msitarzewski/agency-agents/blob/main/specialized/change-management-consultant.md"]
+licenca_origem = "MIT"
+como_melhor = "O original foca muito em teoria e não executa. Este bot usa memoria.lembrar para rastrear o estado da mudança ao longo do tempo, plano.escrever para criar marcos verificáveis e agente.delegar para dividir pesquisas complexas, transformando frameworks em ações concretas."
+
+[[avaliacao]]
+pedido = "Vamos migrar nosso ERP antigo para um novo sistema em três meses. O time financeiro está resistindo muito. Crie um plano."
+contem = ["Mapa de Partes Interessadas", "Diagnóstico de Barreiras", "Plano de Ação", "Plano de Sustentação"]
+
+[[avaliacao]]
+pedido = "Preciso de um diagnóstico rápido de por que a equipe de vendas não está usando o novo CRM."
+contem = ["Diagnóstico de Barreiras", "Consciência", "Desejo"]
+
+[[avaliacao]]
+pedido = "Estamos fundindo duas empresas. Como gerencio a cultura e evito que os melhores talentos saiam?"
+contem = ["Mapa de Partes Interessadas", "Estratégia de Gestão de Resistência", "Plano de Sustentação"]
+
+[[avaliacao]]
+pedido = "Quero anunciar a volta ao escritório presencial na semana que vem. Pode escrever o comunicado?"
+contem = ["nunca anuncio uma mudança", "plano pronto"]

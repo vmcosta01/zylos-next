@@ -7,6 +7,8 @@
 //! - `POST /api/v1/empresas/:nome/tarefas`, `.../tarefas/:id/trabalhar`, `.../decidir`.
 //! - `POST /api/v1/empresas/:nome/pulso` `{ate_acabar}`: cada cargo pega a próxima tarefa.
 //! - `GET /api/v1/personas[/:id]`, `POST /api/v1/personas/:id/instalar`.
+//! - `GET /api/v1/bots-prontos[/:id]`, `POST /api/v1/bots-prontos/:id/instalar`: bots completos
+//!   do catálogo (`zylos_empresa::bots_prontos`).
 //! - `POST /api/v1/enxame/votacao`, `POST /api/v1/enxame/debate`.
 //! - `POST /api/v1/enxame/conselho` (F34.11): bots de provedores diferentes, quórum, limite de
 //!   chamadas ao mesmo tempo por provedor e divergência registrada no livro de evidências.
@@ -33,7 +35,8 @@ use dashmap::DashMap;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_empresa::{
-    conselho, enxame, personas, Empresa, Gastos, Loja, Quadro, Situacao, Tarefa, TarefaNova,
+    bots_prontos, conselho, enxame, personas, Empresa, Gastos, Loja, Quadro, Situacao, Tarefa,
+    TarefaNova,
 };
 use zylos_fluxos::agenda::Cron;
 
@@ -55,6 +58,8 @@ pub struct Empresas {
     pulsos: DashMap<String, String>,
     /// Último acesso de cada pessoa a cada projeto (F31), para juntar avisos.
     pub(crate) presencas: DashMap<String, chrono::DateTime<chrono::Utc>>,
+    /// Fila do coordenador e eventos ao vivo de cada projeto (F31).
+    pub(crate) coordenacao: crate::coordenador::Coordenacao,
 }
 
 impl Empresas {
@@ -64,6 +69,7 @@ impl Empresas {
             trava: tokio::sync::Mutex::new(()),
             pulsos: DashMap::new(),
             presencas: DashMap::new(),
+            coordenacao: Default::default(),
         }
     }
 
@@ -85,7 +91,7 @@ impl Empresas {
     }
 
     /// O tenant local e cada tenant que já tem pasta, com a loja de cada um.
-    fn todos_os_tenants(&self) -> Vec<(String, Loja)> {
+    pub(crate) fn todos_os_tenants(&self) -> Vec<(String, Loja)> {
         let mut v = vec![(
             zylos_agente::TENANT_LOCAL.to_string(),
             Loja::nova(self.loja.raiz.clone()),
@@ -345,6 +351,10 @@ pub fn agendar(st: ExecucoesState) {
         loop {
             t.tick().await;
             disparar_pulsos(&st, chrono::Local::now());
+            // F31: despertares do coordenador, lembretes das conversas e resumo de fora.
+            crate::coordenador::relogio(&st, chrono::Utc::now()).await;
+            // 32.6: a volta noturna do curador de memória (uma por dia, por projeto).
+            crate::coordenador::volta_noturna(&st, chrono::Local::now().fixed_offset()).await;
         }
     });
 }
@@ -417,13 +427,16 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/personas", get(get_personas))
         .route("/personas/:id", get(get_persona))
         .route("/personas/:id/instalar", post(post_instalar))
+        .route("/bots-prontos", get(get_bots_prontos))
+        .route("/bots-prontos/:id", get(get_bot_pronto))
+        .route("/bots-prontos/:id/instalar", post(post_instalar_bot_pronto))
         .route("/enxame/votacao", post(post_votacao))
         .route("/enxame/debate", post(post_debate))
         .route("/enxame/conselho", post(post_conselho))
 }
 
 /// Bots do organograma que ainda não existem (aviso, não erro: dá para criar depois).
-fn bots_faltando(st: &ExecucoesState, e: &Empresa) -> Vec<String> {
+pub(crate) fn bots_faltando(st: &ExecucoesState, e: &Empresa) -> Vec<String> {
     let mut v: Vec<String> = e
         .cargos
         .iter()
@@ -864,6 +877,65 @@ async fn post_instalar(
         Ok(_) => (
             StatusCode::CREATED,
             Json(json!({"bot": nome, "persona": id, "dataset": persona.dataset()})),
+        )
+            .into_response(),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "instalacao", m)),
+    }
+}
+
+async fn get_bots_prontos(_quem: Identidade) -> Response {
+    let v: Vec<Value> = bots_prontos::BOTS.iter().map(|b| b.resumo_json()).collect();
+    Json(json!({"bots": v})).into_response()
+}
+
+fn bot_pronto_inexistente(id: &str) -> Response {
+    problema_simples(
+        StatusCode::NOT_FOUND,
+        "bot-pronto-inexistente",
+        "Bot pronto não encontrado",
+        format!("não há o bot pronto {id}"),
+    )
+}
+
+async fn get_bot_pronto(_quem: Identidade, Path(id): Path<String>) -> Response {
+    let Some(b) = bots_prontos::buscar(&id) else {
+        return bot_pronto_inexistente(&id);
+    };
+    let mut v = b.resumo_json();
+    v["alma"] = json!(b.alma);
+    v["bot_toml"] = json!(b.bot_toml);
+    v["dataset"] = b.dataset().unwrap_or(Value::Null);
+    Json(v).into_response()
+}
+
+#[derive(Deserialize)]
+struct PedidoInstalarPronto {
+    #[serde(default)]
+    nome: Option<String>,
+    /// Vazio ou `padrao`: o bot segue o modelo padrão global.
+    #[serde(default)]
+    provedor: String,
+    #[serde(default)]
+    modelo: String,
+}
+
+async fn post_instalar_bot_pronto(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Json(p): Json<PedidoInstalarPronto>,
+) -> Response {
+    if !quem.administra_a_instalacao() {
+        return sem_permissao("instalar bots na instalação");
+    }
+    let Some(b) = bots_prontos::buscar(&id) else {
+        return bot_pronto_inexistente(&id);
+    };
+    let nome = p.nome.unwrap_or_else(|| id.clone());
+    match bots_prontos::instalar(b, &st.cfg.pasta_bots, &nome, &p.provedor, &p.modelo) {
+        Ok(_) => (
+            StatusCode::CREATED,
+            Json(json!({"bot": nome, "bot_pronto": id, "dataset": b.dataset().unwrap_or(Value::Null)})),
         )
             .into_response(),
         Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "instalacao", m)),

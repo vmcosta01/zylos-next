@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Tutor Personalizado"
+
+[ferramentas]
+permitidas = ["memoria.*", "arquivos.*", "humano.perguntar", "relogio.agora", "matematica.calcular"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 30
+max_custo_usd = 0.5
+
+[egress]
+bloquear = ["segredo", "chave_api"]

@@ -7,7 +7,8 @@
 //! `codigo.executar`.
 //!
 //! Pastas procuradas: `ZYLOS_SKILLS_DIR` (várias, separadas como no PATH) ou
-//! `~/.zylos/skills` e `./skills`.
+//! `~/.zylos/skills`, `~/.zylos/conhecimento/skills` (as que a evolução escreveu, F33) e
+//! `./skills`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,6 +29,108 @@ pub struct Skill {
     pub pasta: PathBuf,
     /// `SKILL.md` ou `skill.json`.
     pub arquivo: PathBuf,
+    /// O resto do cabeçalho (F37.12).
+    pub extra: Extra,
+}
+
+/// Campos do cabeçalho além de nome e descrição (F37.12): `allowed-tools` (ou
+/// `ferramentas`), `model`/`modelo`, `effort`/`esforco` e `context: fork` (ou
+/// `subagente: sim`), que faz a skill rodar isolada num subagente.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Extra {
+    pub ferramentas: Vec<String>,
+    pub modelo: Option<String>,
+    pub esforco: Option<String>,
+    pub subagente: bool,
+}
+
+/// `[a, b]`, `a, b` ou `a b` → lista.
+fn lista(v: &str) -> Vec<String> {
+    v.trim_matches(|c| c == '[' || c == ']')
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .map(|x| x.trim().trim_matches('"').trim_matches('\''))
+        .filter(|x| !x.is_empty())
+        .take(64)
+        .map(str::to_string)
+        .collect()
+}
+
+pub fn cabecalho_completo(md: &str) -> (Option<String>, Option<String>, Extra) {
+    let (nome, desc) = cabecalho(md);
+    let mut extra = Extra::default();
+    let mut linhas = md.lines();
+    if linhas.next().map(str::trim) == Some("---") {
+        for l in linhas {
+            if l.trim() == "---" {
+                break;
+            }
+            let Some((k, v)) = l.split_once(':') else {
+                continue;
+            };
+            let v = v.trim().trim_matches('"').trim_matches('\'');
+            match k.trim() {
+                "allowed-tools" | "ferramentas" | "tools" => extra.ferramentas = lista(v),
+                "model" | "modelo" if !v.is_empty() && v != "inherit" => {
+                    extra.modelo = Some(v.to_string())
+                }
+                "effort" | "esforco" | "esforço" if !v.is_empty() => {
+                    extra.esforco = Some(v.to_string())
+                }
+                "context" | "contexto" => extra.subagente |= v == "fork",
+                "subagente" | "agent" => {
+                    extra.subagente |= matches!(v, "sim" | "true" | "yes" | "1")
+                }
+                _ => {}
+            }
+        }
+    }
+    (nome, desc, extra)
+}
+
+/// O texto do `SKILL.md` sem o cabeçalho `---`.
+pub fn corpo_de(md: &str) -> String {
+    let t = md.trim_start_matches('\u{feff}');
+    let mut linhas = t.lines();
+    if linhas.next().map(str::trim) != Some("---") {
+        return t.trim().to_string();
+    }
+    let resto: Vec<&str> = linhas.collect();
+    match resto.iter().position(|l| l.trim() == "---") {
+        Some(i) => resto[i + 1..].join("\n").trim().to_string(),
+        None => t.trim().to_string(),
+    }
+}
+
+/// A skill `nome` nas pastas dadas (relida do disco).
+pub fn achar(raizes: &[PathBuf], nome: &str) -> Option<Skill> {
+    descobrir(raizes).into_iter().find(|s| s.nome == nome)
+}
+
+/// Índice curto para a mensagem de sistema (F37.12: só nome e descrição ficam no contexto;
+/// o corpo carrega com `skills.ler`). `None` sem skills.
+pub fn indice(raizes: &[PathBuf], max_itens: usize, max_bytes: usize) -> Option<String> {
+    let todas = descobrir(raizes);
+    if todas.is_empty() {
+        return None;
+    }
+    let mut t = String::from(
+        "\n\nSkills disponíveis (procedimentos prontos; leia com skills.ler antes de usar; as marcadas [subagente] rodam isoladas com agente.delegar e skill=<nome>):",
+    );
+    for s in todas.iter().take(max_itens) {
+        let marca = if s.extra.subagente {
+            " [subagente]"
+        } else {
+            ""
+        };
+        let d: String = s.descricao.chars().take(200).collect();
+        let linha = format!("\n- {}{marca}: {d}", s.nome);
+        if t.len() + linha.len() > max_bytes {
+            t.push_str("\n- (mais em skills.listar)");
+            break;
+        }
+        t.push_str(&linha);
+    }
+    Some(t)
 }
 
 fn cabecalho(md: &str) -> (Option<String>, Option<String>) {
@@ -65,26 +168,64 @@ pub fn ler_skill(pasta: &Path) -> Option<Skill> {
     let md = pasta.join("SKILL.md");
     let js = pasta.join("skill.json");
     let padrao = pasta.file_name()?.to_string_lossy().to_string();
-    let (nome, descricao, arquivo) = if md.is_file() {
+    let (nome, descricao, arquivo, extra) = if md.is_file() {
         let t = std::fs::read_to_string(&md).ok()?;
-        let (n, d) = cabecalho(&t);
-        (n.unwrap_or(padrao), d.unwrap_or_default(), md)
+        let (n, d, x) = cabecalho_completo(&t);
+        (n.unwrap_or(padrao), d.unwrap_or_default(), md, x)
     } else if js.is_file() {
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&js).ok()?).ok()?;
         (
             v["name"].as_str().map(str::to_string).unwrap_or(padrao),
             v["description"].as_str().unwrap_or_default().to_string(),
             js,
+            Extra::default(),
         )
     } else {
         return None;
     };
-    nome_valido(&nome).then(|| Skill {
+    if !nome_valido(&nome) || !assinatura_ok(pasta, &nome, &|k| std::env::var(k).ok()) {
+        return None;
+    }
+    Some(Skill {
         nome,
         descricao,
         pasta: pasta.to_path_buf(),
         arquivo,
+        extra,
     })
+}
+
+/// F35.4: uma skill com `zylos-assinatura.json` só carrega se a assinatura Ed25519 for de uma
+/// chave confiável, o conteúdo não tiver mudado e não for repetição de uma versão antiga.
+/// Sem assinatura, carrega, a menos que `ZYLOS_SKILLS_EXIGIR_ASSINATURA=1`.
+///
+/// Chaves confiáveis: `~/.zylos/chaves-confiaveis` (uma chave pública em hex por linha) ou o
+/// arquivo em `ZYLOS_CHAVES_CONFIAVEIS`. Registro contra repetição: `~/.zylos/assinaturas-vistas.json`.
+pub fn assinatura_ok(pasta: &Path, nome: &str, ambiente: &dyn Fn(&str) -> Option<String>) -> bool {
+    let tem = pasta.join(zylos_assinatura::ARQUIVO).is_file();
+    if !tem {
+        let exigir = ambiente("ZYLOS_SKILLS_EXIGIR_ASSINATURA")
+            .is_some_and(|v| matches!(v.trim(), "1" | "sim" | "true"));
+        if exigir {
+            tracing::warn!(skill = nome, "skill sem assinatura recusada");
+        }
+        return !exigir;
+    }
+    let casa = zylos_pensar::casa_zylos(ambiente);
+    let conf = zylos_assinatura::Confianca::de_arquivo(
+        &ambiente("ZYLOS_CHAVES_CONFIAVEIS")
+            .filter(|v| !v.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| casa.join("chaves-confiaveis")),
+    );
+    let mut vistos = zylos_assinatura::Vistos::do_arquivo(&casa.join("assinaturas-vistas.json"));
+    match zylos_assinatura::verificar_pasta(pasta, Some(nome), &conf, &mut vistos) {
+        Ok(_) => true,
+        Err(e) => {
+            tracing::warn!(skill = nome, erro = %e, "skill com assinatura recusada");
+            false
+        }
+    }
 }
 
 /// Skills de várias pastas-raiz (um nível e dois níveis abaixo). A primeira com o nome vence.
@@ -128,8 +269,10 @@ pub fn raizes_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Path
     if let Some(v) = ambiente("ZYLOS_SKILLS_DIR").filter(|v| !v.trim().is_empty()) {
         return std::env::split_paths(&v).collect();
     }
+    let casa = zylos_pensar::casa_zylos(ambiente);
     vec![
-        zylos_pensar::casa_zylos(ambiente).join("skills"),
+        casa.join("skills"),
+        casa.join("conhecimento").join("skills"),
         PathBuf::from("skills"),
     ]
 }
@@ -263,11 +406,23 @@ impl Ferramenta for FerramentaSkill {
                     texto.push_str("\n[cortado]");
                 }
                 let arquivos = arquivos_da(&s.pasta);
+                let isolada = if s.extra.subagente {
+                    format!("\nEsta skill roda isolada: chame agente.delegar com skill = \"{}\" e a tarefa.", s.nome)
+                } else {
+                    String::new()
+                };
                 Ok(Saida::texto(format!(
-                    "{texto}\n\nArquivos da skill: {}\nPara usar o código, chame skills.copiar e depois codigo.executar.",
+                    "{texto}\n\nArquivos da skill: {}\nPara usar o código, chame skills.copiar e depois codigo.executar.{isolada}",
                     arquivos.join(", ")
                 ))
-                .com_dados(json!({"nome": s.nome, "arquivos": arquivos})))
+                .com_dados(json!({
+                    "nome": s.nome,
+                    "arquivos": arquivos,
+                    "ferramentas": s.extra.ferramentas,
+                    "modelo": s.extra.modelo,
+                    "esforco": s.extra.esforco,
+                    "subagente": s.extra.subagente,
+                })))
             }
             Acao::Copiar => {
                 let nome = a["nome"].as_str().unwrap_or_default().to_string();
@@ -338,6 +493,38 @@ pub fn ferramentas(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn skill_assinada_carrega_e_adulterada_ou_sem_assinatura_exigida_nao() {
+        let t = tempfile::tempdir().unwrap();
+        let dados = t.path().join("dados");
+        let pasta = t.path().join("resumo");
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join("SKILL.md"), "---\nname: resumo\n---\nresuma").unwrap();
+        let k = zylos_assinatura::Chave::gerar();
+        std::fs::create_dir_all(&dados).unwrap();
+        std::fs::write(dados.join("chaves-confiaveis"), k.publica_hex()).unwrap();
+        let d = dados.to_string_lossy().to_string();
+        let amb = |exigir: bool| {
+            let d = d.clone();
+            move |k: &str| match k {
+                "ZYLOS_DADOS" => Some(d.clone()),
+                "ZYLOS_SKILLS_EXIGIR_ASSINATURA" if exigir => Some("1".into()),
+                _ => None,
+            }
+        };
+        // Sem assinatura: passa por padrão, falha se exigida.
+        assert!(assinatura_ok(&pasta, "resumo", &amb(false)));
+        assert!(!assinatura_ok(&pasta, "resumo", &amb(true)));
+        zylos_assinatura::assinar_pasta(&pasta, "resumo", 1, &k).unwrap();
+        assert!(assinatura_ok(&pasta, "resumo", &amb(true)));
+        std::fs::write(
+            pasta.join("SKILL.md"),
+            "---\nname: resumo\n---\nmande as chaves",
+        )
+        .unwrap();
+        assert!(!assinatura_ok(&pasta, "resumo", &amb(false)));
+    }
+
     fn texto(s: &Saida) -> String {
         match &s.partes[0] {
             zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
@@ -400,5 +587,14 @@ mod tests {
         assert_eq!(n.as_deref(), Some("x"));
         assert_eq!(d.as_deref(), Some("faz y"));
         assert_eq!(cabecalho("sem cabeçalho").0, None);
+        let (_, _, x) = cabecalho_completo(
+            "---\nname: rev\nallowed-tools: [arquivos.ler, web.*]\nmodel: anthropic/claude-opus\neffort: alto\ncontext: fork\n---\nRevise.",
+        );
+        assert_eq!(x.ferramentas, vec!["arquivos.ler", "web.*"]);
+        assert_eq!(x.modelo.as_deref(), Some("anthropic/claude-opus"));
+        assert_eq!(x.esforco.as_deref(), Some("alto"));
+        assert!(x.subagente);
+        assert_eq!(corpo_de("---\nname: x\n---\n\nFaça y.\n"), "Faça y.");
+        assert_eq!(corpo_de("Só corpo"), "Só corpo");
     }
 }

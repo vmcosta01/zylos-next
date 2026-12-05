@@ -1,0 +1,114 @@
+//! O arquivo de configuração da fila (`<dados>/prs/config.json`) e a montagem da forja e do
+//! clone a partir dele. Usado pela CLI (`zylos prs`) e pelo gateway (rodada automática).
+
+use crate::ciclo::Config;
+use crate::forja::Github;
+use crate::git::GitLocal;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// A fila mais onde está o repositório e como testar o lote.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConfigArquivo {
+    /// `dono/nome` no GitHub.
+    pub repositorio: String,
+    #[serde(default = "api_padrao")]
+    pub api: String,
+    /// Comando do teste do lote, ex.: `["cargo", "test", "--workspace"]`.
+    pub comando_teste: Vec<String>,
+    #[serde(default = "minutos_padrao")]
+    pub tempo_limite_min: u64,
+    #[serde(flatten)]
+    pub fila: Config,
+}
+
+fn api_padrao() -> String {
+    "https://api.github.com".into()
+}
+fn minutos_padrao() -> u64 {
+    60
+}
+
+/// `<casa>/prs`: `config.json`, `estado.json` e o clone `repo/`.
+pub fn pasta_em(casa: &Path) -> PathBuf {
+    casa.join("prs")
+}
+
+/// Lê `config.json` da pasta da fila.
+pub fn ler(pasta: &Path) -> Result<ConfigArquivo, String> {
+    let caminho = pasta.join("config.json");
+    let texto = std::fs::read_to_string(&caminho).map_err(|_| {
+        format!(
+            "sem configuração em {}; veja docs/fila-de-prs.md para o modelo",
+            caminho.display()
+        )
+    })?;
+    serde_json::from_str(&texto).map_err(|e| format!("config.json inválido: {e}"))
+}
+
+/// O token do GitHub: `ZYLOS_GITHUB_TOKEN` ou `GITHUB_TOKEN` (vazio não conta).
+pub fn token(ambiente: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    ["ZYLOS_GITHUB_TOKEN", "GITHUB_TOKEN"]
+        .iter()
+        .filter_map(|k| ambiente(k))
+        .map(|t| t.trim().to_string())
+        .find(|t| !t.is_empty())
+}
+
+/// Monta a forja e o clone da fila (com tempo limite e o token na lista do que esconder).
+pub fn montar(c: &ConfigArquivo, pasta: &Path, token: &str) -> Result<(Github, GitLocal), String> {
+    let (dono, nome) = c
+        .repositorio
+        .split_once('/')
+        .filter(|(d, n)| !d.is_empty() && !n.is_empty() && !n.contains('/'))
+        .ok_or_else(|| "repositorio deve ser dono/nome".to_string())?;
+    let forja = Github::novo(&c.api, dono, nome, token, &c.fila.principal);
+    let mut git = GitLocal::novo(pasta.join("repo"), c.comando_teste.clone());
+    git.principal = c.fila.principal.clone();
+    git.tempo_limite = Duration::from_secs(c.tempo_limite_min.max(1) * 60);
+    git.segredos = vec![token.to_string()];
+    Ok((forja, git))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MINIMA: &str = r#"{"repositorio":"dono/nome","comando_teste":["cargo","test"],
+        "login_zylos":"zylos","logins_victor":["v"]}"#;
+
+    #[test]
+    fn config_minima_com_padroes() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("config.json"), MINIMA).unwrap();
+        let c = ler(d.path()).unwrap();
+        assert_eq!(c.api, "https://api.github.com");
+        assert_eq!(c.tempo_limite_min, 60);
+        assert_eq!(c.fila.tamanho_lote, 5);
+        let (_, git) = montar(&c, d.path(), "tok").unwrap();
+        assert_eq!(git.segredos, vec!["tok".to_string()]);
+    }
+
+    #[test]
+    fn repositorio_errado_e_sem_arquivo() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(ler(d.path()).is_err());
+        let mut c: ConfigArquivo = serde_json::from_str(MINIMA).unwrap();
+        for r in ["sembarra", "/x", "a/b/c"] {
+            c.repositorio = r.into();
+            assert!(montar(&c, d.path(), "t").is_err(), "{r}");
+        }
+    }
+
+    #[test]
+    fn token_ignora_vazio() {
+        let amb = |k: &str| match k {
+            "ZYLOS_GITHUB_TOKEN" => Some("  ".to_string()),
+            "GITHUB_TOKEN" => Some("abc".to_string()),
+            _ => None,
+        };
+        assert_eq!(token(&amb).as_deref(), Some("abc"));
+        assert_eq!(token(&|_| None), None);
+    }
+}

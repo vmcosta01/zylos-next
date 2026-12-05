@@ -12,18 +12,24 @@ members = [
     "crates/zylos-adapters",
     "crates/zylos-agent-shield",
     "crates/zylos-agente",
+    "crates/zylos-assinatura",
     "crates/zylos-analytics",
     "crates/zylos-approval",
+    "crates/zylos-assimilator",
     "crates/zylos-audit-log",
     "crates/zylos-auth",
     "crates/zylos-browser",
     "crates/zylos-browser-takeover",
     "crates/zylos-channels",
+    "crates/zylos-cli-skill-gen",
     "crates/zylos-computer-view",
     "crates/zylos-egress",
     "crates/zylos-empresa",
     "crates/zylos-evidence-ledger",
+    "crates/zylos-documentos",
+    "crates/zylos-evolucao",
     "crates/zylos-ferramentas",
+    "crates/zylos-grafo-codigo",
     "crates/zylos-fluxos",
     "crates/zylos-goals",
     "crates/zylos-hermes-adapter",
@@ -36,17 +42,18 @@ members = [
     "crates/zylos-mobile",
     "crates/zylos-panel",
     "crates/zylos-pensar",
+    "crates/zylos-prs",
     "crates/zylos-personalities",
     "crates/zylos-rag",
     "crates/zylos-rastreador",
     "crates/zylos-regressao",
     "crates/zylos-risco-comando",
+    "crates/zylos-ganchos",
     "crates/zylos-router",
     "crates/zylos-sandbox",
     "crates/zylos-search-mcp",
     "crates/zylos-sentinel",
     "crates/zylos-skills",
-    "crates/zylos-soar",
     "crates/zylos-swarm-orchestrator",
     "crates/zylos-vault",
     "crates/zylos-verification",
@@ -66,6 +73,7 @@ repository = "https://github.com/vmcosta/zylos-next"
 
 [workspace.dependencies]
 zylos-adapters = { path = "crates/zylos-adapters" }
+zylos-grafo-codigo = { path = "crates/zylos-grafo-codigo" }
 zylos-memory-sync = { path = "crates/zylos-memory-sync" }
 zylos-agent-shield = { path = "crates/zylos-agent-shield" }
 zylos-personalities = { path = "crates/zylos-personalities" }
@@ -122,7 +130,7 @@ zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
-zylos-soar = { path = "crates/zylos-soar" }
+zylos-documentos = { path = "crates/zylos-documentos" }
 
 zylos-goals = { path = "crates/zylos-goals" }
 zylos-migracoes = { path = "crates/zylos-migracoes" }
@@ -130,17 +138,21 @@ zylos-migracoes = { path = "crates/zylos-migracoes" }
 zylos-browser-takeover = { path = "crates/zylos-browser-takeover" }
 zylos-browser = { path = "crates/zylos-browser" }
 zylos-evidence-ledger = { path = "crates/zylos-evidence-ledger" }
+zylos-evolucao = { path = "crates/zylos-evolucao" }
 zylos-pensar = { path = "crates/zylos-pensar" }
+zylos-prs = { path = "crates/zylos-prs" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-regressao = { path = "crates/zylos-regressao" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }
+zylos-ganchos = { path = "crates/zylos-ganchos" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
 zylos-agente = { path = "crates/zylos-agente" }
 zylos-vault = { path = "crates/zylos-vault" }
 zylos-egress = { path = "crates/zylos-egress" }
+zylos-assinatura = { path = "crates/zylos-assinatura" }
 zylos-search-mcp = { path = "crates/zylos-search-mcp" }
 async-stream = "0.3"
 serde_urlencoded = "0.7"

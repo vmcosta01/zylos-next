@@ -109,6 +109,11 @@ pub fn rota_publica(path: &str) -> bool {
     if let Some(t) = path.strip_prefix("/api/v1/gatilhos/webhook/") {
         return matches!(t.split_once('/'), Some((id, s)) if !id.is_empty() && !s.is_empty() && !s.contains('/'));
     }
+    // O link de eventos (F37.19) também: quem posta é o CI ou um webhook. O token é sempre
+    // `corpo.assinatura`; sem o ponto é outra rota (`/eventos/painel` pede login).
+    if let Some(t) = path.strip_prefix("/api/v1/eventos/") {
+        return t.contains('.') && !t.contains('/');
+    }
     matches!(
         path,
         "/api/v1/health" | "/api/v1/cockpit/health" | "/api/v1/auth/login" | "/api/v1/auth/refresh"
@@ -783,6 +788,10 @@ mod tests {
         assert!(!rota_publica("/api/v1/gatilhos/webhook/alerta"));
         assert!(!rota_publica("/api/v1/gatilhos"));
         assert!(!rota_publica("/api/v1/aprovacoes/a1/link"));
+        assert!(rota_publica("/api/v1/eventos/abc.def"));
+        assert!(!rota_publica("/api/v1/eventos/a/b"));
+        assert!(!rota_publica("/api/v1/eventos/"));
+        assert!(!rota_publica("/api/v1/eventos/painel"));
         assert_eq!(
             rota_admin(&Method::POST, "/api/v1/aprovacoes/regras/r1/revogar"),
             Some("revogada_por")

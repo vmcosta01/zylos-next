@@ -178,11 +178,12 @@ async fn post_mcp(
             };
             let content: Vec<Value> = partes
                 .into_iter()
-                .map(|p| match p {
-                    Parte::Texto { texto } => json!({"type": "text", "text": texto}),
+                .filter_map(|p| match p {
+                    Parte::Texto { texto } => Some(json!({"type": "text", "text": texto})),
                     Parte::Imagem { mime, base64 } => {
-                        json!({"type": "image", "mimeType": mime, "data": base64})
+                        Some(json!({"type": "image", "mimeType": mime, "data": base64}))
                     }
+                    Parte::Raciocinio { .. } => None,
                 })
                 .collect();
             Json(resposta(&id, json!({"content": content, "isError": erro}))).into_response()

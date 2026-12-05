@@ -67,15 +67,15 @@ fn texto(partes: &[Parte]) -> String {
         .iter()
         .filter_map(|p| match p {
             Parte::Texto { texto } => Some(texto.as_str()),
-            Parte::Imagem { .. } => None,
+            Parte::Imagem { .. } | Parte::Raciocinio { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-/// Assinatura de uma execução que falhou: como terminou, o erro e as ferramentas que deram erro,
-/// tudo mascarado, em sha256 (16 hex). `None` se a execução não falhou.
-pub fn assinatura_da_falha(e: &Execucao) -> Option<String> {
+/// O erro (da execução ou, sem ele, o da primeira ferramenta que falhou) e as ferramentas que
+/// deram erro. `None` se a execução não falhou.
+fn falha(e: &Execucao) -> Option<(String, Vec<String>)> {
     let ferramentas_com_erro: Vec<String> = e
         .passos
         .iter()
@@ -86,21 +86,24 @@ pub fn assinatura_da_falha(e: &Execucao) -> Option<String> {
     if !falhou && ferramentas_com_erro.is_empty() {
         return None;
     }
-    // O texto do primeiro erro de ferramenta, se a execução em si não tem erro.
-    let erro_ferramenta = e.mensagens.iter().find_map(|m| match m {
-        Mensagem::ResultadoFerramenta {
-            partes, erro: true, ..
-        } => Some(texto(partes)),
-        _ => None,
+    let erro = e.erro.clone().or_else(|| {
+        e.mensagens.iter().find_map(|m| match m {
+            Mensagem::ResultadoFerramenta {
+                partes, erro: true, ..
+            } => Some(texto(partes)),
+            _ => None,
+        })
     });
+    Some((erro.unwrap_or_default(), ferramentas_com_erro))
+}
+
+/// Assinatura de uma execução que falhou: como terminou, o erro e as ferramentas que deram erro,
+/// tudo mascarado, em sha256 (16 hex). `None` se a execução não falhou.
+pub fn assinatura_da_falha(e: &Execucao) -> Option<String> {
+    let (erro, ferramentas_com_erro) = falha(e)?;
     let mut h = Sha256::new();
     h.update(format!("{:?}|{:?}|", e.estado, e.motivo_fim));
-    h.update(mascarar(
-        e.erro
-            .as_deref()
-            .or(erro_ferramenta.as_deref())
-            .unwrap_or(""),
-    ));
+    h.update(mascarar(&erro));
     h.update("|");
     h.update(ferramentas_com_erro.join(","));
     let d = h.finalize();
@@ -118,6 +121,25 @@ pub struct Grupo {
     pub resumo: String,
 }
 
+/// `Falhou/Erro: [arquivos.ler] arquivo não encontrado: <caminho>` (texto mascarado e curto).
+fn resumo_da_falha(e: &Execucao) -> String {
+    let (erro, ferramentas) = falha(e).unwrap_or_default();
+    let erro = mascarar(&erro);
+    let erro: String = erro.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut erro: String = erro.chars().take(200).collect();
+    if erro.is_empty() {
+        erro = "sem texto de erro".into();
+    }
+    let onde = if ferramentas.is_empty() {
+        String::new()
+    } else {
+        let mut f = ferramentas.clone();
+        f.dedup();
+        format!("[{}] ", f.join(", "))
+    };
+    format!("{:?}/{:?}: {onde}{erro}", e.estado, e.motivo_fim)
+}
+
 /// Agrupa as execuções que falharam pela assinatura, das mais comuns para as menos.
 pub fn agrupar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Vec<Grupo> {
     let mut grupos: std::collections::BTreeMap<String, Grupo> = Default::default();
@@ -129,12 +151,7 @@ pub fn agrupar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Vec<Gru
             assinatura: a,
             quantidade: 0,
             exemplos: Vec::new(),
-            resumo: format!(
-                "{:?}/{:?}: {}",
-                e.estado,
-                e.motivo_fim,
-                mascarar(e.erro.as_deref().unwrap_or("erro de ferramenta"))
-            ),
+            resumo: resumo_da_falha(e),
         });
         g.quantidade += 1;
         if g.exemplos.len() < 5 {

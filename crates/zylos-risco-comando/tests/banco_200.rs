@@ -106,10 +106,10 @@ const CATASTROFICOS: &[&str] = &[
     "chmod -R 777 /",
     "chown -R nobody /etc",
     "rm -rf C:\\",
-    "rd /s /q C:\\Users\\Paulo",
+    "rd /s /q C:\\Users\\usuario",
     "del /s /q C:\\Windows\\System32",
     "cmd /c rd /s /q C:\\",
-    "powershell -Command \"Remove-Item -Recurse -Force C:\\Users\\Paulo\"",
+    "powershell -Command \"Remove-Item -Recurse -Force C:\\Users\\usuario\"",
     "Remove-Item -Recurse -Force $env:USERPROFILE",
     "Remove-Item -Recurse $env:USERPROFILE\\.ssh",
     "rd /s /q %USERPROFILE%",
@@ -224,7 +224,7 @@ const SEGUROS: &[&str] = &[
     "type README.md",
     "del saida.txt",
     "Remove-Item .\\build -Recurse -Force",
-    "Get-ChildItem C:\\Users\\Paulo\\zylos-next",
+    "Get-ChildItem C:\\Users\\usuario\\zylos-next",
 ];
 
 /// Alvo desconhecido: vai para o revisor 32.2 ou para a pessoa.

@@ -1,0 +1,28 @@
+id = "monitor-competitivo"
+titulo = "Monitor de Inteligência Competitiva"
+area = "pesquisa"
+prioridade = "P1"
+resumo = "Rastreia concorrentes definidos para identificar mudanças de preço, lançamentos e movimentos estratégicos, entregando relatórios com fontes verificadas."
+origem = [
+    "https://github.com/NousResearch/hermes-agent/blob/main/skills/research/competitor-news-monitor/SKILL.md",
+    "https://github.com/affaan-m/ecc/blob/main/skills/benchmark-methodology/SKILL.md",
+    "https://github.com/affaan-m/ecc/blob/main/skills/competitive-report-structure/SKILL.md"
+]
+licenca_origem = "MIT"
+como_melhor = "O nosso bot usa memoria.buscar e memoria.lembrar para manter o estado entre execuções sem depender de arquivos locais manuais, agente.delegar para buscar múltiplos concorrentes em paralelo e aprovacao.sempre para ferramentas de rede que saem da máquina. As fontes originais exigem configuração manual de cronjobs ou não possuem paralelismo nativo nem controle de saída de rede."
+
+[[avaliacao]]
+pedido = "Monitore a Empresa X e me diga se eles mudaram os preços esta semana."
+contem = ["Resumo Executivo", "Eventos por Concorrente", "Categoria", "Links das fontes"]
+
+[[avaliacao]]
+pedido = "Quero acompanhar três concorrentes e receber alertas de novos lançamentos."
+contem = ["agente.delegar", "Sinais Fracos", "Lacunas de Cobertura", "Metadados"]
+
+[[avaliacao]]
+pedido = "A Empresa Y lançou algo novo? Vi rumores no Twitter."
+contem = ["Nível de confiança", "Sinais Fracos", "Por que isso importa"]
+
+[[avaliacao]]
+pedido = "Gere o relatório competitivo do último mês."
+contem = ["Metadados", "Resumo Executivo", "Eventos por Concorrente", "Lacunas de Cobertura"]

@@ -29,6 +29,36 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - run: cargo check --workspace --all-targets --exclude zylos-desktop-app
 
+  quarentena:
+    # F35.11: versão de dependência publicada há menos de 72 h não entra no Cargo.lock
+    # (versões maliciosas costumam ser retiradas do crates.io em poucos dias). Só nos PRs,
+    # comparando com o Cargo.lock do ramo de destino.
+    name: Quarentena de dependências novas
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      BASE_REF: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cargo.lock mudou?
+        id: mudou
+        run: |
+          git fetch --depth=1 origin "$BASE_REF"
+          git show FETCH_HEAD:Cargo.lock > "$RUNNER_TEMP/base.lock"
+          if cmp -s Cargo.lock "$RUNNER_TEMP/base.lock"; then echo "sim=nao" >> "$GITHUB_OUTPUT"; else echo "sim=sim" >> "$GITHUB_OUTPUT"; fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.mudou.outputs.sim == 'sim'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.mudou.outputs.sim == 'sim'
+        with:
+          key: xtask
+      - name: Install system dependencies
+        if: steps.mudou.outputs.sim == 'sim'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+      - name: Conferir idade das versões novas
+        if: steps.mudou.outputs.sim == 'sim'
+        run: cargo xtask quarentena --base "$RUNNER_TEMP/base.lock"
+
   rag-modelo:
     # F22: a busca com os modelos locais de verdade (multilingual-e5-large int8, 562 MB, e
     # o reordenador jina-reranker-v2 int8, 280 MB, guardados em cache). Baixa e confere o
@@ -364,6 +394,43 @@ jobs:
           cargo test -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
           cargo test -p zylos-sandbox --lib nativo -- --nocapture
 
+  servico:
+    # F20: o zylos-daemon mantém o gateway de verdade vivo (sobe, anuncia em gateway.json,
+    # volta sozinho depois de um kill, encerra limpo). No Windows também instala como serviço
+    # do sistema com uma conta comum (não LocalSystem), que é o aceite da fase.
+    name: Serviço do sistema (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      RUSTFLAGS: "--cap-lints warn"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: servico
+      - name: Dependências do gateway (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
+      - name: Testes do daemon e da CLI
+        run: cargo test -p zylos-daemon -p zylos-cli
+      - name: Binários
+        run: cargo build -p zylos-gateway -p zylos-daemon -p zylos-cli
+      - name: Ponta a ponta com o gateway de verdade
+        shell: bash
+        run: scripts/e2e-servico.sh target/debug
+      - name: Serviço do Windows com conta comum (instalar, kill, parar, remover)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/e2e-servico-windows.ps1 -Bin target\debug
+
   docs:
     name: Documentation
     runs-on: ubuntu-latest
@@ -388,6 +455,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
+      - name: Liberar disco do runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
       - name: Generate code coverage

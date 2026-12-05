@@ -41,7 +41,7 @@ Task durability via SQL leases com heartbeat, LostLeaseError, maintenance loop e
 
 ## Runbook SOAR
 
-[`task-durability.runbook.yaml`](../../docs/soar/runbooks/task-durability.runbook.yaml)
+[`task-durability.runbook.yaml`](../../../docs/soar/runbooks/task-durability.runbook.yaml)
 
 ## Fontes
 

@@ -1,7 +1,7 @@
 # Gap Analysis: Master Plan Expandido vs Implementação Atual
 **Data:** 2026-11-09 (ATUALIZADO — verificação profunda via search_files)
 **Base:** zylos-next-master-plan.md (2987 linhas, expandido com REA)  
-**Repositório:** C:/Users/Paulo/zylos-next  
+**Repositório:** zylos-next  
 
 ---
 

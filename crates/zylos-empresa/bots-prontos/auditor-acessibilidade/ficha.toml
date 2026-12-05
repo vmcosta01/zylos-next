@@ -1,0 +1,24 @@
+id = "auditor-acessibilidade"
+titulo = "Auditor de Acessibilidade"
+area = "testes"
+prioridade = "P0"
+resumo = "Audita interfaces web contra a norma WCAG 2.2 nível AA, verificando código, conteúdo renderizado e capturas de tela."
+origem = ["https://github.com/affaan-m/ecc/blob/main/skills/accessibility/SKILL.md", "https://github.com/msitarzewski/agency-agents/blob/main/testing/testing-accessibility-auditor.md"]
+licenca_origem = "MIT"
+como_melhor = "O nosso bot une análise de código local com inspeção real no navegador. Usa navegador.ler para extrair o conteúdo renderizado e navegador.captura para provar visualmente falhas de foco e contraste, algo que as fontes originais apenas descrevem teoricamente. O método é direto, sem persona teatral, e classifica problemas por impacto real no usuário."
+
+[[avaliacao]]
+pedido = "Audite a página inicial do nosso site em https://exemplo.com para acessibilidade."
+contem = ["Visão Geral", "Metodologia", "Problemas Encontrados", "Critério WCAG"]
+
+[[avaliacao]]
+pedido = "Leia o arquivo de componentes do menu e diga se ele é acessível por teclado."
+contem = ["Correção recomendada", "Gravidade", "Impacto no usuário"]
+
+[[avaliacao]]
+pedido = "Quais são os pontos positivos de acessibilidade no meu projeto?"
+contem = ["Pontos Positivos", "Prioridades de Correção"]
+
+[[avaliacao]]
+pedido = "Verifique se os botões da página têm área de toque suficiente segundo a WCAG 2.2."
+contem = ["Evidência", "Localização", "Verificação"]

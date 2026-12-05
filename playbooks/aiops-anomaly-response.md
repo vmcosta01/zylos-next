@@ -15,7 +15,7 @@ Este playbook define **O QUÊ fazer, QUEM decide e COMO escalar** quando o Senti
 
 **Runbooks associados:**
 - [`runbooks/sentinel-aiops.md`](../runbooks/sentinel-aiops.md) — Investigação e troubleshooting do Sentinel
-- [`runbooks/monitoring-observability.md`](../runbooks/monitoring-observability.md) — Métricas e dashboards gerais
+- [`docs/soar/runbooks/monitoring-observability.runbook.yaml`](../docs/soar/runbooks/monitoring-observability.runbook.yaml) — Métricas e dashboards gerais
 
 ---
 
@@ -121,7 +121,7 @@ G3: Serviço estável?
 ## 5. Referências Cruzadas
 
 - **Runbook principal:** [`runbooks/sentinel-aiops.md`](../runbooks/sentinel-aiops.md)
-- **SOAR Workflow:** [`docs/soar/runbooks/sentinel-auto-triage.runbook.yaml`](../docs/soar/runbooks/sentinel-auto-triage.runbook.yaml)
+- **SOAR Workflow:** [`docs/soar/soar-sentinel-auto-remediation.md`](../docs/soar/soar-sentinel-auto-remediation.md)
 - **Playbook relacionado:** [`incident-response.md`](incident-response.md)
 - **Dashboard:** Grafana → "Sentinel Anomaly Detection"
 - **Próxima revisão:** 2027-02-05 ou após próximo SEV-1

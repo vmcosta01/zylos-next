@@ -449,7 +449,9 @@ impl Observador for Gravador {
         // Texto e início de passo não mudam nada que precise voltar depois.
         if matches!(
             ev,
-            EventoAgente::Texto { .. } | EventoAgente::PassoIniciado { .. }
+            EventoAgente::Texto { .. }
+                | EventoAgente::Raciocinio { .. }
+                | EventoAgente::PassoIniciado { .. }
         ) {
             return;
         }
@@ -522,7 +524,7 @@ fn situacao(
         return ("sem_livro", true);
     }
     // Pedia aprovação e ninguém aprovou (a queda veio antes da pausa): a pessoa decide.
-    if crate::precisa_aprovacao(p, &e.aprovacao)
+    if crate::precisa_aprovacao_no(p, &e.aprovacao, ferramentas)
         && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
     {
         return ("aguardando_aprovacao", true);
