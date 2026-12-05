@@ -25,7 +25,7 @@ cliente MCP ──stdio──> zylos-cli mcp --autonomo ──> zylos-gateway --
 - **Ferramentas:** as do Registro, inclusive as que pedem aprovação. Essas **esperam** a decisão na caixa única, com progresso a cada 15 s, até `ZYLOS_MCP_PRAZO_APROVACAO` (600 s). Se o cliente tem *elicitation*, a pergunta aparece também na tela dele; a decisão fica registrada no zylos. Egress (F14) antes e evidência no livro depois.
 - **Bots:** `bot.<nome>` (`{tarefa, contexto?, arquivos?}` → `{resposta, execucao_id, custo, estado}`), execuções normais. Só os de `[mcp] expor_bots` (nenhum por padrão) ou o de `--bot`.
 - **Recursos:** `zylos://documentos/<coleção>`, `zylos://documentos/{colecao}/buscar/{consulta}`, `zylos://execucoes/<id>/rastro`, `zylos://bots/<nome>/memoria`. **Prompts:** `persona.<id>`.
-- **Perfil Hermes** (`--perfil hermes`, só admin): `hermes.skills.*`, `hermes.memoria.*`, `hermes.aprovacao.pedir`, `hermes.orquestrar` e todos os bots. Substitui o antigo `crates/zylos-hermes-adapter`, que era só configuração e foi apagado.
+- **Perfil Hermes** (`--perfil hermes`, só admin): `hermes.skills.*`, `hermes.memoria.*`, `hermes.aprovacao.pedir`, `hermes.orquestrar` e todos os bots. Substitui o antigo crate zylos-hermes-adapter, que era só configuração e foi apagado na F27.7.
 - **Identidade:** tokens pessoais com `mcp:ferramentas` / `mcp:bots` (`escrever` vale pelos dois) e OAuth 2.1 para clientes remotos.
 
 ---
