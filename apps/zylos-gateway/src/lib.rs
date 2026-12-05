@@ -378,6 +378,9 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // F6: o orquestrador de DAG roda nós `agente` e `ferramenta` no mesmo motor.
     let orchestrate = orchestrate.layer(axum::Extension(estado_execucoes.clone()));
     let hermes = hermes.layer(axum::Extension(estado_execucoes.clone()));
+    // F33 33.5: o minerador de erros lê as execuções terminadas.
+    let evolucao_rotas =
+        evolucao_api::router(evolucao).layer(axum::Extension(estado_execucoes.clone()));
     // F7: rastreamentos que pararam no meio continuam.
     if tokio::runtime::Handle::try_current().is_ok() {
         let n = crawl_api::retomar(&estado_execucoes);
@@ -612,7 +615,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(approvals)
                 .merge(spaces)
                 .merge(failures)
-                .merge(evolucao_api::router(evolucao))
+                .merge(evolucao_rotas)
+
                 .merge(prs_api::router(fila_prs))
                 .merge(skills_registry)
                 .merge(federation)

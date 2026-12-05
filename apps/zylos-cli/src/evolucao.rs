@@ -1,8 +1,9 @@
 //! `zylos evolucao` (alias `evoluir`, F33 33.7): o que o zylos aprendeu sozinho, pelo terminal.
 //!
 //! Fala com as rotas `/api/v1/evolucao/*` do gateway (só quem administra a instalação):
-//! resumo do dia, histórico do conhecimento, propostas para aprovar ou rejeitar e o botão de
-//! voltar atrás (`desfazer <commit>` ou `desfazer --hoje`).
+//! resumo do dia, histórico do conhecimento, propostas para aprovar ou rejeitar, o botão de
+//! voltar atrás (`desfazer <commit>` ou `desfazer --hoje`) e o minerador de erros (`minerar`
+//! grava falhas repetidas como casos herméticos; `rodar` mostra quais ainda acontecem).
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
@@ -27,6 +28,14 @@ pub enum EvolucaoAcao {
     Aprovar { id: String },
     /// Rejeita uma proposta pendente
     Rejeitar { id: String },
+    /// Mina agora as falhas repetidas das últimas execuções e grava os casos herméticos
+    Minerar,
+    /// Roda os casos minerados no zylos de agora (sem gasto) e mostra o que ainda falha
+    Rodar {
+        /// Vezes por caso (pass^k)
+        #[arg(long, default_value = "1")]
+        k: u32,
+    },
     /// Desfaz um commit, tudo que mudou sozinho hoje (--hoje) ou desde um dia (--desde)
     Desfazer {
         commit: Option<String>,
@@ -109,6 +118,60 @@ pub fn desfecho(d: &Value) -> String {
         "recusada" => format!("recusada: {}\n", d["motivo"].as_str().unwrap_or_default()),
         _ => format!("{d}\n"),
     }
+}
+
+/// O relatório da mineração, em palavras.
+pub fn texto_mineracao(m: &Value) -> String {
+    let mut s = format!(
+        "{} execução(ões), {} grupo(s) de falha, {} caso(s) novo(s)\n",
+        m["execucoes"].as_u64().unwrap_or(0),
+        m["grupos"].as_u64().unwrap_or(0),
+        m["novos"].as_array().map_or(0, Vec::len)
+    );
+    for n in m["novos"].as_array().into_iter().flatten() {
+        let lado = if n["separado"].as_bool().unwrap_or(false) {
+            "separado"
+        } else {
+            "conhecido"
+        };
+        s.push_str(&format!(
+            "  + {} ({lado}, {} vezes)\n",
+            n["caso"].as_str().unwrap_or_default(),
+            n["suporte"].as_u64().unwrap_or(0)
+        ));
+    }
+    for i in m["ignorados"].as_array().into_iter().flatten() {
+        s.push_str(&format!(
+            "  - {}: {}\n",
+            i["assinatura"].as_str().unwrap_or_default(),
+            i["motivo"].as_str().unwrap_or_default()
+        ));
+    }
+    s
+}
+
+/// A saúde do harness nos casos minerados, em palavras.
+pub fn texto_saude(v: &Value) -> String {
+    let pct = |x: &Value| (x.as_f64().unwrap_or(0.0) * 100.0).round();
+    let mut s = format!(
+        "conhecidos: {} caso(s), {}% passam\nseparados: {} caso(s), {}% passam\n",
+        v["conhecidos"].as_u64().unwrap_or(0),
+        pct(&v["taxa_conhecidos"]),
+        v["separados"].as_u64().unwrap_or(0),
+        pct(&v["taxa_separados"])
+    );
+    let falhando: Vec<&str> = v["falhando"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    if falhando.is_empty() {
+        s.push_str("nenhuma falha minerada acontece mais\n");
+    } else {
+        s.push_str(&format!("ainda falham: {}\n", falhando.join(", ")));
+    }
+    s
 }
 
 /// Uma linha por commit.
@@ -195,6 +258,16 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             .await?;
             (v, "rejeitada\n".into())
         }
+        EvolucaoAcao::Minerar => {
+            let v = post(base, "minerar", json!({})).await?;
+            let t = texto_mineracao(&v["mineracao"]);
+            (v, t)
+        }
+        EvolucaoAcao::Rodar { k } => {
+            let v = get(base, &format!("saude?k={k}")).await?;
+            let t = texto_saude(&v["saude"]);
+            (v, t)
+        }
         EvolucaoAcao::Desfazer {
             commit,
             hoje,
@@ -257,5 +330,26 @@ mod testes {
             .unwrap()
             .starts_with("2026-12-02T00:00:00"));
         assert!(meia_noite_local("02/12").is_err());
+    }
+
+    #[test]
+    fn mineracao_e_saude_em_palavras() {
+        let m = json!({"execucoes": 9, "grupos": 2,
+            "novos": [{"caso": "minerado-ab", "separado": true, "suporte": 3}],
+            "ignorados": [{"assinatura": "cd", "motivo": "erro do modelo, não do harness"}]});
+        let t = texto_mineracao(&m);
+        assert!(
+            t.starts_with("9 execução(ões), 2 grupo(s) de falha, 1 caso(s) novo(s)"),
+            "{t}"
+        );
+        assert!(t.contains("minerado-ab (separado, 3 vezes)") && t.contains("cd: erro do modelo"));
+        let s = texto_saude(
+            &json!({"conhecidos": 4, "separados": 1, "taxa_conhecidos": 0.75,
+            "taxa_separados": 1.0, "falhando": ["minerado-x"]}),
+        );
+        assert!(
+            s.contains("4 caso(s), 75% passam") && s.contains("ainda falham: minerado-x"),
+            "{s}"
+        );
     }
 }

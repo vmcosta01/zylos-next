@@ -17093,7 +17093,9 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-agente",
+ "zylos-ferramentas",
  "zylos-pensar",
+ "zylos-regressao",
 ]
 
 [[package]]
