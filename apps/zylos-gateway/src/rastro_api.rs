@@ -176,6 +176,8 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
             }
         }
     }
+    let mut skills = zylos_agente::skills_uso::Placar::default();
+    execucoes.iter().for_each(|e| skills.somar(e));
     json!({
         "desde": desde,
         "total_usd": total.custo,
@@ -187,6 +189,9 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         "por_modelo": tabela(por_modelo, "modelo", true),
         "por_ferramenta": tabela(por_ferramenta, "ferramenta", false),
         "conclusoes": conclusoes.json(),
+        // F40.9: sucesso por versão de skill, em todo o histórico (o antes/depois de uma mudança
+        // pode ser mais antigo que a janela).
+        "skills": skills.json(20),
         // F40.1: assinaturas de falha mais frequentes (diagnóstico para o laço de evolução).
         "assinaturas": zylos_agente::assinaturas::agrupar(
             execucoes.iter().filter(|e| e.criada_em >= desde)
@@ -289,5 +294,39 @@ mod tests {
         assert_eq!(v["conclusoes_por_bot"][0]["bot"], "a");
         assert_eq!(v["conclusoes_por_bot"][0]["falsas_conclusoes"], 1);
         assert_eq!(v["conclusoes_por_bot"][1]["taxa_pct"], 0.0);
+    }
+
+    #[test]
+    fn skills_por_versao_em_todo_o_historico() {
+        let agora = Utc::now();
+        let com_skill = |estado, quando| {
+            let mut e = exec("a", 0.0, quando);
+            e.estado = estado;
+            e.passos.push(zylos_agente::Passo {
+                numero: 1,
+                tipo: zylos_agente::TipoPasso::Ferramenta,
+                inicio: quando,
+                fim: Some(quando),
+                uso: None,
+                custo_usd: None,
+                detalhe: json!({"nome": "skills.ler", "erro": false,
+                    "skill": {"nome": "planilhas", "versao": "abc123def456"}}),
+            });
+            e
+        };
+        let v = custos(
+            &[
+                com_skill(zylos_agente::EstadoExecucao::Concluida, agora),
+                com_skill(
+                    zylos_agente::EstadoExecucao::Falhou,
+                    agora - Duration::days(30),
+                ),
+            ],
+            agora - Duration::days(7),
+        );
+        assert_eq!(v["skills"][0]["nome"], "planilhas");
+        assert_eq!(v["skills"][0]["execucoes"], 2);
+        assert_eq!(v["skills"][0]["versoes"][0]["taxa_pct"], 50.0);
+        assert_eq!(v["skills"][0]["piorou"], false);
     }
 }

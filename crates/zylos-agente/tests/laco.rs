@@ -2964,3 +2964,33 @@ async fn memoria_experiencial_grava_ao_fim_e_lembra_no_inicio() {
     // Outra conversa (escopo): a nota do cockpit fica retida pela barreira.
     assert!(!tem_bloco(&rodar(true, Some("telegram:1")).await));
 }
+
+/// F40.9: `skills.ler` grava no passo a versão (hash do conteúdo) da skill usada.
+#[tokio::test]
+async fn passo_de_skill_guarda_a_versao() {
+    let raiz = tempfile::tempdir().unwrap();
+    let pasta = raiz.path().join("planilhas");
+    std::fs::create_dir_all(&pasta).unwrap();
+    std::fs::write(
+        pasta.join("SKILL.md"),
+        "---\nname: planilhas\ndescription: soma colunas\n---\nUse a coluna B.",
+    )
+    .unwrap();
+    let mut r = Registro::novo();
+    for f in zylos_ferramentas::skills::ferramentas(vec![raiz.path().to_path_buf()]) {
+        r.registrar_arc(f).unwrap();
+    }
+    let c = Roteiro::com(vec![
+        chamadas(&[("1", "skills.ler", json!({"nome": "planilhas"}))]),
+        texto("Li a skill."),
+    ]);
+    let e = Agente::novo(c, r)
+        .executar(pedido("some a planilha"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let versao = zylos_ferramentas::skills::versao(&pasta);
+    assert_eq!(
+        skills_uso::usadas(&e),
+        vec![("planilhas".to_string(), versao)]
+    );
+}

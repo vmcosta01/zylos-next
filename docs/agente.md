@@ -320,6 +320,10 @@ em SVG, sem biblioteca externa. Qualquer cliente AG-UI pode usar o mesmo `vega_l
 
 Uma skill é uma pasta com `SKILL.md` (cabeçalho com `name:` e `description:`) ou com `skill.json`. O bot vê o catálogo com `skills.listar`, lê as instruções com `skills.ler` e, quando a skill tem código, copia a pasta para o espaço de trabalho com `skills.copiar` e roda com `codigo.executar`. As pastas procuradas são `ZYLOS_SKILLS_DIR` (várias, separadas como no PATH) ou `~/.zylos/skills` e `./skills`. Skill nova aparece sem reiniciar.
 
+### Versão e sucesso de cada skill (F40.9)
+
+Skills são versionadas como código: a versão é um hash do conteúdo da pasta (12 dígitos), devolvido por `skills.ler` e `skills.copiar` e gravado no passo (`detalhe.skill = {nome, versao}`). Mudou um byte do `SKILL.md` ou de um arquivo da skill, mudou a versão. `GET /api/v1/custos` traz o bloco `skills`: as 20 skills mais usadas (as que absorvem mais chamadas vêm primeiro), cada uma com as versões em ordem de aparição, a taxa de execuções concluídas por versão e `piorou: true` quando a versão nova caiu mais de 10 pontos em relação à anterior, com pelo menos 5 execuções em cada. O bloco usa todo o histórico, não só a janela de dias, para o antes e o depois de uma mudança entrarem na conta.
+
 ## Navegador
 
 Quando `web.ler` não basta (página que depende de JavaScript, login, formulário), o bot usa um navegador de verdade: `navegador.abrir {url}`, `navegador.ler`, `navegador.clicar {seletor | texto_visivel}`, `navegador.digitar {seletor | texto_visivel, texto, enter?}`, `navegador.tecla`, `navegador.captura` e `navegador.fechar`. O zylos usa o Chrome, o Edge ou o Chromium já instalados, sem janela; cada execução tem a sua aba (até 4 abertas ao mesmo tempo).

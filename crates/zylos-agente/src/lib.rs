@@ -37,6 +37,7 @@ pub mod rastro;
 mod resumo;
 pub mod revisor;
 pub mod sessao_longa;
+pub mod skills_uso;
 pub mod subagentes;
 pub mod tipos;
 pub mod verificador;
@@ -2273,6 +2274,7 @@ impl Agente {
             let mut parado_filho = 0.0;
             let mut uso_ajudante = None;
             let mut passou_teste = None;
+            let mut skill_usada: Option<Value> = None;
             let mut interface = None;
             let mut fontes = Vec::new();
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
@@ -2336,6 +2338,13 @@ impl Agente {
                         .unwrap_or(false);
                     if c.nome == pre_parada::TESTES {
                         passou_teste = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
+                    }
+                    // F40.9: qual versão da skill a execução usou.
+                    if c.nome.starts_with("skills.") {
+                        skill_usada = s.dados.as_ref().and_then(|d| {
+                            let (n, v) = (d["nome"].as_str()?, d["versao"].as_str()?);
+                            Some(json!({ "nome": n, "versao": v }))
+                        });
                     }
                     (s.partes, erro)
                 }
@@ -2444,6 +2453,9 @@ impl Agente {
             });
             if let Some(t) = erro_texto {
                 detalhe["erro_texto"] = t;
+            }
+            if let (Some(sk), false) = (skill_usada, erro) {
+                detalhe["skill"] = sk;
             }
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
