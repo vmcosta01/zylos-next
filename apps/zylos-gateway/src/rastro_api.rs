@@ -177,7 +177,12 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         }
     }
     let mut skills = zylos_agente::skills_uso::Placar::default();
+    let mut reuso = zylos_agente::catalogo_memoria::Placar::default();
     execucoes.iter().for_each(|e| skills.somar(e));
+    execucoes
+        .iter()
+        .filter(|e| e.criada_em >= desde)
+        .for_each(|e| reuso.somar(e));
     json!({
         "desde": desde,
         "total_usd": total.custo,
@@ -192,6 +197,8 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         // F40.9: sucesso por versão de skill, em todo o histórico (o antes/depois de uma mudança
         // pode ser mais antigo que a janela).
         "skills": skills.json(20),
+        // F40.10: reuso de memória com e sem o catálogo no início.
+        "memoria_reuso": reuso.json(),
         // F40.1: assinaturas de falha mais frequentes (diagnóstico para o laço de evolução).
         "assinaturas": zylos_agente::assinaturas::agrupar(
             execucoes.iter().filter(|e| e.criada_em >= desde)

@@ -16,6 +16,7 @@ pub mod assinaturas;
 pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cache_pedidos;
+pub mod catalogo_memoria;
 pub mod cerebro;
 pub mod conclusao;
 pub mod coordenacao;
@@ -303,6 +304,7 @@ impl Execucao {
             pre_parada: Default::default(),
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
+            catalogo_memoria: 0,
         }
     }
 
@@ -386,6 +388,8 @@ pub struct Agente {
     observacoes_turnos: usize,
     /// F40.4: grava uma nota de experiência ao fim e lembra as parecidas no início.
     experiencia: bool,
+    /// F40.10: mostra os ids e títulos das notas da memória no início.
+    catalogo_memoria: bool,
     /// F40.5: verificador separado antes de encerrar (o gateway liga no coordenador).
     verificador: Option<Arc<dyn verificador::VerificadorFinal>>,
 }
@@ -425,6 +429,7 @@ impl Agente {
             pre_parada: pre_parada::Config::default(),
             observacoes_turnos: 0,
             experiencia: false,
+            catalogo_memoria: false,
             verificador: None,
         }
     }
@@ -653,6 +658,13 @@ impl Agente {
     /// `memoria.buscar` no bot; passa pela barreira entre escopos (F35.6).
     pub fn com_memoria_experiencial(mut self, ligada: bool) -> Self {
         self.experiencia = ligada;
+        self
+    }
+
+    /// Liga o catálogo da memória (F40.10, `[contexto] catalogo_memoria`): a execução começa
+    /// com os ids e títulos das até 20 notas mais recentes do bot (pela barreira do F35.6).
+    pub fn com_catalogo_memoria(mut self, ligado: bool) -> Self {
+        self.catalogo_memoria = ligado;
         self
     }
 
@@ -1163,6 +1175,7 @@ impl Agente {
         self.emitir(&EventoAgente::Iniciou, &mut e).await;
         self.ganchos_inicio(&mut e).await;
         self.lembrar_experiencias(&mut e).await;
+        self.mostrar_catalogo_memoria(&mut e).await;
         self.continuar(&mut e, &cancelar).await;
         e
     }
@@ -2885,8 +2898,7 @@ impl Agente {
     /// F40.4: as notas de experiência parecidas com a tarefa entram como pista no início.
     /// A busca passa pela barreira do F35.6: nota de outro projeto ou canal não aparece.
     async fn lembrar_experiencias(&self, e: &mut Execucao) {
-        const BUSCAR: &str = barreira_memoria::BUSCAR;
-        if !self.experiencia || self.ferramentas.perfil(BUSCAR).is_none() {
+        if !self.experiencia {
             return;
         }
         let args = json!({
@@ -2894,20 +2906,45 @@ impl Agente {
             "etiqueta": experiencia::ETIQUETA,
             "limite": experiencia::QUANTAS,
         });
+        let itens = self.buscar_memoria(e, args).await;
+        if let Some(b) = experiencia::bloco(&itens) {
+            e.mensagens.push(Mensagem::usuario(b));
+        }
+    }
+
+    /// Itens de `memoria.buscar`, já pela barreira do F35.6 (sem a ferramenta ou com erro: vazio).
+    async fn buscar_memoria(&self, e: &Execucao, args: Value) -> Vec<Value> {
+        const BUSCAR: &str = barreira_memoria::BUSCAR;
+        if self.ferramentas.perfil(BUSCAR).is_none() {
+            return Vec::new();
+        }
         let ctx = Self::contexto_memoria(e);
         let r = self.ferramentas.chamar(BUSCAR, args, &ctx).await;
-        let r = barreira_memoria::depois(BUSCAR, r, e.conversa_id.as_deref());
-        let itens = match r {
+        match barreira_memoria::depois(BUSCAR, r, e.conversa_id.as_deref()) {
             Ok(s) => s
                 .dados
                 .and_then(|d| d.get("itens").and_then(Value::as_array).cloned())
                 .unwrap_or_default(),
             Err(err) => {
-                tracing::warn!(erro = %err, "não buscou a memória experiencial");
-                return;
+                tracing::warn!(erro = %err, "não buscou na memória");
+                Vec::new()
             }
-        };
-        if let Some(b) = experiencia::bloco(&itens) {
+        }
+    }
+
+    /// F40.10: os ids e títulos das notas do bot entram no início.
+    async fn mostrar_catalogo_memoria(&self, e: &mut Execucao) {
+        if !self.catalogo_memoria {
+            return;
+        }
+        let itens = self
+            .buscar_memoria(
+                e,
+                json!({ "consulta": "", "limite": catalogo_memoria::MAX_ITENS }),
+            )
+            .await;
+        if let Some((b, n)) = catalogo_memoria::bloco(&itens) {
+            e.catalogo_memoria = n as u32;
             e.mensagens.push(Mensagem::usuario(b));
         }
     }

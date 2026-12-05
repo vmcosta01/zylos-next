@@ -332,6 +332,9 @@ pub struct Execucao {
     /// F40.1: chamadas de ferramenta seguidas que deram erro (zera no primeiro acerto).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub erros_seguidos: u32,
+    /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub catalogo_memoria: u32,
     /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
     /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

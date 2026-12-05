@@ -289,10 +289,12 @@ São duas memórias separadas, ligadas na seção `[contexto]` do `bot.toml`:
 [contexto]
 observacoes_apos_turnos = 2  # 0 (padrão) desliga
 experiencia = true           # padrão: false
+catalogo_memoria = true      # padrão: false
 ```
 
 - **Memória de trabalho** (o que está na conversa): com `observacoes_apos_turnos = N`, cada resultado de ferramenta com N ou mais respostas do modelo depois dele fica só com os primeiros 400 e os últimos 400 caracteres, com uma marca no meio dizendo quanto saiu. O fim fica porque saída de teste e de compilação traz o erro no fim. Vale pela idade da observação, não pelo tamanho do contexto (a poda do F35.8 continua valendo a partir de 50%). Cada vez que compacta fica um passo `compactacao` com `camada: "cabeca_cauda"` no rastro.
 - **Memória experiencial** (o que as execuções ensinaram): com `experiencia = true`, cada execução que termina (concluída ou com falha) grava uma nota curta com a etiqueta `experiencia`: a tarefa, o resultado, as ferramentas usadas, quantas deram erro e os sinais de falha da F40.1. No início de uma execução nova, as até 3 notas mais parecidas com a tarefa entram como pista, marcadas como registro e não como instrução. Precisa de `memoria.lembrar` e `memoria.buscar` no bot. Numa conversa de canal ou projeto, a barreira do F35.6 vale também aqui: nota de outro escopo não aparece.
+- **Catálogo da memória** (F40.10): com `catalogo_memoria = true`, a execução começa com os ids e títulos (primeira linha, até 80 caracteres) das até 20 notas mais recentes do bot, para o modelo saber o que já existe e buscar quando servir. Notas de experiência e de memória de trabalho ficam de fora. `GET /api/v1/custos` traz `memoria_reuso`: das execuções terminadas com e sem catálogo, quantas usaram `memoria.buscar` ou `memoria.liberar`, para medir se o catálogo aumenta o reuso.
 
 ## Perguntar à pessoa
 

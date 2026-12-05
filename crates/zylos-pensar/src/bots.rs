@@ -87,6 +87,7 @@ impl Default for SecaoEncerrar {
 /// [contexto]
 /// observacoes_apos_turnos = 2  # resultado de ferramenta com 2+ respostas depois vira começo+fim (0 = desligado)
 /// experiencia = true           # guarda uma nota de experiência ao fim e lembra as parecidas no início
+/// catalogo_memoria = true      # F40.10: começa com os ids e títulos das notas da memória
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -95,6 +96,8 @@ pub struct SecaoContexto {
     pub observacoes_apos_turnos: u32,
     #[serde(default)]
     pub experiencia: bool,
+    #[serde(default)]
+    pub catalogo_memoria: bool,
 }
 
 /// `[codigo_modo]` do `bot.toml` (F30): o bot pode escrever um programa que chama as
@@ -897,12 +900,13 @@ mod testes_agente {
         assert_eq!(bot.agente.contexto, SecaoContexto::default());
         std::fs::write(
             b.join("bot.toml"),
-            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nexperiencia = true\n",
+            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nexperiencia = true\ncatalogo_memoria = true\n",
         )
         .unwrap();
         let bot = carregar(d.path(), "cx").unwrap();
         assert_eq!(bot.agente.contexto.observacoes_apos_turnos, 2);
         assert!(bot.agente.contexto.experiencia);
+        assert!(bot.agente.contexto.catalogo_memoria);
         std::fs::write(
             b.join("bot.toml"),
             "provedor = \"x\"\n[contexto]\nturnos = 1\n",

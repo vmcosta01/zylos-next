@@ -2994,3 +2994,59 @@ async fn passo_de_skill_guarda_a_versao() {
         vec![("planilhas".to_string(), versao)]
     );
 }
+
+/// F40.10: com o catálogo ligado, a execução começa com os ids e títulos das notas do bot
+/// e marca quantas mostrou; a nota de experiência (F40.4) fica de fora do catálogo.
+#[tokio::test]
+async fn catalogo_da_memoria_no_inicio() {
+    let pasta = tempfile::tempdir().unwrap();
+    let registro = |pasta: &std::path::Path| {
+        let mut r = Registro::novo();
+        for f in zylos_ferramentas::memoria::do_arquivo_com(pasta, None, None).unwrap() {
+            r.registrar_arc(f).unwrap();
+        }
+        r
+    };
+    // Guarda uma nota (o modelo chama memoria.lembrar) e uma experiência.
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "1",
+            "memoria.lembrar",
+            json!({"texto": "O cliente prefere relatórios em PDF\ncom gráficos"}),
+        )]),
+        texto("Guardei."),
+    ]);
+    Agente::novo(c, registro(pasta.path()))
+        .com_memoria_experiencial(true)
+        .executar(pedido("guarde a preferência"), CancellationToken::new())
+        .await;
+    let rodar = |ligado: bool| {
+        let r = registro(pasta.path());
+        async move {
+            Agente::novo(Roteiro::com(vec![texto("ok")]), r)
+                .com_catalogo_memoria(ligado)
+                .executar(pedido("faça o relatório"), CancellationToken::new())
+                .await
+        }
+    };
+    let catalogo = |e: &Execucao| {
+        e.mensagens.iter().find_map(|m| match m {
+            Mensagem::Usuario { partes } => partes.iter().find_map(|p| match p {
+                Parte::Texto { texto } if texto.starts_with(catalogo_memoria::CABECALHO) => {
+                    Some(texto.clone())
+                }
+                _ => None,
+            }),
+            _ => None,
+        })
+    };
+    let e = rodar(true).await;
+    let t = catalogo(&e).expect("catálogo no início");
+    assert!(t.contains(": O cliente prefere relatórios em PDF"), "{t}");
+    assert!(!t.contains("com gráficos"), "só o título: {t}");
+    assert!(!t.contains("Experiência:"), "{t}");
+    assert_eq!(e.catalogo_memoria, 1);
+    let e = rodar(false).await;
+    assert!(catalogo(&e).is_none());
+    assert_eq!(e.catalogo_memoria, 0);
+}
