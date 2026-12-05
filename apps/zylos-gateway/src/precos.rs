@@ -188,6 +188,8 @@ impl Precos {
     }
 
     /// Custo em dólares de uma resposta, ou `None` se o modelo não tem preço na tabela.
+    /// Só entrada e saída: tokens de cache contados em `entrada` pagam o preço cheio (estima
+    /// alto). Quem tem o uso completo usa [`Precos::custo_usd_uso`].
     pub fn custo_usd(&self, provedor: &str, modelo: &str, entrada: u64, saida: u64) -> Option<f64> {
         // Pelo `preco()`, que resolve coringas; antes só a chave exata valia aqui.
         let p = self.preco(provedor, modelo)?;

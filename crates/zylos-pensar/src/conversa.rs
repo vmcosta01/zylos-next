@@ -645,6 +645,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                     .saturating_sub(numero(&u["prompt_tokens_details"]["cached_tokens"])),
                 saida: numero(&u["completion_tokens"]),
                 cache_lido: numero(&u["prompt_tokens_details"]["cached_tokens"]),
+                // O formato OpenAI não informa escrita de cache (não cobra à parte).
                 cache_escrito: 0,
                 rapido: matches!(v["service_tier"].as_str(), Some("priority" | "fast")),
             });
