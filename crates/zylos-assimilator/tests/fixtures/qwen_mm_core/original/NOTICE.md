@@ -4,5 +4,5 @@ licença Apache-2.0 (ver LICENSE), sem mudança de conteúdo. Única mudança: o
 `src/capabilities/core/qwen_mm_plugins_core/renderers/__init__.py` foi salvo com o nome
 `renderers__init__.py`, porque o assimilador copia os arquivos soltos numa pasta só; o
 adaptador refaz os pacotes `shared` e `qwen_mm_plugins_core` antes de importar. Usados só para
-gravar o comportamento do original (F39.109, lote 2); o porte Rust fica em
-crates/zylos-sandbox/plugins/qwen-mm-core.
+gravar o comportamento do original (F39.109, lote 2); o porte Rust será o plugin
+`qwen-mm-core` do sandbox (próximo PR).
