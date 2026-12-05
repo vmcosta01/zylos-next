@@ -2936,7 +2936,7 @@ impl Agente {
                 if let [Parte::Texto { texto }] = partes.as_slice() {
                     if texto.chars().count() > PODA_ACIMA_DE
                         && !texto.contains(PODADO)
-                        && texto != COMPACTADO
+                        && !texto.starts_with(COMPACTADO)
                         && !texto.starts_with(RESUMIDO)
                     {
                         podar.push((i, texto.clone()));
@@ -2950,16 +2950,22 @@ impl Agente {
         let textos: Vec<String> = podar.iter().map(|(_, t)| t.clone()).collect();
         let guardou = self.guardar_na_memoria(e, &textos).await;
         let onde = if guardou {
-            "o conteúdo foi guardado na memória (use memoria.buscar)"
+            "o conteúdo foi guardado na memória (use memoria.buscar); "
         } else {
-            "o conteúdo inteiro está no rastro da execução"
+            ""
         };
         for (i, t) in &podar {
+            let id = match &e.mensagens[*i] {
+                Mensagem::ResultadoFerramenta { id_chamada, .. } => id_chamada.clone(),
+                _ => String::new(),
+            };
+            // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
+            let marcador = arquivar_texto(e, &id, t, "poda");
             let total = t.chars().count();
             let comeco: String = t.chars().take(PODA_MANTEM).collect();
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[*i] {
                 *partes = vec![Parte::texto(format!(
-                    "{comeco}\n[... {} {PODADO}; {onde}]",
+                    "{comeco}\n[... {} {PODADO}; {onde}{marcador}]",
                     total.saturating_sub(PODA_MANTEM)
                 ))];
             }
@@ -3101,21 +3107,34 @@ impl Agente {
             if tokens_estimados(e) <= alvo {
                 break;
             }
-            if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
-                let ja = matches!(partes.as_slice(), [Parte::Texto { texto }]
-                    if texto == COMPACTADO || texto.starts_with(RESUMIDO));
-                if !ja {
+            let (id, inteiro) = match &e.mensagens[i] {
+                Mensagem::ResultadoFerramenta {
+                    partes, id_chamada, ..
+                } => {
+                    let ja = matches!(partes.as_slice(), [Parte::Texto { texto }]
+                        if texto.starts_with(COMPACTADO) || texto.starts_with(RESUMIDO));
+                    if ja {
+                        continue;
+                    }
+                    let mut inteiro: Vec<&str> = Vec::new();
                     for p in partes.iter() {
                         if let Parte::Texto { texto } = p {
                             textos.push(texto.chars().take(4_000).collect());
+                            inteiro.push(texto);
                         }
                     }
-                    *partes = vec![Parte::texto(COMPACTADO)];
-                    primeiro.get_or_insert(i);
-                    removidos += 1;
-                    // F37.2: instruções que vinham nesses resultados voltam no próximo toque.
-                    e.instrucoes_tocadas.clear();
+                    (id_chamada.clone(), inteiro.join("\n"))
                 }
+                _ => continue,
+            };
+            // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
+            let marcador = arquivar_texto(e, &id, &inteiro, motivo);
+            if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
+                *partes = vec![Parte::texto(format!("{COMPACTADO} {marcador}"))];
+                primeiro.get_or_insert(i);
+                removidos += 1;
+                // F37.2: instruções que vinham nesses resultados voltam no próximo toque.
+                e.instrucoes_tocadas.clear();
             }
         }
         let mut resumiu = false;
@@ -3170,6 +3189,32 @@ fn tirar_raciocinio(e: &mut Execucao) {
 }
 
 const COMPACTADO: &str = "[resultado antigo removido para caber no contexto]";
+
+/// Procura o nome da ferramenta que gerou a chamada com `id_chamada` (F39.18).
+fn nome_da_ferramenta(mensagens: &[Mensagem], id_chamada: &str) -> String {
+    for m in mensagens {
+        if let Mensagem::Assistente { chamadas, .. } = m {
+            if let Some(c) = chamadas.iter().find(|c| c.id == id_chamada) {
+                return c.nome.clone();
+            }
+        }
+    }
+    "?".to_string()
+}
+
+/// Arquiva o texto inteiro na execução e devolve o marcador para pôr na conversa (F39.18).
+fn arquivar_texto(e: &mut Execucao, id_chamada: &str, texto: &str, motivo: &str) -> String {
+    let ferramenta = nome_da_ferramenta(&e.mensagens, id_chamada);
+    let chave = e
+        .arquivo_contexto
+        .arquivar(id_chamada, &ferramenta, texto, motivo);
+    e.arquivo_contexto
+        .itens
+        .iter()
+        .find(|item| item.chave == chave)
+        .map(arquivo_contexto::ArquivoContexto::marcador)
+        .unwrap_or_default()
+}
 /// Marca de um resultado podado (camada 1 do F35.8).
 const PODADO: &str = "caracteres podados do contexto";
 /// Resultado maior que isso (em caracteres), fora das últimas mensagens, é podado.
