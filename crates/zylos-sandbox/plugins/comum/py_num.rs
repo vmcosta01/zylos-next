@@ -20,11 +20,6 @@ pub fn repr_float(x: f64) -> String {
         // científica: d.ddde+XX / de-XX, pelo menos 2 dígitos no expoente
         let neg = x < 0.0;
         let ax = x.abs();
-        let e2 = expoente_decimal(ax);
-        // mantissa
-        let m = ax / 10f64.powi(e2);
-        let mut ms = format!("{}", m);
-        // garantir dígitos mínimos: formatar a mantissa com precisão mínima
         // usa {:e} do Rust que já faz o trabalho
         let full = format!("{:e}", ax); // ex: "1.5e16"
         let (mant, exp) = full.split_once('e').unwrap();
@@ -35,27 +30,12 @@ pub fn repr_float(x: f64) -> String {
         if !mant.contains('.') {
             mant.push_str(".0");
         }
-        // CPython: se só há um dígito antes do ponto e nenhum depois, remove ".0"
-        // mant é sempre "d.ddd"; CPython dá "1e+16" (sem .0) quando mantissa == 1
-        let mant_sem_zero = {
-            // remove zeros à direita mas mantém ao menos 1 dígito
-            let mut m2 = mant.clone();
-            while m2.ends_with('0') {
-                let sem_ponto = m2.contains('.');
-                m2.pop();
-                if m2.ends_with('.') && !sem_ponto {
-                    break;
-                }
-            }
-            m2
+        // CPython: remove zeros à direita da mantissa e o ponto, se sobrar só um dígito
+        // "1.0" -> "1", "5.0" -> "5", "1.5" -> "1.5", "1.234" -> "1.234"
+        let mantissa_final = {
+            let m = mant.trim_end_matches('0').trim_end_matches('.');
+            if m.is_empty() { "0".to_string() } else { m.to_string() }
         };
-        let mantissa_final = if mant == "1.0" {
-            "1".to_string()
-        } else {
-            mant.clone()
-        };
-        let _ = mant_sem_zero;
-        let _ = &ms;
         format!("{}{}e{}{:02}", if neg { "-" } else { "" }, mantissa_final, sinal_exp, abse)
     }
 }
@@ -76,7 +56,9 @@ pub fn float_de_str(s: &str) -> Result<f64, PyErr> {
     if valida_float(t) {
         // substitui underscores entre dígitos antes do parse
         let limpo: String = remove_underscores(t);
-        if let Ok(v) = limpo.parse::<f64>() {
+        // converte dígitos decimais (Nd) unicode para dígitos ASCII antes do parse
+        let normalizado: String = normaliza_digitos(&limpo);
+        if let Ok(v) = normalizado.parse::<f64>() {
             return Ok(v);
         }
         // casos especiais já validados: inf/infinity/nan com sinal e caixa variada
@@ -99,49 +81,51 @@ pub fn float_de_str(s: &str) -> Result<f64, PyErr> {
 }
 
 fn e_digito_unicode(c: char) -> Option<u32> {
-    if c.is_ascii_digit() {
-        return Some(c.to_digit(10).unwrap());
-    }
     let v = c as u32;
-    // Nd unicode: usar tabela pequena via propriedade char
-    if c.is_numeric() && c.is_alphanumeric() {
-        // is_numeric inclui No/Nl; só Nd interessa. char::to_digit só cobre ASCII.
-        // Verifica Nd por faixas conhecidas com valor decimal:
-        if let Some(d) = valor_decimal_nd(v) {
-            return Some(d);
-        }
-        return None;
-    }
-    None
+    valor_decimal_nd(v)
 }
 
 fn valor_decimal_nd(v: u32) -> Option<u32> {
-    // faixas Nd conhecidas (código, base do bloco, dígito = v - base)
-    const FAIXAS: &[(u32, u32, u32)] = &[
-        (0x0030, 0x0030, 10), // 0-9
-        (0x0660, 0x0660, 10), // árabe-índico
-        (0x06F0, 0x06F0, 10), // extended arabic
-        (0x0966, 0x0966, 10), // devanagari
-        (0x09E6, 0x09E6, 10), // bengali
-        (0x0A66, 0x0A66, 10), // gurmukhi
-        (0x0AE6, 0x0AE6, 10), // gujarati
-        (0x0B66, 0x0B66, 10), // oriya
-        (0x0BE6, 0x0BE6, 10), // tamil
-        (0x0C66, 0x0C66, 10), // telugu
-        (0x0CE6, 0x0CE6, 10), // kannada
-        (0x0D66, 0x0D66, 10), // malayalam
-        (0x0E50, 0x0E50, 10), // tailandês
-        (0x0ED0, 0x0ED0, 10), // lao
-        (0x0F20, 0x0F20, 10), // tibetano
-        (0x1040, 0x1040, 10), // myanmar
-        (0xFF10, 0xFF10, 10), // fullwidth
+    // faixas Nd conhecidas (base do bloco, dígito = v - base)
+    const FAIXAS: &[(u32, u32)] = &[
+        (0x0030, 10), // 0-9
+        (0x0660, 10), // árabe-índico
+        (0x06F0, 10), // extended arabic
+        (0x07C0, 10), // nko
+        (0x0966, 10), // devanagari
+        (0x09E6, 10), // bengali
+        (0x0A66, 10), // gurmukhi
+        (0x0AE6, 10), // gujarati
+        (0x0B66, 10), // oriya
+        (0x0BE6, 10), // tamil
+        (0x0C66, 10), // telugu
+        (0x0CE6, 10), // kannada
+        (0x0D66, 10), // malayalam
+        (0x0DE6, 10), // sinhala
+        (0x0E50, 10), // tailandês
+        (0x0ED0, 10), // lao
+        (0x0F20, 10), // tibetano
+        (0x1040, 10), // myanmar
+        (0x1090, 10), // myanmar shan
+        (0x17E0, 10), // khmer
+        (0x1810, 10), // mongol
+        (0xFF10, 10), // fullwidth
     ];
-    for (base, _, tam) in FAIXAS {
+    for (base, tam) in FAIXAS {
         if v >= *base && v < *base + *tam {
             return Some(v - *base);
         }
     }
     None
+}
+
+fn normaliza_digitos(s: &str) -> String {
+    s.chars()
+        .map(|c| match valor_decimal_nd(c as u32) {
+            Some(d) => char::from(b'0' + d as u8),
+            None => c,
+        })
+        .collect()
 }
 
 fn valida_float(t: &str) -> bool {
@@ -160,7 +144,7 @@ fn valida_float(t: &str) -> bool {
     let n = chars.len();
     let mut viu_digito = false;
     while i < n {
-        if let Some(_) = e_digito_unicode(chars[i]) {
+        if e_digito_unicode(chars[i]).is_some() {
             viu_digito = true;
             i += 1;
         } else if chars[i] == '_' {
@@ -181,7 +165,7 @@ fn valida_float(t: &str) -> bool {
         i += 1;
         let mut d = false;
         while i < n {
-            if let Some(_) = e_digito_unicode(chars[i]) {
+            if e_digito_unicode(chars[i]).is_some() {
                 d = true;
                 i += 1;
             } else if chars[i] == '_' {
@@ -352,12 +336,12 @@ fn round_half_par(y: f64) -> f64 {
 }
 
 pub fn floordiv_f(a: f64, b: f64) -> Result<f64, PyErr> {
-    let (dv, _md) = float_divmod(a, b)?;
+    let (dv, _md) = float_divmod(a, b, "float floor division by zero")?;
     Ok(dv)
 }
 
 pub fn mod_f(a: f64, b: f64) -> Result<f64, PyErr> {
-    let (_dv, md) = float_divmod(a, b)?;
+    let (_dv, md) = float_divmod(a, b, "float modulo by zero")?;
     Ok(md)
 }
 
@@ -368,26 +352,31 @@ pub fn div_f(a: f64, b: f64) -> Result<f64, PyErr> {
     Ok(a / b)
 }
 
-fn float_divmod(a: f64, b: f64) -> Result<(f64, f64), PyErr> {
+// Algoritmo do CPython (Objects/floatobject.c, _float_div_mod), ao pé da letra
+fn float_divmod(a: f64, b: f64, msg_zero: &str) -> Result<(f64, f64), PyErr> {
     if b == 0.0 {
-        return Err(err("ZeroDivisionError", "float floor division by zero"));
+        return Err(err("ZeroDivisionError", msg_zero));
     }
     let mut modr = a % b; // fmod: sinal do dividendo
-    if modr != 0.0 && (b < 0.0) != (modr < 0.0) {
-        modr += b;
-    }
     let mut div = (a - modr) / b;
-    if modr == 0.0 {
+    if modr != 0.0 {
+        if (b < 0.0) != (modr < 0.0) {
+            modr += b;
+            div -= 1.0;
+        }
+    } else {
         modr = 0.0f64.copysign(b);
     }
-    let mut floordiv = div.floor();
-    if div - floordiv > 0.5 {
-        floordiv += 1.0;
-    }
-    if div == 0.0 {
-        floordiv = (a / b).copysign(0.0f64) * 0.0; // copysign(0, a/b)
-        floordiv = 0.0f64.copysign(a / b);
-    }
+    let floordiv = if div != 0.0 {
+        let fd = div.floor();
+        if div - fd > 0.5 {
+            fd + 1.0
+        } else {
+            fd
+        }
+    } else {
+        0.0f64.copysign(a / b)
+    };
     Ok((floordiv, modr))
 }
 
@@ -433,26 +422,28 @@ pub fn fmt_g(x: f64, prec: usize) -> String {
     let exp: i32 = exp_str.parse().unwrap();
     // expoente decimal do resultado arredondado
     let e = exp;
-    let mant_digits: String = mant_str.chars().filter(|c| *c != '.').collect();
-    let mant_trim: String = mant_digits.trim_end_matches('0').to_string();
+    // mantissa com ponto, ex: "1.23457" — remove zeros à direita mantendo o ponto no lugar
+    let mant_trim = mant_str.trim_end_matches('0').trim_end_matches('.').to_string();
     let mant_trim = if mant_trim.is_empty() { "0".to_string() } else { mant_trim };
+    // dígitos sem ponto, para a notação fixa
+    let digitos: String = mant_trim.chars().filter(|c| *c != '.').collect();
     let corpo = if e >= -4 && e < p as i32 {
         // notação fixa
         if e >= 0 {
-            if (e as usize) >= mant_trim.len() {
+            if (e as usize) >= digitos.len() {
                 // inteiro com zeros
-                let mut s = mant_trim.clone();
-                for _ in 0..(e as usize + 1 - mant_trim.len()) {
+                let mut s = digitos.clone();
+                for _ in 0..(e as usize + 1 - digitos.len()) {
                     s.push('0');
                 }
                 s
             } else {
                 let idx = (e + 1) as usize;
-                format!("{}.{}", &mant_trim[..idx], &mant_trim[idx..])
+                format!("{}.{}", &digitos[..idx], &digitos[idx..])
             }
         } else {
             let zeros = "0".repeat((-e - 1) as usize);
-            format!("0.{}{}", zeros, mant_trim)
+            format!("0.{}{}", zeros, digitos)
         }
     } else {
         let sinal = if e < 0 { '-' } else { '+' };
@@ -518,11 +509,16 @@ mod testes_num {
         assert_eq!(repr_float(1.5e16), "1.5e+16");
         assert_eq!(repr_float(1e-5), "1e-05");
         assert_eq!(repr_float(1.234e-7), "1.234e-07");
+        assert_eq!(repr_float(5e-324), "5e-324");
+        assert_eq!(repr_float(4e+299), "4e+299");
         assert_eq!(repr_float(f64::INFINITY), "inf");
         assert_eq!(repr_float(-0.0), "-0.0");
         assert_eq!(float_de_str("  1_000.5 ").unwrap(), 1000.5);
         assert!(float_de_str("1_").is_err());
         assert!(float_de_str("_1").is_err());
+        assert_eq!(float_de_str("٣").unwrap(), 3.0);
+        assert_eq!(float_de_str("١٢.٥").unwrap(), 12.5);
+        assert_eq!(float_de_str("١_٢").unwrap(), 12.0);
         assert_eq!(float_de(&Value::Bool(true)).unwrap(), 1.0);
         assert!(float_de(&Value::Null).is_err());
         assert_eq!(int_de_str(" 1_000 ").unwrap(), 1000);
@@ -533,10 +529,16 @@ mod testes_num {
         assert_eq!(round_casas(2.675, 2), 2.67);
         assert_eq!(floordiv_f(7.0, 2.0).unwrap(), 3.0);
         assert_eq!(mod_f(7.0, -2.0).unwrap(), -1.0);
+        assert_eq!(floordiv_f(-1.0, f64::INFINITY).unwrap(), -1.0);
+        assert_eq!(floordiv_f(-5.706036383286765e19, 3600.0).unwrap(), -1.585010106468546e16);
         assert!(div_f(1.0, 0.0).is_err());
         assert_eq!(fmt_f(2.675, 2), "2.67");
         assert_eq!(fmt_f_zeros(3.5, 6, 1), "003.5");
         assert_eq!(fmt_g(123456789.0, 6), "1.23457e+08");
+        assert_eq!(fmt_g(1.5e16, 6), "1.5e+16");
+        assert_eq!(fmt_g(1.234e-07, 3), "1.23e-07");
+        assert_eq!(fmt_g(3599.95, 3), "3.6e+03");
+        assert_eq!(fmt_g(5e-324, 6), "4.94066e-324");
         assert_eq!(fmt_g(0.0001, 4), "0.0001");
         assert_eq!(fmt_g(1e-5, 4), "1e-05");
         assert_eq!(fmt_g(100000.0, 6), "100000");
