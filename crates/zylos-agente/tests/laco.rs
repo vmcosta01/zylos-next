@@ -2531,3 +2531,282 @@ fn regra_sempre_cobre_as_irmas_de_verdade() {
         }
     }
 }
+
+// ---- F37.10: resposta em formato garantido ----
+
+fn com_formato(texto_tarefa: &str, esquema: serde_json::Value) -> Execucao {
+    let mut e = Execucao::nova(pedido(texto_tarefa));
+    e.pedir_formato(esquema).unwrap();
+    e
+}
+
+#[tokio::test]
+async fn formato_errado_volta_e_o_certo_fica_estruturado() {
+    let c = Roteiro::com(vec![
+        texto("A versão é 1.2"),
+        texto("```json\n{\"versao\": \"1.2\"}\n```"),
+    ]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let mut e = com_formato(
+        "diga a versão",
+        serde_json::json!({"type": "object", "required": ["versao"], "properties": {"versao": {"type": "string"}}}),
+    );
+    assert!(e.sistema.contains("JSON"));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(
+        e.resposta_estruturada,
+        Some(serde_json::json!({"versao": "1.2"}))
+    );
+    assert_eq!(e.tentativas_formato, 0);
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains(formato::NOTA_FORMATO))
+    )));
+}
+
+#[tokio::test]
+async fn formato_errado_insistente_falha() {
+    let c = Roteiro::com(vec![
+        texto("não sei"),
+        texto("ainda não"),
+        texto("{\"x\": 1}"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut e = com_formato(
+        "diga a versão",
+        serde_json::json!({"type": "object", "required": ["versao"]}),
+    );
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::FormatoInvalido));
+    assert!(e.resposta_estruturada.is_none());
+}
+
+#[test]
+fn esquema_ruim_e_recusado_na_hora() {
+    let mut e = Execucao::nova(pedido("x"));
+    assert!(e.pedir_formato(serde_json::json!("texto")).is_err());
+    assert!(e.formato.is_none());
+}
+
+// ---- F37.8: objetivo com condição de término ----
+
+fn aval(estado: condicao::EstadoCondicao, motivo: &str) -> Option<condicao::Avaliacao> {
+    Some(condicao::Avaliacao {
+        estado,
+        motivo: motivo.into(),
+        proximo_passo: None,
+    })
+}
+
+#[tokio::test]
+async fn objetivo_manda_continuar_ate_cumprir() {
+    use condicao::EstadoCondicao::*;
+    let c = Roteiro::com(vec![texto("Acho que acabei."), texto("Agora sim, pronto.")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas()).com_avaliador_condicao(Arc::new(
+        condicao::AvaliadorFixo::novo(
+            "fixo",
+            vec![
+                aval(Falta, "o README não tem a seção"),
+                aval(Cumprida, "ok"),
+            ],
+        ),
+    ));
+    let mut e = Execucao::nova(pedido("arrume o README"));
+    e.pedir_condicao("README com a seção Instalação").unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.voltas_condicao, 1);
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains(condicao::NOTA_CONDICAO))
+    )));
+}
+
+#[tokio::test]
+async fn objetivo_impossivel_termina_com_falha() {
+    let c = Roteiro::com(vec![texto("Não dá: o serviço não existe.")]);
+    let a = Agente::novo(c, Registro::com_embutidas()).com_avaliador_condicao(Arc::new(
+        condicao::AvaliadorFixo::novo(
+            "fixo",
+            vec![aval(
+                condicao::EstadoCondicao::Impossivel,
+                "o serviço não existe",
+            )],
+        ),
+    ));
+    let mut e = Execucao::nova(pedido("suba o serviço"));
+    e.pedir_condicao("o serviço responde 200").unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::ObjetivoImpossivel));
+    assert!(e.erro.unwrap().contains("o serviço não existe"));
+}
+
+#[tokio::test]
+async fn avaliador_fora_do_ar_conta_como_falta() {
+    let c = Roteiro::com(vec![texto("Pronto."), texto("Pronto, conferido.")]);
+    let a = Agente::novo(c, Registro::com_embutidas()).com_avaliador_condicao(Arc::new(
+        condicao::AvaliadorFixo::novo(
+            "fixo",
+            vec![None, aval(condicao::EstadoCondicao::Cumprida, "ok")],
+        ),
+    ));
+    let mut e = Execucao::nova(pedido("x"));
+    e.pedir_condicao("y").unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.voltas_condicao, 1);
+}
+
+#[tokio::test]
+async fn conselheiro_entra_depois_de_duas_falhas_seguidas() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("1", "web.buscar", json!({"q": "x"}))]),
+        chamadas(&[("2", "web.buscar", json!({"q": "y"}))]),
+        texto("feito"),
+    ]);
+    let forte = Roteiro::com(vec![texto("use matematica.calcular")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas()).com_conselheiro(Arc::new(
+        conselheiro::Conselheiro::novo("forte/um", forte.clone(), 3),
+    ));
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    // O conselheiro foi chamado uma vez e a nota chegou ao modelo na volta seguinte.
+    assert_eq!(forte.vistos.lock().unwrap().len(), 1);
+    let ultima = c.vistos.lock().unwrap().last().unwrap().clone();
+    assert!(ultima.iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains("use matematica.calcular"))
+    )));
+}
+
+/// Execução já com `n` resultados grandes (8 000 caracteres = 2 000 tokens cada).
+fn com_resultados_grandes(n: usize, max_tokens: u32) -> Execucao {
+    let mut p = pedido("x");
+    p.limites.max_tokens_contexto = max_tokens;
+    let mut e = Execucao::nova(p);
+    for i in 0..n {
+        let id = format!("c{i}");
+        e.mensagens.push(Mensagem::Assistente {
+            partes: vec![],
+            chamadas: vec![ChamadaFerramenta {
+                id: id.clone(),
+                nome: "dados.ler".into(),
+                argumentos: json!({}),
+            }],
+        });
+        e.mensagens.push(Mensagem::ResultadoFerramenta {
+            id_chamada: id,
+            partes: vec![Parte::texto("b".repeat(8_000))],
+            erro: false,
+        });
+    }
+    e
+}
+
+fn compactacoes(e: &Execucao) -> Vec<Value> {
+    e.passos
+        .iter()
+        .filter(|p| p.tipo == TipoPasso::Compactacao)
+        .map(|p| p.detalhe.clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn compactar_pedido_aplica_antes_da_proxima_volta() {
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), Registro::com_embutidas());
+    let mut e = com_resultados_grandes(6, 100_000);
+    let antes = tokens_estimados(&e);
+    a.pedir_compactacao(&e.id, Some("os números"));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    let c = compactacoes(&e);
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!(c[0]["motivo"], "pedido");
+    assert_eq!(c[0]["foco"], "os números");
+    assert!(tokens_estimados(&e) < antes);
+}
+
+#[tokio::test]
+async fn compactacao_ociosa_so_depois_do_cache_expirar() {
+    // ~12 000 de 20 000 tokens: acima de 50%, abaixo dos 80% da automática.
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), Registro::com_embutidas());
+    let mut e = com_resultados_grandes(6, 20_000);
+    e.ultima_chamada_modelo = Some(chrono::Utc::now() - chrono::Duration::minutes(10));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert!(compactacoes(&e).iter().any(|c| c["motivo"] == "ocioso"));
+
+    let a = Agente::novo(Roteiro::com(vec![texto("fim")]), Registro::com_embutidas());
+    let mut e = com_resultados_grandes(6, 20_000);
+    e.ultima_chamada_modelo = Some(chrono::Utc::now());
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert!(!compactacoes(&e).iter().any(|c| c["motivo"] == "ocioso"));
+}
+
+/// Abre um processo em segundo plano (F37.14).
+struct AbrirFundo {
+    perfil: Perfil,
+}
+
+#[async_trait]
+impl Ferramenta for AbrirFundo {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let mut c = tokio::process::Command::new("sh");
+        c.args(["-c", a["sh"].as_str().unwrap_or("true")]);
+        let p = zylos_ferramentas::fundo::iniciar(c, "sh", ctx, Duration::from_secs(60))?;
+        // Espera a primeira linha sair, para o teste não depender de corrida.
+        p.esperar(Duration::from_millis(300)).await;
+        Ok(Saida::texto(format!("aberto {}", p.id)))
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn processo_em_segundo_plano_chega_ao_modelo_e_para_no_fim() {
+    let mut r = Registro::com_embutidas();
+    for f in zylos_ferramentas::fundo::todas() {
+        r.registrar_arc(f).unwrap();
+    }
+    r.registrar(AbrirFundo {
+        perfil: Perfil::novo(
+            "teste.abrir",
+            "abre",
+            json!({"type":"object","properties":{"sh":{"type":"string"}},"required":["sh"]}),
+            Efeito::Leitura,
+        ),
+    })
+    .unwrap();
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "c1",
+            "teste.abrir",
+            json!({"sh": "echo linha-do-fundo; sleep 30"}),
+        )]),
+        texto("pronto"),
+        texto("pronto mesmo"),
+    ]);
+    let a = Agente::novo(c.clone(), r);
+    let e = a.executar(pedido("rode"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.resposta.as_deref(), Some("pronto mesmo"));
+    {
+        let vistos = c.vistos.lock().unwrap();
+        let tudo = format!("{:?}", vistos[1]);
+        assert!(tudo.contains("linha-do-fundo"), "{tudo}");
+        let lembrete = format!("{:?}", vistos[2]);
+        assert!(
+            lembrete.contains("Ainda rodam em segundo plano"),
+            "{lembrete}"
+        );
+    }
+    // Terminou a execução: o processo foi parado.
+    let p = &zylos_ferramentas::fundo::da_execucao(&e.id)[0];
+    assert!(p.esperar(Duration::from_secs(5)).await);
+    assert_eq!(p.fim().unwrap().como, "parado");
+}

@@ -247,7 +247,7 @@ impl Tradutor {
                         "type": "RUN_FINISHED",
                         "threadId": thread(e),
                         "runId": run,
-                        "result": {"resposta": e.resposta, "motivo": motivo},
+                        "result": {"resposta": e.resposta, "motivo": motivo, "resposta_estruturada": e.resposta_estruturada},
                     }));
                 } else {
                     let code = match motivo {
@@ -260,6 +260,9 @@ impl Tradutor {
                         Some(MotivoFim::Recusa) => "recusa",
                         Some(MotivoFim::RespostaVazia) => "resposta_vazia",
                         Some(MotivoFim::SemEvidencia) => "sem_evidencia",
+                        Some(MotivoFim::FormatoInvalido) => "formato_invalido",
+                        Some(MotivoFim::ObjetivoImpossivel) => "objetivo_impossivel",
+                        Some(MotivoFim::ObjetivoNaoCumprido) => "objetivo_nao_cumprido",
                         _ => "falhou",
                     };
                     v.push(json!({

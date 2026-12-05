@@ -4,7 +4,10 @@
 //!   com o preço quando o operador tem a tabela.
 //! - O nível de raciocínio: padrão do bot, baixo, médio, alto, muito alto ou máximo.
 //! - Comandos no chat: `/modelo` (lista), `/modelo nome` (troca), `/modelo padrao` (volta ao do
-//!   bot), `/esforco nivel` (ou `/raciocinio nivel`).
+//!   bot), `/esforco nivel` (ou `/raciocinio nivel`), `/rapido` (liga, desliga ou volta ao do
+//!   bot o modo rápido/prioridade do provedor, F37.25, com aviso de custo), `/web`,
+//!   `/pesquisa` e `/conectores` (interruptores da conversa, F37.27), `/estilo` (estilo das
+//!   respostas, F37.22).
 //! - Aviso de custo quando o escolhido é mais caro que o do bot, quando não há preço e quando o
 //!   raciocínio é muito alto ou máximo.
 //!
@@ -54,7 +57,41 @@ pub enum Comando {
     ListarNiveis,
     /// `/esforco x`; `None` = voltar ao do bot.
     Raciocinio(Option<String>),
+    /// `/rapido [sim|nao|padrao]` (F37.25); sem nada liga. `None` = voltar ao do bot.
+    Rapido(Option<bool>),
+    /// `/web`, `/pesquisa` ou `/conectores` com `sim|nao|padrao` (F37.27): a chave do
+    /// interruptor (`web`, `pesquisa_profunda`, `conectores`) e o valor; sem valor, mostra.
+    Interruptor(&'static str, Option<Option<bool>>),
+    /// `/estilo conciso|explicativo|padrao` (F37.22); sem nada mostra. `Some(None)` = padrão.
+    Estilo(Option<Option<&'static str>>),
 }
+
+/// Estilos de resposta que o gateway conhece: (chave, descrição).
+pub const ESTILOS: [(&str, &str); 2] = [
+    ("conciso", "respostas curtas e diretas"),
+    ("explicativo", "explica o porquê e os passos"),
+];
+
+/// Os interruptores da conversa: (chave no gateway, comando, rótulo).
+pub const INTERRUPTORES: [(&str, &str, &str); 3] = [
+    ("web", "/web", "busca na web"),
+    ("pesquisa_profunda", "/pesquisa", "pesquisa profunda"),
+    ("conectores", "/conectores", "conectores"),
+];
+
+/// O que veio depois de `/rapido`: `Some(Some(true))` liga, `Some(Some(false))` desliga,
+/// `Some(None)` volta ao do bot; `None` = não entendi.
+pub fn ler_rapido(resto: &str) -> Option<Option<bool>> {
+    match resto.trim().to_lowercase().as_str() {
+        "" | "sim" | "ligar" | "liga" | "on" => Some(Some(true)),
+        "nao" | "não" | "desligar" | "desliga" | "off" => Some(Some(false)),
+        t if eh_padrao(t) => Some(None),
+        _ => None,
+    }
+}
+
+/// O aviso de custo do modo rápido.
+pub const AVISO_RAPIDO: &str = "Modo rápido ligado: onde o provedor oferece (Anthropic e OpenAI), cada token custa mais, em geral o dobro ou mais. Nos outros provedores a mensagem sai no normal.";
 
 fn eh_padrao(t: &str) -> bool {
     matches!(
@@ -87,6 +124,27 @@ pub fn comando(texto: &str) -> Option<Comando> {
             } else {
                 Comando::Raciocinio(Some(resto.to_string()))
             })
+        }
+        "/rapido" | "/rápido" | "/fast" => ler_rapido(resto).map(Comando::Rapido),
+        "/estilo" | "/style" => Some(Comando::Estilo(if resto.is_empty() {
+            None
+        } else if eh_padrao(resto) {
+            Some(None)
+        } else {
+            // Estilo desconhecido mostra a lista em vez de ir ao bot.
+            let r = resto.to_lowercase();
+            ESTILOS.iter().find(|(k, _)| *k == r).map(|(k, _)| Some(*k))
+        })),
+        "/web" | "/pesquisa" | "/conectores" => {
+            let chave = INTERRUPTORES
+                .iter()
+                .find(|(_, c, _)| *c == cabeca.to_lowercase())
+                .map(|(k, _, _)| *k)?;
+            if resto.is_empty() {
+                Some(Comando::Interruptor(chave, None))
+            } else {
+                ler_rapido(resto).map(|v| Comando::Interruptor(chave, Some(v)))
+            }
         }
         _ => None,
     }
@@ -200,6 +258,31 @@ pub fn aviso_de_custo(
     (!avisos.is_empty()).then(|| avisos.join(" "))
 }
 
+fn rotulo_interruptor(chave: &str) -> &'static str {
+    INTERRUPTORES
+        .iter()
+        .find(|(k, _, _)| *k == chave)
+        .map(|(_, _, r)| *r)
+        .unwrap_or("o interruptor")
+}
+
+/// O estado dos interruptores (de um só, ou de todos), em texto para o chat.
+pub fn texto_interruptores(m: &serde_json::Map<String, Value>, so: Option<&str>) -> String {
+    INTERRUPTORES
+        .iter()
+        .filter(|(k, _, _)| so.is_none_or(|s| s == *k))
+        .map(|(k, c, r)| {
+            let estado = match m.get(*k).and_then(Value::as_bool) {
+                Some(true) => "sim",
+                Some(false) => "não",
+                None => "como o bot",
+            };
+            format!("{r}: {estado} ({c} sim, {c} nao, {c} padrao)")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Texto da resposta a `/modelo` sem nada: o atual e a lista por provedor.
 pub fn texto_da_lista(lista: &[Modelo], escolhido: Option<&str>) -> String {
     if lista.is_empty() {
@@ -241,6 +324,39 @@ pub struct Escolha {
     pub lista: RwSignal<Vec<Modelo>>,
     /// Nível padrão do bot (`[modelos] raciocinio`), para mostrar.
     pub raciocinio_do_bot: RwSignal<Option<String>>,
+    /// Modo rápido (F37.25); `None` = o do bot.
+    pub rapido: RwSignal<Option<bool>>,
+    /// Interruptores da conversa (F37.27): chave -> ligado; ausente = o do bot.
+    pub interruptores: RwSignal<serde_json::Map<String, Value>>,
+    /// Estilo das respostas (F37.22); `None` = o do bot.
+    pub estilo: RwSignal<Option<String>>,
+}
+
+fn ler_local_estilo(bot: &str) -> Option<String> {
+    let st = web_sys::window().and_then(|w| w.local_storage().ok().flatten())?;
+    let t = st.get_item(&format!("{CHAVE_LOCAL}{bot}")).ok().flatten()?;
+    serde_json::from_str::<Value>(&t).ok()?["estilo"]
+        .as_str()
+        .filter(|e| ESTILOS.iter().any(|(k, _)| k == e))
+        .map(str::to_string)
+}
+
+fn ler_local_interruptores(bot: &str) -> serde_json::Map<String, Value> {
+    let Some(st) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else {
+        return Default::default();
+    };
+    st.get_item(&format!("{CHAVE_LOCAL}{bot}"))
+        .ok()
+        .flatten()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v["interruptores"].as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn ler_local_rapido(bot: &str) -> Option<bool> {
+    let st = web_sys::window().and_then(|w| w.local_storage().ok().flatten())?;
+    let t = st.get_item(&format!("{CHAVE_LOCAL}{bot}")).ok().flatten()?;
+    serde_json::from_str::<Value>(&t).ok()?["rapido"].as_bool()
 }
 
 const CHAVE_LOCAL: &str = "zylos.chat.escolha.";
@@ -261,9 +377,16 @@ fn ler_local(bot: &str) -> (Option<String>, Option<String>) {
     (s("modelo"), s("raciocinio"))
 }
 
-fn gravar_local(bot: &str, modelo: Option<&str>, raciocinio: Option<&str>) {
+fn gravar_local(
+    bot: &str,
+    modelo: Option<&str>,
+    raciocinio: Option<&str>,
+    rapido: Option<bool>,
+    interruptores: &serde_json::Map<String, Value>,
+    estilo: Option<&str>,
+) {
     if let Some(st) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-        let v = serde_json::json!({"modelo": modelo, "raciocinio": raciocinio});
+        let v = serde_json::json!({"modelo": modelo, "raciocinio": raciocinio, "rapido": rapido, "interruptores": interruptores, "estilo": estilo});
         let _ = st.set_item(&format!("{CHAVE_LOCAL}{bot}"), &v.to_string());
     }
 }
@@ -273,6 +396,9 @@ fn gravar_local(bot: &str, modelo: Option<&str>, raciocinio: Option<&str>) {
 pub struct EscolhaFixa {
     pub modelo: Option<String>,
     pub raciocinio: Option<String>,
+    pub rapido: Option<bool>,
+    pub interruptores: serde_json::Map<String, Value>,
+    pub estilo: Option<String>,
     /// O modelo que responde (o escolhido ou o do bot), para mostrar na resposta.
     pub nome: Option<String>,
 }
@@ -286,6 +412,15 @@ impl EscolhaFixa {
         if let Some(r) = &self.raciocinio {
             corpo["raciocinio"] = Value::String(r.clone());
         }
+        if let Some(r) = self.rapido {
+            corpo["rapido"] = Value::Bool(r);
+        }
+        if !self.interruptores.is_empty() {
+            corpo["interruptores"] = Value::Object(self.interruptores.clone());
+        }
+        if let Some(e) = &self.estilo {
+            corpo["estilo"] = Value::String(e.clone());
+        }
     }
 }
 
@@ -297,6 +432,9 @@ impl Escolha {
             raciocinio: RwSignal::new(None),
             lista: RwSignal::new(Vec::new()),
             raciocinio_do_bot: RwSignal::new(None),
+            rapido: RwSignal::new(None),
+            interruptores: RwSignal::new(Default::default()),
+            estilo: RwSignal::new(None),
         }
     }
 
@@ -311,11 +449,17 @@ impl Escolha {
         let Some(b) = bot else {
             self.modelo.set(None);
             self.raciocinio.set(None);
+            self.rapido.set(None);
+            self.interruptores.set(Default::default());
+            self.estilo.set(None);
             return;
         };
         let (m, r) = ler_local(&b);
         self.modelo.set(m);
         self.raciocinio.set(r);
+        self.rapido.set(ler_local_rapido(&b));
+        self.interruptores.set(ler_local_interruptores(&b));
+        self.estilo.set(ler_local_estilo(&b));
         self.recarregar();
     }
 
@@ -362,6 +506,9 @@ impl Escolha {
                 &b,
                 self.modelo.try_get_untracked().flatten().as_deref(),
                 self.raciocinio.try_get_untracked().flatten().as_deref(),
+                self.rapido.try_get_untracked().flatten(),
+                &self.interruptores.try_get_untracked().unwrap_or_default(),
+                self.estilo.try_get_untracked().flatten().as_deref(),
             );
         }
     }
@@ -372,6 +519,9 @@ impl Escolha {
         EscolhaFixa {
             modelo: self.modelo.get_untracked(),
             raciocinio: self.raciocinio.get_untracked(),
+            rapido: self.rapido.get_untracked(),
+            interruptores: self.interruptores.get_untracked(),
+            estilo: self.estilo.get_untracked(),
             nome: self.nome_atual(),
         }
     }
@@ -384,6 +534,14 @@ impl Escolha {
     pub fn definir_raciocinio(self, nivel: Option<String>) {
         self.raciocinio.set(nivel);
         self.guardar();
+    }
+
+    /// Como [`Escolha::nome_atual`], acompanhando as mudanças (para a barra de status).
+    pub fn nome_atual_reativo(self) -> Option<String> {
+        self.modelo.get().or_else(|| {
+            self.lista
+                .with(|l| l.iter().find(|m| m.do_bot).map(|m| m.alvo.clone()))
+        })
     }
 
     /// O nome do modelo para mostrar na mensagem (o escolhido ou o do bot).
@@ -444,6 +602,76 @@ impl Escolha {
             Comando::Raciocinio(None) => {
                 self.definir_raciocinio(None);
                 "Pronto: o raciocínio volta ao padrão do bot.".into()
+            }
+            Comando::Rapido(r) => {
+                self.rapido.set(r);
+                self.guardar();
+                match r {
+                    Some(true) => format!("Pronto. {AVISO_RAPIDO}"),
+                    Some(false) => "Pronto: modo rápido desligado nas próximas mensagens.".into(),
+                    None => "Pronto: o modo rápido volta ao padrão do bot.".into(),
+                }
+            }
+            Comando::Estilo(None) => {
+                let atual = self
+                    .estilo
+                    .get_untracked()
+                    .unwrap_or_else(|| "padrão do bot".into());
+                let lista = ESTILOS
+                    .iter()
+                    .map(|(k, d)| format!("{k} ({d})"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("Estilo atual: {atual}. Estilos: {lista}. Para trocar: /estilo conciso. Para voltar: /estilo padrao.")
+            }
+            Comando::Estilo(Some(e)) => {
+                self.estilo.set(e.map(str::to_string));
+                self.guardar();
+                match e {
+                    Some(e) => format!("Pronto: respostas no estilo {e}."),
+                    None => "Pronto: o estilo volta ao padrão do bot.".into(),
+                }
+            }
+            Comando::Interruptor(chave, None) => self
+                .interruptores
+                .with_untracked(|m| texto_interruptores(m, Some(chave))),
+            Comando::Interruptor(chave, Some(v)) => {
+                let web_desligada = self
+                    .interruptores
+                    .with_untracked(|m| m.get("web") == Some(&Value::Bool(false)));
+                if chave == "pesquisa_profunda" && v == Some(true) && web_desligada {
+                    return "A pesquisa profunda precisa da busca na web. Ligue antes com /web sim."
+                        .into();
+                }
+                let mut extra = "";
+                if chave == "web" && v == Some(false) {
+                    let tinha = self
+                        .interruptores
+                        .with_untracked(|m| m.get("pesquisa_profunda") == Some(&Value::Bool(true)));
+                    if tinha {
+                        extra = " A pesquisa profunda também foi desligada, porque precisa da web.";
+                    }
+                    self.interruptores.update(|m| {
+                        m.remove("pesquisa_profunda");
+                    });
+                }
+                self.interruptores.update(|m| match v {
+                    Some(b) => {
+                        m.insert(chave.to_string(), Value::Bool(b));
+                    }
+                    None => {
+                        m.remove(chave);
+                    }
+                });
+                self.guardar();
+                let rotulo = rotulo_interruptor(chave);
+                match v {
+                    Some(true) => format!("Pronto: as próximas mensagens usam {rotulo}."),
+                    Some(false) => {
+                        format!("Pronto: as próximas mensagens ficam sem {rotulo}.{extra}")
+                    }
+                    None => format!("Pronto: volta ao padrão do bot ({rotulo})."),
+                }
             }
             Comando::Raciocinio(Some(p)) => match achar_nivel(&p) {
                 Some(n) => {
@@ -582,6 +810,59 @@ mod tests {
             m("ghostcli/claude-opus-5-5", None, false),
             m("ollama/qwen3:8b", None, false),
         ]
+    }
+
+    #[test]
+    fn comandos_dos_interruptores() {
+        assert_eq!(
+            comando("/web nao"),
+            Some(Comando::Interruptor("web", Some(Some(false))))
+        );
+        assert_eq!(
+            comando("/pesquisa"),
+            Some(Comando::Interruptor("pesquisa_profunda", None))
+        );
+        assert_eq!(
+            comando("/conectores padrao"),
+            Some(Comando::Interruptor("conectores", Some(None)))
+        );
+        let mut m = serde_json::Map::new();
+        m.insert("web".into(), Value::Bool(false));
+        let t = texto_interruptores(&m, None);
+        assert!(t.contains("busca na web: não") && t.contains("conectores: como o bot"));
+        let mut c = serde_json::json!({});
+        EscolhaFixa {
+            interruptores: m,
+            ..Default::default()
+        }
+        .aplicar(&mut c);
+        assert_eq!(c["interruptores"]["web"], false);
+    }
+
+    #[test]
+    fn comando_estilo() {
+        assert_eq!(comando("/estilo"), Some(Comando::Estilo(None)));
+        assert_eq!(
+            comando("/estilo Conciso"),
+            Some(Comando::Estilo(Some(Some("conciso"))))
+        );
+        assert_eq!(comando("/estilo padrao"), Some(Comando::Estilo(Some(None))));
+        assert_eq!(comando("/estilo poetico"), Some(Comando::Estilo(None)));
+    }
+
+    #[test]
+    fn comando_rapido() {
+        assert_eq!(comando("/rapido"), Some(Comando::Rapido(Some(true))));
+        assert_eq!(comando("/rápido não"), Some(Comando::Rapido(Some(false))));
+        assert_eq!(comando("/fast padrao"), Some(Comando::Rapido(None)));
+        assert_eq!(comando("/rapido talvez"), None);
+        let mut c = serde_json::json!({});
+        EscolhaFixa {
+            rapido: Some(true),
+            ..Default::default()
+        }
+        .aplicar(&mut c);
+        assert_eq!(c["rapido"], true);
     }
 
     #[test]

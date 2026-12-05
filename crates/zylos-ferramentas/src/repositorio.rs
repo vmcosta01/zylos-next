@@ -10,6 +10,8 @@
 //! - `git.enviar`: `git push` do ramo atual (nunca força). Com `ZYLOS_GITHUB_TOKEN`, autentica
 //!   no GitHub sem pôr a chave na linha de comando.
 //! - `github.abrir_pr`: abre o pull request do ramo atual no repositório do `origin`.
+//! - `github.comentar_pr`: publica uma revisão (comentários por linha e resumo) no pull request
+//!   do ramo atual (F37.17).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -428,6 +430,7 @@ impl Ferramenta for EditarVarios {
         // Grava; se uma gravação falhar, desfaz as anteriores.
         let mut feitos: Vec<(&std::path::PathBuf, &Option<String>)> = Vec::new();
         for (p, (rel, original, novo)) in &arquivos {
+            crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, p);
             let r = p
                 .parent()
                 .map(std::fs::create_dir_all)
@@ -455,12 +458,14 @@ impl Ferramenta for EditarVarios {
             .filter(|v| v.1.is_none())
             .map(|v| v.0.as_str())
             .collect();
-        Ok(Saida::texto(format!(
+        let saida = Saida::texto(format!(
             "Editei {} arquivo(s): {}.",
             arquivos.len(),
             lista.join(", ")
         ))
-        .com_dados(json!({"arquivos": trocas, "criados": novos})))
+        .com_dados(json!({"arquivos": trocas, "criados": novos}));
+        let gravados: Vec<std::path::PathBuf> = arquivos.keys().cloned().collect();
+        Ok(crate::lsp::anexar_nota(saida, &raiz, &gravados).await)
     }
 }
 
@@ -745,7 +750,7 @@ impl Ferramenta for AbrirPr {
         let Some((dono, repo)) = dono_repo(&url, self.op.qualquer_servidor) else {
             return Err(ErroFerramenta::falhou(format!(
                 "o origin ({}) não é um repositório do GitHub",
-                url.trim()
+                sem_credencial(&url)
             )));
         };
         let ramo = ramo_atual(&pasta, &raiz, ctx).await?;
@@ -809,8 +814,226 @@ impl Ferramenta for AbrirPr {
     }
 }
 
+/// A URL do remoto sem usuário e senha (`https://u:token@host/x` → `https://host/x`), para
+/// mensagens.
+pub fn sem_credencial(url: &str) -> String {
+    let u = url.trim();
+    match (u.find("://"), u.rfind('@')) {
+        (Some(i), Some(j)) if j > i + 3 && !u[i + 3..j].contains('/') => {
+            format!("{}{}", &u[..i + 3], &u[j + 1..])
+        }
+        _ => u.to_string(),
+    }
+}
+
+/// Rodapé de tudo o que o zylos publica num PR.
+pub const RODAPE_PR: &str = "\n\n---\n_Revisão feita pelo zylos_";
+
+/// Lê e confere os comentários por linha de `github.comentar_pr`.
+pub fn comentarios_de(a: &Value) -> Result<Vec<Value>, ErroFerramenta> {
+    let Some(lista) = a.get("comentarios").and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    if lista.len() > 50 {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "no máximo 50 comentários por revisão".into(),
+        ));
+    }
+    lista
+        .iter()
+        .map(|c| {
+            let arq = c["arquivo"].as_str().unwrap_or("").trim();
+            let linha = c["linha"].as_u64().unwrap_or(0);
+            let texto = c["texto"].as_str().unwrap_or("").trim();
+            let ok_arq = !arq.is_empty()
+                && arq.len() <= 400
+                && !arq.starts_with('/')
+                && !arq.contains('\\')
+                && !arq.split('/').any(|p| p == ".." || p.is_empty());
+            if !ok_arq || linha == 0 || texto.is_empty() {
+                return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                    "comentário inválido (arquivo relativo, linha >= 1 e texto): {c}"
+                )));
+            }
+            Ok(json!({"path": arq, "line": linha, "side": "RIGHT", "body": texto}))
+        })
+        .collect()
+}
+
+pub struct ComentarPr {
+    perfil: Perfil,
+    op: OpcoesGithub,
+    cliente: reqwest::Client,
+}
+
+impl ComentarPr {
+    pub fn novo(op: OpcoesGithub) -> Self {
+        ComentarPr {
+            perfil: Perfil::novo(
+                "github.comentar_pr",
+                "Publica uma revisão no pull request do ramo atual (ou no número dado): um resumo \
+                 e, se quiser, comentários em linhas do diff.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "caminho": {"type": "string"},
+                        "numero": {"type": "integer", "minimum": 1, "description": "Número do PR. Padrão: o PR aberto do ramo atual."},
+                        "corpo": {"type": "string", "minLength": 1, "maxLength": 60000},
+                        "comentarios": {
+                            "type": "array",
+                            "maxItems": 50,
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "arquivo": {"type": "string"},
+                                    "linha": {"type": "integer", "minimum": 1},
+                                    "texto": {"type": "string", "maxLength": 10000}
+                                },
+                                "required": ["arquivo", "linha", "texto"],
+                                "additionalProperties": false
+                            }
+                        }
+                    },
+                    "required": ["corpo"],
+                    "additionalProperties": false
+                }),
+                Efeito::EscritaExterna,
+            ),
+            op,
+            cliente: reqwest::Client::builder()
+                .user_agent("zylos-agente")
+                .timeout(Duration::from_secs(60))
+                .build()
+                .unwrap_or_default(),
+        }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for ComentarPr {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let Some(token) = &self.op.token else {
+            return Err(ErroFerramenta::falhou(
+                "sem ZYLOS_GITHUB_TOKEN: não dá para comentar no pull request",
+            ));
+        };
+        let comentarios = comentarios_de(&a)?;
+        let corpo = format!("{}{RODAPE_PR}", a["corpo"].as_str().unwrap_or("").trim());
+        let (raiz, pasta) = pasta_arg(&a, ctx)?;
+        let url = git_ok(&pasta, &raiz, &["remote", "get-url", "origin"], ctx).await?;
+        let Some((dono, repo)) = dono_repo(&url, self.op.qualquer_servidor) else {
+            return Err(ErroFerramenta::falhou(format!(
+                "o origin ({}) não é um repositório do GitHub",
+                sem_credencial(&url)
+            )));
+        };
+        let api = self.op.api.trim_end_matches('/');
+        let pedir = |r: reqwest::RequestBuilder| {
+            r.bearer_auth(token)
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
+        };
+        let erro = |e: reqwest::Error| ErroFerramenta::falhou(self.op.esconder(&e.to_string()));
+        let numero = match a.get("numero").and_then(Value::as_u64) {
+            Some(n) => n,
+            None => {
+                let ramo = ramo_atual(&pasta, &raiz, ctx).await?;
+                let r = pedir(self.cliente.get(format!("{api}/repos/{dono}/{repo}/pulls")))
+                    .query(&[
+                        ("head", format!("{dono}:{ramo}")),
+                        ("state", "open".into()),
+                        ("sort", "created".into()),
+                        ("direction", "desc".into()),
+                    ])
+                    .send()
+                    .await
+                    .map_err(erro)?;
+                let v: Value = r.json().await.unwrap_or(Value::Null);
+                match v.get(0).and_then(|p| p["number"].as_u64()) {
+                    Some(n) => n,
+                    None => {
+                        return Err(ErroFerramenta::falhou(format!(
+                            "o ramo {ramo} não tem pull request aberto"
+                        )))
+                    }
+                }
+            }
+        };
+        let (rota, corpo_req) = if comentarios.is_empty() {
+            (
+                format!("{api}/repos/{dono}/{repo}/issues/{numero}/comments"),
+                json!({"body": corpo}),
+            )
+        } else {
+            (
+                format!("{api}/repos/{dono}/{repo}/pulls/{numero}/reviews"),
+                json!({"event": "COMMENT", "body": corpo, "comments": comentarios}),
+            )
+        };
+        let r = pedir(self.cliente.post(rota))
+            .json(&corpo_req)
+            .send()
+            .await
+            .map_err(erro)?;
+        let mut status = r.status();
+        let mut v: Value = r.json().await.unwrap_or(Value::Null);
+        let mut em_linha = comentarios.len();
+        // Linha fora do diff faz o GitHub recusar a revisão inteira (422): os comentários vão
+        // para o corpo de um comentário comum.
+        if status == reqwest::StatusCode::UNPROCESSABLE_ENTITY && !comentarios.is_empty() {
+            let lista: String = comentarios
+                .iter()
+                .map(|c| {
+                    format!(
+                        "\n- `{}:{}`: {}",
+                        c["path"].as_str().unwrap_or(""),
+                        c["line"],
+                        c["body"].as_str().unwrap_or("")
+                    )
+                })
+                .collect();
+            let texto = format!(
+                "{}\n{lista}{RODAPE_PR}",
+                a["corpo"].as_str().unwrap_or("").trim()
+            );
+            let r = pedir(self.cliente.post(format!(
+                "{api}/repos/{dono}/{repo}/issues/{numero}/comments"
+            )))
+            .json(&json!({"body": texto}))
+            .send()
+            .await
+            .map_err(erro)?;
+            status = r.status();
+            v = r.json().await.unwrap_or(Value::Null);
+            em_linha = 0;
+        }
+        if !status.is_success() {
+            let m = v["message"].as_str().unwrap_or("sem detalhe");
+            return Err(ErroFerramenta::falhou(self.op.esconder(&format!(
+                "o GitHub recusou ({status}): {m} {}",
+                v["errors"]
+            ))));
+        }
+        let link = v["html_url"].as_str().unwrap_or("").to_string();
+        Ok(Saida::texto(format!(
+            "Publiquei a revisão no PR #{numero} ({em_linha} comentário(s) em linha): {link}"
+        ))
+        .com_dados(json!({"numero": numero, "url": link, "comentarios": em_linha})))
+    }
+}
+
 /// As ferramentas locais do agente de código (sem rede).
 pub fn locais() -> Vec<Arc<dyn Ferramenta>> {
+    // 37.18: diagnósticos, definição e referências pelo servidor de linguagem.
+    let mut v = crate::lsp::todas();
+    v.extend(locais_sem_lsp());
+    v
+}
+
+fn locais_sem_lsp() -> Vec<Arc<dyn Ferramenta>> {
     let mut v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(Mapa::default()),
         Arc::new(EditarVarios::default()),
@@ -820,11 +1043,12 @@ pub fn locais() -> Vec<Arc<dyn Ferramenta>> {
     v
 }
 
-/// `git.enviar` e `github.abrir_pr`.
+/// `git.enviar`, `github.abrir_pr` e `github.comentar_pr`.
 pub fn remotas(op: OpcoesGithub) -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(Enviar::novo(op.clone())),
-        Arc::new(AbrirPr::novo(op)),
+        Arc::new(AbrirPr::novo(op.clone())),
+        Arc::new(ComentarPr::novo(op)),
     ]
 }
 
@@ -882,6 +1106,43 @@ mod tests {
             .collect();
         assert_eq!(n, ["Depositar", "Conta", "main"]);
         assert!(simbolos("txt", "x").is_none());
+    }
+
+    #[tokio::test]
+    async fn comentar_pr_confere_os_comentarios() {
+        let ok = comentarios_de(&json!({"comentarios": [
+            {"arquivo": "src/lib.rs", "linha": 10, "texto": "estoura com vazio"}
+        ]}))
+        .unwrap();
+        assert_eq!(ok[0]["path"], "src/lib.rs");
+        assert_eq!(ok[0]["side"], "RIGHT");
+        for ruim in [
+            json!({"arquivo": "../fora", "linha": 1, "texto": "x"}),
+            json!({"arquivo": "/abs", "linha": 1, "texto": "x"}),
+            json!({"arquivo": "a.rs", "linha": 0, "texto": "x"}),
+            json!({"arquivo": "a.rs", "linha": 3, "texto": " "}),
+        ] {
+            assert!(comentarios_de(&json!({"comentarios": [ruim]})).is_err());
+        }
+        assert!(comentarios_de(&json!({})).unwrap().is_empty());
+        assert_eq!(
+            sem_credencial("https://eu:segredo@github.com/a/b.git"),
+            "https://github.com/a/b.git"
+        );
+        assert_eq!(
+            sem_credencial("git@github.com:a/b.git"),
+            "git@github.com:a/b.git"
+        );
+        let sem_token = ComentarPr::novo(OpcoesGithub {
+            token: None,
+            api: "http://127.0.0.1:9".into(),
+            qualquer_servidor: true,
+        });
+        let d = tempfile::tempdir().unwrap();
+        assert!(sem_token
+            .executar(json!({"corpo": "oi"}), &ctx(d.path()))
+            .await
+            .is_err());
     }
 
     #[tokio::test]

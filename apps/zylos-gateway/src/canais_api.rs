@@ -174,6 +174,15 @@ pub async fn receber(
         return Vec::new();
     }
     let chave = format!("{canal}:{conversa}");
+    // F37.19: `/orientar texto` chega à execução que ainda roda, sem cancelar nem esperar.
+    if let Some(t) = msg
+        .strip_prefix("/orientar")
+        .filter(|r| r.starts_with(char::is_whitespace))
+    {
+        return vec![texto(
+            orientar_pelo_canal(st, &chave, canal, quem, t.trim()).await,
+        )];
+    }
     preemptar(st, &chave, quem, msg);
     let trava = st
         .canais
@@ -275,6 +284,7 @@ pub async fn receber(
                 quem: eu.clone(),
                 modo: None,
                 escolha: Default::default(),
+                fim: Default::default(),
             };
             match iniciar(st, bot, inicio).await {
                 Ok((_, e)) => {
@@ -388,6 +398,46 @@ fn tenant_da_execucao(st: &ExecucoesState, id: &str) -> Option<String> {
     let e = st.execucoes.get(id)?;
     let x = e.value().execucao.lock().ok()?;
     Some(x.tenant.clone())
+}
+
+/// `/orientar texto` num canal: a orientação entra na execução em andamento desta conversa.
+async fn orientar_pelo_canal(
+    st: &ExecucoesState,
+    chave: &str,
+    canal: &str,
+    quem: &str,
+    texto: &str,
+) -> String {
+    if texto.is_empty() {
+        return "Escreva a orientação depois de /orientar.".into();
+    }
+    let v = st.vinculos.clone();
+    let (c, q) = (canal.to_string(), quem.to_string());
+    let Some(vinculo) = tokio::task::spawn_blocking(move || v.de(&c, &q))
+        .await
+        .ok()
+        .flatten()
+    else {
+        return SEM_VINCULO.into();
+    };
+    let eu = vinculo.identidade();
+    let Some(id) = st.canais.rodando.get(chave).map(|v| v.value().0.clone()) else {
+        return "Não há tarefa rodando nesta conversa.".into();
+    };
+    if !eu.pode_executar() || tenant_da_execucao(st, &id).as_deref() != Some(&eu.tenant) {
+        return format!("{} não pode orientar esta tarefa.", eu.dono);
+    }
+    let texto: String = texto.chars().take(4000).collect();
+    let entregue = st
+        .execucoes
+        .get(&id)
+        .map(|e| e.value().clone())
+        .is_some_and(|e| e.orientar(&format!("{} (pelo {canal}): {texto}", eu.dono)));
+    if entregue {
+        "Mandei a orientação; ela entra antes do próximo passo.".into()
+    } else {
+        "A tarefa desta conversa já terminou.".into()
+    }
 }
 
 /// `/vincular CÓDIGO` num canal.

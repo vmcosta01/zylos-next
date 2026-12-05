@@ -12,6 +12,7 @@ fluxos_api::post_validar  # valida o corpo do pedido, não lê nada guardado
 soar_api::post_webhook  # sem login: a assinatura HMAC da origem (no cofre do tenant) é a autenticação
 approvals_api::ver_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
 approvals_api::decidir_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
+execucoes_api::post_evento  # link assinado de eventos (37.19): a execução e o tenant vêm da assinatura
 
 # Fora do gateway (o teste varre todos os crates e apps). Rotas de outros crates que o gateway
 # monta ficam atrás de uma trava no lib.rs do gateway, e o teste `eventos_e_skills_da_instalacao`

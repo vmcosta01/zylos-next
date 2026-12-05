@@ -441,6 +441,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         quem: p.quem.clone(),
         modo: None,
         escolha: Default::default(),
+        fim: Default::default(),
     };
     let entrada = match iniciar_com(st, &chefe.bot, inicio, ferramentas(p)).await {
         Ok((_, entrada)) => entrada,
@@ -952,6 +953,7 @@ async fn lancar_execucao(
         quem: p.quem.clone(),
         modo: None,
         escolha: Default::default(),
+        fim: Default::default(),
     };
     let ajustes = Ajustes {
         extras: ferramentas_da_conversa(p, id),
