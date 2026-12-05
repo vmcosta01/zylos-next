@@ -394,6 +394,10 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
+    /// Valores de `{{cofre:NOME}}` para as ferramentas (`http.*`, `api.*`).
+    segredos: zylos_ferramentas::http::Segredos,
+    /// `[http]` do bot.
+    politica_http: zylos_ferramentas::http::PoliticaHttp,
     /// Quadro de agentes na mesma pasta (F34.3): avisos de arquivo e mensagens.
     coordenacao: Option<Arc<coordenacao::QuadroCoordenacao>>,
     /// Orientações que chegaram com a execução rodando (F32 32.11), por id de execução.
@@ -443,6 +447,8 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
+            segredos: Default::default(),
+            politica_http: Default::default(),
             coordenacao: None,
             orientacoes: Default::default(),
             compactacoes: Default::default(),
@@ -1206,6 +1212,19 @@ impl Agente {
     /// Dá a cada execução uma pasta própria em `raiz/<id>` (ferramentas `arquivos.*`, sandbox).
     pub fn com_espacos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.espacos = Some(raiz.into());
+        self
+    }
+
+    /// Segredos que as ferramentas podem usar por nome (`{{cofre:NOME}}`). O valor nunca
+    /// passa pelo modelo nem pelo egress: a ferramenta troca na hora de mandar.
+    pub fn com_segredos(mut self, s: zylos_ferramentas::http::Segredos) -> Self {
+        self.segredos = s;
+        self
+    }
+
+    /// `[http]` do `bot.toml` (hosts e segredos de `http.ler` / `http.requisitar`).
+    pub fn com_politica_http(mut self, p: zylos_ferramentas::http::PoliticaHttp) -> Self {
+        self.politica_http = p;
         self
     }
 
@@ -2246,6 +2265,8 @@ impl Agente {
             cancelar: cancelar.clone(),
             pasta_trabalho: self.pasta_da(e),
             bot: Some(e.bot.clone()),
+            segredos: self.segredos.clone(),
+            http: self.politica_http.clone(),
             tenant: Some(e.tenant.clone()),
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
