@@ -89,21 +89,25 @@ async fn rodada(g: &PrsGateway, simular: bool) -> Result<Relatorio, String> {
     let (forja, mut repo) = arquivo::montar(&cfg, &g.pasta, &token)?;
     let caminho = g.estado_arq();
     let mut estado = Estado::ler(&caminho).map_err(|e| format!("estado.json: {e}"))?;
+    let (revisor, falha_revisor) =
+        zylos_prs::revisor::montar(cfg.fila.revisor.clone(), &|k| std::env::var(k).ok());
     let h = tokio::runtime::Handle::current();
     // O teste do lote é síncrono e longo: fora das threads do tokio.
     tokio::task::spawn_blocking(move || {
         let agora = chrono::Utc::now().to_rfc3339();
-        let r = h.block_on(zylos_prs::rodar(
+        let mut r = h.block_on(zylos_prs::rodar(
             Ambiente {
                 forja: &forja,
                 repo: &mut repo,
                 avisos: &AvisosTelegram,
                 investigador: &InvestigadorBasico,
+                revisor: revisor.as_ref(),
             },
             &mut estado,
             &cfg.fila,
             &agora,
         ));
+        r.erros.extend(falha_revisor);
         if !cfg.fila.simular {
             estado
                 .gravar(&caminho)

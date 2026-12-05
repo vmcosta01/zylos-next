@@ -57,6 +57,9 @@ pub trait RevisorConflito: Send + Sync {
     async fn revisar(&self, pr: &Pr, trechos: &str) -> Result<(String, f64), String>;
 }
 
+/// Erro do [`SemRevisor`]: não é falha, só não há revisor configurado.
+pub const SEM_REVISOR: &str = "sem revisor configurado";
+
 /// Usado quando não há revisor configurado.
 pub struct SemRevisor;
 
@@ -67,7 +70,7 @@ impl RevisorConflito for SemRevisor {
     }
 
     async fn revisar(&self, _pr: &Pr, _trechos: &str) -> Result<(String, f64), String> {
-        Err("sem revisor configurado".into())
+        Err(SEM_REVISOR.into())
     }
 }
 
@@ -142,6 +145,22 @@ impl RevisorConflito for RevisorHttp {
             finalizar(&texto, &self.chave),
             self.cfg.custo_por_revisao_usd,
         ))
+    }
+}
+
+/// Monta o revisor da configuração. Sem configuração, ou se a chave faltar, fica o
+/// [`SemRevisor`]; no segundo caso o motivo volta junto (sem a chave) para ir ao relatório.
+pub fn montar(
+    cfg: Option<ConfigRevisor>,
+    ler: &dyn Fn(&str) -> Option<String>,
+) -> (Box<dyn RevisorConflito>, Option<String>) {
+    match cfg.map(|c| RevisorHttp::novo(c, ler)) {
+        None => (Box::new(SemRevisor), None),
+        Some(Ok(r)) => (Box::new(r), None),
+        Some(Err(e)) => (
+            Box::new(SemRevisor),
+            Some(format!("revisor de conflito desligado: {e}")),
+        ),
     }
 }
 
@@ -283,6 +302,19 @@ mod testes {
             serde_json::from_str(r#"{"api":"https://x/v1","modelo":"m","variavel_chave":"K"}"#)
                 .expect("json");
         assert_eq!(c.custo_por_revisao_usd, 0.05);
+    }
+
+    #[test]
+    fn montar_cai_no_sem_revisor_e_diz_o_motivo() {
+        let (r, falha) = montar(None, &|_| None);
+        assert_eq!(r.nome(), "nenhum");
+        assert!(falha.is_none());
+        let (r, falha) = montar(Some(cfg()), &|_| None);
+        assert_eq!(r.nome(), "nenhum");
+        assert!(falha.expect("motivo").contains("CHAVE_REVISOR"));
+        let (r, falha) = montar(Some(cfg()), &|_| Some("chave-de-teste".into()));
+        assert_eq!(r.nome(), "revisor-x");
+        assert!(falha.is_none());
     }
 
     #[tokio::test]
