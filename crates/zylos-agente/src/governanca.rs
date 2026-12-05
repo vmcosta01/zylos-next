@@ -88,8 +88,7 @@ pub fn leitura_da_chamada(
     // Só ferramentas que de fato rodam o texto no shell: uma ferramenta qualquer com um
     // campo `comando` pode fazer outra coisa com ele (revisão Opus do T3).
     let roda_shell = nome.starts_with("codigo.executar")
-        || nome.starts_with("sandbox.")
-        || matches!(nome, "terminal" | "shell" | "bash");
+        || matches!(nome, "sandbox.executar" | "terminal" | "shell" | "bash");
     if !roda_shell || nome == "codigo.executar_wasm" {
         return None;
     }

@@ -449,17 +449,39 @@ fn validar_sed(palavras: &[String], caminhos: &mut Vec<String>) -> bool {
         return false;
     }
 
-    for p in palavras {
-        if p.contains('w') || p.contains('e') {
-            if !p.starts_with('-') && p != "sed" {
-                let chars: Vec<char> = p.chars().collect();
-                if chars.contains(&'w') || chars.contains(&'e') {
-                    let script = p.trim_matches('\'').trim_matches('"');
-                    if script.contains('w') || script.contains('e') {
-                        return false;
-                    }
-                }
+    // Só o script conta (depois de `-e`/`--expression`, ou a primeira palavra que não é
+    // opção): `w`/`W` gravam, `e` roda comando. Caminhos com essas letras não reprovam.
+    let mut scripts: Vec<&str> = Vec::new();
+    let mut i = 1;
+    let mut tem_e = false;
+    while i < palavras.len() {
+        let p = palavras[i].as_str();
+        if p == "-e" || p == "--expression" {
+            tem_e = true;
+            if let Some(v) = palavras.get(i + 1) {
+                scripts.push(v);
             }
+            i += 2;
+            continue;
+        }
+        if let Some(v) = p.strip_prefix("--expression=") {
+            tem_e = true;
+            scripts.push(v);
+        }
+        i += 1;
+    }
+    if !tem_e {
+        if let Some(primeiro) = palavras.iter().skip(1).find(|p| !p.starts_with('-')) {
+            scripts.push(primeiro);
+        }
+    }
+    if scripts.is_empty() {
+        return false;
+    }
+    for script in scripts {
+        let script = script.trim_matches('\'').trim_matches('"');
+        if script.contains(['w', 'W', 'e']) {
+            return false;
         }
     }
 

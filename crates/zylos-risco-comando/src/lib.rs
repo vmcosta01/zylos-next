@@ -218,7 +218,14 @@ const WRAPPER_COMMANDS: &[&str] = &[
     "start-process",
     "busybox",
     "toybox",
+    "strace",
+    "ltrace",
+    "unshare",
 ];
+
+/// Embrulhos cuja primeira palavra que não é opção é um operando deles, não o programa
+/// (`chroot /novo rm -rf ~`).
+const WRAPPER_COM_OPERANDO: &[&str] = &["chroot"];
 
 /// Shell grammar words that may prefix the actual command in a segment.
 const SHELL_CONTROL_PREFIXES: &[&str] = &[
@@ -243,6 +250,10 @@ fn wrapper_flag_takes_value(wrapper: &str, flag: &str) -> bool {
             "-n" | "--max-args" | "-P" | "--max-procs" | "-s" | "--max-chars"
         ),
         "chroot" => matches!(flag, "--userspec" | "--groups"),
+        "strace" | "ltrace" => matches!(
+            flag,
+            "-o" | "-e" | "-p" | "-s" | "-u" | "-E" | "-a" | "-b" | "-I" | "-P" | "-S" | "-X"
+        ),
         "wsl" => matches!(
             flag,
             "-d" | "--distribution" | "-u" | "--user" | "--cd" | "--shell-type"
@@ -398,6 +409,7 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
         // (`nice -n 10`, `timeout 5`) must consume that value too.
         let rest = &tokens[1..];
         let mut idx = 0;
+        let mut operando_pulado = false;
         while idx < rest.len() {
             let token = &rest[idx];
             if name == "env"
@@ -413,7 +425,25 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
                 } else if token.text == "-S" || token.text == "--split-string" {
                     rest.get(idx + 1).map(|t| t.text.clone())
                 } else {
-                    token.text.split_once('S').map(|(_, v)| v.to_string())
+                    // Grupo curto (`-iS`, `-vS'...'`): o que vem depois do `S` no mesmo token é
+                    // a string; sem nada colado, ela é a próxima palavra. Como no GNU env, as
+                    // palavras que sobram viram argumentos do que a string roda.
+                    token.text.split_once('S').map(|(_, v)| {
+                        let (string, depois) = if v.is_empty() {
+                            (
+                                rest.get(idx + 1)
+                                    .map(|t| t.text.clone())
+                                    .unwrap_or_default(),
+                                idx + 2,
+                            )
+                        } else {
+                            (v.to_string(), idx + 1)
+                        };
+                        std::iter::once(string)
+                            .chain(rest.iter().skip(depois).map(|t| t.text.clone()))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
                 };
                 match script.filter(|s| !s.trim().is_empty()) {
                     Some(script) => {
@@ -448,6 +478,11 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
                 if wrapper_flag_takes_value(&name, &token.text) && idx < rest.len() {
                     idx += 1;
                 }
+                continue;
+            }
+            if WRAPPER_COM_OPERANDO.contains(&name.as_str()) && !operando_pulado {
+                operando_pulado = true;
+                idx += 1;
                 continue;
             }
             // A bare number is an operand of the wrapper itself (`timeout 5`),

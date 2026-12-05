@@ -154,3 +154,19 @@ fn seguro_cat_com_caminho() {
 fn seguro_rg_com_argumento_rm() {
     assert!(level("rg rm src").roda_direto());
 }
+
+/// Revisão gpt-6-astra: embrulhos com operando ou grupo de opções.
+#[test]
+fn embrulhos_da_revisao_sao_pegos() {
+    for c in [
+        "env -iS 'rm -rf ~'",
+        "chroot / rm -rf ~",
+        "chroot --userspec=1:1 /novo rm -rf ~",
+        "strace rm -rf ~",
+        "strace -o log.txt rm -rf ~",
+        "ltrace -e malloc rm -rf ~",
+        "unshare rm -rf ~",
+    ] {
+        assert_eq!(level(c), RaioDeExplosao::Catastrofico, "{c}");
+    }
+}

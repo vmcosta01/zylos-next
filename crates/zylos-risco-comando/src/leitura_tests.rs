@@ -259,3 +259,15 @@ fn leitura_continua_valendo_depois_da_revisao() {
         );
     }
 }
+
+#[test]
+fn sed_olha_so_o_script() {
+    assert!(somente_leitura("sed -n 1,5p /home/dev/relatorio-web.txt").is_some());
+    for c in [
+        "sed -n 's/a/b/w saida' f.txt",
+        "sed -n -e p -e 'w x' f.txt",
+        "sed -n --expression=1e f.txt",
+    ] {
+        assert!(somente_leitura(c).is_none(), "{c}");
+    }
+}
