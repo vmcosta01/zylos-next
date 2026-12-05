@@ -490,6 +490,10 @@ O DAG declarativo roda no mesmo motor das execuções. Tipos de nó novos:
 - Os despachos de demonstração (`memory.consolidate`, `skills.eval_status`,
   `verification.proof_validate`, `sandbox.wasm_check`) saíram.
 
+## Registro tipado do projeto (F40.6)
+
+Num projeto, o coordenador e as conversas têm `projeto.registrar {tipo, texto, refs?}` e `projeto.buscar_registro {padrao?, tipo?, limite?}`. O tipo é `observado` (o que viu), `fato` (verificado, com a prova), `falha` (caminho que não funciona) ou `alegacao` (não verificado); `refs` cita entradas anteriores pelo número. O autor é sempre quem chamou (a conversa ou o coordenador), nunca escolhido pelo modelo. O registro fica em `registro.jsonl` na pasta do projeto e só cresce: nada é apagado nem reescrito, e o número de cada entrada é a linha dela. A busca funciona como grep: alternativas separadas por `|`, sem diferença de maiúsculas e acento. Cada conversa nova já começa com as 10 falhas mais recentes, para não gastar orçamento num caminho que outra conversa já descartou.
+
 ## Modo programador
 
 Ferramentas novas no gateway:

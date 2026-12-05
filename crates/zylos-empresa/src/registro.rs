@@ -103,11 +103,12 @@ impl Registro {
             let r: Vec<String> = self.refs.iter().map(|r| format!("#{r}")).collect();
             format!(" (sobre {})", r.join(", "))
         };
+        // Uma linha só: quebra de linha no texto não abre bloco novo no prompt de quem lê.
+        let texto = self.texto.split_whitespace().collect::<Vec<_>>().join(" ");
         format!(
-            "#{} [{}] {autor} {em}{refs}: {}",
+            "#{} [{}] {autor} {em}{refs}: {texto}",
             self.id,
-            self.tipo.rotulo(),
-            self.texto
+            self.tipo.rotulo()
         )
     }
 }
@@ -339,7 +340,9 @@ mod testes {
             assert_eq!(TipoRegistro::de_texto(s), Some(t));
         }
         assert_eq!(TipoRegistro::de_texto("talvez"), None);
-        let mut r = reg(5, TipoRegistro::Falha, "quebrou");
+        let mut r = reg(5, TipoRegistro::Falha, "que\n\nbrou\n");
+        assert!(r.linha().ends_with(": que brou"));
+        r.texto = "quebrou".into();
         r.autor = Autor::Conversa { tarefa: 42 };
         assert_eq!(
             r.linha(),
