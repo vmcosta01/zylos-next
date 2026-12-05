@@ -1,0 +1,85 @@
+# Catálogo de comportamentos do harness do zylos (F40.8). Escrito à mão: cada comportamento
+# aponta para os símbolos de entrada (`Dono::nome` ou `nome`). O manual em
+# docs/manual-zylos/README.md é gerado a partir daqui com
+#   cargo run -p zylos-grafo-codigo --example manual_do_zylos
+# e o teste `manual_zylos` falha se alguma âncora sumir do código.
+
+campos_estado = [
+    "tarefa", "estado", "motivo_fim", "resposta", "erro", "mensagens", "passos", "pendentes",
+    "limites", "aprovacao", "gasto", "ultima_assinatura", "repeticoes", "rejeicoes_objetivo",
+    "pre_parada", "reprovacoes_verificador", "erros_seguidos", "catalogo_memoria",
+    "instrucoes_carregadas", "instrucoes_tocadas", "aprovadas", "liberadas_revisor", "plano",
+    "motivos_aprovacao", "continuacoes_gancho", "negadas_gancho", "negadas_risco", "escolha",
+]
+
+[[comportamento]]
+id = "laco"
+nome = "Laço do agente"
+descricao = "Pede a próxima resposta ao modelo, confere limites (passos, tempo, custo), trata respostas vazias e decide entre terminar, perguntar à pessoa, pedir aprovação ou rodar as ferramentas."
+ancoras = ["Agente::executar", "Agente::continuar"]
+
+[[comportamento]]
+id = "terminar"
+nome = "Encerramento da execução"
+descricao = "Fecha a execução com estado e motivo, grava a nota de experiência e emite o evento final."
+ancoras = ["Agente::terminar"]
+
+[[comportamento]]
+id = "governanca"
+nome = "Governança e egress"
+descricao = "Antes de cada chamada: bloqueia comandos destrutivos e segredos, pede aprovação por dado pessoal ou risco do comando, e aplica o modo de permissão."
+ancoras = ["Agente::governar", "Agente::escolha"]
+
+[[comportamento]]
+id = "aprovacao"
+nome = "Aprovação humana e revisor automático"
+descricao = "Junta as chamadas que precisam de uma pessoa; o revisor (F32.2) libera sozinho o que tem risco baixo ou médio fora dos pisos fixos. A resposta da pessoa também aprova o plano no modo plano (37.4)."
+ancoras = ["Agente::revisar_pedidos", "Agente::aprovacao_de", "Agente::responder"]
+
+[[comportamento]]
+id = "juiz_risco"
+nome = "Declaração de risco e juiz limpo"
+descricao = "Chamadas sensíveis trazem `arriscada`; as arriscadas passam por uma instância limpa do modelo, que nega ou manda para a pessoa (F40.7)."
+ancoras = ["Agente::separar_declaracoes", "Agente::julgar_arriscadas"]
+
+[[comportamento]]
+id = "ferramentas"
+nome = "Execução das ferramentas"
+descricao = "Roda as chamadas da volta (em paralelo quando só leem), com livro de efeitos e idempotência, travas de arquivo, resultado cercado e passo no rastro."
+ancoras = ["Agente::executar_chamadas", "Agente::chamar_com_livro"]
+
+[[comportamento]]
+id = "ganchos"
+nome = "Ganchos do dono"
+descricao = "Regras do dono antes e depois das ações: reescrever argumentos, negar pedidos, mandar continuar no fim do turno (F37.3)."
+ancoras = ["Agente::ganchos_reescrever", "Agente::ganchos_pedido", "Agente::ganchos_fim_turno", "Agente::ganchos_inicio"]
+
+[[comportamento]]
+id = "contexto"
+nome = "Contexto e memória"
+descricao = "Compacta a conversa quando cresce, resume observações antigas em começo e fim, lembra experiências e mostra o catálogo da memória e os limites do ambiente no começo. Compactar também zera as instruções de pasta já entregues, para voltarem quando a pasta for tocada de novo."
+ancoras = ["Agente::compactar_se_preciso", "Agente::compactar_observacoes", "Agente::lembrar_experiencias", "Agente::mostrar_catalogo_memoria", "Agente::mostrar_limites_ambiente"]
+
+[[comportamento]]
+id = "subagentes"
+nome = "Subagentes e programas"
+descricao = "Delegação a subagentes (`agente.delegar`) e code mode (programa que chama ferramentas)."
+ancoras = ["Agente::delegar", "Agente::rodar_programa"]
+
+[[comportamento]]
+id = "retomada"
+nome = "Retomada e execução durável"
+descricao = "Retoma uma execução do checkpoint depois de uma queda, aprovação ou resposta da pessoa."
+ancoras = ["Agente::retomar", "Agente::recuperar", "Agente::executar_existente"]
+
+[[comportamento]]
+id = "instrucoes"
+nome = "Instruções de projeto"
+descricao = "Carrega `ZYLOS.md` e companhia no começo e as instruções da pasta quando o agente toca um arquivo dela (F37.2)."
+ancoras = ["Agente::carregar_instrucoes", "Agente::instrucoes_ao_tocar"]
+
+[[comportamento]]
+id = "coordenacao"
+nome = "Coordenação entre agentes da mesma pasta"
+descricao = "Travas de gravação e avisos entre agentes que trabalham na mesma pasta (F34.3)."
+ancoras = ["Agente::trancar_gravacoes", "Agente::conferir_gravacoes", "Agente::entregar_avisos"]

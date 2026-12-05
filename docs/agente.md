@@ -540,6 +540,10 @@ precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); s
 recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
 
+## Manual de comportamentos (F40.8)
+
+[`docs/manual-zylos/README.md`](manual-zylos/README.md) liga cada comportamento do laço (aprovação, juiz de risco, ganchos, contexto, retomada...) aos pontos do código e aos campos da execução que ele lê e escreve. O catálogo é escrito à mão em `docs/manual-zylos/comportamentos.toml`; o resto sai do grafo de chamadas (`zylos-grafo-codigo`). Depois de mexer no laço, regenere com `cargo run -p zylos-grafo-codigo --example manual_do_zylos`; o teste `manual_zylos` falha se uma âncora do catálogo sumir do código.
+
 ## Instruções de projeto (`ZYLOS.md`, F37.2)
 
 Quando o bot trabalha numa pasta fixa (`[espaco] pasta`), o agente lê as regras que o próprio

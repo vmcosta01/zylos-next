@@ -17282,6 +17282,7 @@ dependencies = [
  "streaming-iterator",
  "tempfile",
  "thiserror 2.0.21",
+ "toml 0.8.23",
  "tree-sitter",
  "tree-sitter-go",
  "tree-sitter-javascript",
