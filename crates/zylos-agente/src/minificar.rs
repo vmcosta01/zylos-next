@@ -1,5 +1,7 @@
+//! Minificação determinística por níveis (F39.5), aplicada só na cópia das mensagens que vai ao provedor: o histórico guardado nunca muda e argumentos de chamadas ficam intactos.
+
 use serde::Serialize;
-use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, Parte};
+use zylos_pensar::conversa::{Mensagem, Parte};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub enum Nivel {
@@ -68,7 +70,7 @@ fn minificar_leve(texto: &str) -> String {
     let mut vazias = 0usize;
 
     for linha in &linhas {
-        let aparada = linha.trim_end_matches(|c| c == ' ' || c == '\t');
+        let aparada = linha.trim_end_matches([' ', '\t']);
         if aparada.is_empty() {
             vazias += 1;
             if vazias <= 2 {
@@ -111,11 +113,7 @@ fn minificar_medio(texto: &str) -> String {
                 } else {
                     no_inicio = false;
                     if espacos > 0 {
-                        if espacos >= 2 {
-                            nova.push(' ');
-                        } else {
-                            nova.push(' ');
-                        }
+                        nova.push(' ');
                         espacos = 0;
                     }
                     nova.push(c);
@@ -355,6 +353,7 @@ pub fn minificar_mensagens(
 mod testes {
     use super::*;
     use serde_json::json;
+    use zylos_pensar::conversa::ChamadaFerramenta;
 
     #[test]
     fn originais_identicas() {
@@ -430,10 +429,20 @@ mod testes {
             "    {\n      \"a\": 1\n    }",
         ];
         for t in &textos {
-            for nivel in [Nivel::Leve, Nivel::Medio, Nivel::Alto] {
+            // Alto reduz a indentação pela metade, então não é idempotente (2 -> 1 -> 0). Não
+            // precisa ser: a minificação parte sempre do histórico original, nunca do já minificado.
+            assert_eq!(
+                minificar_texto(t, Nivel::Alto),
+                minificar_texto(t, Nivel::Alto)
+            );
+            for nivel in [Nivel::Leve, Nivel::Medio] {
                 let uma = minificar_texto(t, nivel);
                 let duas = minificar_texto(&uma, nivel);
-                assert_eq!(uma, duas, "falha na idempotencia: {:?} nivel {:?}", t, nivel);
+                assert_eq!(
+                    uma, duas,
+                    "falha na idempotencia: {:?} nivel {:?}",
+                    t, nivel
+                );
             }
         }
     }

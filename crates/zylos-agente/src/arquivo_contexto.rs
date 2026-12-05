@@ -1,3 +1,5 @@
+//! Arquivo do contexto compactado (F39.18): o texto inteiro que sai da conversa fica guardado na execução, e o modelo pede de volta uma faixa ou busca com contexto.recuperar_faixa, com limite por turno.
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -56,7 +58,7 @@ impl ArquivoContexto {
             motivo: motivo.to_string(),
         };
         self.itens.push(arquivado);
-        while self.itens.len() > MAX_ARQUIVADOS {
+        if self.itens.len() > MAX_ARQUIVADOS {
             self.itens.remove(0);
         }
         k
@@ -74,7 +76,12 @@ impl ArquivoContexto {
         self.caracteres_no_turno = 0;
     }
 
-    pub fn recuperar(&mut self, chave_busca: &str, de: usize, ate: usize) -> Result<String, String> {
+    pub fn recuperar(
+        &mut self,
+        chave_busca: &str,
+        de: usize,
+        ate: usize,
+    ) -> Result<String, String> {
         if self.pedidos_no_turno >= MAX_PEDIDOS_POR_TURNO {
             return Err(format!(
                 "limite de {} pedidos por turno excedido",
@@ -87,8 +94,12 @@ impl ArquivoContexto {
         let item = match self.itens.iter().find(|i| i.chave == chave_busca) {
             Some(i) => i,
             None => {
-                let conhecidas: Vec<&str> =
-                    self.itens.iter().take(5).map(|i| i.chave.as_str()).collect();
+                let conhecidas: Vec<&str> = self
+                    .itens
+                    .iter()
+                    .take(5)
+                    .map(|i| i.chave.as_str())
+                    .collect();
                 return Err(format!(
                     "chave desconhecida: {}; chaves existentes: {}",
                     chave_busca,
@@ -107,7 +118,6 @@ impl ArquivoContexto {
         let limite_pedido = de + MAX_LINHAS_POR_PEDIDO - 1;
         let ate_final = ate.min(limite_pedido).min(total);
         let mut resultado = String::new();
-        let mut ultima_linha_incluida = de;
         for n in de..=ate_final {
             let idx = n - 1;
             let conteudo = if idx < todas_linhas.len() {
@@ -126,16 +136,12 @@ impl ArquivoContexto {
                 break;
             }
             resultado.push_str(&linha_fmt);
-            ultima_linha_incluida = n + 1;
-        }
-        if !resultado.is_empty() && resultado.ends_with('\n')
-            && !resultado.contains("[faixa cortada")
-        {
-            resultado.pop();
         }
         self.pedidos_no_turno += 1;
         self.caracteres_no_turno += resultado.len();
-        let _ = ultima_linha_incluida;
+        if resultado.ends_with('\n') && !resultado.contains("[faixa cortada") {
+            resultado.pop();
+        }
         Ok(resultado)
     }
 
@@ -152,8 +158,12 @@ impl ArquivoContexto {
         let item = match self.itens.iter().find(|i| i.chave == chave_busca) {
             Some(i) => i,
             None => {
-                let conhecidas: Vec<&str> =
-                    self.itens.iter().take(5).map(|i| i.chave.as_str()).collect();
+                let conhecidas: Vec<&str> = self
+                    .itens
+                    .iter()
+                    .take(5)
+                    .map(|i| i.chave.as_str())
+                    .collect();
                 return Err(format!(
                     "chave desconhecida: {}; chaves existentes: {}",
                     chave_busca,
@@ -185,13 +195,11 @@ impl ArquivoContexto {
                 contagem += 1;
             }
         }
-        if !resultado.is_empty() && resultado.ends_with('\n')
-            && !resultado.contains("[faixa cortada")
-        {
-            resultado.pop();
-        }
         self.pedidos_no_turno += 1;
         self.caracteres_no_turno += resultado.len();
+        if resultado.ends_with('\n') && !resultado.contains("[faixa cortada") {
+            resultado.pop();
+        }
         Ok(resultado)
     }
 }
@@ -224,10 +232,7 @@ pub fn esquema() -> serde_json::Value {
     })
 }
 
-pub fn executar(
-    arquivo: &mut ArquivoContexto,
-    args: &serde_json::Value,
-) -> Result<String, String> {
+pub fn executar(arquivo: &mut ArquivoContexto, args: &serde_json::Value) -> Result<String, String> {
     let chave_val = args
         .get("chave")
         .and_then(|v| v.as_str())
@@ -235,10 +240,7 @@ pub fn executar(
     if let Some(termo) = args.get("termo").and_then(|v| v.as_str()) {
         return arquivo.buscar(chave_val, termo);
     }
-    let de = args
-        .get("de")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(1) as usize;
+    let de = args.get("de").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
     let ate_padrao = de + 99;
     let ate = args
         .get("ate")
@@ -252,7 +254,10 @@ mod testes {
     use super::*;
 
     fn texto_com_linhas(n: usize) -> String {
-        (1..=n).map(|i| format!("linha {}", i)).collect::<Vec<_>>().join("\n")
+        (1..=n)
+            .map(|i| format!("linha {}", i))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     #[test]
@@ -301,8 +306,10 @@ mod testes {
 
     #[test]
     fn test_caracteres_esgotados_cortam_com_nota() {
-        let mut arq = ArquivoContexto::default();
-        arq.caracteres_no_turno = MAX_CARACTERES_POR_TURNO - 10;
+        let mut arq = ArquivoContexto {
+            caracteres_no_turno: MAX_CARACTERES_POR_TURNO - 10,
+            ..Default::default()
+        };
         let texto = "curta\nmedia linha aqui\noutra";
         let k = arq.arquivar("id", "f", texto, "m");
         let res = arq.recuperar(&k, 1, 3).expect("deve retornar algo");

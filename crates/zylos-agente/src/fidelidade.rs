@@ -1,3 +1,5 @@
+//! Fidelidade da compactação (F39.24): quanto do conteúdo original sobreviveu ao resumo, com métricas no estilo do LLMLingua (variation_rate, matching_rate, alignment_gap), em Rust puro.
+
 use serde::Serialize;
 use std::collections::{BTreeSet, HashSet};
 
@@ -12,9 +14,9 @@ const VAZIAS: &[&str] = &[
     "para", "como", "mais", "isso", "este", "esta", "that", "this", "have", "with", "from",
     "sobre", "entre", "depois", "antes", "quando", "onde", "porque", "desde", "ate", "cada",
     "muito", "todos", "todas", "alguns", "algumas", "nosso", "nossa", "seus", "suas", "eles",
-    "elas", "nos", "vos", "eu", "tu", "ele", "ela", "voce", "nos", "also", "been", "were",
-    "they", "them", "their", "what", "which", "there", "here", "then", "than", "into", "upon",
-    "over", "under", "after", "before",
+    "elas", "nos", "vos", "eu", "tu", "ele", "ela", "voce", "nos", "also", "been", "were", "they",
+    "them", "their", "what", "which", "there", "here", "then", "than", "into", "upon", "over",
+    "under", "after", "before",
 ];
 
 /// Tokeniza um texto em palavras minúsculas, separando por qualquer caractere não alfanumérico.
@@ -121,30 +123,25 @@ pub fn medir(original: &str, comprimido: &str) -> Fidelidade {
     let matching_rate_janela = if importantes.is_empty() {
         1.0
     } else {
+        // Posições de cada palavra no original: a janela olha todas as ocorrências.
+        let mut posicoes: std::collections::HashMap<&str, Vec<usize>> =
+            std::collections::HashMap::new();
+        for (i, p) in pal_orig.iter().enumerate() {
+            posicoes.entry(p.as_str()).or_default().push(i);
+        }
         let mut casadas_janela = 0usize;
         for imp in &importantes {
-            let mut achou = conjunto_comp.contains(*imp);
-            if !achou {
-                for (i, p) in pal_orig.iter().enumerate() {
-                    if p.as_str() == *imp {
-                        let vizinhos = [
-                            if i > 0 { Some(&pal_orig[i - 1]) } else { None },
-                            pal_orig.get(i + 1),
-                        ];
-                        for vizinho in vizinhos.into_iter().flatten() {
-                            if conjunto_comp.contains(vizinho.as_str())
-                                && prefixo_comum_5(imp, vizinho.as_str())
-                            {
-                                achou = true;
-                                break;
-                            }
-                        }
-                        if achou {
-                            break;
-                        }
-                    }
-                }
-            }
+            let flexao_no_comprimido = || conjunto_comp.iter().any(|cp| prefixo_comum_5(imp, cp));
+            let achou = conjunto_comp.contains(*imp)
+                || posicoes.get(*imp).is_some_and(|ocorrencias| {
+                    ocorrencias.iter().any(|&i| {
+                        let antes = i.checked_sub(1).and_then(|j| pal_orig.get(j));
+                        [antes, pal_orig.get(i + 1)]
+                            .into_iter()
+                            .flatten()
+                            .any(|v| conjunto_comp.contains(v.as_str()))
+                    })
+                }) && flexao_no_comprimido();
             if achou {
                 casadas_janela += 1;
             }

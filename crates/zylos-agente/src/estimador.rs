@@ -1,3 +1,5 @@
+//! Estimador de relevância (F39.17): decide quais resultados antigos de ferramenta saem do contexto primeiro (recência, citação posterior, turno ativo, erro, releitura). Falha = ordem antiga (bypass).
+
 use serde::Serialize;
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, Parte};
 
@@ -32,7 +34,8 @@ fn extrair_termos(texto: &str) -> Vec<String> {
                 || t.contains('.')
                 || t.contains('_'))
     });
-    termos.sort_by(|a, b| b.len().cmp(&a.len()));
+    // Mais longos primeiro; empate em ordem alfabética, para o dedup pegar repetidos.
+    termos.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     termos.dedup();
     termos.truncate(50);
     termos
@@ -50,7 +53,9 @@ fn coletar_textos(mensagens: &[Mensagem], inicio: usize, fim: usize) -> Vec<Stri
     let mut textos = Vec::new();
     for msg in mensagens.iter().take(fim).skip(inicio) {
         match msg {
-            Mensagem::Usuario { partes } | Mensagem::ResultadoFerramenta { partes, .. } => {
+            // Resultados de ferramenta não contam: só o que o modelo ou a pessoa citou depois.
+            Mensagem::ResultadoFerramenta { .. } => {}
+            Mensagem::Usuario { partes } => {
                 for p in partes {
                     if let Some(t) = texto_de_parte(p) {
                         textos.push(t.to_string());
@@ -72,7 +77,11 @@ fn coletar_textos(mensagens: &[Mensagem], inicio: usize, fim: usize) -> Vec<Stri
     textos
 }
 
-fn encontrar_chamada(mensagens: &[Mensagem], id_chamada: &str, ate: usize) -> Option<ChamadaFerramenta> {
+fn encontrar_chamada(
+    mensagens: &[Mensagem],
+    id_chamada: &str,
+    ate: usize,
+) -> Option<ChamadaFerramenta> {
     for msg in mensagens.iter().take(ate) {
         if let Mensagem::Assistente { chamadas, .. } = msg {
             for ch in chamadas {
@@ -85,7 +94,10 @@ fn encontrar_chamada(mensagens: &[Mensagem], id_chamada: &str, ate: usize) -> Op
     None
 }
 
-pub fn estimar(mensagens: &[Mensagem], preservar_ultimas: usize) -> Result<Vec<Relevancia>, String> {
+pub fn estimar(
+    mensagens: &[Mensagem],
+    preservar_ultimas: usize,
+) -> Result<Vec<Relevancia>, String> {
     if mensagens.is_empty() {
         return Err("mensagens vazias".to_string());
     }
@@ -93,6 +105,41 @@ pub fn estimar(mensagens: &[Mensagem], preservar_ultimas: usize) -> Result<Vec<R
     let n = mensagens.len();
     let limite = n.saturating_sub(preservar_ultimas);
     let mut resultados = Vec::new();
+
+    // Turno ativo (lookahead): calculado uma vez, fora do laço.
+    let ultima_usuario = mensagens
+        .iter()
+        .rev()
+        .find_map(|m| match m {
+            Mensagem::Usuario { partes } => {
+                let mut s = String::new();
+                for p in partes {
+                    if let Some(t) = texto_de_parte(p) {
+                        s.push_str(t);
+                        s.push(' ');
+                    }
+                }
+                Some(s)
+            }
+            _ => None,
+        })
+        .unwrap_or_default();
+
+    let ultimos_args_assistente = mensagens
+        .iter()
+        .rev()
+        .find_map(|m| match m {
+            Mensagem::Assistente { chamadas, .. } => {
+                let mut s = String::new();
+                for ch in chamadas {
+                    s.push_str(&ch.argumentos.to_string());
+                    s.push(' ');
+                }
+                Some(s)
+            }
+            _ => None,
+        })
+        .unwrap_or_default();
 
     for (i, msg) in mensagens.iter().enumerate().take(limite) {
         if let Mensagem::ResultadoFerramenta {
@@ -110,7 +157,11 @@ pub fn estimar(mensagens: &[Mensagem], preservar_ultimas: usize) -> Result<Vec<R
             }
             let termos = extrair_termos(&texto_completo);
 
-            let recencia = if n > 1 { i as f64 / (n - 1) as f64 } else { 0.0 };
+            let recencia = if n > 1 {
+                i as f64 / (n - 1) as f64
+            } else {
+                0.0
+            };
 
             let textos_futuros = coletar_textos(mensagens, i + 1, n);
             let total_termos = termos.len().max(1) as f64;
@@ -120,43 +171,12 @@ pub fn estimar(mensagens: &[Mensagem], preservar_ultimas: usize) -> Result<Vec<R
                 .count() as f64;
             let ref_futura = citados / total_termos;
 
-            let ultima_usuario = mensagens
-                .iter()
-                .rev()
-                .find_map(|m| match m {
-                    Mensagem::Usuario { partes } => {
-                        let mut s = String::new();
-                        for p in partes {
-                            if let Some(t) = texto_de_parte(p) {
-                                s.push_str(t);
-                                s.push(' ');
-                            }
-                        }
-                        Some(s)
-                    }
-                    _ => None,
-                })
-                .unwrap_or_default();
-
-            let ultimos_args_assistente = mensagens
-                .iter()
-                .rev()
-                .find_map(|m| match m {
-                    Mensagem::Assistente { chamadas, .. } => {
-                        let mut s = String::new();
-                        for ch in chamadas {
-                            s.push_str(&ch.argumentos.to_string());
-                            s.push(' ');
-                        }
-                        Some(s)
-                    }
-                    _ => None,
-                })
-                .unwrap_or_default();
-
             let ativos = termos
                 .iter()
-                .filter(|t| ultima_usuario.contains(t.as_str()) || ultimos_args_assistente.contains(t.as_str()))
+                .filter(|t| {
+                    ultima_usuario.contains(t.as_str())
+                        || ultimos_args_assistente.contains(t.as_str())
+                })
                 .count() as f64;
             let turno_ativo = ativos / total_termos;
 
@@ -177,15 +197,12 @@ pub fn estimar(mensagens: &[Mensagem], preservar_ultimas: usize) -> Result<Vec<R
                 recencia * 0.35 + ref_futura * 0.35 + turno_ativo * 0.2 + sinal_erro * 0.1;
 
             if let Some(chamada) = encontrar_chamada(mensagens, id_chamada, i) {
-                let repetida = mensagens
-                    .iter()
-                    .skip(i + 1)
-                    .any(|m| match m {
-                        Mensagem::Assistente { chamadas, .. } => chamadas.iter().any(|c| {
-                            c.nome == chamada.nome && c.argumentos == chamada.argumentos
-                        }),
-                        _ => false,
-                    });
+                let repetida = mensagens.iter().skip(i + 1).any(|m| match m {
+                    Mensagem::Assistente { chamadas, .. } => chamadas
+                        .iter()
+                        .any(|c| c.nome == chamada.nome && c.argumentos == chamada.argumentos),
+                    _ => false,
+                });
                 if repetida {
                     nota *= 0.5;
                     motivos.push("relido_depois");
@@ -400,7 +417,10 @@ mod testes {
             let mut ordem_mut = ordem.clone();
             bypass.sort();
             ordem_mut.sort();
-            assert_eq!(ordem_mut, bypass, "deve ser permutacao dos indices do bypass");
+            assert_eq!(
+                ordem_mut, bypass,
+                "deve ser permutacao dos indices do bypass"
+            );
         }
     }
 
