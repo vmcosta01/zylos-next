@@ -209,7 +209,7 @@ pub async fn get_painel(
             }
             anterior = atual;
             volta += 1;
-            if volta % FOTOS_POR_PROJETOS == 0 {
+            if volta.is_multiple_of(FOTOS_POR_PROJETOS) {
                 let agora = projetos_fora_do_laco(&st, &quem).await;
                 if agora != projetos {
                     projetos = agora;
