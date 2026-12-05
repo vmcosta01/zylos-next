@@ -338,6 +338,15 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
     {
         tokens = &tokens[1..];
     }
+    // Uma atribuição `NOME=valor` no começo do segmento não é o programa a rodar; o que vem
+    // dentro de `$(...)` já é avaliado à parte por `embedded_substitutions`. Sem isto,
+    // `t=$(readlink "$f")` dispararia a checagem de `$` no nome do programa.
+    while tokens.first().is_some_and(|t| eh_atribuicao(&t.text)) {
+        tokens = &tokens[1..];
+    }
+    if tokens.is_empty() {
+        return;
+    }
     let mut wrapped_by: Option<String> = None;
     loop {
         let Some(first) = tokens.first() else {
@@ -408,10 +417,19 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
                 idx += 1;
                 continue;
             }
+            // `--` encerra as opções do wrapper; o próximo token é o programa.
+            if token.text == "--" {
+                idx += 1;
+                break;
+            }
             if token.is_flag() {
                 idx += 1;
-                // A short flag known to take an argument consumes the next word.
+                // Uma opção curta ou longa conhecida por consumir argumento pula a próxima palavra.
                 if wrapper_flag_takes_value(&name, &token.text) && idx < rest.len() {
+                    idx += 1;
+                }
+                // `exec -a nome` define argv[0] e consome o valor seguinte.
+                if name == "exec" && token.text == "-a" && idx < rest.len() {
                     idx += 1;
                 }
                 continue;
@@ -735,6 +753,16 @@ const WINDOWS_DESTRUCTIVE: &[&str] = &[
     "clc",
     "cipher",
 ];
+
+/// `NOME=valor`, com `NOME` no formato de variável do shell.
+fn eh_atribuicao(texto: &str) -> bool {
+    let Some((nome, _)) = texto.split_once('=') else {
+        return false;
+    };
+    let mut c = nome.chars();
+    c.next().is_some_and(|p| p.is_ascii_alphabetic() || p == '_')
+        && c.all(|x| x.is_ascii_alphanumeric() || x == '_')
+}
 
 /// Normaliza o nome do programa para comparação segura.
 /// Tira aspas residuais, barras invertidas de escape, pega o último componente
