@@ -1,0 +1,20 @@
+id = "criador-equipes-bots"
+titulo = "Criador de Equipes de Bots"
+area = "empresa"
+prioridade = "P1"
+resumo = "Descobre procedimentos disponíveis no zylos, agrupa por domínio, ajuda a selecionar uma equipe de até cinco bots e delega o trabalho de forma coordenada."
+origem = ["https://github.com/affaan-m/ecc/blob/main/skills/team-builder/SKILL.md", "https://github.com/msitarzewski/agency-agents/blob/main/strategy/nexus-strategy.md"]
+licenca_origem = "MIT"
+como_melhor = "O team-builder do ECC descobre agentes via comandos externos; o zylos usa skills.listar e skills.ler para descobrir procedimentos nativos. O zylos une descoberta, configuração de equipe e delegação coordenada em um fluxo único com limite de cinco bots e verificação real dos resultados."
+
+[[avaliacao]]
+pedido = "Quero montar uma equipe para revisar a segurança do meu site Next.js antes do lançamento"
+contem = ["Relatório da Equipe", "Integrantes e Papéis", "Análise de Consenso", "Próximos Passos"]
+
+[[avaliacao]]
+pedido = "Preciso de uma equipe para criar uma campanha de marketing multicanal"
+contem = ["Relatório da Equipe", "Contribuições", "Concordâncias", "Próximos Passos"]
+
+[[avaliacao]]
+pedido = "Vou construir um MVP de app mobile, quero bots para arquitetura, frontend e testes"
+contem = ["Relatório da Equipe", "Integrantes e Papéis", "Conflitos", "Próximos Passos"]

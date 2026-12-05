@@ -22,7 +22,7 @@ Este runbook cobre a operação e manutenção dos módulos implementados na Fas
 
 ### Verificar saúde dos módulos
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-live-comm 2>&1 | grep "^test result:"
 ```
 Esperado: `test result: ok. 157 passed; 0 failed`
@@ -171,10 +171,10 @@ Verificar: `is_resolved()` retorna `self.resolved_at.is_some()`, NÃO `matches!(
 ---
 
 ## Referências
-- Master plan: `C:\Users\Paulo\AppData\Local\hermes\cache\scratch\zylos-next-master-plan.md` linhas 1762-1830
+- Master plan: `C:\Users\<usuario>\AppData\Local\hermes\cache\scratch\zylos-next-master-plan.md` linhas 1762-1830
 - Approval Hashing + Outcome: `crates/zylos-task-durability/src/{approval_hash,outcome}.rs`
 - Two-Stage Triage: `crates/zylos-soar/src/triage_message.rs`
 - Sentinel Health Scanner: `crates/zylos-sentinel/src/lib.rs`
 - Legacy HITL + SQL Leases: `crates/zylos-live-comm/src/{approval,task_durability}.rs`
 - Audits: `evals/audits/fase7c-audit-{adversarial,isolated}.md`
-- TASKS.md: `C:/Users/Paulo/zylos-next/TASKS.md` (Fase 7C tasks marked complete)
+- TASKS.md: `TASKS.md` (Fase 7C tasks marked complete)

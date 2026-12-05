@@ -60,7 +60,7 @@ Backend selecionado via `OcrConfig::backend` ou env `ZYLOS_OCR_BACKEND`.
 
 ### 3.1 Build e testes
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-vlm-ocr
 # 17 testes: svg_text_extraction, svg_namespace_handling, svg_cdata_parsing,
 # svg_transform_coordinates, svg_gradient_skip, svg_nested_groups, etc.
@@ -120,7 +120,7 @@ println!("Regiões: {:?}", result.regions);
 
 ### 4.1 Verificar se compila
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo check -p zylos-vlm-ocr
 ```
 **Esperado:** `Finished` sem erros.

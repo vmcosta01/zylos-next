@@ -303,6 +303,11 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
 /// Quanto tempo o cockpit fica parado no Chat no fim, procurando consultas que vazaram.
 const TEMPO_PARADO: Duration = Duration::from_secs(12);
 
+/// Consultas do próprio app, não de uma aba: valem em qualquer tela.
+/// `GET /api/v1/bots` é a reconciliação da lista de bots a cada 30 s (`provide_chat`); cair ou
+/// não dentro da janela parada depende só de quanto tempo levou a volta pelas abas.
+const GLOBAIS: &[&str] = &["GET /api/v1/bots"];
+
 /// Depois de passar por todas as abas, volta ao Chat e fica parado: só podem aparecer as
 /// rotas que o próprio Chat consulta. Outra rota é um painel fechado que continuou
 /// consultando o gateway (laço sem limpeza, F23.5).
@@ -322,7 +327,9 @@ async fn parado(s: &Sessao, gateway: &str) -> Result<Aba> {
     let mut vazadas: Vec<String> = depois
         .iter()
         .map(rota_sem_query)
-        .filter(|r| !r.contains("/api/v1/events") && !do_chat.contains(r))
+        .filter(|r| {
+            !r.contains("/api/v1/events") && !GLOBAIS.contains(&r.as_str()) && !do_chat.contains(r)
+        })
         .collect();
     vazadas.sort();
     vazadas.dedup();

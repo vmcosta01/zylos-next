@@ -71,7 +71,7 @@ Bloqueio via CDP Network.setRequestInterception, não por extensão.
 
 ### 3.1 Build e testes
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-browser
 # 7 testes: fingerprint_deterministic, context_isolation, tracker_blocking, webmcp_tools_list, webmcp_tools_call, webmcp_no_eval, session_lifecycle
 ```
@@ -133,7 +133,7 @@ BrowserConfig {
 
 ### 4.1 Verificar se compila
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo check -p zylos-browser
 ```
 **Esperado:** `Finished` sem erros.

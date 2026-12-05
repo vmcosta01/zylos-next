@@ -12,16 +12,26 @@ pub mod arquivos;
 pub mod codigo;
 pub mod computador;
 pub mod embutidas;
-pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
+pub mod fundo;
+pub mod grafo;
+pub mod idempotencia;
+pub mod lsp;
+pub use embutidas::{
+    interna, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
+};
 #[cfg(feature = "memoria")]
 pub mod documentos;
 pub mod interface;
 pub mod mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;
+
+/// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.
+pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
+pub mod pontos;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
@@ -101,6 +111,12 @@ pub struct Perfil {
     /// máquina do usuário). `None` = vale o efeito. A seção `[aprovacao]` do bot vence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aprovacao_por_padrao: Option<bool>,
+    /// Repetir a chamada com a mesma chave de idempotência não repete o efeito (F32.4): a
+    /// ferramenta passa a chave de [`idempotencia::chave_atual`] para o destino, que deduplica
+    /// (ex.: MCP com `idempotentHint`). Depois de uma queda no meio da chamada, o laço repete
+    /// sozinho as que declaram isto; as outras param para uma pessoa confirmar.
+    #[serde(default)]
+    pub idempotente: bool,
 }
 
 fn verdadeiro() -> bool {
@@ -124,7 +140,14 @@ impl Perfil {
             envia_para_fora: !matches!(efeito, Efeito::Leitura | Efeito::EscritaLocal),
             campos_sensiveis: Vec::new(),
             aprovacao_por_padrao: None,
+            idempotente: false,
         }
+    }
+
+    /// Declara que repetir com a mesma chave de idempotência não repete o efeito (F32.4).
+    pub fn com_idempotencia(mut self, idempotente: bool) -> Self {
+        self.idempotente = idempotente;
+        self
     }
 
     /// Força pedir (ou não) aprovação por padrão, independentemente do efeito.

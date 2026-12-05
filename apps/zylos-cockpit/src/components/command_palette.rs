@@ -212,6 +212,10 @@ fn build_static_index(avancado: bool) -> Vec<PaletteItem> {
             Tab::Security => crate::t!("Segurança", "Security"),
             Tab::Awareness => crate::t!("Consciência dos agentes", "Agent awareness"),
             Tab::SkillEvolution => crate::t!("Evolução de skills", "Skill evolution"),
+            Tab::Evolucao => crate::t!(
+                "Evolução: o que o zylos aprendeu",
+                "Evolution: what zylos learned"
+            ),
             Tab::EmployeeGovernance => {
                 crate::t!("Governança de funcionários", "Employee governance")
             }

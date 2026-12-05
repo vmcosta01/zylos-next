@@ -1,0 +1,34 @@
+// Contrato dos plugins de skill do zylos (F33.10).
+//
+// Uma skill de fora portada para Rust vira um componente `wasm32-wasip2` que exporta
+// `chamar` e só fala com o mundo pelas funções de `host`. O host não dá pasta nenhuma, nem
+// rede, nem processo: tudo que a skill faz de efeito passa por aqui e é gravado.
+package zylos:skill@0.1.0;
+
+interface host {
+    record resposta-http {
+        status: u16,
+        corpo: string,
+    }
+
+    /// Pedido HTTP. `url` é o caminho (`/alertas`) ou a URL absoluta; `corpo` é texto (JSON).
+    http: func(metodo: string, url: string, corpo: string) -> resposta-http;
+
+    /// Envia um e-mail (mensagem completa, com cabeçalhos).
+    email: func(de: string, para: list<string>, dados: string);
+
+    /// Linha de diagnóstico (vai para o log do zylos, não para o resultado).
+    log: func(mensagem: string);
+}
+
+world skill {
+    import host;
+
+    record erro {
+        tipo: string,
+        mensagem: string,
+    }
+
+    /// Entrada e saída em JSON.
+    export chamar: func(entrada: string) -> result<string, erro>;
+}

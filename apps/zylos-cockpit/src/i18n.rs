@@ -136,7 +136,7 @@ fn pt_br_bundle() -> Bundle {
     m.insert("tab.avaliacoes", "Avaliações");
     m.insert("tab.rastreios", "Rastreamentos");
     m.insert("tab.fluxos", "Fluxos");
-    m.insert("tab.empresas", "Empresas");
+    m.insert("tab.empresas", "Projetos");
     m.insert("tab.documentos", "Documentos");
     m.insert("tab.tokens", "Tokens e cofre");
     m.insert("tab.preferencias", "Preferências");
@@ -148,6 +148,7 @@ fn pt_br_bundle() -> Bundle {
     m.insert("tab.skill_evolution", "Evolução de Skills");
     m.insert("tab.employee_governance", "Governança");
     m.insert("tab.task_triage", "Triagem");
+    m.insert("tab.evolucao", "Evolução");
     m.insert("tab.threads", "Threads");
     m.insert("tab.subagents", "Subagentes");
     m.insert("tab.files", "Arquivos");
@@ -206,7 +207,7 @@ fn en_us_bundle() -> Bundle {
     m.insert("tab.avaliacoes", "Evaluations");
     m.insert("tab.rastreios", "Crawls");
     m.insert("tab.fluxos", "Flows");
-    m.insert("tab.empresas", "Companies");
+    m.insert("tab.empresas", "Projects");
     m.insert("tab.documentos", "Documents");
     m.insert("tab.tokens", "Tokens and vault");
     m.insert("tab.preferencias", "Preferences");
@@ -218,6 +219,7 @@ fn en_us_bundle() -> Bundle {
     m.insert("tab.skill_evolution", "Skill Evolution");
     m.insert("tab.employee_governance", "Governance");
     m.insert("tab.task_triage", "Triage");
+    m.insert("tab.evolucao", "Evolution");
     m.insert("tab.threads", "Threads");
     m.insert("tab.subagents", "Subagents");
     m.insert("tab.files", "Files");
@@ -524,6 +526,10 @@ mod tests {
         "Zylos",
         "beta",
         ".env",
+        "SKILL.md",
+        "ffmpeg",
+        "skill.py",
+        "skill.py util.py",
         "Alice",
         "BRAVE_API_KEY",
         "CSV",

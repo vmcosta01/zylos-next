@@ -31,6 +31,7 @@
 pub mod cerca;
 pub mod checker;
 pub mod injecao;
+pub mod mascara;
 pub mod schema;
 pub mod varredura;
 

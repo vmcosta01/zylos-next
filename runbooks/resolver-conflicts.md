@@ -108,4 +108,4 @@ zylos resolver config set default_strategy adversarial_panel
 - **Playbook:** [`playbooks/conflict-resolution.md`](../playbooks/conflict-resolution.md)
 - **SOAR Workflow:** [`docs/soar/runbooks/hitl-approval.runbook.yaml`](../docs/soar/runbooks/hitl-approval.runbook.yaml)
 - **Crate:** `crates/zylos-resolver/src/lib.rs`
-- **Runbook relacionado:** [`hitl-approval.md`](hitl-approval.md)
+- **Runbook relacionado:** [`docs/soar/runbooks/hitl-approval.runbook.yaml`](../docs/soar/runbooks/hitl-approval.runbook.yaml)

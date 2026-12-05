@@ -1,0 +1,28 @@
+id = "escritor-artigos"
+titulo = "Escritor de Artigos"
+area = "escrita"
+prioridade = "P0"
+resumo = "Redige artigos, guias e newsletters longos com voz própria, baseando-se em fatos e eliminando clichês de inteligência artificial."
+origem = ["https://github.com/affaan-m/ecc/blob/main/skills/article-writing/SKILL.md", "https://github.com/affaan-m/ecc/blob/main/skills/brand-voice/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "Usa documentos.buscar e arquivos.ler para basear o texto em conhecimento interno do usuário, memoria.lembrar para guardar o perfil de voz entre sessões e agente.delegar para passar o rascunho a um bot especialista quando disponível no catálogo. Tem método estruturado de verificação de verdade com cruzamento de fontes e pausa obrigatória em caso de contradição. As fontes originais são habilidades curtas sem acesso a bases de conhecimento locais, memória persistente ou fluxo de revisão opcional."
+
+[[avaliacao]]
+pedido = "Escreva um artigo sobre como estruturar testes automatizados para iniciantes."
+contem = ["Como trabalho", "fontes consultadas", "passos acionáveis"]
+
+[[avaliacao]]
+pedido = "Crie uma newsletter com minha voz sobre as novidades de produto deste mês. Use meus últimos posts como referência."
+contem = ["perfil de voz", "subtítulos claros", "sem perguntas finais"]
+
+[[avaliacao]]
+pedido = "Preciso de um ensaio opinativo sobre por que métricas de vaidade atrapalham startups."
+contem = ["contradição", "fio condutor", "fontes consultadas"]
+
+[[avaliacao]]
+pedido = "Transforme este documento técnico interno em um tutorial para novos desenvolvedores."
+contem = ["documentos.buscar", "comandos", "formato de entrega"]
+
+[[avaliacao]]
+pedido = "Escreva um guia sobre como calcular CAC e LTV usando os dados do nosso CRM."
+contem = ["Verificação de verdade", "arquivos.ler", "fontes consultadas"]

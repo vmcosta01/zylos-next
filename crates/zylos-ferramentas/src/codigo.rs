@@ -49,6 +49,9 @@ pub struct OpcoesCodigo {
     pub wasm: OpcoesWasm,
     /// Sandbox nativo (`ZYLOS_NATIVO_PYTHON`, `ZYLOS_NATIVO_NODE`).
     pub nativo: ExecutorNativo,
+    /// Espera antes de preparar os runtimes WASM ao subir (`ZYLOS_RUNTIMES_ATRASO_S`,
+    /// padrão 60 s; 0 = na hora), para não disputar CPU com a abertura da interface.
+    pub atraso_preparo: std::time::Duration,
     /// Pasta de dados do zylos (disco da distro WSL).
     pub casa: PathBuf,
     /// Tamanho máximo de um artefato devolvido na lista (o arquivo fica no espaço de qualquer
@@ -68,6 +71,7 @@ impl Default for OpcoesCodigo {
             executores: EXECUTORES_PADRAO.iter().map(|s| s.to_string()).collect(),
             wasm: OpcoesWasm::em(casa.join("runtimes")),
             nativo: ExecutorNativo::default(),
+            atraso_preparo: std::time::Duration::from_secs(60),
             casa,
             max_artefato_bytes: 50 * 1024 * 1024,
         }
@@ -82,6 +86,7 @@ impl OpcoesCodigo {
     /// - `ZYLOS_CODIGO_MEMORIA_MB`, `ZYLOS_CODIGO_MAX_ARTEFATO_MB`
     /// - `ZYLOS_RUNTIMES_DIR` (padrão `~/.zylos/runtimes`), `ZYLOS_RUNTIMES_DOWNLOAD=0`,
     ///   `ZYLOS_RUNTIME_PYTHON_URL`, `ZYLOS_RUNTIME_JS_URL` (espelhos; o hash não muda)
+    /// - `ZYLOS_RUNTIMES_ATRASO_S` (espera antes de preparar os runtimes WASM; padrão 60 s)
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
         let mut o = Self::default();
         let var = |n: &str| ambiente(n).filter(|v| !v.trim().is_empty());
@@ -128,6 +133,15 @@ impl OpcoesCodigo {
         );
         o.wasm.url_python = var("ZYLOS_RUNTIME_PYTHON_URL");
         o.wasm.url_quickjs = var("ZYLOS_RUNTIME_JS_URL");
+        if let Some(v) = var("ZYLOS_RUNTIMES_ATRASO_S") {
+            match v.trim().parse::<u64>() {
+                Ok(s) => o.atraso_preparo = std::time::Duration::from_secs(s),
+                Err(_) => tracing::warn!(
+                    "ZYLOS_RUNTIMES_ATRASO_S={v:?} não é um número de segundos; usando {} s",
+                    o.atraso_preparo.as_secs()
+                ),
+            }
+        }
         o
     }
 
@@ -144,6 +158,24 @@ impl OpcoesCodigo {
             "wasm" => Arc::new(ExecutorWasm::novo(self.wasm.clone())),
             _ => return None,
         })
+    }
+
+    /// N1: se o WASM está na escada, começa a baixar e compilar os runtimes em segundo
+    /// plano, para a primeira execução de Python não esperar minutos. Chame dentro do tokio.
+    pub fn preparar_runtimes_em_segundo_plano(&self) {
+        if self.executores.iter().any(|n| n == "wasm") {
+            let wasm = self.wasm.clone();
+            let atraso = self.atraso_preparo;
+            if atraso.is_zero() {
+                ExecutorWasm::novo(wasm).preparar_em_segundo_plano();
+            } else {
+                // Espera antes de baixar/compilar para não disputar CPU com a abertura.
+                tokio::spawn(async move {
+                    tokio::time::sleep(atraso).await;
+                    ExecutorWasm::novo(wasm).preparar_em_segundo_plano();
+                });
+            }
+        }
     }
 
     pub fn escada(&self) -> Escada {
@@ -379,6 +411,21 @@ impl Ferramenta for Executar {
             ErroFerramenta::ArgumentosInvalidos(format!("linguagem desconhecida: {nome_ling}"))
         })?;
         let codigo = a["codigo"].as_str().unwrap_or_default().to_string();
+        // 34.1: piso que vale em todo caminho (laço do agente, servidor MCP, code mode). O
+        // catastrófico nunca roda; o "confirmar" é decidido antes, pela governança do laço.
+        let risco = zylos_risco_comando::avaliar_codigo(
+            linguagem.nome(),
+            &codigo,
+            &zylos_risco_comando::ContextoRisco::do_ambiente(Some(raiz.clone()))
+                .com_pasta_extra("/work"),
+        );
+        if risco.nivel.negado_sempre() {
+            return Err(ErroFerramenta::Negada(format!(
+                "comando destruiria o que não tem volta (pasta pessoal, sistema ou credenciais) e \
+                 não roda nem com aprovação:\n{}",
+                risco.explicacao().trim_end()
+            )));
+        }
         let tempo = a
             .get("tempo_limite_s")
             .and_then(Value::as_u64)
@@ -566,6 +613,17 @@ mod tests {
         }
     }
 
+    /// Com os runtimes já baixados e compilados: o preparo conta no tempo limite (N1) e
+    /// leva minutos na primeira vez.
+    async fn op_wasm_pronto(d: &Path) -> OpcoesCodigo {
+        let op = op_wasm(d);
+        ExecutorWasm::novo(op.wasm.clone())
+            .preparar()
+            .await
+            .expect("runtimes wasm");
+        op
+    }
+
     fn texto(s: &Saida) -> String {
         match &s.partes[0] {
             crate::Parte::Texto { texto } => texto.clone(),
@@ -578,6 +636,7 @@ mod tests {
         let amb = |n: &str| match n {
             "ZYLOS_CODIGO_EXECUTORES" => Some("wasm, docker,foo".to_string()),
             "ZYLOS_RUNTIMES_DOWNLOAD" => Some("0".to_string()),
+            "ZYLOS_RUNTIMES_ATRASO_S" => Some("5".to_string()),
             "HOME" => Some("/casa/v".to_string()),
             _ => None,
         };
@@ -591,6 +650,8 @@ mod tests {
         let padrao = OpcoesCodigo::do_ambiente(&|_| None);
         assert_eq!(padrao.executores, EXECUTORES_PADRAO);
         assert!(padrao.wasm.permitir_download);
+        assert_eq!(o.atraso_preparo, Duration::from_secs(5));
+        assert_eq!(padrao.atraso_preparo, Duration::from_secs(60));
     }
 
     #[test]
@@ -651,6 +712,29 @@ mod tests {
         assert!(!t.contains("tmp-"), "temporários não são artefatos: {t}");
     }
 
+    /// 34.1: o catastrófico é negado na própria ferramenta, antes de escolher executor.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn catastrofico_nunca_roda() {
+        let d = tempfile::tempdir().unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().join("e")),
+            ..Default::default()
+        };
+        let f = Executar::novo(op_wasm(d.path()));
+        for (l, c) in [
+            ("bash", "rm -rf ~"),
+            ("bash", "sudo rm -rf / --no-preserve-root"),
+            ("python", "import shutil\nshutil.rmtree('/etc')"),
+            ("node", "require('fs').rmSync('/usr', {recursive: true})"),
+        ] {
+            let e = f
+                .executar(json!({"linguagem": l, "codigo": c}), &ctx)
+                .await
+                .unwrap_err();
+            assert!(matches!(e, ErroFerramenta::Negada(_)), "{c}: {e}");
+        }
+    }
+
     /// Ponta a ponta pela ferramenta, só com WASM: "média com Python" e o arquivo criado.
     #[tokio::test(flavor = "multi_thread")]
     async fn media_com_python_sem_docker() {
@@ -659,7 +743,7 @@ mod tests {
             pasta_trabalho: Some(d.path().join("e")),
             ..Default::default()
         };
-        let f = Executar::novo(op_wasm(d.path()));
+        let f = Executar::novo(op_wasm_pronto(d.path()).await);
         let s = f
             .executar(
                 json!({"linguagem": "python", "codigo": "import statistics\nv=[4,8,15,16,23,42]\nm=statistics.mean(v)\nopen('media.txt','w').write(str(m))\nprint('média', m)"}),
@@ -703,7 +787,7 @@ mod tests {
             pasta_trabalho: Some(d.path().join("e")),
             ..Default::default()
         };
-        let f = Executar::novo(op_wasm(d.path()));
+        let f = Executar::novo(op_wasm_pronto(d.path()).await);
         for (ling, codigo, saida) in [
             ("python", "raise ValueError('quebrou')", 1),
             ("python", "import sys\nsys.exit(1)", 1),

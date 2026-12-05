@@ -3,7 +3,7 @@
 //! O backup é um `.zip` com:
 //! - cada banco (`*.db`) copiado com `VACUUM INTO` (cópia consistente com o gateway rodando);
 //! - os outros arquivos da pasta (bots, fluxos, `cofre.senha`, configurações), menos o que é
-//!   cache ou se baixa de novo (`modelos/`, `runtimes/`, `espacos/`, `backups/`, logs, `-wal`
+//!   cache ou se baixa de novo (`modelos/`, `runtimes/`, `espacos/`, `backups/`, `atualizacao/`, logs, `-wal`
 //!   e `-shm`);
 //! - `manifesto.json`: formato, versão do zylos, data e o `user_version` de cada banco.
 //!
@@ -22,7 +22,16 @@ use serde::{Deserialize, Serialize};
 /// Formato do manifesto.
 pub const FORMATO: u32 = 1;
 const MANIFESTO: &str = "manifesto.json";
-const PASTAS_FORA: &[&str] = &["modelos", "runtimes", "espacos", "backups", "logs", "tmp"];
+const PASTAS_FORA: &[&str] = &[
+    "modelos",
+    "runtimes",
+    "espacos",
+    "backups",
+    "logs",
+    "tmp",
+    // F20.6: binários novos que o zylos-daemon vai instalar (centenas de MB, se baixam de novo).
+    "atualizacao",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Banco {

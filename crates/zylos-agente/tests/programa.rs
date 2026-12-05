@@ -138,7 +138,28 @@ impl Programas for ProgramasFalsos {
         _: PathBuf,
         at: Arc<dyn Atendente>,
     ) -> Result<RelatorioPrograma, String> {
-        let lista: Vec<Value> = serde_json::from_str(codigo).map_err(|e| e.to_string())?;
+        let v: Value = serde_json::from_str(codigo).map_err(|e| e.to_string())?;
+        // `{"paralelo": [...]}`: todas as chamadas de uma vez (o `Promise.all` do programa).
+        if let Some(lista) = v["paralelo"].as_array() {
+            let rs = futures::future::join_all(
+                lista
+                    .iter()
+                    .map(|c| at.chamar(c["nome"].as_str().unwrap(), c["args"].clone())),
+            )
+            .await;
+            let valor = rs
+                .into_iter()
+                .map(|r| match r {
+                    Ok(v) => json!({"ok": v}),
+                    Err(m) => json!({"erro": m}),
+                })
+                .collect();
+            return Ok(RelatorioPrograma {
+                valor: Some(Value::Array(valor)),
+                ..Default::default()
+            });
+        }
+        let lista: Vec<Value> = serde_json::from_value(v).map_err(|e| e.to_string())?;
         let mut valor = Vec::new();
         let mut chamadas = Vec::new();
         for c in lista {
@@ -544,4 +565,121 @@ async fn ghostcli_direto_e_modelo_nao_liberado() {
     assert!(erro, "modelo fora de [modelos] ajudantes é recusado");
     assert_eq!(e.gasto.tokens_entrada, 100);
     assert!((e.gasto.custo_usd.unwrap() - 0.001).abs() < 1e-9);
+}
+
+/// Delegador de teste: cada filha "custa" 0,5, leva 100 ms e responde a tarefa.
+struct DelegadorFalso {
+    pedidos: Mutex<Vec<subagentes::PedidoDelegacao>>,
+    ativos: std::sync::atomic::AtomicUsize,
+    pico: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait]
+impl subagentes::Delegador for DelegadorFalso {
+    async fn iniciar(&self, p: subagentes::PedidoDelegacao) -> Result<String, String> {
+        let mut l = self.pedidos.lock().unwrap();
+        l.push(p.clone());
+        Ok(format!("filha-{}-{}", l.len(), p.tarefa))
+    }
+    async fn esperar(&self, id: &str, _c: CancellationToken) -> subagentes::Delegado {
+        use std::sync::atomic::Ordering;
+        let n = self.ativos.fetch_add(1, Ordering::SeqCst) + 1;
+        self.pico.fetch_max(n, Ordering::SeqCst);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        self.ativos.fetch_sub(1, Ordering::SeqCst);
+        let falha = id.ends_with("quebra");
+        subagentes::Delegado {
+            execucao_id: id.into(),
+            estado: if falha {
+                EstadoExecucao::Falhou
+            } else {
+                EstadoExecucao::Concluida
+            },
+            resposta: (!falha).then(|| format!("feito: {id}")),
+            erro: falha.then(|| "deu ruim".to_string()),
+            gasto: Gasto {
+                custo_usd: Some(0.5),
+                ..Default::default()
+            },
+            segundos_parado: 0.0,
+        }
+    }
+}
+
+#[tokio::test]
+async fn programa_abre_subagentes_em_paralelo_com_vagas_e_custo_no_pai() {
+    let (r, _) = registro();
+    let tarefas: Vec<Value> = (1..=6)
+        .map(|i| json!({"nome": "agente.delegar", "args": {"tarefa": format!("parte{i}")}}))
+        .chain([json!({"nome": "agente.delegar", "args": {"tarefa": "quebra"}})])
+        .collect();
+    let codigo = json!({ "paralelo": tarefas }).to_string();
+    let d = Arc::new(DelegadorFalso {
+        pedidos: Mutex::new(vec![]),
+        ativos: Default::default(),
+        pico: Default::default(),
+    });
+    let a = Agente::novo(
+        roteiro(vec![programa("javascript", &codigo), texto("pronto")]),
+        r,
+    )
+    .com_programas(Arc::new(ProgramasFalsos))
+    .com_delegador(d.clone(), 0);
+    let mut p = pedido();
+    p.limites.max_custo_usd = Some(10.0);
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    use std::sync::atomic::Ordering;
+    // Rodaram juntas, mas no máximo 4 de cada vez.
+    let pico = d.pico.load(Ordering::SeqCst);
+    assert!((2..=4).contains(&pico), "pico {pico}");
+    let pedidos = d.pedidos.lock().unwrap();
+    assert_eq!(pedidos.len(), 7);
+    assert!(pedidos
+        .iter()
+        .all(|p| p.profundidade == 1 && p.pai_id == e.id));
+    // Cada filha recebe no máximo um quarto do que sobrava.
+    assert!(
+        pedidos
+            .iter()
+            .all(|p| p.limites.max_custo_usd.unwrap() <= 2.5 + 1e-9),
+        "{:?}",
+        pedidos
+            .iter()
+            .map(|p| p.limites.max_custo_usd)
+            .collect::<Vec<_>>()
+    );
+    let (txt, erro) = resultado(&e, "p1");
+    assert!(!erro, "{txt}");
+    assert!(txt.contains("feito: filha-"), "{txt}");
+    assert!(
+        txt.contains("deu ruim"),
+        "a filha que falha volta como erro: {txt}"
+    );
+    // Cada filha vira passo filho, com a execução e o custo na conta do pai.
+    let filhos = passos_filhos(&e);
+    assert_eq!(filhos.len(), 7);
+    assert!(filhos
+        .iter()
+        .all(|p| p.detalhe["execucao_filha"].as_str().is_some()));
+    let soma: f64 = filhos.iter().filter_map(|p| p.custo_usd).sum();
+    assert!((soma - 3.5).abs() < 1e-9, "{soma}");
+    assert!(e.gasto.custo_usd.unwrap() >= 3.5 - 1e-9);
+}
+
+#[tokio::test]
+async fn programa_sem_delegador_nao_abre_subagente() {
+    let (r, _) = registro();
+    let codigo = json!([{"nome": "agente.delegar", "args": {"tarefa": "x"}}]).to_string();
+    let a = Agente::novo(
+        roteiro(vec![programa("javascript", &codigo), texto("ok")]),
+        r,
+    )
+    .com_programas(Arc::new(ProgramasFalsos));
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    let (txt, _) = resultado(&e, "p1");
+    assert!(
+        txt.contains("agente.delegar não funciona dentro de um programa"),
+        "{txt}"
+    );
 }

@@ -14,15 +14,6 @@ use zylos_gateway::{build_router, AppState};
 use zylos_live_comm::skills_api::SkillsApiState;
 use zylos_live_comm::EventBus;
 use zylos_skills::{EvalFlywheel, SkillRegistry, SkillValidator};
-use zylos_soar::{
-    audit::AuditTrail,
-    executor::ExecutorConfig,
-    loader::{load_all_playbooks, load_all_runbook_specs},
-    orchestrator::{OrchestratorState, SoarOrchestrator},
-    registry::RunbookRegistry,
-    router::EventRouter,
-    yaml_runbook::YamlRunbook,
-};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -76,7 +67,7 @@ async fn main() -> anyhow::Result<()> {
         "Gateway configuration loaded"
     );
 
-    // --- Startup order: EventBus → Skills → SOAR → Router ---
+    // --- Startup order: EventBus → Skills → Router ---
     let event_bus = EventBus::new(cfg.soar.event_bus_capacity, None);
     info!(
         "EventBus initialized (capacity={})",
@@ -94,39 +85,15 @@ async fn main() -> anyhow::Result<()> {
     };
     info!("Skills registry initialized");
 
-    let mut soar_router = EventRouter::new();
-    let mut soar_registry = RunbookRegistry::new();
-
-    // --- Auto-load runbooks and playbooks from filesystem ---
-    let runbook_specs = load_all_runbook_specs();
-    info!("Discovered {} runbook specs on disk", runbook_specs.len());
-
-    for spec in runbook_specs {
-        let name = spec.metadata.name.clone();
-        let yaml_runbook = Box::new(YamlRunbook::new(spec));
-        soar_registry.register(yaml_runbook);
-        info!("Registered YAML runbook: {}", name);
-    }
-
-    let playbooks = load_all_playbooks();
-    info!("Discovered {} playbooks on disk", playbooks.len());
-
-    for playbook in playbooks {
-        let name = playbook.name.clone();
-        soar_router.register_playbook(playbook);
-        info!("Registered playbook: {}", name);
-    }
-
-    let soar_audit = AuditTrail::new(cfg.soar.audit_key.as_bytes());
-    let soar_executor_config = ExecutorConfig::default();
-    let soar_state =
-        OrchestratorState::new(soar_router, soar_registry, soar_audit, soar_executor_config)
-            .with_event_bus(event_bus.clone());
-    let soar_orchestrator = Arc::new(SoarOrchestrator::new(Arc::new(RwLock::new(soar_state))));
-    info!("SOAR orchestrator initialized with EventBus and auto-loaded runbooks/playbooks");
+    // F21: o SOAR é o caminho de incidentes do gateway (`soar_api`): playbook = fluxo com
+    // gatilho de incidente, evidência no livro (chave no cofre). Não há motor separado.
 
     // F18.1/18.2: bancos na pasta de dados (`ZYLOS_DADOS`, senão ~/.zylos).
     let (swarm, api_handles) = zylos_gateway::dados::abrir_bancos().await?;
+    // F37.5: checkpoints dos arquivos que os bots mudam (`ZYLOS_PONTOS=desligado` desliga).
+    if std::env::var("ZYLOS_PONTOS").ok().as_deref() != Some("desligado") {
+        zylos_ferramentas::pontos::configurar(Some(zylos_gateway::dados::caminho("pontos")));
+    }
 
     // Readiness flag — set after all subsystems are up
     let ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -134,7 +101,6 @@ async fn main() -> anyhow::Result<()> {
     let state = AppState {
         event_bus,
         skills_state,
-        soar_orchestrator,
         swarm: Arc::new(swarm),
         ready: ready.clone(),
     };
@@ -182,6 +148,12 @@ async fn main() -> anyhow::Result<()> {
             std::process::exit(0);
         });
     }
+
+    // N1: runtimes WASM (Python 26 MB, JavaScript) baixados e compilados agora, em segundo
+    // plano, em vez de na primeira execução. `ZYLOS_RUNTIMES_DOWNLOAD=0` só compila o que já
+    // está no disco.
+    zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|n| std::env::var(n).ok())
+        .preparar_runtimes_em_segundo_plano();
 
     // F22: sem modelo de embeddings local, baixa em segundo plano (hash fixo) para a
     // próxima subida usar busca por significado de verdade. `ZYLOS_MODELOS_BAIXAR=0` desliga.

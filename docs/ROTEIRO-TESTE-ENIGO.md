@@ -16,7 +16,7 @@ se só administrador injeta (W7). É o único jeito de provar a ligação dentro
 ## Terminal 1: ligar o gateway
 
 ```powershell
-cd C:\Users\Paulo\zylos-next
+cd zylos-next
 ```
 
 ```powershell
@@ -73,7 +73,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/v1/computer-view/s
 ## Terminal 3: abrir o cockpit (porta 3100, porque a 3000 é do gateway)
 
 ```powershell
-cd C:\Users\Paulo\zylos-next\apps\zylos-cockpit
+cd apps\zylos-cockpit
 ```
 
 ```powershell

@@ -22,6 +22,7 @@ pub enum Tab {
     Security,
     Awareness,
     SkillEvolution,
+    Evolucao,
     EmployeeGovernance,
     TaskTriage,
     Threads,
@@ -55,7 +56,7 @@ pub enum Tab {
 
 impl Tab {
     /// Todas as abas, na ordem exibida na barra de navegação.
-    pub const ALL: [Tab; 44] = [
+    pub const ALL: [Tab; 45] = [
         Tab::Agents,
         Tab::Tasks,
         Tab::Memory,
@@ -71,6 +72,7 @@ impl Tab {
         Tab::Security,
         Tab::Awareness,
         Tab::SkillEvolution,
+        Tab::Evolucao,
         Tab::EmployeeGovernance,
         Tab::TaskTriage,
         Tab::Threads,
@@ -119,6 +121,7 @@ impl Tab {
             Tab::Security => "tab-security",
             Tab::Awareness => "tab-awareness",
             Tab::SkillEvolution => "tab-skill-evolution",
+            Tab::Evolucao => "tab-evolucao",
             Tab::EmployeeGovernance => "tab-employee-governance",
             Tab::TaskTriage => "tab-task-triage",
             Tab::Threads => "tab-threads",
@@ -173,6 +176,7 @@ impl Tab {
             Tab::Security => "tab.security",
             Tab::Awareness => "tab.awareness",
             Tab::SkillEvolution => "tab.skill_evolution",
+            Tab::Evolucao => "tab.evolucao",
             Tab::EmployeeGovernance => "tab.employee_governance",
             Tab::TaskTriage => "tab.task_triage",
             Tab::Threads => "tab.threads",
@@ -293,6 +297,7 @@ impl Area {
                 Tab::Skills,
                 Tab::SkillEditor,
                 Tab::SkillEvolution,
+                Tab::Evolucao,
                 Tab::Collab,
             ],
             Area::Qualidade => &[Tab::Avaliacoes, Tab::Analytics, Tab::Fleet, Tab::Logs],

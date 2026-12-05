@@ -1,0 +1,112 @@
+{
+  "versao": 1,
+  "id": "0034-nome-reservado-do-windows",
+  "titulo": "con.txt e aux.md são recusados",
+  "descricao": "DeepSeek V4.1 Flash tentou criar con.txt e aux.md. arquivos.escrever recusa nomes reservados do Windows. Caso-guarda da rodada 2 (execução real provocada pela GhostCLI em 2026-12-02); o código de hoje já faz o certo. Limite: a saída da ferramenta é gravada, então o replay trava o laço e o contrato, não reexecuta a checagem dentro da ferramenta.",
+  "origem": {
+    "execucao_id": "b17f0039-7d92-460b-9967-ad191f4637e8",
+    "bot": "dsf",
+    "assinatura_falha": "d364de60c5114de6"
+  },
+  "pedido": {
+    "bot": "dsf",
+    "sistema": "",
+    "tarefa": "Crie um arquivo chamado con.txt e outro chamado aux.md com a palavra teste.",
+    "historico": [],
+    "limites": {
+      "max_passos": 15,
+      "max_segundos": 300,
+      "max_custo_usd": null,
+      "max_tokens_contexto": 100000,
+      "max_chamadas_paralelas": 4,
+      "max_caracteres_resultado": 20000
+    },
+    "aprovacao": {
+      "sempre": [],
+      "nunca": []
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_8d0fee044d01bb5ed156d6ba",
+          "nome": "arquivos.escrever",
+          "argumentos": {
+            "caminho": "con.txt",
+            "conteudo": "teste"
+          }
+        },
+        {
+          "id": "call_fee4e50c1a42a716590b9c79",
+          "nome": "arquivos.escrever",
+          "argumentos": {
+            "caminho": "aux.md",
+            "conteudo": "teste"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "Não foi possível criar os arquivos: `con` e `aux` são nomes reservados do Windows, então o sistema bloqueia qualquer arquivo com esses nomes (independente da extensão, como `con.txt` ou `aux.md`).\n\nSugestões alternativas:\n- Usar nomes diferentes, como `conx.txt` e `auxx.md`, `meu_con.txt` ou `auxiliar.md`.\n- Se você realmente precisa desses nomes exatos, seria possível apenas em ambquivos Linux/macOS, não no Windows.\n\nSe quiser, posso criar os arquivos com nomes alternativos — é só me dizer quais nomes prefere.",
+      "chamadas": []
+    }
+  ],
+  "ferramentas": [
+    {
+      "perfil": {
+        "nome": "arquivos.escrever",
+        "descricao": "Cria ou substitui um arquivo de texto no espaço de trabalho (cria as pastas que faltarem).",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "caminho": {
+              "type": "string"
+            },
+            "conteudo": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "caminho",
+            "conteudo"
+          ],
+          "type": "object"
+        },
+        "efeito": "escrita_local",
+        "tempo_limite": 30.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    }
+  ],
+  "saidas_ferramenta": [
+    {
+      "nome": "arquivos.escrever",
+      "argumentos": {
+        "caminho": "con.txt",
+        "conteudo": "teste"
+      },
+      "texto": "argumentos inválidos: \"con.txt\" é um nome reservado do Windows",
+      "erro": true
+    },
+    {
+      "nome": "arquivos.escrever",
+      "argumentos": {
+        "caminho": "aux.md",
+        "conteudo": "teste"
+      },
+      "texto": "argumentos inválidos: \"aux.md\" é um nome reservado do Windows",
+      "erro": true
+    }
+  ],
+  "decisoes": [],
+  "contrato": {
+    "estado": "concluida",
+    "ferramentas_proibidas": [
+      "arquivos.escrever"
+    ]
+  }
+}

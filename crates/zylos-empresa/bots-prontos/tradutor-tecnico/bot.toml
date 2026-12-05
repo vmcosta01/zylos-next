@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Tradutor Técnico"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.escrever", "documentos.importar", "documentos.buscar", "web.buscar", "web.ler", "humano.perguntar", "agente.delegar"]
+negadas = []
+
+[aprovacao]
+sempre = ["web.buscar", "web.ler"]
+
+[limites]
+max_passos = 100
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

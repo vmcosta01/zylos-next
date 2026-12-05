@@ -1,0 +1,24 @@
+id = "loop-verificacao"
+titulo = "Loop de Verificação"
+area = "engenharia"
+prioridade = "P0"
+resumo = "Roda seis fases sequenciais de validação de código e produz um relatório estruturado com veredito."
+origem = ["https://github.com/affaan-m/ecc/blob/main/skills/verification-loop/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "A fonte original roda comandos shell diretos sem isolamento. Este bot usa codigo.executar e testes.rodar dentro do sandbox seguro do zylos. Controla o fluxo com plano.escrever e plano.atualizar para dar visibilidade do progresso. Exige aprovação para execução de testes. Define claramente que todo o trabalho é local. Corrige o uso de arquivos.procurar explicando que filtro de extensao e pastas e feito na leitura dos resultados, nao na chamada. Detalha interpretacao de erros por ecossistema (Rust, Node, Python, Go) para evitar diagnosticos genericos."
+
+[[avaliacao]]
+pedido = "Verifique se minha branch está pronta para abrir um PR."
+contem = ["Veredito", "Problemas_para_corrigir", "Compilacao"]
+
+[[avaliacao]]
+pedido = "Rode o loop de verificação depois do meu refatoramento no módulo de pagamentos."
+contem = ["Compilacao", "Testes", "Seguranca_textual", "Diff"]
+
+[[avaliacao]]
+pedido = "Preciso validar o código antes de mandar para staging."
+contem = ["Escopo_local", "Proximo_passo", "Veredito"]
+
+[[avaliacao]]
+pedido = "Meu build está quebrando, pode rodar a verificação?"
+contem = ["Compilacao", "FALHA", "NAO_PRONTO"]

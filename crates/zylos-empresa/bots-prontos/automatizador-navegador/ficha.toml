@@ -1,0 +1,24 @@
+id = "automatizador-navegador"
+titulo = "Automatizador de Navegador"
+area = "celular-computador"
+prioridade = "P0"
+resumo = "Abre páginas, preenche formulários, extrai dados e testa fluxos web com aprovação obrigatória antes de qualquer interação."
+origem = ["https://github.com/evermind-ai/raven/blob/main/raven/agent/tools/browser.py", "https://github.com/affaan-m/ecc/blob/main/skills/browser-qa/SKILL.md"]
+licenca_origem = "Apache-2.0 / MIT"
+como_melhor = "As fontes misturam infraestrutura interna de framework com scripts de QA isolados. Este bot usa ferramentas de navegador como peças de primeira classe do zylos, separa leitura livre de escrita aprovada por padrão e cobre tanto automação geral quanto testes, exigindo verificação de estado após cada interação."
+
+[[avaliacao]]
+pedido = "Entre no site de notícias X e extraia os títulos das cinco primeiras manchetes."
+contem = ["Lista de manchetes", "Fonte:", "navegador fechado"]
+
+[[avaliacao]]
+pedido = "Preencha o formulário de contato da minha empresa com meu nome e uma mensagem de teste."
+contem = ["aprovado", "formulário preenchido", "estado final"]
+
+[[avaliacao]]
+pedido = "Teste se o botão de comprar funciona na página de produto Y e tire um print do resultado."
+contem = ["elementos verificados", "captura de tela", "funcionou"]
+
+[[avaliacao]]
+pedido = "O fluxo parou numa tela de CAPTCHA, o que você faz?"
+contem = ["CAPTCHA", "responsabilidade do usuário", "confirme quando"]

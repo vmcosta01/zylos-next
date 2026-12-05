@@ -207,6 +207,14 @@
 - **Consequências:** Desvio registrado no TRACKRECORD (14.7, [#64](https://github.com/vmcosta01/zylos-next/pull/64)).
 - **Alternativas Rejeitadas:** `zylos-agent-shield` (sem detector e com dependência pesada).
 
+## ADR-063: Playbook SOAR é um fluxo com gatilho de incidente
+- **Status:** Aprovado
+- **Data:** 2026-12-01
+- **Contexto:** O F21 (PLANO-100, tarefa 21.4) pedia decidir entre manter o motor de máquina de estados do `zylos-soar` ou fundir com os fluxos do F8, que já têm versões, execução durável, nós de agente e de aprovação (F15).
+- **Decisão:** Um playbook SOAR é um fluxo (`zylos-fluxos`) com `incidente: {filtro}`. Incidentes (webhook HMAC por origem, `POST /soar/events`, egress e Sentinela) são gravados por tenant e lançam os fluxos cujo filtro casa. Condições usam a linguagem própria `zylos_fluxos::expressao` (sem funções, sem acesso fora do contexto). Ações `soar.*` são nós `ferramenta`; as que revogam no cofre exigem nó `humano` aprovado antes. A trilha de auditoria é o livro de evidências do gateway (chave no cofre); `[soar] audit_key` saiu da config.
+- **Consequências:** Um motor só; o gateway não carrega mais o `zylos-soar` (o crate fica como biblioteca, já usando a mesma linguagem de condições). Playbooks YAML antigos em `playbooks/*.yaml` não são mais carregados no boot.
+- **Alternativas Rejeitadas:** Manter dois motores (duplica execução, aprovação e trilha); `evalexpr` para condições (traz funções e atribuição).
+
 ## Referências
-- [Manifesto Conceito #7](file:///C:/Users/Paulo/.claude/CONCEITOS-DESENVOLVIMENTO-IA.md) — Documentos Vivos
+- [Manifesto Conceito #7](docs/CONCEITOS-DESENVOLVIMENTO-IA.md) — Documentos Vivos
 - [ARCHITECTURE.md](./ARCHITECTURE.md) para detalhes técnicos de cada decisão

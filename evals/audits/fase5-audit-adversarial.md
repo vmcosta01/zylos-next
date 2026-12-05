@@ -65,7 +65,7 @@ Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.45s
 ```
 Scanned: 173 SKILL.md files
 Migrated: 173 skills
-Output:   C:\Users\Paulo\zylos-next\skills\index.json
+Output:   skills\index.json
 Size:     74,492 bytes
 Categories: software-development (63), productivity (16), research (11), creative (10), devops (5)
 ```

@@ -128,12 +128,12 @@ struct BotAnswer {
     resposta: String,
 }
 
-fn get_prop(target: &JsValue, key: &str) -> JsValue {
+pub(crate) fn get_prop(target: &JsValue, key: &str) -> JsValue {
     js_sys::Reflect::get(target, &JsValue::from_str(key)).unwrap_or(JsValue::UNDEFINED)
 }
 
 /// Construtor `SpeechRecognition`/`webkitSpeechRecognition`, se existir.
-fn recognition_ctor() -> Option<js_sys::Function> {
+pub(crate) fn recognition_ctor() -> Option<js_sys::Function> {
     let w: JsValue = web_sys::window()?.into();
     ["SpeechRecognition", "webkitSpeechRecognition"]
         .iter()
@@ -143,7 +143,7 @@ fn recognition_ctor() -> Option<js_sys::Function> {
 }
 
 /// Texto acumulado de um `SpeechRecognitionEvent`.
-fn transcript_of(event: &JsValue) -> String {
+pub(crate) fn transcript_of(event: &JsValue) -> String {
     let results = get_prop(event, "results");
     let len = get_prop(&results, "length").as_f64().unwrap_or(0.0) as u32;
     let mut out = String::new();

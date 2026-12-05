@@ -77,6 +77,7 @@ pub fn PainelPreferencias() -> impl IntoView {
             <Secao titulo="Modelo padrão"><configuracao::ModeloPadrao /></Secao>
             <Secao titulo="Busca na web"><ConfigBusca /></Secao>
             <Secao titulo="Execução de código"><ConfigExecutores /></Secao>
+            <Secao titulo="Regras automáticas (ganchos)"><super::ganchos_painel::ConfigGanchos /></Secao>
             {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
             <Secao titulo="Privacidade">
                 <p>{crate::t!("O Zylos não envia telemetria. Os dados ficam neste computador (ou no seu gateway).", "Zylos sends no telemetry. The data stays on this computer (or on your gateway).")}</p>

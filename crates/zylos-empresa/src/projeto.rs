@@ -380,6 +380,132 @@ impl Cartoes {
 }
 
 // ---------------------------------------------------------------------------
+// Agenda do coordenador (32.7)
+// ---------------------------------------------------------------------------
+
+/// Mais despertares marcados por projeto.
+pub const MAX_DESPERTARES: usize = 20;
+/// O recuo entre tentativas dobra até este teto (4 h).
+pub const RECUO_MAXIMO_MIN: i64 = 240;
+/// Depois de tantas falhas seguidas o despertar desiste (e avisa).
+pub const MAX_TENTATIVAS: u32 = 10;
+
+/// Uma volta que o coordenador marcou para si (`projeto.acordar_em`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Despertar {
+    pub id: u64,
+    /// RFC 3339: quando acordar (ou tentar de novo, depois de uma falha).
+    pub quando: String,
+    pub motivo: String,
+    /// Em nome de quem o coordenador acorda.
+    pub dono: String,
+    #[serde(default)]
+    pub tentativas: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ultimo_erro: String,
+    pub criado_em: String,
+}
+
+/// O que o coordenador marcou para voltar a olhar. Fica em `agenda.json`, então vale
+/// depois de reiniciar.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Agenda {
+    #[serde(default)]
+    pub despertares: Vec<Despertar>,
+    #[serde(default)]
+    pub proximo_id: u64,
+}
+
+/// Lê uma data RFC 3339 (com fuso) como UTC.
+pub fn ler_data(s: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(s.trim())
+        .ok()
+        .map(|d| d.with_timezone(&Utc))
+}
+
+/// Quanto esperar depois da falha número `n` (1, 2, 4, ... minutos, até 4 h).
+pub fn recuo(n: u32) -> chrono::Duration {
+    let min = 1i64
+        .checked_shl(n.saturating_sub(1).min(30))
+        .unwrap_or(i64::MAX)
+        .min(RECUO_MAXIMO_MIN);
+    chrono::Duration::minutes(min)
+}
+
+impl Agenda {
+    /// Marca um despertar. `quando` precisa ser RFC 3339 e não pode estar a mais de um
+    /// ano; uma data que já passou acorda na próxima batida do relógio.
+    pub fn marcar(
+        &mut self,
+        quando: &str,
+        motivo: &str,
+        dono: &str,
+        agora: DateTime<Utc>,
+    ) -> Result<u64, String> {
+        let q = ler_data(quando)
+            .ok_or_else(|| format!("quando deve ser RFC 3339 com fuso, não {quando}"))?;
+        if q > agora + chrono::Duration::days(366) {
+            return Err("quando está a mais de um ano".into());
+        }
+        let motivo = motivo.trim();
+        if motivo.is_empty() || motivo.chars().count() > 500 {
+            return Err("o motivo precisa ter de 1 a 500 caracteres".into());
+        }
+        if self.despertares.len() >= MAX_DESPERTARES {
+            return Err(format!(
+                "já há {MAX_DESPERTARES} despertares marcados; desmarque algum antes"
+            ));
+        }
+        self.proximo_id += 1;
+        let id = self.proximo_id;
+        self.despertares.push(Despertar {
+            id,
+            quando: q.to_rfc3339(),
+            motivo: motivo.to_string(),
+            dono: dono.to_string(),
+            tentativas: 0,
+            ultimo_erro: String::new(),
+            criado_em: agora.to_rfc3339(),
+        });
+        Ok(id)
+    }
+
+    pub fn desmarcar(&mut self, id: u64) -> bool {
+        let n = self.despertares.len();
+        self.despertares.retain(|d| d.id != id);
+        self.despertares.len() != n
+    }
+
+    /// Os despertares cuja hora chegou, do mais antigo ao mais novo.
+    pub fn vencidos(&self, agora: DateTime<Utc>) -> Vec<Despertar> {
+        let mut v: Vec<Despertar> = self
+            .despertares
+            .iter()
+            .filter(|d| ler_data(&d.quando).is_none_or(|q| q <= agora))
+            .cloned()
+            .collect();
+        v.sort_by(|a, b| a.quando.cmp(&b.quando));
+        v
+    }
+
+    /// A volta falhou: tenta de novo depois do recuo. Devolve `false` quando desistiu
+    /// (o despertar sai da agenda).
+    pub fn falhou(&mut self, id: u64, erro: &str, agora: DateTime<Utc>) -> bool {
+        let Some(d) = self.despertares.iter_mut().find(|d| d.id == id) else {
+            return false;
+        };
+        d.tentativas += 1;
+        d.ultimo_erro = erro.chars().take(300).collect();
+        if d.tentativas >= MAX_TENTATIVAS {
+            self.desmarcar(id);
+            return false;
+        }
+        d.quando = (agora + recuo(d.tentativas)).to_rfc3339();
+        true
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Avisos e resumo
 // ---------------------------------------------------------------------------
 
@@ -411,6 +537,9 @@ pub fn esta_fora(
 pub struct FilaAvisos {
     #[serde(default)]
     pub pendentes: Vec<Aviso>,
+    /// Quantos dos pendentes já saíram num resumo fora do cockpit (Telegram).
+    #[serde(default)]
+    pub ja_resumidos: usize,
 }
 
 impl FilaAvisos {
@@ -428,6 +557,23 @@ impl FilaAvisos {
     pub fn voltou(&mut self) -> Option<String> {
         let r = resumo(&self.pendentes);
         self.pendentes.clear();
+        self.ja_resumidos = 0;
+        r
+    }
+
+    /// Resumo do que chegou desde o último resumo de fora, se o último aviso tem mais de
+    /// `quieto_min` minutos (para não mandar um resumo a cada aviso). Os avisos continuam
+    /// na fila para o resumo de quando a pessoa voltar.
+    pub fn resumo_de_fora(&mut self, agora: DateTime<Utc>, quieto_min: i64) -> Option<String> {
+        let novos = self
+            .pendentes
+            .get(self.ja_resumidos.min(self.pendentes.len())..)?;
+        let ultimo = novos.last()?;
+        if ler_data(&ultimo.em).is_some_and(|u| (agora - u).num_minutes() < quieto_min) {
+            return None;
+        }
+        let r = resumo(novos);
+        self.ja_resumidos = self.pendentes.len();
         r
     }
 }
@@ -527,6 +673,195 @@ fn primeira_linha(t: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// Coordenador
+// ---------------------------------------------------------------------------
+
+/// Quantas mensagens do chat principal o coordenador recebe a cada vez que acorda.
+pub const CHAT_DO_COORDENADOR: usize = 20;
+
+/// Quanto da memória do projeto entra no pedido do coordenador.
+pub const MEMORIA_DO_COORDENADOR: usize = 8 * 1024;
+
+/// Uma linha da lista de conversas que o coordenador vê.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversaVista {
+    pub id: u64,
+    pub titulo: String,
+    pub cargo: String,
+    pub estado: EstadoConversa,
+}
+
+fn quem_falou(a: &Autor) -> String {
+    match a {
+        Autor::Pessoa { nome } => format!("{nome} (pessoa)"),
+        Autor::Coordenador => "você (coordenador)".into(),
+        Autor::Conversa { tarefa } => format!("conversa #{tarefa}"),
+        Autor::Sistema => "zylos".into(),
+    }
+}
+
+/// O pedido de uma volta do coordenador. Ele acorda por eventos (`motivos`: a pessoa
+/// escreveu, uma conversa mudou de estado, um cartão foi respondido) e recebe o que precisa
+/// para decidir sem perguntar de novo: instruções do projeto, memória, conversas e o fim do
+/// chat principal. A resposta final dele vai para o chat como mensagem do coordenador.
+pub fn pedido_do_coordenador(
+    e: &crate::Empresa,
+    motivos: &[String],
+    conversas: &[ConversaVista],
+    chat: &[Mensagem],
+    memoria: &str,
+) -> String {
+    let mut s = format!(
+        "Você coordena o projeto {}. A pessoa conversa com você no chat do projeto.",
+        e.nome
+    );
+    if !e.missao.is_empty() {
+        s.push_str(&format!(" Objetivo: {}.", e.missao));
+    }
+    s.push_str(
+        "\n\nComo trabalhar:\n\
+         - Pergunta rápida você responde sozinho, na resposta final.\n\
+         - Trabalho de verdade vira uma conversa: use projeto.abrir_conversa com a tarefa \
+         completa, com todo o contexto. Ela roda em paralelo; você não espera por ela.\n\
+         - Decisão que muda o objetivo da pessoa, ou passo sem volta, vira cartão: \
+         projeto.decidir com 2 a 4 opções e uma recomendada.\n\
+         - O que valer para as próximas conversas, grave com projeto.memoria.gravar \
+         (um assunto por arquivo).\n\
+         - Responda curto, em frases completas, começando pelo resultado ou pelo pedido. \
+         Se não houver nada a dizer à pessoa, responda só \"(sem resposta)\" \
+         (não vai para o chat).",
+    );
+    if !e.instrucoes.trim().is_empty() {
+        s.push_str(&format!(
+            "\n\nInstruções do projeto (valem sempre):\n{}",
+            e.instrucoes.trim()
+        ));
+    }
+    let outros: Vec<_> = e.cargos.iter().filter(|c| c.chefe.is_some()).collect();
+    if !outros.is_empty() {
+        s.push_str("\n\nCargos que podem levar uma conversa:");
+        for c in outros {
+            s.push_str(&format!("\n- {} ({})", c.id, c.titulo));
+        }
+    }
+    if !memoria.trim().is_empty() {
+        s.push_str(&format!("\n\nMemória do projeto:\n{}", memoria.trim()));
+    }
+    if conversas.is_empty() {
+        s.push_str("\n\nConversas: nenhuma ainda.");
+    } else {
+        s.push_str("\n\nConversas:");
+        for c in conversas {
+            s.push_str(&format!(
+                "\n- #{} {} [{}] ({})",
+                c.id,
+                c.titulo,
+                c.estado.rotulo(),
+                c.cargo
+            ));
+        }
+    }
+    let inicio = chat.len().saturating_sub(CHAT_DO_COORDENADOR);
+    if inicio < chat.len() {
+        s.push_str("\n\nFim do chat do projeto:");
+        for m in &chat[inicio..] {
+            let texto: String = m.texto.chars().take(2_000).collect();
+            s.push_str(&format!("\n[{}] {texto}", quem_falou(&m.autor)));
+        }
+    }
+    if let Some(regra) = regra_de_silencio(chat, chrono::Utc::now()) {
+        s.push_str(&format!("\n\n{regra}"));
+    }
+    s.push_str("\n\nO que aconteceu agora:");
+    for m in motivos {
+        s.push_str(&format!("\n- {m}"));
+    }
+    s
+}
+
+/// A resposta do coordenador que não vai para o chat (nada a dizer à pessoa).
+pub const SEM_RESPOSTA: &str = "(sem resposta)";
+
+/// Mensagens seguidas do coordenador, sem a pessoa responder, a partir das quais ele só
+/// volta a falar com um resultado, um bloqueio ou uma pergunta.
+pub const SILENCIO_DEPOIS_DE: usize = 2;
+/// Fora há mais que isto (minutos), as respostas ficam em até 80 palavras.
+pub const FORA_DEPOIS_DE_MIN: i64 = 30;
+
+/// A regra de silêncio (lote 10), como os projetos do Claude Code: quem volta lê por cima,
+/// então cada mensagem precisa valer a atenção. Olha o chat principal: quantas mensagens o
+/// coordenador mandou desde a última da pessoa e há quanto tempo ela escreveu.
+pub fn regra_de_silencio(
+    chat: &[Mensagem],
+    agora: chrono::DateTime<chrono::Utc>,
+) -> Option<String> {
+    let principal: Vec<&Mensagem> = chat.iter().filter(|m| m.tarefa.is_none()).collect();
+    let ultima_da_pessoa = principal
+        .iter()
+        .rposition(|m| matches!(m.autor, Autor::Pessoa { .. }));
+    let desde = ultima_da_pessoa.map_or(0, |i| i + 1);
+    let seguidas = principal[desde..]
+        .iter()
+        .filter(|m| matches!(m.autor, Autor::Coordenador))
+        .count();
+    let fora_min = ultima_da_pessoa
+        .and_then(|i| chrono::DateTime::parse_from_rfc3339(&principal[i].em).ok())
+        .map(|em| (agora - em.with_timezone(&chrono::Utc)).num_minutes());
+    let mut regras = Vec::new();
+    if seguidas >= SILENCIO_DEPOIS_DE {
+        regras.push(format!(
+            "Você já mandou {seguidas} mensagens desde que a pessoa escreveu pela última vez. \
+             Só fale de novo com um resultado, um bloqueio ou uma pergunta; progresso fica no \
+             checklist das conversas. Sem isso, responda só \"{SEM_RESPOSTA}\"."
+        ));
+    }
+    if let Some(m) = fora_min.filter(|m| *m > FORA_DEPOIS_DE_MIN) {
+        let quanto = if m >= 120 {
+            format!("{} h", m / 60)
+        } else {
+            format!("{m} min")
+        };
+        regras.push(format!(
+            "A pessoa escreveu pela última vez há {quanto}: responda em até 80 palavras, \
+             começando pelo resultado ou pelo pedido."
+        ));
+    }
+    (!regras.is_empty()).then(|| format!("Regra de silêncio:\n- {}", regras.join("\n- ")))
+}
+
+/// O pedido de uma conversa: o de trabalho da empresa mais as instruções do projeto.
+pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> String {
+    let mut s = crate::pedido_de_trabalho(e, q, t);
+    if !e.instrucoes.trim().is_empty() {
+        s.push_str(&format!(
+            "\n\nInstruções do projeto (valem sempre):\n{}",
+            e.instrucoes.trim()
+        ));
+    }
+    s
+}
+
+/// A frase que o coordenador e a pessoa recebem quando uma conversa muda de estado.
+pub fn frase_de_mudanca(t: &Tarefa, estado: EstadoConversa) -> String {
+    let detalhe = match estado {
+        EstadoConversa::Falhou => t.erro.as_deref().map(primeira_linha),
+        _ => t.resultado.as_deref().map(primeira_linha),
+    }
+    .filter(|d| !d.is_empty())
+    .map(|d| format!(": {d}"))
+    .unwrap_or_default();
+    let verbo = match estado {
+        EstadoConversa::Trabalhando => "voltou a trabalhar",
+        EstadoConversa::PrecisaDeVoce => "precisa de você",
+        EstadoConversa::ProntaParaRevisao => "está pronta para revisão",
+        EstadoConversa::Concluida => "está concluída",
+        EstadoConversa::Falhou => "falhou",
+        EstadoConversa::Parada => "está parada",
+    };
+    format!("A conversa #{} ({}) {verbo}{detalhe}", t.id, t.titulo)
+}
+
+// ---------------------------------------------------------------------------
 // Arquivos na pasta do projeto
 // ---------------------------------------------------------------------------
 
@@ -607,12 +942,68 @@ impl Loja {
         self.gravar_json(nome, "cartoes.json", c)
     }
 
+    pub fn agenda(&self, nome: &str) -> Agenda {
+        self.ler_json(nome, "agenda.json")
+    }
+
+    pub fn gravar_agenda(&self, nome: &str, a: &Agenda) -> Result<(), String> {
+        self.gravar_json(nome, "agenda.json", a)
+    }
+
     pub fn avisos(&self, nome: &str) -> FilaAvisos {
         self.ler_json(nome, "avisos.json")
     }
 
     pub fn gravar_avisos(&self, nome: &str, f: &FilaAvisos) -> Result<(), String> {
         self.gravar_json(nome, "avisos.json", f)
+    }
+
+    /// As mudanças de memória que o curador propôs e esperam a pessoa (32.6).
+    pub fn propostas_memoria(&self, nome: &str) -> Vec<PropostaMemoria> {
+        self.ler_json(nome, "propostas_memoria.json")
+    }
+
+    pub fn gravar_propostas_memoria(
+        &self,
+        nome: &str,
+        v: &[PropostaMemoria],
+    ) -> Result<(), String> {
+        self.gravar_json(nome, "propostas_memoria.json", &v)
+    }
+
+    /// Grava uma memória aceita pela pessoa guardando antes a versão anterior em
+    /// `memoria/.historico/<assunto>-<data>.md`: nada se perde.
+    pub fn aplicar_memoria(&self, nome: &str, assunto: &str, texto: &str) -> Result<(), String> {
+        // O assunto vira nome de arquivo também no histórico: confere antes de montar caminho.
+        if !assunto_valido(assunto) {
+            return Err(format!("assunto inválido: {assunto}"));
+        }
+        if let Some(antes) = self.ler_memoria(nome, assunto) {
+            let h = self
+                .arquivo(nome, "memoria")?
+                .join(".historico")
+                .join(format!(
+                    "{assunto}-{}.md",
+                    Utc::now().format("%Y%m%dT%H%M%S%3f")
+                ));
+            gravar(&h, antes.as_bytes()).map_err(|x| x.to_string())?;
+        }
+        self.gravar_memoria(nome, assunto, texto)
+    }
+
+    /// Quando o curador olhou este projeto pela última vez (RFC 3339).
+    pub fn ultima_volta_noturna(&self, nome: &str) -> Option<String> {
+        self.ler_json::<VoltaNoturna>(nome, "curador.json").ultima
+    }
+
+    pub fn marcar_volta_noturna(&self, nome: &str, quando: &str) -> Result<(), String> {
+        self.gravar_json(
+            nome,
+            "curador.json",
+            &VoltaNoturna {
+                ultima: Some(quando.to_string()),
+            },
+        )
     }
 
     fn arquivo_memoria(&self, nome: &str, assunto: &str) -> Result<PathBuf, String> {
@@ -700,6 +1091,326 @@ impl Loja {
         }
         s.trim_end().to_string()
     }
+}
+
+// ---------------------------------------------------------------------------
+// Pull request da conversa (lote 8)
+// ---------------------------------------------------------------------------
+
+/// O pull request que uma conversa acompanha e o que se viu dele da última vez.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrConversa {
+    pub url: String,
+    pub dono: String,
+    pub repo: String,
+    pub numero: u64,
+    /// `aberto`, `rascunho`, `fundido` ou `fechado`; vazio antes da primeira olhada.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub estado: String,
+    /// `verde`, `vermelho`, `rodando` ou `sem_ci`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ci: String,
+    /// `aprovado` ou `mudancas` (alguém pediu mudanças e não aprovou depois).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub revisao: String,
+    /// Os checks que falharam, pelo nome.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub falhas: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visto_em: Option<String>,
+}
+
+impl PrConversa {
+    /// Lê `https://github.com/<dono>/<repo>/pull/<n>` (com ou sem o resto do caminho).
+    pub fn da_url(url: &str) -> Option<Self> {
+        let u = url.trim();
+        let resto = u
+            .strip_prefix("https://github.com/")
+            .or_else(|| u.strip_prefix("http://github.com/"))?;
+        let mut partes = resto.split(['/', '?', '#']);
+        let dono = partes.next()?;
+        let repo = partes.next()?;
+        if partes.next()? != "pull" {
+            return None;
+        }
+        let numero: u64 = partes.next()?.parse().ok()?;
+        let ok = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 100
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        };
+        if !ok(dono) || !ok(repo) || numero == 0 {
+            return None;
+        }
+        Some(PrConversa {
+            url: format!("https://github.com/{dono}/{repo}/pull/{numero}"),
+            dono: dono.to_string(),
+            repo: repo.to_string(),
+            numero,
+            ..Default::default()
+        })
+    }
+
+    /// Aplica uma olhada nova e devolve a novidade que vale acordar alguém, se houver.
+    pub fn atualizar(&mut self, f: FotoPr, agora: &str) -> Option<String> {
+        let novidade = novidade_pr(self, &f);
+        self.estado = f.estado;
+        self.ci = f.ci;
+        self.revisao = f.revisao;
+        self.falhas = f.falhas;
+        self.visto_em = Some(agora.to_string());
+        novidade
+    }
+
+    /// Terminou (fundido ou fechado): não precisa mais olhar.
+    pub fn encerrado(&self) -> bool {
+        matches!(self.estado.as_str(), "fundido" | "fechado")
+    }
+}
+
+/// O que o GitHub diz de um PR agora.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FotoPr {
+    pub estado: String,
+    pub ci: String,
+    pub revisao: String,
+    pub falhas: Vec<String>,
+}
+
+/// Monta a foto a partir das respostas do GitHub: o PR (`/pulls/n`), os check runs do último
+/// commit (`/commits/<sha>/check-runs`) e as revisões (`/pulls/n/reviews`). Check cancelado não
+/// conta como falha (a fila de merge cancela execuções velhas).
+pub fn foto_pr(
+    pull: &serde_json::Value,
+    checks: &serde_json::Value,
+    revisoes: &serde_json::Value,
+) -> FotoPr {
+    let estado = if pull["merged"].as_bool() == Some(true) || !pull["merged_at"].is_null() {
+        "fundido"
+    } else if pull["state"] == "closed" {
+        "fechado"
+    } else if pull["draft"].as_bool() == Some(true) {
+        "rascunho"
+    } else {
+        "aberto"
+    };
+    let runs = checks["check_runs"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let mut falhas: Vec<String> = runs
+        .iter()
+        .filter(|r| {
+            matches!(
+                r["conclusion"].as_str(),
+                Some("failure" | "timed_out" | "action_required" | "startup_failure")
+            )
+        })
+        .filter_map(|r| r["name"].as_str().map(str::to_string))
+        .collect();
+    falhas.sort();
+    falhas.dedup();
+    let ci = if !falhas.is_empty() {
+        "vermelho"
+    } else if runs.is_empty() {
+        "sem_ci"
+    } else if runs.iter().any(|r| r["status"] != "completed") {
+        "rodando"
+    } else {
+        "verde"
+    };
+    // A última revisão de cada pessoa que aprovou ou pediu mudanças.
+    let mut ultima: std::collections::BTreeMap<String, String> = Default::default();
+    for r in revisoes.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let quem = r["user"]["login"].as_str().unwrap_or("?").to_string();
+        if let Some(e @ ("APPROVED" | "CHANGES_REQUESTED" | "DISMISSED")) = r["state"].as_str() {
+            ultima.insert(quem, e.to_string());
+        }
+    }
+    let revisao = if ultima.values().any(|e| e == "CHANGES_REQUESTED") {
+        "mudancas"
+    } else if ultima.values().any(|e| e == "APPROVED") {
+        "aprovado"
+    } else {
+        ""
+    };
+    FotoPr {
+        estado: estado.into(),
+        ci: ci.into(),
+        revisao: revisao.into(),
+        falhas,
+    }
+}
+
+/// O que mudou e merece acordar o coordenador (ou a conversa). Na primeira olhada só conta o
+/// que pede ação: CI vermelho, mudanças pedidas, fundido ou fechado.
+pub fn novidade_pr(antes: &PrConversa, f: &FotoPr) -> Option<String> {
+    let primeira = antes.estado.is_empty();
+    let mut v = Vec::new();
+    if f.estado != antes.estado {
+        match f.estado.as_str() {
+            "fundido" => v.push("foi fundido".to_string()),
+            "fechado" => v.push("foi fechado sem fundir".to_string()),
+            _ => {}
+        }
+    }
+    if f.ci != antes.ci || (f.ci == "vermelho" && f.falhas != antes.falhas) {
+        match f.ci.as_str() {
+            "vermelho" => v.push(format!("o CI falhou ({})", f.falhas.join(", "))),
+            "verde" if antes.ci == "vermelho" => v.push("o CI voltou a passar".into()),
+            _ => {}
+        }
+    }
+    if f.revisao != antes.revisao {
+        match f.revisao.as_str() {
+            "mudancas" => v.push("pediram mudanças na revisão".into()),
+            "aprovado" if !primeira => v.push("foi aprovado na revisão".into()),
+            _ => {}
+        }
+    }
+    (!v.is_empty()).then(|| v.join("; "))
+}
+
+/// O esforço de uma conversa: quanto ela pode trabalhar por execução. Só aperta os limites
+/// do bot, nunca solta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Esforco {
+    /// Até 8 voltas e 3 minutos: perguntas e consertos pequenos.
+    Baixo,
+    /// Até 15 voltas.
+    Medio,
+    /// Os limites do bot.
+    Alto,
+}
+
+impl Esforco {
+    pub fn de_texto(t: &str) -> Option<Esforco> {
+        match t.trim() {
+            "baixo" | "low" => Some(Esforco::Baixo),
+            "medio" | "médio" | "medium" => Some(Esforco::Medio),
+            "alto" | "high" => Some(Esforco::Alto),
+            _ => None,
+        }
+    }
+
+    /// (voltas, segundos) no máximo.
+    pub fn limites(self) -> (Option<u32>, Option<u64>) {
+        match self {
+            Esforco::Baixo => (Some(8), Some(180)),
+            Esforco::Medio => (Some(15), None),
+            Esforco::Alto => (None, None),
+        }
+    }
+}
+
+/// Um nome de modelo aceitável (`claude-sonnet-5-5`, `z-ai/glm-5.3`, `qwen3:8b`).
+pub fn modelo_valido(m: &str) -> bool {
+    !m.is_empty()
+        && m.len() <= 100
+        && !m.starts_with('-')
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_' | '/'))
+}
+
+/// Uma mudança de memória proposta pelo curador, ligada ao cartão que a pessoa responde.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropostaMemoria {
+    pub cartao: u64,
+    pub assunto: String,
+    pub conteudo: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct VoltaNoturna {
+    #[serde(default)]
+    ultima: Option<String>,
+}
+
+/// A volta noturna do curador cabe agora? Uma por dia (no fuso de `agora`), a partir da
+/// `hora`, e só se o projeto teve novidade no chat desde a última.
+pub fn volta_noturna_devida(
+    ultima: Option<&str>,
+    ultima_novidade: Option<&str>,
+    agora: chrono::DateTime<chrono::FixedOffset>,
+    hora: u32,
+) -> bool {
+    use chrono::Timelike;
+    if agora.hour() < hora {
+        return false;
+    }
+    let ler = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
+    let Some(novidade) = ultima_novidade.and_then(ler) else {
+        return false;
+    };
+    match ultima.and_then(ler) {
+        None => true,
+        Some(u) => {
+            u.with_timezone(agora.offset()).date_naive() < agora.date_naive() && novidade > u
+        }
+    }
+}
+
+/// Diferença linha a linha (`-` saiu, `+` entrou, ` ` igual), para o cartão do curador.
+/// Linhas iguais longe de qualquer mudança viram `...`.
+pub fn diff_linhas(antes: &str, depois: &str) -> String {
+    let a: Vec<&str> = antes.lines().collect();
+    let b: Vec<&str> = depois.lines().collect();
+    // Maior subsequência comum (as memórias têm até 4 KB: a tabela é pequena).
+    let mut t = vec![vec![0u32; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            t[i][j] = if a[i] == b[j] {
+                t[i + 1][j + 1] + 1
+            } else {
+                t[i + 1][j].max(t[i][j + 1])
+            };
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    let mut linhas: Vec<(char, &str)> = Vec::new();
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && a[i] == b[j] {
+            linhas.push((' ', a[i]));
+            i += 1;
+            j += 1;
+        } else if i < a.len() && (j == b.len() || t[i + 1][j] >= t[i][j + 1]) {
+            linhas.push(('-', a[i]));
+            i += 1;
+        } else {
+            linhas.push(('+', b[j]));
+            j += 1;
+        }
+    }
+    let perto = |k: usize| {
+        let ini = k.saturating_sub(2);
+        let fim = (k + 3).min(linhas.len());
+        linhas[ini..fim].iter().any(|(c, _)| *c != ' ')
+    };
+    let mut s = String::new();
+    let mut cortou = false;
+    for (k, (c, l)) in linhas.iter().enumerate() {
+        if *c == ' ' && !perto(k) {
+            if !cortou {
+                s.push_str("...\n");
+                cortou = true;
+            }
+            continue;
+        }
+        cortou = false;
+        s.push_str(&format!("{c} {l}\n"));
+    }
+    s
+}
+
+/// Um serial do `adb` aceitável (`emulator-5554`, `R58M123`, `192.168.0.5:5555`).
+pub fn aparelho_valido(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('-')
+        && s.len() <= 64
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_'))
 }
 
 #[cfg(test)]
@@ -1027,5 +1738,348 @@ mod tests {
         )
         .unwrap();
         assert!(t.checklist.is_empty() && t.lembrar_em.is_none());
+    }
+
+    #[test]
+    fn pedido_do_coordenador_tem_o_que_ele_precisa() {
+        let mut e = crate::tests::redacao();
+        e.instrucoes = "Responda em português.".into();
+        let conversas = vec![ConversaVista {
+            id: 3,
+            titulo: "Escrever o post".into(),
+            cargo: "redator".into(),
+            estado: EstadoConversa::PrecisaDeVoce,
+        }];
+        let chat: Vec<Mensagem> = (1..=30)
+            .map(|i| Mensagem {
+                id: i,
+                autor: if i % 2 == 0 {
+                    Autor::Coordenador
+                } else {
+                    Autor::Pessoa { nome: "ana".into() }
+                },
+                texto: format!("msg {i}"),
+                em: "x".into(),
+                tarefa: None,
+                cartao: None,
+            })
+            .collect();
+        let p = pedido_do_coordenador(
+            &e,
+            &["ana escreveu no chat: e o post?".into()],
+            &conversas,
+            &chat,
+            "## estilo\nCurto.",
+        );
+        assert!(p.starts_with(&format!("Você coordena o projeto {}", e.nome)));
+        assert!(p.contains("Responda em português."));
+        assert!(p.contains("#3 Escrever o post [precisa de você] (redator)"));
+        assert!(p.contains("## estilo"));
+        // Só as últimas mensagens do chat entram.
+        assert!(p.contains("[ana (pessoa)] msg 29"));
+        assert!(p.contains("[você (coordenador)] msg 30"));
+        assert!(!p.contains("] msg 10\n"));
+        assert!(p.ends_with("- ana escreveu no chat: e o post?"));
+        // Os cargos abaixo do topo aparecem para abrir conversa.
+        assert!(p.contains("Cargos que podem levar uma conversa:"));
+    }
+
+    #[test]
+    fn pedido_da_conversa_leva_as_instrucoes() {
+        let mut e = crate::tests::redacao();
+        let t = tarefa(Situacao::Fazendo);
+        let q = Quadro::default();
+        assert!(!pedido_da_conversa(&e, &q, &t).contains("Instruções do projeto"));
+        e.instrucoes = "Sem emojis.".into();
+        let p = pedido_da_conversa(&e, &q, &t);
+        assert!(p.contains("Tarefa #1: Escrever o post"));
+        assert!(p.ends_with("Instruções do projeto (valem sempre):\nSem emojis."));
+    }
+
+    #[test]
+    fn frase_de_mudanca_usa_resultado_ou_erro() {
+        let mut t = tarefa(Situacao::Feita);
+        t.resultado = Some("# Post pronto\ncorpo".into());
+        assert_eq!(
+            frase_de_mudanca(&t, EstadoConversa::Concluida),
+            "A conversa #1 (Escrever o post) está concluída: Post pronto"
+        );
+        t.erro = Some("sem orçamento".into());
+        assert_eq!(
+            frase_de_mudanca(&t, EstadoConversa::Falhou),
+            "A conversa #1 (Escrever o post) falhou: sem orçamento"
+        );
+        t.resultado = None;
+        assert_eq!(
+            frase_de_mudanca(&t, EstadoConversa::PrecisaDeVoce),
+            "A conversa #1 (Escrever o post) precisa de você"
+        );
+    }
+
+    #[test]
+    fn agenda_marca_vence_e_recua_ate_desistir() {
+        let agora = ler_data("2026-12-02T10:00:00Z").unwrap();
+        let mut a = Agenda::default();
+        assert!(a.marcar("amanhã", "x", "eu", agora).is_err());
+        assert!(a.marcar("2028-01-01T00:00:00Z", "x", "eu", agora).is_err());
+        assert!(a
+            .marcar("2026-12-02T09:00:00-03:00", " ", "eu", agora)
+            .is_err());
+        let id = a
+            .marcar("2026-12-02T09:00:00-03:00", "ver o deploy", "eu", agora)
+            .unwrap();
+        let ja = a
+            .marcar("2026-12-01T00:00:00Z", "atrasado", "eu", agora)
+            .unwrap();
+        // 09:00 em -03:00 = 12:00 UTC: ainda não venceu; o atrasado sim.
+        assert_eq!(
+            a.vencidos(agora).iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![ja]
+        );
+        let depois = agora + chrono::Duration::hours(3);
+        assert_eq!(a.vencidos(depois).len(), 2);
+
+        assert_eq!(recuo(1), chrono::Duration::minutes(1));
+        assert_eq!(recuo(4), chrono::Duration::minutes(8));
+        assert_eq!(recuo(20), chrono::Duration::minutes(RECUO_MAXIMO_MIN));
+        assert!(a.falhou(id, "provedor fora", depois));
+        let d = a.despertares.iter().find(|d| d.id == id).unwrap();
+        assert_eq!(d.tentativas, 1);
+        assert_eq!(
+            ler_data(&d.quando).unwrap(),
+            depois + chrono::Duration::minutes(1)
+        );
+        for _ in 1..MAX_TENTATIVAS - 1 {
+            assert!(a.falhou(id, "provedor fora", depois));
+        }
+        assert!(!a.falhou(id, "provedor fora", depois), "desiste na última");
+        assert!(a.despertares.iter().all(|d| d.id != id));
+        assert!(a.desmarcar(ja) && !a.desmarcar(ja));
+        for i in 0..MAX_DESPERTARES {
+            a.marcar("2026-12-03T00:00:00Z", &format!("m{i}"), "eu", agora)
+                .unwrap();
+        }
+        assert!(a
+            .marcar("2026-12-03T00:00:00Z", "demais", "eu", agora)
+            .is_err());
+    }
+
+    #[test]
+    fn resumo_de_fora_espera_ficar_quieto_e_nao_repete() {
+        let agora = ler_data("2026-12-02T10:00:00Z").unwrap();
+        let aviso = |em: &str, t: u64, estado| Aviso {
+            em: em.into(),
+            tarefa: Some(t),
+            titulo: format!("c{t}"),
+            estado,
+            texto: String::new(),
+        };
+        let mut f = FilaAvisos::default();
+        assert_eq!(f.resumo_de_fora(agora, 10), None);
+        f.chegou(
+            aviso("2026-12-02T09:55:00Z", 1, EstadoConversa::PrecisaDeVoce),
+            true,
+        );
+        assert_eq!(f.resumo_de_fora(agora, 10), None, "ainda não ficou quieto");
+        let r = f
+            .resumo_de_fora(agora + chrono::Duration::minutes(6), 10)
+            .unwrap();
+        assert!(r.contains("c1"), "{r}");
+        assert_eq!(
+            f.resumo_de_fora(agora + chrono::Duration::hours(1), 10),
+            None
+        );
+        f.chegou(
+            aviso("2026-12-02T10:30:00Z", 2, EstadoConversa::Concluida),
+            true,
+        );
+        let r = f
+            .resumo_de_fora(agora + chrono::Duration::hours(1), 10)
+            .unwrap();
+        assert!(r.contains("c2") && !r.contains("c1"), "{r}");
+        // Quem volta recebe tudo o que esperou.
+        let r = f.voltou().unwrap();
+        assert!(r.contains("c1") && r.contains("c2"), "{r}");
+        assert_eq!(f.ja_resumidos, 0);
+    }
+
+    #[test]
+    fn diff_mostra_o_que_entra_e_sai() {
+        let d = diff_linhas("a\nb\nc\nd\ne\nf\ng\nh\n", "a\nb\nc\nd\ne\nf\nG\nh\ni\n");
+        assert_eq!(d, "...\n  e\n  f\n- g\n+ G\n  h\n+ i\n");
+        assert_eq!(diff_linhas("", "novo"), "+ novo\n");
+    }
+
+    #[test]
+    fn volta_noturna_uma_por_dia_depois_da_hora_e_com_novidade() {
+        let t = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap();
+        let agora = t("2026-12-03T03:30:00-03:00");
+        let novidade = Some("2026-12-02T20:00:00-03:00");
+        assert!(volta_noturna_devida(None, novidade, agora, 3));
+        assert!(!volta_noturna_devida(None, None, agora, 3), "sem novidade");
+        assert!(
+            !volta_noturna_devida(None, novidade, agora, 4),
+            "antes da hora"
+        );
+        // Já rodou hoje (no fuso local, mesmo que em UTC seja outro dia).
+        assert!(!volta_noturna_devida(
+            Some("2026-12-03T06:00:00Z"),
+            novidade,
+            agora,
+            3
+        ));
+        // Rodou ontem, depois da última novidade: nada a revisar.
+        assert!(!volta_noturna_devida(
+            Some("2026-12-02T21:00:00-03:00"),
+            novidade,
+            agora,
+            3
+        ));
+        assert!(volta_noturna_devida(
+            Some("2026-12-02T03:00:00-03:00"),
+            novidade,
+            agora,
+            3
+        ));
+    }
+
+    #[test]
+    fn aplicar_memoria_guarda_a_versao_anterior() {
+        let d = tempfile::tempdir().unwrap();
+        let loja = Loja::nova(d.path());
+        loja.gravar(&crate::tests::redacao()).unwrap();
+        loja.gravar_memoria("redacao", "deploy", "v1").unwrap();
+        loja.aplicar_memoria("redacao", "deploy", "v2").unwrap();
+        assert_eq!(loja.ler_memoria("redacao", "deploy").unwrap(), "v2");
+        let h: Vec<_> = std::fs::read_dir(d.path().join("redacao/memoria/.historico"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert_eq!(h.len(), 1);
+        assert_eq!(std::fs::read_to_string(h[0].path()).unwrap(), "v1");
+        // O índice da memória não lista o histórico.
+        assert_eq!(loja.memoria("redacao").len(), 1);
+    }
+
+    #[test]
+    fn regra_de_silencio_conta_mensagens_e_tempo_fora() {
+        let agora = chrono::DateTime::parse_from_rfc3339("2026-12-02T12:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let m = |autor: Autor, em: &str, tarefa: Option<u64>| Mensagem {
+            id: 0,
+            autor,
+            texto: "x".into(),
+            em: em.into(),
+            tarefa,
+            cartao: None,
+        };
+        let pessoa = || Autor::Pessoa { nome: "Ana".into() };
+        // A pessoa acabou de escrever: nada.
+        let mut chat = vec![m(pessoa(), "2026-12-02T11:59:00Z", None)];
+        assert_eq!(regra_de_silencio(&chat, agora), None);
+        // Uma do coordenador e uma de conversa (não conta): ainda nada.
+        chat.push(m(Autor::Coordenador, "2026-12-02T11:59:30Z", None));
+        chat.push(m(Autor::Coordenador, "2026-12-02T11:59:40Z", Some(1)));
+        assert_eq!(regra_de_silencio(&chat, agora), None);
+        // Duas do coordenador no principal: silêncio.
+        chat.push(m(Autor::Coordenador, "2026-12-02T11:59:50Z", None));
+        let r = regra_de_silencio(&chat, agora).unwrap();
+        assert!(r.contains("2 mensagens") && r.contains(SEM_RESPOSTA), "{r}");
+        assert!(!r.contains("80 palavras"));
+        // Fora há 3 h: as duas regras.
+        chat[0].em = "2026-12-02T09:00:00Z".into();
+        let r = regra_de_silencio(&chat, agora).unwrap();
+        assert!(r.contains("há 3 h") && r.contains("80 palavras"), "{r}");
+        // A pessoa responde: zera.
+        chat.push(m(pessoa(), "2026-12-02T11:59:59Z", None));
+        assert_eq!(regra_de_silencio(&chat, agora), None);
+    }
+
+    #[test]
+    fn esforco_e_modelo() {
+        assert_eq!(Esforco::de_texto("médio"), Some(Esforco::Medio));
+        assert_eq!(Esforco::de_texto("x"), None);
+        assert_eq!(Esforco::Baixo.limites(), (Some(8), Some(180)));
+        assert_eq!(Esforco::Alto.limites(), (None, None));
+        assert_eq!(serde_json::to_value(Esforco::Medio).unwrap(), "medio");
+        for ok in ["claude-sonnet-5-5", "z-ai/glm-5.3", "qwen3:8b"] {
+            assert!(modelo_valido(ok), "{ok}");
+        }
+        for ruim in ["", "a b", "--x", "m;rm"] {
+            assert!(!modelo_valido(ruim), "{ruim}");
+        }
+    }
+
+    #[test]
+    fn aparelho_so_com_serial_do_adb() {
+        for ok in ["emulator-5554", "R58M123ABC", "192.168.0.5:5555"] {
+            assert!(aparelho_valido(ok), "{ok}");
+        }
+        for ruim in ["", "a b", "-s", "x;rm", &"a".repeat(65)] {
+            assert!(!aparelho_valido(ruim), "{ruim}");
+        }
+    }
+
+    #[test]
+    fn pr_da_url_e_novidades() {
+        let mut p = PrConversa::da_url("https://github.com/ana/app/pull/12/files").unwrap();
+        assert_eq!(
+            (p.dono.as_str(), p.repo.as_str(), p.numero),
+            ("ana", "app", 12)
+        );
+        assert_eq!(p.url, "https://github.com/ana/app/pull/12");
+        assert!(PrConversa::da_url("https://github.com/ana/app/issues/12").is_none());
+        assert!(PrConversa::da_url("https://gitlab.com/ana/app/pull/12").is_none());
+        assert!(PrConversa::da_url("https://github.com/a/b/pull/0").is_none());
+
+        let pull = serde_json::json!({"state": "open", "draft": true, "merged": false});
+        let rodando = serde_json::json!({"check_runs": [
+            {"name": "testes", "status": "in_progress", "conclusion": null},
+            {"name": "velho", "status": "completed", "conclusion": "cancelled"}
+        ]});
+        let f = foto_pr(&pull, &rodando, &serde_json::json!([]));
+        assert_eq!((f.estado.as_str(), f.ci.as_str()), ("rascunho", "rodando"));
+        // Primeira olhada sem nada para fazer: não acorda ninguém.
+        assert_eq!(p.atualizar(f, "t1"), None);
+
+        let vermelho = serde_json::json!({"check_runs": [
+            {"name": "testes", "status": "completed", "conclusion": "failure"},
+            {"name": "fmt", "status": "completed", "conclusion": "success"}
+        ]});
+        let n = p.atualizar(foto_pr(&pull, &vermelho, &serde_json::json!([])), "t2");
+        assert_eq!(n.as_deref(), Some("o CI falhou (testes)"));
+        // A mesma falha não repete.
+        assert_eq!(
+            p.atualizar(foto_pr(&pull, &vermelho, &serde_json::json!([])), "t3"),
+            None
+        );
+
+        let verde = serde_json::json!({"check_runs": [
+            {"name": "testes", "status": "completed", "conclusion": "success"}
+        ]});
+        let revisoes = serde_json::json!([
+            {"user": {"login": "bia"}, "state": "CHANGES_REQUESTED"},
+            {"user": {"login": "bia"}, "state": "COMMENTED"}
+        ]);
+        let n = p
+            .atualizar(foto_pr(&pull, &verde, &revisoes), "t4")
+            .unwrap();
+        assert!(
+            n.contains("voltou a passar") && n.contains("pediram mudanças"),
+            "{n}"
+        );
+
+        let aprovou = serde_json::json!([
+            {"user": {"login": "bia"}, "state": "CHANGES_REQUESTED"},
+            {"user": {"login": "bia"}, "state": "APPROVED"}
+        ]);
+        let n = p.atualizar(foto_pr(&pull, &verde, &aprovou), "t5");
+        assert_eq!(n.as_deref(), Some("foi aprovado na revisão"));
+        let fundido = serde_json::json!({"state": "closed", "merged": true});
+        let n = p.atualizar(foto_pr(&fundido, &verde, &aprovou), "t6");
+        assert_eq!(n.as_deref(), Some("foi fundido"));
+        assert!(p.encerrado());
+        assert_eq!(p.visto_em.as_deref(), Some("t6"));
     }
 }

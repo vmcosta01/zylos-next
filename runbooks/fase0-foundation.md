@@ -39,7 +39,7 @@ rustup target list --installed | grep wasm32
 
 #### S0.2: Auditoria de Supply Chain
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo audit              # Requer: cargo install cargo-audit
 cargo deny check         # Requer: cargo install cargo-deny
 ```
@@ -96,7 +96,7 @@ cargo install cargo-audit cargo-deny
 
 #### P0.2: Criar Workspace Cargo
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo new --lib crates/zylos-bot-system
 cargo new --lib crates/zylos-memory-system
 cargo new --lib crates/zylos-sandbox
@@ -125,7 +125,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 #### P0.3: Smoke Test do Workspace
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo build --workspace
 cargo test --workspace
 cargo clippy --workspace -- -D warnings
@@ -174,7 +174,7 @@ Compare com os valores esperados na seção S0.1. Se algum divergar, reporte ao 
 
 #### J0.3: Compilar o Projeto
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo build --workspace 2>&1 | tee build.log
 ```
 ✅ **Se terminar com** `Finished` → sucesso, prossiga

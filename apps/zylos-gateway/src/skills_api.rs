@@ -9,6 +9,8 @@
 //! - `GET    /skills/instaladas`        as skills que os agentes usam de verdade (pastas com
 //!   `SKILL.md` ou `skill.json`, as mesmas de `skills.listar`): `{ skills: [{ nome, descricao, pasta }] }`
 //! - `GET    /skills/instaladas/:nome`  uma delas com as instruções (`conteudo`, até 60 KB)
+//! - `POST   /skills/from-cli`, `POST /skills/:nome/assimilate`, `POST /skills/:nome/assimilate/porte`:
+//!   o assimilador da F33 (ver `assimilador_api`)
 //!
 //! Ao atualizar uma skill, a versão anterior fica em `<nome>.json.<data-hora>.bak` (as `MAX_BACKUPS`
 //! mais recentes): o editor ainda não recarrega os passos de uma skill salva, então salvar de novo
@@ -45,11 +47,30 @@ const MAX_BACKUPS: usize = 10;
 #[derive(Clone)]
 pub struct SkillsState {
     dir: PathBuf,
+    /// Caixa única de aprovações (F15): o assimilador pede aqui para instalar um plugin.
+    aprovacoes: Option<std::sync::Arc<zylos_approval::ApprovalStore>>,
 }
 
 impl SkillsState {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            aprovacoes: None,
+        }
+    }
+
+    pub fn com_aprovacoes(mut self, store: std::sync::Arc<zylos_approval::ApprovalStore>) -> Self {
+        self.aprovacoes = Some(store);
+        self
+    }
+
+    pub fn aprovacoes(&self) -> Option<&std::sync::Arc<zylos_approval::ApprovalStore>> {
+        self.aprovacoes.as_ref()
+    }
+
+    /// A pasta onde ficam os contratos (e `assimilador/`).
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// Pasta de `ZYLOS_SKILLS_DIR` (padrão `<pasta de dados>/contratos-skills`).
@@ -372,6 +393,7 @@ pub fn create_skills_router(state: SkillsState) -> Router {
         )
         .route("/skills/instaladas", get(get_instaladas))
         .route("/skills/instaladas/:nome", get(get_instalada))
+        .merge(crate::assimilador_api::rotas())
         .with_state(state)
 }
 
