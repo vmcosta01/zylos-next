@@ -8,7 +8,7 @@ fn entrada_invalida(msg: impl Into<String>) -> PyErr {
 }
 
 fn protocol_error(msg: impl Into<String>) -> PyErr {
-    err("ProtocolError", msg)
+    err("qwen_mm_plugins_mhs.protocol.ProtocolError", msg)
 }
 
 fn texto(d: &Map<String, Value>, k: &str) -> Result<String, PyErr> {
@@ -193,7 +193,7 @@ fn unknown_capability(meta: &Map<String, Value>, capability: &str) -> String {
     };
     format!(
         "{} has no capability {}. Available: {}.",
-        meta.get("device_id").cloned().unwrap_or(Value::Null),
+        str_valor(meta.get("device_id").unwrap_or(&Value::Null)),
         repr_str(capability),
         available
     )
@@ -326,7 +326,13 @@ pub fn normalize_meta(d: &Map<String, Value>) -> Result<Value, PyErr> {
 }
 
 pub fn check_read(d: &Map<String, Value>) -> Result<Value, PyErr> {
-    let meta_v = normalize_meta(d)?;
+    // O adaptador passa `meta` por normalize_meta: mesma função, com a chave `meta` no lugar de `raw`.
+    let mut com_raw = d.clone();
+    com_raw.insert("raw".into(), d.get("meta").cloned().unwrap_or(Value::Null));
+    if d.get("meta").is_none() {
+        com_raw.remove("raw");
+    }
+    let meta_v = normalize_meta(&com_raw)?;
     let meta = meta_v.as_object().unwrap();
     let capability = texto(d, "capability")?;
     let entry = match find(meta, &capability) {
@@ -338,14 +344,20 @@ pub fn check_read(d: &Map<String, Value>) -> Result<Value, PyErr> {
         return Ok(json!(format!(
             "capability {} on {} is write-only",
             repr_str(&capability),
-            meta.get("device_id").cloned().unwrap_or(Value::Null)
+            str_valor(meta.get("device_id").unwrap_or(&Value::Null))
         )));
     }
     Ok(Value::Null)
 }
 
 pub fn check_write(d: &Map<String, Value>) -> Result<Value, PyErr> {
-    let meta_v = normalize_meta(d)?;
+    // O adaptador passa `meta` por normalize_meta: mesma função, com a chave `meta` no lugar de `raw`.
+    let mut com_raw = d.clone();
+    com_raw.insert("raw".into(), d.get("meta").cloned().unwrap_or(Value::Null));
+    if d.get("meta").is_none() {
+        com_raw.remove("raw");
+    }
+    let meta_v = normalize_meta(&com_raw)?;
     let meta = meta_v.as_object().unwrap();
     let capability = texto(d, "capability")?;
     let params = match d.get("params") {
@@ -365,7 +377,7 @@ pub fn check_write(d: &Map<String, Value>) -> Result<Value, PyErr> {
         return Ok(json!(format!(
             "capability {} on {} is read-only",
             repr_str(&capability),
-            meta.get("device_id").cloned().unwrap_or(Value::Null)
+            str_valor(meta.get("device_id").unwrap_or(&Value::Null))
         )));
     }
 
@@ -384,7 +396,7 @@ pub fn check_write(d: &Map<String, Value>) -> Result<Value, PyErr> {
                 return Ok(json!(format!(
                     "refused: {} This is a hard safety limit declared by the device and cannot be overridden. Read {} metadata for the permitted range.",
                     breach,
-                    meta.get("device_id").cloned().unwrap_or(Value::Null)
+                    str_valor(meta.get("device_id").unwrap_or(&Value::Null))
                 )));
             }
             if !confirm {
@@ -401,7 +413,7 @@ pub fn check_write(d: &Map<String, Value>) -> Result<Value, PyErr> {
         return Ok(json!(format!(
             "capability {} on {} is marked as requiring confirmation. Re-issue with confirm=true once you are sure this should happen to the physical device.",
             repr_str(&capability),
-            meta.get("device_id").cloned().unwrap_or(Value::Null)
+            str_valor(meta.get("device_id").unwrap_or(&Value::Null))
         )));
     }
     Ok(Value::Null)
