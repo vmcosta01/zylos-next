@@ -24,9 +24,9 @@ pub use embutidas::{
 pub mod documentos;
 pub mod interface;
 pub mod mcp;
-pub mod politica_mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;
+pub mod politica_mcp;
 
 /// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.
 pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";

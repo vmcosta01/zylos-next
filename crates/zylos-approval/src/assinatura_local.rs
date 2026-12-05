@@ -70,30 +70,30 @@ impl ChaveLocal {
             }
             let hex_content = std::fs::read_to_string(caminho)
                 .map_err(|e| format!("Falha ao ler arquivo de chave: {}", e))?;
-            
+
             let bytes = hex::decode(hex_content.trim())
                 .map_err(|e| format!("Chave inválida no arquivo: {}", e))?;
-            
+
             if bytes.len() != 32 {
                 return Err(format!(
                     "Tamanho de chave inválido: esperado 32 bytes, encontrado {}",
                     bytes.len()
                 ));
             }
-            
+
             let mut key_bytes = [0u8; 32];
             key_bytes.copy_from_slice(&bytes);
-            
+
             let signing_key = SigningKey::from_bytes(&key_bytes);
             Ok(Self { signing_key })
         } else {
             let mut csprng = OsRng;
             let signing_key = SigningKey::generate(&mut csprng);
             let hex_key = hex::encode(signing_key.to_bytes());
-            
+
             std::fs::write(caminho, hex_key)
                 .map_err(|e| format!("Falha ao gravar arquivo de chave: {}", e))?;
-            
+
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -104,7 +104,7 @@ impl ChaveLocal {
                 std::fs::set_permissions(caminho, perms)
                     .map_err(|e| format!("Falha ao definir permissões: {}", e))?;
             }
-            
+
             Ok(Self { signing_key })
         }
     }
@@ -125,10 +125,10 @@ impl ChaveLocal {
         let mut nonce_bytes = [0u8; 16];
         rand::RngCore::fill_bytes(&mut OsRng, &mut nonce_bytes);
         let nonce = hex::encode(nonce_bytes);
-        
+
         let msg = mensagem(aprovacao_id, decisao, hash_argumentos, &agora, &nonce);
         let signature = self.signing_key.sign(&msg);
-        
+
         DecisaoAssinada {
             aprovacao_id: aprovacao_id.to_string(),
             decisao: decisao.to_string(),
@@ -193,62 +193,64 @@ pub fn conferir(
     {
         return Err(Recusa::ChaveNaoCadastrada);
     }
-    
+
     // Verifica se o ID da aprovação corresponde
     if d.aprovacao_id != aprovacao_id {
         return Err(Recusa::OutraAprovacao);
     }
-    
+
     // Verifica se o hash dos argumentos corresponde
     if d.hash_argumentos != hash_argumentos {
         return Err(Recusa::ArgumentosMudaram);
     }
-    
+
     // Verifica se o nonce já foi usado
     if vistos.contains(&d.nonce) {
         return Err(Recusa::NonceRepetido);
     }
-    
+
     // Verifica a validade temporal
     let diff = agora.signed_duration_since(d.emitida_em);
     let diff_seconds = diff.num_seconds();
-    
+
     // Não pode ser mais velha que validade_s segundos
     if diff_seconds > validade_s {
-        return Err(Recusa::Velha { segundos: diff_seconds });
+        return Err(Recusa::Velha {
+            segundos: diff_seconds,
+        });
     }
-    
+
     // Não pode estar mais de 60 segundos no futuro
     if diff_seconds < -60 {
-        return Err(Recusa::Velha { segundos: diff_seconds });
+        return Err(Recusa::Velha {
+            segundos: diff_seconds,
+        });
     }
-    
+
     // Verifica a assinatura
-    let public_key_bytes = hex::decode(&d.chave_publica)
-        .map_err(|_| Recusa::AssinaturaInvalida)?;
-    
+    let public_key_bytes = hex::decode(&d.chave_publica).map_err(|_| Recusa::AssinaturaInvalida)?;
+
     if public_key_bytes.len() != 32 {
         return Err(Recusa::AssinaturaInvalida);
     }
-    
+
     let mut pk_bytes = [0u8; 32];
     pk_bytes.copy_from_slice(&public_key_bytes);
-    
-    let verifying_key = VerifyingKey::from_bytes(&pk_bytes)
-        .map_err(|_| Recusa::AssinaturaInvalida)?;
-    
-    let signature_bytes = hex::decode(&d.assinatura)
-        .map_err(|_| Recusa::AssinaturaInvalida)?;
-    
+
+    let verifying_key =
+        VerifyingKey::from_bytes(&pk_bytes).map_err(|_| Recusa::AssinaturaInvalida)?;
+
+    let signature_bytes = hex::decode(&d.assinatura).map_err(|_| Recusa::AssinaturaInvalida)?;
+
     if signature_bytes.len() != 64 {
         return Err(Recusa::AssinaturaInvalida);
     }
-    
+
     let mut sig_bytes = [0u8; 64];
     sig_bytes.copy_from_slice(&signature_bytes);
-    
+
     let signature = Signature::from_bytes(&sig_bytes);
-    
+
     let msg = mensagem(
         &d.aprovacao_id,
         &d.decisao,
@@ -256,11 +258,11 @@ pub fn conferir(
         &d.emitida_em,
         &d.nonce,
     );
-    
+
     verifying_key
         .verify(&msg, &signature)
         .map_err(|_| Recusa::AssinaturaInvalida)?;
-    
+
     Ok(())
 }
 
@@ -288,20 +290,15 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let caminho_buf = temp.path().join("chave_local");
         let caminho = caminho_buf.as_path();
-        
+
         let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
         let agora = Utc::now();
-        
-        let decisao = chave.assinar(
-            "aprov-123",
-            "allow_once",
-            "hash-abc123",
-            agora,
-        );
-        
+
+        let decisao = chave.assinar("aprov-123", "allow_once", "hash-abc123", agora);
+
         let cadastradas = vec![chave.publica_hex()];
         let vistos = HashSet::new();
-        
+
         let resultado = conferir(
             &decisao,
             "aprov-123",
@@ -311,7 +308,7 @@ mod tests {
             300,
             &vistos,
         );
-        
+
         assert!(resultado.is_ok());
     }
 
@@ -320,20 +317,15 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let caminho_buf = temp.path().join("chave_local");
         let caminho = caminho_buf.as_path();
-        
+
         let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
         let agora = Utc::now();
-        
-        let decisao = chave.assinar(
-            "aprov-123",
-            "allow_once",
-            "hash-abc123",
-            agora,
-        );
-        
+
+        let decisao = chave.assinar("aprov-123", "allow_once", "hash-abc123", agora);
+
         let cadastradas = vec!["outra-chave".to_string()];
         let vistos = HashSet::new();
-        
+
         let resultado = conferir(
             &decisao,
             "aprov-123",
@@ -343,7 +335,7 @@ mod tests {
             300,
             &vistos,
         );
-        
+
         assert_eq!(resultado, Err(Recusa::ChaveNaoCadastrada));
     }
 
@@ -352,23 +344,18 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let caminho_buf = temp.path().join("chave_local");
         let caminho = caminho_buf.as_path();
-        
+
         let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
         let agora = Utc::now();
-        
-        let mut decisao = chave.assinar(
-            "aprov-123",
-            "allow_once",
-            "hash-abc123",
-            agora,
-        );
-        
+
+        let mut decisao = chave.assinar("aprov-123", "allow_once", "hash-abc123", agora);
+
         // Corrompe a assinatura
         decisao.assinatura = "a".repeat(128);
-        
+
         let cadastradas = vec![chave.publica_hex()];
         let vistos = HashSet::new();
-        
+
         let resultado = conferir(
             &decisao,
             "aprov-123",
@@ -378,7 +365,7 @@ mod tests {
             300,
             &vistos,
         );
-        
+
         assert_eq!(resultado, Err(Recusa::AssinaturaInvalida));
     }
 
@@ -387,20 +374,15 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let caminho_buf = temp.path().join("chave_local");
         let caminho = caminho_buf.as_path();
-        
+
         let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
         let agora = Utc::now();
-        
-        let decisao = chave.assinar(
-            "aprov-123",
-            "allow_once",
-            "hash-abc123",
-            agora,
-        );
-        
+
+        let decisao = chave.assinar("aprov-123", "allow_once", "hash-abc123", agora);
+
         let cadastradas = vec![chave.publica_hex()];
         let vistos = HashSet::new();
-        
+
         let resultado = conferir(
             &decisao,
             "aprov-999",
@@ -410,7 +392,7 @@ mod tests {
             300,
             &vistos,
         );
-        
+
         assert_eq!(resultado, Err(Recusa::OutraAprovacao));
     }
 
@@ -419,20 +401,15 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let caminho_buf = temp.path().join("chave_local");
         let caminho = caminho_buf.as_path();
-        
+
         let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
         let agora = Utc::now();
-        
-        let decisao = chave.assinar(
-            "aprov-123",
-            "allow_once",
-            "hash-abc123",
-            agora,
-        );
-        
+
+        let decisao = chave.assinar("aprov-123", "allow_once", "hash-abc123", agora);
+
         let cadastradas = vec![chave.publica_hex()];
         let vistos = HashSet::new();
-        
+
         let resultado = conferir(
             &decisao,
             "aprov-123",
@@ -442,7 +419,7 @@ mod tests {
             300,
             &vistos,
         );
-        
+
         assert_eq!(resultado, Err(Recusa::ArgumentosMudaram));
     }
 
@@ -451,21 +428,16 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let caminho_buf = temp.path().join("chave_local");
         let caminho = caminho_buf.as_path();
-        
+
         let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
         let antiga = Utc::now() - chrono::Duration::seconds(600);
-        
-        let decisao = chave.assinar(
-            "aprov-123",
-            "allow_once",
-            "hash-abc123",
-            antiga,
-        );
-        
+
+        let decisao = chave.assinar("aprov-123", "allow_once", "hash-abc123", antiga);
+
         let cadastradas = vec![chave.publica_hex()];
         let vistos = HashSet::new();
         let agora = Utc::now();
-        
+
         let resultado = conferir(
             &decisao,
             "aprov-123",
@@ -475,7 +447,7 @@ mod tests {
             300,
             &vistos,
         );
-        
+
         assert!(matches!(resultado, Err(Recusa::Velha { .. })));
     }
 
@@ -484,21 +456,16 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let caminho_buf = temp.path().join("chave_local");
         let caminho = caminho_buf.as_path();
-        
+
         let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
         let agora = Utc::now();
-        
-        let decisao = chave.assinar(
-            "aprov-123",
-            "allow_once",
-            "hash-abc123",
-            agora,
-        );
-        
+
+        let decisao = chave.assinar("aprov-123", "allow_once", "hash-abc123", agora);
+
         let cadastradas = vec![chave.publica_hex()];
         let mut vistos = HashSet::new();
         vistos.insert(decisao.nonce.clone());
-        
+
         let resultado = conferir(
             &decisao,
             "aprov-123",
@@ -508,7 +475,7 @@ mod tests {
             300,
             &vistos,
         );
-        
+
         assert_eq!(resultado, Err(Recusa::NonceRepetido));
     }
 
@@ -517,16 +484,16 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let caminho_buf = temp.path().join("chave_local");
         let caminho = caminho_buf.as_path();
-        
+
         let chave1 = ChaveLocal::abrir_ou_criar(caminho).unwrap();
         let publica1 = chave1.publica_hex();
-        
+
         // Fecha e reabre
         drop(chave1);
-        
+
         let chave2 = ChaveLocal::abrir_ou_criar(caminho).unwrap();
         let publica2 = chave2.publica_hex();
-        
+
         assert_eq!(publica1, publica2);
     }
 
@@ -534,16 +501,16 @@ mod tests {
     #[test]
     fn teste_permissao_0600_no_unix() {
         use std::os::unix::fs::PermissionsExt;
-        
+
         let temp = tempfile::tempdir().unwrap();
         let caminho_buf = temp.path().join("chave_local");
         let caminho = caminho_buf.as_path();
-        
+
         let _chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
-        
+
         let metadata = std::fs::metadata(caminho).unwrap();
         let mode = metadata.permissions().mode() & 0o777;
-        
+
         assert_eq!(mode, 0o600);
     }
 
@@ -553,7 +520,7 @@ mod tests {
         assert!(exige_assinatura("delete_resource"));
         assert!(exige_assinatura("send_message"));
         assert!(exige_assinatura("sign_document"));
-        
+
         assert!(exige_assinatura("deploy"));
         assert!(!exige_assinatura("read_sensitive"));
         assert!(!exige_assinatura("low_risk"));

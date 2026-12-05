@@ -135,7 +135,8 @@ fn coletar(
         // Link simbólico: não segue, mas registra para onde aponta (um link novo para fora
         // da pasta é mudança).
         if tipo.is_symlink() {
-            if let (Some(chave), Ok(destino)) = (chave_de(base, &caminho), fs::read_link(&caminho)) {
+            if let (Some(chave), Ok(destino)) = (chave_de(base, &caminho), fs::read_link(&caminho))
+            {
                 if git_interessa(&chave) {
                     mapa.insert(chave, (format!("link:{}", destino.to_string_lossy()), 0));
                 }
@@ -328,7 +329,11 @@ mod tests {
 
     fn pasta_teste(nome: &str) -> PathBuf {
         let mut p = std::env::temp_dir();
-        p.push(format!("zylos_auditoria_teste_{}_{}", nome, std::process::id()));
+        p.push(format!(
+            "zylos_auditoria_teste_{}_{}",
+            nome,
+            std::process::id()
+        ));
         if p.exists() {
             fs::remove_dir_all(&p).ok();
         }
@@ -447,7 +452,9 @@ mod tests {
 
         assert!(!auditoria.confere);
         assert!(auditoria.nao_relatados.contains(&"b.txt".to_string()));
-        assert!(auditoria.relatados_sem_mudanca.contains(&"c.txt".to_string()));
+        assert!(auditoria
+            .relatados_sem_mudanca
+            .contains(&"c.txt".to_string()));
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -517,8 +524,14 @@ mod tests {
     fn relato_com_ponto_ponto_e_foto_cortada() {
         assert_eq!(normalizar_caminho("./src/./a/../b.rs"), "src/b.rs");
         assert_eq!(normalizar_caminho("pasta\\sub\\x.rs"), "pasta/sub/x.rs");
-        assert_eq!(normalizar_caminho("pasta/../../etc/passwd"), "../etc/passwd");
-        let m = Mudancas { incompleta: true, ..Default::default() };
+        assert_eq!(
+            normalizar_caminho("pasta/../../etc/passwd"),
+            "../etc/passwd"
+        );
+        let m = Mudancas {
+            incompleta: true,
+            ..Default::default()
+        };
         let a = auditar(m, &Relato::default(), None, None);
         assert!(!a.confere, "foto cortada não pode conferir");
     }

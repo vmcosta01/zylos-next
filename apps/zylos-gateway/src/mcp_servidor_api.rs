@@ -113,7 +113,9 @@ async fn post_mcp(
                 Ok(r) => {
                     let candidatas: Vec<(String, String, bool)> = r
                         .nomes()
-                        .filter(|n| *n != zylos_ferramentas::PERGUNTA && !zylos_ferramentas::interna(n))
+                        .filter(|n| {
+                            *n != zylos_ferramentas::PERGUNTA && !zylos_ferramentas::interna(n)
+                        })
                         .filter_map(|n| r.perfil(n))
                         .map(|p| (p.nome.clone(), p.descricao.clone(), p.efeito.so_le()))
                         .collect();

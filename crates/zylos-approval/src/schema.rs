@@ -243,7 +243,11 @@ impl ApprovalRequest {
     /// Como `is_expired`, mas com o instante dado (use `ApprovalStore::agora`, que resiste
     /// a relógio voltado).
     pub fn is_expired_em(&self, agora: chrono::DateTime<chrono::Utc>) -> bool {
-        match self.expires_at.as_deref().map(chrono::DateTime::parse_from_rfc3339) {
+        match self
+            .expires_at
+            .as_deref()
+            .map(chrono::DateTime::parse_from_rfc3339)
+        {
             Some(Ok(expira)) => expira.with_timezone(&chrono::Utc) < agora,
             // Data ilegível: trata como vencida (falha fechada).
             Some(Err(_)) => true,

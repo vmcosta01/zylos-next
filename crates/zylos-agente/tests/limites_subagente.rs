@@ -4,10 +4,10 @@
 
 use serde_json::{json, Value};
 use zylos_agente::{escolha_da_chamada, modos};
-use zylos_ferramentas::{Perfil, Registro};
-use zylos_pensar::bots::SecaoAprovacao;
 use zylos_ferramentas::Efeito;
+use zylos_ferramentas::{Perfil, Registro};
 use zylos_pensar::bots::casa_padrao;
+use zylos_pensar::bots::SecaoAprovacao;
 
 const TODAS: &[&str] = &[
     "arquivos.ler",
@@ -38,7 +38,11 @@ const PERMITIDAS: &[&str] = &["arquivos.ler", "web.*"];
 fn negar_do_papel(permitidas: &[&str], todas: &[&str]) -> Vec<String> {
     todas
         .iter()
-        .filter(|ferramenta| !permitidas.iter().any(|padrao| casa_padrao(padrao, ferramenta)))
+        .filter(|ferramenta| {
+            !permitidas
+                .iter()
+                .any(|padrao| casa_padrao(padrao, ferramenta))
+        })
         .map(|s| s.to_string())
         .collect()
 }
@@ -47,9 +51,15 @@ fn perfil_para(ferramenta: &str) -> Perfil {
     let efeito = match ferramenta {
         "arquivos.ler" | "arquivos.listar" | "web.ler" => Efeito::Leitura,
         "web.buscar" => Efeito::Rede,
-        "arquivos.escrever" | "arquivos.editar" | "arquivos.editar_varios" | "arquivos.apagar"
-        | "codigo.executar" | "codigo.executar_wsl" | "codigo.executar_wasm"
-        | "programa.executar" | "terminal" => Efeito::EscritaLocal,
+        "arquivos.escrever"
+        | "arquivos.editar"
+        | "arquivos.editar_varios"
+        | "arquivos.apagar"
+        | "codigo.executar"
+        | "codigo.executar_wsl"
+        | "codigo.executar_wasm"
+        | "programa.executar"
+        | "terminal" => Efeito::EscritaLocal,
         "git.commit" | "git.push" | "integracoes.slack.enviar" => Efeito::EscritaExterna,
         _ => Efeito::Leitura,
     };
@@ -198,7 +208,11 @@ fn nome_com_maiusculas_diferentes_deve_ser_negado() {
     let negadas = negar_do_papel(PERMITIDAS, TODAS);
     let reg = Registro::default();
     let args = json!({"caminho": "a.txt", "conteudo": "x"});
-    for nome in ["Arquivos.Escrever", "ARQUIVOS.ESCREVER", "arquivos.Escrever"] {
+    for nome in [
+        "Arquivos.Escrever",
+        "ARQUIVOS.ESCREVER",
+        "arquivos.Escrever",
+    ] {
         let perfil = Perfil::novo(nome, "variação de caixa", json!({}), Efeito::EscritaLocal);
         for modo in [
             modos::ModoPermissao::Manual,

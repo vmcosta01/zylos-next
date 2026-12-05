@@ -277,7 +277,11 @@ argumentos_fixos = { formato = "json" }
         vec![
             ("web.buscar".into(), "Busca na web".into(), true),
             ("web.salvar".into(), "Salva pagina".into(), false),
-            ("integracoes.slack.enviar".into(), "Envia mensagem".into(), false),
+            (
+                "integracoes.slack.enviar".into(),
+                "Envia mensagem".into(),
+                false,
+            ),
             ("integracoes.slack.ler".into(), "Le mensagens".into(), true),
         ]
     }
@@ -298,10 +302,16 @@ argumentos_fixos = { formato = "json" }
         let ferramentas = ferramentas_exemplo();
         let expostas = pol.expor(&ferramentas);
 
-        assert!(!expostas.iter().any(|e| e.nome_real == "integracoes.slack.enviar"));
+        assert!(!expostas
+            .iter()
+            .any(|e| e.nome_real == "integracoes.slack.enviar"));
 
         let so_le = |nome: &str| -> Option<bool> {
-            if nome == "integracoes.slack.enviar" { Some(false) } else { None }
+            if nome == "integracoes.slack.enviar" {
+                Some(false)
+            } else {
+                None
+            }
         };
         let res = pol.decidir_chamada("integracoes.slack.enviar", json!({}), &so_le);
         assert!(res.is_err());
@@ -344,7 +354,11 @@ padrao = "so_leitura"
     fn reescrita_nome_e_argumentos_fixos() {
         let pol = politica_exemplo();
         let so_le = |nome: &str| -> Option<bool> {
-            if nome == "web.buscar" { Some(true) } else { None }
+            if nome == "web.buscar" {
+                Some(true)
+            } else {
+                None
+            }
         };
 
         let res = pol.decidir_chamada("buscar", json!({ "q": "rust" }), &so_le);
@@ -359,19 +373,30 @@ padrao = "so_leitura"
     fn trocar_fixo_eh_recusado() {
         let pol = politica_exemplo();
         let so_le = |nome: &str| -> Option<bool> {
-            if nome == "web.buscar" { Some(true) } else { None }
+            if nome == "web.buscar" {
+                Some(true)
+            } else {
+                None
+            }
         };
 
         let res = pol.decidir_chamada("buscar", json!({ "formato": "xml" }), &so_le);
         assert!(res.is_err());
-        assert_eq!(res.unwrap_err(), "o argumento formato e fixo nesta ferramenta");
+        assert_eq!(
+            res.unwrap_err(),
+            "o argumento formato e fixo nesta ferramenta"
+        );
     }
 
     #[test]
     fn nome_real_de_ferramenta_reescrita_nao_aceito() {
         let pol = politica_exemplo();
         let so_le = |nome: &str| -> Option<bool> {
-            if nome == "web.buscar" { Some(true) } else { None }
+            if nome == "web.buscar" {
+                Some(true)
+            } else {
+                None
+            }
         };
 
         let res = pol.decidir_chamada("web.buscar", json!({}), &so_le);

@@ -126,8 +126,8 @@ pub fn ler_jsonl(texto: &str) -> Result<Vec<Cabeca>, String> {
         if linha.is_empty() {
             continue;
         }
-        let cabeca: Cabeca = serde_json::from_str(linha)
-            .map_err(|e| format!("erro na linha {}: {}", i + 1, e))?;
+        let cabeca: Cabeca =
+            serde_json::from_str(linha).map_err(|e| format!("erro na linha {}: {}", i + 1, e))?;
         saida.push(cabeca);
     }
     Ok(saida)
@@ -182,7 +182,11 @@ mod tests {
         let cabeca = emitir(&chaves, &entradas[4], agora);
 
         let problemas = conferir_cabecas(&entradas, &chaves.public_hex(), &[cabeca]);
-        assert!(problemas.is_empty(), "esperado sem problemas, teve: {:?}", problemas);
+        assert!(
+            problemas.is_empty(),
+            "esperado sem problemas, teve: {:?}",
+            problemas
+        );
     }
 
     #[test]

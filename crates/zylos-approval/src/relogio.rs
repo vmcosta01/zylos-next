@@ -18,7 +18,9 @@ pub struct Retrocesso {
 impl Retrocesso {
     /// Quantos segundos o relógio está atrás da maior marca já vista.
     pub fn segundos(&self) -> i64 {
-        self.maior_visto.signed_duration_since(self.relogio).num_seconds()
+        self.maior_visto
+            .signed_duration_since(self.relogio)
+            .num_seconds()
     }
 }
 
@@ -41,7 +43,13 @@ pub fn decidir_tempo(
 
     let diff = marca.signed_duration_since(relogio).num_seconds();
     if diff > TOLERANCIA_SEGUNDOS {
-        (marca, Some(Retrocesso { relogio, maior_visto: marca }))
+        (
+            marca,
+            Some(Retrocesso {
+                relogio,
+                maior_visto: marca,
+            }),
+        )
     } else {
         (marca, None)
     }
@@ -64,12 +72,11 @@ pub async fn agora_confiavel(
         .await
         .map_err(crate::ApprovalError::Database)?;
 
-    let linha: Option<(String,)> = sqlx::query_as(
-        "SELECT maior_visto FROM relogio_marca WHERE id = 1",
-    )
-    .fetch_optional(pool)
-    .await
-    .map_err(crate::ApprovalError::Database)?;
+    let linha: Option<(String,)> =
+        sqlx::query_as("SELECT maior_visto FROM relogio_marca WHERE id = 1")
+            .fetch_optional(pool)
+            .await
+            .map_err(crate::ApprovalError::Database)?;
 
     let maior_visto = linha.and_then(|(texto,)| {
         DateTime::parse_from_rfc3339(&texto)
@@ -93,10 +100,7 @@ pub async fn agora_confiavel(
 }
 
 /// Grava uma marca específica no banco (útil para testes e importação de backup).
-pub async fn gravar_marca(
-    pool: &SqlitePool,
-    t: DateTime<Utc>,
-) -> Result<(), crate::ApprovalError> {
+pub async fn gravar_marca(pool: &SqlitePool, t: DateTime<Utc>) -> Result<(), crate::ApprovalError> {
     sqlx::query(CRIAR_TABELA)
         .execute(pool)
         .await
@@ -118,10 +122,7 @@ pub async fn gravar_marca(
 /// Saída de emergência para um relógio que esteve adiantado por engano (ex.: ano 2099):
 /// troca a marca pelo instante dado, mesmo que seja menor. Só para a CLI do operador; nunca
 /// exponha numa rota que o agente alcance.
-pub async fn forcar_marca(
-    pool: &SqlitePool,
-    t: DateTime<Utc>,
-) -> Result<(), crate::ApprovalError> {
+pub async fn forcar_marca(pool: &SqlitePool, t: DateTime<Utc>) -> Result<(), crate::ApprovalError> {
     sqlx::query(CRIAR_TABELA)
         .execute(pool)
         .await
@@ -174,9 +175,7 @@ mod testes {
 
     #[tokio::test]
     async fn agora_confiavel_detecta_retrocesso_e_avanca() {
-        let pool = SqlitePool::connect("sqlite::memory:")
-            .await
-            .unwrap();
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
 
         // Marca 1 hora no futuro simulando relógio adiantado anteriormente
         let futuro = Utc::now() + Duration::hours(1);
@@ -199,9 +198,13 @@ mod testes {
     #[tokio::test]
     async fn forcar_marca_desfaz_relogio_adiantado() {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-        gravar_marca(&pool, Utc::now() + Duration::days(365 * 70)).await.unwrap();
+        gravar_marca(&pool, Utc::now() + Duration::days(365 * 70))
+            .await
+            .unwrap();
         forcar_marca(&pool, Utc::now()).await.unwrap();
-        let (_, aviso) = agora_confiavel(&pool, Utc::now() + Duration::seconds(1)).await.unwrap();
+        let (_, aviso) = agora_confiavel(&pool, Utc::now() + Duration::seconds(1))
+            .await
+            .unwrap();
         assert_eq!(aviso, None);
     }
 }

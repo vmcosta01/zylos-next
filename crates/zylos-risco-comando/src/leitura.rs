@@ -4,8 +4,8 @@
 #[path = "leitura_tests.rs"]
 mod tests;
 
-use crate::tokenize::split_segments;
 use crate::parece_windows;
+use crate::tokenize::split_segments;
 
 /// O que um comando só de leitura vai abrir.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -78,7 +78,11 @@ pub fn somente_leitura(comando: &str) -> Option<Leitura> {
                 if !validar_git(&palavras, &mut caminhos) {
                     return None;
                 }
-                let sub_idx = palavras.iter().skip(1).position(|p| !p.starts_with('-')).map_or(1, |i| i + 1);
+                let sub_idx = palavras
+                    .iter()
+                    .skip(1)
+                    .position(|p| !p.starts_with('-'))
+                    .map_or(1, |i| i + 1);
                 let subcomando = palavras[sub_idx].to_ascii_lowercase();
                 programas.push(format!("git {}", subcomando));
             }
@@ -123,7 +127,10 @@ pub fn somente_leitura(comando: &str) -> Option<Leitura> {
         return None;
     }
 
-    Some(Leitura { programas, caminhos })
+    Some(Leitura {
+        programas,
+        caminhos,
+    })
 }
 
 /// Opções que fazem um programa "de leitura" gravar arquivo, rodar outro
@@ -131,9 +138,8 @@ pub fn somente_leitura(comando: &str) -> Option<Leitura> {
 fn opcoes_sem_escrita(programa: &str, palavras: &[String]) -> bool {
     let opcoes = || palavras.iter().skip(1).filter(|p| p.starts_with('-'));
     // `-abc` curto com a letra `letra` em qualquer posição do grupo.
-    let curta_com = |p: &str, letra: char| {
-        p.starts_with('-') && !p.starts_with("--") && p[1..].contains(letra)
-    };
+    let curta_com =
+        |p: &str, letra: char| p.starts_with('-') && !p.starts_with("--") && p[1..].contains(letra);
     let longa = |p: &str, nome: &str| p == nome || p.starts_with(&format!("{nome}="));
     match programa {
         // `--pre` roda um programa por arquivo; `ag --pager` também.
@@ -144,7 +150,14 @@ fn opcoes_sem_escrita(programa: &str, palavras: &[String]) -> bool {
         }),
         "diff" => !opcoes().any(|p| longa(p, "--output")),
         // `uniq ENTRADA SAIDA` grava no segundo nome.
-        "uniq" => palavras.iter().skip(1).filter(|p| !p.starts_with('-')).count() <= 1,
+        "uniq" => {
+            palavras
+                .iter()
+                .skip(1)
+                .filter(|p| !p.starts_with('-'))
+                .count()
+                <= 1
+        }
         "date" => !opcoes().any(|p| curta_com(p, 's') || longa(p, "--set")),
         // `file -C` compila um arquivo de "magic" e grava o `.mgc`.
         "file" => !opcoes().any(|p| curta_com(p, 'C') || longa(p, "--compile")),
@@ -156,9 +169,28 @@ fn opcoes_sem_escrita(programa: &str, palavras: &[String]) -> bool {
 /// (`env`, `printenv`) já fica fora da lista; aqui ficam os arquivos.
 fn palavras_sensiveis(comando: &str) -> bool {
     const SENSIVEIS: &[&str] = &[
-        ".ssh/", "id_rsa", "id_ed25519", "id_ecdsa", ".gnupg", ".aws/", ".azure/", ".kube/",
-        ".docker/config", ".netrc", ".git-credentials", ".npmrc", ".pypirc", "/etc/shadow",
-        "/etc/sudoers", ".pem", ".key", ".p12", ".pfx", "credentials", "secrets", ".env",
+        ".ssh/",
+        "id_rsa",
+        "id_ed25519",
+        "id_ecdsa",
+        ".gnupg",
+        ".aws/",
+        ".azure/",
+        ".kube/",
+        ".docker/config",
+        ".netrc",
+        ".git-credentials",
+        ".npmrc",
+        ".pypirc",
+        "/etc/shadow",
+        "/etc/sudoers",
+        ".pem",
+        ".key",
+        ".p12",
+        ".pfx",
+        "credentials",
+        "secrets",
+        ".env",
     ];
     let minusculo = comando.to_ascii_lowercase();
     SENSIVEIS.iter().any(|s| minusculo.contains(s))
@@ -265,12 +297,31 @@ fn validar_git(palavras: &[String], caminhos: &mut Vec<String>) -> bool {
         }
     }
 
-    let sub_idx = palavras.iter().skip(1).position(|p| !p.starts_with('-')).map_or(1, |i| i + 1);
+    let sub_idx = palavras
+        .iter()
+        .skip(1)
+        .position(|p| !p.starts_with('-'))
+        .map_or(1, |i| i + 1);
     let subcomando = palavras[sub_idx].to_ascii_lowercase();
 
     let permitidos = [
-        "status", "log", "diff", "show", "branch", "blame", "grep", "ls-files", "ls-tree",
-        "rev-parse", "describe", "remote", "tag", "config", "shortlog", "cat-file", "reflog",
+        "status",
+        "log",
+        "diff",
+        "show",
+        "branch",
+        "blame",
+        "grep",
+        "ls-files",
+        "ls-tree",
+        "rev-parse",
+        "describe",
+        "remote",
+        "tag",
+        "config",
+        "shortlog",
+        "cat-file",
+        "reflog",
     ];
 
     if !permitidos.contains(&subcomando.as_str()) {
@@ -287,7 +338,9 @@ fn validar_git(palavras: &[String], caminhos: &mut Vec<String>) -> bool {
 
     match subcomando.as_str() {
         "branch" => {
-            let proibidas = ["-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy"];
+            let proibidas = [
+                "-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy",
+            ];
             for p in &palavras[sub_idx + 1..] {
                 if proibidas.contains(&p.as_str()) {
                     return false;
@@ -325,7 +378,9 @@ fn validar_git(palavras: &[String], caminhos: &mut Vec<String>) -> bool {
             }
         }
         "config" => {
-            let tem_get = palavras.iter().any(|p| p == "--get" || p == "--list" || p == "-l");
+            let tem_get = palavras
+                .iter()
+                .any(|p| p == "--get" || p == "--list" || p == "-l");
             if !tem_get {
                 return false;
             }
@@ -418,7 +473,11 @@ fn validar_sed(palavras: &[String], caminhos: &mut Vec<String>) -> bool {
 }
 
 fn coletar_caminhos_padrao(palavras: &[String], programa: &str, caminhos: &mut Vec<String>) {
-    let args: Vec<&String> = palavras.iter().skip(1).filter(|p| !p.starts_with('-')).collect();
+    let args: Vec<&String> = palavras
+        .iter()
+        .skip(1)
+        .filter(|p| !p.starts_with('-'))
+        .collect();
 
     match programa {
         "cat" | "head" | "tail" | "wc" | "ls" | "file" | "stat" | "tree" | "du" | "diff"

@@ -468,7 +468,8 @@ impl EvidenceLedger {
 
         // Check 1: payload hash matches
         let expected_payload_hash = LedgerEntry::compute_payload_hash(&entry.payload);
-        let payload_hash_ok = LedgerEntry::payload_hash_confere(&entry.payload, &entry.payload_hash);
+        let payload_hash_ok =
+            LedgerEntry::payload_hash_confere(&entry.payload, &entry.payload_hash);
         checks.push(VerificationCheck {
             name: "payload_hash".into(),
             passed: payload_hash_ok,
@@ -757,7 +758,9 @@ pub fn verificar_cadeia(entradas: &[LedgerEntry], chave_atual: &str) -> Vec<Veri
         // Sem volta ao formato antigo: depois da primeira entrada `jcs1:`, uma entrada com
         // hash antigo é sinal de remendo (revisão Opus do F39.32).
         let formato_antigo_depois_do_novo = !e.payload_hash.starts_with("jcs1:")
-            && entradas[..i].iter().any(|x| x.payload_hash.starts_with("jcs1:"));
+            && entradas[..i]
+                .iter()
+                .any(|x| x.payload_hash.starts_with("jcs1:"));
         checar(
             "payload_hash_formato",
             !formato_antigo_depois_do_novo,

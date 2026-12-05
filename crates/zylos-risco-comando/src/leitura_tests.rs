@@ -233,7 +233,10 @@ fn nao_leitura_opcoes_que_gravam_ou_rodam() {
         "grep senha /etc/shadow",
         "head chave.pem",
     ] {
-        assert!(somente_leitura(comando).is_none(), "devia exigir aprovação: {comando}");
+        assert!(
+            somente_leitura(comando).is_none(),
+            "devia exigir aprovação: {comando}"
+        );
     }
 }
 
@@ -250,6 +253,9 @@ fn leitura_continua_valendo_depois_da_revisao() {
         "git log --oneline -5",
         "sed -n 1,5p arquivo.txt",
     ] {
-        assert!(somente_leitura(comando).is_some(), "devia ser leitura: {comando}");
+        assert!(
+            somente_leitura(comando).is_some(),
+            "devia ser leitura: {comando}"
+        );
     }
 }

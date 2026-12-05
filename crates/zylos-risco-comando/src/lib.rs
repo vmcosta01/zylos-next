@@ -425,8 +425,9 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
                     }
                     None => achados.push(Achado {
                         nivel: RaioDeExplosao::Confirmar,
-                        motivo: "o comando dentro do `env -S` não dá para identificar antes de rodar"
-                            .into(),
+                        motivo:
+                            "o comando dentro do `env -S` não dá para identificar antes de rodar"
+                                .into(),
                         alvo: None,
                     }),
                 }
@@ -775,7 +776,8 @@ fn eh_atribuicao(texto: &str) -> bool {
         return false;
     };
     let mut c = nome.chars();
-    c.next().is_some_and(|p| p.is_ascii_alphabetic() || p == '_')
+    c.next()
+        .is_some_and(|p| p.is_ascii_alphabetic() || p == '_')
         && c.all(|x| x.is_ascii_alphanumeric() || x == '_')
 }
 

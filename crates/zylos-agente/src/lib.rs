@@ -3439,9 +3439,17 @@ mod testes_leitura {
 
     #[test]
     fn leitura_nao_vale_para_segredo_rede_nem_ferramenta_qualquer() {
-        for comando in ["cat .env", "cat ~/.ssh/id_rsa", "curl http://exemplo.com", "env"] {
+        for comando in [
+            "cat .env",
+            "cat ~/.ssh/id_rsa",
+            "curl http://exemplo.com",
+            "env",
+        ] {
             let args = json!({"comando": comando});
-            assert!(governanca::leitura_da_chamada("terminal", &args).is_none(), "{comando}");
+            assert!(
+                governanca::leitura_da_chamada("terminal", &args).is_none(),
+                "{comando}"
+            );
         }
         // Uma ferramenta própria com campo `comando` não ganha o atalho.
         let args = json!({"comando": "git status"});
