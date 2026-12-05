@@ -31,11 +31,13 @@
 
 mod codigo;
 mod gate;
+mod leitura;
 mod paths;
 mod tokenize;
 
 pub use codigo::{avaliar_codigo, comandos_do_codigo};
 pub use gate::{gate as portao, GateOutcome as DecisaoPortao, Justification as Justificativa};
+pub use leitura::{somente_leitura, Leitura};
 pub use paths::{
     is_catastrophic_target as alvo_catastrofico, ProtectedPaths as CaminhosProtegidos,
 };
