@@ -1,0 +1,15 @@
+provedor = "padrao"
+nome_exibicao = "Loop de Verificação"
+
+[ferramentas]
+permitidas = ["codigo.executar", "testes.rodar", "arquivos.ler", "arquivos.procurar", "git.diff", "git.status", "plano.escrever", "plano.atualizar", "humano.perguntar"]
+
+[aprovacao]
+sempre = ["testes.rodar"]
+
+[limites]
+max_passos = 60
+max_custo_usd = 4.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

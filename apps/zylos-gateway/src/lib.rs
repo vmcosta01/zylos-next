@@ -1,10 +1,12 @@
 //! zylos-gateway library — exposes AppState and build_router for integration tests.
 
+pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
 pub mod analytics_api;
 pub mod api_auth;
 pub mod approvals_api;
+pub mod assimilador_api;
 pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;
@@ -16,8 +18,10 @@ pub mod canais_api;
 pub mod channels_api;
 pub mod cockpit_servido;
 pub mod cofre_tenant;
+pub mod comandos_api;
 pub mod computer_view_api;
 pub mod config;
+pub mod coordenador;
 pub mod cotas;
 pub mod crawl_api;
 pub mod crdt_sync;
@@ -25,8 +29,10 @@ pub mod dados;
 pub mod documentos_api;
 pub mod empresas_api;
 pub mod encerramento;
+pub mod eventos_api;
 pub mod eventos_painel;
 pub mod evidence_api;
+pub mod evolucao_api;
 pub mod execucoes_api;
 pub mod failures_api;
 pub mod federation_api;
@@ -34,6 +40,8 @@ pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
 pub mod fluxos_api;
+pub mod fundo_api;
+pub mod ganchos_api;
 pub mod goals_api;
 pub mod hermes_api;
 pub mod hermes_desktop_api;
@@ -42,11 +50,15 @@ pub mod hermes_security_api;
 pub mod hermes_skill_evolution_api;
 pub mod identidade;
 pub mod integrations_api;
+pub mod interruptores;
 pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
+pub mod manifesto_api;
+pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
+pub mod modelos_api;
 pub mod notification_router;
 pub mod orchestrate_api;
 pub mod password_masking;
@@ -54,11 +66,13 @@ pub mod personalities_api;
 pub mod phase2_integration;
 pub mod precos;
 pub mod projetos_api;
+pub mod prs_api;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
 pub mod relay_api;
 pub mod remote_input;
+pub mod revisao;
 pub mod saude;
 pub mod security_headers;
 pub mod segredos_operador;
@@ -82,8 +96,6 @@ use zylos_live_comm::{
     skills_api::{create_skills_router, SkillsApiState},
     EventBus,
 };
-use zylos_soar::orchestrator::SoarOrchestrator;
-
 /// Rotas do `zylos-live-comm` que o gateway monta, com as travas da F16. O barramento do
 /// `/events` e do `/ws` é da instalação inteira (aprovações, estados dos bots, alertas) e não tem
 /// tenant: só quem administra a instalação assina. O catálogo de skills pede identidade para ler e
@@ -106,7 +118,6 @@ use zylos_swarm_orchestrator::SwarmOrchestrator;
 pub struct AppState {
     pub event_bus: EventBus,
     pub skills_state: SkillsApiState,
-    pub soar_orchestrator: Arc<SoarOrchestrator>,
     /// Swarm orchestrator for crew/task scheduling (Phase 2)
     pub swarm: Arc<SwarmOrchestrator>,
     /// Readiness flag — set to true after all subsystems are initialized (Task 7.1.1)
@@ -200,17 +211,19 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
             .await
         })
     }));
+    // F21: as remediações do Sentinel viram incidentes do SOAR; o estado das execuções nasce
+    // mais abaixo e entra no `OnceLock`.
+    let para_soar = soar_api::ParaIncidentes::default();
     // Fase 11.7: runtime do Sentinel (métricas → regras → gate HITL → SOAR/Axiom). As
     // remediações que esperam uma pessoa entram na caixa única de aprovações (F15.4).
     let sentinel_rt = std::sync::Arc::new(
-        sentinel_runtime::SentinelRuntime::from_env(Box::new(
-            sentinel_runtime::OrchestratorForwarder(state.soar_orchestrator.clone()),
-        ))
-        .with_event_bus(state.event_bus.clone())
-        .with_aprovacoes(approval_sqlite_store.clone()),
+        sentinel_runtime::SentinelRuntime::from_env(Box::new(para_soar.clone()))
+            .with_event_bus(state.event_bus.clone())
+            .with_aprovacoes(approval_sqlite_store.clone()),
     );
     // Pausas do agente aparecem na caixa de aprovações (e decidir lá destrava a execução).
     let ponte_aprovacoes = caixa_aprovacoes::Ponte::nova(approval_sqlite_store.clone());
+    let approval_sqlite_store_skills = approval_sqlite_store.clone();
     // F18.8: saúde detalhada (só quem administra a instalação).
     let saude_detalhada = saude::rotas(approval_sqlite_store.clone());
     let approvals_state = approvals_api::ApprovalsState::new(approval_sqlite_store)
@@ -271,7 +284,10 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     }
     let failures = failures_api::create_failures_router(failures_store);
     // Registro de contratos de skills: pasta `ZYLOS_SKILLS_DIR` (padrão `data/skills`).
-    let skills_registry = skills_api::create_skills_router(skills_api::SkillsState::do_ambiente());
+    // F33: o assimilador pede aprovação na mesma caixa para instalar plugins portados.
+    let skills_registry = skills_api::create_skills_router(
+        skills_api::SkillsState::do_ambiente().com_aprovacoes(approval_sqlite_store_skills),
+    );
     // Federação: nós de `ZYLOS_FEDERATION_PEERS`, sondados pelo health de cada um.
     let federation =
         federation_api::create_federation_router(federation_api::FederationState::do_ambiente());
@@ -279,8 +295,6 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     let files = files_api::create_files_router(files_api::FilesState::do_ambiente());
     // F16: `/events`, `/ws` e o catálogo de skills do zylos-live-comm, com as travas.
     let sse = rotas_do_barramento(state.event_bus.clone(), state.skills_state.clone());
-    // SOAR router needs AppState — resolve it here so it becomes Router<()> for merging
-    let soar = soar_api::create_soar_router().with_state(state.clone());
     let orchestrate = orchestrate_api::create_orchestrate_router().with_state(state.clone());
     let hermes = hermes_api::create_hermes_router(
         std::env::var("ZYLOS_HERMES_TOKEN")
@@ -318,14 +332,29 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         precos::Precos::do_ambiente(),
         registro,
     );
+    // F33: a evolução (conhecimento em ~/.zylos/conhecimento, revisor depois de cada execução).
+    let evolucao = evolucao_api::do_ambiente(&bots_api::ambiente, Some(handles.evidence.clone()));
     let estado_execucoes = estado_execucoes
         .com_caixa(ponte_aprovacoes)
-        .com_livro(handles.evidence.clone());
+        .com_livro(handles.evidence.clone())
+        .com_evolucao(evolucao.clone());
     // F4: execuções duráveis (sobrevivem a reiniciar o gateway).
     let estado_execucoes = match execucoes_api::banco_do_ambiente() {
         Some(b) => estado_execucoes.com_banco(b),
         None => estado_execucoes,
     };
+    // F33: curador e pesquisador trabalham quando o zylos fica ocioso.
+    if let Some(evo) = &estado_execucoes.evolucao {
+        evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());
+    }
+    // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json).
+    let fila_prs = prs_api::do_ambiente();
+    if let Some(g) = &fila_prs {
+        prs_api::ligar_laco(g.clone());
+    }
+    // F21: Sentinel e egress (segredo barrado) mandam incidentes para o SOAR.
+    let _ = para_soar.0.set(estado_execucoes.clone());
+    soar_api::ligar_egress(&estado_execucoes);
     // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano. As execuções
     // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
     // enxergava as ferramentas dele e respondia "ferramenta desconhecida" (achado pelos
@@ -558,7 +587,6 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
             api_health
                 .merge(cockpit)
                 .merge(sse)
-                .merge(soar)
                 .merge(orchestrate)
                 .merge(hermes)
                 .merge(hermes_security)
@@ -584,6 +612,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(approvals)
                 .merge(spaces)
                 .merge(failures)
+                .merge(evolucao_api::router(evolucao))
+                .merge(prs_api::router(fila_prs))
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)

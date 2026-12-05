@@ -26,7 +26,7 @@ A Fase 2 implementa o sistema de memória persistente do Zylos-Next: grafo de co
 
 #### S2.1: Benchmark de Escala do ContextGraph
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo bench -p zylos-memory-system -- context_graph_query_10k_nodes
 ```
 **Critério Senior:** Query de vizinhança em grafo de 10k nós <5ms. Inserção batch de 1k nós <100ms. Se exceder, investigar índices SQLite ou estrutura petgraph.
@@ -77,7 +77,7 @@ let reranker = BriefAwareReranker::new(RerankConfig {
 
 #### P2.1: Rodar Suite Completa de Testes
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-memory-system --lib
 ```
 **Esperado:** 28 testes passando em <3s.
@@ -136,7 +136,7 @@ assert!(graph2.get_node("test").is_some());
 
 #### J2.1: Compilar o Crate
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo build -p zylos-memory-system
 ```
 ✅ `Finished` → prossiga

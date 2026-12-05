@@ -223,7 +223,14 @@ do Victor.
 - **Arquivos movidos para a pasta com ACL protegido** podem ficar ilegíveis para a sandbox
   (o Windows mantém o ACL num `move` dentro do mesmo disco).
 - **Leitura do sistema**: o código lê o que "ALL APPLICATION PACKAGES" lê no Windows e o
-  que está em `/usr`, `/etc`, `/opt` no Linux e no macOS. Não ponha segredos do zylos em
+  que está em `/usr`, `/etc`, `/opt` no Linux e no macOS. No Windows isso inclui
+  `C:\Windows\win.ini`, `System32\drivers\etc\hosts` e `services`, e o nome da máquina (B4
+  da rodada 2). O modo LPAC foi medido no PC do Victor em 03/12 e não resolve: esses arquivos
+  dão leitura também a "ALL RESTRICTED APPLICATION PACKAGES", e o Python só abre em LPAC com
+  a capability `registryRead`, que devolve o nome da máquina (e o `socket.gethostname()` do
+  Python passa a falhar). Fechar exigiria mudar o ACL de arquivos do sistema, o que o zylos
+  não faz. Esses arquivos não guardam segredos; para isolar também a leitura do sistema, use
+  WASM, WSL ou Docker. Não ponha segredos do zylos em
   `/etc` ou `/opt` (use a pasta de dados do usuário, que a sandbox não vê).
 - **Raiz de leitura do interpretador**: a pasta dele, ou a de cima quando ele está num
   `bin/` com `lib/` ou `include/` ao lado. Nunca a raiz do disco, a pasta pessoal, algo
@@ -239,6 +246,10 @@ do Victor.
 - **Perfil AppContainer único**: todas as execuções usam o perfil `zylos.sandbox`; a pasta
   dele em `%LOCALAPPDATA%\Packages\zylos.sandbox\AC` é gravável e compartilhada entre
   execuções e pastas de trabalho (um canal entre agentes, sem acesso a dados do usuário).
+- **`RLIMIT_NPROC` é do usuário** (Linux e macOS): execuções simultâneas do mesmo usuário
+  dividem a conta. Uma fork bomb numa sandbox pode fazer outra, que larga logo depois,
+  receber `EAGAIN` ao abrir subprocessos até a primeira morrer (no máximo o tempo limite).
+  Não vaza nada, só atrasa; isolar de verdade pediria um cgroup `pids` por execução.
 - **Root no Linux** ignora `RLIMIT_NPROC`: a fork bomb só é contida pelo tempo limite e
   pela morte do grupo no fim. Rode o zylos como usuário comum.
 - **Windows com o serviço de firewall parado**: o bloqueio de rede do AppContainer depende

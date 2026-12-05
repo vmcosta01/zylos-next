@@ -120,6 +120,10 @@ impl Gateway {
             .env("ZYLOS_PROVEDORES", dados.path().join("provedores.toml"))
             .env("HERMES_HOME", &hermes)
             .env("ZYLOS_SHUTDOWN_TIMEOUT_SECS", "2")
+            // O teste não roda código; sem isso o gateway baixaria e compilaria o Python
+            // WASM (26 MB, build debug) na casa temporária a cada rodada, disputando CPU
+            // com o Chrome.
+            .env("ZYLOS_RUNTIMES_DOWNLOAD", "0")
             .env_remove("ZYLOS_AUTH_SECRET")
             .env("RUST_LOG", "warn")
             .stdin(Stdio::null())

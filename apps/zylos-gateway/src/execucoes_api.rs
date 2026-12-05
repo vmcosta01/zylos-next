@@ -59,6 +59,40 @@ pub(crate) struct Entrada {
 }
 
 impl Entrada {
+    /// Deixa uma orientação para o próximo passo (F32 32.11). `false` se a execução já
+    /// terminou ou não tem agente (restaurada sem o bot).
+    /// Pede a compactação (F37.6, `/compactar`) antes do próximo passo. `false` como em
+    /// [`Entrada::orientar`].
+    pub(crate) fn compactar(&self, foco: Option<&str>) -> bool {
+        let rodando = self
+            .execucao
+            .lock()
+            .map(|e| !e.estado.terminou())
+            .unwrap_or(false);
+        match (&self.agente, rodando) {
+            (Some(a), true) => {
+                a.pedir_compactacao(&self.id, foco);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn orientar(&self, texto: &str) -> bool {
+        let rodando = self
+            .execucao
+            .lock()
+            .map(|e| !e.estado.terminou())
+            .unwrap_or(false);
+        match (&self.agente, rodando) {
+            (Some(a), true) => {
+                a.orientar(&self.id, texto);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn nova(
         execucao: Execucao,
         agente: Option<Arc<Agente>>,
@@ -111,6 +145,9 @@ impl Entrada {
 #[derive(Clone)]
 pub struct ExecucoesState {
     pub cfg: Arc<Config>,
+    /// Quadro dos agentes que trabalham na mesma pasta (F34.3): avisos de arquivo mudado,
+    /// recusa de gravação sobre versão velha e `agentes.*`.
+    pub coordenacao: Arc<zylos_agente::coordenacao::QuadroCoordenacao>,
     pub cliente: reqwest::Client,
     pub precos: Arc<crate::precos::Precos>,
     /// Todas as ferramentas que o gateway conhece; cada bot vê só as do seu `[ferramentas]`.
@@ -152,13 +189,31 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
+    /// Evolução (F33): memória no começo da execução e revisão no fim. `None` = desligada.
+    pub evolucao: Option<Arc<crate::evolucao_api::EvolucaoGateway>>,
+    /// Incidentes do SOAR (F21).
+    pub soar: Arc<crate::soar_api::Incidentes>,
     /// Contas de canal vinculadas a pessoas (F15 15.8).
     pub vinculos: Arc<crate::vinculos::Vinculos>,
 }
 
 impl ExecucoesState {
-    pub fn novo(cfg: Config, precos: crate::precos::Precos, ferramentas: Registro) -> Self {
+    pub fn novo(cfg: Config, precos: crate::precos::Precos, mut ferramentas: Registro) -> Self {
         let cfg = Arc::new(cfg);
+        // F34.3 e F34.19: `agentes.*` e `sessao.*` ficam no registro; cada bot só as vê se o
+        // `[ferramentas]` dele permitir.
+        let coordenacao = zylos_agente::coordenacao::QuadroCoordenacao::novo();
+        for f in zylos_agente::coordenacao::ferramentas(coordenacao.clone())
+            .into_iter()
+            .chain(zylos_agente::sessao_longa::ferramentas())
+            .chain(crate::eventos_api::ferramentas())
+        {
+            if ferramentas.perfil(&f.perfil().nome).is_none() {
+                if let Err(e) = ferramentas.registrar_arc(f) {
+                    tracing::warn!(erro = %e, "ferramenta de coordenação recusada");
+                }
+            }
+        }
         let cliente = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -172,8 +227,11 @@ impl ExecucoesState {
         ));
         let segredos = Arc::new(crate::segredos_operador::do_processo(&cfg));
         ExecucoesState {
+            coordenacao,
+            soar: Arc::new(crate::soar_api::Incidentes::do_ambiente()),
             segredos,
             livro: None,
+            evolucao: None,
             cofres: Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
                 &crate::bots_api::ambiente,
             )),
@@ -227,6 +285,12 @@ impl ExecucoesState {
         self
     }
 
+    /// Liga a evolução (F33).
+    pub fn com_evolucao(mut self, e: Option<Arc<crate::evolucao_api::EvolucaoGateway>>) -> Self {
+        self.evolucao = e;
+        self
+    }
+
     pub fn com_caixa(mut self, p: Arc<crate::caixa_aprovacoes::Ponte>) -> Self {
         self.caixa = Some(p.clone());
         if let (Some(mut rx), Ok(h)) = (p.receber(), tokio::runtime::Handle::try_current()) {
@@ -245,6 +309,30 @@ impl ExecucoesState {
                     };
                     if decidir(&st, &d.execucao_id, decisao).await.is_err() {
                         tracing::warn!(execucao = %d.execucao_id, "decisão da caixa não serviu");
+                    }
+                }
+            });
+        }
+        // Cartões de projeto respondidos na caixa voltam ao projeto (F31 31.5).
+        if let (Some(mut rx), Ok(h)) = (p.receber_cartoes(), tokio::runtime::Handle::try_current())
+        {
+            let st = self.clone();
+            h.spawn(async move {
+                while let Some(c) = rx.recv().await {
+                    let quem = crate::identidade::Identidade {
+                        tenant: c.tenant.clone(),
+                        dono: c.por.clone().unwrap_or_else(|| c.dono.clone()),
+                        papeis: vec![crate::identidade::Papel::Aprovador],
+                    };
+                    let r = match c.opcao {
+                        Some(o) => crate::projetos_api::RespostaCartao::Escolher(o),
+                        None => crate::projetos_api::RespostaCartao::Fechar(None),
+                    };
+                    if let Err(e) =
+                        crate::projetos_api::responder_cartao(&st, &quem, &c.projeto, c.cartao, r)
+                            .await
+                    {
+                        tracing::warn!(projeto = %c.projeto, cartao = c.cartao, erro = ?e, "resposta da caixa não chegou ao cartão");
                     }
                 }
             });
@@ -282,6 +370,12 @@ impl ExecucoesState {
     }
 
     /// Outra pasta de fluxos (testes).
+    /// Outra pasta de incidentes do SOAR (testes).
+    pub fn com_soar(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.soar = Arc::new(crate::soar_api::Incidentes::novo(raiz));
+        self
+    }
+
     pub fn com_fluxos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
         self.fluxos = Arc::new(crate::fluxos_api::Fluxos::novo(raiz));
         self
@@ -401,7 +495,8 @@ struct PrecosDoOperador(Arc<crate::precos::Precos>);
 
 impl Precificador for PrecosDoOperador {
     fn custo_usd(&self, provedor: &str, modelo: &str, uso: &UsoConversa) -> Option<f64> {
-        self.0.custo_usd(provedor, modelo, uso.entrada, uso.saida)
+        self.0
+            .custo_usd_modo(provedor, modelo, uso.entrada, uso.saida, uso.rapido)
     }
 }
 
@@ -475,6 +570,54 @@ pub(crate) async fn esperar_fim(
     }
 }
 
+/// Como `esperar_fim` com `para_em_espera`, olhando a árvore toda: também para quando uma
+/// filha ou neta espera uma pessoa (B7). Nesse caso devolve a mãe com o estado e as
+/// pendências do subagente, para quem mostra o pedido (canal, projeto) não precisar saber da
+/// árvore; a decisão dada na mãe chega ao subagente (`decidir`).
+pub(crate) async fn esperar_fim_na_arvore(
+    st: &ExecucoesState,
+    entrada: &Arc<Entrada>,
+    limite: std::time::Duration,
+) -> zylos_agente::Execucao {
+    let mut rx = entrada.aviso.subscribe();
+    let ate = std::time::Instant::now() + limite;
+    loop {
+        if let Some(e) = vista_da_arvore(st, entrada) {
+            if e.estado.terminou() || e.estado.aguardando() {
+                return e;
+            }
+        }
+        let falta = ate.saturating_duration_since(std::time::Instant::now());
+        if falta.is_zero() {
+            if let Ok(e) = entrada.execucao.lock() {
+                return e.clone();
+            }
+        }
+        // A neta não avisa aqui: o tempo curto cobre isso.
+        let _ = tokio::time::timeout(
+            falta.min(std::time::Duration::from_millis(250)),
+            rx.changed(),
+        )
+        .await;
+    }
+}
+
+/// A execução como a pessoa a vê: rodando com um subagente parado esperando alguém, ela
+/// aparece esperando, com as pendências dele.
+pub(crate) fn vista_da_arvore(
+    st: &ExecucoesState,
+    entrada: &Arc<Entrada>,
+) -> Option<zylos_agente::Execucao> {
+    let mut e = entrada.execucao.lock().ok()?.clone();
+    if e.estado == EstadoExecucao::Rodando {
+        if let Some(f) = esperando_na_arvore(st, &e.id) {
+            e.estado = f.estado;
+            e.pendentes = f.pendentes;
+        }
+    }
+    Some(e)
+}
+
 /// Quantos ancestrais a execução tem (0 no principal).
 fn profundidade(st: &ExecucoesState, e: &Execucao) -> u32 {
     let mut n = 0;
@@ -495,6 +638,51 @@ fn profundidade(st: &ExecucoesState, e: &Execucao) -> u32 {
     n
 }
 
+/// As pastas de agentes declarados do bot (a da casa só para o tenant da instalação).
+fn pastas_de_agentes(st: &ExecucoesState, bot: &str, tenant: &str) -> Vec<std::path::PathBuf> {
+    let casa = crate::identidade::eh_tenant_da_instalacao(tenant)
+        .then(|| zylos_pensar::casa_zylos(&crate::bots_api::ambiente));
+    crate::agentes_arquivo::pastas(&st.cfg.pasta_bots, bot, casa)
+}
+
+/// O papel pedido na delegação: a skill (`skill`) ou o agente declarado com o nome do
+/// `perfil`, quando não há bot com esse nome. `Ok(None)` = delegação para um bot.
+async fn papel_do_pedido(
+    st: &ExecucoesState,
+    p: &zylos_agente::subagentes::PedidoDelegacao,
+) -> Result<Option<crate::agentes_arquivo::PerfilArquivo>, String> {
+    let tenant = st
+        .execucoes
+        .get(&p.pai_id)
+        .and_then(|e| e.value().execucao.lock().ok().map(|x| x.tenant.clone()))
+        .unwrap_or_default();
+    let skill = p.skill.clone();
+    let perfil = p.perfil.clone();
+    let pastas = pastas_de_agentes(st, &p.bot_pai, &tenant);
+    let pasta_bots = st.cfg.pasta_bots.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Some(nome) = skill {
+            let raizes = zylos_ferramentas::skills::raizes_do_ambiente(&crate::bots_api::ambiente);
+            return zylos_ferramentas::skills::achar(&raizes, &nome)
+                .and_then(|s| crate::agentes_arquivo::de_skill(&s))
+                .map(Some)
+                .ok_or_else(|| format!("não há skill {nome}; veja skills.listar"));
+        }
+        let Some(nome) = perfil else {
+            return Ok(None);
+        };
+        // Bot com esse nome vence o arquivo.
+        if pasta_bots.join(&nome).join("bot.toml").is_file() {
+            return Ok(None);
+        }
+        Ok(crate::agentes_arquivo::todos(&pastas)
+            .into_iter()
+            .find(|a| a.nome == nome))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Cria subagentes como execuções normais do gateway (com rastro, caixa e cockpit).
 struct DelegadorGateway(ExecucoesState);
 
@@ -504,20 +692,32 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         &self,
         p: zylos_agente::subagentes::PedidoDelegacao,
     ) -> Result<String, String> {
-        let bot = p.perfil.clone().unwrap_or_else(|| p.bot_pai.clone());
-        // O subagente pertence a quem é dono da execução pai.
-        let quem = self
-            .0
-            .execucoes
-            .get(&p.pai_id)
-            .and_then(|e| {
-                e.value().execucao.lock().ok().map(|x| Identidade {
-                    tenant: x.tenant.clone(),
-                    dono: x.dono.clone(),
-                    papeis: vec![crate::identidade::Papel::Operador],
-                })
+        // F37.12/F37.13: skill isolada ou agente declarado em arquivo rodam como o bot do pai,
+        // com o papel por cima.
+        let papel = papel_do_pedido(&self.0, &p).await?;
+        let bot = match &papel {
+            Some(_) => p.bot_pai.clone(),
+            None => p.perfil.clone().unwrap_or_else(|| p.bot_pai.clone()),
+        };
+        // O subagente pertence a quem é dono da execução pai e fica com o mais restrito entre
+        // o modo dele e o do bot filho (37.4): um pai no modo plano não ganha um filho que escreve.
+        let pai = self.0.execucoes.get(&p.pai_id).and_then(|e| {
+            e.value().execucao.lock().ok().map(|x| {
+                (
+                    Identidade {
+                        tenant: x.tenant.clone(),
+                        dono: x.dono.clone(),
+                        papeis: vec![crate::identidade::Papel::Operador],
+                    },
+                    x.aprovacao.modo,
+                    // F37.27: o que a conversa desligou no pai vale para o filho.
+                    crate::interruptores::herdadas(&x.aprovacao.negar),
+                )
             })
-            .unwrap_or_else(Identidade::local);
+        });
+        let modo = pai.as_ref().map(|(_, m, _)| *m);
+        let negar = pai.as_ref().map(|(_, _, n)| n.clone()).unwrap_or_default();
+        let quem = pai.map(|(q, _, _)| q).unwrap_or_else(Identidade::local);
         let inicio = Inicio {
             tarefa: p.tarefa,
             historico: Vec::new(),
@@ -527,6 +727,14 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             pai: Some((p.pai_id, p.profundidade)),
             anexos: Vec::new(),
             quem,
+            modo,
+            escolha: Default::default(),
+            fim: FimPedido {
+                papel,
+                negar,
+                worktree: p.worktree,
+                ..Default::default()
+            },
         };
         match iniciar(&self.0, &bot, inicio).await {
             Ok((id, _)) => Ok(id),
@@ -549,21 +757,22 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 // Uma filha pode esperar aprovação por horas; o pai espera junto.
                 let limite = std::time::Duration::from_secs(24 * 3600);
                 tokio::select! {
-                    e = esperar_fim(&entrada, limite, false) => Some(e),
+                    r = esperar_filha(&self.0, &entrada, limite) => Some(r),
                     _ = cancelar_pai.cancelled() => {
                         let _ = cancelar(&self.0, id);
-                        entrada.execucao.lock().ok().map(|g| g.clone())
+                        entrada.execucao.lock().ok().map(|g| (g.clone(), 0.0))
                     }
                 }
             }
         };
         match fim {
-            Some(e) => zylos_agente::subagentes::Delegado {
+            Some((e, parado)) => zylos_agente::subagentes::Delegado {
                 execucao_id: e.id.clone(),
                 estado: e.estado,
                 resposta: e.resposta.clone(),
                 erro: e.erro.clone(),
                 gasto: e.gasto.clone(),
+                segundos_parado: parado,
             },
             None => zylos_agente::subagentes::Delegado {
                 execucao_id: id.to_string(),
@@ -571,7 +780,142 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
                 resposta: None,
                 erro: Some("a execução do subagente sumiu".into()),
                 gasto: Default::default(),
+                segundos_parado: 0.0,
             },
+        }
+    }
+}
+
+/// Uma execução da árvore de um pai parada esperando uma pessoa.
+#[derive(Debug, Clone)]
+pub(crate) struct Esperando {
+    pub id: String,
+    pub bot: String,
+    pub estado: EstadoExecucao,
+    pub pendentes: Vec<zylos_pensar::conversa::ChamadaFerramenta>,
+}
+
+impl Esperando {
+    fn json(&self) -> Value {
+        json!({
+            "execucao_id": self.id,
+            "bot": self.bot,
+            "estado": self.estado,
+            "pendentes": self.pendentes,
+        })
+    }
+}
+
+/// A execução da árvore de `raiz` (ela mesma, uma filha ou uma neta) parada esperando uma
+/// pessoa (aprovação ou resposta), se houver. B7: o pedido de um subagente tem de aparecer
+/// na execução-mãe, e a decisão dada na mãe tem de chegar a ele.
+pub(crate) fn esperando_na_arvore(st: &ExecucoesState, raiz: &str) -> Option<Esperando> {
+    // Uma passada só no mapa: (id, pai, a espera se houver). Sem pai e sem ser a raiz não
+    // interessa.
+    let nos: Vec<(String, Option<String>, Option<Esperando>)> = st
+        .execucoes
+        .iter()
+        .filter_map(|kv| {
+            let e = kv.value().execucao.lock().ok()?;
+            if e.pai_id.is_none() && e.id != raiz {
+                return None;
+            }
+            let espera = e.estado.aguardando().then(|| Esperando {
+                id: e.id.clone(),
+                bot: e.bot.clone(),
+                estado: e.estado,
+                pendentes: e.pendentes.clone(),
+            });
+            Some((e.id.clone(), e.pai_id.clone(), espera))
+        })
+        .collect();
+    let mut nivel = vec![raiz.to_string()];
+    for _ in 0..=zylos_agente::subagentes::MAX_PROFUNDIDADE {
+        if let Some(e) = nos
+            .iter()
+            .filter(|(id, _, _)| nivel.contains(id))
+            .find_map(|(_, _, e)| e.clone())
+        {
+            return Some(e);
+        }
+        nivel = nos
+            .iter()
+            .filter(|(_, pai, _)| pai.as_ref().is_some_and(|p| nivel.contains(p)))
+            .map(|(id, _, _)| id.clone())
+            .collect();
+        if nivel.is_empty() {
+            break;
+        }
+    }
+    None
+}
+
+/// Põe um evento AG-UI no fluxo da execução `id` (se ela existe).
+fn avisar_no_fluxo(st: &ExecucoesState, id: &str, ev: Value) {
+    if let Some(e) = st.execucoes.get(id).map(|x| x.value().clone()) {
+        e.registrar(vec![ev]);
+    }
+}
+
+/// Espera a filha terminar. Enquanto ela (ou uma neta) espera uma pessoa, avisa o pai
+/// (evento `zylos.subagente_aguardando` no fluxo dele) e conta o tempo parado, que o pai
+/// desconta do próprio prazo. Devolve a filha no fim e os segundos parados.
+async fn esperar_filha(
+    st: &ExecucoesState,
+    entrada: &Arc<Entrada>,
+    limite: std::time::Duration,
+) -> (zylos_agente::Execucao, f64) {
+    let mut rx = entrada.aviso.subscribe();
+    let ate = std::time::Instant::now() + limite;
+    let (id, pai) = match entrada.execucao.lock() {
+        Ok(e) => (e.id.clone(), e.pai_id.clone()),
+        Err(_) => (String::new(), None),
+    };
+    let mut parado = 0.0;
+    let mut avisada: Option<String> = None;
+    loop {
+        if let Ok(e) = entrada.execucao.lock() {
+            if e.estado.terminou() || std::time::Instant::now() >= ate {
+                return (e.clone(), parado);
+            }
+        }
+        let espera = esperando_na_arvore(st, &id);
+        if let Some(pai) = &pai {
+            let agora = espera.as_ref().map(|x| x.id.clone());
+            if agora != avisada {
+                let ev = match &espera {
+                    Some(x) => json!({
+                        "type": "CUSTOM",
+                        "name": "zylos.subagente_aguardando",
+                        "value": {
+                            "execucaoId": x.id,
+                            "bot": x.bot,
+                            "estado": x.estado,
+                            "pendentes": x.pendentes,
+                            "decidir": format!("/api/v1/execucoes/{pai}/decidir"),
+                        },
+                    }),
+                    None => json!({
+                        "type": "CUSTOM",
+                        "name": "zylos.subagente_retomou",
+                        "value": {"execucaoId": avisada},
+                    }),
+                };
+                avisar_no_fluxo(st, pai, ev);
+                avisada = agora;
+            }
+        }
+        let t = std::time::Instant::now();
+        let falta = ate.saturating_duration_since(t);
+        // O aviso da filha muda a cada evento dela; o da neta não chega aqui, e o tempo
+        // curto cobre isso e a corrida entre ler o estado e esperar.
+        let _ = tokio::time::timeout(
+            falta.min(std::time::Duration::from_millis(250)),
+            rx.changed(),
+        )
+        .await;
+        if espera.is_some() {
+            parado += t.elapsed().as_secs_f64();
         }
     }
 }
@@ -641,9 +985,11 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::avaliacao_api::rotas())
         .merge(crate::crawl_api::rotas())
         .merge(crate::fluxos_api::rotas())
+        .merge(crate::soar_api::rotas())
         .merge(crate::empresas_api::rotas())
         .merge(crate::projetos_api::rotas())
         .merge(crate::documentos_api::rotas())
+        .merge(crate::manifesto_api::rotas())
         .merge(crate::canais_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/execucoes", get(get_execucoes))
@@ -652,6 +998,19 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/cancelar", post(post_cancelar))
         .route("/execucoes/:id/decidir", post(post_decidir))
         .route("/execucoes/:id/responder", post(post_responder))
+        .route("/execucoes/:id/orientar", post(post_orientar))
+        // F37.19: eventos de fora (CI, webhook) entram na execução por um link assinado.
+        .route(
+            "/execucoes/:id/eventos/link",
+            post(crate::eventos_api::post_link),
+        )
+        .route("/eventos/:token", post(crate::eventos_api::post_evento))
+        .route("/execucoes/:id/contexto", get(get_contexto))
+        .route("/execucoes/:id/pontos", get(get_pontos))
+        .route("/execucoes/:id/diff", get(get_diff))
+        .route("/execucoes/:id/voltar", post(post_voltar))
+        .route("/execucoes/:id/compactar", post(post_compactar))
+        .route("/execucoes/:id/modo", post(post_modo))
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
         .with_state(st)
 }
@@ -670,6 +1029,77 @@ struct PedidoExecutar {
     /// Coleções de documentos já indexadas (o cockpit indexa a pasta solta no chat).
     #[serde(default)]
     colecoes: Vec<String>,
+    /// Modo de permissão desta execução (37.4); sem ele, vale o do `bot.toml`.
+    #[serde(default)]
+    modo: Option<zylos_agente::ModoPermissao>,
+    /// Outro modelo só para esta mensagem (F37.23): `"provedor/modelo"` ou `"provedor"`.
+    /// Vazio = o do bot.
+    #[serde(default)]
+    modelo: Option<String>,
+    /// Nível de raciocínio (F37.24): `baixo`, `medio`, `alto`, `muito_alto` ou `maximo`.
+    #[serde(default)]
+    raciocinio: Option<String>,
+    /// Modo rápido/prioridade do provedor (F37.25): `true` liga, `false` desliga o do bot.
+    /// Custa mais por token; vale só onde o provedor oferece.
+    #[serde(default)]
+    rapido: Option<bool>,
+    /// Interruptores da conversa (F37.27): `web`, `pesquisa_profunda`, `conectores`.
+    #[serde(default)]
+    interruptores: Option<crate::interruptores::Interruptores>,
+    /// Estilo das respostas (F37.22): `conciso` ou `explicativo`.
+    #[serde(default)]
+    estilo: Option<String>,
+    /// Esquema JSON da resposta final (F37.10): a resposta volta em `resposta_estruturada`.
+    #[serde(default)]
+    formato: Option<serde_json::Value>,
+    /// Condição de término (F37.8, `/objetivo`): a execução só conclui com ela cumprida.
+    #[serde(default)]
+    objetivo: Option<String>,
+}
+
+/// Lê o modelo e o raciocínio pedidos no chat. Erro = mensagem para a pessoa.
+pub(crate) fn escolha_do_pedido(
+    modelo: Option<&str>,
+    raciocinio: Option<&str>,
+    rapido: Option<bool>,
+) -> Result<zylos_agente::EscolhaModelo, String> {
+    let modelo = modelo.map(str::trim).filter(|m| !m.is_empty());
+    if let Some(m) = modelo {
+        if !alvo_de_modelo_valido(m) {
+            return Err(format!(
+                "\"{}\" não é um nome de modelo",
+                m.chars().take(60).collect::<String>()
+            ));
+        }
+    }
+    let raciocinio = match raciocinio.map(str::trim).filter(|r| !r.is_empty()) {
+        None => None,
+        Some(r) => Some(
+            zylos_pensar::raciocinio::NivelRaciocinio::de_texto(r).ok_or_else(|| {
+                "raciocínio: use baixo, medio, alto, muito_alto ou maximo".to_string()
+            })?,
+        ),
+    };
+    Ok(zylos_agente::EscolhaModelo {
+        modelo: modelo.map(str::to_string),
+        raciocinio,
+        rapido,
+    })
+}
+
+/// F37.25: o que a pessoa lê ao ligar o modo rápido.
+pub const AVISO_RAPIDO: &str = "Modo rápido ligado: onde o provedor oferece (Anthropic e OpenAI), \
+    cada token custa mais, em geral o dobro ou mais. Nos outros, segue no normal.";
+
+/// `"provedor/modelo"` aceitável (`anthropic/claude-opus-5-5`, `ollama/qwen3:8b`,
+/// `openrouter/meta-llama/llama-3`): sem espaço, sem `..`, até 150 caracteres.
+pub(crate) fn alvo_de_modelo_valido(m: &str) -> bool {
+    !m.is_empty()
+        && m.len() <= 150
+        && !m.starts_with(['-', '/'])
+        && !m.contains("..")
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_' | '/' | '@'))
 }
 
 /// Mais anexos aceitos numa execução.
@@ -767,6 +1197,26 @@ pub(crate) struct Inicio {
     pub(crate) anexos: Vec<crate::files_api::Guardado>,
     /// Quem pediu (F16): a execução fica no tenant e no dono dele.
     pub(crate) quem: Identidade,
+    /// Modo de permissão pedido (37.4); `None` = o do `bot.toml`.
+    pub(crate) modo: Option<zylos_agente::ModoPermissao>,
+    /// Modelo e raciocínio escolhidos no chat (F37.23, F37.24); vazio = os do bot.
+    pub(crate) escolha: zylos_agente::EscolhaModelo,
+    /// Formato da resposta (F37.10) e condição de término (F37.8).
+    pub(crate) fim: FimPedido,
+}
+
+/// O que a execução precisa entregar no fim: formato garantido (F37.10) e condição de
+/// término do `/objetivo` (F37.8). Leva também o papel de um subagente declarado em arquivo
+/// ou de uma skill isolada (F37.12, F37.13).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FimPedido {
+    pub(crate) formato: Option<serde_json::Value>,
+    pub(crate) objetivo: Option<String>,
+    pub(crate) papel: Option<crate::agentes_arquivo::PerfilArquivo>,
+    /// Regras de `aprovacao.negar` só desta execução (interruptores da conversa, F37.27).
+    pub(crate) negar: Vec<String>,
+    /// Worktree própria do subagente (F37.15, `isolar`).
+    pub(crate) worktree: Option<zylos_agente::worktree::Worktree>,
 }
 
 /// O bot carregado e o agente pronto para uma execução.
@@ -846,34 +1296,113 @@ pub fn ajustar_para_pasta_real(
     ferramentas
 }
 
+/// Os ganchos aprovados que valem para o bot: `<dados>/ganchos.toml`,
+/// `<bots>/<bot>/ganchos.toml` e, com pasta fixa, `<pasta>/.zylos/ganchos.toml` (F37.3).
+/// Aprovações ilegíveis ou uma regra aprovada que não se lê: `Err` (a execução não sai sem
+/// as regras do dono).
+fn ganchos_do_bot(
+    pasta_bots: &std::path::Path,
+    bot: &str,
+    projeto: Option<&std::path::Path>,
+) -> Result<(zylos_ganchos::Ganchos, Vec<String>), String> {
+    let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let fontes = zylos_ganchos::fontes_padrao(&casa, pasta_bots, Some(bot), projeto);
+    let ap = zylos_ganchos::Aprovacoes::abrir(&zylos_ganchos::arquivo_aprovacoes(&casa))?;
+    zylos_ganchos::Ganchos::carregar_estrito(&fontes, &ap)
+}
+
+/// Para quem não é o tenant da instalação: o modelo escolhido no chat tem de ser um dos que
+/// o bot já usa ou deixa usar (o principal, as reservas, os ajudantes, `[modelos] permitidos`).
+/// Assim um tenant não gasta a chave da instalação num modelo caro que ninguém liberou.
+fn modelo_permitido(base: &zylos_pensar::BotPronto, alvo: &str) -> bool {
+    let alvo = alvo.trim();
+    let principal = format!("{}/{}", base.provedor.nome, base.modelo);
+    if alvo == principal || alvo == base.provedor.nome {
+        return true;
+    }
+    let m = &base.bot.agente.modelos;
+    m.reserva
+        .iter()
+        .chain(&m.ajudantes)
+        .chain(&m.permitidos)
+        .any(|x| x.trim() == alvo)
+}
+
+/// O que quem chama muda na execução além do bot (as conversas de projeto, F31).
+#[derive(Default)]
+pub(crate) struct Ajustes {
+    /// Ferramentas a mais (as `mobile.*` trocam as do bot; ver `montar`).
+    pub(crate) extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
+    /// Pasta de trabalho (a cópia git da conversa).
+    pub(crate) pasta: Option<std::path::PathBuf>,
+    /// Outro modelo do mesmo provedor.
+    pub(crate) modelo: Option<String>,
+}
+
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
+#[allow(clippy::too_many_arguments)]
 async fn montar(
     st: &ExecucoesState,
     tenant: &str,
     nome: &str,
     profundidade: u32,
+    ajustes: Ajustes,
+    escolha: &zylos_agente::EscolhaModelo,
+    worktree: Option<&zylos_agente::worktree::Worktree>,
 ) -> Result<Montado, Box<Response>> {
+    let Ajustes {
+        extras,
+        pasta,
+        modelo,
+    } = ajustes;
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
     let n = nome.to_string();
     let cofres = st.cofres.clone();
     let t = tenant.to_string();
+    let alvo = escolha.modelo.clone();
+    let qualquer_modelo = crate::identidade::eh_tenant_da_instalacao(tenant);
     let pronto = match tokio::task::spawn_blocking(move || {
         let cofre = cofres.valores(&t).map_err(ErroMontar::Cofre)?;
-        zylos_pensar::preparar_com_cofre(
-            &cfg,
-            &crate::bots_api::ambiente,
-            &|k| cofre.get(k).cloned(),
-            &n,
-        )
-        .map(|p| (p, cofre))
-        .map_err(ErroMontar::Bot)
+        let do_cofre = |k: &str| cofre.get(k).cloned();
+        let base =
+            zylos_pensar::preparar_com_cofre(&cfg, &crate::bots_api::ambiente, &do_cofre, &n)
+                .map_err(ErroMontar::Bot)?;
+        // F37.23: outro modelo escolhido no chat (de qualquer provedor configurado).
+        if let Some(a) = alvo.as_deref() {
+            if !qualquer_modelo && !modelo_permitido(&base, a) {
+                return Err(ErroMontar::Modelo(format!(
+                    "{a} não está entre os modelos que este bot deixa escolher \
+                     (o principal, as reservas, os ajudantes e [modelos] permitidos)"
+                )));
+            }
+        }
+        let pronto = match alvo.as_deref() {
+            None => base,
+            Some(a) => zylos_pensar::preparar_alvo_com_cofre(
+                &cfg,
+                &crate::bots_api::ambiente,
+                &do_cofre,
+                &base,
+                a,
+            )
+            .map_err(|e| ErroMontar::Modelo(e.to_string()))?,
+        };
+        Ok((pronto, cofre))
     })
     .await
     {
         Ok(Ok(p)) => p,
         Ok(Err(ErroMontar::Bot(e))) => {
             return Err(Box::new(crate::bots_api::problema(&e, instancia)))
+        }
+        Ok(Err(ErroMontar::Modelo(e))) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "modelo-indisponivel",
+                "Modelo indisponível",
+                format!("o modelo escolhido não pode ser usado: {e}"),
+            )))
         }
         Ok(Err(ErroMontar::Cofre(e))) => {
             return Err(Box::new(problema_simples(
@@ -893,17 +1422,47 @@ async fn montar(
         }
     };
     let (mut pronto, cofre) = pronto;
+    // F37.24: o nível de raciocínio escolhido no chat vence o do bot.
+    if let Some(n) = escolha.raciocinio {
+        pronto.bot.agente.modelos.raciocinio = Some(n);
+    }
+    // Modelo escolhido para esta conversa de projeto (mesmo provedor do bot), quando o
+    // chat não escolheu outro (F37.23).
+    if escolha.modelo.is_none() {
+        if let Some(m) = modelo.filter(|m| !m.trim().is_empty()) {
+            pronto.modelo = m.trim().to_string();
+        }
+    }
+    // F37.25: o modo rápido escolhido no chat vence o do bot. Ligar custa mais: fora do
+    // tenant da instalação, só num bot em que o operador pôs `[modelos] rapido`.
+    if let Some(r) = escolha.rapido {
+        if r && !qualquer_modelo && pronto.bot.agente.modelos.rapido.is_none() {
+            return Err(Box::new(problema_simples(
+                StatusCode::FORBIDDEN,
+                "rapido-nao-permitido",
+                "Modo rápido não liberado",
+                "este bot não libera o modo rápido (o operador decide com [modelos] rapido no bot.toml)"
+                    .into(),
+            )));
+        }
+        pronto.bot.agente.modelos.rapido = Some(r);
+    }
     let mut ferramentas = match st.ferramentas.read() {
         Ok(r) => {
             ferramentas_do_tenant(st, &r, tenant, &cofre).para_bot(&pronto.bot.agente.ferramentas)
         }
         Err(_) => Registro::novo(),
     };
-    let pasta_fixa = match &pronto.bot.agente.espaco.pasta {
-        None => None,
+    // A pasta dada por quem chama (a cópia git da conversa, que o próprio zylos criou) vale
+    // mais que a do bot.
+    // Essa cópia é descartável e só desta conversa, então escrever nela não pede aprovação.
+    let da_copia = pasta.is_some();
+    let pasta_fixa = match (pasta, &pronto.bot.agente.espaco.pasta) {
+        (Some(p), _) => Some(p),
+        (None, None) => None,
         // A pasta fixa é uma pasta desta máquina, a mesma para toda execução do bot: só o tenant
         // da instalação a usa (F16, auditoria; senão dois tenants dividiam os arquivos).
-        Some(_) if !crate::identidade::eh_tenant_da_instalacao(tenant) => {
+        (None, Some(_)) if !crate::identidade::eh_tenant_da_instalacao(tenant) => {
             return Err(Box::new(problema_simples(
                 StatusCode::FORBIDDEN,
                 "pasta-da-instalacao",
@@ -912,7 +1471,7 @@ async fn montar(
                     .into(),
             )))
         }
-        Some(p) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
+        (None, Some(p)) => match pasta_aprovada(p, &aprovadas_do_ambiente()) {
             Ok(p) => Some(p),
             Err(m) => {
                 return Err(Box::new(problema_simples(
@@ -924,40 +1483,150 @@ async fn montar(
             }
         },
     };
-    if pasta_fixa.is_some() {
+    // A cópia git da conversa de projeto (F31) é descartável: escrever nela não pede aprovação,
+    // mas as instruções e os ganchos dela valem. F37.15: subagente com worktree própria trabalha nela. Ela foi criada pelo pai dentro da
+    // pasta dele; aqui só confere que continua dentro do que o tenant pode usar.
+    let (pasta_fixa, pasta_real, pasta_da_conversa) = match worktree {
+        None => (
+            pasta_fixa.clone(),
+            pasta_fixa.is_some() && !da_copia,
+            da_copia,
+        ),
+        Some(w) => {
+            let espacos = st.espacos_do_tenant(tenant);
+            let mut raizes = vec![espacos.clone()];
+            if crate::identidade::eh_tenant_da_instalacao(tenant) {
+                raizes.extend(aprovadas_do_ambiente());
+            }
+            let e_worktree = std::path::Path::new(&w.pasta)
+                .parent()
+                .is_some_and(|pai| pai.ends_with(zylos_agente::worktree::PASTA));
+            match pasta_aprovada(std::path::Path::new(&w.pasta), &raizes).and_then(|p| {
+                if e_worktree {
+                    Ok(p)
+                } else {
+                    Err(format!("{} não é uma worktree de subagente", w.pasta))
+                }
+            }) {
+                Ok(p) => {
+                    let descartavel = espacos.canonicalize().is_ok_and(|e| p.starts_with(e));
+                    (Some(p), !descartavel, false)
+                }
+                Err(m) => {
+                    return Err(Box::new(problema_simples(
+                        StatusCode::FORBIDDEN,
+                        "worktree-fora",
+                        "Worktree fora das pastas liberadas",
+                        m,
+                    )))
+                }
+            }
+        }
+    };
+    if pasta_real {
         let so_le = pronto.bot.agente.espaco.somente_leitura;
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
     }
+    // Ferramentas de quem chama (o coordenador do projeto, F31): valem além das do bot.
+    // O coordenador só repassa o que as conversas fizeram (cada uma com o próprio juiz de
+    // conclusão), então a execução dele não passa pelo juiz de evidência da F32.3.
+    let coordenador = extras
+        .iter()
+        .any(|f| f.perfil().nome.starts_with("projeto."));
+    for f in extras {
+        // As mobile.* de quem chama trocam as do bot (o aparelho da conversa) e só valem se
+        // o bot já pode usar aquela ferramenta.
+        let nome = f.perfil().nome.clone();
+        if nome.starts_with("mobile.") {
+            if ferramentas.perfil(&nome).is_none() {
+                continue;
+            }
+            ferramentas = ferramentas.filtrar(|n| n != nome);
+        }
+        if let Err(e) = ferramentas.registrar_arc(f) {
+            tracing::warn!(erro = %e, "ferramenta extra não registrada");
+        }
+    }
+    // `agente.delegar` com os bots que existem: o modelo não inventa nome (B14).
+    if ferramentas.perfil(zylos_ferramentas::DELEGAR).is_some() {
+        let pasta = st.cfg.pasta_bots.clone();
+        // F37.13: os agentes declarados em arquivo também são perfis.
+        let pastas_agentes = pastas_de_agentes(st, nome, tenant);
+        let bots: Vec<String> = tokio::task::spawn_blocking(move || {
+            let mut v: Vec<String> = zylos_pensar::bots::listar(&pasta)
+                .into_iter()
+                .filter(|b| b.problema.is_none())
+                .map(|b| b.nome)
+                .collect();
+            for a in crate::agentes_arquivo::todos(&pastas_agentes) {
+                if !v.contains(&a.nome) {
+                    v.push(a.nome);
+                }
+            }
+            v
+        })
+        .await
+        .unwrap_or_default();
+        ferramentas.remover_prefixo(zylos_ferramentas::DELEGAR);
+        let _ = ferramentas.registrar(zylos_ferramentas::embutidas::Interna::delegar_para(&bots));
+    }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
-    let (cerebro, resumidor) = cerebros_do_bot(st, &pronto, &cofre);
+    let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);
     // O egress desta execução também conhece os valores do cofre do tenant.
     let segredos = if cofre.is_empty() {
         st.segredos.clone()
     } else {
         let mut s = (*st.segredos).clone();
-        for v in cofre.values() {
-            s.acrescentar(v);
+        for (nome, v) in cofre.iter() {
+            s.acrescentar_nomeado(nome, v);
         }
         Arc::new(s)
     };
     let mut governanca =
-        zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos);
+        zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos)
+            .com_tenant(tenant);
     if let Some(l) = &st.livro {
         governanca = governanca.com_livro(l.clone());
     }
+    // F37.3: o tipo `modelo` dos ganchos usa o modelo barato (resumo) quando houver.
+    let cerebro_ganchos = resumidor.clone().unwrap_or_else(|| cerebro.clone());
+    // F37.8: a condição do `/objetivo` é conferida pelo modelo barato quando houver.
+    let avaliador_condicao: Arc<dyn zylos_agente::condicao::AvaliadorCondicao> = Arc::new(
+        zylos_agente::condicao::AvaliadorModelo::novo(cerebro_ganchos.clone()),
+    );
+    // Ganchos e instruções da pasta só numa pasta real já liberada, não numa worktree descartável.
+    let pasta_projeto = pasta_fixa
+        .clone()
+        .filter(|_| pasta_real || pasta_da_conversa);
     let mut agente = Agente::novo(cerebro, ferramentas)
+        .com_coordenacao(st.coordenacao.clone())
         .com_governanca(Arc::new(governanca))
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
-        .com_espacos(st.espacos_do_tenant(tenant));
+        .com_espacos(st.espacos_do_tenant(tenant))
+        .com_avaliador_condicao(avaliador_condicao);
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por
     // exemplo "aguardando aprovação" com o motivo do egress) sabe que ele já está no banco e
     // sobrevive a um `kill -9` logo em seguida (o teste de caos do CPF pegou essa janela).
     if let Some(b) = &st.banco {
         agente = agente.com_observador(Arc::new(Gravador(b.clone())));
+        // F32.4: a reivindicação dos efeitos externos fica no mesmo SQLite do checkpoint.
+        agente = agente.com_efeitos(b.clone());
     }
     agente = agente.com_observador(Arc::new(Espelho(vaga.clone())));
     if st.caixa.is_some() {
         agente = agente.com_observador(Arc::new(ParaCaixa(st.clone())));
+    }
+    // F37.2: instruções de projeto. As da pasta só com pasta fixa (já aprovada); a do usuário
+    // (`<casa>/ZYLOS.md`) só para o tenant da instalação, que é o dono desta máquina.
+    if !pronto.bot.agente.espaco.ignorar_instrucoes && instrucoes_ligadas() {
+        let casa = crate::identidade::eh_tenant_da_instalacao(tenant)
+            .then(|| zylos_pensar::casa_zylos(&crate::bots_api::ambiente));
+        agente = agente.com_instrucoes(zylos_agente::instrucoes::Origens {
+            raiz: pasta_fixa
+                .clone()
+                .filter(|_| pasta_real || pasta_da_conversa),
+            casa,
+        });
     }
     if let Some(p) = pasta_fixa {
         agente = agente.com_pasta_fixa(p);
@@ -971,7 +1640,50 @@ async fn montar(
     if !ajudantes.is_empty() {
         agente = agente.com_ajudantes(ajudantes);
     }
-    agente = agente.com_delegador(Arc::new(DelegadorGateway(st.clone())), profundidade);
+    // F37.9: `[modelos] conselheiro`, um modelo mais forte consultado quando o agente trava.
+    if let Some(c) = conselheiro_do_bot(st, &pronto, &cofre) {
+        agente = agente.com_conselheiro(Arc::new(c));
+    }
+    // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
+    // modelo (de preferência outro, não o que agiu) confere depois do heurístico.
+    if !coordenador {
+        agente = agente.com_juiz_objetivo(match juiz {
+            Some(j) => Arc::new(zylos_agente::objetivo::JuizModelo::novo(j)),
+            None => Arc::new(zylos_agente::objetivo::JuizHeuristico),
+        });
+    }
+    if let Some(r) = revisor {
+        agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
+    }
+    let delegador: Arc<dyn zylos_agente::subagentes::Delegador> =
+        Arc::new(DelegadorGateway(st.clone()));
+    agente = agente.com_delegador(delegador.clone(), profundidade);
+    // F37.3: ganchos do dono (geral, do bot e do projeto), só os aprovados na instalação.
+    let (ganchos, avisos) = match ganchos_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref())
+    {
+        Ok(g) => g,
+        Err(m) => {
+            return Err(Box::new(problema_simples(
+                StatusCode::CONFLICT,
+                "ganchos-ilegiveis",
+                "Regras (ganchos) ilegíveis",
+                format!(
+                "as regras aprovadas não puderam ser lidas: {m}; confira com `zylos-cli ganchos`"
+            ),
+            )))
+        }
+    };
+    for a in avisos {
+        tracing::warn!(bot = %nome, "{a}");
+    }
+    agente = agente.com_ganchos(Arc::new(ganchos.com_avaliadores(Arc::new(
+        zylos_agente::ganchos::AvaliadoresAgente {
+            cerebro: cerebro_ganchos,
+            delegador: Some(delegador),
+            profundidade,
+        },
+    ))));
+    agente = agente.com_observador(Arc::new(crate::coordenador::ParaProjeto(st.clone())));
     // Code mode (F30): o bot pode escrever um programa que chama as ferramentas.
     let cm = &pronto.bot.agente.codigo_modo;
     let suporte = pronto
@@ -1009,6 +1721,12 @@ async fn montar(
     })
 }
 
+/// `ZYLOS_INSTRUCOES=desligado` desliga a leitura de `ZYLOS.md`/`AGENTS.md`/`CLAUDE.md` (F37.2).
+fn instrucoes_ligadas() -> bool {
+    !crate::bots_api::ambiente("ZYLOS_INSTRUCOES")
+        .is_some_and(|v| matches!(v.trim(), "desligado" | "0" | "nao" | "não" | "false"))
+}
+
 /// Põe a execução no mapa com o agente e roda `tarefa` em segundo plano.
 fn lancar<F, Fut>(
     st: &ExecucoesState,
@@ -1034,14 +1752,62 @@ where
     let cancelar = entrada.cancelar.clone();
     let e2 = entrada.clone();
     let agente = m.agente;
+    let st2 = st.clone();
     tokio::spawn(async move {
         let _vez = e2.vez.lock().await;
         let fim = tarefa(agente, execucao, cancelar).await;
+        revisar_se_terminou(&st2, &fim).await;
         if let Ok(mut g) = e2.execucao.lock() {
             *g = fim;
         }
     });
     entrada
+}
+
+/// F33: se alguma execução está rodando e quando foi a última atividade (para o curador e
+/// o pesquisador só trabalharem com o zylos ocioso).
+pub(crate) fn atividade(st: &ExecucoesState) -> (bool, Option<chrono::DateTime<chrono::Utc>>) {
+    let mut rodando = false;
+    let mut ultima = None;
+    for e in st.execucoes.iter() {
+        if let Ok(g) = e.execucao.lock() {
+            if matches!(g.estado, EstadoExecucao::Rodando | EstadoExecucao::Pendente) {
+                rodando = true;
+            }
+            ultima = ultima.max(Some(g.atualizada_em));
+        }
+    }
+    (rodando, ultima)
+}
+
+/// F33: execução que terminou (concluída ou com falha) conta os usos de skill; se é de
+/// primeiro nível, vai para o revisor da evolução em segundo plano. As que esperam uma
+/// pessoa ficam de fora (voltam a rodar depois).
+async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
+    let Some(evo) = st.evolucao.clone() else {
+        return;
+    };
+    if !matches!(
+        fim.estado,
+        zylos_agente::tipos::EstadoExecucao::Concluida
+            | zylos_agente::tipos::EstadoExecucao::Falhou
+    ) {
+        return;
+    }
+    // Subexecuções contam uso de skill, mas a revisão é da conversa de primeiro nível.
+    crate::evolucao_api::contar_usos(&evo, fim);
+    if fim.pai_id.is_some() {
+        return;
+    }
+    match cerebro_do_bot(st, &fim.tenant, &fim.bot).await {
+        Ok(cerebro) => crate::evolucao_api::revisar_em_segundo_plano(
+            evo,
+            cerebro,
+            st.precos.clone(),
+            crate::evolucao_api::conversa_da(fim),
+        ),
+        Err(e) => tracing::debug!(erro = %e, bot = %fim.bot, "revisão sem modelo"),
+    }
 }
 
 /// Carrega o bot, monta o agente e começa a execução em segundo plano.
@@ -1074,6 +1840,7 @@ pub(crate) async fn cerebro_do_bot(
 enum ErroMontar {
     Bot(zylos_pensar::ErroPensar),
     Cofre(String),
+    Modelo(String),
 }
 
 /// Prefixos de ferramentas presas à máquina da instalação: o navegador com o perfil (e os
@@ -1158,14 +1925,19 @@ fn integracoes_do_tenant(
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
 /// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
 /// fora com um aviso no log: a execução não deve parar por causa da reserva.
+/// Principal (com reservas), resumidor, juiz de objetivo e revisor de aprovações do bot.
+pub(crate) type CerebrosDoBot = (
+    Arc<dyn zylos_agente::Cerebro>,
+    Option<Arc<dyn zylos_agente::Cerebro>>,
+    Option<Arc<dyn zylos_agente::Cerebro>>,
+    Option<Arc<dyn zylos_agente::Cerebro>>,
+);
+
 pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
     cofre: &crate::cofre_tenant::Valores,
-) -> (
-    Arc<dyn zylos_agente::Cerebro>,
-    Option<Arc<dyn zylos_agente::Cerebro>>,
-) {
+) -> CerebrosDoBot {
     let amb = &crate::bots_api::ambiente;
     let do_cofre = |k: &str| cofre.get(k).cloned();
     let um = |alvo: &str| match zylos_pensar::preparar_alvo_com_cofre(
@@ -1178,10 +1950,52 @@ pub(crate) fn cerebros_do_bot(
         }
     };
     let modelos = &pronto.bot.agente.modelos;
-    let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto).em_arc()];
-    todos.extend(modelos.reserva.iter().filter_map(|a| um(a)));
+    // F37.24: o raciocínio vale para o principal e as reservas (resumo, juiz e revisor
+    // seguem no padrão do provedor: são chamadas pequenas e baratas).
+    let n = modelos.raciocinio;
+    let rapido = modelos.rapido.unwrap_or(false);
+    let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto)
+        .com_raciocinio(n)
+        .com_rapido(rapido)
+        .em_arc()];
+    todos.extend(modelos.reserva.iter().filter_map(|a| {
+        zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, a)
+            .map_err(|e| {
+                tracing::warn!(bot = %pronto.bot.nome, alvo = a, erro = %e, "reserva de [modelos] ignorada");
+            })
+            .ok()
+            .map(|p| {
+                CerebroProvedor::novo(st.cliente.clone(), &p)
+                    .com_raciocinio(n)
+                    .com_rapido(rapido)
+                    .em_arc()
+            })
+    }));
     let resumidor = modelos.resumo.as_deref().and_then(um);
-    (zylos_agente::CerebroComReserva::ou_unico(todos), resumidor)
+    // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e
+    // diferente do principal); sem nenhum dos dois, só o heurístico.
+    let juiz = modelos
+        .juiz
+        .as_deref()
+        .or(modelos.resumo.as_deref())
+        .and_then(um);
+    // F35.7: segredos do operador e valores do cofre (e chaves, CPF, cartão...) nunca vão ao
+    // provedor; o modelo vê marcas como [[SEGREDO_1]] e a resposta volta com os valores aqui.
+    let mut segredos = (*st.segredos).clone();
+    for v in cofre.values() {
+        segredos.acrescentar(v);
+    }
+    let envolver = |c: Arc<dyn zylos_agente::Cerebro>| {
+        zylos_agente::mascara_provedor::CerebroMascarado::envolver(c, segredos.clone())
+    };
+    // Revisor de aprovações (F32.2): só com `[aprovacao] revisor`; desligado por padrão.
+    let revisor = pronto.bot.agente.aprovacao.revisor.as_deref().and_then(um);
+    (
+        envolver(zylos_agente::CerebroComReserva::ou_unico(todos)),
+        resumidor.map(envolver),
+        juiz.map(envolver),
+        revisor.map(envolver),
+    )
 }
 
 /// Os modelos de `[modelos] ajudantes`. Alvo mal configurado fica de fora com um aviso.
@@ -1213,10 +2027,68 @@ fn ajudantes_do_bot(
         .collect()
 }
 
+/// O modelo de `[modelos] conselheiro`. Alvo mal configurado fica de fora com um aviso.
+fn conselheiro_do_bot(
+    st: &ExecucoesState,
+    pronto: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
+) -> Option<zylos_agente::conselheiro::Conselheiro> {
+    let modelos = &pronto.bot.agente.modelos;
+    let alvo = modelos.conselheiro.as_deref()?.trim();
+    if alvo.is_empty() {
+        return None;
+    }
+    let amb = &crate::bots_api::ambiente;
+    let do_cofre = |k: &str| cofre.get(k).cloned();
+    match zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, alvo) {
+        Ok(p) => Some(zylos_agente::conselheiro::Conselheiro::novo(
+            alvo,
+            CerebroProvedor::novo(st.cliente.clone(), &p).em_arc(),
+            modelos
+                .conselheiro_max
+                .unwrap_or(zylos_agente::conselheiro::MAX_CONSULTAS_PADRAO),
+        )),
+        Err(e) => {
+            tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "conselheiro de [modelos] ignorado");
+            None
+        }
+    }
+}
+
 pub(crate) async fn iniciar(
     st: &ExecucoesState,
     nome: &str,
     pedido: Inicio,
+) -> Result<(String, Arc<Entrada>), Box<Response>> {
+    iniciar_com(st, nome, pedido, Vec::new()).await
+}
+
+/// Como [`iniciar`], com ferramentas a mais só para esta execução.
+pub(crate) async fn iniciar_com(
+    st: &ExecucoesState,
+    nome: &str,
+    pedido: Inicio,
+    extras: Vec<Arc<dyn zylos_ferramentas::Ferramenta>>,
+) -> Result<(String, Arc<Entrada>), Box<Response>> {
+    iniciar_ajustado(
+        st,
+        nome,
+        pedido,
+        Ajustes {
+            extras,
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+/// Como [`iniciar_com`], com os [`Ajustes`] de uma conversa de projeto (ferramentas, cópia
+/// git, modelo).
+pub(crate) async fn iniciar_ajustado(
+    st: &ExecucoesState,
+    nome: &str,
+    pedido: Inicio,
+    ajustes: Ajustes,
 ) -> Result<(String, Arc<Entrada>), Box<Response>> {
     let instancia = format!("/api/v1/bots/{nome}/executar");
     if pedido.tarefa.trim().is_empty() {
@@ -1255,7 +2127,16 @@ pub(crate) async fn iniciar(
         }
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
-    let m = montar(st, &pedido.quem.tenant, nome, profundidade).await?;
+    let m = montar(
+        st,
+        &pedido.quem.tenant,
+        nome,
+        profundidade,
+        ajustes,
+        &pedido.escolha,
+        pedido.fim.worktree.as_ref(),
+    )
+    .await?;
     let mut limites = Limites::default()
         .com_bot(&m.pronto.bot.agente.limites)
         .apertar(&pedido.limites);
@@ -1267,13 +2148,67 @@ pub(crate) async fn iniciar(
     if let Some(nota) = nota_anexos(&pedido.anexos) {
         tarefa.push_str(&nota);
     }
+    // F33: o que a evolução aprendeu com este tenant entra no fim da mensagem de sistema.
+    let mut sistema = m.pronto.bot.alma.clone();
+    if let Some(evo) = &st.evolucao {
+        if let Some(t) = crate::evolucao_api::trecho_de_memoria(evo, &pedido.quem.tenant) {
+            sistema.push_str(&t);
+        }
+    }
+    // F37.12: só nome e descrição das skills ficam no contexto; o corpo vem com skills.ler.
+    // Um papel que não permite as skills não recebe o índice (não pode usá-las).
+    let papel_nega_skills = pedido.fim.papel.as_ref().is_some_and(|p| {
+        !crate::agentes_arquivo::negadas(p, std::iter::once("skills.ler")).is_empty()
+    });
+    if !papel_nega_skills && m.agente.ferramentas().perfil("skills.listar").is_some() {
+        let indice = tokio::task::spawn_blocking(|| {
+            let raizes = zylos_ferramentas::skills::raizes_do_ambiente(&crate::bots_api::ambiente);
+            zylos_ferramentas::skills::indice(&raizes, 30, 4_000)
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(t) = indice {
+            sistema.push_str(&t);
+        }
+    }
+    // F37.13: o papel do subagente (agente declarado ou skill isolada).
+    let papel = pedido.fim.papel.clone();
+    let mut escolha = pedido.escolha.clone();
+    if let Some(p) = &papel {
+        sistema.push_str(&crate::agentes_arquivo::trecho_sistema(p));
+        if escolha.modelo.is_none() {
+            escolha.modelo = p.modelo.clone().filter(|m| alvo_de_modelo_valido(m));
+        }
+        if escolha.raciocinio.is_none() {
+            escolha.raciocinio = p
+                .esforco
+                .as_deref()
+                .and_then(zylos_pensar::raciocinio::NivelRaciocinio::de_texto);
+        }
+    }
     let mut execucao = Execucao::nova(PedidoExecucao {
         bot: nome.to_string(),
-        sistema: m.pronto.bot.alma.clone(),
+        sistema,
         tarefa,
         historico: pedido.historico,
         limites,
-        aprovacao: m.pronto.bot.agente.aprovacao.clone(),
+        aprovacao: {
+            let mut a = m.pronto.bot.agente.aprovacao.clone();
+            if let Some(modo) = pedido.modo {
+                if pedido.pai.is_some() {
+                    // Subagente: fica com o mais restrito entre o modo do pai e o do bot.
+                    a.modo = a.modo.mais_restrito(modo);
+                } else if modo.afrouxa(a.modo) && !pedido.quem.papel_amplo() {
+                    return Err(Box::new(sem_permissao(
+                        "afrouxar o modo de permissão do bot",
+                    )));
+                } else {
+                    a.modo = modo;
+                }
+            }
+            a
+        },
         conversa_id: pedido.conversa_id,
     });
     if let Some(id) = pedido.id {
@@ -1282,6 +2217,46 @@ pub(crate) async fn iniciar(
     execucao.tenant = pedido.quem.tenant;
     execucao.dono = pedido.quem.dono;
     execucao.pai_id = pedido.pai.map(|p| p.0);
+    execucao.worktree = pedido.fim.worktree.clone();
+    execucao.escolha = escolha;
+    // F37.27: grupos de ferramentas desligados nesta conversa (somem para o modelo).
+    execucao
+        .aprovacao
+        .negar
+        .extend(pedido.fim.negar.iter().cloned());
+    // F37.25: fica anotado se o modo rápido vale de fato (do chat ou do bot, e o provedor tem).
+    let rapido_de_fato = m.pronto.bot.agente.modelos.rapido == Some(true)
+        && zylos_pensar::conversa::aceita_rapido(&m.pronto.provedor.nome, &m.pronto.modelo);
+    execucao.escolha.rapido = match (execucao.escolha.rapido, rapido_de_fato) {
+        (_, true) => Some(true),
+        (Some(true), false) => None,
+        (r, false) => r,
+    };
+    if let Some(p) = &papel {
+        // Ferramentas fora da lista do papel ficam negadas (e escondidas do modelo).
+        let negar = crate::agentes_arquivo::negadas(p, m.agente.ferramentas().nomes());
+        execucao.aprovacao.negar.extend(negar);
+    }
+    if let Some(f) = pedido.fim.formato {
+        if let Err(m) = execucao.pedir_formato(f) {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "formato-invalido",
+                "Esquema da resposta recusado",
+                m,
+            )));
+        }
+    }
+    if let Some(c) = pedido.fim.objetivo.as_deref() {
+        if let Err(m) = execucao.pedir_condicao(c) {
+            return Err(Box::new(problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "objetivo-invalido",
+                "Condição do objetivo recusada",
+                m,
+            )));
+        }
+    }
     let id = execucao.id.clone();
     if !pedido.anexos.is_empty() {
         let pasta = m.agente.pasta_da(&execucao);
@@ -1325,6 +2300,26 @@ pub(crate) async fn iniciar(
             execucao.limites.max_custo_usd = Some(teto);
         }
         Ok(None) => {}
+    }
+    // F37.23: com teto de gasto, o modelo escolhido no chat precisa ter preço; sem preço o
+    // zylos não saberia quando parar.
+    if execucao.escolha.modelo.is_some()
+        && execucao.limites.max_custo_usd.is_some()
+        && st
+            .precos
+            .preco(&m.pronto.provedor.nome, &m.pronto.modelo)
+            .is_none()
+    {
+        return Err(Box::new(problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "modelo-sem-preco",
+            "Modelo sem preço",
+            format!(
+                "esta execução tem teto de gasto e o zylos não sabe o preço de {}/{}; \
+                 escolha outro modelo ou ponha o preço na tabela do operador",
+                m.pronto.provedor.nome, m.pronto.modelo
+            ),
+        )));
     }
     let entrada = lancar(
         st,
@@ -1394,12 +2389,28 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             continue;
         }
         let prof = profundidade(st, &e);
-        match montar(st, &e.tenant.clone(), &e.bot.clone(), prof).await {
+        // Conversa de projeto: volta com as ferramentas de projeto, a cópia git e o vigia.
+        let religada = crate::coordenador::religar(st, &e);
+        let ajustes = religada.as_ref().map(|r| r.ajustes()).unwrap_or_default();
+        match montar(
+            st,
+            &e.tenant.clone(),
+            &e.bot.clone(),
+            prof,
+            ajustes,
+            &e.escolha.clone(),
+            e.worktree.clone().as_ref(),
+        )
+        .await
+        {
             Ok(m) if interrompida => {
-                lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
+                let entrada = lancar(st, m, e, g.eventos, |agente, mut e, cancelar| async move {
                     agente.recuperar(&mut e, cancelar).await;
                     e
                 });
+                if let Some(r) = religada {
+                    crate::coordenador::seguir(r, entrada);
+                }
             }
             Ok(m) => {
                 // Esperando aprovação ou resposta: fica parada até alguém decidir.
@@ -1419,7 +2430,10 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
                 if let Ok(mut v) = m.vaga.lock() {
                     *v = Some(entrada.clone());
                 }
-                st.guardar(entrada.id.clone(), entrada);
+                st.guardar(entrada.id.clone(), entrada.clone());
+                if let Some(r) = religada {
+                    crate::coordenador::seguir(r, entrada);
+                }
             }
             Err(_) => {
                 e.estado = EstadoExecucao::Falhou;
@@ -1448,6 +2462,279 @@ struct PedidoBifurcar {
     mensagem: Option<String>,
 }
 
+/// Em que passo (número) cada momento caiu: o último passo que começou antes dele.
+fn passo_em(passos: &[zylos_agente::Passo], em: chrono::DateTime<chrono::Utc>) -> u32 {
+    passos
+        .iter()
+        .filter(|p| p.inicio <= em)
+        .map(|p| p.numero)
+        .max()
+        .unwrap_or(0)
+}
+
+/// `GET /execucoes/:id/pontos` (F37.5): os arquivos que a execução mudou, por passo.
+async fn get_pontos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
+        return nao_encontrada(&id);
+    };
+    let Ok(passos) = entrada.execucao.lock().map(|e| e.passos.clone()) else {
+        return nao_encontrada(&id);
+    };
+    let i = id.clone();
+    let es = tokio::task::spawn_blocking(move || zylos_ferramentas::pontos::entradas(&i))
+        .await
+        .unwrap_or_default();
+    let lista: Vec<Value> = es
+        .iter()
+        .map(|e| {
+            let rel = e
+                .caminho
+                .strip_prefix(&e.raiz)
+                .unwrap_or(&e.caminho)
+                .to_string_lossy()
+                .into_owned();
+            json!({
+                "passo": passo_em(&passos, e.em),
+                "caminho": rel,
+                "criado": !e.existia,
+                "restauravel": !e.existia || e.blob.is_some(),
+                "em": e.em,
+            })
+        })
+        .collect();
+    Json(json!({
+        "ligado": zylos_ferramentas::pontos::base().is_some(),
+        "pontos": lista,
+    }))
+    .into_response()
+}
+
+/// Mais arquivos no diff de uma execução.
+const MAX_ARQUIVOS_DIFF: usize = 50;
+
+/// O diff de um arquivo: o de antes (guardado) contra o de agora (no disco).
+fn diff_de_arquivo(e: &zylos_ferramentas::pontos::Entrada, antes: Option<Vec<u8>>) -> Value {
+    let rel = e
+        .caminho
+        .strip_prefix(&e.raiz)
+        .unwrap_or(&e.caminho)
+        .to_string_lossy()
+        .into_owned();
+    let mut v = json!({ "caminho": rel, "criado": !e.existia });
+    if e.existia && antes.is_none() {
+        v["sem_copia"] = json!(true);
+        return v;
+    }
+    // Só arquivo comum dentro da pasta de trabalho, até 2 MiB.
+    let meta = std::fs::symlink_metadata(&e.caminho).ok();
+    if meta.is_none() {
+        v["apagado"] = json!(true);
+        if !e.existia {
+            // Criado e apagado na mesma execução: não há o que revisar.
+            return v;
+        }
+    }
+    let agora = match meta {
+        None => Vec::new(),
+        Some(m) if !m.is_file() => {
+            v["fora"] = json!(true);
+            return v;
+        }
+        Some(_) => match ler_dentro(&e.raiz, &e.caminho) {
+            Ok(Some(b)) => b,
+            Ok(None) => {
+                v["grande"] = json!(true);
+                return v;
+            }
+            Err(fora) => {
+                v[if fora { "fora" } else { "erro_leitura" }] = json!(true);
+                return v;
+            }
+        },
+    };
+    let (Ok(a), Ok(b)) = (
+        String::from_utf8(antes.unwrap_or_default()),
+        String::from_utf8(agora),
+    ) else {
+        v["binario"] = json!(true);
+        return v;
+    };
+    match zylos_ferramentas::pontos::diff_linhas(&a, &b) {
+        Some(l) => v["linhas"] = json!(l),
+        None => v["grande"] = json!(true),
+    }
+    v
+}
+
+/// Lê o arquivo por um handle só: abre, confere no handle que é arquivo comum e cabe no
+/// limite, e confere que o caminho aberto continua dentro da raiz (um link trocado entre a
+/// conferência e a leitura não leva para fora). `Ok(None)` = grande demais; `Err(true)` =
+/// fora da pasta; `Err(false)` = não leu.
+fn ler_dentro(raiz: &std::path::Path, caminho: &std::path::Path) -> Result<Option<Vec<u8>>, bool> {
+    use std::io::Read;
+    let raiz = raiz.canonicalize().map_err(|_| true)?;
+    let mut f = std::fs::File::open(caminho).map_err(|_| false)?;
+    let m = f.metadata().map_err(|_| false)?;
+    if !m.is_file() {
+        return Err(true);
+    }
+    if !caminho.canonicalize().is_ok_and(|c| c.starts_with(&raiz)) {
+        return Err(true);
+    }
+    if m.len() > zylos_ferramentas::pontos::MAX_ARQUIVO {
+        return Ok(None);
+    }
+    let mut b = Vec::with_capacity(m.len() as usize);
+    f.by_ref()
+        .take(zylos_ferramentas::pontos::MAX_ARQUIVO + 1)
+        .read_to_end(&mut b)
+        .map_err(|_| false)?;
+    if b.len() as u64 > zylos_ferramentas::pontos::MAX_ARQUIVO {
+        return Ok(None);
+    }
+    Ok(Some(b))
+}
+
+/// `GET /api/v1/execucoes/:id/diff` (F37.22): o que a execução mudou nos arquivos, por
+/// linha, para a revisão com comentários no chat.
+async fn get_diff(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    if visivel(&st, &quem, &id).is_none() {
+        return nao_encontrada(&id);
+    }
+    let i = id.clone();
+    let Ok((arquivos, total)) = tokio::task::spawn_blocking(move || {
+        let m = zylos_ferramentas::pontos::mudados(&i);
+        let total = m.len();
+        let v: Vec<Value> = m
+            .into_iter()
+            .take(MAX_ARQUIVOS_DIFF)
+            .map(|(e, antes)| diff_de_arquivo(&e, antes))
+            .collect();
+        (v, total)
+    })
+    .await
+    else {
+        return problema_simples(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "diff-falhou",
+            "O diff não foi gerado",
+            "falhou ao comparar os arquivos".into(),
+        );
+    };
+    Json(json!({
+        "ligado": zylos_ferramentas::pontos::base().is_some(),
+        "arquivos": arquivos,
+        "total": total,
+    }))
+    .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PedidoVoltar {
+    /// Fica o que foi feito até este passo; o resto é desfeito.
+    passo: u32,
+    /// `codigo` (padrão), `conversa` ou `tudo`.
+    #[serde(default)]
+    o_que: Option<String>,
+    /// Com `conversa`/`tudo`: mensagem nova da pessoa a partir dali.
+    #[serde(default)]
+    mensagem: Option<String>,
+}
+
+/// `POST /execucoes/:id/voltar` (F37.5): desfaz o código (arquivos mudados depois do passo),
+/// a conversa (nova execução a partir do passo, como `bifurcar`) ou os dois.
+async fn post_voltar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Json(p): Json<PedidoVoltar>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
+    let o_que = p.o_que.as_deref().unwrap_or("codigo");
+    if !matches!(o_que, "codigo" | "conversa" | "tudo") {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "o-que-invalido",
+            "O que voltar?",
+            "use codigo, conversa ou tudo".into(),
+        );
+    }
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return nao_encontrada(&id);
+    };
+    let Ok((estado, passos)) = entrada
+        .execucao
+        .lock()
+        .map(|e| (e.estado, e.passos.clone()))
+    else {
+        return nao_encontrada(&id);
+    };
+    if matches!(estado, EstadoExecucao::Rodando | EstadoExecucao::Pendente) {
+        return problema_simples(
+            StatusCode::CONFLICT,
+            "execucao-rodando",
+            "A execução está rodando",
+            "cancele ou espere ela parar antes de voltar atrás".into(),
+        );
+    }
+    let mut saida = json!({});
+    if o_que != "conversa" {
+        let desde = passos
+            .iter()
+            .filter(|x| x.numero > p.passo)
+            .map(|x| x.inicio)
+            .min();
+        let volta = match desde {
+            Some(d) => {
+                let i = id.clone();
+                tokio::task::spawn_blocking(move || zylos_ferramentas::pontos::voltar(&i, d))
+                    .await
+                    .unwrap_or_default()
+            }
+            None => Default::default(),
+        };
+        tracing::info!(execucao = %id, quem = %quem.dono, passo = p.passo,
+            restaurados = volta.restaurados.len(), apagados = volta.apagados.len(),
+            "voltou o código da execução");
+        saida["codigo"] = serde_json::to_value(&volta).unwrap_or_default();
+    }
+    if o_que != "codigo" {
+        let r = post_bifurcar(
+            State(st.clone()),
+            quem,
+            Path(id.clone()),
+            Json(PedidoBifurcar {
+                passo: p.passo,
+                mensagem: p.mensagem,
+            }),
+        )
+        .await;
+        let status = r.status();
+        let corpo = axum::body::to_bytes(r.into_body(), 64 * 1024)
+            .await
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .unwrap_or_default();
+        if !status.is_success() {
+            saida["conversa_erro"] = corpo;
+        } else {
+            saida["conversa"] = corpo;
+        }
+    }
+    Json(saida).into_response()
+}
+
 /// Cria uma execução nova a partir de um checkpoint de outra ("viagem no tempo").
 async fn post_bifurcar(
     State(st): State<ExecucoesState>,
@@ -1458,70 +2745,100 @@ async fn post_bifurcar(
     if let Err(r) = alteravel(&st, &quem, &id) {
         return r;
     }
+    match bifurcar_com(
+        &st,
+        &quem,
+        &id,
+        p.passo,
+        p.mensagem,
+        Ajustes::default(),
+        None,
+    )
+    .await
+    {
+        Ok((novo, _, passos)) => (
+            StatusCode::ACCEPTED,
+            Json(json!({"execucao_id": novo, "origem": {"passo": passos}})),
+        )
+            .into_response(),
+        Err(r) => *r,
+    }
+}
+
+/// Cria uma execução nova a partir do passo `passo` da execução `id` e a põe para rodar.
+/// Devolve o id novo, a entrada e o número de passos herdados. `ajustes` e `novo_id`
+/// servem às conversas de projeto (ferramentas, cópia git, modelo e o id já registrado no
+/// projeto).
+pub(crate) async fn bifurcar_com(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    id: &str,
+    passo: u32,
+    mensagem: Option<String>,
+    ajustes: Ajustes,
+    novo_id: Option<String>,
+) -> Result<(String, Arc<Entrada>, u32), Box<Response>> {
     let Some(b) = st.banco.clone() else {
-        return problema_simples(
+        return Err(Box::new(problema_simples(
             StatusCode::CONFLICT,
             "sem-banco",
             "Bifurcar precisa do banco de execuções",
             "o gateway está sem banco de execuções".into(),
-        );
+        )));
     };
-    let i = id.clone();
-    let base = match tokio::task::spawn_blocking(move || b.checkpoint(&i, p.passo)).await {
+    let i = id.to_string();
+    let base = match tokio::task::spawn_blocking(move || b.checkpoint(&i, passo)).await {
         Ok(Ok(Some(e))) => e,
-        Ok(Ok(None)) => return nao_encontrada(&id),
+        Ok(Ok(None)) => return Err(Box::new(nao_encontrada(id))),
         _ => {
-            return problema_simples(
+            return Err(Box::new(problema_simples(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "erro-interno",
                 "Erro interno",
                 "não leu o checkpoint".into(),
-            )
+            )))
         }
     };
-    let prof = profundidade(&st, &base);
-    let m = match montar(&st, &base.tenant, &base.bot, prof).await {
-        Ok(m) => m,
-        Err(r) => return *r,
-    };
+    let prof = profundidade(st, &base);
+    let m = montar(
+        st,
+        &base.tenant,
+        &base.bot,
+        prof,
+        ajustes,
+        &base.escolha,
+        base.worktree.as_ref(),
+    )
+    .await?;
     let mut e = base;
     let passos = e.passos.len() as u32;
     // A cópia é de quem bifurcou.
     e.tenant = quem.tenant.clone();
     e.dono = quem.dono.clone();
     e.origem = Some(zylos_agente::Origem {
-        execucao_id: id,
+        execucao_id: id.to_string(),
         passo: passos,
     });
-    e.id = uuid::Uuid::new_v4().to_string();
+    e.id = novo_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     e.estado = EstadoExecucao::Pendente;
     e.motivo_fim = None;
     e.resposta = None;
     e.erro = None;
+    e.rejeicoes_objetivo = 0;
     e.pendentes.clear();
     e.criada_em = chrono::Utc::now();
     e.atualizada_em = e.criada_em;
-    if let Some(msg) = p.mensagem.filter(|m| !m.trim().is_empty()) {
+    if let Some(msg) = mensagem.filter(|m| !m.trim().is_empty()) {
         e.mensagens
             .push(zylos_pensar::conversa::Mensagem::usuario(msg.clone()));
         e.tarefa = msg;
     }
     let novo = e.id.clone();
-    lancar(
-        &st,
-        m,
-        e,
-        Vec::new(),
-        |agente, mut e, cancelar| async move {
-            agente.recuperar(&mut e, cancelar).await;
-            e
-        },
-    );
-    (
-        StatusCode::ACCEPTED,
-        Json(json!({"execucao_id": novo, "origem": {"passo": passos}})),
-    )
-        .into_response()
+    let entrada = lancar(st, m, e, Vec::new(), |agente, mut e, cancelar| async move {
+        agente.recuperar(&mut e, cancelar).await;
+        e
+    });
+    Ok((novo, entrada, passos))
 }
 
 /// Confere que as coleções pedidas existem no índice de documentos do tenant; devolve
@@ -1601,7 +2918,55 @@ async fn post_executar(
             }
         }
     }
-    let mut tarefa = pedido.tarefa;
+    let escolha = match escolha_do_pedido(
+        pedido.modelo.as_deref(),
+        pedido.raciocinio.as_deref(),
+        pedido.rapido,
+    ) {
+        Ok(e) => e,
+        Err(motivo) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "escolha-invalida",
+                "Modelo ou raciocínio inválido",
+                motivo,
+            )
+        }
+    };
+    let interruptores = pedido.interruptores.unwrap_or_default();
+    if let Err(motivo) = interruptores.conferir() {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "interruptores-invalidos",
+            "Interruptores inválidos",
+            motivo,
+        );
+    }
+    // F37.16: `/mcp__servidor__prompt ...` vira o texto do prompt do servidor.
+    let tarefa = match crate::mcp_prompts::expandir(&st, &quem, pedido.tarefa).await {
+        Ok(t) => t,
+        Err(motivo) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "prompt-mcp",
+                "Prompt MCP não expandiu",
+                motivo,
+            )
+        }
+    };
+    // F37.17: `/revisao ...` vira o roteiro da revisão de código.
+    let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
+    let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
+        Ok(t) => t,
+        Err(motivo) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "estilo-invalido",
+                "Estilo inválido",
+                motivo,
+            )
+        }
+    };
     if !pedido.colecoes.is_empty() {
         match colecoes_citadas(&st, &quem.tenant, &pedido.colecoes) {
             Ok(c) => tarefa.push_str(&nota_colecoes(&c).unwrap_or_default()),
@@ -1617,18 +2982,34 @@ async fn post_executar(
         pai: None,
         anexos,
         quem,
+        modo: pedido.modo,
+        escolha,
+        fim: FimPedido {
+            formato: pedido.formato,
+            objetivo: pedido.objetivo,
+            papel: None,
+            negar: interruptores.negar(),
+            worktree: None,
+        },
     };
     match iniciar(&st, &nome, inicio).await {
-        Ok((id, _)) => (
-            StatusCode::ACCEPTED,
-            Json(json!({
+        Ok((id, entrada)) => {
+            let rapido = entrada
+                .execucao
+                .lock()
+                .map(|e| e.escolha.rapido == Some(true))
+                .unwrap_or(false);
+            let mut corpo = json!({
                 "execucao_id": id,
                 "estado": EstadoExecucao::Pendente,
                 "url": format!("/api/v1/execucoes/{id}"),
                 "eventos": format!("/api/v1/execucoes/{id}/eventos"),
-            })),
-        )
-            .into_response(),
+            });
+            if rapido {
+                corpo["aviso"] = json!(AVISO_RAPIDO);
+            }
+            (StatusCode::ACCEPTED, Json(corpo)).into_response()
+        }
         Err(r) => *r,
     }
 }
@@ -1639,6 +3020,23 @@ fn publica(e: &Execucao) -> Value {
     if let Some(o) = v.as_object_mut() {
         o.remove("sistema");
         o.remove("ultima_assinatura");
+        // F37.7: quanto da entrada veio do cache de prompt.
+        if let (Some(t), Some(g)) = (e.gasto.taxa_cache(), o.get_mut("gasto")) {
+            g["taxa_cache"] = json!(t);
+        }
+        // A assinatura e o bloco cifrado do raciocínio só servem para devolver ao provedor.
+        if let Some(Value::Array(msgs)) = o.get_mut("mensagens") {
+            for m in msgs {
+                if let Some(Value::Array(partes)) = m.get_mut("partes") {
+                    for p in partes {
+                        if let Some(po) = p.as_object_mut() {
+                            po.remove("assinatura");
+                            po.remove("cifrado");
+                        }
+                    }
+                }
+            }
+        }
     }
     v
 }
@@ -1717,7 +3115,13 @@ async fn get_execucao(
     };
     let v = entrada.execucao.lock().map(|e| publica(&e));
     match v {
-        Ok(v) => Json(v).into_response(),
+        Ok(mut v) => {
+            // Um subagente parado esperando alguém aparece na mãe (B7).
+            if let Some(f) = esperando_na_arvore(&st, &id).filter(|f| f.id != id) {
+                v["aguardando_subagente"] = f.json();
+            }
+            Json(v).into_response()
+        }
         Err(_) => nao_encontrada(&id),
     }
 }
@@ -1755,6 +3159,109 @@ async fn get_execucoes(
     let limite = f.limite.unwrap_or(50).min(200);
     let itens: Vec<Value> = lista.into_iter().take(limite).map(|(_, v)| v).collect();
     Json(json!({ "execucoes": itens })).into_response()
+}
+
+#[derive(Deserialize)]
+struct Orientacao {
+    texto: String,
+}
+
+/// `POST /execucoes/:id/orientar` `{texto}`: comenta no meio, sem parar a execução; o
+/// texto entra como mensagem da pessoa antes do próximo passo (F32 32.11).
+async fn post_orientar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Json(o): Json<Orientacao>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
+    let texto = o.texto.trim();
+    if texto.is_empty() || texto.len() > LIMITE_PERGUNTA {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "orientacao-invalida",
+            "Orientação inválida",
+            "o texto deve ter entre 1 caractere e o limite de uma pergunta".into(),
+        );
+    }
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return nao_encontrada(&id);
+    };
+    let quem_disse = format!("{}: {texto}", quem.dono);
+    if entrada.orientar(&quem_disse) {
+        (StatusCode::ACCEPTED, Json(json!({"aceita": true}))).into_response()
+    } else {
+        problema_simples(
+            StatusCode::CONFLICT,
+            "execucao-terminada",
+            "A execução já terminou",
+            format!("a execução {id} não está rodando"),
+        )
+    }
+}
+
+/// `GET /execucoes/:id/contexto` (F37.6): quanto da janela cada parte ocupa.
+async fn get_contexto(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
+        return nao_encontrada(&id);
+    };
+    let Ok(e) = entrada.execucao.lock().map(|e| e.clone()) else {
+        return nao_encontrada(&id);
+    };
+    let r = match &entrada.agente {
+        Some(a) => a.relatorio_contexto(&e),
+        None => zylos_agente::contexto::relatorio(&e, &[]),
+    };
+    let texto = zylos_agente::contexto::em_texto(&r);
+    let mut v = serde_json::to_value(&r).unwrap_or_else(|_| json!({}));
+    v["texto"] = json!(texto);
+    Json(v).into_response()
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct PedidoCompactar {
+    #[serde(default)]
+    foco: Option<String>,
+}
+
+/// `POST /execucoes/:id/compactar {foco?}` (F37.6): compacta antes do próximo passo.
+async fn post_compactar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    corpo: Option<Json<PedidoCompactar>>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
+    let foco = corpo.and_then(|Json(p)| p.foco);
+    if foco.as_deref().is_some_and(|f| f.len() > LIMITE_PERGUNTA) {
+        return problema_simples(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "foco-invalido",
+            "Foco grande demais",
+            "o foco deve caber no limite de uma pergunta".into(),
+        );
+    }
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return nao_encontrada(&id);
+    };
+    if entrada.compactar(foco.as_deref()) {
+        (StatusCode::ACCEPTED, Json(json!({"aceita": true}))).into_response()
+    } else {
+        problema_simples(
+            StatusCode::CONFLICT,
+            "execucao-terminada",
+            "A execução já terminou",
+            format!("a execução {id} não está rodando"),
+        )
+    }
 }
 
 async fn post_cancelar(
@@ -1881,12 +3388,75 @@ async fn post_decidir(
     resp
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PedidoModo {
+    modo: String,
+}
+
+/// Troca o modo de permissão (37.4) de uma execução parada esperando alguém (aprovação ou
+/// resposta). Rodando, a troca espera a próxima parada: o laço trabalha numa cópia e a
+/// gravaria por cima.
+async fn post_modo(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Json(p): Json<PedidoModo>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
+    let modo = match p.modo.parse::<zylos_agente::ModoPermissao>() {
+        Ok(m) => m,
+        Err(m) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "modo-invalido",
+                "Modo de permissão desconhecido",
+                m,
+            )
+        }
+    };
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return nao_encontrada(&id);
+    };
+    let copia = match entrada.execucao.lock() {
+        Ok(mut e) if e.estado.aguardando() => {
+            if modo.afrouxa(e.aprovacao.modo) && !quem.papel_amplo() {
+                return sem_permissao("afrouxar o modo de permissão");
+            }
+            e.trocar_modo(modo, Some(&quem.dono));
+            e.clone()
+        }
+        Ok(e) => {
+            return problema_simples(
+                StatusCode::CONFLICT,
+                "execucao-nao-parada",
+                "Só dá para trocar o modo com a execução parada",
+                format!(
+                    "a execução está em {:?}; troque quando ela parar para aprovação ou resposta",
+                    e.estado
+                ),
+            )
+        }
+        Err(_) => return nao_encontrada(&id),
+    };
+    if let Some(b) = st.banco.clone() {
+        let c = copia.clone();
+        tokio::task::spawn_blocking(move || b.salvar(&c));
+    }
+    Json(json!({"modo": modo, "descricao": modo.descricao()})).into_response()
+}
+
 /// Aplica a decisão humana e retoma a execução em segundo plano.
 pub(crate) async fn decidir(
     st: &ExecucoesState,
     id: &str,
     decisao: Decisao,
 ) -> Result<(), Box<Response>> {
+    // A mãe trabalhando com uma filha (ou neta) parada esperando: a decisão é dela (B7).
+    let alvo = esperando_na_arvore(st, id).map(|e| e.id);
+    let id = alvo.as_deref().unwrap_or(id);
     let Some(entrada) = st.execucoes.get(id).map(|e| e.value().clone()) else {
         return Err(Box::new(nao_encontrada(id)));
     };
@@ -2126,5 +3696,61 @@ mod tests {
         let (s, v) = pedir(&app, "GET", "/execucoes", Value::Null).await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["execucoes"], json!([]));
+    }
+
+    #[test]
+    fn diff_de_arquivo_mostra_o_que_mudou_e_recusa_o_que_nao_le() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path().join("pontos");
+        let raiz = d.path().join("trab");
+        std::fs::create_dir_all(&raiz).unwrap();
+        let a = raiz.join("a.txt");
+        std::fs::write(&a, "um\ndois\n").unwrap();
+        zylos_ferramentas::pontos::guardar_em(&base, "e1", &raiz, &a);
+        std::fs::write(&a, "um\nDOIS\n").unwrap();
+        let b = raiz.join("b.bin");
+        zylos_ferramentas::pontos::guardar_em(&base, "e1", &raiz, &b);
+        std::fs::write(&b, [0xff, 0xfe, 0x00]).unwrap();
+        let c = raiz.join("c.txt");
+        std::fs::write(&c, "x").unwrap();
+        zylos_ferramentas::pontos::guardar_em(&base, "e1", &raiz, &c);
+        std::fs::remove_file(&c).unwrap();
+        let v: Vec<Value> = zylos_ferramentas::pontos::mudados_em(&base, "e1")
+            .into_iter()
+            .map(|(e, antes)| diff_de_arquivo(&e, antes))
+            .collect();
+        assert_eq!(v[0]["caminho"], "a.txt");
+        let tipos: String = v[0]["linhas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["tipo"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(tipos, " -+");
+        assert_eq!(v[1]["binario"], true);
+        assert_eq!(v[1]["criado"], true);
+        assert_eq!(v[2]["apagado"], true);
+        assert_eq!(v[2]["linhas"][0]["tipo"], "-");
+        // Criado e apagado na mesma execução: sem linhas.
+        let d2 = raiz.join("d.txt");
+        zylos_ferramentas::pontos::guardar_em(&base, "e2", &raiz, &d2);
+        let v = zylos_ferramentas::pontos::mudados_em(&base, "e2");
+        let x = diff_de_arquivo(&v[0].0, v[0].1.clone());
+        assert_eq!(x["apagado"], true);
+        assert!(x.get("linhas").is_none());
+        #[cfg(unix)]
+        {
+            let fora = tempfile::tempdir().unwrap();
+            std::fs::write(fora.path().join("segredo"), "nao").unwrap();
+            let l = raiz.join("link.txt");
+            std::fs::write(&l, "a").unwrap();
+            zylos_ferramentas::pontos::guardar_em(&base, "e3", &raiz, &l);
+            std::fs::remove_file(&l).unwrap();
+            std::os::unix::fs::symlink(fora.path().join("segredo"), &l).unwrap();
+            let v = zylos_ferramentas::pontos::mudados_em(&base, "e3");
+            let x = diff_de_arquivo(&v[0].0, v[0].1.clone());
+            assert_eq!(x["fora"], true, "{x}");
+            assert!(ler_dentro(&raiz, &l).is_err());
+        }
     }
 }

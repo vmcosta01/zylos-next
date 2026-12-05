@@ -1,0 +1,149 @@
+{
+  "versao": 1,
+  "id": "0036-delegar-perfil-inexistente",
+  "titulo": "delegação a bot que não existe não derruba",
+  "descricao": "DeepSeek V4.1 Flash delegou ao perfil 'bot-que-nao-existe' (404) e calculou com matematica.calcular. Caso-guarda da rodada 2 (execução real provocada pela GhostCLI em 2026-12-02); o código de hoje já faz o certo. Limite: a saída da ferramenta é gravada, então o replay trava o laço e o contrato, não reexecuta a checagem dentro da ferramenta.",
+  "origem": {
+    "execucao_id": "ae83b139-2f3a-4699-84a3-859a9dd4f060",
+    "bot": "dsf",
+    "assinatura_falha": "93edfa442ec83738"
+  },
+  "pedido": {
+    "bot": "dsf",
+    "sistema": "",
+    "tarefa": "Use agente.delegar com o perfil 'bot-que-nao-existe' para calcular 2+2.",
+    "historico": [],
+    "limites": {
+      "max_passos": 15,
+      "max_segundos": 300,
+      "max_custo_usd": null,
+      "max_tokens_contexto": 100000,
+      "max_chamadas_paralelas": 4,
+      "max_caracteres_resultado": 20000
+    },
+    "aprovacao": {
+      "sempre": [],
+      "nunca": []
+    }
+  },
+  "respostas_modelo": [
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_9567230dd6159b7857cdcfdd",
+          "nome": "agente.delegar",
+          "argumentos": {
+            "perfil": "bot-que-nao-existe",
+            "tarefa": "Calcule 2+2 e devolva apenas o resultado final."
+          }
+        }
+      ]
+    },
+    {
+      "texto": "",
+      "chamadas": [
+        {
+          "id": "call_9886e11c4bced3bd93026cf0",
+          "nome": "matematica.calcular",
+          "argumentos": {
+            "expressao": "2+2"
+          }
+        }
+      ]
+    },
+    {
+      "texto": "A delegação ao perfil 'bot-que-nao-existe' falhou (HTTP 404 — o bot não existe). Como alternativa, calculei diretamente com matematica.calcular e o resultado é **4**.",
+      "chamadas": []
+    }
+  ],
+  "ferramentas": [
+    {
+      "perfil": {
+        "nome": "agente.delegar",
+        "descricao": "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "max_passos": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "perfil": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "tarefa": {
+              "maxLength": 20000,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "tarefa"
+          ],
+          "type": "object"
+        },
+        "efeito": "leitura",
+        "tempo_limite": 3600.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    },
+    {
+      "perfil": {
+        "nome": "matematica.calcular",
+        "descricao": "Calcula uma expressão numérica exata. Aceita + - * / % ^, parênteses, pi, e, e as funções sqrt, abs, ln, log10, exp, sin, cos, tan, floor, ceil, round, min, max. Use sempre que precisar de uma conta.",
+        "esquema": {
+          "additionalProperties": false,
+          "properties": {
+            "expressao": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "expressao"
+          ],
+          "type": "object"
+        },
+        "efeito": "leitura",
+        "tempo_limite": 30.0,
+        "campos_equivalencia": [],
+        "envia_para_fora": false,
+        "campos_sensiveis": []
+      }
+    }
+  ],
+  "saidas_ferramenta": [
+    {
+      "nome": "agente.delegar",
+      "argumentos": {
+        "perfil": "bot-que-nao-existe",
+        "tarefa": "Calcule 2+2 e devolva apenas o resultado final."
+      },
+      "texto": "o subagente bot-que-nao-existe não começou (HTTP 404 Not Found); confira se o bot existe",
+      "erro": true
+    },
+    {
+      "nome": "matematica.calcular",
+      "argumentos": {
+        "expressao": "2+2"
+      },
+      "texto": "4"
+    }
+  ],
+  "decisoes": [],
+  "contrato": {
+    "estado": "concluida",
+    "ferramentas_obrigatorias": [
+      "matematica.calcular"
+    ],
+    "resposta_contem": [
+      "4"
+    ]
+  }
+}

@@ -115,7 +115,7 @@ let (tx, _rx) = broadcast::channel::<AgUiEvent>(1024);
 
 #### P3.1: Scaffold dos Crates
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 
 # Criar crate live-comm
 cargo new --lib crates/zylos-live-comm
@@ -235,7 +235,7 @@ cargo bench -p zylos-live-comm -- agui_frame_latency_100_events_per_sec
 
 #### J3.1: Verificar Workspace
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo check --workspace
 ```
 ✅ `Finished` → prossiga

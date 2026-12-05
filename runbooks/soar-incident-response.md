@@ -1,5 +1,7 @@
 # Runbook SOAR — Resposta Automatizada a Incidentes de Segurança
 
+> **Desatualizado pelo F21 (2026-12-01):** o gateway não usa mais a máquina de estados do `zylos-soar`. Um playbook SOAR agora é um fluxo com gatilho `incidente`; ver [`rb-zylos-soar.md`](./rb-zylos-soar.md).
+
 **Versão:** 1.0
 **Data:** 2026-11-10
 **Playbook Relacionado:** [`incident-response-soar.md`](../playbooks/incident-response-soar.md), [`soar-workflows.md`](../playbooks/soar-workflows.md)

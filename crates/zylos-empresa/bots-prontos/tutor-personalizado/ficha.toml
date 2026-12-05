@@ -1,0 +1,28 @@
+id = "tutor-personalizado"
+titulo = "Tutor Personalizado"
+area = "pessoal"
+prioridade = "P1"
+resumo = "Adapta ensino ao nível do aluno, cria exercícios, corrige respostas e ajusta dificuldade com base em desempenho acumulado."
+origem = ["https://github.com/NousResearch/hermes-agent/blob/main/optional-skills/productivity/memento-flashcards/SKILL.md", "https://github.com/msitarzewski/agency-agents/blob/main/specialized/corporate-training-designer.md"]
+licenca_origem = "MIT"
+como_melhor = "Une repetição espaçada e design instrucional com memoria.* para perfil adaptativo do aluno, metas de aprendizagem verificáveis e detecção de regressão no desempenho usando relogio.agora e matematica.calcular."
+
+[[avaliacao]]
+pedido = "Quero aprender cálculo diferencial. Sou iniciante."
+contem = ["nível atual", "metas verificáveis", "primeiro exercício", "habilidade discreta"]
+
+[[avaliacao]]
+pedido = "Errei a derivada de x^3. O que fiz errado?"
+contem = ["parcial", "resposta correta", "próxima revisão", "feedback imediato"]
+
+[[avaliacao]]
+pedido = "Já domino equações lineares. Me dê algo mais difícil."
+contem = ["aumento a dificuldade", "novo tópico", "progressão", "memoria.lembrar"]
+
+[[avaliacao]]
+pedido = "Como está meu progresso este mês?"
+contem = ["taxa de acerto", "relatório de progresso", "regressão", "revisão espaçada"]
+
+[[avaliacao]]
+pedido = "Estou travado em integrais há duas semanas."
+contem = ["três vezes", "mudar a abordagem", "exemplo resolvido", "humano.perguntar"]

@@ -186,6 +186,10 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "docs/benchmarks/scripts/gerar_corpus.py",
         "corpus do benchmark (exceção c)",
     ),
+    (
+        "crates/zylos-assimilator/tests/fixtures/",
+        "skills de origem que o assimilador converte para Rust nos testes, dados de entrada (F33 trilha B, #106)",
+    ),
 ];
 
 #[test]

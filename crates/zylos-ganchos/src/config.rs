@@ -1,0 +1,326 @@
+//! O arquivo `ganchos.toml`: uma lista de `[[gancho]]`.
+//!
+//! ```toml
+//! [[gancho]]
+//! nome = "teste verde antes de enviar"
+//! evento = "antes_ferramenta"
+//! ferramentas = ["git.push", "github.*"]
+//! tipo = "comando"
+//! comando = "cargo test -q"
+//! tempo_limite_s = 600
+//! ```
+
+use serde::{Deserialize, Serialize};
+
+/// Quando o gancho roda.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Evento {
+    /// Antes de cada ferramenta (antes da aprovação): bloqueia, pede aprovação ou reescreve.
+    #[default]
+    AntesFerramenta,
+    /// Depois de cada ferramenta: reescreve o resultado, marca como falha ou dá contexto.
+    DepoisFerramenta,
+    /// Quando o agente vai parar para pedir aprovação: nega sem perguntar ou explica.
+    PedidoAprovacao,
+    /// Quando o agente quer terminar: pode mandar continuar.
+    FimTurno,
+    AntesCompactar,
+    DepoisCompactar,
+    InicioSessao,
+    FimSessao,
+    /// Depois que uma ferramenta de arquivo gravou (um disparo por arquivo).
+    ArquivoMudou,
+    /// Antes de criar um subagente: pode barrar.
+    SubagenteInicio,
+    SubagenteFim,
+}
+
+impl Evento {
+    pub const TODOS: [Evento; 11] = [
+        Evento::AntesFerramenta,
+        Evento::DepoisFerramenta,
+        Evento::PedidoAprovacao,
+        Evento::FimTurno,
+        Evento::AntesCompactar,
+        Evento::DepoisCompactar,
+        Evento::InicioSessao,
+        Evento::FimSessao,
+        Evento::ArquivoMudou,
+        Evento::SubagenteInicio,
+        Evento::SubagenteFim,
+    ];
+
+    /// Pode barrar a ação (nos outros, "bloquear" vira só aviso).
+    pub fn pode_bloquear(self) -> bool {
+        matches!(
+            self,
+            Evento::AntesFerramenta
+                | Evento::DepoisFerramenta
+                | Evento::PedidoAprovacao
+                | Evento::FimTurno
+                | Evento::SubagenteInicio
+        )
+    }
+
+    /// Tem ferramenta (o filtro `ferramentas` vale).
+    pub fn tem_ferramenta(self) -> bool {
+        matches!(
+            self,
+            Evento::AntesFerramenta
+                | Evento::DepoisFerramenta
+                | Evento::PedidoAprovacao
+                | Evento::ArquivoMudou
+        )
+    }
+
+    /// Em português simples, para a CLI e o cockpit.
+    pub fn descricao(self) -> &'static str {
+        match self {
+            Evento::AntesFerramenta => "antes de cada ferramenta",
+            Evento::DepoisFerramenta => "depois de cada ferramenta",
+            Evento::PedidoAprovacao => "quando o agente vai pedir aprovação",
+            Evento::FimTurno => "quando o agente quer terminar",
+            Evento::AntesCompactar => "antes de compactar a conversa",
+            Evento::DepoisCompactar => "depois de compactar a conversa",
+            Evento::InicioSessao => "no começo de cada execução",
+            Evento::FimSessao => "no fim de cada execução",
+            Evento::ArquivoMudou => "quando um arquivo é gravado",
+            Evento::SubagenteInicio => "antes de criar um subagente",
+            Evento::SubagenteFim => "quando um subagente termina",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tipo {
+    /// Um comando na máquina: recebe o JSON no stdin.
+    Comando,
+    /// Um POST com o JSON.
+    Http,
+    /// Uma pergunta a um modelo (de preferência o barato).
+    Modelo,
+    /// Um subagente que investiga com as ferramentas e responde.
+    Verificador,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeFalhar {
+    Bloquear,
+    Seguir,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gancho {
+    pub nome: String,
+    pub evento: Evento,
+    /// Padrões de nome de ferramenta (`git.push`, `github.*`, `*`). Vazio = todas.
+    #[serde(default)]
+    pub ferramentas: Vec<String>,
+    pub tipo: Tipo,
+    #[serde(default)]
+    pub comando: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+    /// A regra, para os tipos `modelo` e `verificador`.
+    #[serde(default)]
+    pub instrucao: Option<String>,
+    /// Bot do subagente verificador (padrão: o mesmo bot).
+    #[serde(default)]
+    pub bot: Option<String>,
+    #[serde(default)]
+    pub tempo_limite_s: Option<u64>,
+    #[serde(default)]
+    pub se_falhar: Option<SeFalhar>,
+    /// De que arquivo veio (preenchido ao carregar).
+    #[serde(skip)]
+    pub fonte: String,
+}
+
+pub const TEMPO_PADRAO_S: u64 = 60;
+pub const TEMPO_MAX_S: u64 = 1800;
+
+impl Gancho {
+    pub fn tempo_limite(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(
+            self.tempo_limite_s
+                .unwrap_or(TEMPO_PADRAO_S)
+                .clamp(1, TEMPO_MAX_S),
+        )
+    }
+
+    /// Falha do gancho (erro, tempo esgotado, resposta ilegível) barra a ação? Padrão: sim nos
+    /// eventos que podem barrar, porque uma regra que não roda não pode virar "passa".
+    pub fn bloqueia_se_falhar(&self) -> bool {
+        match self.se_falhar {
+            Some(SeFalhar::Bloquear) => self.evento.pode_bloquear(),
+            Some(SeFalhar::Seguir) => false,
+            None => self.evento.pode_bloquear(),
+        }
+    }
+
+    pub fn validar(&self) -> Result<(), String> {
+        let n = self.nome.trim();
+        if n.is_empty() {
+            return Err("gancho sem nome".into());
+        }
+        let vazio = |o: &Option<String>| o.as_deref().is_none_or(|s| s.trim().is_empty());
+        match self.tipo {
+            Tipo::Comando if vazio(&self.comando) => {
+                return Err(format!("gancho '{n}': tipo comando sem `comando`"))
+            }
+            Tipo::Http => {
+                let u = self.url.as_deref().unwrap_or_default().trim();
+                if !(u.starts_with("http://") || u.starts_with("https://")) {
+                    return Err(format!(
+                        "gancho '{n}': `url` precisa começar com http(s)://"
+                    ));
+                }
+            }
+            Tipo::Modelo | Tipo::Verificador if vazio(&self.instrucao) => {
+                return Err(format!(
+                    "gancho '{n}': tipo {:?} sem `instrucao`",
+                    self.tipo
+                ))
+            }
+            _ => {}
+        }
+        if let Some(t) = self.tempo_limite_s {
+            if !(1..=TEMPO_MAX_S).contains(&t) {
+                return Err(format!(
+                    "gancho '{n}': tempo_limite_s fora de 1..={TEMPO_MAX_S}"
+                ));
+            }
+        }
+        if !self.ferramentas.is_empty() && !self.evento.tem_ferramenta() {
+            return Err(format!(
+                "gancho '{n}': `ferramentas` só vale em eventos de ferramenta"
+            ));
+        }
+        Ok(())
+    }
+
+    /// O gancho vale para esta ferramenta? (eventos sem ferramenta: sempre)
+    pub fn casa(&self, ferramenta: Option<&str>) -> bool {
+        if self.ferramentas.is_empty() {
+            return true;
+        }
+        match ferramenta {
+            Some(f) => self.ferramentas.iter().any(|p| casa_padrao(p, f)),
+            None => false,
+        }
+    }
+}
+
+/// `*` sozinho casa tudo; `x.*` casa `x.qualquer` e `x.a.b`; `*` no meio casa um segmento.
+pub fn casa_padrao(padrao: &str, nome: &str) -> bool {
+    let p = padrao.trim();
+    if p == "*" {
+        return true;
+    }
+    let ps: Vec<&str> = p.split('.').collect();
+    let ns: Vec<&str> = nome.split('.').collect();
+    for (i, seg) in ps.iter().enumerate() {
+        let ultimo = i + 1 == ps.len();
+        if *seg == "*" {
+            if ultimo {
+                return ns.len() > i;
+            }
+            if i >= ns.len() {
+                return false;
+            }
+            continue;
+        }
+        if ns.get(i) != Some(seg) {
+            return false;
+        }
+    }
+    ps.len() == ns.len()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Arquivo {
+    #[serde(default)]
+    gancho: Vec<Gancho>,
+}
+
+/// Lê e valida um `ganchos.toml`. Qualquer regra inválida recusa o arquivo inteiro (melhor do
+/// que valer só metade das regras).
+pub fn ler_toml(texto: &str, fonte: &str) -> Result<Vec<Gancho>, String> {
+    let a: Arquivo = toml::from_str(texto).map_err(|e| format!("{fonte}: {e}"))?;
+    let mut v = Vec::with_capacity(a.gancho.len());
+    for mut g in a.gancho {
+        g.validar().map_err(|e| format!("{fonte}: {e}"))?;
+        g.fonte = fonte.to_string();
+        v.push(g);
+    }
+    Ok(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padroes() {
+        assert!(casa_padrao("*", "git.push"));
+        assert!(casa_padrao("git.push", "git.push"));
+        assert!(!casa_padrao("git.push", "git.pull"));
+        assert!(casa_padrao("github.*", "github.pr.criar"));
+        assert!(!casa_padrao("github.*", "github"));
+        assert!(casa_padrao("*.enviar", "email.enviar"));
+        assert!(!casa_padrao("*.enviar", "email.x.enviar"));
+        assert!(!casa_padrao("git", "git.push"));
+    }
+
+    #[test]
+    fn arquivo_valido() {
+        let v = ler_toml(
+            r#"
+[[gancho]]
+nome = "teste verde"
+evento = "antes_ferramenta"
+ferramentas = ["git.push"]
+tipo = "comando"
+comando = "cargo test"
+tempo_limite_s = 600
+
+[[gancho]]
+nome = "terminou mesmo?"
+evento = "fim_turno"
+tipo = "modelo"
+instrucao = "Os testes rodaram?"
+se_falhar = "seguir"
+"#,
+            "a.toml",
+        )
+        .unwrap();
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].fonte, "a.toml");
+        assert!(v[0].casa(Some("git.push")));
+        assert!(!v[0].casa(Some("git.pull")));
+        assert!(v[0].bloqueia_se_falhar());
+        assert!(!v[1].bloqueia_se_falhar());
+        assert_eq!(v[0].tempo_limite().as_secs(), 600);
+    }
+
+    #[test]
+    fn arquivos_invalidos() {
+        for t in [
+            "[[gancho]]\nnome = \"\"\nevento = \"fim_turno\"\ntipo = \"modelo\"\ninstrucao = \"x\"",
+            "[[gancho]]\nnome = \"a\"\nevento = \"antes_ferramenta\"\ntipo = \"comando\"",
+            "[[gancho]]\nnome = \"a\"\nevento = \"antes_ferramenta\"\ntipo = \"http\"\nurl = \"file:///x\"",
+            "[[gancho]]\nnome = \"a\"\nevento = \"fim_turno\"\ntipo = \"verificador\"",
+            "[[gancho]]\nnome = \"a\"\nevento = \"nunca\"\ntipo = \"comando\"\ncomando = \"x\"",
+            "[[gancho]]\nnome = \"a\"\nevento = \"fim_turno\"\ntipo = \"comando\"\ncomando = \"x\"\nferramentas = [\"git.*\"]",
+            "[[gancho]]\nnome = \"a\"\nevento = \"fim_turno\"\ntipo = \"comando\"\ncomando = \"x\"\ntempo_limite_s = 0",
+            "[[gancho]]\nnome = \"a\"\nevento = \"fim_turno\"\ntipo = \"comando\"\ncomando = \"x\"\nextra = 1",
+        ] {
+            assert!(ler_toml(t, "x").is_err(), "{t}");
+        }
+    }
+}

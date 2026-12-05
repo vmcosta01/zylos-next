@@ -13,10 +13,17 @@ serde_json = { workspace = true }
 serde_yaml = "0.9"
 tokio = { workspace = true, features = ["full"] }
 base64 = "0.22"
+# F35.11: quarentena de dependências novas (lê o Cargo.lock e pergunta a data ao crates.io).
+toml = "0.8"
+chrono = { workspace = true }
+reqwest = { version = "0.12", features = ["json"] }
 wasmparser = "0.236"
+# `cargo xtask plugins`: transforma o módulo do plugin em componente sem imports WASI.
+wit-component = "0.247"
 rustc-demangle = "0.1"
 zylos-skills = { path = "../crates/zylos-skills" }
 zylos-browser = { path = "../crates/zylos-browser" }
+zylos-documentos = { path = "../crates/zylos-documentos" }
 # Fonte de ícones: decodifica WOFF2, corta o subconjunto e comprime de novo, tudo em Rust.
 woff2-patched = { version = "0.4", default-features = false }
 fontcull = { version = "2", default-features = false }

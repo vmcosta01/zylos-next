@@ -8,7 +8,7 @@
 |-------|-------|
 | repo | HKUDS/AutoSwarm |
 | commit e data | 64e7aef6adfc98b39331e48301117ecdeece0d77 2026-11-26T17:13:26+08:00 |
-| licença | MIT ([LICENSE:1-12](LICENSE:1)) |
+| licença | MIT (`LICENSE:1-12` do autoswarm) |
 | linguagens | py: 504 · md: 356 · ts: 83 · png: 80 · tsx: 74 · cjs: 29 · mjs: 28 · svg: 25 · json: 14 · css: 11 · html: 11 · yaml: 9 · yml: 7 · jsonl: 7 |
 | arquivos versionados | 1261 |
 
@@ -55,7 +55,7 @@
 - OrgEngine inicializa roles a partir de config (corporate/custom profile) ([`autoswarm-v1.0.0/opc/layer2_organization/org_engine.py:111-146`](`autoswarm-v1.0.0/opc/layer2_organization/org_engine.py:111`))
 - Cada role tem tools, preferred_external_agent, runtime_policy ([`autoswarm-v1.0.0/opc/layer2_organization/org_engine.py:117-138`](`autoswarm-v1.0.0/opc/layer2_organization/org_engine.py:117`))
 - TaskGraphScheduler executa DAG: tarefas independentes rodam em paralelo, dependentes esperam ([`autoswarm-v1.0.0/opc/layer2_organization/task_graph.py:86-140`](`autoswarm-v1.0.0/opc/layer2_organization/task_graph.py:86`))
-- Work items têm phases (QUEUED, RUNNING, AWAITING_MANAGER_REVIEW, APPROVED, FAILED) ([`models.py:110-140` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/core/models.py:110`))
+- Work items têm phases (QUEUED, RUNNING, AWAITING_MANAGER_REVIEW, APPROVED, FAILED) (`autoswarm-v1.0.0/opc/core/models.py:110` (models.py:110-140, NÃO-VERIFICADO))
 
 ### 4.2 Aprovações HITL (Human-in-the-Loop)
 
@@ -76,10 +76,10 @@
 **Onde**: [`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:93-450`](`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:93`)
 
 **Como funciona**:
-- ExternalAgentAdapter é classe abstrata com métodos: build_invocation(), parse_approval_request(), extract_resume_session_id() ([`base.py:93-220` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:93`))
-- AdapterRegistry descobre agentes disponíveis via shutil.which() ([`registry.py:43-60` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/adapters/registry.py:43`))
-- Suporta session resume (continuar conversa existente) e live inbox delivery ([`base.py:219-229` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:219`))
-- Agent isolation home: provisiona <opc_home>/agent_homes/<slug>/ para instalar opc-collab skill ([`base.py:254-283` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:254`))
+- ExternalAgentAdapter é classe abstrata com métodos: build_invocation(), parse_approval_request(), extract_resume_session_id() (`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:93` (base.py:93-220, NÃO-VERIFICADO))
+- AdapterRegistry descobre agentes disponíveis via shutil.which() (`autoswarm-v1.0.0/opc/layer3_agent/adapters/registry.py:43` (registry.py:43-60, NÃO-VERIFICADO))
+- Suporta session resume (continuar conversa existente) e live inbox delivery (`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:219` (base.py:219-229, NÃO-VERIFICADO))
+- Agent isolation home: provisiona <opc_home>/agent_homes/<slug>/ para instalar opc-collab skill (`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:254` (base.py:254-283, NÃO-VERIFICADO))
 
 ### 4.4 Memória em 4 escopos
 
@@ -102,10 +102,10 @@
 **Onde**: [`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/runtime.py:74-450`](`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/runtime.py:74`)
 
 **Como funciona**:
-- NativeRuntimeV2.run() roda um turno com durable permission failure boundary ([`runtime.py:127-199` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/runtime.py:127`))
+- NativeRuntimeV2.run() roda um turno com durable permission failure boundary (`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/runtime.py:127` (runtime.py:127-199, NÃO-VERIFICADO))
 - StreamingToolExecutor particiona tool calls em batches, roda read-only tools em paralelo (max 6) ([`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/streaming_tool_executor.py:85-156`](`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/streaming_tool_executor.py:85`))
-- RuntimeDeltaBuffer coalesce eventos com delay configurável ([`runtime.py:140-144` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/runtime.py:140`))
-- Tool hooks: pre, post, failure ([`runtime.py:118-125` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/runtime.py:118`))
+- RuntimeDeltaBuffer coalesce eventos com delay configurável (`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/runtime.py:140` (runtime.py:140-144, NÃO-VERIFICADO))
+- Tool hooks: pre, post, failure (`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/runtime.py:118` (runtime.py:118-125, NÃO-VERIFICADO))
 
 ### 4.6 Workspace trust
 
@@ -122,16 +122,16 @@
 ## 5. Modelo de extensão / integrações / APIs expostas
 
 **Adapters de agentes externos**:
-- ClaudeCodeAdapter, CursorAdapter, CodexAdapter, OpenCodeAdapter, JiuwenAdapter, JiuwenSwarmAdapter ([`registry.py:17-24` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/adapters/registry.py:17`))
-- Cada adapter implementa: configured_command(), build_invocation(), parse_approval_request(), format_approval_response() ([`base.py:99-347` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:99`))
+- ClaudeCodeAdapter, CursorAdapter, CodexAdapter, OpenCodeAdapter, JiuwenAdapter, JiuwenSwarmAdapter (`autoswarm-v1.0.0/opc/layer3_agent/adapters/registry.py:17` (registry.py:17-24, NÃO-VERIFICADO))
+- Cada adapter implementa: configured_command(), build_invocation(), parse_approval_request(), format_approval_response() (`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:99` (base.py:99-347, NÃO-VERIFICADO))
 
 **Tool registry**:
-- ToolRegistry.register() adiciona ferramentas com schema JSON ([`registry.py:152-159` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer4_tools/registry.py:152`))
+- ToolRegistry.register() adiciona ferramentas com schema JSON (`autoswarm-v1.0.0/opc/layer4_tools/registry.py:152` (registry.py:152-159, NÃO-VERIFICADO))
 - Ferramentas nativas: shell_exec, file_read, file_write, web_search, browser_navigate, git_commit, python_exec, todo_write, agent_spawn ([`autoswarm-v1.0.0/opc/layer2_organization/org_engine.py:48-81`](`autoswarm-v1.0.0/opc/layer2_organization/org_engine.py:48`))
 - Company tools: delegate_work, ask_peer, send_message ([`autoswarm-v1.0.0/opc/layer2_organization/org_engine.py:11-12`](`autoswarm-v1.0.0/opc/layer2_organization/org_engine.py:11`))
 
 **MCP (Model Context Protocol)**:
-- MCPManager em opc.mcp_client ([`engine.py:235` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/engine.py:235`))
+- MCPManager em opc.mcp_client (`autoswarm-v1.0.0/opc/engine.py:235` (engine.py:235, NÃO-VERIFICADO))
 - [NÃO-VERIFICADO] detalhes de implementação
 
 **Channels**:
@@ -141,16 +141,16 @@
 ## 6. Estado, persistência, memória
 
 **SQLite store** (OPCStore):
-- Tabelas: tasks, messages, execution_checkpoints, delegation_runs, delegation_work_items, agent_memory_snapshots, etc. ([`store.py:1-170` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/database/store.py:1`))
-- CAS (Compare-And-Swap) para controller leases ([`store.py:396-450` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/database/store.py:396`))
-- Hash SHA-256 de argumentos para audit trail sem expor dados sensíveis ([`store.py:196-204` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/database/store.py:196`))
+- Tabelas: tasks, messages, execution_checkpoints, delegation_runs, delegation_work_items, agent_memory_snapshots, etc. (`autoswarm-v1.0.0/opc/database/store.py:1` (store.py:1-170, NÃO-VERIFICADO))
+- CAS (Compare-And-Swap) para controller leases (`autoswarm-v1.0.0/opc/database/store.py:396` (store.py:396-450, NÃO-VERIFICADO))
+- Hash SHA-256 de argumentos para audit trail sem expor dados sensíveis (`autoswarm-v1.0.0/opc/database/store.py:196` (store.py:196-204, NÃO-VERIFICADO))
 
 **Memória Markdown**:
 - MarkdownMemoryStore salva em memory/global.md e memory/projects/<id>.md ([`autoswarm-v1.0.0/opc/layer5_memory/memory_manager.py:49-131`](`autoswarm-v1.0.0/opc/layer5_memory/memory_manager.py:49`))
 - append_visible_entry() adiciona timestamp + conteúdo ([`autoswarm-v1.0.0/opc/layer5_memory/memory_manager.py:125-127`](`autoswarm-v1.0.0/opc/layer5_memory/memory_manager.py:125`))
 
 **Session snapshots**:
-- SessionMemorySnapshotRecord guarda transcript + metadata ([`store.py:73-77` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/database/store.py:73`))
+- SessionMemorySnapshotRecord guarda transcript + metadata (`autoswarm-v1.0.0/opc/database/store.py:73` (store.py:73-77, NÃO-VERIFICADO))
 - AgentMemorySnapshotRecord por employee com memory_scope (session/project) e memory_kind (process/final) ([`autoswarm-v1.0.0/opc/layer5_memory/memory_manager.py:428-442`](`autoswarm-v1.0.0/opc/layer5_memory/memory_manager.py:428`))
 
 **Execution checkpoints**:
@@ -175,7 +175,7 @@
 
 **Audit trail**:
 - ExecutionCheckpointDecisionReceipt com outcome (acknowledged/rejected/not_found) ([`autoswarm-v1.0.0/opc/layer0_interaction/coordinator.py:437-450`](`autoswarm-v1.0.0/opc/layer0_interaction/coordinator.py:437`))
-- CompanyRunControllerLeaseLost se controller fence falha ([`store.py:22-26` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/database/store.py:22`))
+- CompanyRunControllerLeaseLost se controller fence falha (`autoswarm-v1.0.0/opc/database/store.py:22` (store.py:22-26, NÃO-VERIFICADO))
 
 **Shell safety**:
 - _LOW_RISK_SHELL_PREFIXES para acquisition commands (curl, wget, git clone) ([`autoswarm-v1.0.0/opc/layer2_organization/approval.py:61`](`autoswarm-v1.0.0/opc/layer2_organization/approval.py:61`))
@@ -199,7 +199,7 @@
 
 ## 9. Pontos de atenção e riscos
 
-**Licença**: MIT ([LICENSE:1-12](LICENSE:1)) - permissivo, permite uso comercial, modificação, distribuição. **Não é AGPL**, então pode copiar código se necessário.
+**Licença**: MIT (`LICENSE:1-12` do autoswarm) - permissivo, permite uso comercial, modificação, distribuição. **Não é AGPL**, então pode copiar código se necessário.
 
 **Complexidade**: 1261 arquivos, 504 Python, 6 camadas arquiteturais. Curva de aprendizado alta.
 
@@ -209,9 +209,9 @@
 
 **Trust model**: Workspace trust previne repo malicioso, mas não previne user de adicionar trust manualmente a repo comprometido.
 
-**Session resume**: Depende de external agent retornar session_id. Se provider não suporta, não pode continuar conversa ([`base.py:219-223` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:219`)).
+**Session resume**: Depende de external agent retornar session_id. Se provider não suporta, não pode continuar conversa (`autoswarm-v1.0.0/opc/layer3_agent/adapters/base.py:219` (base.py:219-223, NÃO-VERIFICADO)).
 
-**Approval delegation**: Parent delegation pode ser desabilitado (delegate_to_parent=False), forçando user a responder no agent original ([`src/autoswarm/approvals.py:14-20`](`autoswarm-v1.0.0/src/autoswarm/approvals.py:14` [NÃO-VERIFICADO])).
+**Approval delegation**: Parent delegation pode ser desabilitado (delegate_to_parent=False), forçando user a responder no agent original (`autoswarm-v1.0.0/src/autoswarm/approvals.py:14-20`, NÃO-VERIFICADO).
 
 **Opaque execution**: shell_exec e python_exec em company mode requerem exact one-shot approval ([`autoswarm-v1.0.0/opc/layer2_organization/approval.py:383-413`](`autoswarm-v1.0.0/opc/layer2_organization/approval.py:383`)).
 
@@ -265,16 +265,16 @@
 
 1. **Portão diferencial (34.4)**: AutoSwarm usa ExecutionCheckpoint com lease de 300s e CAS para garantir que só um consumer processa decisão ([`autoswarm-v1.0.0/opc/layer0_interaction/coordinator.py:273-406`](`autoswarm-v1.0.0/opc/layer0_interaction/coordinator.py:273`)). zylos-approval já tem approval gates, mas pode adicionar lease-based claim system para evitar double-processing em cenários distribuídos. **Como**: estender `Lease` e `TaskDurabilityEngine` em zylos-task-durability (crates/zylos-task-durability/src/lib.rs:168, crates/zylos-task-durability/src/lib.rs:283). [corrigido 02/12] **Por quê**: Previne race conditions quando múltiplos workers tentam processar mesma aprovação.
 
-2. **Resiliência de turno (34.10)**: AutoSwarm persiste runtime continuation markers e usa _runtime_resume_payload para continuar após tool result ([`runtime.py:217-271` [NÃO-VERIFICADO]](`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/runtime.py:217`)). zylos-agente já tem limites (passos, tempo, custo), mas pode adicionar durable turn state para sobreviver restarts. **Como**: estender `Checkpoint` e `CheckpointMetadata` em zylos-task-durability (crates/zylos-task-durability/src/types.rs:33, crates/zylos-task-durability/src/types.rs:42). [corrigido 02/12] **Por quê**: Agente pode continuar de onde parou após crash/restart.
+2. **Resiliência de turno (34.10)**: AutoSwarm persiste runtime continuation markers e usa _runtime_resume_payload para continuar após tool result (`autoswarm-v1.0.0/opc/layer3_agent/runtime_v2/runtime.py:217-271`, NÃO-VERIFICADO). zylos-agente já tem limites (passos, tempo, custo), mas pode adicionar durable turn state para sobreviver restarts. **Como**: estender `Checkpoint` e `CheckpointMetadata` em zylos-task-durability (crates/zylos-task-durability/src/types.rs:33, crates/zylos-task-durability/src/types.rs:42). [corrigido 02/12] **Por quê**: Agente pode continuar de onde parou após crash/restart.
 
 3. **Memória em três camadas (34.20)**: AutoSwarm tem 4 escopos (Global, Project, Session, Employee-project) ([`autoswarm-v1.0.0/opc/layer5_memory/memory_manager.py:32-38`](`autoswarm-v1.0.0/opc/layer5_memory/memory_manager.py:32`)). zylos-memory-system já tem 4-scope isolation (Global, Team, Agent, Task), então **JÁ COBERTO**.
 
 **O que o zylos já tem na área**:
-- **zylos-approval** ([crates/zylos-approval](crates/zylos-approval)): Approval gates HITL com AllowOnce/AllowSession/AllowAlways/Refuse decisions (`schema.rs:344-354` [NÃO-VERIFICADO], `audit-log/README.md:34-44` [NÃO-VERIFICADO])
-- **zylos-swarm-orchestrator** ([crates/zylos-swarm-orchestrator](crates/zylos-swarm-orchestrator)): Multi-agent swarm orchestration com task decomposition e dependency DAG
-- **zylos-memory-system** ([crates/zylos-memory-system](crates/zylos-memory-system)): 4-scope memory isolation (Global, Team, Agent, Task) com SQLite WAL + petgraph
-- **zylos-task-durability** ([crates/zylos-task-durability](crates/zylos-task-durability)): SQL leases com heartbeat, LostLeaseError, maintenance loop
-- **zylos-a2m** ([crates/zylos-a2m](crates/zylos-a2m)): Agent-to-Agent messaging com file transfers, reactions, reply threading, delivery receipts
+- **zylos-approval** ([crates/zylos-approval](../../crates/zylos-approval)): Approval gates HITL com AllowOnce/AllowSession/AllowAlways/Refuse decisions (`schema.rs:344-354` [NÃO-VERIFICADO], `audit-log/README.md:34-44` [NÃO-VERIFICADO])
+- **zylos-swarm-orchestrator** ([crates/zylos-swarm-orchestrator](../../crates/zylos-swarm-orchestrator)): Multi-agent swarm orchestration com task decomposition e dependency DAG
+- **zylos-memory-system** ([crates/zylos-memory-system](../../crates/zylos-memory-system)): 4-scope memory isolation (Global, Team, Agent, Task) com SQLite WAL + petgraph
+- **zylos-task-durability** (`crates/zylos-task-durability`, não existe no repositório): SQL leases com heartbeat, LostLeaseError, maintenance loop
+- **zylos-a2m** (`crates/zylos-a2m`, não existe no repositório): Agent-to-Agent messaging com file transfers, reactions, reply threading, delivery receipts
 
 **Veredito final**: **JÁ COBERTO** para coordenação multiagente (34.3) via zylos-swarm-orchestrator + zylos-a2m. **SÓ IDEIA** para portão diferencial (34.4) e resiliência de turno (34.10): adicionar lease-based claim system e durable turn state respectivamente, mas não é crítico agora. Motivo: zylos já tem building blocks (task-durability, approval), só falta integrar para casos específicos de distributed approval processing e turn resumption após crash.
 

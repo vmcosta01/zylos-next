@@ -31,7 +31,7 @@ em benchmarks.
 ### Persona 1: Victor Costa — operador único, no Windows
 - **Dor:** precisa delegar tarefas a bots sem perder o controle do que sai da máquina, sem
   instalar Docker/Python/Node, e com prova do que cada bot fez.
-- **Comportamento atual:** usa o Zylos no próprio PC (`C:\Users\Paulo\zylos-next`), pelo app
+- **Comportamento atual:** usa o Zylos no próprio PC (`zylos-next`), pelo app
   desktop e pela CLI, com provedores remotos e locais; usa Claude Code e Hermes em paralelo.
 - **Consequência para o produto:** Windows é plataforma de primeira classe (job de CI Windows
   desde o F13.1); o aviso do SmartScreen é aceito porque o sistema é, por enquanto, só para uso

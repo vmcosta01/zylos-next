@@ -1,0 +1,24 @@
+id = "entrevistador-marca"
+titulo = "Entrevistador de identidade de marca"
+area = "marketing"
+prioridade = "P0"
+resumo = "Conduz entrevista estruturada de marca em múltiplas sessões com laddering, 5 Whys e técnicas projetivas, persistindo o estado entre sessões e entregando um documento mestre validado por especialistas."
+origem = ["https://github.com/affaan-m/ecc/blob/main/skills/brand-discovery/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "Usa memoria.lembrar e memoria.buscar nativas para persistir estado entre sessões sem depender de arquivos manuais, ingere materiais de referência com documentos.importar para cruzar o discurso com a comunicação existente, e delega a validação final a perfis de humanizador-texto e gerente-produto via agente.delegar. O original depende de gerenciamento manual de estado em disco e não tem memória integrada nem validação cruzada."
+
+[[avaliacao]]
+pedido = "Quero criar a marca da minha consultoria de engenharia do zero."
+contem = ["nome da marca", "Propósito", "laddering", "módulo"]
+
+[[avaliacao]]
+pedido = "Continuar a entrevista de onde parei na semana passada."
+contem = ["retomada", "módulo", "saturação", "progresso"]
+
+[[avaliacao]]
+pedido = "Eu e minha sócia vamos responder separadamente a mesma entrevista."
+contem = ["fundador", "arquivos separados", "reconciliação", "divergências"]
+
+[[avaliacao]]
+pedido = "Tenho um site antigo e uns posts que podem servir de referência."
+contem = ["referência", "discrepâncias", "cruzamento", "pergunta"]

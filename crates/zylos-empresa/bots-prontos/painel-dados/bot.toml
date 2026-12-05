@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Painel de Dados"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.escrever", "arquivos.listar", "documentos.importar", "documentos.buscar", "web.buscar", "web.ler", "codigo.executar", "humano.perguntar", "relogio.agora", "matematica.calcular", "grafico.criar", "interface.tabela"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 80
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]
