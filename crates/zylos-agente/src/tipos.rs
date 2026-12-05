@@ -142,6 +142,9 @@ pub enum MotivoFim {
     ObjetivoImpossivel,
     /// A condição do `/objetivo` (F37.8) não foi cumprida no número máximo de voltas.
     ObjetivoNaoCumprido,
+    /// A resposta foi cortada no limite de tokens de saída, mesmo depois de o modelo ser
+    /// avisado (F39.3).
+    Truncada,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -456,6 +459,14 @@ pub enum EventoAgente {
     Raciocinio {
         texto: String,
     },
+    /// A última resposta mostrada foi recusada e devolvida ao modelo (F39.6): a tela apaga os
+    /// `caracteres` finais do texto (contados em `char`) e espera a próxima tentativa.
+    /// `motivo`: gancho, juiz, objetivo ou formato.
+    TextoDescartado {
+        caracteres: usize,
+        motivo: String,
+    },
+
     ChamadaFerramenta {
         chamada: ChamadaFerramenta,
     },

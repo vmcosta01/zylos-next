@@ -136,7 +136,10 @@ Estados: `pendente`, `rodando`, `aguardando_aprovacao`, `concluida`, `falhou`, `
 - **Mesma chamada repetida**: na 3ª vez seguida o modelo recebe um aviso; na 5ª a execução para.
 - **Resultado grande** é cortado em 20 mil caracteres, com aviso.
 - **Conteúdo da rede e de servidores MCP** (inclusive mensagens de erro deles) chega ao modelo marcado como não confiável, dentro de uma cerca `<conteudo_externo_MARCADOR origem="ferramenta">` … `</conteudo_externo_MARCADOR>`. O marcador tem 128 bits e é sorteado a cada chamada (F32.1, `zylos_egress::cerca`), então uma página não consegue fechar a cerca escrevendo `</conteudo_externo>`: o fechamento forjado continua sendo dado. Escrever o fechamento da cerca é por si só um sinal de injeção (`cerca_forjada`, 3 pontos), e o resultado suspeito vai na cerca `<dados_nao_confiaveis_MARCADOR>` com aviso. O marcador fica no passo (`detalhe.cerca`).
-- **Contexto cheio**: ao passar de 80% do limite estimado, os resultados de ferramenta mais antigos são trocados por um aviso.
+- **Resposta cortada** no limite de tokens de saída, sem ferramenta, não vale como resposta final (F39.3): o modelo é avisado para continuar de forma mais curta até 2 vezes (`LIMITE_TRUNCADAS`); depois a execução falha com `motivo_fim = truncada` (código AG-UI `truncada`). O que veio antes de cada corte entra na resposta final, e o raciocínio parcial sem assinatura sai da conversa antes de reenviar, porque o provedor o recusaria.
+- **Resposta recusada some da tela** (F39.6): quando um gancho de fim de turno, o juiz de objetivo, a condição do `/objetivo` ou o formato pedido devolvem a resposta ao modelo, o laço emite `texto_descartado` (`CUSTOM zylos.texto_descartado` no AG-UI, com `messageId`, `caracteres` contados em `char` e `motivo`) e o chat do cockpit apaga exatamente aqueles caracteres antes da próxima tentativa. Clientes AG-UI de fora precisam tratar esse evento para ter o mesmo efeito.
+- **Contexto cheio**: ao passar de 80% do limite estimado
+, os resultados de ferramenta mais antigos são trocados por um aviso.
 - **Chamadas de leitura** da mesma volta rodam em paralelo (até 4).
 - **Provedor instável**: 429, 5xx e erro de rede são repetidos até 3 vezes com espera crescente.
 - **Cancelamento** interrompe a volta do modelo ou a ferramenta em andamento.

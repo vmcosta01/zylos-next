@@ -2810,3 +2810,138 @@ async fn processo_em_segundo_plano_chega_ao_modelo_e_para_no_fim() {
     assert!(p.esperar(Duration::from_secs(5)).await);
     assert_eq!(p.fim().unwrap().como, "parado");
 }
+
+/// F39.3: resposta cortada no limite de tokens de saída (sem ferramenta).
+fn cortada(t: &str) -> RespostaConversa {
+    RespostaConversa {
+        partes: vec![Parte::texto(t)],
+        chamadas: vec![],
+        motivo_parada: MotivoParada::LimiteTokens,
+        uso: uso(),
+    }
+}
+
+fn tem_texto(m: &Mensagem, trecho: &str) -> bool {
+    let partes = match m {
+        Mensagem::Usuario { partes } | Mensagem::Assistente { partes, .. } => partes,
+        _ => return false,
+    };
+    partes
+        .iter()
+        .any(|p| matches!(p, Parte::Texto { texto } if texto.contains(trecho)))
+}
+
+#[tokio::test]
+async fn resposta_cortada_avisa_e_continua() {
+    let c = Roteiro::com(vec![cortada("parte 1"), texto("pronto")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Resposta));
+    assert_eq!(e.resposta.as_deref(), Some("parte 1\n\npronto"));
+    let vistos = c.vistos.lock().unwrap();
+    assert_eq!(vistos.len(), 2);
+    let ultima = vistos[1].last().unwrap();
+    assert!(
+        matches!(ultima, Mensagem::Usuario { .. }) && tem_texto(ultima, "cortada no limite"),
+        "{ultima:?}"
+    );
+}
+
+#[tokio::test]
+async fn resposta_cortada_tres_vezes_falha_como_truncada() {
+    let c = Roteiro::com(vec![cortada("a"), cortada("b"), cortada("c")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Truncada));
+    assert!(
+        e.erro.as_deref().unwrap().contains("cortada"),
+        "{:?}",
+        e.erro
+    );
+    assert_eq!(e.resposta.as_deref(), Some("a\n\nb\n\nc"));
+    assert_eq!(c.vistos.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn corte_depois_de_ferramenta_ganha_avisos_novos() {
+    let c = Roteiro::com(vec![
+        cortada("a"),
+        cortada("b"),
+        chamadas(&[("c1", "matematica.calcular", json!({"expressao": "2+2"}))]),
+        cortada("c"),
+        texto("4"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("c\n\n4"));
+}
+
+#[tokio::test]
+async fn raciocinio_parcial_nao_e_reenviado() {
+    let mut r1 = cortada("");
+    r1.partes = vec![Parte::Raciocinio {
+        texto: "pensando...".into(),
+        assinatura: None,
+        cifrado: None,
+    }];
+    let c = Roteiro::com(vec![r1, texto("ok")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.resposta.as_deref(), Some("ok"));
+    let vistos = c.vistos.lock().unwrap();
+    for m in &vistos[1] {
+        if let Mensagem::Assistente { partes, .. } = m {
+            assert!(
+                !partes.iter().any(|p| matches!(p, Parte::Raciocinio { .. })),
+                "raciocínio parcial reenviado: {partes:?}"
+            );
+            assert!(tem_texto(m, "(resposta cortada)"), "{partes:?}");
+        }
+    }
+}
+
+/// F39.6: a resposta recusada (aqui, fora do formato) é apagada da tela antes da próxima.
+#[tokio::test]
+async fn resposta_recusada_e_descartada_da_tela() {
+    #[derive(Default)]
+    struct Anota(Mutex<Vec<Value>>);
+    #[async_trait]
+    impl Observador for Anota {
+        async fn evento(&self, ev: &EventoAgente, _: &Execucao) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(serde_json::to_value(ev).unwrap());
+        }
+    }
+    let o = Arc::new(Anota::default());
+    let c = Roteiro::com(vec![
+        texto("A versão é 1.2 ✓"),
+        texto("{\"versao\": \"1.2\"}"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas()).com_observador(o.clone());
+    let mut e = com_formato(
+        "diga a versão",
+        json!({"type": "object", "required": ["versao"], "properties": {"versao": {"type": "string"}}}),
+    );
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let evs = o.0.lock().unwrap().clone();
+    let tipos: Vec<&str> = evs.iter().map(|v| v["tipo"].as_str().unwrap()).collect();
+    let i = tipos
+        .iter()
+        .position(|t| *t == "texto_descartado")
+        .expect("sem descarte");
+    assert_eq!(tipos[..i].iter().filter(|t| **t == "texto").count(), 1);
+    assert_eq!(evs[i]["caracteres"], "A versão é 1.2 ✓".chars().count());
+    assert_eq!(evs[i]["motivo"], "formato");
+    // A resposta aceita não é descartada.
+    assert_eq!(
+        tipos.iter().filter(|t| **t == "texto_descartado").count(),
+        1
+    );
+}

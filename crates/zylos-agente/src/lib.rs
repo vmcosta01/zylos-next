@@ -85,10 +85,19 @@ pub const LIMITE_REPETICAO: u32 = 5;
 /// Quantas vezes o laço lembra o modelo que a resposta veio vazia antes de desistir (B3).
 pub const LIMITE_VAZIAS: u32 = 1;
 
+/// Quantas vezes o laço avisa o modelo que a resposta foi cortada no limite de tokens de
+/// saída antes de desistir (F39.3).
+pub const LIMITE_TRUNCADAS: u32 = 2;
+
 /// O lembrete quando a resposta final vem vazia.
 const AVISO_VAZIA: &str = "[aviso do zylos] Sua última resposta veio vazia. Escreva agora a \
      resposta final para a pessoa: o resultado do que você fez ou, se não conseguiu, o que \
      faltou. Não afirme ter feito algo que nenhuma ferramenta confirmou.";
+
+/// O aviso quando a resposta vem cortada no limite de tokens de saída (F39.3).
+const AVISO_TRUNCADA: &str = "[aviso do zylos] Sua última resposta foi cortada no limite de \
+     tamanho de saída. Não repita o que já escreveu: continue de onde parou de forma mais \
+     curta, ou use uma ferramenta para fazer o trabalho em partes.";
 
 /// A ferramenta precisa de aprovação humana? `sempre` vence `nunca`; sem regra, vale o efeito.
 /// Só olha o nome: no laço vale [`precisa_aprovacao_no`], que também cobre as ferramentas
@@ -1580,6 +1589,19 @@ impl Agente {
         Ok(())
     }
 
+    /// A resposta mostrada foi recusada e volta ao modelo: a tela apaga o que já mostrou
+    /// (F39.6), para a pessoa nunca ver como resposta o que não foi aceito.
+    async fn descartar_texto(&self, e: &mut Execucao, texto: &str, motivo: &str) {
+        if texto.trim().is_empty() {
+            return;
+        }
+        let ev = EventoAgente::TextoDescartado {
+            caracteres: texto.chars().count(),
+            motivo: motivo.to_string(),
+        };
+        self.emitir(&ev, e).await;
+    }
+
     async fn emitir(&self, ev: &EventoAgente, e: &mut Execucao) {
         e.atualizada_em = Utc::now();
         for o in &self.observadores {
@@ -1616,6 +1638,10 @@ impl Agente {
                 MotivoFim::RespostaVazia => {
                     "o modelo terminou sem escrever uma resposta".to_string()
                 }
+                MotivoFim::Truncada => format!(
+                    "a resposta foi cortada no limite de tamanho de saída \
+                     {LIMITE_TRUNCADAS} vezes seguidas, mesmo depois do aviso"
+                ),
                 _ => "falhou".to_string(),
             });
         }
@@ -1627,6 +1653,7 @@ impl Agente {
                 | MotivoFim::Orcamento
                 | MotivoFim::Repeticao
                 | MotivoFim::RespostaVazia
+                | MotivoFim::Truncada
         ) && e.resposta.as_deref().is_none_or(|r| r.trim().is_empty())
         {
             e.resposta = Some(resumo::parcial(e));
@@ -1678,6 +1705,9 @@ impl Agente {
             })
             .collect();
         let mut vazias = 0u32;
+        let mut truncadas = 0u32;
+        // Texto das respostas cortadas, para a resposta final não perder o começo (F39.3).
+        let mut cortado = String::new();
         let mut lembrou_fundo = false;
         loop {
             e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
@@ -1798,6 +1828,48 @@ impl Agente {
             let gasto = e.gasto.clone();
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
 
+            // F39.3: resposta cortada no limite de saída não é resposta final. O raciocínio
+            // parcial (sem assinatura) sai da conversa, porque o provedor o recusaria de volta;
+            // o modelo é avisado até LIMITE_TRUNCADAS vezes e depois a execução falha.
+            if resposta.chamadas.is_empty() && resposta.motivo_parada == MotivoParada::LimiteTokens
+            {
+                if let Some(Mensagem::Assistente { partes, .. }) = e.mensagens.last_mut() {
+                    partes.retain(|p| {
+                        !matches!(
+                            p,
+                            Parte::Raciocinio {
+                                assinatura: None,
+                                cifrado: None,
+                                ..
+                            }
+                        )
+                    });
+                    if !partes
+                        .iter()
+                        .any(|p| matches!(p, Parte::Texto { texto } if !texto.trim().is_empty()))
+                    {
+                        partes.push(Parte::texto("(resposta cortada)"));
+                    }
+                }
+                if !texto.trim().is_empty() {
+                    if !cortado.is_empty() {
+                        cortado.push_str("\n\n");
+                    }
+                    cortado.push_str(&texto);
+                }
+                if truncadas < LIMITE_TRUNCADAS {
+                    truncadas += 1;
+                    e.mensagens.push(Mensagem::usuario(AVISO_TRUNCADA));
+                    continue;
+                }
+                if !cortado.trim().is_empty() {
+                    e.resposta = Some(std::mem::take(&mut cortado));
+                }
+                return self
+                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::Truncada)
+                    .await;
+            }
+
             if resposta.chamadas.is_empty()
                 && texto.trim().is_empty()
                 && resposta.motivo_parada != MotivoParada::Recusa
@@ -1833,6 +1905,7 @@ impl Agente {
                 // F37.3: uma regra do dono pode mandar continuar antes do juiz.
                 if !recusa {
                     if let Some(nota) = self.ganchos_fim_turno(e, &texto).await {
+                        self.descartar_texto(e, &texto, "gancho").await;
                         e.mensagens.push(Mensagem::usuario(nota));
                         continue;
                     }
@@ -1859,6 +1932,7 @@ impl Agente {
                                 .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemEvidencia)
                                 .await;
                         }
+                        self.descartar_texto(e, &texto, "juiz").await;
                         e.mensagens.push(Mensagem::usuario(format!(
                             "{} Sua resposta não foi aceita como conclusão: {}. \
                              Use as ferramentas para fazer e comprovar o que falta, ou responda \
@@ -1874,6 +1948,7 @@ impl Agente {
                     if let Some(fim) = self.conferir_condicao(e, &texto).await {
                         match fim {
                             FimCondicao::Continuar(nota) => {
+                                self.descartar_texto(e, &texto, "objetivo").await;
                                 e.mensagens.push(Mensagem::usuario(nota));
                                 continue;
                             }
@@ -1913,6 +1988,7 @@ impl Agente {
                                         )
                                         .await;
                                 }
+                                self.descartar_texto(e, &texto, "formato").await;
                                 e.mensagens.push(Mensagem::usuario(formato::nota_de_erro(
                                     &erros,
                                     e.tentativas_formato,
@@ -1931,7 +2007,12 @@ impl Agente {
                         }
                     }
                 }
-                e.resposta = Some(texto);
+                // F39.3: o que veio antes de um corte faz parte da resposta.
+                e.resposta = Some(if cortado.is_empty() {
+                    texto
+                } else {
+                    format!("{}\n\n{texto}", std::mem::take(&mut cortado))
+                });
                 let motivo = if recusa {
                     MotivoFim::Recusa
                 } else {
@@ -1942,6 +2023,10 @@ impl Agente {
             // O modelo voltou a trabalhar: a contagem de recusas do juiz recomeça.
             e.rejeicoes_objetivo = 0;
             e.continuacoes_gancho = 0;
+            // F39.3: um corte depois de voltar a usar ferramentas é um corte novo.
+            truncadas = 0;
+            cortado.clear();
+
             if Self::passou_do_orcamento(e) {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)

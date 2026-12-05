@@ -5,6 +5,7 @@
 //! | `Iniciou` | `RUN_STARTED` + `STATE_SNAPSHOT` |
 //! | `PassoIniciado` | `STEP_FINISHED` do anterior + `STEP_STARTED` |
 //! | `Texto` | `TEXT_MESSAGE_START` / `_CONTENT` / `_END` |
+//! | `TextoDescartado` | `CUSTOM zylos.texto_descartado` (a tela apaga a resposta recusada) |
 //! | `ChamadaFerramenta` | `TOOL_CALL_START` / `_ARGS` / `_END` |
 //! | `ResultadoFerramenta` | `TOOL_CALL_RESULT` |
 //! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` |
@@ -102,6 +103,15 @@ impl Tradutor {
                     json!({"type": "TEXT_MESSAGE_END", "messageId": id}),
                 ]
             }
+            EventoAgente::TextoDescartado { caracteres, motivo } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.texto_descartado",
+                "value": {
+                    "messageId": format!("{run}-m{}", self.textos),
+                    "caracteres": caracteres,
+                    "motivo": motivo,
+                },
+            })],
             EventoAgente::Raciocinio { texto } => {
                 self.raciocinios += 1;
                 let id = format!("{run}-r{}", self.raciocinios);
@@ -263,6 +273,8 @@ impl Tradutor {
                         Some(MotivoFim::FormatoInvalido) => "formato_invalido",
                         Some(MotivoFim::ObjetivoImpossivel) => "objetivo_impossivel",
                         Some(MotivoFim::ObjetivoNaoCumprido) => "objetivo_nao_cumprido",
+                        Some(MotivoFim::Truncada) => "truncada",
+
                         _ => "falhou",
                     };
                     v.push(json!({
@@ -303,6 +315,30 @@ mod tests {
 
     fn tipos(v: &[Value]) -> Vec<&str> {
         v.iter().map(|e| e["type"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn texto_descartado_usa_o_mesmo_message_id() {
+        let e = execucao();
+        let mut t = Tradutor::default();
+        let texto = t.traduzir(
+            &EventoAgente::Texto {
+                texto: "resposta".into(),
+            },
+            &e,
+        );
+        let descarte = t.traduzir(
+            &EventoAgente::TextoDescartado {
+                caracteres: 8,
+                motivo: "juiz".into(),
+            },
+            &e,
+        );
+        assert_eq!(descarte.len(), 1);
+        assert_eq!(descarte[0]["name"], "zylos.texto_descartado");
+        assert_eq!(descarte[0]["value"]["messageId"], texto[1]["messageId"]);
+        assert_eq!(descarte[0]["value"]["caracteres"], 8);
+        assert_eq!(descarte[0]["value"]["motivo"], "juiz");
     }
 
     #[test]

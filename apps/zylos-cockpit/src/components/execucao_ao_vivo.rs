@@ -57,6 +57,8 @@ pub struct AoVivo {
     pub fontes: Vec<Value>,
     /// Quantos eventos já chegaram (para não aplicar duas vezes depois de reconectar).
     pub vistos: usize,
+    /// O último TEXT_MESSAGE_START pôs o separador "\n\n" (F39.6: o descarte o tira junto).
+    separou: bool,
 }
 
 fn plano_de(v: &Value) -> Vec<(String, String)> {
@@ -89,7 +91,8 @@ impl AoVivo {
         }
         match ev["type"].as_str().unwrap_or_default() {
             "TEXT_MESSAGE_START" => {
-                if !self.texto.is_empty() {
+                self.separou = !self.texto.is_empty();
+                if self.separou {
                     self.texto.push_str("\n\n");
                 }
             }
@@ -144,6 +147,24 @@ impl AoVivo {
             "CUSTOM" => {
                 let v = &ev["value"];
                 match ev["name"].as_str().unwrap_or_default() {
+                    // F39.6: a resposta mostrada foi recusada; some da tela, junto com o
+                    // separador que o TEXT_MESSAGE_START pôs antes dela.
+                    "zylos.texto_descartado" => {
+                        let n = v["caracteres"].as_u64().unwrap_or(0) as usize;
+                        let fica = self.texto.chars().count().saturating_sub(n);
+                        let corte = self
+                            .texto
+                            .char_indices()
+                            .nth(fica)
+                            .map_or(self.texto.len(), |(i, _)| i);
+                        self.texto.truncate(corte);
+                        if self.separou {
+                            if let Some(sem) = self.texto.strip_suffix("\n\n") {
+                                self.texto.truncate(sem.len());
+                            }
+                            self.separou = false;
+                        }
+                    }
                     "zylos.resultado_ferramenta" => {
                         let id = s(v, "toolCallId");
                         if let Some(c) = self.ferramentas.iter_mut().find(|c| c.id == id) {
@@ -568,6 +589,56 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn descarta_resposta_recusada() {
+        let mut e = AoVivo::novo("x");
+        let longo: String = "é".repeat(200);
+        let evs = [
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m1"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "x"}),
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m2"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m2", "delta": longo}),
+            json!({"type": "CUSTOM", "name": "zylos.texto_descartado", "value": {"messageId": "m2", "caracteres": 200, "motivo": "juiz"}}),
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m3"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m3", "delta": "boa"}),
+        ];
+        for (i, v) in evs.iter().enumerate() {
+            e.aplicar(Some(i + 1), v);
+        }
+        assert_eq!(e.texto, "x\n\nboa");
+    }
+
+    #[test]
+    fn descarte_nao_come_paragrafo_do_modelo() {
+        let mut e = AoVivo::novo("x");
+        e.aplicar(
+            None,
+            &json!({"type": "TEXT_MESSAGE_START", "messageId": "m1"}),
+        );
+        e.aplicar(
+            None,
+            &json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "lista:\n\nruim"}),
+        );
+        e.aplicar(None, &json!({"type": "CUSTOM", "name": "zylos.texto_descartado", "value": {"caracteres": 4}}));
+        assert_eq!(e.texto, "lista:\n\n");
+    }
+
+    #[test]
+    fn descarta_sem_texto_anterior() {
+        let mut e = AoVivo::novo("x");
+        let evs = [
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m1"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "ruim"}),
+            json!({"type": "CUSTOM", "name": "zylos.texto_descartado", "value": {"messageId": "m1", "caracteres": 99, "motivo": "formato"}}),
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m2"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m2", "delta": "boa"}),
+        ];
+        for (i, v) in evs.iter().enumerate() {
+            e.aplicar(Some(i + 1), v);
+        }
+        assert_eq!(e.texto, "boa");
+    }
 
     #[test]
     fn aplica_o_fluxo() {
