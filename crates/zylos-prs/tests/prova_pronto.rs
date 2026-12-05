@@ -15,6 +15,7 @@ use zylos_prs::forja::{ErroForja, Forja};
 use zylos_prs::git::GitLocal;
 use zylos_prs::modelo::{ArquivoMudado, Check, EstadoCheck, Pr, StatusArquivo};
 use zylos_prs::regras::RegraAutoMerge;
+use zylos_prs::revisor::SemRevisor;
 use zylos_prs::{rodar, Aviso, Estado, Origem};
 
 const VAR_VERIFICAR: &str = "ZYLOS_PROVA_VERIFICAR";
@@ -363,6 +364,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
         max_prs_por_autor: 3,
         teto_dia_usd: 2.0,
         simular: false,
+        revisor: None,
     };
 
     let mut estado = Estado::default();
@@ -382,6 +384,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
             repo: &mut repo,
             avisos: &avisos,
             investigador: &InvestigadorBasico,
+            revisor: &SemRevisor,
         },
         &mut estado,
         &Config {
@@ -402,6 +405,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
             repo: &mut repo,
             avisos: &avisos,
             investigador: &InvestigadorBasico,
+            revisor: &SemRevisor,
         },
         &mut estado,
         &cfg,
@@ -457,6 +461,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
             repo: &mut repo,
             avisos: &avisos,
             investigador: &InvestigadorBasico,
+            revisor: &SemRevisor,
         },
         &mut estado,
         &cfg,
